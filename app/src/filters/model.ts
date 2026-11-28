@@ -13,21 +13,37 @@ export interface Filters {
   readonly categories: readonly Category[]
   readonly sources: readonly string[]
   readonly labels: readonly string[]
+  /** The source's own status names, as `ready` or `in_review`. A view or an agent sets them; the bar shows them. */
+  readonly statuses: readonly string[]
+  /** Task keys: only these tasks show. A view or an agent sets them; the bar only shows them. */
+  readonly ids: readonly string[]
   /** Searched for in the title and the key. */
   readonly text: string
 }
 
-export const NO_FILTERS: Filters = { epics: [], categories: [], sources: [], labels: [], text: '' }
+export const NO_FILTERS: Filters = {
+  epics: [],
+  categories: [],
+  sources: [],
+  labels: [],
+  statuses: [],
+  ids: [],
+  text: '',
+}
 
 /** What joins one term to the next in the expression: a line each, so Advanced reads as the mock's does. */
 const AND = '\n  && '
 
 export const isFiltering = (filters: Filters) => celOf(filters) !== null
 
-/** How many choices are made: each value of a group is one, and a search with some text in it is one. */
+/**
+ * How many choices are made: each value of a group is one, the tasks named by key are one, and a search with some text
+ * in it is one.
+ */
 export function filterCount(filters: Filters): number {
   const chips = filters.epics.length + filters.categories.length + filters.sources.length + filters.labels.length
-  return chips + (filters.text.trim() === '' ? 0 : 1)
+  const named = filters.statuses.length + (filters.ids.length === 0 ? 0 : 1)
+  return chips + named + (filters.text.trim() === '' ? 0 : 1)
 }
 
 /** What the heading says of a saved view: its name, and how many filters are on top of it, if any. */
@@ -51,15 +67,18 @@ const anyOf = (terms: readonly string[]) => (terms.length === 1 ? terms[0]! : `(
 
 /**
  * The expression the choices write, or null for none. `where` is the view's own and goes first, in brackets. The
- * groups come in the order of the bar: Epic, where it stands, where it comes from, labels, then the search.
+ * groups come in the order of the bar: Epic, where it stands, its status, where it comes from, labels, the tasks
+ * named, then the search.
  */
 export function celOf(filters: Filters, where?: string | null): string | null {
   const terms: string[] = []
   if (where !== undefined && where !== null && where.trim() !== '') terms.push(`(${where})`)
   if (filters.epics.length > 0) terms.push(anyOf(filters.epics.map((id) => `${quoted(id)} in collections`)))
   if (filters.categories.length > 0) terms.push(`category in [${filters.categories.map(quoted).join(', ')}]`)
+  if (filters.statuses.length > 0) terms.push(`status in [${filters.statuses.map(quoted).join(', ')}]`)
   if (filters.sources.length > 0) terms.push(`source in [${filters.sources.map(quoted).join(', ')}]`)
   if (filters.labels.length > 0) terms.push(anyOf(filters.labels.map((label) => `${quoted(label)} in labels`)))
+  if (filters.ids.length > 0) terms.push(`key in [${filters.ids.map(quoted).join(', ')}]`)
   const text = filters.text.trim()
   if (text !== '') {
     // The strings extension is not on, so `matches` with the case flag stands for a lower-cased `contains`.
@@ -122,6 +141,13 @@ export function epicWords(filters: Filters, collections: readonly Collection[]):
   return `${filters.epics.length} epics`
 }
 
+/** What the status chip says: `Status: ready, in review`. */
+export const statusWords = (filters: Filters) => `Status: ${filters.statuses.join(', ')}`
+
+/** What the chip of named tasks says: `Only these 4 tasks`. */
+export const idsWords = (filters: Filters) =>
+  `Only these ${filters.ids.length} task${filters.ids.length === 1 ? '' : 's'}`
+
 /** One line for each group in force, for the folded bar. */
 export function summaryOf(filters: Filters, collections: readonly Collection[]): string[] {
   const lines: string[] = []
@@ -130,8 +156,10 @@ export function summaryOf(filters: Filters, collections: readonly Collection[]):
     const words = CATEGORIES.filter((each) => filters.categories.includes(each.id)).map((each) => each.word)
     lines.push(`Where it stands: ${words.join(', ')}`)
   }
+  if (filters.statuses.length > 0) lines.push(statusWords(filters))
   if (filters.sources.length > 0) lines.push(`Comes from: ${filters.sources.join(', ')}`)
   if (filters.labels.length > 0) lines.push(`Labels: ${filters.labels.join(', ')}`)
+  if (filters.ids.length > 0) lines.push(idsWords(filters))
   if (filters.text.trim() !== '') lines.push(`Search: "${filters.text.trim()}"`)
   return lines
 }

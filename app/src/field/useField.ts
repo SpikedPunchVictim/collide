@@ -2,14 +2,16 @@
 // page and the view picker in the trail share one, so `App` holds it. A board's view is forgotten when the board
 // changes. The board is read again when the daemon says a task changed, and the cards that changed flash
 // (ts-0182-ad; `live.ts`).
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import type { ViewInput } from '../owner/generated.ts'
 import { FieldFeed, type FieldRead } from './live.ts'
 import { loadBoardViews } from './load.ts'
+import type { CardSort } from './model.ts'
 import type { FieldData, ViewEntry } from './types.ts'
 import { inlineView } from './walk.ts'
+import { type UiStore, createUiStore } from '../ui/store.ts'
 
 export interface FieldState {
   /** The views of the board, built-in first. Empty until they are read. */
@@ -26,6 +28,13 @@ export interface FieldState {
    */
   readonly filters: Filters
   readonly setFilters: (filters: Filters) => void
+  /**
+   * What an agent's `set_view` made the columns (`group_by`), or null or left out when none did. It overrides the
+   * view's own `layout.groupBy`. Like the filters, it goes with the view.
+   */
+  readonly groupBy?: string | null
+  /** What an agent's `set_view` sorted the cards by, or null or left out when none did. */
+  readonly sort?: CardSort | null
   /** The board's line has a Collide folder, so a personal view can be shared into it. */
   readonly shared: boolean
   /** The views have been read, so `shared` is the daemon's answer and not its default (`ts-0194-qp`). */
@@ -58,17 +67,24 @@ interface Read extends FieldRead {
 
 const NONE: ReadonlySet<string> = new Set()
 
-/** The filter bar's choices, for the board and view they were made on. */
-interface ChosenFilters {
-  readonly boardId: string | null
-  readonly view: string | null
-  readonly filters: Filters
-}
+/**
+ * The scope of the Field's own state in the window's UI state: the board and the view. When it changes, the filter,
+ * sort and grouping start again, since they are the view's (`user/field_scoped`).
+ */
+export const fieldScopeOf = (boardId: string | null, view: string | null) => `${boardId ?? ''}\n${view ?? ''}`
 
 /** A search is read this long after the last key, so typing is not a read for each letter. */
 export const SEARCH_DEBOUNCE_MS = 250
 
-export function useField(owner: OwnerClient, boardId: string | null): FieldState {
+/**
+ * The Field for a board. Its filter, sort and grouping live in the window's UI state (`store`), where an agent's
+ * `set_view` writes them too, so the filter bar shows an agent's filter as chips. Without a `store` the Field keeps a
+ * state of its own.
+ */
+export function useField(owner: OwnerClient, boardId: string | null, store?: UiStore): FieldState {
+  const [own] = useState(() => createUiStore())
+  const ui = store ?? own
+  const uiState = useSyncExternalStore(ui.subscribe, ui.get, ui.get)
   const [pick, setPick] = useState<{ boardId: string | null; view: string | null }>({ boardId, view: null })
   const [views, setViews] = useState<{ boardId: string; views: readonly ViewEntry[]; shared: boolean } | null>(null)
   // Counted up to read the views again, after one is saved or shared.
@@ -88,15 +104,15 @@ export function useField(owner: OwnerClient, boardId: string | null): FieldState
   const chooseGoal = useCallback((next: string | null) => setChosen({ boardId, view, goal: next }), [boardId, view])
 
   // The filter bar's choices are the view's, so they are forgotten with it.
-  const [chosenFilters, setChosenFilters] = useState<ChosenFilters>({
-    boardId,
-    view,
-    filters: NO_FILTERS,
-  })
-  const filters = chosenFilters.boardId === boardId && chosenFilters.view === view ? chosenFilters.filters : NO_FILTERS
+  const scope = fieldScopeOf(boardId, view)
+  const here = uiState.fieldScope === scope
+  const filters = here ? uiState.screen.field.filter : NO_FILTERS
   const setFilters = useCallback(
-    (next: Filters) => setChosenFilters({ boardId, view, filters: next }),
-    [boardId, view],
+    (next: Filters) => {
+      ui.dispatch({ type: 'user/field_scoped', scope })
+      ui.dispatch({ type: 'user/filter_set', surface: 'field', filter: next })
+    },
+    [ui, scope],
   )
   // What the feed reads with: the choices as they stand, except that a search waits for the typing to stop.
   const expression = celOf(filters)
@@ -149,9 +165,10 @@ export function useField(owner: OwnerClient, boardId: string | null): FieldState
       setListed((count) => count + 1)
       setPick({ boardId, view: input.name })
       // The view holds the choices now. Left on, they would sit on top of a view that already says them.
-      setChosenFilters({ boardId, view: input.name, filters: NO_FILTERS })
+      ui.dispatch({ type: 'user/field_scoped', scope: fieldScopeOf(boardId, input.name) })
+      ui.dispatch({ type: 'user/filter_set', surface: 'field', filter: NO_FILTERS })
     },
-    [owner, boardId],
+    [owner, boardId, ui],
   )
   const shareView = useCallback(
     async (input: ViewInput) => {
@@ -165,7 +182,10 @@ export function useField(owner: OwnerClient, boardId: string | null): FieldState
 
   // What the selected view groups by decides a card's column, so a read says which cards moved by it.
   const groupBy = useRef<string | null>(null)
-  groupBy.current = views?.views.find((each) => each.view.name === view)?.view.layout?.groupBy ?? null
+  groupBy.current =
+    (here ? uiState.screen.field.groupBy : null) ??
+    views?.views.find((each) => each.view.name === view)?.view.layout?.groupBy ??
+    null
   // The view a goal's walk is asked of is read at each read, so the views loading does not start the feed again.
   const entry = useRef<ViewEntry | undefined>(undefined)
   entry.current = views?.views.find((each) => each.view.name === view)
@@ -194,6 +214,8 @@ export function useField(owner: OwnerClient, boardId: string | null): FieldState
     chooseGoal,
     filters,
     setFilters,
+    groupBy: here ? uiState.screen.field.groupBy : null,
+    sort: here ? uiState.screen.field.sort : null,
     shared: views !== null && views.boardId === boardId && views.shared,
     sharedRead: views !== null && views.boardId === boardId,
     reload,

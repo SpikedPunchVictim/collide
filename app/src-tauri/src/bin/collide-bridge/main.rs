@@ -33,7 +33,7 @@ use collide_app::shell::{
     ChannelEvent, ChannelWindow, DaemonAccess, EventChannel, RecordingOpener, Shell, ShellHandle,
     SocketAskConnector, SocketLink, pump_daemon_events,
 };
-use collide_core::ui_tools::ToolManifest;
+use collide_app::ui_tools_manifest;
 use collide_host::clock::SystemClocks;
 use collide_host::daemon::DaemonPaths;
 use collide_host::secret_store::{MemorySecretStore, SecretStore};
@@ -355,15 +355,15 @@ fn main() -> ExitCode {
     let opener = RecordingOpener::default();
     let shell_opener = opener.clone();
     let shell = Arc::new(ShellHandle::spawn(move || {
-        // The manifest is empty, as the app's is until Stage 6 writes the real one.
+        // The app's own manifest, so the page under test answers the tools the app lists.
         let endpoint = UiToolsEndpoint::new(
             0,
-            ToolManifest(Vec::new()),
+            ui_tools_manifest(),
             Box::new(SecretStoreTokens::new(secrets, stderr_log())),
             Box::new(ChannelWindow::new(shell_hub)),
             Box::new(SystemClocks),
         )
-        .expect("an empty manifest is valid");
+        .expect("the embedded manifest is valid");
         Shell::new(
             endpoint,
             Box::new(SocketLink::new(shell_access)),

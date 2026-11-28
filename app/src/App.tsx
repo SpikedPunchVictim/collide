@@ -20,7 +20,7 @@ import { makeScratch } from './firstrun/scratch.ts'
 import { ShareBanner, ShareWindow, shareNotice } from './firstrun/Share.tsx'
 import { TrustBanner, TrustWindow } from './firstrun/TrustWindow.tsx'
 import { useTrust } from './firstrun/useTrust.ts'
-import { useField } from './field/useField.ts'
+import { fieldScopeOf, useField } from './field/useField.ts'
 import { ViewPicker } from './field/ViewPicker.tsx'
 import { boardName, defaultLine, isMissing, missingReason } from './frame/boards.ts'
 import { Frame } from './frame/Frame.tsx'
@@ -33,6 +33,8 @@ import { ExternalLinks } from './markdown/ExternalLinks.tsx'
 import { useLoop } from './loop/useLoop.ts'
 import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.ts'
 import { Peek } from './peek/Peek.tsx'
+import { createUiStore } from './ui/store.ts'
+import { useUiTools } from './ui/useUiTools.ts'
 import { PlanningPage } from './planning/PlanningPage.tsx'
 import { AddPackWindow } from './settings/AddPackWindow.tsx'
 import { SettingsPage } from './settings/SettingsPage.tsx'
@@ -142,7 +144,14 @@ function Window({
   const board = state.boards.find((each) => each.id === state.boardId)
   const missing = board !== undefined && isMissing(board)
   // A missing board has nothing to read: its page is the missing page, and no view or task is asked for.
-  const field = useField(owner, missing ? null : state.boardId)
+  // The UI state an agent's tool calls change, which the Field reads its filter, sort and grouping from.
+  const ui = useMemo(() => createUiStore(), [])
+  const field = useField(owner, missing ? null : state.boardId, ui)
+  useUiTools(owner, ui, {
+    scope: fieldScopeOf(missing ? null : state.boardId, field.view),
+    // The shown tasks stand in for the board until its read says the rest.
+    tasks: field.data === null ? [] : field.data.corpus.length > 0 ? field.data.corpus : field.data.tasks,
+  })
   const [tab, setTab] = useState<TabId>('field')
   const [onLoopPage, setOnLoopPage] = useState(false)
   const [locating, setLocating] = useState(false)

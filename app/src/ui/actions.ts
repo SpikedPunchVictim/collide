@@ -1,9 +1,9 @@
 // Every user action and every in-app agent tool call is one member of `UiAction` (0.15; 0.11). The reducer switches
 // over `type` with an exhaustiveness check, so a member without a branch fails `tsc --noEmit`.
+import type { Filters } from '../filters/model.ts'
 import type {
   ActionSource,
   Corpus,
-  FieldFilter,
   SurfaceId,
   ToolName,
   TracksFilter,
@@ -16,7 +16,8 @@ export type UserAction =
   | { readonly type: 'user/corpus_loaded'; readonly corpus: Corpus }
   | { readonly type: 'user/surface_shown'; readonly surface: SurfaceId }
   | { readonly type: 'user/task_toggled'; readonly id: string }
-  | { readonly type: 'user/filter_set'; readonly surface: 'field'; readonly filter: FieldFilter }
+  | { readonly type: 'user/field_scoped'; readonly scope: string }
+  | { readonly type: 'user/filter_set'; readonly surface: 'field'; readonly filter: Filters }
   | { readonly type: 'user/filter_set'; readonly surface: 'tracks'; readonly filter: TracksFilter }
   | { readonly type: 'user/lens_cleared'; readonly surface: ViewSurface }
   | { readonly type: 'user/undo' }
@@ -24,7 +25,7 @@ export type UserAction =
 /**
  * One call of an agent tool. `input` is what the agent sent, and it is untrusted (0.9): the reducer validates it
  * against the state before it applies anything, and a call that fails changes nothing. The tools' definitions and
- * the mapping from an MCP `tools/call` to this action are Stage 6 and 6b.
+ * the mapping from an MCP `tools/call` to this action are `tools.ts` and `call.ts`.
  */
 export type AgentAction = {
   readonly [T in ToolName]: {

@@ -250,6 +250,32 @@ export class World {
     return body.result as T
   }
 
+  /** The port of the UI-tools endpoint the bridge hosts, from the `ui-tools <port>` line it prints once it listens. */
+  async uiToolsPort(): Promise<number> {
+    return waitFor('the bridge to print the UI-tools port', 60_000, () => {
+      const line = readText(join(this.detachedDir, 'out')).split('\n').find((l) => l.startsWith('ui-tools '))
+      return line === undefined ? undefined : Number(line.split(' ')[1])
+    })
+  }
+
+  /**
+   * One JSON-RPC request to the UI-tools endpoint, as an agent's client sends it: to `/mcp` of the endpoint's port,
+   * with the endpoint token the shell holds (`ui_tools.token`). The endpoint is the shell's, so the answer to a
+   * `tools/call` is the one the page gave.
+   */
+  async mcp<T = any>(method: string, params: unknown = {}): Promise<T> {
+    const port = await this.uiToolsPort()
+    const { token } = await this.rpc<{ token: string }>('ui_tools.token')
+    const answer = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    })
+    const body = (await answer.json()) as { result?: T; error?: { message: string } }
+    if (body.error !== undefined) throw new Error(`${method}: ${body.error.message}`)
+    return body.result as T
+  }
+
   /** The links `shell.open_external` was asked to open, in order. The bridge opens none (ts-0183-ee). */
   async opened(): Promise<string[]> {
     const answer = await fetch(`${this.url}/opened`, { headers: { authorization: `Bearer ${this.token}` } })

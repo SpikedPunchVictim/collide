@@ -1,15 +1,20 @@
 // Validation of an agent's tool input, before anything is applied (0.9: an agent's tool inputs are untrusted). The
 // input is `unknown`; each parser gives back a typed value or an error that names the problem and says what to do.
 // The rules here are the ones the window's live state decides: keys, surfaces, enumerations, sort keys, phase names,
-// a clock window, the limits, and that every id is one the window has. The tool definitions that the agent sees, and
-// the MCP request framing, are Stage 6 and 6b.
+// a clock window, the limits, and that every id is one the window has. The tool definitions that the agent sees are
+// `tools.ts`, and the MCP request framing is `call.ts`.
+import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { ActionError } from './actions.ts'
 import {
+  BUILT_SUBJECTS,
+  BUILT_SURFACES,
+  BUILT_VIEW_SURFACES,
   FIELD_SORT_KEYS,
+  BUILT_GROUP_BYS,
   GROUP_BYS,
+  QUERY_SUBJECTS,
   type ClockWindow,
   type Corpus,
-  type FieldFilter,
   type FieldSortKey,
   type GroupBy,
   type LensGroup,
@@ -37,8 +42,14 @@ export const MAX_REASON = 600
 export const MAX_NOTE = 400
 const MAX_FILTER_TEXT = 200
 const MAX_FILTER_VALUES = 50
-const MAX_FIELDS = 20
 const MAX_WORD = 40
+/** The longest CEL source a view may hold (0.9, a 1 KB source cap), which the daemon enforces on a filter too. */
+export const MAX_CEL_BYTES = 1024
+/** How many known values an error lists before it says how many more there are. */
+const MAX_LISTED = 20
+/** `query` returns this many rows when `limit` is left out (0.11), and at most `MAX_ROWS`. */
+export const DEFAULT_ROWS = 100
+export const MAX_ROWS = 500
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -58,6 +69,12 @@ function shown(raw: unknown): string {
 
 function list(values: readonly string[]): string {
   return values.join(', ')
+}
+
+/** The values an error offers, cut when there are many, so a message stays short. */
+function listed(values: readonly string[]): string {
+  const words = values.slice(0, MAX_LISTED).map(shown)
+  return values.length > MAX_LISTED ? `${list(words)} and ${values.length - MAX_LISTED} more` : list(words)
 }
 
 function plainObject(raw: unknown, what: string): Parsed<Record<string, unknown>> {
@@ -84,13 +101,27 @@ export function toolObject(raw: unknown, tool: ToolName, known: readonly string[
   return unknown === null ? object : { ok: false, error: unknown }
 }
 
-export function surfaceOf<S extends SurfaceId>(raw: unknown, tool: ToolName, supported: readonly S[]): Parsed<S> {
-  if (typeof raw === 'string' && (supported as readonly string[]).includes(raw)) return pass(raw as S)
-  return fail('invalid_input', `unknown surface "${shown(raw)}" for ${tool}; supported: ${list(supported)}`)
+/**
+ * A surface of `known` that a tool may reach today (`built`). One that exists but is not built yet is refused with the
+ * supported ones listed, as is one that does not exist (0.11).
+ */
+export function surfaceOf<S extends SurfaceId>(
+  raw: unknown,
+  tool: ToolName,
+  built: readonly S[],
+  known: readonly S[],
+): Parsed<S> {
+  if (typeof raw === 'string' && (built as readonly string[]).includes(raw)) return pass(raw as S)
+  if (typeof raw === 'string' && (known as readonly string[]).includes(raw)) {
+    return fail('invalid_input', `surface "${raw}" is not built yet for ${tool}; supported: ${list(built)}`)
+  }
+  return fail('invalid_input', `unknown surface "${shown(raw)}" for ${tool}; supported: ${list(built)}`)
 }
 
-export const viewSurfaceOf = (raw: unknown, tool: ToolName) => surfaceOf<ViewSurface>(raw, tool, VIEW_SURFACES)
-export const anySurfaceOf = (raw: unknown, tool: ToolName) => surfaceOf<SurfaceId>(raw, tool, SURFACES)
+export const viewSurfaceOf = (raw: unknown, tool: ToolName) =>
+  surfaceOf<ViewSurface>(raw, tool, BUILT_VIEW_SURFACES, VIEW_SURFACES)
+export const anySurfaceOf = (raw: unknown, tool: ToolName) =>
+  surfaceOf<SurfaceId>(raw, tool, BUILT_SURFACES, SURFACES)
 
 /** Which ids a surface's items have: tasks on the Field, runs on Tracks. */
 export function idKindOf(surface: ViewSurface): 'task' | 'run' {
@@ -144,38 +175,86 @@ const FILTER_KEYS = {
   tracks: ['status', 'task', 'workflow', 'ids'],
 } as const
 
-export function filterOf(raw: unknown, surface: 'field', corpus: Corpus): Parsed<FieldFilter>
-export function filterOf(raw: unknown, surface: 'tracks', corpus: Corpus): Parsed<TracksFilter>
-export function filterOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Parsed<FieldFilter | TracksFilter>
-export function filterOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Parsed<FieldFilter | TracksFilter> {
-  const object = plainObject(raw, 'filter')
-  if (!object.ok) return object
-  const known: readonly string[] = FILTER_KEYS[surface]
-  for (const key of Object.keys(object.value)) {
-    if (!known.includes(key)) {
-      return fail('invalid_input', `unknown filter key "${shown(key)}"; known: ${list(known)}`)
-    }
+/** Strings that must each be one the window knows, never repaired to the nearest (0.9). Repeats are dropped. */
+function known(raw: unknown, what: string, noun: string, values: readonly string[]): Parsed<string[]> {
+  const entries = stringList(raw, what, MAX_FILTER_VALUES)
+  if (!entries.ok) return entries
+  const unknown = entries.value.find((entry) => !values.includes(entry))
+  if (unknown !== undefined) {
+    return fail('invalid_input', `unknown ${noun} "${shown(unknown)}"; known: ${listed(values)}`)
   }
-  const out: Record<string, string | string[]> = {}
-  for (const key of known) {
-    const value = object.value[key]
+  return pass([...new Set(entries.value)])
+}
+
+/**
+ * The Field's filter, as the filter bar's choices (0.11, Chips): `epic`, `status`, `label` and `source` name values
+ * the window has, `text` is a search and `ids` are task keys. Anything the bar's other groups hold is left empty, since
+ * a filter is the whole of what the call asks for.
+ */
+function fieldFilterOf(raw: Record<string, unknown>, corpus: Corpus): Parsed<Filters> {
+  let out: Filters = NO_FILTERS
+  for (const key of FILTER_KEYS.field) {
+    const value = raw[key]
     if (value === undefined) continue
     if (key === 'text') {
       if (typeof value !== 'string') return fail('invalid_input', 'filter text must be a string')
-      out[key] = cleanText(value, MAX_FILTER_TEXT)
-    } else if (key === 'ids') {
-      const ids = idsOf(value, 'filter ids', idKindOf(surface), corpus)
-      if (!ids.ok) return ids
-      out[key] = ids.value
-    } else if (key === 'task') {
-      const ids = idsOf(value, 'filter task', 'task', corpus)
-      if (!ids.ok) return ids
-      out[key] = ids.value
-    } else {
-      const values = stringList(value, `filter ${key}`, MAX_FILTER_VALUES)
-      if (!values.ok) return values
-      out[key] = values.value.map((entry) => cleanText(entry, MAX_FILTER_TEXT))
+      out = { ...out, text: cleanText(value, MAX_FILTER_TEXT) }
+      continue
     }
+    const parsed =
+      key === 'ids'
+        ? idsOf(value, 'filter ids', 'task', corpus)
+        : key === 'epic'
+          ? known(value, 'filter epic', 'epic', corpus.epics)
+          : key === 'status'
+            ? known(value, 'filter status', 'status', corpus.statuses)
+            : key === 'label'
+              ? known(value, 'filter label', 'label', corpus.labels)
+              : known(value, 'filter source', 'source', corpus.sources)
+    if (!parsed.ok) return parsed
+    const field = { epic: 'epics', status: 'statuses', label: 'labels', source: 'sources', ids: 'ids' }[key]
+    out = { ...out, [field]: parsed.value }
+  }
+  return pass(out)
+}
+
+/** Refuses a Field filter whose expression is more than the daemon reads, with what to do about it. */
+export function checkExpression(filter: Filters): ActionError | null {
+  const bytes = new TextEncoder().encode(celOf(filter) ?? '').length
+  if (bytes <= MAX_CEL_BYTES) return null
+  return {
+    code: 'invalid_input',
+    message:
+      `the filter is ${bytes} bytes as an expression and at most ${MAX_CEL_BYTES} are read; ` +
+      'name fewer ids or values',
+  }
+}
+
+export function filterOf(raw: unknown, surface: 'field', corpus: Corpus): Parsed<Filters>
+export function filterOf(raw: unknown, surface: 'tracks', corpus: Corpus): Parsed<TracksFilter>
+export function filterOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Parsed<Filters | TracksFilter>
+export function filterOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Parsed<Filters | TracksFilter> {
+  const object = plainObject(raw, 'filter')
+  if (!object.ok) return object
+  const keys: readonly string[] = FILTER_KEYS[surface]
+  for (const key of Object.keys(object.value)) {
+    if (!keys.includes(key)) {
+      return fail('invalid_input', `unknown filter key "${shown(key)}"; known: ${list(keys)}`)
+    }
+  }
+  if (surface === 'field') return fieldFilterOf(object.value, corpus)
+  const out: Record<string, string[]> = {}
+  for (const key of keys) {
+    const value = object.value[key]
+    if (value === undefined) continue
+    const parsed =
+      key === 'ids'
+        ? idsOf(value, 'filter ids', 'run', corpus)
+        : key === 'task'
+          ? idsOf(value, 'filter task', 'task', corpus)
+          : stringList(value, `filter ${key}`, MAX_FILTER_VALUES)
+    if (!parsed.ok) return parsed
+    out[key] = parsed.value.map((entry) => cleanText(entry, MAX_FILTER_TEXT))
   }
   return pass(out)
 }
@@ -212,9 +291,45 @@ export function sortOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Pars
   return fail('invalid_input', `unknown sort key "${shown(by)}" for tracks; supported: ${list(supported)}`)
 }
 
+/** A `query` that is valid: what to read, the filter it narrows by, and how many rows (0.11, 0.9). */
+export interface Query {
+  readonly subject: 'tasks'
+  readonly filter: Filters
+  readonly limit: number
+}
+
+/** The input of `query`. Runs are refused until Tracks is built (Stage 9), with the supported subjects listed. */
+export function queryOf(raw: unknown, corpus: Corpus): Parsed<Query> {
+  const input = toolObject(raw, 'query', ['subject', 'filter', 'limit'])
+  if (!input.ok) return input
+  const { subject, filter, limit } = input.value
+  if (subject === 'runs') {
+    return fail('invalid_input', `subject "runs" is not built yet for query; supported: ${list(BUILT_SUBJECTS)}`)
+  }
+  if (subject !== 'tasks') {
+    return fail(
+      'invalid_input',
+      `unknown subject "${shown(subject)}" for query; ` +
+        `supported: ${list(BUILT_SUBJECTS)} (known: ${list(QUERY_SUBJECTS)})`,
+    )
+  }
+  const parsed = filter === undefined ? pass(NO_FILTERS) : filterOf(filter, 'field', corpus)
+  if (!parsed.ok) return parsed
+  if (limit !== undefined && (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_ROWS)) {
+    return fail('invalid_input', `limit must be a whole number from 1 to ${MAX_ROWS}`)
+  }
+  return pass({ subject, filter: parsed.value, limit: (limit as number | undefined) ?? DEFAULT_ROWS })
+}
+
 export function groupByOf(raw: unknown): Parsed<GroupBy> {
-  if (typeof raw === 'string' && (GROUP_BYS as readonly string[]).includes(raw)) return pass(raw as GroupBy)
-  return fail('invalid_input', `unknown group_by "${shown(raw)}"; supported: ${list(GROUP_BYS)}`)
+  if (typeof raw === 'string' && (BUILT_GROUP_BYS as readonly string[]).includes(raw)) return pass(raw as GroupBy)
+  if (typeof raw === 'string' && (GROUP_BYS as readonly string[]).includes(raw)) {
+    return fail('invalid_input', `group_by "${raw}" is not drawn on the Field yet; supported: ${list(BUILT_GROUP_BYS)}`)
+  }
+  return fail(
+    'invalid_input',
+    `unknown group_by "${shown(raw)}"; supported: ${list(BUILT_GROUP_BYS)} (known: ${list(GROUP_BYS)})`,
+  )
 }
 
 export function windowOf(raw: unknown): Parsed<ClockWindow> {

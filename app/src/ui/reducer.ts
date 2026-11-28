@@ -9,6 +9,7 @@
 // A person's own change to the screen drops the snapshot too, so Undo never discards a person's edit: the chip stops
 // offering it (`canUndo`). An action that leaves the screen equal, or does not touch it (selecting a task, loading the
 // corpus), keeps the Undo.
+import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { ActionError, ActionResult, AgentAction, UiAction, UserAction } from './actions.ts'
 import {
   type Chip,
@@ -17,6 +18,7 @@ import {
   type ScreenState,
   SURFACES,
   type ToolName,
+  type TracksFilter,
   type UiState,
   type ViewSurface,
 } from './state.ts'
@@ -25,12 +27,14 @@ import {
   MAX_REASON,
   MAX_TITLE,
   anySurfaceOf,
+  checkExpression,
   filterOf,
   groupByOf,
   groupsOf,
   idKindOf,
   idsOf,
   optionalWordsOf,
+  queryOf,
   sortOf,
   toolObject,
   viewSurfaceOf,
@@ -60,6 +64,7 @@ export function applyAction(state: UiState, action: UiAction): ActionResult {
     case 'user/corpus_loaded':
     case 'user/surface_shown':
     case 'user/task_toggled':
+    case 'user/field_scoped':
     case 'user/filter_set':
     case 'user/lens_cleared':
     case 'user/undo':
@@ -88,7 +93,9 @@ export function applyAction(state: UiState, action: UiAction): ActionResult {
 function applyUser(state: UiState, action: UserAction): ActionResult {
   switch (action.type) {
     case 'user/corpus_loaded':
-      return withState(state, { ...state, corpus: action.corpus })
+      return JSON.stringify(state.corpus) === JSON.stringify(action.corpus)
+        ? unchanged(state)
+        : withState(state, { ...state, corpus: action.corpus })
     case 'user/surface_shown':
       if (!(SURFACES as readonly string[]).includes(action.surface)) {
         return refused(state, { code: 'invalid_input', message: `unknown surface "${String(action.surface)}"` })
@@ -103,6 +110,8 @@ function applyUser(state: UiState, action: UserAction): ActionResult {
         : [...state.selectedTasks, action.id]
       return withState(state, { ...state, selectedTasks: selected })
     }
+    case 'user/field_scoped':
+      return withState(state, scoped(state, action.scope))
     case 'user/filter_set':
       return action.surface === 'field'
         ? withState(state, setScreen(state, { ...state.screen, field: { ...state.screen.field, filter: action.filter } }))
@@ -129,6 +138,16 @@ function setScreen(state: UiState, screen: ScreenState): UiState {
 
 function sameScreen(a: ScreenState, b: ScreenState): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/**
+ * The Field's view is the view of one board and one saved view: when either changes, its filter, sort and grouping
+ * start again, and the Undo that belonged to them goes. The same scope leaves the state as it was.
+ */
+function scoped(state: UiState, scope: string): UiState {
+  if (state.fieldScope === scope) return state
+  const field = { filter: NO_FILTERS, sort: null, groupBy: null }
+  return { ...state, fieldScope: scope, screen: { ...state.screen, field }, undo: null }
 }
 
 function undo(state: UiState): ActionResult {
@@ -182,33 +201,13 @@ function change(state: UiState, action: AgentAction, tool: ToolName, screen: Scr
   }
 }
 
-const QUERY_SUBJECTS = ['tasks', 'runs'] as const
-
-/** `query` changes no state. Its rows are read from the corpus by the window (Stage 6), so here it is validated only. */
+/**
+ * `query` changes no state. Its input is validated here, against the corpus the window holds, and the window reads the
+ * rows (`call.ts`). `fields`, the cursor and bodies are ts-0207-en's, so the input has no key for them yet.
+ */
 function applyQuery(state: UiState, action: Extract<AgentAction, { type: 'agent/query' }>): ActionResult {
-  const input = toolObject(action.input, 'query', ['subject', 'filter', 'fields', 'limit', 'cursor'])
-  if (!input.ok) return refused(state, input.error)
-  const { subject, filter, fields, limit, cursor } = input.value
-  if (subject !== 'tasks' && subject !== 'runs') {
-    return refused(state, {
-      code: 'invalid_input',
-      message: `unknown subject "${cleanText(String(subject), 40)}" for query; supported: ${QUERY_SUBJECTS.join(', ')}`,
-    })
-  }
-  if (filter !== undefined) {
-    const parsed = filterOf(filter, subject === 'tasks' ? 'field' : 'tracks', state.corpus)
-    if (!parsed.ok) return refused(state, parsed.error)
-  }
-  if (fields !== undefined && (!Array.isArray(fields) || fields.length > 20 || fields.some((f) => typeof f !== 'string'))) {
-    return refused(state, { code: 'invalid_input', message: 'fields must be an array of at most 20 strings' })
-  }
-  if (limit !== undefined && (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > 500)) {
-    return refused(state, { code: 'invalid_input', message: 'limit must be a whole number from 1 to 500' })
-  }
-  if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 200)) {
-    return refused(state, { code: 'invalid_input', message: 'cursor must be a string of at most 200 characters' })
-  }
-  return unchanged(state)
+  const parsed = queryOf(action.input, state.corpus)
+  return parsed.ok ? unchanged(state) : refused(state, parsed.error)
 }
 
 function applySetView(state: UiState, action: Extract<AgentAction, { type: 'agent/set_view' }>): ActionResult {
@@ -240,6 +239,10 @@ function applySetView(state: UiState, action: Extract<AgentAction, { type: 'agen
   if (filter !== undefined) {
     const parsed = filterOf(filter, surface.value, state.corpus)
     if (!parsed.ok) return refused(state, parsed.error)
+    if (surface.value === 'field') {
+      const tooLong = checkExpression(parsed.value as Filters)
+      if (tooLong !== null) return refused(state, tooLong)
+    }
     patch.filter = parsed.value
     parts.push(describeFilter(parsed.value))
   }
@@ -271,11 +274,15 @@ function applySetView(state: UiState, action: Extract<AgentAction, { type: 'agen
   })
 }
 
-function describeFilter(filter: object): string {
+/** What the chip says of a filter: the expression the bar writes for the Field (0.11), the keys for Tracks. */
+function describeFilter(filter: Filters | TracksFilter): string {
+  if (isFieldFilter(filter)) return `filter ${celOf(filter)?.replace(/\s+/g, ' ') ?? 'cleared'}`
   const entries = Object.entries(filter) as Array<[string, string | readonly string[]]>
   if (entries.length === 0) return 'filter cleared'
   return `filter ${entries.map(([key, value]) => `${key}=${typeof value === 'string' ? value : value.join('|')}`).join(', ')}`
 }
+
+const isFieldFilter = (filter: Filters | TracksFilter): filter is Filters => 'epics' in filter
 
 const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 const nounOf = (surface: ViewSurface) => idKindOf(surface)

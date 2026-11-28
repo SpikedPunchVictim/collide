@@ -244,11 +244,41 @@ export function cardOf(task: Task, data: FieldData, mode: GroupMode, index = ind
 /** Every task of the board, which a card's blockers are looked up in: the shown ones when it was not read. */
 const everyTaskOf = (data: FieldData) => (data.corpus.length > 0 ? data.corpus : data.tasks)
 
+/** How the cards of a column are ordered: a key of 0.11's Field sorts, and a direction. */
+export interface CardSort {
+  readonly by: string
+  readonly dir: 'asc' | 'desc'
+}
+
+/** What each Field sort key compares: the id, the title, the first epic, the labels and the status. */
+const SORT_VALUES: Readonly<Record<string, (task: Task) => string>> = {
+  id: (task) => tailOf(task.key),
+  title: (task) => task.title,
+  epic: (task) => task.collections[0] ?? '',
+  labels: (task) => task.labels.join(', '),
+  status: (task) => task.state.status,
+}
+
+/**
+ * The tasks in the order a sort says, numbers inside text in their order (`ts-9` before `ts-10`). Tasks that compare
+ * equal keep the order they were listed in. A key the Field does not sort on leaves the order alone.
+ */
+export function sortedTasks(tasks: readonly Task[], sort: CardSort | null | undefined): readonly Task[] {
+  const value = sort === null || sort === undefined ? undefined : SORT_VALUES[sort.by]
+  if (sort === null || sort === undefined || value === undefined) return tasks
+  const sign = sort.dir === 'desc' ? -1 : 1
+  return [...tasks].sort((a, b) => sign * value(a).localeCompare(value(b), undefined, { numeric: true }))
+}
+
 /** The columns with their cards: each task in the column of its status, or of its category. */
-export function lanesOf(data: FieldData, groupBy?: string | null): { mode: GroupMode; lanes: Lane[] } {
+export function lanesOf(
+  data: FieldData,
+  groupBy?: string | null,
+  sort?: CardSort | null,
+): { mode: GroupMode; lanes: Lane[] } {
   const mode = groupMode(data.tasks, groupBy)
   const index = indexOf(everyTaskOf(data))
-  const cards = data.tasks.map((task): [string, Card] => [
+  const cards = sortedTasks(data.tasks, sort).map((task): [string, Card] => [
     mode === 'category' ? task.state.category : task.state.status,
     cardOf(task, data, mode, index),
   ])

@@ -22,7 +22,7 @@ import { useKeptStore } from '../defaults/mode.ts'
 import { type FoldStore, isShut, readFolds, toggleFold } from './folds.ts'
 import { type LayoutKind, layoutOf, writeLayout } from './layout.ts'
 import { LayoutSwitch, WalkView } from './Layouts.tsx'
-import { type Column, type Lane, cardIdOf, lanesOf, reportLines } from './model.ts'
+import { type CardSort, type Column, type Lane, cardIdOf, lanesOf, reportLines } from './model.ts'
 import { type Direction, neighbour } from './navigation.ts'
 import type { FieldData, ViewEntry } from './types.ts'
 import type { FieldState } from './useField.ts'
@@ -102,6 +102,7 @@ export function FieldPage({ owner, boardId, board = null, field, store, notices,
       onSave={field.saveView}
       data={field.data}
       groupBy={groupByOf(field)}
+      sort={field.sort ?? null}
       flashed={field.flashed}
       updatedAt={field.updatedAt}
       store={store}
@@ -109,10 +110,13 @@ export function FieldPage({ owner, boardId, board = null, field, store, notices,
   )
 }
 
-/** The `layout.groupBy` of the selected view, which overrides how the sources would group. */
+/**
+ * How the columns are made: what an agent set (`set_view`'s `group_by`), else the `layout.groupBy` of the selected
+ * view, which overrides how the sources would group.
+ */
 function groupByOf(field: FieldState): string | null {
   const entry = field.views.find((each) => each.view.name === field.view)
-  return entry?.view.layout?.groupBy ?? null
+  return field.groupBy ?? entry?.view.layout?.groupBy ?? null
 }
 
 interface BoardProps {
@@ -132,6 +136,7 @@ interface BoardProps {
   readonly onSave: FieldState['saveView']
   readonly data: FieldData
   readonly groupBy: string | null
+  readonly sort: CardSort | null
   readonly flashed: ReadonlySet<string>
   readonly updatedAt: number | null
   readonly store?: FoldStore | null
@@ -139,7 +144,8 @@ interface BoardProps {
 }
 
 function Board(props: BoardProps) {
-  const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, flashed, updatedAt, store, notices } = props
+  const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
+    props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
   // The folds are read each time, so a change to them is seen with no state of their own to keep in step.
@@ -179,7 +185,7 @@ function Board(props: BoardProps) {
     setSelected(id)
     if (id !== null) setEpicOpen(false)
   }
-  const { lanes } = lanesOf(data, groupBy)
+  const { lanes } = lanesOf(data, groupBy, sort)
   const lines = reportLines(data.report)
   const count = data.tasks.length
   // The drawer's task is on the board, or else one a link in the drawer named that the view leaves out.

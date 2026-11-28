@@ -1,6 +1,7 @@
-// Just enough CEL for the fake owner to answer the filter bar (ts-0190-tz): the terms `filters/model.ts` `celOf`
-// writes, and-ed on lines, with `||` inside brackets. A term it does not know is an error, so a test never passes by a
-// filter the fake world ignored. The real daemon's CEL is tested in `host/tests/daemon_corpus.rs` and the bridge specs.
+// Just enough CEL for the fake owner to answer the filter bar (ts-0190-tz, ts-0202-ab): the terms `filters/model.ts`
+// `celOf` writes, and-ed on lines, with `||` inside brackets. A term it does not know is an error, so a test never
+// passes by a filter the fake world ignored. The real daemon's CEL is tested in `host/tests/daemon_corpus.rs` and the
+// bridge specs.
 import type { TaskOutput } from '../../src/owner/generated.ts'
 
 /** Splits on `sep` where it is outside a string and outside brackets. */
@@ -50,10 +51,11 @@ const sourceOf = (key: string) => key.slice(0, key.indexOf(':'))
 function term(text: string, task: TaskOutput): boolean {
   const inside = unwrapped(text)
   if (inside !== null) return splitTop(inside, ' || ').some((each) => term(each.trim(), task))
-  let found = /^(category|source) in (\[.*\])$/.exec(text)
+  let found = /^(category|status|source|key) in (\[.*\])$/.exec(text)
   if (found !== null) {
     const values = JSON.parse(found[2]!) as string[]
-    return values.includes(found[1] === 'category' ? task.state.category : sourceOf(task.key))
+    const own = { category: task.state.category, status: task.state.status, source: sourceOf(task.key), key: task.key }
+    return values.includes(own[found[1] as keyof typeof own])
   }
   found = /^("(?:[^"\\]|\\.)*") in (collections|labels)$/.exec(text)
   if (found !== null) return (task[found[2] as 'collections' | 'labels'] as string[]).includes(JSON.parse(found[1]!))

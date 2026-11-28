@@ -21,9 +21,11 @@ import {
   cannotSave,
   celOf,
   groupsOf,
+  idsWords,
   isFiltering,
   saveBoxOf,
   saveOf,
+  statusWords,
   summaryOf,
   toggle,
 } from './model.ts'
@@ -153,6 +155,10 @@ export function FilterBar(props: FilterBarProps) {
                 ))}
               </Group>
             )}
+            {filters.statuses.length === 0 ? null : (
+              <SetChip words={statusWords(filters)} onRemove={() => set({ statuses: [] })} />
+            )}
+            {filters.ids.length === 0 ? null : <SetChip words={idsWords(filters)} onRemove={() => set({ ids: [] })} />}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="filter-search" className="sr-only">
@@ -230,6 +236,31 @@ function Chip({ label, count, on, dot, onClick }: ChipProps) {
       {dot === undefined ? null : <span aria-hidden="true" className={cn('size-2 rounded-full', dot)} />}
       {label}
       <span className="text-muted-foreground">{count}</span>
+    </button>
+  )
+}
+
+/**
+ * A choice that no group of the bar offers: a view or an agent set it (0.11, Chips). It shows what it keeps and takes
+ * itself away.
+ */
+function SetChip({ words, onRemove }: { readonly words: string; readonly onRemove: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed
+      aria-label={`${words}. Remove this filter`}
+      title="Remove this filter"
+      onClick={onRemove}
+      className={cn(
+        'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-sm',
+        'border-primary bg-primary/10 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring',
+      )}
+    >
+      {words}
+      <span aria-hidden="true" className="text-muted-foreground">
+        ×
+      </span>
     </button>
   )
 }

@@ -45,6 +45,20 @@ const MAIN_WINDOW: &str = "main";
 /// No `Host` names port 0, so no request is accepted before then.
 const UNBOUND_PORT: u16 = 0;
 
+/// The tool manifest of the UI-tools endpoint (0.2, 0.11), as `scripts/gen-ui-tools.ts` wrote it from the tools'
+/// TypeScript in `app/src/ui/tools.ts`. It is embedded, so a client can list the tools with the window closed.
+const UI_TOOLS_MANIFEST: &str = include_str!("../ui-tools-manifest.json");
+
+/// The embedded manifest, read and checked. A file that is not a manifest is a build mistake, so it stops the start.
+pub fn ui_tools_manifest() -> ToolManifest {
+    let manifest = ToolManifest::from_json(UI_TOOLS_MANIFEST)
+        .expect("ui-tools-manifest.json is a tool manifest; run `pnpm gen:ui-tools`");
+    manifest
+        .check()
+        .expect("ui-tools-manifest.json passes the manifest checks; run `pnpm gen:ui-tools`");
+    manifest
+}
+
 /// The event channel of the webview.
 struct WebviewChannel(tauri::AppHandle);
 
@@ -170,15 +184,14 @@ fn build_shell(
     log: Log,
 ) -> Shell {
     let asks_channel = Arc::clone(&channel);
-    // The manifest is empty until the generator of Stage 6 writes the real one from the tools' TypeScript.
     let endpoint = UiToolsEndpoint::new(
         UNBOUND_PORT,
-        ToolManifest(Vec::new()),
+        ui_tools_manifest(),
         Box::new(SecretStoreTokens::new(secrets, log)),
         Box::new(ChannelWindow::new(channel)),
         Box::new(SystemClocks),
     )
-    .expect("an empty manifest is valid");
+    .expect("the embedded manifest is valid");
     // The one place the real opener is made: a link the person confirmed opens in their browser.
     Shell::new(
         endpoint,

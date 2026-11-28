@@ -1,3 +1,7 @@
 export * from './actions.ts'
 export { applyAction, canUndo, reducer } from './reducer.ts'
 export * from './state.ts'
+export { answerToolCall, corpusOf, matches, type CallContext, type ToolCall, type ToolReply } from './call.ts'
+export { type UiStore, createUiStore } from './store.ts'
+export { TOOLS } from './tools.ts'
+export { type ToolsView, replyTo, serveTools } from './serve.ts'
