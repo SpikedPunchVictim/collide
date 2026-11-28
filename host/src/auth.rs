@@ -609,12 +609,14 @@ impl SystemProcessTree {
 /// Writes the app's executable path to its file in the run folder, for the daemon to read when it checks a peer. The
 /// folder is made `0700` when it is missing and refused when it is not the user's own or not `0700`, as for the socket
 /// ([`check_socket_dir`]), so only the user can put a path there. The file is written beside itself and renamed over,
-/// so
-/// a daemon never reads half a path, and it is mode `0600`.
+/// so a daemon never reads half a path, and it is mode `0600`. The app connects from several threads at its start, so
+/// each write has a temp file of its own: with one shared name, a second rename found the temp gone and failed.
 pub fn write_app_executable(paths: &DaemonPaths, executable: &Path) -> Result<(), SocketError> {
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     check_socket_dir(&StdFs, daemon_uid(), &paths.socket_dir)?;
     let file = paths.app_executable_file();
-    let temporary = file.with_extension("tmp");
+    let write = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = file.with_extension(format!("{}.{write}.tmp", std::process::id()));
     let io_error = |what: &str, path: &Path| {
         let context = format!("could not {what} {}", path.display());
         move |source| SocketError::Io { context, source }
@@ -626,10 +628,15 @@ pub fn write_app_executable(paths: &DaemonPaths, executable: &Path) -> Result<()
         .mode(APP_FILE_MODE)
         .open(&temporary)
         .map_err(io_error("write", &temporary))?;
-    open.set_permissions(fs::Permissions::from_mode(APP_FILE_MODE))
+    let written = open
+        .set_permissions(fs::Permissions::from_mode(APP_FILE_MODE))
         .and_then(|()| open.write_all(executable.as_os_str().as_bytes()))
-        .map_err(io_error("write", &temporary))?;
-    fs::rename(&temporary, &file).map_err(io_error("replace", &file))
+        .map_err(io_error("write", &temporary))
+        .and_then(|()| fs::rename(&temporary, &file).map_err(io_error("replace", &file)));
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// Reads the app's executable path from its file. The file is trusted only when it is a plain file (not a link) of

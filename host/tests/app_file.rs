@@ -69,6 +69,53 @@ fn writing_again_replaces_the_path_and_leaves_no_other_file() {
     assert_eq!(names, vec![std::ffi::OsString::from("app-executable")]);
 }
 
+/// The app connects from several threads at its start (the endpoint, the event pump, the shell), and each connection
+/// writes the file. On a fresh root every one of them wrote the same temp file, and all but the first rename failed
+/// with "No such file", which stopped the UI-tools endpoint.
+#[test]
+fn writes_from_many_threads_at_once_all_succeed_and_leave_one_whole_path() {
+    let root = TempRoot::new();
+    let paths = DaemonPaths::under(root.path());
+    let start = std::sync::Barrier::new(8);
+    let results: Vec<_> = std::thread::scope(|scope| {
+        let writers: Vec<_> = (0..8)
+            .map(|n| {
+                let (paths, start) = (&paths, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    (0..50)
+                        .map(|_| write_app_executable(paths, Path::new(&format!("/app/{n}"))))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        writers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect()
+    });
+    let failed: Vec<String> = results
+        .iter()
+        .filter_map(|result| result.as_ref().err().map(ToString::to_string))
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "{} writes failed, first: {:?}",
+        failed.len(),
+        failed.first()
+    );
+    let path = read_app_executable(&paths, daemon_uid()).unwrap();
+    assert!(
+        (0..8).any(|n| path == Path::new(&format!("/app/{n}"))),
+        "{path:?}"
+    );
+    let names: Vec<_> = fs::read_dir(&paths.socket_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from("app-executable")]);
+}
+
 #[test]
 fn a_folder_of_the_wrong_mode_is_not_made_safe_by_the_write_and_the_write_says_so() {
     let root = TempRoot::new();
