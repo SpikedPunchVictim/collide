@@ -2,6 +2,10 @@
 //! written and synced, a rename over the target, and a sync of the folder. A write that fails removes the temp file
 //! and leaves what was at the target whole.
 //!
+//! Each write has a temp file of its own, named for the process and the write, and made new (`O_EXCL`): two writes of
+//! one target at once, from two threads or two processes, never share a temp file, so neither renames the other's half
+//! written bytes or fails because the other already renamed it. The last rename wins, whole.
+//!
 //! The shim's records ([`crate::shim`]), `trust.yaml` ([`crate::trust`]) and the user's settings file
 //! ([`crate::config_set`]) use it. Each keeps its own error type: [`AtomicError`] says which step failed and on which
 //! path, and the caller words it.
@@ -11,6 +15,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The step of the write that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,16 +65,19 @@ impl fmt::Display for AtomicError {
 
 impl std::error::Error for AtomicError {}
 
-/// The temp file's name for `name`: beside it, so the rename stays on one file system.
+/// The temp file's name for `name`: beside it, so the rename stays on one file system, and this process's and this
+/// write's own.
 fn temp_name(name: &str) -> String {
-    format!("{name}.tmp")
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let write = WRITES.fetch_add(1, Ordering::Relaxed);
+    format!("{name}.{}.{write}.tmp", std::process::id())
 }
 
 /// Writes `bytes` to `dir/name` with `mode`. `dir` must exist. `wrap` is the seam a test uses to make the write fail:
 /// the bytes go through what it makes of the open file, and callers that have no use for it pass `|file| file`.
 ///
-/// A temp file that an earlier write left is replaced, and its mode is set on the open file, so a file that was made
-/// open stays no wider than `mode`.
+/// The temp file is made new, so a file already at its name (a link, or one a crash left) fails the write rather than
+/// being written through, and its mode is set on the open file, so it is exactly `mode` whatever the umask.
 pub fn write_atomically<W: Write>(
     dir: &Path,
     name: &str,
@@ -86,8 +94,7 @@ pub fn write_atomically<W: Write>(
     };
     let file = OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(mode)
         .open(&temp)
         .and_then(|file| {

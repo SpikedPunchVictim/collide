@@ -3091,6 +3091,7 @@ fn config_reset(
     let offset = shared
         .utc_offset_secs
         .unwrap_or_else(|| local_utc_offset(wall));
+    let _held = shared.config.hold_writes();
     let done = set_aside::reset(
         &user_config_dir(home),
         params.board.as_deref(),

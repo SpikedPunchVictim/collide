@@ -842,3 +842,66 @@ fn the_ui_tools_port_is_the_users_alone_a_repo_write_is_refused() {
     assert!(message.contains("ui_tools.port"), "{message}");
     assert_eq!(rig.user_file("config.yaml"), "");
 }
+
+/// Two clients set two keys of the user's file at the same moment, round after round, each on a connection (so a
+/// daemon thread) of its own. After every round the file holds both values: no write is lost to the other's
+/// read-modify-write, and neither fails on the other's temp file.
+#[test]
+fn two_writes_at_once_both_land_and_neither_fails() {
+    const ROUNDS: u64 = 20;
+    let rig = rig();
+    let start = std::sync::Barrier::new(3);
+    let done = std::sync::Barrier::new(3);
+    let mut lost = Vec::new();
+    let failures: Vec<String> = std::thread::scope(|scope| {
+        let writers: Vec<_> = [("disk.floor_gib", 1), ("ask.timeout_s", 60)]
+            .into_iter()
+            .map(|(key, base)| {
+                let mut client = rig.fixture.client();
+                let (start, done) = (&start, &done);
+                scope.spawn(move || {
+                    let mut failed = Vec::new();
+                    for round in 0..ROUNDS {
+                        start.wait();
+                        let set = params(
+                            None,
+                            key,
+                            json!(base + round),
+                            ConfigWriteLayer::User,
+                            false,
+                        );
+                        let answer = client.call::<_, ConfigSetResult>(
+                            "config.set",
+                            &set,
+                            Some(Duration::from_secs(60)),
+                        );
+                        if let Err(error) = answer {
+                            failed.push(format!("round {round}, {key}: {error}"));
+                        }
+                        done.wait();
+                    }
+                    failed
+                })
+            })
+            .collect();
+        for round in 0..ROUNDS {
+            start.wait();
+            done.wait();
+            let text = rig.user_file("config.yaml");
+            let want = format!(
+                "ask:\n  timeout_s: {}\ndisk:\n  floor_gib: {}\n",
+                60 + round,
+                1 + round
+            );
+            if text != want {
+                lost.push(format!("round {round}: {text:?}"));
+            }
+        }
+        writers
+            .into_iter()
+            .flat_map(|writer| writer.join().unwrap())
+            .collect()
+    });
+    assert!(failures.is_empty(), "writes failed: {failures:#?}");
+    assert!(lost.is_empty(), "a write was lost: {lost:#?}");
+}

@@ -56,7 +56,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Makes the loader's context for one `config.get`; the argument is the `PATH` tools are looked for on.
 pub type LoadContextFactory = Arc<dyn Fn(&OsStr) -> Result<LoadContext, String> + Send + Sync>;
@@ -135,6 +135,10 @@ pub struct ConfigService {
     git_env: Vec<(String, String)>,
     secret_store: Arc<dyn SecretStore>,
     workspaces: WorkspaceRoots,
+    /// Held by every write of the user's settings (`config.set`, `config.reset` and the pack writes) for the whole of
+    /// its read, change and write, so two at once on two connections never lose one's change to the other's. The
+    /// clones share it.
+    writes: Arc<Mutex<()>>,
 }
 
 /// The folders no `dev:` pack may be under: the worktree root and every workspace path the store holds. Asked at each
@@ -237,7 +241,15 @@ impl ConfigService {
             git_env,
             secret_store,
             workspaces: Arc::new(Vec::new),
+            writes: Arc::new(Mutex::new(())),
         }
+    }
+
+    /// Holds the user's settings for one write, until the guard drops ([`ConfigService::writes`]).
+    pub fn hold_writes(&self) -> MutexGuard<'_, ()> {
+        self.writes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// The free-space floor for `board` (the user's layers alone with none): `disk.floor_gib` through the layers, so
@@ -651,6 +663,7 @@ impl ConfigService {
         params: &ConfigPackAddParams,
         path: &OsStr,
     ) -> Result<ConfigPackResult, PackError> {
+        let _held = self.hold_writes();
         let home = self.home().map_err(PackError::Failed)?;
         let context = (self.load_context)(path)
             .map_err(|message| PackError::Failed(format!("the loader cannot start: {message}")))?;
@@ -664,6 +677,7 @@ impl ConfigService {
         board: BoardRef,
         path: &OsStr,
     ) -> Result<ConfigPackResult, PackError> {
+        let _held = self.hold_writes();
         self.with_pack_site(board, path, |site, context| {
             pack_link(params, site, &context)
         })
@@ -676,6 +690,7 @@ impl ConfigService {
         board: BoardRef,
         path: &OsStr,
     ) -> Result<ConfigPackResult, PackError> {
+        let _held = self.hold_writes();
         self.with_pack_site(board, path, |site, context| {
             pack_enable(params, site, &context)
         })
@@ -688,6 +703,7 @@ impl ConfigService {
         board: Option<BoardRef>,
         path: &OsStr,
     ) -> Result<ConfigSetResult, SetError> {
+        let _held = self.hold_writes();
         if !params.secret && params.layer == ConfigWriteLayer::Repo {
             return Err(SetError::Refused(format!(
                 "`{}` cannot be written to the repo's settings from here: edit and commit `.collide/config.yaml`",

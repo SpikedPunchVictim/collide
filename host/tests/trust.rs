@@ -712,7 +712,8 @@ fn a_temp_file_left_by_a_crash_with_open_permissions_does_not_leak_into_the_file
     store.save(&sample()).unwrap();
     assert_eq!(mode(&store.file()), 0o600);
     assert_eq!(store.load().unwrap(), sample());
-    assert!(!leftover.exists());
+    // Each write makes a temp file of its own, so the crash's is never written through, and it is left as it was.
+    assert_eq!(fs::read_to_string(&leftover).unwrap(), "half a file");
 }
 
 fn bad_store(text: &str) -> (TempRoot, TrustStore) {

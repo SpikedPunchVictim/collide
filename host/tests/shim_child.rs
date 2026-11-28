@@ -818,7 +818,12 @@ fn a_shim_that_cannot_write_exit_json_keeps_the_record_and_leaves_no_file() {
 
     assert!(outcome.write_error.is_some(), "the write was refused");
     assert!(!dir.path().join(files::EXIT_RECORD).exists());
-    assert!(!dir.path().join("exit.json.tmp").exists());
+    let temps: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("exit.json.") && name.ends_with(".tmp"))
+        .collect();
+    assert!(temps.is_empty(), "{temps:?}");
     assert_eq!(
         outcome.keeper.pending_message(),
         Some(ShimMessage::Exited {
