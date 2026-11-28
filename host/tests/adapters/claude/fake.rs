@@ -436,8 +436,11 @@ impl ClaudeBinary {
             version = spec.version,
             phase = play(spec.recording, hooks, words),
         );
-        fs::write(&path, script).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        // A new file renamed over the old one: on macOS an executable rewritten in place is killed when it runs again.
+        let fresh = dir.join(".claude.new");
+        fs::write(&fresh, script).unwrap();
+        fs::set_permissions(&fresh, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::rename(&fresh, &path).unwrap();
         ClaudeBinary { path, log }
     }
 
