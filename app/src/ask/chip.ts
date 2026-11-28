@@ -4,7 +4,7 @@
 import type { ViewEntry } from '../field/types.ts'
 import { type Save, cannotSave, celOf } from '../filters/model.ts'
 import type { ViewInput } from '../owner/generated.ts'
-import type { Chip, UiState } from '../ui/state.ts'
+import type { ActionSource, Chip, UiState } from '../ui/state.ts'
 import type { AskRun } from './model.ts'
 
 /** The tools whose chip the Field shows: a view, a lens (its board is ts-0204-ea's) and marked tasks. */
@@ -12,12 +12,15 @@ const FIELD_TOOLS = ['set_view', 'show_groups', 'highlight'] as const
 
 /** The chip the Field shows: the latest change to its view that is not undone. A taken-back change shows no chip. */
 export function shownChip(state: UiState): Chip | null {
-  const found = state.chips.filter((chip) => !chip.undone && (FIELD_TOOLS as readonly string[]).includes(chip.tool))
+  const found = state.chips.filter(
+    (chip) => !chip.undone && chip.dismissed !== true && (FIELD_TOOLS as readonly string[]).includes(chip.tool),
+  )
   return found.at(-1) ?? null
 }
 
 /** The word on the chip's badge. */
 export function chipWord(chip: Chip): string {
+  if (chip.snapshot !== undefined) return 'Snapshot'
   return { set_view: 'View', show_groups: 'Lens', highlight: 'Marked', query: '', open: '' }[chip.tool]
 }
 
@@ -34,7 +37,7 @@ export function readsWords(run: AskRun | null): string {
 export type Flag = 'no-read' | 'not-visible'
 
 export function flagOf(chip: Chip, run: AskRun | null): Flag | null {
-  if (chip.tool !== 'show_groups') return null
+  if (chip.tool !== 'show_groups' || chip.snapshot !== undefined) return null
   if (run === null) return 'not-visible'
   return run.endedAt !== null && run.reads === 0 ? 'no-read' : null
 }
@@ -51,10 +54,12 @@ export function timeWords(at: string): string {
   return time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-/** Who made the change: the agent and model, or an external client. */
-export function byWords(chip: Chip): string {
-  return chip.source.kind === 'external' ? 'external client' : `${chip.source.agent} (${chip.source.model})`
+/** Who made a change or a lens: the agent and model, or an external client. */
+export function sourceWords(source: ActionSource): string {
+  return source.kind === 'external' ? 'external client' : `${source.agent} (${source.model})`
 }
+
+export const byWords = (chip: Chip): string => sourceWords(chip.source)
 
 /**
  * The view that Save as View writes for a `set_view` chip: the view's `where` with the chip's filter and-ed in, as the

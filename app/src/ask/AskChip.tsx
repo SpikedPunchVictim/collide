@@ -1,7 +1,8 @@
 // The chip on the Field (ts-0203-xn; 0.11, Chips; notes 49, 50 and 53 of the board mock): what an ask or a client
 // changed, above what it changed. Collide's statement comes first and is Collide's own words. Below it, marked as the
 // agent's, are its title and closing words, as text. Then who made it and when, the flag about reads, Undo, and Save
-// as a view for a change of the view.
+// as a view for a change of the view. A lens saves as a snapshot, never as a view (ts-0204-ea), and each chip ends with
+// the control the mock draws: Keep for a view, Close the lens, Clear the marks.
 import { type ReactNode, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,7 @@ import { celOf, saveBoxOf } from '../filters/model.ts'
 import type { Chip } from '../ui/state.ts'
 import { FLAG_WORDS, byWords, chipWord, flagOf, readsWords, savedViewOf, timeWords } from './chip.ts'
 import type { AskRun } from './model.ts'
+import { SnapshotForm } from './SnapshotForm.tsx'
 
 export interface AskChipProps {
   readonly chip: Chip
@@ -20,7 +22,7 @@ export interface AskChipProps {
   readonly run: AskRun | null
   /** Undo is offered: this is the last change and a person's own change has not ended it. */
   readonly undo: boolean
-  /** The name of the view this chip was saved as, or null. */
+  /** The name of the view or snapshot this chip was saved as, or null. */
   readonly saved: string | null
   /** How many of the view's tasks the change shows, in words, for a change of the view. */
   readonly count: string | null
@@ -28,9 +30,17 @@ export interface AskChipProps {
   readonly base: ViewEntry | undefined
   /** The board's views, which a name typed in the save box is looked up in. */
   readonly views: readonly ViewEntry[]
+  /** The names of the person's snapshots of the board, which a name typed in Save snapshot is looked up in. */
+  readonly snapshots: readonly string[]
   readonly onUndo: () => void
   /** Writes a view of the person's own, replacing one of that name if asked. A refusal is the words it throws. */
   readonly onSave: (name: string, view: NonNullable<ReturnType<typeof viewOf>>, overwrite: boolean) => Promise<void>
+  /** Writes the lens as a snapshot of the person's own, replacing one of that name if asked. */
+  readonly onSaveSnapshot: (name: string, overwrite: boolean) => Promise<void>
+  /** Keep: the chip goes, and the view stays as the change made it. */
+  readonly onKeep: () => void
+  /** Close the lens, or Clear the marks: the lens or the marks go, and the chip with them. */
+  readonly onClose: () => void
 }
 
 const viewOf = (chip: Chip, base: ViewEntry | undefined, name: string) => {
@@ -38,7 +48,10 @@ const viewOf = (chip: Chip, base: ViewEntry | undefined, name: string) => {
   return 'view' in made ? made.view : null
 }
 
-export function AskChip({ chip, run, undo, saved, count, base, views, onUndo, onSave }: AskChipProps) {
+export function AskChip(props: AskChipProps) {
+  const { chip, run, undo, saved, count, base, views, snapshots } = props
+  const { onUndo, onSave, onSaveSnapshot, onKeep, onClose } = props
+  const { snapshot } = chip
   const flag = flagOf(chip, run)
   const seconds = run?.endedAt == null ? null : Math.round((run.endedAt - run.startedAt) / 100) / 10
   const expression = chip.view === undefined ? null : celOf(chip.view.filter, base?.view.where)
@@ -56,14 +69,34 @@ export function AskChip({ chip, run, undo, saved, count, base, views, onUndo, on
           <Button variant="outline" size="sm" onClick={onUndo}>
             Undo
           </Button>
-        ) : (
+        ) : snapshot === undefined ? (
           <span className="text-xs text-muted-foreground">Undo ended: you changed the view</span>
-        )}
+        ) : null}
         {chip.tool !== 'set_view' ? null : saved === null ? (
           <SaveAsView chip={chip} base={base} views={views} onSave={onSave} />
         ) : (
           <Badge variant="outline" className="border-c-done/40 text-c-done">{`Saved as a view: ${saved}`}</Badge>
         )}
+        {chip.tool !== 'show_groups' || chip.lens === undefined || snapshot !== undefined ? null : saved === null ? (
+          <SaveSnapshot chip={chip} lens={chip.lens} names={snapshots} onSave={onSaveSnapshot} />
+        ) : (
+          <Badge variant="outline" className="border-c-done/40 text-c-done">{`Saved as a snapshot: ${saved}`}</Badge>
+        )}
+        {chip.tool === 'set_view' ? (
+          <Button size="sm" onClick={onKeep}>
+            Keep
+          </Button>
+        ) : null}
+        {chip.tool === 'show_groups' ? (
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Close the lens
+          </Button>
+        ) : null}
+        {chip.tool === 'highlight' ? (
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Clear the marks
+          </Button>
+        ) : null}
       </div>
       {expression === null && layout.length === 0 ? null : (
         <pre className="rounded-md bg-muted px-2.5 py-1.5 font-mono text-xs whitespace-pre-wrap">
@@ -83,17 +116,37 @@ export function AskChip({ chip, run, undo, saved, count, base, views, onUndo, on
           {run === null || run.words === '' ? null : ` ${run.words}`}
         </div>
       )}
+      {chip.lens === undefined ? null : (
+        <ul aria-label="Groups of the lens" className="list-disc pl-5 text-sm">
+          {chip.lens.groups.map((group, position) => (
+            <li key={position}>
+              <b>{group.name}</b>
+              {`: ${group.reason}`}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="text-xs text-muted-foreground">
         {[
           byWords(chip),
-          run === null ? `changed at ${timeWords(chip.at)}` : `asked at ${timeWords(chip.at)}: “${run.request}”`,
+          snapshot !== undefined
+            ? `made at ${timeWords(chip.at)}`
+            : run === null
+              ? `changed at ${timeWords(chip.at)}`
+              : `asked at ${timeWords(chip.at)}: “${run.request}”`,
           seconds === null ? null : `${seconds} s`,
           run?.cost ?? null,
-          readsWords(run),
+          snapshot !== undefined ? null : readsWords(run),
         ]
           .filter((part) => part !== null)
           .join(' · ')}
       </div>
+      {snapshot === undefined ? null : (
+        <div className="text-xs text-muted-foreground">
+          {`Snapshot “${snapshot.name}”, saved at ${timeWords(snapshot.savedAt)}. ` +
+            'It does not follow the tasks: each card sits where the agent put it and shows its state now.'}
+        </div>
+      )}
       {flag === null ? null : (
         <div
           role="note"
@@ -104,6 +157,40 @@ export function AskChip({ chip, run, undo, saved, count, base, views, onUndo, on
         </div>
       )}
     </section>
+  )
+}
+
+/** Save snapshot (0.11, A view and a lens are two things): a name, and a personal file that is never a view. */
+function SaveSnapshot({
+  chip,
+  lens,
+  names,
+  onSave,
+}: {
+  readonly chip: Chip
+  readonly lens: NonNullable<Chip['lens']>
+  readonly names: readonly string[]
+  readonly onSave: AskChipProps['onSaveSnapshot']
+}): ReactNode {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm">
+          Save snapshot…
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent aria-label="Save this lens as a snapshot" className="flex flex-col gap-2 p-3">
+        <h2 className="text-sm font-semibold">Save this lens as a snapshot</h2>
+        <SnapshotForm
+          lens={lens}
+          title={chip.title ?? ''}
+          names={names}
+          onSave={onSave}
+          onDone={() => setOpen(false)}
+        />
+      </PopoverContent>
+    </Popover>
   )
 }
 

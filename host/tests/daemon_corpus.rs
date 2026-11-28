@@ -3765,3 +3765,217 @@ fn a_collections_changed_notice_records_a_task_changed_for_each_task_it_moved() 
     assert!(changes[0].diff.contains_key("collections"), "{changes:?}");
     assert_eq!(changes[0].checkout.as_deref(), root.to_str());
 }
+
+// ---- snapshots (ts-0204-ea) ---------------------------------------------------------------------------------------
+
+fn lens_json() -> Value {
+    json!({
+        "title": "Related code",
+        "rest": "hide",
+        "at": "2026-11-28T10:00:00Z",
+        "source": { "kind": "agent", "agent": "claude-haiku", "model": "haiku" },
+        "groups": [
+            { "name": "Quantities", "ids": ["files:1", "files:2"], "reason": "both parse amounts" },
+            { "name": "Dates", "ids": ["files:3"], "reason": "they format a date" },
+        ],
+    })
+}
+
+impl Rig {
+    fn snapshot_dir(&self, board: &str) -> PathBuf {
+        self.f()
+            .home()
+            .join(".config/collide/boards")
+            .join(board)
+            .join("snapshots")
+    }
+
+    fn save_snapshot(&self, board: &str, name: &str, lens: Value) -> Result<Value, RpcError> {
+        let params = json!({ "board": board, "name": name, "lens": lens });
+        rpc(self, "task.save_snapshot", &params)
+    }
+
+    fn snapshots(&self, board: &str) -> Value {
+        rpc(self, "task.snapshots", &json!({ "board": board })).unwrap()
+    }
+}
+
+#[test]
+fn save_snapshot_writes_one_file_in_the_board_folder_and_it_lists_opens_and_survives_a_restart() {
+    let mut rig = rig();
+    let board = rig.f().board();
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+
+    let saved = rig
+        .save_snapshot(&board, "Related code", lens_json())
+        .unwrap();
+
+    let expected = rig.snapshot_dir(&board).join("Related code.json");
+    assert_eq!(saved["path"], expected.display().to_string());
+    assert_eq!(fs::read_dir(rig.snapshot_dir(&board)).unwrap().count(), 1);
+    assert!(
+        !rig.personal_dir(&board).exists(),
+        "a snapshot is never a view"
+    );
+    assert!(
+        !rig.root().join(".collide").exists(),
+        "and it is not in the repo"
+    );
+    for _ in 0..2 {
+        let listed = rig.snapshots(&board);
+        let entry = &listed["snapshots"][0];
+        assert_eq!(entry["name"], "Related code");
+        assert_eq!(
+            (entry["groups"].clone(), entry["tasks"].clone()),
+            (json!(2), json!(3))
+        );
+        assert_eq!(entry["source"]["agent"], "claude-haiku");
+        assert!(
+            entry["saved_at_ms"].as_u64().unwrap() >= started,
+            "the daemon stamped the time"
+        );
+        let opened: Value = rpc(
+            &rig,
+            "task.snapshot",
+            &json!({ "board": board, "name": "Related code" }),
+        )
+        .unwrap();
+        assert_eq!(
+            opened["lens"],
+            lens_json(),
+            "the same groups, reasons, rest and stamp"
+        );
+        assert_eq!(opened["saved_at_ms"], entry["saved_at_ms"]);
+        rig.restart();
+    }
+}
+
+#[test]
+fn a_snapshot_is_deleted_and_the_second_save_of_a_name_is_refused() {
+    let rig = rig();
+    let board = rig.f().board();
+    rig.save_snapshot(&board, "mine", lens_json()).unwrap();
+
+    let again = rig.save_snapshot(&board, "mine", lens_json()).unwrap_err();
+    assert_eq!(
+        again.code,
+        collide_core::owner::code::CONFLICT,
+        "{}",
+        again.message
+    );
+    let _: Value = rpc(
+        &rig,
+        "task.delete_snapshot",
+        &json!({ "board": board, "name": "mine" }),
+    )
+    .unwrap();
+
+    assert!(
+        rig.snapshots(&board)["snapshots"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let gone = rpc::<Value>(
+        &rig,
+        "task.snapshot",
+        &json!({ "board": board, "name": "mine" }),
+    )
+    .unwrap_err();
+    assert_eq!(
+        gone.code,
+        collide_core::owner::code::NOT_FOUND,
+        "{}",
+        gone.message
+    );
+}
+
+#[test]
+fn a_bad_snapshot_name_or_text_over_the_caps_is_refused_in_plain_text_and_nothing_is_written() {
+    use collide_core::owner::code::{INVALID_PARAMS, NOT_FOUND};
+    let rig = rig();
+    let board = rig.f().board();
+    for name in [
+        "a/b",
+        "../up",
+        "a\\b",
+        "..",
+        ".",
+        ".hidden",
+        "tab\there",
+        "",
+    ] {
+        let error = rig.save_snapshot(&board, name, lens_json()).unwrap_err();
+        assert_eq!(error.code, INVALID_PARAMS, "{name:?}: {}", error.message);
+        assert!(
+            !error.message.is_empty() && !error.message.contains("os error"),
+            "{name:?}"
+        );
+        let opened = rpc::<Value>(
+            &rig,
+            "task.snapshot",
+            &json!({ "board": board, "name": name }),
+        );
+        assert_eq!(opened.unwrap_err().code, INVALID_PARAMS, "{name:?}");
+        let deleted = rpc::<Value>(
+            &rig,
+            "task.delete_snapshot",
+            &json!({ "board": board, "name": name }),
+        );
+        assert_eq!(deleted.unwrap_err().code, INVALID_PARAMS, "{name:?}");
+    }
+    let mut over_reason = lens_json();
+    over_reason["groups"][0]["reason"] = json!("r".repeat(601));
+    let mut over_title = lens_json();
+    over_title["title"] = json!("t".repeat(81));
+    let mut two_groups = lens_json();
+    two_groups["groups"][1]["ids"] = json!(["files:1"]);
+    for lens in [over_reason, over_title, two_groups] {
+        let error = rig.save_snapshot(&board, "ok", lens).unwrap_err();
+        assert_eq!(error.code, INVALID_PARAMS, "{}", error.message);
+    }
+    let unknown = rig
+        .save_snapshot("board-404", "ok", lens_json())
+        .unwrap_err();
+    assert_eq!(unknown.code, NOT_FOUND, "{}", unknown.message);
+    assert!(!rig.snapshot_dir(&board).exists(), "nothing was written");
+    assert!(!rig.f().home().join("up.json").exists());
+}
+
+#[test]
+fn a_run_agent_may_not_save_or_delete_a_snapshot_but_reads_the_list() {
+    use collide_core::owner::code::NOT_PERMITTED;
+    let rig = rig();
+    let board = rig.f().board();
+    rig.save_snapshot(&board, "kept", lens_json()).unwrap();
+
+    let replies = as_a_run_agent(
+        &rig,
+        "run-1",
+        &[
+            (
+                "task.save_snapshot",
+                json!({ "board": board, "name": "theirs", "lens": lens_json() }),
+            ),
+            (
+                "task.delete_snapshot",
+                json!({ "board": board, "name": "kept" }),
+            ),
+            ("task.snapshots", json!({ "board": board })),
+        ],
+    );
+
+    assert_eq!(
+        replies,
+        [json!(NOT_PERMITTED), json!(NOT_PERMITTED), json!("ok")],
+        "{replies:?}"
+    );
+    let names: Vec<String> = fs::read_dir(rig.snapshot_dir(&board))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, ["kept.json"]);
+}

@@ -23,12 +23,15 @@ import { useKeptStore } from '../defaults/mode.ts'
 import { type FoldStore, isShut, readFolds, toggleFold } from './folds.ts'
 import { type LayoutKind, layoutOf, writeLayout } from './layout.ts'
 import { LayoutSwitch, WalkView } from './Layouts.tsx'
+import { LensBoard } from './LensBoard.tsx'
+import { lensBoardOf } from './lens.ts'
 import { type CardSort, type Column, type Lane, cardIdOf, lanesOf, reportLines } from './model.ts'
 import { type Direction, neighbour } from './navigation.ts'
 import type { FieldData, ViewEntry } from './types.ts'
 import type { FieldState } from './useField.ts'
 import { ALL_TASKS } from './ViewPicker.tsx'
 import { goalTitle, goalsOf, stepsOf } from './walk.ts'
+import type { Lens } from '../ui/index.ts'
 
 export interface FieldPageProps {
   /** The way to the daemon, which the drawer reads its task by. */
@@ -47,6 +50,8 @@ export interface FieldPageProps {
 }
 
 const NO_LIT: ReadonlyMap<string, number> = new Map()
+const NO_IDS: ReadonlySet<string> = new Set()
+const noSelect = () => {}
 
 const ARROWS: Record<string, Direction> = {
   'card-down': 'down',
@@ -103,6 +108,9 @@ export function FieldPage({ owner, boardId, board = null, field, store, notices,
       onFilters={field.setFilters}
       onSave={field.saveView}
       data={field.data}
+      lens={field.lens ?? null}
+      selectedIds={field.selectedIds ?? NO_IDS}
+      onSelectGroup={field.selectIds ?? noSelect}
       groupBy={groupByOf(field)}
       sort={sortOfField(field)}
       flashed={field.flashed}
@@ -147,6 +155,10 @@ interface BoardProps {
   readonly onFilters: FieldState['setFilters']
   readonly onSave: FieldState['saveView']
   readonly data: FieldData
+  /** The lens an agent made, which is drawn in place of the columns, or null. */
+  readonly lens: Lens | null
+  readonly selectedIds: ReadonlySet<string>
+  readonly onSelectGroup: (ids: readonly string[], on: boolean) => void
   readonly groupBy: string | null
   readonly sort: CardSort | null
   readonly flashed: ReadonlySet<string>
@@ -158,6 +170,7 @@ interface BoardProps {
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
+  const { lens, selectedIds, onSelectGroup } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
   // The folds are read each time, so a change to them is seen with no state of their own to keep in step.
@@ -198,6 +211,7 @@ function Board(props: BoardProps) {
     if (id !== null) setEpicOpen(false)
   }
   const { lanes } = lanesOf(data, groupBy, sort)
+  const lensBoard = useMemo(() => (lens === null ? null : lensBoardOf(lens, data)), [lens, data])
   const lines = reportLines(data.report)
   const count = data.tasks.length
   // The drawer's task is on the board, or else one a link in the drawer named that the view leaves out.
@@ -282,7 +296,7 @@ function Board(props: BoardProps) {
         onSave={onSave}
         store={kept}
       />
-      {cards.length === 0 ? null : (
+      {cards.length === 0 || lens !== null ? null : (
         <EpicStrip
           key={view ?? ''}
           boardId={boardId}
@@ -300,9 +314,9 @@ function Board(props: BoardProps) {
         <h1 className="text-xl font-semibold">{view === null ? ALL_TASKS : headingOf(view, filters)}</h1>
         <span className="text-muted-foreground">{`${count} task${count === 1 ? '' : 's'}`}</span>
         {updatedAt === null ? null : <LiveStamp updatedAt={updatedAt} />}
-        <LayoutSwitch layout={layout} onChoose={choose} />
+        {lens === null ? <LayoutSwitch layout={layout} onChoose={choose} /> : null}
       </div>
-      {pickedEpic === null ? null : (
+      {pickedEpic === null || lens !== null ? null : (
         <LitLine
           title={pickedEpic.title}
           words={litWords}
@@ -315,7 +329,17 @@ function Board(props: BoardProps) {
         />
       )}
       <div className="flex items-start gap-3">
-        {layout === 'board' ? (
+        {lens !== null && lensBoard !== null ? (
+          <LensBoard
+            lens={lens}
+            board={lensBoard}
+            selectedIds={selectedIds}
+            selected={selected}
+            flashed={flashed}
+            onSelect={select}
+            onSelectGroup={onSelectGroup}
+          />
+        ) : layout === 'board' ? (
           <Columns
             lanes={lanes}
             folds={folds}

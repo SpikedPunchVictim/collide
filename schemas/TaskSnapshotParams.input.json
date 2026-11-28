@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`task.snapshot` params: one snapshot, by name.",
+  "properties": {
+    "board": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "board",
+    "name"
+  ],
+  "title": "TaskSnapshotParams",
+  "type": "object"
+}

@@ -24,6 +24,7 @@ import { ShareBanner, ShareWindow, shareNotice } from './firstrun/Share.tsx'
 import { TrustBanner, TrustWindow } from './firstrun/TrustWindow.tsx'
 import { useTrust } from './firstrun/useTrust.ts'
 import { fieldScopeOf, useField } from './field/useField.ts'
+import { useSnapshots } from './field/useSnapshots.ts'
 import { ViewPicker } from './field/ViewPicker.tsx'
 import { boardName, defaultLine, isMissing, missingReason } from './frame/boards.ts'
 import { Frame } from './frame/Frame.tsx'
@@ -151,6 +152,8 @@ function Window({
   const ui = useMemo(() => createUiStore(), [])
   const field = useField(owner, missing ? null : state.boardId, ui)
   const ask = useAsk(owner, missing ? null : state.boardId)
+  const boardId = missing ? null : state.boardId
+  const snapshots = useSnapshots(owner, boardId, ui, fieldScopeOf(boardId, field.view))
   useUiTools(owner, ui, {
     ask: ask.controller.lookup,
     answered: ask.controller.answered,
@@ -319,7 +322,15 @@ function Window({
               onChoose={field.select}
               shared={field.shared}
               onShare={field.shareView}
-              onOpen={field.reloadViews}
+              onOpen={() => {
+                field.reloadViews()
+                snapshots.reload()
+              }}
+              snapshots={snapshots.entries}
+              snapshotProblems={snapshots.problems}
+              snapshotWhy={snapshots.why}
+              onOpenSnapshot={(name) => void snapshots.open(name).catch(() => snapshots.reload())}
+              onDeleteSnapshot={snapshots.remove}
             />
           )
         }
@@ -374,7 +385,13 @@ function Window({
               field={field}
               notices={
                 <>
-                  <AskChipSlot ui={ui} ask={ask.state} controller={ask.controller} field={field} />
+                  <AskChipSlot
+                    ui={ui}
+                    ask={ask.state}
+                    controller={ask.controller}
+                    field={field}
+                    snapshots={snapshots}
+                  />
                   <ShareBanner
                     notice={shareNotice({
                       sharedRead: field.sharedRead,

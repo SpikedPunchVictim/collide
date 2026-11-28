@@ -145,10 +145,12 @@ export class World {
   readonly root: string
   readonly repo: string
   readonly claudeLog: string
-  readonly url: string
-  readonly token: string
-  private readonly detachedDir: string
-  private readonly bridgePid: number
+  /** The bridge's address and token: they change when [`World.restart`] starts another bridge over the same root. */
+  url: string
+  token: string
+  private detachedDir: string
+  private bridgePid: number
+  private launches = 1
   private stopped = false
 
   private constructor(root: string, bridged: Bridged, detachedDir: string, bridgePid: number) {
@@ -208,34 +210,25 @@ export class World {
     git(repo, 'add', '.')
     git(repo, 'commit', '-q', '-m', 'start')
 
-    const detachedDir = join(root, 'bridge')
-    mkdirSync(detachedDir)
-    const args = [
-      '--root', root,
-      '--shell', shell,
-      '--static', process.env.COLLIDE_BRIDGE_PAGE ?? '',
-      '--parent', String(process.pid),
-    ]
-    const launched = spawnSync('/bin/sh', ['-c', LAUNCHER, 'sh', detachedDir, BRIDGE_EXE, ...args], {
-      env: { PATH: '/usr/bin:/bin' },
-      stdio: 'ignore',
-    })
-    if (launched.status !== 0) throw new Error(`the launcher exited with ${launched.status}`)
-    const pid = await waitFor('the bridge to start', 15_000, () => {
-      const text = readText(join(detachedDir, 'pid'))
-      return text === '' ? undefined : Number(text)
-    })
-    const bridged = await waitFor('the bridge to listen', 60_000, () => {
-      const line = readText(join(detachedDir, 'out')).split('\n').find((l) => l.startsWith('listening '))
-      if (line === undefined) {
-        const ended = readText(join(detachedDir, 'code'))
-        if (ended !== '') throw new Error(`the bridge ended with ${ended}: ${readText(join(detachedDir, 'err'))}`)
-        return undefined
-      }
-      const [, port, token] = line.split(' ')
-      return { port: Number(port), token: token! }
-    })
-    return new World(root, bridged, detachedDir, pid)
+    const started = await launchBridge(root, shell, join(root, 'bridge'))
+    return new World(root, started.bridged, started.detachedDir, started.pid)
+  }
+
+  /**
+   * Ends the bridge and its daemon, then starts a bridge over the same root, which starts a daemon over the same files.
+   * What the daemon keeps on disk is what the new one has. `url` and `token` are the new bridge's, so a page opened
+   * before is gone and the test opens it again.
+   */
+  async restart(): Promise<void> {
+    await this.shutdown()
+    await waitFor('the first bridge and its daemon to be gone', 30_000, () => processesNaming(this.root).length === 0)
+    this.launches += 1
+    const shell = join(this.root, 'fake-shell')
+    const started = await launchBridge(this.root, shell, join(this.root, `bridge-${this.launches}`))
+    this.url = `http://127.0.0.1:${started.bridged.port}`
+    this.token = started.bridged.token
+    this.detachedDir = started.detachedDir
+    this.bridgePid = started.pid
   }
 
   /** One call of the owner's protocol through the bridge, as the page makes it. */
@@ -384,6 +377,41 @@ export class World {
       await waitFor('the bridge to end', 30_000, () => !alive(this.bridgePid))
     })
   }
+}
+
+/** Starts a bridge over `root` as the launcher does, with its files in `detachedDir`, and waits for it to listen. */
+async function launchBridge(
+  root: string,
+  shell: string,
+  detachedDir: string,
+): Promise<{ bridged: Bridged; detachedDir: string; pid: number }> {
+  mkdirSync(detachedDir)
+  const args = [
+    '--root', root,
+    '--shell', shell,
+    '--static', process.env.COLLIDE_BRIDGE_PAGE ?? '',
+    '--parent', String(process.pid),
+  ]
+  const launched = spawnSync('/bin/sh', ['-c', LAUNCHER, 'sh', detachedDir, BRIDGE_EXE, ...args], {
+    env: { PATH: '/usr/bin:/bin' },
+    stdio: 'ignore',
+  })
+  if (launched.status !== 0) throw new Error(`the launcher exited with ${launched.status}`)
+  const pid = await waitFor('the bridge to start', 15_000, () => {
+    const text = readText(join(detachedDir, 'pid'))
+    return text === '' ? undefined : Number(text)
+  })
+  const bridged = await waitFor('the bridge to listen', 60_000, () => {
+    const line = readText(join(detachedDir, 'out')).split('\n').find((l) => l.startsWith('listening '))
+    if (line === undefined) {
+      const ended = readText(join(detachedDir, 'code'))
+      if (ended !== '') throw new Error(`the bridge ended with ${ended}: ${readText(join(detachedDir, 'err'))}`)
+      return undefined
+    }
+    const [, port, token] = line.split(' ')
+    return { port: Number(port), token: token! }
+  })
+  return { bridged, detachedDir, pid }
 }
 
 /** The regular files below `dir`, but not below any of `skip`. */

@@ -13,6 +13,7 @@ import type { FieldData, ViewEntry } from './types.ts'
 import { inlineView } from './walk.ts'
 import { NOT_MARKED } from './marked.ts'
 import { type UiStore, createUiStore } from '../ui/store.ts'
+import type { Lens } from '../ui/state.ts'
 
 export interface FieldState {
   /** The views of the board, built-in first. Empty until they are read. */
@@ -38,6 +39,12 @@ export interface FieldState {
   readonly sort?: CardSort | null
   /** The keys of the tasks an agent marked (`highlight`), or left out when none. They get a ring; none is hidden. */
   readonly marked?: ReadonlySet<string>
+  /** The lens an agent's `show_groups` made, or a snapshot drew again, for this view; null or left out when none. */
+  readonly lens?: Lens | null
+  /** The keys of the tasks that are selected. Selecting launches nothing. */
+  readonly selectedIds?: ReadonlySet<string>
+  /** Selects these keys, or takes them out of the selection (Select group on a lens's column). */
+  readonly selectIds?: (ids: readonly string[], on: boolean) => void
   /** The board's line has a Collide folder, so a personal view can be shared into it. */
   readonly shared: boolean
   /** The views have been read, so `shared` is the daemon's answer and not its default (`ts-0194-qp`). */
@@ -211,6 +218,12 @@ export function useField(owner: OwnerClient, boardId: string | null, store?: UiS
   const shown = read !== null && read.boardId === boardId && read.view === view ? read : null
   const marks = here ? uiState.screen.highlight.field : null
   const markedOf = useMemo(() => (marks === null ? NOT_MARKED : new Set(marks.ids)), [marks])
+  const selectedIds = useMemo(() => new Set(uiState.selectedTasks), [uiState.selectedTasks])
+  const selectIds = useCallback(
+    (ids: readonly string[], on: boolean) =>
+      ui.dispatch({ type: on ? 'user/ids_selected' : 'user/ids_deselected', ids }),
+    [ui],
+  )
   return {
     views: views !== null && views.boardId === boardId ? views.views : [],
     view,
@@ -222,6 +235,9 @@ export function useField(owner: OwnerClient, boardId: string | null, store?: UiS
     groupBy: here ? uiState.screen.field.groupBy : null,
     sort: here ? uiState.screen.field.sort : null,
     marked: markedOf,
+    lens: here ? uiState.screen.lens.field : null,
+    selectedIds,
+    selectIds,
     shared: views !== null && views.boardId === boardId && views.shared,
     sharedRead: views !== null && views.boardId === boardId,
     reload,

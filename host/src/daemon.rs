@@ -153,6 +153,9 @@ use crate::secret_store::{MemorySecretStore, SecretStore};
 use crate::set_aside;
 use crate::settings_files::user_config_dir;
 use crate::shim::{ChildIdentity, DaemonStart, files as shim_files};
+use crate::snapshots::{
+    SnapshotError, delete_snapshot, list_snapshots, read_snapshot, save_snapshot,
+};
 use crate::sources::{
     PLANNING_SOURCE, Source, SourceError, Sources, SourcesConfig, changed_event, plan,
 };
@@ -188,9 +191,11 @@ use collide_core::owner::{
     RpcError, RunDiffParams, RunGetParams, RunGetResult, RunListParams, RunListResult,
     RunRecordParams, RunRecordResult, RunScope, RunStartFileParams, RunStartParams, RunStartResult,
     RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor, TaskApplyParams,
-    TaskApplyResult, TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDiffParams,
-    TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams,
-    TaskReidParams, TaskReidResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
+    TaskApplyResult, TaskChangesParams, TaskChangesResult, TaskCreateParams,
+    TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult,
+    TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
+    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
     TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
     code, encode_line, parse_request, route,
 };
@@ -2470,6 +2475,10 @@ fn call(
         Method::TaskPreview => task_preview(shared, session, params),
         Method::TaskViews => task_views(shared, session, params),
         Method::TaskSaveView => task_save_view(shared, session, params),
+        Method::TaskSaveSnapshot => task_save_snapshot(shared, session, params),
+        Method::TaskSnapshots => task_snapshots(shared, params),
+        Method::TaskSnapshot => task_snapshot(shared, params),
+        Method::TaskDeleteSnapshot => task_delete_snapshot(shared, session, params),
         other => Err(RpcError::new(
             code::METHOD_NOT_FOUND,
             format!(
@@ -4260,6 +4269,106 @@ fn task_save_view(
         path: path.display().to_string(),
     };
     Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// The error a snapshot call answers with: a refusal of what was sent, a snapshot that is not there, a file in the
+/// way, or a read or write that failed. The words are the host's own, so a client can show them.
+fn snapshot_failed(error: SnapshotError) -> RpcError {
+    match error {
+        SnapshotError::Invalid(message) => RpcError::new(code::INVALID_PARAMS, message),
+        SnapshotError::NotFound(message) => RpcError::new(code::NOT_FOUND, message),
+        SnapshotError::Exists(message) | SnapshotError::Blocked(message) => {
+            RpcError::new(code::CONFLICT, message)
+        }
+        SnapshotError::Failed(message) => RpcError::new(code::INTERNAL_ERROR, message),
+    }
+}
+
+/// The person's home, where their snapshots are kept, or why there is none.
+fn snapshot_home(shared: &Shared) -> Result<PathBuf, RpcError> {
+    shared
+        .config
+        .lines()
+        .home()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| RpcError::new(code::INTERNAL_ERROR, "the daemon knows no home directory"))
+}
+
+/// `task.save_snapshot` (ts-0204-ea): Save snapshot on a lens's chip. The lens is kept as the person's own file in
+/// the board's folder of their settings, beside their views and never in a repo. The name and the lens are checked
+/// first ([`check_snapshot_name`], [`check_lens`]), and the daemon stamps the time. A snapshot of the same name is
+/// refused unless `overwrite`. A run's agent may not save one.
+fn task_save_snapshot(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    refuse_run_agent(session, "save a snapshot")?;
+    let params: TaskSaveSnapshotParams = read_params("task.save_snapshot", params)?;
+    board_root(shared, &params.board)?;
+    let home = snapshot_home(shared)?;
+    let saved_at_ms = shared.clocks.read(Clock::Wall).nanos / 1_000_000;
+    let path = save_snapshot(
+        &home,
+        &params.board,
+        &params.name,
+        &params.lens,
+        saved_at_ms,
+        params.overwrite,
+    )
+    .map_err(snapshot_failed)?;
+    let result = TaskSaveSnapshotResult {
+        path: path.display().to_string(),
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `task.snapshots`: the person's snapshots of a board, newest first.
+fn task_snapshots(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: TaskSnapshotsParams = read_params("task.snapshots", params)?;
+    board_root(shared, &params.board)?;
+    let (snapshots, problems) =
+        list_snapshots(&snapshot_home(shared)?, &params.board).map_err(snapshot_failed)?;
+    let result = TaskSnapshotsResult {
+        snapshots,
+        problems,
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `task.snapshot`: one snapshot, as it was saved.
+fn task_snapshot(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: TaskSnapshotParams = read_params("task.snapshot", params)?;
+    board_root(shared, &params.board)?;
+    let (name, saved_at_ms, lens) =
+        read_snapshot(&snapshot_home(shared)?, &params.board, &params.name)
+            .map_err(snapshot_failed)?;
+    let result = TaskSnapshotResult {
+        name,
+        saved_at_ms,
+        lens,
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `task.delete_snapshot`: deletes the person's snapshot. A run's agent may not.
+fn task_delete_snapshot(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    refuse_run_agent(session, "delete a snapshot")?;
+    let params: TaskDeleteSnapshotParams = read_params("task.delete_snapshot", params)?;
+    board_root(shared, &params.board)?;
+    delete_snapshot(&snapshot_home(shared)?, &params.board, &params.name)
+        .map_err(snapshot_failed)?;
+    Ok(serde_json::json!({}))
 }
 
 /// The board's corpus, started if it has not been.

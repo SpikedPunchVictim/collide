@@ -160,6 +160,15 @@ export interface Chip {
    * edit of the filter does not change what is saved (ts-0203-xn).
    */
   readonly view?: FieldView
+  /**
+   * The lens a `show_groups` change made, or a snapshot opened again drew, so Save snapshot keeps what was drawn even
+   * after a later change of the screen (ts-0204-ea). Never a view: a lens has no expression to save.
+   */
+  readonly lens?: Lens
+  /** Set on the chip of a snapshot opened again: its name, and when it was saved (ISO). Its Undo is not offered. */
+  readonly snapshot?: { readonly name: string; readonly savedAt: string }
+  /** The person closed the chip with Keep, Close the lens or Clear the marks: no chip shows until a new change. */
+  readonly dismissed?: boolean
   readonly undone: boolean
 }
 

@@ -2,6 +2,7 @@
 // state, with the ask that made it. It shows nothing until an ask or a client changes the view.
 import { useSyncExternalStore } from 'react'
 import type { FieldState } from '../field/useField.ts'
+import type { SnapshotsState } from '../field/useSnapshots.ts'
 import { type UiStore, canUndo } from '../ui/index.ts'
 import { AskChip } from './AskChip.tsx'
 import { shownChip } from './chip.ts'
@@ -13,9 +14,10 @@ export interface AskChipSlotProps {
   readonly ask: AskState
   readonly controller: AskController
   readonly field: FieldState
+  readonly snapshots: SnapshotsState
 }
 
-export function AskChipSlot({ ui, ask, controller, field }: AskChipSlotProps) {
+export function AskChipSlot({ ui, ask, controller, field, snapshots }: AskChipSlotProps) {
   const state = useSyncExternalStore(ui.subscribe, ui.get, ui.get)
   const chip = shownChip(state)
   if (chip === null) return null
@@ -29,10 +31,23 @@ export function AskChipSlot({ ui, ask, controller, field }: AskChipSlotProps) {
       count={chip.tool === 'set_view' ? count : null}
       base={field.views.find((each) => each.view.name === field.view)}
       views={field.views}
+      snapshots={snapshots.entries.map((entry) => entry.name)}
       onUndo={() => ui.dispatch({ type: 'user/undo' })}
       onSave={async (name, view, overwrite) => {
         await field.saveView(view, overwrite)
         controller.savedAs(chip.id, name)
+      }}
+      onSaveSnapshot={async (name, overwrite) => {
+        if (chip.lens === undefined) throw new Error('This change made no lens to keep.')
+        await snapshots.save(chip.lens, name, overwrite)
+        controller.savedAs(chip.id, name)
+      }}
+      onKeep={() => ui.dispatch({ type: 'user/chip_dismissed' })}
+      onClose={() => {
+        // Close the lens and Clear the marks take what the chip put on the screen off, and the chip goes with it.
+        if (chip.tool === 'show_groups') ui.dispatch({ type: 'user/lens_cleared', surface: 'field' })
+        if (chip.tool === 'highlight') ui.dispatch({ type: 'user/highlight_cleared', surface: 'field' })
+        ui.dispatch({ type: 'user/chip_dismissed' })
       }}
     />
   )

@@ -68,6 +68,11 @@ export function applyAction(state: UiState, action: UiAction): ActionResult {
     case 'user/field_scoped':
     case 'user/filter_set':
     case 'user/lens_cleared':
+    case 'user/highlight_cleared':
+    case 'user/ids_selected':
+    case 'user/ids_deselected':
+    case 'user/chip_dismissed':
+    case 'user/snapshot_opened':
     case 'user/undo':
       return applyUser(state, action)
     case 'agent/query':
@@ -124,8 +129,73 @@ function applyUser(state: UiState, action: UserAction): ActionResult {
           ? state
           : setScreen(state, { ...state.screen, lens: { ...state.screen.lens, [action.surface]: null } }),
       )
+    case 'user/highlight_cleared':
+      return withState(
+        state,
+        state.screen.highlight[action.surface] === null
+          ? state
+          : setScreen(state, { ...state.screen, highlight: { ...state.screen.highlight, [action.surface]: null } }),
+      )
+    case 'user/ids_selected': {
+      const known = new Set(state.corpus.tasks)
+      const added = [...new Set(action.ids)].filter((id) => known.has(id) && !state.selectedTasks.includes(id))
+      if (added.length === 0) return withState(state, state)
+      return withState(state, { ...state, selectedTasks: [...state.selectedTasks, ...added] })
+    }
+    case 'user/ids_deselected': {
+      const left = state.selectedTasks.filter((id) => !action.ids.includes(id))
+      return withState(state, left.length === state.selectedTasks.length ? state : { ...state, selectedTasks: left })
+    }
+    case 'user/chip_dismissed':
+      return withState(
+        state,
+        state.chips.every((chip) => chip.dismissed === true) ? state : dismissed(state),
+      )
+    case 'user/snapshot_opened':
+      return withState(state, snapshotOpened(state, action))
     case 'user/undo':
       return undo(state)
+  }
+}
+
+/** Every chip so far is closed, so an older one does not show again, and Undo is gone with them. */
+function dismissed(state: UiState): UiState {
+  return { ...state, chips: state.chips.map((chip) => ({ ...chip, dismissed: true })), undo: null }
+}
+
+/**
+ * Opening a snapshot is a person's act, so it leaves no Undo. Its lens is drawn on the Field, the marks of an agent are
+ * dropped (note 51), and its chip is made from the lens alone: Collide's words, and the agent's title as plain text.
+ */
+function snapshotOpened(state: UiState, action: Extract<UserAction, { type: 'user/snapshot_opened' }>): UiState {
+  const { lens } = action
+  const ids = lens.groups.reduce((n, group) => n + group.ids.length, 0)
+  const chip: Chip = {
+    id: `chip-${state.nextChip}`,
+    tool: 'show_groups',
+    source: lens.source,
+    at: lens.at,
+    statement:
+      `Snapshot: ${counted(lens.groups.length, 'group')}, ${counted(ids, 'task')}, ` +
+      `the rest ${lens.rest === 'dim' ? 'dimmed' : 'hidden'}`,
+    title: lens.title,
+    reason: null,
+    lens,
+    snapshot: { name: action.name, savedAt: action.savedAt },
+    undone: false,
+  }
+  const screen: ScreenState = {
+    ...state.screen,
+    surface: 'field',
+    lens: { ...state.screen.lens, field: lens },
+    highlight: { ...state.screen.highlight, field: null },
+  }
+  return {
+    ...state,
+    screen,
+    chips: [...state.chips.map((each) => ({ ...each, dismissed: true })), chip],
+    undo: null,
+    nextChip: state.nextChip + 1,
   }
 }
 
@@ -174,6 +244,7 @@ interface ChipText {
   readonly title: string | null
   readonly reason: string | null
   readonly view?: FieldView
+  readonly lens?: Lens
 }
 
 /**
@@ -311,6 +382,7 @@ function applyShowGroups(state: UiState, action: Extract<AgentAction, { type: 'a
     statement: `show_groups: ${counted(groups.value.length, 'group')}, ${counted(ids, nounOf(surface.value))}, the rest ${lens.rest === 'dim' ? 'dimmed' : 'hidden'}`,
     title: title.value,
     reason: null,
+    lens,
   })
 }
 

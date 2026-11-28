@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { ViewInput } from '../owner/generated.ts'
+import { type SnapshotEntry, snapshotLine } from './snapshots.ts'
 import type { ViewEntry } from './types.ts'
 
 /** What the whole board is called: no view, every task. */
@@ -22,6 +23,16 @@ export interface ViewPickerProps {
   readonly onShare?: (view: ViewInput) => Promise<string>
   /** The menu was opened: the views are read again, as a shared view is listed once it is committed. */
   readonly onOpen?: () => void
+  /** The person's snapshots of the board, newest first (ts-0204-ea). None, or left out, lists no section. */
+  readonly snapshots?: readonly SnapshotEntry[]
+  /** The files of the snapshots folder that could not be read as one, in the daemon's words. */
+  readonly snapshotProblems?: readonly string[]
+  /** Why the snapshots could not be listed, or null. */
+  readonly snapshotWhy?: string | null
+  /** Draws the snapshot's lens again on the Field. */
+  readonly onOpenSnapshot?: (name: string) => void
+  /** Deletes a snapshot. A refusal is the words it throws. */
+  readonly onDeleteSnapshot?: (name: string) => Promise<void>
 }
 
 /** Where a view is kept, in a few words. */
@@ -86,6 +97,14 @@ export function ViewPicker(props: ViewPickerProps) {
             props.onChoose(view)
             setOpen(false)
           }}
+          onOpenSnapshot={
+            props.onOpenSnapshot === undefined
+              ? undefined
+              : (name) => {
+                  props.onOpenSnapshot?.(name)
+                  setOpen(false)
+                }
+          }
         />
       </PopoverContent>
     </Popover>
@@ -93,7 +112,8 @@ export function ViewPicker(props: ViewPickerProps) {
 }
 
 /** What the menu holds, apart from the popover that shows it, so a test renders it for any views. */
-export function ViewPickerBody({ boardName, views, view, onChoose, shared = false, onShare }: ViewPickerProps) {
+export function ViewPickerBody(props: ViewPickerProps) {
+  const { boardName, views, view, onChoose, shared = false, onShare } = props
   // What sharing a view came to, by view name: the file it was written to, or the words of why it was not.
   const [shares, setShares] = useState<ReadonlyMap<string, { readonly ok: boolean; readonly words: string }>>(new Map())
   const share = async (entry: ViewEntry) => {
@@ -153,6 +173,94 @@ export function ViewPickerBody({ boardName, views, view, onChoose, shared = fals
         const sub = entry.error == null ? viewSource(entry) : `${viewSource(entry)} · has an error`
         return row(entry.view.name, entry.view.name, sub, String(index), entry)
       })}
+      <SnapshotRows {...props} />
+    </div>
+  )
+}
+
+/** Snapshots, yours (note 51): each a lens saved from a chip, opened to draw it again, and deleted after a question. */
+function SnapshotRows({
+  snapshots = [],
+  snapshotProblems = [],
+  snapshotWhy = null,
+  onOpenSnapshot,
+  onDeleteSnapshot,
+}: ViewPickerProps) {
+  // The snapshot being asked about, and the words of a delete that failed.
+  const [asking, setAsking] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  if (snapshots.length === 0 && snapshotProblems.length === 0 && snapshotWhy === null) return null
+  const remove = async (name: string) => {
+    try {
+      await onDeleteSnapshot?.(name)
+      setFailed(null)
+    } catch (failure) {
+      setFailed(failure instanceof Error ? failure.message : String(failure))
+    }
+    setAsking(null)
+  }
+  return (
+    <div className="flex flex-col">
+      <hr className="my-1.5" />
+      <h4 className="mx-2 mt-1.5 mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        Snapshots, yours
+      </h4>
+      {snapshots.map((entry) => (
+        <div key={entry.name} className="flex flex-col">
+          <div className="flex items-center rounded-md hover:bg-muted">
+            <button
+              type="button"
+              onClick={() => onOpenSnapshot?.(entry.name)}
+              className="flex min-w-0 flex-1 items-center rounded-md px-2 py-1.5 text-left"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{entry.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{snapshotLine(entry)}</span>
+              </span>
+            </button>
+            {onDeleteSnapshot === undefined ? null : (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Delete the snapshot ${entry.name}`}
+                onClick={() => setAsking(entry.name)}
+              >
+                Delete
+              </Button>
+            )}
+          </div>
+          {asking !== entry.name ? null : (
+            <div
+              role="group"
+              aria-label={`Delete ${entry.name}?`}
+              className="flex items-center gap-2 px-2 pb-1 text-xs"
+            >
+              <span className="flex-1">Delete this snapshot? Its file is removed.</span>
+              <Button variant="outline" size="sm" onClick={() => void remove(entry.name)}>
+                {`Yes, delete ${entry.name}`}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setAsking(null)}>
+                Keep it
+              </Button>
+            </div>
+          )}
+        </div>
+      ))}
+      {snapshotWhy === null ? null : (
+        <p role="alert" className="px-2 pb-1 text-xs text-destructive">
+          {`Snapshots could not be read: ${snapshotWhy}`}
+        </p>
+      )}
+      {snapshotProblems.map((words) => (
+        <p key={words} className="px-2 pb-1 text-xs text-muted-foreground">
+          {words}
+        </p>
+      ))}
+      {failed === null ? null : (
+        <p role="alert" className="px-2 pb-1 text-xs text-destructive">
+          {failed}
+        </p>
+      )}
     </div>
   )
 }

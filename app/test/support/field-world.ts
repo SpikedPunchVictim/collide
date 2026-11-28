@@ -10,6 +10,7 @@ import type {
   TaskGetResultOutput,
   TaskListResultOutput,
   TaskOutput,
+  TaskSaveSnapshotParamsInput,
   TaskViewsResultOutput,
 } from '../../src/owner/generated.ts'
 import { OwnerError } from '../../src/owner/index.ts'
@@ -176,6 +177,12 @@ export class FieldWorld extends World {
   shared = false
   /** Set to make `task.list` refuse a `filter` with these words. */
   refuseFilter: string | null = null
+  /** The person's snapshots of the board, by name, as `task.save_snapshot` keeps them. Newest is the last saved. */
+  snapshots = new Map<string, { saved_at_ms: number; lens: TaskSaveSnapshotParamsInput['lens'] }>()
+  /** What `task.snapshots` says of files it could not read as snapshots. */
+  snapshotProblems: string[] = []
+  /** The daemon's wall clock, in ms. Each save is stamped with it and moves it on a minute. */
+  clockMs = 1_795_000_000_000
 
   /** Changes a listed task, as an edit in a checkout would. Nothing is announced: the daemon's event does that. */
   edit(key: string, over: Partial<TaskOutput>): void {
@@ -326,6 +333,42 @@ export class FieldWorld extends World {
       this.views = [...this.views.filter((each) => each !== found), viewEntry(view, target, keys.length)]
       this.held.set(view.name, { keys, report: report(view.name, keys.length) })
       return { path: `${target}/${view.name}.yaml` }
+    })
+    // The words are the daemon's (`host/src/snapshots.rs`): a name that is not a file name is refused with plain text.
+    this.owner.handle('task.save_snapshot', ({ name, lens, overwrite }) => {
+      const kept = name.trim()
+      if (kept === '' || /[/\\\u0000-\u001f]/.test(kept) || kept.startsWith('.')) {
+        throw new OwnerError(-32602, `the snapshot name ${JSON.stringify(kept)} cannot be a file name`)
+      }
+      if (this.snapshots.has(kept) && overwrite !== true) {
+        throw new OwnerError(-32000, `a snapshot named ${JSON.stringify(kept)} is already there`)
+      }
+      this.clockMs += 60_000
+      this.snapshots.set(kept, { saved_at_ms: this.clockMs, lens })
+      return { path: `/home/u/.config/collide/boards/b-alpha/snapshots/${kept}.json` }
+    })
+    this.owner.handle('task.snapshots', () => ({
+      snapshots: [...this.snapshots.entries()]
+        .map(([name, held]) => ({
+          name,
+          saved_at_ms: held.saved_at_ms,
+          source: held.lens.source,
+          groups: held.lens.groups.length,
+          tasks: held.lens.groups.reduce((n, group) => n + group.ids.length, 0),
+        }))
+        .sort((a, b) => b.saved_at_ms - a.saved_at_ms),
+      problems: this.snapshotProblems,
+    }))
+    this.owner.handle('task.snapshot', ({ name }) => {
+      const held = this.snapshots.get(name)
+      if (held === undefined) throw new OwnerError(-32001, `there is no snapshot named ${JSON.stringify(name)}`)
+      return { name, saved_at_ms: held.saved_at_ms, lens: held.lens }
+    })
+    this.owner.handle('task.delete_snapshot', ({ name }) => {
+      if (!this.snapshots.delete(name)) {
+        throw new OwnerError(-32001, `there is no snapshot named ${JSON.stringify(name)}`)
+      }
+      return {}
     })
     this.owner.handle('task.changes', ({ task }) => {
       if (this.refuseChanges !== null) throw new OwnerError(-32000, this.refuseChanges)

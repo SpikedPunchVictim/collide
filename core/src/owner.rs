@@ -43,7 +43,7 @@
 //! |---|---|---|
 //! | daemon | [`daemon`] | `daemon.status`, `daemon.recapture_environment`, `daemon.agent_versions`, `daemon.subscribe` |
 //! | board | [`board`] | `board.list`, `board.open`, `board.pick`, `board.checks`, `board.locate`, `board.remove`, `board.init`, `board.trust` |
-//! | task | [`task`] | `task.list`, `task.get`, `task.apply`, `task.create`, `task.reid`, `task.preview`, `task.views`, `task.save_view`, `task.sections`, `task.changes`, `task.diff` |
+//! | task | [`task`] | `task.list`, `task.get`, `task.apply`, `task.create`, `task.reid`, `task.preview`, `task.views`, `task.save_view`, `task.save_snapshot`, `task.snapshots`, `task.snapshot`, `task.delete_snapshot`, `task.sections`, `task.changes`, `task.diff` |
 //! | run | [`run`] | `run.start`, `run.start_file`, `run.preview`, `run.list`, `run.get`, `run.record`, `run.stop`, `run.diff`, `run.output`, `run.intervene`, and the take-over's six |
 //! | queue | [`queue`] | `queue.list`, `queue.context`, `queue.answer` |
 //! | workspace | [`workspace`] | `workspace.list`, `workspace.remove`, `workspace.resume` |
@@ -595,6 +595,18 @@ methods! {
     TaskSaveView, "task.save_view", Task,
         "0.11, Save view: into the repo or the user's own files",
         TaskSaveViewParams, TaskSaveViewResult;
+    TaskSaveSnapshot, "task.save_snapshot", Task,
+        "0.11, Save snapshot: a lens, as a personal file in the person's board folder, never in a repo",
+        TaskSaveSnapshotParams, TaskSaveSnapshotResult;
+    TaskSnapshots, "task.snapshots", Task,
+        "0.11, the view menu's Snapshots: the person's saved lenses of a board",
+        TaskSnapshotsParams, TaskSnapshotsResult;
+    TaskSnapshot, "task.snapshot", Task,
+        "0.11, opening a snapshot: the lens as it was saved",
+        TaskSnapshotParams, TaskSnapshotResult;
+    TaskDeleteSnapshot, "task.delete_snapshot", Task,
+        "0.11, deleting a snapshot of the person's own",
+        TaskDeleteSnapshotParams, Ack;
     TaskSections, "task.sections", Task,
         "collide sections",
         TaskSectionsParams, Sections;

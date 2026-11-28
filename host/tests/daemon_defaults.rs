@@ -322,6 +322,22 @@ fn every_write_is_refused_in_defaults_mode_with_words_that_name_it_and_changes_n
             json!({ "board": board, "view": { "name": "mine" }, "target": "personal" }),
         ),
         (
+            "task.save_snapshot",
+            json!({
+                "board": board, "name": "mine",
+                "lens": {
+                    "title": "t", "rest": "dim", "at": "now", "source": { "kind": "external" },
+                    "groups": [{ "name": "g", "ids": ["plan:a"], "reason": "r" }]
+                }
+            }),
+        ),
+        ("task.snapshots", json!({ "board": board })),
+        ("task.snapshot", json!({ "board": board, "name": "mine" })),
+        (
+            "task.delete_snapshot",
+            json!({ "board": board, "name": "mine" }),
+        ),
+        (
             "config.pack_add",
             json!({ "source": "dev:/nowhere/at/all" }),
         ),

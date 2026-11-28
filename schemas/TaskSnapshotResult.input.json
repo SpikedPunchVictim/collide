@@ -1,0 +1,130 @@
+{
+  "$defs": {
+    "LensRest": {
+      "description": "What a lens does with the tasks it left out: show them dimmed, or not at all.",
+      "enum": [
+        "dim",
+        "hide"
+      ],
+      "type": "string"
+    },
+    "SnapshotGroup": {
+      "additionalProperties": false,
+      "description": "One group of a lens: the agent's name for it, the task keys in it and the agent's reason. The words are the\nagent's, so they are plain text.",
+      "properties": {
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "ids",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "SnapshotLens": {
+      "additionalProperties": false,
+      "description": "A lens as a snapshot keeps it: the agent's judgement at a moment, stamped with the time it was made (`at`, as the\nwindow wrote it) and with who made it. It names task keys and holds no task, so it does not follow the corpus.",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/SnapshotGroup"
+          },
+          "type": "array"
+        },
+        "rest": {
+          "$ref": "#/$defs/LensRest"
+        },
+        "source": {
+          "$ref": "#/$defs/SnapshotSource"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "groups",
+        "rest",
+        "source",
+        "at"
+      ],
+      "type": "object"
+    },
+    "SnapshotSource": {
+      "description": "Who made a lens: the agent and model of an ask, or a client outside the window.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "agent",
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "agent",
+            "model"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "external",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`task.snapshot` result: the lens as it was saved, and when.",
+  "properties": {
+    "lens": {
+      "$ref": "#/$defs/SnapshotLens"
+    },
+    "name": {
+      "type": "string"
+    },
+    "saved_at_ms": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name",
+    "saved_at_ms",
+    "lens"
+  ],
+  "title": "TaskSnapshotResult",
+  "type": "object"
+}

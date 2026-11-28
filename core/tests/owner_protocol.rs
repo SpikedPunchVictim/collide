@@ -46,6 +46,15 @@ fn schema_names() -> BTreeSet<String> {
 
 // The pieces the samples share.
 
+/// A lens as a snapshot keeps it.
+fn lens() -> Value {
+    json!({
+        "title": "Related code", "rest": "dim", "at": "2026-11-28T10:00:00Z",
+        "source": { "kind": "agent", "agent": "claude-haiku", "model": "haiku" },
+        "groups": [{ "name": "Quantities", "ids": ["plan:ts-0001"], "reason": "both parse amounts" }]
+    })
+}
+
 fn task() -> Value {
     json!({
         "key": "plan:ts-0001",
@@ -332,6 +341,32 @@ fn samples() -> Vec<(Method, Value, Value)> {
             Method::TaskSaveView,
             json!({ "board": "bd-1", "view": { "name": "mine" }, "target": "personal", "overwrite": true }),
             json!({ "path": "/home/u/.config/collide/boards/bd-1/views/mine.yaml" }),
+        ),
+        (
+            Method::TaskSaveSnapshot,
+            json!({ "board": "bd-1", "name": "Related code", "lens": lens(), "overwrite": true }),
+            json!({ "path": "/home/u/.config/collide/boards/bd-1/snapshots/Related code.json" }),
+        ),
+        (
+            Method::TaskSnapshots,
+            json!({ "board": "bd-1" }),
+            json!({
+                "snapshots": [{
+                    "name": "Related code", "saved_at_ms": 1_795_000_000_000u64, "groups": 1, "tasks": 1,
+                    "source": { "kind": "agent", "agent": "claude-haiku", "model": "haiku" }
+                }],
+                "problems": ["old.json is not a snapshot"]
+            }),
+        ),
+        (
+            Method::TaskSnapshot,
+            json!({ "board": "bd-1", "name": "Related code" }),
+            json!({ "name": "Related code", "saved_at_ms": 1_795_000_000_000u64, "lens": lens() }),
+        ),
+        (
+            Method::TaskDeleteSnapshot,
+            json!({ "board": "bd-1", "name": "Related code" }),
+            json!({}),
         ),
         (
             Method::TaskSections,

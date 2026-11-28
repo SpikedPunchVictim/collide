@@ -4,6 +4,7 @@ import type { Filters } from '../filters/model.ts'
 import type {
   ActionSource,
   Corpus,
+  Lens,
   SurfaceId,
   ToolName,
   TracksFilter,
@@ -20,6 +21,19 @@ export type UserAction =
   | { readonly type: 'user/filter_set'; readonly surface: 'field'; readonly filter: Filters }
   | { readonly type: 'user/filter_set'; readonly surface: 'tracks'; readonly filter: TracksFilter }
   | { readonly type: 'user/lens_cleared'; readonly surface: ViewSurface }
+  | { readonly type: 'user/highlight_cleared'; readonly surface: ViewSurface }
+  /** A group is selected as a whole (ts-0204-ea): its ids join the selection. It launches nothing. */
+  | { readonly type: 'user/ids_selected'; readonly ids: readonly string[] }
+  | { readonly type: 'user/ids_deselected'; readonly ids: readonly string[] }
+  /** Keep, Close the lens and Clear the marks end the chip: it is dismissed, and the screen is left as it is. */
+  | { readonly type: 'user/chip_dismissed' }
+  /** A snapshot is opened: its lens is drawn again on the Field, marked with its name and when it was saved. */
+  | {
+      readonly type: 'user/snapshot_opened'
+      readonly name: string
+      readonly lens: Lens
+      readonly savedAt: string
+    }
   | { readonly type: 'user/undo' }
 
 /**

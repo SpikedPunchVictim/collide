@@ -412,6 +412,127 @@ pub struct TaskSaveViewResult {
     pub path: String,
 }
 
+// ---- snapshots (ts-0204-ea; 0.11, A view and a lens are two things) ------------------------------------------
+
+/// The caps of 0.9 on the words an agent writes into a lens, in characters, and the shape of a lens: 1 to 12 groups,
+/// and at most 500 ids in all. The window cuts a lens to them when it is made; a snapshot that is over one is refused.
+pub const MAX_LENS_TITLE: usize = 80;
+pub const MAX_LENS_GROUP_NAME: usize = 60;
+pub const MAX_LENS_REASON: usize = 600;
+pub const MAX_LENS_GROUPS: usize = 12;
+pub const MAX_LENS_IDS: usize = 500;
+
+/// What a lens does with the tasks it left out: show them dimmed, or not at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LensRest {
+    Dim,
+    Hide,
+}
+
+/// Who made a lens: the agent and model of an ask, or a client outside the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SnapshotSource {
+    Agent { agent: String, model: String },
+    External {},
+}
+
+/// One group of a lens: the agent's name for it, the task keys in it and the agent's reason. The words are the
+/// agent's, so they are plain text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotGroup {
+    pub name: String,
+    pub ids: Vec<String>,
+    pub reason: String,
+}
+
+/// A lens as a snapshot keeps it: the agent's judgement at a moment, stamped with the time it was made (`at`, as the
+/// window wrote it) and with who made it. It names task keys and holds no task, so it does not follow the corpus.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotLens {
+    pub title: String,
+    pub groups: Vec<SnapshotGroup>,
+    pub rest: LensRest,
+    pub source: SnapshotSource,
+    pub at: String,
+}
+
+/// `task.save_snapshot` params: Save snapshot on a lens's chip. `name` is the file's name, without `.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskSaveSnapshotParams {
+    pub board: String,
+    pub name: String,
+    pub lens: SnapshotLens,
+    /// Replace the file when there is one. Without it a snapshot of the same name is refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overwrite: bool,
+}
+
+/// `task.save_snapshot` result: the file written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskSaveSnapshotResult {
+    pub path: String,
+}
+
+/// `task.snapshots` params.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskSnapshotsParams {
+    pub board: String,
+}
+
+/// One snapshot of the person's, as the view menu lists it. `saved_at_ms` is the daemon's wall clock when it was
+/// saved, in milliseconds since the epoch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotEntry {
+    pub name: String,
+    pub saved_at_ms: u64,
+    pub source: SnapshotSource,
+    pub groups: u32,
+    pub tasks: u32,
+}
+
+/// `task.snapshots` result: the person's snapshots of the board, newest first, and a sentence for each file in the
+/// folder that could not be read as one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskSnapshotsResult {
+    pub snapshots: Vec<SnapshotEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
+}
+
+/// `task.snapshot` params: one snapshot, by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskSnapshotParams {
+    pub board: String,
+    pub name: String,
+}
+
+/// `task.snapshot` result: the lens as it was saved, and when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskSnapshotResult {
+    pub name: String,
+    pub saved_at_ms: u64,
+    pub lens: SnapshotLens,
+}
+
+/// `task.delete_snapshot` params. The answer is an [`Ack`](crate::owner::Ack).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskDeleteSnapshotParams {
+    pub board: String,
+    pub name: String,
+}
+
 /// `task.create` params (`collide task create`): the planning source's `create`, with the new item's title and the
 /// epic and kind it is made in. `epic` is the id the source's `create` takes. `seed` makes the id's suffix repeatable,
 /// `root` names the private root, and `checkout` names the checkout to write in (the board's main one when left out).

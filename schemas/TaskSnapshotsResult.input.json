@@ -1,0 +1,100 @@
+{
+  "$defs": {
+    "SnapshotEntry": {
+      "additionalProperties": false,
+      "description": "One snapshot of the person's, as the view menu lists it. `saved_at_ms` is the daemon's wall clock when it was\nsaved, in milliseconds since the epoch.",
+      "properties": {
+        "groups": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "saved_at_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/SnapshotSource"
+        },
+        "tasks": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "saved_at_ms",
+        "source",
+        "groups",
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "SnapshotSource": {
+      "description": "Who made a lens: the agent and model of an ask, or a client outside the window.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "agent",
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "agent",
+            "model"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "external",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`task.snapshots` result: the person's snapshots of the board, newest first, and a sentence for each file in the\nfolder that could not be read as one.",
+  "properties": {
+    "problems": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "snapshots": {
+      "items": {
+        "$ref": "#/$defs/SnapshotEntry"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "snapshots"
+  ],
+  "title": "TaskSnapshotsResult",
+  "type": "object"
+}

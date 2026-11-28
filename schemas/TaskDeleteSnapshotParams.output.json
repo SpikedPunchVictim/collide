@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`task.delete_snapshot` params. The answer is an [`Ack`](crate::owner::Ack).",
+  "properties": {
+    "board": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "board",
+    "name"
+  ],
+  "title": "TaskDeleteSnapshotParams",
+  "type": "object"
+}

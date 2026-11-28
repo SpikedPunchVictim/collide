@@ -178,8 +178,12 @@ function drawn(chip: Chip, run: ReturnType<typeof go>['runs'][number] | null, ov
       count={over.count ?? null}
       base={undefined}
       views={[]}
+      snapshots={[]}
       onUndo={noop}
       onSave={async () => {}}
+      onSaveSnapshot={async () => {}}
+      onKeep={noop}
+      onClose={noop}
     />,
   )
 }

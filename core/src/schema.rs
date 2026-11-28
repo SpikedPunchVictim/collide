@@ -269,6 +269,13 @@ pub fn registry() -> Registry {
     registry.add::<owner::TaskReidResult>();
     registry.add::<owner::TaskSaveViewParams>();
     registry.add::<owner::TaskSaveViewResult>();
+    registry.add::<owner::TaskSaveSnapshotParams>();
+    registry.add::<owner::TaskSaveSnapshotResult>();
+    registry.add::<owner::TaskSnapshotsParams>();
+    registry.add::<owner::TaskSnapshotsResult>();
+    registry.add::<owner::TaskSnapshotParams>();
+    registry.add::<owner::TaskSnapshotResult>();
+    registry.add::<owner::TaskDeleteSnapshotParams>();
     registry.add::<owner::TaskSectionsParams>();
     registry.add::<owner::TaskViewsParams>();
     registry.add::<owner::TaskViewsResult>();

@@ -27,6 +27,7 @@ const READS = new Set([
   'task.list',
   'task.get',
   'task.views',
+  'task.snapshots',
   'task.sections',
   'task.changes',
 ])
