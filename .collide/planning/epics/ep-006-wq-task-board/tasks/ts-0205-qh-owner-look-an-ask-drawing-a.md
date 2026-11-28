@@ -71,9 +71,9 @@ None by a build agent: this check is the owner's. The checklist names the automa
 ### Owner checklist
 
 You run this by hand. A build agent ran nothing here: no app, daemon, `collide` or `claude`. Placeholders:
-`<collide checkout>` is this repository. `$LOOK` is a folder made for this look with `mktemp -d`. The cap is $0.25 and
-30 minutes. The plan below makes five asks, about $0.005 each (S6: $0.0005 to $0.0082). Tick each box and write the
-result under Record.
+`<collide checkout>` is this repository. `$LOOK` is a folder made for this look with `mktemp -d /tmp/look.XXXXXX`. The
+cap is $0.25 and 30 minutes. The plan below makes five asks, about $0.005 each (S6: $0.0005 to $0.0082). Tick each box
+and write the result under Record.
 
 **Where each thing is, from the code.**
 - Settings. The daemon reads `$HOME/.config/collide/config.yaml`, and for one board
@@ -121,11 +121,13 @@ command -v claude && claude --version
 ```
 
 2. [ ] Same terminal. Make `$LOOK`, the env file, and the fake login shell. The daemon runs `$SHELL -l -i -c <script>`
-   to read its environment, so the script's fourth argument is that text. The last number must be 103 or less
-   (`MAX_SOCKET_PATH_BYTES`); over it, use a shorter `TMPDIR`. `pwd -P` matters: the board compares real paths.
+   to read its environment, so the script's fourth argument is that text. `$LOOK` is under `/tmp`: an ask's
+   shim socket is `<daemon root>/data/runs/<ask id>/ask/shim/s`, and under macOS's own temp folder that is over the
+   103-byte limit (`MAX_SOCKET_PATH_BYTES`). The last number must be 103 or less. `pwd -P` matters: the board compares
+   real paths.
 
 ```sh
-LOOK="$(cd "$(mktemp -d)" && pwd -P)"; echo "$LOOK"
+LOOK="$(cd "$(mktemp -d /tmp/look.XXXXXX)" && pwd -P)"; echo "$LOOK"
 mkdir -p "$LOOK/home/.config/collide"
 : > "$LOOK/empty"
 printf '#!/bin/sh\nexport PATH="%s"\neval "$4"\n' "$PATH" > "$LOOK/shell"
@@ -138,7 +140,7 @@ export HOME="$LOOK/home"
 export COLLIDE_DAEMON_ROOT="$LOOK/d"
 export SHELL="$LOOK/shell"
 EOF
-printf %s "$LOOK/d/run/d.sock" | wc -c
+printf %s "$LOOK/d/data/runs/ask-xxxxxxxx-99/ask/shim/s" | wc -c
 ```
 
 3. [ ] Same terminal (`$HOME` is still your real home here). Write the settings file: the Claude entry with a budget of
