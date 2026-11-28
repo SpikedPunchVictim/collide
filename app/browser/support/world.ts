@@ -9,42 +9,40 @@
 // The daemon decides who is asking from the process tree, and a test run inside a run of Collide has that run's
 // marker in its parents. The bridge is therefore started the way `host/tests/common/detached.rs` starts a command: with
 // a shell between that is gone before the bridge starts, so the bridge has no test process among its parents.
-import { execFileSync, spawnSync } from 'node:child_process'
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { request } from 'node:http'
-import { connect } from 'node:net'
 import { join } from 'node:path'
-import { FAKE_SCRIPT } from './recordings.ts'
+import {
+  type StartLines,
+  alive,
+  bridgeRpc,
+  commitAll,
+  git,
+  initRepository,
+  launchBridge,
+  postShutdown,
+  processesNaming,
+  readText,
+  removeTree,
+  socketAnswers,
+  uiToolsPortIn,
+  waitFor,
+  writeFakeClaude,
+  writeLoginShell,
+  writeModels,
+} from './bridge-host.ts'
 
-const REPO_ROOT = join(import.meta.dirname, '..', '..', '..')
-const TARGET = process.env.CARGO_TARGET_DIR ?? join(REPO_ROOT, 'target')
-
-/** The binaries `global-setup.ts` builds. */
-export const BRIDGE_EXE = join(TARGET, 'debug', 'collide-bridge')
-export const COLLIDE_EXE = join(TARGET, 'debug', 'collide')
-
-/** The root of the repository, for a test that reads a fixture of the host's tests. */
-export const SOURCE_ROOT = REPO_ROOT
-
-const PYTHON = '/usr/bin/python3'
-const GIT_ENV = {
-  PATH: '/usr/bin:/bin',
-  HOME: '/nonexistent',
-  GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_CONFIG_SYSTEM: '/dev/null',
-  GIT_CONFIG_NOSYSTEM: '1',
-}
+// What the browser specs import from here: the binaries `global-setup.ts` builds, the root of the repository, and the
+// helpers they share with a look (`bridge-host.ts`).
+export { BRIDGE_EXE, COLLIDE_EXE, SOURCE_ROOT, git, processesNaming, waitFor } from './bridge-host.ts'
 
 /** The prefix of every root, so that removing one is never a guess. */
 const ROOT_PREFIX = 'cdb-'
@@ -57,25 +55,6 @@ export interface Plan {
   readonly path?: readonly string[]
   /** `none` leaves fake Claude out, so the daemon finds no `claude` on its `PATH` (ts-0194-qp). */
   readonly claude?: 'fake' | 'none'
-}
-
-/**
- * `$1` is the folder for the files, the rest is the command. The outer shell ends at once; the subshell it leaves waits
- * for it to be gone before it starts the command, so the command is an orphan, and records its pid and its exit code.
- */
-const LAUNCHER = `dir=$1; shift
-(
-  while kill -0 $$ 2>/dev/null; do sleep 0.01; done
-  "$@" </dev/null >"$dir/out" 2>"$dir/err" &
-  pid=$!
-  echo $pid >"$dir/pid.tmp"; mv "$dir/pid.tmp" "$dir/pid"
-  wait $pid
-  echo $? >"$dir/code.tmp"; mv "$dir/code.tmp" "$dir/code"
-) </dev/null >/dev/null 2>&1 &
-`
-
-export function git(dir: string, ...args: string[]): string {
-  return execFileSync('git', args, { cwd: dir, env: GIT_ENV, encoding: 'utf8' }).trim()
 }
 
 /** A repository named `name` with a commit of its own, in the world's root. Its content makes its first commit. */
@@ -98,49 +77,6 @@ export async function latestBoard(world: World): Promise<string | undefined> {
   return marked.sort((a, b) => b.last_opened_ms! - a.last_opened_ms!)[0]?.id
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-export async function waitFor<T>(what: string, within: number, read: () => T | undefined | false): Promise<T> {
-  const until = Date.now() + within
-  for (;;) {
-    const found = read()
-    if (found) return found
-    if (Date.now() > until) throw new Error(`timed out after ${within} ms waiting for: ${what}`)
-    await sleep(25)
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/** The pid and command of every process of this user, from `ps`. */
-function processes(): { pid: number; command: string }[] {
-  const text = execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-  return text
-    .split('\n')
-    .map((line) => /^\s*(\d+)\s+(.*)$/.exec(line))
-    .filter((match) => match !== null)
-    .map((match) => ({ pid: Number(match[1]), command: match[2]! }))
-}
-
-/** The processes whose command line names `text`, other than this one. */
-export function processesNaming(text: string): { pid: number; command: string }[] {
-  return processes().filter((p) => p.pid !== process.pid && p.command.includes(text))
-}
-
-export interface Bridged {
-  readonly port: number
-  readonly token: string
-}
-
 export class World {
   readonly root: string
   readonly repo: string
@@ -153,7 +89,7 @@ export class World {
   private launches = 1
   private stopped = false
 
-  private constructor(root: string, bridged: Bridged, detachedDir: string, bridgePid: number) {
+  private constructor(root: string, bridged: StartLines, detachedDir: string, bridgePid: number) {
     this.root = root
     this.repo = join(root, 'repo')
     this.claudeLog = join(root, 'bin', 'claude-calls.log')
@@ -175,42 +111,18 @@ export class World {
   }
 
   private static async startIn(root: string, plan: Plan): Promise<World> {
-    const bin = join(root, 'bin')
-    mkdirSync(bin)
-    const first = join(root, 'first.jsonl')
-    writeFileSync(first, plan.first)
-    let resumed: string | null = null
-    if (plan.resumed !== undefined) {
-      resumed = join(root, 'resumed.jsonl')
-      writeFileSync(resumed, plan.resumed)
-    }
-    if (plan.claude !== 'none') {
-      writeFileSync(join(bin, 'claude'), fakeClaude(join(bin, 'claude-calls.log'), first, resumed), { mode: 0o755 })
-      chmodSync(join(bin, 'claude'), 0o755)
-    }
+    if (plan.claude !== 'none') writeFakeClaude(root, plan.first, plan.resumed ?? null)
     // The login shell the daemon runs to read its base environment: it puts fake Claude first on the PATH.
-    const shell = join(root, 'fake-shell')
-    const path = [bin, ...(plan.path ?? []), '/usr/bin', '/bin'].join(':')
-    writeFileSync(shell, `#!/bin/sh\nexport PATH=${path}\neval "$4"\n`, { mode: 0o755 })
-    chmodSync(shell, 0o755)
+    const shell = writeLoginShell(root, [join(root, 'bin'), ...(plan.path ?? []), '/usr/bin', '/bin'])
     // The aliases of models.yaml are the fixture's own, below the HOME of the daemon.
-    mkdirSync(join(root, '.config', 'collide'), { recursive: true })
-    writeFileSync(
-      join(root, '.config', 'collide', 'models.yaml'),
-      'tools:\n  claude:\n    fast: { name: haiku }\n    strong: { name: opus }\n',
-    )
+    writeModels(root)
     const repo = join(root, 'repo')
     mkdirSync(repo)
-    git(repo, 'init', '-q', '-b', 'main')
-    // The identity of the merge commits that accept makes: the daemon's git reads no global configuration.
-    git(repo, 'config', 'user.name', 'test')
-    git(repo, 'config', 'user.email', 'test@example.invalid')
-    git(repo, 'config', 'commit.gpgsign', 'false')
+    initRepository(repo)
     writeFileSync(join(repo, 'README'), 'hello\n')
-    git(repo, 'add', '.')
-    git(repo, 'commit', '-q', '-m', 'start')
+    commitAll(repo, 'start')
 
-    const started = await launchBridge(root, shell, join(root, 'bridge'))
+    const started = await launchBridge(bridgeStart(root, shell, join(root, 'bridge')))
     return new World(root, started.bridged, started.detachedDir, started.pid)
   }
 
@@ -224,7 +136,7 @@ export class World {
     await waitFor('the first bridge and its daemon to be gone', 30_000, () => processesNaming(this.root).length === 0)
     this.launches += 1
     const shell = join(this.root, 'fake-shell')
-    const started = await launchBridge(this.root, shell, join(this.root, `bridge-${this.launches}`))
+    const started = await launchBridge(bridgeStart(this.root, shell, join(this.root, `bridge-${this.launches}`)))
     this.url = `http://127.0.0.1:${started.bridged.port}`
     this.token = started.bridged.token
     this.detachedDir = started.detachedDir
@@ -232,23 +144,13 @@ export class World {
   }
 
   /** One call of the owner's protocol through the bridge, as the page makes it. */
-  async rpc<T = any>(method: string, params: unknown = {}): Promise<T> {
-    const answer = await fetch(`${this.url}/rpc`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}` },
-      body: JSON.stringify({ method, params }),
-    })
-    const body = (await answer.json()) as { result?: T; error?: { message: string } }
-    if (body.error !== undefined) throw new Error(`${method}: ${body.error.message}`)
-    return body.result as T
+  rpc<T = any>(method: string, params: unknown = {}): Promise<T> {
+    return bridgeRpc<T>(this.url, this.token, method, params)
   }
 
   /** The port of the UI-tools endpoint the bridge hosts, from the `ui-tools <port>` line it prints once it listens. */
-  async uiToolsPort(): Promise<number> {
-    return waitFor('the bridge to print the UI-tools port', 60_000, () => {
-      const line = readText(join(this.detachedDir, 'out')).split('\n').find((l) => l.startsWith('ui-tools '))
-      return line === undefined ? undefined : Number(line.split(' ')[1])
-    })
+  uiToolsPort(): Promise<number> {
+    return uiToolsPortIn(this.detachedDir)
   }
 
   /**
@@ -314,14 +216,7 @@ export class World {
 
   /** Whether the daemon of this world answers on its socket. */
   daemonAnswers(): Promise<boolean> {
-    return new Promise((resolve) => {
-      const socket = connect(join(this.root, 'run', 'd.sock'))
-      socket.once('connect', () => {
-        socket.destroy()
-        resolve(true)
-      })
-      socket.once('error', () => resolve(false))
-    })
+    return socketAnswers(join(this.root, 'run', 'd.sock'))
   }
 
   /**
@@ -362,56 +257,15 @@ export class World {
     p.command.startsWith('/bin/sh -c dir=$1') || p.command.startsWith(`mv ${this.detachedDir}/`)
 
   private shutdown(): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      const call = request(
-        `${this.url}/shutdown`,
-        { method: 'POST', headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' } },
-        (answer) => {
-          answer.resume()
-          answer.on('end', () => resolve())
-        },
-      )
-      call.on('error', reject)
-      call.end('{}')
-    }).then(async () => {
+    return postShutdown(this.url, this.token).then(async () => {
       await waitFor('the bridge to end', 30_000, () => !alive(this.bridgePid))
     })
   }
 }
 
-/** Starts a bridge over `root` as the launcher does, with its files in `detachedDir`, and waits for it to listen. */
-async function launchBridge(
-  root: string,
-  shell: string,
-  detachedDir: string,
-): Promise<{ bridged: Bridged; detachedDir: string; pid: number }> {
-  mkdirSync(detachedDir)
-  const args = [
-    '--root', root,
-    '--shell', shell,
-    '--static', process.env.COLLIDE_BRIDGE_PAGE ?? '',
-    '--parent', String(process.pid),
-  ]
-  const launched = spawnSync('/bin/sh', ['-c', LAUNCHER, 'sh', detachedDir, BRIDGE_EXE, ...args], {
-    env: { PATH: '/usr/bin:/bin' },
-    stdio: 'ignore',
-  })
-  if (launched.status !== 0) throw new Error(`the launcher exited with ${launched.status}`)
-  const pid = await waitFor('the bridge to start', 15_000, () => {
-    const text = readText(join(detachedDir, 'pid'))
-    return text === '' ? undefined : Number(text)
-  })
-  const bridged = await waitFor('the bridge to listen', 60_000, () => {
-    const line = readText(join(detachedDir, 'out')).split('\n').find((l) => l.startsWith('listening '))
-    if (line === undefined) {
-      const ended = readText(join(detachedDir, 'code'))
-      if (ended !== '') throw new Error(`the bridge ended with ${ended}: ${readText(join(detachedDir, 'err'))}`)
-      return undefined
-    }
-    const [, port, token] = line.split(' ')
-    return { port: Number(port), token: token! }
-  })
-  return { bridged, detachedDir, pid }
+/** A bridge over `root` that ends with this process, serving the page the global setup built. */
+function bridgeStart(root: string, shell: string, detachedDir: string) {
+  return { root, shell, page: process.env.COLLIDE_BRIDGE_PAGE ?? '', detachedDir, parent: process.pid }
 }
 
 /** The regular files below `dir`, but not below any of `skip`. */
@@ -426,32 +280,11 @@ function filesBelow(dir: string, skip: readonly string[]): string[] {
   })
 }
 
-function readText(file: string): string {
-  try {
-    return readFileSync(file, 'utf8').trim()
-  } catch {
-    return ''
-  }
-}
-
 /** Removes a root made by [`World.start`], by its own path. */
 function removeRoot(root: string): void {
   if (!root.startsWith(`/private/tmp/${ROOT_PREFIX}`) && !root.startsWith(`/tmp/${ROOT_PREFIX}`)) {
     throw new Error(`refusing to remove ${root}`)
   }
   if (!existsSync(root)) return
-  // The daemon's cache holds a read-only copy of the SDK (a board's first load makes it), which `rm` cannot empty.
-  spawnSync('/bin/chmod', ['-R', 'u+w', root])
-  rmSync(root, { recursive: true, force: true })
-}
-
-/** The `claude` script: the version, and the recording played for a first launch and for one with `--resume`. */
-function fakeClaude(log: string, first: string, resumed: string | null): string {
-  const play = (recording: string) => `exec ${PYTHON} ${FAKE_SCRIPT} --emulate-hooks ${recording} "$@"`
-  const resume = resumed === null ? '' : `case " $* " in *" --resume "*) ${play(resumed)} ;; esac\n`
-  return (
-    `#!/bin/sh\necho "$*" >> ${log}\n` +
-    `if [ "$*" = "--version" ]; then echo "2.1.325 (Claude Code)"; exit 0; fi\n` +
-    `${resume}${play(first)}\n`
-  )
+  removeTree(root)
 }

@@ -7,6 +7,7 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "gen:ui-tools": "node scripts/gen-ui-tools.ts",
+    "look": "node scripts/look.ts",
     "build:packs": "node scripts/build-packs.ts",
     "check": "cargo run --quiet --package collide-checks -- all",
     "check:names": "cargo run --quiet --package collide-checks -- names",

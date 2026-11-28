@@ -9,6 +9,7 @@
     "src",
     "test",
     "browser",
+    "../scripts/look.ts",
     "vite.config.ts",
     "vite.bridge.config.ts",
     "vite.fake.config.ts",
