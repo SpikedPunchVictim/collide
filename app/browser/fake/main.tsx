@@ -32,6 +32,8 @@ declare global {
       opened(): string[]
       /** What the next `shell.pick_folder` answers: the folder the person chose, or null for a cancel (ts-0191-nv). */
       pickNext(path: string | null): void
+      /** An event of the daemon, as the shell's channel carries it: an ask's stream, or a tool call (ts-0203-xn). */
+      push(method: string, params: unknown): void
       /** The params of each call to `method`, in order (ts-0194-qp). */
       callsTo(method: string): unknown[]
       /** The files a Share wrote were committed: the board's line now holds them (a first-run world, ts-0194-qp). */
@@ -89,6 +91,7 @@ window.collideFake = {
   pickNext: (path) => {
     nextPick = path
   },
+  push: (method, params) => world.owner.push({ method, params } as never),
   callsTo: (method) => world.callsTo(method),
   commit: () => {
     if (!(world instanceof FirstRunWorld)) throw new Error(`the world "${name}" is not a first-run world`)

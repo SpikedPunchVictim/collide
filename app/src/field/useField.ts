@@ -2,7 +2,7 @@
 // page and the view picker in the trail share one, so `App` holds it. A board's view is forgotten when the board
 // changes. The board is read again when the daemon says a task changed, and the cards that changed flash
 // (ts-0182-ad; `live.ts`).
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import type { ViewInput } from '../owner/generated.ts'
@@ -11,6 +11,7 @@ import { loadBoardViews } from './load.ts'
 import type { CardSort } from './model.ts'
 import type { FieldData, ViewEntry } from './types.ts'
 import { inlineView } from './walk.ts'
+import { NOT_MARKED } from './marked.ts'
 import { type UiStore, createUiStore } from '../ui/store.ts'
 
 export interface FieldState {
@@ -35,6 +36,8 @@ export interface FieldState {
   readonly groupBy?: string | null
   /** What an agent's `set_view` sorted the cards by, or null or left out when none did. */
   readonly sort?: CardSort | null
+  /** The keys of the tasks an agent marked (`highlight`), or left out when none. They get a ring; none is hidden. */
+  readonly marked?: ReadonlySet<string>
   /** The board's line has a Collide folder, so a personal view can be shared into it. */
   readonly shared: boolean
   /** The views have been read, so `shared` is the daemon's answer and not its default (`ts-0194-qp`). */
@@ -206,6 +209,8 @@ export function useField(owner: OwnerClient, boardId: string | null, store?: UiS
   }, [owner, boardId, view, goal, filter, fed])
 
   const shown = read !== null && read.boardId === boardId && read.view === view ? read : null
+  const marks = here ? uiState.screen.highlight.field : null
+  const markedOf = useMemo(() => (marks === null ? NOT_MARKED : new Set(marks.ids)), [marks])
   return {
     views: views !== null && views.boardId === boardId ? views.views : [],
     view,
@@ -216,6 +221,7 @@ export function useField(owner: OwnerClient, boardId: string | null, store?: UiS
     setFilters,
     groupBy: here ? uiState.screen.field.groupBy : null,
     sort: here ? uiState.screen.field.sort : null,
+    marked: markedOf,
     shared: views !== null && views.boardId === boardId && views.shared,
     sharedRead: views !== null && views.boardId === boardId,
     reload,

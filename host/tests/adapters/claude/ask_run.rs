@@ -9,12 +9,15 @@ use super::fake::{BinarySpec, ClaudeBinary, recording};
 use super::file_run::{Setup, daemon_options};
 use collide_core::agent::{AgentEvent, UsageQuality};
 use collide_core::ask::{AskEnd, AskEventNotice, AskNotice, AskOutcomeNotice};
-use collide_core::owner::{Ack, RpcError, code};
-use collide_host::daemon::Daemon;
+use collide_core::owner::{
+    Ack, BoardOpenParams, BoardOpenResult, BoardPickParams, BoardSummary, RpcError, code,
+};
+use collide_host::daemon::{Daemon, DaemonPaths};
 use collide_host::owner_client::{ClientError, Incoming, OwnerClient};
 use collide_host::phases::{PhaseKey, Phases};
 use collide_host::secret_store::{MemorySecretStore, Secret, SecretStore};
 use common::config_fixture::CapturedLog;
+use common::git_repo::GitRepo;
 use common::{TempRoot, pid_alive, signal_if_same, wait_until, write_executable};
 use serde_json::{Value, json};
 use std::fs;
@@ -43,6 +46,12 @@ struct Rig {
     secrets: Arc<MemorySecretStore>,
     log: CapturedLog,
     folder: PathBuf,
+    /// The board every ask names unless a test names another: the checkout `repo`, opened as a board.
+    board: String,
+    /// The root of `board`, as the daemon stores it.
+    board_root: String,
+    /// Keeps the checkout of `board` for the test.
+    _repo: GitRepo,
 }
 
 impl Rig {
@@ -86,6 +95,8 @@ impl Rig {
         options.log = Box::new(log.clone());
         let daemon = Daemon::start(options).expect("the daemon starts");
         let phases = daemon.phases();
+        let repo = GitRepo::new();
+        let opened = open_board(daemon.paths(), &repo);
         Rig {
             ask: format!(
                 "ask{}-{}",
@@ -99,6 +110,9 @@ impl Rig {
             secrets,
             log,
             folder,
+            board: opened.id,
+            board_root: opened.root,
+            _repo: repo,
         }
     }
 
@@ -117,12 +131,18 @@ impl Rig {
     }
 
     fn start_with(&self, ask: &str, agent: &str, request: &str, token: &str) -> Stream {
+        let params = json!({
+            "ask": ask, "board": self.board, "agent": agent, "request": request,
+            "endpoint": ENDPOINT, "token": token
+        });
+        self.start_with_params(&params)
+    }
+
+    /// Starts an ask with these params, which must be accepted.
+    fn start_with_params(&self, params: &Value) -> Stream {
         let mut client = self.client();
-        let result: Result<Ack, ClientError> = client.call(
-            "ask.start",
-            &json!({ "ask": ask, "agent": agent, "request": request, "endpoint": ENDPOINT, "token": token }),
-            Some(Duration::from_secs(60)),
-        );
+        let result: Result<Ack, ClientError> =
+            client.call("ask.start", params, Some(Duration::from_secs(60)));
         result.expect("the ask is accepted");
         client
             .set_read_wait(Some(Duration::from_millis(250)))
@@ -262,6 +282,42 @@ impl Stream {
                 if matches!(&event.event, AgentEvent::Message { text } if text.contains(&wanted)))
         });
     }
+}
+
+/// Opens the checkout as a board, as a window does, and returns it. The path is the checkout's real one.
+fn open_board(paths: &DaemonPaths, repo: &GitRepo) -> BoardSummary {
+    repo.write("README.md", b"a checkout\n");
+    repo.commit_all("first");
+    let mut client = OwnerClient::connect(paths, "ask-run-test").expect("connects");
+    let opened: BoardOpenResult = client
+        .call(
+            "board.open",
+            &BoardOpenParams {
+                root: fs::canonicalize(repo.work())
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_string(),
+                init_git: false,
+            },
+            Some(Duration::from_secs(60)),
+        )
+        .expect("board.open answers");
+    opened.board.expect("the checkout is a board")
+}
+
+/// The window picks a board in its menu, which makes it the board opened last.
+fn pick_board(paths: &DaemonPaths, board: &str) {
+    let mut client = OwnerClient::connect(paths, "ask-run-test").expect("connects");
+    let _: Value = client
+        .call(
+            "board.pick",
+            &BoardPickParams {
+                board: board.to_string(),
+            },
+            Some(Duration::from_secs(60)),
+        )
+        .expect("board.pick answers");
 }
 
 fn agents(extra: &str) -> String {
@@ -648,14 +704,16 @@ fn a_secret_the_keychain_lacks_ends_the_ask_failed_naming_the_item() {
 
 // ---- what is refused ---------------------------------------------------------------------------------------------
 
-fn start_params(ask: &str, agent: &str) -> Value {
-    json!({ "ask": ask, "agent": agent, "request": "go", "endpoint": ENDPOINT, "token": TOKEN })
+fn start_params(rig: &Rig, ask: &str, agent: &str) -> Value {
+    json!({
+        "ask": ask, "board": rig.board, "agent": agent, "request": "go", "endpoint": ENDPOINT, "token": TOKEN
+    })
 }
 
 #[test]
 fn an_unknown_agent_is_refused_before_launch_and_the_text_names_the_entries() {
     let rig = Rig::new("ask-finish", &agents(""));
-    let error = rig.refusal(start_params(rig.id(), "nobody"));
+    let error = rig.refusal(start_params(&rig, rig.id(), "nobody"));
     assert_eq!(error.code, code::NOT_FOUND);
     assert!(error.message.contains("nobody"), "{}", error.message);
     assert!(error.message.contains("mine"), "{}", error.message);
@@ -666,7 +724,7 @@ fn an_unknown_agent_is_refused_before_launch_and_the_text_names_the_entries() {
 #[test]
 fn an_external_agent_is_refused_before_launch_in_plain_text() {
     let rig = Rig::new("ask-finish", &agents(""));
-    let error = rig.refusal(start_params(rig.id(), "outside"));
+    let error = rig.refusal(start_params(&rig, rig.id(), "outside"));
     assert_eq!(error.code, code::CONFLICT);
     assert!(error.message.contains("external"), "{}", error.message);
     assert!(rig.phases.state(&Rig::key(rig.id())).is_none());
@@ -679,7 +737,7 @@ fn a_problem_in_the_asked_entry_refuses_the_ask_with_its_text() {
         "ask-finish",
         "agents:\n  mine:\n    kind: claude-code\n    model: haiku\n    read: [$FOLDER]\n    timeout_s: 1\n",
     );
-    let error = rig.refusal(start_params(rig.id(), "mine"));
+    let error = rig.refusal(start_params(&rig, rig.id(), "mine"));
     assert_eq!(error.code, code::CONFLICT);
     assert!(error.message.contains("timeout_s"), "{}", error.message);
     assert!(rig.phases.state(&Rig::key(rig.id())).is_none());
@@ -692,7 +750,7 @@ fn a_problem_in_another_entry_refuses_the_ask_too_as_config_get_refuses_the_conf
         "agents:\n  mine:\n    kind: claude-code\n    model: haiku\n    read: [$FOLDER]\n  broken:\n    kind: \
          claude-code\n    timeout_s: 1\n",
     );
-    let error = rig.refusal(start_params(rig.id(), "mine"));
+    let error = rig.refusal(start_params(&rig, rig.id(), "mine"));
     assert_eq!(error.code, code::CONFLICT);
     assert!(error.message.contains("broken"), "{}", error.message);
 }
@@ -701,9 +759,17 @@ fn a_problem_in_another_entry_refuses_the_ask_too_as_config_get_refuses_the_conf
 fn an_empty_request_and_a_token_in_the_wrong_shape_are_refused_as_params() {
     let rig = Rig::new("ask-finish", &agents(""));
     for params in [
-        json!({ "ask": rig.id(), "agent": "mine", "request": "", "endpoint": ENDPOINT, "token": TOKEN }),
-        json!({ "ask": rig.id(), "agent": "mine", "request": "go", "endpoint": ENDPOINT }),
-        json!({ "ask": rig.id(), "agent": "mine", "request": "go" }),
+        json!({
+            "ask": rig.id(), "board": rig.board, "agent": "mine", "request": "", "endpoint": ENDPOINT,
+            "token": TOKEN
+        }),
+        json!({
+            "ask": rig.id(), "board": rig.board, "agent": "mine", "request": "go", "endpoint": ENDPOINT
+        }),
+        json!({ "ask": rig.id(), "board": rig.board, "agent": "mine", "request": "go" }),
+        json!({
+            "ask": rig.id(), "agent": "mine", "request": "go", "endpoint": ENDPOINT, "token": TOKEN
+        }),
     ] {
         assert_eq!(rig.refusal(params).code, code::INVALID_PARAMS);
     }
@@ -714,7 +780,7 @@ fn an_ask_id_that_cannot_name_a_folder_is_refused() {
     let rig = Rig::new("ask-finish", &agents(""));
     for ask in ["../escape", ".hidden", "a/b"] {
         assert_eq!(
-            rig.refusal(start_params(ask, "mine")).code,
+            rig.refusal(start_params(&rig, ask, "mine")).code,
             code::INVALID_PARAMS,
             "{ask}"
         );
@@ -727,7 +793,7 @@ fn an_ask_id_that_is_running_or_has_run_is_refused() {
     let mut stream = rig.start(rig.id(), "mine", "go");
     stream.wait_message("Working.");
     assert_eq!(
-        rig.refusal(start_params(rig.id(), "mine")).code,
+        rig.refusal(start_params(&rig, rig.id(), "mine")).code,
         code::CONFLICT
     );
     let mut other = rig.client();
@@ -740,7 +806,7 @@ fn an_ask_id_that_is_running_or_has_run_is_refused() {
         .unwrap();
     assert_eq!(stream.outcome().outcome.end, AskEnd::Cancelled {});
     assert_eq!(
-        rig.refusal(start_params(rig.id(), "mine")).code,
+        rig.refusal(start_params(&rig, rig.id(), "mine")).code,
         code::CONFLICT
     );
 }
@@ -767,7 +833,7 @@ fn a_connection_that_asked_for_defaults_may_not_start_an_ask() {
             .expect("connects");
     match client.call::<_, Ack>(
         "ask.start",
-        &start_params(rig.id(), "mine"),
+        &start_params(&rig, rig.id(), "mine"),
         Some(Duration::from_secs(60)),
     ) {
         Err(ClientError::Rpc(error)) => assert_eq!(error.code, code::NOT_PERMITTED),
@@ -796,4 +862,54 @@ fn the_ask_is_started_with_the_pinned_line() {
     ] {
         assert!(argv.contains(&word), "{word} is in the argv: {argv:?}");
     }
+}
+
+// ---- the window's board ------------------------------------------------------------------------------------------
+
+/// An entry that reads the folder the test made and the root of the board the ask is for.
+const READS_THE_BOARD: &str = concat!(
+    "agents:\n  mine:\n    kind: claude-code\n    model: haiku\n",
+    "    read: [$FOLDER, \"<board root>\"]\n",
+);
+
+/// The folders `--add-dir` names in the argv the daemon recorded for the ask.
+fn added_dirs(rig: &Rig, ask: &str) -> Vec<String> {
+    let record = rig.record(ask);
+    let argv: Vec<&str> = record["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    argv.windows(2)
+        .filter(|pair| pair[0] == "--add-dir")
+        .map(|pair| pair[1].trim_end_matches('/').to_string())
+        .collect()
+}
+
+#[test]
+fn board_root_in_the_entry_is_the_root_of_the_board_the_ask_names_not_the_one_opened_last() {
+    let rig = Rig::new("ask-finish", READS_THE_BOARD);
+    let paths = rig.daemon.as_ref().unwrap().paths().clone();
+    let other_repo = GitRepo::new();
+    let other = open_board(&paths, &other_repo);
+    pick_board(&paths, &other.id);
+    assert_ne!(rig.board_root, other.root, "two boards with two roots");
+    let mut stream = rig.start(rig.id(), "mine", "go");
+    assert_eq!(stream.end(), AskEnd::Finished {});
+    assert_eq!(added_dirs(&rig, rig.id()), vec![rig.board_root.clone()]);
+}
+
+#[test]
+fn an_ask_for_a_board_the_daemon_does_not_know_is_refused_before_launch() {
+    let rig = Rig::new("ask-finish", READS_THE_BOARD);
+    let params = json!({
+        "ask": rig.id(), "board": "board-999", "agent": "mine", "request": "go",
+        "endpoint": ENDPOINT, "token": TOKEN
+    });
+    let error = rig.refusal(params);
+    assert_eq!(error.code, code::NOT_FOUND);
+    assert!(error.message.contains("board-999"), "{}", error.message);
+    assert!(rig.phases.state(&Rig::key(rig.id())).is_none());
+    assert!(!rig.ask_dir(rig.id()).exists(), "nothing was written");
 }

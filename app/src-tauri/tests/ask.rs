@@ -104,6 +104,37 @@ struct World {
     /// The folders the asks of the entries `mine` and `other` read, which are their children's working folders.
     mine: PathBuf,
     other: PathBuf,
+    /// The id of the board the window shows, which every ask names.
+    board: String,
+}
+
+/// A git checkout in the test's root, which the daemon opens as the board the asks name. Git clears its environment
+/// and reads no configuration.
+fn make_checkout(root: &TempRoot) -> PathBuf {
+    let work = root.path().join("checkout");
+    fs::create_dir(&work).unwrap();
+    for args in [
+        &["init", "--quiet", "--initial-branch=main"][..],
+        &["commit", "--quiet", "--allow-empty", "-m", "first"][..],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&work)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {args:?}");
+    }
+    fs::canonicalize(work).unwrap()
 }
 
 /// The path of the shim: the `collide` binary beside the test's own `deps` folder.
@@ -247,6 +278,16 @@ impl World {
             Arc::new(move |line| lines.lock().unwrap().push(line.to_string())),
         )
         .expect("the listener starts");
+        let opened = shell
+            .rpc(
+                "board.open".to_string(),
+                Some(json!({ "root": make_checkout(&root).to_str().unwrap(), "init_git": false })),
+            )
+            .expect("the checkout opens as a board");
+        let board = opened["board"]["id"]
+            .as_str()
+            .expect("a board id")
+            .to_string();
         World {
             unique: format!(
                 "{}-{}",
@@ -264,6 +305,7 @@ impl World {
             app_log,
             mine,
             other,
+            board,
         }
     }
 
@@ -276,7 +318,9 @@ impl World {
     fn start(&self, name: &str, agent: &str) -> Result<Value, RpcError> {
         self.shell.rpc(
             "ask.start".to_string(),
-            Some(json!({ "ask": self.id(name), "agent": agent, "request": "show the field" })),
+            Some(json!({
+                "ask": self.id(name), "board": self.board, "agent": agent, "request": "show the field"
+            })),
         )
     }
 
@@ -573,7 +617,7 @@ fn an_external_agent_and_an_empty_request_are_refused_and_start_nothing() {
         .shell
         .rpc(
             "ask.start".to_string(),
-            Some(json!({ "ask": world.id("x3"), "agent": "mine", "request": "" })),
+            Some(json!({ "ask": world.id("x3"), "board": world.board, "agent": "mine", "request": "" })),
         )
         .expect_err("an empty request is refused");
     assert_eq!(empty.code, code::INVALID_PARAMS);
@@ -592,4 +636,22 @@ fn an_external_agent_and_an_empty_request_are_refused_and_start_nothing() {
     );
     // A refusal ends the id's token, so the same id starts an ask that works.
     assert_eq!(world.start("x1", "mine"), Ok(json!({})));
+}
+
+#[test]
+fn a_board_the_daemon_does_not_know_is_refused_through_the_shell_and_its_token_ends() {
+    let world = World::new("ask-finish");
+    let ask = world.id("b1");
+    let error = world
+        .shell
+        .rpc(
+            "ask.start".to_string(),
+            Some(json!({ "ask": ask, "board": "board-999", "agent": "mine", "request": "show the field" })),
+        )
+        .expect_err("an unknown board is refused");
+    assert_eq!(error.code, code::NOT_FOUND);
+    assert!(error.message.contains("board-999"), "{}", error.message);
+    assert!(!world.root.path().join("data/asks").join(&ask).exists());
+    // The refusal ended the id's token, so the same id starts an ask for the real board.
+    assert_eq!(world.start("b1", "mine"), Ok(json!({})));
 }

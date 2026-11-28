@@ -155,6 +155,11 @@ export interface Chip {
   readonly statement: string
   readonly title: string | null
   readonly reason: string | null
+  /**
+   * The Field's view as this change left it, for a `set_view` on the Field. Save as View writes it, so a person's later
+   * edit of the filter does not change what is saved (ts-0203-xn).
+   */
+  readonly view?: FieldView
   readonly undone: boolean
 }
 

@@ -355,7 +355,9 @@ fn an_ask_start_that_holds_a_token_is_refused_and_is_not_forwarded() {
     let (mut shell, link, _) = shell();
     let error = failure(shell.rpc(
         "ask.start",
-        Some(json!({ "ask": "a1", "agent": "claude", "request": "show the queue", "token": "t" })),
+        Some(json!({
+            "ask": "a1", "board": "board-1", "agent": "claude", "request": "show the queue", "token": "t"
+        })),
     ));
     assert_eq!(error.code, code::INVALID_PARAMS);
     assert!(link.calls().is_empty());
@@ -420,7 +422,7 @@ fn shell_with_asks() -> (Shell, FakeLink, FakeChannel, FakeConnector) {
 fn ask_start(shell: &mut Shell, ask: &str) -> Result<Value, RpcError> {
     shell.rpc(
         "ask.start",
-        Some(json!({ "ask": ask, "agent": "claude", "request": "show the queue" })),
+        Some(json!({ "ask": ask, "board": "board-1", "agent": "claude", "request": "show the queue" })),
     )
 }
 
@@ -482,6 +484,11 @@ fn a_valid_ask_start_goes_to_the_daemon_with_the_endpoint_and_a_token_of_its_own
         (&params["ask"], &params["agent"], &params["request"]),
         (&json!("a1"), &json!("claude"), &json!("show the queue"))
     );
+    assert_eq!(
+        params["board"],
+        json!("board-1"),
+        "the window's board goes through"
+    );
     let token = token_of(&started[0]);
     assert_eq!(token.len(), 64);
     assert!(token.bytes().all(|b| b.is_ascii_hexdigit()), "{token}");
@@ -494,11 +501,25 @@ fn a_valid_ask_start_goes_to_the_daemon_with_the_endpoint_and_a_token_of_its_own
 }
 
 #[test]
+fn an_ask_start_with_no_board_is_refused_and_registers_nothing() {
+    let (mut shell, link, _, connector) = shell_with_asks();
+    let error = failure(shell.rpc(
+        "ask.start",
+        Some(json!({ "ask": "a1", "agent": "claude", "request": "show the queue" })),
+    ));
+    assert_eq!(error.code, code::INVALID_PARAMS);
+    assert!(error.message.contains("board"), "{}", error.message);
+    assert!(connector.started().is_empty());
+    assert!(link.calls().is_empty());
+    assert!(shell.endpoint_mut().live_asks().is_empty());
+}
+
+#[test]
 fn an_ask_start_with_an_empty_request_is_refused_and_registers_nothing() {
     let (mut shell, link, _, connector) = shell_with_asks();
     let error = failure(shell.rpc(
         "ask.start",
-        Some(json!({ "ask": "a1", "agent": "claude", "request": "" })),
+        Some(json!({ "ask": "a1", "board": "board-1", "agent": "claude", "request": "" })),
     ));
     assert_eq!(error.code, code::INVALID_PARAMS);
     assert!(connector.started().is_empty());

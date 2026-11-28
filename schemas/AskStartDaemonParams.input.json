@@ -11,6 +11,11 @@
       "minLength": 1,
       "type": "string"
     },
+    "board": {
+      "description": "The window's board, as in [`AskStartParams`].",
+      "minLength": 1,
+      "type": "string"
+    },
     "endpoint": {
       "description": "The URL of the shell's UI-tools endpoint.",
       "minLength": 1,
@@ -27,6 +32,7 @@
   },
   "required": [
     "ask",
+    "board",
     "agent",
     "request",
     "endpoint",

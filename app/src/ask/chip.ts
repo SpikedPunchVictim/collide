@@ -1,0 +1,82 @@
+// What the chip on the Field says (ts-0203-xn; 0.11, Chips and "A lens made from task text alone"; notes 49, 50 and 53
+// of the board mock): the word of its kind, who made it and when, the flag about reads, and the view that Save as View
+// writes. Plain functions over data, so each rule is tested with no page.
+import type { ViewEntry } from '../field/types.ts'
+import { type Save, cannotSave, celOf } from '../filters/model.ts'
+import type { ViewInput } from '../owner/generated.ts'
+import type { Chip, UiState } from '../ui/state.ts'
+import type { AskRun } from './model.ts'
+
+/** The tools whose chip the Field shows: a view, a lens (its board is ts-0204-ea's) and marked tasks. */
+const FIELD_TOOLS = ['set_view', 'show_groups', 'highlight'] as const
+
+/** The chip the Field shows: the latest change to its view that is not undone. A taken-back change shows no chip. */
+export function shownChip(state: UiState): Chip | null {
+  const found = state.chips.filter((chip) => !chip.undone && (FIELD_TOOLS as readonly string[]).includes(chip.tool))
+  return found.at(-1) ?? null
+}
+
+/** The word on the chip's badge. */
+export function chipWord(chip: Chip): string {
+  return { set_view: 'View', show_groups: 'Lens', highlight: 'Marked', query: '', open: '' }[chip.tool]
+}
+
+/** How many files the ask read, in the words of the chip's last line. An external client's reads are not visible. */
+export function readsWords(run: AskRun | null): string {
+  if (run === null) return 'its reads are not visible'
+  return run.reads === 0 ? 'no files read' : `${run.reads} file${run.reads === 1 ? '' : 's'} read`
+}
+
+/**
+ * The flag of note 50: a lens made with no read says so, and a lens of a client whose reads Collide cannot see says
+ * that. It informs and blocks nothing. It waits for the end of the ask, since a read may still come before it.
+ */
+export type Flag = 'no-read' | 'not-visible'
+
+export function flagOf(chip: Chip, run: AskRun | null): Flag | null {
+  if (chip.tool !== 'show_groups') return null
+  if (run === null) return 'not-visible'
+  return run.endedAt !== null && run.reads === 0 ? 'no-read' : null
+}
+
+export const FLAG_WORDS: Readonly<Record<Flag, { readonly bold: string; readonly rest: string }>> = {
+  'no-read': { bold: 'No files were read in this ask.', rest: ' These groups come from task text alone.' },
+  'not-visible': { bold: "This client's reads are not visible to Collide.", rest: '' },
+}
+
+/** The time of a change, as the chip says it: hours and minutes. */
+export function timeWords(at: string): string {
+  const time = new Date(at)
+  if (Number.isNaN(time.getTime())) return at
+  return time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+/** Who made the change: the agent and model, or an external client. */
+export function byWords(chip: Chip): string {
+  return chip.source.kind === 'external' ? 'external client' : `${chip.source.agent} (${chip.source.model})`
+}
+
+/**
+ * The view that Save as View writes for a `set_view` chip: the view's `where` with the chip's filter and-ed in, as the
+ * filter bar writes it, and the chip's grouping and sort as `layout.groupBy` and `layout.sort`. It is the view the
+ * change made, so a later edit of the filter is not in it. A built-in view or one that names tasks cannot be a base.
+ */
+export function savedViewOf(chip: Chip, base: ViewEntry | undefined, name: string): Save {
+  const title = name.trim()
+  if (title === '') return { why: 'Give the view a name.' }
+  if (chip.tool !== 'set_view' || chip.view === undefined) {
+    return { why: 'Only a change of the view can be saved as one.' }
+  }
+  const why = cannotSave(base)
+  if (why !== null) return { why }
+  const { filter, sort, groupBy } = chip.view
+  const where = celOf(filter, base?.view.where)
+  if (where === null && sort === null && groupBy === null) return { why: 'This change sets nothing a view could keep.' }
+  const view = base?.view
+  const saved: { -readonly [K in keyof ViewInput]: ViewInput[K] } = { name: title }
+  if (where !== null) saved.where = where
+  if ((view?.exclude?.length ?? 0) > 0) saved.exclude = view!.exclude
+  const layout = { ...view?.layout, ...(groupBy === null ? {} : { groupBy }), ...(sort === null ? {} : { sort }) }
+  if (Object.keys(layout).length > 0) saved.layout = layout
+  return { view: saved }
+}

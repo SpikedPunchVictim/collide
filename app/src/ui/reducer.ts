@@ -13,6 +13,7 @@ import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { ActionError, ActionResult, AgentAction, UiAction, UserAction } from './actions.ts'
 import {
   type Chip,
+  type FieldView,
   type Highlight,
   type Lens,
   type ScreenState,
@@ -172,6 +173,7 @@ interface ChipText {
   readonly statement: string
   readonly title: string | null
   readonly reason: string | null
+  readonly view?: FieldView
 }
 
 /**
@@ -271,6 +273,7 @@ function applySetView(state: UiState, action: Extract<AgentAction, { type: 'agen
     statement: `set_view: ${surface.value} ${parts.join('; ')}`,
     title: title.value,
     reason: reason.value,
+    ...(surface.value === 'field' ? { view: next.field } : {}),
   })
 }
 

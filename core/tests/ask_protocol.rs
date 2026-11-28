@@ -102,20 +102,34 @@ fn every_method_names_its_schemas_and_each_is_registered() {
 // The two shapes of ask.start.
 
 #[test]
-fn the_windows_start_is_an_ask_an_agent_and_a_request() {
+fn the_windows_start_is_an_ask_a_board_an_agent_and_a_request() {
     round_trip(
         AskStartParams {
             ask: text("ask-1"),
+            board: text("board-1"),
             agent: text("claude-haiku"),
             request: text("show me the slowest tracks"),
         },
-        json!({ "ask": "ask-1", "agent": "claude-haiku", "request": "show me the slowest tracks" }),
+        json!({
+            "ask": "ask-1", "board": "board-1", "agent": "claude-haiku",
+            "request": "show me the slowest tracks"
+        }),
     );
 }
 
 #[test]
+fn a_start_without_a_board_is_refused_in_both_shapes() {
+    let window = json!({ "ask": "a", "agent": "b", "request": "c" });
+    assert!(serde_json::from_value::<AskStartParams>(window).is_err());
+    let daemon = json!({
+        "ask": "a", "agent": "b", "request": "c", "endpoint": "http://127.0.0.1:1/mcp", "token": "t"
+    });
+    assert!(serde_json::from_value::<AskStartDaemonParams>(daemon).is_err());
+}
+
+#[test]
 fn the_windows_start_refuses_a_token_an_endpoint_and_any_unknown_key() {
-    let base = json!({ "ask": "a", "agent": "b", "request": "c" });
+    let base = json!({ "ask": "a", "board": "board-1", "agent": "b", "request": "c" });
     assert!(serde_json::from_value::<AskStartParams>(base.clone()).is_ok());
     for key in [
         "token",
@@ -139,13 +153,14 @@ fn the_daemons_start_adds_the_endpoint_and_the_token() {
     round_trip(
         AskStartDaemonParams {
             ask: text("ask-1"),
+            board: text("board-1"),
             agent: text("claude-haiku"),
             request: text("sort"),
             endpoint: text("http://127.0.0.1:7777/mcp"),
             token: text("secret-ask-token"),
         },
         json!({
-            "ask": "ask-1", "agent": "claude-haiku", "request": "sort",
+            "ask": "ask-1", "board": "board-1", "agent": "claude-haiku", "request": "sort",
             "endpoint": "http://127.0.0.1:7777/mcp", "token": "secret-ask-token"
         }),
     );
@@ -154,7 +169,8 @@ fn the_daemons_start_adds_the_endpoint_and_the_token() {
 #[test]
 fn the_daemons_start_needs_both_and_refuses_an_unknown_key() {
     let full = json!({
-        "ask": "a", "agent": "b", "request": "c", "endpoint": "http://127.0.0.1:1/mcp", "token": "t"
+        "ask": "a", "board": "board-1", "agent": "b", "request": "c",
+        "endpoint": "http://127.0.0.1:1/mcp", "token": "t"
     });
     assert!(serde_json::from_value::<AskStartDaemonParams>(full.clone()).is_ok());
     for key in ["endpoint", "token"] {
@@ -172,8 +188,8 @@ fn the_daemons_start_needs_both_and_refuses_an_unknown_key() {
 
 #[test]
 fn an_empty_id_request_endpoint_or_token_is_refused() {
-    for key in ["ask", "agent", "request"] {
-        let mut wire = json!({ "ask": "a", "agent": "b", "request": "c" });
+    for key in ["ask", "board", "agent", "request"] {
+        let mut wire = json!({ "ask": "a", "board": "board-1", "agent": "b", "request": "c" });
         wire[key] = json!("");
         assert!(
             serde_json::from_value::<AskStartParams>(wire).is_err(),
@@ -182,7 +198,7 @@ fn an_empty_id_request_endpoint_or_token_is_refused() {
     }
     for key in ["endpoint", "token"] {
         let mut wire = json!({
-            "ask": "a", "agent": "b", "request": "c", "endpoint": "e", "token": "t"
+            "ask": "a", "board": "board-1", "agent": "b", "request": "c", "endpoint": "e", "token": "t"
         });
         wire[key] = json!("");
         assert!(
@@ -196,6 +212,7 @@ fn an_empty_id_request_endpoint_or_token_is_refused() {
 fn the_daemons_start_does_not_print_its_token() {
     let params = AskStartDaemonParams {
         ask: text("ask-1"),
+        board: text("board-1"),
         agent: text("a"),
         request: text("r"),
         endpoint: text("http://127.0.0.1:1/mcp"),

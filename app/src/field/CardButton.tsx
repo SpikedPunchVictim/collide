@@ -1,8 +1,10 @@
 // A card of the Field (ts-0181-ft; notes 5 to 7 of the board mock): the title, the short id and stage, and the chips.
 // The board's columns and the run order draw the same card, so a task is read the same in each.
+import { useContext } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { DOT, TEXT } from './colours.ts'
+import { MarkedContext } from './marked.ts'
 import type { Card, Chip } from './model.ts'
 
 export interface CardButtonProps {
@@ -16,12 +18,14 @@ export interface CardButtonProps {
 }
 
 export function CardButton({ card, selected, flash, lit = false, onSelect }: CardButtonProps) {
+  const marked = useContext(MarkedContext).has(card.key)
   return (
     <button
       type="button"
       data-card={card.id}
       data-flash={flash ? 'true' : undefined}
       data-lit={lit ? 'true' : undefined}
+      data-marked={marked ? 'true' : undefined}
       aria-current={selected}
       onClick={() => onSelect(card.id)}
       className={cn(
@@ -31,6 +35,8 @@ export function CardButton({ card, selected, flash, lit = false, onSelect }: Car
         card.category === 'active' && 'border-c-active ring-1 ring-c-active',
         selected && 'outline-2 outline-offset-1 outline-ring',
         lit && 'border-primary/60 bg-primary/10',
+        // Marked by an agent: a ring, and nothing is hidden (note 53).
+        marked && 'ring-2 ring-primary',
         flash && 'field-flash',
       )}
     >

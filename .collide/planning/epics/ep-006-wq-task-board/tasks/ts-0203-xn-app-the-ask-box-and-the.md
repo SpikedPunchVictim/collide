@@ -1,7 +1,7 @@
 ---
 id: ts-0203-xn
 kind: task
-status: ready
+status: done
 title: "App: the ask box and the chip on the Field"
 owners: []
 links:
@@ -90,3 +90,92 @@ Write these first.
   share `app/`, `core`, `host` and the generated files. No builder runs `tauri build`.
 - Nothing here runs a real `claude`, `opencode` or any model, or spends money.
 - Owner decisions (2026-11-24): the owner took the recommendations at the split.
+
+### Built
+
+The wire (the owner's extra Rust change): `ask.start` carries the window's board id.
+- `core/src/ask.rs`: `AskStartParams` and `AskStartDaemonParams` gain a required `board` (`NonEmpty`). `pnpm gen` was
+  run for `schemas/` and `packages/pack-sdk/src/generated/`.
+- `host/src/daemon.rs` `ask_start`: `<board root>` is the root of the board the ask names (`board_root`). An unknown
+  board is refused before launch as an owner error (NOT_FOUND). `last_opened_board` is gone.
+  `host/src/ask_runner.rs` `AskPlan.board_root` is a `PathBuf`.
+- Rust tests: `core/tests/ask_protocol.rs` `a_start_without_a_board_is_refused_in_both_shapes`;
+  `host/tests/adapters/claude/ask_run.rs`
+  `board_root_in_the_entry_is_the_root_of_the_board_the_ask_names_not_the_one_opened_last` and
+  `an_ask_for_a_board_the_daemon_does_not_know_is_refused_before_launch`; `app/src-tauri/tests/rpc.rs`
+  `an_ask_start_with_no_board_is_refused_and_registers_nothing`; `app/src-tauri/tests/ask.rs`
+  `a_board_the_daemon_does_not_know_is_refused_through_the_shell_and_its_token_ends`. Red at runtime: the two
+  `ask_run.rs` tests (seen failing before the daemon change). The others are compile errors before the field existed.
+
+The app (`app/src/ask/`, new):
+- `model.ts`: `askReducer`, `initialAsk`, `runOfChip`, `failureWords`. State of the box and of each ask: lines, reads,
+  chips it left, closing words (last assistant message, chunks joined until a tool call, cut at 600, cleaned), cost,
+  phase. Success closes the box. A failure keeps it open, or sets `unread` (the red dot) when it is shut.
+- `controller.ts`: `createAsk`. Reads `ask.agent` and `agents.<id>` with `config.get`, sends `ask.start` with the board,
+  writes one line per call the window answered (Collide's words, from the reply and the chip), follows `ask.event` and
+  `ask.outcome`, cancels on `pagehide`. Guards: empty request, busy, no board, unreadable settings.
+- `chip.ts`: `shownChip`, `chipWord`, `flagOf`, `FLAG_WORDS`, `readsWords`, `byWords`, `timeWords`, `savedViewOf`
+  (the chip's CEL, `layout.groupBy` and `layout.sort`, from the view the change made).
+- `AskBox.tsx`, `AskButton.tsx`, `AskChip.tsx`, `AskChipSlot.tsx`, `useAsk.ts`: the mock's words and layout. The
+  agent's words are text in every place (title, reason, closing words, a failure's text).
+- `app/src/ui/serve.ts`: `ToolsView.answered` and `AnsweredCall`. `ui/state.ts`: `Chip.view`. `ui/reducer.ts`:
+  `applySetView` records the view the change made.
+- `App.tsx` (hook-up), `frame/Frame.tsx` (`ask` prop, before Settings), `field/FieldPage.tsx` (`sortOfField`: the
+  agent's sort, else the selected view's `layout.sort`, so a saved view reopens the same Field; `MarkedContext`),
+  `field/marked.ts`, `field/CardButton.tsx` (ring and `data-marked`), `field/useField.ts` (`marked`).
+
+Tests, by name of file (all written first):
+- `app/test/ask-model.test.ts` (30): lines, reads, closing words, failure texts, red dot, cost words. Red at runtime
+  against a stub reducer (27 failed).
+- `app/test/ask-controller.test.ts` (29): start, lines, Cancel, window closing, lookup (who made a chip), Undo ended by
+  a person's change. Red at runtime against a no-op controller (24 failed). Ports S6 "ask state" and the unit half of
+  `mcp.test.ts` "launches the configured agent" and "reports an agent that read but changed nothing, and a failure".
+- `app/test/ask-chip.test.ts` (20): the flag cases (no read; Read, Grep, Glob, ACP read and search clear it; external
+  client says not visible), Save as View incl. S6 "keeps the view the change made, even after later edits", and the
+  reopen (`sortOfField`). Red at runtime with `flagOf` and `savedViewOf` stubbed (10 failed).
+- `app/test/ask-ui.test.tsx` (18): box, lines, failure texts, red dot, chip, Undo ended, Save as a view, markup in the
+  agent's words not drawn. Ports S6 "agent chips". Its first run was against missing modules, so it was not seen red
+  against a stub.
+- `app/browser/bridge-ask.spec.ts` (3, over the real daemon and fake Claude): the configured agent launches, its calls
+  are relayed, the change is credited to it and Undo takes it back; an agent that read but changed nothing; an agent
+  that failed. Red at runtime with the Ask button left out of `App.tsx` (3 failed).
+- `app/browser/fake-ask.spec.ts` (14, over a fake owner, world `field-ask` in `app/test/support/ask-world.ts`): box,
+  examples, lines, Cancel, red dot, no-change text, chip and Undo, Undo ended, Save as a view, ring, the flag cases.
+  Red at runtime with the Ask button left out (13 of 14 failed; the external-client test needs no button).
+- `app/test/owner-types.test.ts`: `ask.start` params include `board`.
+
+### Decisions for the owner
+
+1. Folder: `app/src/ask/` in place of `app/src/components/ask/`; the app has no `components/` folder of its own
+   (`components/ui/` is the shared kit). Alternative: move it. Recommend: keep.
+2. Who writes the lines: the window, from the calls it answers (`ToolsView.answered`), so "N tool calls" counts the
+   calls of Collide's tools only, not the agent's own Read or Bash. Alternative: count the stream's `tool_call` events.
+   Recommend: keep; the stream's reads are counted separately for the flag.
+3. The chip finds its ask by the chip ids the ask made (`runOfChip`); `ActionSource` is unchanged. Alternative: put the
+   ask id in the source. Recommend: keep, it needs no wire or reducer change.
+4. `Chip.view` carries the view the change made, so Save as View ignores later edits. Alternative: read the live view.
+   Recommend: keep (S6's test says so).
+5. Closing words join message chunks until a tool call. Two assistant messages in a row with no call between them are
+   one text. Alternative: split on every `turn` boundary the stream gives. Recommend: keep until the stream says more.
+6. The red dot clears when the box is opened. The mock clears it at the next ask. Recommend: clear on open.
+7. A window that closes or reloads writes "cancelled: the window was closed or reloaded" and sends `ask.cancel`. The
+   box does not survive a reload. Alternative: keep asks across a reload (needs a store). Recommend: keep.
+8. The chip shows for `set_view`, `show_groups` and `highlight`, not `open`. Alternative: a chip for `open`. Recommend:
+   keep; `open` changes no view, and its Undo is the tab.
+9. The ring is drawn through a context (`MarkedContext`) read by `CardButton`, not a prop of every column. Alternative:
+   prop-drill. Recommend: keep.
+10. `board` is required on `ask.start`, not optional with a fallback. Alternative: fall back to the board opened last.
+    Recommend: required; the fallback was the bug.
+11. A bare `<board root>` in the entry loses its trailing slash. Recommend: keep.
+12. Plan text to propose for 0.11, "The ask box": "`ask.start` carries the board the window shows; the daemon refuses
+    an unknown board before launch." Not edited in IMPLEMENTATION_PLAN.md.
+- Review (2026-11-28): the recommendations above are taken. `ask.start` now names the window's board, so the
+  `last_opened_board` carry from `ts-0201-us` is closed. Decision 12's sentence for 0.11 goes in the next plan
+  revision, with `ts-0201-us`'s connection rule.
+
+### Not done, by design
+
+- The Agents button in the box and the confinement flag: the Agents page is `ts-0210-mz`.
+- The lens board (groups as lanes, "Keep", "Clear the marks", "Close the lens"): `ts-0204-ea`. A `show_groups` chip
+  shows here with its flag, and nothing more.
+- `open` has no chip (decision 8). Tracks and Queue sorts: later items of Stage 6b.

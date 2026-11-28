@@ -29,7 +29,7 @@ test('the client has no member to hold or pass a token, and the shell client tak
 
 test('rpc takes the method and its params and nothing after them', () => {
   expectTypeOf<Parameters<OwnerClient['rpc']>[0]>().toEqualTypeOf<WindowMethod>()
-  expectTypeOf<ParamsOf<'ask.start'>>().toEqualTypeOf<{ agent: string; ask: string; request: string }>()
+  expectTypeOf<ParamsOf<'ask.start'>>().toEqualTypeOf<{ agent: string; ask: string; board: string; request: string }>()
 })
 
 // Never called: the calls would reject at run time. Each line is an error the compiler must report.
@@ -39,7 +39,7 @@ async function refused(owner: OwnerClient) {
   // @ts-expect-error a params type has no `token`.
   await owner.rpc('task.list', { board: 'b', token: 'secret' })
   // @ts-expect-error the window's `ask.start` has no `token` and no `endpoint`: the shell adds them.
-  await owner.rpc('ask.start', { ask: 'a1', agent: 'claude', request: 'show the queue', token: 'secret' })
+  await owner.rpc('ask.start', { ask: 'a1', board: 'b', agent: 'claude', request: 'show the queue', token: 'secret' })
   // @ts-expect-error there is no options argument to pass a token in.
   await owner.rpc('daemon.status', {}, { token: 'secret' })
   // @ts-expect-error there is no method that is not in the table.

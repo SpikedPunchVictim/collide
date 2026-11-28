@@ -16,6 +16,7 @@ import { headingOf } from '../filters/model.ts'
 import { actionForKey } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { CardButton } from './CardButton.tsx'
+import { MarkedContext, NOT_MARKED } from './marked.ts'
 import { DOT } from './colours.ts'
 import { agoWords } from './live.ts'
 import { useKeptStore } from '../defaults/mode.ts'
@@ -86,6 +87,7 @@ export function FieldPage({ owner, boardId, board = null, field, store, notices,
     )
   }
   return (
+    <MarkedContext.Provider value={field.marked ?? NOT_MARKED}>
     <Board
       key={boardId}
       notices={notices}
@@ -102,11 +104,12 @@ export function FieldPage({ owner, boardId, board = null, field, store, notices,
       onSave={field.saveView}
       data={field.data}
       groupBy={groupByOf(field)}
-      sort={field.sort ?? null}
+      sort={sortOfField(field)}
       flashed={field.flashed}
       updatedAt={field.updatedAt}
       store={store}
     />
+    </MarkedContext.Provider>
   )
 }
 
@@ -117,6 +120,15 @@ export function FieldPage({ owner, boardId, board = null, field, store, notices,
 function groupByOf(field: FieldState): string | null {
   const entry = field.views.find((each) => each.view.name === field.view)
   return field.groupBy ?? entry?.view.layout?.groupBy ?? null
+}
+
+/**
+ * How the cards of a column are ordered: what an agent set (`set_view`'s `sort`), else the `layout.sort` of the
+ * selected view, so a view saved from an ask's chip reopens as the ask left the Field (ts-0203-xn).
+ */
+export function sortOfField(field: FieldState): CardSort | null {
+  const entry = field.views.find((each) => each.view.name === field.view)
+  return field.sort ?? entry?.view.layout?.sort ?? null
 }
 
 interface BoardProps {

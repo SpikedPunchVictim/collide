@@ -120,8 +120,8 @@ pub struct AskPlan {
     pub request: String,
     /// The entry as the layers resolve it, which is not an External one.
     pub agent: AgentView,
-    /// The root `<board root>` stands for in the entry's `read`, when the daemon has a board to name.
-    pub board_root: Option<PathBuf>,
+    /// The root `<board root>` stands for in the entry's `read`: the root of the board the window named.
+    pub board_root: PathBuf,
     pub endpoint: String,
     pub token: String,
 }
@@ -368,7 +368,7 @@ fn start(host: &AskHost, plan: &AskPlan, dir: &Path) -> Result<(Launched, Launch
         .read
         .iter()
         .flatten()
-        .filter_map(|folder| read_folder(folder, plan.board_root.as_deref()))
+        .filter_map(|folder| read_folder(folder, Some(plan.board_root.as_path())))
         .collect();
     let profile = AskProfile {
         model: entry

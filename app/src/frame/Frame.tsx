@@ -32,6 +32,8 @@ export interface FrameProps {
   readonly onOpenLoop: () => void
   /** The view picker, in its place in the trail after the board menu (`ts-0181-ft`). Nothing shows until given. */
   readonly viewPicker?: ReactNode
+  /** The Ask button, in the top bar before Settings (`ts-0203-xn`). Nothing shows until given. */
+  readonly ask?: ReactNode
   /** The page of the Field tab. */
   readonly field: ReactNode
   /** The page of the Planning tab (`ts-0195-ju`). */
@@ -99,6 +101,7 @@ export function Frame(props: FrameProps) {
           ))}
         </TabsList>
         <div className="flex items-center gap-2">
+          {props.ask}
           <Button variant="ghost" size="sm" aria-pressed={settings} onClick={() => setSettings((open) => !open)}>
             <Gear />
             Settings

@@ -12,6 +12,10 @@ export interface AskStartDaemonParams {
   agent: string
   ask: string
   /**
+   * The window's board, as in [`AskStartParams`].
+   */
+  board: string
+  /**
    * The URL of the shell's UI-tools endpoint.
    */
   endpoint: string

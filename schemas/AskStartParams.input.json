@@ -1,13 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`ask.start` params as the window sends them: the ask's id, the agent entry's id (0.7) and the request as typed.\nNo token and no endpoint: the shell adds them ([`AskStartDaemonParams`]).",
+  "description": "`ask.start` params as the window sends them: the ask's id, the board the window shows, the agent entry's id (0.7)\nand the request as typed. No token and no endpoint: the shell adds them ([`AskStartDaemonParams`]).",
   "properties": {
     "agent": {
       "minLength": 1,
       "type": "string"
     },
     "ask": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "board": {
+      "description": "The id of the board the window shows. `<board root>` in the agent entry's `read` stands for this board's root,\nand the daemon refuses a board it does not know.",
       "minLength": 1,
       "type": "string"
     },
@@ -18,6 +23,7 @@
   },
   "required": [
     "ask",
+    "board",
     "agent",
     "request"
   ],

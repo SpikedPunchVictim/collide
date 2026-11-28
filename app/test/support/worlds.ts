@@ -21,6 +21,7 @@ import {
   trustBoardWorld,
 } from './first-run-world.ts'
 import { HOSTILE_BODY } from './hostile.ts'
+import { askWorld } from './ask-world.ts'
 import { World, board, missingBoard, permissionItem, run } from './loop-world.ts'
 import { planningWorld } from './planning-world.ts'
 import {
@@ -98,6 +99,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'field-drawer': drawerWorld,
   'field-walk': walkWorld,
   'field-filters': filtersWorld,
+  'field-ask': askWorld,
   'field-epics-50': manyEpicsWorld,
   'field-epics-strip': epicsStripWorld,
   'field-changes': changesWorld,

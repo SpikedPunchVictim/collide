@@ -26,7 +26,8 @@
 //!
 //! ## Two shapes, so the window never holds a token
 //!
-//! The window's `ask.start` and `ask.test` name the ask, the agent and (for a start) the request, and nothing else.
+//! The window's `ask.start` and `ask.test` name the ask and the agent. A start also names the board and the request.
+//! They hold nothing else.
 //! The shell makes the ask's token, registers it with its endpoint, adds the endpoint URL and the token, and forwards
 //! the daemon's shape ([`AskStartDaemonParams`], [`AskTestDaemonParams`]). Each type refuses a key it does not list,
 //! so a window that sends a `token`, or a daemon that gets a start with no `endpoint`, is refused.
@@ -37,7 +38,7 @@
 //! `ask.start` answers when the daemon has accepted the ask. Everything after that, including a refusal the ask box
 //! shows as plain text (`claude was not found on PATH`, `this agent is not confined; acknowledge it in Agents
 //! first`), arrives as the ask's [`AskOutcome`], so the box has one place that writes a failure. A request that cannot
-//! be read, or an agent id that does not exist, is an owner error of the usual codes.
+//! be read, an agent id that does not exist or a board the daemon does not know is an owner error of the usual codes.
 //!
 //! `ask.cancel` answers [`crate::owner::Ack`] for an ask that has already ended, because the window and the daemon
 //! race at the end of every ask.
@@ -120,12 +121,15 @@ impl AskMethod {
     }
 }
 
-/// `ask.start` params as the window sends them: the ask's id, the agent entry's id (0.7) and the request as typed.
-/// No token and no endpoint: the shell adds them ([`AskStartDaemonParams`]).
+/// `ask.start` params as the window sends them: the ask's id, the board the window shows, the agent entry's id (0.7)
+/// and the request as typed. No token and no endpoint: the shell adds them ([`AskStartDaemonParams`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AskStartParams {
     pub ask: NonEmpty,
+    /// The id of the board the window shows. `<board root>` in the agent entry's `read` stands for this board's root,
+    /// and the daemon refuses a board it does not know.
+    pub board: NonEmpty,
     pub agent: NonEmpty,
     pub request: NonEmpty,
 }
@@ -140,6 +144,8 @@ pub struct AskStartParams {
 #[serde(deny_unknown_fields)]
 pub struct AskStartDaemonParams {
     pub ask: NonEmpty,
+    /// The window's board, as in [`AskStartParams`].
+    pub board: NonEmpty,
     pub agent: NonEmpty,
     pub request: NonEmpty,
     /// The URL of the shell's UI-tools endpoint.
@@ -151,6 +157,7 @@ impl fmt::Debug for AskStartDaemonParams {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AskStartDaemonParams")
             .field("ask", &self.ask)
+            .field("board", &self.board)
             .field("agent", &self.agent)
             .field("request", &self.request)
             .field("endpoint", &self.endpoint)

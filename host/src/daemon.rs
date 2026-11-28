@@ -2112,7 +2112,8 @@ impl AskSink for ConnSink {
 /// `ask.start` (ts-0201-us): resolves the entry and refuses what it can before anything is made, takes the id, and
 /// answers; the ask itself starts when the answer is written ([`PendingAsk::run`]). An ask the daemon accepted ends
 /// with an `ask.outcome`, a failure to launch included. What is refused here is an owner error: params that do not
-/// read, an id that cannot name a folder or is in use, an agent id no entry has, and an External entry.
+/// read, an id that cannot name a folder or is in use, a board the daemon does not know, an agent id no entry has,
+/// and an External entry.
 fn ask_start(
     shared: &Shared,
     conn: &Arc<Conn>,
@@ -2137,10 +2138,13 @@ fn ask_start(
             format!("the ask's id {ask:?} cannot name a folder: {error}"),
         )
     })?;
-    let board = last_opened_board(shared)?;
-    let board_ref = board.as_ref().map(|(id, root)| BoardRef {
-        id: id.as_str(),
-        root: root.as_path(),
+    // The board the window shows, which is the one `<board root>` stands for. A board the daemon does not know is
+    // refused here, before the entry is read or anything is made.
+    let board_id = params.board.as_str();
+    let board_root = std::path::PathBuf::from(board_root(shared, board_id)?);
+    let board_ref = Some(BoardRef {
+        id: board_id,
+        root: board_root.as_path(),
     });
     let agent =
         match shared
@@ -2194,7 +2198,7 @@ fn ask_start(
         ask: ask.to_string(),
         request: params.request.as_str().to_string(),
         agent,
-        board_root: board.map(|(_, root)| root),
+        board_root,
         endpoint: params.endpoint.as_str().to_string(),
         token: params.token.as_str().to_string(),
     };
@@ -2229,17 +2233,6 @@ fn ask_cancel(
     }
     shared.asks.cancel(params.ask.as_str());
     Ok(serde_json::to_value(Ack {}).expect("an Ack is JSON"))
-}
-
-/// The board a window opened or picked last, which is the one `<board root>` stands for in an ask's entry. `None`
-/// when no board was ever picked.
-fn last_opened_board(shared: &Shared) -> Result<Option<(String, std::path::PathBuf)>, RpcError> {
-    let boards = shared.store.boards().map_err(store_failed)?;
-    Ok(boards
-        .into_iter()
-        .filter_map(|board| Some((board.last_opened_ms?, board.id, board.root)))
-        .max_by_key(|(opened, _, _)| *opened)
-        .map(|(_, id, root)| (id, std::path::PathBuf::from(root))))
 }
 
 /// `daemon.subscribe` (ts-0076-cw): registers for the live events first, then reads the head and the events after

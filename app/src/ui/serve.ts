@@ -5,7 +5,16 @@ import type { Task } from '../field/types.ts'
 import type { OwnerClient, Unsubscribe } from '../owner/client.ts'
 import type { UiToolsRequestOutput } from '../owner/generated.ts'
 import { type AskLookup, answerToolCall, corpusOf } from './call.ts'
+import type { Chip } from './state.ts'
 import type { UiStore } from './store.ts'
+
+/** A call the window answered: whose it was, what it said, what came back, and its chip if it changed the screen. */
+export interface AnsweredCall {
+  readonly caller: string
+  readonly message: unknown
+  readonly reply: ReturnType<typeof answerToolCall>
+  readonly chip: Chip | null
+}
 
 /** What the window shows that a call is answered against. It is read at each call, so it is never stale. */
 export interface ToolsView {
@@ -14,6 +23,8 @@ export interface ToolsView {
   /** Every task of the board the window holds. */
   readonly tasks: readonly Task[]
   readonly ask?: AskLookup
+  /** Told of each call the window answered, so the ask box can write its line. */
+  readonly answered?: (call: AnsweredCall) => void
 }
 
 /**
@@ -25,11 +36,15 @@ export function replyTo(store: UiStore, request: UiToolsRequestOutput, view: Too
   if (now.getTime() > request.deadline) return null
   store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(view.tasks) })
   store.dispatch({ type: 'user/field_scoped', scope: view.scope })
+  const before = store.get().chips.length
   const reply = answerToolCall(
     store,
     { caller: request.caller, message: request.message },
     { tasks: view.tasks, at: now.toISOString(), ask: view.ask },
   )
+  const chips = store.get().chips
+  const chip = chips.length > before ? (chips.at(-1) ?? null) : null
+  view.answered?.({ caller: request.caller, message: request.message, reply, chip })
   return { requestId: request.requestId, ...reply }
 }
 

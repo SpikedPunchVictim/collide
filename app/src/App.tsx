@@ -1,6 +1,9 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import type { SourceDecl } from './field/types.ts'
 import { Button } from '@/components/ui/button'
+import { AskButton } from './ask/AskButton.tsx'
+import { AskChipSlot } from './ask/AskChipSlot.tsx'
+import { useAsk } from './ask/useAsk.ts'
 import { DefaultsBanner, ResetNotice, ResetWindow } from './defaults/DefaultsBanner.tsx'
 import {
   StateStoreProvider,
@@ -147,7 +150,10 @@ function Window({
   // The UI state an agent's tool calls change, which the Field reads its filter, sort and grouping from.
   const ui = useMemo(() => createUiStore(), [])
   const field = useField(owner, missing ? null : state.boardId, ui)
+  const ask = useAsk(owner, missing ? null : state.boardId)
   useUiTools(owner, ui, {
+    ask: ask.controller.lookup,
+    answered: ask.controller.answered,
     scope: fieldScopeOf(missing ? null : state.boardId, field.view),
     // The shown tasks stand in for the board until its read says the rest.
     tasks: field.data === null ? [] : field.data.corpus.length > 0 ? field.data.corpus : field.data.tasks,
@@ -293,6 +299,17 @@ function Window({
         onMenuOpen={loop.refreshBoards}
         onRemoveBoard={board === undefined ? undefined : () => setRemoving(true)}
         onOpenLoop={() => setOnLoopPage(true)}
+        ask={
+          board === undefined || missing ? null : (
+            <AskButton
+              state={ask.state}
+              onOpen={() => void ask.controller.open()}
+              onClose={ask.controller.close}
+              onAsk={(request) => void ask.controller.start(request)}
+              onCancel={() => void ask.controller.cancel()}
+            />
+          )
+        }
         viewPicker={
           board === undefined || missing ? null : (
             <ViewPicker
@@ -357,6 +374,7 @@ function Window({
               field={field}
               notices={
                 <>
+                  <AskChipSlot ui={ui} ask={ask.state} controller={ask.controller} field={field} />
                   <ShareBanner
                     notice={shareNotice({
                       sharedRead: field.sharedRead,
