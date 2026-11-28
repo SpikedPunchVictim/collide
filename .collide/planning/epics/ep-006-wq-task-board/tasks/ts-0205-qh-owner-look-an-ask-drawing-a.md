@@ -6,6 +6,7 @@ title: "Owner look: an ask drawing a chip and a lens on the Field"
 owners: []
 links:
   - { type: blocked-by, to: ts-0204-ea }
+  - { type: blocked-by, to: ts-0225-sz }
 ---
 
 ## Goal
@@ -373,3 +374,6 @@ environment and uses a temp `HOME` and `COLLIDE_DAEMON_ROOT`, with `MemorySecret
 - `ts-0204-ea`, the lens and snapshots: `host/tests/snapshot_files.rs`; `app/test/ui-lens.test.ts`,
   `field-lens.test.tsx`, `field-snapshots.test.ts`, `ask-chip-lens.test.tsx`, `field-snapshots-menu.test.tsx`;
   `app/browser/fake-lens.spec.ts`, `bridge-lens.spec.ts`.
+- Paused (2026-11-28, revision 34): the owner's first try found the shim socket over macOS's limit under the system's
+  temp folder (checklist fixed in 3993e46) and a start race on `app-executable` (fixed in 815a1fc). The look resumes
+  after `ts-0224-tj` and `ts-0225-sz`, whose tools let an agent run the checklist first.

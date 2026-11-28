@@ -7,7 +7,14 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 33.** Revision 33 adds what the owner's check of Stage 6a found (`ts-0197-uj`, 2026-11-27).
+**Status: revision 34.** Revision 34 adds two dev tools before Stage 6b goes on (owner, 2026-11-28): one command
+that starts a look at the app's page in a browser, over the test bridge on a short temp root with S6's fixture board
+(`ts-0224-tj`), and a dev-only channel that reads and drives the real window of a dev build (`ts-0225-sz`). Both run
+after `ts-0204-ea` and before `ts-0205-qh`'s look resumes, out of id order (Stage 6b, Dev tools; Risks). The owner's
+first try at `ts-0205-qh` found two faults that a look run by an agent would have caught first. It also writes in
+three sentences that builds proposed: an ask's own connection (0.2, `ts-0201-us`), the board `ask.start` carries
+(0.11, `ts-0203-xn`) and where a snapshot is kept (0.11, `ts-0204-ea`).
+Revision 33 adds what the owner's check of Stage 6a found (`ts-0197-uj`, 2026-11-27).
 The owner judged Stage 6a done, and four items follow it before Stage 6b: the Start with defaults key in the built app
 (`ts-0219-qf`), replacing a saved view from the page and showing filters on top of one (`ts-0220-oc`), a board
 whose folder is no longer its checkout (`ts-0221-pp`) and removing a board (`ts-0222-gx`). The owner's dogfood start
@@ -642,7 +649,9 @@ React UI ──one `rpc` command + one event channel──▶ Tauri shell (thin:
     launch spec from the adapter, and a shim starts the child (0.3). Stop, the sweep and a daemon restart treat it as
     they treat a run's child, and it carries the same markers, with the ask's id in `COLLIDE_RUN`.
     **The daemon cancels an ask when the connection that started it drops** (R5), so a crashed shell or a closed
-    window does not leave a model running with nobody to read it.
+    window does not leave a model running with nobody to read it. An ask has a daemon connection of its own, opened
+    by `ask.start`; its notices go only there, and closing it cancels the ask. The shell reads it on a thread of its
+    own and ends the ask's token on the outcome (revision 34).
   - **A closed or silent window is a plain error to the agent.** With the window closed (0.11) the app stays in the
     menu bar and the endpoint stays up. `initialize`, `ping` and `tools/list` still answer, and a `tools/call` fails
     with `Collide has no window open; open Collide and ask again`, so the person is told what to do. A window that
@@ -3352,7 +3361,8 @@ code files. It presents what it is told, and the agent does the analysis (0.3 fo
   - A **lens** is the agent's own judgement: named groups of ids, each with a reason, stamped with the time it was
     made and with the agent and model that made it. An id is in one group at most, and the ids left out show as
     "not grouped". A lens does not follow the corpus: a task that changes after it was made stays where it was put.
-    It is saved only as a **snapshot**, a personal file under the board's data directory, and never as a View, because
+    It is saved only as a **snapshot**, a personal file (`snapshots/<name>.json` in the board's folder of the person's
+    settings, beside the personal views; revision 34), never in a repo and never as a View, because
     a View holds membership by expression and a snapshot holds a judgement at a moment. The Field draws a lens as a
     board of groups with the reason under each name. Tracks draws it as bands, and writes the sort value on each row.
 - **Chips** (S6 proposal 1). Every call that changes the screen becomes a typed reducer action (0.15) and a chip.
@@ -3366,6 +3376,8 @@ code files. It presents what it is told, and the agent does the analysis (0.3 fo
     as above.
   - A lens made from task text alone carries the flag below.
 - **The ask box.**
+  - `ask.start` carries the board the window shows, and the daemon refuses an unknown board before launch
+    (revision 34).
   - It shows one line per tool call as it happens, written by Collide from the call (`query tasks: 12 rows`,
     `show_groups: 4 groups, 11 tasks`). **Cancel** works while the ask runs. The chip sits on the surface the ask
     changed, above what it changed, and the box closes when the ask succeeds; a failure keeps the box open with its
@@ -5079,6 +5091,17 @@ last. It runs after `ts-0178-fw` and before Stage 5. Nothing in it runs a real `
     launch, and the value is searched for, as a seeded string, in every file, argv and log, and is found in none.
   - **A closed window** (0.2): the shell fails `tools/call` with the "open Collide" message, including when the client
     started while the window was already closed.
+- **Dev tools** (revision 34; owner, 2026-11-28). Two tools that let an agent run a look before the owner does.
+  Neither is part of the app a person installs:
+  - **A look over the bridge** (`ts-0224-tj`): `pnpm look start` makes a short temp root under `/tmp`, and refuses
+    one whose shim socket path could pass macOS's limit. It copies S6's fixture board, writes the settings, starts
+    the test bridge on it and prints the page's URL. `pnpm look stop` ends it and removes the root. Fake Claude is
+    the default; a real Claude ask runs only with the owner's approval and a cap.
+  - **The dev drive channel** (`ts-0225-sz`): a cargo feature, `dev-drive`, off by default and never in a bundle. A
+    dev build with it, started with `COLLIDE_DAEMON_ROOT` set, listens on loopback behind the endpoint's guards,
+    with a token in a 0600 file under the root. It answers JSON-RPC: the page's visible tree, click, type, a key, a
+    menu item, a wait, the console, a reload, and an image of the window from WebKit's own snapshot. No method runs
+    a script the caller sends. `pnpm drive` calls it, and `pnpm look start --app` runs the dev app on a look's root.
 
 **Success Criteria**:
 - **The in-app agent** (owner, 2026-11-14). The first six need no model and no browser:
@@ -5140,12 +5163,17 @@ last. It runs after `ts-0178-fw` and before Stage 5. Nothing in it runs a real `
     count; Keep, Undo and Save as View act as for any ask; and a request a view cannot express shows the agent's
     statement and the nearest view, with no chip the agent did not set.
   - The owner's walkthrough also lists what to record: time, errors and what was awkward (R5).
+- **Dev tools** (revision 34): a look starts and stops by one command and shows the fixture board. The dev drive
+  channel draws an ask's chip in a dev build on a look's root, with fake Claude. A build without the feature has
+  neither the listener nor the page's driver, and `collide-checks` refuses a bundle that turns the feature on.
 
 **Tests**: In-app agent: the ported reducer and tool tests; the endpoint against a fake window, in Rust, with the
 guards and both tokens; the manifest answers, the 202 and 405 cases and the cap; the launch specs and the ACP profile
 over the fake ACP child, including the realpath case; the flag over fake streams; the Agents page and its test action
 over a fake agent, with the probe; the secrets launch test; the real-agent contract test (opt-in), with a file
-planted outside every readable folder.
+planted outside every readable folder. Dev tools: the look's start, stop and length check; the drive listener's
+guards and root gate over a fake page hop; the page driver in Vitest; a browser spec through the bridge; the check
+against `dev-drive` in a bundle.
 **Status**: Not Started. Split into `ts-0198-tf` to `ts-0214-rz` (revision 28, 2026-11-24), in epic `ep-006-wq`,
 built one at a time in id order after `ts-0222-gx` (part L; revision 33). Four are the owner's, each with its own
 spend cap: the measurements first (`ts-0198-tf`, $0.50), a look at the chip and the lens midway (`ts-0205-qh`, $0.25),
@@ -5156,6 +5184,8 @@ folders" (2026-11-27).
 Revision 33 adds the owner's dogfood start, `ts-0223-mx`, after `ts-0214-rz`: the keychain check `ts-0197-uj`
 carried, with the real `HOME`, then small Collide items run and reviewed through the app, friction filed as items.
 Its Claude runs are on the owner's account, with a cap the owner sets when it starts (owner, 2026-11-27).
+Revision 34 adds the dev tools, `ts-0224-tj` then `ts-0225-sz`, after `ts-0204-ea` and before `ts-0205-qh`'s look
+resumes; `ts-0206` waits for that look (owner, 2026-11-28).
 
 ### Stage 6c: GitHub Projects v2
 
@@ -6500,6 +6530,12 @@ what changed in time, resources and outcome, and nothing outside the experiment 
   - The endpoint stays in the app shell. The stdio bridge (`collide mcp`) and a daemon-hosted endpoint were
     considered and not chosen: the shell is the only process that can answer a screen-changing call, and a bridge or
     daemon would add a hop to it (0.2).
+- **The dev drive channel is a dev-only door** (revision 34; owner, 2026-11-28). It does what a person's hands do,
+  the Queue's confirmations included, so anything that holds its token can act as the person. Mitigations: a cargo
+  feature off by default, which `collide-checks` refuses in a bundle or a default feature; it listens only when
+  `COLLIDE_DAEMON_ROOT` is set, so never over the person's own daemon; loopback, the endpoint's `Host`, `Origin` and
+  body-cap guards, and a token in a 0600 file under the root; fixed methods, with no script from the caller; and no
+  place among the agent's tools (0.2). Agents drive only temp roots and fixture boards.
 - **An ask's token load and wait.** S6's asks loaded 28K to 107K input tokens on a launch that was not strict, and
   a lens takes 15 to 22 s (measured). The strict line, the budget (Claude only) and the timeout bound the cost, and
   Stage 6 measures the strict line.
