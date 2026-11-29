@@ -348,14 +348,9 @@ describe('the window serves a body from the owner', () => {
   async function served(over: Partial<ToolsView> = {}) {
     const owner = new FakeOwner()
       .handle('ui_tools.reply', () => ({}))
-      .handle('task.get', (params) => ({
-        task: { ...TASKS[0]!, key: params.id, body: `Body of ${params.id}` },
-        links: [],
-        copies: [],
-        runs: [],
-        ops: [],
-        link_types: [],
-      }) as never)
+      .handle('task.bodies', (params) => ({
+        bodies: params.ids.map((id) => ({ id, body: `Body of ${id}` })),
+      }))
     await serveTools(owner, createUiStore(), () => ({ ...view, ...over }), () => NOW)
     const send = async (caller: string, args: unknown, withheld?: boolean) => {
       const before = owner.calls.length
@@ -370,7 +365,7 @@ describe('the window serves a body from the owner', () => {
     return { owner, send }
   }
 
-  test('reads each body asked for with task.get, for the board the window shows', async () => {
+  test('reads the bodies asked for with one task.bodies, for the board the window shows', async () => {
     const { owner, send } = await served()
     const ids = [key(2), key(3)]
     const { reply } = await send('ask-1', { subject: 'tasks', filter: { ids }, fields: ['id', 'body'] })
@@ -379,17 +374,17 @@ describe('the window serves a body from the owner', () => {
       { id: key(2), body: `Body of ${key(2)}`, body_bytes: `Body of ${key(2)}`.length, body_cut: false },
       { id: key(3), body: `Body of ${key(3)}`, body_bytes: `Body of ${key(3)}`.length, body_cut: false },
     ])
-    expect(owner.calls.filter((call) => call.method === 'task.get').map((call) => call.params)).toEqual([
-      { board: 'b-scale', id: key(2) },
-      { board: 'b-scale', id: key(3) },
+    expect(owner.calls.filter((call) => call.method === 'task.bodies').map((call) => call.params)).toEqual([
+      { board: 'b-scale', ids: [key(2), key(3)] },
     ])
+    expect(owner.calls.some((call) => call.method === 'task.get')).toBe(false)
   })
 
   test('reads no body for a query that asks for none, and answers at once', async () => {
     const { owner, send } = await served()
     const { reply } = await send('ask-1', { subject: 'tasks', limit: 3 })
     expect(JSON.parse(reply?.content[0]?.text ?? '').returned).toBe(3)
-    expect(owner.calls.some((call) => call.method === 'task.get')).toBe(false)
+    expect(owner.calls.some((call) => call.method === 'task.bodies')).toBe(false)
   })
 
   test('reads no body for a caller whose bodies are withheld', async () => {
@@ -397,12 +392,12 @@ describe('the window serves a body from the owner', () => {
     const body = { subject: 'tasks', filter: { ids: [key(2)] }, fields: ['id', 'body'] }
     const { reply } = await send('ask-red', body, true)
     expect(JSON.parse(reply?.content[0]?.text ?? '').rows).toEqual([{ id: key(2) }])
-    expect(owner.calls.some((call) => call.method === 'task.get')).toBe(false)
+    expect(owner.calls.some((call) => call.method === 'task.bodies')).toBe(false)
   })
 
   test('says so when a body could not be read, and sends no rows', async () => {
     const { owner, send } = await served()
-    owner.handle('task.get', () => {
+    owner.handle('task.bodies', () => {
       throw new OwnerError(-32000, 'the daemon is busy')
     })
     const { reply } = await send('ask-1', { subject: 'tasks', filter: { ids: [key(2)] }, fields: ['body'] })

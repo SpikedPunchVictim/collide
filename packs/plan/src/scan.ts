@@ -20,6 +20,7 @@ import type { PartProblem } from './parts.ts'
 import { readPreregistration } from './preregistration.ts'
 import type { Preregistration } from './preregistration.ts'
 import { readItemFile } from './read-file.ts'
+import type { Trace } from './trace.ts'
 
 const EPIC_FOLDER = /^(ep-[0-9]{3,}-[a-z]{2})(-.*)?$/
 const SPIKE_FOLDER = /^sp-[0-9]{3,}-[a-z]{2}(-.*)?$/
@@ -95,13 +96,21 @@ export async function readEpicFiles(
   checkout: string | null = null,
   layout: Layout = DEFAULT_LAYOUT,
   privateDir: string | null = null,
+  trace?: Trace,
 ): Promise<{ items: FoundItem[]; invalid: TaskInvalidOutput[] }> {
   const items: FoundItem[] = []
   const invalid: TaskInvalidOutput[] = []
   const reject = (absolute: string, reason: string): void =>
     void invalid.push({ path: pathOf(cwd, privateDir, absolute), checkout, reason })
 
+  /** The entries of `dir`, which the trace has stamped first. */
+  const listed = async (dir: string) => {
+    await trace?.note(dir)
+    return entries(dir)
+  }
+
   const readOne = async (absolute: string, epic: string | null, root: RootName): Promise<void> => {
+    await trace?.note(absolute)
     const read = await readItemFile(absolute)
     if (!read.ok) return reject(absolute, read.reason)
     const checked = readItem(read.frontmatter)
@@ -118,18 +127,18 @@ export async function readEpicFiles(
   if (privateDir !== null) roots.push({ dir: privateDir, name: 'private' })
   for (const { dir, name } of roots) {
     const epicsDir = join(dir, 'epics')
-    for (const folder of (await entries(epicsDir)).filter((entry) => entry.isDirectory())) {
+    for (const folder of (await listed(epicsDir)).filter((entry) => entry.isDirectory())) {
       const epicDir = join(epicsDir, folder.name)
       const epic = EPIC_FOLDER.exec(folder.name)?.[1]
       if (epic === undefined) {
         reject(epicDir, `epic folder "${folder.name}" must start with an epic id such as ep-002-va`)
         continue
       }
-      for (const file of (await entries(epicDir)).filter((entry) => entry.isFile() && entry.name === 'epic.md')) {
+      for (const file of (await listed(epicDir)).filter((entry) => entry.isFile() && entry.name === 'epic.md')) {
         await readOne(join(epicDir, file.name), null, name)
       }
       for (const subfolder of ['tasks', 'proposals', 'questions']) {
-        const inside = await entries(join(epicDir, subfolder))
+        const inside = await listed(join(epicDir, subfolder))
         const files = inside.filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
         for (const file of files) await readOne(join(epicDir, subfolder, file.name), epic, name)
       }
@@ -142,7 +151,7 @@ export async function readEpicFiles(
   }))
   if (privateDir !== null) spikeRoots.push({ dir: join(privateDir, 'spikes'), name: 'private' })
   for (const { dir, name } of spikeRoots) {
-    for (const folder of (await entries(dir)).filter((entry) => entry.isDirectory())) {
+    for (const folder of (await listed(dir)).filter((entry) => entry.isDirectory())) {
       const spikeDir = join(dir, folder.name)
       if (!SPIKE_FOLDER.test(folder.name)) {
         reject(spikeDir, `spike folder "${folder.name}" must start with a spike id such as sp-0005-rt`)
@@ -151,6 +160,7 @@ export async function readEpicFiles(
       const record = join(spikeDir, SPIKE_RECORD)
       try {
         // A folder with no record, or a record that is a link, is no item, as an epic folder with no epic.md is none.
+        await trace?.note(record)
         if (!(await lstat(record)).isFile()) continue
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code
@@ -165,14 +175,18 @@ export async function readEpicFiles(
   return { items, invalid }
 }
 
-/** The items under `epics/` and `spikes/` of every root of the layout, and of the private root (`readEpicFiles`). */
+/**
+ * The items under `epics/` and `spikes/` of every root of the layout, and of the private root (`readEpicFiles`). A
+ * `trace` is told each folder and file before it is read (`startTrace`).
+ */
 export async function scanEpics(
   cwd: string,
   checkout: string | null = null,
   layout: Layout = DEFAULT_LAYOUT,
   privateDir: string | null = null,
+  trace?: Trace,
 ): Promise<Scan> {
-  const { items, invalid } = await readEpicFiles(cwd, checkout, layout, privateDir)
+  const { items, invalid } = await readEpicFiles(cwd, checkout, layout, privateDir, trace)
   // Two files with one id: the first in scan order is the item, the others are invalid.
   const seen = new Map<string, FoundItem>()
   const kept: FoundItem[] = []

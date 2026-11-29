@@ -198,10 +198,11 @@ use collide_core::owner::{
     QueueAnswerResult, QueueItem, QueueListParams, QueueListResult, Request, Response, Routed,
     RpcError, RunDiffParams, RunGetParams, RunGetResult, RunListParams, RunListResult,
     RunRecordParams, RunRecordResult, RunScope, RunStartFileParams, RunStartParams, RunStartResult,
-    RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor, TaskApplyParams,
-    TaskApplyResult, TaskChangesParams, TaskChangesResult, TaskCreateParams,
-    TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult,
-    TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX,
+    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
+    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
+    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
+    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
     TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
     TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
     TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
@@ -2542,6 +2543,7 @@ fn defaults_serves(method: Method) -> bool {
             | Method::BoardTrustReview
             | Method::TaskList
             | Method::TaskGet
+            | Method::TaskBodies
             | Method::TaskViews
             | Method::TaskSections
             | Method::TaskChanges
@@ -2662,6 +2664,7 @@ fn call(
         Method::BoardTrustReview => board_trust_review(shared, session, params),
         Method::TaskList => task_list(shared, session, params),
         Method::TaskGet => task_get(shared, session, params),
+        Method::TaskBodies => task_bodies(shared, session, params),
         Method::TaskApply => task_apply(shared, session, params),
         Method::TaskCreate => task_create(shared, session, params),
         Method::TaskReid => task_reid(shared, session, params),
@@ -4581,23 +4584,49 @@ fn corpus_of(
         .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "the daemon is shutting down"))
 }
 
-/// `task.get` (ts-0075-hj, ts-0113-ck, ts-0116-wh): the task with its whole prompt or body, or no task when the board's
-/// source has none with that id. An id with no source in front of it is a scratch task. A source the board's line does
-/// not have answers no task. A source that cannot answer (an untrusted line, a provider that is gone) is an error that
-/// says so. An id the corpus knows (a key, an old key, a short id) also brings the task's copies, the collision of a
-/// key held at two paths, the keys a short id fits, its runs newest first (those of its old keys too) and its latest
-/// finished run.
-fn task_get(
+/// The sources one request has started. Starting a source loads the board's line (the commit its ref names, the
+/// user's files and trust), which costs far more than the provider's own answer, so a request that reads many tasks
+/// starts each source once (ts-0230-yq). A failure is kept too, and given again.
+struct StartedSources<'a> {
+    shared: &'a Shared,
+    board: &'a str,
+    root: &'a str,
+    started: BTreeMap<String, Result<Source, SourceError>>,
+}
+
+impl<'a> StartedSources<'a> {
+    fn new(shared: &'a Shared, board: &'a str, root: &'a str) -> StartedSources<'a> {
+        StartedSources {
+            shared,
+            board,
+            root,
+            started: BTreeMap::new(),
+        }
+    }
+
+    fn get(&mut self, name: &str) -> &Result<Source, SourceError> {
+        self.started
+            .entry(name.to_string())
+            .or_insert_with(|| source_of(self.shared, self.board, self.root, name))
+    }
+}
+
+/// The part of `task.get` that finds the task: the corpus's entry for `id` (with its copies and collisions), the task
+/// as its source gives it, whole, in place of the corpus's, and the task's former keys. See [`task_get`] for what each
+/// answer means.
+fn read_task(
     shared: &Shared,
     session: &Session,
-    params: &serde_json::Value,
-) -> Result<serde_json::Value, RpcError> {
-    let params: TaskGetParams = read_params("task.get", params)?;
-    let root = board_root(shared, &params.board)?;
-    let (prefix, id) = scratch::split_id(&params.id);
-    let defaults = session.defaults();
-    if defaults && let Some(source) = prefix {
-        let packs = corpus_of(shared, &params.board, &root)?.packs();
+    sources: &mut StartedSources,
+    id: &str,
+    checkout: Option<&str>,
+) -> Result<(TaskGetResult, Vec<String>), RpcError> {
+    let (board, root) = (sources.board, sources.root);
+    let (prefix, bare) = scratch::split_id(id);
+    if session.defaults()
+        && let Some(source) = prefix
+    {
+        let packs = corpus_of(shared, board, root)?.packs();
         if !defaults_allows(&packs, source) {
             return Err(RpcError::new(
                 code::NOT_FOUND,
@@ -4609,8 +4638,8 @@ fn task_get(
         }
     }
     let known = match prefix {
-        Some(_) => corpus_of(shared, &params.board, &root)?.read(|corpus| {
-            let found = corpus.get(&params.id);
+        Some(_) => corpus_of(shared, board, root)?.read(|corpus| {
+            let found = corpus.get(id);
             let former = found
                 .task
                 .as_ref()
@@ -4628,8 +4657,10 @@ fn task_get(
             .key
             .split_once(':')
             .unwrap_or((scratch::SOURCE, &shown.key));
-        let checkout = params.checkout.clone().or_else(|| shown.checkout.clone());
-        match source_of(shared, &params.board, &root, name) {
+        let checkout = checkout
+            .map(str::to_string)
+            .or_else(|| shown.checkout.clone());
+        match sources.get(name) {
             Ok(source) => {
                 let got = source
                     .get(&GetParams {
@@ -4642,24 +4673,49 @@ fn task_get(
                 }
             }
             Err(SourceError::NoSource(_)) => {}
-            Err(error) => return Err(source_failed(error)),
+            Err(error) => return Err(source_failed(error.clone())),
         }
     } else if result.ambiguous.is_empty() {
         let source = prefix.unwrap_or(scratch::SOURCE);
-        result.task = match source_of(shared, &params.board, &root, source) {
+        result.task = match sources.get(source) {
             Ok(source) => {
                 source
                     .get(&GetParams {
-                        id: id.to_string(),
-                        checkout: params.checkout.clone(),
+                        id: bare.to_string(),
+                        checkout: checkout.map(str::to_string),
                     })
                     .map_err(source_failed)?
                     .task
             }
             Err(SourceError::NoSource(_)) => None,
-            Err(error) => return Err(source_failed(error)),
+            Err(error) => return Err(source_failed(error.clone())),
         };
     }
+    Ok((result, former))
+}
+
+/// `task.get` (ts-0075-hj, ts-0113-ck, ts-0116-wh): the task with its whole prompt or body, or no task when the board's
+/// source has none with that id. An id with no source in front of it is a scratch task. A source the board's line does
+/// not have answers no task. A source that cannot answer (an untrusted line, a provider that is gone) is an error that
+/// says so. An id the corpus knows (a key, an old key, a short id) also brings the task's copies, the collision of a
+/// key held at two paths, the keys a short id fits, its runs newest first (those of its old keys too) and its latest
+/// finished run.
+fn task_get(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: TaskGetParams = read_params("task.get", params)?;
+    let root = board_root(shared, &params.board)?;
+    let mut sources = StartedSources::new(shared, &params.board, &root);
+    let (mut result, former) = read_task(
+        shared,
+        session,
+        &mut sources,
+        &params.id,
+        params.checkout.as_deref(),
+    )?;
+    let defaults = session.defaults();
     if let Some(task) = &mut result.task {
         // Core's count, as `task.list` gives it: whatever the source sent is replaced.
         let counts = corpus_of(shared, &params.board, &root)?.read(|corpus| corpus.unblocks());
@@ -4676,6 +4732,38 @@ fn task_get(
         result.views = views_holding(shared, &params.board, &root, &key, defaults)?;
     }
     Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `task.bodies` (ts-0230-yq): the whole body of each task `ids` names, as `task.get` gives it, in the order asked.
+/// Each id is read as `task.get` reads it, but the sources are started once for all of them, so the board's line is
+/// loaded once and not once for each id. The runs, ops and views of `task.get` are not read: a caller that wants a
+/// body wants no more.
+fn task_bodies(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: TaskBodiesParams = read_params("task.bodies", params)?;
+    if params.ids.len() > TASK_BODIES_MAX {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!(
+                "task.bodies takes at most {TASK_BODIES_MAX} ids; it was given {}",
+                params.ids.len()
+            ),
+        ));
+    }
+    let root = board_root(shared, &params.board)?;
+    let mut sources = StartedSources::new(shared, &params.board, &root);
+    let mut bodies = Vec::with_capacity(params.ids.len());
+    for id in params.ids {
+        let (found, _) = read_task(shared, session, &mut sources, &id, None)?;
+        bodies.push(TaskBody {
+            body: found.task.and_then(|task| task.body),
+            id,
+        });
+    }
+    Ok(serde_json::to_value(TaskBodiesResult { bodies }).expect("a result is JSON"))
 }
 
 /// The names of the board's views that hold the task `key`, in the order `task.views` lists them. Each view is

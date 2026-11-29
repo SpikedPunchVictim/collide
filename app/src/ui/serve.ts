@@ -58,10 +58,13 @@ export function replyTo(
   return { requestId: request.requestId, ...reply }
 }
 
-/** The bodies of `ids`, read with `task.get` as the drawer reads a task. The window's own rows carry none. */
+/**
+ * The bodies of `ids`, read with one `task.bodies`: each as `task.get` gives it, the board's line loaded once for all.
+ * The window's own rows carry none. An id the daemon gave no body for has none here.
+ */
 async function readBodies(owner: OwnerClient, board: string, ids: readonly string[]) {
-  const got = await Promise.all(ids.map((id) => owner.rpc('task.get', { board, id })))
-  return new Map(ids.map((id, at) => [id, got[at]?.task?.body ?? null] as const))
+  const { bodies } = await owner.rpc('task.bodies', { board, ids: [...ids] })
+  return new Map(ids.map((id) => [id, bodies.find((each) => each.id === id)?.body ?? null] as const))
 }
 
 /**

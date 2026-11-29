@@ -40,6 +40,8 @@ import { listedOf, scanEpics, toTask } from './scan.ts'
 import type { Scan } from './scan.ts'
 import { ACCEPT, DECISION_MAX, DEFER, NOTE_MAX, REJECT, RESOLVE } from './person-ops.ts'
 import { RENAME_SECTION } from './rename-section.ts'
+import { startTrace, unchanged } from './trace.ts'
+import type { Traced } from './trace.ts'
 import { createWatcher } from './watch.ts'
 import type { WatchOptions, Watcher, Where } from './watch.ts'
 import { applyOp } from './write.ts'
@@ -281,18 +283,43 @@ export function planProvider({ log, packData, watch: watchOptions }: PlanProvide
   let layout: Layout = DEFAULT_LAYOUT
   const privateRoot = privateRootOf(packData)
 
-  const scan = async (checkout: string | null): Promise<Scan> => {
+  const scan = async (checkout: string | null, trace?: Traced): Promise<Scan> => {
     if (root === null) throw new Error('the provider has no root yet: send initialize, with the main checkout\'s path as root, first')
     // A named checkout is read in place of the main checkout, so an item is listed with the version that a write
     // there will check; one that is not a checkout of the repository is an error.
     // The private root is the main checkout's: a call that names another checkout lists only the shared root.
     const where = checkout === null ? root : await resolveCheckout(root, checkout)
     const withPrivate = privateRoot !== null && (checkout === null || (await isMainCheckout(root, where)))
-    const result = await scanEpics(where, checkout, layout, withPrivate ? privateRoot : null)
+    const result = await scanEpics(where, checkout, layout, withPrivate ? privateRoot : null, trace)
     if (result.invalid.length + result.unknownKind + result.brokenLink > 0) {
       log(`plan: ${result.items.length} items, ${result.invalid.length} invalid, ${result.unknownKind} with an unknown kind, ${result.brokenLink} with a broken link`)
     }
     return result
+  }
+
+  /**
+   * The scan the last `get` used, with what it read. A `get` reuses it while every folder and file it read is as it
+   * was, so the bodies of one query cost one scan. It is kept for one checkout at a time, and while the scan runs, so
+   * the `get`s that arrive during it wait for it. `initialize` drops it, since the layout may have changed.
+   */
+  let held: { checkout: string | null; pending: Promise<{ scan: Scan; traced: Traced }> } | null = null
+  const clock = watchOptions?.now ?? Date.now
+
+  const scanForGet = async (checkout: string | null): Promise<Scan> => {
+    const earlier = held
+    if (earlier !== null && earlier.checkout === checkout) {
+      const kept = await earlier.pending.catch(() => null)
+      if (kept !== null && (await unchanged(kept.traced, clock))) return kept.scan
+    }
+    const traced = startTrace(clock)
+    const pending = scan(checkout, traced).then((result) => ({ scan: result, traced }))
+    const mine = { checkout, pending }
+    held = mine
+    // A scan that failed is not kept: the next `get` tries again.
+    pending.catch(() => {
+      if (held === mine) held = null
+    })
+    return (await pending).scan
   }
 
   // What each checkout's last `list` was computed from, for the `watch` that follows it (see `Where.listed`).
@@ -340,6 +367,7 @@ export function planProvider({ log, packData, watch: watchOptions }: PlanProvide
       // Checked before anything is kept, so a refused layout leaves the provider as it was.
       layout = await resolveLayout(given, config?.layout)
       root = given
+      held = null
       return INITIALIZE_RESULT
     },
     list: async ({ checkout }): Promise<ListResultInput> => {
@@ -347,7 +375,7 @@ export function planProvider({ log, packData, watch: watchOptions }: PlanProvide
       return listedOf(await scan(checkout ?? null))
     },
     get: async ({ id, checkout }): Promise<GetResultInput> => {
-      const { items } = await scan(checkout ?? null)
+      const { items } = await scanForGet(checkout ?? null)
       const found = items.find((candidate) => candidate.item.id === id)
       return found === undefined ? {} : { task: toTask(found, true, items) }
     },

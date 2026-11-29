@@ -257,6 +257,47 @@ fn defaults_open_the_board_with_the_built_in_views_and_the_fixtures_tasks() {
 }
 
 #[test]
+fn defaults_read_the_bodies_of_scratch_tasks_and_refuse_a_source_they_do_not_read() {
+    let world = World::broken();
+    let mut defaults = world.defaults();
+    let all: TaskListResult =
+        call(&mut defaults, "task.list", json!({ "board": world.board })).unwrap();
+    let keys: Vec<&str> = all.tasks.iter().map(|task| task.key.as_str()).collect();
+
+    let got: Value = call(
+        &mut defaults,
+        "task.bodies",
+        json!({ "board": world.board, "ids": keys }),
+    )
+    .unwrap();
+
+    let mut bodies: Vec<&str> = got["bodies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|each| each["body"].as_str().unwrap())
+        .collect();
+    bodies.sort_unstable();
+    assert_eq!(
+        bodies,
+        ["first made-up task", "second made-up task"],
+        "{got}"
+    );
+    let refused = call::<Value>(
+        &mut defaults,
+        "task.bodies",
+        json!({ "board": world.board, "ids": ["elsewhere:ts-0001"] }),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, code::NOT_FOUND, "{}", refused.message);
+    assert!(
+        refused.message.contains("started with defaults"),
+        "{}",
+        refused.message
+    );
+}
+
+#[test]
 fn defaults_show_no_problems_no_trust_and_no_review() {
     let world = World::broken();
     let mut defaults = world.defaults();

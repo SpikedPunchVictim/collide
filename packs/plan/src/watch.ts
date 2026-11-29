@@ -40,6 +40,8 @@ export interface WatchOptions {
   watchFs?: WatchFs
   /** The environment git runs in. This process's own when it is left out. */
   env?: NodeJS.ProcessEnv
+  /** The time in milliseconds that `get` measures a file's age by, to reuse a scan. `Date.now` when it is left out. */
+  now?: () => number
 }
 
 const nodeTimers: Timers = {

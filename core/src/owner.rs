@@ -577,6 +577,9 @@ methods! {
     TaskGet, "task.get", Task,
         "collide task, showing one item",
         TaskGetParams, TaskGetResult;
+    TaskBodies, "task.bodies", Task,
+        "0.2, the window's query: the bodies of several tasks, the line loaded once for all of them",
+        TaskBodiesParams, TaskBodiesResult;
     TaskApply, "task.apply", Task,
         "collide task, changing an item with an op",
         TaskApplyParams, TaskApplyResult;

@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "TaskBody": {
+      "additionalProperties": false,
+      "description": "One id of a `task.bodies` and its body.",
+      "properties": {
+        "body": {
+          "description": "The task's whole body or prompt as its source gives it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The id as it was asked for.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One entry for each id asked, in the order asked.",
+  "properties": {
+    "bodies": {
+      "items": {
+        "$ref": "#/$defs/TaskBody"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "bodies"
+  ],
+  "title": "TaskBodiesResult",
+  "type": "object"
+}

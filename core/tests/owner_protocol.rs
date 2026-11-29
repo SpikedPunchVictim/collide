@@ -310,6 +310,11 @@ fn samples() -> Vec<(Method, Value, Value)> {
             }),
         ),
         (
+            Method::TaskBodies,
+            json!({ "board": "bd-1", "ids": ["plan:ts-0001-aa", "plan:ts-9999-zz"] }),
+            json!({ "bodies": [{ "id": "plan:ts-0001-aa", "body": "## Goal\n" }, { "id": "plan:ts-9999-zz" }] }),
+        ),
+        (
             Method::TaskApply,
             json!({ "board": "bd-1", "apply": apply_params(), "commit": false }),
             json!({ "result": { "outcome": "refused", "message": "illegal transition" } }),

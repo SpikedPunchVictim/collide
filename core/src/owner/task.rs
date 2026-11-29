@@ -282,6 +282,45 @@ pub struct TaskGetResult {
     pub views: Vec<String>,
 }
 
+/// The most ids one `task.bodies` takes. Each body is at most the plan pack's 256 KiB, so a reply of this many is far
+/// under the wire's 8 MiB line. The window's `query` names at most as many (`MAX_BODY_IDS`).
+pub const TASK_BODIES_MAX: usize = 20;
+
+// `task.bodies` is what the window's `query` reads bodies with (ts-0230-yq). The daemon starts each source once for
+// all the ids, so the board's line is loaded once and not once for each id. The runs, ops and views of `task.get`
+// are not read: a caller that wants a body wants no more.
+
+/// The bodies of the tasks `ids` names, each id as `task.get` takes it. At most `TASK_BODIES_MAX`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskBodiesParams {
+    pub board: String,
+    pub ids: Vec<String>,
+}
+
+/// One id of a `task.bodies` and its body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskBody {
+    /// The id as it was asked for.
+    pub id: String,
+    // Absent when no task matches the id, when a short id matches several, or when the source gives the task no
+    // body. `task.get` tells those apart.
+    /// The task's whole body or prompt as its source gives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+// An id that names no task is an entry with no body, as `task.get` answers it with no task. A source that cannot
+// answer for any id fails the whole call, as it fails `task.get`.
+
+/// One entry for each id asked, in the order asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskBodiesResult {
+    pub bodies: Vec<TaskBody>,
+}
+
 /// `task.apply` params (`collide task <id> <op>`, `collide task new`, `collide task reid`, and the drawer's forms):
 /// the provider's `apply` call, on one source. `source` is left out when the id names it (`plan:ts-0001`); an op
 /// that makes a task has no id, so it names the source. `commit` makes a one-file commit of what the write touched

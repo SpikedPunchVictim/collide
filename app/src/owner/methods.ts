@@ -33,6 +33,7 @@ export const OWNER_METHODS = {
   'board.trust_review': call<G.BoardTrustReviewParamsInput, G.BoardTrustReviewResultOutput>(),
   'task.list': call<G.TaskListParamsInput, G.TaskListResultOutput>(),
   'task.get': call<G.TaskGetParamsInput, G.TaskGetResultOutput>(),
+  'task.bodies': call<G.TaskBodiesParamsInput, G.TaskBodiesResultOutput>(),
   'task.apply': call<G.TaskApplyParamsInput, G.TaskApplyResultOutput>(),
   'task.create': call<G.TaskCreateParamsInput, G.TaskApplyResultOutput>(),
   'task.reid': call<G.TaskReidParamsInput, G.TaskReidResultOutput>(),

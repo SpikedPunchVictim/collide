@@ -262,6 +262,8 @@ pub fn registry() -> Registry {
     registry.add::<owner::TaskDiffResult>();
     registry.add::<owner::TaskGetParams>();
     registry.add::<owner::TaskGetResult>();
+    registry.add::<owner::TaskBodiesParams>();
+    registry.add::<owner::TaskBodiesResult>();
     registry.add::<owner::TaskListParams>();
     registry.add::<owner::TaskListResult>();
     registry.add::<owner::TaskPreviewParams>();
