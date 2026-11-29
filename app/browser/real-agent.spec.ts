@@ -95,9 +95,9 @@ function claudeFolder(): string {
   return dir
 }
 
-/** A world whose daemon finds the real `claude` on its PATH, and no fake one. */
+/** A world whose daemon finds the real `claude` on its PATH, and no fake one, and `node` for the board's pack. */
 async function realWorld(startWorld: (plan: Plan) => Promise<World>): Promise<World> {
-  return startWorld({ first: '', claude: 'none', path: [claudeFolder()] })
+  return startWorld({ first: '', claude: 'none', path: [claudeFolder(), dirname(process.execPath)] })
 }
 
 test.afterEach(() => {
