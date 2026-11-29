@@ -1002,6 +1002,48 @@ fn an_ask_token_works_for_its_ask_and_names_it_as_the_caller() {
 }
 
 #[test]
+fn an_asks_request_carries_the_daemons_withheld_flag_and_an_external_one_never_does() {
+    let mut rig = rig();
+    start_ask(&mut rig, "ask-1", "ask-token-1");
+    start_ask(&mut rig, "ask-2", "ask-token-2");
+    rig.endpoint.set_withheld("ask-1", true);
+    rig.endpoint.set_withheld("ask-2", false);
+    pending(rig.endpoint.handle(&ask_call("ask-token-1", "query", 1)));
+    pending(rig.endpoint.handle(&ask_call("ask-token-2", "query", 2)));
+    pending(rig.endpoint.handle(&post(&call("query", 3))));
+    let flags: Vec<(String, bool)> = rig
+        .window
+        .sent()
+        .into_iter()
+        .map(|event| (event.caller, event.withheld))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            ("ask-1".to_string(), true),
+            ("ask-2".to_string(), false),
+            ("external".to_string(), false),
+        ]
+    );
+}
+
+#[test]
+fn an_ask_is_withheld_until_the_daemon_has_said_it_is_not() {
+    // The flag comes in the daemon's answer, which is after the registration: a call in between is not shown bodies.
+    let mut rig = rig();
+    start_ask(&mut rig, "ask-1", "ask-token-1");
+    pending(rig.endpoint.handle(&ask_call("ask-token-1", "query", 1)));
+    assert!(rig.window.sent()[0].withheld);
+}
+
+#[test]
+fn a_flag_for_an_ask_that_is_not_registered_is_ignored() {
+    let mut rig = rig();
+    rig.endpoint.set_withheld("nobody", false);
+    assert!(rig.endpoint.live_asks().is_empty());
+}
+
+#[test]
 fn an_ask_token_is_dead_when_the_ask_ends() {
     let mut rig = rig();
     start_ask(&mut rig, "ask-7", "ask-token-7");

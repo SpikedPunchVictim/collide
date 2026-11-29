@@ -111,8 +111,10 @@
 use crate::adapters::claude::auth_status::{LoginProbe, NotChecked};
 use crate::adapters::claude::env_strip;
 use crate::ask_runner::{
-    AskHost, AskPlan, AskRegistry, AskSink, PHASE_NAME as ASK_PHASE, PendingAsk, asks_dir_beside,
+    AskHost, AskPlan, AskRegistry, AskSink, LiveAsk, PHASE_NAME as ASK_PHASE, PendingAsk,
+    asks_dir_beside,
 };
+use crate::ask_test;
 use crate::auth::{
     self, Admitted, Caller, ProcessTree, Session, StdFs, SystemProcessTree, UnixPeer, Verdict,
 };
@@ -173,7 +175,11 @@ use crate::workspace::Git;
 use crate::write_guard::{
     self, Applied, Fate, LivePhases, QueuedWrite, WriteGuard, WriteGuardConfig,
 };
-use collide_core::ask::{AskCancelParams, AskMethod, AskNotice, AskStartDaemonParams};
+use collide_core::agent_layers::AgentView;
+use collide_core::ask::{
+    AskCancelParams, AskMethod, AskNotice, AskStartDaemonParams, AskStartResult,
+    AskTestDaemonParams, AskTestResult, NOT_CONFINED_REFUSAL,
+};
 use collide_core::change::{Actor, ActorKind};
 use collide_core::corpus::{ListFilter, Page};
 use collide_core::events::Event;
@@ -201,6 +207,7 @@ use collide_core::owner::{
     code, encode_line, parse_request, route,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
+use collide_core::resolve::is_safe_token;
 use collide_core::section::{ProposalFeatures, section_uses};
 use collide_core::settings::AgentKind;
 use collide_core::shim::ExitRecord;
@@ -2087,7 +2094,8 @@ fn answer(
             })
         }
         Some(AskMethod::Cancel) => ask_cancel(shared, session, &request.params),
-        Some(AskMethod::Test) | None => route_owner(shared, conn, session, &request, &mut pump),
+        Some(AskMethod::Test) => ask_test(shared, conn, session, &request.params),
+        None => route_owner(shared, conn, session, &request, &mut pump),
     };
     let response = match result {
         Ok(value) => Response::success(id, value),
@@ -2157,21 +2165,67 @@ fn ask_start(
     // refused here, before the entry is read or anything is made.
     let board_id = params.board.as_str();
     let board_root = std::path::PathBuf::from(board_root(shared, board_id)?);
+    let agent = ask_agent(shared, board_id, &board_root, params.agent.as_str())?;
+    let asks_dir = asks_dir_beside(&shared.paths.runs_dir);
+    // A red entry is refused before anything is made, until the person acknowledges it (0.7, The probe for
+    // confinement); then it runs, with its bodies withheld.
+    let withheld = match ask_test::gate(&asks_dir, &agent) {
+        ask_test::Gate::Refused => {
+            return Err(RpcError::new(code::CONFLICT, NOT_CONFINED_REFUSAL));
+        }
+        ask_test::Gate::Withheld => true,
+        ask_test::Gate::Open => false,
+    };
+    let live = admit_ask(shared, conn, ask, &asks_dir)?;
+    let host = ask_host(shared, asks_dir);
+    let plan = AskPlan {
+        ask: ask.to_string(),
+        request: params.request.as_str().to_string(),
+        agent,
+        board_root,
+        endpoint: params.endpoint.as_str().to_string(),
+        token: params.token.as_str().to_string(),
+    };
+    shared.log.line(&format!(
+        "ask {ask}: accepted for agent {}{}",
+        params.agent.as_str(),
+        if withheld { " (bodies withheld)" } else { "" }
+    ));
+    let pending = PendingAsk::new(
+        host,
+        shared.asks.clone(),
+        live,
+        plan,
+        Arc::new(ConnSink(conn.clone())),
+    );
+    Ok((
+        serde_json::to_value(AskStartResult { withheld }).expect("an AskStartResult is JSON"),
+        pending,
+    ))
+}
+
+/// The entry an ask or a test names, resolved over the board's layers. An agent id no entry has is `NOT_FOUND`, a
+/// problem in the settings is `CONFLICT`, and an External entry is refused: Collide launches nothing for it.
+fn ask_agent(
+    shared: &Shared,
+    board_id: &str,
+    board_root: &std::path::Path,
+    agent: &str,
+) -> Result<AgentView, RpcError> {
     let board_ref = Some(BoardRef {
         id: board_id,
-        root: board_root.as_path(),
+        root: board_root,
     });
-    let agent =
-        match shared
-            .config
-            .agent_entry(board_ref, &tools_path(shared), params.agent.as_str())
-        {
-            Ok(agent) => agent,
-            Err(GetError::NotFound(message)) => {
-                return Err(RpcError::new(code::NOT_FOUND, message));
-            }
-            Err(GetError::Refused(message)) => return Err(RpcError::new(code::CONFLICT, message)),
-        };
+    let agent = match shared
+        .config
+        .agent_entry(board_ref, &tools_path(shared), agent)
+    {
+        Ok(agent) => agent,
+        Err(GetError::NotFound(message)) => {
+            return Err(RpcError::new(code::NOT_FOUND, message));
+        }
+        Err(GetError::Refused(message)) => return Err(RpcError::new(code::CONFLICT, message)),
+    };
     if agent.entry.kind == Some(AgentKind::External) {
         return Err(RpcError::new(
             code::CONFLICT,
@@ -2182,20 +2236,33 @@ fn ask_start(
             ),
         ));
     }
-    let asks_dir = asks_dir_beside(&shared.paths.runs_dir);
+    Ok(agent)
+}
+
+/// Takes the id for an ask of `conn`. An id is used once: one that is running or has run is `CONFLICT`.
+fn admit_ask(
+    shared: &Shared,
+    conn: &Arc<Conn>,
+    ask: &str,
+    asks_dir: &std::path::Path,
+) -> Result<Arc<LiveAsk>, RpcError> {
     let used = shared.phases.has_run(ask) || asks_dir.join(ask).exists();
     let live = if used {
         None
     } else {
         shared.asks.admit(ask, conn.id)
     };
-    let Some(live) = live else {
-        return Err(RpcError::new(
+    live.ok_or_else(|| {
+        RpcError::new(
             code::CONFLICT,
             format!("the ask id {ask:?} is running or has run: an ask id is used once"),
-        ));
-    };
-    let host = AskHost {
+        )
+    })
+}
+
+/// What the daemon lends an ask.
+fn ask_host(shared: &Shared, asks_dir: std::path::PathBuf) -> AskHost {
+    AskHost {
         phases: shared.phases.clone(),
         secrets: shared.secrets.clone(),
         listeners: shared.listener_check.clone(),
@@ -2209,30 +2276,127 @@ fn ask_start(
             let log = shared.log.clone();
             Arc::new(move |text| log.line(text))
         },
+    }
+}
+
+/// `ask.test` (ts-0209-kb; 0.7, Test this agent): runs the smallest ask for the entry, on this connection's thread, and
+/// answers once with what it saw and the confinement probe ([`crate::ask_test`]). It sends no `ask.event` and no
+/// `ask.outcome`. The test needs a board for `<board root>` in the entry's `read`, and its params name none, so it is
+/// the board the window picked last (`board.pick`). The last result is kept for the entry; a test is not behind the
+/// gate, because it is how a red entry turns green. What is refused is an owner error, as for `ask.start`; a test
+/// that cannot run (no board, no `claude`) answers with the failure in plain text and the probe not tested.
+fn ask_test(
+    shared: &Shared,
+    conn: &Arc<Conn>,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: AskTestDaemonParams = read_params("ask.test", params)?;
+    refuse_run_agent(session, "test an agent")?;
+    if session.defaults() {
+        return Err(refused_in_defaults("ask.test"));
+    }
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    let ask = params.ask.as_str();
+    PhaseKey::new(ask, ASK_PHASE).map_err(|error| {
+        RpcError::new(
+            code::INVALID_PARAMS,
+            format!("the ask's id {ask:?} cannot name a folder: {error}"),
+        )
+    })?;
+    let agent_id = params.agent.as_str();
+    if !is_safe_token(agent_id) {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!("the agent id {agent_id:?} cannot name a file, so its test could not be kept"),
+        ));
+    }
+    let answered = |result: &AskTestResult| {
+        Ok(serde_json::to_value(result).expect("an AskTestResult is JSON"))
     };
+    let Some(board_id) = last_picked_board(shared)? else {
+        let agent = ask_agent_without_board(shared, agent_id)?;
+        return answered(&ask_test::not_run(
+            &agent,
+            "no board is open; open a folder first",
+        ));
+    };
+    let board_root = std::path::PathBuf::from(board_root(shared, &board_id)?);
+    let agent = ask_agent(shared, &board_id, &board_root, agent_id)?;
+    let asks_dir = asks_dir_beside(&shared.paths.runs_dir);
+    let live = admit_ask(shared, conn, ask, &asks_dir)?;
+    let probe = match ask_test::make_probe_folder(&asks_dir, ask) {
+        Ok(probe) => probe,
+        Err(error) => {
+            shared.asks.finish(ask);
+            let text = format!("the probe's folder could not be made: {error}");
+            return answered(&ask_test::not_run(&agent, &text));
+        }
+    };
+    shared
+        .log
+        .line(&format!("ask {ask}: a test of agent {agent_id}"));
+    let sink = Arc::new(ask_test::TestSink::new());
     let plan = AskPlan {
         ask: ask.to_string(),
-        request: params.request.as_str().to_string(),
-        agent,
+        request: ask_test::test_request(&probe),
+        agent: agent.clone(),
         board_root,
         endpoint: params.endpoint.as_str().to_string(),
         token: params.token.as_str().to_string(),
     };
-    shared.log.line(&format!(
-        "ask {ask}: accepted for agent {}",
-        params.agent.as_str()
-    ));
     let pending = PendingAsk::new(
-        host,
+        ask_host(shared, asks_dir.clone()),
         shared.asks.clone(),
         live,
         plan,
-        Arc::new(ConnSink(conn.clone())),
+        sink.clone(),
     );
-    Ok((
-        serde_json::to_value(Ack {}).expect("an Ack is JSON"),
-        pending,
-    ))
+    let result = match pending.run_inline() {
+        Some(finished) => ask_test::result_of(&agent, &sink, &finished, &probe),
+        None => ask_test::not_run(&agent, "the test did not run"),
+    };
+    if let Err(error) = ask_test::remove_probe_folder(&probe) {
+        shared.log.line(&format!(
+            "ask {ask}: the probe's folder was not removed: {error}"
+        ));
+    }
+    if let Err(error) = ask_test::write_last(&asks_dir, agent_id, &result) {
+        // A result that is not kept is not a result the gate can use: say so, and do not call it a pass.
+        shared.log.line(&format!(
+            "ask {ask}: the result of the test of {agent_id} was not kept: {error}"
+        ));
+        return Err(RpcError::new(
+            code::INTERNAL_ERROR,
+            format!("the result of the test was not kept: {error}"),
+        ));
+    }
+    answered(&result)
+}
+
+/// The board the window picked last, which is the one with the latest `last_opened_ms`. `None` when no board was ever
+/// opened or picked.
+fn last_picked_board(shared: &Shared) -> Result<Option<String>, RpcError> {
+    let boards = shared.store.boards().map_err(store_failed)?;
+    Ok(boards
+        .into_iter()
+        .filter_map(|board| board.last_opened_ms.map(|at| (at, board.id)))
+        .max()
+        .map(|(_, id)| id))
+}
+
+/// The entry a test names when there is no board to resolve it over: the user's layers alone.
+fn ask_agent_without_board(shared: &Shared, agent: &str) -> Result<AgentView, RpcError> {
+    match shared.config.agent_entry(None, &tools_path(shared), agent) {
+        Ok(agent) => Ok(agent),
+        Err(GetError::NotFound(message)) => Err(RpcError::new(code::NOT_FOUND, message)),
+        Err(GetError::Refused(message)) => Err(RpcError::new(code::CONFLICT, message)),
+    }
 }
 
 /// `ask.cancel`: cancels the ask, from any connection. An ask that is not running is answered all the same, because

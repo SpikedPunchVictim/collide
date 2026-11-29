@@ -45,7 +45,7 @@ const TASKS: readonly TaskOutput[] = Array.from({ length: COUNT }, (_, index) =>
 
 const ASKS: Readonly<Record<string, ReturnType<AskLookup>>> = {
   'ask-1': { agent: 'claude', model: 'haiku' },
-  'ask-red': { agent: 'acp', model: 'm', bodiesWithheld: true },
+  'ask-red': { agent: 'acp', model: 'm' },
 }
 const ask: AskLookup = (id: string) => ASKS[id] ?? null
 
@@ -56,10 +56,18 @@ function window(tasks: readonly TaskOutput[] = TASKS) {
   return store
 }
 
-function query(args: unknown, over: Partial<CallContext> & { tasks?: readonly TaskOutput[]; caller?: string } = {}) {
+type QueryOver = Partial<CallContext> & {
+  tasks?: readonly TaskOutput[]
+  caller?: string
+  /** The flag on the request: the one source of whether a caller's bodies are withheld (`ts-0209-kb`). */
+  withheld?: boolean
+}
+
+function query(args: unknown, over: QueryOver = {}) {
   const tasks = over.tasks ?? TASKS
   const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'query', arguments: args } }
-  return answerToolCall(window(tasks), { caller: over.caller ?? 'ask-1', message }, { tasks, at, ask, ...over })
+  const call = { caller: over.caller ?? 'ask-1', message, withheld: over.withheld }
+  return answerToolCall(window(tasks), call, { tasks, at, ask, ...over })
 }
 
 const text = (reply: ToolReply) => reply.content[0]?.text ?? ''
@@ -70,7 +78,7 @@ type Page = {
   next_cursor?: string
   rows: Array<Record<string, unknown>>
 }
-function page(args: unknown, over?: Parameters<typeof query>[1]): Page {
+function page(args: unknown, over?: QueryOver): Page {
   const reply = query(args, over)
   expect(reply.isError, text(reply)).toBe(false)
   return JSON.parse(text(reply))
@@ -255,6 +263,7 @@ describe('a caller whose bodies are withheld', () => {
     const result = page({ subject: 'tasks', filter: { ids: [key(1)] }, fields: ['id', 'title', 'body'] }, {
       bodies,
       caller: 'ask-red',
+      withheld: true,
     })
     expect(result.rows[0]).toEqual({ id: key(1), title: TASKS[0]?.title })
     expect(JSON.stringify(result)).not.toContain('secret')
@@ -263,8 +272,27 @@ describe('a caller whose bodies are withheld', () => {
 
   test('is not refused for 21 ids, since no body is read', () => {
     const ids = TASKS.slice(0, 21).map((each) => each.key)
-    const result = page({ subject: 'tasks', filter: { ids }, fields: ['body'] }, { bodies, caller: 'ask-red' })
+    const result = page({ subject: 'tasks', filter: { ids }, fields: ['body'] }, {
+      bodies,
+      caller: 'ask-red',
+      withheld: true,
+    })
     expect(result.returned).toBe(21)
+  })
+
+  test('is taken from the request alone: an ask the window lists gets its body when the request has no flag', () => {
+    const args = { subject: 'tasks', filter: { ids: [key(1)] }, fields: ['body'] }
+    const result = page(args, { bodies, caller: 'ask-red' })
+    expect(result.rows[0]?.body).toBe('A secret body.')
+  })
+
+  test('is never an external caller, whatever the request says', () => {
+    const result = page(
+      { subject: 'tasks', filter: { ids: [key(1)] }, fields: ['body'] },
+      { bodies, caller: 'external', withheld: true },
+    )
+    expect(result.rows[0]?.body).toBe('A secret body.')
+    expect('note' in result).toBe(false)
   })
 
   test('leaves the others alone: the same call from another ask gets the body', () => {
@@ -329,11 +357,12 @@ describe('the window serves a body from the owner', () => {
         link_types: [],
       }) as never)
     await serveTools(owner, createUiStore(), () => ({ ...view, ...over }), () => NOW)
-    const send = async (caller: string, args: unknown) => {
+    const send = async (caller: string, args: unknown, withheld?: boolean) => {
       const before = owner.calls.length
       const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'query', arguments: args } }
       const deadline = NOW.getTime() + 10_000
-      owner.push({ method: 'ui_tools.request', params: { requestId: 'r1', caller, deadline, message } })
+      const params = { requestId: 'r1', caller, deadline, message, ...(withheld ? { withheld } : {}) }
+      owner.push({ method: 'ui_tools.request', params })
       await new Promise((resolve) => setTimeout(resolve, 0))
       const reply = owner.calls.slice(before).find((call) => call.method === 'ui_tools.reply')
       return { reply: reply?.params as { isError: boolean; content: Array<{ text: string }> } | undefined, owner }
@@ -365,7 +394,8 @@ describe('the window serves a body from the owner', () => {
 
   test('reads no body for a caller whose bodies are withheld', async () => {
     const { owner, send } = await served()
-    const { reply } = await send('ask-red', { subject: 'tasks', filter: { ids: [key(2)] }, fields: ['id', 'body'] })
+    const body = { subject: 'tasks', filter: { ids: [key(2)] }, fields: ['id', 'body'] }
+    const { reply } = await send('ask-red', body, true)
     expect(JSON.parse(reply?.content[0]?.text ?? '').rows).toEqual([{ id: key(2) }])
     expect(owner.calls.some((call) => call.method === 'task.get')).toBe(false)
   })

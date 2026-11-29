@@ -276,6 +276,7 @@ fn schema_lists_the_board_config_agents_ask_and_pointer_keys() {
     assert_eq!(
         keys(&types, "AgentEntry"),
         [
+            "acknowledged_unconfined",
             "args",
             "budget_usd",
             "command",

@@ -203,6 +203,14 @@ struct Inner {
     sink: Arc<dyn AskSink>,
 }
 
+/// How an ask ended, for a caller that waits for it (Test this agent, [`crate::ask_test`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Finished {
+    pub outcome: AskOutcome,
+    /// The ids of the tool calls whose permission request the daemon's rule refused ([`AskPermissions`]).
+    pub refused_calls: Vec<String>,
+}
+
 /// An ask that has an answer to be written first. Dropped without [`PendingAsk::run`] (the answer could not be
 /// written), it frees the ask's id.
 pub struct PendingAsk(Option<Inner>);
@@ -246,6 +254,17 @@ impl PendingAsk {
                 Err(error)
             }
         }
+    }
+}
+
+impl PendingAsk {
+    /// Runs the ask on the calling thread and returns how it ended, for a caller that waits for it. The sink gets the
+    /// notices as it would on a thread of its own.
+    pub fn run_inline(mut self) -> Option<Finished> {
+        let inner = self.0.take()?;
+        let finished = drive(&inner);
+        inner.registry.finish(&inner.plan.ask);
+        Some(finished)
     }
 }
 
@@ -354,13 +373,15 @@ struct Watched {
     usage: Option<Usage>,
     /// The listener log of an ACP ask, as its record keeps it.
     listeners: Option<Value>,
+    /// The ids of the tool calls whose permission request the rule refused.
+    refused_calls: Vec<String>,
 }
 
 /// The ask's own tool calls, for the record.
 #[derive(Default)]
 struct Calls(Vec<Value>);
 
-fn drive(inner: &Inner) {
+fn drive(inner: &Inner) -> Finished {
     let Inner {
         host,
         live,
@@ -380,6 +401,7 @@ fn drive(inner: &Inner) {
                 end: AskEnd::Failed { text },
                 usage: None,
                 listeners: None,
+                refused_calls: Vec::new(),
             }
         }
         Ok((launched, how)) => {
@@ -425,10 +447,14 @@ fn drive(inner: &Inner) {
     ));
     let notice = AskNotice::Outcome(Box::new(AskOutcomeNotice {
         ask: NonEmpty::new(plan.ask.clone()).expect("an ask id is not empty"),
-        outcome,
+        outcome: outcome.clone(),
     }));
     if !sink.send(&notice) {
         log("the connection was gone before the outcome");
+    }
+    Finished {
+        outcome,
+        refused_calls: watched.refused_calls,
     }
 }
 
@@ -648,6 +674,7 @@ fn watch(
     let mut own_usage = None;
     // The text of a refusal an ACP agent's `initialize` gave, which is the ask's end when the agent cannot go on.
     let mut refusal: Option<String> = None;
+    let mut refused_calls: Vec<String> = Vec::new();
     loop {
         let pumped = feed.pump();
         if let Some(problem) = &pumped.problem {
@@ -662,6 +689,7 @@ fn watch(
                 let decision = acp.permissions.decide(request);
                 if let Some(why) = &decision.refused {
                     log(&format!("a permission request was refused: {why}"));
+                    refused_calls.push(request.tool_call_id.clone());
                 }
                 let step = feed.answer(&request.id, decision.reply);
                 if let Err(error) = write_all(host, &key, &step.writes) {
@@ -754,6 +782,7 @@ fn watch(
         end,
         usage: kept_usage(own_usage, record.usage),
         listeners: acp.map(|acp| acp.log.to_json()),
+        refused_calls,
     }
 }
 

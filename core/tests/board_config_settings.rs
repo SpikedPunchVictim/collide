@@ -769,11 +769,12 @@ fn a_repo_budget_on_an_agent_that_cannot_enforce_one_is_not_a_load_error() {
 fn every_agent_key_is_listed_once_and_named_as_the_file_writes_it() {
     let file: ConfigFile = load(
         "agents:\n  a: { kind: acp, command: c, args: [x], model: m, config: user, read: [r], tools: [read], \
-         timeout_s: 9, budget_usd: 1, env: { A: b }, secrets: { C: d } }\n",
+         timeout_s: 9, budget_usd: 1, env: { A: b }, secrets: { C: d }, \
+         acknowledged_unconfined: 2026-11-29 }\n",
     );
     let entry = &file.agents["a"];
     let set = entry.keys_set();
-    assert_eq!(set.len(), 11);
+    assert_eq!(set.len(), 12);
     let value = serde_json::to_value(entry).unwrap();
     let written: BTreeSet<&str> = value
         .as_object()
@@ -782,6 +783,47 @@ fn every_agent_key_is_listed_once_and_named_as_the_file_writes_it() {
         .map(String::as_str)
         .collect();
     assert_eq!(written, set.iter().copied().collect::<BTreeSet<_>>());
+}
+
+// The acknowledgement of an agent that is not confined (ts-0209-kb).
+
+#[test]
+fn a_repo_file_may_not_acknowledge_an_unconfined_agent() {
+    let file: ConfigFile = load("agents:\n  mine: { acknowledged_unconfined: 2026-11-29 }\n");
+    let keys: Vec<String> = repo_file_refusals(&file)
+        .into_iter()
+        .map(|r| r.key)
+        .collect();
+    assert_eq!(keys, ["agents.mine.acknowledged_unconfined"]);
+}
+
+#[test]
+fn the_user_file_may_acknowledge_an_unconfined_agent_with_a_date() {
+    let file: ConfigFile =
+        load("agents:\n  mine: { kind: acp, command: c, acknowledged_unconfined: 2026-11-29 }\n");
+    assert_eq!(check_config_file(&file), Ok(()));
+    assert_eq!(
+        file.agents["mine"].acknowledged_unconfined.as_deref(),
+        Some("2026-11-29")
+    );
+}
+
+#[test]
+fn an_acknowledgement_that_is_not_a_date_is_a_load_error_that_names_the_key() {
+    for text in ["yes", "2026-13-01", "2026-11-31", "29-11-2026", ""] {
+        let file: ConfigFile = load(&format!(
+            "agents:\n  mine: {{ kind: acp, command: c, acknowledged_unconfined: \"{text}\" }}\n"
+        ));
+        let errors = check_config_file(&file).expect_err(text);
+        assert_eq!(errors.len(), 1, "{text}: {errors:?}");
+        assert!(
+            errors[0]
+                .to_string()
+                .contains("agents.mine.acknowledged_unconfined"),
+            "{}",
+            errors[0]
+        );
+    }
 }
 
 // Secrets.
@@ -978,7 +1020,8 @@ fn the_board_config_and_pointer_schemas_are_registered_with_agents_and_ask() {
             "timeout_s",
             "budget_usd",
             "env",
-            "secrets"
+            "secrets",
+            "acknowledged_unconfined"
         ])
     );
     let ask_keys: BTreeSet<&str> = config["$defs"]["Ask"]["properties"]

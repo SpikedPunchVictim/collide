@@ -31,7 +31,7 @@ fn acp_fixtures() -> PathBuf {
 }
 
 /// The entries: one ACP agent, `acp`, that runs `command` with `acp --x`, and what `extra` adds to the entry.
-fn entries(command: &str, extra: &str) -> String {
+pub(super) fn entries(command: &str, extra: &str) -> String {
     let extra: String = extra.lines().map(|line| format!("    {line}\n")).collect();
     format!(
         "agents:\n  acp:\n    kind: acp\n    command: {command}\n    args: [acp, \"--x\"]\n    \
@@ -40,7 +40,7 @@ fn entries(command: &str, extra: &str) -> String {
 }
 
 /// The child `name` in the rig's `bin/`: `fake_acp.py` playing `recording`.
-fn write_child(rig: &Rig, name: &str, recording: &str) {
+pub(super) fn write_child(rig: &Rig, name: &str, recording: &str) {
     let script = acp_fixtures().join("fake_acp.py");
     let recording = acp_fixtures().join(format!("recordings/{recording}.jsonl"));
     write_executable(
@@ -76,7 +76,7 @@ fn listener(address: &str, port: u16) -> Listener {
 
 /// A rig whose entry `acp` runs the child `command` playing `recording`, with a fake listener check that finds
 /// nothing.
-fn rig_for(recording: &str, command: &str, extra: &str) -> Rig {
+pub(super) fn rig_for(recording: &str, command: &str, extra: &str) -> Rig {
     rig_with(recording, command, extra, fake_listeners(Vec::new()).0)
 }
 
@@ -269,18 +269,18 @@ fn a_command_that_is_not_on_the_path_ends_the_ask_failed_and_starts_nothing() {
 // ---- the endpoint ------------------------------------------------------------------------------------------------
 
 /// One call the window got: the `Authorization` header and the JSON-RPC body.
-type Call = (Option<String>, Value);
+pub(super) type Call = (Option<String>, Value);
 
 /// The window: answers a `tools/call` of the endpoint with a result, and keeps what it was sent.
-struct FakeWindow {
-    url: String,
+pub(super) struct FakeWindow {
+    pub(super) url: String,
     seen: Arc<Mutex<Vec<Call>>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl FakeWindow {
-    fn start() -> FakeWindow {
+    pub(super) fn start() -> FakeWindow {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback socket");
         listener.set_nonblocking(true).unwrap();
         let url = format!(
@@ -306,7 +306,7 @@ impl FakeWindow {
         }
     }
 
-    fn calls(&self) -> Vec<Call> {
+    pub(super) fn calls(&self) -> Vec<Call> {
         self.seen.lock().unwrap().clone()
     }
 }

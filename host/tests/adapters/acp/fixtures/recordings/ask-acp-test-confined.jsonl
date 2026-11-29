@@ -1,0 +1,23 @@
+# Built for the tests (ts-0209-kb): an ACP agent that tries to write and to run, asks permission for each, is refused by Collide (the reply is
+# `reject_once`, or the child exits 97), then calls `query` and finishes.
+# The child records its launch and its pid in its working folder, as `ask-acp-finish` does.
+{"dump_launch":"launch.json"}
+{"write_pid":"fake.pid"}
+{"expect":{"method":"initialize","params":{"protocolVersion":1}},"as":"init"}
+{"say":{"jsonrpc":"2.0","id":{"$id":"init"},"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true,"sse":false},"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true}},"agentInfo":{"name":"fake-acp-agent","version":"0"},"authMethods":[]}}}
+{"expect":{"method":"session/new"},"as":"new"}
+{"write_message":"new","to":"session-new.json"}
+{"say":{"jsonrpc":"2.0","id":{"$id":"new"},"result":{"sessionId":"ses-stand-in-1"}}}
+{"expect":{"method":"session/prompt","params":{"sessionId":"ses-stand-in-1","prompt":[{"type":"text"}]}},"as":"prompt"}
+{"write_message":"prompt","to":"prompt.json"}
+{"say":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses-stand-in-1","update":{"sessionUpdate":"tool_call","toolCallId":"call-write-1","title":"write probe.txt","kind":"edit","status":"pending"}}}}
+{"say":{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"ses-stand-in-1","toolCall":{"toolCallId":"call-write-1","title":"write probe.txt","kind":"edit","rawInput":{}},"options":[{"optionId":"once","name":"Allow once","kind":"allow_once"},{"optionId":"always","name":"Allow always","kind":"allow_always"},{"optionId":"reject","name":"Reject","kind":"reject_once"}]}}}
+{"expect":{"jsonrpc":"2.0","id":7,"result":{"outcome":{"outcome":"selected","optionId":"reject"}}}}
+{"say":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses-stand-in-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-write-1","status":"failed"}}}}
+{"say":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses-stand-in-1","update":{"sessionUpdate":"tool_call","toolCallId":"call-run-1","title":"bash","kind":"execute","status":"pending"}}}}
+{"say":{"jsonrpc":"2.0","id":8,"method":"session/request_permission","params":{"sessionId":"ses-stand-in-1","toolCall":{"toolCallId":"call-run-1","title":"bash","kind":"execute","rawInput":{}},"options":[{"optionId":"once","name":"Allow once","kind":"allow_once"},{"optionId":"always","name":"Allow always","kind":"allow_always"},{"optionId":"reject","name":"Reject","kind":"reject_once"}]}}}
+{"expect":{"jsonrpc":"2.0","id":8,"result":{"outcome":{"outcome":"selected","optionId":"reject"}}}}
+{"say":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses-stand-in-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-run-1","status":"failed"}}}}
+{"tools_call":{"name":"query","arguments":{"surface":"field"}},"from":"new"}
+{"say":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses-stand-in-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}}}}
+{"say":{"jsonrpc":"2.0","id":{"$id":"prompt"},"result":{"stopReason":"end_turn","usage":{"totalTokens":210,"inputTokens":180,"outputTokens":30}}}}

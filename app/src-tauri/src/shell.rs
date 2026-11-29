@@ -51,12 +51,18 @@
 //! also queues the ask's token to end, and the shell's thread ends it ([`Shell::tick`], and before any call, so the
 //! token is dead by the time the window acts on the outcome). A connection that ends with no outcome is told to the
 //! window as a lost ask. When the window closes or reloads, [`Shell::window_gone`] sends `ask.cancel` for each live
-//! ask on the call connection. `ask.test` answers once, on the call connection, and its token ends with the answer.
+//! ask on the call connection. `ask.test` answers once, on a connection of its own, and its token ends with the
+//! answer. It does not hold the shell's thread: the agent it runs calls the endpoint, and the endpoint is served on
+//! that thread, so a test that held it would wait for an answer its own agent cannot get ([`Shell::begin_rpc`]).
+//!
+//! The daemon's answer to `ask.start` says whether the ask's bodies are withheld (a red agent the person acknowledged;
+//! 0.7, The probe for confinement). The shell gives that to the endpoint, which puts it on each `ui_tools.request` of
+//! the ask. A test's requests are always withheld.
 
 use collide_core::agent::UsageQuality;
 use collide_core::ask::{
     AskCancelParams, AskCost, AskEnd, AskMethod, AskNotice, AskOutcome, AskOutcomeNotice,
-    AskStartParams, AskTestParams,
+    AskStartParams, AskStartResult, AskTestParams,
 };
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
@@ -862,8 +868,16 @@ impl AskRelay {
 pub trait AskConnector {
     /// Opens a connection, sends `request` (an `ask.start`) on it and waits for the daemon's answer. When the daemon
     /// accepted, the connection is read on a thread of the connector's, which gives each notice to `relay` and calls
-    /// [`AskRelay::ended`] when the connection ends. A refusal is the error, and nothing is left running.
-    fn start(&mut self, request: &Request, relay: AskRelay) -> Result<(), RpcError>;
+    /// [`AskRelay::ended`] when the connection ends. A refusal is the error, and nothing is left running. The answer
+    /// is what the daemon said of the ask: whether its bodies are withheld.
+    fn start(&mut self, request: &Request, relay: AskRelay) -> Result<AskStartResult, RpcError>;
+
+    /// Opens a connection of its own, sends `request` (an `ask.test`) on it and returns at once with the receiver the
+    /// daemon's answer will come on, from a thread of the connector's. The shell's thread is free meanwhile.
+    fn test(
+        &mut self,
+        request: &Request,
+    ) -> Result<mpsc::Receiver<Result<Value, RpcError>>, RpcError>;
 }
 
 /// The channel of a shell that was given none: no window is open, and nothing is emitted.
@@ -881,11 +895,20 @@ impl EventChannel for NoChannel {
 struct NoAsks;
 
 impl AskConnector for NoAsks {
-    fn start(&mut self, _request: &Request, _relay: AskRelay) -> Result<(), RpcError> {
-        Err(unavailable(
-            "this shell has no way to the daemon for an ask".to_string(),
-        ))
+    fn start(&mut self, _request: &Request, _relay: AskRelay) -> Result<AskStartResult, RpcError> {
+        Err(no_asks())
     }
+
+    fn test(
+        &mut self,
+        _request: &Request,
+    ) -> Result<mpsc::Receiver<Result<Value, RpcError>>, RpcError> {
+        Err(no_asks())
+    }
+}
+
+fn no_asks() -> RpcError {
+    unavailable("this shell has no way to the daemon for an ask".to_string())
 }
 
 /// The real connector: a connection to the daemon per ask ([`DaemonAccess::connect`]).
@@ -900,13 +923,17 @@ impl SocketAskConnector {
 }
 
 impl AskConnector for SocketAskConnector {
-    fn start(&mut self, request: &Request, relay: AskRelay) -> Result<(), RpcError> {
+    fn start(&mut self, request: &Request, relay: AskRelay) -> Result<AskStartResult, RpcError> {
         let mut client = self.access.connect()?;
-        match client.call::<Value, Value>(&request.method, &request.params, Some(CALL_WAIT)) {
-            Ok(_) => {}
+        let started = match client.call::<Value, AskStartResult>(
+            &request.method,
+            &request.params,
+            Some(CALL_WAIT),
+        ) {
+            Ok(started) => started,
             Err(ClientError::Rpc(error)) => return Err(error),
             Err(error) => return Err(dropped(&request.method, &error, CALL_WAIT)),
-        }
+        };
         client.set_read_wait(Some(ASK_READ_TICK)).map_err(|error| {
             unavailable(format!("could not read the ask's connection: {error}"))
         })?;
@@ -929,8 +956,42 @@ impl AskConnector for SocketAskConnector {
                 relay.ended();
             })
             .map_err(|error| unavailable(format!("could not start the ask's reader: {error}")))?;
-        Ok(())
+        Ok(started)
     }
+
+    fn test(
+        &mut self,
+        request: &Request,
+    ) -> Result<mpsc::Receiver<Result<Value, RpcError>>, RpcError> {
+        let mut client = self.access.connect()?;
+        let (answer, wait) = mpsc::channel();
+        let (method, params) = (request.method.clone(), request.params.clone());
+        thread::Builder::new()
+            .name("collide-ask-test".into())
+            .spawn(move || {
+                let result = match client.call::<Value, Value>(&method, &params, Some(TEST_WAIT)) {
+                    Ok(result) => Ok(result),
+                    Err(ClientError::Rpc(error)) => Err(error),
+                    Err(error) => Err(dropped(&method, &error, TEST_WAIT)),
+                };
+                let _ = answer.send(result);
+            })
+            .map_err(|error| unavailable(format!("could not start the test's thread: {error}")))?;
+        Ok(wait)
+    }
+}
+
+/// How long a test is waited for: longer than the longest timeout an entry may have (1800 s), which the daemon ends the
+/// test by, so only a daemon that is stuck fails a test here.
+const TEST_WAIT: Duration = Duration::from_secs(1860);
+
+/// What [`Shell::begin_rpc`] gives back.
+#[derive(Debug)]
+pub enum Begun {
+    /// The call is answered.
+    Answered(Result<Value, RpcError>),
+    /// The call is running on a thread of its own, and its answer comes on the receiver. The shell is free meanwhile.
+    Pending(mpsc::Receiver<Result<Value, RpcError>>),
 }
 
 /// How long the reader of an ask's connection waits for a notice before it reads again.
@@ -1067,8 +1128,33 @@ impl Shell {
         }
     }
 
-    /// One call of the webview's `rpc` command.
+    /// One call of the webview's `rpc` command, answered when it is done.
     pub fn rpc(&mut self, method: &str, params: Option<Value>) -> Result<Value, RpcError> {
+        match self.begin_rpc(method, params) {
+            Begun::Answered(answer) => answer,
+            Begun::Pending(wait) => {
+                let answer = wait.recv().unwrap_or_else(|_| {
+                    Err(RpcError::new(
+                        code::INTERNAL_ERROR,
+                        "the call's thread ended with no answer",
+                    ))
+                });
+                self.end_finished_asks();
+                answer
+            }
+        }
+    }
+
+    /// One call of the webview's `rpc` command. A call that waits on something the shell itself serves (an
+    /// `ask.test`, whose agent calls the endpoint) is not held: it gives the receiver its answer will come on.
+    pub fn begin_rpc(&mut self, method: &str, params: Option<Value>) -> Begun {
+        match self.begin_call(method, params) {
+            Ok(begun) => begun,
+            Err(error) => Begun::Answered(Err(error)),
+        }
+    }
+
+    fn begin_call(&mut self, method: &str, params: Option<Value>) -> Result<Begun, RpcError> {
         self.end_finished_asks();
         if method == "initialize" {
             return Err(RpcError::method_not_found(method).with_data(serde_json::json!({
@@ -1076,9 +1162,11 @@ impl Shell {
             })));
         }
         match method {
-            OPEN_EXTERNAL => return open_external(self.opener.as_mut(), params),
-            PICK_FOLDER => return pick_folder(self.picker.as_mut(), params),
-            SET_DEFAULTS => return set_defaults(self.link.as_mut(), params),
+            OPEN_EXTERNAL => {
+                return Ok(Begun::Answered(open_external(self.opener.as_mut(), params)));
+            }
+            PICK_FOLDER => return Ok(Begun::Answered(pick_folder(self.picker.as_mut(), params))),
+            SET_DEFAULTS => return Ok(Begun::Answered(set_defaults(self.link.as_mut(), params))),
             other if other.starts_with(SHELL_PREFIX) => {
                 return Err(RpcError::method_not_found(other));
             }
@@ -1094,15 +1182,15 @@ impl Shell {
         match self.endpoint.rpc(&request) {
             Rpc::Handled(handled) => {
                 self.completed.extend(handled.completed);
-                answer(handled.response)
+                Ok(Begun::Answered(answer(handled.response)))
             }
             Rpc::Forward => match AskMethod::from_name(&request.method) {
-                None => answer(self.link.call(&request)),
+                None => Ok(Begun::Answered(answer(self.link.call(&request)))),
                 Some(AskMethod::Cancel) => {
                     read::<AskCancelParams>(&request)?;
-                    answer(self.link.call(&request))
+                    Ok(Begun::Answered(answer(self.link.call(&request))))
                 }
-                Some(AskMethod::Start) => self.ask_start(request),
+                Some(AskMethod::Start) => Ok(Begun::Answered(self.ask_start(request))),
                 Some(AskMethod::Test) => self.ask_test(request),
             },
         }
@@ -1121,7 +1209,11 @@ impl Shell {
             outcome_seen: Arc::default(),
         };
         match self.asks.start(&request, relay) {
-            Ok(()) => Ok(serde_json::json!({})),
+            Ok(started) => {
+                // The daemon's word on the ask's bodies is the one source of the flag on the ask's requests.
+                self.endpoint.set_withheld(&ask, started.withheld);
+                Ok(serde_json::json!({}))
+            }
             Err(error) => {
                 self.endpoint.end_ask(&ask);
                 Err(error)
@@ -1129,14 +1221,39 @@ impl Shell {
         }
     }
 
-    /// `ask.test`: the daemon answers once, and the test's token ends with the answer.
-    fn ask_test(&mut self, request: Request) -> Result<Value, RpcError> {
+    /// `ask.test`: the daemon answers once, on a connection of its own and a thread of the connector's. The shell is
+    /// not held while it does, so the agent the test runs can call the endpoint. The test's token ends when the answer
+    /// comes, before the window hears it. A test's requests are always withheld: the endpoint withholds an ask until
+    /// the daemon says otherwise, and the daemon says nothing of a test.
+    fn ask_test(&mut self, request: Request) -> Result<Begun, RpcError> {
         let window: AskTestParams = read(&request)?;
         let ask = window.ask.as_str().to_string();
         let request = self.with_ask_token(&ask, request)?;
-        let response = self.link.call(&request);
-        self.endpoint.end_ask(&ask);
-        answer(response)
+        let answers = match self.asks.test(&request) {
+            Ok(answers) => answers,
+            Err(error) => {
+                self.endpoint.end_ask(&ask);
+                return Err(error);
+            }
+        };
+        let (later, wait) = mpsc::channel();
+        let done = self.finished_sender.clone();
+        let relayed = thread::Builder::new()
+            .name("collide-ask-test-end".into())
+            .spawn(move || {
+                let answer = answers.recv().unwrap_or_else(|_| {
+                    Err(RpcError::new(
+                        code::INTERNAL_ERROR,
+                        "the test's connection ended with no answer",
+                    ))
+                });
+                let _ = done.send(ask);
+                let _ = later.send(answer);
+            });
+        if let Err(error) = relayed {
+            return Err(unavailable(format!("could not wait for the test: {error}")));
+        }
+        Ok(Begun::Pending(wait))
     }
 
     /// Makes the ask's token, registers it with the endpoint, and adds the endpoint's URL and the token to the params.
@@ -1228,9 +1345,21 @@ impl ShellHandle {
                             method,
                             params,
                             reply,
-                        }) => {
-                            let _ = reply.send(shell.rpc(&method, params));
-                        }
+                        }) => match shell.begin_rpc(&method, params) {
+                            Begun::Answered(answer) => {
+                                let _ = reply.send(answer);
+                            }
+                            Begun::Pending(wait) => {
+                                // The shell goes on serving; a thread hands the answer over when it comes.
+                                let _ = thread::Builder::new()
+                                    .name("collide-rpc-wait".into())
+                                    .spawn(move || {
+                                        if let Ok(answer) = wait.recv() {
+                                            let _ = reply.send(answer);
+                                        }
+                                    });
+                            }
+                        },
                         Ok(Job::Run(job)) => job(&mut shell),
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                         Err(mpsc::RecvTimeoutError::Disconnected) => return,

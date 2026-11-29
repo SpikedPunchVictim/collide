@@ -68,6 +68,7 @@ fn with_no_config_the_built_in_entry_is_claude_code_with_haiku_and_every_field_s
         ("args", None),
         ("env", None),
         ("secrets", None),
+        ("acknowledged_unconfined", None),
     ] {
         assert_eq!(
             field(&found, BUILTIN_AGENT_ID, name),

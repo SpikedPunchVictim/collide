@@ -27,15 +27,12 @@ import { MAX_ROWS, QUERY_FIELDS, type QueryField, queryOf } from './validate.ts'
 export type ToolReply = Omit<UiToolsReplyParamsInput, 'requestId'>
 
 /**
- * The ask a call came from, as the window knows it: who the chip says made the change (0.11, Chips). `bodiesWithheld`
- * is for an ask whose untrusted bodies are not shown to it: `query` gives it no body, whatever `fields` says
- * (ts-0207-en; `ts-0209-kb` sets it for a red agent). It is on the ask, as `describe` is: the ask knows its agent.
+ * The ask a call came from, as the window knows it: who the chip says made the change (0.11, Chips).
  */
 export type AskLookup = (askId: string) => {
   readonly agent: string
   readonly model: string
   readonly describe?: boolean
-  readonly bodiesWithheld?: boolean
 } | null
 
 /** The tools a Describe ask may call (ts-0206-nf): it only sets filters, and reads the tasks to do it. */
@@ -49,6 +46,13 @@ export interface ToolCall {
   readonly caller: string
   /** The `tools/call` message as the agent sent it. It is untrusted. */
   readonly message: unknown
+  /**
+   * Whether the caller's untrusted bodies are not shown to it: `query` gives it no body, whatever `fields` says
+   * (ts-0207-en). It is the flag on the `ui_tools.request`, which the shell sets from the daemon's answer to the ask's
+   * `ask.start` (a red agent the person acknowledged; ts-0209-kb), and the one source of it. A call of `external` is
+   * never withheld.
+   */
+  readonly withheld?: boolean
 }
 
 export interface CallContext {
@@ -155,9 +159,9 @@ function pageRow(task: Task, keys: readonly QueryField[], bodies: CallContext['b
   return keys.includes('body') ? { ...row, ...bodyOf(bodies?.get(task.key) ?? null) } : row
 }
 
-/** Whether a caller's bodies are withheld: an ask the window knows says so. A client of the token is not an ask. */
-function withheld(caller: string, ask: AskLookup | undefined): boolean {
-  return caller !== EXTERNAL && ask?.(caller)?.bodiesWithheld === true
+/** Whether a call's bodies are withheld: the request says so. A client of the token is not an ask. */
+function withheld(call: ToolCall): boolean {
+  return call.caller !== EXTERNAL && call.withheld === true
 }
 
 /**
@@ -167,7 +171,7 @@ function withheld(caller: string, ask: AskLookup | undefined): boolean {
  */
 export function bodiesWanted(call: ToolCall, ctx: Pick<CallContext, 'tasks' | 'ask'>): readonly string[] {
   const read = readCall(call.message)
-  if (typeof read === 'string' || read.name !== 'query' || withheld(call.caller, ctx.ask)) return []
+  if (typeof read === 'string' || read.name !== 'query' || withheld(call)) return []
   const args = read.args as { fields?: unknown; filter?: { ids?: unknown } | null } | null
   const ids = args?.filter?.ids
   if (!Array.isArray(args?.fields) || !args.fields.includes('body') || !Array.isArray(ids)) return []
@@ -186,11 +190,11 @@ function envelopeBytes(total: number, note: string | null): number {
   return byteLength(JSON.stringify(room))
 }
 
-function answerQuery(store: UiStore, ctx: CallContext, caller: string, input: unknown): ToolReply {
+function answerQuery(store: UiStore, ctx: CallContext, call: ToolCall, input: unknown): ToolReply {
   const query = queryOf(input, store.get().corpus)
   if (!query.ok) return refusal(query.error.message)
   const { filter, fields } = query.value
-  const withheldBody = withheld(caller, ctx.ask) && fields?.includes('body') === true
+  const withheldBody = withheld(call) && fields?.includes('body') === true
   const asked = fields ?? QUERY_FIELDS.filter((key) => key !== 'body')
   const keys = asked.filter((key) => !(withheldBody && key === 'body'))
   if (keys.includes('body')) {
@@ -257,7 +261,7 @@ export function answerToolCall(store: UiStore, call: ToolCall, ctx: CallContext)
   if (call.caller !== EXTERNAL && ctx.ask?.(call.caller)?.describe === true && !DESCRIBE_TOOLS.includes(read.name)) {
     return refusal(DESCRIBE_REFUSAL)
   }
-  if (read.name === 'query') return answerQuery(store, ctx, call.caller, read.args)
+  if (read.name === 'query') return answerQuery(store, ctx, call, read.args)
   const action = {
     type: `agent/${read.name}`,
     source: sourceOfCall(call.caller, ctx.ask),

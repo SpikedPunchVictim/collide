@@ -288,6 +288,7 @@ pub fn registry() -> Registry {
     // The ask contract (ts-0034-hh): the window's and the daemon's shape of each method, the events and the outcome.
     registry.add::<ask::AskStartParams>();
     registry.add::<ask::AskStartDaemonParams>();
+    registry.add::<ask::AskStartResult>();
     registry.add::<ask::AskCancelParams>();
     registry.add::<ask::AskTestParams>();
     registry.add::<ask::AskTestDaemonParams>();

@@ -185,7 +185,7 @@ fn every_recording_is_valid_json_per_line_and_says_something() {
         assert!(speaks, "{}", path.display());
         seen += 1;
     }
-    assert_eq!(seen, 30, "the recordings: add a test for a new one");
+    assert_eq!(seen, 32, "the recordings: add a test for a new one");
 }
 
 #[test]

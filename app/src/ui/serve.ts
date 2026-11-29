@@ -49,7 +49,7 @@ export function replyTo(
   const before = store.get().chips.length
   const reply = answerToolCall(
     store,
-    { caller: request.caller, message: request.message },
+    { caller: request.caller, message: request.message, withheld: request.withheld },
     { tasks: view.tasks, at: now.toISOString(), ask: view.ask, bodies },
   )
   const chips = store.get().chips
@@ -84,7 +84,10 @@ export async function serveTools(
     if (event.method !== 'ui_tools.request') return
     const request = event.params
     const now = view()
-    const wanted = bodiesWanted({ caller: request.caller, message: request.message }, now)
+    const wanted = bodiesWanted(
+      { caller: request.caller, message: request.message, withheld: request.withheld },
+      now,
+    )
     if (wanted.length === 0) return send(replyTo(store, request, now, clock()))
     const failed = (message: string) =>
       clock().getTime() > request.deadline ? null : { requestId: request.requestId, ...refusal(message) }

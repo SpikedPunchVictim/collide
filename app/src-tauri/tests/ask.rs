@@ -15,6 +15,7 @@ use collide_app::shell::{
     AskConnector, AskRelay, ChannelEvent, ChannelWindow, EventChannel, RecordingOpener, Shell,
     ShellHandle, SocketAskConnector, SocketLink,
 };
+use collide_core::ask::AskStartResult;
 use collide_core::owner::{Request, RpcError, code};
 use collide_core::ui_tools::{REQUEST_EVENT, ToolManifest};
 use collide_host::base_env::CaptureOptions;
@@ -78,12 +79,26 @@ struct Recording {
     tokens: Arc<Mutex<Vec<String>>>,
 }
 
-impl AskConnector for Recording {
-    fn start(&mut self, request: &Request, relay: AskRelay) -> Result<(), RpcError> {
+impl Recording {
+    fn keep(&self, request: &Request) {
         if let Some(token) = request.params["token"].as_str() {
             self.tokens.lock().unwrap().push(token.to_string());
         }
+    }
+}
+
+impl AskConnector for Recording {
+    fn start(&mut self, request: &Request, relay: AskRelay) -> Result<AskStartResult, RpcError> {
+        self.keep(request);
         self.inner.start(request, relay)
+    }
+
+    fn test(
+        &mut self,
+        request: &Request,
+    ) -> Result<std::sync::mpsc::Receiver<Result<Value, RpcError>>, RpcError> {
+        self.keep(request);
+        self.inner.test(request)
     }
 }
 

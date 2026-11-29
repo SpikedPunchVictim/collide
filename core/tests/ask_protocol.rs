@@ -7,8 +7,8 @@ use collide_core::agent::{
 };
 use collide_core::ask::{
     AskCancelParams, AskCost, AskEnd, AskEventNotice, AskMethod, AskNotice, AskOutcome,
-    AskOutcomeNotice, AskStartDaemonParams, AskStartParams, AskTestDaemonParams, AskTestParams,
-    AskTestResult, ConfinementProbe,
+    AskOutcomeNotice, AskStartDaemonParams, AskStartParams, AskStartResult, AskTestDaemonParams,
+    AskTestParams, AskTestResult, ConfinementProbe, NOT_CONFINED_REFUSAL, PROBE_RED_TEXT,
 };
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{Ack, Method, Request, RequestId, code, route};
@@ -67,6 +67,36 @@ fn the_owner_protocol_does_not_know_an_ask_method_yet() {
 }
 
 #[test]
+fn the_two_confinement_texts_are_the_plans() {
+    assert_eq!(
+        NOT_CONFINED_REFUSAL,
+        "this agent is not confined; acknowledge it in Agents first"
+    );
+    assert_eq!(
+        PROBE_RED_TEXT,
+        "this agent is not confined; its own settings let it write and run commands"
+    );
+}
+
+#[test]
+fn the_daemons_answer_to_a_start_carries_whether_the_asks_bodies_are_withheld() {
+    round_trip(
+        AskStartResult { withheld: true },
+        json!({ "withheld": true }),
+    );
+    // An ask that is not withheld is answered `{}`, which is an `Ack` too: the flag is written only when true.
+    round_trip(AskStartResult { withheld: false }, json!({}));
+    assert_eq!(
+        serde_json::from_value::<Ack>(
+            serde_json::to_value(AskStartResult { withheld: false }).unwrap()
+        )
+        .unwrap(),
+        Ack {}
+    );
+    assert!(serde_json::from_value::<AskStartResult>(json!({ "withheld": true, "x": 1 })).is_err());
+}
+
+#[test]
 fn every_method_names_its_schemas_and_each_is_registered() {
     let names: Vec<(String, String, String)> = AskMethod::ALL
         .iter()
@@ -82,7 +112,7 @@ fn every_method_names_its_schemas_and_each_is_registered() {
     assert_eq!(
         names,
         [
-            owned("AskStartParams", "AskStartDaemonParams", "Ack"),
+            owned("AskStartParams", "AskStartDaemonParams", "AskStartResult"),
             owned("AskCancelParams", "AskCancelParams", "Ack"),
             owned("AskTestParams", "AskTestDaemonParams", "AskTestResult"),
         ]

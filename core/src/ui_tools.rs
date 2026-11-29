@@ -172,6 +172,12 @@ pub struct UiToolsRequest {
     pub request_id: String,
     /// The ask's id, or [`EXTERNAL_CALLER`].
     pub caller: String,
+    /// True when the ask's untrusted bodies are withheld from `query` (0.11): the ask's agent was found not confined
+    /// and the person acknowledged it (ts-0209-kb). The daemon says so when it accepts the ask
+    /// ([`crate::ask::AskStartResult`]), and the shell puts it on each request of that ask. Absent means false, and an
+    /// external client's request never has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub withheld: bool,
     /// When the shell gives up and answers the agent that the window did not answer: Unix milliseconds on the wall
     /// clock, so the window can skip a request it cannot answer in time. The shell's own timeout runs on the uptime
     /// clock (0.2, Clocks) and does not depend on this value.

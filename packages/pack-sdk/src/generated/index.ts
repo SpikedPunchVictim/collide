@@ -19,6 +19,8 @@ export type { AskStartDaemonParams as AskStartDaemonParamsInput } from './AskSta
 export type { AskStartDaemonParams as AskStartDaemonParamsOutput } from './AskStartDaemonParams.output.ts'
 export type { AskStartParams as AskStartParamsInput } from './AskStartParams.input.ts'
 export type { AskStartParams as AskStartParamsOutput } from './AskStartParams.output.ts'
+export type { AskStartResult as AskStartResultInput } from './AskStartResult.input.ts'
+export type { AskStartResult as AskStartResultOutput } from './AskStartResult.output.ts'
 export type { AskTestDaemonParams as AskTestDaemonParamsInput } from './AskTestDaemonParams.input.ts'
 export type { AskTestDaemonParams as AskTestDaemonParamsOutput } from './AskTestDaemonParams.output.ts'
 export type { AskTestParams as AskTestParamsInput } from './AskTestParams.input.ts'

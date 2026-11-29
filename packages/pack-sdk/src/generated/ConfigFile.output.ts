@@ -43,6 +43,12 @@ export interface ConfigFile {
  */
 export interface AgentEntry {
   /**
+   * The day the person acknowledged that this agent is not confined (`YYYY-MM-DD`): its own settings let it write
+   * and run commands, as Test this agent found (0.7, The probe for confinement; ts-0209-kb). With it, an ask may
+   * use an agent whose last test was red. The user's files only: the repo's file may not set it.
+   */
+  acknowledged_unconfined?: string | null
+  /**
    * An ACP agent's arguments. `--mdns`, `--cors` and a `--hostname` that is not loopback are refused.
    */
   args?: string[] | null

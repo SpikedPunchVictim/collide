@@ -422,7 +422,7 @@ fn a_wait_file_step_that_is_not_answered_in_time_ends_the_child_with_its_own_cod
 
 // ---- the recordings -------------------------------------------------------------------------------------------------
 
-const STEP_KEYS: [&str; 14] = [
+const STEP_KEYS: [&str; 16] = [
     "say",
     "say_text",
     "stderr",
@@ -437,6 +437,8 @@ const STEP_KEYS: [&str; 14] = [
     "write_pid",
     "listen",
     "tools_call",
+    "write_file",
+    "run_command",
 ];
 
 /// Every `{"$id": name}` in `value`, as the names.
@@ -507,7 +509,7 @@ fn every_recording_is_json_on_each_line_says_something_and_holds_only_steps_the_
         }
         seen += 1;
     }
-    assert_eq!(seen, 33, "the recordings: add a test for a new one");
+    assert_eq!(seen, 36, "the recordings: add a test for a new one");
 }
 
 /// What a recording says in answer to `initialize` and to `session/new`.

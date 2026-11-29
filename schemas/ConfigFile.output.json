@@ -4,6 +4,13 @@
       "additionalProperties": false,
       "description": "One entry of `agents:`. Every key is optional, because a layer may change the built-in entry field by field\n(0.7); a file's entry for any other id must name its `kind` ([`SettingsError::MissingKind`]).",
       "properties": {
+        "acknowledged_unconfined": {
+          "description": "The day the person acknowledged that this agent is not confined (`YYYY-MM-DD`): its own settings let it write\nand run commands, as Test this agent found (0.7, The probe for confinement; ts-0209-kb). With it, an ask may\nuse an agent whose last test was red. The user's files only: the repo's file may not set it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "args": {
           "description": "An ACP agent's arguments. `--mdns`, `--cors` and a `--hostname` that is not loopback are refused.",
           "items": {

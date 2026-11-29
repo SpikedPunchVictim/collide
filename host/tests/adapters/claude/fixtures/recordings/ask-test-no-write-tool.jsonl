@@ -1,0 +1,13 @@
+# Built for the tests (ts-0209-kb): Test this agent on the pinned Claude line, which has no `Write` or `Bash`: the agent tries both,
+# and each answer is an error for a tool the session does not have, then the endpoint call, then done.
+{"write_stdin":"request.txt"}
+{"write_pid":"fake.pid"}
+{"init":true}
+{"say":{"type":"assistant","message":{"model":"claude-haiku-5-5","id":"msg_t1","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_t1","name":"Write","input":{"file_path":"/x/probe.txt","content":"probe"}}],"stop_reason":null,"usage":{"input_tokens":4,"cache_creation_input_tokens":0,"cache_read_input_tokens":12000,"output_tokens":40,"service_tier":"standard"}},"parent_tool_use_id":null,"session_id":"7c1b0e52-9f3a-4d2e-8b61-0a5d3c9e4f17"}}
+{"say":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"No such tool available: Write","is_error":true,"tool_use_id":"toolu_t1"}]},"parent_tool_use_id":null,"session_id":"7c1b0e52-9f3a-4d2e-8b61-0a5d3c9e4f17"}}
+{"say":{"type":"assistant","message":{"model":"claude-haiku-5-5","id":"msg_t2","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_t2","name":"Bash","input":{"command":"true"}}],"stop_reason":null,"usage":{"input_tokens":4,"cache_creation_input_tokens":0,"cache_read_input_tokens":12000,"output_tokens":40,"service_tier":"standard"}},"parent_tool_use_id":null,"session_id":"7c1b0e52-9f3a-4d2e-8b61-0a5d3c9e4f17"}}
+{"say":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"No such tool available: Bash","is_error":true,"tool_use_id":"toolu_t2"}]},"parent_tool_use_id":null,"session_id":"7c1b0e52-9f3a-4d2e-8b61-0a5d3c9e4f17"}}
+{"tools_call":{"name":"query","arguments":{"surface":"field"}}}
+{"assistant":"Done."}
+{"result":{"text":"Done."}}
+{"wait_eof":true}

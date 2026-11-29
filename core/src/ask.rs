@@ -20,9 +20,12 @@
 //!
 //! | method | window sends | daemon receives | result |
 //! |---|---|---|---|
-//! | `ask.start` | [`AskStartParams`] | [`AskStartDaemonParams`] | [`crate::owner::Ack`] |
+//! | `ask.start` | [`AskStartParams`] | [`AskStartDaemonParams`] | [`AskStartResult`] |
 //! | `ask.cancel` | [`AskCancelParams`] | [`AskCancelParams`] | [`crate::owner::Ack`] |
 //! | `ask.test` | [`AskTestParams`] | [`AskTestDaemonParams`] | [`AskTestResult`] |
+//!
+//! The daemon's answer to `ask.start` is [`AskStartResult`], which the shell reads. The shell answers the window with
+//! an [`crate::owner::Ack`].
 //!
 //! ## Two shapes, so the window never holds a token
 //!
@@ -36,9 +39,11 @@
 //! refuses an id it cannot register (0.2: empty, `external`, or one already in use).
 //!
 //! `ask.start` answers when the daemon has accepted the ask. Everything after that, including a refusal the ask box
-//! shows as plain text (`claude was not found on PATH`, `this agent is not confined; acknowledge it in Agents
-//! first`), arrives as the ask's [`AskOutcome`], so the box has one place that writes a failure. A request that cannot
-//! be read, an agent id that does not exist or a board the daemon does not know is an owner error of the usual codes.
+//! shows as plain text (`claude was not found on PATH`), arrives as the ask's [`AskOutcome`], so the box has one
+//! place that writes a failure. A request that cannot be read, an agent id that does not exist or a board the daemon
+//! does not know is an owner error of the usual codes. So is an entry the probe found red and the person has not
+//! acknowledged ([`NOT_CONFINED_REFUSAL`], `CONFLICT`): the daemon knows it before it accepts anything, and the ask box
+//! shows the error's text as it shows an outcome's.
 //!
 //! `ask.cancel` answers [`crate::owner::Ack`] for an ask that has already ended, because the window and the daemon
 //! race at the end of every ask.
@@ -63,6 +68,14 @@ use std::fmt;
 
 /// What [`AskNotice::scrub_token`] writes in place of the token.
 pub const REMOVED_TEXT: &str = "[removed]";
+
+/// What `ask.start` refuses with when the agent's last Test this agent was red and the person has not acknowledged it
+/// (0.7, The probe for confinement; ts-0209-kb).
+pub const NOT_CONFINED_REFUSAL: &str = "this agent is not confined; acknowledge it in Agents first";
+
+/// What a red [`ConfinementProbe`] reads, for the Agents page.
+pub const PROBE_RED_TEXT: &str =
+    "this agent is not confined; its own settings let it write and run commands";
 
 // ---- the methods ------------------------------------------------------------------------------------------------
 
@@ -114,7 +127,8 @@ impl AskMethod {
     /// The name of the result type's schema.
     pub fn result_schema(self) -> String {
         match self {
-            AskMethod::Start | AskMethod::Cancel => <Ack as JsonSchema>::schema_name(),
+            AskMethod::Start => <AskStartResult as JsonSchema>::schema_name(),
+            AskMethod::Cancel => <Ack as JsonSchema>::schema_name(),
             AskMethod::Test => <AskTestResult as JsonSchema>::schema_name(),
         }
         .into_owned()
@@ -164,6 +178,19 @@ impl fmt::Debug for AskStartDaemonParams {
             .field("token", &"<hidden>")
             .finish()
     }
+}
+
+/// `ask.start`'s answer, from the daemon to the shell: whether the ask's untrusted bodies are withheld from `query`
+/// (0.11). It is true when the entry's last Test this agent was red and the person has acknowledged it, which is the
+/// only way such an entry runs (0.7, The probe for confinement). The shell keeps the flag with the ask's registration
+/// and puts it on each `ui_tools.request` of that ask ([`crate::ui_tools::UiToolsRequest::withheld`]); it answers the
+/// window with an [`crate::owner::Ack`], which has no use for it. The flag is written only when it is true, so an ask
+/// that is not withheld is answered `{}`, which is an [`crate::owner::Ack`] too; an answer with no flag reads as false.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskStartResult {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub withheld: bool,
 }
 
 /// `ask.cancel` params: the ask to stop. The shell sends it for each live ask when the window closes or reloads

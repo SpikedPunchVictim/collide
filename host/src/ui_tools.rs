@@ -337,6 +337,9 @@ struct AskState {
     token: String,
     calls: u32,
     cancelled: bool,
+    /// Whether the ask's untrusted bodies are withheld from `query`. Until the daemon says otherwise
+    /// ([`UiToolsEndpoint::set_withheld`]) they are: a call that came before the answer is withheld, never shown.
+    withheld: bool,
 }
 
 struct PendingCall {
@@ -427,9 +430,19 @@ impl UiToolsEndpoint {
                 token: token.to_string(),
                 calls: 0,
                 cancelled: false,
+                withheld: true,
             },
         );
         Ok(())
+    }
+
+    /// Sets whether the ask's bodies are withheld, from the daemon's answer to `ask.start`
+    /// ([`collide_core::ask::AskStartResult`]) or, for a test of an agent, always. Every request of the ask carries the
+    /// flag ([`UiToolsRequest::withheld`]). An ask that is not registered is ignored.
+    pub fn set_withheld(&mut self, ask: &str, withheld: bool) {
+        if let Some(state) = self.asks.get_mut(ask) {
+            state.withheld = withheld;
+        }
     }
 
     /// Ends an ask: its token is dead and its count is dropped. An ask that is not registered is ignored.
@@ -734,6 +747,11 @@ impl UiToolsEndpoint {
             Client::External => EXTERNAL_CALLER.to_string(),
             Client::Ask(ask) => ask.clone(),
         };
+        // An external client is never withheld (0.11): the flag is an ask's, from the daemon.
+        let withheld = match &client {
+            Client::External => false,
+            Client::Ask(ask) => self.asks.get(ask).is_some_and(|state| state.withheld),
+        };
         if let Client::Ask(ask) = &client
             && !self.manifest.is_read_only(tool)
             && let Some(state) = self.asks.get_mut(ask)
@@ -772,6 +790,7 @@ impl UiToolsEndpoint {
         self.window.send(UiToolsRequest {
             request_id: request_id.clone(),
             caller,
+            withheld,
             deadline: wall.nanos / NANOS_PER_MILLI + REQUEST_DEADLINE_SECS * 1000,
             message: raw,
         });

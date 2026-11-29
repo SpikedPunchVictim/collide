@@ -45,7 +45,7 @@ use collide_core::owner::{
 use collide_core::profile::{FoundProfile, Profile, ProfileLookupError, find_profile};
 use collide_core::resolve::is_safe_token;
 use collide_core::setting_value::{check_value, value_from_text};
-use collide_core::settings::ConfigFile;
+use collide_core::settings::{ConfigFile, check_config_file};
 use collide_core::settings_layers::{
     KeyInfo, LayerInputs, PackSettings, ProfileUse, SettingProblem, Settings, find_setting,
     settings_layers,
@@ -807,10 +807,14 @@ impl ConfigService {
         gathered: &Gathered,
     ) -> Result<ConfigSetResult, SetError> {
         let key = params.key.as_str();
+        if let Some(id) = acknowledgement_of(key) {
+            return self.set_acknowledgement(params, board, gathered, id);
+        }
         if key.starts_with("agents.") {
             return Err(SetError::Invalid(format!(
                 "`{key}` is a field of an agent entry, which is set by editing the user's config.yaml; \
-                 only `agents.<id>.secrets.<ENV>` is set here, with `--secret`"
+                 only `agents.<id>.secrets.<ENV>` (with `--secret`) and `agents.<id>.acknowledged_unconfined` \
+                 are set here"
             )));
         }
         let packs = pack_settings(gathered.line.as_ref());
@@ -839,6 +843,36 @@ impl ConfigService {
             return Err(SetError::Invalid(format!("`{key}` {}", found.join("; "))));
         }
 
+        self.write_user_value(key, &at_of(&info, key), value, board, gathered)
+    }
+
+    /// `agents.<id>.acknowledged_unconfined`: the person's acknowledgement that the agent is not confined (0.7, The
+    /// probe for confinement). It is the one field of an entry written here, and only to the user's layer: the repo's
+    /// layer is refused for every key ([`ConfigService::set`]), and a repo's file may not hold it
+    /// ([`collide_core::settings::repo_file_refusals`]). The value is a date, `YYYY-MM-DD`, which the settings check
+    /// refuses to write when it is anything else.
+    fn set_acknowledgement(
+        &self,
+        params: &ConfigSetParams,
+        board: Option<BoardRef>,
+        gathered: &Gathered,
+        id: &str,
+    ) -> Result<ConfigSetResult, SetError> {
+        let key = params.key.as_str();
+        let at = ["agents", id, "acknowledged_unconfined"];
+        self.write_user_value(key, &at, params.value.clone(), board, gathered)
+    }
+
+    /// Writes `value` at `at` of the user's file (the board's own file with a board), when the settings still load
+    /// with it, and answers with the entry read back.
+    fn write_user_value(
+        &self,
+        key: &str,
+        at: &[&str],
+        value: Value,
+        board: Option<BoardRef>,
+        gathered: &Gathered,
+    ) -> Result<ConfigSetResult, SetError> {
         let dir = self.user_dir(board)?;
         let target = dir.join("config.yaml");
         match std::fs::read_to_string(&target) {
@@ -858,18 +892,27 @@ impl ConfigService {
             }
         }
 
-        let at: Vec<&str> = match &info.pack {
-            None => key.split('.').collect(),
-            Some(pack) => vec!["config", pack.as_str(), &key[pack.len() + 1..]],
-        };
         let current = if board.is_some() {
             &gathered.user.board
         } else {
             &gathered.user.global
         };
         let new_file = current
-            .with_value(&at, value)
+            .with_value(at, value)
             .map_err(|message| SetError::Invalid(format!("`{key}` cannot be set: {message}")))?;
+        // The checks of one file (a date that is not a date, a timeout out of range) are not in `resolve`, which reads
+        // files that loaded: a value that adds one is refused before it is written.
+        let before = file_problems(current);
+        let added: Vec<String> = file_problems(&new_file)
+            .into_iter()
+            .filter(|line| !before.contains(line))
+            .collect();
+        if !added.is_empty() {
+            return Err(SetError::Invalid(format!(
+                "`{key}` cannot be set: {}",
+                added.join("; ")
+            )));
+        }
         let mut after = gathered.user.clone();
         if board.is_some() {
             after.board = new_file.clone();
@@ -957,6 +1000,31 @@ impl ConfigService {
                 None
             }
         }
+    }
+}
+
+/// What the checks of one settings file say of it, as lines.
+fn file_problems(file: &ConfigFile) -> Vec<String> {
+    check_config_file(file)
+        .err()
+        .unwrap_or_default()
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// The id of the agent whose acknowledgement `key` is: `agents.<id>.acknowledged_unconfined`.
+fn acknowledgement_of(key: &str) -> Option<&str> {
+    key.strip_prefix("agents.")?
+        .strip_suffix(".acknowledged_unconfined")
+        .filter(|id| !id.is_empty() && !id.contains('.'))
+}
+
+/// Where a pack setting or a Collide key sits in the user's file, as a path of names.
+fn at_of<'a>(info: &'a KeyInfo, key: &'a str) -> Vec<&'a str> {
+    match &info.pack {
+        None => key.split('.').collect(),
+        Some(pack) => vec!["config", pack.as_str(), &key[pack.len() + 1..]],
     }
 }
 

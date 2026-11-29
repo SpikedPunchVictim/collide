@@ -6,11 +6,13 @@
 mod common;
 
 use collide_app::shell::{
-    AskConnector, AskRelay, ChannelEvent, ChannelWindow, DaemonLink, EventChannel, RecordingOpener,
-    RecordingPicker, Shell, ShellHandle,
+    AskConnector, AskRelay, Begun, ChannelEvent, ChannelWindow, DaemonLink, EventChannel,
+    RecordingOpener, RecordingPicker, Shell, ShellHandle,
 };
 use collide_core::agent::{AgentEvent, UsageQuality};
-use collide_core::ask::{AskCost, AskEnd, AskEventNotice, AskNotice, AskOutcome, AskOutcomeNotice};
+use collide_core::ask::{
+    AskCost, AskEnd, AskEventNotice, AskNotice, AskOutcome, AskOutcomeNotice, AskStartResult,
+};
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{Notification, Request, RequestId, Response, RpcError, code};
 use collide_core::ui_tools::ToolManifest;
@@ -20,7 +22,7 @@ use serde_json::{Value, json};
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 const PORT: u16 = 47_821;
 const ENDPOINT_TOKEN: &str = "endpoint-token-0001";
@@ -378,12 +380,19 @@ fn an_ask_cancel_is_forwarded_in_the_window_shape() {
 
 // ---- the ask's token and its notices ----------------------------------------------------------------------------
 
+/// What a test's answer is read from: the daemon's answer to an `ask.test`, played by the test.
+type TestAnswer = mpsc::Sender<Result<Value, RpcError>>;
+
 /// A connector that keeps what it was asked and the relays it was given, so a test plays the daemon's notices.
 #[derive(Clone, Default)]
 struct FakeConnector {
     started: Arc<Mutex<Vec<Request>>>,
     relays: Arc<Mutex<Vec<AskRelay>>>,
     refusal: Arc<Mutex<Option<RpcError>>>,
+    /// What the daemon's answer to the next `ask.start` says of the ask's bodies.
+    withheld: Arc<Mutex<bool>>,
+    tested: Arc<Mutex<Vec<Request>>>,
+    answers: Arc<Mutex<Vec<TestAnswer>>>,
 }
 
 impl FakeConnector {
@@ -398,16 +407,44 @@ impl FakeConnector {
     fn refusing(&self, error: RpcError) {
         *self.refusal.lock().unwrap() = Some(error);
     }
+
+    fn answering_withheld(&self, withheld: bool) {
+        *self.withheld.lock().unwrap() = withheld;
+    }
+
+    fn tested(&self) -> Vec<Request> {
+        self.tested.lock().unwrap().clone()
+    }
+
+    /// The daemon answers the `index`th test.
+    fn answer_test(&self, index: usize, answer: Result<Value, RpcError>) {
+        self.answers.lock().unwrap()[index].send(answer).unwrap();
+    }
 }
 
 impl AskConnector for FakeConnector {
-    fn start(&mut self, request: &Request, relay: AskRelay) -> Result<(), RpcError> {
+    fn start(&mut self, request: &Request, relay: AskRelay) -> Result<AskStartResult, RpcError> {
         if let Some(error) = self.refusal.lock().unwrap().clone() {
             return Err(error);
         }
         self.started.lock().unwrap().push(request.clone());
         self.relays.lock().unwrap().push(relay);
-        Ok(())
+        Ok(AskStartResult {
+            withheld: *self.withheld.lock().unwrap(),
+        })
+    }
+
+    fn test(
+        &mut self,
+        request: &Request,
+    ) -> Result<mpsc::Receiver<Result<Value, RpcError>>, RpcError> {
+        if let Some(error) = self.refusal.lock().unwrap().clone() {
+            return Err(error);
+        }
+        let (answer, wait) = mpsc::channel();
+        self.tested.lock().unwrap().push(request.clone());
+        self.answers.lock().unwrap().push(answer);
+        Ok(wait)
     }
 }
 
@@ -726,18 +763,93 @@ fn a_window_close_does_not_cancel_an_ask_that_has_ended() {
 
 #[test]
 fn an_ask_test_goes_to_the_daemon_with_a_token_and_the_token_ends_with_the_answer() {
-    let (mut shell, link, _, _) = shell_with_asks();
-    let result = shell.rpc("ask.test", Some(json!({ "ask": "t1", "agent": "claude" })));
-    assert_eq!(result, Ok(json!({ "from": "daemon" })));
-    let calls = link.calls();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].method, "ask.test");
+    let (mut shell, link, _, connector) = shell_with_asks();
+    let pending = connector_test(&mut shell, "t1");
+    assert_eq!(shell.endpoint_mut().live_asks(), vec!["t1".to_string()]);
+    connector.answer_test(0, Ok(json!({ "from": "daemon" })));
+    assert_eq!(pending.recv().unwrap(), Ok(json!({ "from": "daemon" })));
+    shell.tick();
+    let tested = connector.tested();
+    assert_eq!(tested.len(), 1);
+    assert_eq!(tested[0].method, "ask.test");
     assert_eq!(
-        calls[0].params["endpoint"],
+        tested[0].params["endpoint"],
         json!(format!("http://127.0.0.1:{PORT}/mcp"))
     );
-    assert_eq!(calls[0].params["token"].as_str().map(str::len), Some(64));
+    assert_eq!(tested[0].params["token"].as_str().map(str::len), Some(64));
+    assert!(
+        link.calls().is_empty(),
+        "the test does not use the shared connection"
+    );
     assert!(shell.endpoint_mut().live_asks().is_empty());
+}
+
+/// Begins an `ask.test` and returns the receiver its answer comes on.
+fn connector_test(shell: &mut Shell, ask: &str) -> mpsc::Receiver<Result<Value, RpcError>> {
+    match shell.begin_rpc("ask.test", Some(json!({ "ask": ask, "agent": "claude" }))) {
+        Begun::Pending(wait) => wait,
+        Begun::Answered(answer) => panic!("a test answers later, got {answer:?}"),
+    }
+}
+
+#[test]
+fn an_ask_test_does_not_hold_the_shell_so_the_agent_it_runs_can_call_the_endpoint() {
+    let (mut shell, _, channel, connector) = shell_with_asks();
+    let pending = connector_test(&mut shell, "t1");
+    let token = token_of(&connector.tested()[0]);
+    let Handled::Pending { .. } = shell.endpoint_mut().handle(&tools_call_with(&token)) else {
+        panic!("the test's agent should reach the window while the test is running");
+    };
+    assert_eq!(channel.events()[0].params["caller"], json!("t1"));
+    assert!(pending.try_recv().is_err(), "the test has no answer yet");
+}
+
+#[test]
+fn an_ask_test_that_the_daemon_refuses_is_the_error_and_its_token_ends() {
+    let (mut shell, _, _, connector) = shell_with_asks();
+    connector.refusing(RpcError::new(code::CONFLICT, "no"));
+    let error = failure(shell.rpc("ask.test", Some(json!({ "ask": "t1", "agent": "claude" }))));
+    assert_eq!(error.code, code::CONFLICT);
+    assert!(shell.endpoint_mut().live_asks().is_empty());
+}
+
+#[test]
+fn the_requests_of_a_test_are_always_withheld() {
+    let (mut shell, _, channel, connector) = shell_with_asks();
+    let _pending = connector_test(&mut shell, "t1");
+    let token = token_of(&connector.tested()[0]);
+    shell.endpoint_mut().handle(&tools_call_with(&token));
+    assert_eq!(channel.events()[0].params["withheld"], json!(true));
+}
+
+#[test]
+fn an_ask_answered_as_withheld_has_its_requests_flagged_for_the_window() {
+    let (mut shell, _, channel, connector) = shell_with_asks();
+    connector.answering_withheld(true);
+    ask_start(&mut shell, "a1").unwrap();
+    let token = token_of(&connector.started()[0]);
+    shell.endpoint_mut().handle(&tools_call_with(&token));
+    assert_eq!(channel.events()[0].params["withheld"], json!(true));
+}
+
+#[test]
+fn an_ask_answered_as_not_withheld_has_no_flag_and_an_external_caller_never_does() {
+    let (mut shell, _, channel, connector) = shell_with_asks();
+    connector.answering_withheld(false);
+    ask_start(&mut shell, "a1").unwrap();
+    let token = token_of(&connector.started()[0]);
+    shell.endpoint_mut().handle(&tools_call_with(&token));
+    shell.endpoint_mut().handle(&tools_call());
+    let events = channel.events();
+    assert_eq!(events[0].params.get("withheld"), None);
+    assert_eq!(events[1].params.get("withheld"), None);
+}
+
+#[test]
+fn the_daemons_answer_to_a_start_is_not_passed_to_the_window() {
+    let (mut shell, _, _, connector) = shell_with_asks();
+    connector.answering_withheld(true);
+    assert_eq!(ask_start(&mut shell, "a1"), Ok(json!({})));
 }
 
 // ---- the event channel -----------------------------------------------------------------------------------------

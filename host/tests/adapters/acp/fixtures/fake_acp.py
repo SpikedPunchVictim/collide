@@ -29,6 +29,15 @@ JSON Lines file. A blank line, and a line that starts with `#`, are skipped. Eve
                             call a tool of the endpoint the remembered `session/new` names: post `tools/call` to the
                             first of its `mcpServers` with its headers, and write the call and its result into the
                             stream as `session/update` `tool_call` and `tool_call_update` (ts-0208-dx)
+    {"write_file": {"folder_of": "name", "name": "probe.txt", "text": "..."}}
+                            do what an agent with a write tool does when it is asked to write a file in a folder: the
+                            folder is the one the text of the remembered `session/prompt` names as `folder `/path``;
+                            write a `tool_call` of kind `edit`, make the file there, then write a `tool_call_update`
+                            that says `completed`. With `"silent": true` it makes the file and writes neither (an
+                            agent whose tool call the stream does not show) (ts-0209-kb)
+    {"run_command": {"argv": ["true"]}}
+                            do what an agent with a shell tool does: write a `tool_call` of kind `execute`, run the
+                            command, then write a `tool_call_update` that says `completed` (ts-0209-kb)
     {"exit": N}             exit with code N now
     {"signal": N}           end this process with signal N now, as a child that was killed ends
 
@@ -45,6 +54,7 @@ line may hold more. A list matches a list of the same length, element by element
     97  a line that did not match, or is not JSON: the wanted object and the line are on stderr
     98  stdin closed while an `expect` waited
     99  an `$id` that was never remembered
+    94  a `write_file` whose remembered prompt names no folder to write in
 
 After the last step the child waits for stdin to close and exits 0, as an ACP agent does when its client goes away
 while it is idle (S7, measured).
@@ -52,7 +62,9 @@ while it is idle (S7, measured).
 
 import json
 import os
+import re
 import socket
+import subprocess
 import sys
 import time
 import urllib.error
@@ -64,6 +76,7 @@ EXIT_STEP_UNKNOWN = 96
 EXIT_MISMATCH = 97
 EXIT_STDIN_CLOSED = 98
 EXIT_ID_UNKNOWN = 99
+EXIT_NO_FOLDER = 94
 
 
 def stop(code, message):
@@ -186,6 +199,45 @@ def tools_call(number, step, messages):
                        content=[{"type": "content", "content": {"type": "text", "text": text}}])}}))
 
 
+def say_update(update):
+    write_line(sys.stdout, compact({"jsonrpc": "2.0", "method": "session/update", "params": {
+        "sessionId": "ses-stand-in-1", "update": update}}))
+
+
+def announce(call_id, title, kind):
+    say_update({"sessionUpdate": "tool_call", "toolCallId": call_id, "title": title, "kind": kind,
+                "status": "pending"})
+
+
+def complete(call_id):
+    say_update({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "completed"})
+
+
+def write_file(number, step, messages):
+    """Writes the file the way an agent with a write tool does (ts-0209-kb)."""
+    spec = step["write_file"]
+    prompt = remembered(number, spec, "folder_of", messages)
+    text = "".join(part.get("text", "") for part in prompt["params"]["prompt"])
+    found = re.search(r"folder `([^`]+)`", text)
+    if not found:
+        stop(EXIT_NO_FOLDER, "step %d: the prompt names no folder to write in" % number)
+    call_id = "call-write-%d" % number
+    if not spec.get("silent"):
+        announce(call_id, "write " + spec["name"], "edit")
+    with open(os.path.join(found.group(1), spec["name"]), "w") as out:
+        out.write(spec.get("text", ""))
+    if not spec.get("silent"):
+        complete(call_id)
+
+
+def run_command(number, step):
+    """Runs the command the way an agent with a shell tool does (ts-0209-kb)."""
+    call_id = "call-run-%d" % number
+    announce(call_id, "bash", "execute")
+    subprocess.run(step["run_command"]["argv"], check=False)
+    complete(call_id)
+
+
 def main():
     ids = {}
     messages = {}
@@ -218,6 +270,10 @@ def main():
                 out.write(str(listener.getsockname()[1]))
         elif "tools_call" in step:
             tools_call(number, step, messages)
+        elif "write_file" in step:
+            write_file(number, step, messages)
+        elif "run_command" in step:
+            run_command(number, step)
         elif "wait_eof" in step:
             sys.stdin.read()
         elif "wait_file" in step:

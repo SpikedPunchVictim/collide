@@ -158,10 +158,25 @@ fn the_request_event_has_request_id_caller_deadline_and_message() {
         UiToolsRequest {
             request_id: "ui-3".to_string(),
             caller: "external".to_string(),
+            withheld: false,
             deadline: 1_700_000_010_000,
             message: message.clone(),
         },
         json!({ "requestId": "ui-3", "caller": "external", "deadline": 1_700_000_010_000_u64, "message": message }),
+    );
+    // The flag of an ask whose bodies are withheld is on the request, beside `caller` (ts-0209-kb).
+    round_trip(
+        UiToolsRequest {
+            request_id: "ui-4".to_string(),
+            caller: "ask-1".to_string(),
+            withheld: true,
+            deadline: 1_700_000_010_000,
+            message: message.clone(),
+        },
+        json!({
+            "requestId": "ui-4", "caller": "ask-1", "withheld": true,
+            "deadline": 1_700_000_010_000_u64, "message": message
+        }),
     );
     assert!(
         serde_json::from_value::<UiToolsRequest>(

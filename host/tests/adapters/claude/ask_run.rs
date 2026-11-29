@@ -943,3 +943,4 @@ fn an_ask_for_a_board_the_daemon_does_not_know_is_refused_before_launch() {
 }
 
 mod acp;
+mod test_agent;

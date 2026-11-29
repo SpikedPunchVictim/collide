@@ -118,10 +118,15 @@ pub struct AgentEntry {
     /// Environment variable to the name of an item in the OS keychain. A reference, never a value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secrets: Option<BTreeMap<String, String>>,
+    /// The day the person acknowledged that this agent is not confined (`YYYY-MM-DD`): its own settings let it write
+    /// and run commands, as Test this agent found (0.7, The probe for confinement; ts-0209-kb). With it, an ask may
+    /// use an agent whose last test was red. The user's files only: the repo's file may not set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acknowledged_unconfined: Option<String>,
 }
 
 /// A key of an [`AgentEntry`], as the file writes it.
-pub const AGENT_KEYS: [&str; 11] = [
+pub const AGENT_KEYS: [&str; 12] = [
     "kind",
     "command",
     "args",
@@ -133,6 +138,7 @@ pub const AGENT_KEYS: [&str; 11] = [
     "budget_usd",
     "env",
     "secrets",
+    "acknowledged_unconfined",
 ];
 
 impl AgentEntry {
@@ -150,6 +156,7 @@ impl AgentEntry {
             self.budget_usd.is_some(),
             self.env.is_some(),
             self.secrets.is_some(),
+            self.acknowledged_unconfined.is_some(),
         ];
         AGENT_KEYS
             .into_iter()
@@ -361,6 +368,8 @@ pub enum SettingsError {
     EmptyAskAgent,
     /// A pack name in `config:` that is empty.
     EmptyConfigPack,
+    /// An `acknowledged_unconfined` that is not a date as `YYYY-MM-DD`.
+    NotADate { id: String, value: String },
     /// A whole-number setting under its minimum, as `disk.floor_gib: 0`.
     BelowMinimum {
         key: &'static str,
@@ -400,6 +409,10 @@ impl fmt::Display for SettingsError {
             }
             SettingsError::EmptyAskAgent => write!(f, "`ask.agent` is empty"),
             SettingsError::EmptyConfigPack => write!(f, "`config:` has an entry with no pack name"),
+            SettingsError::NotADate { id, value } => write!(
+                f,
+                "`agents.{id}.acknowledged_unconfined: {value}` is not a date written as YYYY-MM-DD"
+            ),
             SettingsError::BelowMinimum { key, value, min } => {
                 write!(f, "`{key}: {value}` is under the minimum of {min}")
             }
@@ -449,6 +462,33 @@ pub fn refused_acp_args(args: &[String]) -> Vec<(String, &'static str)> {
     refused
 }
 
+/// Whether `text` is a calendar date written `YYYY-MM-DD`.
+fn is_date(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    let [year, month, day] = parts[..] else {
+        return false;
+    };
+    let digits =
+        |part: &str, width: usize| part.len() == width && part.bytes().all(|b| b.is_ascii_digit());
+    if !(digits(year, 4) && digits(month, 2) && digits(day, 2)) {
+        return false;
+    }
+    let (year, month, day): (u32, u32, u32) = (
+        year.parse().unwrap_or(0),
+        month.parse().unwrap_or(0),
+        day.parse().unwrap_or(0),
+    );
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
 fn check_timeout(key: String, value: Option<u64>, errors: &mut Vec<SettingsError>) {
     if let Some(value) = value
         && !(MIN_TIMEOUT_S..=MAX_TIMEOUT_S).contains(&value)
@@ -489,6 +529,14 @@ fn check_agent(id: &str, entry: &AgentEntry, errors: &mut Vec<SettingsError>) {
                 name: name.clone(),
             });
         }
+    }
+    if let Some(value) = &entry.acknowledged_unconfined
+        && !is_date(value)
+    {
+        errors.push(SettingsError::NotADate {
+            id: id.into(),
+            value: value.clone(),
+        });
     }
     if entry.kind == Some(AgentKind::Acp) {
         for (arg, reason) in refused_acp_args(entry.args.as_deref().unwrap_or_default()) {

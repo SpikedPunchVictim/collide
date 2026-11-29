@@ -25,4 +25,11 @@ export interface UiToolsRequest {
    * Names this request in the window's `ui_tools.reply`.
    */
   requestId: string
+  /**
+   * True when the ask's untrusted bodies are withheld from `query` (0.11): the ask's agent was found not confined
+   * and the person acknowledged it (ts-0209-kb). The daemon says so when it accepts the ask
+   * ([`crate::ask::AskStartResult`]), and the shell puts it on each request of that ask. Absent means false, and an
+   * external client's request never has it.
+   */
+  withheld?: boolean
 }
