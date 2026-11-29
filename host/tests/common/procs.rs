@@ -396,3 +396,15 @@ pub fn listed_by_ps(pids: &[u32]) -> Vec<u32> {
         .filter_map(|line| line.trim().parse().ok())
         .collect()
 }
+
+/// Whether System Integrity Protection is on, which is what hides a platform binary's environment (`/bin/sleep`,
+/// `/bin/bash`): with it on, a scan cannot read their run marker. CI's macOS runner has it off, as a machine can. A
+/// status the tool does not report plainly counts as on.
+pub fn integrity_protection_on() -> bool {
+    let status = Command::new("/usr/bin/csrutil")
+        .arg("status")
+        .env_clear()
+        .output()
+        .unwrap();
+    !String::from_utf8_lossy(&status.stdout).contains("status: disabled")
+}

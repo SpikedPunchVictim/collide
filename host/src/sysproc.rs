@@ -702,7 +702,24 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
         };
-        assert_eq!(seen(hidden.id()), EnvRead::Hidden);
+        // System Integrity Protection hides a platform binary's environment; with it off (CI's runner), `sleep`'s
+        // reads as any other's.
+        let status = Command::new("/usr/bin/csrutil")
+            .arg("status")
+            .env_clear()
+            .output()
+            .unwrap();
+        let protected = !String::from_utf8_lossy(&status.stdout).contains("status: disabled");
+        let expected = if protected {
+            EnvRead::Hidden
+        } else {
+            EnvRead::Read(vec![Some("sysproc-unit-test".into())])
+        };
+        assert_eq!(
+            seen(hidden.id()),
+            expected,
+            "System Integrity Protection on: {protected}"
+        );
         let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while env_vars_of(read.id(), &["COLLIDE_RUN"])
             != EnvRead::Read(vec![Some("sysproc-unit-test".into())])

@@ -22,8 +22,8 @@ use collide_host::stop::{
 };
 use collide_host::sysproc::{self, EnvRead};
 use common::procs::{
-    Guarded, HOSTILE, Owned, SLEEP_ORPHANS, assert_the_kill_set_is_ours, listed_by_ps, read_pids,
-    unique_run_id,
+    Guarded, HOSTILE, Owned, SLEEP_ORPHANS, assert_the_kill_set_is_ours, integrity_protection_on,
+    listed_by_ps, read_pids, unique_run_id,
 };
 use common::{PYTHON, TempRoot, wait_until};
 use std::collections::BTreeMap;
@@ -330,14 +330,21 @@ fn a_recorded_sleep_orphan_is_stopped_by_the_cleanup_hook_and_an_unrecorded_one_
     let run_start = now_us() - 1_000_000;
     let mut tree = Tree::start(&root, &id, SLEEP_ORPHANS, &["root", "orphan_a", "orphan_b"]);
     let (recorded, unrecorded) = (tree.pid("orphan_a"), tree.pid("orphan_b"));
-    // Apple's `sleep` hides its environment and its parent is launchd: no scan finds either.
+    // Apple's `sleep` hides its environment and its parent is launchd: no scan finds either. That holds with System
+    // Integrity Protection on; with it off (CI's runner) the run marker reads, and the scan finds and stops both.
+    let protected = integrity_protection_on();
+    let shown = if protected {
+        EnvRead::Hidden
+    } else {
+        EnvRead::Read(vec![Some(id.clone())])
+    };
     // The fixture notes its pid before it execs `sleep` and before its parent exits, so both are waited for.
     for pid in [recorded, unrecorded] {
         wait_until(
             "the orphan is exec'd into sleep and reparented to launchd",
             Duration::from_secs(10),
             || {
-                sysproc::env_vars_of(pid, &["COLLIDE_RUN"]) == EnvRead::Hidden
+                sysproc::env_vars_of(pid, &["COLLIDE_RUN"]) == shown
                     && sysproc::parent_pid(pid) == Some(1)
             },
         );
@@ -378,6 +385,25 @@ fn a_recorded_sleep_orphan_is_stopped_by_the_cleanup_hook_and_an_unrecorded_one_
     let report = stop_tree(&table, &request, Some(&cleanup)).unwrap();
 
     assert_eq!(report.cleanup, CleanupOutcome::Ran);
+    if !protected {
+        // Only the scan can stop the unrecorded one: the hook names the recorded one alone.
+        assert!(
+            report.signalled.contains(&unrecorded),
+            "the scan found the unrecorded orphan by its marker: {:?}",
+            report.signalled
+        );
+        wait_until("both orphans are gone", Duration::from_secs(10), || {
+            !tree.alive(recorded) && !tree.alive(unrecorded)
+        });
+        let pids: Vec<u32> = report.survivors.iter().map(|s| s.pid).collect();
+        assert!(
+            !pids.contains(&recorded) && !pids.contains(&unrecorded),
+            "{:?}",
+            report.survivors
+        );
+        tree.reap_root();
+        return;
+    }
     assert!(
         !report.signalled.contains(&recorded) && !report.signalled.contains(&unrecorded),
         "the scans never saw the orphans: {:?}",

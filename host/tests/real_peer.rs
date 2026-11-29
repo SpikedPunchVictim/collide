@@ -16,6 +16,7 @@ use collide_host::auth::{
     RUN_MARKER, SystemProcessTree, UnixPeer, Verdict,
 };
 use collide_host::daemon::{DaemonPaths, SOCKET_DIR_MODE, SocketError};
+use common::procs::integrity_protection_on;
 use std::cell::Cell;
 use std::fs;
 use std::io;
@@ -362,17 +363,6 @@ fn a_process_that_is_not_the_apps_executable_is_not_the_app() {
 }
 
 // ---- a platform binary in the tree ------------------------------------------------------------------------------
-
-/// Whether System Integrity Protection is on, which is what hides a platform binary's environment. CI's macOS runner
-/// shows the marker, as a machine with it off does. A status the tool does not report plainly counts as on.
-fn integrity_protection_on() -> bool {
-    let status = Command::new("/usr/bin/csrutil")
-        .arg("status")
-        .env_clear()
-        .output()
-        .unwrap();
-    !String::from_utf8_lossy(&status.stdout).contains("status: disabled")
-}
 
 #[test]
 fn macos_hides_the_environment_of_a_platform_binary() {

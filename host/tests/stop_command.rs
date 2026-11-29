@@ -20,8 +20,8 @@ use collide_host::shim::{ChildStdio, ShimSpec, files};
 use collide_host::stop::{Root, StopRequest};
 use collide_host::sysproc::{self, EnvRead};
 use common::procs::{
-    Guarded, HOSTILE, Owned, SLEEP_ORPHANS, assert_the_kill_set_is_ours, listed_by_ps, read_pids,
-    unique_run_id,
+    Guarded, HOSTILE, Owned, SLEEP_ORPHANS, assert_the_kill_set_is_ours, integrity_protection_on,
+    listed_by_ps, read_pids, unique_run_id,
 };
 use common::{PYTHON, ShimProc, TempRoot, daemon_status, wait_until};
 use std::collections::BTreeMap;
@@ -223,6 +223,15 @@ fn collide_stop_lists_an_unrecorded_double_forked_orphan_as_a_survivor() {
     );
     let orphans = read_pids(&pidfile, &["orphan_a", "orphan_b"]).unwrap();
     for pid in [orphans["orphan_a"], orphans["orphan_b"]].iter() {
+        if !integrity_protection_on() {
+            // With System Integrity Protection off (CI's runner), `sleep`'s run marker reads: the stop finds the
+            // orphans by it and stops them, so none is left to report.
+            assert!(stdout.contains("survivors: none"), "{stdout}");
+            wait_until("the orphan is gone", Duration::from_secs(20), || {
+                listed_by_ps(&[*pid]).is_empty()
+            });
+            continue;
+        }
         assert!(
             stdout.contains(&format!("{pid} /bin/sleep (suspect)")),
             "{pid} in {stdout}"

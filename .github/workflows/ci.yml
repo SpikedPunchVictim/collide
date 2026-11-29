@@ -79,9 +79,6 @@ jobs:
       - name: Catalogue points and their stages
         run: ./target/debug/collide schema | grep -E '^  [a-z_]+\.[a-z_.]+  stage '
 
-      - name: cargo nextest
-        run: cargo nextest run --workspace
-
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -102,6 +99,8 @@ jobs:
           touch app/src-tauri/build.rs
           cargo build
 
+      # The one test run, after the packs are staged: the daemon tests find the built-in packs there, as the browser
+      # tests do. A run before this step fails every test that reads a pack on a fresh runner.
       - name: cargo nextest with the bundle staged
         run: cargo nextest run --workspace
 
