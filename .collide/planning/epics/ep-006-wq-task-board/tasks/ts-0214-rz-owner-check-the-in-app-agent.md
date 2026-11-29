@@ -5,7 +5,7 @@ status: ready
 title: "Owner check: the bundled app's keychain, window close and judgement"
 owners: []
 links:
-  - { type: blocked-by, to: ts-0228-dw }
+  - { type: blocked-by, to: ts-0232-fj }
 ---
 
 ## Goal
