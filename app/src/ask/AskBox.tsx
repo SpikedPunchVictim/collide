@@ -87,6 +87,11 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
     event.preventDefault()
     onAsk(typed)
   }
+  // An example fills the input with its words first, so the box never shows the earlier request while this one runs.
+  const askExample = (example: string) => {
+    setTyped(example)
+    onAsk(example)
+  }
   return (
     <div role="dialog" aria-label="Ask an agent" className="flex w-[34rem] max-w-full flex-col gap-2.5 p-2.5">
       <h3 className="text-sm font-semibold">Ask</h3>
@@ -166,7 +171,7 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Try</span>
           {EXAMPLES.map((example) => (
-            <Button key={example} variant="ghost" size="sm" onClick={() => onAsk(example)}>
+            <Button key={example} variant="ghost" size="sm" onClick={() => askExample(example)}>
               {example}
             </Button>
           ))}

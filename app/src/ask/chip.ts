@@ -24,10 +24,19 @@ export function chipWord(chip: Chip): string {
   return { set_view: 'View', show_groups: 'Lens', highlight: 'Marked', query: '', open: '' }[chip.tool]
 }
 
-/** How many files the ask read, in the words of the chip's last line. An external client's reads are not visible. */
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+
+/**
+ * What the ask looked at, in the words of the chip's last line: the files it read and the searches it made, each said
+ * only when there were some. An external client's reads are not visible.
+ */
 export function readsWords(run: AskRun | null): string {
   if (run === null) return 'its reads are not visible'
-  return run.reads === 0 ? 'no files read' : `${run.reads} file${run.reads === 1 ? '' : 's'} read`
+  const said = [
+    run.reads === 0 ? null : `${plural(run.reads, 'file', 'files')} read`,
+    run.searches === 0 ? null : plural(run.searches, 'search', 'searches'),
+  ].filter((part) => part !== null)
+  return said.length === 0 ? 'no files read' : said.join(', ')
 }
 
 /**
@@ -39,7 +48,7 @@ export type Flag = 'no-read' | 'not-visible'
 export function flagOf(chip: Chip, run: AskRun | null): Flag | null {
   if (chip.tool !== 'show_groups' || chip.snapshot !== undefined) return null
   if (run === null) return 'not-visible'
-  return run.endedAt !== null && run.reads === 0 ? 'no-read' : null
+  return run.endedAt !== null && run.reads === 0 && run.searches === 0 ? 'no-read' : null
 }
 
 export const FLAG_WORDS: Readonly<Record<Flag, { readonly bold: string; readonly rest: string }>> = {

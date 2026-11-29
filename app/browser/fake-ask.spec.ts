@@ -84,6 +84,19 @@ test('an example is an ask, which goes out with the board, the agent and the wor
   expect(sent.board).toMatch(/\S/)
 })
 
+test('an example puts its words in the box, and the box shows them while the ask runs', async ({ openFake }) => {
+  const page = await openFake('field-ask')
+  await askButton(page).click()
+  const input = box(page).getByLabel('Ask', { exact: true })
+  await input.fill('words typed before')
+  await box(page).getByRole('button', { name: 'which tasks touch settings?' }).click()
+  await expect(input).toHaveValue('which tasks touch settings?')
+  await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ask.start').length)).toBe(1)
+  await expect(box(page)).toContainText('claude-haiku is working')
+  await expect(input).toHaveValue('which tasks touch settings?')
+  expect(await page.evaluate(() => window.collideFake.callsTo('ask.start').length), 'it asked once').toBe(1)
+})
+
 test('one line for each call, Cancel while it runs, and the failure with the agent words', async ({ openFake }) => {
   const page = await openFake('field-ask')
   const id = await ask(page, 'group these')
@@ -266,7 +279,8 @@ test.describe('the flag about reads on a lens', () => {
       await callTool(page, id, 'show_groups', { surface: 'field', title: 'Same files', groups: GROUPS })
       await end(page, id)
       await expect(chip(page)).toContainText('Same files')
-      await expect(chip(page)).toContainText('1 file read')
+      await expect(chip(page)).toContainText(kind === 'read' ? '1 file read' : '1 search')
+      if (kind === 'search') await expect(chip(page)).not.toContainText('file read')
       await expect(chip(page)).not.toContainText(FLAG)
     })
   }

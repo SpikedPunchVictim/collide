@@ -310,10 +310,25 @@ function costWords(cost: TestResult['cost']): string {
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 
+/**
+ * Whether the agent reached the endpoint, and when it first called a tool. An agent that made no tool call at all did
+ * not fail to reach anything: it called nothing, and that is the one row, whether it finished or ran out of time.
+ */
+function reachRows(result: TestResult): string[] {
+  const reached = result.endpoint_reached
+  const first = result.first_tool_call_ms
+  if (first == null) {
+    return reached ? ["Reached Collide's endpoint with the ask's token", 'No tool call'] : ['Made no tool call']
+  }
+  return [
+    reached ? "Reached Collide's endpoint with the ask's token" : "Did not reach Collide's endpoint",
+    `First tool call after ${seconds(first)}`,
+  ]
+}
+
 function resultRows(result: TestResult): string[] {
   const rows = [
-    result.endpoint_reached ? "Reached Collide's endpoint with the ask's token" : "Did not reach Collide's endpoint",
-    result.first_tool_call_ms == null ? 'No tool call' : `First tool call after ${seconds(result.first_tool_call_ms)}`,
+    ...reachRows(result),
     result.finish_ms == null ? 'Did not finish' : `Finished after ${seconds(result.finish_ms)}`,
     costWords(result.cost),
     `In effect: reads ${result.readable_folders.join(', ') || 'no folder'}; ` +

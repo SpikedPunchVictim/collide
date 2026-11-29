@@ -271,13 +271,34 @@ describe('the rows of a test result', () => {
         }),
       ),
     ).toEqual([
-      "Did not reach Collide's endpoint",
-      'No tool call',
+      'Made no tool call',
       'Did not finish',
       'Cost: not reported',
       'In effect: reads /work/a; tools read and search',
       'Failed: the agent did not call a tool within 180 s',
     ])
+  })
+
+  test('an agent that finished and made no tool call says so, not that it did not reach the endpoint', () => {
+    const shown = rows(
+      result({
+        endpoint_reached: false,
+        first_tool_call_ms: null,
+        finish_ms: 49_000,
+        cost: { type: 'not_reported' },
+        probe: 'green',
+        failure: 'the agent finished without calling a tool',
+      }),
+    )
+    expect(shown?.slice(0, 2)).toEqual(['Made no tool call', 'Finished after 49.0 s'])
+    expect(shown).not.toContain("Did not reach Collide's endpoint")
+  })
+
+  test('an agent that called a tool and never reached the endpoint still says it did not reach it', () => {
+    const shown = rows(
+      result({ endpoint_reached: false, first_tool_call_ms: 3100, probe: 'green', failure: 'the agent did not reach' }),
+    )
+    expect(shown?.slice(0, 2)).toEqual(["Did not reach Collide's endpoint", 'First tool call after 3.1 s'])
   })
 
   test('a red result says it wrote or ran something and never that it is confined', () => {

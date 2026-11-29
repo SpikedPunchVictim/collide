@@ -39,8 +39,10 @@ export interface AskRun {
   readonly lines: readonly AskLine[]
   /** Calls of Collide's own tools the window answered. */
   readonly calls: number
-  /** Calls of the agent's own Read, Grep and Glob (Claude), or `read` and `search` (ACP): the files it looked at. */
+  /** Calls of the agent's own Read (Claude) or `read` (ACP): the files it opened. */
   readonly reads: number
+  /** Calls of the agent's own Grep and Glob (Claude) or `search` (ACP): what it looked for. */
+  readonly searches: number
   /** The chips this ask left on the screen, by id. */
   readonly changes: readonly string[]
   /** Seconds from the start to the first call, and to the first chip, or null before one. */
@@ -240,7 +242,9 @@ function afterEvent(run: AskRun, event: AgentEventOutput, at: number): AskRun {
         text: readLine(event.tool, event.kind, event.input),
         kind: 'read',
       }
-      return { ...run, saying: false, reads: run.reads + 1, lines: [...run.lines, line] }
+      const reads = run.reads + (event.kind === 'read' ? 1 : 0)
+      const searches = run.searches + (event.kind === 'search' ? 1 : 0)
+      return { ...run, reads, searches, saying: false, lines: [...run.lines, line] }
     }
     default:
       return run
@@ -283,6 +287,7 @@ export function askReducer(state: AskState, action: AskAction): AskState {
         lines: [],
         calls: 0,
         reads: 0,
+        searches: 0,
         changes: [],
         firstCallS: null,
         chipS: null,

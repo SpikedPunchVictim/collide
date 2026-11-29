@@ -117,7 +117,7 @@ fn a_failed_smoke_check_refuses_the_phase_naming_the_version_and_range_and_the_q
     let problem = first_problem(fx.start(&fx.start_params()));
     assert!(problem.message.contains("2.2.0"), "{}", problem.message);
     assert!(
-        problem.message.contains("2.1.323 to 2.1.325"),
+        problem.message.contains("2.1.323 to 2.1.332"),
         "{}",
         problem.message
     );
@@ -135,7 +135,7 @@ fn a_failed_smoke_check_refuses_the_phase_naming_the_version_and_range_and_the_q
         .filter(|item| item.kind == QueueKind::AgentSetup)
         .collect();
     assert_eq!(items.len(), 1, "{items:?}");
-    assert!(items[0].title.contains("2.2.0") && items[0].title.contains("2.1.323 to 2.1.325"));
+    assert!(items[0].title.contains("2.2.0") && items[0].title.contains("2.1.323 to 2.1.332"));
     assert_eq!(items[0].answers, vec![AnswerKind::Dismiss]);
     let chip = versions(&mut fx);
     assert!(!chip.smoke.expect("the failure is shown").passed);

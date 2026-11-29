@@ -343,6 +343,39 @@ mod gate {
     }
 
     #[test]
+    fn the_top_of_the_range_starts_with_no_smoke_check_and_the_next_release_is_smoke_checked() {
+        let root = TempRoot::new();
+        let top = binary(&root, "2.1.332", "report");
+        let versions = versions(&root);
+        let gate = versions.gate(&top.path, root.path(), &env(&root));
+        assert!(matches!(gate, Gate::Ready { .. }), "{gate:?}");
+        assert_eq!(top.smoke_runs(), 0);
+        assert_eq!(
+            versions.status().agents.remove(0).in_tested_range,
+            Some(true)
+        );
+
+        let next_root = TempRoot::new();
+        let phase = recording("report");
+        let smoke = recording("report");
+        let next = ClaudeBinary::write(
+            next_root.path(),
+            &BinarySpec {
+                smoke: Some(&smoke),
+                ..BinarySpec::new("2.1.333", &phase)
+            },
+        );
+        let versions = self::versions(&next_root);
+        let gate = versions.gate(&next.path, next_root.path(), &env(&next_root));
+        assert!(matches!(gate, Gate::Ready { .. }), "{gate:?}");
+        assert_eq!(next.smoke_runs(), 1);
+        assert_eq!(
+            versions.status().agents.remove(0).in_tested_range,
+            Some(false)
+        );
+    }
+
+    #[test]
     fn a_version_outside_the_range_is_smoke_checked_once_and_a_pass_marks_the_chip() {
         let root = TempRoot::new();
         let claude = outside(&root, "report");
@@ -373,7 +406,7 @@ mod gate {
         };
         assert_eq!(version, ClaudeVersion::new(2, 2, 0));
         assert!(message.contains("2.2.0"), "{message}");
-        assert!(message.contains("2.1.323 to 2.1.325"), "{message}");
+        assert!(message.contains("2.1.323 to 2.1.332"), "{message}");
         assert!(message.contains("smoke check failed"), "{message}");
         let status = versions.status().agents.remove(0);
         let smoke = status.smoke.expect("the failure is shown");
@@ -402,7 +435,7 @@ mod gate {
         let status = versions(&root).status().agents.remove(0);
         assert_eq!(status.agent, "claude");
         assert_eq!(status.tested.from, "2.1.323");
-        assert_eq!(status.tested.through, "2.1.325");
+        assert_eq!(status.tested.through, "2.1.332");
         let published = status.published.expect("no source: the chip says so");
         assert_eq!(published.latest, None);
         assert_eq!(published.error.as_deref(), Some(NO_SOURCE));

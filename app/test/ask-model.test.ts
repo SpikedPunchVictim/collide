@@ -97,7 +97,7 @@ describe('the lines', () => {
     expect(latest(state).calls).toBe(2)
   })
 
-  test('have a line for a read of the agent, and count it, for Read, Grep and Glob alike', () => {
+  test('have a line for a read of the agent, and count reads and searches apart, for Read, Grep and Glob', () => {
     const tool = (kind: 'read' | 'search', name: string, input: unknown): AskAction => ({
       type: 'ask/event',
       id: 'ask-1',
@@ -111,7 +111,8 @@ describe('the lines', () => {
       tool('search', 'Grep', { pattern: 'source', path: 'host/src' }),
       tool('search', 'Glob', { pattern: 'app/src/*.ts' }),
     )
-    expect(latest(state).reads).toBe(3)
+    expect(latest(state).reads).toBe(1)
+    expect(latest(state).searches).toBe(2)
     expect(latest(state).lines.map((line) => line.kind)).toEqual(['read', 'read', 'read'])
     expect(latest(state).lines[0]!.text).toBe('Read core/src/ask.rs')
   })
@@ -124,6 +125,7 @@ describe('the lines', () => {
       at: 2000,
     })
     expect(latest(state).reads).toBe(0)
+    expect(latest(state).searches).toBe(0)
     expect(latest(state).lines).toEqual([])
   })
 

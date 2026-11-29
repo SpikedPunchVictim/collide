@@ -113,7 +113,7 @@ describe('the flag "No files were read in this ask" (note 50)', () => {
     ['an ACP search', tool('search', 'search')],
   ])('does not show after %s', (_name, read) => {
     const run = askAfter(read, END).runs[0]!
-    expect(run.reads).toBe(1)
+    expect(run.reads + run.searches).toBe(1)
     expect(flagOf(lens(), run)).toBeNull()
   })
 
@@ -150,10 +150,35 @@ describe('the flag "No files were read in this ask" (note 50)', () => {
     expect(readsWords(null)).toBe('its reads are not visible')
   })
 
-  test('counts the files in the line of the chip', () => {
-    expect(readsWords(askAfter(END).runs[0]!)).toBe('no files read')
-    expect(readsWords(askAfter(tool('read', 'Read'), END).runs[0]!)).toBe('1 file read')
-    expect(readsWords(askAfter(tool('read', 'Read'), tool('search', 'Grep'), END).runs[0]!)).toBe('2 files read')
+  describe('in the line of the chip', () => {
+    const words = (...actions: AskAction[]) => readsWords(askAfter(...actions, END).runs[0]!)
+
+    test('says no files read when the ask neither read nor searched', () => {
+      expect(words()).toBe('no files read')
+    })
+
+    test('counts reads alone', () => {
+      expect(words(tool('read', 'Read'))).toBe('1 file read')
+      expect(words(tool('read', 'Read'), tool('read', 'Read'))).toBe('2 files read')
+    })
+
+    test('counts searches alone, and a glob and a grep are not a file read', () => {
+      expect(words(tool('search', 'Glob'))).toBe('1 search')
+      expect(words(tool('search', 'Glob'), tool('search', 'Grep'))).toBe('2 searches')
+    })
+
+    test('counts both', () => {
+      expect(words(tool('read', 'Read'), tool('search', 'Grep'), tool('search', 'Glob'))).toBe(
+        '1 file read, 2 searches',
+      )
+      expect(words(tool('read', 'Read'), tool('read', 'Read'), tool('search', 'Grep'))).toBe(
+        '2 files read, 1 search',
+      )
+    })
+
+    test('counts an ACP read and an ACP search as the same two things', () => {
+      expect(words(tool('read', 'read_file'), tool('search', 'search'))).toBe('1 file read, 1 search')
+    })
   })
 })
 

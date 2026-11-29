@@ -69,11 +69,11 @@ impl fmt::Display for TestedRange {
     }
 }
 
-/// The tested range: it starts at 2.1.323 (S1) and runs through 2.1.325 (S9's addendum). The plan names no upper end;
-/// Stage 3b's contract test moves it.
+/// The tested range: it starts at 2.1.323 (S1) and runs through 2.1.332, the release `ts-0213-as`'s contract test
+/// passed on three of three. The plan names no upper end; the contract test moves it.
 pub const TESTED: TestedRange = TestedRange {
     from: ClaudeVersion::new(2, 1, 323),
-    through: ClaudeVersion::new(2, 1, 325),
+    through: ClaudeVersion::new(2, 1, 332),
 };
 
 /// What a cached version is keyed by: the binary's path and its modification time, so an upgrade in place is seen.
@@ -443,14 +443,14 @@ mod tests {
     #[test]
     fn the_range_starts_at_the_s1_release_and_includes_both_ends() {
         assert!(TESTED.contains(ClaudeVersion::new(2, 1, 323)));
-        assert!(TESTED.contains(ClaudeVersion::new(2, 1, 324)));
         assert!(TESTED.contains(ClaudeVersion::new(2, 1, 325)));
+        assert!(TESTED.contains(ClaudeVersion::new(2, 1, 332)));
     }
 
     #[test]
     fn a_release_before_or_after_the_range_is_outside_it() {
         assert!(!TESTED.contains(ClaudeVersion::new(2, 1, 322)));
-        assert!(!TESTED.contains(ClaudeVersion::new(2, 1, 326)));
+        assert!(!TESTED.contains(ClaudeVersion::new(2, 1, 333)));
         assert!(!TESTED.contains(ClaudeVersion::new(2, 2, 0)));
         assert!(!TESTED.contains(ClaudeVersion::new(3, 0, 0)));
     }
@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn a_version_and_the_range_print_as_the_queue_message_names_them() {
         assert_eq!(ClaudeVersion::new(2, 1, 325).to_string(), "2.1.325");
-        assert_eq!(TESTED.to_string(), "2.1.323 to 2.1.325");
+        assert_eq!(TESTED.to_string(), "2.1.323 to 2.1.332");
     }
 
     #[test]
