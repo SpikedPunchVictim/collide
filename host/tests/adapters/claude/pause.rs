@@ -33,12 +33,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -172,20 +172,19 @@ pub(crate) struct Rig {
     pub(crate) login: Arc<TestLogin>,
     pub(crate) settings: Settings,
     /// Held for the rig's life, and dropped last, after its daemon and children are gone ([`ONE_RIG_AT_A_TIME`]).
-    _one_at_a_time: MutexGuard<'static, ()>,
+    _one_at_a_time: File,
 }
 
-/// Rigs run one at a time. Every rig's wall clock starts at the same fixed time, so two at once could mint the same run
-/// id, and a stop, which finds a run's processes by that id across the machine, would reach the other test's child.
-static ONE_RIG_AT_A_TIME: Mutex<()> = Mutex::new(());
+/// Rigs run one at a time, across processes: `cargo nextest` runs each test in its own. Every rig's wall clock starts
+/// at the same fixed time, so two at once could mint the same run id, and a stop, which finds a run's processes by that
+/// id across the machine, would reach the other test's child. The name of the lock file in the scratch folder.
+const ONE_RIG_AT_A_TIME: &str = "claude-pause-rig.lock";
 
 impl Rig {
     /// A daemon whose `claude` plays `first`, or `second` when it is started with `--resume`.
     pub(crate) fn new(first: &Path, second: &Path, settings: Settings) -> Rig {
-        // A test that failed while holding the lock leaves it poisoned; the next rig still runs.
-        let one_at_a_time = ONE_RIG_AT_A_TIME
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // The system lets go of the lock when its holder ends, also when the test panicked or was killed.
+        let one_at_a_time = common::locked(ONE_RIG_AT_A_TIME);
         let root = TempRoot::new();
         let bin = root.join("bin");
         fs::create_dir(&bin).unwrap();

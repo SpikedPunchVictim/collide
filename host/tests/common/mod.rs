@@ -1,7 +1,8 @@
 //! Helpers the host's integration tests share: the repo root, scratch folders under `target/tmp`, and the built-in
-//! packs bundle, built once per test binary by the repo's build script into a scratch folder (so no test depends on
-//! a staged copy and none skips). The bundle is read-only, so it is unlocked and deleted when the last user is done,
-//! also when a test panics: `rm -rf target/tmp` and `cargo clean` must work.
+//! packs bundle, built once per test binary and run by the repo's build script into a scratch folder (so no test
+//! depends on a staged copy and none skips). The bundle is read-only, so it is unlocked and deleted when the last user
+//! is done, also when a test panics: `rm -rf target/tmp` and `cargo clean` must work. Its users are counted with file
+//! locks, not in memory: `cargo nextest` runs each test in a process of its own.
 
 #![allow(dead_code)]
 
@@ -16,12 +17,12 @@ pub mod subscriber;
 
 use collide_host::auth::{ProcessTree, SystemProcessTree};
 use std::ffi::OsStr;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
 
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -58,9 +59,6 @@ pub fn clean_shell(root: &Path) -> String {
     file.to_str().unwrap().to_string()
 }
 
-/// The build script rebuilds the SDK's `dist/` in place, so two builds must not overlap.
-static BUILD_LOCK: Mutex<()> = Mutex::new(());
-
 /// The first executable file called `program` in a folder of `path`, as a shell finds it.
 pub fn find_on_path(program: &str, path: &OsStr) -> Option<PathBuf> {
     std::env::split_paths(path)
@@ -93,7 +91,8 @@ pub fn build_packs(out: &Path) {
     if let Some(message) = node_missing_message(&std::env::var_os("PATH").unwrap_or_default()) {
         panic!("{message}");
     }
-    let _guard = BUILD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // The build script rebuilds the SDK's `dist/` in place, so two builds must not overlap, in any process.
+    let _building = locked("build-packs.lock");
     let status = Command::new("node")
         .args(["scripts/build-packs.ts", "--out"])
         .arg(out)
@@ -139,28 +138,65 @@ impl std::ops::Deref for Scratch {
     }
 }
 
-/// The shared bundle: built by the first test that asks, and removed when the last one is done.
-static SHARED_USERS: Mutex<usize> = Mutex::new(0);
+/// The file `name` in the scratch folder, opened for its lock (made when missing, never truncated).
+fn lock_file(name: &str) -> File {
+    let path = scratch(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .unwrap_or_else(|error| panic!("opening the lock file {}: {error}", path.display()))
+}
 
-pub struct Bundle(pub PathBuf);
+/// The lock file `name`, held exclusively until the returned file drops. Every open of the file is its own holder, so
+/// two threads of one process wait for each other as two processes do.
+pub fn locked(name: &str) -> File {
+    let file = lock_file(name);
+    file.lock().unwrap();
+    file
+}
+
+/// The test run a bundle belongs to: nextest's id of the run, which each test process of the run carries, or this
+/// process under `cargo test`, which runs a binary's tests in one process.
+pub fn this_run() -> String {
+    std::env::var("NEXTEST_RUN_ID").unwrap_or_else(|_| format!("process {}", std::process::id()))
+}
+
+/// The shared bundle of a test binary: built by the first test of the run that asks, and removed when the last one is
+/// done. Each holder keeps a shared lock on `<name>.users`; a holder comes or goes only under the exclusive lock on
+/// `<name>.lock`. `<name>.run` names the run the folder was built for, written once the build is whole, so a bundle
+/// left by a run that was killed is built again.
+pub struct Bundle(pub PathBuf, File);
 
 /// The bundle in the scratch folder `name`. Each test binary uses one name.
 pub fn bundle(name: &str) -> Bundle {
     let out = scratch(name);
-    let mut users = SHARED_USERS.lock().unwrap_or_else(|e| e.into_inner());
-    if *users == 0 {
+    let _changing = locked(&format!("{name}.lock"));
+    let marker = scratch(&format!("{name}.run"));
+    let run = this_run();
+    if !out.is_dir() || fs::read_to_string(&marker).ok().as_deref() != Some(run.as_str()) {
         build_packs(&out);
+        fs::write(&marker, &run).unwrap();
     }
-    *users += 1;
-    Bundle(out)
+    let users = lock_file(&format!("{name}.users"));
+    users.lock_shared().unwrap();
+    Bundle(out, users)
 }
 
 impl Drop for Bundle {
     fn drop(&mut self) {
-        let mut users = SHARED_USERS.lock().unwrap_or_else(|e| e.into_inner());
-        *users -= 1;
-        if *users == 0 {
+        let name = self.0.file_name().unwrap().to_str().unwrap().to_string();
+        // No holder comes while this lock is held. A drop that cannot take it leaves the folder to the next run.
+        let changing = lock_file(&format!("{name}.lock"));
+        if changing.lock().is_err() {
+            return;
+        }
+        let _ = self.1.unlock();
+        if self.1.try_lock().is_ok() {
             remove_read_only(&self.0);
+            let _ = fs::remove_file(scratch(&format!("{name}.run")));
         }
     }
 }

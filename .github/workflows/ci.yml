@@ -25,6 +25,8 @@ env:
   CARGO_TERM_COLOR: always
   # The toolchain local builds use. Change it here and on the machines together.
   RUST_VERSION: 1.98.0
+  # The test runner (`.config/nextest.toml`) local builds use. Change it here and on the machines together.
+  NEXTEST_VERSION: 0.9.152
 
 jobs:
   ci:
@@ -48,6 +50,10 @@ jobs:
           rustc --version
 
       - uses: Swatinem/rust-cache@v2
+
+      # rust-cache keeps `~/.cargo/bin`, so a later run finds this version installed and builds nothing.
+      - name: Install cargo-nextest
+        run: cargo install --locked "cargo-nextest@$NEXTEST_VERSION"
 
       - name: pnpm install
         run: pnpm install --frozen-lockfile
@@ -76,8 +82,8 @@ jobs:
       - name: Catalogue points and their stages
         run: ./target/debug/collide schema | grep -E '^  [a-z_]+\.[a-z_.]+  stage '
 
-      - name: cargo test
-        run: cargo test --workspace
+      - name: cargo nextest
+        run: cargo nextest run --workspace
 
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -94,8 +100,8 @@ jobs:
           touch app/src-tauri/build.rs
           cargo build
 
-      - name: cargo test with the bundle staged
-        run: cargo test --workspace
+      - name: cargo nextest with the bundle staged
+        run: cargo nextest run --workspace
 
       - name: Check no-names
         run: pnpm check:names

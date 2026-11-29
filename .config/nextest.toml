@@ -1,0 +1,10 @@
+# cargo nextest's settings for this workspace: `cargo nextest run --workspace` is the test step of the gates and of CI.
+# nextest runs each test in a process of its own and many at once, across test binaries. A test that shares a folder or
+# a machine-wide resource with others therefore counts its users with file locks, never in memory (`bundle` and
+# `locked` in `host/tests/common/mod.rs`).
+
+[profile.default]
+# Every failure is reported, not only the first.
+fail-fast = false
+# A test still running after a minute is named as slow; one still running after ten is ended, and the run goes on.
+slow-timeout = { period = "60s", terminate-after = 10 }

@@ -266,7 +266,9 @@ fn a_turn_that_never_ends_fails_within_the_limit_and_leaves_no_child() {
         ),
     );
     let started = std::time::Instant::now();
-    let outcome = smoke_check_within(&path, root.path(), &env(&root), Duration::from_millis(500));
+    // The limit leaves the shell time to write its pid on a loaded machine (nextest runs many tests at once); the
+    // child sleeps a minute, so an end within ten seconds is the limit's.
+    let outcome = smoke_check_within(&path, root.path(), &env(&root), Duration::from_secs(3));
     assert!(started.elapsed() < Duration::from_secs(10));
     let SmokeOutcome::Failed { reason } = outcome else {
         panic!("expected a failure")

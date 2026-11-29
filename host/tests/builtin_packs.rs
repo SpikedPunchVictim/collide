@@ -6,12 +6,13 @@ use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 mod common;
-use common::{Bundle, Scratch, build_packs, repo_root, scratch};
+use common::{Bundle, Scratch, build_packs, repo_root, scratch, this_run, wait_until};
 
 fn bundle() -> Bundle {
     common::bundle("builtin-packs")
@@ -253,6 +254,103 @@ fn a_rebuild_replaces_a_read_only_previous_output() {
         0
     );
     assert!(!out.with_extension("staging").exists());
+}
+
+// The shared bundle, across the processes of one run: `cargo nextest` runs each test in its own.
+
+const SHARED: &str = "builtin-packs-processes";
+
+/// The inode of a file the build writes, which a rebuild replaces.
+fn built_inode(bundle: &Path) -> u64 {
+    fs::metadata(bundle.join("plan/src/main.js")).unwrap().ino()
+}
+
+/// Holds the shared bundle until the file `COLLIDE_TEST_RELEASE` names appears. Only the test below runs it, in a
+/// process of its own; run any other way it does nothing.
+#[test]
+#[ignore = "run by another_process_of_the_run_shares_the_bundle_and_the_last_holder_removes_it"]
+fn holds_the_shared_bundle_until_released() {
+    let Some(release) = std::env::var_os("COLLIDE_TEST_RELEASE").map(PathBuf::from) else {
+        return;
+    };
+    let bundle = common::bundle(SHARED);
+    fs::write(release.with_extension("held"), "").unwrap();
+    wait_until("the release", Duration::from_secs(120), || release.exists());
+    drop(bundle);
+}
+
+/// The process that holds the bundle: told to let go, and waited for, when this drops, also when the test fails.
+struct Other {
+    child: Child,
+    release: PathBuf,
+}
+
+impl Drop for Other {
+    fn drop(&mut self) {
+        let _ = fs::write(&self.release, "");
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn another_process_of_the_run_shares_the_bundle_and_the_last_holder_removes_it() {
+    let dir = Scratch(scratch(&format!("bundle-processes-{}", std::process::id())));
+    fs::create_dir_all(&*dir).unwrap();
+    let release = dir.join("release");
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "holds_the_shared_bundle_until_released",
+            "--ignored",
+        ])
+        .env("NEXTEST_RUN_ID", this_run())
+        .env("COLLIDE_TEST_RELEASE", &release)
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut other = Other {
+        child,
+        release: release.clone(),
+    };
+    wait_until(
+        "the other process holds the bundle",
+        Duration::from_secs(120),
+        || release.with_extension("held").exists(),
+    );
+    let built = built_inode(&scratch(SHARED));
+
+    let ours = common::bundle(SHARED);
+    assert_eq!(
+        built_inode(&ours),
+        built,
+        "this process built the bundle again"
+    );
+    fs::write(&release, "").unwrap();
+    assert!(other.child.wait().unwrap().success());
+    assert!(
+        ours.join("plan/src/main.js").is_file(),
+        "the folder went while this process held it"
+    );
+
+    let folder = ours.0.clone();
+    drop(ours);
+    assert!(!folder.exists());
+    assert!(!scratch(&format!("{SHARED}.run")).exists());
+}
+
+#[test]
+fn a_bundle_left_by_another_run_is_built_again() {
+    let left = scratch("builtin-packs-left");
+    build_packs(&left);
+    fs::write(scratch("builtin-packs-left.run"), "an earlier run").unwrap();
+    let old = built_inode(&left);
+
+    let bundle = common::bundle("builtin-packs-left");
+    assert_ne!(built_inode(&bundle), old);
+    assert_eq!(
+        fs::read_to_string(scratch("builtin-packs-left.run")).unwrap(),
+        this_run()
+    );
 }
 
 // The provider, started the way the loader says.
