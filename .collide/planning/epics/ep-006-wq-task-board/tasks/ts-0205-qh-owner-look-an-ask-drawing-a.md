@@ -407,3 +407,34 @@ Fixed during the pre-run: fake Claude's `filter` recording asked for the label "
 have, so the window refused it and drew nothing. It now makes step 16's request (text "expiry", sorted by title), and a
 test plays every recording's tool calls over the fixture's tasks. The refusal listed an empty "known:"; it now says
 "this board has none".
+
+### Results, 2026-11-29
+
+The owner's look with real `claude-haiku`, five asks over 33 minutes, read from the owner's notes and the ask records.
+Steps 13 to 17 rest on the agent's pre-run above; step 18 (optional) was not run.
+
+```text
+Look on 2026-11-29. It took 33 minutes from the first ask to the last. Spend $0.0090 (five asks). claude version
+not recorded.
+Awkward: the first ask (9.2 s) went in with step 9's heading, "the Field request of 0.11", rather than its request.
+The agent read 0.11 as ts-0011, filtered the Field to it and opened it. The request itself was the second ask.
+Times (box / record): first line - / 2.44 s; chip about 10 s by stopwatch / 12.48 s; end - / 15.88 s. S6 saw 2.2 to
+3.5 s, 14.8 to 22.4 s and 18.2 to 25.4 s.
+Cost $0.0040 (the lens ask). Input tokens: not in the record of a finished ask (difference 6); the cancelled ask's
+9367. Flag shown: yes; every ask's line had --max-budget-usd 0.05, --restricted and --model haiku.
+Groups made: Quantity parsing (0001, 0002, 0003); Expiry and reminders (0004 to 0007); Reports and CSV export (0008,
+0009, 0010); Data file safety (0011, 0012). Not grouped: the epic 001-lr. Split or mixed against S6's sets: none;
+0003 went to quantities and 0007 to expiry, both allowed. The agent read eight files before it drew.
+Two groups read against the code: the group names align with the files chosen (owner).
+Differences (mock note, what the mock shows, what the app shows, fix item or mock change):
+1-5. The agent pre-run's, above; the owner's lens also had the epic as its only "Not grouped" card (1).
+6. Record: a finished ask's record kept the running total (a cost, no tokens), so step 21's token counts were null.
+   Fixed: the record keeps the turn's usage with the ask's cost.
+7. Note 49: the agent's closing words are cut at 600 characters (ts-0203-xn) mid-word, with no mark of the cut
+   ("...since it's really a list display ch").
+Failure: cancelled text "cancelled" (step 19, the third ask, at 3.4 s after a query and a Grep); red dot shown and
+the no-change text as described (step 20). Both "summarise yesterday's runs" and "list the runs that failed
+yesterday" made the agent call `open` on the Experiments surface, which changed nothing.
+```
+
+Step 22: (a) `claude` did not add the look's folder to `~/.claude.json` (the count is 0). (b) Not answered.
