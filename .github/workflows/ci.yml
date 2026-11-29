@@ -66,9 +66,6 @@ jobs:
           snapshot > "$RUNNER_TEMP/gen-after.txt"
           diff "$RUNNER_TEMP/gen-before.txt" "$RUNNER_TEMP/gen-after.txt"
 
-      - name: pnpm test
-        run: pnpm test
-
       - name: pnpm typecheck
         run: pnpm typecheck
 
@@ -93,6 +90,11 @@ jobs:
 
       - name: Built-in packs, staged for the bundle
         run: pnpm build:packs
+
+      # After the packs are staged: the browser tests' daemons find the built-in packs there (0.4). A local checkout
+      # has them from an earlier `pnpm build:packs`; a fresh runner has none until this step.
+      - name: pnpm test
+        run: pnpm test
 
       # build.rs of the shell reads the staged bundle, so touch it to build against the bundle.
       - name: cargo build with the bundle staged

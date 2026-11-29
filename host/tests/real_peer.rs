@@ -363,10 +363,22 @@ fn a_process_that_is_not_the_apps_executable_is_not_the_app() {
 
 // ---- a platform binary in the tree ------------------------------------------------------------------------------
 
+/// Whether System Integrity Protection is on, which is what hides a platform binary's environment. CI's macOS runner
+/// shows the marker, as a machine with it off does. A status the tool does not report plainly counts as on.
+fn integrity_protection_on() -> bool {
+    let status = Command::new("/usr/bin/csrutil")
+        .arg("status")
+        .env_clear()
+        .output()
+        .unwrap();
+    !String::from_utf8_lossy(&status.stdout).contains("status: disabled")
+}
+
 #[test]
 fn macos_hides_the_environment_of_a_platform_binary() {
-    // The premise of the next test, checked here so a macOS that stops hiding it is noticed: a `/bin/bash` that has
-    // the marker in its environment shows none of it.
+    // The premise of the next test, checked here so a macOS that stops hiding it is noticed: with System Integrity
+    // Protection on, a `/bin/bash` that has the marker in its environment shows none of it. With it off, the marker
+    // shows, and the next test finds it either way.
     let mut shell = Spawned(
         clean(SH)
             .env(RUN_MARKER, "run-0007-ab")
@@ -376,7 +388,13 @@ fn macos_hides_the_environment_of_a_platform_binary() {
             .unwrap(),
     );
     let pid = shell.pid();
-    assert_eq!(SystemProcessTree::new(None).run_marker(pid), None);
+    let shown = SystemProcessTree::new(None).run_marker(pid);
+    let protected = integrity_protection_on();
+    assert_eq!(
+        shown.is_none(),
+        protected,
+        "marker shown: {shown:?}; System Integrity Protection on: {protected}"
+    );
     drop(shell.0.stdin.take());
     shell.finish();
 }
