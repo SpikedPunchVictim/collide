@@ -64,6 +64,24 @@ describe('an ask that starts', () => {
   })
 })
 
+describe('an ask the daemon withheld the bodies of (ts-0210-mz)', () => {
+  test('is not withheld when it starts', () => {
+    expect(latest(go(initialAsk(), START)).withheld).toBe(false)
+  })
+
+  test('is withheld once the daemon says so, and only that ask', () => {
+    const state = go(initialAsk(), START, { type: 'ask/withheld', id: 'ask-1' })
+    expect(latest(state).withheld).toBe(true)
+    const other = go(initialAsk(), START, { type: 'ask/withheld', id: 'ask-9' })
+    expect(latest(other).withheld).toBe(false)
+  })
+
+  test('the next ask starts not withheld', () => {
+    const state = go(initialAsk(), START, { type: 'ask/withheld', id: 'ask-1' }, ended(outcome({ type: 'cancelled' })))
+    expect(latest(go(state, { ...START, id: 'ask-2' })).withheld).toBe(false)
+  })
+})
+
 describe('the lines', () => {
   test('are one for each call the window answered, with the seconds since the ask started', () => {
     const state = go(

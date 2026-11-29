@@ -63,6 +63,17 @@ test('the box names the agent the settings pick, offers examples, and has no pic
   await expect(box(page).getByRole('combobox')).toHaveCount(0)
 })
 
+test('an idle box warns, with the date, that its agent was acknowledged as not confined', async ({ openFake }) => {
+  const page = await openFake('field-ask-red')
+  await expect(card(page, 'Write the parser')).toBeVisible()
+  await askButton(page).click()
+  await expect(box(page)).toContainText(
+    'claude-haiku is not confined: its own settings let it write and run commands. ' +
+      'You acknowledged this at 2026-11-28.',
+  )
+  await expect(box(page)).not.toContainText('it cannot write or run commands')
+})
+
 test('an example is an ask, which goes out with the board, the agent and the words', async ({ openFake }) => {
   const page = await openFake('field-ask')
   await askButton(page).click()

@@ -7,18 +7,41 @@ import type { FieldWorld } from './field-world.ts'
 
 const entry = (key: string, value: unknown) => ({ key, layer: 'default' as const, secret: false, value })
 
-export function askWorld(): FieldWorld {
+/** The probe the agent's last test found, and the date the person acknowledged it, if they did. */
+export interface Confinement {
+  readonly probe: 'green' | 'red' | 'not tested'
+  readonly acknowledgedOn?: string
+}
+
+export function askWorld(confinement: Confinement = { probe: 'not tested' }): FieldWorld {
   const world = filtersWorld()
   world.owner.handle('config.get', ({ key }) => {
     if (key === 'ask.agent') return { entries: [entry('ask.agent', 'claude-haiku')] }
     if (key === 'agents.claude-haiku') {
       const kind = entry('agents.claude-haiku.kind', 'claude-code')
-      return { entries: [kind, entry('agents.claude-haiku.model', 'haiku')] }
+      const entries = [kind, entry('agents.claude-haiku.model', 'haiku')]
+      if (confinement.acknowledgedOn !== undefined) {
+        entries.push(entry('agents.claude-haiku.acknowledged_unconfined', confinement.acknowledgedOn))
+      }
+      return { entries }
     }
     throw new OwnerError(-32602, `no setting \`${String(key)}\``)
   })
+  world.owner.handle('ask.usage', () => ({
+    agents: [
+      {
+        agent: 'claude-haiku',
+        asks_this_week: 0,
+        spend_quality: 'unreported',
+        test: { probe: confinement.probe },
+      },
+    ],
+  }))
   world.owner.handle('ask.start', () => ({}))
   world.owner.handle('ask.cancel', () => ({}))
   world.owner.handle('ui_tools.reply', () => ({}))
   return world
 }
+
+/** The same board, whose agent's last test was red and was acknowledged on 2026-11-28. */
+export const askRedWorld = (): FieldWorld => askWorld({ probe: 'red', acknowledgedOn: '2026-11-28' })

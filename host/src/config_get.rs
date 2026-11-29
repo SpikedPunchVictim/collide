@@ -35,7 +35,9 @@ use crate::pack_update::{PackError, UpdateSite, pack_update};
 use crate::secret_store::{Secret, SecretStore, SecretStoreError, pack_item};
 use crate::settings_files::{UserFiles, read_user_files, user_config_dir};
 use crate::user_packs::UserScope;
-use collide_core::agent_layers::{AgentInputs, AgentLayers, AgentView, agent_layers};
+use collide_core::agent_layers::{
+    AgentInputs, AgentLayers, AgentView, agent_layers, external_ask_agent_text,
+};
 use collide_core::owner::{
     ConfigEntry, ConfigGetParams, ConfigGetResult, ConfigLayerFile, ConfigPackAddParams,
     ConfigPackEnableParams, ConfigPackLinkParams, ConfigPackResult, ConfigPackUpdateParams,
@@ -45,7 +47,7 @@ use collide_core::owner::{
 use collide_core::profile::{FoundProfile, Profile, ProfileLookupError, find_profile};
 use collide_core::resolve::is_safe_token;
 use collide_core::setting_value::{check_value, value_from_text};
-use collide_core::settings::{ConfigFile, check_config_file};
+use collide_core::settings::{AgentKind, BUILTIN_AGENT_ID, ConfigFile, check_config_file};
 use collide_core::settings_layers::{
     KeyInfo, LayerInputs, PackSettings, ProfileUse, SettingProblem, Settings, find_setting,
     settings_layers,
@@ -810,12 +812,8 @@ impl ConfigService {
         if let Some(id) = acknowledgement_of(key) {
             return self.set_acknowledgement(params, board, gathered, id);
         }
-        if key.starts_with("agents.") {
-            return Err(SetError::Invalid(format!(
-                "`{key}` is a field of an agent entry, which is set by editing the user's config.yaml; \
-                 only `agents.<id>.secrets.<ENV>` (with `--secret`) and `agents.<id>.acknowledged_unconfined` \
-                 are set here"
-            )));
+        if let Some(rest) = key.strip_prefix("agents.") {
+            return self.set_agent(params, board, gathered, rest);
         }
         let packs = pack_settings(gathered.line.as_ref());
         let Some(info) = find_setting(&packs, key) else {
@@ -843,7 +841,127 @@ impl ConfigService {
             return Err(SetError::Invalid(format!("`{key}` {}", found.join("; "))));
         }
 
-        self.write_user_value(key, &at_of(&info, key), value, board, gathered)
+        if key == "ask.agent" {
+            refuse_external_ask_agent(&value, gathered)?;
+        }
+        let at = at_of(&info, key);
+        let resolved = self.write_user_value(
+            key,
+            &|file| file.with_value(&at, value.clone()),
+            board,
+            gathered,
+        )?;
+        read_back(resolved, key)
+    }
+
+    /// `agents.<id>` and `agents.<id>.<field>` (ts-0210-mz; the Agents page): a whole entry added (an object) or
+    /// removed (null), and one editable field set, or cleared with null. They go to the user's layer only. An entry
+    /// is added whole because an ACP entry with no `command` is not a valid file. `kind` and `secrets` are not edited
+    /// here: a secret's value is `--secret`'s, and the kind of an entry is not changed once it is made.
+    fn set_agent(
+        &self,
+        params: &ConfigSetParams,
+        board: Option<BoardRef>,
+        gathered: &Gathered,
+        rest: &str,
+    ) -> Result<ConfigSetResult, SetError> {
+        let key = params.key.as_str();
+        let parts: Vec<&str> = rest.split('.').collect();
+        let by_hand = || {
+            SetError::Invalid(format!(
+                "`{key}` is a field of an agent entry, which is set by editing the user's config.yaml; \
+                 only `agents.<id>.secrets.<ENV>` (with `--secret`), `agents.<id>.acknowledged_unconfined`, an \
+                 entry as a whole and the fields {} are set here",
+                EDITABLE_AGENT_FIELDS.join(", ")
+            ))
+        };
+        let [id, field @ ..] = &parts[..] else {
+            return Err(by_hand());
+        };
+        let id: &str = id;
+        if !is_safe_token(id) {
+            return Err(SetError::Invalid(format!(
+                "`{id}` cannot be the id of an agent: use 1 to 64 letters, digits, `-` or `_`, not starting with `-`"
+            )));
+        }
+        let existing: Vec<String> = resolve(&gathered.user, gathered.line.as_ref(), None)
+            .agents
+            .agents
+            .iter()
+            .map(|agent| agent.id.clone())
+            .collect();
+        let current = if board.is_some() {
+            &gathered.user.board
+        } else {
+            &gathered.user.global
+        };
+        match field {
+            [] if params.value.is_null() => {
+                if id == BUILTIN_AGENT_ID {
+                    return Err(SetError::Invalid(format!(
+                        "`{id}` is built in and is not removed"
+                    )));
+                }
+                if !current.agents.contains_key(id) {
+                    return Err(SetError::Invalid(format!(
+                        "there is no agent `{id}` in your settings to remove"
+                    )));
+                }
+                let resolved = self.write_user_value(
+                    key,
+                    &|file| {
+                        let mut file = file.clone();
+                        file.agents.remove(id);
+                        Ok(file)
+                    },
+                    board,
+                    gathered,
+                )?;
+                drop(resolved);
+                Ok(ConfigSetResult {
+                    entry: ConfigEntry {
+                        key: key.to_string(),
+                        value: None,
+                        layer: SettingLayer::Default,
+                        secret: false,
+                        overridden: None,
+                        is_set: None,
+                    },
+                })
+            }
+            [] if params.value.is_object() => {
+                if existing.iter().any(|known| known == id) {
+                    return Err(SetError::Invalid(format!(
+                        "an agent named `{id}` already exists"
+                    )));
+                }
+                let at = ["agents", id];
+                let resolved = self.write_user_value(
+                    key,
+                    &|file| file.with_value(&at, params.value.clone()),
+                    board,
+                    gathered,
+                )?;
+                read_back(resolved, &format!("agents.{id}.kind"))
+            }
+            [] => Err(SetError::Invalid(format!(
+                "`{key}` takes an object to add the entry, or null to remove it"
+            ))),
+            [name] if EDITABLE_AGENT_FIELDS.contains(name) => {
+                if !existing.iter().any(|known| known == id) {
+                    return Err(SetError::Invalid(format!("there is no agent `{id}`")));
+                }
+                let at = ["agents", id, name];
+                let resolved = self.write_user_value(
+                    key,
+                    &|file| file.with_value(&at, params.value.clone()),
+                    board,
+                    gathered,
+                )?;
+                read_back(resolved, key)
+            }
+            _ => Err(by_hand()),
+        }
     }
 
     /// `agents.<id>.acknowledged_unconfined`: the person's acknowledgement that the agent is not confined (0.7, The
@@ -860,19 +978,24 @@ impl ConfigService {
     ) -> Result<ConfigSetResult, SetError> {
         let key = params.key.as_str();
         let at = ["agents", id, "acknowledged_unconfined"];
-        self.write_user_value(key, &at, params.value.clone(), board, gathered)
+        let resolved = self.write_user_value(
+            key,
+            &|file| file.with_value(&at, params.value.clone()),
+            board,
+            gathered,
+        )?;
+        read_back(resolved, key)
     }
 
-    /// Writes `value` at `at` of the user's file (the board's own file with a board), when the settings still load
-    /// with it, and answers with the entry read back.
+    /// Writes what `edit` makes of the user's file (the board's own file with a board), when the settings still load
+    /// with it, and answers with the settings read back.
     fn write_user_value(
         &self,
         key: &str,
-        at: &[&str],
-        value: Value,
+        edit: &dyn Fn(&ConfigFile) -> Result<ConfigFile, String>,
         board: Option<BoardRef>,
         gathered: &Gathered,
-    ) -> Result<ConfigSetResult, SetError> {
+    ) -> Result<Resolved, SetError> {
         let dir = self.user_dir(board)?;
         let target = dir.join("config.yaml");
         match std::fs::read_to_string(&target) {
@@ -897,8 +1020,7 @@ impl ConfigService {
         } else {
             &gathered.user.global
         };
-        let new_file = current
-            .with_value(at, value)
+        let new_file = edit(current)
             .map_err(|message| SetError::Invalid(format!("`{key}` cannot be set: {message}")))?;
         // The checks of one file (a date that is not a date, a timeout out of range) are not in `resolve`, which reads
         // files that loaded: a value that adds one is refused before it is written.
@@ -940,12 +1062,7 @@ impl ConfigService {
         write_atomically(&dir, "config.yaml", text.as_bytes(), 0o600, |file| file)
             .map_err(|error| SetError::Failed(error.to_string()))?;
 
-        let entry = narrow(resolved, Some(key)).and_then(|mut entries| entries.pop());
-        entry.map(|entry| ConfigSetResult { entry }).ok_or_else(|| {
-            SetError::Failed(format!(
-                "`{key}` was written and is not in the settings read back"
-            ))
-        })
+        Ok(resolved)
     }
 
     /// The folder of the file a write goes to: the user's, or the board's own.
@@ -1003,6 +1120,46 @@ impl ConfigService {
     }
 }
 
+/// The fields of an agent entry the Agents page writes one at a time.
+const EDITABLE_AGENT_FIELDS: [&str; 9] = [
+    "command",
+    "args",
+    "model",
+    "config",
+    "read",
+    "tools",
+    "timeout_s",
+    "budget_usd",
+    "env",
+];
+
+/// The entry `key` is, in the settings read back after a write.
+fn read_back(resolved: Resolved, key: &str) -> Result<ConfigSetResult, SetError> {
+    let entry = narrow(resolved, Some(key)).and_then(|mut entries| entries.pop());
+    entry.map(|entry| ConfigSetResult { entry }).ok_or_else(|| {
+        SetError::Failed(format!(
+            "`{key}` was written and is not in the settings read back"
+        ))
+    })
+}
+
+/// `ask.agent` may not name an External entry: Collide launches nothing for it, and the daemon would refuse each ask.
+fn refuse_external_ask_agent(value: &Value, gathered: &Gathered) -> Result<(), SetError> {
+    let Some(id) = value.as_str() else {
+        return Ok(());
+    };
+    let resolved = resolve(&gathered.user, gathered.line.as_ref(), None);
+    let external = resolved
+        .agents
+        .agents
+        .iter()
+        .any(|agent| agent.id == id && agent.entry.kind == Some(AgentKind::External));
+    if external {
+        return Err(SetError::Invalid(external_ask_agent_text(id)));
+    }
+    Ok(())
+}
+
 /// What the checks of one settings file say of it, as lines.
 fn file_problems(file: &ConfigFile) -> Vec<String> {
     check_config_file(file)
@@ -1029,7 +1186,8 @@ fn at_of<'a>(info: &'a KeyInfo, key: &'a str) -> Vec<&'a str> {
 }
 
 /// The entries `key` asks for: all of Collide's and the packs' with no key, the one setting `key` names, one agent
-/// entry's field, or every field of the agent `agents.<id>` names. `None` when there is no such key.
+/// entry's field, every field of the agent `agents.<id>` names, or every field of every agent for `agents`. `None`
+/// when there is no such key.
 fn narrow(resolved: Resolved, key: Option<&str>) -> Option<Vec<ConfigEntry>> {
     let Some(key) = key else {
         return Some(resolved.settings.entries);
@@ -1049,6 +1207,14 @@ fn narrow(resolved: Resolved, key: Option<&str>) -> Option<Vec<ConfigEntry>> {
         .find(|entry| entry.key == key)
     {
         return Some(vec![found]);
+    }
+    if key == "agents" {
+        return Some(
+            agents
+                .iter()
+                .flat_map(|agent| agent.config_entries())
+                .collect(),
+        );
     }
     let id = key.strip_prefix("agents.")?;
     agents

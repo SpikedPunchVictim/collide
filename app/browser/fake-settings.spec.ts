@@ -70,13 +70,6 @@ test('a refusal of the settings shows in the daemon\'s words', async ({ openFake
   await expect(page.getByRole('alert')).toContainText('it does not read')
 })
 
-test('Agents says it arrives in Stage 6b', async ({ openFake }) => {
-  const page = await openFake('settings')
-  await openSettings(page)
-  await page.getByRole('tab', { name: 'Agents' }).click()
-  await expect(page.getByText('This page arrives with the in-app agent, in Stage 6b.')).toBeVisible()
-})
-
 // ---- Packs ----------------------------------------------------------------------------------------------------------
 
 test('Packs lists each pack with where it is from and its status count', async ({ openFake }) => {

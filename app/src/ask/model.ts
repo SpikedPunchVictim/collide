@@ -54,6 +54,24 @@ export interface AskRun {
   readonly words: string
   /** What the ask cost, in words, once it ended. */
   readonly cost: string | null
+  /**
+   * The daemon withholds the untrusted bodies from this ask's agent because it is red and the person acknowledged it
+   * (0.7, The probe for confinement): it can write and run commands, and the box says so while the ask runs.
+   */
+  readonly withheld: boolean
+}
+
+/**
+ * What the box knows of whether its agent is confined (ts-0210-mz), read with the agent. `red` is a last test that
+ * showed it can write or run commands. `confined` is a green test, or a Claude entry never tested, whose pinned line
+ * has no write or command tool. `unchecked` is any other entry never tested: its own settings decide, and no test has
+ * looked. `unknown` is a usage that could not be read. Only `confined` lets the box say the agent cannot write or run
+ * commands. `acknowledgedOn` is the date the person acknowledged it, as `YYYY-MM-DD`, or null.
+ */
+export interface Standing {
+  readonly agent: string
+  readonly confinement: 'confined' | 'unchecked' | 'red' | 'unknown'
+  readonly acknowledgedOn: string | null
 }
 
 export interface AskState {
@@ -63,6 +81,8 @@ export interface AskState {
   readonly unread: boolean
   /** How the box names the agent `ask.agent` picks, once it is read. */
   readonly agent: string | null
+  /** Whether that agent is confined, once it is read; null until then. */
+  readonly standing: Standing | null
   readonly phase: AskPhase
   /** The box the latest ask was started from, which shows its failure. */
   readonly kind: AskKind
@@ -81,7 +101,7 @@ export interface AskState {
 export type AskAction =
   | { readonly type: 'ask/opened' }
   | { readonly type: 'ask/closed' }
-  | { readonly type: 'ask/agent_read'; readonly agent: string }
+  | { readonly type: 'ask/agent_read'; readonly agent: string; readonly standing?: Standing }
   | {
       readonly type: 'ask/started'
       readonly id: string
@@ -99,6 +119,7 @@ export type AskAction =
       readonly text: string
       readonly kind?: AskKind
     }
+  | { readonly type: 'ask/withheld'; readonly id: string }
   | { readonly type: 'ask/event'; readonly id: string; readonly event: AgentEventOutput; readonly at: number }
   | {
       readonly type: 'ask/answered'
@@ -126,6 +147,7 @@ export function initialAsk(): AskState {
     open: false,
     unread: false,
     agent: null,
+    standing: null,
     phase: 'idle',
     kind: 'ask',
     fail: null,
@@ -247,7 +269,7 @@ export function askReducer(state: AskState, action: AskAction): AskState {
     case 'ask/closed':
       return { ...state, open: false }
     case 'ask/agent_read':
-      return { ...state, agent: action.agent }
+      return { ...state, agent: action.agent, standing: action.standing ?? state.standing }
     case 'ask/started': {
       const run: AskRun = {
         id: action.id,
@@ -268,6 +290,7 @@ export function askReducer(state: AskState, action: AskAction): AskState {
         saying: false,
         words: '',
         cost: null,
+        withheld: false,
       }
       return {
         ...state,
@@ -286,6 +309,8 @@ export function askReducer(state: AskState, action: AskAction): AskState {
         { ...state, request: action.request, kind: action.kind ?? 'ask' },
         cleanText(action.text, MAX_FAIL) || 'the ask was refused',
       )
+    case 'ask/withheld':
+      return updated(state, action.id, (run) => ({ ...run, withheld: true }))
     case 'ask/event':
       return running(state, action.id)
         ? updated(state, action.id, (run) => afterEvent(run, action.event, action.at))

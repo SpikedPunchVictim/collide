@@ -682,16 +682,18 @@ fn a_repo_only_key_is_refused_in_the_users_file() {
 }
 
 #[test]
-fn an_agent_field_is_not_set_here_and_the_message_says_to_edit_the_file() {
+fn an_agent_field_the_page_does_not_edit_is_not_set_here_and_the_message_says_to_edit_the_file() {
+    // `kind` and `secrets` (a plain write of one) stay a hand edit of config.yaml; the rest is in
+    // `config_agents_write.rs`.
     let rig = rig();
-    let (code, message) = rig
-        .user(None, "agents.claude-haiku.model", json!("sonnet"))
-        .unwrap_err();
-    assert_eq!(code, code::INVALID_PARAMS);
-    assert!(
-        message.contains("agents.claude-haiku.model") && message.contains("config.yaml"),
-        "{message}"
-    );
+    for key in ["agents.claude-haiku.kind", "agents.claude-haiku.secrets"] {
+        let (code, message) = rig.user(None, key, json!("x")).unwrap_err();
+        assert_eq!(code, code::INVALID_PARAMS, "{key}");
+        assert!(
+            message.contains(key) && message.contains("config.yaml"),
+            "{message}"
+        );
+    }
 }
 
 // ---- refusals that leave the file alone ----

@@ -6,7 +6,7 @@ import type { AskLookup } from '../ui/call.ts'
 import type { AnsweredCall } from '../ui/serve.ts'
 import { cleanText } from '../ui/validate.ts'
 import { type DescribeView, describeRequest } from './describe.ts'
-import { type AskAction, type AskKind, type AskState, askReducer, initialAsk } from './model.ts'
+import { type AskAction, type AskKind, type AskState, type Standing, askReducer, initialAsk } from './model.ts'
 
 export interface AskDeps {
   readonly owner: OwnerClient
@@ -53,11 +53,30 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
 interface Agent {
   readonly id: string
   readonly model: string
+  readonly standing: Standing
   /** `claude-haiku (Claude Code, haiku)`. */
   readonly label: string
 }
 
 const messageOf = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
+
+/**
+ * Whether the agent is confined, from its last test and its kind (see [`Standing`]). A usage that cannot be read is
+ * `unknown`.
+ */
+async function confinementOf(owner: OwnerClient, agent: string, kind: string): Promise<Standing['confinement']> {
+  try {
+    const { agents } = await owner.rpc('ask.usage', { agents: [agent] })
+    const probe = agents.find((each) => each.agent === agent)?.test.probe
+    if (probe === undefined) return 'unknown'
+    if (probe === 'red') return 'red'
+    if (probe === 'green') return 'confined'
+    return kind === 'claude-code' ? 'confined' : 'unchecked'
+  } catch {
+    // The box does not claim a confinement it could not check.
+    return 'unknown'
+  }
+}
 
 /** The agent `ask.agent` names for the board, with its kind and model. The settings say which: no picker. */
 async function readAgent(owner: OwnerClient, board: string): Promise<Agent> {
@@ -67,17 +86,22 @@ async function readAgent(owner: OwnerClient, board: string): Promise<Agent> {
   const id = cleanText(named, 80)
   let kind = ''
   let model = ''
+  let acknowledgedOn: string | null = null
   try {
     const found = await owner.rpc('config.get', { key: `agents.${named}`, board })
     const value = (field: string) => found.entries.find((entry) => entry.key === `agents.${named}.${field}`)?.value
     if (typeof value('kind') === 'string') kind = value('kind') as string
     if (typeof value('model') === 'string') model = cleanText(value('model') as string, 80)
+    const date = value('acknowledged_unconfined')
+    if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) acknowledgedOn = date
   } catch {
     // The entry is named by its id alone; the ask itself says what is wrong with it.
   }
   const word = kind === '' ? '' : (KIND_WORDS[kind] ?? cleanText(kind, 40))
   const detail = [word, model].filter((each) => each !== '').join(', ')
-  return { id, model, label: detail === '' ? id : `${id} (${detail})` }
+  const confinement = await confinementOf(owner, named, kind)
+  const label = detail === '' ? id : `${id} (${detail})`
+  return { id, model, label, standing: { agent: id, confinement, acknowledgedOn } }
 }
 
 /** The name of the tool of a `tools/call` message, as plain text. */
@@ -145,6 +169,7 @@ export function createAsk(deps: AskDeps): AskController {
         return
       }
       const id = newId()
+      dispatch({ type: 'ask/agent_read', agent: agent.label, standing: agent.standing })
       dispatch({
         type: 'ask/started',
         id,
@@ -156,7 +181,8 @@ export function createAsk(deps: AskDeps): AskController {
         kind,
       })
       try {
-        await owner.rpc('ask.start', { ask: id, board: at, agent: agent.id, request: wire(text) })
+        const started = await owner.rpc('ask.start', { ask: id, board: at, agent: agent.id, request: wire(text) })
+        if (started.withheld === true) dispatch({ type: 'ask/withheld', id })
       } catch (failure) {
         dispatch({ type: 'ask/refused', request: text, text: messageOf(failure), kind })
       }
@@ -178,7 +204,8 @@ export function createAsk(deps: AskDeps): AskController {
       const at = board()
       if (at === null) return
       try {
-        dispatch({ type: 'ask/agent_read', agent: (await readAgent(owner, at)).label })
+        const agent = await readAgent(owner, at)
+        dispatch({ type: 'ask/agent_read', agent: agent.label, standing: agent.standing })
       } catch {
         // Starting an ask says what is wrong with the settings; the box only names the agent when it can.
       }

@@ -26,6 +26,52 @@ export interface AskBoxProps {
   readonly onCancel: () => void
 }
 
+/**
+ * The standing warning (ts-0210-mz; the mock's words). It shows while the ask agent's last test was red and the person
+ * acknowledged it, and while a withheld ask runs. The date is shown when the box knows it: the daemon's answer to
+ * `ask.start` does not carry one. The agent's id is plain text.
+ */
+export const confinedWords = (agentId: string, acknowledgedOn: string | null = null) =>
+  `${agentId} is not confined: its own settings let it write and run commands. ` +
+  `You acknowledged this${acknowledgedOn === null ? '' : ` at ${acknowledgedOn}`}.`
+
+/** An agent whose last test was red and that nobody acknowledged: `ask.start` refuses it. */
+export const unacknowledgedWords = (agentId: string) =>
+  `${agentId} is not confined: its own settings let it write and run commands. Acknowledge it in Agents before you ask.`
+
+/** When the usage could not be read: the box does not say the agent is confined. */
+export const unknownWords = (agentId: string) => `Collide could not check whether ${agentId} is confined.`
+
+/** The warning the box shows now, or null. A red agent or a withheld run is warned of, once. */
+/**
+ * What the box says the agent can do: that it cannot write or run commands only for an agent read as confined, and
+ * for one no test has looked at that its own settings decide. Nothing before the read, and nothing beside a warning.
+ */
+function claimOf(state: AskState, warning: string | null): string | null {
+  if (warning !== null || state.standing === null) return null
+  if (state.standing.confinement === 'confined') {
+    return " It can read and search this board's folder; it cannot write or run commands."
+  }
+  if (state.standing.confinement === 'unchecked') {
+    return ' Its own settings decide what it can do without asking: Test shows it.'
+  }
+  return null
+}
+
+function warningOf(state: AskState): string | null {
+  const { standing } = state
+  const run = state.runs.at(-1) ?? null
+  if (state.phase === 'run' && run !== null && run.withheld) {
+    const known = standing !== null && standing.agent === run.agentId ? standing.acknowledgedOn : null
+    return confinedWords(run.agentId, known)
+  }
+  if (standing === null || standing.confinement === 'confined' || standing.confinement === 'unchecked') return null
+  if (standing.confinement === 'unknown') return unknownWords(standing.agent)
+  return standing.acknowledgedOn === null
+    ? unacknowledgedWords(standing.agent)
+    : confinedWords(standing.agent, standing.acknowledgedOn)
+}
+
 /** What the daemon cannot say for a failure after a change: the change is still on the Field. */
 export const KEPT_WORDS = 'The change it made before this keeps its chip and its Undo.'
 
@@ -35,6 +81,7 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
   const [typed, setTyped] = useState(mine ? state.request : '')
   const run = state.runs.at(-1) ?? null
   const running = state.phase === 'run'
+  const warning = warningOf(state)
   const failedRun = state.failedRun === null ? null : (state.runs.find((each) => each.id === state.failedRun) ?? null)
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -61,9 +108,19 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
         </Button>
       </form>
       <p className="text-sm text-muted-foreground">
-        {state.agent === null ? 'The agent the settings name' : state.agent}. It can read and search this board&apos;s
-        folder; it cannot write or run commands. It changes only what this window shows, and each ask starts fresh.
+        {state.agent === null ? 'The agent the settings name' : state.agent}.
+        {claimOf(state, warning)}{' '}
+        It changes only what this window shows, and each ask starts fresh.
       </p>
+      {warning !== null ? (
+        <p
+          role="note"
+          aria-label="Whether this agent is confined"
+          className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-sm"
+        >
+          <b>{warning}</b>
+        </p>
+      ) : null}
       {run === null || run.lines.length === 0 || (state.phase === 'failed' && failedRun === null) ? null : (
         <ol aria-label="What the agent did" className="flex flex-col gap-0.5 text-sm">
           {run.lines.map((line, index) => (

@@ -33,7 +33,7 @@ test('the ask and ui_tools methods are the ones core names', () => {
   const uiTools = readFileSync(join(root, 'core', 'src', 'ui_tools.rs'), 'utf8')
   for (const name of Object.keys(ASK_METHODS)) expect(ask).toContain(`"${name}"`)
   for (const name of Object.keys(UI_TOOLS_METHODS)) expect(uiTools).toContain(`"${name}"`)
-  expect(Object.keys(ASK_METHODS)).toHaveLength(3)
+  expect(Object.keys(ASK_METHODS)).toHaveLength(4)
   expect(Object.keys(UI_TOOLS_METHODS)).toHaveLength(3)
 })
 

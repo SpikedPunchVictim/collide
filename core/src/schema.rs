@@ -293,6 +293,8 @@ pub fn registry() -> Registry {
     registry.add::<ask::AskTestParams>();
     registry.add::<ask::AskTestDaemonParams>();
     registry.add::<ask::AskTestResult>();
+    registry.add::<ask::AskUsageParams>();
+    registry.add::<ask::AskUsageResult>();
     registry.add::<ask::AskOutcome>();
     registry.add::<ask::AskNotice>();
     // The shell's `ui_tools.*` contract (ts-0035-re): the window's three methods, the request event and the manifest.

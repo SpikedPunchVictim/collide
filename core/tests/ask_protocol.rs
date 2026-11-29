@@ -6,9 +6,10 @@ use collide_core::agent::{
     UsageQuality, UsageScope,
 };
 use collide_core::ask::{
-    AskCancelParams, AskCost, AskEnd, AskEventNotice, AskMethod, AskNotice, AskOutcome,
-    AskOutcomeNotice, AskStartDaemonParams, AskStartParams, AskStartResult, AskTestDaemonParams,
-    AskTestParams, AskTestResult, ConfinementProbe, NOT_CONFINED_REFUSAL, PROBE_RED_TEXT,
+    AgentTestState, AgentUsage, AskCancelParams, AskCost, AskEnd, AskEventNotice, AskMethod,
+    AskNotice, AskOutcome, AskOutcomeNotice, AskStartDaemonParams, AskStartParams, AskStartResult,
+    AskTestDaemonParams, AskTestParams, AskTestResult, AskUsageParams, AskUsageResult,
+    ConfinementProbe, Listening, NOT_CONFINED_REFUSAL, PROBE_RED_TEXT,
 };
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{Ack, Method, Request, RequestId, code, route};
@@ -41,9 +42,9 @@ fn text(s: &str) -> NonEmpty {
 // Methods.
 
 #[test]
-fn the_three_methods_are_start_cancel_and_test() {
+fn the_four_methods_are_start_cancel_test_and_usage() {
     let names: Vec<&str> = AskMethod::ALL.iter().map(|m| m.name()).collect();
-    assert_eq!(names, ["ask.start", "ask.cancel", "ask.test"]);
+    assert_eq!(names, ["ask.start", "ask.cancel", "ask.test", "ask.usage"]);
     for method in AskMethod::ALL {
         assert_eq!(AskMethod::from_name(method.name()), Some(*method));
     }
@@ -115,6 +116,7 @@ fn every_method_names_its_schemas_and_each_is_registered() {
             owned("AskStartParams", "AskStartDaemonParams", "AskStartResult"),
             owned("AskCancelParams", "AskCancelParams", "Ack"),
             owned("AskTestParams", "AskTestDaemonParams", "AskTestResult"),
+            owned("AskUsageParams", "AskUsageParams", "AskUsageResult"),
         ]
     );
     let files = schema::registry().render();
@@ -127,6 +129,93 @@ fn every_method_names_its_schemas_and_each_is_registered() {
     for name in ["AskNotice", "AskOutcome"] {
         assert!(files.contains_key(&format!("{name}.output.json")), "{name}");
     }
+}
+
+// ask.usage (ts-0210-mz).
+
+#[test]
+fn a_usage_question_names_the_entries_and_takes_nothing_else() {
+    round_trip(
+        AskUsageParams {
+            agents: vec![text("claude-haiku"), text("mine")],
+        },
+        json!({ "agents": ["claude-haiku", "mine"] }),
+    );
+    assert!(serde_json::from_value::<AskUsageParams>(json!({ "agents": [""] })).is_err());
+    assert!(serde_json::from_value::<AskUsageParams>(json!({ "agents": [], "x": 1 })).is_err());
+    assert!(serde_json::from_value::<AskUsageParams>(json!({})).is_err());
+}
+
+#[test]
+fn an_entry_never_asked_and_never_tested_is_written_with_no_figure_and_not_tested() {
+    let row = AgentUsage {
+        agent: "mine".to_string(),
+        last_used_ms: None,
+        asks_this_week: 0,
+        spend_usd: None,
+        spend_quality: UsageQuality::Unreported,
+        listening: Vec::new(),
+        test: AgentTestState {
+            probe: ConfinementProbe::NotTested,
+            at_ms: None,
+            result: None,
+            unreadable: false,
+        },
+    };
+    round_trip(
+        AskUsageResult { agents: vec![row] },
+        json!({ "agents": [{
+            "agent": "mine", "asks_this_week": 0, "spend_quality": "unreported",
+            "test": { "probe": "not tested" }
+        }] }),
+    );
+}
+
+#[test]
+fn a_port_the_agent_opened_is_named_and_the_field_is_left_out_when_there_is_none() {
+    let mut row = AgentUsage {
+        agent: "mine".to_string(),
+        last_used_ms: Some(5),
+        asks_this_week: 1,
+        spend_usd: None,
+        spend_quality: UsageQuality::Unreported,
+        listening: vec![Listening {
+            address: "127.0.0.1".to_string(),
+            port: 4096,
+        }],
+        test: AgentTestState {
+            probe: ConfinementProbe::NotTested,
+            at_ms: None,
+            result: None,
+            unreadable: false,
+        },
+    };
+    let wire = serde_json::to_value(&row).unwrap();
+    assert_eq!(
+        wire["listening"],
+        json!([{ "address": "127.0.0.1", "port": 4096 }])
+    );
+    assert_eq!(serde_json::from_value::<AgentUsage>(wire).unwrap(), row);
+    row.listening.clear();
+    assert!(
+        serde_json::to_value(&row)
+            .unwrap()
+            .get("listening")
+            .is_none()
+    );
+    let bad = json!({ "address": "a", "port": 1, "x": 1 });
+    assert!(serde_json::from_value::<Listening>(bad).is_err());
+}
+
+#[test]
+fn an_unreadable_record_is_written_red_with_the_flag_and_no_result() {
+    let state = AgentTestState {
+        probe: ConfinementProbe::Red,
+        at_ms: None,
+        result: None,
+        unreadable: true,
+    };
+    round_trip(state, json!({ "probe": "red", "unreadable": true }));
 }
 
 // The two shapes of ask.start.

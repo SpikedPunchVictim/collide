@@ -21,10 +21,11 @@ import {
   trustBoardWorld,
 } from './first-run-world.ts'
 import { HOSTILE_BODY } from './hostile.ts'
-import { askWorld } from './ask-world.ts'
+import { askRedWorld, askWorld } from './ask-world.ts'
 import { World, board, missingBoard, permissionItem, run } from './loop-world.ts'
 import { planningWorld } from './planning-world.ts'
 import {
+  agentsWorld,
   settingsProblemsWorld,
   settingsRefusedWorld,
   settingsSecretRefusedWorld,
@@ -99,13 +100,15 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'field-drawer': drawerWorld,
   'field-walk': walkWorld,
   'field-filters': filtersWorld,
-  'field-ask': askWorld,
+  'field-ask': () => askWorld(),
+  'field-ask-red': askRedWorld,
   'field-epics-50': manyEpicsWorld,
   'field-epics-strip': epicsStripWorld,
   'field-changes': changesWorld,
   'field-peek': peekWorld,
   planning: planningWorld,
   settings: settingsWorld,
+  agents: agentsWorld,
   'settings-problems': settingsProblemsWorld,
   'settings-refused': settingsRefusedWorld,
   'settings-secret-refused': settingsSecretRefusedWorld,

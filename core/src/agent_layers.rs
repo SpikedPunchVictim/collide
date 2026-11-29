@@ -35,6 +35,15 @@ pub struct AgentInputs<'a> {
     pub repo: &'a ConfigFile,
 }
 
+/// Why an External entry cannot be the ask agent: Collide launches nothing for it. The daemon refuses an ask with it,
+/// and `config.set` refuses to name it as `ask.agent`, in these words.
+pub fn external_ask_agent_text(id: &str) -> String {
+    format!(
+        "`{id}` is an external agent: Collide launches nothing for it, so it cannot answer an ask. \
+         Pick a Claude Code agent"
+    )
+}
+
 /// One agent entry as the layers resolve it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentView {

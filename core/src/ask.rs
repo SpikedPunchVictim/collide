@@ -1,7 +1,8 @@
 //! The ask contract (0.2, The UI-tools endpoint; 0.3, The ask agent; 0.7, Test this agent; 0.11, The ask box;
-//! ts-0034-hh): the three methods the window calls to start, cancel and test an ask, the events a running ask sends
-//! back, the ask's outcome, and the result of Test this agent. It is types and pure checks only. The daemon that
-//! answers the methods is Stage 6b's, and so is the shell code that adds the endpoint and the token.
+//! ts-0034-hh): the four methods the window calls to start, cancel and test an ask and to read what each agent has
+//! used, the events a running ask sends back, the ask's outcome, and the result of Test this agent. It is types and
+//! pure checks only. The daemon that answers the methods is Stage 6b's, and so is the shell code that adds the
+//! endpoint and the token.
 //!
 //! An ask is a request typed in the ask box. The agent reads what it needs and changes the screen through the UI
 //! tools. It is not a run: it has no task, workspace or phase, and nothing resumes it (0.3).
@@ -23,9 +24,11 @@
 //! | `ask.start` | [`AskStartParams`] | [`AskStartDaemonParams`] | [`AskStartResult`] |
 //! | `ask.cancel` | [`AskCancelParams`] | [`AskCancelParams`] | [`crate::owner::Ack`] |
 //! | `ask.test` | [`AskTestParams`] | [`AskTestDaemonParams`] | [`AskTestResult`] |
+//! | `ask.usage` | [`AskUsageParams`] | [`AskUsageParams`] | [`AskUsageResult`] |
 //!
-//! The daemon's answer to `ask.start` is [`AskStartResult`], which the shell reads. The shell answers the window with
-//! an [`crate::owner::Ack`].
+//! The daemon's answer to `ask.start` is [`AskStartResult`], which the shell reads and then passes to the window
+//! unchanged, so the ask box can show its standing warning while a withheld ask runs. `ask.usage` holds no token: the
+//! shell passes it on unchanged in both directions.
 //!
 //! ## Two shapes, so the window never holds a token
 //!
@@ -85,11 +88,17 @@ pub enum AskMethod {
     Start,
     Cancel,
     Test,
+    Usage,
 }
 
 impl AskMethod {
     /// Every method, in the order of the table above.
-    pub const ALL: &'static [AskMethod] = &[AskMethod::Start, AskMethod::Cancel, AskMethod::Test];
+    pub const ALL: &'static [AskMethod] = &[
+        AskMethod::Start,
+        AskMethod::Cancel,
+        AskMethod::Test,
+        AskMethod::Usage,
+    ];
 
     /// The name on the wire.
     pub fn name(self) -> &'static str {
@@ -97,6 +106,7 @@ impl AskMethod {
             AskMethod::Start => "ask.start",
             AskMethod::Cancel => "ask.cancel",
             AskMethod::Test => "ask.test",
+            AskMethod::Usage => "ask.usage",
         }
     }
 
@@ -110,6 +120,7 @@ impl AskMethod {
             AskMethod::Start => <AskStartParams as JsonSchema>::schema_name(),
             AskMethod::Cancel => <AskCancelParams as JsonSchema>::schema_name(),
             AskMethod::Test => <AskTestParams as JsonSchema>::schema_name(),
+            AskMethod::Usage => <AskUsageParams as JsonSchema>::schema_name(),
         }
         .into_owned()
     }
@@ -120,6 +131,7 @@ impl AskMethod {
             AskMethod::Start => <AskStartDaemonParams as JsonSchema>::schema_name(),
             AskMethod::Cancel => <AskCancelParams as JsonSchema>::schema_name(),
             AskMethod::Test => <AskTestDaemonParams as JsonSchema>::schema_name(),
+            AskMethod::Usage => <AskUsageParams as JsonSchema>::schema_name(),
         }
         .into_owned()
     }
@@ -130,6 +142,7 @@ impl AskMethod {
             AskMethod::Start => <AskStartResult as JsonSchema>::schema_name(),
             AskMethod::Cancel => <Ack as JsonSchema>::schema_name(),
             AskMethod::Test => <AskTestResult as JsonSchema>::schema_name(),
+            AskMethod::Usage => <AskUsageResult as JsonSchema>::schema_name(),
         }
         .into_owned()
     }
@@ -184,8 +197,9 @@ impl fmt::Debug for AskStartDaemonParams {
 /// (0.11). It is true when the entry's last Test this agent was red and the person has acknowledged it, which is the
 /// only way such an entry runs (0.7, The probe for confinement). The shell keeps the flag with the ask's registration
 /// and puts it on each `ui_tools.request` of that ask ([`crate::ui_tools::UiToolsRequest::withheld`]); it answers the
-/// window with an [`crate::owner::Ack`], which has no use for it. The flag is written only when it is true, so an ask
-/// that is not withheld is answered `{}`, which is an [`crate::owner::Ack`] too; an answer with no flag reads as false.
+/// window with the same result, so the ask box shows its standing warning while the ask runs. The flag is written only
+/// when it is true, so an ask that is not withheld is answered `{}`, which is an [`crate::owner::Ack`] too; an answer
+/// with no flag reads as false.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AskStartResult {
@@ -230,6 +244,67 @@ impl fmt::Debug for AskTestDaemonParams {
             .field("token", &"<hidden>")
             .finish()
     }
+}
+
+/// `ask.usage` params, the same from the window and to the daemon: the ids of the entries the Agents page shows. The
+/// daemon answers one row for each, in this order, and so needs no list of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskUsageParams {
+    pub agents: Vec<NonEmpty>,
+}
+
+/// What the last Test this agent of an entry found (0.7). `probe` is [`ConfinementProbe::NotTested`] when there is
+/// no record and is never green for a record that cannot be read: `unreadable` is then true, the probe is red, and
+/// there is no `result` (ts-0209-kb). `at_ms` is when the test ended, on the wall clock.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTestState {
+    pub probe: ConfinementProbe,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<AskTestResult>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreadable: bool,
+}
+
+/// A TCP port an ACP agent's process was found listening on during its last ask (0.3, An ACP agent's listener).
+/// `address` is what the system reported; `*` is every address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Listening {
+    pub address: String,
+    pub port: u16,
+}
+
+/// One entry's row of `ask.usage`, read from the ask records (0.3, Usage; 0.7). `last_used_ms` is when the entry's most
+/// recent ask ended, absent when it has none. `asks_this_week` counts the asks that ended in the last seven days, and
+/// `spend_usd` adds the USD cost of those that reported one: absent when none did, never 0. `spend_quality` says how
+/// far the sum can be trusted: `exact` when every ask of the week reported its cost, `partial` when only some did, and
+/// `unreported` when none did. A test of the entry is an ask and counts. `listening` names the ports the entry's
+/// latest ask found it listening on, and is left out when none were found: a check that did not look is not a check
+/// that found nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentUsage {
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_ms: Option<u64>,
+    pub asks_this_week: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend_usd: Option<f64>,
+    pub spend_quality: UsageQuality,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listening: Vec<Listening>,
+    pub test: AgentTestState,
+}
+
+/// `ask.usage` result: one [`AgentUsage`] for each id asked, in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskUsageResult {
+    pub agents: Vec<AgentUsage>,
 }
 
 // ---- the outcome ------------------------------------------------------------------------------------------------

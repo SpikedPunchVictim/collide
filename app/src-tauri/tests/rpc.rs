@@ -846,10 +846,32 @@ fn an_ask_answered_as_not_withheld_has_no_flag_and_an_external_caller_never_does
 }
 
 #[test]
-fn the_daemons_answer_to_a_start_is_not_passed_to_the_window() {
+fn the_daemons_answer_to_a_start_is_passed_to_the_window_so_the_box_can_warn() {
     let (mut shell, _, _, connector) = shell_with_asks();
     connector.answering_withheld(true);
+    assert_eq!(ask_start(&mut shell, "a1"), Ok(json!({ "withheld": true })));
+}
+
+#[test]
+fn a_start_that_is_not_withheld_is_answered_with_no_flag() {
+    let (mut shell, _, _, connector) = shell_with_asks();
+    connector.answering_withheld(false);
     assert_eq!(ask_start(&mut shell, "a1"), Ok(json!({})));
+}
+
+#[test]
+fn an_ask_usage_is_forwarded_to_the_daemon_unchanged_with_no_token_and_no_registration() {
+    let (mut shell, link, _, connector) = shell_with_asks();
+    let params = json!({ "agents": ["claude-haiku", "mine"] });
+    shell.rpc("ask.usage", Some(params.clone())).unwrap();
+    let calls = link.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        (calls[0].method.as_str(), &calls[0].params),
+        ("ask.usage", &params)
+    );
+    assert!(connector.started().is_empty() && connector.tested().is_empty());
+    assert!(shell.endpoint_mut().live_asks().is_empty());
 }
 
 // ---- the event channel -----------------------------------------------------------------------------------------

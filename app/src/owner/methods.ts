@@ -81,9 +81,10 @@ export const OWNER_METHODS = {
 // The ask methods, in the window's shape. They are not in `OWNER_METHODS`: the owner protocol answers `method not
 // found` to them until Stage 6b, and the window's params differ from the daemon's (they hold no token).
 export const ASK_METHODS = {
-  'ask.start': call<G.AskStartParamsInput, G.AckOutput>(),
+  'ask.start': call<G.AskStartParamsInput, G.AskStartResultOutput>(),
   'ask.cancel': call<G.AskCancelParamsInput, G.AckOutput>(),
   'ask.test': call<G.AskTestParamsInput, G.AskTestResultOutput>(),
+  'ask.usage': call<G.AskUsageParamsInput, G.AskUsageResultOutput>(),
 }
 
 // The shell's own methods. It answers them and never forwards them (`ts-0035-re`).

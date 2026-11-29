@@ -1,6 +1,7 @@
 // The Settings page (ts-0193-gk; note 12 of the board mock): "Settings for <board>", Back to the board, and four
 // tabs. General is the table of every setting with its layer; Packs lists the board's packs and adds one; Secrets
-// shows Set or Not set and sets one into the keychain; Agents is Stage 6b's. The page reads `config.get` (with its
+// shows Set or Not set and sets one into the keychain; Agents (ts-0210-mz) has a card for each agent and writes each
+// field as it is set, through its own controller. The page reads `config.get` (with its
 // problems in the answer, so a bad value shows on its row) and `config.pack_list` each time it opens, and again after
 // a change.
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
@@ -10,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { SourceDecl } from '../field/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import { AddPackWindow } from './AddPackWindow.tsx'
+import { AgentsTab } from './AgentsTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
 import { SecretWindow } from './SecretWindow.tsx'
@@ -105,7 +107,7 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack }: Set
             <Reading what={listing}>{(value) => <SecretsTab listing={value} onSet={setSecret} />}</Reading>
           </TabsContent>
           <TabsContent value="agents">
-            <p className="p-4 text-muted-foreground">This page arrives with the in-app agent, in Stage 6b.</p>
+            <AgentsTab owner={owner} boardId={boardId} onChanged={() => void load()} />
           </TabsContent>
         </Tabs>
       )}

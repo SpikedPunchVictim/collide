@@ -21,8 +21,8 @@
 //!    connection to the daemon is made with the flag on `initialize` ([`set_defaults`]).
 //! 4. `ask.start` and `ask.test` are read in the window's shape ([`collide_core::ask::AskStartParams`]), which has no
 //!    token field, so a window that sends one is refused. The shell then makes the daemon's shape: a token of 32 random
-//!    bytes for the ask, registered with the endpoint, and the endpoint's URL (`with_ask_token`). `ask.cancel`
-//!    has one shape and goes on as it is. See "An ask" below.
+//!    bytes for the ask, registered with the endpoint, and the endpoint's URL (`with_ask_token`). `ask.cancel` and
+//!    `ask.usage` have one shape and go on as they are. See "An ask" below.
 //! 5. Everything else is forwarded, and the daemon says if the method is unknown.
 //!
 //! ## One thread owns the shell
@@ -57,12 +57,13 @@
 //!
 //! The daemon's answer to `ask.start` says whether the ask's bodies are withheld (a red agent the person acknowledged;
 //! 0.7, The probe for confinement). The shell gives that to the endpoint, which puts it on each `ui_tools.request` of
-//! the ask. A test's requests are always withheld.
+//! the ask. The window gets the same answer, so its box can warn while such an ask runs. A test's requests are always
+//! withheld.
 
 use collide_core::agent::UsageQuality;
 use collide_core::ask::{
     AskCancelParams, AskCost, AskEnd, AskMethod, AskNotice, AskOutcome, AskOutcomeNotice,
-    AskStartParams, AskStartResult, AskTestParams,
+    AskStartParams, AskStartResult, AskTestParams, AskUsageParams,
 };
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
@@ -1192,6 +1193,10 @@ impl Shell {
                 }
                 Some(AskMethod::Start) => Ok(Begun::Answered(self.ask_start(request))),
                 Some(AskMethod::Test) => self.ask_test(request),
+                Some(AskMethod::Usage) => {
+                    read::<AskUsageParams>(&request)?;
+                    Ok(Begun::Answered(answer(self.link.call(&request))))
+                }
             },
         }
     }
@@ -1212,7 +1217,8 @@ impl Shell {
             Ok(started) => {
                 // The daemon's word on the ask's bodies is the one source of the flag on the ask's requests.
                 self.endpoint.set_withheld(&ask, started.withheld);
-                Ok(serde_json::json!({}))
+                // The window gets the same answer, so its box can warn while the ask runs (ts-0210-mz).
+                Ok(serde_json::to_value(started).expect("an AskStartResult is JSON"))
             }
             Err(error) => {
                 self.endpoint.end_ask(&ask);

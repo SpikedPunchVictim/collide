@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`ask.usage` params, the same from the window and to the daemon: the ids of the entries the Agents page shows. The\ndaemon answers one row for each, in this order, and so needs no list of its own.",
+  "properties": {
+    "agents": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "agents"
+  ],
+  "title": "AskUsageParams",
+  "type": "object"
+}

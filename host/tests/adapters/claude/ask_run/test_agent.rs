@@ -8,7 +8,8 @@ use super::acp::{FakeWindow, entries, rig_for, write_child};
 use super::{PATIENCE, Rig, TOKEN, agents, files_holding, pick_board, start_params};
 use collide_core::agent::ToolKind;
 use collide_core::ask::{
-    AskCost, AskEnd, AskStartResult, AskTestResult, ConfinementProbe, NOT_CONFINED_REFUSAL,
+    AskCost, AskEnd, AskStartResult, AskTestResult, AskUsageResult, ConfinementProbe,
+    NOT_CONFINED_REFUSAL,
 };
 use collide_core::owner::{ConfigSetParams, ConfigSetResult, ConfigWriteLayer, code};
 use collide_host::ask_test::{last_probe, last_result};
@@ -494,4 +495,84 @@ fn the_acknowledgement_is_a_date_in_the_user_file_and_reads_back_from_the_user_l
     )
     .expect_err("not a date");
     assert!(refused.contains("YYYY-MM-DD"), "{refused}");
+}
+
+// ---- ask.usage (ts-0210-mz) -----------------------------------------------------------------------------------------
+
+fn usage(rig: &Rig, agents: &[&str]) -> AskUsageResult {
+    rig.client()
+        .call(
+            "ask.usage",
+            &json!({ "agents": agents }),
+            Some(Duration::from_secs(30)),
+        )
+        .expect("ask.usage answers")
+}
+
+#[test]
+fn usage_before_any_ask_or_test_is_one_row_for_each_entry_with_no_figure_and_not_tested() {
+    let rig = rig_for("ask-acp-finish", "fake-agent", "");
+    let answer = usage(&rig, &["acp", "other"]);
+    let ids: Vec<&str> = answer.agents.iter().map(|row| row.agent.as_str()).collect();
+    assert_eq!(ids, ["acp", "other"]);
+    for row in &answer.agents {
+        assert_eq!(row.asks_this_week, 0);
+        assert_eq!(row.last_used_ms, None);
+        assert_eq!(row.spend_usd, None);
+        assert_eq!(row.test.probe, ConfinementProbe::NotTested);
+    }
+}
+
+#[test]
+fn usage_after_a_test_carries_the_result_the_time_and_the_ask_of_the_test() {
+    let rig = rig_for("ask-acp-test-confined", "fake-agent", "");
+    let window = FakeWindow::start();
+    let result = run_test(&rig, "acp", &window);
+    let row = usage(&rig, &["acp"]).agents.remove(0);
+    assert_eq!(row.test.probe, ConfinementProbe::Green);
+    assert_eq!(row.test.result, Some(result));
+    assert!(row.test.at_ms.is_some_and(|at| at > 0));
+    assert_eq!(row.asks_this_week, 1, "a test is an ask: it ran the agent");
+    assert!(row.last_used_ms.is_some());
+    assert_eq!(
+        row.spend_usd, None,
+        "an ACP agent reports no cost, and that is not 0"
+    );
+}
+
+#[test]
+fn usage_of_a_red_entry_reads_red_and_an_unreadable_record_reads_red_without_a_result() {
+    let rig = rig_for("ask-acp-test-unconfined", "fake-agent", "");
+    let window = FakeWindow::start();
+    run_test(&rig, "acp", &window);
+    assert_eq!(
+        usage(&rig, &["acp"]).agents[0].test.probe,
+        ConfinementProbe::Red
+    );
+    fs::write(asks_dir(&rig).join("tests/acp.json"), "{ not json").unwrap();
+    let row = usage(&rig, &["acp"]).agents.remove(0);
+    assert_eq!(row.test.probe, ConfinementProbe::Red);
+    assert!(row.test.unreadable);
+    assert_eq!(row.test.result, None);
+}
+
+#[test]
+fn usage_of_a_claude_ask_adds_its_reported_cost() {
+    let rig = Rig::new("ask-finish", &agents(""));
+    let mut stream = rig.start(rig.id(), "mine", "group the ready tasks");
+    stream.outcome();
+    let row = usage(&rig, &["mine"]).agents.remove(0);
+    assert_eq!(row.asks_this_week, 1);
+    assert_eq!(row.spend_usd, Some(0.0041), "the fake reported 0.0041");
+    assert_eq!(row.spend_quality, collide_core::agent::UsageQuality::Exact);
+}
+
+#[test]
+fn usage_with_a_param_it_does_not_take_is_an_invalid_params_error() {
+    let rig = rig_for("ask-acp-finish", "fake-agent", "");
+    let error = rig
+        .client()
+        .call::<_, Value>("ask.usage", &json!({ "agents": [], "x": 1 }), None)
+        .expect_err("refused");
+    assert!(matches!(error, ClientError::Rpc(e) if e.code == code::INVALID_PARAMS));
 }

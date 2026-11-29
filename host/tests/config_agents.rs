@@ -120,7 +120,6 @@ fn a_field_or_an_agent_that_is_not_there_is_not_found() {
     for key in [
         "agents.nobody.model",
         "agents.claude-haiku.nothing",
-        "agents",
         "agents.nobody",
     ] {
         let (code, message) = call(&fixture, None, Some(key)).unwrap_err();

@@ -49,10 +49,12 @@ const answered = (text: string, chip: string | null): AskAction => ({
 })
 
 const box = (state: AskState) => renderToString(<AskBox state={state} onAsk={noop} onCancel={noop} />)
+/** An agent the box read as confined: the only one it says cannot write or run commands of. */
+const CONFINED = { agent: 'claude-haiku', confinement: 'confined', acknowledgedOn: null } as const
 
 describe('the box', () => {
   test('names the agent the settings pick, says what it can do, and has no picker', () => {
-    const html = box({ ...go(START, failed()), agent: AGENT_LABEL })
+    const html = box({ ...go(START, failed()), agent: AGENT_LABEL, standing: CONFINED })
     expect(html).toContain(AGENT_LABEL)
     expect(html).toContain('It can read and search this board&#x27;s folder; it cannot write or run commands.')
     expect(html).toContain('each ask starts fresh')
@@ -127,6 +129,100 @@ describe('the box', () => {
     expect(html).toContain('&lt;img src=x&gt;')
     expect(html).not.toContain('<strong>')
     expect(html).not.toContain('href="http://example.invalid')
+  })
+})
+
+describe('the standing warning while a withheld ask runs (ts-0210-mz)', () => {
+  const WARNING = 'claude-haiku is not confined: its own settings let it write and run commands. You acknowledged this.'
+  const withheld: AskAction = { type: 'ask/withheld', id: 'ask-1' }
+
+  test('shows while the ask runs and takes the place of the claim that it cannot write', () => {
+    const html = box({ ...go(START, withheld), agent: AGENT_LABEL })
+    expect(html).toContain(WARNING)
+    expect(html).not.toContain('it cannot write or run commands')
+  })
+
+  test('is not shown for an ask the daemon did not withhold', () => {
+    const html = box({ ...go(START), agent: AGENT_LABEL, standing: CONFINED })
+    expect(html).not.toContain('is not confined')
+    expect(html).toContain('it cannot write or run commands')
+  })
+
+  test('is not shown once the ask has ended', () => {
+    const html = box({ ...go(START, withheld, failed()), agent: AGENT_LABEL })
+    expect(html).not.toContain('is not confined')
+  })
+
+  test('names the agent as plain text', () => {
+    const hostile = go({ ...START, agentId: '<b>x</b>' }, withheld)
+    const html = box({ ...hostile, agent: AGENT_LABEL })
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt; is not confined')
+  })
+})
+
+describe('the standing warning of an idle box (ts-0210-mz)', () => {
+  const idle = (standing: AskState['standing']) => box({ ...go({ type: 'ask/opened' }), agent: AGENT_LABEL, standing })
+  const SENTENCE = 'it cannot write or run commands'
+
+  test('a red agent that was acknowledged is warned of, with the date, and the claim of confinement is dropped', () => {
+    const html = idle({ agent: 'mine', confinement: 'red', acknowledgedOn: '2026-11-28' })
+    expect(html).toContain(
+      'mine is not confined: its own settings let it write and run commands. You acknowledged this at 2026-11-28.',
+    )
+    expect(html).not.toContain(SENTENCE)
+  })
+
+  test('a red agent nobody acknowledged is warned of, and told to acknowledge it', () => {
+    const html = idle({ agent: 'mine', confinement: 'red', acknowledgedOn: null })
+    expect(html).toContain('mine is not confined: its own settings let it write and run commands.')
+    expect(html).toContain('Acknowledge it in Agents before you ask.')
+    expect(html).not.toContain(SENTENCE)
+  })
+
+  test('a confined agent keeps the sentence and has no warning', () => {
+    const html = idle({ agent: 'mine', confinement: 'confined', acknowledgedOn: null })
+    expect(html).toContain(SENTENCE)
+    expect(html).not.toContain('is not confined')
+  })
+
+  test('an agent no test has looked at says its own settings decide, and claims nothing', () => {
+    const html = idle({ agent: 'mine', confinement: 'unchecked', acknowledgedOn: null })
+    expect(html).toContain('Its own settings decide what it can do without asking: Test shows it.')
+    expect(html).not.toContain(SENTENCE)
+    expect(html).not.toContain('is not confined')
+  })
+
+  test('an agent not read yet claims nothing either way', () => {
+    expect(idle(null)).not.toContain(SENTENCE)
+    expect(idle(null)).not.toContain('is not confined')
+  })
+
+  test('a usage that could not be read does not claim the agent is confined', () => {
+    const html = idle({ agent: 'mine', confinement: 'unknown', acknowledgedOn: null })
+    expect(html).toContain('Collide could not check whether mine is confined.')
+    expect(html).not.toContain(SENTENCE)
+  })
+
+  test('during a withheld run warns with the date when it is known, and without it when it is not', () => {
+    const withheld: AskAction = { type: 'ask/withheld', id: 'ask-1' }
+    const known = { agent: 'claude-haiku', confinement: 'red', acknowledgedOn: '2026-11-28' } as const
+    const during = go(START, withheld)
+    expect(box({ ...during, agent: AGENT_LABEL, standing: known })).toContain('You acknowledged this at 2026-11-28.')
+    expect(box({ ...during, agent: AGENT_LABEL, standing: null })).toContain('You acknowledged this.')
+    const other = { ...known, agent: 'other' }
+    expect(box({ ...during, agent: AGENT_LABEL, standing: other })).toContain('You acknowledged this.')
+  })
+
+  test('a red agent is warned of once, not twice, while its ask runs', () => {
+    const withheld: AskAction = { type: 'ask/withheld', id: 'ask-1' }
+    const standing = { agent: 'claude-haiku', confinement: 'red', acknowledgedOn: '2026-11-28' } as const
+    const html = box({ ...go(START, withheld), agent: AGENT_LABEL, standing })
+    expect(html.match(/is not confined: its own settings/g)).toHaveLength(1)
+  })
+
+  test('names the agent as plain text', () => {
+    const html = idle({ agent: '<b>x</b>', confinement: 'red', acknowledgedOn: null })
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt; is not confined')
   })
 })
 

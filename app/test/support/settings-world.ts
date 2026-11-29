@@ -3,7 +3,13 @@
 // the repo overrode, one of the user's, defaults, a problem on a row, and two secrets, one set. The fake-owner page
 // and the vitest tests share it. It keeps no secret: `config.set` of one only marks it set, and a test reads what was
 // sent from `owner.calls`, which are in memory and never written anywhere.
-import type { ConfigGetResultOutput, ConfigPackResultOutput } from '../../src/owner/generated.ts'
+import type {
+  AskTestResultOutput,
+  AskUsageResultOutput,
+  ConfigGetResultOutput,
+  ConfigPackResultOutput,
+  DaemonAgentVersionsResultOutput,
+} from '../../src/owner/generated.ts'
 import { OwnerError } from '../../src/owner/index.ts'
 import { PLAN, TRACKER, FieldWorld } from './field-world.ts'
 
@@ -142,4 +148,182 @@ export function settingsSecretRefusedWorld(): SettingsWorld {
   const world = settingsWorld()
   world.refuseSet = '/home/mock/.config/collide/config.yaml: cannot read it, so nothing was set'
   return world
+}
+
+// ---- the Agents page (ts-0210-mz) -----------------------------------------------------------------------------------
+
+type Usage = AskUsageResultOutput['agents'][number]
+type Fields = Record<string, { value: unknown; layer: 'default' | 'user' | 'repo' }>
+
+const FIELD_ORDER = ['kind', 'command', 'args', 'model', 'read', 'tools', 'timeout_s', 'budget_usd', 'env']
+const BUILTIN = 'claude-haiku'
+
+const user = (value: unknown) => ({ value, layer: 'user' as const })
+const builtin = (value: unknown) => ({ value, layer: 'default' as const })
+
+/** What a test of an agent found, by the probe: the words of its rows are `agents-model.ts`'s. */
+function testResult(probe: 'green' | 'red' | 'failed'): AskTestResultOutput {
+  const found = {
+    endpoint_reached: true,
+    first_tool_call_ms: 2400,
+    finish_ms: 4000,
+    cost: { type: 'not_reported' as const },
+    readable_folders: ['/work/alpha'],
+    tool_kinds: ['read', 'search'],
+  }
+  if (probe === 'failed') {
+    return { ...found, endpoint_reached: false, probe: 'not tested', failure: 'the agent did not start' } as never
+  }
+  return { ...found, probe } as AskTestResultOutput
+}
+
+/**
+ * A board whose settings hold agents: the built-in Claude Code one, an ACP agent of the user's whose next test is red,
+ * and a client the user runs. It answers `config.get` of `agents` and `ask.agent`, writes `agents.*` and `ask.agent`
+ * the way the daemon does (an External entry is no ask agent; the built-in one and the ask agent are not removed),
+ * keeps the result of a test and reads it back in `ask.usage`. Nothing is written anywhere.
+ */
+export class AgentsWorld extends SettingsWorld {
+  agents = new Map<string, Fields>([
+    [
+      BUILTIN,
+      {
+        kind: builtin('claude-code'),
+        read: builtin(['<board root>']),
+        tools: builtin(['read', 'search']),
+        timeout_s: builtin(180),
+      },
+    ],
+    [
+      'mine',
+      {
+        kind: user('acp'),
+        command: user('fake-agent'),
+        read: user(['<board root>']),
+        tools: user(['read', 'search']),
+        timeout_s: builtin(180),
+      },
+    ],
+    ['client', { kind: user('external') }],
+  ])
+  askAgent = BUILTIN
+  /** What the next test of each agent finds. */
+  nextProbe = new Map<string, 'green' | 'red' | 'failed'>([['mine', 'red']])
+  /** The last test of each agent, as the daemon keeps it. */
+  tests = new Map<string, { at_ms: number; result: AskTestResultOutput }>()
+  /** Set to make `ask.usage` refuse with these words. */
+  refuseUsage: string | null = null
+  notices: string[] = []
+
+  constructor() {
+    super()
+    const listing = () => this.listing_
+    this.owner.handle('config.get', ({ key }) => {
+      if (key === 'agents') {
+        const entries: ConfigGetResultOutput['entries'] = []
+        for (const [id, fields] of this.agents) {
+          for (const field of FIELD_ORDER) {
+            const found = fields[field]
+            if (found === undefined) continue
+            const key = `agents.${id}.${field}`
+            entries.push({ key, value: found.value, layer: found.layer, secret: false } as never)
+          }
+          const ack = fields.acknowledged_unconfined
+          if (ack !== undefined) {
+            const key = `agents.${id}.acknowledged_unconfined`
+            entries.push({ key, value: ack.value, layer: 'user', secret: false })
+          }
+        }
+        return { entries, notices: this.notices, problems: [] } as never
+      }
+      if (key === 'ask.agent') {
+        return { entries: [{ key, value: this.askAgent, layer: 'default', secret: false }] }
+      }
+      return listing()
+    })
+    this.owner.handle('config.set', (params) => this.set(params.key, params.value))
+    this.owner.handle('ask.usage', ({ agents }) => {
+      if (this.refuseUsage !== null) throw new OwnerError(CONFLICT, this.refuseUsage)
+      return { agents: agents.map((id) => this.usageOf(id)) }
+    })
+    this.owner.handle('ask.test', ({ agent }) => {
+      const result = testResult(this.nextProbe.get(agent) ?? 'green')
+      this.tests.set(agent, { at_ms: Date.now(), result })
+      return result
+    })
+    this.owner.handle(
+      'daemon.agent_versions',
+      () =>
+        ({
+          agents: [
+            {
+              agent: 'claude',
+              in_use: '2.1.330',
+              tested: { from: '2.1.300', through: '2.1.340' },
+              in_tested_range: true,
+              published: { latest: '2.1.334' },
+            },
+          ],
+        }) as DaemonAgentVersionsResultOutput,
+    )
+  }
+
+  private usageOf(id: string): Usage {
+    const tested = this.tests.get(id)
+    return {
+      agent: id,
+      asks_this_week: 0,
+      spend_quality: 'unreported',
+      test:
+        tested === undefined
+          ? { probe: 'not tested' }
+          : { probe: tested.result.probe, at_ms: tested.at_ms, result: tested.result },
+    } as Usage
+  }
+
+  private refuse(words: string): never {
+    throw new OwnerError(CONFLICT, words)
+  }
+
+  private set(key: string, value: unknown) {
+    const entry = { key, layer: 'user' as const, secret: false }
+    if (key === 'ask.agent') {
+      const kind = this.agents.get(String(value))?.kind?.value
+      if (kind === undefined) this.refuse(`\`${String(value)}\` is no agent`)
+      if (kind === 'external') this.refuse(`\`${String(value)}\` is an external agent: Collide launches nothing for it`)
+      this.askAgent = String(value)
+      return { entry }
+    }
+    const [, id, field] = /^agents\.([^.]+)(?:\.(.+))?$/.exec(key) ?? []
+    if (id === undefined) this.refuse(`\`${key}\` is not a setting`)
+    if (field === undefined) {
+      if (value === null) {
+        if (id === BUILTIN) this.refuse(`\`${id}\` is built in and is not removed`)
+        if (id === this.askAgent) this.refuse(`setting \`${key}\` would make the settings fail: \`ask.agent\` names it`)
+        this.agents.delete(id)
+      } else {
+        if (this.agents.has(id)) this.refuse(`an agent named \`${id}\` already exists`)
+        const fields: Fields = {}
+        for (const [name, each] of Object.entries(value as Record<string, unknown>)) fields[name] = user(each)
+        this.agents.set(id, fields)
+      }
+      return { entry }
+    }
+    const fields = this.agents.get(id)
+    if (fields === undefined) this.refuse(`\`${key}\`: no agent is named \`${id}\``)
+    if (field === 'timeout_s' && typeof value === 'number' && value > 3600) {
+      this.refuse(`\`${key}\` must be at most 3600`)
+    }
+    if (field === 'budget_usd' && fields.kind?.value !== 'claude-code') {
+      this.refuse(`a \`${String(fields.kind?.value)}\` agent cannot enforce a budget`)
+    }
+    if (value === null) delete fields[field]
+    else fields[field] = user(value)
+    return { entry }
+  }
+}
+
+/** A board with the three kinds of entry. */
+export function agentsWorld(): AgentsWorld {
+  return new AgentsWorld()
 }

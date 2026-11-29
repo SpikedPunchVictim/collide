@@ -5,6 +5,7 @@ pub mod agent_feed;
 mod ask_prompt;
 pub mod ask_runner;
 pub mod ask_test;
+pub mod ask_usage;
 pub mod atomic_write;
 pub mod auth;
 pub mod base_env;

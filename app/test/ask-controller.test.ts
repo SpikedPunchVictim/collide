@@ -95,6 +95,19 @@ describe('starting an ask', () => {
     expect(r.starts()).toEqual([{ ask: ASK, board: BOARD, agent: 'claude-haiku', request: 'show the larder' }])
   })
 
+  test('marks the ask withheld when the daemon answers the start with withheld', async () => {
+    const r = await rig()
+    r.owner.handle('ask.start', () => ({ withheld: true }))
+    await r.ask.start('show the larder')
+    expect(latest(r).withheld).toBe(true)
+  })
+
+  test('an answer with no flag leaves the ask not withheld', async () => {
+    const r = await rig()
+    await r.ask.start('show the larder')
+    expect(latest(r).withheld).toBe(false)
+  })
+
   test('reads ask.agent for the board at each ask, so a change in Settings is the next ask', async () => {
     const r = await rig()
     await r.ask.start('one')
@@ -388,5 +401,86 @@ describe('what the ask changed, and what ends it', () => {
 describe('the corpus', () => {
   test('is the window own: the tasks of the view are what a call is checked against', () => {
     expect(corpusOf(LARDER_TASKS).tasks).toHaveLength(12)
+  })
+})
+
+// The box reads whether its agent is confined when it opens, so an idle box does not claim what is not so (ts-0210-mz).
+describe('what the box knows of its agent before an ask', () => {
+  interface Over {
+    probe?: 'red' | 'green' | 'not tested'
+    ack?: string | null
+    usage?: 'fails' | 'no row'
+    kind?: string
+  }
+
+  function standingRig(over: Over = {}) {
+    const owner = new FakeOwner()
+    owner.handle('config.get', (params) => {
+      if (params.key === 'ask.agent') return { entries: [entry('ask.agent', 'mine')] }
+      const entries = [entry('agents.mine.kind', over.kind ?? 'acp')]
+      if (over.ack != null) entries.push(entry('agents.mine.acknowledged_unconfined', over.ack))
+      return { entries }
+    })
+    owner.handle('ask.usage', () => {
+      if (over.usage === 'fails') throw new OwnerError(-32000, 'the daemon cannot read the records')
+      const test = { probe: over.probe ?? 'green' }
+      const row = { agent: 'mine', asks_this_week: 0, spend_quality: 'unreported', test }
+      return { agents: over.usage === 'no row' ? [] : [row] } as never
+    })
+    const ask = createAsk({ owner, board: () => BOARD, now: () => 1_000, newId: () => ASK })
+    return { owner, ask }
+  }
+
+  const opened = async (over?: Over) => {
+    const r = standingRig(over)
+    await r.ask.open()
+    return r
+  }
+
+  test('asks for the usage of the agent ask.agent names, and nothing else', async () => {
+    const r = await opened()
+    expect(r.owner.calls.filter((each) => each.method === 'ask.usage').map((each) => each.params)).toEqual([
+      { agents: ['mine'] },
+    ])
+  })
+
+  test('a red agent that was acknowledged is red, with the date it was acknowledged', async () => {
+    const r = await opened({ probe: 'red', ack: '2026-11-28' })
+    expect(r.ask.get().standing).toEqual({ agent: 'mine', confinement: 'red', acknowledgedOn: '2026-11-28' })
+  })
+
+  test('a red agent nobody acknowledged is red with no date', async () => {
+    const r = await opened({ probe: 'red' })
+    expect(r.ask.get().standing).toEqual({ agent: 'mine', confinement: 'red', acknowledgedOn: null })
+  })
+
+  test('a green agent is confined', async () => {
+    expect((await opened({ probe: 'green' })).ask.get().standing?.confinement).toBe('confined')
+  })
+
+  test('an ACP agent never tested is unchecked: its own settings decide, and no test has looked', async () => {
+    expect((await opened({ probe: 'not tested' })).ask.get().standing?.confinement).toBe('unchecked')
+  })
+
+  test('a Claude entry never tested is confined: its pinned line has no write or command tool', async () => {
+    const r = await opened({ probe: 'not tested', kind: 'claude-code' })
+    expect(r.ask.get().standing?.confinement).toBe('confined')
+  })
+
+  test('a usage that cannot be read, or has no row for the agent, is unknown and never confined', async () => {
+    expect((await opened({ usage: 'fails' })).ask.get().standing?.confinement).toBe('unknown')
+    expect((await opened({ usage: 'no row' })).ask.get().standing?.confinement).toBe('unknown')
+  })
+
+  test('a date that is not a date is not shown', async () => {
+    const r = await opened({ probe: 'red', ack: '<b>soon</b>' })
+    expect(r.ask.get().standing?.acknowledgedOn).toBeNull()
+  })
+
+  test('is read again at each ask, so a test on the Agents page is the next ask', async () => {
+    const r = standingRig({ probe: 'green' })
+    await r.ask.start('one')
+    expect(r.owner.calls.filter((each) => each.method === 'ask.usage')).toHaveLength(1)
+    expect(r.ask.get().standing?.confinement).toBe('confined')
   })
 })

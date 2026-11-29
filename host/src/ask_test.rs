@@ -359,7 +359,7 @@ pub fn write_last(asks_dir: &Path, agent: &str, result: &AskTestResult) -> io::R
 
 /// The last result kept for `agent`. `None` when there is none, and when the file cannot be read (see [`last_probe`]).
 pub fn last_result(asks_dir: &Path, agent: &str) -> Option<AskTestResult> {
-    read_last(asks_dir, agent).and_then(Result::ok)
+    read_last(asks_dir, agent).and_then(|last| last.result.ok())
 }
 
 /// What the last test of `agent` found: [`ConfinementProbe::NotTested`] when there is none, and red when a record is
@@ -367,25 +367,44 @@ pub fn last_result(asks_dir: &Path, agent: &str) -> Option<AskTestResult> {
 pub fn last_probe(asks_dir: &Path, agent: &str) -> ConfinementProbe {
     match read_last(asks_dir, agent) {
         None => ConfinementProbe::NotTested,
-        Some(Ok(result)) => result.probe,
-        Some(Err(_)) => ConfinementProbe::Red,
+        Some(LastTest {
+            result: Ok(result), ..
+        }) => result.probe,
+        Some(LastTest { result: Err(_), .. }) => ConfinementProbe::Red,
     }
 }
 
-/// `None` when no record is kept, the result when it reads, or why it does not.
-fn read_last(asks_dir: &Path, agent: &str) -> Option<Result<AskTestResult, String>> {
+/// A kept test: when it ended, if the record says, and the result, or why the record cannot be read.
+pub struct LastTest {
+    pub at_ms: Option<u64>,
+    pub result: Result<AskTestResult, String>,
+}
+
+/// The record kept for `agent`: `None` when there is none.
+pub fn last_test(asks_dir: &Path, agent: &str) -> Option<LastTest> {
+    read_last(asks_dir, agent)
+}
+
+/// `None` when no record is kept, else what the record holds.
+fn read_last(asks_dir: &Path, agent: &str) -> Option<LastTest> {
     let file = result_file(asks_dir, agent)?;
     let text = match fs::read_to_string(&file) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
-        Err(error) => return Some(Err(error.to_string())),
+        Err(error) => {
+            return Some(LastTest {
+                at_ms: None,
+                result: Err(error.to_string()),
+            });
+        }
     };
-    let read = || -> Result<AskTestResult, String> {
-        let value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let value: Result<Value, String> = serde_json::from_str(&text).map_err(|e| e.to_string());
+    let at_ms = value.as_ref().ok().and_then(|v| v.get("at_ms")?.as_u64());
+    let result = value.and_then(|value| {
         let result = value.get("result").ok_or("the record has no result")?;
         serde_json::from_value(result.clone()).map_err(|e| e.to_string())
-    };
-    Some(read())
+    });
+    Some(LastTest { at_ms, result })
 }
 
 #[cfg(test)]

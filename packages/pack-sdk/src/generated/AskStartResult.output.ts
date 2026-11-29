@@ -5,8 +5,9 @@
  * (0.11). It is true when the entry's last Test this agent was red and the person has acknowledged it, which is the
  * only way such an entry runs (0.7, The probe for confinement). The shell keeps the flag with the ask's registration
  * and puts it on each `ui_tools.request` of that ask ([`crate::ui_tools::UiToolsRequest::withheld`]); it answers the
- * window with an [`crate::owner::Ack`], which has no use for it. The flag is written only when it is true, so an ask
- * that is not withheld is answered `{}`, which is an [`crate::owner::Ack`] too; an answer with no flag reads as false.
+ * window with the same result, so the ask box shows its standing warning while the ask runs. The flag is written only
+ * when it is true, so an ask that is not withheld is answered `{}`, which is an [`crate::owner::Ack`] too; an answer
+ * with no flag reads as false.
  */
 export interface AskStartResult {
   withheld?: boolean

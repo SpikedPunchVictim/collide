@@ -115,6 +115,7 @@ use crate::ask_runner::{
     asks_dir_beside,
 };
 use crate::ask_test;
+use crate::ask_usage;
 use crate::auth::{
     self, Admitted, Caller, ProcessTree, Session, StdFs, SystemProcessTree, UnixPeer, Verdict,
 };
@@ -175,10 +176,10 @@ use crate::workspace::Git;
 use crate::write_guard::{
     self, Applied, Fate, LivePhases, QueuedWrite, WriteGuard, WriteGuardConfig,
 };
-use collide_core::agent_layers::AgentView;
+use collide_core::agent_layers::{AgentView, external_ask_agent_text};
 use collide_core::ask::{
     AskCancelParams, AskMethod, AskNotice, AskStartDaemonParams, AskStartResult,
-    AskTestDaemonParams, AskTestResult, NOT_CONFINED_REFUSAL,
+    AskTestDaemonParams, AskTestResult, AskUsageParams, AskUsageResult, NOT_CONFINED_REFUSAL,
 };
 use collide_core::change::{Actor, ActorKind};
 use collide_core::corpus::{ListFilter, Page};
@@ -2095,6 +2096,7 @@ fn answer(
         }
         Some(AskMethod::Cancel) => ask_cancel(shared, session, &request.params),
         Some(AskMethod::Test) => ask_test(shared, conn, session, &request.params),
+        Some(AskMethod::Usage) => ask_usage(shared, session, &request.params),
         None => route_owner(shared, conn, session, &request, &mut pump),
     };
     let response = match result {
@@ -2229,11 +2231,7 @@ fn ask_agent(
     if agent.entry.kind == Some(AgentKind::External) {
         return Err(RpcError::new(
             code::CONFLICT,
-            format!(
-                "`{}` is an external agent: Collide launches nothing for it, so it cannot answer an ask. \
-                 Pick a Claude Code agent",
-                agent.id
-            ),
+            external_ask_agent_text(&agent.id),
         ));
     }
     Ok(agent)
@@ -2413,6 +2411,29 @@ fn ask_cancel(
     }
     shared.asks.cancel(params.ask.as_str());
     Ok(serde_json::to_value(Ack {}).expect("an Ack is JSON"))
+}
+
+/// `ask.usage` (ts-0210-mz): one row for each entry the Agents page names, from the ask records and the kept test
+/// results ([`crate::ask_usage`]). It reads files only and starts nothing.
+fn ask_usage(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: AskUsageParams = read_params("ask.usage", params)?;
+    refuse_run_agent(session, "read the usage of an agent")?;
+    if session.defaults() {
+        return Err(refused_in_defaults("ask.usage"));
+    }
+    let agents: Vec<String> = params
+        .agents
+        .iter()
+        .map(|id| id.as_str().to_string())
+        .collect();
+    let now_ms = shared.clocks.read(Clock::Wall).nanos / 1_000_000;
+    let asks_dir = asks_dir_beside(&shared.paths.runs_dir);
+    let rows = ask_usage::usage_of(&asks_dir, &agents, now_ms);
+    Ok(serde_json::to_value(AskUsageResult { agents: rows }).expect("an AskUsageResult is JSON"))
 }
 
 /// `daemon.subscribe` (ts-0076-cw): registers for the live events first, then reads the head and the events after
