@@ -4,7 +4,7 @@
 import type { Task } from '../field/types.ts'
 import type { OwnerClient, Unsubscribe } from '../owner/client.ts'
 import type { UiToolsRequestOutput } from '../owner/generated.ts'
-import { type AskLookup, answerToolCall, corpusOf } from './call.ts'
+import { type AskLookup, answerToolCall, bodiesWanted, corpusOf, refusal } from './call.ts'
 import type { Chip } from './state.ts'
 import type { UiStore } from './store.ts'
 
@@ -25,6 +25,8 @@ export interface ToolsView {
   /** The Field's tasks through its view, before the filter bar; every task when it is left out. */
   readonly inView?: readonly Task[]
   readonly ask?: AskLookup
+  /** The board the window shows, which a body is read from. Null when none is open. */
+  readonly board?: string | null
   /** Told of each call the window answered, so the ask box can write its line. */
   readonly answered?: (call: AnsweredCall) => void
 }
@@ -34,7 +36,13 @@ export interface ToolsView {
  * the call is checked against what the window shows now (0.9). A request past its deadline is not answered: the shell
  * has told the agent that the window was silent.
  */
-export function replyTo(store: UiStore, request: UiToolsRequestOutput, view: ToolsView, now: Date) {
+export function replyTo(
+  store: UiStore,
+  request: UiToolsRequestOutput,
+  view: ToolsView,
+  now: Date,
+  bodies?: ReadonlyMap<string, string | null>,
+) {
   if (now.getTime() > request.deadline) return null
   store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(view.tasks, view.inView) })
   store.dispatch({ type: 'user/field_scoped', scope: view.scope })
@@ -42,7 +50,7 @@ export function replyTo(store: UiStore, request: UiToolsRequestOutput, view: Too
   const reply = answerToolCall(
     store,
     { caller: request.caller, message: request.message },
-    { tasks: view.tasks, at: now.toISOString(), ask: view.ask },
+    { tasks: view.tasks, at: now.toISOString(), ask: view.ask, bodies },
   )
   const chips = store.get().chips
   const chip = chips.length > before ? (chips.at(-1) ?? null) : null
@@ -50,19 +58,41 @@ export function replyTo(store: UiStore, request: UiToolsRequestOutput, view: Too
   return { requestId: request.requestId, ...reply }
 }
 
-/** Starts answering. `view` is called for each request. The result stops it. */
+/** The bodies of `ids`, read with `task.get` as the drawer reads a task. The window's own rows carry none. */
+async function readBodies(owner: OwnerClient, board: string, ids: readonly string[]) {
+  const got = await Promise.all(ids.map((id) => owner.rpc('task.get', { board, id })))
+  return new Map(ids.map((id, at) => [id, got[at]?.task?.body ?? null] as const))
+}
+
+/**
+ * Starts answering. `view` is called for each request. The result stops it. A `query` that asks for bodies waits for
+ * them, and any other call is answered at once.
+ */
 export async function serveTools(
   owner: OwnerClient,
   store: UiStore,
   view: () => ToolsView,
   clock: () => Date = () => new Date(),
 ): Promise<Unsubscribe> {
-  return owner.subscribe((event) => {
-    if (event.method !== 'ui_tools.request') return
-    const params = replyTo(store, event.params, view(), clock())
+  const send = (params: ReturnType<typeof replyTo>) => {
     if (params === null) return
     owner.rpc('ui_tools.reply', params).catch((error: unknown) => {
       console.error('collide: could not send the answer to a tools/call', error)
     })
+  }
+  return owner.subscribe((event) => {
+    if (event.method !== 'ui_tools.request') return
+    const request = event.params
+    const now = view()
+    const wanted = bodiesWanted({ caller: request.caller, message: request.message }, now)
+    if (wanted.length === 0) return send(replyTo(store, request, now, clock()))
+    const failed = (message: string) =>
+      clock().getTime() > request.deadline ? null : { requestId: request.requestId, ...refusal(message) }
+    if (now.board == null) return send(failed('no board is open, so no body can be read'))
+    readBodies(owner, now.board, wanted).then(
+      (bodies) => send(replyTo(store, request, view(), clock(), bodies)),
+      (failure: unknown) =>
+        send(failed(`a body could not be read: ${failure instanceof Error ? failure.message : String(failure)}`)),
+    )
   })
 }

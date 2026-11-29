@@ -50,6 +50,9 @@ const MAX_LISTED = 20
 /** `query` returns this many rows when `limit` is left out (0.11), and at most `MAX_ROWS`. */
 export const DEFAULT_ROWS = 100
 export const MAX_ROWS = 500
+/** The keys of a `query` row that `fields` may name (ts-0207-en). `id` is always there, so a page can be followed. */
+export const QUERY_FIELDS = ['id', 'title', 'epic', 'status', 'labels', 'source', 'depends_on', 'body'] as const
+export type QueryField = (typeof QUERY_FIELDS)[number]
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -292,18 +295,34 @@ export function sortOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Pars
   return fail('invalid_input', `unknown sort key "${shown(by)}" for tracks; supported: ${list(supported)}`)
 }
 
-/** A `query` that is valid: what to read, the filter it narrows by, and how many rows (0.11, 0.9). */
+/** A `query` that is valid: what to read, the filter it narrows by, the keys of a row, how many rows (0.11, 0.9). */
 export interface Query {
   readonly subject: 'tasks'
   readonly filter: Filters
   readonly limit: number
+  /** The keys asked for, or null for every key but the body. */
+  readonly fields: readonly QueryField[] | null
+  /** The cursor of the page before, as the agent gave it; it is read by `page.ts`. Null for the first page. */
+  readonly cursor: string | null
+}
+
+function fieldsOf(raw: unknown): Parsed<readonly QueryField[] | null> {
+  if (raw === undefined) return pass(null)
+  if (!Array.isArray(raw) || raw.some((each) => typeof each !== 'string')) {
+    return fail('invalid_input', 'fields must be a list of text')
+  }
+  const unknown = raw.find((each) => !(QUERY_FIELDS as readonly string[]).includes(each))
+  if (unknown !== undefined) {
+    return fail('invalid_input', `unknown field "${shown(unknown)}" for query; known: ${list(QUERY_FIELDS)}`)
+  }
+  return pass([...new Set(raw)] as QueryField[])
 }
 
 /** The input of `query`. Runs are refused until Tracks is built (Stage 9), with the supported subjects listed. */
 export function queryOf(raw: unknown, corpus: Corpus): Parsed<Query> {
-  const input = toolObject(raw, 'query', ['subject', 'filter', 'limit'])
+  const input = toolObject(raw, 'query', ['subject', 'filter', 'fields', 'limit', 'cursor'])
   if (!input.ok) return input
-  const { subject, filter, limit } = input.value
+  const { subject, filter, fields, limit, cursor } = input.value
   if (subject === 'runs') {
     return fail('invalid_input', `subject "runs" is not built yet for query; supported: ${list(BUILT_SUBJECTS)}`)
   }
@@ -319,7 +338,16 @@ export function queryOf(raw: unknown, corpus: Corpus): Parsed<Query> {
   if (limit !== undefined && (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_ROWS)) {
     return fail('invalid_input', `limit must be a whole number from 1 to ${MAX_ROWS}`)
   }
-  return pass({ subject, filter: parsed.value, limit: (limit as number | undefined) ?? DEFAULT_ROWS })
+  const keys = fieldsOf(fields)
+  if (!keys.ok) return keys
+  if (cursor !== undefined && typeof cursor !== 'string') return fail('invalid_input', 'cursor must be text')
+  return pass({
+    subject,
+    filter: parsed.value,
+    limit: (limit as number | undefined) ?? DEFAULT_ROWS,
+    fields: keys.value,
+    cursor: (cursor as string | undefined) ?? null,
+  })
 }
 
 export function groupByOf(raw: unknown): Parsed<GroupBy> {

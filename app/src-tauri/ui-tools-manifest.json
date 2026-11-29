@@ -58,11 +58,32 @@
           },
           "additionalProperties": false
         },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "id",
+              "title",
+              "epic",
+              "status",
+              "labels",
+              "source",
+              "depends_on",
+              "body"
+            ]
+          },
+          "description": "Keys of a row to return. id is always there. body needs filter.ids, 20 at most."
+        },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 500,
           "description": "Rows to return. Default 100."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "next_cursor of the last page, same filter. A page may end before limit."
         }
       },
       "required": [

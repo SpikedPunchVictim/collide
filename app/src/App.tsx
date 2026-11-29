@@ -159,6 +159,7 @@ function Window({
     ask: ask.controller.lookup,
     answered: ask.controller.answered,
     scope: fieldScopeOf(missing ? null : state.boardId, field.view),
+    board: boardId,
     // The shown tasks stand in for the board until its read says the rest.
     tasks: field.data === null ? [] : field.data.corpus.length > 0 ? field.data.corpus : field.data.tasks,
     inView: field.data?.inView ?? [],

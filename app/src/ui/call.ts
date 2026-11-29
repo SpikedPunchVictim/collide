@@ -9,18 +9,34 @@ import { sourceOf } from '../field/model.ts'
 import type { Task } from '../field/types.ts'
 import type { UiToolsReplyParamsInput } from '../owner/generated.ts'
 import type { AgentAction } from './actions.ts'
+import {
+  MAX_BODY_IDS,
+  PAGE_TOKENS,
+  STALE_CURSOR,
+  byteLength,
+  cursorOf,
+  cutBody,
+  readCursor,
+} from './page.ts'
 import { type ActionSource, type Corpus, NO_CORPUS, type ToolName } from './state.ts'
 import type { UiStore } from './store.ts'
 import { TOOL_NAMES } from './tools.ts'
-import { queryOf } from './validate.ts'
+import { MAX_ROWS, QUERY_FIELDS, type QueryField, queryOf } from './validate.ts'
 
 /** What the window answers with: `ui_tools.reply` without its request id. `isError` is true for a refusal (0.9). */
 export type ToolReply = Omit<UiToolsReplyParamsInput, 'requestId'>
 
-/** The ask a call came from, as the window knows it: who the chip says made the change (0.11, Chips). */
-export type AskLookup = (
-  askId: string,
-) => { readonly agent: string; readonly model: string; readonly describe?: boolean } | null
+/**
+ * The ask a call came from, as the window knows it: who the chip says made the change (0.11, Chips). `bodiesWithheld`
+ * is for an ask whose untrusted bodies are not shown to it: `query` gives it no body, whatever `fields` says
+ * (ts-0207-en; `ts-0209-kb` sets it for a red agent). It is on the ask, as `describe` is: the ask knows its agent.
+ */
+export type AskLookup = (askId: string) => {
+  readonly agent: string
+  readonly model: string
+  readonly describe?: boolean
+  readonly bodiesWithheld?: boolean
+} | null
 
 /** The tools a Describe ask may call (ts-0206-nf): it only sets filters, and reads the tasks to do it. */
 export const DESCRIBE_TOOLS: readonly ToolName[] = ['query', 'set_view']
@@ -42,6 +58,11 @@ export interface CallContext {
   readonly at: string
   /** The asks the window started. A caller that is not there is named by its id, with the model `unknown`. */
   readonly ask?: AskLookup
+  /**
+   * The bodies of the tasks a `query` asks a body of, by key (`bodiesWanted`). The window does not hold bodies, so the
+   * caller reads them with `task.get` first (`serve.ts`). A task that is not here is read as having none.
+   */
+  readonly bodies?: ReadonlyMap<string, string | null>
 }
 
 const EXTERNAL = 'external'
@@ -61,7 +82,7 @@ export function corpusOf(tasks: readonly Task[], inView: readonly Task[] = tasks
 }
 
 const text = (body: string, isError: boolean): ToolReply => ({ content: [{ type: 'text', text: body }], isError })
-const refusal = (message: string): ToolReply => text(`Error: ${message}`, true)
+export const refusal = (message: string): ToolReply => text(`Error: ${message}`, true)
 
 function sourceOfCall(caller: string, ask: AskLookup | undefined): ActionSource {
   if (caller === EXTERNAL) return { kind: 'external' }
@@ -99,8 +120,11 @@ export function matches(task: Task, filter: Filters): boolean {
 /** The link types that say a task waits on another (0.10, Views): `blocked-by` and `depends_on`. */
 const WAITS = ['blocked-by', 'depends_on']
 
-/** One task as `query` gives it: no body (0.11). `trusted` waits for the author on the wire (ts-0207-en). */
-function rowOf(task: Task) {
+/**
+ * One task as `query` gives it: every key but the body (0.11). `trusted` waits for a trust level on the wire `Task`:
+ * `ts-0168-tq` brings the author, and no item puts the level in a row yet.
+ */
+function rowOf(task: Task): Record<Exclude<QueryField, 'body'>, unknown> {
   return {
     id: task.key,
     title: task.title,
@@ -114,13 +138,103 @@ function rowOf(task: Task) {
   }
 }
 
-function answerQuery(store: UiStore, ctx: CallContext, input: unknown): ToolReply {
+/** A body as a row has it: cut, with its full size, or null for a task with none. */
+function bodyOf(body: string | null): Record<string, unknown> {
+  if (body === null) return { body: null }
+  const cut = cutBody(body)
+  return { body: cut.text, body_bytes: cut.bytes, body_cut: cut.cut }
+}
+
+/** The row of a page: the keys asked for in the order of `QUERY_FIELDS`, with `id` always. */
+function pageRow(task: Task, keys: readonly QueryField[], bodies: CallContext['bodies']): Record<string, unknown> {
+  const whole = rowOf(task)
+  const row: Record<string, unknown> = {}
+  for (const key of QUERY_FIELDS) {
+    if (key !== 'body' && (key === 'id' || keys.includes(key))) row[key] = whole[key]
+  }
+  return keys.includes('body') ? { ...row, ...bodyOf(bodies?.get(task.key) ?? null) } : row
+}
+
+/** Whether a caller's bodies are withheld: an ask the window knows says so. A client of the token is not an ask. */
+function withheld(caller: string, ask: AskLookup | undefined): boolean {
+  return caller !== EXTERNAL && ask?.(caller)?.bodiesWithheld === true
+}
+
+/**
+ * The keys of the tasks a `query` call will return a body of, for the caller to read before it is answered: the
+ * filter's ids when `fields` names `body`. None when the call is not such a query, its caller's bodies are
+ * withheld, it names more ids than a body is returned for (the answer is a refusal), or an id is not held.
+ */
+export function bodiesWanted(call: ToolCall, ctx: Pick<CallContext, 'tasks' | 'ask'>): readonly string[] {
+  const read = readCall(call.message)
+  if (typeof read === 'string' || read.name !== 'query' || withheld(call.caller, ctx.ask)) return []
+  const args = read.args as { fields?: unknown; filter?: { ids?: unknown } | null } | null
+  const ids = args?.filter?.ids
+  if (!Array.isArray(args?.fields) || !args.fields.includes('body') || !Array.isArray(ids)) return []
+  if (ids.length > MAX_BODY_IDS || ids.some((id) => typeof id !== 'string')) return []
+  const held = new Set(ctx.tasks.map((task) => task.key))
+  return [...new Set(ids as string[])].filter((id) => held.has(id))
+}
+
+/** The room kept for a cursor in a page: a task id of up to about 180 bytes. */
+const CURSOR_ROOM = 256
+const WITHHELD_NOTE = 'bodies are withheld from this caller'
+
+/** What a page's text adds to its rows: the counts, a cursor and a note, at their longest. */
+function envelopeBytes(total: number, note: string | null): number {
+  const room = { total, returned: MAX_ROWS, more: total, next_cursor: 'x'.repeat(CURSOR_ROOM), note, rows: [] }
+  return byteLength(JSON.stringify(room))
+}
+
+function answerQuery(store: UiStore, ctx: CallContext, caller: string, input: unknown): ToolReply {
   const query = queryOf(input, store.get().corpus)
   if (!query.ok) return refusal(query.error.message)
-  const found = ctx.tasks.filter((task) => matches(task, query.value.filter))
-  const rows = found.slice(0, query.value.limit).map(rowOf)
-  const more = found.length - rows.length
-  return text(JSON.stringify({ total: found.length, returned: rows.length, more, rows }), false)
+  const { filter, fields } = query.value
+  const withheldBody = withheld(caller, ctx.ask) && fields?.includes('body') === true
+  const asked = fields ?? QUERY_FIELDS.filter((key) => key !== 'body')
+  const keys = asked.filter((key) => !(withheldBody && key === 'body'))
+  if (keys.includes('body')) {
+    if (filter.ids.length === 0) {
+      return refusal(`a body is returned only for ids: name at most ${MAX_BODY_IDS} in filter.ids`)
+    }
+    if (filter.ids.length > MAX_BODY_IDS) {
+      return refusal(`a body is returned for at most ${MAX_BODY_IDS} ids; the filter names ${filter.ids.length}`)
+    }
+  }
+  const found = ctx.tasks.filter((task) => matches(task, filter))
+  let start = 0
+  if (query.value.cursor !== null) {
+    const cursor = readCursor(query.value.cursor, filter)
+    if (!cursor.ok) return refusal(cursor.message)
+    const at = found.findIndex((task) => task.key === cursor.after)
+    if (at < 0) return refusal(STALE_CURSOR)
+    start = at + 1
+  }
+  // A page ends at the limit, or before its estimated size reaches `PAGE_TOKENS`. It holds one row at least, so the
+  // cursor always goes on.
+  const note = withheldBody ? WITHHELD_NOTE : null
+  const rows: Record<string, unknown>[] = []
+  let bytes = envelopeBytes(found.length, note)
+  for (const task of found.slice(start, start + query.value.limit)) {
+    const row = pageRow(task, keys, ctx.bodies)
+    const size = byteLength(JSON.stringify(row)) + 1
+    if (rows.length > 0 && (bytes + size) / 3 >= PAGE_TOKENS) break
+    rows.push(row)
+    bytes += size
+  }
+  const more = found.length - start - rows.length
+  const last = rows.at(-1)?.id
+  return text(
+    JSON.stringify({
+      total: found.length,
+      returned: rows.length,
+      more,
+      ...(more > 0 && typeof last === 'string' ? { next_cursor: cursorOf(filter, last) } : {}),
+      ...(note === null ? {} : { note }),
+      rows,
+    }),
+    false,
+  )
 }
 
 /** What a screen-changing call says back: what changed, in Collide's words, and that a person can undo it. */
@@ -143,7 +257,7 @@ export function answerToolCall(store: UiStore, call: ToolCall, ctx: CallContext)
   if (call.caller !== EXTERNAL && ctx.ask?.(call.caller)?.describe === true && !DESCRIBE_TOOLS.includes(read.name)) {
     return refusal(DESCRIBE_REFUSAL)
   }
-  if (read.name === 'query') return answerQuery(store, ctx, read.args)
+  if (read.name === 'query') return answerQuery(store, ctx, call.caller, read.args)
   const action = {
     type: `agent/${read.name}`,
     source: sourceOfCall(call.caller, ctx.ask),

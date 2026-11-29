@@ -9,6 +9,7 @@
 // characters, so the generated JSON keeps to its width.
 import type { ToolManifestOutput } from '../owner/generated.ts'
 import { BUILT_GROUP_BYS, BUILT_SURFACES, BUILT_VIEW_SURFACES, FIELD_SORT_KEYS, type ToolName } from './state.ts'
+import { QUERY_FIELDS } from './validate.ts'
 
 type Definition = ToolManifestOutput[number]
 
@@ -39,7 +40,13 @@ const query: Definition = {
     properties: {
       subject: { type: 'string', enum: ['tasks'], description: 'What to read.' },
       filter: FIELD_FILTER,
+      fields: {
+        type: 'array',
+        items: { type: 'string', enum: [...QUERY_FIELDS] },
+        description: 'Keys of a row to return. id is always there. body needs filter.ids, 20 at most.',
+      },
       limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Rows to return. Default 100.' },
+      cursor: { type: 'string', description: 'next_cursor of the last page, same filter. A page may end before limit.' },
     },
     required: ['subject'],
     additionalProperties: false,
