@@ -583,6 +583,28 @@ fn the_record_holds_argv_timings_tool_calls_usage_and_the_outcome_and_no_token()
 }
 
 #[test]
+fn the_record_keeps_the_turns_tokens_with_the_asks_cost_not_the_running_total_alone() {
+    // A result's last usage is the running total: a cost and no tokens. The record keeps the turn's counts (the fake's
+    // result reports 4 in, 12000 read from the cache, none written, 40 out) and the ask's cost (the fake's 0.0041).
+    let rig = Rig::new("ask-finish", &agents(""));
+    let mut stream = rig.start(rig.id(), "mine", "go");
+    assert_eq!(stream.end(), AskEnd::Finished {});
+    let usage = &rig.record(rig.id())["usage"];
+    assert_eq!(usage["scope"], "turn", "{usage}");
+    assert_eq!(
+        [
+            &usage["input"],
+            &usage["cache_read"],
+            &usage["cache_write"],
+            &usage["output"]
+        ],
+        [&json!(4), &json!(12000), &json!(0), &json!(40)]
+    );
+    assert_eq!(usage["cost"]["amount"], json!(0.0041));
+    assert_eq!(usage["quality"], "exact");
+}
+
+#[test]
 fn the_ask_folder_holds_no_mcp_json_after_the_ask() {
     let rig = Rig::new("ask-finish", &agents(""));
     let mut stream = rig.start(rig.id(), "mine", "go");

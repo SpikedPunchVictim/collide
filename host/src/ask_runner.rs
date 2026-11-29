@@ -33,8 +33,9 @@
 //! ## What the record holds
 //!
 //! `asks/<ask id>/record.json`: the argv without secrets (there are none in it), the program and working folder,
-//! start and end times, each tool call, the last usage with its quality, and the outcome. The ask's token is replaced
-//! in it as in an event. It is written once, when the ask ends, so an ask the daemon did not see end has none.
+//! start and end times, each tool call, the turn's usage with the ask's cost and its quality (`kept_usage`), and the
+//! outcome. The ask's token is replaced in it as in an event. It is written once, when the ask ends, so an ask the
+//! daemon did not see end has none.
 //!
 //! The phase's own folder under `runs/<ask id>/ask` keeps the shim's journal and the child's output as they were
 //! written, which is what a run's phase keeps too.
@@ -53,7 +54,7 @@ use crate::phases::{PhaseKey, PhaseSpec, Phases};
 use crate::secret_store::SecretStore;
 use crate::shim::ChildStdio;
 use collide_core::adapter::{PhaseFailure, PhaseOutcome, StampedEvent};
-use collide_core::agent::{AgentEvent, Money, SessionStart, Usage, UsageQuality};
+use collide_core::agent::{AgentEvent, Money, SessionStart, Usage, UsageQuality, UsageScope};
 use collide_core::agent_layers::AgentView;
 use collide_core::ask::{
     AskCost, AskEnd, AskEventNotice, AskNotice, AskOutcome, AskOutcomeNotice, REMOVED_TEXT,
@@ -466,11 +467,12 @@ fn watch(
         stopping = Some(Stopping::Cancelled);
     }
     let mut stopped_at: Option<Instant> = None;
+    let mut own_usage = None;
     loop {
         if let Some(problem) = feed.pump().problem {
             log(&problem);
         }
-        forwarding &= forward(plan, sink, feed.take_events(), calls);
+        forwarding &= forward(plan, sink, feed.take_events(), calls, &mut own_usage);
         if !forwarding {
             // Nobody reads the ask: the connection rule.
             live.cancel.store(true, Ordering::SeqCst);
@@ -505,7 +507,7 @@ fn watch(
     if let Some(problem) = problem {
         log(&problem);
     }
-    forward(plan, sink, feed.take_events(), calls);
+    forward(plan, sink, feed.take_events(), calls, &mut own_usage);
     if stopped_at.is_none() {
         // What a finished child left running is swept the way a run's is.
         stop(host, plan);
@@ -520,7 +522,22 @@ fn watch(
     };
     Watched {
         end,
-        usage: record.usage,
+        usage: kept_usage(own_usage, record.usage),
+    }
+}
+
+/// The usage an ask's record keeps: the last of the agent's own (the turn's, or a response's when the turn never
+/// ended), with the running total's cost when it gave none. A result's last usage is the running total, which has a
+/// cost and no tokens, so the feed's last alone loses the turn's counts.
+fn kept_usage(own: Option<Usage>, last: Option<Usage>) -> Option<Usage> {
+    match (own, last) {
+        (Some(mut own), Some(last)) => {
+            if own.cost.is_none() && last.scope == UsageScope::RunningTotal {
+                own.cost = last.cost;
+            }
+            Some(own)
+        }
+        (own, last) => own.or(last),
     }
 }
 
@@ -601,11 +618,17 @@ fn forward(
     sink: &dyn AskSink,
     events: Vec<StampedEvent>,
     calls: &mut Calls,
+    own_usage: &mut Option<Usage>,
 ) -> bool {
     let token = NonEmpty::new(plan.token.clone()).expect("a token is not empty");
     let ask = NonEmpty::new(plan.ask.clone()).expect("an ask id is not empty");
     let mut delivered = true;
     for stamped in events {
+        if let AgentEvent::Usage { usage } = &stamped.event
+            && usage.scope != UsageScope::RunningTotal
+        {
+            *own_usage = Some(usage.clone());
+        }
         let mut notice = AskNotice::Event(Box::new(AskEventNotice {
             ask: ask.clone(),
             event: stamped.event,
