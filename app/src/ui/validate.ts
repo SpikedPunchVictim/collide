@@ -181,7 +181,8 @@ function known(raw: unknown, what: string, noun: string, values: readonly string
   if (!entries.ok) return entries
   const unknown = entries.value.find((entry) => !values.includes(entry))
   if (unknown !== undefined) {
-    return fail('invalid_input', `unknown ${noun} "${shown(unknown)}"; known: ${listed(values)}`)
+    const offered = values.length === 0 ? 'this board has none' : `known: ${listed(values)}`
+    return fail('invalid_input', `unknown ${noun} "${shown(unknown)}"; ${offered}`)
   }
   return pass([...new Set(entries.value)])
 }

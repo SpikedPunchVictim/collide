@@ -18,6 +18,8 @@ import { RECORDINGS, keysNamedBy } from '../browser/support/ask-recordings.ts'
 import { parseStartLines, writeLoginShell } from '../browser/support/bridge-host.ts'
 import { FakeOwner } from '../src/owner/fake.ts'
 import { createAsk } from '../src/ask/controller.ts'
+import { answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
+import { LARDER_TASKS } from './support/larder.ts'
 import {
   ASK_ID_MAX_BYTES,
   DEFAULT_BUDGET,
@@ -325,6 +327,7 @@ describe('the fake login shell', () => {
 })
 
 describe('the recordings', () => {
+  const AT = '2026-11-28T10:00:00Z'
   const EPIC = 'ep-001-lr-larder-kitchen-stock-tracker'
   const TASKS = join(SOURCE, 'fixtures', 'larder-board', '.collide', 'planning', 'epics', EPIC, 'tasks')
 
@@ -338,6 +341,28 @@ describe('the recordings', () => {
 
   test('the lens recording groups ten of the twelve tasks and leaves two ungrouped', () => {
     expect(keysNamedBy(RECORDINGS.lens!)).toHaveLength(10)
+  })
+
+  // The window refuses a call that names something the board does not have, and then draws no chip: a look over a
+  // recording that is refused shows nothing to look at.
+  test.each(Object.keys(RECORDINGS))('the window accepts every tool call of %s over the fixture\'s tasks', (name) => {
+    const store = createUiStore()
+    // The fixture's own items carry no labels (the demo data of the tool tests gives each an area); a label the board
+    // does not have is refused.
+    const files = readdirSync(TASKS).map((file) => readFileSync(join(TASKS, file), 'utf8'))
+    expect(files.every((item) => !/^labels:/m.test(item))).toBe(true)
+    const tasks = LARDER_TASKS.map((each) => ({ ...each, labels: [] }))
+    store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(tasks) })
+    store.dispatch({ type: 'user/field_scoped', scope: 'b-larder\nnull' })
+    const steps = RECORDINGS[name]!.trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+    const calls = steps.flatMap((step) => (step.tools_call === undefined ? [] : [step.tools_call]))
+    expect(calls.length).toBeGreaterThan(0)
+    for (const params of calls) {
+      const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params }
+      const ask = () => ({ agent: 'claude', model: 'haiku' })
+      const reply = answerToolCall(store, { caller: 'ask-1', message }, { tasks, at: AT, ask })
+      expect(reply.isError, reply.content[0]?.text).toBeFalsy()
+    }
   })
 
   test.each(Object.keys(RECORDINGS))('%s waits for the request first and every line is JSON', (name) => {

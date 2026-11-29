@@ -148,6 +148,13 @@ describe('set_view on the Field', () => {
     expect(refusal(store, 'set_view', { ...view, filter: { source: ['x'] } })).toContain('known: plan')
   })
 
+  test('says the board has none of a kind when it refuses a value the window has none of', () => {
+    const store = window(LARDER_TASKS.map((each) => ({ ...each, labels: [] })))
+    expect(refusal(store, 'set_view', { ...view, filter: { label: ['api'] } })).toContain(
+      'unknown label "api"; this board has none',
+    )
+  })
+
   test('refuses a filter whose expression is longer than the daemon reads, and changes nothing', () => {
     const many = Array.from({ length: 80 }, (_, i) =>
       task(`plan:ts-${String(i).padStart(4, '0')}-aa`, 't', 'ready', 'ready'),

@@ -377,3 +377,33 @@ environment and uses a temp `HOME` and `COLLIDE_DAEMON_ROOT`, with `MemorySecret
 - Paused (2026-11-28, revision 34): the owner's first try found the shim socket over macOS's limit under the system's
   temp folder (checklist fixed in 3993e46) and a start race on `app-executable` (fixed in 815a1fc). The look resumes
   after `ts-0224-tj` and `ts-0225-sz`, whose tools let an agent run the checklist first.
+
+### Agent pre-run, 2026-11-28 (fake Claude; not owner judgement)
+
+After `ts-0224-tj` (60d7b9c) and `ts-0225-sz` (a54fa02), the agent ran steps 6 to 8, 11 and 13 to 17 in the dev app's
+real window: `pnpm look start --app` with fake Claude's `lens` and `filter` recordings, driven by `pnpm drive`. No real
+`claude` ran. Steps 9, 10, 12 and 19 to 22 need the real ask (timings, cost, a slow ask, an ask that changes nothing),
+and step 18 has no recording; they stay with the owner.
+
+Matched: the settings file (`ui_tools: port`, 0600); the ask box's words and Try list (note 47); one lens column per
+group, reasons marked "Agent:", and a "Not grouped" column; Save snapshot (`Related code.json`, 0600, no `views`
+folder); the snapshot under "Snapshots, yours", which redraws the same groups; the View chip's statement, expression
+and `layout.sort: title asc`, with the same expression under Advanced; Save as a view (`views/expiry-by-title.yaml`,
+0600, selected in the view menu), then Keep, after which the Field shows the view's two tasks.
+
+Answered: Undo is still offered after Save snapshot, and it removes the lens.
+
+Differences, for the owner to judge (each is product behaviour):
+1. Ready counts 13: the epic "Larder: kitchen stock tracker" (001-lr) is a card in Ready beside its twelve tasks. It
+   also lands in the lens's "Not grouped" column (three, not two), and the View chip says "2 of 13 tasks".
+2. The lens chip's first line is "show_groups: 4 groups, 10 tasks, the rest dimmed"; note 50's mock says
+   "4 groups, 12 tasks; 7 not grouped".
+3. "Close the lens" has no button look: it reads as text at the top right, and wrapped in the first chip.
+4. After Save as a view the chip says "Undo ended: you changed the view" and offers only Keep, so step 17's choice of
+   Keep or Undo is not there. After Save snapshot (step 14) Undo stays.
+5. The Try examples are fixed text, not drawn from the board.
+
+Fixed during the pre-run: fake Claude's `filter` recording asked for the label "api", which the fixture's items do not
+have, so the window refused it and drew nothing. It now makes step 16's request (text "expiry", sorted by title), and a
+test plays every recording's tool calls over the fixture's tasks. The refusal listed an empty "known:"; it now says
+"this board has none".

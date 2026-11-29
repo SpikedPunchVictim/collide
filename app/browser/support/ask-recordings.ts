@@ -37,7 +37,12 @@ const LENS: Step = {
 const FILTER: Step = {
   tools_call: {
     name: 'set_view',
-    arguments: { surface: 'field', title: 'The api tasks', filter: { label: ['api'] } },
+    arguments: {
+      surface: 'field',
+      title: 'Tasks that mention expiry',
+      filter: { text: 'expiry' },
+      sort: { by: 'title', dir: 'asc' },
+    },
   },
 }
 
@@ -54,8 +59,8 @@ export const RECORDINGS: Readonly<Record<string, string>> = {
     { init: true },
     QUERY,
     FILTER,
-    { assistant: 'Showing the api tasks.' },
-    { result: { text: 'Showing the api tasks.' } },
+    { assistant: 'Showing the tasks that mention expiry, by title.' },
+    { result: { text: 'Showing the tasks that mention expiry, by title.' } },
   ]),
 }
 
