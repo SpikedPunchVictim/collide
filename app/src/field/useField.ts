@@ -55,9 +55,10 @@ export interface FieldState {
   readonly reloadViews: () => void
   /**
    * Writes a view of the person's own, lists it and selects it, and forgets the filters it has taken in. A name a view
-   * of the person's own has is refused with the daemon's words, unless `overwrite` says to replace it.
+   * of the person's own has is refused with the daemon's words, unless `overwrite` says to replace it. With
+   * `select: false` the screen is left as it is, so a chip's Undo stays (as after Save snapshot).
    */
-  readonly saveView: (view: ViewInput, overwrite?: boolean) => Promise<void>
+  readonly saveView: (view: ViewInput, overwrite?: boolean, options?: SaveViewOptions) => Promise<void>
   /** Writes a view to the repo's Collide folder, for the person to commit, and gives the file. */
   readonly shareView: (view: ViewInput) => Promise<string>
   /** What the last read gave, for the board and view shown, or null while the first read is on its way. */
@@ -76,6 +77,11 @@ interface Read extends FieldRead {
 }
 
 const NONE: ReadonlySet<string> = new Set()
+
+export interface SaveViewOptions {
+  /** Select the saved view and clear the filters it took in. True when left out. */
+  readonly select?: boolean
+}
 
 /**
  * The scope of the Field's own state in the window's UI state: the board and the view. When it changes, the filter,
@@ -164,7 +170,7 @@ export function useField(owner: OwnerClient, boardId: string | null, store?: UiS
     setFed((count) => count + 1)
   }, [])
   const saveView = useCallback(
-    async (input: ViewInput, overwrite = false) => {
+    async (input: ViewInput, overwrite = false, { select: selected = true }: SaveViewOptions = {}) => {
       if (boardId === null) return
       await owner.rpc('task.save_view', {
         board: boardId,
@@ -173,6 +179,7 @@ export function useField(owner: OwnerClient, boardId: string | null, store?: UiS
         ...(overwrite ? { overwrite } : {}),
       })
       setListed((count) => count + 1)
+      if (!selected) return
       setPick({ boardId, view: input.name })
       // The view holds the choices now. Left on, they would sit on top of a view that already says them.
       ui.dispatch({ type: 'user/field_scoped', scope: fieldScopeOf(boardId, input.name) })

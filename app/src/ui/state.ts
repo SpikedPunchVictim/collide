@@ -131,6 +131,8 @@ export interface ScreenState {
  */
 export interface Corpus {
   readonly tasks: readonly string[]
+  /** The Field's tasks through its view, before the filter bar: a lens's "not grouped" is counted over them. */
+  readonly inView: readonly string[]
   readonly runs: readonly string[]
   readonly phases: readonly string[]
   readonly epics: readonly string[]
@@ -139,7 +141,16 @@ export interface Corpus {
   readonly sources: readonly string[]
 }
 
-export const NO_CORPUS: Corpus = { tasks: [], runs: [], phases: [], epics: [], statuses: [], labels: [], sources: [] }
+export const NO_CORPUS: Corpus = {
+  tasks: [],
+  inView: [],
+  runs: [],
+  phases: [],
+  epics: [],
+  statuses: [],
+  labels: [],
+  sources: [],
+}
 
 export type ToolName = 'query' | 'set_view' | 'show_groups' | 'highlight' | 'open'
 

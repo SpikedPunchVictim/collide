@@ -196,7 +196,7 @@ describe('lens', () => {
     expect(lens?.groups).toHaveLength(2)
     expect(lens?.at).toBe(at)
     expect(lens?.source).toEqual({ kind: 'agent', agent: 'claude', model: 'haiku' })
-    expect(store.get().chips[0]?.statement).toBe('show_groups: 2 groups, 4 tasks, the rest dimmed')
+    expect(store.get().chips[0]?.statement).toBe('2 groups, 4 tasks; 8 not grouped')
     expect(lens?.groups.map((each) => each.reason)).toEqual(['both parse amounts', 'both change saving'])
     store.dispatch({ type: 'user/undo' })
     expect(store.get().screen.lens.field).toBeNull()
@@ -317,7 +317,7 @@ describe('tools run against state', () => {
       title: 'g',
       groups: [{ name: 'a', ids: ids(1), reason: 'r' }],
     })
-    expect(text(reply)).toBe('Done. show_groups: 1 group, 1 task, the rest dimmed. The person can undo it.')
+    expect(text(reply)).toBe('Done. 1 group, 1 task; 11 not grouped. The person can undo it.')
     expect(store.get().screen.lens.field?.groups[0]?.name).toBe('a')
   })
 

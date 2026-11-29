@@ -194,6 +194,30 @@ test('Save as a view asks for a name and saves the change as a view of the perso
   })
 })
 
+test('Undo stays after Save as a view, puts the screen back as it was, and the view stays saved and listed', async ({
+  openFake,
+}) => {
+  const page = await openFake('field-ask')
+  await expect(card(page, 'Build the Field')).toBeVisible()
+  const id = await ask(page, 'only the ready tasks')
+  await callTool(page, id, 'set_view', { surface: 'field', title: 'Ready', filter: { status: ['ready'] } })
+  await end(page, id)
+  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await chip(page).getByRole('button', { name: 'Save as a view…' }).click()
+  const popover = page.getByRole('dialog', { name: 'Save as a view' })
+  await popover.getByLabel('View name').fill('Ready only')
+  await popover.getByRole('button', { name: 'Save view' }).click()
+  await expect(chip(page)).toContainText('Saved as a view: Ready only')
+  await expect(chip(page)).not.toContainText('Undo ended')
+  await chip(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(chip(page)).toHaveCount(0)
+  await expect(card(page, 'Build the Field')).toBeVisible()
+  await page.getByRole('button', { name: 'All tasks' }).click()
+  const views = page.getByRole('dialog', { name: 'Views' })
+  await expect(views.getByRole('button', { name: /^Ready only/ })).toContainText('yours')
+  expect(await page.evaluate(() => window.collideFake.callsTo('task.save_view'))).toHaveLength(1)
+})
+
 test('marked tasks get a ring and nothing is hidden', async ({ openFake }) => {
   const page = await openFake('field-ask')
   const id = await ask(page, 'where do I start?')

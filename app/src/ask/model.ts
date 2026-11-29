@@ -183,11 +183,17 @@ function over(state: AskState, fail: string | null): AskState {
   return { ...state, phase: 'failed', fail, failedRun: started, unread: !state.open }
 }
 
+/** The closing words, cleaned and cut at `MAX_WORDS`, and ending in "…" when they were cut. */
+function closingWords(said: string): string {
+  const words = cleanText(said, MAX_WORDS)
+  return Array.from(cleanText(said, Infinity)).length > MAX_WORDS ? `${words}…` : words
+}
+
 function afterEvent(run: AskRun, event: AgentEventOutput, at: number): AskRun {
   switch (event.type) {
     case 'message': {
       const said = (run.saying ? run.said + event.text : event.text).slice(0, MAX_KEPT)
-      return { ...run, said, saying: true, words: cleanText(said, MAX_WORDS) }
+      return { ...run, said, saying: true, words: closingWords(said) }
     }
     case 'tool_call': {
       if (event.kind !== 'read' && event.kind !== 'search') return { ...run, saying: false }

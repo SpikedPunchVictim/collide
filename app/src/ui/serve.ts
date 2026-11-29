@@ -22,6 +22,8 @@ export interface ToolsView {
   readonly scope: string
   /** Every task of the board the window holds. */
   readonly tasks: readonly Task[]
+  /** The Field's tasks through its view, before the filter bar; every task when it is left out. */
+  readonly inView?: readonly Task[]
   readonly ask?: AskLookup
   /** Told of each call the window answered, so the ask box can write its line. */
   readonly answered?: (call: AnsweredCall) => void
@@ -34,7 +36,7 @@ export interface ToolsView {
  */
 export function replyTo(store: UiStore, request: UiToolsRequestOutput, view: ToolsView, now: Date) {
   if (now.getTime() > request.deadline) return null
-  store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(view.tasks) })
+  store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(view.tasks, view.inView) })
   store.dispatch({ type: 'user/field_scoped', scope: view.scope })
   const before = store.get().chips.length
   const reply = answerToolCall(

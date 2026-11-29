@@ -58,45 +58,48 @@ export function AskChip(props: AskChipProps) {
   const layout = chip.view === undefined ? [] : layoutLines(chip)
   return (
     <section aria-label="What the ask changed" className="flex flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className="border-primary/40 text-primary">
-          {chipWord(chip)}
-        </Badge>
-        <b>{chip.statement}</b>
-        {count === null ? null : <span className="text-sm text-muted-foreground">{count}</span>}
-        <span className="flex-1" />
-        {undo ? (
-          <Button variant="outline" size="sm" onClick={onUndo}>
-            Undo
-          </Button>
-        ) : snapshot === undefined ? (
-          <span className="text-xs text-muted-foreground">Undo ended: you changed the view</span>
-        ) : null}
-        {chip.tool !== 'set_view' ? null : saved === null ? (
-          <SaveAsView chip={chip} base={base} views={views} onSave={onSave} />
-        ) : (
-          <Badge variant="outline" className="border-c-done/40 text-c-done">{`Saved as a view: ${saved}`}</Badge>
-        )}
-        {chip.tool !== 'show_groups' || chip.lens === undefined || snapshot !== undefined ? null : saved === null ? (
-          <SaveSnapshot chip={chip} lens={chip.lens} names={snapshots} onSave={onSaveSnapshot} />
-        ) : (
-          <Badge variant="outline" className="border-c-done/40 text-c-done">{`Saved as a snapshot: ${saved}`}</Badge>
-        )}
-        {chip.tool === 'set_view' ? (
-          <Button size="sm" onClick={onKeep}>
-            Keep
-          </Button>
-        ) : null}
-        {chip.tool === 'show_groups' ? (
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Close the lens
-          </Button>
-        ) : null}
-        {chip.tool === 'highlight' ? (
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Clear the marks
-          </Button>
-        ) : null}
+      <div className="flex items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <Badge variant="outline" className="border-primary/40 text-primary">
+            {chipWord(chip)}
+          </Badge>
+          <b>{chip.statement}</b>
+          {count === null ? null : <span className="text-sm text-muted-foreground">{count}</span>}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {undo ? (
+            <Button variant="outline" size="sm" onClick={onUndo}>
+              Undo
+            </Button>
+          ) : snapshot === undefined ? (
+            <span className="text-xs text-muted-foreground">Undo ended: you changed the view</span>
+          ) : null}
+          {chip.tool !== 'set_view' ? null : saved === null ? (
+            <SaveAsView chip={chip} base={base} views={views} onSave={onSave} />
+          ) : (
+            <Badge variant="outline" className="border-c-done/40 text-c-done">{`Saved as a view: ${saved}`}</Badge>
+          )}
+          {chip.tool !== 'show_groups' || chip.lens === undefined || snapshot !== undefined ? null : saved === null ? (
+            <SaveSnapshot chip={chip} lens={chip.lens} names={snapshots} onSave={onSaveSnapshot} />
+          ) : (
+            <Badge variant="outline" className="border-c-done/40 text-c-done">{`Saved as a snapshot: ${saved}`}</Badge>
+          )}
+          {chip.tool === 'set_view' ? (
+            <Button size="sm" onClick={onKeep}>
+              Keep
+            </Button>
+          ) : null}
+          {chip.tool === 'show_groups' ? (
+            <Button variant="outline" size="sm" onClick={onClose}>
+              Close the lens
+            </Button>
+          ) : null}
+          {chip.tool === 'highlight' ? (
+            <Button variant="outline" size="sm" onClick={onClose}>
+              Clear the marks
+            </Button>
+          ) : null}
+        </div>
       </div>
       {expression === null && layout.length === 0 ? null : (
         <pre className="rounded-md bg-muted px-2.5 py-1.5 font-mono text-xs whitespace-pre-wrap">

@@ -39,11 +39,12 @@ export interface CallContext {
 const EXTERNAL = 'external'
 
 /** What the window knows of its tasks that a call is checked against: ids, epics, statuses, labels and sources. */
-export function corpusOf(tasks: readonly Task[]): Corpus {
+export function corpusOf(tasks: readonly Task[], inView: readonly Task[] = tasks): Corpus {
   const distinct = (values: readonly string[]) => [...new Set(values)]
   return {
     ...NO_CORPUS,
     tasks: tasks.map((task) => task.key),
+    inView: inView.map((task) => task.key),
     epics: distinct(tasks.flatMap((task) => task.collections)),
     statuses: distinct(tasks.map((task) => task.state.status)),
     labels: distinct(tasks.flatMap((task) => task.labels)),

@@ -376,10 +376,14 @@ function applyShowGroups(state: UiState, action: Extract<AgentAction, { type: 'a
   if (!groups.ok) return refused(state, groups.error)
 
   const lens: Lens = { title: title.value, groups: groups.value, rest: rest ?? 'dim', source: action.source, at: action.at }
-  const ids = groups.value.reduce((n, group) => n + group.ids.length, 0)
+  const named = new Set(groups.value.flatMap((group) => group.ids))
+  // Counted over what the lens's Not grouped column holds (`field/lens.ts`), so the chip and the column agree.
+  const left = (surface.value === 'field' ? state.corpus.inView : state.corpus.runs).filter((id) => !named.has(id))
   const next: ScreenState = { ...state.screen, lens: { ...state.screen.lens, [surface.value]: lens } }
+  const tasks = counted(named.size, nounOf(surface.value))
   return change(state, action, 'show_groups', next, {
-    statement: `show_groups: ${counted(groups.value.length, 'group')}, ${counted(ids, nounOf(surface.value))}, the rest ${lens.rest === 'dim' ? 'dimmed' : 'hidden'}`,
+    // Note 50: dimmed or hidden is shown by the lens itself, so the statement leaves it out.
+    statement: `${counted(groups.value.length, 'group')}, ${tasks}; ${left.length} not grouped`,
     title: title.value,
     reason: null,
     lens,

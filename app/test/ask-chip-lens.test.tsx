@@ -6,7 +6,7 @@ import { shownChip } from '../src/ask/chip.ts'
 import { suggestedSnapshotName } from '../src/field/snapshots.ts'
 import { type UiStore, answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
 import type { Chip, Lens } from '../src/ui/state.ts'
-import { LARDER_EPIC, LARDER_TASKS, larder } from './support/larder.ts'
+import { LARDER_EPIC, LARDER_GROUPS, LARDER_TASKS, larder } from './support/larder.ts'
 
 // The chip of a lens and its controls (ts-0204-ea; 0.11, Chips; notes 49, 50, 51 and 53 of the board mock): Save
 // snapshot, Keep, Clear the marks and Close the lens, as the mock draws them, and the chip of a snapshot opened again.
@@ -57,6 +57,71 @@ function drawn(chip: Chip, over: Over = {}) {
 }
 
 const lensChip = () => chipOf('show_groups', { surface: 'field', title: 'Same-file groups', groups: GROUPS }).chip
+
+const buttonClass = (html: string, label: string) =>
+  new RegExp(`<button[^>]*class="([^"]*)"[^>]*>${label}</button>`).exec(html)?.[1]
+
+describe('the statement of a lens', () => {
+  const area = (name: string) => ({
+    name,
+    ids: (LARDER_GROUPS[name] ?? []).map(larder),
+    reason: `they share ${name}`,
+  })
+  const groups = Object.keys(LARDER_GROUPS).map(area)
+
+  test('counts the groups and the tasks in them, and the tasks left out, as note 50 words it', () => {
+    const { chip } = chipOf('show_groups', { surface: 'field', title: 'Groups', groups })
+    expect(chip.statement).toBe('4 groups, 10 tasks; 2 not grouped')
+  })
+
+  test('is the same whether the rest is dimmed or hidden, since the lens shows which', () => {
+    const { chip } = chipOf('show_groups', { surface: 'field', title: 'Groups', groups, rest: 'hide' })
+    expect(chip.statement).toBe('4 groups, 10 tasks; 2 not grouped')
+  })
+
+  test('says one group and one task in the singular, and none left out as 0 not grouped', () => {
+    const one = chipOf('show_groups', { surface: 'field', title: 'g', groups: [area('quantities')] }).chip
+    expect(one.statement).toBe('1 group, 2 tasks; 10 not grouped')
+    const all = [{ name: 'all', ids: LARDER_TASKS.map((each) => each.key), reason: 'r' }]
+    expect(chipOf('show_groups', { surface: 'field', title: 'g', groups: all }).chip.statement).toBe(
+      '1 group, 12 tasks; 0 not grouped',
+    )
+  })
+
+  test('counts the tasks left out over the view, as the lens\'s Not grouped column does', () => {
+    const store = createUiStore()
+    const view = LARDER_TASKS.slice(0, 4)
+    store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(LARDER_TASKS, view) })
+    const args = { surface: 'field', title: 'g', groups: [{ name: 'g', ids: [view[0]!.key, view[1]!.key], reason: 'r' }] }
+    const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'show_groups', arguments: args } }
+    answerToolCall(store, { caller: 'external', message }, { tasks: LARDER_TASKS, at: AT })
+    expect(store.get().chips.at(-1)?.statement).toBe('1 group, 2 tasks; 2 not grouped')
+  })
+})
+
+describe('Close the lens', () => {
+  test('is a button, in the style of the chip\'s other buttons', () => {
+    const html = drawn(lensChip())
+    expect(html).toMatch(/<button[^>]*>Close the lens<\/button>/)
+    expect(buttonClass(html, 'Close the lens')).toBe(buttonClass(html, 'Undo'))
+  })
+
+  test('and Clear the marks, which ends the same way, is drawn as the same button', () => {
+    const { chip } = chipOf('highlight', { surface: 'field', ids: [larder(1)] })
+    const html = drawn(chip)
+    expect(buttonClass(html, 'Clear the marks')).toBe(buttonClass(html, 'Undo'))
+  })
+})
+
+describe('the chip of a view, once it is saved', () => {
+  test('still offers Undo, beside the name it was saved as', () => {
+    const { chip } = chipOf('set_view', { surface: 'field', title: 'x', filter: { epic: [LARDER_EPIC] } })
+    const html = drawn(chip, { saved: 'Ready tasks' })
+    expect(html).toContain('>Undo<')
+    expect(html).toContain('Saved as a view: Ready tasks')
+    expect(html).not.toContain('Undo ended')
+  })
+})
 
 describe('the chip of a lens', () => {
   test('offers Save snapshot and Close the lens, and never Save as a view or Keep', () => {

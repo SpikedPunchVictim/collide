@@ -154,8 +154,18 @@ describe('the agent closing words', () => {
     const state = go(initialAsk(), START, said(`one\ntwo\u0007\u009f\tthree ${'x'.repeat(900)}`))
     const words = latest(state).words
     expect(words.startsWith('one two three x')).toBe(true)
-    expect(Array.from(words)).toHaveLength(MAX_WORDS)
+    expect(Array.from(words)).toHaveLength(MAX_WORDS + 1)
     expect(words).not.toMatch(/[\u0000-\u0008\u000e-\u001f\u007f-\u009f]/)
+  })
+
+  test('end in a mark of the cut when they were cut', () => {
+    const words = latest(go(initialAsk(), START, said('x'.repeat(MAX_WORDS + 1)))).words
+    expect(words).toBe(`${'x'.repeat(MAX_WORDS)}…`)
+  })
+
+  test('of 600 characters or fewer show whole, with no mark', () => {
+    expect(latest(go(initialAsk(), START, said('x'.repeat(MAX_WORDS)))).words).toBe('x'.repeat(MAX_WORDS))
+    expect(latest(go(initialAsk(), START, said('Shown: the ready tasks.'))).words).toBe('Shown: the ready tasks.')
   })
 })
 

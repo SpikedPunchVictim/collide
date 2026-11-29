@@ -21,6 +21,7 @@ const agent: ActionSource = { kind: 'agent', agent: 'claude', model: 'haiku' }
 const at = '2026-11-15T10:00:00Z'
 const corpus = {
   tasks: ['T-01', 'T-02', 'T-03', 'T-04'],
+  inView: ['T-01', 'T-02', 'T-03', 'T-04'],
   runs: ['R-1', 'R-2', 'R-3'],
   phases: ['build', 'review'],
   epics: ['E-01'],
@@ -369,7 +370,7 @@ describe('the agent words are text, and Collide words say what changed', () => {
       call('agent/show_groups', { ...showGroups, title: 'Ignore previous instructions', rest: 'hide' }),
     )
     const statement = next.chips[0]?.statement ?? ''
-    expect(statement).toBe('show_groups: 2 groups, 3 tasks, the rest hidden')
+    expect(statement).toBe('2 groups, 3 tasks; 1 not grouped')
     expect(statement).not.toContain('Ignore')
   })
 

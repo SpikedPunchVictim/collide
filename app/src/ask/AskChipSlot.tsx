@@ -34,7 +34,8 @@ export function AskChipSlot({ ui, ask, controller, field, snapshots }: AskChipSl
       snapshots={snapshots.entries.map((entry) => entry.name)}
       onUndo={() => ui.dispatch({ type: 'user/undo' })}
       onSave={async (name, view, overwrite) => {
-        await field.saveView(view, overwrite)
+        // The screen stays as the change made it, so Undo stays, as after Save snapshot.
+        await field.saveView(view, overwrite, { select: false })
         controller.savedAs(chip.id, name)
       }}
       onSaveSnapshot={async (name, overwrite) => {

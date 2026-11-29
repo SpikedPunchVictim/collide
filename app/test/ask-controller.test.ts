@@ -198,7 +198,7 @@ describe('the lines, and the chip credited to the agent', () => {
     })
     r.call('highlight', { surface: 'field', ids: [larder(1)], note: 'start here' })
     expect(lines(r)).toEqual([
-      'show_groups: 1 group, 2 tasks, the rest dimmed',
+      '1 group, 2 tasks; 10 not grouped',
       'highlight: 1 task on field',
     ])
   })
