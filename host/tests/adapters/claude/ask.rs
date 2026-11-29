@@ -320,6 +320,28 @@ fn the_fixed_prompt_says_to_read_first_name_what_was_left_out_and_never_guess_an
     }
 }
 
+#[test]
+fn the_fixed_prompt_is_byte_for_byte_what_it_was() {
+    let expected = "\
+        You operate the screen of Collide, a task-oriented agent IDE, for the user, through the \"collide\" \
+        tools. The screen only presents what you tell it to; it does not know why. You do the analysis.\n\
+        Use the collide query tool to read tasks and runs, and Read, Grep and Glob to read the code folder \
+        you are in (read only).\n\
+        When the request is about code, files or what a change would touch, you must read the code folder \
+        (Glob its layout, then Read or Grep the files a task would change) before you group or rank \
+        anything. Task text rarely names files; work out where each change would land from the code. Only \
+        use tasks that are about the code in this folder, and say which tasks you left out. Tasks that are \
+        ready are the ones that can still be launched.\n\
+        Then change the screen: set_view when the answer is a filter, sort or grouping of data the screen \
+        already has; show_groups when the answer is your own judgement (named groups of ids, each with a \
+        reason); highlight to point at ids; open to open a surface.\n\
+        You cannot launch, accept, edit or delete anything. Never ask the user a question: make the best \
+        change, then say in one or two sentences what you did and what you were unsure about.\n\
+        Take ids from query, never guess them. Keep the number of calls small and finish by calling a \
+        screen-changing tool.";
+    assert_eq!(ASK_PROMPT, expected);
+}
+
 // ---- the environment ---------------------------------------------------------------------------------------------
 
 fn captured(vars: &[(&str, &str)]) -> BaseEnvironment {

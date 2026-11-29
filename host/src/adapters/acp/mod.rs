@@ -10,11 +10,13 @@
 //! | `acp: profile` | [`profile::AcpProfile`] | one agent as data: program, strip list, config paths, claims |
 //! | `acp: probe` | [`probe::probe`], [`probe::Probed::merge_into`] | what an `initialize` response implies |
 //! | `acp: adapter` | [`AcpAdapter`] | capabilities, launch, a session from a request, a feed, config, take-over |
+//! | `acp: ask` | [`ask::acp_ask_launch`], [`ask::AskPermissions`] | an ask: launch, endpoint, permissions |
 //! | `acp: probe call` | [`crate::acp_probe::probe_through_shim`] | the daemon's `initialize` through the shim |
 //!
 //! Nothing here names an agent: [`AcpAdapter`] is built from a profile, and the profiles of this stage are a test's.
 //! The first real profile comes with Stage 6b.
 
+pub mod ask;
 mod model;
 pub mod options;
 pub mod probe;

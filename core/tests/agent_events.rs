@@ -37,6 +37,7 @@ fn request() -> PermissionRequest {
         kind: ToolKind::Execute,
         input: Some(json!({ "command": "ls" })),
         reason: Some("outside the worktree".into()),
+        paths: Vec::new(),
         options: vec![PermissionOption {
             id: "o1".into(),
             name: "Allow once".into(),

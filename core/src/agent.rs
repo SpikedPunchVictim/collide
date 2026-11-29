@@ -124,6 +124,11 @@ pub struct PermissionRequest {
     pub input: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The paths the agent says the call touches, as it reports them (ACP's `toolCall.locations`, each `path`). Empty
+    /// when it reports none, which is always so for an adapter with no such list (Claude Code). They are the agent's
+    /// own words, not checked here: the ask profile compares them, after `realpath`, with the readable folders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
     #[serde(default)]
     pub options: Vec<PermissionOption>,
 }

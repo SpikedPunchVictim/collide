@@ -117,6 +117,19 @@ describe('the flag "No files were read in this ask" (note 50)', () => {
     expect(flagOf(lens(), run)).toBeNull()
   })
 
+  test('does not show after an ACP read that has a title and no input, as the daemon sends it (ts-0208-dx)', () => {
+    const read: AskAction = {
+      type: 'ask/event',
+      id: 'ask-1',
+      event: { type: 'tool_call', id: 'call-read-1', kind: 'read', tool: 'Read notes.txt' },
+      at: 2_000,
+    }
+    const run = askAfter(read, END).runs[0]!
+    expect(run.reads).toBe(1)
+    expect(run.lines[0]?.text).toBe('Read notes.txt')
+    expect(flagOf(lens(), run)).toBeNull()
+  })
+
   test('shows after a call of another kind, which is no read', () => {
     expect(flagOf(lens(), askAfter(tool('other', 'Bash'), END).runs[0]!)).toBe('no-read')
   })

@@ -40,6 +40,8 @@
 //! The phase's own folder under `runs/<ask id>/ask` keeps the shim's journal and the child's output as they were
 //! written, which is what a run's phase keeps too.
 
+use crate::adapters::acp::ask::{AcpAskProfile, AskPermissions, acp_ask_launch};
+use crate::adapters::acp::session::AcpSession;
 use crate::adapters::claude::ask::{
     AskProfile, ask_launch_spec, check_before_launch, remove_mcp_file, write_ask_folder,
 };
@@ -50,9 +52,10 @@ use crate::agent_feed::AgentFeed;
 use crate::atomic_write::write_atomically;
 use crate::base_env::BaseEnvironment;
 use crate::file_run::layered_env;
-use crate::phases::{PhaseKey, PhaseSpec, Phases};
+use crate::listeners::{ListenerCheck, ListenerLog, When};
+use crate::phases::{PhaseKey, PhaseSpec, Phases, read_identity};
 use crate::secret_store::SecretStore;
-use crate::shim::ChildStdio;
+use crate::shim::{ChildStdio, files as shim_files};
 use collide_core::adapter::{PhaseFailure, PhaseOutcome, StampedEvent};
 use collide_core::agent::{AgentEvent, Money, SessionStart, Usage, UsageQuality, UsageScope};
 use collide_core::agent_layers::AgentView;
@@ -61,7 +64,7 @@ use collide_core::ask::{
 };
 use collide_core::non_empty::NonEmpty;
 use collide_core::profile::RoleConfig;
-use collide_core::settings::DEFAULT_TIMEOUT_S;
+use collide_core::settings::{AgentKind, DEFAULT_TIMEOUT_S};
 use collide_core::state::PhaseState;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -109,6 +112,8 @@ pub type BaseSource = Arc<dyn Fn() -> Option<BaseEnvironment> + Send + Sync>;
 pub struct AskHost {
     pub phases: Phases,
     pub secrets: Arc<dyn SecretStore>,
+    /// How an ACP ask looks for the listening ports of its agent.
+    pub listeners: ListenerCheck,
     pub base: BaseSource,
     /// The folder of every ask's folder: `asks/` beside `runs/`.
     pub asks_dir: PathBuf,
@@ -258,6 +263,73 @@ struct Launched {
     feed: AgentFeed,
     timeout: Duration,
     budget_usd: Option<f64>,
+    /// What an ACP ask adds: the writes of the handshake, the permission rule and the listener check. `None` for
+    /// Claude, whose request is the text on its stdin.
+    acp: Option<AcpWatch>,
+}
+
+/// What the watcher of an ACP ask does beyond Claude's (ts-0208-dx).
+struct AcpWatch {
+    /// The entry's id, as a message names it.
+    agent: String,
+    permissions: AskPermissions,
+    check: ListenerCheck,
+    log: ListenerLog,
+    first_done: bool,
+    end_done: bool,
+}
+
+impl AcpWatch {
+    /// The pid of the agent's process, once the shim has written `child.json`.
+    fn pid(host: &AskHost, key: &PhaseKey) -> Option<u32> {
+        read_identity(&host.phases.phase_dir(key).join(shim_files::CHILD)).map(|child| child.pid)
+    }
+
+    /// Runs one check of the agent's process and notes what it found.
+    fn look(&mut self, host: &AskHost, key: &PhaseKey, when: When) {
+        let result = match Self::pid(host, key) {
+            Some(pid) => (self.check.source)(pid),
+            None => Err("the agent's process is not known".to_string()),
+        };
+        self.log.record(when, result);
+        match when {
+            When::AfterStart => self.first_done = true,
+            When::AtEnd => self.end_done = true,
+        }
+    }
+
+    /// The first check, when it is due and the agent's process is known.
+    fn first_check(&mut self, host: &AskHost, key: &PhaseKey, started: Instant) {
+        if !self.first_done
+            && started.elapsed() >= self.check.first_after
+            && Self::pid(host, key).is_some()
+        {
+            self.look(host, key, When::AfterStart);
+        }
+    }
+
+    /// The end check, while the agent is still running: the first, if it never came due, goes before it.
+    fn end_check(&mut self, host: &AskHost, key: &PhaseKey) {
+        if !self.first_done {
+            self.look(host, key, When::AfterStart);
+        }
+        if !self.end_done {
+            self.look(host, key, When::AtEnd);
+        }
+    }
+
+    /// The agent had ended before a check that was still to come: it says so and does not look.
+    fn skip_remaining(&mut self) {
+        let ended = || Err("the agent had ended before this check".to_string());
+        if !self.first_done {
+            self.log.record(When::AfterStart, ended());
+            self.first_done = true;
+        }
+        if !self.end_done {
+            self.log.record(When::AtEnd, ended());
+            self.end_done = true;
+        }
+    }
 }
 
 /// What the record keeps of how the ask was launched.
@@ -272,12 +344,16 @@ struct Launch {
 enum Stopping {
     Cancelled,
     TimedOut,
+    /// An ACP agent that cannot go on after its handshake: nothing more will come, and it would hold to the timeout.
+    Dead,
 }
 
 /// What the watcher found at the end.
 struct Watched {
     end: AskEnd,
     usage: Option<Usage>,
+    /// The listener log of an ACP ask, as its record keeps it.
+    listeners: Option<Value>,
 }
 
 /// The ask's own tool calls, for the record.
@@ -297,12 +373,13 @@ fn drive(inner: &Inner) {
     let started_ms = wall_ms();
     let mut launch = None;
     let mut calls = Calls::default();
-    let watched = match start(host, plan, &dir) {
+    let mut watched = match start(host, plan, &dir) {
         Err(text) => {
             log(&format!("not started: {}", scrubbed(&text, &plan.token)));
             Watched {
                 end: AskEnd::Failed { text },
                 usage: None,
+                listeners: None,
             }
         }
         Ok((launched, how)) => {
@@ -337,6 +414,7 @@ fn drive(inner: &Inner) {
         calls,
         &watched.usage,
         &outcome,
+        watched.listeners.take(),
     );
     if let Err(error) = write_record(&dir, &record, &plan.token) {
         log(&format!("the record was not written: {error}"));
@@ -356,21 +434,114 @@ fn drive(inner: &Inner) {
 
 /// Everything before the child runs. The text of an error is the ask's `failed` text.
 fn start(host: &AskHost, plan: &AskPlan, dir: &Path) -> Result<(Launched, Launch), String> {
-    let entry = &plan.agent.entry;
-    if let Some(kind) = entry.kind
-        && kind != collide_core::settings::AgentKind::ClaudeCode
-    {
-        return Err(format!(
-            "an agent of kind `{}` cannot answer an ask yet: only Claude Code can (the ACP profile is not built)",
+    // The adapter is chosen by the entry's kind (an entry that names none is Claude Code, as everywhere).
+    match plan.agent.entry.kind {
+        None | Some(AgentKind::ClaudeCode) => start_claude(host, plan, dir),
+        Some(AgentKind::Acp) => start_acp(host, plan),
+        Some(kind) => Err(format!(
+            "an agent of kind `{}` cannot answer an ask: Collide launches nothing for it",
             kind.as_str()
-        ));
+        )),
     }
-    let read: Vec<PathBuf> = entry
+}
+
+/// The folders of the entry's `read`, as paths: `<board root>` is the board the window named.
+fn read_folders(plan: &AskPlan) -> Vec<PathBuf> {
+    plan.agent
+        .entry
         .read
         .iter()
         .flatten()
         .filter_map(|folder| read_folder(folder, Some(plan.board_root.as_path())))
-        .collect();
+        .collect()
+}
+
+/// The values of the entry's `secrets`, out of the keychain.
+fn secret_values(host: &AskHost, plan: &AskPlan) -> Result<BTreeMap<String, String>, String> {
+    let mut secrets = BTreeMap::new();
+    for (name, item) in plan.agent.entry.secrets.iter().flatten() {
+        let secret = host.secrets.get(item).map_err(|error| error.to_string())?;
+        secrets.insert(name.clone(), secret.expose().to_string());
+    }
+    Ok(secrets)
+}
+
+/// An ACP agent's launch (ts-0208-dx): the ask profile ([`acp_ask_launch`]) and the engine, with the session writing
+/// the handshake and the request itself. Nothing is written into a readable folder or the ask's folder.
+fn start_acp(host: &AskHost, plan: &AskPlan) -> Result<(Launched, Launch), String> {
+    let entry = &plan.agent.entry;
+    let base =
+        (host.base)().ok_or_else(|| "the base environment was not captured in time".to_string())?;
+    let read = read_folders(plan);
+    let profile = AcpAskProfile {
+        agent: plan.agent.id.clone(),
+        command: entry.command.clone().unwrap_or_default(),
+        args: entry.args.clone().unwrap_or_default(),
+        model: entry.model.clone(),
+        read: read.clone(),
+        env: entry.env.clone().unwrap_or_default(),
+        secrets: entry
+            .secrets
+            .iter()
+            .flatten()
+            .map(|(name, _)| name.clone())
+            .collect(),
+        endpoint: plan.endpoint.clone(),
+        token: plan.token.clone(),
+        path: base.vars.get("PATH").cloned(),
+        home: base.vars.get("HOME").cloned(),
+    };
+    let launch = acp_ask_launch(&profile, &plan.request).map_err(|error| error.to_string())?;
+    let secrets = secret_values(host, plan)?;
+    let key =
+        PhaseKey::new(&plan.ask, PHASE_NAME).map_err(|error| format!("the ask's id: {error}"))?;
+    let phase = PhaseSpec {
+        program: launch.program.clone(),
+        args: launch.args.clone(),
+        // The whole environment is the launch's and the run markers: nothing of the base but what the launch took.
+        env: layered_env(
+            &launch.env,
+            &BTreeMap::new(),
+            &plan.ask,
+            wall_ms().saturating_mul(1000),
+        ),
+        cwd: launch.cwd.clone(),
+        stdio: ChildStdio::Pipes,
+    };
+    host.phases
+        .start_phase_with_secrets(&key, &phase, &secrets)
+        .map_err(|error| format!("starting the agent: {error}"))?;
+    let feed = AgentFeed::new(
+        Box::new(AcpSession::new(launch.options.clone())),
+        &host.phases.phase_dir(&key),
+    )
+    .start_on_launch()
+    .close_after_turn();
+    let launched = Launched {
+        key,
+        feed,
+        timeout: Duration::from_secs(entry.timeout_s.unwrap_or(DEFAULT_TIMEOUT_S)),
+        budget_usd: entry.budget_usd,
+        acp: Some(AcpWatch {
+            agent: plan.agent.id.clone(),
+            permissions: AskPermissions::new(read),
+            check: host.listeners.clone(),
+            log: ListenerLog::default(),
+            first_done: false,
+            end_done: false,
+        }),
+    };
+    let how = Launch {
+        argv: launch.args,
+        program: launch.program,
+        cwd: launch.cwd,
+    };
+    Ok((launched, how))
+}
+
+fn start_claude(host: &AskHost, plan: &AskPlan, dir: &Path) -> Result<(Launched, Launch), String> {
+    let entry = &plan.agent.entry;
+    let read = read_folders(plan);
     let profile = AskProfile {
         model: entry
             .model
@@ -390,11 +561,7 @@ fn start(host: &AskHost, plan: &AskPlan, dir: &Path) -> Result<(Launched, Launch
         base.vars.get("PATH").map(String::as_str),
     )
     .map_err(|error| error.to_string())?;
-    let mut secrets = BTreeMap::new();
-    for (name, item) in entry.secrets.iter().flatten() {
-        let secret = host.secrets.get(item).map_err(|error| error.to_string())?;
-        secrets.insert(name.clone(), secret.expose().to_string());
-    }
+    let secrets = secret_values(host, plan)?;
     let key =
         PhaseKey::new(&plan.ask, PHASE_NAME).map_err(|error| format!("the ask's id: {error}"))?;
     if let Err(error) = write_ask_folder(dir, &plan.endpoint, &plan.token) {
@@ -426,6 +593,7 @@ fn start(host: &AskHost, plan: &AskPlan, dir: &Path) -> Result<(Launched, Launch
         feed,
         timeout: Duration::from_secs(entry.timeout_s.unwrap_or(DEFAULT_TIMEOUT_S)),
         budget_usd: entry.budget_usd,
+        acp: None,
     };
     let how = Launch {
         argv: spec.argv,
@@ -450,17 +618,27 @@ fn watch(
         mut feed,
         timeout,
         budget_usd,
+        mut acp,
     } = launched;
     let log = |text: &str| (host.log)(&format!("ask {}: {text}", plan.ask));
     let started = Instant::now();
     let mut stopping = None;
     let mut forwarding = true;
-    let sent = host
-        .phases
-        .write(&key, &plan.request)
-        .map(|_| ())
-        .and_then(|()| host.phases.close_stdin(&key));
-    let request_failed = sent
+    // Claude's request is its stdin, written once and closed. An ACP session writes its own (the handshake and the
+    // request are in its first prompt), so what it starts with is written, and stdin stays open until the turn ends.
+    let sent = match &acp {
+        None => host
+            .phases
+            .write(&key, &plan.request)
+            .map(|_| ())
+            .and_then(|()| host.phases.close_stdin(&key)),
+        Some(_) => feed
+            .start()
+            .writes
+            .iter()
+            .try_for_each(|bytes| write_bytes(host, &key, bytes)),
+    };
+    let mut request_failed = sent
         .err()
         .map(|error| format!("the request was not sent to the agent: {error}"));
     if request_failed.is_some() {
@@ -468,11 +646,49 @@ fn watch(
     }
     let mut stopped_at: Option<Instant> = None;
     let mut own_usage = None;
+    // The text of a refusal an ACP agent's `initialize` gave, which is the ask's end when the agent cannot go on.
+    let mut refusal: Option<String> = None;
     loop {
-        if let Some(problem) = feed.pump().problem {
-            log(&problem);
+        let pumped = feed.pump();
+        if let Some(problem) = &pumped.problem {
+            log(problem);
         }
-        forwarding &= forward(plan, sink, feed.take_events(), calls, &mut own_usage);
+        if let Some(acp) = acp.as_mut() {
+            if let Err(error) = write_all(host, &key, &pumped.writes) {
+                request_failed.get_or_insert(format!("the agent was not written to: {error}"));
+                stopping.get_or_insert(Stopping::Cancelled);
+            }
+            for request in &pumped.requests {
+                let decision = acp.permissions.decide(request);
+                if let Some(why) = &decision.refused {
+                    log(&format!("a permission request was refused: {why}"));
+                }
+                let step = feed.answer(&request.id, decision.reply);
+                if let Err(error) = write_all(host, &key, &step.writes) {
+                    request_failed.get_or_insert(format!("the agent was not written to: {error}"));
+                    stopping.get_or_insert(Stopping::Cancelled);
+                }
+            }
+            acp.first_check(host, &key, started);
+            if pumped.close_stdin {
+                // The turn is over and the agent still runs: the last look at its ports, then the end of its stdin.
+                acp.end_check(host, &key);
+                if let Err(error) = host.phases.close_stdin(&key) {
+                    log(&format!("the agent's stdin was not closed: {error}"));
+                }
+            }
+        }
+        let events = feed.take_events();
+        if let Some(acp) = &acp
+            && stopping.is_none()
+            && let Some(dead) = events
+                .iter()
+                .find_map(|stamped| dead_handshake(&stamped.event))
+        {
+            refusal = http_refusal(&acp.agent, dead);
+            stopping = Some(Stopping::Dead);
+        }
+        forwarding &= forward(plan, sink, events, calls, &mut own_usage);
         if !forwarding {
             // Nobody reads the ask: the connection rule.
             live.cancel.store(true, Ordering::SeqCst);
@@ -482,6 +698,9 @@ fn watch(
             .state(&key)
             .is_some_and(|state| is_final(&state))
         {
+            if let Some(acp) = acp.as_mut() {
+                acp.skip_remaining();
+            }
             break;
         }
         if stopping.is_none() {
@@ -492,6 +711,14 @@ fn watch(
             }
         }
         if stopping.is_some() && stopped_at.is_none() {
+            if let Some(acp) = acp.as_mut() {
+                // Before the stop, while the process is there to ask about (a refused handshake has nothing to say).
+                if stopping == Some(Stopping::Dead) {
+                    acp.skip_remaining();
+                } else {
+                    acp.end_check(host, &key);
+                }
+            }
             stop(host, plan);
             stopped_at = Some(Instant::now());
             continue;
@@ -518,11 +745,15 @@ fn watch(
         (Some(Stopping::TimedOut), None) => AskEnd::TimedOut {
             after_s: timeout.as_secs(),
         },
-        (None, None) => end_of(&outcome, record.failure_evidence.as_deref(), budget_usd),
+        (Some(Stopping::Dead) | None, None) => match refusal {
+            Some(text) => AskEnd::Failed { text },
+            None => end_of(&outcome, record.failure_evidence.as_deref(), budget_usd),
+        },
     };
     Watched {
         end,
         usage: kept_usage(own_usage, record.usage),
+        listeners: acp.map(|acp| acp.log.to_json()),
     }
 }
 
@@ -539,6 +770,60 @@ fn kept_usage(own: Option<Usage>, last: Option<Usage>) -> Option<Usage> {
         }
         (own, last) => own.or(last),
     }
+}
+
+/// Writes bytes the ACP session produced to the agent's stdin.
+fn write_bytes(
+    host: &AskHost,
+    key: &PhaseKey,
+    bytes: &[u8],
+) -> Result<(), crate::phases::LinkError> {
+    host.phases
+        .write(key, &String::from_utf8_lossy(bytes))
+        .map(|_| ())
+}
+
+fn write_all(
+    host: &AskHost,
+    key: &PhaseKey,
+    writes: &[Vec<u8>],
+) -> Result<(), crate::phases::LinkError> {
+    writes
+        .iter()
+        .try_for_each(|bytes| write_bytes(host, key, bytes))
+}
+
+/// The name of an event an ACP session reports when its handshake cannot go on: no turn will come, and the agent would
+/// hold until the timeout.
+fn dead_handshake(event: &AgentEvent) -> Option<&str> {
+    const DEAD: [&str; 8] = [
+        "mcp_http_no",
+        "mcp_http_unknown",
+        "initialize_error",
+        "session_new_error",
+        "malformed_response",
+        "model_unavailable",
+        "model_not_set",
+        "model_set_error",
+    ];
+    match event {
+        AgentEvent::Other { raw_type, .. } if DEAD.contains(&raw_type.as_str()) => {
+            Some(raw_type.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// The ask's `failed` text for an agent that does not take HTTP MCP servers; `None` for any other dead handshake.
+fn http_refusal(agent: &str, name: &str) -> Option<String> {
+    let says = match name {
+        "mcp_http_no" => "no",
+        "mcp_http_unknown" => "unknown",
+        _ => return None,
+    };
+    Some(format!(
+        "this agent cannot use HTTP MCP servers (`{agent}`: the agent says {says})"
+    ))
 }
 
 fn stop(host: &AskHost, plan: &AskPlan) {
@@ -665,6 +950,7 @@ fn record_of(
     calls: Calls,
     usage: &Option<Usage>,
     outcome: &AskOutcome,
+    listeners: Option<Value>,
 ) -> Value {
     let ended_ms = wall_ms();
     json!({
@@ -679,6 +965,8 @@ fn record_of(
         "tool_calls": calls.0,
         "usage": usage,
         "outcome": outcome,
+        // The ports an ACP agent's process listened on ([`ListenerLog`]); null for an ask that has no such check.
+        "listeners": listeners,
     })
 }
 

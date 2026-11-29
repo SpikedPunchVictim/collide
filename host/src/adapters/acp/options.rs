@@ -68,6 +68,9 @@ pub struct AcpOptions {
     pub usage_quality: UsageQuality,
     /// Whether the profile says the agent's `outputTokens` already include its thought tokens.
     pub output_includes_thoughts: bool,
+    /// The session needs HTTP MCP servers (the ask does, ts-0208-dx): `initialize` is the probe, and an agent that does
+    /// not say `mcpCapabilities.http` is `true` gets no `session/new`.
+    pub require_http_mcp: bool,
 }
 
 impl AcpOptions {
@@ -80,6 +83,7 @@ impl AcpOptions {
             model: None,
             usage_quality: UsageQuality::Unreported,
             output_includes_thoughts: false,
+            require_http_mcp: false,
         }
     }
 
@@ -92,6 +96,12 @@ impl AcpOptions {
     /// The same options that ask the agent for this model after `session/new`.
     pub fn with_model(mut self, id: impl Into<String>) -> Self {
         self.model = Some(id.into());
+        self
+    }
+
+    /// The same options that refuse an agent whose `initialize` does not say it takes HTTP MCP servers.
+    pub fn requiring_http_mcp(mut self) -> Self {
+        self.require_http_mcp = true;
         self
     }
 

@@ -422,7 +422,7 @@ fn a_wait_file_step_that_is_not_answered_in_time_ends_the_child_with_its_own_cod
 
 // ---- the recordings -------------------------------------------------------------------------------------------------
 
-const STEP_KEYS: [&str; 9] = [
+const STEP_KEYS: [&str; 14] = [
     "say",
     "say_text",
     "stderr",
@@ -432,6 +432,11 @@ const STEP_KEYS: [&str; 9] = [
     "sleep",
     "exit",
     "signal",
+    "write_message",
+    "dump_launch",
+    "write_pid",
+    "listen",
+    "tools_call",
 ];
 
 /// Every `{"$id": name}` in `value`, as the names.
@@ -468,10 +473,24 @@ fn every_recording_is_json_on_each_line_says_something_and_holds_only_steps_the_
                 .filter(|k| object.contains_key(**k))
                 .collect();
             assert_eq!(known.len(), 1, "{}: {step}", path.display());
-            let allowed = if object.contains_key("expect") { 2 } else { 1 };
+            // A step has its key and, for `expect`, a name (`as`), for `write_message`, a file (`to`), and for
+            // `tools_call`, the message that holds the server (`from`).
+            let companion = [
+                ("expect", "as"),
+                ("write_message", "to"),
+                ("tools_call", "from"),
+            ]
+            .into_iter()
+            .find(|(key, _)| object.contains_key(*key))
+            .map(|(_, companion)| companion);
+            let allowed = if companion.is_some() { 2 } else { 1 };
             assert!(object.len() <= allowed, "{}: {step}", path.display());
             if object.len() == 2 {
-                assert!(object.contains_key("as"), "{}: {step}", path.display());
+                assert!(
+                    companion.is_some_and(|name| object.contains_key(name)),
+                    "{}: {step}",
+                    path.display()
+                );
             }
             let mut used = Vec::new();
             id_names(&step, &mut used);
@@ -488,7 +507,7 @@ fn every_recording_is_json_on_each_line_says_something_and_holds_only_steps_the_
         }
         seen += 1;
     }
-    assert_eq!(seen, 25, "the recordings: add a test for a new one");
+    assert_eq!(seen, 33, "the recordings: add a test for a new one");
 }
 
 /// What a recording says in answer to `initialize` and to `session/new`.

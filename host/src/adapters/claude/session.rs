@@ -1192,6 +1192,8 @@ fn permission_request(id: &str, request: &Value) -> PermissionRequest {
             .get("decision_reason")
             .and_then(Value::as_str)
             .map(String::from),
+        // Claude's request carries no list of paths; the rule that reads them is the ACP ask profile's.
+        paths: Vec::new(),
         options: Vec::new(),
     }
 }

@@ -515,6 +515,13 @@
           },
           "type": "array"
         },
+        "paths": {
+          "description": "The paths the agent says the call touches, as it reports them (ACP's `toolCall.locations`, each `path`). Empty\nwhen it reports none, which is always so for an adapter with no such list (Claude Code). They are the agent's\nown words, not checked here: the ask profile compares them, after `realpath`, with the readable folders.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "reason": {
           "type": [
             "string",

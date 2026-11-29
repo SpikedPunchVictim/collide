@@ -1,0 +1,12 @@
+# Built for the tests (ts-0208-dx): an ACP agent that takes the request and then exits with code 3 with no response, as a
+# crashed agent does. It never ends its turn.
+{"dump_launch":"launch.json"}
+{"write_pid":"fake.pid"}
+{"expect":{"method":"initialize","params":{"protocolVersion":1}},"as":"init"}
+{"say":{"jsonrpc":"2.0","id":{"$id":"init"},"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true,"sse":false},"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true}},"agentInfo":{"name":"fake-acp-agent","version":"0"},"authMethods":[]}}}
+{"expect":{"method":"session/new"},"as":"new"}
+{"write_message":"new","to":"session-new.json"}
+{"say":{"jsonrpc":"2.0","id":{"$id":"new"},"result":{"sessionId":"ses-stand-in-1"}}}
+{"expect":{"method":"session/prompt","params":{"sessionId":"ses-stand-in-1","prompt":[{"type":"text"}]}},"as":"prompt"}
+{"write_message":"prompt","to":"prompt.json"}
+{"exit":3}

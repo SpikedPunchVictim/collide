@@ -1165,3 +1165,64 @@ fn a_request_read_after_a_cancel_is_answered_at_once_and_the_turn_ends_cancelled
         PhaseOutcome::Stopped
     );
 }
+
+// ---- the paths of a request (ts-0208-dx) -------------------------------------------------------------------------
+
+/// The request the session holds after the agent asked about a call whose `toolCall` is `call`.
+fn held_for(call: Value) -> PermissionRequest {
+    let mut session = ready();
+    let step = session.feed(&request_line(json!(7), call, offered(&STANDARD)), 500);
+    request_of(&events_of(&step)[0]).clone()
+}
+
+fn read_call(locations: Value) -> Value {
+    json!({
+        "toolCallId": "call-stand-in-2", "title": "read", "kind": "read", "rawInput": {},
+        "locations": locations
+    })
+}
+
+#[test]
+fn a_request_carries_the_path_of_each_location_the_agent_reports_in_order() {
+    let request = held_for(read_call(json!([
+        { "path": "/work/repo/a.txt" },
+        { "path": "/work/repo/b.txt", "line": 3 }
+    ])));
+    assert_eq!(request.paths, ["/work/repo/a.txt", "/work/repo/b.txt"]);
+}
+
+#[test]
+fn a_request_with_no_locations_has_no_paths() {
+    let request = held_for(bash_call());
+    assert!(request.paths.is_empty());
+}
+
+#[test]
+fn a_location_that_is_not_a_path_in_text_gives_no_path() {
+    for locations in [
+        json!([{ "line": 3 }]),
+        json!([{ "path": 5 }]),
+        json!([{ "path": null }]),
+        json!("/work/repo/a.txt"),
+        json!({ "path": "/work/repo/a.txt" }),
+        json!([]),
+        Value::Null,
+    ] {
+        let request = held_for(read_call(locations.clone()));
+        assert!(request.paths.is_empty(), "{locations}: {:?}", request.paths);
+    }
+}
+
+#[test]
+fn the_paths_stay_with_the_request_the_session_holds() {
+    let mut session = ready();
+    session.feed(
+        &request_line(
+            json!(7),
+            read_call(json!([{ "path": "/work/repo/a.txt" }])),
+            offered(&STANDARD),
+        ),
+        500,
+    );
+    assert_eq!(session.pending_permissions()[0].paths, ["/work/repo/a.txt"]);
+}

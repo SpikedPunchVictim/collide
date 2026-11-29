@@ -1,0 +1,15 @@
+# Built for the tests (ts-0208-dx): an ACP agent as the ask agent, under the daemon. Follows the same ACP shapes as
+# `prompt-turn.jsonl`. The child records its launch and its pid in its working folder (the folder the ask reads), and
+# saves the `session/new` and `session/prompt` it was sent, so a test can read what the profile wrote.
+# It says it is working and then holds until it is stopped.
+{"dump_launch":"launch.json"}
+{"write_pid":"fake.pid"}
+{"expect":{"method":"initialize","params":{"protocolVersion":1}},"as":"init"}
+{"say":{"jsonrpc":"2.0","id":{"$id":"init"},"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true,"sse":false},"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true}},"agentInfo":{"name":"fake-acp-agent","version":"0"},"authMethods":[]}}}
+{"expect":{"method":"session/new"},"as":"new"}
+{"write_message":"new","to":"session-new.json"}
+{"say":{"jsonrpc":"2.0","id":{"$id":"new"},"result":{"sessionId":"ses-stand-in-1"}}}
+{"expect":{"method":"session/prompt","params":{"sessionId":"ses-stand-in-1","prompt":[{"type":"text"}]}},"as":"prompt"}
+{"write_message":"prompt","to":"prompt.json"}
+{"say":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses-stand-in-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Working."}}}}}
+{"wait_eof":true}

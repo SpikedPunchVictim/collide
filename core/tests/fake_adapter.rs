@@ -45,6 +45,7 @@ fn ask(id: &str) -> AgentEvent {
             kind: ToolKind::Execute,
             input: Some(json!({ "command": "ls" })),
             reason: None,
+            paths: Vec::new(),
             options: Vec::new(),
         },
     }

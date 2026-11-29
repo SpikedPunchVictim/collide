@@ -1,0 +1,9 @@
+# Built for the tests (ts-0208-dx): an ACP agent as the ask agent, under the daemon. Follows the same ACP shapes as
+# `prompt-turn.jsonl`. The child records its launch and its pid in its working folder (the folder the ask reads), and
+# saves the `session/new` and `session/prompt` it was sent, so a test can read what the profile wrote.
+# Its `initialize` says it takes no HTTP MCP server, and it never sees a `session/new`.
+{"dump_launch":"launch.json"}
+{"write_pid":"fake.pid"}
+{"expect":{"method":"initialize","params":{"protocolVersion":1}},"as":"init"}
+{"say":{"jsonrpc":"2.0","id":{"$id":"init"},"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":false,"sse":false},"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true}},"agentInfo":{"name":"fake-acp-agent","version":"0"},"authMethods":[]}}}
+{"wait_eof":true}

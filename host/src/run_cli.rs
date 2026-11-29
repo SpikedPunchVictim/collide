@@ -1285,6 +1285,7 @@ mod tests {
             kind: collide_core::agent::ToolKind::Execute,
             input: None,
             reason: None,
+            paths: Vec::new(),
             options: Vec::new(),
         };
         let lines = request_lines(&request);

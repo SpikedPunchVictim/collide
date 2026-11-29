@@ -12,18 +12,30 @@ JSON Lines file. A blank line, and a line that starts with `#`, are skipped. Eve
     {"expect": {...}}       read one line of stdin and check it holds this JSON (see below)
     {"expect": {...}, "as": "name"}
                             the same; when the line is a request (it has a `method` and an `id`), remember its `id`
-                            under the name
+                            under the name, and the whole line under it too (`write_message`, `tools_call`)
     {"wait_eof": true}      read stdin until it closes
     {"wait_file": "name"}   wait until a file of that name is in the working folder (the child's own folder; a test
                             makes the file when it wants the child to go on), for 30 seconds; with
                             `"within": SECONDS` for that long instead
     {"sleep": SECONDS}      do nothing for that long
+    {"write_message": "name", "to": "file"}
+                            write the line an `expect ... as name` remembered into the file, as JSON (ts-0208-dx)
+    {"dump_launch": "file"} write the words after the recording, the whole environment and the working folder into
+                            the file, as JSON (ts-0208-dx)
+    {"write_pid": "file"}   write this process's id into the file (ts-0208-dx)
+    {"listen": "file"}      open a listening TCP socket on 127.0.0.1, any port, keep it open and write the port into
+                            the file (ts-0208-dx)
+    {"tools_call": {"name": "query", "arguments": {...}}, "from": "name"}
+                            call a tool of the endpoint the remembered `session/new` names: post `tools/call` to the
+                            first of its `mcpServers` with its headers, and write the call and its result into the
+                            stream as `session/update` `tool_call` and `tool_call_update` (ts-0208-dx)
     {"exit": N}             exit with code N now
     {"signal": N}           end this process with signal N now, as a child that was killed ends
 
 `{"$id": "name"}` anywhere inside a later `say` or `expect` is replaced by the id remembered under the name, so a
 recording can answer a request whatever id the host gave it (an ACP client numbers its own requests). The agent's own
-ids, such as a permission request's, are written in the recording as they are.
+ids, such as a permission request's, are written in the recording as they are. `{"$cwd": "sub/path"}` is replaced by
+the working folder and that path below it: a path in a request that a test has made a file or a link at (ts-0208-dx).
 
 `expect` is a subset match: every key in the expected object must be in the line, with a value that matches, and the
 line may hold more. A list matches a list of the same length, element by element. Exit codes:
@@ -40,8 +52,11 @@ while it is idle (S7, measured).
 
 import json
 import os
+import socket
 import sys
 import time
+import urllib.error
+import urllib.request
 
 FILE_WAIT_SECONDS = 30
 EXIT_FILE_NEVER = 95
@@ -88,8 +103,11 @@ def compact(value):
 
 
 def resolve(number, value, ids):
-    """`value` with every `{"$id": name}` replaced by the id remembered under the name."""
+    """`value` with every `{"$id": name}` replaced by the id remembered under the name, and every `{"$cwd": path}` by
+    the path below the working folder."""
     if isinstance(value, dict):
+        if list(value.keys()) == ["$cwd"]:
+            return os.getcwd() + "/" + value["$cwd"]
         if list(value.keys()) == ["$id"]:
             if value["$id"] not in ids:
                 stop(EXIT_ID_UNKNOWN, "step %d uses the id %s, which no `as` remembered" % (number, value["$id"]))
@@ -100,7 +118,7 @@ def resolve(number, value, ids):
     return value
 
 
-def expect(number, step, ids):
+def expect(number, step, ids, messages):
     want = resolve(number, step["expect"], ids)
     line = sys.stdin.readline()
     if not line:
@@ -116,6 +134,7 @@ def expect(number, step, ids):
         stop(EXIT_MISMATCH, "step %d expects %s, got %s" % (number, compact(want), compact(got)))
     if "as" in step and isinstance(got, dict) and "method" in got and "id" in got:
         ids[step["as"]] = got["id"]
+        messages[step["as"]] = got
 
 
 def wait_file(number, step):
@@ -127,8 +146,49 @@ def wait_file(number, step):
         time.sleep(0.02)
 
 
+LISTENERS = []
+
+
+def remembered(number, step, key, messages):
+    name = step[key]
+    if name not in messages:
+        stop(EXIT_ID_UNKNOWN, "step %d uses the message %s, which no `as` remembered" % (number, name))
+    return messages[name]
+
+
+def tools_call(number, step, messages):
+    """Posts the call to the first server of the remembered `session/new` and writes what came back as a tool call."""
+    server = remembered(number, step, "from", messages)["params"]["mcpServers"][0]
+    call = step["tools_call"]
+    call_id = "call-endpoint-%d" % number
+    update = {"sessionId": "ses-stand-in-1", "toolCallId": call_id}
+    write_line(sys.stdout, compact({"jsonrpc": "2.0", "method": "session/update", "params": {
+        "sessionId": "ses-stand-in-1",
+        "update": dict(update, sessionUpdate="tool_call", title="collide: " + call["name"], kind="other",
+                       status="pending")}}))
+    body = json.dumps({"jsonrpc": "2.0", "id": number, "method": "tools/call",
+                       "params": {"name": call["name"], "arguments": call.get("arguments", {})}}).encode()
+    headers = {header["name"]: header["value"] for header in server.get("headers", [])}
+    headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(server["url"], data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            reply = json.load(answer)
+    except urllib.error.HTTPError as error:
+        reply = {"error": {"message": "HTTP %d" % error.code}}
+    result = reply.get("result") or {"content": [{"type": "text", "text": json.dumps(reply.get("error"))}],
+                                      "isError": True}
+    text = "".join(part.get("text", "") for part in result.get("content", []))
+    write_line(sys.stdout, compact({"jsonrpc": "2.0", "method": "session/update", "params": {
+        "sessionId": "ses-stand-in-1",
+        "update": dict(update, sessionUpdate="tool_call_update",
+                       status="failed" if result.get("isError") else "completed",
+                       content=[{"type": "content", "content": {"type": "text", "text": text}}])}}))
+
+
 def main():
     ids = {}
+    messages = {}
     for number, step in steps_of(sys.argv[1]):
         if not isinstance(step, dict):
             stop(EXIT_STEP_UNKNOWN, "step %d is not a step: %s" % (number, compact(step)))
@@ -139,7 +199,25 @@ def main():
         elif "stderr" in step:
             write_line(sys.stderr, step["stderr"])
         elif "expect" in step:
-            expect(number, step, ids)
+            expect(number, step, ids, messages)
+        elif "write_message" in step:
+            with open(step["to"], "w") as out:
+                json.dump(remembered(number, step, "write_message", messages), out)
+        elif "dump_launch" in step:
+            with open(step["dump_launch"], "w") as out:
+                json.dump({"argv": sys.argv[2:], "env": dict(os.environ), "cwd": os.getcwd()}, out)
+        elif "write_pid" in step:
+            with open(step["write_pid"], "w") as out:
+                out.write(str(os.getpid()))
+        elif "listen" in step:
+            listener = socket.socket()
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            LISTENERS.append(listener)
+            with open(step["listen"], "w") as out:
+                out.write(str(listener.getsockname()[1]))
+        elif "tools_call" in step:
+            tools_call(number, step, messages)
         elif "wait_eof" in step:
             sys.stdin.read()
         elif "wait_file" in step:

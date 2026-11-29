@@ -6,6 +6,8 @@
 mod common;
 
 mod adapter;
+mod ask_permission;
+mod ask_profile;
 mod contract;
 mod fake;
 mod fake_acp;

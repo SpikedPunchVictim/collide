@@ -118,17 +118,21 @@
 //! figure. `thoughtTokens` is kept only when the profile says the output includes it
 //! ([`AcpOptions::output_includes_thoughts`]), and then only as `thought`: the output is never changed.
 //!
-//! `PermissionRequest` carries no paths (`core/src/agent.rs`); ACP's `toolCall.locations` has them and is left out.
+//! **Paths** (ts-0208-dx). A request's `paths` are the `path` of each entry of `toolCall.locations`, in order, and
+//! nothing else: an entry with no text `path` adds none, and `rawInput` is never read for one, as its shape is the
+//! agent's own. The rule that compares them with the readable folders is the ask profile's ([`super::ask`]), not the
+//! session's.
 
 use super::model::{self, ModelForm, ModelPlan};
 use super::options::{AcpOptions, McpServer};
+use super::probe;
 use collide_core::adapter::{
     AgentSession, ExitInfo, Finished, PhaseFailure, PhaseOutcome, ReplayError, StampedEvent, Step,
     evidence_tail,
 };
 use collide_core::agent::{
     AgentEvent, FinalReportSource, PermissionOption, PermissionOptionKind, PermissionReply,
-    PermissionRequest, ToolKind, TurnEndReason, Usage, UsageQuality, UsageScope,
+    PermissionRequest, Support, ToolKind, TurnEndReason, Usage, UsageQuality, UsageScope,
 };
 use collide_core::journal::JournalRecord;
 use collide_core::replay::{Replayable, replay_records};
@@ -427,6 +431,7 @@ impl AcpSession {
                 .map(str::to_string),
             input: known_input(call.get("rawInput")),
             reason: None,
+            paths: location_paths(&call),
             options,
         };
         self.held.retain(|held| held.request.id != id);
@@ -466,6 +471,15 @@ impl AcpSession {
         let result = message.get("result").filter(|_| !failed);
         match (awaiting, result) {
             (Awaiting::Initialize, Some(_)) => {
+                // An ask needs an HTTP MCP server, so `initialize` is the probe: unless the agent says it takes
+                // them, no `session/new` is written (ts-0208-dx).
+                if self.options.require_http_mcp {
+                    match probe::probe(message).mcp_http {
+                        Support::Yes => {}
+                        Support::No => return self.handshake_ended("mcp_http_no", wall_ns),
+                        _ => return self.handshake_ended("mcp_http_unknown", wall_ns),
+                    }
+                }
                 let servers: Vec<Value> = self
                     .options
                     .mcp_servers
@@ -985,6 +999,19 @@ fn option_kind(kind: &str) -> Option<PermissionOptionKind> {
         "reject_always" => Some(PermissionOptionKind::RejectAlways),
         _ => None,
     }
+}
+
+/// The `path` of each entry of the call's `locations`, in order, which is where `PermissionRequest::paths` come from
+/// and nowhere else (`rawInput` is the agent's own shape, so it is never read for a path). An entry with no text
+/// `path`, and a `locations` that is not a list, give none.
+fn location_paths(call: &Value) -> Vec<String> {
+    call.get("locations")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|location| location.get("path").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect()
 }
 
 /// The input of a tool call, or `None` while the agent has not sent it: the agent sends `rawInput: {}` for a Bash

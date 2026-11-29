@@ -12,7 +12,7 @@ use collide_core::ask::{AskEnd, AskEventNotice, AskNotice, AskOutcomeNotice};
 use collide_core::owner::{
     Ack, BoardOpenParams, BoardOpenResult, BoardPickParams, BoardSummary, RpcError, code,
 };
-use collide_host::daemon::{Daemon, DaemonPaths};
+use collide_host::daemon::{Daemon, DaemonOptions, DaemonPaths};
 use collide_host::owner_client::{ClientError, Incoming, OwnerClient};
 use collide_host::phases::{PhaseKey, Phases};
 use collide_host::secret_store::{MemorySecretStore, Secret, SecretStore};
@@ -62,6 +62,16 @@ impl Rig {
     }
 
     fn build(recording_name: &str, agents: &str, claude_on_path: bool) -> Rig {
+        Rig::build_with(recording_name, agents, claude_on_path, |_| {})
+    }
+
+    /// [`Rig::build`] with `tweak` called on the daemon's options before it starts.
+    fn build_with(
+        recording_name: &str,
+        agents: &str,
+        claude_on_path: bool,
+        tweak: impl FnOnce(&mut DaemonOptions),
+    ) -> Rig {
         let root = TempRoot::new();
         let bin = root.join("bin");
         fs::create_dir(&bin).unwrap();
@@ -93,6 +103,7 @@ impl Rig {
         let mut options = daemon_options(&root, &shell, &home, Setup::default());
         options.secret_store = secrets.clone();
         options.log = Box::new(log.clone());
+        tweak(&mut options);
         let daemon = Daemon::start(options).expect("the daemon starts");
         let phases = daemon.phases();
         let repo = GitRepo::new();
@@ -605,6 +616,15 @@ fn the_record_keeps_the_turns_tokens_with_the_asks_cost_not_the_running_total_al
 }
 
 #[test]
+fn a_claude_asks_record_has_no_listener_check_because_it_opens_no_listener_of_its_own_to_look_for()
+{
+    let rig = Rig::new("ask-finish", &agents(""));
+    let mut stream = rig.start(rig.id(), "mine", "go");
+    assert_eq!(stream.end(), AskEnd::Finished {});
+    assert_eq!(rig.record(rig.id())["listeners"], Value::Null);
+}
+
+#[test]
 fn the_ask_folder_holds_no_mcp_json_after_the_ask() {
     let rig = Rig::new("ask-finish", &agents(""));
     let mut stream = rig.start(rig.id(), "mine", "go");
@@ -834,20 +854,6 @@ fn an_ask_id_that_is_running_or_has_run_is_refused() {
 }
 
 #[test]
-fn an_acp_agent_ends_the_ask_failed_because_its_profile_is_not_built() {
-    let yaml = format!(
-        "{}  acpish:\n    kind: acp\n    command: /usr/bin/true\n    read: [$FOLDER]\n",
-        agents("")
-    );
-    let rig = Rig::new("ask-finish", &yaml);
-    let mut stream = rig.start(rig.id(), "acpish", "go");
-    match stream.outcome().outcome.end {
-        AskEnd::Failed { text } => assert!(text.contains("ACP"), "{text}"),
-        other => panic!("expected a failure, got {other:?}"),
-    }
-}
-
-#[test]
 fn a_connection_that_asked_for_defaults_may_not_start_an_ask() {
     let rig = Rig::new("ask-finish", &agents(""));
     let mut client =
@@ -935,3 +941,5 @@ fn an_ask_for_a_board_the_daemon_does_not_know_is_refused_before_launch() {
     assert!(rig.phases.state(&Rig::key(rig.id())).is_none());
     assert!(!rig.ask_dir(rig.id()).exists(), "nothing was written");
 }
+
+mod acp;

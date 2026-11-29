@@ -103,6 +103,12 @@ export interface PermissionRequest {
   input?: unknown
   kind: ToolKind
   options: PermissionOption[]
+  /**
+   * The paths the agent says the call touches, as it reports them (ACP's `toolCall.locations`, each `path`). Empty
+   * when it reports none, which is always so for an adapter with no such list (Claude Code). They are the agent's
+   * own words, not checked here: the ask profile compares them, after `realpath`, with the readable folders.
+   */
+  paths?: string[]
   reason?: string | null
   tool?: string | null
   tool_call_id: string

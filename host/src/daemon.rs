@@ -134,6 +134,7 @@ use crate::file_run::{AnswerError, FileRunConfig, FileRuns};
 use crate::first_run::{CHECK_TIMEOUT, ClaudeProbes, claude_checks};
 use crate::follow_ups::{RunTask, shape_create};
 use crate::launch::{Launchctl, boot_out_recorded_job};
+use crate::listeners::ListenerCheck;
 use crate::login::{self, LoginSessions, SystemLoginSession};
 use crate::metrics::Metrics;
 use crate::pack_location::Inputs;
@@ -636,6 +637,10 @@ pub struct DaemonOptions {
     /// Called with a view's `where` text just before it is parsed. A test makes it panic, to see that one view whose
     /// compile panics is that view's error and nothing else's. `None`, the default, parses as usual.
     pub view_before_parse: Option<BeforeParse>,
+    /// How an ACP ask's listener check finds the listening ports of the agent's process, and how long after the start
+    /// it first looks (ts-0208-dx). [`DaemonOptions::new`] gives `lsof` ([`ListenerCheck::system`]); a test gives a
+    /// fake source, or `lsof` with no wait.
+    pub listener_check: ListenerCheck,
 }
 
 /// Who is asking, as the daemon reads it when its options give no tree: the system's own answer, with the app known by
@@ -699,6 +704,7 @@ impl DaemonOptions {
             write_poll: WRITE_POLL,
             corpus_recheck: CORPUS_RECHECK,
             view_before_parse: None,
+            listener_check: ListenerCheck::system(),
         }
     }
 }
@@ -769,6 +775,8 @@ struct Shared {
     asks: Arc<AskRegistry>,
     /// The keychain, which an ask's `secrets` resolve from at launch.
     secrets: Arc<dyn SecretStore>,
+    /// [`DaemonOptions::listener_check`], lent to an ACP ask.
+    listener_check: ListenerCheck,
 }
 
 impl Shared {
@@ -890,6 +898,7 @@ impl Daemon {
             write_poll,
             corpus_recheck,
             view_before_parse,
+            listener_check,
             feed_rebuilder,
             load_context,
             secret_store,
@@ -1203,6 +1212,7 @@ impl Daemon {
             views: ViewCache::new(view_before_parse),
             asks: Arc::new(AskRegistry::default()),
             secrets: ask_secrets,
+            listener_check,
         });
         let corpora = make_corpora(&shared, workspaces_dir, corpus_recheck);
         let _ = shared.corpora.set(corpora);
@@ -2188,6 +2198,7 @@ fn ask_start(
     let host = AskHost {
         phases: shared.phases.clone(),
         secrets: shared.secrets.clone(),
+        listeners: shared.listener_check.clone(),
         base: {
             let env = shared.env.clone();
             let wait = shared.capture.timeout + CAPTURE_WAIT_MARGIN;

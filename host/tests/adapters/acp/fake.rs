@@ -252,9 +252,11 @@ impl Played {
     }
 }
 
-/// Whether the session says the agent cannot be given the model the request names: no prompt follows.
+/// Whether the session says no prompt will follow: the agent cannot be given the model the request names, or it takes
+/// no HTTP MCP server and the options need one (ts-0208-dx).
 fn is_refused_model(event: &AgentEvent) -> bool {
-    matches!(event, AgentEvent::Other { raw_type, .. } if raw_type == "model_unavailable")
+    matches!(event, AgentEvent::Other { raw_type, .. }
+        if matches!(raw_type.as_str(), "model_unavailable" | "mcp_http_no" | "mcp_http_unknown"))
 }
 
 /// Runs the child on `recording` under the real shim, with a live session built from `options`. The session writes
@@ -270,7 +272,19 @@ pub fn play(
     turns: &[&str],
     react: impl FnMut(&mut AcpSession, &AgentEvent) -> Step,
 ) -> Played {
-    run(recording, options, turns, None, react)
+    run(recording, options, turns, None, &mut |_| {}, react)
+}
+
+/// [`play`] with `prepare` called first with the child's working folder, which is empty until then: a test makes the
+/// files and links a recording's `{"$cwd": path}` names there (ts-0208-dx).
+pub fn play_with(
+    recording: &Path,
+    options: AcpOptions,
+    turns: &[&str],
+    mut prepare: impl FnMut(&Path),
+    react: impl FnMut(&mut AcpSession, &AgentEvent) -> Step,
+) -> Played {
+    run(recording, options, turns, None, &mut prepare, react)
 }
 
 /// Like [`play`], for a child that goes away before its turn ends. The session reads `lines` lines of the child's and
@@ -281,7 +295,7 @@ pub fn play_until_exit(
     lines: usize,
     react: impl FnMut(&mut AcpSession, &AgentEvent) -> Step,
 ) -> Played {
-    run(recording, options, &[], Some(lines), react)
+    run(recording, options, &[], Some(lines), &mut |_| {}, react)
 }
 
 fn run(
@@ -289,11 +303,13 @@ fn run(
     options: AcpOptions,
     turns: &[&str],
     lines: Option<usize>,
+    prepare: &mut dyn FnMut(&Path),
     mut react: impl FnMut(&mut AcpSession, &AgentEvent) -> Step,
 ) -> Played {
     let root = TempRoot::new();
     let run_dir = root.join("run");
     fs::create_dir(&run_dir).unwrap();
+    prepare(root.path());
     let spec = ShimSpec {
         program: PYTHON.into(),
         args: vec![
