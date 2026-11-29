@@ -46,6 +46,20 @@ const FILTER: Step = {
   },
 }
 
+const ASKED_FOR_GROUPS: Step = {
+  tools_call: {
+    name: 'show_groups',
+    arguments: {
+      surface: 'field',
+      title: 'Related',
+      groups: [{ name: 'Expiry', ids: keys(4, 5), reason: 'both change reminders' }],
+    },
+  },
+}
+
+/** What fake Claude says to a request a view cannot express, after one call a Describe ask refuses. */
+const CANNOT = 'A view cannot compare with the rest of the corpus. The nearest is the tasks that mention expiry.'
+
 /** The recordings of a look, by the name `--recording` takes. */
 export const RECORDINGS: Readonly<Record<string, string>> = {
   lens: lines([
@@ -54,6 +68,15 @@ export const RECORDINGS: Readonly<Record<string, string>> = {
     LENS,
     { assistant: 'Showing four groups of related tasks.' },
     { result: { text: 'Showing four groups of related tasks.' } },
+  ]),
+  // For Describe what to show: it asks for groups, which that box refuses, then sets the nearest view.
+  describe: lines([
+    { init: true },
+    QUERY,
+    ASKED_FOR_GROUPS,
+    FILTER,
+    { assistant: CANNOT },
+    { result: { text: CANNOT } },
   ]),
   filter: lines([
     { init: true },

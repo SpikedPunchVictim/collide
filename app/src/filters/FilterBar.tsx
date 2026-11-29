@@ -42,12 +42,14 @@ export interface FilterBarProps {
   /** Writes a view of the person's own, replacing one of that name if `overwrite`. A refusal is the words it throws. */
   readonly onSave: (view: ViewInput, overwrite?: boolean) => Promise<void>
   readonly store: FoldStore | null
+  /** Describe what to show (ts-0206-nf): the box the window gives, above the chips. The bar knows nothing of asks. */
+  readonly describe?: ReactNode
 }
 
 const taskCount = (n: number) => `${n} task${n === 1 ? '' : 's'}`
 
 export function FilterBar(props: FilterBarProps) {
-  const { boardId, data, entry, views, filters, onFilters, onSave, store } = props
+  const { boardId, data, entry, views, filters, onFilters, onSave, store, describe } = props
   const [folded, setFolded] = useState(() => readBarFolded(store, boardId))
   const search = useRef<HTMLInputElement>(null)
   const wantsFocus = useRef(false)
@@ -113,6 +115,7 @@ export function FilterBar(props: FilterBarProps) {
       </h3>
       {folded ? null : (
         <div className="flex flex-col gap-2.5 border-t px-3 py-2.5">
+          {describe}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             {groups.epics.length === 0 ? null : (
               <EpicBox epics={groups.epics} filters={filters} collections={data.collections} onFilters={onFilters} />
@@ -155,10 +158,16 @@ export function FilterBar(props: FilterBarProps) {
                 ))}
               </Group>
             )}
-            {filters.statuses.length === 0 ? null : (
-              <SetChip words={statusWords(filters)} onRemove={() => set({ statuses: [] })} />
+            {filters.statuses.length === 0 && filters.ids.length === 0 ? null : (
+              <Group label="From your words">
+                {filters.statuses.length === 0 ? null : (
+                  <SetChip words={statusWords(filters)} onRemove={() => set({ statuses: [] })} />
+                )}
+                {filters.ids.length === 0 ? null : (
+                  <SetChip words={idsWords(filters)} onRemove={() => set({ ids: [] })} />
+                )}
+              </Group>
             )}
-            {filters.ids.length === 0 ? null : <SetChip words={idsWords(filters)} onRemove={() => set({ ids: [] })} />}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="filter-search" className="sr-only">

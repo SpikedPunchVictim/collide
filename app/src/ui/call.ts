@@ -18,7 +18,15 @@ import { queryOf } from './validate.ts'
 export type ToolReply = Omit<UiToolsReplyParamsInput, 'requestId'>
 
 /** The ask a call came from, as the window knows it: who the chip says made the change (0.11, Chips). */
-export type AskLookup = (askId: string) => { readonly agent: string; readonly model: string } | null
+export type AskLookup = (
+  askId: string,
+) => { readonly agent: string; readonly model: string; readonly describe?: boolean } | null
+
+/** The tools a Describe ask may call (ts-0206-nf): it only sets filters, and reads the tasks to do it. */
+export const DESCRIBE_TOOLS: readonly ToolName[] = ['query', 'set_view']
+
+/** What a Describe ask is told when it calls another tool. */
+export const DESCRIBE_REFUSAL = 'Describe what to show only sets filters; use Ask for groups'
 
 export interface ToolCall {
   /** An ask's id, or `external` (0.7). */
@@ -131,6 +139,9 @@ export function answerToolCall(store: UiStore, call: ToolCall, ctx: CallContext)
   if (typeof read === 'string') return refusal(read)
   if (!isTool(read.name)) {
     return refusal(`unknown tool "${read.name.slice(0, 40)}"; known: ${TOOL_NAMES.join(', ')}`)
+  }
+  if (call.caller !== EXTERNAL && ctx.ask?.(call.caller)?.describe === true && !DESCRIBE_TOOLS.includes(read.name)) {
+    return refusal(DESCRIBE_REFUSAL)
   }
   if (read.name === 'query') return answerQuery(store, ctx, read.args)
   const action = {

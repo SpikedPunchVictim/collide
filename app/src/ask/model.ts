@@ -9,6 +9,9 @@ import { cleanText } from '../ui/validate.ts'
 
 export type AskPhase = 'idle' | 'run' | 'done' | 'failed'
 
+/** The box an ask was started from: the Ask box in the top bar, or Describe what to show in the filter bar. */
+export type AskKind = 'ask' | 'describe'
+
 /** What a line of the box is: a call Collide answered, a read the agent made, or a call that changed the screen. */
 export type LineKind = 'call' | 'read' | 'change'
 
@@ -22,7 +25,9 @@ export interface AskLine {
 /** One ask, as the window knows it. Times are ms since the epoch, as the window's clock gives them. */
 export interface AskRun {
   readonly id: string
+  /** The person's words. For a Describe ask this is not the preamble Collide wrote before them (`describe.ts`). */
   readonly request: string
+  readonly kind: AskKind
   /** The id of the agent entry that made it, as `ask.agent` names it. */
   readonly agentId: string
   /** The model the entry names, or an empty string. */
@@ -59,6 +64,8 @@ export interface AskState {
   /** How the box names the agent `ask.agent` picks, once it is read. */
   readonly agent: string | null
   readonly phase: AskPhase
+  /** The box the latest ask was started from, which shows its failure. */
+  readonly kind: AskKind
   /** Why the latest ask failed, in plain words. Null unless `phase` is `failed`. */
   readonly fail: string | null
   /** The ask that failed, when it got as far as starting. A refusal before launch has none. */
@@ -83,8 +90,15 @@ export type AskAction =
       readonly model: string
       readonly agent: string
       readonly at: number
+      /** The box it came from; the Ask box when left out. */
+      readonly kind?: AskKind
     }
-  | { readonly type: 'ask/refused'; readonly request: string; readonly text: string }
+  | {
+      readonly type: 'ask/refused'
+      readonly request: string
+      readonly text: string
+      readonly kind?: AskKind
+    }
   | { readonly type: 'ask/event'; readonly id: string; readonly event: AgentEventOutput; readonly at: number }
   | {
       readonly type: 'ask/answered'
@@ -113,6 +127,7 @@ export function initialAsk(): AskState {
     unread: false,
     agent: null,
     phase: 'idle',
+    kind: 'ask',
     fail: null,
     failedRun: null,
     request: '',
@@ -180,7 +195,8 @@ const running = (state: AskState, id: string) => state.phase === 'run' && state.
 function over(state: AskState, fail: string | null): AskState {
   if (fail === null) return { ...state, phase: 'done', fail: null, failedRun: null, open: false, unread: false }
   const started = state.phase === 'run' ? (state.runs.at(-1)?.id ?? null) : null
-  return { ...state, phase: 'failed', fail, failedRun: started, unread: !state.open }
+  // A Describe ask's failure is said in the filter bar, so it raises no dot on the Ask button.
+  return { ...state, phase: 'failed', fail, failedRun: started, unread: !state.open && state.kind === 'ask' }
 }
 
 /** The closing words, cleaned and cut at `MAX_WORDS`, and ending in "…" when they were cut. */
@@ -236,6 +252,7 @@ export function askReducer(state: AskState, action: AskAction): AskState {
       const run: AskRun = {
         id: action.id,
         request: action.request,
+        kind: action.kind ?? 'ask',
         agentId: action.agentId,
         model: action.model,
         agent: action.agent,
@@ -255,6 +272,7 @@ export function askReducer(state: AskState, action: AskAction): AskState {
       return {
         ...state,
         phase: 'run',
+        kind: action.kind ?? 'ask',
         fail: null,
         failedRun: null,
         unread: false,
@@ -264,7 +282,10 @@ export function askReducer(state: AskState, action: AskAction): AskState {
       }
     }
     case 'ask/refused':
-      return over({ ...state, request: action.request }, cleanText(action.text, MAX_FAIL) || 'the ask was refused')
+      return over(
+        { ...state, request: action.request, kind: action.kind ?? 'ask' },
+        cleanText(action.text, MAX_FAIL) || 'the ask was refused',
+      )
     case 'ask/event':
       return running(state, action.id)
         ? updated(state, action.id, (run) => afterEvent(run, action.event, action.at))

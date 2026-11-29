@@ -5,7 +5,8 @@ import type { OwnerClient, Unsubscribe } from '../owner/client.ts'
 import type { AskLookup } from '../ui/call.ts'
 import type { AnsweredCall } from '../ui/serve.ts'
 import { cleanText } from '../ui/validate.ts'
-import { type AskAction, type AskState, askReducer, initialAsk } from './model.ts'
+import { type DescribeView, describeRequest } from './describe.ts'
+import { type AskAction, type AskKind, type AskState, askReducer, initialAsk } from './model.ts'
 
 export interface AskDeps {
   readonly owner: OwnerClient
@@ -24,6 +25,11 @@ export interface AskController {
   readonly open: () => Promise<void>
   readonly close: () => void
   readonly start: (request: string) => Promise<void>
+  /**
+   * Describe what to show (ts-0206-nf): an ask from the filter bar's box, scoped to the Field's view. The request names
+   * the view in a preamble Collide writes (`describeRequest`), and the window answers only `query` and `set_view`.
+   */
+  readonly describe: (words: string, view: DescribeView) => Promise<void>
   readonly cancel: () => Promise<void>
   /** The window is closing or reloading: the ask is cancelled, and the box says why. */
   readonly windowClosing: () => void
@@ -119,6 +125,46 @@ export function createAsk(deps: AskDeps): AskController {
       },
     )
 
+  /** Starts an ask from a box. `wire` makes the request the daemon gets from the person's words. */
+  async function launch(request: string, kind: AskKind, wire: (text: string) => string): Promise<void> {
+    const text = request.trim()
+    if (text === '' || starting || state.phase === 'run') return
+    starting = true
+    try {
+      const at = board()
+      if (at === null) {
+        dispatch({ type: 'ask/refused', request: text, text: 'no board is open; open a folder first', kind })
+        return
+      }
+      let agent: Agent
+      try {
+        agent = await readAgent(owner, at)
+      } catch (failure) {
+        const why = `could not read the ask agent: ${messageOf(failure)}`
+        dispatch({ type: 'ask/refused', request: text, text: why, kind })
+        return
+      }
+      const id = newId()
+      dispatch({
+        type: 'ask/started',
+        id,
+        request: text,
+        agentId: agent.id,
+        model: agent.model,
+        agent: agent.label,
+        at: now(),
+        kind,
+      })
+      try {
+        await owner.rpc('ask.start', { ask: id, board: at, agent: agent.id, request: wire(text) })
+      } catch (failure) {
+        dispatch({ type: 'ask/refused', request: text, text: messageOf(failure), kind })
+      }
+    } finally {
+      starting = false
+    }
+  }
+
   return {
     get: () => state,
     subscribe(listener) {
@@ -138,42 +184,8 @@ export function createAsk(deps: AskDeps): AskController {
       }
     },
     close: () => dispatch({ type: 'ask/closed' }),
-    async start(request) {
-      const text = request.trim()
-      if (text === '' || starting || state.phase === 'run') return
-      starting = true
-      try {
-        const at = board()
-        if (at === null) {
-          dispatch({ type: 'ask/refused', request: text, text: 'no board is open; open a folder first' })
-          return
-        }
-        let agent: Agent
-        try {
-          agent = await readAgent(owner, at)
-        } catch (failure) {
-          dispatch({ type: 'ask/refused', request: text, text: `could not read the ask agent: ${messageOf(failure)}` })
-          return
-        }
-        const id = newId()
-        dispatch({
-          type: 'ask/started',
-          id,
-          request: text,
-          agentId: agent.id,
-          model: agent.model,
-          agent: agent.label,
-          at: now(),
-        })
-        try {
-          await owner.rpc('ask.start', { ask: id, board: at, agent: agent.id, request: text })
-        } catch (failure) {
-          dispatch({ type: 'ask/refused', request: text, text: messageOf(failure) })
-        }
-      } finally {
-        starting = false
-      }
-    },
+    start: (request) => launch(request, 'ask', (text) => text),
+    describe: (words, view) => launch(words, 'describe', (text) => describeRequest(view, text)),
     async cancel() {
       const run = running()
       if (run !== null) await cancelAsk(run.id)
@@ -187,7 +199,9 @@ export function createAsk(deps: AskDeps): AskController {
     savedAs: (chip, name) => dispatch({ type: 'ask/view_saved', chip, name }),
     lookup(askId) {
       const run = state.runs.find((each) => each.id === askId)
-      return run === undefined ? null : { agent: run.agentId, model: run.model === '' ? 'unknown' : run.model }
+      if (run === undefined) return null
+      const model = run.model === '' ? 'unknown' : run.model
+      return { agent: run.agentId, model, ...(run.kind === 'describe' ? { describe: true } : {}) }
     },
     answered(call) {
       const run = running()

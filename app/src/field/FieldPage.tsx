@@ -45,6 +45,8 @@ export interface FieldPageProps {
   readonly store?: FoldStore | null
   /** The banners above the board: Share with team and the trust notice (`ts-0194-qp`). */
   readonly notices?: ReactNode
+  /** Describe what to show, which the filter bar holds (`ts-0206-nf`). */
+  readonly describe?: ReactNode
   /** What the page shows in place of the board when the board has no task at all (`ts-0194-qp`). */
   readonly empty?: ReactNode
 }
@@ -60,7 +62,7 @@ const ARROWS: Record<string, Direction> = {
   'card-left': 'left',
 }
 
-export function FieldPage({ owner, boardId, board = null, field, store, notices, empty }: FieldPageProps) {
+export function FieldPage({ owner, boardId, board = null, field, store, notices, describe, empty }: FieldPageProps) {
   if (boardId === null) {
     return (
       <Panel aria-label="Field" className="mx-auto w-full max-w-xl items-center px-6 text-center">
@@ -96,6 +98,7 @@ export function FieldPage({ owner, boardId, board = null, field, store, notices,
     <Board
       key={boardId}
       notices={notices}
+      describe={describe}
       owner={owner}
       boardId={boardId}
       board={board}
@@ -165,11 +168,13 @@ interface BoardProps {
   readonly updatedAt: number | null
   readonly store?: FoldStore | null
   readonly notices?: ReactNode
+  readonly describe?: ReactNode
 }
 
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
+  const { describe } = props
   const { lens, selectedIds, onSelectGroup } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -295,6 +300,7 @@ function Board(props: BoardProps) {
         onFilters={onFilters}
         onSave={onSave}
         store={kept}
+        describe={describe}
       />
       {cards.length === 0 || lens !== null ? null : (
         <EpicStrip

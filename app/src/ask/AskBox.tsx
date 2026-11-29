@@ -30,7 +30,9 @@ export interface AskBoxProps {
 export const KEPT_WORDS = 'The change it made before this keeps its chip and its Undo.'
 
 export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
-  const [typed, setTyped] = useState(state.request)
+  // A Describe ask's words and failure belong to the filter bar's box.
+  const mine = state.kind === 'ask'
+  const [typed, setTyped] = useState(mine ? state.request : '')
   const run = state.runs.at(-1) ?? null
   const running = state.phase === 'run'
   const failedRun = state.failedRun === null ? null : (state.runs.find((each) => each.id === state.failedRun) ?? null)
@@ -84,7 +86,7 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
           </Button>
         </div>
       ) : null}
-      {state.phase === 'failed' && state.fail !== null ? (
+      {mine && state.phase === 'failed' && state.fail !== null ? (
         <>
           <div
             role="status"

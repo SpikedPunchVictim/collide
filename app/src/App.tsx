@@ -3,6 +3,7 @@ import type { SourceDecl } from './field/types.ts'
 import { Button } from '@/components/ui/button'
 import { AskButton } from './ask/AskButton.tsx'
 import { AskChipSlot } from './ask/AskChipSlot.tsx'
+import { DescribeBox } from './ask/DescribeBox.tsx'
 import { useAsk } from './ask/useAsk.ts'
 import { DefaultsBanner, ResetNotice, ResetWindow } from './defaults/DefaultsBanner.tsx'
 import {
@@ -25,7 +26,7 @@ import { TrustBanner, TrustWindow } from './firstrun/TrustWindow.tsx'
 import { useTrust } from './firstrun/useTrust.ts'
 import { fieldScopeOf, useField } from './field/useField.ts'
 import { useSnapshots } from './field/useSnapshots.ts'
-import { ViewPicker } from './field/ViewPicker.tsx'
+import { ALL_TASKS, ViewPicker } from './field/ViewPicker.tsx'
 import { boardName, defaultLine, isMissing, missingReason } from './frame/boards.ts'
 import { Frame } from './frame/Frame.tsx'
 import { LocateWindow } from './frame/LocateWindow.tsx'
@@ -162,6 +163,11 @@ function Window({
     tasks: field.data === null ? [] : field.data.corpus.length > 0 ? field.data.corpus : field.data.tasks,
     inView: field.data?.inView ?? [],
   })
+  // The view Describe what to show is scoped to: the Field's, with the expression it holds of its own.
+  const describedView = {
+    name: field.view ?? ALL_TASKS,
+    where: field.views.find((each) => each.view.name === field.view)?.view.where ?? null,
+  }
   const [tab, setTab] = useState<TabId>('field')
   const [onLoopPage, setOnLoopPage] = useState(false)
   const [locating, setLocating] = useState(false)
@@ -384,6 +390,13 @@ function Window({
               boardId={state.boardId}
               board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
               field={field}
+              describe={
+                <DescribeBox
+                  state={ask.state}
+                  onDescribe={(words) => void ask.controller.describe(words, describedView)}
+                  onCancel={() => void ask.controller.cancel()}
+                />
+              }
               notices={
                 <>
                   <AskChipSlot
