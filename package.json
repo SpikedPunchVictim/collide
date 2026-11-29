@@ -12,7 +12,9 @@
     "check": "cargo run --quiet --package collide-checks -- all",
     "check:names": "cargo run --quiet --package collide-checks -- names",
     "check:deps": "cargo run --quiet --package collide-checks -- deps",
-    "check:stubs": "cargo run --quiet --package collide-checks -- stubs"
+    "check:stubs": "cargo run --quiet --package collide-checks -- stubs",
+    "check:drive-gate": "cargo run --quiet --package collide-checks -- drive-gate",
+    "drive": "node scripts/drive.ts"
   },
   "packageManager": "pnpm@11.17.0"
 }

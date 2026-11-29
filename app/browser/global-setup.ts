@@ -11,8 +11,8 @@ const REPO_ROOT = join(APP, '..')
 const PAGE_PREFIX = 'collide-bridge-page-'
 const FAKE_PREFIX = 'collide-fake-page-'
 
-function run(what: string, command: string, args: string[], cwd: string) {
-  const done = spawnSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+function run(what: string, command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env) {
+  const done = spawnSync(command, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   if (done.error !== undefined) {
     throw new Error(`${what}: could not run \`${command}\`: ${done.error.message}. Is it on the PATH?`)
   }
@@ -38,6 +38,8 @@ export default function globalSetup(): () => void {
     join(APP, 'node_modules', '.bin', 'vite'),
     ['build', '--config', 'vite.bridge.config.ts', '--outDir', page, '--emptyOutDir', '--logLevel', 'warn'],
     APP,
+    // The bridge page, and no other, has the page driver (ts-0225-sz) for `browser/drive.spec.ts`.
+    { ...process.env, COLLIDE_DEV_DRIVE: '1' },
   )
   const fake = mkdtempSync(join(tmpdir(), FAKE_PREFIX))
   process.env.COLLIDE_FAKE_PAGE = fake

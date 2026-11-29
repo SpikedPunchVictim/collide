@@ -70,6 +70,8 @@ export interface StartOptions {
   base: string
   /** The built bridge page, or null for the default folder. */
   page: string | null
+  /** Start the dev app (`pnpm tauri dev` with the drive channel) in place of the bridge page (ts-0225-sz). */
+  app: boolean
 }
 
 export type Command =
@@ -78,8 +80,8 @@ export type Command =
   | { command: 'stop'; root: string }
 
 const USAGE =
-  'use: look start [--agent fake|real] [--recording <name>] [--budget <usd>] [--base <dir>] [--page <dir>] | ' +
-  'look status <root> | look stop <root>'
+  'use: look start [--app] [--agent fake|real] [--recording <name>] [--budget <usd>] [--base <dir>] ' +
+  '[--page <dir>] | look status <root> | look stop <root>'
 
 export function parseArgs(argv: readonly string[]): Command {
   const { values, positionals } = nodeParseArgs({
@@ -92,6 +94,7 @@ export function parseArgs(argv: readonly string[]): Command {
       budget: { type: 'string' },
       base: { type: 'string' },
       page: { type: 'string' },
+      app: { type: 'boolean' },
     },
   })
   const [command, ...rest] = positionals
@@ -116,7 +119,11 @@ export function parseArgs(argv: readonly string[]): Command {
   if (!Number.isFinite(budget) || budget <= 0) {
     throw new Error(`--budget is a number of dollars above 0, not \`${values.budget}\``)
   }
-  return { command, agent, recording, budget, base: values.base ?? '/tmp', page: values.page ?? null }
+  if (values.app === true && values.page !== undefined) {
+    throw new Error('--page is the bridge page; --app starts the dev app, which has none')
+  }
+  const app = values.app === true
+  return { command, agent, recording, budget, base: values.base ?? '/tmp', page: values.page ?? null, app }
 }
 
 /**

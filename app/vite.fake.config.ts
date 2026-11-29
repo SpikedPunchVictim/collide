@@ -8,5 +8,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
+  // The page driver (ts-0225-sz) is never in the fake-owner page.
+  define: { __COLLIDE_DEV_DRIVE__: 'false' },
   build: { rollupOptions: { input: 'browser/fake/index.html' } },
 })

@@ -4,6 +4,7 @@
 //! This crate's own text must pass the checks, so the names it looks for are joined at run time, never written whole.
 
 pub mod deps;
+pub mod dev_drive;
 pub mod names;
 pub mod stubs;
 mod walk;

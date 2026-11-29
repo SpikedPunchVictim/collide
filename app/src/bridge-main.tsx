@@ -6,6 +6,12 @@ import { App } from './App'
 import './index.css'
 import { createBridgeOwner } from './owner/bridge.ts'
 
+// The page driver for the browser tests (ts-0225-sz): the flag is on only when the page is built with
+// `COLLIDE_DEV_DRIVE=1`, which `browser/global-setup.ts` sets for this page and no other.
+if (__COLLIDE_DEV_DRIVE__) {
+  void import('./dev/drive/index.ts').then((drive) => drive.startBridgeDrive())
+}
+
 const token = new URLSearchParams(window.location.hash.slice(1)).get('token') ?? ''
 const owner = createBridgeOwner({ base: window.location.origin, token })
 

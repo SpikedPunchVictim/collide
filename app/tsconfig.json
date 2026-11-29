@@ -10,6 +10,7 @@
     "test",
     "browser",
     "../scripts/look.ts",
+    "../scripts/drive.ts",
     "vite.config.ts",
     "vite.bridge.config.ts",
     "vite.fake.config.ts",

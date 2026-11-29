@@ -83,8 +83,19 @@ fn there_is_one_capability_file_so_no_other_grants_the_window_more() {
 #[test]
 fn the_app_manifest_names_the_one_command_the_handler_serves() {
     // The command is named in an app manifest (`build.rs`), so a capability has to grant it; and it is the only one.
-    assert!(read("build.rs").contains(&format!("commands(&[\"{RPC_COMMAND}\"])")));
-    assert!(read("src/lib.rs").contains(&format!("generate_handler![{RPC_COMMAND}]")));
+    // A build with the feature `dev-drive` (ts-0225-sz) adds `drive_reply` to both lists, and nothing else; a normal
+    // build's lists are the one command. `app/src-tauri/tests/drive.rs` and `collide-checks` guard the feature's side.
+    let build = read("build.rs");
+    assert!(build.contains(&format!(
+        "}} else {{\n        &[\"{RPC_COMMAND}\"]\n    }};"
+    )));
+    assert!(build.contains(&format!("&[\"{RPC_COMMAND}\", \"drive_reply\"]")));
+    assert!(build.contains("tauri_build::AppManifest::new().commands(commands)"));
+    let lib = read("src/lib.rs");
+    assert!(lib.contains(&format!("generate_handler![{RPC_COMMAND}]")));
+    assert!(lib.contains(&format!(
+        "generate_handler![{RPC_COMMAND}, drive::webview::drive_reply]"
+    )));
 }
 
 // ---- the content security policy -----------------------------------------------------------------------------------

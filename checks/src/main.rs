@@ -1,7 +1,9 @@
-//! `collide-checks names | deps | stubs | all [--root <dir>]`: runs a structural check over the repository and exits 1
-//! when it finds a problem, 2 when it cannot run. `pnpm check:names`, `check:deps` and `check:stubs` run one each.
+//! `collide-checks names | deps | stubs | drive-gate | all [--root <dir>]`: runs a structural check over the
+//! repository and exits 1 when it finds a problem, 2 when it cannot run. `pnpm check:names`, `check:deps`,
+//! `check:stubs` and `check:drive-gate` run one each (`drive-gate` is the check of the cargo feature that lets an
+//! agent drive the dev app: `checks/src/dev_drive.rs`).
 
-use collide_checks::{deps, names, stubs};
+use collide_checks::{deps, dev_drive, names, stubs};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -13,8 +15,8 @@ fn main() -> ExitCode {
         _ => return usage(),
     };
     let checks: &[&str] = match which {
-        "names" | "deps" | "stubs" => &[which],
-        "all" => &["names", "deps", "stubs"],
+        "names" | "deps" | "stubs" | "drive-gate" => &[which],
+        "all" => &["names", "deps", "stubs", "drive-gate"],
         _ => return usage(),
     };
     let mut failed = false;
@@ -35,7 +37,7 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("usage: collide-checks names|deps|stubs|all [--root <dir>]");
+    eprintln!("usage: collide-checks names|deps|stubs|drive-gate|all [--root <dir>]");
     ExitCode::from(2)
 }
 
@@ -52,6 +54,7 @@ fn run(check: &str, root: &Path) -> std::io::Result<bool> {
     let problems: Vec<String> = match check {
         "names" => names::check(root)?.iter().map(|v| v.to_string()).collect(),
         "deps" => deps::check(root)?,
+        "drive-gate" => dev_drive::check(root)?,
         _ => {
             let report = stubs::check(root)?;
             println!("stub count per tag (count, tag, stage that fills it):");

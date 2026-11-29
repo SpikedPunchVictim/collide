@@ -1,4 +1,6 @@
 pub mod csp;
+#[cfg(feature = "dev-drive")]
+pub mod drive;
 pub mod endpoint;
 pub mod http;
 pub mod menu;
@@ -38,7 +40,7 @@ pub const RPC_COMMAND: &str = "rpc";
 pub const EVENT_CHANNEL: &str = "collide:event";
 
 /// The label of the window, which Tauri gives the first window when the configuration names none.
-const MAIN_WINDOW: &str = "main";
+pub(crate) const MAIN_WINDOW: &str = "main";
 
 /// The port the UI-tools endpoint has until its listener is bound and tells it the real one
 /// ([`EndpointServer::start`]).
@@ -114,7 +116,7 @@ impl FolderPicker for DialogPicker {
 }
 
 /// The window's reload (ts-0215-gt): [`reload_script`] run in the main window. The menu's handler asks for it.
-struct WebviewReloader(tauri::AppHandle);
+pub(crate) struct WebviewReloader(pub(crate) tauri::AppHandle);
 
 impl Reloader for WebviewReloader {
     fn reload(&self, defaults: bool) -> Result<(), String> {
@@ -221,15 +223,31 @@ fn daemon_access() -> Result<Arc<DaemonAccess>, String> {
     ))
 }
 
-/// Tells the shell that the main window's page is gone ([`ShellHandle::window_gone`]).
+/// Tells the shell that the main window's page is gone ([`ShellHandle::window_gone`]), and, in a dev-drive build, the
+/// drive's calls that wait for it.
 fn window_gone<R: tauri::Runtime>(from: &impl Manager<R>) {
     if let Some(shell) = from.try_state::<Arc<ShellHandle>>() {
         shell.window_gone();
+    }
+    #[cfg(feature = "dev-drive")]
+    if let Some(hop) = from.try_state::<Arc<drive::PageHop>>() {
+        hop.page_gone("the page reloaded or its window closed");
     }
 }
 
 /// How long the event pump waits before it connects again when the stream ends.
 const EVENT_RETRY: Duration = Duration::from_secs(1);
+
+/// The commands the webview may call. A dev-drive build adds the one the page answers the drive with.
+#[cfg(feature = "dev-drive")]
+fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![rpc, drive::webview::drive_reply]
+}
+
+#[cfg(not(feature = "dev-drive"))]
+fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![rpc]
+}
 
 pub fn run() {
     tauri::Builder::default()
@@ -266,6 +284,14 @@ pub fn run() {
                         Err(message) => eprintln!("collide: {message}"),
                     },
                 )?;
+            // The dev drive channel (ts-0225-sz): it starts only with `COLLIDE_DAEMON_ROOT` set, and says why when it
+            // does not.
+            #[cfg(feature = "dev-drive")]
+            {
+                let hop = drive::webview::page_hop(app.handle());
+                app.manage(Arc::clone(&hop));
+                drive::webview::start(app.handle(), hop, std::env::var(ROOT_ENV).ok().as_deref());
+            }
             // The pump lives as long as the app does, so its stop flag is never set.
             thread::Builder::new()
                 .name("collide-events".into())
@@ -287,7 +313,7 @@ pub fn run() {
                 window_gone(webview);
             }
         })
-        .invoke_handler(tauri::generate_handler![rpc])
+        .invoke_handler(commands())
         .run(tauri::generate_context!())
         .expect("error while running Collide");
 }

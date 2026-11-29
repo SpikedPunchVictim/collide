@@ -1,7 +1,7 @@
-//! The three checks over this repository itself. They run with `cargo test --workspace`, so a change that breaks one
+//! The checks over this repository itself. They run with `cargo test --workspace`, so a change that breaks one
 //! fails the same test run as the unit tests; CI also runs each one on its own to print the stub counts.
 
-use collide_checks::{deps, names, stubs};
+use collide_checks::{deps, dev_drive, names, stubs};
 use std::path::{Path, PathBuf};
 
 fn repo() -> PathBuf {
@@ -28,6 +28,12 @@ fn no_name_check_passes_on_the_repository() {
 #[test]
 fn core_has_no_tauri_sqlite_or_process_dependency() {
     let found = deps::check(&repo()).unwrap();
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn the_dev_drive_feature_is_only_where_it_may_be() {
+    let found = dev_drive::check(&repo()).unwrap();
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 

@@ -1,0 +1,6 @@
+{
+  "identifier": "dev-drive-window",
+  "description": "A dev-drive build only (ts-0225-sz): the main window may answer the drive's calls with one command.",
+  "windows": ["main"],
+  "permissions": ["allow-drive-reply"]
+}

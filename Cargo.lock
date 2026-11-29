@@ -446,8 +446,14 @@ dependencies = [
 name = "collide-app"
 version = "0.0.0"
 dependencies = [
+ "block2",
+ "collide-app",
  "collide-core",
  "collide-host",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
  "serde",
  "serde_json",
  "tauri",

@@ -176,6 +176,7 @@ describe('the arguments', () => {
       budget: DEFAULT_BUDGET,
       base: '/tmp',
       page: null,
+      app: false,
     })
   })
 
@@ -187,6 +188,7 @@ describe('the arguments', () => {
       budget: 0.1,
       base: '/tmp/x',
       page: '/tmp/p',
+      app: false,
     })
   })
 

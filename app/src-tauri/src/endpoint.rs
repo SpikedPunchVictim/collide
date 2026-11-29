@@ -285,7 +285,7 @@ fn serve(mut stream: TcpStream, shell: &ShellHandle) {
 
 /// Reads and drops what the client still sends, up to [`DRAIN_LIMIT`]. A socket closed with unread data resets the
 /// connection, and the reset can erase the answer before the client has read it.
-fn drain(stream: &mut TcpStream) {
+pub(crate) fn drain(stream: &mut TcpStream) {
     let _ = stream.shutdown(Shutdown::Write);
     let mut sink = [0u8; 16 * 1024];
     let mut drained = 0;
@@ -306,8 +306,9 @@ fn endpoint_request(request: Request) -> HttpRequest {
     }
 }
 
-/// An answer for a request the endpoint never saw, in the shape of its own refusals.
-fn refusal(status: u16, message: &str) -> HttpResponse {
+/// An answer for a request the endpoint never saw, in the shape of its own refusals. The dev drive's listener
+/// (`crate::drive`) refuses with it too.
+pub(crate) fn refusal(status: u16, message: &str) -> HttpResponse {
     let error = RpcError::new(code::INVALID_REQUEST, message);
     HttpResponse {
         status,
@@ -332,7 +333,7 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-fn write_answer(stream: &mut TcpStream, answer: &HttpResponse) -> std::io::Result<()> {
+pub(crate) fn write_answer(stream: &mut TcpStream, answer: &HttpResponse) -> std::io::Result<()> {
     let content_type = answer
         .headers
         .iter()

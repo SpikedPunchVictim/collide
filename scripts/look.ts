@@ -1,6 +1,9 @@
 // A look at the app's page in a browser, over a real daemon on a short temp root, with S6's fixture board open
 // (ts-0224-tj): `pnpm look start`, `pnpm look status <root>` and `pnpm look stop <root>`.
 //
+// `start --app` (ts-0225-sz) starts the dev app in place of the bridge: `pnpm tauri dev --features dev-drive` over the
+// same kind of root, so that an agent can operate the real window with `pnpm drive` (`scripts/look-app.ts`).
+//
 // `start` makes a root below `/tmp`, copies the fixture board into a git repository there, writes the settings, starts
 // the test bridge (`app/src-tauri/src/bin/collide-bridge/`) detached, so that it outlives this command, opens the board
 // through it and prints the page's address with its token. It builds nothing: a missing piece is named with the command
@@ -38,6 +41,7 @@ import {
   writeLoginShell,
   writeModels,
 } from '../app/browser/support/bridge-host.ts'
+import { appStatus, beginApp, isAppLook, missingForApp, stopApp } from './look-app.ts'
 import {
   type StartOptions,
   MARKER,
@@ -137,13 +141,18 @@ async function start(options: StartOptions): Promise<void> {
     personHome(process.env)
     if (findOnPath('claude', process.env.PATH ?? '') === null) throw new Error('--agent real: no `claude` on your PATH')
   }
-  const missing = missingPieces(page)
+  const missing = options.app ? missingForApp() : missingPieces(page)
   if (missing.length > 0) throw new Error(`a built piece is missing. Nothing was made.\n${missing.join('\n')}`)
 
   const root = realpathSync(mkdtempSync(join(base, 'look.')))
   try {
     writeFileSync(join(root, MARKER), MARKER_TEXT)
     checkRootLength(root)
+    if (options.app) {
+      const started = await beginApp(root, options)
+      printApp(root, started, options)
+      return
+    }
     const url = await begin(root, page, options)
     printStarted(root, url, options)
   } catch (failure) {
@@ -186,6 +195,23 @@ function printStarted(root: string, started: { page: string; tools: number }, op
   console.log(`Stop it with: pnpm look stop ${root}`)
 }
 
+function printApp(root: string, started: { port: number; log: string; board: string }, options: StartOptions): void {
+  const agent = options.agent === 'fake' ? `fake Claude, recording ${options.recording}` : 'real Claude'
+  console.log(`root: ${root}`)
+  console.log(`drive port: ${started.port}`)
+  console.log(`log: ${started.log}`)
+  console.log(`board: ${started.board} (open in the window)`)
+  console.log(`agent: ${agent}`)
+  console.log(`Drive it with: pnpm drive --root ${root} snapshot`)
+  console.log('Other methods: click, type, key, wait_for, menu, screenshot, console, reload, quit.')
+  console.log(`  pnpm drive --root ${root} click '{"role":"button","name":"Ask"}'`)
+  if (options.agent === 'real') {
+    console.log(`A real ask spends money: up to $${options.budget} each (budget_usd on the Claude entry).`)
+    console.log('Make one only when the owner approved this run and its cap.')
+  }
+  console.log(`Stop it with: pnpm look stop ${root}`)
+}
+
 /** What the bridge printed, and whether its process is there. */
 function bridgeState(root: string) {
   const lines = parseStartLines(readText(join(bridgeDir(root), 'out')))
@@ -211,6 +237,7 @@ async function status(root: string): Promise<void> {
     console.log(`answers: ${answers}`)
   }
   console.log(`processes naming the root: ${naming.length}`)
+  if (isAppLook(root)) for (const line of await appStatus(root)) console.log(line)
 }
 
 /** The processes that name `root`, not counting the command that asks and the shells and `pnpm` above it. */
@@ -225,6 +252,7 @@ function namingRoot(root: string) {
  */
 async function end(root: string): Promise<void> {
   assertLookRoot(root)
+  if (isAppLook(root)) await stopApp(root)
   const { lines, pid, running } = bridgeState(root)
   if (running && lines !== null) {
     await postShutdown(`http://127.0.0.1:${lines.port}`, lines.token).catch(() => undefined)
