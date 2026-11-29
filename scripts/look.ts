@@ -51,6 +51,7 @@ import {
   findOnPath,
   parseArgs,
   personHome,
+  personUser,
   writeSettings,
 } from './look-lib.ts'
 
@@ -139,6 +140,7 @@ async function start(options: StartOptions): Promise<void> {
   const page = options.page ?? DEFAULT_PAGE
   if (options.agent === 'real') {
     personHome(process.env)
+    personUser(process.env)
     if (findOnPath('claude', process.env.PATH ?? '') === null) throw new Error('--agent real: no `claude` on your PATH')
   }
   const missing = options.app ? missingForApp() : missingPieces(page)

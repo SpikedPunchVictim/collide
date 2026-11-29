@@ -127,10 +127,11 @@ export function parseArgs(argv: readonly string[]): Command {
 }
 
 /**
- * The settings of a `--agent real` look: the Claude entry with a budget, and the person's `HOME` in its `env`, because
- * `claude` finds its login there. No comment: the daemon refuses a file that has one. A JSON string is a YAML string.
+ * The settings of a `--agent real` look: the Claude entry with a budget, and the person's `HOME` and `USER` in its
+ * `env`, because `claude` finds its login by them: the app's own environment has no `USER`, and with `HOME` alone
+ * `claude` says "Not logged in". No comment: the daemon refuses a file that has one. A JSON string is a YAML string.
  */
-export function settingsText(budget: number, home: string): string {
+export function settingsText(budget: number, home: string, user: string): string {
   return [
     'ask:',
     '  agent: claude-haiku',
@@ -139,6 +140,7 @@ export function settingsText(budget: number, home: string): string {
     `    budget_usd: ${budget}`,
     '    env:',
     `      HOME: ${JSON.stringify(home)}`,
+    `      USER: ${JSON.stringify(user)}`,
     '',
   ].join('\n')
 }
@@ -152,6 +154,13 @@ export function personHome(env: NodeJS.ProcessEnv): string {
   return home
 }
 
+/** The person's `USER`, which `claude` finds its login with, beside `HOME`. It cannot be empty. */
+export function personUser(env: NodeJS.ProcessEnv): string {
+  const user = env.USER
+  if (user === undefined || user === '') throw new Error('--agent real needs a USER: `claude` finds its login with it')
+  return user
+}
+
 /**
  * Writes the settings file under the root's own `HOME` (the bridge gives its daemon the root as `HOME`). Gives false
  * and writes nothing for the fake agent, which needs none. The person's `HOME` is the one of `env`.
@@ -163,9 +172,10 @@ export function writeSettings(
 ): boolean {
   if (options.agent === 'fake') return false
   const home = personHome(env)
+  const user = personUser(env)
   const dir = join(root, '.config', 'collide')
   mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'config.yaml'), settingsText(options.budget, home), { mode: 0o600 })
+  writeFileSync(join(dir, 'config.yaml'), settingsText(options.budget, home, user), { mode: 0o600 })
   return true
 }
 

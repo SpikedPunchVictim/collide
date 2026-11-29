@@ -121,9 +121,9 @@ describe('the length check', () => {
 describe('the settings file', () => {
   const FILE = (root: string) => join(root, '.config', 'collide', 'config.yaml')
 
-  test('--agent real writes the Claude entry with the budget and the person HOME for the login', () => {
+  test('--agent real writes the Claude entry with the budget and the person HOME and USER for the login', () => {
     const home = join(scratch, 'person')
-    writeSettings(scratch, { agent: 'real', budget: DEFAULT_BUDGET }, { HOME: home })
+    writeSettings(scratch, { agent: 'real', budget: DEFAULT_BUDGET }, { HOME: home, USER: 'someone' })
     expect(readFileSync(FILE(scratch), 'utf8')).toBe(
       [
         'ask:',
@@ -133,27 +133,28 @@ describe('the settings file', () => {
         '    budget_usd: 0.05',
         '    env:',
         `      HOME: ${JSON.stringify(home)}`,
+        '      USER: "someone"',
         '',
       ].join('\n'),
     )
   })
 
   test('the budget is the one given', () => {
-    writeSettings(scratch, { agent: 'real', budget: 0.2 }, { HOME: scratch })
+    writeSettings(scratch, { agent: 'real', budget: 0.2 }, { HOME: scratch, USER: 'someone' })
     expect(readFileSync(FILE(scratch), 'utf8')).toContain('    budget_usd: 0.2\n')
   })
 
   test('the file holds no comment, which the daemon would refuse', () => {
-    expect(settingsText(DEFAULT_BUDGET, '/home/someone')).not.toContain('#')
+    expect(settingsText(DEFAULT_BUDGET, '/home/someone', 'someone')).not.toContain('#')
   })
 
   test('the file is readable by its owner only', () => {
-    writeSettings(scratch, { agent: 'real', budget: DEFAULT_BUDGET }, { HOME: scratch })
+    writeSettings(scratch, { agent: 'real', budget: DEFAULT_BUDGET }, { HOME: scratch, USER: 'someone' })
     expect(statSync(FILE(scratch)).mode & 0o777).toBe(0o600)
   })
 
   test('a HOME with a quote or a backslash stays one string', () => {
-    expect(settingsText(DEFAULT_BUDGET, '/odd "name"\\x')).toContain('HOME: "/odd \\"name\\"\\\\x"')
+    expect(settingsText(DEFAULT_BUDGET, '/odd "name"\\x', 'someone')).toContain('HOME: "/odd \\"name\\"\\\\x"')
   })
 
   test('--agent fake writes no settings file', () => {
@@ -165,6 +166,15 @@ describe('the settings file', () => {
     expect(() => writeSettings(scratch, { agent: 'real', budget: DEFAULT_BUDGET }, {})).toThrow(/HOME/)
     const relative = { HOME: 'relative' }
     expect(() => writeSettings(scratch, { agent: 'real', budget: DEFAULT_BUDGET }, relative)).toThrow(/HOME/)
+    expect(readdirSync(scratch)).toEqual([])
+  })
+
+  // `claude` finds its login in the login keychain by the person's USER: with HOME alone it says "Not logged in".
+  test('--agent real without a USER is refused and writes nothing', () => {
+    const noUser = { HOME: scratch }
+    expect(() => writeSettings(scratch, { agent: 'real', budget: DEFAULT_BUDGET }, noUser)).toThrow(/USER/)
+    const emptyUser = { HOME: scratch, USER: '' }
+    expect(() => writeSettings(scratch, { agent: 'real', budget: DEFAULT_BUDGET }, emptyUser)).toThrow(/USER/)
     expect(readdirSync(scratch)).toEqual([])
   })
 })

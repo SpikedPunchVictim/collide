@@ -53,15 +53,27 @@ export function parseDriveArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
 
 /** The port and token the app wrote below `<root>/run`. The error says what to start when there is none. */
 export function readDriveFile(root: string): DriveFile {
+  const found = driveFileIfAny(root)
+  if (found === null) {
+    throw new Error(
+      `${join(root, 'run', DRIVE_FILE)} is not there: the dev app is not running over this root, or was not built ` +
+        'with the drive. Start it with `pnpm look start --app`.',
+    )
+  }
+  return found
+}
+
+/**
+ * The port and token below `<root>/run`, or null when there is no file: the app never wrote one, or it quit and took
+ * it away (`drive.quit`). A file that is there and is not a drive file is still refused.
+ */
+export function driveFileIfAny(root: string): DriveFile | null {
   const file = join(root, 'run', DRIVE_FILE)
   let text: string
   try {
     text = readFileSync(file, 'utf8')
   } catch {
-    throw new Error(
-      `${file} is not there: the dev app is not running over this root, or was not built with the drive. ` +
-        'Start it with `pnpm look start --app`.',
-    )
+    return null
   }
   const parsed = JSON.parse(text) as Partial<DriveFile>
   if (typeof parsed.port !== 'number' || typeof parsed.token !== 'string') {

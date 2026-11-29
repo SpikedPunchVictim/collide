@@ -7,6 +7,7 @@ import {
   DRIVE_FILE,
   DriveError,
   callDrive,
+  driveFileIfAny,
   parseDriveArgs,
   readDriveFile,
   renderSnapshot,
@@ -68,6 +69,30 @@ describe('readDriveFile', () => {
   test('the file name is the one the app writes', () => {
     const rust = readFileSync(join(import.meta.dirname, '..', 'src-tauri', 'src', 'drive.rs'), 'utf8')
     expect(rust).toContain(`pub const FILE_NAME: &str = "${DRIVE_FILE}";`)
+  })
+})
+
+describe('driveFileIfAny', () => {
+  test('is null for a root whose app wrote no file, or quit and took it away', () => {
+    const root = mkdtempSync(join(tmpdir(), 'drive-script-'))
+    made.push(root)
+    expect(driveFileIfAny(root)).toBeNull()
+  })
+
+  test('gives the port and the token when the file is there', () => {
+    const root = mkdtempSync(join(tmpdir(), 'drive-script-'))
+    made.push(root)
+    mkdirSync(join(root, 'run'))
+    writeFileSync(join(root, 'run', DRIVE_FILE), '{"port":4321,"token":"abc"}')
+    expect(driveFileIfAny(root)).toEqual({ port: 4321, token: 'abc' })
+  })
+
+  test('a file that is there but holds no port is still refused', () => {
+    const root = mkdtempSync(join(tmpdir(), 'drive-script-'))
+    made.push(root)
+    mkdirSync(join(root, 'run'))
+    writeFileSync(join(root, 'run', DRIVE_FILE), '{"token":"abc"}')
+    expect(() => driveFileIfAny(root)).toThrow('does not hold a port and a token')
   })
 })
 

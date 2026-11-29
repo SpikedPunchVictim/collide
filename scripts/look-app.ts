@@ -26,7 +26,7 @@ import {
   writeLoginShell,
   writeModels,
 } from '../app/browser/support/bridge-host.ts'
-import { callDrive, readDriveFile } from './drive-lib.ts'
+import { callDrive, driveFileIfAny, readDriveFile } from './drive-lib.ts'
 import {
   type AppRecord,
   type Proc,
@@ -188,13 +188,17 @@ export async function beginApp(root: string, options: StartOptions): Promise<App
 }
 
 /**
- * Opens the fixture board on the app's daemon and reloads the window, which then shows it, as the bridge look opens its
- * board. The window's own way in is the folder picker, a native dialog that the drive cannot reach.
+ * Opens the fixture board on the app's daemon, picks it as a window does (an agent's Test reads the board picked last),
+ * and reloads the window, which then shows it, as the bridge look opens its board. The window's own way in is the
+ * folder picker, a native dialog that the drive cannot reach.
  */
 async function openBoardInWindow(root: string, file: ReturnType<typeof readDriveFile>, board: string): Promise<void> {
   const owner = await ownerConnect(root)
   try {
-    await owner.call('board.open', { root: board, init_git: false })
+    const opened = await owner.call('board.open', { root: board, init_git: false })
+    const id = opened?.board?.id
+    if (typeof id !== 'string') throw new Error(`board.open gave no board id for ${board}`)
+    await owner.call('board.pick', { board: id })
   } finally {
     owner.close()
   }
@@ -242,8 +246,10 @@ const groupEnded = (record: AppRecord) => () => !psAll().some((p) => p.pgid === 
 export async function stopApp(root: string): Promise<void> {
   const record = readRecord(root)
   if (record !== null) {
-    // The app ends itself on `drive.quit`, and `tauri dev` and its dev server end with it.
-    await callDrive(readDriveFile(root), 'drive.quit', {}).catch(() => undefined)
+    // The app ends itself on `drive.quit`, and `tauri dev` and its dev server end with it. An app that quit already
+    // took its drive file away, and its daemon is still to be stopped.
+    const drive = driveFileIfAny(root)
+    if (drive !== null) await callDrive(drive, 'drive.quit', {}).catch(() => undefined)
     let ended = await waitFor('the app to end', QUIT_WITHIN, groupEnded(record)).then(() => true, () => false)
     for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
       if (ended) break
