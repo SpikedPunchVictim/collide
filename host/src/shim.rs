@@ -2493,11 +2493,18 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_temp_file_from_a_dead_shim_is_replaced() {
+    fn a_stale_temp_file_from_a_dead_shim_is_left_alone_and_the_record_lands() {
         let dir = TempDir::new();
-        fs::write(dir.path().join("exit.json.tmp"), "{\"half").unwrap();
+        let stale = dir.path().join("exit.json.tmp");
+        fs::write(&stale, "{\"half").unwrap();
         write_exit_record(dir.path(), &record(3)).unwrap();
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert_eq!(
+            fs::read(dir.path().join(files::EXIT_RECORD)).unwrap(),
+            exit_record_bytes(&record(3))
+        );
+        // Each write makes a temp file of its own, so the dead shim's is never written through.
+        assert_eq!(fs::read_to_string(&stale).unwrap(), "{\"half");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]
