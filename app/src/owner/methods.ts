@@ -92,6 +92,7 @@ export const UI_TOOLS_METHODS = {
   'ui_tools.reply': call<G.UiToolsReplyParamsInput, G.AckOutput>(),
   'ui_tools.token': call<G.UiToolsTokenParamsInput, G.UiToolsTokenResultOutput>(),
   'ui_tools.rotate': call<G.UiToolsRotateParamsInput, G.UiToolsRotateResultOutput>(),
+  'ui_tools.status': call<G.UiToolsStatusParamsInput, G.UiToolsStatusResultOutput>(),
 }
 
 // The shell's own methods that are not the UI-tools endpoint's: it answers them and never forwards them

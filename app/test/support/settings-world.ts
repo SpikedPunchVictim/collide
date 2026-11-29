@@ -5,6 +5,7 @@
 // sent from `owner.calls`, which are in memory and never written anywhere.
 import type {
   AskTestResultOutput,
+  UiToolsStatusResultOutput,
   AskUsageResultOutput,
   ConfigGetResultOutput,
   ConfigPackResultOutput,
@@ -214,10 +215,27 @@ export class AgentsWorld extends SettingsWorld {
   /** Set to make `ask.usage` refuse with these words. */
   refuseUsage: string | null = null
   notices: string[] = []
+  /** The endpoint card's facts (ts-0211-xg): the token, the URL and what `ui_tools.status` answers. */
+  endpointToken = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
+  endpointUrl: string | null = 'http://127.0.0.1:47613/mcp'
+  endpointStatus: UiToolsStatusResultOutput = {
+    window: true,
+    lastCall: { atMs: Date.now() - 60_000, tool: 'query', caller: 'external' },
+    clients: [{ name: 'acme-mcp', version: '0.4', atMs: Date.now() - 60_000 }],
+  }
+  /** Set to make `ui_tools.rotate` refuse with these words. */
+  refuseRotate: string | null = null
 
   constructor() {
     super()
     const listing = () => this.listing_
+    this.owner.handle('ui_tools.token', () => ({ token: this.endpointToken, url: this.endpointUrl }))
+    this.owner.handle('ui_tools.status', () => this.endpointStatus)
+    this.owner.handle('ui_tools.rotate', () => {
+      if (this.refuseRotate !== null) throw new OwnerError(CONFLICT, this.refuseRotate)
+      this.endpointToken = this.endpointToken.split('').reverse().join('')
+      return { token: this.endpointToken }
+    })
     this.owner.handle('config.get', ({ key }) => {
       if (key === 'agents') {
         const entries: ConfigGetResultOutput['entries'] = []

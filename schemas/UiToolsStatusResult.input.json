@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "ClientSeen": {
+      "additionalProperties": false,
+      "description": "An external client the endpoint has seen send `initialize`. The name is the client's own claim and nothing proves\nit: the window shows it as unverified, as plain text.",
+      "properties": {
+        "atMs": {
+          "description": "When it last sent `initialize`: Unix milliseconds on the wall clock.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "`clientInfo.name`, with control characters made spaces, capped at [`MAX_SEEN_TEXT_CHARS`].",
+          "type": "string"
+        },
+        "version": {
+          "description": "`clientInfo.version`, cleaned and capped the same way.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "atMs"
+      ],
+      "type": "object"
+    },
+    "LastCall": {
+      "additionalProperties": false,
+      "description": "The last `tools/call` the endpoint accepted from any client: when, which tool, and who made it.",
+      "properties": {
+        "atMs": {
+          "description": "Unix milliseconds on the wall clock.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "caller": {
+          "description": "The ask's id, or [`EXTERNAL_CALLER`].",
+          "type": "string"
+        },
+        "tool": {
+          "description": "The tool the client named. It is the client's text, capped at [`MAX_SEEN_TEXT_CHARS`], and shown as text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "atMs",
+        "tool",
+        "caller"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`ui_tools.status` result (ts-0211-xg, 0.7 Endpoint card): what the endpoint card shows besides the token.",
+  "properties": {
+    "clients": {
+      "description": "The external clients seen, newest first, at most [`MAX_CLIENTS_SEEN`].",
+      "items": {
+        "$ref": "#/$defs/ClientSeen"
+      },
+      "type": "array"
+    },
+    "lastCall": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LastCall"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The last `tools/call`, or absent when there has been none since the app started."
+    },
+    "problem": {
+      "description": "Why the listener is not up, in its own words (a port in use names the port), or absent.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "window": {
+      "description": "Whether a window is open to answer a `tools/call`.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "window",
+    "clients"
+  ],
+  "title": "UiToolsStatusResult",
+  "type": "object"
+}

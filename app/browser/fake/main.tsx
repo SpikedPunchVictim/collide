@@ -10,6 +10,7 @@ import { App } from '../../src/App.tsx'
 import '../../src/index.css'
 import { FieldWorld } from '../../test/support/field-world.ts'
 import { FirstRunWorld } from '../../test/support/first-run-world.ts'
+import { AgentsWorld } from '../../test/support/settings-world.ts'
 import { WORLDS } from '../../test/support/worlds.ts'
 
 declare global {
@@ -38,6 +39,8 @@ declare global {
       callsTo(method: string): unknown[]
       /** The files a Share wrote were committed: the board's line now holds them (a first-run world, ts-0194-qp). */
       commit(): void
+      /** Makes `ui_tools.rotate` refuse with these words, or answer again with null (an agents world, ts-0211-xg). */
+      refuseRotate(words: string | null): void
       /** Lets the first `board.list` answer, when the address holds `hold-boards` (ts-0218-sc). */
       releaseBoards(): void
     }
@@ -98,6 +101,10 @@ window.collideFake = {
     world.commit()
   },
   releaseBoards: () => releaseBoards(),
+  refuseRotate: (words) => {
+    if (!(world instanceof AgentsWorld)) throw new Error(`the world "${name}" is not an agents world`)
+    world.refuseRotate = words
+  },
 }
 
 createRoot(document.getElementById('root')!).render(

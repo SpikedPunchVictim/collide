@@ -6,9 +6,10 @@ mod schema_validate;
 use collide_core::owner::{Ack, Method, Request, RequestId, code, route};
 use collide_core::schema;
 use collide_core::ui_tools::{
-    ManifestProblem, NO_WINDOW_TEXT, REQUEST_DEADLINE_SECS, TIMEOUT_TEXT, ToolManifest,
-    UiToolsMethod, UiToolsReplyParams, UiToolsRequest, UiToolsRotateParams, UiToolsRotateResult,
-    UiToolsTokenParams, UiToolsTokenResult,
+    ClientSeen, LastCall, ManifestProblem, NO_WINDOW_TEXT, REQUEST_DEADLINE_SECS, TIMEOUT_TEXT,
+    ToolManifest, UiToolsMethod, UiToolsReplyParams, UiToolsRequest, UiToolsRotateParams,
+    UiToolsRotateResult, UiToolsStatusParams, UiToolsStatusResult, UiToolsTokenParams,
+    UiToolsTokenResult,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -44,11 +45,16 @@ fn fixture(path: &str) -> Value {
 // Methods.
 
 #[test]
-fn the_three_methods_are_reply_token_and_rotate() {
+fn the_four_methods_are_reply_token_rotate_and_status() {
     let names: Vec<&str> = UiToolsMethod::ALL.iter().map(|m| m.name()).collect();
     assert_eq!(
         names,
-        ["ui_tools.reply", "ui_tools.token", "ui_tools.rotate"]
+        [
+            "ui_tools.reply",
+            "ui_tools.token",
+            "ui_tools.rotate",
+            "ui_tools.status"
+        ]
     );
     for method in UiToolsMethod::ALL {
         assert_eq!(UiToolsMethod::from_name(method.name()), Some(*method));
@@ -89,6 +95,10 @@ fn every_method_names_its_params_and_result_schema() {
             (
                 "UiToolsRotateParams".to_string(),
                 "UiToolsRotateResult".to_string()
+            ),
+            (
+                "UiToolsStatusParams".to_string(),
+                "UiToolsStatusResult".to_string()
             ),
         ]
     );
@@ -138,8 +148,16 @@ fn token_and_rotate_take_nothing_and_answer_a_token() {
     round_trip(
         UiToolsTokenResult {
             token: "t".to_string(),
+            url: None,
         },
         json!({ "token": "t" }),
+    );
+    round_trip(
+        UiToolsTokenResult {
+            token: "t".to_string(),
+            url: Some("http://127.0.0.1:47613/mcp".to_string()),
+        },
+        json!({ "token": "t", "url": "http://127.0.0.1:47613/mcp" }),
     );
     round_trip(
         UiToolsRotateResult {
@@ -148,6 +166,53 @@ fn token_and_rotate_take_nothing_and_answer_a_token() {
         json!({ "token": "u" }),
     );
     assert!(serde_json::from_value::<UiToolsTokenParams>(json!({ "x": 1 })).is_err());
+}
+
+#[test]
+fn status_takes_nothing_and_answers_the_window_the_last_call_the_clients_and_a_problem() {
+    round_trip(UiToolsStatusParams {}, json!({}));
+    assert!(serde_json::from_value::<UiToolsStatusParams>(json!({ "x": 1 })).is_err());
+    round_trip(
+        UiToolsStatusResult {
+            window: false,
+            last_call: None,
+            clients: Vec::new(),
+            problem: None,
+        },
+        json!({ "window": false, "clients": [] }),
+    );
+    round_trip(
+        UiToolsStatusResult {
+            window: true,
+            last_call: Some(LastCall {
+                at_ms: 1_700_000_000_000,
+                tool: "query".to_string(),
+                caller: "external".to_string(),
+            }),
+            clients: vec![
+                ClientSeen {
+                    name: "acme-mcp".to_string(),
+                    version: Some("0.4".to_string()),
+                    at_ms: 1_700_000_000_500,
+                },
+                ClientSeen {
+                    name: "other".to_string(),
+                    version: None,
+                    at_ms: 1_699_999_999_000,
+                },
+            ],
+            problem: Some("the endpoint cannot listen on port 1".to_string()),
+        },
+        json!({
+            "window": true,
+            "lastCall": { "atMs": 1_700_000_000_000_u64, "tool": "query", "caller": "external" },
+            "clients": [
+                { "name": "acme-mcp", "version": "0.4", "atMs": 1_700_000_000_500_u64 },
+                { "name": "other", "atMs": 1_699_999_999_000_u64 }
+            ],
+            "problem": "the endpoint cannot listen on port 1"
+        }),
+    );
 }
 
 #[test]

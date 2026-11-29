@@ -177,7 +177,26 @@ fn a_ui_tools_reply_is_answered_locally_and_the_forward_path_is_not_called() {
 fn a_ui_tools_token_is_answered_locally_and_the_forward_path_is_not_called() {
     let (mut shell, link, _) = shell();
     let result = shell.rpc("ui_tools.token", None);
-    assert_eq!(result, Ok(json!({ "token": ENDPOINT_TOKEN })));
+    assert_eq!(
+        result,
+        Ok(json!({ "token": ENDPOINT_TOKEN, "url": format!("http://127.0.0.1:{PORT}/mcp") }))
+    );
+    assert!(link.calls().is_empty());
+}
+
+#[test]
+fn a_ui_tools_status_is_answered_locally_with_the_window_open_and_nothing_seen() {
+    let (mut shell, link, _) = shell();
+    let result = shell.rpc("ui_tools.status", None);
+    assert_eq!(result, Ok(json!({ "window": true, "clients": [] })));
+    assert!(link.calls().is_empty());
+}
+
+#[test]
+fn a_ui_tools_rotate_is_answered_locally_and_the_forward_path_is_not_called() {
+    let (mut shell, link, _) = shell();
+    let result = shell.rpc("ui_tools.rotate", None);
+    assert_eq!(result, Ok(json!({ "token": "rotated-token-0001" })));
     assert!(link.calls().is_empty());
 }
 

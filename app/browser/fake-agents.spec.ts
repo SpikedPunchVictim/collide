@@ -1,7 +1,8 @@
 // The Agents page of Settings in Chrome over a fake owner (ts-0210-mz): the cards, a field written as it is set, adding
 // and removing an entry, Test this agent with a red result, Acknowledge, and the choice of the ask agent. The page
 // plays the `agents` world of `test/support/settings-world.ts`; what the client sent is read back from the fake.
-// Nothing here runs an agent.
+// Nothing here runs an agent. The endpoint card (ts-0211-xg) is under the cards: its facts, Reveal, Copy and the Rotate
+// window over the same fake, with the clipboard replaced by a recorder.
 import { type Locator, type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 
@@ -198,4 +199,119 @@ test('an External entry is not offered as the ask agent', async ({ openFake }) =
   await openAgents(page)
   const options = await page.getByLabel('The Ask box uses').locator('option').allTextContents()
   expect(options).toEqual(['claude-haiku · Claude Code', 'mine · ACP agent'])
+})
+
+/** Replaces the clipboard's write with a recorder, before the page loads. */
+async function recordClipboard(page: Page) {
+  await page.addInitScript(() => {
+    const copied: string[] = []
+    ;(window as unknown as { copied: string[] }).copied = copied
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copied.push(text)
+        },
+      },
+    })
+  })
+}
+
+const copied = (page: Page) => page.evaluate(() => (window as unknown as { copied: string[] }).copied)
+
+const endpoint = (page: Page): Locator => page.locator('div[data-slot="card"][aria-label="Collide\'s endpoint"]')
+const TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
+const URL_ = 'http://127.0.0.1:47613/mcp'
+const MASKED = `a1b${'\u2022'.repeat(18)}8f90`
+
+test('the endpoint card says the address, the window, the last call and the client seen as unverified', async ({
+  openFake,
+}) => {
+  const page = await openFake('agents', recordClipboard)
+  await openAgents(page)
+  const card_ = endpoint(page)
+  await expect(card_).toContainText('Where an agent calls Collide\'s five tools.')
+  await expect(card_).toContainText(URL_)
+  await expect(card_).toContainText('Connected: this window')
+  await expect(card_).toContainText(/Today \d\d:\d\d · query · from a client you run/)
+  await expect(card_.getByRole('row', { name: /acme-mcp 0.4/ })).toContainText('the name it gave; unverified')
+  await expect(card_.getByRole('row', { name: /acme-mcp 0.4/ })).toContainText(/last seen today \d\d:\d\d/)
+  expect(await sent(page, 'ui_tools.token')).toHaveLength(1)
+})
+
+test('the token is masked until Reveal, and Copy puts the real one on the clipboard', async ({ openFake }) => {
+  const page = await openFake('agents', recordClipboard)
+  await openAgents(page)
+  const card_ = endpoint(page)
+  await expect(card_).toContainText(MASKED)
+  await expect(card_.getByLabel('The Claude Code snippet')).toContainText(MASKED)
+  expect(await card_.innerText()).not.toContain(TOKEN)
+
+  await card_.getByRole('button', { name: 'Copy the token' }).click()
+  await expect(card_.getByRole('button', { name: 'Copy the token' })).toHaveText('Copied')
+  expect(await copied(page)).toEqual([TOKEN])
+
+  await card_.getByRole('button', { name: 'Reveal' }).click()
+  await expect(card_.getByLabel('The Claude Code snippet')).toContainText(`Authorization: Bearer ${TOKEN}`)
+  await card_.getByRole('button', { name: 'Hide' }).click()
+  await expect(card_.getByLabel('The Claude Code snippet')).toContainText(MASKED)
+
+  await card_.getByRole('button', { name: 'Copy the snippet, with the token in it' }).click()
+  expect((await copied(page))[1]).toBe(
+    `claude mcp add --transport http collide ${URL_} --header "Authorization: Bearer ${TOKEN}"`,
+  )
+})
+
+test('each snippet is a button away, and the address one has the token as its last part', async ({ openFake }) => {
+  const page = await openFake('agents', recordClipboard)
+  await openAgents(page)
+  const card_ = endpoint(page)
+  await card_.getByRole('button', { name: 'Reveal' }).click()
+  await card_.getByRole('button', { name: 'JSON', exact: true }).click()
+  await expect(card_.getByLabel('The JSON snippet')).toContainText('"mcpServers"')
+  await card_.getByRole('button', { name: 'opencode', exact: true }).click()
+  await expect(card_.getByLabel('The opencode snippet')).toContainText('"remote"')
+  await card_.getByRole('button', { name: 'Address only' }).click()
+  await expect(card_.getByLabel('The Address only snippet')).toHaveText(`${URL_}/${TOKEN}`)
+  await expect(card_).toContainText('For a client that cannot send headers')
+  expect(await sent(page, 'config.set')).toEqual([])
+})
+
+test('Rotate asks first and names the clients seen, and Cancel changes nothing', async ({ openFake }) => {
+  const page = await openFake('agents', recordClipboard)
+  await openAgents(page)
+  await endpoint(page).getByRole('button', { name: 'Rotate…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rotate the endpoint token?' })
+  await expect(dialog).toContainText('The old token stops working at once.')
+  await expect(dialog).toContainText(/acme-mcp 0.4: last seen today \d\d:\d\d/)
+  await expect(dialog).toContainText('Asks from Collide are not affected: each ask gets its own token.')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(await sent(page, 'ui_tools.rotate')).toEqual([])
+})
+
+test('Rotate makes the snippets show the new token, and says so', async ({ openFake }) => {
+  const page = await openFake('agents', recordClipboard)
+  await openAgents(page)
+  const card_ = endpoint(page)
+  await card_.getByRole('button', { name: 'Reveal' }).click()
+  await card_.getByRole('button', { name: 'Rotate…' }).click()
+  await page.getByRole('dialog', { name: 'Rotate the endpoint token?' }).getByRole('button', { name: 'Rotate' }).click()
+  const fresh = TOKEN.split('').reverse().join('')
+  await expect(card_.getByLabel('The Claude Code snippet')).toContainText(`Bearer ${fresh}`)
+  await expect(card_).toContainText('Rotated. The old token is refused from now on; the snippets show the new one.')
+  expect(await sent(page, 'ui_tools.rotate')).toHaveLength(1)
+  expect(await card_.innerText()).not.toContain(TOKEN)
+})
+
+test('a refused Rotate keeps the old token and shows the words in the window', async ({ openFake }) => {
+  const page = await openFake('agents', recordClipboard)
+  await openAgents(page)
+  const words = 'the endpoint token is unavailable: the keychain is locked'
+  await page.evaluate((text) => window.collideFake.refuseRotate(text), words)
+  await endpoint(page).getByRole('button', { name: 'Rotate…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rotate the endpoint token?' })
+  await dialog.getByRole('button', { name: 'Rotate' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('the keychain is locked')
+  await expect(endpoint(page)).not.toContainText('Rotated.')
 })

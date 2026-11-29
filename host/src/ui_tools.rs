@@ -63,6 +63,13 @@
 //! ([`collide_core::ui_tools::UiToolsMethod`], and an unknown one is `METHOD_NOT_FOUND`) and none is forwarded to the
 //! daemon; anything else is [`Rpc::Forward`].
 //!
+//! `ui_tools.status` (ts-0211-xg) is what the Agents page's endpoint card shows besides the token: whether a window is
+//! open, the last `tools/call` (its time, tool and caller), the external clients seen, and why the listener is not up.
+//! The endpoint keeps the last call and the clients. A client's name, its version and a tool's name are the client's
+//! own text, so each is made plain (a control character becomes a space) and capped at [`MAX_SEEN_TEXT_CHARS`], and at
+//! most [`MAX_CLIENTS_SEEN`] clients are kept, the newest, so a client cannot grow the endpoint's memory. A client is
+//! recorded from an `initialize` that passed the guards and the token check with the endpoint token; an ask's is not.
+//!
 //! The tag `ui_tools: endpoint token store` is filled by [`SecretStoreTokens`] (ts-0199-xz): the endpoint token in the
 //! keychain, made at first use, read, and rotated.
 
@@ -72,10 +79,11 @@ use collide_core::ask::AskCancelParams;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{Request, RequestId, Response, RpcError, code, tokens_match};
 use collide_core::ui_tools::{
-    EXTERNAL_CALL_WINDOW_SECS, EXTERNAL_CALLER, MAX_EXTERNAL_CALLS, MAX_SCREEN_CHANGING_CALLS,
-    ManifestProblem, NO_WINDOW_TEXT, REQUEST_DEADLINE_SECS, TIMEOUT_TEXT, ToolManifest,
-    UiToolsMethod, UiToolsReplyParams, UiToolsRequest, UiToolsRotateParams, UiToolsRotateResult,
-    UiToolsTokenParams, UiToolsTokenResult,
+    ClientSeen, EXTERNAL_CALL_WINDOW_SECS, EXTERNAL_CALLER, LastCall, MAX_CLIENTS_SEEN,
+    MAX_EXTERNAL_CALLS, MAX_SCREEN_CHANGING_CALLS, MAX_SEEN_TEXT_CHARS, ManifestProblem,
+    NO_WINDOW_TEXT, REQUEST_DEADLINE_SECS, TIMEOUT_TEXT, ToolManifest, UiToolsMethod,
+    UiToolsReplyParams, UiToolsRequest, UiToolsRotateParams, UiToolsRotateResult,
+    UiToolsStatusParams, UiToolsStatusResult, UiToolsTokenParams, UiToolsTokenResult,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -361,6 +369,12 @@ pub struct UiToolsEndpoint {
     /// The uptime, in nanoseconds, of each screen-changing call of the endpoint token in the last
     /// [`EXTERNAL_CALL_WINDOW_SECS`], oldest first.
     external_calls: VecDeque<u64>,
+    /// The last `tools/call` of any client, for `ui_tools.status`.
+    last_call: Option<LastCall>,
+    /// The external clients that sent `initialize`, newest first, at most [`MAX_CLIENTS_SEEN`].
+    clients: VecDeque<ClientSeen>,
+    /// Why the listener is not up, told by the shell ([`UiToolsEndpoint::set_problem`]).
+    problem: Option<String>,
 }
 
 impl UiToolsEndpoint {
@@ -384,13 +398,22 @@ impl UiToolsEndpoint {
             pending: Vec::new(),
             next_request: 0,
             external_calls: VecDeque::new(),
+            last_call: None,
+            clients: VecDeque::new(),
+            problem: None,
         })
     }
 
     /// The port the listener got, which `Host` and `Origin` must name. The shell tells it once the listener is bound,
-    /// because a first start lets the system pick the port.
+    /// because a first start lets the system pick the port. A listener that is up has no problem to tell.
     pub fn set_port(&mut self, port: u16) {
         self.port = port;
+        self.problem = None;
+    }
+
+    /// Why the listener is not up, in its own words, for `ui_tools.status`. The shell tells it when the start failed.
+    pub fn set_problem(&mut self, problem: String) {
+        self.problem = Some(problem);
     }
 
     /// The port the endpoint answers on, for the URL an ask's child is given.
@@ -546,7 +569,10 @@ impl UiToolsEndpoint {
                 Ok(UiToolsTokenParams {}) => match self.tokens.current() {
                     Err(failure) => token_unavailable(id, &failure),
                     Ok(token) => {
-                        let result = UiToolsTokenResult { token };
+                        let result = UiToolsTokenResult {
+                            token,
+                            url: self.url(),
+                        };
                         RpcHandled::answered(
                             id,
                             serde_json::to_value(result).expect(RESULT_IS_JSON),
@@ -567,7 +593,29 @@ impl UiToolsEndpoint {
                     }
                 },
             },
+            UiToolsMethod::Status => match serde_json::from_value::<UiToolsStatusParams>(params) {
+                Err(error) => invalid(error),
+                Ok(UiToolsStatusParams {}) => RpcHandled::answered(
+                    id,
+                    serde_json::to_value(self.status()).expect(RESULT_IS_JSON),
+                ),
+            },
         }
+    }
+
+    /// What `ui_tools.status` answers.
+    fn status(&self) -> UiToolsStatusResult {
+        UiToolsStatusResult {
+            window: self.window.is_open(),
+            last_call: self.last_call.clone(),
+            clients: self.clients.iter().cloned().collect(),
+            problem: self.problem.clone(),
+        }
+    }
+
+    /// The endpoint's URL, or `None` while the listener has no port.
+    fn url(&self) -> Option<String> {
+        (self.port != 0).then(|| format!("http://127.0.0.1:{}{ENDPOINT_PATH}", self.port))
     }
 
     /// Finishes the call a reply names, when it is still waiting and its deadline has not come.
@@ -706,6 +754,9 @@ impl UiToolsEndpoint {
         };
         match method.as_str() {
             "initialize" => {
+                if matches!(client, Client::External) {
+                    self.note_client(&params);
+                }
                 let asked = params.get("protocolVersion").and_then(Value::as_str);
                 let version = SUPPORTED_PROTOCOLS
                     .iter()
@@ -740,13 +791,18 @@ impl UiToolsEndpoint {
                 ),
             ));
         };
-        if !self.window.is_open() {
-            return fail_with_text(id, NO_WINDOW_TEXT);
-        }
         let caller = match &client {
             Client::External => EXTERNAL_CALLER.to_string(),
             Client::Ask(ask) => ask.clone(),
         };
+        self.last_call = Some(LastCall {
+            at_ms: self.wall_ms(),
+            tool: plain(tool).unwrap_or_default(),
+            caller: caller.clone(),
+        });
+        if !self.window.is_open() {
+            return fail_with_text(id, NO_WINDOW_TEXT);
+        }
         // An external client is never withheld (0.11): the flag is an ask's, from the daemon.
         let withheld = match &client {
             Client::External => false,
@@ -786,12 +842,11 @@ impl UiToolsEndpoint {
                 .nanos
                 .saturating_add(REQUEST_DEADLINE_SECS * NANOS_PER_SEC),
         };
-        let wall = self.clocks.read(Clock::Wall);
         self.window.send(UiToolsRequest {
             request_id: request_id.clone(),
             caller,
             withheld,
-            deadline: wall.nanos / NANOS_PER_MILLI + REQUEST_DEADLINE_SECS * 1000,
+            deadline: self.wall_ms() + REQUEST_DEADLINE_SECS * 1000,
             message: raw,
         });
         self.pending.push(PendingCall {
@@ -827,6 +882,45 @@ impl UiToolsEndpoint {
     fn uptime(&self) -> Reading {
         self.clocks.read(Clock::Uptime)
     }
+
+    /// The wall clock in Unix milliseconds.
+    fn wall_ms(&self) -> u64 {
+        self.clocks.read(Clock::Wall).nanos / NANOS_PER_MILLI
+    }
+
+    /// Remembers the client an `initialize` names, as the newest. The same name and version again is one entry with
+    /// the new time. An `initialize` with no usable name is not recorded.
+    fn note_client(&mut self, params: &Value) {
+        let info = params.get("clientInfo");
+        let text = |field: &str| {
+            info.and_then(|info| info.get(field))
+                .and_then(Value::as_str)
+        };
+        let Some(name) = text("name").and_then(plain) else {
+            return;
+        };
+        let version = text("version").and_then(plain);
+        self.clients
+            .retain(|seen| seen.name != name || seen.version != version);
+        self.clients.push_front(ClientSeen {
+            name,
+            version,
+            at_ms: self.wall_ms(),
+        });
+        self.clients.truncate(MAX_CLIENTS_SEEN);
+    }
+}
+
+/// A client's text made plain for the card: a control character becomes a space, the ends are trimmed and at most
+/// [`MAX_SEEN_TEXT_CHARS`] characters are kept. `None` when nothing is left.
+fn plain(text: &str) -> Option<String> {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let kept: String = cleaned.trim().chars().take(MAX_SEEN_TEXT_CHARS).collect();
+    let kept = kept.trim_end();
+    (!kept.is_empty()).then(|| kept.to_string())
 }
 
 impl RpcHandled {

@@ -4,8 +4,8 @@
 
 use collide_core::owner::{Request, RequestId, Response, code};
 use collide_core::ui_tools::{
-    MAX_EXTERNAL_CALLS, MAX_SCREEN_CHANGING_CALLS, NO_WINDOW_TEXT, TIMEOUT_TEXT, ToolManifest,
-    UiToolsRequest,
+    MAX_CLIENTS_SEEN, MAX_EXTERNAL_CALLS, MAX_SCREEN_CHANGING_CALLS, MAX_SEEN_TEXT_CHARS,
+    NO_WINDOW_TEXT, TIMEOUT_TEXT, ToolManifest, UiToolsRequest,
 };
 use collide_host::clock::{Clock, Clocks, Reading};
 use collide_host::secret_store::{MemorySecretStore, Secret, SecretStore, SecretStoreError};
@@ -1129,7 +1129,10 @@ fn token_and_rotate_are_handled_here_and_never_reach_the_window_or_the_daemon() 
     let Response::Success { result, id, .. } = token.response else {
         panic!("failed")
     };
-    assert_eq!(result, json!({ "token": TOKEN }));
+    assert_eq!(
+        result,
+        json!({ "token": TOKEN, "url": format!("http://127.0.0.1:{PORT}/mcp") })
+    );
     assert_eq!(id, RequestId::Number(9));
     let Rpc::Handled(rotated) = rig
         .endpoint
@@ -1208,6 +1211,276 @@ fn a_reply_with_bad_params_is_invalid_params_and_completes_nothing() {
         1,
         "the call is still waiting"
     );
+}
+
+// ---- ui_tools.status: the card's facts (ts-0211-xg) -------------------------------------------------------------
+
+fn status(rig: &mut Rig) -> Value {
+    let Rpc::Handled(handled) = rig
+        .endpoint
+        .rpc(&owner_request("ui_tools.status", json!({})))
+    else {
+        panic!("ui_tools.status was forwarded to the daemon");
+    };
+    assert!(handled.completed.is_empty());
+    let Response::Success { result, .. } = handled.response else {
+        panic!("ui_tools.status failed: {:?}", handled.response)
+    };
+    result
+}
+
+fn initialize(name: Value, version: Value) -> Value {
+    rpc(
+        "initialize",
+        1,
+        json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": name, "version": version } }),
+    )
+}
+
+fn token_url(rig: &mut Rig) -> Value {
+    let Rpc::Handled(handled) = rig
+        .endpoint
+        .rpc(&owner_request("ui_tools.token", json!({})))
+    else {
+        panic!("ui_tools.token was forwarded");
+    };
+    let Response::Success { result, .. } = handled.response else {
+        panic!("failed")
+    };
+    result["url"].clone()
+}
+
+#[test]
+fn status_before_any_call_says_the_window_and_nothing_else() {
+    let mut rig = rig();
+    assert_eq!(status(&mut rig), json!({ "window": true, "clients": [] }));
+    rig.window.set_open(false);
+    assert_eq!(status(&mut rig), json!({ "window": false, "clients": [] }));
+}
+
+#[test]
+fn status_holds_the_time_tool_and_caller_of_the_last_call() {
+    let mut rig = rig();
+    pending(rig.endpoint.handle(&post(&call("open", 1))));
+    rig.clocks.advance_ms(5_000);
+    pending(rig.endpoint.handle(&post(&call("query", 2))));
+    assert_eq!(
+        status(&mut rig)["lastCall"],
+        json!({ "atMs": WALL_BASE_MS + 5_000, "tool": "query", "caller": "external" })
+    );
+}
+
+#[test]
+fn the_last_call_of_an_ask_names_the_ask() {
+    let mut rig = rig();
+    start_ask(&mut rig, "ask-1", "ask-token-1");
+    pending(rig.endpoint.handle(&ask_call("ask-token-1", "query", 1)));
+    assert_eq!(status(&mut rig)["lastCall"]["caller"], json!("ask-1"));
+}
+
+#[test]
+fn a_call_that_is_refused_before_it_is_one_is_not_the_last_call() {
+    let mut rig = rig();
+    assert_refused(
+        &mut rig,
+        with_header(post(&call("open", 1)), "Authorization", "Bearer no"),
+        401,
+    );
+    assert_refused(
+        &mut rig,
+        with_header(post(&call("open", 2)), "Host", "evil.example"),
+        403,
+    );
+    assert_eq!(status(&mut rig).get("lastCall"), None);
+}
+
+#[test]
+fn a_call_while_no_window_is_open_is_still_the_last_call() {
+    let mut rig = rig_with(FakeWindow::default());
+    response(rig.endpoint.handle(&post(&call("open", 1))));
+    let seen = status(&mut rig);
+    assert_eq!(seen["window"], json!(false));
+    assert_eq!(seen["lastCall"]["tool"], json!("open"));
+}
+
+#[test]
+fn the_tool_of_the_last_call_is_plain_capped_text() {
+    let mut rig = rig();
+    let long = format!("t\nool{}", "x".repeat(200));
+    pending(rig.endpoint.handle(&post(&call(&long, 1))));
+    let tool = status(&mut rig)["lastCall"]["tool"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(tool.chars().count(), MAX_SEEN_TEXT_CHARS);
+    assert!(tool.starts_with("t ool"), "{tool}");
+}
+
+#[test]
+fn an_initialize_with_a_client_name_is_a_client_seen_with_its_time() {
+    let mut rig = rig();
+    rig.clocks.advance_ms(1_000);
+    response(
+        rig.endpoint
+            .handle(&post(&initialize(json!("acme-mcp"), json!("0.4")))),
+    );
+    assert_eq!(
+        status(&mut rig)["clients"],
+        json!([{ "name": "acme-mcp", "version": "0.4", "atMs": WALL_BASE_MS + 1_000 }])
+    );
+}
+
+#[test]
+fn the_same_client_again_is_one_entry_with_the_new_time_and_the_newest_comes_first() {
+    let mut rig = rig();
+    response(
+        rig.endpoint
+            .handle(&post(&initialize(json!("a"), json!("1")))),
+    );
+    rig.clocks.advance_ms(1_000);
+    response(
+        rig.endpoint
+            .handle(&post(&initialize(json!("b"), json!(null)))),
+    );
+    rig.clocks.advance_ms(1_000);
+    response(
+        rig.endpoint
+            .handle(&post(&initialize(json!("a"), json!("1")))),
+    );
+    assert_eq!(
+        status(&mut rig)["clients"],
+        json!([
+            { "name": "a", "version": "1", "atMs": WALL_BASE_MS + 2_000 },
+            { "name": "b", "atMs": WALL_BASE_MS + 1_000 }
+        ])
+    );
+}
+
+#[test]
+fn a_client_name_is_untrusted_so_it_is_cleaned_capped_and_never_a_number_or_empty() {
+    let mut rig = rig();
+    let hostile = format!("<img src=x onerror=1>\n\t{}", "n".repeat(300));
+    response(
+        rig.endpoint
+            .handle(&post(&initialize(json!(hostile), json!("v".repeat(300))))),
+    );
+    for (name, version) in [
+        (json!(7), json!("1")),
+        (json!("  \n "), json!("1")),
+        (json!(null), json!("1")),
+    ] {
+        response(rig.endpoint.handle(&post(&initialize(name, version))));
+    }
+    response(rig.endpoint.handle(&post(&rpc("initialize", 9, json!({})))));
+    let clients = status(&mut rig)["clients"].clone();
+    let clients = clients.as_array().unwrap();
+    assert_eq!(clients.len(), 1, "{clients:?}");
+    let name = clients[0]["name"].as_str().unwrap();
+    assert_eq!(name.chars().count(), MAX_SEEN_TEXT_CHARS);
+    assert!(name.starts_with("<img src=x onerror=1>  "), "{name}");
+    assert!(!name.chars().any(char::is_control));
+    assert_eq!(
+        clients[0]["version"].as_str().unwrap().chars().count(),
+        MAX_SEEN_TEXT_CHARS
+    );
+}
+
+#[test]
+fn only_the_newest_20_clients_are_kept() {
+    let mut rig = rig();
+    for n in 0..(MAX_CLIENTS_SEEN + 5) {
+        rig.clocks.advance_ms(10);
+        response(rig.endpoint.handle(&post(&initialize(
+            json!(format!("client-{n}")),
+            json!(null),
+        ))));
+    }
+    let clients = status(&mut rig)["clients"].clone();
+    let names: Vec<&str> = clients
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|client| client["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), MAX_CLIENTS_SEEN);
+    assert_eq!(names[0], format!("client-{}", MAX_CLIENTS_SEEN + 4));
+    assert_eq!(names[MAX_CLIENTS_SEEN - 1], "client-5");
+}
+
+#[test]
+fn an_ask_that_sends_initialize_is_not_an_external_client() {
+    let mut rig = rig();
+    start_ask(&mut rig, "ask-1", "ask-token-1");
+    let request = with_header(
+        post(&initialize(json!("the-asks-agent"), json!("1"))),
+        "Authorization",
+        "Bearer ask-token-1",
+    );
+    response(rig.endpoint.handle(&request));
+    assert_eq!(status(&mut rig)["clients"], json!([]));
+}
+
+#[test]
+fn a_refused_initialize_is_not_a_client_seen() {
+    let mut rig = rig();
+    let request = with_header(
+        post(&initialize(json!("intruder"), json!("1"))),
+        "Authorization",
+        "Bearer no",
+    );
+    assert_refused(&mut rig, request, 401);
+    assert_eq!(status(&mut rig)["clients"], json!([]));
+}
+
+#[test]
+fn a_rotate_leaves_the_clients_seen_so_the_prompt_can_name_them() {
+    let mut rig = rig();
+    response(
+        rig.endpoint
+            .handle(&post(&initialize(json!("acme-mcp"), json!("0.4")))),
+    );
+    rig.endpoint
+        .rpc(&owner_request("ui_tools.rotate", json!({})));
+    assert_eq!(status(&mut rig)["clients"][0]["name"], json!("acme-mcp"));
+}
+
+#[test]
+fn a_listener_problem_is_in_the_status_until_a_port_is_bound() {
+    let mut rig = rig();
+    rig.endpoint
+        .set_problem("the UI-tools endpoint cannot listen on port 1: in use".to_string());
+    assert_eq!(
+        status(&mut rig)["problem"],
+        json!("the UI-tools endpoint cannot listen on port 1: in use")
+    );
+    rig.endpoint.set_port(48_000);
+    assert_eq!(status(&mut rig).get("problem"), None);
+}
+
+#[test]
+fn the_token_answer_names_the_url_and_no_url_before_a_port_is_bound() {
+    let mut rig = rig();
+    assert_eq!(
+        token_url(&mut rig),
+        json!(format!("http://127.0.0.1:{PORT}/mcp"))
+    );
+    rig.endpoint.set_port(0);
+    assert_eq!(token_url(&mut rig), Value::Null);
+}
+
+#[test]
+fn status_params_it_does_not_have_are_invalid_params() {
+    let mut rig = rig();
+    let Rpc::Handled(handled) = rig
+        .endpoint
+        .rpc(&owner_request("ui_tools.status", json!({ "x": 1 })))
+    else {
+        panic!("forwarded")
+    };
+    let Response::Failure { error, .. } = handled.response else {
+        panic!("succeeded")
+    };
+    assert_eq!(error.code, code::INVALID_PARAMS);
 }
 
 // ---- setup ----------------------------------------------------------------------------------------------------

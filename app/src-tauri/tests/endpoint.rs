@@ -853,6 +853,137 @@ fn the_endpoint_token_is_in_no_log_line() {
     }
 }
 
+// ---- the status the Agents page reads (ts-0211-xg) -----------------------------------------------------------------
+
+impl World {
+    fn status(&self) -> Value {
+        self.shell
+            .rpc("ui_tools.status".into(), Some(json!({})))
+            .expect("the shell answers ui_tools.status")
+    }
+}
+
+#[test]
+fn an_initialize_over_the_socket_is_a_client_seen_with_the_name_it_gave_and_the_time() {
+    let world = world(false);
+    world.clocks.advance(Duration::from_secs(3));
+    let init = world.send(&world.mcp().rpc(
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": "acme-mcp", "version": "0.4" } }),
+    ));
+    assert_eq!(init.status, 200, "{}", init.text());
+    let clients = world.status()["clients"].clone();
+    assert_eq!(clients[0]["name"], json!("acme-mcp"));
+    assert_eq!(clients[0]["version"], json!("0.4"));
+    assert!(clients[0]["atMs"].as_u64().unwrap() > 0, "{clients}");
+    assert_eq!(clients.as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_tool_call_over_the_socket_is_the_last_call_and_the_window_is_connected() {
+    let world = world(true);
+    assert_eq!(world.status()["window"], json!(true));
+    assert!(world.status().get("lastCall").is_none());
+    let call = world.send_later(world.mcp().tool_call("query"));
+    let events = world.window.wait_for_requests(1);
+    let seen = world.status();
+    assert_eq!(seen["lastCall"]["tool"], json!("query"));
+    assert_eq!(seen["lastCall"]["caller"], json!("external"));
+    world.reply(events[0].params["requestId"].as_str().unwrap(), "ok");
+    assert_eq!(call.join().unwrap().status, 200);
+}
+
+#[test]
+fn a_closed_window_is_not_connected_in_the_status() {
+    let world = world(false);
+    assert_eq!(world.status()["window"], json!(false));
+}
+
+#[test]
+fn rotate_over_the_socket_keeps_the_clients_seen_and_refuses_the_old_token() {
+    let world = world(false);
+    world.send(&world.mcp().rpc(
+        "initialize",
+        json!({ "clientInfo": { "name": "acme-mcp" } }),
+    ));
+    world
+        .shell
+        .rpc("ui_tools.rotate".into(), Some(json!({})))
+        .unwrap();
+    assert_eq!(world.send(&world.mcp().rpc("ping", json!({}))).status, 401);
+    assert_eq!(world.status()["clients"][0]["name"], json!("acme-mcp"));
+}
+
+#[test]
+fn the_token_answer_names_the_url_of_the_port_the_listener_got() {
+    let world = world(false);
+    let told = world
+        .shell
+        .rpc("ui_tools.token".into(), Some(json!({})))
+        .unwrap();
+    assert_eq!(
+        told["url"],
+        json!(format!("http://127.0.0.1:{}/mcp", world.port()))
+    );
+}
+
+#[test]
+fn a_port_in_use_is_in_the_status_with_its_text_and_no_url() {
+    let holder = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = holder.local_addr().unwrap().port();
+    let shell = shell_over(
+        &Gate::new(true),
+        &TestClocks::default(),
+        &Arc::new(FlakyStore::default()),
+        &Lines::default(),
+    );
+    let error = EndpointServer::start(
+        &MemoryPortStore::holding(port),
+        Arc::clone(&shell),
+        Lines::default().sink(),
+    )
+    .err()
+    .expect("the port is held");
+    let status = shell
+        .rpc("ui_tools.status".into(), Some(json!({})))
+        .unwrap();
+    assert_eq!(status["problem"], json!(error));
+    assert!(error.contains(&format!("port {port}")), "{error}");
+    let told = shell.rpc("ui_tools.token".into(), Some(json!({}))).unwrap();
+    assert!(told.get("url").is_none(), "{told}");
+}
+
+#[test]
+fn a_first_start_that_cannot_keep_its_port_is_a_problem_in_the_status_too() {
+    struct Refusing;
+    impl PortStore for Refusing {
+        fn saved(&self) -> Result<Option<u16>, String> {
+            Ok(None)
+        }
+        fn save(&self, _: u16) -> Result<(), String> {
+            Err("the settings file has a comment".to_string())
+        }
+    }
+    let shell = shell_over(
+        &Gate::new(true),
+        &TestClocks::default(),
+        &Arc::new(FlakyStore::default()),
+        &Lines::default(),
+    );
+    EndpointServer::start(&Refusing, Arc::clone(&shell), Lines::default().sink())
+        .err()
+        .expect("the port is not kept");
+    let status = shell
+        .rpc("ui_tools.status".into(), Some(json!({})))
+        .unwrap();
+    assert!(
+        status["problem"]
+            .as_str()
+            .unwrap()
+            .contains("the settings file has a comment")
+    );
+}
+
 // ---- the port, kept in the user's settings ----------------------------------------------------------------
 
 fn user_config(root: &TempRoot) -> String {

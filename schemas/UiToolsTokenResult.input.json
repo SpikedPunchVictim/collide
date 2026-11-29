@@ -1,10 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`ui_tools.token` result: the endpoint token (0.2), for Settings to show.",
+  "description": "`ui_tools.token` result: the endpoint token (0.2) and the endpoint's URL, for Settings to show and to make the\nsnippets of a client from (ts-0211-xg). The window builds the snippets, so the token crosses the wire once.",
   "properties": {
     "token": {
       "type": "string"
+    },
+    "url": {
+      "description": "`http://127.0.0.1:<port>/mcp`. Absent while the listener has no port, which is when it could not start\n([`UiToolsStatusResult::problem`]).",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

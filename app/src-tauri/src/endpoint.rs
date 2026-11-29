@@ -13,7 +13,8 @@
 //!
 //! The port is picked once and kept in the user's settings, `ui_tools.port` (0.2). The first start binds port 0, so
 //! the system picks, and writes the port it got through `config.set`. A later start binds that port. A port that is in
-//! use fails the start with a message that names it, and the shell goes on without the endpoint. [`PortStore`] is
+//! use fails the start with a message that names it, and the shell goes on without the endpoint; the shell keeps the
+//! message for `ui_tools.status`, so the Agents page can show it. [`PortStore`] is
 //! where the port is kept: [`DaemonPortStore`] in the app, which reads and writes through the daemon's `config.get`
 //! and `config.set`, and [`MemoryPortStore`] for the bridge and for tests.
 //!
@@ -195,7 +196,10 @@ impl EndpointServer {
         shell: Arc<ShellHandle>,
         log: Log,
     ) -> Result<EndpointServer, String> {
-        let (listener, port) = bind(ports)?;
+        let (listener, port) = bind(ports).inspect_err(|message| {
+            // The endpoint card shows why there is no endpoint (ts-0211-xg), in the same words as the log.
+            shell.set_endpoint_problem(message.clone());
+        })?;
         shell.set_endpoint_port(port).map_err(|error| {
             format!(
                 "the UI-tools endpoint could not be set up: {}",

@@ -1,20 +1,21 @@
-//! The shell's `ui_tools.*` contract (0.2, The UI-tools endpoint; 0.11, The five tools; ts-0035-re): the three methods
+//! The shell's `ui_tools.*` contract (0.2, The UI-tools endpoint; 0.11, The five tools; ts-0035-re): the four methods
 //! the window calls on the shell, the event the shell sends the window, and the file format of the tool manifest.
 //! It is types and pure checks only. The handler that answers an agent's HTTP request is `host`'s (`ui_tools`
 //! module), and the listener is Stage 6b's.
 //!
 //! ## The shell handles these itself
 //!
-//! `ui_tools.reply`, `ui_tools.token` and `ui_tools.rotate` come from the window over the same `rpc` command as the
-//! owner's methods, and the shell answers them and does not forward them to the daemon, so they are not in
-//! [`crate::owner::Method`] (the daemon answers [`crate::owner::code::METHOD_NOT_FOUND`] to them). [`UiToolsMethod`]
-//! is their list.
+//! `ui_tools.reply`, `ui_tools.token`, `ui_tools.rotate` and `ui_tools.status` come from the window over the same
+//! `rpc` command as the owner's methods, and the shell answers them and does not forward them to the daemon, so they
+//! are not in [`crate::owner::Method`] (the daemon answers [`crate::owner::code::METHOD_NOT_FOUND`] to them).
+//! [`UiToolsMethod`] is their list.
 //!
 //! | method | params | result | what it does |
 //! |---|---|---|---|
 //! | `ui_tools.reply` | [`UiToolsReplyParams`] | [`crate::owner::Ack`] | the window's answer to a [`UiToolsRequest`] |
-//! | `ui_tools.token` | [`UiToolsTokenParams`] | [`UiToolsTokenResult`] | the endpoint token, for Settings to show |
+//! | `ui_tools.token` | [`UiToolsTokenParams`] | [`UiToolsTokenResult`] | the token and the URL, for Settings |
 //! | `ui_tools.rotate` | [`UiToolsRotateParams`] | [`UiToolsRotateResult`] | a new endpoint token, which ends every client of the old one |
+//! | `ui_tools.status` | [`UiToolsStatusParams`] | [`UiToolsStatusResult`] | window, last call, clients, problem |
 //!
 //! ## The event
 //!
@@ -62,6 +63,13 @@ pub const TIMEOUT_TEXT: &str = "the Collide window did not answer within 10 s";
 /// equals it.
 pub const EXTERNAL_CALLER: &str = "external";
 
+/// How many external clients the endpoint remembers having seen, the newest (0.7, Endpoint card). A client's name is
+/// its own claim, so the list is bounded: a client cannot grow the endpoint's memory.
+pub const MAX_CLIENTS_SEEN: usize = 20;
+
+/// The most characters kept of a text a client chose: its name, its version and the tool of its last call.
+pub const MAX_SEEN_TEXT_CHARS: usize = 64;
+
 // ---- the methods ------------------------------------------------------------------------------------------------
 
 /// A method the window calls on the shell.
@@ -70,6 +78,7 @@ pub enum UiToolsMethod {
     Reply,
     Token,
     Rotate,
+    Status,
 }
 
 impl UiToolsMethod {
@@ -78,6 +87,7 @@ impl UiToolsMethod {
         UiToolsMethod::Reply,
         UiToolsMethod::Token,
         UiToolsMethod::Rotate,
+        UiToolsMethod::Status,
     ];
 
     /// The name on the wire.
@@ -86,6 +96,7 @@ impl UiToolsMethod {
             UiToolsMethod::Reply => "ui_tools.reply",
             UiToolsMethod::Token => "ui_tools.token",
             UiToolsMethod::Rotate => "ui_tools.rotate",
+            UiToolsMethod::Status => "ui_tools.status",
         }
     }
 
@@ -102,6 +113,7 @@ impl UiToolsMethod {
             UiToolsMethod::Reply => <UiToolsReplyParams as JsonSchema>::schema_name(),
             UiToolsMethod::Token => <UiToolsTokenParams as JsonSchema>::schema_name(),
             UiToolsMethod::Rotate => <UiToolsRotateParams as JsonSchema>::schema_name(),
+            UiToolsMethod::Status => <UiToolsStatusParams as JsonSchema>::schema_name(),
         }
         .into_owned()
     }
@@ -112,6 +124,7 @@ impl UiToolsMethod {
             UiToolsMethod::Reply => <Ack as JsonSchema>::schema_name(),
             UiToolsMethod::Token => <UiToolsTokenResult as JsonSchema>::schema_name(),
             UiToolsMethod::Rotate => <UiToolsRotateResult as JsonSchema>::schema_name(),
+            UiToolsMethod::Status => <UiToolsStatusResult as JsonSchema>::schema_name(),
         }
         .into_owned()
     }
@@ -142,11 +155,16 @@ pub struct UiToolsReplyParams {
 #[serde(deny_unknown_fields)]
 pub struct UiToolsTokenParams {}
 
-/// `ui_tools.token` result: the endpoint token (0.2), for Settings to show.
+/// `ui_tools.token` result: the endpoint token (0.2) and the endpoint's URL, for Settings to show and to make the
+/// snippets of a client from (ts-0211-xg). The window builds the snippets, so the token crosses the wire once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UiToolsTokenResult {
     pub token: String,
+    /// `http://127.0.0.1:<port>/mcp`. Absent while the listener has no port, which is when it could not start
+    /// ([`UiToolsStatusResult::problem`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// `ui_tools.rotate` params: none.
@@ -159,6 +177,53 @@ pub struct UiToolsRotateParams {}
 #[serde(deny_unknown_fields)]
 pub struct UiToolsRotateResult {
     pub token: String,
+}
+
+/// `ui_tools.status` params: none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UiToolsStatusParams {}
+
+/// The last `tools/call` the endpoint accepted from any client: when, which tool, and who made it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LastCall {
+    /// Unix milliseconds on the wall clock.
+    pub at_ms: u64,
+    /// The tool the client named. It is the client's text, capped at [`MAX_SEEN_TEXT_CHARS`], and shown as text.
+    pub tool: String,
+    /// The ask's id, or [`EXTERNAL_CALLER`].
+    pub caller: String,
+}
+
+/// An external client the endpoint has seen send `initialize`. The name is the client's own claim and nothing proves
+/// it: the window shows it as unverified, as plain text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClientSeen {
+    /// `clientInfo.name`, with control characters made spaces, capped at [`MAX_SEEN_TEXT_CHARS`].
+    pub name: String,
+    /// `clientInfo.version`, cleaned and capped the same way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// When it last sent `initialize`: Unix milliseconds on the wall clock.
+    pub at_ms: u64,
+}
+
+/// `ui_tools.status` result (ts-0211-xg, 0.7 Endpoint card): what the endpoint card shows besides the token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiToolsStatusResult {
+    /// Whether a window is open to answer a `tools/call`.
+    pub window: bool,
+    /// The last `tools/call`, or absent when there has been none since the app started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_call: Option<LastCall>,
+    /// The external clients seen, newest first, at most [`MAX_CLIENTS_SEEN`].
+    pub clients: Vec<ClientSeen>,
+    /// Why the listener is not up, in its own words (a port in use names the port), or absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 // ---- the event --------------------------------------------------------------------------------------------------

@@ -297,12 +297,14 @@ pub fn registry() -> Registry {
     registry.add::<ask::AskUsageResult>();
     registry.add::<ask::AskOutcome>();
     registry.add::<ask::AskNotice>();
-    // The shell's `ui_tools.*` contract (ts-0035-re): the window's three methods, the request event and the manifest.
+    // The shell's `ui_tools.*` contract (ts-0035-re): the window's four methods, the request event and the manifest.
     registry.add::<ui_tools::UiToolsReplyParams>();
     registry.add::<ui_tools::UiToolsTokenParams>();
     registry.add::<ui_tools::UiToolsTokenResult>();
     registry.add::<ui_tools::UiToolsRotateParams>();
     registry.add::<ui_tools::UiToolsRotateResult>();
+    registry.add::<ui_tools::UiToolsStatusParams>();
+    registry.add::<ui_tools::UiToolsStatusResult>();
     registry.add::<ui_tools::UiToolsRequest>();
     registry.add::<ui_tools::ToolDefinition>();
     registry.add::<ui_tools::ToolManifest>();

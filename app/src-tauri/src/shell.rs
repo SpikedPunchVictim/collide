@@ -1072,6 +1072,11 @@ impl Shell {
         self.endpoint.set_port(port);
     }
 
+    /// Tells the endpoint why its listener is not up, for `ui_tools.status` to show.
+    pub fn set_endpoint_problem(&mut self, problem: String) {
+        self.endpoint.set_problem(problem);
+    }
+
     /// One HTTP request of the UI-tools endpoint. The answer goes to `reply`: now, or, for a `tools/call` that went to
     /// the window, when the window replies ([`Shell::rpc`]), when its deadline comes ([`Shell::tick`]) or when the
     /// window goes ([`Shell::window_gone`]).
@@ -1427,6 +1432,14 @@ impl ShellHandle {
         })))?;
         told.recv()
             .map_err(|_| RpcError::new(code::INTERNAL_ERROR, "the shell's rpc thread has stopped"))
+    }
+
+    /// Tells the endpoint why its listener did not start ([`Shell::set_endpoint_problem`]). It does not wait: the
+    /// text is for the card, and a shell that is gone has no card.
+    pub fn set_endpoint_problem(&self, problem: String) {
+        let _ = self.send(Job::Run(Box::new(move |shell| {
+            shell.set_endpoint_problem(problem);
+        })));
     }
 }
 
