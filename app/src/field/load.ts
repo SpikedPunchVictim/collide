@@ -17,7 +17,11 @@ export async function loadViews(owner: OwnerClient, boardId: string): Promise<Vi
   return (await loadBoardViews(owner, boardId)).views
 }
 
-/** Every page of a listing: the board-wide lists are on the first, the tasks are on all. */
+/**
+ * Every page of a listing: the board-wide lists are on the first, the tasks are on all. An item the sources list as a
+ * collection (an epic: its key is the collection's id) is left out of the tasks here, once, so the columns, the lens,
+ * the counts and the tools' corpus hold tasks only. The epic stays in `collections`, and so in the Epics region.
+ */
 async function listAll(
   owner: OwnerClient,
   boardId: string,
@@ -39,7 +43,8 @@ async function listAll(
     tasks.push(...page.tasks)
     cursor = page.next_cursor
   }
-  return { ...first, tasks }
+  const epics = new Set(first.collections.map((collection) => collection.id))
+  return { ...first, tasks: tasks.filter((task) => !epics.has(task.key)) }
 }
 
 /**

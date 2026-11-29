@@ -1,7 +1,7 @@
 ---
 id: ts-0226-ec
 kind: task
-status: ready
+status: done
 title: "Field: an epic is never a task card"
 owners: []
 links:
@@ -45,3 +45,40 @@ Write these first.
 - `ts-0205-qh`'s checklist expected "12 cards plus one epic"; the S6 tests' demo data (`app/test/support/larder.ts`)
   has no epic item, so they never saw it.
 - The open question of drawing epic, label and source lanes on the Field is separate, and stays with the owner.
+
+### Built
+
+What changed.
+- `app/src/field/load.ts`, `listAll`: an item whose key is the id of a collection in the listing's `collections` (an
+  epic) is dropped from the tasks of every listing, once. `loadField` builds `tasks`, `inView` and `corpus` from it, so
+  the columns, the lens, the counts (View chip, "Showing N of M") and the tool corpus (`corpusOf(data.corpus)` in
+  `App.tsx`) hold tasks only. `collections` is untouched, so the Epics region, the `epic` filter value and the epic's
+  counts still work. No Rust change: the host lists the epic as an item and as a collection, as the spec says.
+- `app/browser/field.spec.ts`, "the MVP view shows the tasks ...": the real `collide tasks --view edge-mvp --json`
+  lists the plan's epic (it is `active`), so the spec now expects the Field to show that list without the epic.
+
+Tests added.
+- `app/test/field-epic.test.tsx` (12): listing keeps the epic out of tasks, view and corpus and keeps it as a
+  collection; the same for a filtered read; a board with no epic item keeps every task; 12 cards in Ready and none is
+  the epic; the epic is in the Epics region only; "Showing 3 of 12", never 13; the epic card counts its 12 tasks; the
+  chip's count over `data` is 12 of 12; the lens's "Not grouped" holds tasks 3 and 7 only; `show_groups`, `highlight`
+  and a filter's `ids` refuse the epic as an unknown task; `query` returns no epic and `set_view` accepts the epic as an
+  `epic` value.
+- `app/test/support/larder.ts`: `LARDER_EPIC_ITEM` and `larderWorld()` (new; `LARDER_TASKS` is unchanged).
+- The tests failed first for the right reason (13 tasks, the epic in `tasks`, "Not grouped" with three).
+
+Checks.
+- `pnpm typecheck`: exit 0.
+- `cd app && npx vitest run`: 67 files, 1467 tests passed.
+- `cd app && npx playwright test fake- field`: 193 passed, 1 failed (the MVP spec above, which expected the epic as a
+  card); after the spec change it passes alone (1 passed).
+- Reviewed run, 2026-11-29: `pnpm typecheck` exit 0; `pnpm test` exit 0 (Vitest in every package, the app's 1467;
+  Playwright 253 passed as one batch).
+
+Real window (`pnpm look start --app`, fake Claude `lens`): Ready "12 tasks"; the Epics region lists "Larder: kitchen
+stock tracker, 0 of 12 done, 12 open"; the heading says "12 tasks"; the epic is on no card. After the lens request,
+"Not grouped" held two tasks (0003, 0007). The step 16 chip was not asked (needs the `filter` recording); its count
+is `data.tasks` of `data.corpus`, covered by the test. `look stop` removed the root.
+
+Decision: the rule is "key is a collection id", not `kind == 'epic'`, as the spec words it (an item the sources list
+as a collection). A spike, question or proposal is still a card.

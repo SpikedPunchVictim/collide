@@ -2,7 +2,7 @@
 // board in `fixtures/larder-board/`, so the ids match: `larder(1)` is the key of the first task, `plan:ts-0001-qa`. All
 // names are invented. Task texts never name a file path: the agent has to look.
 import type { TaskOutput } from '../../src/owner/generated.ts'
-import { task } from './field-world.ts'
+import { FieldWorld, PLAN, task } from './field-world.ts'
 
 export const LARDER_EPIC = 'plan:ep-001-lr'
 
@@ -30,6 +30,20 @@ export const larder = (n: number): string => `plan:ts-${String(n).padStart(4, '0
 export const LARDER_TASKS: readonly TaskOutput[] = TITLES.map(([title, label], index) =>
   task(larder(index + 1), title, 'ready', 'ready', { collections: [LARDER_EPIC], labels: [label] }),
 )
+
+/** The epic as the plan source lists it: an item of kind `epic` whose key is the id of the collection it makes. */
+export const LARDER_EPIC_ITEM: TaskOutput = task(LARDER_EPIC, 'Larder: kitchen stock tracker', 'ready', 'ready', {
+  kind: 'epic',
+})
+
+/** The listing the fixture board gives: the epic item first, then its twelve tasks, and the epic as a collection. */
+export function larderWorld(): FieldWorld {
+  const world = new FieldWorld()
+  world.sources = [PLAN]
+  world.listing = [LARDER_EPIC_ITEM, ...LARDER_TASKS]
+  world.collections = [{ id: LARDER_EPIC, title: LARDER_EPIC_ITEM.title, groups: [] }]
+  return world
+}
 
 /**
  * The grouping the fixture was designed to have, by task number. The ambiguous tasks touch two areas on purpose:

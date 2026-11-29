@@ -95,8 +95,11 @@ test('the MVP view shows the tasks that `collide tasks --view edge-mvp --json` l
     timeout: WITHIN,
   })
   const document = JSON.parse(printed) as { tasks: { key: string }[] }
-  const expected = document.tasks.map((task) => task.key).sort()
-  expect(expected.length, 'the view holds tasks').toBeGreaterThan(0)
+  const listed = document.tasks.map((task) => task.key).sort()
+  expect(listed.length, 'the view holds tasks').toBeGreaterThan(0)
+  // The command lists the plan's epic as an item; the Field never draws an epic as a task card (ts-0226-ec).
+  expect(listed).toContain('plan:ep-001-aa')
+  const expected = listed.filter((key) => key !== 'plan:ep-001-aa')
   expect(expected).toContain('plan:ts-0004-dd')
   expect(expected).not.toContain('plan:ts-0002-bb')
 
