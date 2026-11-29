@@ -1,7 +1,7 @@
 ---
 id: ts-0205-qh
 kind: task
-status: ready
+status: done
 title: "Owner look: an ask drawing a chip and a lens on the Field"
 owners: []
 links:

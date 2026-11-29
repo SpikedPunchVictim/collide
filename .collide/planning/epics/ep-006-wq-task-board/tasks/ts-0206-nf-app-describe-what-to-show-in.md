@@ -5,7 +5,7 @@ status: ready
 title: "App: Describe what to show in the filter bar"
 owners: []
 links:
-  - { type: blocked-by, to: ts-0205-qh }
+  - { type: blocked-by, to: ts-0227-ch }
 ---
 
 ## Goal
