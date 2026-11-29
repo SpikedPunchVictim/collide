@@ -1,7 +1,7 @@
 ---
 id: ts-0229-ma
 kind: task
-status: ready
+status: done
 title: "Host: opencode makes an ask's title with the entry's model"
 owners: []
 links:
@@ -34,3 +34,15 @@ opencode would have sent every request there. With `small_model` set to the loca
 
 - The walkthrough's second Test is the live evidence: `small_model` set in opencode's own file kept the title local.
   A live recheck uses the owner's Ollama only with the owner's OK again.
+
+### Built
+
+- `opencode_config` (`host/src/adapters/acp/ask.rs`): `OPENCODE_CONFIG` as it was for an entry with no model; for
+  one with a model, the same block with `small_model` set to it, built as JSON. `acp_ask_launch` puts it in
+  `OPENCODE_CONFIG_VAR`. The module docs, "opencode", say why, what an entry with no model leaves to opencode, and
+  that opencode's log keeps the ask token in plain text.
+- Tests in `host/tests/adapters/acp/ask_profile.rs`:
+  `for_opencode_with_a_model_the_title_is_made_with_that_model_too` and
+  `a_model_that_holds_a_quote_is_one_json_string_in_the_configuration`, both seen red at runtime against the old
+  code (no `small_model`); `for_opencode_with_no_model_the_configuration_is_the_permission_block_alone`.
+- No live recheck: the walkthrough's second Test is the evidence.

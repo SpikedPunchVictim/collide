@@ -41,6 +41,11 @@
 //! shows whether the agent is confined. An entry whose `env` or `secrets` name the variable is refused at the launch,
 //! with a message that names it, and does not replace Collide's: a quiet replacement would lose the confinement, and
 //! a quiet ignore would hide that the person's own setting is not used.
+//!
+//! opencode makes each session's title with its `small_model`. Unset, that was its own hosted model, and it sent the
+//! first prompt there although the entry's model was local (ts-0228-dw). So an entry that names a model gets it as
+//! `small_model` too. An entry with no model leaves both to opencode, which may pick a hosted one. opencode's own log
+//! keeps the session's MCP header, the ask token among it, in plain text; the token ends with the ask (0.2).
 
 use super::options::{AcpOptions, McpServer};
 use crate::file_run::find_on_path;
@@ -165,7 +170,10 @@ pub fn acp_ask_launch(profile: &AcpAskProfile, request: &str) -> Result<AcpAskLa
                 profile.agent
             ));
         }
-        env.insert(OPENCODE_CONFIG_VAR.to_string(), OPENCODE_CONFIG.to_string());
+        env.insert(
+            OPENCODE_CONFIG_VAR.to_string(),
+            opencode_config(profile.model.as_deref()),
+        );
     }
     let mut options = AcpOptions::new(first.clone(), ask_first_prompt(request))
         .with_mcp_servers(vec![McpServer::Http {
@@ -187,6 +195,18 @@ pub fn acp_ask_launch(profile: &AcpAskProfile, request: &str) -> Result<AcpAskLa
         cwd: first.clone(),
         options,
     })
+}
+
+/// [`OPENCODE_CONFIG`], with `small_model` set to the entry's model when it names one, so that opencode makes the
+/// session's title with that model too (see the module docs).
+fn opencode_config(model: Option<&str>) -> String {
+    let Some(model) = model else {
+        return OPENCODE_CONFIG.to_string();
+    };
+    let mut config: serde_json::Value =
+        serde_json::from_str(OPENCODE_CONFIG).expect("OPENCODE_CONFIG is JSON");
+    config["small_model"] = serde_json::Value::String(model.to_string());
+    config.to_string()
 }
 
 /// Whether the command is opencode: the file name of the command, not a part of it.

@@ -126,6 +126,50 @@ fn the_opencode_configuration_denies_edit_bash_webfetch_and_task() {
     );
 }
 
+/// The configuration opencode is given for an ask, read back as JSON.
+fn opencode_config_of(launch: &AcpAskLaunch) -> Value {
+    let text = launch
+        .env
+        .get(OPENCODE_CONFIG_VAR)
+        .expect("opencode gets a configuration");
+    serde_json::from_str(text).expect("the configuration is JSON")
+}
+
+#[test]
+fn for_opencode_with_a_model_the_title_is_made_with_that_model_too() {
+    // Without `small_model` opencode titled the session with its hosted model, and sent it the first prompt (ts-0228).
+    let world = World::new(&["opencode"]);
+    let mut profile = world.profile("opencode");
+    profile.model = Some("ollama/llama3.1:8b".into());
+    assert_eq!(
+        opencode_config_of(&launched(&profile)),
+        json!({
+            "permission": { "edit": "deny", "bash": "deny", "webfetch": "deny", "task": "deny" },
+            "small_model": "ollama/llama3.1:8b",
+        })
+    );
+}
+
+#[test]
+fn for_opencode_with_no_model_the_configuration_is_the_permission_block_alone() {
+    let world = World::new(&["opencode"]);
+    let launch = launched(&world.profile("opencode"));
+    assert_eq!(
+        launch.env.get(OPENCODE_CONFIG_VAR).map(String::as_str),
+        Some(OPENCODE_CONFIG)
+    );
+}
+
+#[test]
+fn a_model_that_holds_a_quote_is_one_json_string_in_the_configuration() {
+    let world = World::new(&["opencode"]);
+    let mut profile = world.profile("opencode");
+    profile.model = Some(r#"local/a"b\c"#.into());
+    let config = opencode_config_of(&launched(&profile));
+    assert_eq!(config["small_model"], json!(r#"local/a"b\c"#));
+    assert_eq!(config["permission"]["bash"], json!("deny"));
+}
+
 #[test]
 fn the_permission_configuration_is_for_a_command_named_opencode_by_its_basename_only() {
     let world = World::new(&["opencode", "opencode-x", "myopencode", "other"]);
