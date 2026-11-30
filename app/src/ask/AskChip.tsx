@@ -1,8 +1,10 @@
 // The chip on the Field (ts-0203-xn; 0.11, Chips; notes 49, 50 and 53 of the board mock): what an ask or a client
 // changed, above what it changed. Collide's statement comes first and is Collide's own words. Below it, marked as the
-// agent's, are its title and closing words, as text. Then who made it and when, the flag about reads, Undo, and Save
-// as a view for a change of the view. A lens saves as a snapshot, never as a view (ts-0204-ea), and each chip ends with
-// the control the mock draws: Keep for a view, Close the lens, Clear the marks.
+// agent's, are its title and closing words, as markdown (ts-0234-md): the words as blocks, and the one-line parts
+// (title, reason, a group's name and reason) as inline markdown only, so they stay on their line. Then who made it and
+// when, the flag about reads, Undo, and Save as a view for a change of the view. A lens saves as a snapshot, never as a
+// view (ts-0204-ea), and each chip ends with the control the mock draws: Keep for a view, Close the lens, Clear the
+// marks.
 import { type ReactNode, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,6 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils'
 import type { ViewEntry } from '../field/types.ts'
 import { celOf, saveBoxOf } from '../filters/model.ts'
+import { Markdown } from '../markdown/Markdown.tsx'
 import type { Chip } from '../ui/state.ts'
 import { FLAG_WORDS, byWords, chipWord, flagOf, readsWords, savedViewOf, timeWords } from './chip.ts'
 import type { AskRun } from './model.ts'
@@ -114,17 +117,27 @@ export function AskChip(props: AskChipProps) {
           <Badge variant="outline" className="border-waiting/40 text-waiting">
             The agent&apos;s words, unverified
           </Badge>{' '}
-          <b>{chip.title}</b>
-          {chip.reason === null || chip.reason === '' ? null : `. ${chip.reason}`}
-          {run === null || run.words === '' ? null : ` ${run.words}`}
+          <b>
+            <Markdown inline text={chip.title} />
+          </b>
+          {chip.reason === null || chip.reason === '' ? null : (
+            <>
+              {'. '}
+              <Markdown inline text={chip.reason} />
+            </>
+          )}
+          {run === null || run.words === '' ? null : <Markdown text={run.words} />}
         </div>
       )}
       {chip.lens === undefined ? null : (
         <ul aria-label="Groups of the lens" className="list-disc pl-5 text-sm">
           {chip.lens.groups.map((group, position) => (
             <li key={position}>
-              <b>{group.name}</b>
-              {`: ${group.reason}`}
+              <b>
+                <Markdown inline text={group.name} />
+              </b>
+              {': '}
+              <Markdown inline text={group.reason} />
             </li>
           ))}
         </ul>

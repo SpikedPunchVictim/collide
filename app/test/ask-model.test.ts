@@ -170,12 +170,17 @@ describe('the agent closing words', () => {
     expect(latest(state).words).toBe('Grouped by the code they touch.')
   })
 
-  test('are cut at 600 characters, and tabs and line breaks become a space and other control characters go', () => {
-    const state = go(initialAsk(), START, said(`one\ntwo\u0007\u009f\tthree ${'x'.repeat(900)}`))
+  test('are cut at 600 characters, and tabs become a space, line breaks stay and other control characters go', () => {
+    const state = go(initialAsk(), START, said(`one\ntwo\u0007\u009f\tthree\r\nfour ${'x'.repeat(900)}`))
     const words = latest(state).words
-    expect(words.startsWith('one two three x')).toBe(true)
+    expect(words.startsWith('one\ntwo three\nfour x')).toBe(true)
     expect(Array.from(words)).toHaveLength(MAX_WORDS + 1)
     expect(words).not.toMatch(/[\u0000-\u0008\u000e-\u001f\u007f-\u009f]/)
+  })
+
+  test('keep the lines of a list and a code block, for the markdown to draw (ts-0234-md)', () => {
+    const text = '- one\n- two\n\n```\ncode\n```'
+    expect(latest(go(initialAsk(), START, said(text))).words).toBe(text)
   })
 
   test('end in a mark of the cut when they were cut', () => {

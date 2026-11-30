@@ -3,12 +3,15 @@
 // function of the ask's state, so a test renders it with no browser. The agent is the one `ask.agent` names, with no
 // picker here.
 //
-// Everything the agent said is drawn as text: React escapes it, and it is never read as markdown (0.9).
+// The agent's closing words are drawn as markdown by `Markdown` (ts-0234-md), which makes no element of raw HTML and
+// asks before a link opens. The rest of what the agent said (the text of a failure, a call's line) is drawn as text:
+// React escapes it, and it is never read as markdown (0.9).
 import { type FormEvent, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { Markdown } from '../markdown/Markdown.tsx'
 import type { AskState } from './model.ts'
 import { TryExamples } from './TryExamples.tsx'
 
@@ -163,8 +166,8 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
             <div className="text-sm">
               <Badge variant="outline" className="border-waiting/40 text-waiting">
                 The agent&apos;s words, unverified
-              </Badge>{' '}
-              {failedRun.words}
+              </Badge>
+              <Markdown text={failedRun.words} />
             </div>
           ) : null}
         </>

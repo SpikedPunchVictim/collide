@@ -4,6 +4,8 @@
 // before anything opens: it has no `href`, so the webview has nothing to navigate to. An image is never loaded: it
 // shows as its alt text and its address. A heading is a level-4 heading, so a body never changes the page's outline.
 // A word that is the id of a task of the board is an id link, which peeks at the task (ts-0189-fg; `../peek/`).
+// With `inline`, only bold, italic and code spans are drawn, in a span: a heading, a list or a paragraph in the text is
+// unwrapped to its words, so a one-line part the agent writes (a chip's title) stays on its line (ts-0234-md).
 import { type ComponentProps, type ReactNode, useContext, useEffect, useSyncExternalStore } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -71,7 +73,11 @@ function keepAddresses(url: string, key: string): string {
 export interface MarkdownProps {
   readonly text: string
   readonly className?: string
+  /** Inline markdown only, drawn in a span, for a part that sits in a line. */
+  readonly inline?: boolean
 }
+
+const INLINE_ELEMENTS = ['strong', 'em', 'code']
 
 const NO_WORDS: ReadonlySet<string> = new Set()
 const noWords = () => NO_WORDS
@@ -90,17 +96,20 @@ function useLinkedIds(text: string) {
   return { linked, patterns: book?.patterns ?? [] }
 }
 
-export function Markdown({ text, className }: MarkdownProps) {
+export function Markdown({ text, className, inline = false }: MarkdownProps) {
   const { linked, patterns } = useLinkedIds(text)
+  const Box = inline ? 'span' : 'div'
   return (
-    <div className={cn('md', className)}>
+    <Box className={cn('md', inline && 'md-inline', className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, [remarkIds, { linked, patterns }]]}
         urlTransform={keepAddresses}
         components={COMPONENTS}
+        allowedElements={inline ? INLINE_ELEMENTS : undefined}
+        unwrapDisallowed={inline}
       >
         {text}
       </ReactMarkdown>
-    </div>
+    </Box>
   )
 }

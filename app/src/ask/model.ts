@@ -2,10 +2,11 @@
 // so far, as one value changed only by `askReducer`. It holds no React type, so a test needs no browser. The box shows
 // the latest ask; the chip an ask left on the Field finds its ask here by the chip's id (`runOfChip`).
 //
-// Every word of the agent's (its closing message, a tool's name and path) is cut and cleaned as plain text here, and
-// every line is written by Collide from what the window answered or what the stream said, never copied from a reply.
+// Every word of the agent's (its closing message, a tool's name and path) is cut and cleaned here; the closing message
+// keeps its lines, as the chip draws it as markdown (ts-0234-md). Every line is written by Collide from what the window
+// answered or what the stream said, never copied from a reply.
 import type { AgentEventOutput, AskOutcomeOutput } from '../owner/generated.ts'
-import { cleanText } from '../ui/validate.ts'
+import { cleanLines, cleanText } from '../ui/validate.ts'
 
 export type AskPhase = 'idle' | 'run' | 'done' | 'failed'
 
@@ -223,10 +224,10 @@ function over(state: AskState, fail: string | null): AskState {
   return { ...state, phase: 'failed', fail, failedRun: started, unread: !state.open && state.kind === 'ask' }
 }
 
-/** The closing words, cleaned and cut at `MAX_WORDS`, and ending in "…" when they were cut. */
+/** The closing words, cleaned with their lines kept (they are markdown) and cut at `MAX_WORDS`, with "…" if cut. */
 function closingWords(said: string): string {
-  const words = cleanText(said, MAX_WORDS)
-  return Array.from(cleanText(said, Infinity)).length > MAX_WORDS ? `${words}…` : words
+  const words = cleanLines(said, MAX_WORDS)
+  return Array.from(cleanLines(said, Infinity)).length > MAX_WORDS ? `${words}…` : words
 }
 
 function afterEvent(run: AskRun, event: AgentEventOutput, at: number): AskRun {

@@ -122,15 +122,22 @@ describe('the box', () => {
     expect(html).toContain('value="again"')
   })
 
-  test('the agent words are text: markup and markdown in them are not drawn', () => {
-    const words = '<script>alert(1)</script> **bold** [link](http://example.invalid) <img src=x>'
-    const html = box(go(START, said(words), failed()))
+  test('the agent words are markdown: a list, bold and code draw as such, and markup and links stay inert', () => {
+    const words = '<script>alert(1)</script>\n\n**bold** [link](http://example.invalid) <img src=x>\n\n- one\n- `two`'
+    const html = box(go(START, said(words), failed())).replaceAll('<!-- -->', '')
     expect(html).not.toContain('<script>')
     expect(html).not.toContain('<img')
-    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; **bold** [link](http://example.invalid)')
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
     expect(html).toContain('&lt;img src=x&gt;')
-    expect(html).not.toContain('<strong>')
+    expect(html).toContain('<strong>bold</strong>')
+    expect(html).toMatch(/<ul[^>]*>\s*<li[^>]*>one<\/li>\s*<li[^>]*><code[^>]*>two<\/code><\/li>/)
     expect(html).not.toContain('href="http://example.invalid')
+    expect(html).not.toMatch(/<a[ >]/)
+  })
+
+  test('the badge comes before the words', () => {
+    const html = box(go(START, said('Words **here**.'), failed()))
+    expect(html.indexOf('The agent&#x27;s words, unverified')).toBeLessThan(html.indexOf('<strong>here</strong>'))
   })
 })
 
@@ -266,8 +273,9 @@ interface Over {
   count?: string | null
 }
 
+/** The markup with the marks React puts between two texts taken out, so markup is matched as it reads. */
 function drawn(chip: Chip, run: ReturnType<typeof go>['runs'][number] | null, over: Over = {}) {
-  return renderToString(
+  const html = renderToString(
     <AskChip
       chip={chip}
       run={run}
@@ -284,7 +292,12 @@ function drawn(chip: Chip, run: ReturnType<typeof go>['runs'][number] | null, ov
       onClose={noop}
     />,
   )
+  return html.replaceAll('<!-- -->', '')
 }
+
+/** What the agent wrote on the chip: from its badge to the line of who asked, which leaves the expression's `<pre>`. */
+const agentPart = (html: string) =>
+  html.slice(html.indexOf('The agent&#x27;s words'), html.indexOf('<div class="text-xs text-muted-foreground">'))
 
 describe('the chip', () => {
   const ranState = (...extra: AskAction[]) =>
@@ -321,7 +334,7 @@ describe('the chip', () => {
     const html = drawn(chip, run)
     expect(html.indexOf(chip.statement)).toBeLessThan(html.indexOf('Same-file groups'))
     expect(html).toContain('The agent&#x27;s words, unverified')
-    expect(html).toContain('<b>Same-file groups</b>')
+    expect(html).toMatch(/<b><span[^>]*>Same-file groups<\/span><\/b>/)
     expect(html).toContain('Grouped by the code they touch.')
     expect(html).toContain('claude-haiku (haiku)')
     expect(html).toContain('“show the larder”')
@@ -330,16 +343,69 @@ describe('the chip', () => {
     expect(html).toContain('2 files read')
   })
 
-  test('the title and the reason are the agent words as text, never markup', () => {
+  test('the title and the reason are the agent words: inline markdown draws, and markup stays text', () => {
     const { chip } = chipOf('show_groups', {
       surface: 'field',
       title: '<b>bold</b> **x**',
       groups: [{ name: 'g', ids: [larder(1)], reason: '<script>1</script>' }],
     })
     const html = drawn(chip, ranState().runs[0]!)
-    expect(html).toContain('&lt;b&gt;bold&lt;/b&gt; **x**')
+    expect(html).toContain('&lt;b&gt;bold&lt;/b&gt; <strong>x</strong>')
     expect(html).not.toContain('<b>bold</b>')
     expect(html).not.toContain('<script>')
+  })
+
+  test('the title, the reason and a group show bold and code inline, and never break onto a block', () => {
+    const view = chipOf('set_view', {
+      surface: 'field',
+      title: 'Same **file** in `parse.rs`',
+      reason: 'because *both* use `save`',
+      filter: { status: ['ready'] },
+    }).chip
+    const html = drawn(view, { ...ranState().runs[0]!, words: '' })
+    expect(html).toMatch(/<b><span[^>]*>Same <strong>file<\/strong> in <code[^>]*>parse.rs<\/code><\/span><\/b>/)
+    expect(html).toMatch(/<em>both<\/em> use <code[^>]*>save<\/code>/)
+    const lens = chipOf('show_groups', {
+      surface: 'field',
+      title: 'x',
+      groups: [{ name: '**Data** `file`', ids: [larder(1)], reason: 'see `a.rs` and **b**' }],
+    }).chip
+    const lensHtml = drawn(lens, { ...ranState().runs[0]!, words: '' })
+    expect(lensHtml).toMatch(/<li><b><span[^>]*><strong>Data<\/strong> <code[^>]*>file<\/code><\/span><\/b>/)
+    expect(lensHtml).toMatch(/see <code[^>]*>a.rs<\/code> and <strong>b<\/strong>/)
+    expect(agentPart(html) + agentPart(lensHtml)).not.toMatch(/<p[ >]|<h4|<pre/)
+  })
+
+  test('a heading or a list mark in the title, the reason or a group stays one line of text', () => {
+    const view = chipOf('set_view', {
+      surface: 'field',
+      title: '# Big title',
+      reason: '- an item',
+      filter: { status: ['ready'] },
+    }).chip
+    const html = drawn(view, { ...ranState().runs[0]!, words: '' })
+    expect(html).toContain('Big title')
+    expect(html).toContain('an item')
+    expect(agentPart(html)).not.toMatch(/<h[1-6]|<ul|<ol|<li|<p[ >]|<pre/)
+    const lens = chipOf('show_groups', {
+      surface: 'field',
+      title: 'x',
+      groups: [{ name: '## Name', ids: [larder(1)], reason: '1. first' }],
+    }).chip
+    const lensHtml = drawn(lens, { ...ranState().runs[0]!, words: '' })
+    expect(lensHtml).toContain('Name')
+    expect(lensHtml).toContain('first')
+    expect(agentPart(lensHtml)).not.toMatch(/<h[1-6]|<ol|<p[ >]|<pre/)
+    expect(lensHtml.match(/<li/g)).toHaveLength(1)
+  })
+
+  test('the closing words draw as a list, code and bold, and raw markup in them shows as text', () => {
+    const { chip } = chipOf('show_groups', { surface: 'field', title: 'Same-file groups', groups: GROUPS })
+    const run = { ...ranState().runs[0]!, words: 'Found **two** groups:\n\n- `a.rs`\n- <b>b</b>' }
+    const html = drawn(chip, run).replaceAll('<!-- -->', '')
+    expect(html).toContain('<strong>two</strong>')
+    expect(html).toMatch(/<ul[^>]*>\s*<li[^>]*><code[^>]*>a.rs<\/code><\/li>\s*<li[^>]*>&lt;b&gt;b&lt;\/b&gt;<\/li>/)
+    expect(html).not.toContain('<b>b</b>')
   })
 
   test('says Undo ended when a person changed the view, and the chip stays', () => {

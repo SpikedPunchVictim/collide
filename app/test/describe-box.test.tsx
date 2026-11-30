@@ -82,6 +82,14 @@ describe('the Describe box', () => {
     expect(html).toContain('A view sees each task, not its history.')
   })
 
+  test('after a miss: the agent words are markdown, and raw markup in them shows as text (ts-0234-md)', () => {
+    const words = 'A view cannot **compare**:\n\n- one\n- <b>two</b>'
+    const html = box(go(start('describe'), answered(null), said(words), end)).replaceAll('<!-- -->', '')
+    expect(html).toContain('<strong>compare</strong>')
+    expect(html).toMatch(/<ul[^>]*>\s*<li[^>]*>one<\/li>\s*<li[^>]*>&lt;b&gt;two&lt;\/b&gt;<\/li>/)
+    expect(html).not.toContain('<b>two</b>')
+  })
+
   test('after a failure of the Ask box, shows nothing of it', () => {
     const html = box(go(start('ask'), answered(null), end))
     expect(html).not.toContain('That did not turn into a view')

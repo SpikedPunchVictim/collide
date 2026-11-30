@@ -201,6 +201,21 @@ test('a change closes the box and leaves the chip, which says what changed, who 
   await expect(card(page, 'Build the Field')).toBeVisible()
 })
 
+test('the closing words on the chip are markdown: a list shows as a list, with the badge before it', async ({
+  openFake,
+}) => {
+  const page = await openFake('field-ask')
+  await expect(card(page, 'Build the Field')).toBeVisible()
+  const id = await ask(page, 'only the ready tasks, by title')
+  await callTool(page, id, 'set_view', { surface: 'field', title: 'Ready by title', filter: { status: ['ready'] } })
+  await said(page, id, 'Showing **two** things:\n\n- the ready tasks\n- by `title`')
+  await end(page, id)
+  await expect(chip(page)).toContainText("The agent's words, unverified")
+  await expect(chip(page).getByRole('listitem')).toHaveText(['the ready tasks', 'by title'])
+  await expect(chip(page).locator('strong')).toHaveText('two')
+  await expect(chip(page).locator('code')).toHaveText('title')
+})
+
 test('a change the person makes after it ends the Undo, and the chip stays', async ({ openFake }) => {
   const page = await openFake('field-ask')
   const id = await ask(page, 'only the ready tasks')

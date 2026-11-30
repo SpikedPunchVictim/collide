@@ -65,6 +65,18 @@ export function cleanText(raw: string, max: number): string {
   return Array.from(text.trim()).slice(0, max).join('').trim()
 }
 
+/**
+ * The agent's words as markdown (ts-0234-md): `cleanText`, but a line break stays one (`\r\n` too), so a list or a code
+ * block survives. Tabs become a space, other control characters go, and it is cut.
+ */
+export function cleanLines(raw: string, max: number): string {
+  const text = raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, ' ')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
+  return Array.from(text.trim()).slice(0, max).join('').trim()
+}
+
 /** A value of the agent's, made safe to echo in an error message. */
 function shown(raw: unknown): string {
   return typeof raw === 'string' ? cleanText(raw, MAX_WORD) : typeof raw
