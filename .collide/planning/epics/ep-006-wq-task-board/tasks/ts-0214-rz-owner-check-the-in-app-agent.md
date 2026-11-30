@@ -120,7 +120,8 @@ ls target/debug/collide-app target/debug/collide target/debug/collide-daemon
 echo "${COLLIDE_DAEMON_ROOT:-unset}"
 SCRATCH="$(cd "$(mktemp -d /tmp/collide-check.XXXXXX)" && pwd -P)"; echo "$SCRATCH"
 : > "$SCRATCH/empty"
-cp "$HOME/.config/collide/config.yaml" "$SCRATCH/config.before.yaml" 2>/dev/null || echo "no user settings file yet"
+cp "$HOME/.config/collide/config.yaml" "$SCRATCH/config.before.yaml" 2>/dev/null \
+  || { echo "no user settings file yet"; : > "$SCRATCH/config.before.yaml"; }
 grep -c '#' "$HOME/.config/collide/config.yaml" 2>/dev/null
 launchctl list | grep dev.collide.daemon | sort > "$SCRATCH/launchd-before.txt"; cat "$SCRATCH/launchd-before.txt"
 find "$HOME/Library" -maxdepth 3 -iname '*collide*' 2>/dev/null | sort > "$SCRATCH/lib-before.txt"
@@ -165,7 +166,7 @@ env -u COLLIDE_DAEMON_ROOT "$CHECKOUT/target/debug/collide-app"
 ```
 
 5. [ ] Terminal 1. The daemon has written the port to your settings file, and nothing else of yours changed. Expect a
-   `ui_tools:` block with a `port`; the rest as in `config.before.yaml`.
+   `ui_tools:` block with a `port`; the rest as in `config.before.yaml` (empty when step 2 found no file).
 
 ```sh
 cat "$HOME/.config/collide/config.yaml"
