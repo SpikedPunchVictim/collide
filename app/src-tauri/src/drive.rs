@@ -583,20 +583,25 @@ impl Drive {
             within += Duration::from_millis(wait);
         }
         let short = name.strip_prefix("drive.").unwrap_or(name);
-        self.hop
-            .call(short, Value::Object(params), within)
-            .map_err(|error| match error {
-                PageError::Timeout(within) => RpcError::new(
-                    code::PAGE_TIMEOUT,
-                    format!(
-                        "the page did not answer `{name}` within {} ms",
-                        within.as_millis()
-                    ),
+        let params = Value::Object(params);
+        let mut answer = self.hop.call(short, params.clone(), within);
+        // The first call after an idle spell may be lost on a window that was asleep. A call that only reads can be
+        // sent once more and change nothing; one that acts is never sent twice, as the page may have done it.
+        if reads(name) && matches!(answer, Err(PageError::Timeout(_))) {
+            answer = self.hop.call(short, params, within);
+        }
+        answer.map_err(|error| match error {
+            PageError::Timeout(within) => RpcError::new(
+                code::PAGE_TIMEOUT,
+                format!(
+                    "the page did not answer `{name}` within {} ms",
+                    within.as_millis()
                 ),
-                PageError::Gone(why) => RpcError::new(code::PAGE_GONE, why),
-                PageError::Failed(failure) => RpcError::new(code::PAGE_FAILED, failure.message)
-                    .with_data(json!({ "kind": failure.kind })),
-            })
+            ),
+            PageError::Gone(why) => RpcError::new(code::PAGE_GONE, why),
+            PageError::Failed(failure) => RpcError::new(code::PAGE_FAILED, failure.message)
+                .with_data(json!({ "kind": failure.kind })),
+        })
     }
 
     fn menu(&self, params: &Map<String, Value>) -> Result<Value, RpcError> {
@@ -610,7 +615,11 @@ impl Drive {
 
     /// Takes the window's image, checks that it is a PNG, writes it below the root and gives its path and size.
     fn screenshot(&self) -> Result<Value, RpcError> {
-        let image = self.window.screenshot().map_err(window_failed)?;
+        // A read, so a failure is tried once more, as a read of the page is.
+        let image = match self.window.screenshot() {
+            Ok(image) => image,
+            Err(_) => self.window.screenshot().map_err(window_failed)?,
+        };
         let (width, height) = png_size(&image)
             .ok_or_else(|| window_failed("the window's image is not a PNG".to_string()))?;
         let dir = self
@@ -638,6 +647,11 @@ impl Drive {
             "height": height,
         }))
     }
+}
+
+/// The methods that only read the page: a timeout of one is followed by one more try.
+fn reads(name: &str) -> bool {
+    matches!(name, method::SNAPSHOT | method::CONSOLE | method::WAIT_FOR)
 }
 
 fn window_failed(why: String) -> RpcError {

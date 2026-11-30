@@ -20,7 +20,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -38,10 +38,17 @@ struct FakeWindow {
     menus: Mutex<Vec<String>>,
     reloads: AtomicUsize,
     quits: AtomicUsize,
+    /// How many images were asked for, and whether the first of them fails.
+    shots: AtomicUsize,
+    first_shot_fails: AtomicBool,
 }
 
 impl Window for FakeWindow {
     fn screenshot(&self) -> Result<Vec<u8>, String> {
+        let taken = self.shots.fetch_add(1, Ordering::SeqCst);
+        if taken == 0 && self.first_shot_fails.load(Ordering::SeqCst) {
+            return Err("WebKit gave no image within 20 s".into());
+        }
         self.image
             .lock()
             .unwrap()
@@ -167,6 +174,18 @@ fn read_file(root: &TempRoot) -> DriveFile {
 
 fn silent() -> Answer {
     Box::new(|_| None)
+}
+
+/// A page whose first call is lost, as one is that wakes slowly, and that answers every call after it.
+fn first_is_lost() -> Answer {
+    let seen = AtomicUsize::new(0);
+    Box::new(move |call| {
+        if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+            None
+        } else {
+            ok(call, json!({ "echo": call.method }))
+        }
+    })
 }
 
 fn echo() -> Answer {
@@ -600,10 +619,88 @@ fn a_failure_the_page_reports_is_a_page_failed_error_with_its_kind() {
 #[test]
 fn a_page_that_stays_silent_is_a_page_timeout_error() {
     let world = world(silent());
-    let answered = rpc(&world, method::SNAPSHOT, json!({}));
+    let answered = rpc(&world, method::CLICK, json!({ "role": "button" }));
     assert_eq!(answered.status, 200);
     assert_eq!(error_code(&answered), code::PAGE_TIMEOUT);
     assert_eq!(world.page.sent().len(), 1, "the call was sent once");
+}
+
+/// Each method that reads, with params it takes. The `wait_for` is short: a silent page is waited for twice.
+fn reads() -> [(&'static str, Value); 3] {
+    [
+        (method::SNAPSHOT, json!({})),
+        (method::CONSOLE, json!({})),
+        (
+            method::WAIT_FOR,
+            json!({ "role": "button", "timeout_ms": 1 }),
+        ),
+    ]
+}
+
+/// Each page method that acts, with params it takes.
+fn acts() -> [(&'static str, Value); 3] {
+    [
+        (method::CLICK, json!({ "role": "button" })),
+        (method::TYPE, json!({ "role": "textbox", "value": "x" })),
+        (method::KEY, json!({ "key": "Enter" })),
+    ]
+}
+
+#[test]
+fn a_read_that_times_out_is_sent_once_more_and_answers_on_the_second_try() {
+    for (name, params) in reads() {
+        let world = world(first_is_lost());
+        let answered = rpc(&world, name, params);
+        assert_eq!(answered.body["result"]["echo"], name[6..], "{name}");
+        assert_eq!(world.page.sent().len(), 2, "{name} was sent twice");
+    }
+}
+
+#[test]
+fn a_read_that_times_out_twice_is_a_page_timeout_after_two_sends_and_no_more() {
+    for (name, params) in reads() {
+        let world = world(silent());
+        let answered = rpc(&world, name, params);
+        assert_eq!(error_code(&answered), code::PAGE_TIMEOUT, "{name}");
+        assert_eq!(world.page.sent().len(), 2, "{name} was sent twice");
+    }
+}
+
+#[test]
+fn a_call_that_acts_and_times_out_is_never_sent_again() {
+    for (name, params) in acts() {
+        let world = world(silent());
+        let answered = rpc(&world, name, params);
+        assert_eq!(error_code(&answered), code::PAGE_TIMEOUT, "{name}");
+        assert_eq!(world.page.sent().len(), 1, "{name} was sent once");
+    }
+}
+
+#[test]
+fn a_read_the_page_fails_is_not_sent_again() {
+    let world = world(Box::new(|call| {
+        Some(PageReply {
+            id: call.id,
+            result: None,
+            error: Some(PageFailure {
+                kind: "no_match".into(),
+                message: "no node".into(),
+            }),
+        })
+    }));
+    let answered = rpc(&world, method::WAIT_FOR, json!({ "role": "button" }));
+    assert_eq!(error_code(&answered), code::PAGE_FAILED);
+    assert_eq!(world.page.sent().len(), 1);
+}
+
+#[test]
+fn a_screenshot_that_fails_is_taken_once_more() {
+    let world = world(silent());
+    world.window.first_shot_fails.store(true, Ordering::SeqCst);
+    *world.window.image.lock().unwrap() = Some(Ok(png_head(3, 2)));
+    let answered = rpc(&world, method::SCREENSHOT, json!({}));
+    assert_eq!(answered.body["result"]["width"], 3, "{}", answered.body);
+    assert_eq!(world.window.shots.load(Ordering::SeqCst), 2);
 }
 
 #[test]

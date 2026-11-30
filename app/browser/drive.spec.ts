@@ -3,11 +3,12 @@
 // real one, over the real daemon and fake Claude, in Chrome. Nothing launches a real agent. The shell's own hop (the
 // event and the `drive_reply` command) and the window's screenshot need the real window: the person's first look at it
 // is the reviewer's, and `app/src-tauri/tests/drive.rs` and `app/test/drive-tauri.test.ts` hold what they can.
-import { dirname } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 import { WITHIN, fill, openBoard } from './support/octo-board.ts'
-import type { Plan } from './support/world.ts'
+import type { Plan, World } from './support/world.ts'
 
 const lines = (steps: readonly object[]) =>
   `${['{"wait_eof":true}', ...steps.map((step) => JSON.stringify(step))].join('\n')}\n`
@@ -143,4 +144,67 @@ test('the console, a failure, and a name that is no method', async ({ startWorld
       ),
   )
   expect(evalTry).toContain('no method')
+})
+
+// A window in the background fires no `blur` or `focusout` when focus moves. Chrome under test has none, so the test
+// makes it so: a listener on the window ends every event the browser itself makes of these two, and leaves the ones a
+// script makes.
+const backgroundWindow = (page: Page) =>
+  page.evaluate(() => {
+    for (const type of ['blur', 'focusout']) {
+      window.addEventListener(type, (event) => event.isTrusted && event.stopImmediatePropagation(), true)
+    }
+  })
+
+const MODEL = { role: 'textbox', name: 'claude-haiku Model' }
+const TIMEOUT = { role: 'textbox', name: 'claude-haiku Timeout in seconds' }
+
+async function openModelField(world: World, openPage: (world: World) => Promise<Page>) {
+  fill(world)
+  await openBoard(world)
+  const page = await openPage(world)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('tab', { name: 'Agents' }).click()
+  const card = page.locator('div[data-slot="card"][aria-label="claude-haiku"]')
+  await expect(card).toBeVisible({ timeout: WITHIN })
+  await card.getByText('Details').click()
+  await expect(card.getByLabel('claude-haiku Model', { exact: true })).toHaveValue('haiku')
+  return { page, card }
+}
+
+const userFile = (world: World) => join(world.root, '.config', 'collide', 'config.yaml')
+const userText = (world: World) => (existsSync(userFile(world)) ? readFileSync(userFile(world), 'utf8') : '')
+
+test('a field that saves on blur is saved when the drive moves on, in a window that is in the background', async ({
+  startWorld,
+  openPage,
+}) => {
+  const world = await startWorld(PLAN)
+  const { page, card } = await openModelField(world, openPage)
+  await backgroundWindow(page)
+  await drive(page, 'type', { ...MODEL, value: 'sonnet' })
+  expect(userText(world), 'nothing is saved while the field has focus').not.toContain('sonnet')
+  await drive(page, 'click', TIMEOUT)
+  await expect.poll(() => userText(world)).toContain('sonnet')
+  await expect(card.getByLabel('claude-haiku Model', { exact: true })).toHaveValue('sonnet')
+})
+
+test('a field loses focus once when the drive moves on, in a window that has focus', async ({
+  startWorld,
+  openPage,
+}) => {
+  const world = await startWorld(PLAN)
+  const { page } = await openModelField(world, openPage)
+  const blurs = await page.evaluate(() => {
+    const seen: string[] = []
+    const field = document.querySelector('input[aria-label="claude-haiku Model"]') as HTMLInputElement
+    for (const type of ['blur', 'focusout']) field.addEventListener(type, () => seen.push(type))
+    ;(window as unknown as { blurs: string[] }).blurs = seen
+    return seen
+  })
+  expect(blurs).toEqual([])
+  await drive(page, 'type', { ...MODEL, value: 'sonnet' })
+  await drive(page, 'click', TIMEOUT)
+  await expect.poll(() => userText(world)).toContain('sonnet')
+  expect(await page.evaluate(() => (window as unknown as { blurs: string[] }).blurs)).toEqual(['blur', 'focusout'])
 })

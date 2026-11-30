@@ -36,6 +36,11 @@ export function DescribeBox({ state, onDescribe, onCancel }: DescribeBoxProps) {
     event.preventDefault()
     onDescribe(typed)
   }
+  // An example fills the input with its words first, so the box never shows the earlier request while this one runs.
+  const describeExample = (example: string) => {
+    setTyped(example)
+    onDescribe(example)
+  }
   return (
     <div className="flex flex-col gap-2">
       <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
@@ -86,7 +91,7 @@ export function DescribeBox({ state, onDescribe, onCancel }: DescribeBoxProps) {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Try</span>
           {DESCRIBE_EXAMPLES.map((example) => (
-            <Button key={example} variant="ghost" size="sm" onClick={() => onDescribe(example)}>
+            <Button key={example} variant="ghost" size="sm" onClick={() => describeExample(example)}>
               {example}
             </Button>
           ))}

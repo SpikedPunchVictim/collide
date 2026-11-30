@@ -60,6 +60,27 @@ function mouse(type: string, target: HTMLElement, x: number, y: number) {
   target.dispatchEvent(new MouseEvent(type, init))
 }
 
+/**
+ * Moves focus to `node`. A window that is in the background fires no `blur` or `focusout` on the element that had
+ * focus, so a field that saves on blur would not save. When the browser fired none, they are sent here, as a window
+ * with focus would have: `blur`, then `focusout`, which bubbles. When it fired them, nothing is sent twice.
+ */
+function moveFocus(node: HTMLElement) {
+  const from = document.activeElement
+  let blurred = false
+  const saw = () => {
+    blurred = true
+  }
+  from?.addEventListener('blur', saw)
+  node.focus({ preventScroll: true })
+  from?.removeEventListener('blur', saw)
+  const bare = from === null || from === document.body || from === document.documentElement
+  if (bare || from === node || blurred || document.activeElement !== node) return
+  const init = { composed: true, relatedTarget: node, view: window }
+  from.dispatchEvent(new FocusEvent('blur', init))
+  from.dispatchEvent(new FocusEvent('focusout', { ...init, bubbles: true }))
+}
+
 export const domEnv: Env = {
   root: () => wrap(document.body),
   byId: (id) => {
@@ -90,7 +111,7 @@ export const domEnv: Env = {
     if (top !== null && top !== node && !node.contains(top) && !top.contains(node)) {
       throw new DriveFailure('not_actionable', `the element is covered by <${top.tagName.toLowerCase()}> at its centre`)
     }
-    node.focus({ preventScroll: true })
+    moveFocus(node)
     mouse('mousedown', node, x, y)
     mouse('mouseup', node, x, y)
     node.click()
@@ -98,7 +119,7 @@ export const domEnv: Env = {
   setValue: (el, value) => {
     const node = nodeOf(el) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    node.focus({ preventScroll: true })
+    moveFocus(node)
     // React keeps its own record of a field's value and ignores a plain assignment: the setter of the prototype is
     // the one it does not wrap.
     const proto = Object.getPrototypeOf(node) as object
@@ -110,7 +131,7 @@ export const domEnv: Env = {
   },
   key: (el, key, mods) => {
     const node = el === null ? ((document.activeElement as HTMLElement | null) ?? document.body) : nodeOf(el)
-    if (el !== null) node.focus({ preventScroll: true })
+    if (el !== null) moveFocus(node)
     const init = {
       key,
       code: CODES[key] ?? (key.length === 1 ? `Key${key.toUpperCase()}` : key),
