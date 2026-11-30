@@ -6630,6 +6630,11 @@ what changed in time, resources and outcome, and nothing outside the experiment 
   premature item becomes a Queue item: reopen with a reason, or keep done with a reason. It runs only when a person
   asks. Trigger: Stage 8's engine, and the owner asking for one. In Orchard, three of five tasks an audit read had
   been closed too early.
+- **Code intelligence, as a pack** (owner, 2026-11-29): symbols, ASTs, call graphs, the impact of a change and the
+  tests it touches, offered to agents as tools (an MCP server, say) and to review beside a diff. Never in core:
+  developers pick the packs that suit their workflow, and Collide may ship one. It came from a study of a broad
+  agentic-IDE vision, whose other parts the plan already holds or declines (an editor, 0.11). Trigger: run metrics
+  (Stage 13) show runs spending real time finding code, or gates taking most of a build; a spike measures it first.
 
 ## Open questions (owner's call)
 
