@@ -5316,9 +5316,10 @@ over a fake agent, with the probe; the secrets launch test; the real-agent contr
 planted outside every readable folder. Dev tools: the look's start, stop and length check; the drive listener's
 guards and root gate over a fake page hop; the page driver in Vitest; a browser spec through the bridge; the check
 against `dev-drive` in a bundle.
-**Status**: In Progress: every item is done except `ts-0214-rz`. Split into `ts-0198-tf` to `ts-0214-rz` (revision
-28, 2026-11-24), in epic `ep-006-wq`,
-built one at a time in id order after `ts-0222-gx` (part L; revision 33). Four were the owner's, each with its own
+**Status**: Judged done by the owner on 2026-11-29 (`ts-0214-rz`), once the two faults it found are fixed:
+`ts-0233-tq` (the Try examples behind a popover) and `ts-0234-md` (the agent's words as markdown). Every other item
+is done. Split into `ts-0198-tf` to `ts-0214-rz` (revision 28, 2026-11-24), in epic `ep-006-wq`, built one at a time in
+id order after `ts-0222-gx` (part L; revision 33). Four were the owner's, each with its own
 spend cap: the measurements first (`ts-0198-tf`, $0.50), a look at the chip and the lens midway (`ts-0205-qh`, $0.25),
 the opt-in real-agent checks (`ts-0213-as`, $1.00) and the walkthrough (`ts-0214-rz`, $0.50); revision 35 moves the
 second pair to the coordinating agent and `ts-0228-dw`, below. No builder starts a

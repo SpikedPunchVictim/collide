@@ -1,7 +1,7 @@
 ---
 id: ts-0214-rz
 kind: task
-status: ready
+status: done
 title: "Owner check: the bundled app's keychain, window close and judgement"
 owners: []
 links:
@@ -271,9 +271,11 @@ Can you show me tasks that can be grouped together, where code changes would aff
     not grouped" with no "show_groups:" and no mention of "dimmed"; "Close the lens" is a button; the chip's last line
     says "N files read" and/or "N searches", not "2 files read" for one glob and one grep; the epic is in no column,
     and "Not grouped" holds tasks only; if the agent's closing words were cut at 600 characters they end in "…".
-    Press "Save as a view…" on the chip and save it: Undo is still offered, and pressing it puts the Field back while
-    the view stays in the view menu (a file under the board's `views/` folder; step 18 names it). Then on the
-    Agents tab, the card `claude-haiku` shows the ask under last use and this week's spend.
+    A lens chip offers "Save snapshot…", not "Save as a view…"; the filter bar's "Save as a view…" stays greyed until
+    a filter is set. So ask once more, for a view: "Show only the tasks about reminders and expiry dates." Its chip's
+    first line starts "set_view:" and it offers "Save as a view…". Save it: Undo is still offered, and pressing it
+    puts the Field back while the view stays in the view menu (a file under the board's `views/` folder). Then on the
+    Agents tab, the card `claude-haiku` shows the asks under last use and this week's spend.
 
 **Close** (Success criterion 3)
 
@@ -368,8 +370,8 @@ security delete-generic-password -s collide -a ui_tools.endpoint_token
 
 17. [ ] The scratch board. In the app's board menu choose "Remove from Collide…" for the scratch board and confirm
     (`ts-0222-gx`: the folder is not touched, and its saved view is kept in your files, which step 18 removes). The
-    window moves to your last board or to the first-run page. Then quit with Command-Q. If the app is already closed,
-    the CLI does the same:
+    window moves to your last board or to the first-run page. Then quit with Command-Q. Only if the app was already
+    closed, the CLI does the same (after the menu it prints "no board is named or kept in", which is expected):
 
 ```sh
 "$CHECKOUT/target/debug/collide" board remove "$SCRATCH/board"
@@ -400,7 +402,7 @@ esac
 **Record** (write under this item as owner judgement)
 
 ```text
-Check on <date>. It took <minutes> from step 4 to step 13. Spend $<sum of the two asks' records> of $0.50.
+Check on <date>. It took <minutes> from step 4 to step 13. Spend $<sum of the asks' records> of $0.50.
 claude version: <claude --version>. A daemon already loaded before step 4: <yes, line | no>.
 Set up (1-5): <ok | what failed>. Endpoint token (6-7): item seen <yes|no>; length 64 <yes|no>; in a file <none|path>.
 Throwaway key (8-10): red line before <yes|no>; gone after <yes|no>; item seen <yes|no>; value in a file <none|path>.
@@ -441,6 +443,47 @@ go through `MemorySecretStore`):
   `host/tests/daemon_plan_task_bodies.rs` (`ts-0230-yq`), `app/test/ask-chip.test.ts` (`ts-0231-gg`),
   `app/src-tauri/tests/drive.rs` and `app/browser/drive.spec.ts` (`ts-0232-fj`), `app/test/field-epic.test.tsx`
   (`ts-0226-ec`), `app/test/ask-chip-lens.test.tsx` (`ts-0227-ch`).
+
+### Results, 2026-11-29
+
+The owner's check on the debug `--no-bundle` binary, read from the owner's notes and the two ask records. Step 12 as
+first written asked for "Save as a view…" on a lens chip, which offers "Save snapshot…" only; differences 3 and 4
+were then checked by the coordinating agent in the dev app the same evening (`pnpm look start --app --agent real`,
+one view ask and one lens ask, $0.006 from `ts-0228-dw`'s cap).
+
+```text
+Check on 2026-11-29. It took about 87 minutes from step 4 to step 13 (the endpoint token at 18:16, the cancelled
+ask at 19:43), with two stops on checklist faults. Spend $0.0076 of $0.50: the ask $0.00759692 (reported); the
+cancelled ask not reported (2.9 s).
+claude version: 2.1.332. A daemon already loaded before step 4: no (step 18's diff shows the one the app started).
+Set up (1-5): ok after two checklist fixes. Step 3's placeholder for the checkout was read by zsh as a redirect
+  (fixed in 08b0b66, `$CHECKOUT`); step 5's diff had no before copy when there was no settings file (39a7423).
+Endpoint token (6-7): item seen yes; length 64 yes; in a file none.
+Throwaway key (8-10): red line before yes ("the keychain has no item `collide-check-throwaway-key`"); gone after
+  yes; item seen yes; value in a file none.
+Ask (11-12): budget "$0.05 an ask" set. Lens "4 groups, 12 tasks; 0 not grouped" in 18.5 s. The agent's first
+  `query` was refused ("name at most 20 in filter.ids", the limit of ts-0230-yq) and it recovered. Every file and
+  symbol the lens named is in the fixture (checked by the coordinating agent). Closing words end in "…".
+  Save as a view: not on a lens chip (step 12 fixed). In the dev app a view ask's chip offers it; after saving,
+  Undo stays and puts the Field back to 12 tasks, and the view stays in the view menu with its `views/` file.
+  "Close the lens" is an outline button.
+Close (13): the app quit and is not in the Dock; terminal 2 lines none; anything seen in the window none (it
+  closed); record outcome cancelled, quality partial; live asks after 0 (daemon log: 1 signalled, 0 killed, 0 left
+  alive); cost in the record not reported.
+Differences (14): not ticked by the owner (the app was closed by then). 1, 2, 6 and 7 seen closed in the owner's
+  output; 3 and 4 closed in the dev app; the rest stand on their items and tests.
+Clean up (15-18): key deleted yes (exit 44 after); entry removed and budget cleared yes (neither left in the file);
+  token deleted; board removed yes, by the app's menu (the CLI after it found none, as expected; step 17 now says so);
+  scratch folder removed yes. Left: the daemon the app started (by design); Claude's own cache folder for the scratch
+  path under `~/Library/Caches/claude-cli-nodejs/`. Six stale board entries from earlier checks were removed by the
+  owner.
+Awkward: getting used to how Collide works under the hood; to improve in the UI over iteration rounds after use.
+  The Field's "Try" row takes a lot of height (ts-0233-tq). The chip shows the agent's words as raw markdown
+  (ts-0234-md).
+Errors: none from the app.
+Stage 6b judged done by the owner on: 2026-11-29, once the faults found here are fixed (ts-0233-tq, ts-0234-md;
+  the checklist's own faults are fixed in this item).
+```
 
 ## Built
 
