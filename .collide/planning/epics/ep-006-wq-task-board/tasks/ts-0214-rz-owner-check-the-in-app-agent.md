@@ -66,9 +66,10 @@ None by a build agent: this check is the owner's. The checklist names the automa
 You run this by hand, in the bundled app. A build agent ran nothing here: no `tauri build`, no app, no daemon, no
 `collide`, no `claude`, no `security`. It is written from the code and from the Built sections of `ts-0199-xz` to
 `ts-0213-as`, the record of `ts-0228-dw`, the results of `ts-0205-qh` and the fix items `ts-0229-ma` to `ts-0232-fj`.
-Placeholders: `<collide checkout>` is this repository, `<home>` is your real home folder (`$HOME` in the commands),
-`<scratch board>` is the copy of S6's fixture board made in step 3. The cap is $0.50 and about 15 minutes. Two asks
-with haiku cost about $0.01 each. Tick each box and write the result under Record.
+Placeholders, in prose only (the commands use `$CHECKOUT`, set in step 1): `<collide checkout>` is this repository,
+`<home>` is your real home folder (`$HOME` in the commands), `<scratch board>` is the copy of S6's fixture board made in
+step 3. The cap is $0.50 and about 15 minutes. Two asks with haiku cost about $0.01 each. Tick each box and write the
+result under Record.
 
 **What uses your real `HOME`, and what it leaves.** This check differs from `ts-0197-uj` Part A and from the dev
 looks: no `HOME` or `COLLIDE_DAEMON_ROOT` is overridden, because the login keychain and the real window's close are
@@ -99,7 +100,8 @@ real only this way. With `COLLIDE_DAEMON_ROOT` set, the app keeps secrets in mem
    `target/release/` and has never been made here; it takes about 40 minutes and needs no other change below.
 
 ```sh
-cd <collide checkout>
+# From inside your Collide checkout. Later steps use $CHECKOUT, so keep this terminal open.
+CHECKOUT="$(git rev-parse --show-toplevel)"; cd "$CHECKOUT"
 pnpm install
 pnpm build:packs
 pnpm --filter @collide/app build
@@ -141,7 +143,7 @@ printf %s "$HOME/Library/Application Support/Collide/runs/ask-xxxxxxxx-99/ask/sh
    command must print `0`.
 
 ```sh
-cp -R <collide checkout>/fixtures/larder-board "$SCRATCH/board"
+cp -R "$CHECKOUT/fixtures/larder-board" "$SCRATCH/board"
 function ckgit {
   env GIT_CONFIG_GLOBAL="$SCRATCH/empty" GIT_CONFIG_SYSTEM="$SCRATCH/empty" git -C "$SCRATCH/board" "$@"
 }
@@ -157,7 +159,9 @@ ckgit status --short | wc -l
    click the Dock icon. Widen it past 900 px, or the drawer lies over the board.
 
 ```sh
-env -u COLLIDE_DAEMON_ROOT <collide checkout>/target/debug/collide-app
+# Terminal 2 is a new shell: from inside your Collide checkout, set CHECKOUT again.
+CHECKOUT="$(git rev-parse --show-toplevel)"
+env -u COLLIDE_DAEMON_ROOT "$CHECKOUT/target/debug/collide-app"
 ```
 
 5. [ ] Terminal 1. The daemon has written the port to your settings file, and nothing else of yours changed. Expect a
@@ -236,7 +240,7 @@ YAML
    is gone.
 
 ```sh
-printf %s 'collide-check-not-a-secret' | <collide checkout>/target/debug/collide config set --secret \
+printf %s 'collide-check-not-a-secret' | "$CHECKOUT/target/debug/collide" config set --secret \
   agents.collide-check-throwaway.secrets.COLLIDE_CHECK_KEY
 ```
 
@@ -367,7 +371,7 @@ security delete-generic-password -s collide -a ui_tools.endpoint_token
     the CLI does the same:
 
 ```sh
-<collide checkout>/target/debug/collide board remove "$SCRATCH/board"
+"$CHECKOUT/target/debug/collide" board remove "$SCRATCH/board"
 ```
 
 18. [ ] See what is left, then remove the scratch folder by its exact path. A line starting `<` or `>` in the two
@@ -380,7 +384,7 @@ security delete-generic-password -s collide -a ui_tools.endpoint_token
 launchctl list | grep dev.collide.daemon | sort | diff - "$SCRATCH/launchd-before.txt"
 find "$HOME/Library" -maxdepth 3 -iname '*collide*' 2>/dev/null | sort | diff - "$SCRATCH/lib-before.txt"
 ls "$HOME/.config/collide/boards"
-git -C <collide checkout> status --short
+git -C "$CHECKOUT" status --short
 echo "$SCRATCH"
 case "$SCRATCH" in
   /private/tmp/collide-check.*|/tmp/collide-check.*) rm -rf "$SCRATCH" ;;
