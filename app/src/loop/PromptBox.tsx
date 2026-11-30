@@ -1,18 +1,26 @@
-// The prompt box: a prompt makes a scratch task and starts a run on it (Stage 3c, from Stage 9a).
+// The prompt box: a prompt makes a scratch task and starts a run on it (Stage 3c, from Stage 9a). The run stops at the
+// amount in its "Stop at $" field (ts-0235-bk), so a bad amount is said beside the field and Start stays off.
 import { type FormEvent, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { parseBudget } from './budget.ts'
 
 export interface PromptBoxProps {
   /** Whether there is a repository to send it to. */
   readonly ready: boolean
   readonly sending: boolean
+  /** The "Stop at $" field as typed. */
+  readonly budget: string
+  readonly onBudget: (text: string) => void
   /** Starts the run. True when it started, so the box can empty. */
   readonly onStart: (prompt: string) => Promise<boolean>
 }
 
-export function PromptBox({ ready, sending, onStart }: PromptBoxProps) {
+export function PromptBox({ ready, sending, budget, onBudget, onStart }: PromptBoxProps) {
   const [prompt, setPrompt] = useState('')
+  const amount = parseBudget(budget)
+  const problem = 'problem' in amount ? amount.problem : null
   const submit = (event: FormEvent) => {
     event.preventDefault()
     void onStart(prompt).then((started) => {
@@ -31,10 +39,26 @@ export function PromptBox({ ready, sending, onStart }: PromptBoxProps) {
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
         />
-        <div>
-          <Button type="submit" disabled={!ready || sending || prompt.trim() === ''}>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" disabled={!ready || sending || prompt.trim() === '' || problem !== null}>
             Start
           </Button>
+          <label className="flex items-center gap-2 text-sm">
+            Stop at $
+            <Input
+              inputMode="decimal"
+              className="w-24"
+              value={budget}
+              aria-invalid={problem !== null}
+              aria-describedby={problem === null ? undefined : 'budget-problem'}
+              onChange={(e) => onBudget(e.target.value)}
+            />
+          </label>
+          {problem === null ? null : (
+            <p id="budget-problem" className="text-sm text-destructive">
+              {problem}
+            </p>
+          )}
         </div>
       </form>
     </section>

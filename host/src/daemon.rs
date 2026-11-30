@@ -2830,6 +2830,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
             .workspace_path(&run)
             .map(|path| path.to_string_lossy().into_owned()),
         wall_ms: crate::run_record::run_wall_ms(&spans, now_ns),
+        budget_usd: shared.file_runs.budget_of(&run),
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
         warnings: shared
             .store

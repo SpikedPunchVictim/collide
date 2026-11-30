@@ -4,12 +4,15 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { runStateWords } from '../components/words.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
-import type { Followed, RunSummary } from './types.ts'
+import { dollarsWords } from './budget.ts'
+import type { Followed, RunRecord, RunSummary } from './types.ts'
 import { phaseWords } from './words.ts'
 
 export interface RunCardProps {
   readonly run: RunSummary
   readonly followed: Followed
+  /** The run's record, for its cap and the way it stopped. Null when the daemon had none. */
+  readonly record: RunRecord | null
 }
 
 /** What the Task row says. A file run has no task: it says what it ran from. */
@@ -34,7 +37,22 @@ function Row({ label, value }: { readonly label: string; readonly value: string 
   )
 }
 
-export function RunCard({ run, followed }: RunCardProps) {
+/**
+ * What the run's cap means now (ts-0235-bk): while it works, where it will stop; once it stopped there, that it did and
+ * that its work is left to the person. The amount is left out when the daemon no longer knows it.
+ */
+function budgetWords(run: RunSummary, record: RunRecord | null): string | null {
+  if (record === null) return null
+  const cap = record.budget_usd == null ? null : dollarsWords(record.budget_usd)
+  if (record.failure === 'budget') {
+    return `Stopped at its budget${cap === null ? '' : ` of ${cap}`}. Its work is left for you to review or discard.`
+  }
+  const working = run.state.state === 'running' || run.state.state === 'paused'
+  return working && cap !== null ? `Stops at ${cap}` : null
+}
+
+export function RunCard({ run, followed, record }: RunCardProps) {
+  const budget = budgetWords(run, record)
   const phase = run.phases[run.phases.length - 1]
   const instance = phase?.instances[0]
   const sessions = run.phases.flatMap((p) => p.instances.map((i) => i.session_id).filter((id) => id != null))
@@ -57,6 +75,7 @@ export function RunCard({ run, followed }: RunCardProps) {
             <span>{`Step: ${phase.name}. ${phaseWords(instance.state)}.`}</span>
           )}
         </p>
+        {budget === null ? null : <p className="text-sm">{budget}</p>}
         <details className="text-sm">
           <summary className="cursor-pointer font-medium">Details</summary>
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">

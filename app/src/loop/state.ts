@@ -8,8 +8,10 @@ import type {
   FilePatch,
   Followed,
   QueueItem,
+  RunRecord,
   RunSummary,
 } from './types.ts'
+import { DEFAULT_BUDGET } from './budget.ts'
 
 export interface LoopState {
   /** True until the first load has finished. */
@@ -26,7 +28,14 @@ export interface LoopState {
   /** The `claude` entry of `daemon.agent_versions`, or null when the daemon gave none. */
   readonly versions: AgentVersions | null
   readonly followed: Followed | null
+  /**
+   * The "Stop at $" field as typed (ts-0235-bk): a new prompt and a send-back both take their cap from it. It is
+   * text, so a half-typed amount is kept as it is.
+   */
+  readonly budget: string
   readonly run: RunSummary | null
+  /** The record of the run on the card, or null when the daemon has none to give. */
+  readonly record: RunRecord | null
   readonly items: readonly QueueItem[]
   readonly diff: DiffResult | null
   /** Why the followed run's changes could not be read, when its Review item waits and they could not be. */
@@ -61,7 +70,9 @@ export function initialLoopState(): LoopState {
     folderProblems: [],
     versions: null,
     followed: null,
+    budget: DEFAULT_BUDGET,
     run: null,
+    record: null,
     items: [],
     diff: null,
     diffProblem: null,
@@ -84,6 +95,7 @@ export type LoopAction =
       items: readonly QueueItem[]
       followed: Followed | null
       run: RunSummary | null
+      record: RunRecord | null
       diff: DiffResult | null
       diffProblem: string | null
     }
@@ -92,6 +104,7 @@ export type LoopAction =
   | { type: 'board_chosen'; id: string }
   | { type: 'board_opened'; board: BoardSummary }
   | { type: 'folder_refused'; problems: readonly string[] }
+  | { type: 'budget_typed'; text: string }
   | { type: 'sending' }
   | { type: 'run_started'; followed: Followed }
   | { type: 'refused'; message: string }
@@ -121,6 +134,8 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
     }
     case 'folder_refused':
       return { ...state, folderProblems: action.problems }
+    case 'budget_typed':
+      return { ...state, budget: action.text }
     case 'sending':
       return {
         ...state,
@@ -163,6 +178,7 @@ function afterRunChange(state: LoopState): LoopState {
   return {
     ...state,
     run: null,
+    record: null,
     items: [],
     diff: null,
     diffProblem: null,
@@ -206,6 +222,7 @@ function synced(state: LoopState, action: Extract<LoopAction, { type: 'synced' }
     items: action.items,
     followed: action.followed,
     run: action.run,
+    record: action.record,
     diff: action.diff,
     diffProblem: action.diffProblem,
     picked,

@@ -192,7 +192,15 @@
         },
         {
           "additionalProperties": false,
+          "description": "Send a finished prompt run back to its agent with new words. `budget_usd` caps what the send-back may spend, in\nUS dollars; without it the send-back keeps the cap of the run it follows, if that had one.",
           "properties": {
+            "budget_usd": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
             "prompt": {
               "type": "string"
             },

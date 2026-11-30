@@ -163,8 +163,12 @@ pub enum QueueAnswer {
     /// Accept a finished run: the integrate of 0.4 runs.
     Accept {},
     Discard {},
+    /// Send a finished prompt run back to its agent with new words. `budget_usd` caps what the send-back may spend, in
+    /// US dollars; without it the send-back keeps the cap of the run it follows, if that had one.
     Reprompt {
         prompt: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget_usd: Option<f64>,
     },
     Acknowledge {},
     /// Resume a paused phase now, instead of at the limit's reset time.

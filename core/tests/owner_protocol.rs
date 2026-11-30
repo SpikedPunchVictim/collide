@@ -407,7 +407,9 @@ fn samples() -> Vec<(Method, Value, Value)> {
         ),
         (
             Method::RunStart,
-            json!({ "board": "bd-1", "tasks": ["plan:ts-0001"], "launch": {}, "mode": "headless" }),
+            json!({
+                "board": "bd-1", "tasks": ["plan:ts-0001"], "launch": {}, "mode": "headless", "budget_usd": 2.5
+            }),
             json!({ "outcome": "started", "run": "R-118" }),
         ),
         (
@@ -455,6 +457,7 @@ fn samples() -> Vec<(Method, Value, Value)> {
                 "state": { "state": "ended", "outcome": "the phase ended" },
                 "report": "Added a line to README.",
                 "workspace": "/data/workspaces/R-119",
+                "budget_usd": 2.5,
                 "wall_ms": 3100,
                 "warnings": [{
                     "kind": "instruction_files_changed", "phase": "build", "files": ["CLAUDE.md"]
@@ -841,6 +844,7 @@ fn every_queue_answer_round_trips() {
         json!({ "type": "accept" }),
         json!({ "type": "discard" }),
         json!({ "type": "reprompt", "prompt": "also add a test" }),
+        json!({ "type": "reprompt", "prompt": "also add a test", "budget_usd": 2.5 }),
         json!({ "type": "acknowledge" }),
         json!({ "type": "resume" }),
         json!({ "type": "dismiss" }),
@@ -1678,4 +1682,24 @@ fn the_new_wire_keys_are_in_the_schemas_and_a_reader_need_not_have_them() {
             .get("title")
             .is_some()
     );
+}
+
+#[test]
+fn a_run_start_without_a_budget_leaves_it_out() {
+    use collide_core::owner::RunStartParams;
+    let plain: RunStartParams =
+        serde_json::from_value(json!({ "board": "bd-1", "tasks": ["scratch:1"] })).unwrap();
+    assert_eq!(plain.budget_usd, None);
+    assert!(
+        !serde_json::to_value(&plain)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("budget_usd")
+    );
+    let capped: RunStartParams = serde_json::from_value(
+        json!({ "board": "bd-1", "tasks": ["scratch:1"], "budget_usd": 2.5 }),
+    )
+    .unwrap();
+    assert_eq!(capped.budget_usd, Some(2.5));
 }

@@ -10,6 +10,7 @@ import { Queue } from './Queue.tsx'
 import { Repository } from './Repository.tsx'
 import { RunCard } from './RunCard.tsx'
 import type { Loop } from './loop.ts'
+import { parseBudget } from './budget.ts'
 import type { LoopState } from './state.ts'
 import { versionChips } from './words.ts'
 
@@ -18,6 +19,7 @@ export type LoopActions = Pick<
   Loop,
   | 'chooseBoard'
   | 'openFolder'
+  | 'setBudget'
   | 'startRun'
   | 'allowOnce'
   | 'deny'
@@ -86,8 +88,16 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           onChoose={actions.chooseBoard}
           onOpenFolder={actions.openFolder}
         />
-        <PromptBox ready={state.boardId !== null} sending={state.sending} onStart={actions.startRun} />
-        {state.run === null || state.followed === null ? null : <RunCard run={state.run} followed={state.followed} />}
+        <PromptBox
+          ready={state.boardId !== null}
+          sending={state.sending}
+          budget={state.budget}
+          onBudget={actions.setBudget}
+          onStart={actions.startRun}
+        />
+        {state.run === null || state.followed === null ? null : (
+          <RunCard run={state.run} followed={state.followed} record={state.record} />
+        )}
         <Queue
           open={open}
           others={others}
@@ -97,6 +107,8 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           patch={state.patch}
           sending={state.sending}
           confirmingDiscard={state.confirmingDiscard}
+          budget={parseBudget(state.budget)}
+          record={state.record}
           actions={actions}
         />
       </div>

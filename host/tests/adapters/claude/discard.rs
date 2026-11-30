@@ -333,6 +333,7 @@ fn a_second_answer_to_a_discarded_item_is_refused_and_changes_nothing() {
         QueueAnswer::Accept {},
         QueueAnswer::Reprompt {
             prompt: "again".to_string(),
+            budget_usd: None,
         },
     ] {
         let params = QueueAnswerParams {

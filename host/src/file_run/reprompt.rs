@@ -23,7 +23,7 @@
 //!   and discard is the answer for it.
 
 use super::quick_run::{QUICK, QuickRun};
-use super::{Begin, FileRuns, locked};
+use super::{Begin, FileRuns, budget_problem, locked};
 use crate::phases::Phases;
 use collide_core::owner::{QueueAnswerResult, QueueItem};
 use collide_core::state::{RunState, WorkspaceState};
@@ -31,13 +31,15 @@ use std::cell::RefCell;
 use std::path::Path;
 
 impl FileRuns {
-    /// `queue.answer` with `reprompt` on a run's `Review` item. Words that say nothing are refused before anything
-    /// else, and the item is put back when the re-prompt is refused.
+    /// `queue.answer` with `reprompt` on a run's `Review` item. Words that say nothing and a budget that is not above
+    /// zero are refused before anything else, and the item is put back when the re-prompt is refused. `budget_usd`
+    /// caps the new run; without it the new run has the cap of the run it follows, if that had one.
     pub(super) fn reprompt(
         &self,
         phases: &Phases,
         item_id: &str,
         words: &str,
+        budget_usd: Option<f64>,
     ) -> QueueAnswerResult {
         if words.trim().is_empty() {
             return QueueAnswerResult::Refused {
@@ -45,12 +47,15 @@ impl FileRuns {
                     .to_string(),
             };
         }
+        if let Some(message) = budget_problem(budget_usd) {
+            return QueueAnswerResult::Refused { message };
+        }
         let Some(item) = self.config.queue.take(item_id) else {
             return QueueAnswerResult::Refused {
                 message: format!("item {item_id:?} was answered already"),
             };
         };
-        match self.try_reprompt(phases, &item, words) {
+        match self.try_reprompt(phases, &item, words, budget_usd) {
             Ok(()) => QueueAnswerResult::Done {},
             Err(message) => {
                 self.config.queue.restore(item);
@@ -59,7 +64,13 @@ impl FileRuns {
         }
     }
 
-    fn try_reprompt(&self, phases: &Phases, item: &QueueItem, words: &str) -> Result<(), String> {
+    fn try_reprompt(
+        &self,
+        phases: &Phases,
+        item: &QueueItem,
+        words: &str,
+        budget_usd: Option<f64>,
+    ) -> Result<(), String> {
         let run = item.run.clone().unwrap_or_default();
         let live = self
             .live_of(&run)
@@ -111,7 +122,7 @@ impl FileRuns {
             repo: prior.repo.clone(),
             task_file: None,
             alias: prior.alias.clone(),
-            budget_usd: prior.budget_usd,
+            budget_usd: budget_usd.or(prior.budget_usd),
             task_text: words.to_string(),
             model: prior.model.clone(),
             quick: Some(next.clone()),

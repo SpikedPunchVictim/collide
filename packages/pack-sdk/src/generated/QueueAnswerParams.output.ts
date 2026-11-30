@@ -34,6 +34,7 @@ export type QueueAnswer =
       type: 'discard'
     }
   | {
+      budget_usd?: number | null
       prompt: string
       type: 'reprompt'
     }

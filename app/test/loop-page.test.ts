@@ -14,6 +14,8 @@ import {
   permissionItem,
   reviewItem,
   run,
+  runRecord,
+  turn,
 } from './support/loop-world.ts'
 
 // The thin-loop page's state and its calls, over a scripted `FakeOwner` (ts-0081-wm; 0.15: a reducer for the page's
@@ -173,6 +175,83 @@ describe('the two version chips', () => {
   })
 })
 
+describe('the budget of a prompt', () => {
+  test('starts as 2.50', async () => {
+    const loop = await pageOf(oneBoard())
+    expect(loop.getState().budget).toBe('2.50')
+  })
+
+  test('is what the person typed, sent as the number of dollars', async () => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    loop.setBudget(' 1.25 ')
+    await loop.startRun('Fix the typo')
+    expect(world.callsTo('run.start')).toEqual([
+      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 1.25 },
+    ])
+  })
+
+  test.each(['', '  ', '0', '0.00', '-1', 'abc', '2,50'])('"%s" starts nothing and makes no task', async (typed) => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    loop.setBudget(typed)
+    expect(await loop.startRun('Fix the typo')).toBe(false)
+    expect(world.callsTo('task.apply')).toEqual([])
+    expect(world.callsTo('run.start')).toEqual([])
+  })
+
+  test('a send-back carries the amount in the field', async () => {
+    const { world, loop } = await inReview()
+    loop.setBudget('0.75')
+    await loop.reprompt('q-review', 'Also fix the title.')
+    expect(world.callsTo('queue.answer')).toEqual([
+      { item: 'q-review', answer: { type: 'reprompt', prompt: 'Also fix the title.', budget_usd: 0.75 } },
+    ])
+  })
+
+  test.each(['', '0', '-3', 'lots'])('a send-back with "%s" makes no call', async (typed) => {
+    const { world, loop } = await inReview()
+    loop.setBudget(typed)
+    await loop.reprompt('q-review', 'Also fix the title.')
+    expect(world.callsTo('queue.answer')).toEqual([])
+  })
+})
+
+describe('the record of the run followed', () => {
+  test('is read for the run on the card, and kept in the state', async () => {
+    const world = oneBoard()
+    world.records.set('r-1', runRecord('r-1', { budget_usd: 2.5, calls: [turn(0.84)] }))
+    const loop = await pageOf(world)
+    await loop.startRun('Fix the typo')
+    await loop.idle()
+    expect(world.callsTo('run.record')).toContainEqual({ run: 'r-1' })
+    expect(loop.getState().record?.budget_usd).toBe(2.5)
+  })
+
+  test('is none when the daemon has none, and the page still works', async () => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    await loop.startRun('Fix the typo')
+    await loop.idle()
+    expect(loop.getState().record).toBeNull()
+    expect(loop.getState().run?.id).toBe('r-1')
+    expect(loop.getState().problem).toBeNull()
+  })
+
+  test('is the new run\'s after a send-back, not the one sent back', async () => {
+    const { world, loop } = await inReview()
+    world.records.set('r-1', runRecord('r-1', { calls: [turn(0.84)] }))
+    world.records.set('r-2', runRecord('r-2', { calls: [turn(0.11)] }))
+    world.onAnswer = () => {
+      world.items = []
+      world.addRun('b-1', run('r-2', 'scratch:1', { started_ms: 6_000 }))
+    }
+    await loop.reprompt('q-review', 'Also fix the title.')
+    await loop.idle()
+    expect(loop.getState().record?.run).toBe('r-2')
+  })
+})
+
 describe('a prompt', () => {
   test('creates a scratch task and starts collide/quick on it, with the right board and key', async () => {
     const world = oneBoard()
@@ -181,7 +260,9 @@ describe('a prompt', () => {
     expect(world.callsTo('task.apply')).toEqual([
       { board: 'b-1', source: 'scratch', apply: { op: 'create', args: { prompt: 'Fix the typo in the readme' } } },
     ])
-    expect(world.callsTo('run.start')).toEqual([{ board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick' }])
+    expect(world.callsTo('run.start')).toEqual([
+      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5 },
+    ])
     const order = world.owner.calls.map((c) => c.method).filter((m) => m === 'task.apply' || m === 'run.start')
     expect(order).toEqual(['task.apply', 'run.start'])
   })
@@ -497,7 +578,7 @@ describe('the review item', () => {
     }
     await loop.reprompt('q-review', '  Also fix the title.\n')
     expect(world.callsTo('queue.answer')).toEqual([
-      { item: 'q-review', answer: { type: 'reprompt', prompt: '  Also fix the title.\n' } },
+      { item: 'q-review', answer: { type: 'reprompt', prompt: '  Also fix the title.\n', budget_usd: 2.5 } },
     ])
     expect(loop.getState().followed?.run).toBe('r-2')
     expect(loop.getState().run?.id).toBe('r-2')

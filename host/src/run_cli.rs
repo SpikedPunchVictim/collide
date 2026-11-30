@@ -1374,6 +1374,7 @@ mod tests {
             report: None,
             workspace: None,
             wall_ms: None,
+            budget_usd: None,
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
         }

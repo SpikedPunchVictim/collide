@@ -8,7 +8,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
-import type { DiffResult, QueueItem } from './types.ts'
+import { type Budget, costWords, dollarsWords } from './budget.ts'
+import type { DiffResult, QueueItem, RunRecord } from './types.ts'
 import { INPUT_UNKNOWN_WORDS, REQUEST_WORDS, countWords, fileStatusWords } from './words.ts'
 
 export interface QueueActions {
@@ -34,6 +35,10 @@ export interface QueueProps {
   readonly patch: { readonly text: string; readonly truncated: boolean } | null
   readonly sending: boolean
   readonly confirmingDiscard: boolean
+  /** The "Stop at $" field read: a send-back is capped at it (ts-0235-bk). */
+  readonly budget: Budget
+  /** The record of the run on the card, whose cost the review shows. */
+  readonly record: RunRecord | null
   readonly actions: QueueActions
 }
 
@@ -172,9 +177,11 @@ function PermissionItem({ item, sending, actions }: QueueProps & { readonly item
 }
 
 function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
-  const { item, diff, diffProblem, picked, patch, sending, confirmingDiscard, actions } = props
+  const { item, diff, diffProblem, picked, patch, sending, confirmingDiscard, budget, record, actions } = props
   const [words, setWords] = useState('')
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
+  const cost = costWords(record)
+  const budgetProblem = 'problem' in budget ? budget.problem : null
   const changed = diff === null ? 0 : diff.files.length + diff.more
   const copy =
     diff === null
@@ -193,6 +200,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
+        {cost === null ? null : <p>{`Cost ${cost}`}</p>}
         {diff === null ? (
           <p className="text-muted-foreground">
             {`Collide could not read what changed${diffProblem === null ? '.' : `: ${diffProblem}`}`}
@@ -282,10 +290,19 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
               value={words}
               onChange={(e) => setWords(e.target.value)}
             />
-            <div>
-              <Button type="submit" variant="outline" disabled={sending || words.trim() === ''}>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={sending || words.trim() === '' || budgetProblem !== null}
+              >
                 Send back
               </Button>
+              {'usd' in budget ? (
+                <p className="text-muted-foreground">{`The send-back stops at ${dollarsWords(budget.usd)}.`}</p>
+              ) : (
+                <p className="text-destructive">{budgetProblem}</p>
+              )}
             </div>
           </form>
         ) : null}

@@ -19,10 +19,17 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`run.start` params (`collide run`, Launch, the prompt box): one workflow over one or more tasks. Every field the\ncaller leaves out has the default of 0.11's run preview: the board's default workflow, its default line, the\nview's or the board's profile. `launch` is the pack's `launch` parameters. There is no actor field: the connection\nis who started it.",
+  "description": "`run.start` params (`collide run`, Launch, the prompt box): one workflow over one or more tasks. Every field the\ncaller leaves out has the default of 0.11's run preview: the board's default workflow, its default line, the\nview's or the board's profile. `launch` is the pack's `launch` parameters. There is no actor field: the connection\nis who started it.\n\n`budget_usd` is the cap of a prompt run's phase, in US dollars: Claude is passed it as `--max-budget-usd`. The\nwindow always sends one; a caller that leaves it out starts a run with no cap, as before it existed.",
   "properties": {
     "board": {
       "type": "string"
+    },
+    "budget_usd": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "launch": {
       "additionalProperties": true,

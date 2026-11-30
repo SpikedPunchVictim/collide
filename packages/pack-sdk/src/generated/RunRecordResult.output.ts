@@ -53,8 +53,10 @@ export type RunWarningKind = 'instruction_files_changed'
  * of an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is
  * the final report. `calls` are the model calls in the order they were
  * recorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.
+ * `budget_usd` is the cap the run was started with, absent for a run with none.
  */
 export interface RunRecordResult {
+  budget_usd?: number | null
   calls: RecordedCall[]
   failure?: string | null
   failure_evidence?: string | null

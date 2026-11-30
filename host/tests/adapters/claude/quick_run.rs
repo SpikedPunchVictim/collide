@@ -14,9 +14,9 @@ use collide_core::item::Category;
 use collide_core::owner::{
     AnswerKind, BoardOpenParams, BoardOpenResult, CollapsedFolder, DiffFile, DiffStatus,
     QueueAnswer, QueueAnswerResult, QueueItem, QueueKind, RunDiffParams, RunDiffResult,
-    RunGetParams, RunGetResult, RunListParams, RunListResult, RunStartParams, RunStartResult,
-    RunStopParams, RunStopResult, TaskApplyParams, TaskApplyResult, TaskGetParams, TaskGetResult,
-    code,
+    RunGetParams, RunGetResult, RunListParams, RunListResult, RunRecordParams, RunRecordResult,
+    RunStartParams, RunStartResult, RunStopParams, RunStopResult, TaskApplyParams, TaskApplyResult,
+    TaskGetParams, TaskGetResult, code,
 };
 use collide_core::provider::{ApplyParams, ApplyResult, Task};
 use collide_core::state::{PhaseState, RunState, WorkspaceState};
@@ -160,6 +160,7 @@ pub(super) fn start_params(board: &str, tasks: &[&str], workflow: Option<&str>) 
         launch: BTreeMap::new(),
         profile: None,
         mode: Default::default(),
+        budget_usd: None,
     }
 }
 
@@ -764,6 +765,120 @@ fn a_run_that_is_stopped_gets_a_review_item_with_only_reprompt_and_discard() {
     assert_eq!(item.answers, [AnswerKind::Reprompt, AnswerKind::Discard]);
     wait_state(&mut fx, &run, |state| matches!(state, RunState::Stopped {}));
     assert_eq!(task(&mut fx, &board, &key).state.category, Category::Review);
+}
+
+// ---- the budget ---------------------------------------------------------------------------------------------------
+
+/// The amount after `--max-budget-usd` on the launch line of `claude` that began the run's phase.
+fn budget_flag(fx: &Fixture) -> Option<String> {
+    let launch = fx
+        .claude
+        .calls()
+        .into_iter()
+        .find(|call| call.contains("--session-id"))?;
+    let words: Vec<&str> = launch.split_whitespace().collect();
+    let at = words.iter().position(|word| *word == "--max-budget-usd")?;
+    Some(words[at + 1].to_string())
+}
+
+pub(super) fn record_of(fx: &mut Fixture, run: &str) -> RunRecordResult {
+    call(
+        fx,
+        "run.record",
+        &RunRecordParams {
+            run: run.to_string(),
+        },
+    )
+}
+
+/// What the run's record gives as its cost: the sum of its calls' costs.
+pub(super) fn cost_of(record: &RunRecordResult) -> f64 {
+    record
+        .calls
+        .iter()
+        .filter_map(|call| call.cost.as_ref())
+        .map(|cost| cost.amount)
+        .sum()
+}
+
+pub(super) fn start_with_budget(
+    fx: &mut Fixture,
+    board: &str,
+    key: &str,
+    budget_usd: Option<f64>,
+) -> RunStartResult {
+    let mut params = start_params(board, &[key], None);
+    params.budget_usd = budget_usd;
+    start(fx, &params)
+}
+
+#[test]
+fn a_prompt_started_with_a_budget_passes_it_to_claude_and_its_record_has_the_cap_and_the_cost() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    let RunStartResult::Started { run } = start_with_budget(&mut fx, &board, &key, Some(2.5))
+    else {
+        panic!("the start is refused");
+    };
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(budget_flag(&fx).as_deref(), Some("2.5"));
+    let record = record_of(&mut fx, &run);
+    assert_eq!(record.budget_usd, Some(2.5));
+    // The recording's one turn cost 0.0041, and that is the run's cost.
+    assert!((cost_of(&record) - 0.0041).abs() < 1e-9, "{record:?}");
+}
+
+#[test]
+fn a_prompt_started_with_no_budget_has_no_cap() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    let run = started(&mut fx, &board, &key);
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(budget_flag(&fx), None);
+    assert_eq!(record_of(&mut fx, &run).budget_usd, None);
+}
+
+#[test]
+fn a_budget_that_is_not_above_zero_is_refused_and_starts_nothing() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    for budget in [0.0, -1.0] {
+        let problems = refusal(start_with_budget(&mut fx, &board, &key, Some(budget)));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("budget"), "{}", problems[0]);
+    }
+    nothing_started(&mut fx, &board, &key);
+}
+
+#[test]
+fn a_phase_that_reaches_its_budget_stops_the_run_and_leaves_its_work_for_review() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick_in(Fixture::new(&recording("error-result"), Setup::default()));
+    let RunStartResult::Started { run } = start_with_budget(&mut fx, &board, &key, Some(0.003))
+    else {
+        panic!("the start is refused");
+    };
+    let item = wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(item.answers, [AnswerKind::Reprompt, AnswerKind::Discard]);
+    assert!(
+        item.title.contains("stopped at its budget"),
+        "{}",
+        item.title
+    );
+    wait_state(&mut fx, &run, |state| matches!(state, RunState::Stopped {}));
+    // Nothing waits on the person to stop it, and the worktree and the task are as any finished run's are.
+    assert!(
+        fx.queue(&run)
+            .iter()
+            .all(|each| each.kind == QueueKind::Review)
+    );
+    assert!(fx.workspace_dir(&run).is_dir());
+    assert_eq!(task(&mut fx, &board, &key).state.category, Category::Review);
+    let record = record_of(&mut fx, &run);
+    assert_eq!(record.failure.as_deref(), Some("budget"));
+    assert_eq!(record.budget_usd, Some(0.003));
+    assert!((cost_of(&record) - 0.00353).abs() < 1e-9, "{record:?}");
+    drop(root);
 }
 
 // ---- what is refused ----------------------------------------------------------------------------------------------

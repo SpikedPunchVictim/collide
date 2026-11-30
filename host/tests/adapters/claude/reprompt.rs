@@ -13,8 +13,9 @@ use super::discard::stopped_for_disk;
 use super::file_run::{Fixture, Setup, no_result_recording};
 use super::pause::written;
 use super::quick_run::{
-    answer, call, diff, file, git_out, quick_in, report_named, report_with, rpc_error, run_get,
-    started, status_moves, wait_ended, wait_item, wait_state, workspace_moves, write_file,
+    answer, call, cost_of, diff, file, git_out, quick_in, record_of, report_named, report_with,
+    rpc_error, run_get, start_with_budget, started, status_moves, wait_ended, wait_item,
+    wait_state, workspace_moves, write_file,
 };
 use super::value_of;
 use collide_core::events::{EventBody, StepResult};
@@ -146,11 +147,17 @@ fn subjects(dir: &Path) -> Vec<String> {
 impl Reviewed {
     /// The answer of a re-prompt with `words`, without waiting for what it starts.
     fn reprompt_answer(&mut self, words: &str) -> QueueAnswerResult {
+        self.reprompt_answer_with(words, None)
+    }
+
+    /// The same, with the cap the send-back may spend.
+    fn reprompt_answer_with(&mut self, words: &str, budget_usd: Option<f64>) -> QueueAnswerResult {
         answer(
             &mut self.fx,
             &self.item,
             QueueAnswer::Reprompt {
                 prompt: words.to_string(),
+                budget_usd,
             },
         )
     }
@@ -334,6 +341,7 @@ fn a_reprompt_of_a_reprompted_run_resumes_the_same_session_in_the_same_worktree(
         &second.item,
         QueueAnswer::Reprompt {
             prompt: WORDS.to_string(),
+            budget_usd: None,
         },
     );
     assert_eq!(result, QueueAnswerResult::Done {});
@@ -430,6 +438,89 @@ fn a_reprompt_that_cannot_start_puts_the_item_back_and_the_task_stays_in_review(
     );
 }
 
+// ---- the budget ---------------------------------------------------------------------------------------------------
+
+/// A run that was started with `budget` and reached it, so it was stopped, with its `Review` item. Its worktree is
+/// there, and `claude` plays `resumed` when it is resumed.
+fn stopped_at_its_budget(root: &TempRoot, budget: f64) -> Reviewed {
+    // A resumed process has no total before its first turn, so its cost is the turn's own figure, which the result
+    // gives in `model_usage_since_last_result`.
+    let resumed = resumed_report(root, &adds("b.txt"));
+    let text = fs::read_to_string(&resumed).unwrap().replace(
+        "\"total_cost_usd\":0.0041,",
+        "\"total_cost_usd\":0.0041,\"model_usage_since_last_result\":{\"claude-haiku-5-5\":{\"costUSD\":0.0123}},",
+    );
+    fs::write(&resumed, text).unwrap();
+    let (mut fx, board, key) = playing(&super::fake::recording("error-result"), Some(resumed));
+    let run = match start_with_budget(&mut fx, &board, &key, Some(budget)) {
+        collide_core::owner::RunStartResult::Started { run } => run,
+        other => panic!("the start is refused: {other:?}"),
+    };
+    let item = wait_item(&mut fx, &run, QueueKind::Review);
+    wait_state(&mut fx, &run, |state| matches!(state, RunState::Stopped {}));
+    Reviewed {
+        fx,
+        board,
+        key,
+        run,
+        item,
+    }
+}
+
+/// The cap on the launch line of the resumed `claude`, which is the second launch.
+fn resumed_cap(fx: &Fixture) -> Option<String> {
+    let lines = launches(fx);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    value_of(&lines[1], "--max-budget-usd").map(str::to_string)
+}
+
+#[test]
+fn a_reprompt_with_a_budget_caps_the_send_back_with_it_even_when_the_run_it_follows_spent_its_own()
+{
+    let root = TempRoot::new();
+    let mut first = stopped_at_its_budget(&root, 0.003);
+    assert_eq!(
+        first.reprompt_answer_with(WORDS, Some(1.25)),
+        QueueAnswerResult::Done {}
+    );
+    let second = first.newest();
+    wait_ended(&mut first.fx, &second.run);
+    assert_eq!(resumed_cap(&first.fx).as_deref(), Some("1.25"));
+    let record = record_of(&mut first.fx, &second.run);
+    assert_eq!(record.budget_usd, Some(1.25));
+    // The send-back's own cost, not the session's: the figure of its own turn.
+    assert!((cost_of(&record) - 0.0123).abs() < 1e-9, "{record:?}");
+}
+
+#[test]
+fn a_reprompt_with_no_budget_keeps_the_whole_cap_of_the_run_it_follows() {
+    let root = TempRoot::new();
+    let mut first = stopped_at_its_budget(&root, 0.003);
+    assert_eq!(first.reprompt_answer(WORDS), QueueAnswerResult::Done {});
+    let second = first.newest();
+    wait_ended(&mut first.fx, &second.run);
+    assert_eq!(resumed_cap(&first.fx).as_deref(), Some("0.003"));
+}
+
+#[test]
+fn a_reprompt_budget_that_is_not_above_zero_is_refused_and_the_item_stays() {
+    let root = TempRoot::new();
+    let mut first = reviewed_twice(&root, &adds("a.txt"), &adds("b.txt"));
+    for budget in [0.0, -1.0] {
+        let result = first.reprompt_answer_with(WORDS, Some(budget));
+        assert!(
+            matches!(&result, QueueAnswerResult::Refused { message } if message.contains("budget")),
+            "{result:?}"
+        );
+    }
+    assert_eq!(
+        first.fx.queue(&first.run),
+        std::slice::from_ref(&first.item)
+    );
+    assert_eq!(runs_of(&mut first.fx, &first.board, &first.key).len(), 1);
+    assert_eq!(launches(&first.fx).len(), 1);
+}
+
 // ---- what is refused ----------------------------------------------------------------------------------------------
 
 #[test]
@@ -442,6 +533,7 @@ fn a_second_answer_to_the_same_item_is_refused_and_changes_nothing() {
     for reply in [
         QueueAnswer::Reprompt {
             prompt: WORDS.to_string(),
+            budget_usd: None,
         },
         QueueAnswer::Discard {},
         QueueAnswer::Accept {},

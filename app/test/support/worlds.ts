@@ -22,7 +22,7 @@ import {
 } from './first-run-world.ts'
 import { HOSTILE_BODY } from './hostile.ts'
 import { askRedWorld, askWorld } from './ask-world.ts'
-import { World, board, missingBoard, permissionItem, run } from './loop-world.ts'
+import { World, board, diff, missingBoard, permissionItem, reviewItem, run, runRecord, turn } from './loop-world.ts'
 import { planningWorld } from './planning-world.ts'
 import {
   agentsWorld,
@@ -71,6 +71,23 @@ export function hostileText(): World {
   return world
 }
 
+/**
+ * One board and a run of it that is ready to review, with its record (ts-0235-bk): it cost $0.84 under a cap of $2.50.
+ * With `stopped`, the run reached its cap and was stopped there, with its work left for review.
+ */
+export function budgetWorld(stopped = false): World {
+  const world = new FieldWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  const state = stopped ? ({ state: 'stopped' } as const) : ({ state: 'ended', outcome: 'done' } as const)
+  world.seed('b-alpha', 'scratch:1', 'Fix the typo in the readme', run('r-1', 'scratch:1', { state }))
+  world.items = [reviewItem('q-1', 'r-1', 'scratch:1')]
+  world.diffs.set('r-1', diff())
+  const cost = stopped ? 2.5 : 0.84
+  const failure = stopped ? { failure: 'budget' } : {}
+  world.records.set('r-1', runRecord('r-1', { state, budget_usd: 2.5, calls: [turn(cost)], ...failure }))
+  return world
+}
+
 /** Two boards, and the daemon refuses to remove the first: a run is in progress on it (ts-0222-gx). */
 export function removeRefusedWorld(): World {
   const world = twoBoards()
@@ -94,6 +111,8 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'trust-board': trustBoardWorld,
   'missing-board': missingBoardWorld,
   'hostile-text': hostileText,
+  'run-cost': () => budgetWorld(),
+  'run-budget-stop': () => budgetWorld(true),
   'field-one-source': onePlanSource,
   'field-eight': eightStatuses,
   'field-mixed': mixedSources,

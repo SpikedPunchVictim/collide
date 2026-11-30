@@ -65,7 +65,7 @@ use crate::adapters::claude::version::{CANARY_FAILURE, ClaudeVersion};
 use crate::adapters::claude::{
     ClaudeAdapter, PROGRAM, capabilities, env_strip, snapshot::snapshot_files,
 };
-use crate::agent_feed::{AgentFeed, SETTINGS_IGNORED_FAILURE};
+use crate::agent_feed::{AgentFeed, SETTINGS_IGNORED_FAILURE, failure_text};
 use crate::base_env::BaseEnvironment;
 use crate::builtin_roles::{BUILDER_DEFINITION, BUILDER_ROLE_NAME, builder_role};
 use crate::claude_versions::{ClaudeVersions, Gate};
@@ -81,7 +81,7 @@ use crate::shim::ChildStdio;
 use crate::store::Store;
 use crate::workspace::{BuiltinWorkspace, Git, WorkspaceError, WorkspaceSpec};
 use crate::write_guard::LivePhases;
-use collide_core::adapter::{AgentAdapter, LaunchRequest, refuse_unmet_capabilities};
+use collide_core::adapter::{AgentAdapter, LaunchRequest, PhaseFailure, refuse_unmet_capabilities};
 use collide_core::agent::{Capabilities, ModelRef, SessionStart};
 use collide_core::change::{Actor, ActorKind};
 use collide_core::events::{BudgetScope, EventBody};
@@ -228,19 +228,26 @@ impl RunContext {
 
     /// The context of the run that takes `prior`'s place after a re-prompt: the same repository, model, session, branch
     /// and worktree, a new run and `quick` record, and `task_text` as the first turn. It is the session's next attempt,
-    /// so it resumes the session by its id.
-    fn continuing(prior: &RunContext, run: &str, task_text: String, quick: QuickRun) -> RunContext {
+    /// so it resumes the session by its id. `budget_usd` is what this run may spend, and none of it is spent yet: the
+    /// tool counts its cap for the process it starts, not for the session, so the prior run's spend is not taken off.
+    fn continuing(
+        prior: &RunContext,
+        run: &str,
+        task_text: String,
+        quick: QuickRun,
+        budget_usd: Option<f64>,
+    ) -> RunContext {
         RunContext {
             run: run.to_string(),
             repo: prior.repo.clone(),
             task_file: None,
             alias: prior.alias.clone(),
-            budget_usd: prior.budget_usd,
+            budget_usd,
             task_text,
             model: prior.model.clone(),
             session_id: prior.session_id.clone(),
             attempt: prior.attempt + 1,
-            spent_usd: prior.spent_usd,
+            spent_usd: 0.0,
             run_state: RunState::Running {},
             workspace_state: prior.workspace_state,
             workspace_path: prior.workspace_path.clone(),
@@ -558,9 +565,13 @@ impl FileRuns {
         );
         let workspace_path = self.config.workspaces_dir.join(&run);
         let ctx = match (&begin.follows, &begin.quick) {
-            (Some(prior), Some(quick)) => {
-                RunContext::continuing(prior, &run, begin.task_text, quick.clone())
-            }
+            (Some(prior), Some(quick)) => RunContext::continuing(
+                prior,
+                &run,
+                begin.task_text,
+                quick.clone(),
+                begin.budget_usd,
+            ),
             _ => RunContext {
                 run: run.clone(),
                 repo: begin.repo,
@@ -675,10 +686,8 @@ impl FileRuns {
                 }
             },
         };
-        if let Some(usd) = budget_usd
-            && (!usd.is_finite() || usd <= 0.0)
-        {
-            problems.push(problem(format!("the budget {usd} is not above zero")));
+        if let Some(message) = budget_problem(budget_usd) {
+            problems.push(problem(message));
         }
         model
     }
@@ -1179,6 +1188,12 @@ impl FileRuns {
         self.forget_context(&live);
     }
 
+    /// The cap the run was started with, for a run the daemon holds a context of.
+    pub fn budget_of(&self, run: &str) -> Option<f64> {
+        let live = self.live_of(run)?;
+        locked(&live).ctx.budget_usd
+    }
+
     /// An ended run needs nothing from a restart, except a prompt run, which review, accept and discard still need.
     fn forget_context(&self, live: &Live) {
         if live.ctx.quick.is_some() {
@@ -1279,6 +1294,38 @@ impl FileRuns {
                 self.log(&format!("run {run}: paused, its phase used its budget"));
             }
             PauseCause::Disk => {}
+        }
+        // A prompt run has no step to go on to, so Stop is the only answer its budget item takes: the run stops here
+        // and goes to its review, where its work is re-prompted or discarded. The item stays for the person to answer
+        // if the stop fails.
+        let budget_ran_out = cause == PauseCause::AskHuman && live.ctx.quick.is_some();
+        drop(live);
+        if budget_ran_out {
+            self.record_budget_failure(run);
+            if let Err(error) = phases.stop_run(run, None) {
+                self.log(&format!("run {run}: not stopped after its budget: {error}"));
+            }
+        }
+    }
+
+    /// Keeps `budget` as the phase's failure, as a phase that failed on its budget has it, so the run's record says why
+    /// it stopped. A pause is not a failure and records none, and a run that stops after its budget is not a pause.
+    fn record_budget_failure(&self, run: &str) {
+        let store = &self.config.store;
+        let mut record = match store.phase_record(run, PHASE_NAME) {
+            Ok(found) => found.unwrap_or_default(),
+            Err(error) => {
+                self.log(&format!(
+                    "run {run}: its phase's record was not read: {error}"
+                ));
+                return;
+            }
+        };
+        record.failure = Some(failure_text(&PhaseFailure::Budget));
+        if let Err(error) = store.set_phase_record(run, PHASE_NAME, &record) {
+            self.log(&format!(
+                "run {run}: its budget stop was not recorded: {error}"
+            ));
         }
     }
 
@@ -1572,7 +1619,9 @@ impl FileRuns {
                 None => Err(format!("item {item_id:?} was answered already")),
             },
             QueueAnswer::Accept {} => return Ok(self.accept(phases, item_id)),
-            QueueAnswer::Reprompt { prompt } => return Ok(self.reprompt(phases, item_id, prompt)),
+            QueueAnswer::Reprompt { prompt, budget_usd } => {
+                return Ok(self.reprompt(phases, item_id, prompt, *budget_usd));
+            }
             QueueAnswer::Discard {} => return Ok(self.discard(phases, item_id)),
             _ => Err(format!("an item of this kind does not take {kind:?} yet")),
         };
@@ -1699,6 +1748,12 @@ pub fn layered_env(
     extra.insert(crate::stop::RUN_MARKER.to_string(), run.to_string());
     extra.insert(RUN_START_MARKER.to_string(), run_start_us.to_string());
     extra
+}
+
+/// Why `budget_usd` cannot cap a phase: it is not an amount above zero.
+fn budget_problem(budget_usd: Option<f64>) -> Option<String> {
+    let usd = budget_usd?;
+    (!usd.is_finite() || usd <= 0.0).then(|| format!("the budget {usd} is not above zero"))
 }
 
 /// The text of the task file: a file, not empty, and not larger than [`MAX_TASK_BYTES`].

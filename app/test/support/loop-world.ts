@@ -9,6 +9,7 @@ import type {
   QueueListResultOutput,
   RunDiffResultOutput,
   RunGetResultOutput,
+  RunRecordResultOutput,
   TaskGetParamsInput,
   TaskGetResultOutput,
   TaskOutput,
@@ -23,6 +24,19 @@ export type Agent = DaemonAgentVersionsResultOutput['agents'][number]
 export type Item = QueueListResultOutput['items'][number]
 export type Run = RunGetResultOutput['summary']
 export type Diff = RunDiffResultOutput
+export type RunRecord = RunRecordResultOutput
+
+/** A run's record as `run.record` gives it: no calls yet, and no cap unless the test gives one. */
+export function runRecord(id: string, over: Partial<RunRecord> = {}): RunRecord {
+  return { run: id, state: { state: 'running' }, calls: [], warnings: [], ...over }
+}
+
+/** A turn of a record: its cost in dollars, or none when the agent did not report one. */
+export function turn(cost: number | null): RunRecord['calls'][number] {
+  return cost === null
+    ? { scope: 'turn', quality: 'unreported' }
+    : { scope: 'turn', quality: 'exact', cost: { amount: cost, currency: 'USD' } }
+}
 
 export function board(id: string, root: string, line = 'main', lastOpenedMs?: number): Board {
   const lines = [{ ref_name: line, root, trust: { state: 'trusted' as const, hash: 'h' } }]
@@ -162,6 +176,8 @@ export class World {
   items: Item[] = []
   diffs = new Map<string, Diff>()
   patches = new Map<string, string>()
+  /** What `run.record` says of a run. A run with no entry has no record, as a daemon that lost it. */
+  records = new Map<string, RunRecord>()
   /** What `queue.answer` says. A test may change it. */
   answerResult: (params: QueueAnswerParamsInput) => QueueAnswerResultOutput = () => ({ outcome: 'done' })
   /** What changes in the world when an answer is taken. */
@@ -272,6 +288,11 @@ export class World {
         fingerprint: {},
         annotations: [],
       }
+    })
+    owner.handle('run.record', ({ run: id }) => {
+      const found = this.records.get(id)
+      if (found === undefined) throw new OwnerError(NOT_FOUND, `no record of run ${id}`)
+      return found
     })
     owner.handle('run.diff', ({ run: id, path }) => {
       const found = this.diffs.get(id)

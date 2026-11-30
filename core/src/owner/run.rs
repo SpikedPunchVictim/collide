@@ -51,6 +51,9 @@ pub enum RunMode {
 /// caller leaves out has the default of 0.11's run preview: the board's default workflow, its default line, the
 /// view's or the board's profile. `launch` is the pack's `launch` parameters. There is no actor field: the connection
 /// is who started it.
+///
+/// `budget_usd` is the cap of a prompt run's phase, in US dollars: Claude is passed it as `--max-budget-usd`. The
+/// window always sends one; a caller that leaves it out starts a run with no cap, as before it existed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunStartParams {
@@ -68,6 +71,8 @@ pub struct RunStartParams {
     pub profile: Option<String>,
     #[serde(default)]
     pub mode: RunMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_usd: Option<f64>,
 }
 
 /// `run.start_file` params: a run of one task file, with no board and no workflow (ts-0065-kx). The daemon runs the
@@ -436,6 +441,7 @@ pub struct RecordedCall {
 /// of an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is
 /// the final report. `calls` are the model calls in the order they were
 /// recorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.
+/// `budget_usd` is the cap the run was started with, absent for a run with none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecordResult {
@@ -451,6 +457,8 @@ pub struct RunRecordResult {
     pub workspace: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wall_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_usd: Option<f64>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
     /// The same warnings as the run's summary.

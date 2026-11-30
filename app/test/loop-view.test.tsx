@@ -12,6 +12,8 @@ import {
   permissionItem,
   reviewItem,
   run,
+  runRecord,
+  turn,
 } from './support/loop-world.ts'
 
 // What the page says in words, drawn with no browser (`renderToString`, as `app-shell.test.tsx` does). Clicks need a
@@ -33,6 +35,7 @@ const actions: LoopActions = {
   dismissRefusal: () => {},
   pickFile: none,
   openItem: none,
+  setBudget: () => {},
 }
 
 function stateOf(over: Partial<LoopState> = {}): LoopState {
@@ -466,5 +469,108 @@ describe('what the chips\' tooltips say', () => {
 
   test('no published versions hides the published chip', () => {
     expect(versionChips(claude({ published: null }), NOW)!.published).toBeNull()
+  })
+})
+
+describe('the budget', () => {
+  const running = (over: Partial<LoopState> = {}) =>
+    stateOf({ ...withBoard, followed, run: run('r-1', 'scratch:1'), ...over })
+  const stopped = run('r-1', 'scratch:1', { state: { state: 'stopped' } })
+  const reviewing = (over: Partial<LoopState> = {}) =>
+    stateOf({
+      ...withBoard,
+      followed,
+      run: run('r-1', 'scratch:1', { state: { state: 'ended', outcome: 'done' } }),
+      items: [reviewItem('q-review', 'r-1', 'scratch:1')],
+      diff: diff([{ path: 'src/a.ts', status: 'modified', additions: 3, deletions: 1 }]),
+      ...over,
+    })
+
+  test('the prompt box has a Stop at $ field that starts at 2.50', () => {
+    const html = show(stateOf(withBoard))
+    expect(html).toContain('Stop at $')
+    expect(html).toMatch(/<input[^>]*value="2\.50"/)
+  })
+
+  test.each([
+    ['', 'Type the most this run may cost, in dollars.'],
+    ['0', 'The budget must be above $0.'],
+    ['-1', 'The budget must be above $0.'],
+    ['abc', '&quot;abc&quot; is not an amount in dollars.'],
+  ])('"%s" says why next to the field, and aria marks the field', (budget, why) => {
+    const html = show(stateOf({ ...withBoard, budget }))
+    expect(html).toContain(why)
+    expect(html).toContain('aria-invalid="true"')
+  })
+
+  test('a good amount says nothing about the field', () => {
+    const html = show(stateOf({ ...withBoard, budget: '1.25' }))
+    expect(html).not.toContain('aria-invalid="true"')
+    expect(html).not.toContain('The budget must be')
+  })
+
+  test('a running run says where it stops, from its record', () => {
+    const html = show(running({ record: runRecord('r-1', { budget_usd: 2.5 }) }))
+    expect(html).toContain('Stops at $2.50')
+  })
+
+  test('a run with no cap in its record says nothing about one', () => {
+    expect(show(running({ record: runRecord('r-1') }))).not.toContain('Stops at')
+    expect(show(running())).not.toContain('Stops at')
+  })
+
+  test('a run that reached its budget says so in words, with the amount', () => {
+    const html = show(
+      running({ run: stopped, record: runRecord('r-1', { state: { state: 'stopped' }, budget_usd: 2.5, failure: 'budget' }) }),
+    )
+    expect(html).toContain('Stopped at its budget of $2.50')
+    expect(html).not.toContain('Stops at')
+  })
+
+  test('a budget stop whose cap is not known still says it', () => {
+    const html = show(running({ run: stopped, record: runRecord('r-1', { state: { state: 'stopped' }, failure: 'budget' }) }))
+    expect(html).toContain('Stopped at its budget')
+    expect(html).not.toContain('budget of')
+  })
+
+  test('another failure is not called a budget stop', () => {
+    const html = show(running({ run: stopped, record: runRecord('r-1', { state: { state: 'stopped' }, failure: 'no_result' }) }))
+    expect(html).not.toContain('Stopped at its budget')
+  })
+
+  test('a review card shows the cost of the run from its record', () => {
+    const html = show(reviewing({ record: runRecord('r-1', { calls: [turn(0.84)] }) }))
+    expect(html).toContain('Cost $0.84')
+  })
+
+  test('the cost adds the turns, and a sent-back run shows its own', () => {
+    expect(show(reviewing({ record: runRecord('r-1', { calls: [turn(0.5), turn(0.34)] }) }))).toContain('Cost $0.84')
+    expect(show(reviewing({ record: runRecord('r-2', { calls: [turn(0.11)] }) }))).toContain('Cost $0.11')
+  })
+
+  test('an unknown cost shows nothing, never $0.00', () => {
+    for (const record of [null, runRecord('r-1'), runRecord('r-1', { calls: [turn(null)] })]) {
+      const html = show(reviewing({ record }))
+      expect(html).not.toContain('Cost')
+      expect(html).not.toContain('$0.00')
+    }
+  })
+
+  test('a cost with a turn that did not report one says at least', () => {
+    const html = show(reviewing({ record: runRecord('r-1', { calls: [turn(0.84), turn(null)] }) }))
+    expect(html).toContain('Cost at least $0.84')
+  })
+
+  test('a real cost of zero shows as $0.00, since it was reported', () => {
+    expect(show(reviewing({ record: runRecord('r-1', { calls: [turn(0)] }) }))).toContain('Cost $0.00')
+  })
+
+  test('Send back says where the send-back stops, and is off with the reason when the amount is not good', () => {
+    const good = show(reviewing({ budget: '1.25' }))
+    expect(good).toContain('The send-back stops at $1.25.')
+    const bad = show(reviewing({ budget: '0' }))
+    expect(bad).toMatch(/<button[^>]*disabled[^>]*>Send back<\/button>/)
+    expect(bad).not.toContain('The send-back stops at')
+    expect(bad.match(/The budget must be above \$0\./g)).toHaveLength(2)
   })
 })

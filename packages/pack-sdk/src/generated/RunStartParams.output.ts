@@ -5,9 +5,13 @@
  * caller leaves out has the default of 0.11's run preview: the board's default workflow, its default line, the
  * view's or the board's profile. `launch` is the pack's `launch` parameters. There is no actor field: the connection
  * is who started it.
+ *
+ * `budget_usd` is the cap of a prompt run's phase, in US dollars: Claude is passed it as `--max-budget-usd`. The
+ * window always sends one; a caller that leaves it out starts a run with no cap, as before it existed.
  */
 export interface RunStartParams {
   board: string
+  budget_usd?: number | null
   launch: {
     [k: string]: unknown
   }

@@ -17,8 +17,10 @@ import type {
   Followed,
   ItemAnswer,
   QueueItem,
+  RunRecord,
   RunSummary,
 } from './types.ts'
+import { parseBudget } from './budget.ts'
 import {
   ACCEPTED_WORDS,
   DISCARDED_WORDS,
@@ -83,6 +85,8 @@ export interface Loop {
    * page. A refusal is the daemon's own words, as the problem, and the board stays; `null` when it was removed.
    */
   removeBoard(board: string): Promise<string | null>
+  /** Sets the "Stop at $" field, as typed. A prompt and a send-back are capped at what it says (ts-0235-bk). */
+  setBudget(text: string): void
   /** Makes the task and starts the run. True when the run started. */
   startRun(prompt: string): Promise<boolean>
   allowOnce(item: string): Promise<void>
@@ -146,6 +150,7 @@ class LoopController implements Loop {
     this.refreshBoards = this.refreshBoards.bind(this)
     this.locateBoard = this.locateBoard.bind(this)
     this.removeBoard = this.removeBoard.bind(this)
+    this.setBudget = this.setBudget.bind(this)
     this.startRun = this.startRun.bind(this)
     this.allowOnce = this.allowOnce.bind(this)
     this.deny = this.deny.bind(this)
@@ -257,6 +262,7 @@ class LoopController implements Loop {
     const takesCard = followed === null || (newest !== this.newestSeen && !held)
     const runId = takesCard ? (newest ?? followed?.run ?? null) : followed.run
     const target = runId === null ? null : await this.targetOf(runId, boards ?? this.state.boards, followed)
+    const record = target === null ? null : await this.recordOf(target.run.id)
     const { diff, problem: diffProblem } =
       target === null ? { diff: null, problem: null } : await this.diffOf(target.run.id, items)
     // A run held back stays unseen, so it takes the card once the item is gone.
@@ -268,6 +274,7 @@ class LoopController implements Loop {
       items,
       followed: target?.followed ?? null,
       run: target?.run ?? null,
+      record,
       diff,
       diffProblem,
     })
@@ -279,6 +286,18 @@ class LoopController implements Loop {
       return agents.find((a) => a.agent === 'claude') ?? agents[0] ?? null
     } catch {
       // The chips are an extra: a daemon that cannot read the versions leaves the page working.
+      return null
+    }
+  }
+
+  /**
+   * The record of the run on the card: its cap, why it failed, and what it cost. It is an extra, as the versions
+   * are: a daemon that has none (a run it lost) leaves the page working, with no cap or cost shown.
+   */
+  private async recordOf(run: string): Promise<RunRecord | null> {
+    try {
+      return await this.owner.rpc('run.record', { run })
+    } catch {
       return null
     }
   }
@@ -403,8 +422,15 @@ class LoopController implements Loop {
     return null
   }
 
+  setBudget(text: string): void {
+    this.dispatch({ type: 'budget_typed', text })
+  }
+
   async startRun(prompt: string): Promise<boolean> {
     if (this.state.sending) return false
+    // A bad amount is said beside the field, so nothing is sent and no task is made for it.
+    const budget = parseBudget(this.state.budget)
+    if ('problem' in budget) return false
     const board = this.state.boardId
     if (board === null) {
       this.dispatch({ type: 'refused', message: NO_BOARD_WORDS })
@@ -415,7 +441,12 @@ class LoopController implements Loop {
     try {
       const key = await this.taskFor(board, prompt)
       if (key === null) return false
-      const started = await this.owner.rpc('run.start', { board, tasks: [key], workflow: QUICK_WORKFLOW })
+      const started = await this.owner.rpc('run.start', {
+        board,
+        tasks: [key],
+        workflow: QUICK_WORKFLOW,
+        budget_usd: budget.usd,
+      })
       if (started.outcome === 'refused') {
         this.dispatch({ type: 'refused', message: started.problems.map((p) => p.message).join(' ') })
         return false
@@ -468,7 +499,9 @@ class LoopController implements Loop {
 
   async reprompt(item: string, words: string): Promise<void> {
     if (words.trim() === '') return
-    await this.answer(item, { type: 'reprompt', prompt: words })
+    const budget = parseBudget(this.state.budget)
+    if ('problem' in budget) return
+    await this.answer(item, { type: 'reprompt', prompt: words, budget_usd: budget.usd })
   }
 
   async discard(item: string): Promise<void> {

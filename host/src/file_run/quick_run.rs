@@ -86,6 +86,9 @@ pub(super) const READY_TITLE: &str = "The agent finished and its changes are rea
 /// The Review item's title for a run that was stopped.
 const STOPPED_TITLE: &str = "The run was stopped; re-prompt the agent or discard its work";
 
+/// The Review item's title for a run that was stopped because its phase reached its budget.
+const BUDGET_TITLE: &str = "The run stopped at its budget; re-prompt the agent or discard its work";
+
 /// The Review item's title for a run that failed, with the cause the phase recorded when there is one.
 fn failed_title(cause: Option<String>) -> String {
     match cause {
@@ -208,13 +211,13 @@ impl FileRuns {
                 .ok()
         });
         let base = self.checkout_base(board_root, problems);
-        let model = self.check_agent(None, None, problems);
+        let model = self.check_agent(None, params.budget_usd, problems);
         let (task, (root, base_branch, base_commit)) = (task?, base?);
         Some(Begin {
             repo: root,
             task_file: None,
             alias: None,
-            budget_usd: None,
+            budget_usd: params.budget_usd,
             task_text: task.body.unwrap_or(task.title),
             model,
             quick: Some(QuickRun {
@@ -412,7 +415,7 @@ impl FileRuns {
                 "Collide could not commit what the agent left; re-prompt the agent or discard its work"
                     .to_string(),
             ),
-            (RunState::Stopped {}, _) => (RunState::Stopped {}, STOPPED_TITLE.to_string()),
+            (RunState::Stopped {}, _) => (RunState::Stopped {}, self.stopped_title(&run)),
             (other, _) => (other, failed_title(self.failure_of(&run))),
         };
         if let Err(message) = self.move_task(phases, &quick, QUICK.on_end, &run) {
@@ -434,8 +437,16 @@ impl FileRuns {
     pub(super) fn review_title(&self, run: &str, state: &RunState) -> String {
         match state {
             RunState::Ended { .. } => READY_TITLE.to_string(),
-            RunState::Stopped {} => STOPPED_TITLE.to_string(),
+            RunState::Stopped {} => self.stopped_title(run),
             _ => failed_title(self.failure_of(run)),
+        }
+    }
+
+    /// The title of a stopped run's Review item: its budget, when its phase stopped on that, else a plain stop.
+    fn stopped_title(&self, run: &str) -> String {
+        match self.failure_of(run).as_deref() {
+            Some("budget") => BUDGET_TITLE.to_string(),
+            _ => STOPPED_TITLE.to_string(),
         }
     }
 
