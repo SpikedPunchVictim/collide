@@ -31,7 +31,9 @@ env:
 jobs:
   ci:
     runs-on: macos-latest
-    timeout-minutes: 60
+    # Run 46332431395 (2026-11-30) ran out of 60 minutes with nextest at 4851 of 5612 tests and none failed: the
+    # steps before it took 37 minutes (pnpm test 26). A full run needs about 65, so 90 leaves room.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
