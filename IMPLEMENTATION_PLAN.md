@@ -7,7 +7,16 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 34.** Revision 34 adds two dev tools before Stage 6b goes on (owner, 2026-11-28): one command
+**Status: revision 35.** Revision 35 takes the owner's answers to two studies of Orchard (owner, 2026-11-29). Found
+work gets four answers: keep, fold into a task (a live run goes on), carry, or dismiss with a reason. A decision on a
+task is its own question item in the Queue, with the recommended option first and tagged. A drop or a reopen carries a
+reason, a review item says who it waits on, and done lists its carried work (0.10, Task flow; Stage 6d, new, before
+Stage 5). Every interactive session gets a queue that the daemon holds beside its window (0.11; Stage 9e; S13).
+`collide/review` follows the new review guide, `docs/REVIEW_STRATEGY_BEST_PRACTICES.md`: it stops on blocking
+findings, not on counts; it adds adjudicate, a closing fix and an acceptance check, which `autoLand` now needs; and it
+allows a same-model reviewer pair (0.3, 0.4, 0.7; Stages 8 and 11). It also writes in Stage 6b's items `ts-0226-ec` to
+`ts-0232-fj` and the build carries.
+Revision 34 adds two dev tools before Stage 6b goes on (owner, 2026-11-28): one command
 that starts a look at the app's page in a browser, over the test bridge on a short temp root with S6's fixture board
 (`ts-0224-tj`), and a dev-only channel that reads and drives the real window of a dev build (`ts-0225-sz`). Both run
 after `ts-0204-ea` and before `ts-0205-qh`'s look resumes, out of id order (Stage 6b, Dev tools; Risks). The owner's
@@ -477,7 +486,8 @@ React UI ──one `rpc` command + one event channel──▶ Tauri shell (thin:
   `actor` the daemon records on every event: `app`, `cli`, `run agent` or, from Stage 9e, `desk`. Only the app may do
   the person-only operations (0.10); the CLI and the Desk ask for them as a Queue confirmation instead, and the Desk
   never counts as a person. Processes whose environment macOS hides are found through their parents, as in the sweep
-  (below). This is a guardrail (0.1).
+  (below). This is a guardrail (0.1). From Stage 9e the same walk names the caller's session, an interactive run
+  or the Desk, and `collide queue` works only on that session's queue (0.11, Session queues; revision 35).
   The app names itself: before it connects, it writes its executable path to `app-executable` in the daemon's run
   folder (mode 0600), and the daemon reads that file at each check, so a daemon the CLI started first still knows
   the app. The run marker is checked first, so the file never makes a run's agent the app (ts-0077-ws).
@@ -798,7 +808,8 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     `Workflow`, `SendMessage`; measured S1). They start work the owner cannot see, or move the session out of its
     workspace, so they are disallowed unless a role asks for one (owner, 2026-11-13).
   - **A tested version range** (R5). The adapter names the range of `claude` versions its contract test passed on,
-    starting at 2.1.323 (S1) and 2.1.325 (S9's addendum). The daemon reads `claude --version` at start and before a
+    starting at 2.1.323 (S1) and 2.1.325 (S9's addendum), through 2.1.332 (`ts-0213-as`'s contract test, three of
+    three). The daemon reads `claude --version` at start and before a
     phase, cached by the binary's path and modification time. Outside the range, the daemon runs a one-turn smoke
     check (a prompt that must come back as a `result` with the pinned stream shape), and refuses the phase, with the
     version and the range, when it fails. A pass raises no Queue item; it marks the version chip (next bullet). The
@@ -885,8 +896,12 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     the list the agent advertises. A pack whose labels need a narrower form
     declares it in `requires.modelName`. Orchard's pack declares `^[a-z]+$`, because its iter labels end in
     `[a-z]+`. Launch refuses a mapping that fails a pack's pattern, and names the pattern.
-  - A fan-out whose aliases resolve to the same model is refused at launch, rather than silently losing its second
-    model.
+  - Every fan-out instance has a label, `A`, `B` and so on in order, which templates read as `instance` (0.5).
+    `phase.dir`, sandboxes and run state are keyed by it, and the round record maps each label to its model. A
+    fan-out whose aliases resolve to the same model runs both instances, and the run preview says both are that
+    model, so a same-model pair is a choice the person sees and never a silent loss of the second model. Launch
+    refuses a same-model fan-out whose `label:` does not use `instance`, because both would get one label (revision
+    35; owner, 2026-11-29).
   - The role's `model` overrides any `model:` in the definition's frontmatter, because Collide passes `--model`
     explicitly (measured S1).
   - A user can override a role's tool per board, and Collide refuses the override if the tool lacks a capability
@@ -1127,7 +1142,11 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     **red**, and the agent is refused as an ask agent until the person acknowledges that its own settings are not
     confined. The untrusted bodies of tasks and issues are withheld from `query` for such an agent (0.11), because it
     could act on instructions in them. Stage 6 also measures whether a permission configuration that Collide supplies
-    changes the result, and records it.
+    changes the result, and records it. Collide supplies one for an entry whose command is `opencode`:
+    `OPENCODE_CONFIG_CONTENT` denies `edit`, `bash`, `webfetch` and `task`, and no file is written (`ts-0208-dx`;
+    whether a real opencode honours it is unmeasured). Collide's ACP reading keeps a `tool_call_update`'s name and
+    drops its `status`, so a call the agent announced and its own settings then denied still turns the probe red. That
+    false red is kept, because the probe fails closed; reading the status would clear it (`ts-0209-kb`).
   - **An ACP agent's listener.** `opencode acp` has `--port`, `--hostname`, `--mdns` and `--cors` (read from
     `opencode acp --help`, 1.1.56). Stage 6 checks with `lsof`, by the child's pid, whether a started agent listens on
     a port. The profile refuses `--mdns`, a `--hostname` that is not loopback and any `--cors`, and the Agents page
@@ -1286,9 +1305,14 @@ How packs share points:
 - **The built-in `collide` pack** ships with the app and is trusted with it, so it needs no trust prompt (owner,
   2026-11-13). It makes a repo with no pack usable (0.11, first run):
   - `collide/quick`: one agent phase in a worktree, then review: accept, re-prompt or discard;
-  - `collide/review`: build, review, then fix or close, with the maximum number of rounds as a `launch` parameter.
-    It also stops, to `ask_human`, when a round leaves as many open findings as the round before (Ferry's
-    convergence guard);
+  - `collide/review`: build, review, adjudicate, then fix, a closing fix or the acceptance check, as
+    `docs/REVIEW_STRATEGY_BEST_PRACTICES.md` sets out (revision 35; owner, 2026-11-29). Its `launch` parameters are
+    the round budget (`review_budget`, default 5) and `clean_rounds` (default 1; the person sets 2 at launch for
+    security-sensitive work). It
+    stops on blocking findings, never on a count of findings: Ferry's convergence guard, which stopped when a round
+    left as many open findings as the one before, fired in 54% of Orchard's multi-round chains and is gone. At the
+    budget it asks the owner, who may allow more rounds. Round 1 has two reviewers on different models, a same-model
+    pair allowed (0.3); later rounds have one;
   - `collide/merge-local`: integrate by a local merge into the base ref.
 
   Its prompts are plain, with no Claude-format definitions, so it is also the first check that a pack can stay
@@ -1599,7 +1623,8 @@ Agent-side config (Claude Code hooks, skills, plugins, the repo's `.claude/`) is
   value wins over a role's (both set `ORCHARD_ITER_TIMINGS` for a reviewer). The variables the agent adapter
   declares are stripped first (0.3). Templates may use only these values:
   - `run.slug`: generated by Collide, lower-case `[a-z0-9-]`, because it reaches workspace and branch names;
-  - `phase.label`, `phase.dir`, `round`, `model` (the alias), `model.name`;
+  - `phase.label`, `phase.dir`, `round`, `model` (the alias), `model.name`, and `instance`, a fan-out instance's
+    label (revision 35; 0.3);
   - `arm.dir` (one per arm per repetition) and `git.commonDir`;
   - `group.name`: a safe token the user gives a run of several tasks at launch;
   - `task.<field>` for each **template field** the provider declares. `task.*` is defined only in a run of exactly
@@ -1904,7 +1929,7 @@ Agent-side config (Claude Code hooks, skills, plugins, the repo's `.claude/`) is
   description: small bug fixes, one review round, a cheaper strong model
   packs: { off: [codemap] }                    # a repo profile switches repo packs; a user profile, user packs
   workflow: collide/review                     # the default workflow under this profile
-  launch: { maxRounds: 1 }
+  launch: { review_budget: 1 }
   models: { strong: sonnet }                   # alias → model name; the model source and account stay the user's
   roles:
     collide/builder: { compact_at: 120000, config: none }   # context options (0.3)
@@ -1951,7 +1976,8 @@ Agent-side config (Claude Code hooks, skills, plugins, the repo's `.claude/`) is
   - **Phase kinds:**
     - `agent`: one role;
     - `fanout`: one role on several models, or `instances:`, each naming any of a model, an agent definition, a
-      profile and a prompt (owner, 2026-11-13, for planning). Two identical instances are refused at launch;
+      profile and a prompt (owner, 2026-11-13, for planning). Two identical instances both run, labelled `A` and
+      `B` (revision 35; 0.3);
     - `script`: a hook in the workspace (push a branch, open a PR, sync with the base). `agentWork: true` marks one
       that runs agents itself (0.3);
     - `wait`: a hook polled every `interval:` until it returns `ok` or `fail`, or `timeout:` passes (CI checks). The
@@ -1976,7 +2002,11 @@ Agent-side config (Claude Code hooks, skills, plugins, the repo's `.claude/`) is
     revision 24): it makes no Review item, runs no gates and no `integrate`, and skips its `on_end` ops; `run.after_end`
     still fires, and the run records `continued_as: <run id>`.
   - **`ask_human`** pauses the run in the Queue with its cause. The person picks one of the decision's tokens or
-    stops the run, so a human answer follows the same table.
+    stops the run, so a human answer follows the same table. From revision 35 a decision may offer options rather
+    than bare tokens: each names its token, a label, whether it is `recommended`, and at most one parameter, a whole
+    number `n` or free `text`. The Queue lists the recommended option first, tagged "(Recommended)". The answer
+    reaches the decision script as run state (`answer.token`, `answer.n`, `answer.text`), so `collide/review`'s
+    script raises its budget by `n` and keeps the new budget in run state.
   - **`show:`** (owner, 2026-11-13), on a `human` phase or on a decision that can reach `ask_human`, lists what the
     person should read: phase artifacts (`adjudicate/round-record.md`) and run-state outputs (`github/open-pr.url`).
     The Queue item renders them as the drill-down renders a phase report. Orchard's `stop` needs the round record,
@@ -1996,7 +2026,26 @@ Agent-side config (Claude Code hooks, skills, plugins, the repo's `.claude/`) is
     outcomes that pass it: `autoLand: { outcomes: [closed] }`. Load refuses it, naming the reason, unless the table
     has an `agent` or `fanout` phase whose role is `readOnly` (the reviewer, as Orchard's `review`) and no `human`
     phase. Autopilot may land a run of such a workflow without a person's review (Stage 11). The built-in
-    `collide/review` declares `autoLand: { outcomes: [closed] }` (owner, 2026-11-24).
+    `collide/review` declares `autoLand` (owner, 2026-11-24), from revision 35 as
+    `{ outcomes: [closed], acceptance: accept }`.
+    From revision 35 (owner, 2026-11-29) `autoLand` also names the phase that checks acceptance:
+    `autoLand: { outcomes: [closed], acceptance: accept }`. That phase is a `readOnly` agent phase with a fresh
+    session that took no part in the chain, and it writes `acceptance.md`: one acceptance item per bullet of the
+    task's `## Success criteria`, each `met`, `unmet` or `unverified`, with its evidence. Load refuses `autoLand`
+    without one. A run lands by `autoLand` only when that phase found every item met; otherwise it asks the owner
+    with the list. A task with no such bullets has nothing to check, so its run asks and never lands by `autoLand`.
+  - **The review loop** (revision 35; owner, 2026-11-29). A pack's review workflow follows
+    `docs/REVIEW_STRATEGY_BEST_PRACTICES.md`. The guide's seven rules are: stop on blocking findings, never on
+    counts; check acceptance before close or land; give every finding one destination (fix, closing fix, carry or
+    dismissed); give fresh, read-only reviewers one identical brief; treat the budget as a backstop that asks the
+    owner; send a finding that would undo an earlier decision to the owner; record who found each finding and which
+    round missed it. Each round's reviewers start new sessions. The round record names each finding's `found_by` and
+    `missed_in`. A finding the adjudicator sends to `carry` is filed as a follow-up with `suggest: carry` (0.10, Task
+    flow). Core keeps rounds, budgets and `ask_human`. The stop rules are the pack's, in its decision script, as
+    Orchard's are. One piece is core's: a declared output may list the headings it needs
+    (`outputs: [{ path: findings.md, sections: [...] }]`). When one is missing at phase end, core resumes the same
+    session once with "finish the report". That is the same phase, so `round` does not change. If the heading is
+    still missing, the phase fails with the cause `incomplete report`, which reaches `ask_human`.
   - The exact names of `groupTest` and `autoLand` are item decisions.
 
 Example: the Orchard pack (Stages 7–10, with `metrics` and `experiment` used from Stages 13–15).
@@ -2714,8 +2763,12 @@ layout: { default: board, groupBy: category }
     - A question holds its own decision once it is resolved (`resolved_by: human:<date>`). Its statuses are `open`
       (`ready`), `resolved` (`done`) and `dropped` (`dropped`). `resolved_by` is `human:<date>` or the id of the item
       that settled it, required when `resolved` and refused otherwise; `needs` is `human`, `evidence` or `either`.
+      From revision 35 a question may carry `options` (short labels) and `recommended` (one of them), and `resolve`
+      takes `choice`: one of the options or the person's own words (below, Task flow).
       `includes` (a proposal to the tasks, spikes and questions it holds), `supersedes` (a proposal to a proposal, a
-      spike to a spike) and `raised-by` (a follow-up to the item whose run raised it, below; revision 24) block nothing.
+      spike to a spike, and from revision 35 a task to a task and a question to a question) and `raised-by` (a
+      follow-up to the item whose run raised it, below; revision 24) block nothing. Neither do revision 35's
+      `folded-into` (inverse "absorbed") and `carries` (inverse "carried by"; below, Task flow).
       Each link type names its other end in `inverse` ("blocks", "has part", "implemented by", "informed by", "included
       in", "superseded by"), and `task.get` returns the source's declarations as `link_types`, so a reader can name an
       incoming link (`ts-0133-kg`). A `reid` of a shared epic renames its folder in the private root too (`ts-0127-js`).
@@ -2820,11 +2873,58 @@ layout: { default: board, groupBy: category }
     the shared root's folder for the same epic. Keep is refused for a proposal, which is shared whole (Stage 12), and
     for an item whose links name a private item, naming that item. The Share preview, the move points and the handoff
     note built at Share stay in the second-pack stage;
-  - Dismiss sets the item `dropped` and leaves it private. Discuss hands it to the Desk (0.11);
+  - Dismiss sets the item `dropped` and leaves it private, and from revision 35 asks for a reason. Discuss hands it
+    to the Desk (0.11). Fold into… and Carry join them in revision 35 (Task flow, below);
   - review shows a run's follow-ups beside its diff (Stage 9a). Until then the built-in view `follow-ups` lists open
     private items with a `raised-by` link;
   - when the agent files nothing, review still shows its last reply, from the handoff note (0.3). Collide never parses
     follow-ups out of prose.
+- **Task flow** (owner, 2026-11-29; revision 35; Stage 6d). A study of Orchard's 1,850 tasks found that tasks are
+  born in other tasks' reviews (27-54%), change after they start (31%), and often end in a way that is not plain:
+  folded, superseded, or done with work carried. Orchard had no words for these, so each became a free-form section.
+  Collide records them as links and fields. The plan pack (`packs/plan`) carries them; core is unchanged:
+  - **Found work** has four answers: Keep (above); **Fold into…** a task; **Carry**; and Dismiss, which asks for a
+    reason. Fold appends one dated line to the target's `## Success criteria` naming the source, links the source
+    `folded-into` the target, and sets the source `dropped` with the reason "folded into <id>". A fold from a run's
+    review also links `carries` from the run's item to the target. A fold into a task whose run is live is allowed
+    and does not interrupt the run; the run's review shows the line as added after the run started. Carry is Keep
+    plus a `carries` link from the run's item to the kept item. A run's agent may suggest an answer in the
+    follow-up's `suggest` field (`keep`, `fold:<id>`, `carry` or `dismiss`), and never answers. Who may do what, by
+    the caller of 0.2:
+
+    | caller | Keep, Fold into…, Carry, Dismiss | a reason to move an item out of `done` |
+    |---|---|---|
+    | the app (a person) | yes | asked for, not required |
+    | the CLI from a terminal | yes | asked for, not required |
+    | the Desk | yes | required |
+    | a run's agent | refused; it may `suggest` | required |
+
+  - **A decision on a task is its own question item** (owner, 2026-11-29). The question holds the link, so a shared
+    task never names a private item: `raised-by` the task when a run files it, `informs` the task otherwise. It stays
+    private until a person resolves it, and resolving it Keeps it when its task is shared, so the decision lands
+    beside the task. A question with `options` is always its own item, whatever `questions.keep` says (0.7). The
+    Queue lists its options with the recommended one first, tagged "(Recommended)", and offers Take recommendation
+    (owner, 2026-11-29). A new ruling `supersedes` the one it replaces. The drawer lists the questions linked to a
+    task as its decisions, open and answered, newest first, with superseded ones struck through. Builds file their
+    "Decisions for the owner" as such questions, not as prose;
+  - **A reason on every non-plain move.** `setStatus` takes an optional `reason` of 1-200 characters; Dismiss is a
+    `setStatus` to `dropped`. With a reason it writes `reason` and `moved_from`, the category the item left. The
+    table above says who must give one. The plan pack's view `reopened` lists items outside `done` whose
+    `moved_from` is `done`, and `superseded` lists items that an incoming `supersedes` link names;
+  - **Waiting on** (owner, 2026-11-29). An item in category `active` or `review` may carry `waiting` (`person`,
+    `agent` or `external`) and `clears`, the one action that ends the wait (at most 200 characters). Both show only
+    in `review`, and the provider clears them whenever the item moves to any other category. So a run's agent sets
+    them before it ends, and `on_end`'s move to `review` keeps them. The card's chip says "Waiting on you: <clears>".
+    The plan pack's view `waiting-on-me` (`category == 'review' && fields.waiting == 'person'`) feeds a Queue lane
+    from Stage 9d, which brings lanes from views. The lane leaves out an item that already waits as a finished run's
+    Review item;
+  - **Done with carries** (owner, 2026-11-29). The plan pack derives `open_carries` on a done item: how many of the
+    items it `carries` are neither done nor dropped. Its view `done-with-carries` lists done items whose
+    `open_carries` is above 0. A carry never holds its task or its epic open. The board warns, and never refuses, on a
+    done item with a heading exactly `Not done` (any level) that has a bullet but no `carries` link. A heading that
+    says "by design", as 156 of Collide's own items' do, never warns. An audit of items moved to `done`, by a
+    fresh read-only reviewer against their criteria and last review, runs only when a person asks for one, after
+    Stage 8 (Deferred).
 - Items that exist only on a non-default checkout show a "branch only" chip.
 - Collide's own records are spikes in the shared root, `.collide/planning/spikes/` (owner, 2026-11-13: "we eat our
   own dogfood"). Each folder holds the record, with frontmatter, beside its reproduction scripts. Open questions and
@@ -2943,7 +3043,9 @@ applied to navigation. A tab whose stage has not shipped says which stage brings
     - runs waiting on an acknowledgement because an integrate changed a working-copy pack they load (0.7);
     - disabled observers and finished runs to review;
     - questions a run asks, also shown first in the task's drawer, whose card says "Needs you" (revision 25;
-      note 40).
+      note 40). A question with options lists them with the recommended one first, tagged "(Recommended)", and
+      offers Take recommendation (revision 35; 0.10, Task flow);
+    - review items waiting on the person, from the `waiting-on-me` view, in their own lane (revision 35).
   - **Layout** (owner, 2026-11-13; from the Queue-first mockup): a list grouped by kind, and a detail pane. It is
     not a narrow rail, because a permission request with untrusted arguments needs the room. The pane shows:
     - the exact command or arguments, with untrusted ones flagged (0.9), or "input not available until approved"
@@ -3220,6 +3322,22 @@ Details:
 
   The **dock** shows one session at the foot of any page, so a person can talk to it while looking at the board. It
   opens on the Desk, offers every session, and hides on Comms, which shows the same session larger.
+- **Session queues** (owner, 2026-11-29; revision 35; Stage 9e). Every interactive session (the Desk, New session,
+  Plan… and Spike…) has a queue of work entries that the daemon holds, shown beside its window. The agent does not
+  hold it. A workflow run's session, taken over or not, shows its phases instead:
+  - an entry names a task, or is a line of text, and is `queued`, `in progress` or `done`. A session has at most one
+    entry in progress. A session works on a task while its entry in progress names it, or while it is a run of that
+    task. An entry's chips show every such session, and a click opens it. Each Comms row shows its queue's count and
+    the entry in progress;
+  - the person adds, orders and removes entries; an add never interrupts a turn. The agent takes the first queued
+    entry with `collide queue next`, which marks it in progress, and marks it done with `collide queue done`; that
+    never sets the task done. The session's launch prompt tells it to call `next` after each entry;
+  - the agent adds with `collide queue add`, which writes to the caller's own session, found from the process tree
+    (0.2), and can name no other. From a workflow run's agent, or a terminal outside any session, it is refused, and
+    the refusal says why;
+  - the queue survives a compaction: a `SessionStart` hook with the `compact` matcher, in the session's launch
+    settings, prints the queue back into the context (S13 measures it first);
+  - a session never ends itself when its queue empties. The person ends it.
 - **Menu bar** (owner, 2026-11-13). Closing the window leaves Collide in the menu bar, so the Queue stays in sight
   while runs go on:
   - the icon shows the live runs and a badge with the Queue count, and the menu shows the cache closest to going
@@ -3330,7 +3448,7 @@ code files. It presents what it is told, and the agent does the analysis (0.3 fo
 
   | tool | input | effect |
   |---|---|---|
-  | `query` | `subject` (`tasks` or `runs`), `filter?`, `fields?`, `limit?` (1 to 500, default 100), `cursor?` | none. Returns one page of the rows the window holds, and a `next_cursor` when there are more. A task: id, title, epic, status, labels, source, `depends_on`, `trusted`, and no body unless `fields` names `body`. A run: id, task, status, workflow, started, `total_seconds`, `wait_seconds`, `spend_usd`, and each phase's seconds |
+  | `query` | `subject` (`tasks` or `runs`), `filter?`, `fields?`, `limit?` (1 to 500, default 100), `cursor?` | none. Returns one page of the rows the window holds, and a `next_cursor` when there are more. A task: id, title, epic, status, labels, source, `depends_on`, `trusted` (once the author is on the wire, `ts-0168-tq`; until then a row has none), and no body unless `fields` names `body`. A run: id, task, status, workflow, started, `total_seconds`, `wait_seconds`, `spend_usd`, and each phase's seconds |
 
   - **A page fits under the output cap** (R5). The MCP output cap (25,000 tokens by default, 0.3) replaces an oversized
     result with an error, and a corpus of about 1,500 tasks would hit it with bodies in. So `query` leaves the body
@@ -3338,6 +3456,8 @@ code files. It presents what it is told, and the agent does the analysis (0.3 fo
     with its full size shown. The page ends before its estimated size reaches 20,000 tokens, not at `limit`, and the
     cursor continues. A test pages a fixture of about 1,500 tasks and checks that every page is under the cap and
     that the pages together hold every row once. For a red ACP agent (0.7) a task's body is withheld altogether.
+    The window reads those bodies with one owner call, `task.bodies` {board, ids} -> {bodies: [{id, body?}]}, up to
+    20 ids, and the daemon starts each source once for them (`ts-0230-yq`).
   | `set_view` | `surface` (`field`, `tracks`), `title`, `reason?`, `filter?` (`{}` clears), `sort?` `{by, dir}`, `group_by?` (Field), `window?` `{from, to}` (Tracks) | sets those parts of that surface's view and leaves the rest. A chip shows the expression |
   | `show_groups` | `surface`, `title`, `groups` (1 to 12 of `{name, ids, reason}`), `rest?` (`dim` or `hide`) | draws a lens: the groups with their reasons, and the rest dimmed or hidden. An id in one group only. A chip |
   | `highlight` | `surface`, `ids`, `note?`, `title?` | marks the ids and filters nothing. A chip |
@@ -3387,8 +3507,8 @@ code files. It presents what it is told, and the agent does the analysis (0.3 fo
     error: <the first line of its error>`, `<command> was not found on PATH`, `this agent cannot use HTTP MCP
     servers`, `Collide has no window open; open Collide and ask again`, `the Collide window did not answer within
     10 s`, `cancelled: the window was closed or reloaded` and `this agent is not confined; acknowledge it in
-    Agents first` (0.7). The first two window texts are the endpoint's own (0.2). A change made before a failure
-    keeps its chip and its Undo.
+    Agents first` (0.7), which carries an Agents… button that opens Settings on its Agents tab (Stage 6d). The
+    first two window texts are the endpoint's own (0.2). A change made before a failure keeps its chip and its Undo.
   - **"No files were read"** (S6 proposal 3). S6's run 5 grouped 107 tasks by title wording and never read the code,
     and said so in prose. So Collide, not the prompt, checks it. Collide's `AgentSession` already sees the ask's
     stream: Claude's Read, Grep or Glob calls, and an ACP agent's tool calls of kind `read` or `search` (inferred for
@@ -3943,6 +4063,11 @@ reproduction script and a record, together in one spike folder under `.collide/p
   only with the owner's OK at the time. Claude stores sessions by folder, and an accepted run's worktree is gone: does
   `claude --resume <id>` continue that session from the main checkout? If it does, Discuss on an accepted run (0.11)
   resumes the run's own session; until then it hands the Desk the handoff note.
+- **S13 a session's queue across compaction** (owner, 2026-11-29; revision 35; $0.10 cap, haiku). It runs before
+  Stage 9e, and only with the owner's OK at the time. Does a `SessionStart` hook with the `compact` matcher, set in
+  the launch settings of an interactive session, put its output into the context after `/compact` and after an
+  automatic compaction? Does it fire after `/clear` too? If it fails, the queue is shown only beside the window and
+  the agent reads it with `collide queue list`.
 - **S11 derived-point coverage** (done: `.collide/planning/spikes/sp-0008-bk-derived-point-coverage/record.md`;
   owner, 2026-11-13). A paper spike: nothing was installed or run.
   - Do the point catalogue and the `change` payload cover every real touchpoint of the plan CLI, beads, GitHub issues,
@@ -4048,7 +4173,7 @@ reproduction script and a record, together in one spike folder under `.collide/p
   what it cannot attribute.
 
 **Tests**: Each reproduction script runs from a clean checkout and prints its measurement.
-**Status**: Complete except S10, which runs when the group-runs stage starts, and S12, which runs before Stage 9e
+**Status**: Complete except S10, which runs when the group-runs stage starts, and S12 and S13, which run before Stage 9e
 (S1–S9 and S11 done; revision 11 applies S5–S8; revision 13 applies R5). Items: epic `ep-001-ef` in
 `.collide/planning/epics/`; records in
 `.collide/planning/spikes/` (part L).
@@ -4855,8 +4980,9 @@ Projects keys.
 removal; PR items; category mapping; mixed-source view test; the no-setup source from `origin`; the hostile issue
 body.
 **Status**: Not Started. Split into `ts-0168-tq` to `ts-0177-hd` (revision 24 scope, 2026-11-21), in epic `ep-005-hs`,
-built one at a time in id order (part L). It runs after Stage 6b. Nothing in it runs a real `claude`, reaches GitHub
-or reads a token: its tests use recorded fixtures, a fake `gh` on the test's own `PATH` and a fake API on loopback.
+built one at a time in id order (part L). It runs after Stage 6d (revision 35). Nothing in it runs a real `claude`,
+reaches GitHub or reads a token: its tests use recorded fixtures, a fake `gh` on the test's own `PATH` and a fake API
+on loopback.
 The criteria that need real GitHub (the 60 s measurement, a real close, delete, transfer, expiry and scope failure)
 are the owner's, in `ts-0177-hd`. Revision 25 adds the no-setup GitHub source and the `gh` check (`ts-0172-xc`) and
 the hostile issue body (`ts-0176-ds`); both items say so, and their "runs no `gh`" now holds for a board with no repos
@@ -5094,14 +5220,29 @@ last. It runs after `ts-0178-fw` and before Stage 5. Nothing in it runs a real `
 - **Dev tools** (revision 34; owner, 2026-11-28). Two tools that let an agent run a look before the owner does.
   Neither is part of the app a person installs:
   - **A look over the bridge** (`ts-0224-tj`): `pnpm look start` makes a short temp root under `/tmp`, and refuses
-    one whose shim socket path could pass macOS's limit. It copies S6's fixture board, writes the settings, starts
-    the test bridge on it and prints the page's URL. `pnpm look stop` ends it and removes the root. Fake Claude is
-    the default; a real Claude ask runs only with the owner's approval and a cap.
+    one whose shim socket path could pass macOS's limit. It copies S6's fixture board, starts the test bridge on it
+    and prints the page's URL. A look's root is the bridge's root, its daemon's `HOME` and daemon root; the page is
+    built to `target/bridge-page`, and a missing piece is named with the command that builds it. `pnpm look stop`
+    ends it and removes the root. Fake Claude is the default; a real Claude ask runs only with the owner's approval
+    and a cap.
   - **The dev drive channel** (`ts-0225-sz`): a cargo feature, `dev-drive`, off by default and never in a bundle. A
     dev build with it, started with `COLLIDE_DAEMON_ROOT` set, listens on loopback behind the endpoint's guards,
     with a token in a 0600 file under the root. It answers JSON-RPC: the page's visible tree, click, type, a key, a
     menu item, a wait, the console, a reload, and an image of the window from WebKit's own snapshot. No method runs
     a script the caller sends. `pnpm drive` calls it, and `pnpm look start --app` runs the dev app on a look's root.
+    `dev-drive` is a cargo feature of `collide-app`, off by default, started only by `pnpm look start --app`; the
+    drive's methods are fixed, never the agent's UI tools. A field that saves on blur is saved by a drive edit, and
+    a read that times out is tried once more (`ts-0232-fj`). Measured with the dev app in the background
+    (2026-11-29): after 2, 5 and 10 idle minutes the first call took 1.0 to 1.15 s and the next about 0.6 s, with no
+    timeout.
+- **After the owner's look and the walkthrough** (revision 35; owner, 2026-11-29). The owner's look (`ts-0205-qh`)
+  found that an epic was drawn as a task card (`ts-0226-ec`: an epic is never a task card) and four differences in the
+  chip and the lens (`ts-0227-ch`). The walkthrough moved out of `ts-0214-rz` into `ts-0228-dw`: the coordinating
+  agent drove the dev app through Stage 6b with the dev drive ($0.50 cap, a local model allowed). It found that
+  opencode titled a session with its hosted model (`ts-0229-ma`: titles use the entry's model), that the window read
+  the board once per body (`ts-0230-yq`), small faults (`ts-0231-gg`) and two drive faults (`ts-0232-fj`).
+  `ts-0214-rz` is now the owner's short check in the bundled app: the login keychain, the real window's close during
+  an ask, and the owner's judgement of the walkthrough.
 
 **Success Criteria**:
 - **The in-app agent** (owner, 2026-11-14). The first six need no model and no browser:
@@ -5143,12 +5284,13 @@ last. It runs after `ts-0178-fw` and before Stage 5. Nothing in it runs a real `
     prompt change, not a gate. Three more opt-in checks: the Claude snippet of the Agents page connects a real
     `claude -p` that calls `query` once; `opencode mcp list` shows the endpoint connected with its snippet, skipped
     when opencode is not installed; and the strict line's token comparison above;
-  - **Owner walkthrough, recorded as owner judgement** in the stage's task item, alone: ask the Field request on
-    S6's fixture board and read the chip against the code for two groups; Undo; Save snapshot, restart the app and
-    open it; ask "what should I work on next?" and read the lens; on the Agents page add an ACP agent, **Test** it,
-    read each field's source, put a key in the keychain and see that it is in no file, set a budget on the Claude
-    entry and see the words for the ACP one, then rotate the token and connect an external client with a fresh
-    snippet; close the window during an ask and read the error.
+  - **Walkthrough**, split by the owner on 2026-11-29 (revision 35). The coordinating agent drives the dev app
+    (`ts-0228-dw`): ask the Field request on S6's fixture board and read the chip against the code for two groups;
+    Undo; Save snapshot, restart the app and open it; ask "what should I work on next?" and read the lens; on the
+    Agents page add an ACP agent, **Test** it, read each field's source, set a budget on the Claude entry and see the
+    words for the ACP one, then rotate the token and connect an external client with a fresh snippet. The owner's
+    check in the bundled app (`ts-0214-rz`), recorded as owner judgement, alone: the endpoint token and a throwaway
+    key in the keychain and in no file; close the window during an ask and read the error.
   - **`query` at scale** (R5): over a fixture of about 1,500 tasks, `query` returns no body by default, honours
     `fields`, pages by cursor with each page under 20K tokens, and returns a body by id, truncated. No page nears
     Claude's 25K output cap.
@@ -5174,10 +5316,12 @@ over a fake agent, with the probe; the secrets launch test; the real-agent contr
 planted outside every readable folder. Dev tools: the look's start, stop and length check; the drive listener's
 guards and root gate over a fake page hop; the page driver in Vitest; a browser spec through the bridge; the check
 against `dev-drive` in a bundle.
-**Status**: Not Started. Split into `ts-0198-tf` to `ts-0214-rz` (revision 28, 2026-11-24), in epic `ep-006-wq`,
-built one at a time in id order after `ts-0222-gx` (part L; revision 33). Four are the owner's, each with its own
+**Status**: In Progress: every item is done except `ts-0214-rz`. Split into `ts-0198-tf` to `ts-0214-rz` (revision
+28, 2026-11-24), in epic `ep-006-wq`,
+built one at a time in id order after `ts-0222-gx` (part L; revision 33). Four were the owner's, each with its own
 spend cap: the measurements first (`ts-0198-tf`, $0.50), a look at the chip and the lens midway (`ts-0205-qh`, $0.25),
-the opt-in real-agent checks (`ts-0213-as`, $1.00) and the walkthrough (`ts-0214-rz`, $0.50). No builder starts a
+the opt-in real-agent checks (`ts-0213-as`, $1.00) and the walkthrough (`ts-0214-rz`, $0.50); revision 35 moves the
+second pair to the coordinating agent and `ts-0228-dw`, below. No builder starts a
 model: the opt-in checks are written and gated in `ts-0212-km`. `ts-0198-tf` found that `--restricted` confines
 reads, so 0.3's pinned line and the launch-spec criterion add it, and the Agents page says "can read only these
 folders" (2026-11-27).
@@ -5186,6 +5330,10 @@ carried, with the real `HOME`, then small Collide items run and reviewed through
 Its Claude runs are on the owner's account, with a cap the owner sets when it starts (owner, 2026-11-27).
 Revision 34 adds the dev tools, `ts-0224-tj` then `ts-0225-sz`, after `ts-0204-ea` and before `ts-0205-qh`'s look
 resumes; `ts-0206` waits for that look (owner, 2026-11-28).
+Revision 35 writes in `ts-0226-ec` to `ts-0232-fj`, all done, and the walkthrough's move to `ts-0228-dw`. The
+coordinating agent, not a builder, ran `ts-0213-as` ($0.03 of its $1.00) and `ts-0228-dw` ($0.06 of $0.50); the owner
+keeps `ts-0214-rz` (owner, 2026-11-29). Proposed, not filed: "The drawer's `task.get` loads the board's line once",
+which loads it three times today (about 650 ms in a debug build; `ts-0230-yq`).
 
 ### Stage 6c: GitHub Projects v2
 
@@ -5213,6 +5361,57 @@ resumes; `ts-0206` waits for that look (owner, 2026-11-28).
 category mapping; an unmapped Status option.
 **Status**: Not Started. Items from revision 13, not yet split into items. Epic `ep-006-wq`, items lettered `6c`
 (it extends the adapter of epic `ep-005-hs`; part L).
+
+### Stage 6d: Task flow, and what Stage 6b left
+
+**Goal**: The task flow of 0.10 (revision 35; owner, 2026-11-29) in the plan pack, the CLI and the board, and the one
+piece of Stage 6b's UI left over. Built after Stage 6b and before Stage 5, as 6a and 6b were.
+
+- **Plan pack ops** (`packs/plan/src`): `fold { into }`; an optional `reason` on `setStatus` (Dismiss is a `setStatus`
+  to `dropped`), writing `reason` and `moved_from`, and required by 0.10's table; the link types `folded-into` and
+  `carries`; `supersedes` from a task to a task and from a question to a question; a question's `options` and
+  `recommended`, and `resolve`'s `choice`; a follow-up's `suggest` field; `waiting` and `clears` on items in category
+  `review`, cleared when an item leaves it; the derived `open_carries`.
+- **Views:** `waiting-on-me`, `reopened`, `superseded` and `done-with-carries`, all the plan pack's; and the board's
+  warning on a done item with a `Not done` heading that has a bullet but no `carries` link.
+- **A view-level `filter`** (open question 10; `ts-0190-tz`): applied after `include` and `closure`, and over the
+  built-in views, so the filter bar can save on any view.
+- **The CLI** takes each new op and argument, so a run's agent and the Desk can use them.
+- **The board:** the "Waiting on you: <clears>" chip; the drawer's list of a task's decisions; the warning on a done
+  card.
+- **Briefs:** the built-in prompts file a build's decisions as questions with options and a recommendation, suggest an
+  answer for each follow-up, and set `waiting` and `clears` when a run ends in `review`.
+- **Left by Stage 6b:** the Agents… button on the not-confined refusal, which opens Settings on its Agents tab
+  (`ts-0210-mz`).
+
+The Queue's Take recommendation and the four answers on review are Stage 9a's, where the Queue and review are built.
+The `waiting-on-me` lane is Stage 9d's, which brings lanes from views. The Desk's reason rule is tested in Stage 9e.
+
+**Success Criteria**:
+- A fold appends one dated line naming the source to the target's `## Success criteria`, links the source
+  `folded-into` the target, and sets the source `dropped` with the reason "folded into <id>"; `task.get` on the target
+  names the incoming link "absorbed". A fold into a task with a live fake run changes nothing in the run.
+- A run's agent that moves an item out of `done` without a reason is refused, and the refusal names `reason`. The CLI
+  from a terminal applies the move without one. A reason over 200 characters is refused. A run's agent that calls
+  `fold` or Keeps a follow-up is refused; its `suggest` is written.
+- A run that files a decision with `options` gets a question item whatever `questions.keep` says, linked `raised-by`
+  the task, and the shared task names no link to it. Resolving it on a shared task Keeps it.
+- A question resolves with a `choice` from its options or the person's own words, and writes `## Decision` and
+  `resolved_by` as before. A `recommended` that is not one of the `options` is refused.
+- `waiting` and `clears` are cleared when the item leaves `review`. `waiting-on-me` lists only items in `review` that
+  wait on a person. `done-with-carries` lists a done task whose carried item is open, and drops it once that item is
+  done or dropped. `reopened` lists an item moved out of `done` with a reason.
+- The warning shows on a done fixture item with `### Not done` and a bullet but no `carries` link, and not on one
+  with `### Not done, by design`.
+- The drawer lists a task's decisions newest first, with a superseded one struck through. The chip shows the item's
+  `clears` text.
+- The Agents… button opens Settings on the Agents tab.
+- A view saved from the filter bar over a built-in view, and over one with `include` and `closure`, lists only the
+  items its `filter` keeps after them.
+
+**Tests**: The plan pack's op and link tables in Vitest, over fixture boards; the views over fixtures; the drawer's
+decisions list and the chip in Vitest; a browser spec through the bridge for the chip and the decisions list.
+**Status**: Not Started. Revision 35; not yet split into items. Epic `ep-006-wq`, items lettered `6d`.
 
 ## Milestone B: Workflows and packs (Orchard drives it)
 
@@ -5339,7 +5538,7 @@ and sandboxes, with no real agent.
 - Points `phase.before_start`, `phase.after_end` and `task.before_status`. Run state readable in `when:`, with
   fan-out entries per instance.
 - `when:` in CEL.
-- `launch` parameters. A fan-out whose aliases resolve to one model is refused.
+- `launch` parameters. A fan-out whose aliases resolve to one model runs both, labelled `A` and `B` (revision 35).
 - One live run per task key.
 - Gates on phases and on named points.
 - `readOnly` check: HEAD unchanged, and tracked plus untracked-but-not-ignored files unchanged outside `phase.dir`.
@@ -5389,8 +5588,19 @@ gates:
 - a second launch of a task with a live run is refused;
 - a task the workflow does not accept is refused in the preview, naming the field it lacks;
 - a run adopted at `review`, round 3, in an existing workspace continues from there;
-- `collide/quick` and `collide/review` (max rounds 2) run to their ends, and `collide/review` stops to `ask_human`
-  when a round leaves as many open findings as the round before;
+- `collide/quick` and `collide/review` (budget 2) run to their ends;
+- **`collide/review`'s loop** (revision 35; `docs/REVIEW_STRATEGY_BEST_PRACTICES.md`), with scripted fake reviewers,
+  adjudicator and fixer:
+  - each row of the guide's decide table is reached, in order: a reversal asks; a blocking finding fixes, or asks at
+    the budget; a closing fix runs at most once; a closing fix that changed behaviour gets one more review; the clean
+    rounds are counted; then acceptance;
+  - round 2 leaves as many findings as round 1, none blocking, and the chain goes on to acceptance: there is no count
+    guard;
+  - every finding ends in exactly one destination, and the round record names `found_by` and `missed_in`;
+  - each round's reviewers start new sessions; a report missing a section is resumed once, then asks;
+  - "Allow N more rounds" at the budget raises it by N and fixes;
+  - an unmet acceptance item asks, with the list; all met ends the run `closed`;
+  - a fan-out of two identical instances runs both, labelled `A` and `B`;
 - an agent phase's environment has no `COLLIDE_REPORT`;
 - a `wait` hook that answers `pending` three times leaves one run-state entry, is polled at its interval and ends at
   its `timeout:` (R5);
@@ -5448,7 +5658,7 @@ gates:
   - a worktree first seen after the gap, with no `identify` answer, is listed for a person, not attached.
 - Planning:
   - three instances with different prompts run in separate workspaces, and the next phase sees all three
-    artifacts. Two identical instances are refused;
+    artifacts. Two identical instances both run, labelled `A` and `B` (revision 35);
   - a run over its total goes to `ask_human` with cause budget;
   - a status write to `done` with a required checklist item still open is refused, and names the item;
   - a workflow op `resolve` fires `task.before_op: resolve`, then `task.before_status: done`, then the `after`
@@ -5463,6 +5673,7 @@ gates:
 with `tasks[]` of length 1 and 2; round counting; terminal states and `outcome`; `wait` timeout; adopting;
 `ask_human` cause recorded; `when:` over run state; an `after_*` refusal fails its phase; the config-path flag; the
 `pending` poll; `integrating`; intent and outcome with a kill at each step.
+The review loop: the decide table, row by row, and each `ask` cause with its options (revision 35).
 Planning: engine tables for instances; the budget stop; point order; derived-point expansion; gate binding
 with `when:`; the run-diff points against the fake provider.
 **Status**: Not Started. Items from revision 13, not yet split into items.
@@ -5497,9 +5708,12 @@ is reviewed and accepted. This replaces 3c's hard-coded sequence and accept path
   `run.after_integrate`, the source's operations, then `record`. An integrate that carries an edit to the agent
   tool's config waits for an acknowledgement (0.3). So does the next run that would load a working-copy pack the
   integrate changed (0.7).
-- **Follow-ups on review** (revision 24; 0.10): "Follow-ups (n)" beside the diff, each with Keep, Dismiss or Discuss
-  (Discuss from Stage 9e). A question that needs a person is answered there or in "Decisions needed", and while the run
-  is still in review, **Re-prompt with the answer** sends the answer on.
+- **Follow-ups on review** (revision 24; 0.10): "Follow-ups (n)" beside the diff, each with the four answers of 0.10's
+  Task flow (Keep, Fold into…, Carry, and Dismiss, which asks for a reason) or Discuss (revision 35; Discuss from
+  Stage 9e). The agent's suggested answer is marked, and several can be answered at once. A run whose task gained
+  a folded line after it started shows that line as added after start. A question that needs a person is answered
+  there or in "Decisions needed", and while the run is still in review, **Re-prompt with the answer** sends the
+  answer on.
 - **Questions on the task** (revision 25; notes 40, 44 and 45; 0.8). When a run waits on a person's answer, its card
   says Needs you, the Queue counts it, and the drawer puts the question first, with what the agent offers and a box
   for the answer. Sending it lets the run go on, as an answer in the Queue does. Every question a run asks is kept as
@@ -5518,6 +5732,8 @@ is reviewed and accepted. This replaces 3c's hard-coded sequence and accept path
 - **Queue:**
   - permission requests, `ask_human` with its cause, `human` phases, each with its `show:` list; `unverified`
     results; failures;
+  - a decision's options, the recommended one first and tagged "(Recommended)", with Take recommendation, and an
+    option's whole number or text asked for in place (0.7, 0.10; revision 35);
   - usage limits with their reset time;
   - the cache countdown and resume cost of a live phase, and prompts blocked by a user hook (0.3);
   - acknowledgements for edits to the agent tool's config;
@@ -5547,6 +5763,10 @@ is reviewed and accepted. This replaces 3c's hard-coded sequence and accept path
 - A fake-adapter run that files a task and a question shows both under Follow-ups. Keep moves the task to the shared
   root under its id; answering the question and Re-prompt with the answer starts the next run with the answer in its
   prompt.
+- Each of the four answers on a fake run's follow-ups writes what 0.10's Task flow says, with the agent's suggestion
+  marked; Dismiss asks for a reason and applies without one. A fold into the task of a live run shows the line as
+  added after start. A fake `collide/review` run at its budget offers Allow N more, recommended first; Take
+  recommendation and an answer of 2 each reach the decision script, and the run goes on (revision 35).
 - A Queue item's context view opens with `i` and makes no model request.
 - **Questions** (notes 40, 44 and 45): a fake-adapter run at `ask_human` marks its card Needs you and puts the
   question first in the drawer, and an answer sent there resumes the run and clears the Queue item. With
@@ -5563,9 +5783,9 @@ is reviewed and accepted. This replaces 3c's hard-coded sequence and accept path
 **Tests**: Reducer tests for the Queue against fake-adapter streams; keyboard triage tests; the Queue context view for
 each kind, built with the fake adapter counting zero model requests, the agent's words escaped and placed after
 Collide's facts, a path outside the worktree flagged, and the history counts; the handoff-note builder; single-run
-accept order, including the run-diff and `done` gates before `integrate`; the merge-tree conflict check; the
-prompt-to-accept path with real Claude (opt-in in CI, like the contract test); one Playwright smoke run of the
-scenarios above.
+accept order, including the run-diff and `done` gates before `integrate`; the merge-tree conflict check; the four
+answers and a decision's options through the fake adapter; the prompt-to-accept path with real Claude (opt-in in
+CI, like the contract test); one Playwright smoke run of the scenarios above.
 **Status**: Not Started. Items from revision 13, not yet split into items (Stage 3c's code is the starting point).
 
 ### Stage 9b: Tracks, output, take-over and the menu bar
@@ -5717,9 +5937,10 @@ surfaces together.
     system prompt, which survives compaction, plus `collide guide plan`, a topic of `collide guide` (Stage 4c) built
     from the CLI's own tables so it cannot drift. The charter names the proposal, the person-only ops and the topic;
   - **an idea in a planning chat** (revision 25; note 37): in scope, it becomes a feature, Unsorted if no section
-    fits; out of scope, a follow-up raised by the proposal (0.10), private until Keep or Dismiss; a choice for the
+    fits; out of scope, a follow-up raised by the proposal (0.10), private until a person answers it; a choice for the
     person, a question in "Decisions needed". The planning prompt says so;
-  - task points fired from UI writes; the Queue lane from a view; checklist marking in the drawer, with agent
+  - task points fired from UI writes; the Queue lane from a view (`queue: true`), which `waiting-on-me` uses
+    (0.10, Task flow); checklist marking in the drawer, with agent
     suggestions shown with their evidence;
   - features (0.11; revision 14): Sort, with `query` and `show_groups` learning the features surface; its chips,
     applied through the feature ops (Stage 4c) with Undo; merging near-duplicate sections; and the naming rule in
@@ -5810,6 +6031,10 @@ owner, 2026-11-18; revision 24).
   Desk" labels and the Tracks highlight; Discuss; the spend display, and the Queue's daily warning, whose default is set
   at the split. One Desk per board. The dock opens on it, Comms lists it pinned (9b), and Discuss with the Desk in a
   task's drawer puts the task's id in its input (revision 25; note 20).
+- **Session queues** (0.11; revision 35; owner, 2026-11-29): the daemon-held queue beside every interactive session's
+  window; entry chips for the sessions on a task; the count and current entry on each Comms row; `collide queue add`,
+  `done` and `list` for the caller's own session; the `SessionStart` compact hook in the launch settings, if S13 shows
+  it works.
 
 **Success Criteria**:
 - With the fake adapter scripting a Desk session: `collide run` from the Desk starts a run labelled "from the Desk" and
@@ -5824,10 +6049,15 @@ owner, 2026-11-18; revision 24).
   Desk in a drawer puts the task's id in its input and sends nothing.
 - The daemon tells the Desk from the CLI and from a run's agent by process tree (0.2); a process with both markers is a
   run's agent.
+- `collide queue add` from the Desk adds to the Desk's queue, and from a New session's agent to that session's queue;
+  neither can name another session. An entry for a task shows a chip for each session on that task. `collide queue
+  done` marks the entry and leaves the task's status as it was. An empty queue ends no session. With the fake adapter,
+  a compaction prints the queue back, if S13 found the hook works.
 
 **Tests**: Caller classification over fake process trees; the launch line; the turn-end check; Discuss's line builder;
-the Queue confirmation for a Desk actor; reattach after a restart with the fake adapter.
-**Status**: Not Started. Revision 24; not yet split into items. S12 (Stage 1) runs before it.
+the Queue confirmation for a Desk actor; reattach after a restart with the fake adapter. Session queues: the queue
+store, the caller's session from fake process trees, the chips and the Comms counts in Vitest.
+**Status**: Not Started. Revision 24; not yet split into items. S12 and S13 (Stage 1) run before it.
 
 ## Stage 10: Orchard loop end-to-end
 
@@ -5936,7 +6166,8 @@ recorded in a spike folder under `.collide/planning/spikes/`.
 - **When an Autopilot run finishes** (note 43), it waits for the person's review, as in Stage 9, and entries that do
   not depend on it go on. The exception is a workflow that declares `autoLand` (0.7), once its review round passes:
   the run ended with an outcome `autoLand` names; it reached no `ask_human` and no `human` phase; every gate answered
-  `ok`, none `unverified` or proceeded by a person (0.5); and no required checklist item is open. Collide then accepts
+  `ok`, none `unverified` or proceeded by a person (0.5); no required checklist item is open; and its acceptance phase
+  found every item met (0.7; revision 35). Collide then accepts
   it in 0.4's order with no person's review, and records it as landed by Autopilot for the person who turned it on. A
   refusal or a conflict on the way goes to the Queue, as for any accept. Autopilot's checkbox "Land it if its review
   round is all automated", on by default, turns the exception off, and then every run waits for review.
@@ -5996,8 +6227,9 @@ recorded in a spike folder under `.collide/planning/spikes/`.
   - a proposed group starts only once a person keeps it, and Split makes one entry per task.
 - **Landing without review**: a fake workflow with `autoLand`, a `readOnly` reviewer and an `ok` gate lands under
   Autopilot with no Review item, and the record names Autopilot. With the checkbox off it waits for review, as does a
-  run that reached `ask_human` or had an `unverified` gate. Load refuses `autoLand` on a workflow with a `human` phase
-  or with no `readOnly` role, naming the reason.
+  run that reached `ask_human` or had an `unverified` gate, or whose acceptance phase found an item unmet. Load refuses
+  `autoLand` on a workflow with a `human` phase, with no `readOnly` role or with no acceptance phase, naming the
+  reason.
 - **Tested together**: four fake tasks, one of which makes a fake `groupTest` fail on the merged branch. The
   halving names that task, its entry pauses with a Queue item, and the other three land after one more passing run.
 - A failing gate on `run.before_integrate` blocks accept, and the Queue says why.
@@ -6392,6 +6624,11 @@ what changed in time, resources and outcome, and nothing outside the experiment 
   injected store of the tests needs. Moving macOS onto `apple-native-keyring-store` too needs `security-framework`
   3.7 or later (now 2.11.1): decide then. A Linux machine with no desktop keyring (headless) has no Secret Service,
   and the kernel keyring forgets on reboot: a product question for that stage.
+- **A done audit** (owner, 2026-11-29; revision 35; 0.10, Task flow): a fresh read-only reviewer checks the items moved
+  to `done` in a range against their criteria and last review, and answers sound, sound with carries, or premature. A
+  premature item becomes a Queue item: reopen with a reason, or keep done with a reason. It runs only when a person
+  asks. Trigger: Stage 8's engine, and the owner asking for one. In Orchard, three of five tasks an audit read had
+  been closed too early.
 
 ## Open questions (owner's call)
 
@@ -6447,6 +6684,13 @@ what changed in time, resources and outcome, and nothing outside the experiment 
      per-agent opt-in "use my Claude config";
    - (d) a budget that is optional and off by default, enforceable for Claude Code only, with a timeout for every
      agent. The Agents page says plainly that ACP and External agents get a timeout only.
+10. **A filter on a saved view** (`ts-0190-tz`, 2026-11-25). Save is off today when the filter bar sits on a built-in
+    view, or on a view that uses `include` or `closure`. A view-level `filter` that applies after `include` and
+    `closure`, and over the built-in views, would let a person save those too. The owner asked for this proposal.
+    Decided (owner, 2026-11-29), applied in Stage 6d: built with Stage 6d.
+11. **Field lanes by epic, label or source** (`ts-0202-ab`, 2026-11-28). The Field draws lanes by status and category
+    only, and refuses the others with "not drawn on the Field yet"; the agent's manifest offers only those two.
+    Decided (owner, 2026-11-29): an item to draw the other three, after Stage 6d.
 
 ## Risks
 
@@ -6461,9 +6705,10 @@ what changed in time, resources and outcome, and nothing outside the experiment 
   with the diff; no package-manager source in v0, so no dependency chain (0.7, 0.9).
 - **Cost:** `--max-budget-usd` per role. A concurrency cap. Autopilot's runs at once and spend a day (Stage 11).
 - **Autopilot can land work no person read** (owner, 2026-11-24; revision 25). Mitigations: only a workflow that
-  declares `autoLand` lands without review, and load refuses it with a `human` phase or no `readOnly` reviewer (0.7);
-  any `ask_human`, `unverified` gate or open checklist item sends the run to review; the checkbox turns it off; the
-  record names Autopilot; and an untrusted author's task never starts unconfirmed (0.9, Stage 11).
+  declares `autoLand` lands without review, and load refuses it with a `human` phase, no `readOnly` reviewer or no
+  acceptance phase (0.7); an unmet acceptance item, any `ask_human`, `unverified` gate or open checklist item sends
+  the run to review; the checkbox turns it off; the record names Autopilot; and an untrusted author's task never
+  starts unconfirmed (0.9, Stage 11).
 - **Usage limits.** Parallel runs share one account, so they hit limits together. Runs pause rather than fail (0.3),
   but a busy day can stall every run until the reset.
 - **GitHub writes race.** There are no conditional writes, so a conflict check narrows the window but cannot close
@@ -7461,3 +7706,40 @@ selector.
   kept; a pack's question default is a key on its provider entry, not a hook script; `notes` and `items` fall back to
   `local` where a source cannot hold them; `unblocks` counts open tasks through open tasks; Optimize's agent gets web
   search and no write tool; Tracks, Queue and Comms appear in 6a and say which stage brings them.
+
+**Revision 35, 2026-11-29 (owner).** Task flow, session queues and the review loop.
+- **The ask:** a study of how Orchard's tasks lived and what Collide should take from it (the owner, 2026-11-29),
+  followed by a study of Orchard's adversarial reviewer. The owner then asked whether two reviewers on one model find
+  as much as two on different models, and asked for a guide to the review loop "distilled to its simplest form", for
+  the developers and agents who build it (`docs/REVIEW_STRATEGY_BEST_PRACTICES.md`). The same day: "Each comms
+  window/agent window" should have a queue, still visible per window, and the owner, not the session, ends it.
+- **What was there:** follow-ups answered Keep, Dismiss or Discuss; a drop had no reason; a task could not name what
+  replaced it; a decision on a task was prose; `review` did not say who it waited on; done was one category with its
+  carried work in prose. `collide/review` went review, then fix or close, and stopped on a count of open findings;
+  `autoLand` checked no acceptance; two identical fan-out instances were refused. No session had a queue of its own.
+- **Owner's choices:** a fold into a task with a live run is allowed and does not interrupt it; a decision on a task is
+  its own question item; the Queue lists the recommended option first, tagged; a queue per interactive session, held
+  by the daemon and shown beside the window, whose entries show the sessions on their task, and no session ends
+  itself; all eight recommendations of the reviewer study: no count guard, an adjudicate step, a closing fix at most
+  once, acceptance before close and before `autoLand`, a fresh reviewer session each round with one resume, same-model
+  pairs allowed, `found_by` and `missed_in`, the budget as a backstop the owner can raise. Same-model against
+  mixed-model pairs: the records hold four same-model rounds, too few to tell; mixed stays the default and the round
+  record keeps `found_by` so it can be measured. Changed: 0.2, 0.3, 0.4, 0.5, 0.7, 0.10, 0.11, Stage 1 (S13),
+  Stage 5's order, Stage 6b, Stage 6d (new), Stage 8, Stage 9a, Stage 9d, Stage 9e, Stage 11, Deferred, Open questions
+  and Risks.
+- **Choices made:** the task flow lives in the plan pack, with no core change; a run's agent must give a reason to move
+  an item out of `done`, and a person is asked but not required; open carries do not hold an epic open; the done audit
+  runs only on request and waits for Stage 8 (Deferred); `waiting-on-me` feeds a Queue lane; Stage 6d is built after
+  Stage 6b and before Stage 5; `autoLand` names its acceptance phase, and load refuses it without one; the stop rules
+  stay in the pack's decision script, not in core; open question 10's view-level `filter` is built with Stage 6d, and
+  question 11's Field lanes are an item after it (owner, 2026-11-29); `collide queue` reaches only the caller's own
+  session, found from the process tree; the compaction hook waits on S13. Carried from builds: the dev tools' sentences
+  (`ts-0224-tj`, `ts-0225-sz`), `task.bodies` (`ts-0230-yq`), the tested range through 2.1.332 (`ts-0231-gg`), `trusted`
+  once the author is on the wire (`ts-0207-en`), opencode's `task` denial (`ts-0208-dx`), the ACP status the probe drops
+  (`ts-0209-kb`) and the Agents… button (`ts-0210-mz`). An Opus design review of the draft found fifteen gaps, all fixed
+  before it landed: `ask_human` options carry `recommended` and a number or text, which reach the decision script as run
+  state; every fan-out instance has a label, `instance`, that keys its directory and state; one table says which caller
+  may answer found work and when a reason is required; acceptance items are the task's success criteria, and a task with
+  none asks; a decision question holds its own link, so a shared task never names a private item, and a question with
+  options is always an item; the one resume for an incomplete report is core's and keeps the round; views come from
+  fields and links; a session queue's entry states, `next`, and refusals; the Not-done warning's exact heading.

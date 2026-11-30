@@ -66,6 +66,8 @@ catches it (rule 2).
 ### Acceptance item
 
 One per acceptance criterion of the task: `id`, `text`, `status` (`met`, `unmet` or `unverified`) and `evidence`.
+In Collide, the criteria are the bullets of the task's `## Success criteria` section. A task with none has nothing to
+check, so ACCEPTANCE goes to ASK; it never passes by default.
 
 - **Met** means shown through the product's public path, not through a test seam or a synthetic input alone.
 - An item that needs the owner's confirmation is met only when that confirmation is recorded.
@@ -86,7 +88,7 @@ The adjudicator gives every accepted finding exactly one destination. The round 
 |---|---|---|
 | `fix` | Blocking. | The next fix changes it. |
 | `closing-fix` | Non-blocking, small and in range, and the chain has had no closing fix. | The closing fix changes it. |
-| `carry` | Non-blocking and larger or out of range; or non-blocking after the closing fix. | Goes to another task: a new item linked to this one, or folded into an existing task. The chain's done lists it. |
+| `carry` | Non-blocking and larger or out of range; or non-blocking after the closing fix. | Filed as a follow-up the agent suggests carrying. A person keeps it as a new item or folds it into an existing task; either way the task links it with `carries`, and its done lists it. |
 | `dismissed` | The adjudicator rejects the finding. | Recorded with the reason. Later briefs list it, so it is not raised again. |
 
 ## The loop
@@ -136,7 +138,7 @@ function decide(chain: Chain): Next {
 | Parameter | Default | Note |
 |---|---|---|
 | `budget` | 5 review rounds | A launch parameter (`review_budget`). The owner can pre-approve more at launch. |
-| `clean_rounds` | 1 | 2 for security-sensitive work: a launch parameter, set from the task. |
+| `clean_rounds` | 1 | 2 for security-sensitive work: a launch parameter the person sets at launch. |
 | Reviewers at round 1 | 2, different models | Same-model pairs are allowed. |
 | Reviewers from round 2 | 1 | The strongest model. |
 
@@ -220,17 +222,15 @@ Whether a same-model pair finds as much as a mixed pair is still open (see Evide
 | One reviewer verifies, the other only reads | The second opinion was not equal. | 4 |
 | Misses never written back | Recorded in about 1% of rounds, so reviewers were never measured. | 7 |
 
-## Where the plan differs today
+## Where the code differs today
 
-The owner accepted these changes on 2026-11-29. The next plan revision brings the plan in line. Until then, this guide
-describes the target.
+The owner accepted this guide on 2026-11-29, and plan revision 35 brings the plan in line (0.3, 0.4, 0.7; Stages 8
+and 11). The code catches up when Stages 8 and 11 are built:
 
-| The plan today | This guide |
+| The code today | This guide |
 |---|---|
-| `collide/review` stops to `ask_human` when a round leaves as many open findings as the round before (0.4, the built-in `collide` pack; `packs/collide/pack.yaml`). | No count guard. Stop on blocking findings (rule 1). |
-| `collide/review` goes review, then fix or close. | Adds ADJUDICATE, CLOSING_FIX and ACCEPTANCE. |
-| `collide/review` declares `autoLand: { outcomes: [closed] }` with no acceptance check (0.7, `autoLand:`). | Lands without the owner only after ACCEPTANCE. |
-| Two identical fan-out instances are refused at launch (0.7, phase kinds). | Same-model reviewer pairs are allowed, labelled `A` and `B`. |
+| `packs/collide/pack.yaml`'s `review` table goes review, then fix or close. | Adds ADJUDICATE, CLOSING_FIX and ACCEPTANCE. |
+| No `autoLand` yet; Stage 11 brings it. | `autoLand` names its acceptance phase, and lands only after ACCEPTANCE. |
 
 ## Evidence
 
