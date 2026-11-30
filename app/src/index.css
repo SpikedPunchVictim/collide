@@ -170,6 +170,35 @@
   }
 }
 
+/* The examples behind a Try button open with a fade and a small scale from the button (ts-0233-tq). Only the open state
+   animates, so a closing popover is gone at once. With reduced motion it only fades. */
+@keyframes try-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.try-pop[data-state='open'] {
+  animation: try-pop 150ms ease-out;
+  transform-origin: var(--radix-popover-content-transform-origin);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes try-pop {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
 /* The text of a task, an issue or an agent, drawn by `Markdown` (ts-0183-ee). The board mock's `.md`, with what its
    small renderer has no need of: numbered lists, tables and inline code. */
 .md {

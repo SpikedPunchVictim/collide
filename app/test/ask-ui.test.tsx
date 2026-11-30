@@ -62,11 +62,13 @@ describe('the box', () => {
     expect(html).not.toContain('role="combobox"')
   })
 
-  test('offers the examples as buttons, and an input for the request', () => {
+  test('offers a Try button with no example showing, and an input for the request', () => {
     const html = box(initialAsk())
     expect(html).toContain('aria-label="Ask an agent"')
     expect(html).toContain('placeholder="Ask for groups, marks or a view of this board"')
-    for (const example of EXAMPLES) expect(html).toContain(example.replace("'", '&#x27;'))
+    expect(html).toContain('>Try<')
+    // The examples are in the popover, which draws nothing until Try is pressed (`browser/fake-ask.spec.ts`).
+    for (const example of EXAMPLES) expect(html).not.toContain(example.replace("'", '&#x27;'))
     expect(html).toContain('Describe what to show, on the Field, only writes filters.')
   })
 
@@ -80,7 +82,7 @@ describe('the box', () => {
     expect(html).toContain('claude-haiku is working')
     expect(html).toContain('>Cancel<')
     expect(html).toMatch(/<input[^>]*disabled/)
-    expect(html).not.toContain('Try')
+    expect(html).not.toContain('>Try<')
   })
 
   test('after a failure: its text with the box open, the agent words marked unverified, and the examples again', () => {
@@ -95,7 +97,7 @@ describe('the box', () => {
     expect(html).toContain('the agent finished without changing the screen (1 tool call, none changed anything)')
     expect(html).toContain('The agent&#x27;s words, unverified')
     expect(html).toContain('There is nothing to show on the board for this.')
-    expect(html).toContain('Try')
+    expect(html).toContain('>Try<')
     expect(html).not.toContain('keeps its chip')
   })
 

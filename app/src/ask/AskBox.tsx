@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { AskState } from './model.ts'
+import { TryExamples } from './TryExamples.tsx'
 
 /** The requests the box offers to try, as the mock words them. */
 export const EXAMPLES: readonly string[] = [
@@ -111,6 +112,7 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
         <Button type="submit" size="sm" disabled={running}>
           Ask
         </Button>
+        {running ? null : <TryExamples examples={EXAMPLES} onChoose={askExample} />}
       </form>
       <p className="text-sm text-muted-foreground">
         {state.agent === null ? 'The agent the settings name' : state.agent}.
@@ -167,16 +169,6 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
           ) : null}
         </>
       ) : null}
-      {running ? null : (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Try</span>
-          {EXAMPLES.map((example) => (
-            <Button key={example} variant="ghost" size="sm" onClick={() => askExample(example)}>
-              {example}
-            </Button>
-          ))}
-        </div>
-      )}
       <p className="text-xs text-muted-foreground">Describe what to show, on the Field, only writes filters.</p>
     </div>
   )

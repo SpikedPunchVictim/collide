@@ -47,13 +47,15 @@ const answered = (chip: string | null): AskAction => ({
 const box = (state: AskState) => renderToString(<DescribeBox state={state} onDescribe={noop} onCancel={noop} />)
 
 describe('the Describe box', () => {
-  test('is a labelled input, a button, and examples to try, before any ask', () => {
+  test('is a labelled input, a button, and a Try button with the examples behind it, before any ask', () => {
     const html = box(initialAsk())
     expect(html).toContain('>Describe what to show<')
     expect(html).toContain('placeholder="Describe what to show, in your words"')
     expect(html).toContain('>Show it<')
     expect(html).toContain('>Try<')
-    for (const example of DESCRIBE_EXAMPLES) expect(html).toContain(example)
+    expect(html).toContain('aria-expanded="false"')
+    // The examples are in the popover, which draws nothing until Try is pressed (`browser/fake-describe.spec.ts`).
+    for (const example of DESCRIBE_EXAMPLES) expect(html).not.toContain(example)
   })
 
   test('while its ask runs: says who it asked, offers Cancel, and takes no new request', () => {

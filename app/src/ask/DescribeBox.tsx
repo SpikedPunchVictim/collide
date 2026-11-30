@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { KEPT_WORDS } from './AskBox.tsx'
 import type { AskState } from './model.ts'
+import { TryExamples } from './TryExamples.tsx'
 
 /** The requests the box offers to try, as the mock words them. */
 export const DESCRIBE_EXAMPLES: readonly string[] = [
@@ -60,6 +61,7 @@ export function DescribeBox({ state, onDescribe, onCancel }: DescribeBoxProps) {
         <Button type="submit" size="sm" disabled={busy}>
           Show it
         </Button>
+        {busy || mine ? null : <TryExamples examples={DESCRIBE_EXAMPLES} onChoose={describeExample} />}
       </form>
       {busy && mine ? (
         <div role="status" className="flex items-center gap-2 text-sm">
@@ -87,16 +89,6 @@ export function DescribeBox({ state, onDescribe, onCancel }: DescribeBoxProps) {
           ) : null}
         </div>
       ) : null}
-      {busy || mine ? null : (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Try</span>
-          {DESCRIBE_EXAMPLES.map((example) => (
-            <Button key={example} variant="ghost" size="sm" onClick={() => describeExample(example)}>
-              {example}
-            </Button>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

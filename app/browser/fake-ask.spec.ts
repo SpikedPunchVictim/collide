@@ -8,6 +8,8 @@ import { expect, test } from './support/fixtures.ts'
 const card = (page: Page, title: string) => page.locator('[data-card]', { hasText: title })
 const askButton = (page: Page) => page.getByRole('button', { name: /^(Ask|Asking…)/ }).first()
 const box = (page: Page) => page.getByRole('dialog', { name: 'Ask an agent' })
+const tryButton = (page: Page) => box(page).getByRole('button', { name: 'Try', exact: true })
+const examples = (page: Page) => page.getByRole('dialog', { name: 'Examples to try' })
 const chip = (page: Page) => page.getByRole('region', { name: 'What the ask changed' })
 
 const FINISHED = { end: { type: 'finished' }, cost: { type: 'not_reported' }, quality: 'unreported' }
@@ -59,7 +61,8 @@ test('the box names the agent the settings pick, offers examples, and has no pic
   await expect(box(page)).toContainText('claude-haiku (Claude Code, haiku)')
   await expect(box(page)).toContainText("It can read and search this board's folder; it cannot write or run commands.")
   await expect(box(page)).toContainText('each ask starts fresh')
-  await expect(box(page).getByRole('button', { name: 'tasks that would change the same files' })).toBeVisible()
+  await expect(tryButton(page)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'tasks that would change the same files' })).toHaveCount(0)
   await expect(box(page).getByRole('combobox')).toHaveCount(0)
 })
 
@@ -77,7 +80,11 @@ test('an idle box warns, with the date, that its agent was acknowledged as not c
 test('an example is an ask, which goes out with the board, the agent and the words', async ({ openFake }) => {
   const page = await openFake('field-ask')
   await askButton(page).click()
-  await box(page).getByRole('button', { name: 'which tasks touch settings?' }).click()
+  await tryButton(page).click()
+  await expect(tryButton(page)).toHaveAttribute('aria-expanded', 'true')
+  await expect(examples(page).getByRole('button')).toHaveCount(5)
+  await examples(page).getByRole('button', { name: 'which tasks touch settings?' }).click()
+  await expect(examples(page)).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ask.start').length)).toBe(1)
   const sent = await page.evaluate(() => window.collideFake.callsTo('ask.start')[0] as Record<string, string>)
   expect(sent).toMatchObject({ agent: 'claude-haiku', request: 'which tasks touch settings?' })
@@ -89,7 +96,8 @@ test('an example puts its words in the box, and the box shows them while the ask
   await askButton(page).click()
   const input = box(page).getByLabel('Ask', { exact: true })
   await input.fill('words typed before')
-  await box(page).getByRole('button', { name: 'which tasks touch settings?' }).click()
+  await tryButton(page).click()
+  await examples(page).getByRole('button', { name: 'which tasks touch settings?' }).click()
   await expect(input).toHaveValue('which tasks touch settings?')
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ask.start').length)).toBe(1)
   await expect(box(page)).toContainText('claude-haiku is working')
@@ -117,7 +125,23 @@ test('one line for each call, Cancel while it runs, and the failure with the age
   await expect(box(page)).toContainText("The agent's words, unverified")
   await expect(box(page)).toContainText('I was stopped half way.')
   // The box stays open, and the examples are offered again.
-  await expect(box(page).getByRole('button', { name: 'which tasks touch settings?' })).toBeVisible()
+  await tryButton(page).click()
+  await expect(examples(page).getByRole('button', { name: 'which tasks touch settings?' })).toBeVisible()
+})
+
+test('Escape closes the examples with nothing asked, and Try has the focus back; the box stays open', async ({
+  openFake,
+}) => {
+  const page = await openFake('field-ask')
+  await askButton(page).click()
+  await tryButton(page).click()
+  await expect(examples(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(examples(page)).toHaveCount(0)
+  await expect(tryButton(page)).toHaveAttribute('aria-expanded', 'false')
+  await expect(tryButton(page)).toBeFocused()
+  await expect(box(page)).toBeVisible()
+  expect(await page.evaluate(() => window.collideFake.callsTo('ask.start').length), 'nothing was asked').toBe(0)
 })
 
 test('an ask goes on with the box shut, and a failure then puts a red dot on the button until it is opened', async ({
