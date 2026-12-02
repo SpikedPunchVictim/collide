@@ -4,10 +4,13 @@
 
 mod common;
 
-use collide_core::owner::{BoardListParams, BoardListResult, BoardSummary, TrustState};
-use collide_host::board_cli::{USAGE, init_with, remove_with, trust_with};
+use collide_core::owner::{
+    BoardListParams, BoardListResult, BoardOpenParams, BoardOpenResult, BoardSummary, TrustState,
+};
+use collide_host::board_cli::{USAGE, init_with, list_with, remove_with, trust_with};
 use collide_host::task_cli::exit;
 use common::config_fixture::Fixture;
+use common::git_repo::GitRepo;
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -646,4 +649,106 @@ fn a_bad_board_remove_command_line_exits_2_with_the_usage() {
         );
     }
     assert!(USAGE.contains("collide board remove <board>"));
+}
+
+// ---- collide board list (ts-0238-bl) ----
+
+/// `collide board list <list>`.
+fn list(fixture: &Fixture, list: &[&str]) -> Run {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = list_with(fixture.daemon.paths(), &args(list), &mut out, &mut err);
+    Run {
+        code,
+        out: String::from_utf8(out).unwrap(),
+        err: String::from_utf8(err).unwrap(),
+    }
+}
+
+/// Opens a second checkout, with a commit of its own, as a board; its id and its folder as `board.list` has it.
+fn second_board(fixture: &Fixture) -> (String, GitRepo, String) {
+    let repo = GitRepo::new();
+    repo.write("other.txt", b"other\n");
+    repo.commit_all("a second board");
+    let root = fs::canonicalize(repo.work())
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let opened: BoardOpenResult = fixture
+        .client()
+        .call(
+            "board.open",
+            &BoardOpenParams {
+                root: root.clone(),
+                init_git: false,
+            },
+            Some(std::time::Duration::from_secs(10)),
+        )
+        .expect("board.open answers");
+    (opened.board.expect("a board").id, repo, root)
+}
+
+#[test]
+fn board_list_prints_one_line_per_board_with_its_id_and_folder() {
+    let fixture = Fixture::new();
+    let first = fixture.board();
+    let (second, _repo, second_root) = second_board(&fixture);
+    let first_root = boards(&fixture)
+        .into_iter()
+        .find(|board| board.id == first)
+        .unwrap()
+        .root;
+
+    let run = list(&fixture, &[]);
+
+    assert_eq!(run.code, exit::OK, "{}", run.err);
+    let lines: Vec<&str> = run.out.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", run.out);
+    assert!(
+        lines.contains(&format!("{first}  {first_root}").as_str()),
+        "{}",
+        run.out
+    );
+    assert!(
+        lines.contains(&format!("{second}  {second_root}").as_str()),
+        "{}",
+        run.out
+    );
+}
+
+#[test]
+fn board_list_says_a_board_whose_folder_is_gone_is_missing() {
+    let fixture = Fixture::new();
+    let id = fixture.board();
+    let root = boards(&fixture)[0].root.clone();
+    fs::remove_dir_all(fixture.repo.work()).unwrap();
+
+    let run = list(&fixture, &[]);
+
+    assert_eq!(run.code, exit::OK, "{}", run.err);
+    assert_eq!(
+        run.out,
+        format!("{id}  {root}  (missing: the folder is gone)\n")
+    );
+}
+
+#[test]
+fn board_list_with_no_board_says_collide_has_none() {
+    let fixture = Fixture::new();
+
+    let run = list(&fixture, &[]);
+
+    assert_eq!(run.code, exit::OK, "{}", run.err);
+    assert_eq!(run.out, "Collide has no board.\n");
+}
+
+#[test]
+fn board_list_takes_no_arguments() {
+    let fixture = Fixture::new();
+    for bad in [&["extra"][..], &["--nope"][..], &["a", "b"][..]] {
+        let run = list(&fixture, bad);
+        assert_eq!(run.code, exit::USAGE, "{bad:?}");
+        assert!(run.err.contains("usage: collide board list"), "{}", run.err);
+    }
+    assert!(USAGE.contains("usage: collide board list"));
 }

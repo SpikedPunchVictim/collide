@@ -28,7 +28,8 @@ use crate::task_cli::exit;
 use collide_core::owner::{
     Ack, BoardInitParams, BoardInitResult, BoardListParams, BoardListResult, BoardRemoveParams,
     BoardSummary, BoardTrustParams, BoardTrustResult, BoardTrustReviewParams,
-    BoardTrustReviewResult, PackFileChangeKind, TrustChange, TrustChangeKind, TrustState, code,
+    BoardTrustReviewResult, MissingReason, PackFileChangeKind, TrustChange, TrustChangeKind,
+    TrustState, code,
 };
 use std::io::{IsTerminal, Read, Write};
 use std::path::Path;
@@ -37,7 +38,8 @@ use std::time::Duration;
 pub const USAGE: &str = "\
 usage: collide init [--dry-run]
 usage: collide trust [--line <ref>] [--yes] [--allow-host <host>] [--allow-dev <folder>]
-usage: collide board remove <board>";
+usage: collide board remove <board>
+usage: collide board list";
 
 /// A fetch may take 120 s, and the call waits a little longer than that.
 const WAIT: Duration = Duration::from_secs(150);
@@ -580,5 +582,57 @@ pub fn remove_with(
          back, with its scratch tasks, its runs and what you trusted.",
         board.id, board.root
     );
+    exit::OK
+}
+
+/// `collide board list` with this process's own environment. `args` are the arguments after `board list`.
+pub fn run_list(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    match daemon_paths("board list", err) {
+        Some(paths) => list_with(&paths, args, out, err),
+        None => exit::FAILED,
+    }
+}
+
+fn missing_words(reason: Option<MissingReason>) -> &'static str {
+    match reason {
+        Some(MissingReason::Gone) | None => "the folder is gone",
+        Some(MissingReason::NotACheckout) => "not a checkout",
+        Some(MissingReason::OtherRepository) => "another repository",
+    }
+}
+
+/// Runs `collide board list` against the daemon at `paths` (ts-0238-bl): one line per board, its id and its folder, and
+/// why the folder is missing when it is.
+pub fn list_with(
+    paths: &DaemonPaths,
+    args: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    if let Some(extra) = args.first() {
+        let _ = writeln!(
+            err,
+            "collide board list: takes no arguments, and got `{extra}`\n{USAGE}"
+        );
+        return exit::USAGE;
+    }
+    let mut session = match connect(paths, "board list", err) {
+        Ok(session) => session,
+        Err(code) => return code,
+    };
+    let listed: BoardListResult = match session.call("board.list", &BoardListParams {}) {
+        Ok(listed) => listed,
+        Err(code) => return code,
+    };
+    if listed.boards.is_empty() {
+        let _ = writeln!(out, "Collide has no board.");
+    }
+    for board in &listed.boards {
+        let _ = write!(out, "{}  {}", board.id, board.root);
+        if board.missing {
+            let _ = write!(out, "  (missing: {})", missing_words(board.missing_reason));
+        }
+        let _ = writeln!(out);
+    }
     exit::OK
 }

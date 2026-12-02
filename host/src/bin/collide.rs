@@ -60,6 +60,9 @@ fn main() -> ExitCode {
                 eprintln!("collide board remove: cannot read the working directory");
                 ExitCode::from(exit::FAILED)
             }
+            (Some("list"), _) => {
+                ExitCode::from(collide_host::board_cli::run_list(&rest[1..], out, err))
+            }
             (other, _) => {
                 let what = other.map_or("needs a subcommand".to_string(), |word| {
                     format!("has no subcommand `{word}`")
