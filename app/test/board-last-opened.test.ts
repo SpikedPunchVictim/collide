@@ -7,7 +7,16 @@ import { World, board, missingBoard } from './support/loop-world.ts'
 // last, not the first in the list. The reducer's rule is tested on plain data; the loop's calls over a scripted owner.
 
 function synced(state: LoopState, boards: ReturnType<typeof board>[]): LoopState {
-  const sync = { items: [], followed: null, run: null, record: null, diff: null, diffProblem: null }
+  const sync = {
+    items: [],
+    followed: null,
+    run: null,
+    record: null,
+    diff: null,
+    diffProblem: null,
+    followUps: [],
+    followUpsProblem: null,
+  }
   return loopReducer(state, { type: 'synced', boards, ...sync })
 }
 

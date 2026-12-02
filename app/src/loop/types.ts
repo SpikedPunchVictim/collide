@@ -29,3 +29,22 @@ export interface Followed {
   readonly prompt: string | null
   readonly run: string
 }
+
+/**
+ * An item a run left for the person (ts-0240-fu). `private` is one its agent filed, which is in no branch and no diff
+ * and can be kept. `kept` is one that was, now in the checkout and not committed. `branch` is a plan item the run's
+ * branch adds, which comes with Accept as any file of the branch does.
+ */
+export interface FollowUp {
+  /** The item's key, as the daemon takes it: `plan:ts-0001-aa`. */
+  readonly key: string
+  readonly id: string
+  readonly title: string
+  /** One line of what it is about, or null when it says nothing yet. */
+  readonly brief: string | null
+  readonly where: 'private' | 'kept' | 'branch'
+  /** Where the file is, as the provider reports it. */
+  readonly path: string | null
+  /** The version read, which a Keep sends back. */
+  readonly version: string
+}

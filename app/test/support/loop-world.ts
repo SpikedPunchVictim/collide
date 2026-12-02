@@ -10,8 +10,11 @@ import type {
   RunDiffResultOutput,
   RunGetResultOutput,
   RunRecordResultOutput,
+  TaskApplyParamsInput,
+  TaskApplyResultOutput,
   TaskGetParamsInput,
   TaskGetResultOutput,
+  TaskListResultOutput,
   TaskOutput,
 } from '../../src/owner/generated.ts'
 import { FakeOwner, OwnerError } from '../../src/owner/index.ts'
@@ -250,14 +253,10 @@ export class World {
       if (this.versions === 'fails') throw new Error('the daemon could not read the versions')
       return this.versions
     })
-    owner.handle('task.apply', ({ board: boardId, apply }) => {
-      if (this.refuseCreate !== null) return { result: { outcome: 'refused', message: this.refuseCreate } }
-      const key = `scratch:${this.nextTask++}`
-      const prompt = String((apply.args as { prompt?: string } | undefined)?.prompt ?? '')
-      this.tasksOf(boardId).set(key, { key, prompt, runs: [] })
-      this.created(key, prompt)
-      return { result: { outcome: 'ok', files: [], items: [], task: taskOf(key, prompt), version: 'v1' } }
-    })
+    // A world that lists plan items (the Field's) answers for them; this one's board holds none.
+    owner.handle('task.list', () => emptyListing())
+    // A method of the world, as `task.get` is: a world that holds plan items answers `move` too.
+    owner.handle('task.apply', (params) => this.applyTask(params))
     // A method of the world, so a world that holds more (the Field's) answers for what it holds and leaves the rest.
     owner.handle('task.get', (params) => this.getTask(params))
     owner.handle('run.start', ({ board: boardId, tasks }) => {
@@ -373,6 +372,16 @@ export class World {
     })
   }
 
+  /** What `task.apply` answers: the page makes a scratch task. A world that holds plan items answers a `move` too. */
+  protected applyTask({ board: boardId, apply }: TaskApplyParamsInput): TaskApplyResultOutput {
+    if (this.refuseCreate !== null) return { result: { outcome: 'refused', message: this.refuseCreate } }
+    const key = `scratch:${this.nextTask++}`
+    const prompt = String((apply.args as { prompt?: string } | undefined)?.prompt ?? '')
+    this.tasksOf(boardId).set(key, { key, prompt, runs: [] })
+    this.created(key, prompt)
+    return { result: { outcome: 'ok', files: [], items: [], task: taskOf(key, prompt), version: 'v1' } }
+  }
+
   /** What `task.get` answers: the scratch tasks the page made, with their runs. */
   protected getTask({ board: boardId, id }: TaskGetParamsInput): TaskGetResultOutput {
     const stored = this.tasksOf(boardId).get(id)
@@ -386,6 +395,24 @@ export class World {
 
   callsTo(method: string): unknown[] {
     return this.owner.calls.filter((c) => c.method === method).map((c) => c.params)
+  }
+}
+
+/** The first page of a `task.list` of a board with no task, as the daemon gives it. */
+function emptyListing(): TaskListResultOutput {
+  return {
+    tasks: [],
+    collections: [],
+    collisions: [],
+    divergence: [],
+    divergent: [],
+    branch_only: [],
+    invalid: [],
+    not_started: [],
+    refreshing: false,
+    sources: [],
+    sources_started: 0,
+    stale_sources: [],
   }
 }
 

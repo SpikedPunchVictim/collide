@@ -3,6 +3,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import { type Loop, createLoop } from '../src/loop/index.ts'
 import { OwnerError } from '../src/owner/index.ts'
+import type { TaskOutput } from '../src/owner/generated.ts'
+import { FieldWorld, task } from './support/field-world.ts'
+import { WORLDS } from './support/worlds.ts'
 import {
   World,
   board,
@@ -1105,5 +1108,337 @@ describe('the connection', () => {
     await loop.idle()
     expect(loop.getState().problem).toBe('Could not reach Collide: the daemon is not running')
     expect(loop.getState().run?.id).toBe('r-1')
+  })
+})
+
+describe('the follow-ups of a run on the review card (ts-0240-fu)', () => {
+  const TASKS = '.collide/planning/epics/ep-006-wq-task-board/tasks'
+  const privateOne = (id: string, title: string, run: string, body: string | null, over: Partial<TaskOutput> = {}) =>
+    task(`plan:${id}`, title, 'ready', 'ready', {
+      fields: { run, root: 'private' },
+      path: `private:epics/ep-006-wq-task-board/tasks/${id}.md`,
+      ...(body === null ? {} : { body }),
+      version: `v-${id}`,
+      ...over,
+    })
+  const parser = () =>
+    privateOne(
+      'ts-0301-bb',
+      'The parser drops a comma',
+      'r-1',
+      '## Goal\n\nStop the parser dropping a comma.\n\n## Tests\n',
+    )
+  const flags = () => privateOne('ts-0303-dd', 'Name the flags', 'r-1', 'Plain words with no heading.\nA second line.')
+  /** A plan item the run's branch added: its copy is in the run's workspace. */
+  const docs = () =>
+    task('plan:ts-0302-cc', 'Document the flags', 'ready', 'ready', {
+      checkout: '/tmp/work/r-1',
+      path: `${TASKS}/ts-0302-cc-document-the-flags.md`,
+      body: '## Goal\n\nSay what each flag does.\n',
+      version: 'v-ts-0302-cc',
+    })
+  const added = (path: string) => ({ path, status: 'added' as const, additions: 9, deletions: 0 })
+
+  /** A board with a run that waits for review, and the plan items its listing holds. */
+  function reviewOf(listing: TaskOutput[], files: ReturnType<typeof added>[] = []): FieldWorld {
+    const world = new FieldWorld()
+    world.listing = listing
+    world.seed('b-alpha', 'scratch:1', 'Fix the typo', run('r-1', 'scratch:1'))
+    world.finish('r-1')
+    world.diffs.set('r-1', diff([{ path: 'src/a.ts', status: 'modified', additions: 3, deletions: 1 }, ...files]))
+    return world
+  }
+  const unkeptOf = (loop: Loop) => loop.getState().followUps.filter((each) => each.where === 'private').length
+  const summary = (loop: Loop) =>
+    loop.getState().followUps.map((each) => [each.id, each.where, each.brief] as const)
+  /** The `task.get` calls that ask for a copy in a checkout: the page's own read of its task has none. */
+  const lookups = (world: World) =>
+    (world.callsTo('task.get') as { id: string; checkout?: string }[]).filter((call) => call.checkout !== undefined)
+  const calls = (world: World, ...methods: string[]) =>
+    world.owner.calls.map((call) => call.method).filter((method) => methods.includes(method))
+
+  test('lists a private follow-up and a plan item the branch adds, each with its description', async () => {
+    const world = reviewOf([parser(), flags(), docs()], [added(`${TASKS}/ts-0302-cc-document-the-flags.md`)])
+    const loop = await pageOf(world)
+    expect(summary(loop)).toEqual([
+      ['ts-0301-bb', 'private', 'Stop the parser dropping a comma.'],
+      ['ts-0303-dd', 'private', 'Plain words with no heading.'],
+      ['ts-0302-cc', 'branch', 'Say what each flag does.'],
+    ])
+    expect(loop.getState().followUpsProblem).toBeNull()
+  })
+
+  test('asks the daemon for the items of the run, and for the branch item in the run\'s workspace', async () => {
+    const world = reviewOf([parser(), docs()], [added(`${TASKS}/ts-0302-cc-document-the-flags.md`)])
+    await pageOf(world)
+    const lists = world.callsTo('task.list') as { board: string; filter: string }[]
+    const filter = 'has(fields.run) && fields.run in ["r-1"]'
+    expect(lists.map((each) => [each.board, each.filter])).toEqual([['b-alpha', filter]])
+    const lookup = { board: 'b-alpha', id: 'plan:ts-0302-cc', checkout: '/tmp/work/r-1' }
+    expect(world.callsTo('task.get')).toContainEqual(lookup)
+  })
+
+  test('a run that left none has none, and no section follows from it', async () => {
+    const loop = await pageOf(reviewOf([]))
+    expect(loop.getState().followUps).toEqual([])
+    expect(loop.getState().followUpsProblem).toBeNull()
+  })
+
+  test('an item of another run is not listed', async () => {
+    const other = privateOne('ts-0304-ee', 'Another run\'s', 'r-9', null)
+    const loop = await pageOf(reviewOf([parser(), other]))
+    expect(summary(loop).map(([id]) => id)).toEqual(['ts-0301-bb'])
+  })
+
+  test('a file the branch adds that is not a plan item of the branch is not listed', async () => {
+    const elsewhere = task('plan:ts-0001-aa', 'In your checkout only', 'ready', 'ready', {
+      path: `${TASKS}/ts-0001-aa.md`,
+    })
+    const world = reviewOf(
+      [elsewhere],
+      [added('docs/readme.md'), added('docs/ts-0400-zz-notes.md'), added(`${TASKS}/ts-0001-aa.md`)],
+    )
+    const loop = await pageOf(world)
+    expect(loop.getState().followUps).toEqual([])
+    // Only a name that starts as a plan file's does is looked up.
+    expect(lookups(world).map((call) => call.id)).toEqual(['plan:ts-0400-zz', 'plan:ts-0001-aa'])
+  })
+
+  test('a file the branch changes, and does not add, is not looked up', async () => {
+    const world = reviewOf([docs()])
+    world.diffs.set('r-1', diff([{ path: `${TASKS}/ts-0302-cc-document-the-flags.md`, status: 'modified' }]))
+    const loop = await pageOf(world)
+    expect(loop.getState().followUps).toEqual([])
+    expect(lookups(world)).toEqual([])
+  })
+
+  test('a sent-back run lists the follow-ups of its earlier rounds, and not those of another branch', async () => {
+    const world = reviewOf([
+      parser(),
+      privateOne('ts-0305-ff', 'Filed in round two', 'r-2', null),
+      privateOne('ts-0306-gg', 'Filed on another branch', 'r-0', null),
+    ])
+    // The same task, the same workspace: a send-back is a new run of the work. r-0 is a run of the task on its own.
+    world.addRun('b-alpha', run('r-0', 'scratch:1', { started_ms: 500, workspace: '/tmp/work/r-0' }))
+    world.addRun('b-alpha', run('r-2', 'scratch:1', { started_ms: 6_000, workspace: '/tmp/work/r-1' }))
+    world.finish('r-2', 'q-2')
+    world.diffs.set('r-2', diff())
+    const loop = await pageOf(world)
+    expect(loop.getState().run?.id).toBe('r-2')
+    expect(summary(loop).map(([id]) => id)).toEqual(['ts-0301-bb', 'ts-0305-ff'])
+    expect((world.callsTo('task.list') as { filter: string }[]).map((c) => c.filter)).toEqual([
+      'has(fields.run) && fields.run in ["r-2","r-1"]',
+    ])
+  })
+
+  test('the fake-owner page\'s world for the browser spec lists its three, two of them private', async () => {
+    const loop = await pageOf(WORLDS['run-follow-ups']!())
+    expect(summary(loop).map(([id, where]) => `${id} ${where}`)).toEqual([
+      'ts-0301-bb private',
+      'ts-0303-dd private',
+      'ts-0302-cc branch',
+    ])
+  })
+
+  test('items are read only while a review waits on the run', async () => {
+    const world = reviewOf([parser()])
+    world.items = []
+    const loop = await pageOf(world)
+    expect(loop.getState().followUps).toEqual([])
+    expect(world.callsTo('task.list')).toEqual([])
+  })
+
+  test('a daemon that cannot list them says why, and Accept asks nothing', async () => {
+    const world = reviewOf([parser()])
+    world.refuseList = 'the daemon is busy'
+    const loop = await pageOf(world)
+    expect(loop.getState().followUps).toEqual([])
+    expect(loop.getState().followUpsProblem).toContain('the daemon is busy')
+    await loop.accept('q-review')
+    expect(world.callsTo('queue.answer')).toEqual([{ item: 'q-review', answer: { type: 'accept' } }])
+  })
+
+  describe('Keep in the plan', () => {
+    test('calls move with the id and the version read, as the person', async () => {
+      const world = reviewOf([parser()])
+      const loop = await pageOf(world)
+      await loop.keepFollowUp('plan:ts-0301-bb')
+      expect(world.callsTo('task.apply')).toEqual([
+        { board: 'b-alpha', apply: { op: 'move', id: 'plan:ts-0301-bb', version: 'v-ts-0301-bb' } },
+      ])
+    })
+
+    test('moves it to the shared root, and the line says where the file is', async () => {
+      const loop = await pageOf(reviewOf([parser()]))
+      await loop.keepFollowUp('plan:ts-0301-bb')
+      expect(loop.getState().followUps.map((each) => [each.id, each.where, each.path])).toEqual([
+        ['ts-0301-bb', 'kept', `${TASKS}/ts-0301-bb.md`],
+      ])
+      expect(loop.getState().refusal).toBeNull()
+    })
+
+    test('a refused move shows the daemon\'s words and changes nothing', async () => {
+      const world = reviewOf([parser()])
+      world.refuseMove = 'ts-0301-bb is in ep-009-zz, which is private: keep the epic first'
+      const loop = await pageOf(world)
+      await loop.keepFollowUp('plan:ts-0301-bb')
+      expect(loop.getState().refusal).toBe('ts-0301-bb is in ep-009-zz, which is private: keep the epic first')
+      expect(loop.getState().followUps.map((each) => each.where)).toEqual(['private'])
+    })
+
+    test('an item that changed since it was read says so, is read again and can be kept at once', async () => {
+      const world = reviewOf([parser()])
+      const loop = await pageOf(world)
+      world.edit('plan:ts-0301-bb', { version: 'v-new' })
+      await loop.keepFollowUp('plan:ts-0301-bb')
+      expect(loop.getState().refusal).toBe(
+        'ts-0301-bb changed since the page read it. It is read again: press Keep in the plan again.',
+      )
+      expect(loop.getState().followUps.map((each) => each.version)).toEqual(['v-new'])
+      await loop.keepFollowUp('plan:ts-0301-bb')
+      expect(loop.getState().followUps.map((each) => each.where)).toEqual(['kept'])
+    })
+
+    test('one that is not a follow-up of the card makes no call', async () => {
+      const world = reviewOf([parser()])
+      const loop = await pageOf(world)
+      await loop.keepFollowUp('plan:ts-0999-zz')
+      expect(world.callsTo('task.apply')).toEqual([])
+    })
+  })
+
+  describe('Accept', () => {
+    /** Two runs wait for review. The page shows one on its card; `elsewhere` is the other one's item. */
+    async function twoReviews(follow: (card: string, other: string) => TaskOutput[]) {
+      const world = new FieldWorld()
+      world.seed('b-alpha', 'scratch:1', 'Fix the typo', run('r-1', 'scratch:1'))
+      world.seed('b-alpha', 'scratch:2', 'Fix the link', run('r-2', 'scratch:2'))
+      for (const [id, key] of [['r-1', 'scratch:1'], ['r-2', 'scratch:2']] as const) {
+        world.setRun(id, { state: { state: 'ended', outcome: 'done' }, ended_ms: 5_000 })
+        world.diffs.set(id, diff())
+      }
+      world.items = [reviewItem('q-1', 'r-1', 'scratch:1'), reviewItem('q-2', 'r-2', 'scratch:2')]
+      // Which run takes the card is the page's choice: learn it, then open the page again with the items listed.
+      const card = (await pageOf(world)).getState().followed!.run
+      const other = card === 'r-1' ? 'r-2' : 'r-1'
+      world.listing = follow(card, other)
+      const loop = await pageOf(world)
+      const itemOf = (runId: string) => (runId === 'r-1' ? 'q-1' : 'q-2')
+      return { world, loop, card, other, cardItem: itemOf(card), otherItem: itemOf(other) }
+    }
+    const ownerOf = (id: string, run: string) =>
+      privateOne(id, `Follow-up ${id}`, run, '## Goal\n\nDo it.\n')
+
+    test('Accept on another run\'s review ignores the card\'s private follow-ups and accepts it', async () => {
+      const { world, loop, otherItem } = await twoReviews((card) => [ownerOf('ts-0401-aa', card)])
+      expect(unkeptOf(loop)).toBe(1)
+      await loop.accept(otherItem)
+      expect(world.callsTo('queue.answer')).toEqual([{ item: otherItem, answer: { type: 'accept' } }])
+    })
+
+    test('Accept on another run\'s review asks about that run\'s own private follow-ups', async () => {
+      const { world, loop, other, otherItem } = await twoReviews((_card, other) => [ownerOf('ts-0402-bb', other)])
+      await loop.accept(otherItem)
+      expect(world.callsTo('queue.answer')).toEqual([])
+      expect(loop.getState().askingAccept).toBe(true)
+      expect(loop.getState().followed?.run).toBe(other)
+      expect(summary(loop).map(([id]) => id)).toEqual(['ts-0402-bb'])
+    })
+    test('with a private follow-up asks first, and sends nothing', async () => {
+      const world = reviewOf([parser(), flags()])
+      const loop = await pageOf(world)
+      await loop.accept('q-review')
+      expect(loop.getState().askingAccept).toBe(true)
+      expect(calls(world, 'queue.answer', 'task.apply')).toEqual([])
+    })
+
+    test('asked twice still sends nothing', async () => {
+      const world = reviewOf([parser()])
+      const loop = await pageOf(world)
+      await loop.accept('q-review')
+      await loop.accept('q-review')
+      expect(calls(world, 'queue.answer', 'task.apply')).toEqual([])
+    })
+
+    test('"Accept, leave them private" accepts and keeps nothing', async () => {
+      const world = reviewOf([parser(), flags()])
+      const loop = await pageOf(world)
+      await loop.accept('q-review')
+      await loop.acceptLeavingPrivate('q-review')
+      expect(world.callsTo('queue.answer')).toEqual([{ item: 'q-review', answer: { type: 'accept' } }])
+      expect(world.callsTo('task.apply')).toEqual([])
+    })
+
+    test('"Keep them and accept" keeps each private one, then accepts', async () => {
+      const world = reviewOf([parser(), flags()])
+      const loop = await pageOf(world)
+      await loop.accept('q-review')
+      await loop.keepAndAccept('q-review')
+      expect(calls(world, 'queue.answer', 'task.apply')).toEqual(['task.apply', 'task.apply', 'queue.answer'])
+      const moves = world.callsTo('task.apply') as { apply: { id: string } }[]
+      expect(moves.map((call) => call.apply.id)).toEqual(['plan:ts-0301-bb', 'plan:ts-0303-dd'])
+      expect(world.callsTo('queue.answer')).toEqual([{ item: 'q-review', answer: { type: 'accept' } }])
+    })
+
+    test('when a keep is refused nothing is accepted, and the words are shown', async () => {
+      const world = reviewOf([parser(), flags()])
+      world.refuseMove = 'the checkout is busy'
+      const loop = await pageOf(world)
+      await loop.keepAndAccept('q-review')
+      expect(world.callsTo('queue.answer')).toEqual([])
+      expect(loop.getState().refusal).toBe('the checkout is busy')
+      expect(loop.getState().askingAccept).toBe(false)
+    })
+
+    test('"Cancel" makes no call and takes the question away', async () => {
+      const world = reviewOf([parser()])
+      const loop = await pageOf(world)
+      await loop.accept('q-review')
+      const before = world.owner.calls.length
+      loop.cancelAccept()
+      expect(loop.getState().askingAccept).toBe(false)
+      expect(world.owner.calls.length).toBe(before)
+    })
+
+    test('with every follow-up kept accepts at once', async () => {
+      const world = reviewOf([parser()])
+      const loop = await pageOf(world)
+      await loop.keepFollowUp('plan:ts-0301-bb')
+      await loop.accept('q-review')
+      expect(loop.getState().askingAccept).toBe(false)
+      expect(world.callsTo('queue.answer')).toEqual([{ item: 'q-review', answer: { type: 'accept' } }])
+    })
+
+    test('with only plan items of the branch accepts at once', async () => {
+      const world = reviewOf([docs()], [added(`${TASKS}/ts-0302-cc-document-the-flags.md`)])
+      const loop = await pageOf(world)
+      await loop.accept('q-review')
+      expect(world.callsTo('queue.answer')).toEqual([{ item: 'q-review', answer: { type: 'accept' } }])
+    })
+
+    test('a confirmation in the Queue is accepted at once, whatever the card holds', async () => {
+      const world = reviewOf([parser()])
+      world.items = [...world.items, confirmationItem('confirm-1', 'plan:ts-0001-aa')]
+      const loop = await pageOf(world)
+      await loop.accept('confirm-1')
+      expect(world.callsTo('queue.answer')).toEqual([{ item: 'confirm-1', answer: { type: 'accept' } }])
+    })
+
+    test('the question about discarding goes when Accept asks its own', async () => {
+      const world = reviewOf([parser()])
+      const loop = await pageOf(world)
+      await loop.discard('q-review')
+      await loop.accept('q-review')
+      expect(loop.getState().confirmingDiscard).toBe(false)
+      expect(loop.getState().askingAccept).toBe(true)
+    })
+
+    test('the question goes when discard asks its own', async () => {
+      const world = reviewOf([parser()])
+      const loop = await pageOf(world)
+      await loop.accept('q-review')
+      await loop.discard('q-review')
+      expect(loop.getState().askingAccept).toBe(false)
+    })
   })
 })

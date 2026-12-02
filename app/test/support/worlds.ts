@@ -11,6 +11,7 @@ import {
   manyEpicsWorld,
   mixedSources,
   onePlanSource,
+  task,
   walkWorld,
 } from './field-world.ts'
 import {
@@ -88,6 +89,43 @@ export function budgetWorld(stopped = false): World {
   return world
 }
 
+/**
+ * One board and a run of it that is ready to review, which left two private follow-ups and added a plan item on its
+ * branch (ts-0240-fu). Keep moves a private one to the shared root, as the plan pack's `move` does.
+ */
+export function followUpsWorld(): World {
+  const world = new FieldWorld()
+  const tasks = '.collide/planning/epics/ep-006-wq-task-board/tasks'
+  const filed = (id: string, title: string, body: string) =>
+    task(`plan:${id}`, title, 'ready', 'ready', {
+      fields: { run: 'r-1', root: 'private' },
+      path: `private:epics/ep-006-wq-task-board/tasks/${id}.md`,
+      body,
+      version: `v-${id}`,
+    })
+  world.listing = [
+    filed('ts-0301-bb', 'The parser drops a comma', '## Goal\n\nStop the parser dropping a comma.\n'),
+    filed('ts-0303-dd', 'Name the flags', 'Plain words with no heading.\nA second line.'),
+    task('plan:ts-0302-cc', 'Document the flags', 'ready', 'ready', {
+      checkout: '/tmp/work/r-1',
+      path: `${tasks}/ts-0302-cc-document-the-flags.md`,
+      body: '## Goal\n\nSay what each flag does.\n',
+      version: 'v-ts-0302-cc',
+    }),
+  ]
+  world.seed('b-alpha', 'scratch:1', 'Fix the typo in the readme', run('r-1', 'scratch:1'))
+  world.finish('r-1', 'q-review')
+  world.diffs.set(
+    'r-1',
+    diff([
+      { path: 'src/a.ts', status: 'modified', additions: 3, deletions: 1 },
+      { path: `${tasks}/ts-0302-cc-document-the-flags.md`, status: 'added', additions: 9, deletions: 0 },
+    ]),
+  )
+  world.records.set('r-1', runRecord('r-1', { state: { state: 'ended', outcome: 'done' }, calls: [turn(0.84)] }))
+  return world
+}
+
 /** Two boards, and the daemon refuses to remove the first: a run is in progress on it (ts-0222-gx). */
 export function removeRefusedWorld(): World {
   const world = twoBoards()
@@ -113,6 +151,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'hostile-text': hostileText,
   'run-cost': () => budgetWorld(),
   'run-budget-stop': () => budgetWorld(true),
+  'run-follow-ups': followUpsWorld,
   'field-one-source': onePlanSource,
   'field-eight': eightStatuses,
   'field-mixed': mixedSources,

@@ -1,7 +1,7 @@
 // Just enough CEL for the fake owner to answer the filter bar (ts-0190-tz, ts-0202-ab): the terms `filters/model.ts`
-// `celOf` writes, and-ed on lines, with `||` inside brackets. A term it does not know is an error, so a test never
-// passes by a filter the fake world ignored. The real daemon's CEL is tested in `host/tests/daemon_corpus.rs` and the
-// bridge specs.
+// `celOf` writes, and-ed on lines, with `||` inside brackets, and the review card's follow-ups term (ts-0240-fu). A
+// term it does not know is an error, so a test never passes by a filter the fake world ignored. The real daemon's CEL
+// is tested in `host/tests/daemon_corpus.rs` and the bridge specs.
 import type { TaskOutput } from '../../src/owner/generated.ts'
 
 /** Splits on `sep` where it is outside a string and outside brackets. */
@@ -59,6 +59,11 @@ function term(text: string, task: TaskOutput): boolean {
   }
   found = /^("(?:[^"\\]|\\.)*") in (collections|labels)$/.exec(text)
   if (found !== null) return (task[found[2] as 'collections' | 'labels'] as string[]).includes(JSON.parse(found[1]!))
+  found = /^has\(fields\.run\) && fields\.run in (\[.*\])$/.exec(text)
+  if (found !== null) {
+    const runs = JSON.parse(found[1]!) as string[]
+    return typeof task.fields?.run === 'string' && runs.includes(task.fields.run)
+  }
   found = /^(title|key)\.matches\(("(?:[^"\\]|\\.)*")\)$/.exec(text)
   if (found !== null) {
     const pattern = (JSON.parse(found[2]!) as string).replace(/^\(\?i\)/, '')

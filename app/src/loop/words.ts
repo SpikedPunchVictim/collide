@@ -3,7 +3,7 @@
 // used as they are. Each function here is total over its type, so a new tag fails `pnpm typecheck` until it has words.
 import { durationWords } from '../components/words.ts'
 import type { ToolKind } from '../components/types.ts'
-import type { AgentVersions, DiffFile, RunSummary } from './types.ts'
+import type { AgentVersions, DiffFile, FollowUp, RunSummary } from './types.ts'
 
 type PhaseState = RunSummary['phases'][number]['instances'][number]['state']
 
@@ -128,3 +128,28 @@ export const SENT_BACK_WORDS = 'Sent back. The agent is working on it again.'
 export const DISMISSED_WORDS = 'Dismissed. Nothing was written.'
 export const DISCARDED_WORDS = 'Discarded. The work and its copy of the project are deleted.'
 export const NO_BOARD_WORDS = 'Choose a repository first.'
+
+/** The words of a Keep that found the item changed since the page read it (ts-0240-fu). */
+export const keepChangedWords = (id: string): string =>
+  `${id} changed since the page read it. It is read again: press Keep in the plan again.`
+
+/** The question Accept asks when the run filed follow-ups that are not in the plan. `count` is above zero. */
+export const acceptQuestionWords = (count: number): string =>
+  `This run filed ${count} ${count === 1 ? 'follow-up that is' : 'follow-ups that are'} not in your plan.`
+
+/** The diff lists a capped number of files, so plan items the branch adds may be among those left out. */
+export function unlistedPlanItemsWords(more: number): string | null {
+  if (more <= 0) return null
+  const files = more === 1 ? 'file' : 'files'
+  return `The branch changes ${more} more ${files} than Collide lists; plan items among them are not shown.`
+}
+
+/** What discarding does to the follow-ups, or null when the run has none to speak of. */
+export function discardFollowUpWords(followUps: readonly FollowUp[]): string | null {
+  const parts = []
+  if (followUps.some((each) => each.where === 'private')) {
+    parts.push("Follow-ups it filed stay private: they are not in the agent's copy, and discard leaves them.")
+  }
+  if (followUps.some((each) => each.where === 'branch')) parts.push('Plan items on its branch are deleted with it.')
+  return parts.length === 0 ? null : parts.join(' ')
+}

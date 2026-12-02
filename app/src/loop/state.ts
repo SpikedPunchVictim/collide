@@ -7,11 +7,13 @@ import type {
   DiffResult,
   FilePatch,
   Followed,
+  FollowUp,
   QueueItem,
   RunRecord,
   RunSummary,
 } from './types.ts'
 import { DEFAULT_BUDGET } from './budget.ts'
+import { unkept } from './follow-ups.ts'
 
 export interface LoopState {
   /** True until the first load has finished. */
@@ -40,6 +42,10 @@ export interface LoopState {
   readonly diff: DiffResult | null
   /** Why the followed run's changes could not be read, when its Review item waits and they could not be. */
   readonly diffProblem: string | null
+  /** What the run left for the person (ts-0240-fu), when its review waits. Empty when it left nothing. */
+  readonly followUps: readonly FollowUp[]
+  /** Why the follow-ups could not be read, when they could not. Accept then asks nothing about them. */
+  readonly followUpsProblem: string | null
   readonly picked: string | null
   readonly patch: FilePatch | null
   /** A start or an answer is on its way. */
@@ -58,6 +64,8 @@ export interface LoopState {
   readonly sentBack: { readonly from: string | null } | null
   /** Discard was pressed once: the page asks again, and says what is deleted. */
   readonly confirmingDiscard: boolean
+  /** Accept was pressed with a follow-up not kept: the page asks what to do with them before it sends anything. */
+  readonly askingAccept: boolean
 }
 
 export function initialLoopState(): LoopState {
@@ -76,6 +84,8 @@ export function initialLoopState(): LoopState {
     items: [],
     diff: null,
     diffProblem: null,
+    followUps: [],
+    followUpsProblem: null,
     picked: null,
     patch: null,
     sending: false,
@@ -83,6 +93,7 @@ export function initialLoopState(): LoopState {
     notice: null,
     sentBack: null,
     confirmingDiscard: false,
+    askingAccept: false,
   }
 }
 
@@ -98,6 +109,8 @@ export type LoopAction =
       record: RunRecord | null
       diff: DiffResult | null
       diffProblem: string | null
+      followUps: readonly FollowUp[]
+      followUpsProblem: string | null
     }
   | { type: 'sync_failed'; problem: string }
   | { type: 'connection'; state: 'live' | 'lost' }
@@ -113,6 +126,8 @@ export type LoopAction =
   | { type: 'patch_loaded'; patch: FilePatch }
   | { type: 'discard_asked' }
   | { type: 'discard_kept' }
+  | { type: 'accept_asked' }
+  | { type: 'accept_cancelled' }
   | { type: 'refusal_dismissed' }
 
 export function loopReducer(state: LoopState, action: LoopAction): LoopState {
@@ -145,6 +160,7 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
         sentBack: null,
         problem: null,
         confirmingDiscard: false,
+        askingAccept: false,
       }
     case 'run_started':
       return { ...afterRunChange(state), followed: action.followed, sending: false }
@@ -162,9 +178,13 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
     case 'patch_loaded':
       return state.picked === action.patch.path ? { ...state, patch: action.patch } : state
     case 'discard_asked':
-      return { ...state, confirmingDiscard: true }
+      return { ...state, confirmingDiscard: true, askingAccept: false }
     case 'discard_kept':
       return { ...state, confirmingDiscard: false }
+    case 'accept_asked':
+      return { ...state, askingAccept: true, confirmingDiscard: false }
+    case 'accept_cancelled':
+      return { ...state, askingAccept: false }
     case 'refusal_dismissed':
       return { ...state, refusal: null }
   }
@@ -182,10 +202,13 @@ function afterRunChange(state: LoopState): LoopState {
     items: [],
     diff: null,
     diffProblem: null,
+    followUps: [],
+    followUpsProblem: null,
     picked: null,
     patch: null,
     notice: state.sentBack === null ? null : state.notice,
     confirmingDiscard: false,
+    askingAccept: false,
   }
 }
 
@@ -225,10 +248,13 @@ function synced(state: LoopState, action: Extract<LoopAction, { type: 'synced' }
     record: action.record,
     diff: action.diff,
     diffProblem: action.diffProblem,
+    followUps: action.followUps,
+    followUpsProblem: action.followUpsProblem,
     picked,
     patch: picked === null ? null : base.patch,
     // A reload that leaves the run as it was leaves what the person was told about it.
     confirmingDiscard: base.confirmingDiscard && reviewWaits(action.items, action.run),
+    askingAccept: base.askingAccept && reviewWaits(action.items, action.run) && unkept(action.followUps) > 0,
     notice: sentBackDone ? null : base.notice,
     sentBack: sentBackDone ? null : base.sentBack,
   }

@@ -24,6 +24,10 @@ export type LoopActions = Pick<
   | 'allowOnce'
   | 'deny'
   | 'accept'
+  | 'acceptLeavingPrivate'
+  | 'keepAndAccept'
+  | 'cancelAccept'
+  | 'keepFollowUp'
   | 'dismiss'
   | 'reprompt'
   | 'discard'
@@ -103,6 +107,9 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           others={others}
           diff={open?.kind === 'review' ? state.diff : null}
           diffProblem={open?.kind === 'review' ? state.diffProblem : null}
+          followUps={open?.kind === 'review' ? state.followUps : []}
+          followUpsProblem={open?.kind === 'review' ? state.followUpsProblem : null}
+          askingAccept={state.askingAccept}
           picked={state.picked}
           patch={state.patch}
           sending={state.sending}

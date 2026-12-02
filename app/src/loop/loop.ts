@@ -15,12 +15,14 @@ import type {
   BoardSummary,
   DiffResult,
   Followed,
+  FollowUp,
   ItemAnswer,
   QueueItem,
   RunRecord,
   RunSummary,
 } from './types.ts'
 import { parseBudget } from './budget.ts'
+import { type FollowUpRead, NO_FOLLOW_UPS, keepInPlan, readFollowUps, unkept } from './follow-ups.ts'
 import {
   ACCEPTED_WORDS,
   DISCARDED_WORDS,
@@ -92,6 +94,14 @@ export interface Loop {
   allowOnce(item: string): Promise<void>
   deny(item: string): Promise<void>
   accept(item: string): Promise<void>
+  /** Accepts the run and leaves its private follow-ups private: an answer of the question Accept asked. */
+  acceptLeavingPrivate(item: string): Promise<void>
+  /** Keeps each private follow-up of the run, then accepts it. Nothing is accepted if a Keep is refused. */
+  keepAndAccept(item: string): Promise<void>
+  /** Drops the question Accept asked: no call is made. */
+  cancelAccept(): void
+  /** Moves a private follow-up to the shared root of the checkout (the plan pack's `move`), as the person. */
+  keepFollowUp(key: string): Promise<void>
   /** Drops a confirmation the CLI asked for, which writes nothing. */
   dismiss(item: string): Promise<void>
   reprompt(item: string, words: string): Promise<void>
@@ -155,6 +165,10 @@ class LoopController implements Loop {
     this.allowOnce = this.allowOnce.bind(this)
     this.deny = this.deny.bind(this)
     this.accept = this.accept.bind(this)
+    this.acceptLeavingPrivate = this.acceptLeavingPrivate.bind(this)
+    this.keepAndAccept = this.keepAndAccept.bind(this)
+    this.cancelAccept = this.cancelAccept.bind(this)
+    this.keepFollowUp = this.keepFollowUp.bind(this)
     this.dismiss = this.dismiss.bind(this)
     this.reprompt = this.reprompt.bind(this)
     this.discard = this.discard.bind(this)
@@ -265,6 +279,8 @@ class LoopController implements Loop {
     const record = target === null ? null : await this.recordOf(target.run.id)
     const { diff, problem: diffProblem } =
       target === null ? { diff: null, problem: null } : await this.diffOf(target.run.id, items)
+    const { followUps, problem: followUpsProblem } =
+      target === null ? NO_FOLLOW_UPS : await this.followUpsOf(target, items, diff)
     // A run held back stays unseen, so it takes the card once the item is gone.
     if (runId === newest) this.newestSeen = newest
     this.dispatch({
@@ -277,6 +293,8 @@ class LoopController implements Loop {
       record,
       diff,
       diffProblem,
+      followUps,
+      followUpsProblem,
     })
   }
 
@@ -349,6 +367,18 @@ class LoopController implements Loop {
     } catch (failure) {
       return { diff: null, problem: toOwnerError(failure).message }
     }
+  }
+
+  /** What the run left for the person, read while its review waits: it is the card's, and no other run's. */
+  private async followUpsOf(
+    target: { run: RunSummary; followed: Followed },
+    items: readonly QueueItem[],
+    diff: DiffResult | null,
+  ): Promise<FollowUpRead> {
+    const waiting = items.some((i) => i.run === target.run.id && i.kind === 'review')
+    if (!waiting) return NO_FOLLOW_UPS
+    const { board, task } = target.followed
+    return readFollowUps(this.owner, { board, task, run: target.run, diff })
   }
 
   // ---- what the person does -------------------------------------------------------------------------------------
@@ -489,8 +519,64 @@ class LoopController implements Loop {
     return this.answer(item, { type: 'permission', reply: { type: 'deny' } })
   }
 
-  accept(item: string): Promise<void> {
+  async accept(item: string): Promise<void> {
+    // The run's follow-ups that are private are in no branch: Accept merges the branch and leaves them, so it asks.
+    const found = this.state.items.find((i) => i.id === item)
+    if (found?.kind === 'review') {
+      // The follow-ups held are the card's run's. A review of another run takes the card first, so its own are read.
+      if (found.run != null && found.run !== this.state.followed?.run) {
+        await this.openItem(item)
+        if (this.state.followed?.run !== found.run) return
+      }
+      if (unkept(this.state.followUps) > 0) {
+        this.dispatch({ type: 'accept_asked' })
+        return
+      }
+    }
     return this.answer(item, { type: 'accept' })
+  }
+
+  acceptLeavingPrivate(item: string): Promise<void> {
+    return this.answer(item, { type: 'accept' })
+  }
+
+  async keepAndAccept(item: string): Promise<void> {
+    if (this.state.sending) return
+    this.dispatch({ type: 'sending' })
+    for (const followUp of this.state.followUps.filter((each) => each.where === 'private')) {
+      const problem = await this.keepOne(followUp)
+      if (problem !== null) {
+        this.dispatch({ type: 'refused', message: problem })
+        await this.reload(false)
+        return
+      }
+    }
+    await this.deliver(item, { type: 'accept' })
+  }
+
+  cancelAccept(): void {
+    this.dispatch({ type: 'accept_cancelled' })
+  }
+
+  async keepFollowUp(key: string): Promise<void> {
+    const found = this.state.followUps.find((each) => each.key === key && each.where === 'private')
+    if (found === undefined || this.state.sending) return
+    this.dispatch({ type: 'sending' })
+    const problem = await this.keepOne(found)
+    if (problem === null) this.dispatch({ type: 'answered', notice: null, sentBack: false })
+    else this.dispatch({ type: 'refused', message: problem })
+    await this.reload(false)
+  }
+
+  /** Keeps one follow-up, as the person: null when it moved, else the words to show. */
+  private async keepOne(followUp: FollowUp): Promise<string | null> {
+    const board = this.state.followed?.board ?? null
+    if (board === null) return 'Collide does not know which board this run is on.'
+    try {
+      return await keepInPlan(this.owner, board, followUp)
+    } catch (failure) {
+      return toOwnerError(failure).message
+    }
   }
 
   dismiss(item: string): Promise<void> {
@@ -523,6 +609,11 @@ class LoopController implements Loop {
   private async answer(item: string, answer: ItemAnswer): Promise<void> {
     if (this.state.sending) return
     this.dispatch({ type: 'sending' })
+    await this.deliver(item, answer)
+  }
+
+  /** Sends an answer the page has marked as sending, then reloads: what is true is what the daemon says. */
+  private async deliver(item: string, answer: ItemAnswer): Promise<void> {
     try {
       const result = await this.owner.rpc('queue.answer', { item, answer })
       if (result.outcome === 'refused') this.dispatch({ type: 'refused', message: result.message })

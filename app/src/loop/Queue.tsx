@@ -9,13 +9,26 @@ import { cn } from '@/lib/utils'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
-import type { DiffResult, QueueItem, RunRecord } from './types.ts'
-import { INPUT_UNKNOWN_WORDS, REQUEST_WORDS, countWords, fileStatusWords } from './words.ts'
+import type { DiffResult, FollowUp, QueueItem, RunRecord } from './types.ts'
+import { unkept } from './follow-ups.ts'
+import {
+  INPUT_UNKNOWN_WORDS,
+  REQUEST_WORDS,
+  acceptQuestionWords,
+  countWords,
+  discardFollowUpWords,
+  fileStatusWords,
+  unlistedPlanItemsWords,
+} from './words.ts'
 
 export interface QueueActions {
   readonly allowOnce: (item: string) => Promise<void>
   readonly deny: (item: string) => Promise<void>
   readonly accept: (item: string) => Promise<void>
+  readonly acceptLeavingPrivate: (item: string) => Promise<void>
+  readonly keepAndAccept: (item: string) => Promise<void>
+  readonly cancelAccept: () => void
+  readonly keepFollowUp: (key: string) => Promise<void>
   readonly dismiss: (item: string) => Promise<void>
   readonly reprompt: (item: string, words: string) => Promise<void>
   readonly discard: (item: string) => Promise<void>
@@ -31,6 +44,11 @@ export interface QueueProps {
   readonly diff: DiffResult | null
   /** Why the changes could not be read, when they could not. */
   readonly diffProblem: string | null
+  /** What the run left for the person, and why it could not be read, when it could not (ts-0240-fu). */
+  readonly followUps: readonly FollowUp[]
+  readonly followUpsProblem: string | null
+  /** Accept was pressed with a follow-up not kept: the card asks what to do with them. */
+  readonly askingAccept: boolean
   readonly picked: string | null
   readonly patch: { readonly text: string; readonly truncated: boolean } | null
   readonly sending: boolean
@@ -43,6 +61,18 @@ export interface QueueProps {
 }
 
 const plural = (count: number, word: string) => (count === 1 ? word : `${word}s`)
+
+/** Where a follow-up is, in words: private, kept in the checkout and not committed, or on the branch. */
+function followUpWhere(followUp: FollowUp): string {
+  switch (followUp.where) {
+    case 'private':
+      return 'Private: it is not in your plan.'
+    case 'kept':
+      return `Kept. The file is at ${followUp.path ?? 'the checkout'}, in your checkout. It is not committed.`
+    case 'branch':
+      return 'Comes with Accept'
+  }
+}
 
 /** A confirmation has no run to open: a person answers it where it is listed. */
 function ConfirmationRow({
@@ -176,8 +206,69 @@ function PermissionItem({ item, sending, actions }: QueueProps & { readonly item
   )
 }
 
+/** What the run left for the person: each line says where the item is, and a private one can be kept. */
+function FollowUps({
+  followUps,
+  problem,
+  unlisted,
+  sending,
+  actions,
+}: {
+  readonly followUps: readonly FollowUp[]
+  readonly problem: string | null
+  /** Said when the diff left files out: plan items among them are not shown. */
+  readonly unlisted: string | null
+  readonly sending: boolean
+  readonly actions: QueueActions
+}) {
+  if (followUps.length === 0 && problem === null && unlisted === null) return null
+  return (
+    <div className="flex flex-col gap-2">
+      {followUps.length === 0 ? null : (
+        <>
+          <h3 className="font-medium">{`Follow-ups (${followUps.length})`}</h3>
+          <ul aria-label="Follow-ups" className="flex flex-col gap-1">
+            {followUps.map((each) => (
+              <li
+                key={each.key}
+                className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
+              >
+                <span className="flex flex-col gap-1">
+                  <span>
+                    <span className="font-medium">{each.title}</span>
+                    <span className="ml-2 text-muted-foreground">{each.id}</span>
+                  </span>
+                  {each.brief === null ? null : <span>{each.brief}</span>}
+                  <span className="text-muted-foreground">{followUpWhere(each)}</span>
+                </span>
+                {each.where === 'private' ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={sending}
+                    onClick={() => void actions.keepFollowUp(each.key)}
+                  >
+                    Keep in the plan
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {problem === null ? null : (
+        <p className="text-muted-foreground">{`Collide could not read the follow-ups: ${problem}`}</p>
+      )}
+      {unlisted === null ? null : <p className="text-muted-foreground">{unlisted}</p>}
+    </div>
+  )
+}
+
 function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
   const { item, diff, diffProblem, picked, patch, sending, confirmingDiscard, budget, record, actions } = props
+  const { followUps, followUpsProblem, askingAccept } = props
+  const privateCount = unkept(followUps)
+  const discardNote = discardFollowUpWords(followUps)
   const [words, setWords] = useState('')
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
   const cost = costWords(record)
@@ -247,6 +338,13 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
             )}
           </div>
         )}
+        <FollowUps
+          followUps={followUps}
+          problem={followUpsProblem}
+          unlisted={diff === null ? null : unlistedPlanItemsWords(diff.more)}
+          sending={sending}
+          actions={actions}
+        />
         <div className="flex flex-wrap gap-2">
           {takes('accept') ? (
             <Button disabled={sending} onClick={() => void actions.accept(item.id)}>
@@ -259,6 +357,28 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
             </Button>
           ) : null}
         </div>
+        {takes('accept') && askingAccept && privateCount > 0 ? (
+          <div
+            role="group"
+            aria-label="Follow-ups not in your plan"
+            className="flex flex-col gap-2 rounded-md border p-3"
+          >
+            <p>
+              <strong>{acceptQuestionWords(privateCount)}</strong>
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={sending} onClick={() => void actions.keepAndAccept(item.id)}>
+                Keep them and accept
+              </Button>
+              <Button variant="outline" disabled={sending} onClick={() => void actions.acceptLeavingPrivate(item.id)}>
+                Accept, leave them private
+              </Button>
+              <Button variant="outline" onClick={() => actions.cancelAccept()}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {takes('discard') && confirmingDiscard ? (
           <div
             role="group"
@@ -273,6 +393,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
               {`This deletes the agent's copy of the project and its branch. ${copy} ` +
                 'Your own checkout is not touched. This cannot be undone.'}
             </p>
+            {discardNote === null ? null : <p>{discardNote}</p>}
             <div className="flex flex-wrap gap-2">
               <Button variant="destructive" disabled={sending} onClick={() => void actions.discard(item.id)}>
                 Yes, delete this work

@@ -2,6 +2,7 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { LoopPage, type LoopActions } from '../src/loop/LoopPage.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
+import type { FollowUp } from '../src/loop/types.ts'
 import { versionChips } from '../src/loop/words.ts'
 import {
   board,
@@ -28,6 +29,10 @@ const actions: LoopActions = {
   allowOnce: none,
   deny: none,
   accept: none,
+  acceptLeavingPrivate: none,
+  keepAndAccept: none,
+  cancelAccept: () => {},
+  keepFollowUp: none,
   dismiss: none,
   reprompt: none,
   discard: none,
@@ -608,5 +613,126 @@ describe('the budget', () => {
     expect(bad).toMatch(/<button[^>]*disabled[^>]*>Send back<\/button>/)
     expect(bad).not.toContain('The send-back stops at')
     expect(bad.match(/The budget must be above \$0\./g)).toHaveLength(2)
+  })
+})
+
+describe('the follow-ups of a run on the review card (ts-0240-fu)', () => {
+  const ended = run('r-1', 'scratch:1', { state: { state: 'ended', outcome: 'done' } })
+  const privateOne: FollowUp = {
+    key: 'plan:ts-0301-bb',
+    id: 'ts-0301-bb',
+    title: 'The parser drops a comma',
+    brief: 'Stop the parser dropping the comma in a list.',
+    where: 'private',
+    path: 'private:epics/ep-006-wq-task-board/tasks/ts-0301-bb-the-parser-drops-a-comma.md',
+    version: 'v-301',
+  }
+  const keptOne: FollowUp = {
+    ...privateOne,
+    key: 'plan:ts-0303-dd',
+    id: 'ts-0303-dd',
+    title: 'Name the flags',
+    brief: null,
+    where: 'kept',
+    path: '.collide/planning/epics/ep-006-wq-task-board/tasks/ts-0303-dd.md',
+  }
+  const branchOne: FollowUp = {
+    key: 'plan:ts-0302-cc',
+    id: 'ts-0302-cc',
+    title: 'Document the flags',
+    brief: 'Say what each flag does.',
+    where: 'branch',
+    path: '.collide/planning/epics/ep-006-wq-task-board/tasks/ts-0302-cc-document-the-flags.md',
+    version: 'v-302',
+  }
+  const reviewing = (over: Partial<LoopState> = {}) =>
+    stateOf({
+      ...withBoard,
+      followed,
+      run: ended,
+      items: [reviewItem('q-review', 'r-1', 'scratch:1')],
+      diff: diff(),
+      ...over,
+    })
+
+  test('a capped diff says the branch\'s plan items may be missing, beside the follow-ups', () => {
+    const html = show(reviewing({ diff: { ...diff(), more: 4 }, followUps: [privateOne] }))
+    expect(html).toContain(
+      'The branch changes 4 more files than Collide lists; plan items among them are not shown.',
+    )
+  })
+
+  test('one file left out is said in the singular, and with no follow-up the note still shows', () => {
+    const html = show(reviewing({ diff: { ...diff(), more: 1 } }))
+    expect(html).toContain('The branch changes 1 more file than Collide lists; plan items among them are not shown.')
+  })
+
+  test('a diff that is not capped has no such note', () => {
+    expect(show(reviewing({ followUps: [privateOne] }))).not.toContain('than Collide lists')
+  })
+
+  test('a run that left none has no section', () => {
+    expect(show(reviewing())).not.toContain('Follow-ups')
+  })
+
+  test('each line has the id, the title and the description', () => {
+    const html = show(reviewing({ followUps: [privateOne, branchOne] }))
+    expect(html).toContain('Follow-ups (2)')
+    for (const text of ['ts-0301-bb', 'The parser drops a comma', 'Stop the parser dropping the comma in a list.']) {
+      expect(html).toContain(text)
+    }
+    for (const text of ['ts-0302-cc', 'Document the flags', 'Say what each flag does.']) expect(html).toContain(text)
+  })
+
+  test('a private one has Keep in the plan, and one the branch adds says it comes with Accept', () => {
+    const html = show(reviewing({ followUps: [privateOne, branchOne] }))
+    expect(html.match(/<button[^>]*>Keep in the plan<\/button>/g)).toHaveLength(1)
+    expect(html).toContain('Comes with Accept')
+  })
+
+  test('a kept one says where the file is and that it is not committed, with no Keep', () => {
+    const html = show(reviewing({ followUps: [keptOne] }))
+    expect(html).toContain('.collide/planning/epics/ep-006-wq-task-board/tasks/ts-0303-dd.md')
+    expect(html).toContain('not committed')
+    expect(html).not.toContain('Keep in the plan')
+  })
+
+  test('a follow-up with no description shows none', () => {
+    expect(show(reviewing({ followUps: [keptOne] }))).not.toContain('null')
+  })
+
+  test('a follow-up that could not be read says so', () => {
+    const html = show(reviewing({ followUpsProblem: 'the daemon is busy' }))
+    expect(html).toContain('Collide could not read the follow-ups: the daemon is busy')
+  })
+
+  test('the question names how many are not in the plan and has three answers', () => {
+    const html = show(reviewing({ followUps: [privateOne, privateOne, keptOne], askingAccept: true }))
+    expect(html).toContain('This run filed 2 follow-ups that are not in your plan.')
+    for (const name of ['Keep them and accept', 'Accept, leave them private', 'Cancel']) {
+      expect(html, name).toMatch(new RegExp(`<button[^>]*>${name}</button>`))
+    }
+  })
+
+  test('the question for one says one', () => {
+    const html = show(reviewing({ followUps: [privateOne], askingAccept: true }))
+    expect(html).toContain('This run filed 1 follow-up that is not in your plan.')
+  })
+
+  test('no question is on the card until Accept asks it', () => {
+    const html = show(reviewing({ followUps: [privateOne] }))
+    expect(html).not.toContain('This run filed')
+  })
+
+  test('discard says the private follow-ups stay private, and that the branch\'s plan items go with it', () => {
+    const html = show(reviewing({ followUps: [privateOne, branchOne], confirmingDiscard: true }))
+    expect(html).toContain('Follow-ups it filed stay private: they are not in the agent&#x27;s copy')
+    expect(html).toContain('Plan items on its branch are deleted with it')
+  })
+
+  test('discard says nothing of follow-ups when there are none', () => {
+    const html = show(reviewing({ confirmingDiscard: true }))
+    expect(html).not.toContain('stay private')
+    expect(html).not.toContain('Plan items')
   })
 })

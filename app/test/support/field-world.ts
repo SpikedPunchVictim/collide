@@ -6,6 +6,8 @@ import type {
   TaskChangesResultOutput,
   TaskDiffParamsInput,
   TaskDiffResultOutput,
+  TaskApplyParamsInput,
+  TaskApplyResultOutput,
   TaskGetParamsInput,
   TaskGetResultOutput,
   TaskListResultOutput,
@@ -156,6 +158,8 @@ export class FieldWorld extends World {
   refuseList: string | null = null
   /** Set to make `task.get` refuse with these words. */
   refuseGet: string | null = null
+  /** Set to make a Keep (`task.apply` with `move`) refuse with these words. */
+  refuseMove: string | null = null
   /** The copies `task.get` lists for a key. A key with none here has its listed copies, one for each place it is at. */
   copies = new Map<string, Copy[]>()
   /** The link types a source declares, by source name. A source with none here has the plan's two if it blocks. */
@@ -233,8 +237,10 @@ export class FieldWorld extends World {
   protected override getTask(params: TaskGetParamsInput): TaskGetResultOutput {
     if (this.refuseGet !== null) throw new Error(this.refuseGet)
     // `id` may be the short form (`12` or `ts-0001-aa`), as the daemon takes it: an exact key first, then a key's tail.
-    const exact = this.listing.filter((each) => each.key === params.id)
-    const entries = exact.length > 0 ? exact : this.listing.filter((each) => tailOf(each.key) === params.id)
+    // A `checkout` asks for the copy in that checkout, as the daemon's `task.get` does.
+    const here = this.listing.filter((each) => params.checkout == null || each.checkout === params.checkout)
+    const exact = here.filter((each) => each.key === params.id)
+    const entries = exact.length > 0 ? exact : here.filter((each) => tailOf(each.key) === params.id)
     const [first] = entries
     if (first === undefined) return super.getTask(params)
     const keys = [...new Set(entries.map((each) => each.key))]
@@ -257,6 +263,27 @@ export class FieldWorld extends World {
       link_types: this.linkTypes.get(source) ?? this.defaultLinkTypes(source),
       views: held,
     }
+  }
+
+  /**
+   * `task.apply` as the daemon answers a Keep: the plan pack's `move` takes a private item to the shared root of the
+   * checkout, in its epic's folder (0.10, Follow-ups). The file is not committed. A stale version is a `conflict`.
+   * Any other op is for `World`.
+   */
+  protected override applyTask(params: TaskApplyParamsInput): TaskApplyResultOutput {
+    if (params.apply.op !== 'move') return super.applyTask(params)
+    if (this.refuseMove !== null) return { result: { outcome: 'refused', message: this.refuseMove } }
+    const found = this.listing.find((each) => each.key === params.apply.id)
+    if (found === undefined) return { result: { outcome: 'refused', message: `there is no item ${params.apply.id}` } }
+    if (found.fields?.root !== 'private') {
+      return { result: { outcome: 'refused', message: `${found.id} is already in the shared root: nothing to keep` } }
+    }
+    if (params.apply.version !== found.version) return { result: { outcome: 'conflict', current: found } }
+    const { root: _root, ...fields } = found.fields
+    const path = `.collide/planning/epics/ep-006-wq-task-board/tasks/${found.id}.md`
+    const kept: TaskOutput = { ...found, fields, path }
+    this.listing = this.listing.map((each) => (each === found ? kept : each))
+    return { result: { outcome: 'ok', files: [path], items: [], task: kept, version: kept.version } }
   }
 
   private copyOf(task: TaskOutput): Copy {
