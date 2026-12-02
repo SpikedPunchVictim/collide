@@ -1,0 +1,82 @@
+---
+id: ts-0253-et
+kind: task
+status: ready
+title: "A host the run wants: held allows and Revoke"
+owners: []
+links:
+  - { type: blocked-by, to: ts-0252-zh }
+---
+
+## Goal
+
+The daemon's side of "a host the run wants" (Stage 3e; 0.3, "Allow for this run is per host"). Claude's sandbox sends a
+`SandboxNetworkAccess` request with the host (S15 P4, measured: `input: {host}`). Today it reaches the daemon as an
+ordinary `can_use_tool` permission request (`read_control_request` and `permission_request` in
+`host/src/adapters/claude/session.rs`, then `ask_permission` in `host/src/phases.rs`), shown as "The agent asks to use
+SandboxNetworkAccess". This item makes it a request of its own kind, with three answers, a held allow, and a Revoke.
+The card is `ts-0254-dc`'s.
+
+## Success criteria
+
+- **A kind of its own.** A request whose tool is `SandboxNetworkAccess` becomes a Queue item of a new kind (the
+  name is an item decision; 0.11's table calls it "network host"), carrying the host, the phase and the role that
+  asked. `QueueKind` and `AnswerKind` (`core/src/owner/queue.rs`) and the owner's answer type (`QueueAnswer`,
+  `QueueAnswerParams`) take the new variants. Generated schemas and types are regenerated (`pnpm gen`).
+- **Three answers.** Allow for this run (that host), Allow once, Deny. All three answer Claude with `behavior`
+  `allow` or `deny` as a permission answer does; Collide never sends `updatedPermissions` or `addRules` (0.3, S14 Q1).
+  A host that serves git (a fixed list in the daemon, `github.com` and `gitlab.com`, plus the forge host of the board's
+  source configuration) takes only Allow once and Deny: an Allow for this run for such a host is refused by the
+  daemon with a message, whatever the client sends.
+- **The held allow.** Allow for this run writes a `GuardDecision` (`ts-0252-zh`) with the host, scope `run`, verdict
+  allow, actor person, and the role of the phase. The daemon rebuilds its table of held allows from those events
+  at start, so a restart keeps them (replay, as the Queue and the run state are rebuilt). A later request for the
+  same host from a phase of the same role in the same run is answered Allow without a card, and writes a decision
+  (layer harness, scope `run`). A request for another host asks. A phase of another role asks again (open question
+  22). The next run starts with none: the table is keyed by run.
+- **Revoke.** A new owner method (the name is an item decision) ends a held allow for one host in a run. It writes a
+  decision with verdict deny and scope `run`, which replay reads as ending the earlier allow. After Revoke the next
+  request for that host asks again. Undo of the allow, where the Loop page has one, calls the same method.
+  Whether Claude asks again after an Allow once or Allow for this run, or remembers the answer for the session, is
+  measured by `ts-0243-zv`: if Claude remembers, Revoke only stops the daemon answering later
+  requests, and the page says so in words; the builder reads the result and writes the wording to match.
+- **A run's end.** Held allows end with the run: a finished, stopped or failed run's table entries are dropped, and a
+  Revoke after the end is refused with a message.
+- **Presence absent** (`ts-0251-fc`): the request is refused with the rule's message (what was refused: the host; the
+  rule: "no person is present"; what to do instead), recorded as a `harness` decision, and the run goes on.
+- **`collide run`** (`handle_item` in `host/src/run_cli.rs`) handles the new kind: it prints the host and takes
+  allow once or deny, with no allow for the run (the terminal has no Revoke). A git host there is the same.
+- A host allow is written to no file Claude reads, and not to the snapshot's settings (0.3: Collide holds the allow,
+  not the agent).
+
+## Tests
+
+Write these first, over fake Claude (`host/tests/adapters/claude/fixtures/fake_claude.py`) and the daemon's phase
+tests:
+
+- A `SandboxNetworkAccess` request becomes a host item with the host, phase and role; a `Bash` request is still a
+  permission item.
+- Allow once: Claude gets `allow`, no allow is held, and a second request for the host asks again.
+- Allow for this run: the next request for the host, same role, is answered with no item; another host asks.
+- A phase of another role asks again for the same host.
+- A git host (`github.com`): Allow for this run is refused with a message; Allow once works.
+- Revoke: after it, the next request asks; a Revoke for a host never allowed is refused.
+- Replay: stop the daemon after an Allow for this run and start it again; the next request is answered with no
+  item. The daemon-restart helper of the existing phase tests is used.
+- A second run starts with no held allows.
+- Presence absent: the request is refused with the message, a `harness` decision is written, the run reaches its end.
+- `run_cli`: the new kind prints the host and takes allow once and deny.
+- Core: the new variants round-trip; the schema test is current.
+
+## Notes
+
+- IMPLEMENTATION_PLAN.md: Stage 3e, "A host the run wants" and the host-card criterion; 0.3 ("Allow for this run is
+  per host"); 0.11 (the keyboard table: `r` on a host, the git-host warning); open questions 22 and 33.
+- The decision is the event (`ts-0252-zh`), so the table is a view over the log. The builder does not add a second
+  store.
+- The sandbox's network list (`ts-0249-zx`) holds the pack's and the board's hosts. A host that Claude asks about and
+  the person allows is not added to the snapshot's settings: the settings are written once at the phase start.
+- Stage 3f's proxy asks through the same card for the whole process (a different request, `EgressDecision`); this
+  item's kind and held table are built so that 3f adds a source, not a second table.
+- Area: `core` (`owner/queue.rs`, `owner.rs`), `host` (`phases.rs`, `adapters/claude/session.rs`, the owner methods,
+  `run_cli.rs`), the generated files.

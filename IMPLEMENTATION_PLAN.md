@@ -5014,7 +5014,10 @@ the sandbox keys, the read-deny list as real paths, the network list, the rules.
 change and replay after a daemon restart, over fake Claude. Presence and the refusal's message. The scrub over a
 seeded environment, beside the `base_env` tests. Collide's git calls against a repointed worktree. The card in Vitest
 and a browser spec through the bridge. The opt-in real runs, ledgered.
-**Status**: Not Started. Revision 36; not yet split into items. Epic `ep-003-da`, items lettered `3e`.
+**Status**: Not Started. Revision 36; split on 2026-12-02 into `ts-0243-zv` to `ts-0259-tq`, epic `ep-003-da`.
+The first (measurements) and the last (real runs) are the coordinating agent's. `ts-0248-nz` adds where the pack's
+and the board's allowed hosts are declared, which the stage left open. `ts-0258-ue` is built only if the first item
+finds that the sandbox cannot narrow the refs.
 
 ### Stage 3f: Whole-process containment
 
