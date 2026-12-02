@@ -6,26 +6,16 @@
 // switched.
 import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 import type { OwnerClient } from '../owner/client.ts'
 import type { TaskDiffResultOutput } from '../owner/generated.ts'
 import { type DiffTarget, sizeWords } from './changes.ts'
+import { DiffLines } from './DiffLines.tsx'
 import { type DiffLine, firstChange, patchLines, wholeLines } from './diff.ts'
 
 const WINDOW = [
   'm-auto w-[min(64rem,calc(100vw-2rem))] max-h-[calc(100vh-3rem)] flex-col rounded-lg border bg-card p-0',
   'text-sm text-card-foreground shadow-lg backdrop:bg-black/40 open:flex',
 ].join(' ')
-
-const ROW: Record<DiffLine['kind'], string> = {
-  meta: 'text-muted-foreground',
-  hunk: 'bg-muted text-muted-foreground',
-  add: 'bg-c-done/10',
-  del: 'bg-destructive/10',
-  ctx: '',
-}
-
-const MARK: Record<DiffLine['kind'], string> = { meta: ' ', hunk: ' ', add: '+', del: '−', ctx: ' ' }
 
 const words = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 
@@ -107,11 +97,7 @@ export function DiffWindow({ owner, boardId, task, target, onClosed }: DiffWindo
       <div ref={body} className="relative min-h-0 flex-1 overflow-auto">
         <Notes now={now} />
         {lines.length === 0 ? null : (
-          <div data-diff={whole ? 'whole' : 'changes'} className="py-1">
-            {lines.map((line, at) => (
-              <Row key={at} line={line} first={at === first} />
-            ))}
-          </div>
+          <DiffLines lines={lines} first={first} view={whole ? 'whole' : 'changes'} />
         )}
       </div>
     </dialog>
@@ -165,23 +151,6 @@ function Notes({ now }: { now: Held | null }) {
           {text}
         </p>
       ))}
-    </div>
-  )
-}
-
-function Row({ line, first }: { line: DiffLine; first: boolean }) {
-  return (
-    <div
-      data-kind={line.kind}
-      data-line={line.n ?? undefined}
-      data-first-change={first ? '' : undefined}
-      className={cn('flex font-mono text-xs leading-5', ROW[line.kind])}
-    >
-      <span className="w-14 shrink-0 pr-2 text-right text-muted-foreground select-none">{line.n ?? ''}</span>
-      <span aria-hidden="true" className="w-4 shrink-0 select-none">
-        {MARK[line.kind]}
-      </span>
-      <span className="min-w-0 flex-1 pr-3 break-all whitespace-pre-wrap">{line.text}</span>
     </div>
   )
 }

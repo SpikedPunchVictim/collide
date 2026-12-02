@@ -246,14 +246,13 @@ describe('the review item', () => {
     expect(html).toContain('aria-label="What should change?"')
   })
 
-  test('shows the patch of the picked file, as code', () => {
-    const html = show(
-      reviewing({
-        picked: 'src/a.ts',
-        patch: { path: 'src/a.ts', text: '@@ -1 +1 @@\n-old\n+new\n', bytes: 20, truncated: false },
-      }),
-    )
-    expect(html).toMatch(/<pre[^>]*>[^<]*\+new/)
+  test('shows the patch of the picked file as lines: its file line, hunk, added, removed and kept lines', () => {
+    const text = 'diff --git a/src/a.ts b/src/a.ts\n@@ -1,2 +1,2 @@\n keep\n-old\n+new\n'
+    const html = show(reviewing({ picked: 'src/a.ts', patch: { path: 'src/a.ts', text, bytes: 60, truncated: false } }))
+    const kinds = [...html.matchAll(/data-kind="(\w+)"/g)].map((each) => each[1])
+    expect(kinds).toEqual(['meta', 'hunk', 'ctx', 'del', 'add'])
+    expect(html).toMatch(/data-kind="add"[^>]*data-line="2"/)
+    expect(html).not.toContain('<pre')
   })
 
   test('says a patch that was cut was cut', () => {

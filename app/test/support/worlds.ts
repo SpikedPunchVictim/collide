@@ -122,6 +122,11 @@ export function followUpsWorld(): World {
       { path: `${tasks}/ts-0302-cc-document-the-flags.md`, status: 'added', additions: 9, deletions: 0 },
     ]),
   )
+  // The plan item's patch has one line far wider than the page, which has to wrap (ts-0242-dl).
+  world.patches.set(
+    `${tasks}/ts-0302-cc-document-the-flags.md`,
+    `@@ -0,0 +1,2 @@\n+## Goal\n+${'word'.repeat(400)}\n`,
+  )
   world.records.set('r-1', runRecord('r-1', { state: { state: 'ended', outcome: 'done' }, calls: [turn(0.84)] }))
   return world
 }

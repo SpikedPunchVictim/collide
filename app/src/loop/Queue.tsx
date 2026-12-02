@@ -1,12 +1,14 @@
 // The one-item Queue of the thin loop (Stage 3c; 0.11, Queue): a permission request, with what the agent asks to do,
 // and a run that is ready to review, and a confirmation the CLI asked for (a person-only write, 0.10). An item of
 // another kind is listed and not answered here (Stage 9a).
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
+import { DiffLines } from '../drawer/DiffLines.tsx'
+import { patchLines } from '../drawer/diff.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
 import type { DiffResult, FollowUp, QueueItem, RunRecord } from './types.ts'
@@ -270,6 +272,8 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
   const privateCount = unkept(followUps)
   const discardNote = discardFollowUpWords(followUps)
   const [words, setWords] = useState('')
+  // Parsed once for a patch, not on each key typed in the box below.
+  const patchRows = useMemo(() => (patch === null ? [] : patchLines(patch.text)), [patch])
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
   const cost = costWords(record)
   const budgetProblem = 'problem' in budget ? budget.problem : null
@@ -332,7 +336,9 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
             ))}
             {patch === null ? null : (
               <div>
-                <pre className="overflow-x-auto rounded-md bg-muted p-2 font-mono text-xs">{patch.text}</pre>
+                <div className="overflow-hidden rounded-md border">
+                  <DiffLines lines={patchRows} first={-1} view="changes" />
+                </div>
                 {patch.truncated ? <p className="text-muted-foreground">This patch was cut short.</p> : null}
               </div>
             )}
