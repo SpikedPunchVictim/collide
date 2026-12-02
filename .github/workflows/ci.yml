@@ -8,11 +8,10 @@
 # would test a platform nothing ships on yet.
 name: ci
 
+# Paused: runs only when started by hand (Actions tab, or `gh workflow run ci`), to save Actions minutes. To resume,
+# put back `push` and `pull_request` on `main`. Until then the same commands run locally before each push.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
