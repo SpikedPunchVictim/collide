@@ -2082,7 +2082,7 @@ fn spike_files() -> Vec<(String, String)> {
 }
 
 #[test]
-fn the_spikes_view_over_a_copy_of_collides_own_planning_lists_its_ten_spikes_and_nothing_inside_a_folder()
+fn the_spikes_view_over_a_copy_of_collides_own_planning_lists_each_spike_folder_and_nothing_inside_one()
  {
     let files = spike_files();
     let borrowed: Vec<(&str, String)> = files
@@ -2102,11 +2102,20 @@ fn the_spikes_view_over_a_copy_of_collides_own_planning_lists_its_ten_spikes_and
         .map(|task| task["key"].as_str().unwrap().to_string())
         .collect();
     keys.sort();
-    assert_eq!(keys.len(), 10, "{keys:?}");
-    assert!(
-        keys.iter().all(|key| key.starts_with("plan:sp-00")),
-        "{keys:?}"
-    );
+    // One item per spike folder that has a record, keyed by the id its folder name starts with: a new spike needs no
+    // change here, and an item from inside a folder would be one too many.
+    let mut expected: Vec<String> = files
+        .iter()
+        .filter_map(|(path, _)| path.strip_suffix("/record.md"))
+        .map(|folder| {
+            let name = folder.rsplit('/').next().unwrap();
+            let id: Vec<&str> = name.splitn(4, '-').take(3).collect();
+            format!("plan:{}", id.join("-"))
+        })
+        .collect();
+    expected.sort();
+    assert!(expected.len() >= 10, "{expected:?}");
+    assert_eq!(keys, expected);
     for task in document["tasks"].as_array().unwrap() {
         assert_eq!(task["kind"], "spike");
         assert!(task["state"]["status"].is_string(), "{task}");
