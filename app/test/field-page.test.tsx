@@ -3,8 +3,8 @@ import { describe, expect, test } from 'vitest'
 import { FieldPage } from '../src/field/FieldPage.tsx'
 import { loadField, loadViews } from '../src/field/load.ts'
 import { memoryStore } from '../src/field/folds.ts'
-import { NO_FILTERS } from '../src/filters/model.ts'
-import { ViewPickerBody, viewSource } from '../src/field/ViewPicker.tsx'
+import { NO_FILTERS, type Filters } from '../src/filters/model.ts'
+import { ViewPicker, ViewPickerBody, viewSource } from '../src/field/ViewPicker.tsx'
 import type { FieldState } from '../src/field/useField.ts'
 import { FieldWorld, eightStatuses, mixedSources, onePlanSource } from './support/field-world.ts'
 
@@ -189,6 +189,31 @@ describe('the view picker', () => {
     const html = await body('mine')
     expect(html.match(/aria-current="true"/g)).toHaveLength(1)
     expect(html).toMatch(/aria-current="true"[^>]*>(?:(?!<\/button>)[^])*mine/)
+  })
+
+  describe('the button', () => {
+    const button = (view: string | null, filters?: Filters) => {
+      const html = renderToString(
+        <ViewPicker boardName="alpha" views={[]} view={view} onChoose={noop} filters={filters} />,
+      )
+      return html.match(/<button[^>]*title="The view of this board"[^>]*>(.*?)<svg/)?.[1]
+    }
+
+    test('shows only the view name when no filters are given', () => {
+      expect(button('ready')).toBe('ready')
+    })
+
+    test('shows only the view name when no filter is on', () => {
+      expect(button('ready', NO_FILTERS)).toBe('ready')
+    })
+
+    test('adds the count of filters to the view name', () => {
+      expect(button('ready', { ...NO_FILTERS, labels: ['a', 'b'] })).toBe('ready + 2 filters')
+    })
+
+    test('adds the count to All tasks when no view is selected', () => {
+      expect(button(null, { ...NO_FILTERS, labels: ['a'] })).toBe('All tasks + 1 filter')
+    })
   })
 
   test.each([

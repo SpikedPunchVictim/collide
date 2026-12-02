@@ -327,6 +327,7 @@ function Window({
               boardName={boardName(board)}
               views={field.views}
               view={field.view}
+              filters={field.filters}
               onChoose={field.select}
               shared={field.shared}
               onShare={field.shareView}

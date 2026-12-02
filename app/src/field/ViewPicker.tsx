@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { type Filters, NO_FILTERS, headingOf } from '../filters/model.ts'
 import type { ViewInput } from '../owner/generated.ts'
 import { type SnapshotEntry, snapshotLine } from './snapshots.ts'
 import type { ViewEntry } from './types.ts'
@@ -16,6 +17,8 @@ export interface ViewPickerProps {
   readonly views: readonly ViewEntry[]
   /** The selected view's name, or null for the whole board. */
   readonly view: string | null
+  /** The Field's filters: the button says how many are on top of the view. Left out, it names only the view. */
+  readonly filters?: Filters
   readonly onChoose: (view: string | null) => void
   /** The board's line has a Collide folder, so a personal view has Share with team. */
   readonly shared?: boolean
@@ -86,7 +89,7 @@ export function ViewPicker(props: ViewPickerProps) {
     >
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" title="The view of this board">
-          {props.view ?? ALL_TASKS}
+          {headingOf(props.view ?? ALL_TASKS, props.filters ?? NO_FILTERS)}
           <ChevronDown />
         </Button>
       </PopoverTrigger>
