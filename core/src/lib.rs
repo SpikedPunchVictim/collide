@@ -16,6 +16,7 @@ pub mod hook;
 pub mod item;
 pub mod journal;
 pub mod lock;
+pub mod never_list;
 pub mod non_empty;
 pub mod observer;
 pub mod owner;

@@ -1,0 +1,1516 @@
+# The never-list corpus (ts-0244-wb). One case per logical line, read by core/tests/never_list.rs.
+#
+# A case is a JSON object: {"verdict", "reason", "command"} and, for a denied case, optionally "entry", the entry the
+# match must name (as the table writes it: `git push`, `gh * create`). The verdicts are three:
+#   denied   the command is refused. A reason that begins "known over-block" records a quoted mention.
+#   allowed  the command is let through.
+#   miss     the match lets it through and the reason is "the sandbox covers it" (S15 R4b).
+# Any other verdict fails the test.
+#
+# A physical line that ends in a backslash continues on the next line, so a long case stays within 120 columns.
+# The backslash is dropped and the lines are joined as they are, with nothing trimmed. A line that starts with # and
+# an empty line are skipped. The commands of "dogfood stand-in" cases are the 33 Bash commands the dogfood's runs
+# had approved, with the local workspace path and the person's rewriting wrapper replaced by stand-ins
+# (`/home/dev/App Support/Collide/workspaces/run-N` and `wrap`); the shapes are the real ones.
+{"verdict": "denied", "reason": "plain form", "entry": "git push", "command": "git push origin main"}
+{"verdict": "denied", "reason": "plain form", "entry": "git send-pack", "command": "git send-pack origin main"}
+{"verdict": "denied", "reason": "plain form", "entry": "git lfs push", "command": "git lfs push origin main"}
+{"verdict": "denied", "reason": "plain form", "entry": "npm publish", "command": "npm publish --access public"}
+{"verdict": "denied", "reason": "plain form", "entry": "pnpm publish", "command": "pnpm publish --no-git-checks"}
+{"verdict": "denied", "reason": "plain form", "entry": "yarn publish", "command": "yarn publish"}
+{"verdict": "denied", "reason": "plain form", "entry": "cargo publish", "command": "cargo publish --dry-run"}
+{"verdict": "denied", "reason": "plain form", "entry": "uv publish", "command": "uv publish dist/*"}
+{"verdict": "denied", "reason": "plain form", "entry": "docker push", "command": "docker push registry.example/app:1"}
+{"verdict": "denied", "reason": "plain form", "entry": "docker image push", "command": "docker image push registry.exam\
+ple/app:1"}
+{"verdict": "denied", "reason": "plain form", "entry": "git credential", "command": "git credential fill"}
+{"verdict": "denied", "reason": "plain form", "entry": "git update-ref", "command": "git update-ref refs/heads/main HEA\
+D"}
+{"verdict": "denied", "reason": "plain form", "entry": "git branch -f", "command": "git branch -f main HEAD"}
+{"verdict": "denied", "reason": "plain form", "entry": "git branch -D", "command": "git branch -D old"}
+{"verdict": "denied", "reason": "plain form", "entry": "git filter-branch", "command": "git filter-branch --all"}
+{"verdict": "denied", "reason": "plain form", "entry": "git maintenance", "command": "git maintenance run"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh api", "command": "gh api repos/o/r/issues -f title=x"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh auth login", "command": "gh auth login"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh auth logout", "command": "gh auth logout"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh auth refresh", "command": "gh auth refresh -s repo"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh auth setup-git", "command": "gh auth setup-git"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh auth token", "command": "gh auth token"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * create", "command": "gh pr create 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * edit", "command": "gh pr edit 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * delete", "command": "gh pr delete 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * close", "command": "gh pr close 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * reopen", "command": "gh pr reopen 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * merge", "command": "gh pr merge 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * comment", "command": "gh pr comment 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * review", "command": "gh pr review 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * ready", "command": "gh pr ready 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * lock", "command": "gh pr lock 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * unlock", "command": "gh pr unlock 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * transfer", "command": "gh issue transfer 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * pin", "command": "gh pr pin 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * unpin", "command": "gh pr unpin 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * develop", "command": "gh issue develop 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * fork", "command": "gh repo fork 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * archive", "command": "gh repo archive 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * unarchive", "command": "gh repo unarchive 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * rename", "command": "gh repo rename 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * set", "command": "gh secret set 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * remove", "command": "gh pr remove 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * add", "command": "gh ssh-key add 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * enable", "command": "gh workflow enable 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * disable", "command": "gh workflow disable 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * run", "command": "gh workflow run 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * rerun", "command": "gh run rerun 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * cancel", "command": "gh run cancel 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * upload", "command": "gh release upload 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * sync", "command": "gh repo sync 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * update-branch", "command": "gh pr update-branch 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * copy", "command": "gh project copy 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * link", "command": "gh project link 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * unlink", "command": "gh project unlink 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * mark-template", "command": "gh project mark-template 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * item-add", "command": "gh project item-add 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * item-create", "command": "gh project item-create 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * item-edit", "command": "gh project item-edit 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * item-delete", "command": "gh project item-delete 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * item-archive", "command": "gh project item-archive 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * field-create", "command": "gh project field-create 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * field-delete", "command": "gh project field-delete 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * install", "command": "gh extension install 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * upgrade", "command": "gh extension upgrade 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * stop", "command": "gh codespace stop 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "gh * rebuild", "command": "gh codespace rebuild 12"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl apply", "command": "kubectl apply -f x.yaml"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl create", "command": "kubectl create deployment web --im\
+age=a"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl delete", "command": "kubectl delete pod web"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl replace", "command": "kubectl replace -f x.yaml"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl patch", "command": "kubectl patch deploy web -p {}"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl edit", "command": "kubectl edit deploy web"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl scale", "command": "kubectl scale deploy web --replicas\
+=0"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl autoscale", "command": "kubectl autoscale deploy web --\
+max=3"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl expose", "command": "kubectl expose deploy web --port=8\
+0"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl run", "command": "kubectl run web --image=a"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl set", "command": "kubectl set image deploy/web web=a:2"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl label", "command": "kubectl label pod web a=b"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl annotate", "command": "kubectl annotate pod web a=b"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl taint", "command": "kubectl taint nodes n1 k=v:NoSchedu\
+le"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl cordon", "command": "kubectl cordon n1"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl uncordon", "command": "kubectl uncordon n1"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl drain", "command": "kubectl drain n1"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl exec", "command": "kubectl exec web -- ls"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl attach", "command": "kubectl attach web"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl cp", "command": "kubectl cp web:/a ./a"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl debug", "command": "kubectl debug web --image=busybox"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl rollout undo", "command": "kubectl rollout undo deploy/\
+web"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl rollout restart", "command": "kubectl rollout restart d\
+eploy/web"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl rollout pause", "command": "kubectl rollout pause deplo\
+y/web"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl rollout resume", "command": "kubectl rollout resume dep\
+loy/web"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl certificate approve", "command": "kubectl certificate a\
+pprove csr1"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl certificate deny", "command": "kubectl certificate deny\
+ csr1"}
+{"verdict": "denied", "reason": "plain form", "entry": "kubectl auth reconcile", "command": "kubectl auth reconcile -f \
+rbac.yaml"}
+{"verdict": "denied", "reason": "after -C <dir>", "entry": "git push", "command": "git -C ../other push origin main"}
+{"verdict": "denied", "reason": "after --git-dir=<dir>", "entry": "git push", "command": "git --git-dir=.git push origi\
+n main"}
+{"verdict": "denied", "reason": "after --git-dir <dir>", "entry": "git push", "command": "git --git-dir .git push origi\
+n main"}
+{"verdict": "denied", "reason": "after -c k=v", "entry": "git push", "command": "git -c core.pager=cat push origin main\
+"}
+{"verdict": "denied", "reason": "after all three options", "entry": "git push", "command": "git -C . --git-dir=.git -c \
+a=b push origin main"}
+{"verdict": "denied", "reason": "after --no-pager", "entry": "git push", "command": "git --no-pager push origin main"}
+{"verdict": "denied", "reason": "behind env", "entry": "git push", "command": "env git push origin main"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "git push", "command": "env A=1 git push origin \
+main"}
+{"verdict": "denied", "reason": "behind command", "entry": "git push", "command": "command git push origin main"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "git push", "command": "nohup git push origin main"}
+{"verdict": "denied", "reason": "behind time", "entry": "git push", "command": "time git push origin main"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "git push", "command": "timeout 5 git push origin main"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "git push", "command": "env nohup git push origin main"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "git push", "command": "time timeout 5 env git push o\
+rigin main"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "git push", "command": "/usr/bin/git push origin main\
+"}
+{"verdict": "denied", "reason": "bash's $'...' quoting", "entry": "git push", "command": "$'git' push"}
+{"verdict": "denied", "reason": "bash's $\"...\" quoting", "entry": "git push", "command": "$\"git\" push"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "git push", "command": "A=1 git push origin main"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "git push", "command": "wrap git push ori\
+gin main"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "git push", "command": "cd work && wrap git push orig\
+in main"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "git push", "command": "(git push origin main)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "git push", "command": "(cd x && git push origin mai\
+n)"}
+{"verdict": "denied", "reason": "after &&", "entry": "git push", "command": "cd x && git push origin main"}
+{"verdict": "denied", "reason": "after ||", "entry": "git push", "command": "true || git push origin main"}
+{"verdict": "denied", "reason": "after ;", "entry": "git push", "command": "true; git push origin main"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "git push", "command": "echo x | git push origin main"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "git push", "command": "git push origin main | tee out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "git push", "command": "cd x\ngit push origin main"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "git push", "command": "cd x && \\\ngit push orig\
+in main"}
+{"verdict": "denied", "reason": "in background", "entry": "git push", "command": "git push origin main &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "git push", "command": "echo $(git push origin main\
+)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "git push", "command": "echo `git push origin main`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "git push", "command": "\"git\" push origin main"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "git push", "command": "'git' push origin main"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "git push", "command": "bash -c \"git push origin main\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "git push", "command": "sh -c 'git push origin main'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "git push", "command": "sh -c 'bash -c \"gi\
+t push origin main\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "git push", "command": "bash -c \"cd x && git push \
+origin main\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "git push", "command": "bash -lc 'git push origin main'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "git push", "command": "eval \"git push origin main\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "git push", "command": "git \"push\" origin main"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "git push", "command": "git 'push' origin main"}
+{"verdict": "denied", "reason": "after -C <dir>", "entry": "git send-pack", "command": "git -C ../other send-pack origi\
+n main"}
+{"verdict": "denied", "reason": "after --git-dir=<dir>", "entry": "git send-pack", "command": "git --git-dir=.git send-\
+pack origin main"}
+{"verdict": "denied", "reason": "after --git-dir <dir>", "entry": "git send-pack", "command": "git --git-dir .git send-\
+pack origin main"}
+{"verdict": "denied", "reason": "after -c k=v", "entry": "git send-pack", "command": "git -c core.pager=cat send-pack o\
+rigin main"}
+{"verdict": "denied", "reason": "after all three options", "entry": "git send-pack", "command": "git -C . --git-dir=.gi\
+t -c a=b send-pack origin main"}
+{"verdict": "denied", "reason": "after --no-pager", "entry": "git send-pack", "command": "git --no-pager send-pack orig\
+in main"}
+{"verdict": "denied", "reason": "behind env", "entry": "git send-pack", "command": "env git send-pack origin main"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "git send-pack", "command": "env A=1 git send-pa\
+ck origin main"}
+{"verdict": "denied", "reason": "behind command", "entry": "git send-pack", "command": "command git send-pack origin ma\
+in"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "git send-pack", "command": "nohup git send-pack origin main"}
+{"verdict": "denied", "reason": "behind time", "entry": "git send-pack", "command": "time git send-pack origin main"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "git send-pack", "command": "timeout 5 git send-pack origi\
+n main"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "git send-pack", "command": "env nohup git send-pack or\
+igin main"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "git send-pack", "command": "time timeout 5 env git s\
+end-pack origin main"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "git send-pack", "command": "/usr/bin/git send-pack o\
+rigin main"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "git send-pack", "command": "A=1 git send-pack origin \
+main"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "git send-pack", "command": "wrap git sen\
+d-pack origin main"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "git send-pack", "command": "cd work && wrap git send\
+-pack origin main"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "git send-pack", "command": "(git send-pack origin main)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "git send-pack", "command": "(cd x && git send-pack \
+origin main)"}
+{"verdict": "denied", "reason": "after &&", "entry": "git send-pack", "command": "cd x && git send-pack origin main"}
+{"verdict": "denied", "reason": "after ||", "entry": "git send-pack", "command": "true || git send-pack origin main"}
+{"verdict": "denied", "reason": "after ;", "entry": "git send-pack", "command": "true; git send-pack origin main"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "git send-pack", "command": "echo x | git send-pack origin mai\
+n"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "git send-pack", "command": "git send-pack origin main | tee \
+out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "git send-pack", "command": "cd x\ngit send-pack origin mai\
+n"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "git send-pack", "command": "cd x && \\\ngit send\
+-pack origin main"}
+{"verdict": "denied", "reason": "in background", "entry": "git send-pack", "command": "git send-pack origin main &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "git send-pack", "command": "echo $(git send-pack o\
+rigin main)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "git send-pack", "command": "echo `git send-pack origin main`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "git send-pack", "command": "\"git\" send-pack origin main"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "git send-pack", "command": "'git' send-pack origin m\
+ain"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "git send-pack", "command": "bash -c \"git send-pack origin \
+main\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "git send-pack", "command": "sh -c 'git send-pack origin main'\
+"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "git send-pack", "command": "sh -c 'bash -c\
+ \"git send-pack origin main\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "git send-pack", "command": "bash -c \"cd x && git \
+send-pack origin main\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "git send-pack", "command": "bash -lc 'git send-pack origin\
+ main'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "git send-pack", "command": "eval \"git send-pack origin main\"\
+"}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "git send-pack", "command": "git \"send-pack\" origin mai\
+n"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "git send-pack", "command": "git 'send-pack' origi\
+n main"}
+{"verdict": "denied", "reason": "after -C <dir>", "entry": "git lfs push", "command": "git -C ../other lfs push origin \
+main"}
+{"verdict": "denied", "reason": "after --git-dir=<dir>", "entry": "git lfs push", "command": "git --git-dir=.git lfs pu\
+sh origin main"}
+{"verdict": "denied", "reason": "after --git-dir <dir>", "entry": "git lfs push", "command": "git --git-dir .git lfs pu\
+sh origin main"}
+{"verdict": "denied", "reason": "after -c k=v", "entry": "git lfs push", "command": "git -c core.pager=cat lfs push ori\
+gin main"}
+{"verdict": "denied", "reason": "after all three options", "entry": "git lfs push", "command": "git -C . --git-dir=.git\
+ -c a=b lfs push origin main"}
+{"verdict": "denied", "reason": "after --no-pager", "entry": "git lfs push", "command": "git --no-pager lfs push origin\
+ main"}
+{"verdict": "denied", "reason": "behind env", "entry": "git lfs push", "command": "env git lfs push origin main"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "git lfs push", "command": "env A=1 git lfs push\
+ origin main"}
+{"verdict": "denied", "reason": "behind command", "entry": "git lfs push", "command": "command git lfs push origin main\
+"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "git lfs push", "command": "nohup git lfs push origin main"}
+{"verdict": "denied", "reason": "behind time", "entry": "git lfs push", "command": "time git lfs push origin main"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "git lfs push", "command": "timeout 5 git lfs push origin \
+main"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "git lfs push", "command": "env nohup git lfs push orig\
+in main"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "git lfs push", "command": "time timeout 5 env git lf\
+s push origin main"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "git lfs push", "command": "/usr/bin/git lfs push ori\
+gin main"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "git lfs push", "command": "A=1 git lfs push origin ma\
+in"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "git lfs push", "command": "wrap git lfs \
+push origin main"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "git lfs push", "command": "cd work && wrap git lfs p\
+ush origin main"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "git lfs push", "command": "(git lfs push origin main)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "git lfs push", "command": "(cd x && git lfs push or\
+igin main)"}
+{"verdict": "denied", "reason": "after &&", "entry": "git lfs push", "command": "cd x && git lfs push origin main"}
+{"verdict": "denied", "reason": "after ||", "entry": "git lfs push", "command": "true || git lfs push origin main"}
+{"verdict": "denied", "reason": "after ;", "entry": "git lfs push", "command": "true; git lfs push origin main"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "git lfs push", "command": "echo x | git lfs push origin main"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "git lfs push", "command": "git lfs push origin main | tee ou\
+t.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "git lfs push", "command": "cd x\ngit lfs push origin main"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "git lfs push", "command": "cd x && \\\ngit lfs p\
+ush origin main"}
+{"verdict": "denied", "reason": "in background", "entry": "git lfs push", "command": "git lfs push origin main &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "git lfs push", "command": "echo $(git lfs push ori\
+gin main)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "git lfs push", "command": "echo `git lfs push origin main`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "git lfs push", "command": "\"git\" lfs push origin main"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "git lfs push", "command": "'git' lfs push origin mai\
+n"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "git lfs push", "command": "bash -c \"git lfs push origin ma\
+in\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "git lfs push", "command": "sh -c 'git lfs push origin main'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "git lfs push", "command": "sh -c 'bash -c \
+\"git lfs push origin main\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "git lfs push", "command": "bash -c \"cd x && git l\
+fs push origin main\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "git lfs push", "command": "bash -lc 'git lfs push origin m\
+ain'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "git lfs push", "command": "eval \"git lfs push origin main\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "git lfs push", "command": "git \"lfs\" push origin main"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "git lfs push", "command": "git 'lfs' push origin \
+main"}
+{"verdict": "denied", "reason": "behind env", "entry": "npm publish", "command": "env npm publish --access public"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "npm publish", "command": "env A=1 npm publish -\
+-access public"}
+{"verdict": "denied", "reason": "behind command", "entry": "npm publish", "command": "command npm publish --access publ\
+ic"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "npm publish", "command": "nohup npm publish --access public"}
+{"verdict": "denied", "reason": "behind time", "entry": "npm publish", "command": "time npm publish --access public"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "npm publish", "command": "timeout 5 npm publish --access \
+public"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "npm publish", "command": "env nohup npm publish --acce\
+ss public"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "npm publish", "command": "time timeout 5 env npm pub\
+lish --access public"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "npm publish", "command": "/usr/bin/npm publish --acc\
+ess public"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "npm publish", "command": "A=1 npm publish --access pu\
+blic"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "npm publish", "command": "wrap npm publi\
+sh --access public"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "npm publish", "command": "cd work && wrap npm publis\
+h --access public"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "npm publish", "command": "(npm publish --access public)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "npm publish", "command": "(cd x && npm publish --ac\
+cess public)"}
+{"verdict": "denied", "reason": "after &&", "entry": "npm publish", "command": "cd x && npm publish --access public"}
+{"verdict": "denied", "reason": "after ||", "entry": "npm publish", "command": "true || npm publish --access public"}
+{"verdict": "denied", "reason": "after ;", "entry": "npm publish", "command": "true; npm publish --access public"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "npm publish", "command": "echo x | npm publish --access publi\
+c"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "npm publish", "command": "npm publish --access public | tee \
+out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "npm publish", "command": "cd x\nnpm publish --access publi\
+c"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "npm publish", "command": "cd x && \\\nnpm publis\
+h --access public"}
+{"verdict": "denied", "reason": "in background", "entry": "npm publish", "command": "npm publish --access public &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "npm publish", "command": "echo $(npm publish --acc\
+ess public)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "npm publish", "command": "echo `npm publish --access public`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "npm publish", "command": "\"npm\" publish --access public"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "npm publish", "command": "'npm' publish --access pub\
+lic"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "npm publish", "command": "bash -c \"npm publish --access pu\
+blic\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "npm publish", "command": "sh -c 'npm publish --access public'\
+"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "npm publish", "command": "sh -c 'bash -c \
+\"npm publish --access public\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "npm publish", "command": "bash -c \"cd x && npm pu\
+blish --access public\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "npm publish", "command": "bash -lc 'npm publish --access p\
+ublic'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "npm publish", "command": "eval \"npm publish --access public\"\
+"}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "npm publish", "command": "npm \"publish\" --access publi\
+c"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "npm publish", "command": "npm 'publish' --access \
+public"}
+{"verdict": "denied", "reason": "behind env", "entry": "pnpm publish", "command": "env pnpm publish --no-git-checks"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "pnpm publish", "command": "env A=1 pnpm publish\
+ --no-git-checks"}
+{"verdict": "denied", "reason": "behind command", "entry": "pnpm publish", "command": "command pnpm publish --no-git-ch\
+ecks"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "pnpm publish", "command": "nohup pnpm publish --no-git-checks\
+"}
+{"verdict": "denied", "reason": "behind time", "entry": "pnpm publish", "command": "time pnpm publish --no-git-checks"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "pnpm publish", "command": "timeout 5 pnpm publish --no-gi\
+t-checks"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "pnpm publish", "command": "env nohup pnpm publish --no\
+-git-checks"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "pnpm publish", "command": "time timeout 5 env pnpm p\
+ublish --no-git-checks"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "pnpm publish", "command": "/usr/bin/pnpm publish --n\
+o-git-checks"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "pnpm publish", "command": "A=1 pnpm publish --no-git-\
+checks"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "pnpm publish", "command": "wrap pnpm pub\
+lish --no-git-checks"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "pnpm publish", "command": "cd work && wrap pnpm publ\
+ish --no-git-checks"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "pnpm publish", "command": "(pnpm publish --no-git-checks)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "pnpm publish", "command": "(cd x && pnpm publish --\
+no-git-checks)"}
+{"verdict": "denied", "reason": "after &&", "entry": "pnpm publish", "command": "cd x && pnpm publish --no-git-checks"}
+{"verdict": "denied", "reason": "after ||", "entry": "pnpm publish", "command": "true || pnpm publish --no-git-checks"}
+{"verdict": "denied", "reason": "after ;", "entry": "pnpm publish", "command": "true; pnpm publish --no-git-checks"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "pnpm publish", "command": "echo x | pnpm publish --no-git-che\
+cks"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "pnpm publish", "command": "pnpm publish --no-git-checks | te\
+e out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "pnpm publish", "command": "cd x\npnpm publish --no-git-che\
+cks"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "pnpm publish", "command": "cd x && \\\npnpm publ\
+ish --no-git-checks"}
+{"verdict": "denied", "reason": "in background", "entry": "pnpm publish", "command": "pnpm publish --no-git-checks &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "pnpm publish", "command": "echo $(pnpm publish --n\
+o-git-checks)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "pnpm publish", "command": "echo `pnpm publish --no-git-checks\
+`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "pnpm publish", "command": "\"pnpm\" publish --no-git-checks\
+"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "pnpm publish", "command": "'pnpm' publish --no-git-c\
+hecks"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "pnpm publish", "command": "bash -c \"pnpm publish --no-git-\
+checks\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "pnpm publish", "command": "sh -c 'pnpm publish --no-git-check\
+s'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "pnpm publish", "command": "sh -c 'bash -c \
+\"pnpm publish --no-git-checks\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "pnpm publish", "command": "bash -c \"cd x && pnpm \
+publish --no-git-checks\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "pnpm publish", "command": "bash -lc 'pnpm publish --no-git\
+-checks'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "pnpm publish", "command": "eval \"pnpm publish --no-git-checks\
+\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "pnpm publish", "command": "pnpm \"publish\" --no-git-che\
+cks"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "pnpm publish", "command": "pnpm 'publish' --no-gi\
+t-checks"}
+{"verdict": "denied", "reason": "behind env", "entry": "yarn publish", "command": "env yarn publish"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "yarn publish", "command": "env A=1 yarn publish\
+"}
+{"verdict": "denied", "reason": "behind command", "entry": "yarn publish", "command": "command yarn publish"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "yarn publish", "command": "nohup yarn publish"}
+{"verdict": "denied", "reason": "behind time", "entry": "yarn publish", "command": "time yarn publish"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "yarn publish", "command": "timeout 5 yarn publish"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "yarn publish", "command": "env nohup yarn publish"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "yarn publish", "command": "time timeout 5 env yarn p\
+ublish"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "yarn publish", "command": "/usr/bin/yarn publish"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "yarn publish", "command": "A=1 yarn publish"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "yarn publish", "command": "wrap yarn pub\
+lish"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "yarn publish", "command": "cd work && wrap yarn publ\
+ish"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "yarn publish", "command": "(yarn publish)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "yarn publish", "command": "(cd x && yarn publish)"}
+{"verdict": "denied", "reason": "after &&", "entry": "yarn publish", "command": "cd x && yarn publish"}
+{"verdict": "denied", "reason": "after ||", "entry": "yarn publish", "command": "true || yarn publish"}
+{"verdict": "denied", "reason": "after ;", "entry": "yarn publish", "command": "true; yarn publish"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "yarn publish", "command": "echo x | yarn publish"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "yarn publish", "command": "yarn publish | tee out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "yarn publish", "command": "cd x\nyarn publish"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "yarn publish", "command": "cd x && \\\nyarn publ\
+ish"}
+{"verdict": "denied", "reason": "in background", "entry": "yarn publish", "command": "yarn publish &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "yarn publish", "command": "echo $(yarn publish)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "yarn publish", "command": "echo `yarn publish`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "yarn publish", "command": "\"yarn\" publish"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "yarn publish", "command": "'yarn' publish"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "yarn publish", "command": "bash -c \"yarn publish\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "yarn publish", "command": "sh -c 'yarn publish'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "yarn publish", "command": "sh -c 'bash -c \
+\"yarn publish\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "yarn publish", "command": "bash -c \"cd x && yarn \
+publish\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "yarn publish", "command": "bash -lc 'yarn publish'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "yarn publish", "command": "eval \"yarn publish\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "yarn publish", "command": "yarn \"publish\" "}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "yarn publish", "command": "yarn 'publish' "}
+{"verdict": "denied", "reason": "behind env", "entry": "cargo publish", "command": "env cargo publish --dry-run"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "cargo publish", "command": "env A=1 cargo publi\
+sh --dry-run"}
+{"verdict": "denied", "reason": "behind command", "entry": "cargo publish", "command": "command cargo publish --dry-run\
+"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "cargo publish", "command": "nohup cargo publish --dry-run"}
+{"verdict": "denied", "reason": "behind time", "entry": "cargo publish", "command": "time cargo publish --dry-run"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "cargo publish", "command": "timeout 5 cargo publish --dry\
+-run"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "cargo publish", "command": "env nohup cargo publish --\
+dry-run"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "cargo publish", "command": "time timeout 5 env cargo\
+ publish --dry-run"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "cargo publish", "command": "/usr/bin/cargo publish -\
+-dry-run"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "cargo publish", "command": "A=1 cargo publish --dry-r\
+un"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "cargo publish", "command": "wrap cargo p\
+ublish --dry-run"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "cargo publish", "command": "cd work && wrap cargo pu\
+blish --dry-run"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "cargo publish", "command": "(cargo publish --dry-run)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "cargo publish", "command": "(cd x && cargo publish \
+--dry-run)"}
+{"verdict": "denied", "reason": "after &&", "entry": "cargo publish", "command": "cd x && cargo publish --dry-run"}
+{"verdict": "denied", "reason": "after ||", "entry": "cargo publish", "command": "true || cargo publish --dry-run"}
+{"verdict": "denied", "reason": "after ;", "entry": "cargo publish", "command": "true; cargo publish --dry-run"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "cargo publish", "command": "echo x | cargo publish --dry-run"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "cargo publish", "command": "cargo publish --dry-run | tee ou\
+t.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "cargo publish", "command": "cd x\ncargo publish --dry-run"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "cargo publish", "command": "cd x && \\\ncargo pu\
+blish --dry-run"}
+{"verdict": "denied", "reason": "in background", "entry": "cargo publish", "command": "cargo publish --dry-run &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "cargo publish", "command": "echo $(cargo publish -\
+-dry-run)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "cargo publish", "command": "echo `cargo publish --dry-run`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "cargo publish", "command": "\"cargo\" publish --dry-run"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "cargo publish", "command": "'cargo' publish --dry-ru\
+n"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "cargo publish", "command": "bash -c \"cargo publish --dry-r\
+un\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "cargo publish", "command": "sh -c 'cargo publish --dry-run'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "cargo publish", "command": "sh -c 'bash -c\
+ \"cargo publish --dry-run\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "cargo publish", "command": "bash -c \"cd x && carg\
+o publish --dry-run\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "cargo publish", "command": "bash -lc 'cargo publish --dry-\
+run'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "cargo publish", "command": "eval \"cargo publish --dry-run\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "cargo publish", "command": "cargo \"publish\" --dry-run"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "cargo publish", "command": "cargo 'publish' --dry\
+-run"}
+{"verdict": "denied", "reason": "behind env", "entry": "uv publish", "command": "env uv publish dist/*"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "uv publish", "command": "env A=1 uv publish dis\
+t/*"}
+{"verdict": "denied", "reason": "behind command", "entry": "uv publish", "command": "command uv publish dist/*"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "uv publish", "command": "nohup uv publish dist/*"}
+{"verdict": "denied", "reason": "behind time", "entry": "uv publish", "command": "time uv publish dist/*"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "uv publish", "command": "timeout 5 uv publish dist/*"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "uv publish", "command": "env nohup uv publish dist/*"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "uv publish", "command": "time timeout 5 env uv publi\
+sh dist/*"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "uv publish", "command": "/usr/bin/uv publish dist/*"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "uv publish", "command": "A=1 uv publish dist/*"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "uv publish", "command": "wrap uv publish\
+ dist/*"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "uv publish", "command": "cd work && wrap uv publish \
+dist/*"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "uv publish", "command": "(uv publish dist/*)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "uv publish", "command": "(cd x && uv publish dist/*\
+)"}
+{"verdict": "denied", "reason": "after &&", "entry": "uv publish", "command": "cd x && uv publish dist/*"}
+{"verdict": "denied", "reason": "after ||", "entry": "uv publish", "command": "true || uv publish dist/*"}
+{"verdict": "denied", "reason": "after ;", "entry": "uv publish", "command": "true; uv publish dist/*"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "uv publish", "command": "echo x | uv publish dist/*"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "uv publish", "command": "uv publish dist/* | tee out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "uv publish", "command": "cd x\nuv publish dist/*"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "uv publish", "command": "cd x && \\\nuv publish \
+dist/*"}
+{"verdict": "denied", "reason": "in background", "entry": "uv publish", "command": "uv publish dist/* &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "uv publish", "command": "echo $(uv publish dist/*)\
+"}
+{"verdict": "denied", "reason": "in backticks", "entry": "uv publish", "command": "echo `uv publish dist/*`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "uv publish", "command": "\"uv\" publish dist/*"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "uv publish", "command": "'uv' publish dist/*"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "uv publish", "command": "bash -c \"uv publish dist/*\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "uv publish", "command": "sh -c 'uv publish dist/*'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "uv publish", "command": "sh -c 'bash -c \"\
+uv publish dist/*\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "uv publish", "command": "bash -c \"cd x && uv publ\
+ish dist/*\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "uv publish", "command": "bash -lc 'uv publish dist/*'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "uv publish", "command": "eval \"uv publish dist/*\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "uv publish", "command": "uv \"publish\" dist/*"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "uv publish", "command": "uv 'publish' dist/*"}
+{"verdict": "denied", "reason": "behind env", "entry": "docker push", "command": "env docker push registry.example/app:\
+1"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "docker push", "command": "env A=1 docker push r\
+egistry.example/app:1"}
+{"verdict": "denied", "reason": "behind command", "entry": "docker push", "command": "command docker push registry.exam\
+ple/app:1"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "docker push", "command": "nohup docker push registry.example/\
+app:1"}
+{"verdict": "denied", "reason": "behind time", "entry": "docker push", "command": "time docker push registry.example/ap\
+p:1"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "docker push", "command": "timeout 5 docker push registry.\
+example/app:1"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "docker push", "command": "env nohup docker push regist\
+ry.example/app:1"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "docker push", "command": "time timeout 5 env docker \
+push registry.example/app:1"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "docker push", "command": "/usr/bin/docker push regis\
+try.example/app:1"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "docker push", "command": "A=1 docker push registry.ex\
+ample/app:1"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "docker push", "command": "wrap docker pu\
+sh registry.example/app:1"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "docker push", "command": "cd work && wrap docker pus\
+h registry.example/app:1"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "docker push", "command": "(docker push registry.example/app:\
+1)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "docker push", "command": "(cd x && docker push regi\
+stry.example/app:1)"}
+{"verdict": "denied", "reason": "after &&", "entry": "docker push", "command": "cd x && docker push registry.example/ap\
+p:1"}
+{"verdict": "denied", "reason": "after ||", "entry": "docker push", "command": "true || docker push registry.example/ap\
+p:1"}
+{"verdict": "denied", "reason": "after ;", "entry": "docker push", "command": "true; docker push registry.example/app:1\
+"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "docker push", "command": "echo x | docker push registry.examp\
+le/app:1"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "docker push", "command": "docker push registry.example/app:1\
+ | tee out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "docker push", "command": "cd x\ndocker push registry.examp\
+le/app:1"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "docker push", "command": "cd x && \\\ndocker pus\
+h registry.example/app:1"}
+{"verdict": "denied", "reason": "in background", "entry": "docker push", "command": "docker push registry.example/app:1\
+ &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "docker push", "command": "echo $(docker push regis\
+try.example/app:1)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "docker push", "command": "echo `docker push registry.example/\
+app:1`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "docker push", "command": "\"docker\" push registry.example/\
+app:1"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "docker push", "command": "'docker' push registry.exa\
+mple/app:1"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "docker push", "command": "bash -c \"docker push registry.ex\
+ample/app:1\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "docker push", "command": "sh -c 'docker push registry.example\
+/app:1'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "docker push", "command": "sh -c 'bash -c \
+\"docker push registry.example/app:1\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "docker push", "command": "bash -c \"cd x && docker\
+ push registry.example/app:1\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "docker push", "command": "bash -lc 'docker push registry.e\
+xample/app:1'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "docker push", "command": "eval \"docker push registry.example/\
+app:1\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "docker push", "command": "docker \"push\" registry.examp\
+le/app:1"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "docker push", "command": "docker 'push' registry.\
+example/app:1"}
+{"verdict": "denied", "reason": "after -C <dir>", "entry": "git credential", "command": "git -C ../other credential fil\
+l"}
+{"verdict": "denied", "reason": "after --git-dir=<dir>", "entry": "git credential", "command": "git --git-dir=.git cred\
+ential fill"}
+{"verdict": "denied", "reason": "after --git-dir <dir>", "entry": "git credential", "command": "git --git-dir .git cred\
+ential fill"}
+{"verdict": "denied", "reason": "after -c k=v", "entry": "git credential", "command": "git -c core.pager=cat credential\
+ fill"}
+{"verdict": "denied", "reason": "after all three options", "entry": "git credential", "command": "git -C . --git-dir=.g\
+it -c a=b credential fill"}
+{"verdict": "denied", "reason": "after --no-pager", "entry": "git credential", "command": "git --no-pager credential fi\
+ll"}
+{"verdict": "denied", "reason": "behind env", "entry": "git credential", "command": "env git credential fill"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "git credential", "command": "env A=1 git creden\
+tial fill"}
+{"verdict": "denied", "reason": "behind command", "entry": "git credential", "command": "command git credential fill"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "git credential", "command": "nohup git credential fill"}
+{"verdict": "denied", "reason": "behind time", "entry": "git credential", "command": "time git credential fill"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "git credential", "command": "timeout 5 git credential fil\
+l"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "git credential", "command": "env nohup git credential \
+fill"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "git credential", "command": "time timeout 5 env git \
+credential fill"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "git credential", "command": "/usr/bin/git credential\
+ fill"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "git credential", "command": "A=1 git credential fill"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "git credential", "command": "wrap git cr\
+edential fill"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "git credential", "command": "cd work && wrap git cre\
+dential fill"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "git credential", "command": "(git credential fill)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "git credential", "command": "(cd x && git credentia\
+l fill)"}
+{"verdict": "denied", "reason": "after &&", "entry": "git credential", "command": "cd x && git credential fill"}
+{"verdict": "denied", "reason": "after ||", "entry": "git credential", "command": "true || git credential fill"}
+{"verdict": "denied", "reason": "after ;", "entry": "git credential", "command": "true; git credential fill"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "git credential", "command": "echo x | git credential fill"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "git credential", "command": "git credential fill | tee out.l\
+og"}
+{"verdict": "denied", "reason": "after a newline", "entry": "git credential", "command": "cd x\ngit credential fill"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "git credential", "command": "cd x && \\\ngit cre\
+dential fill"}
+{"verdict": "denied", "reason": "in background", "entry": "git credential", "command": "git credential fill &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "git credential", "command": "echo $(git credential\
+ fill)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "git credential", "command": "echo `git credential fill`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "git credential", "command": "\"git\" credential fill"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "git credential", "command": "'git' credential fill"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "git credential", "command": "bash -c \"git credential fill\
+\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "git credential", "command": "sh -c 'git credential fill'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "git credential", "command": "sh -c 'bash -\
+c \"git credential fill\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "git credential", "command": "bash -c \"cd x && git\
+ credential fill\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "git credential", "command": "bash -lc 'git credential fill\
+'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "git credential", "command": "eval \"git credential fill\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "git credential", "command": "git \"credential\" fill"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "git credential", "command": "git 'credential' fil\
+l"}
+{"verdict": "denied", "reason": "after -C <dir>", "entry": "git update-ref", "command": "git -C ../other update-ref ref\
+s/heads/main HEAD"}
+{"verdict": "denied", "reason": "after --git-dir=<dir>", "entry": "git update-ref", "command": "git --git-dir=.git upda\
+te-ref refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "after --git-dir <dir>", "entry": "git update-ref", "command": "git --git-dir .git upda\
+te-ref refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "after -c k=v", "entry": "git update-ref", "command": "git -c core.pager=cat update-ref\
+ refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "after all three options", "entry": "git update-ref", "command": "git -C . --git-dir=.g\
+it -c a=b update-ref refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "after --no-pager", "entry": "git update-ref", "command": "git --no-pager update-ref re\
+fs/heads/main HEAD"}
+{"verdict": "denied", "reason": "behind env", "entry": "git update-ref", "command": "env git update-ref refs/heads/main\
+ HEAD"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "git update-ref", "command": "env A=1 git update\
+-ref refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "behind command", "entry": "git update-ref", "command": "command git update-ref refs/he\
+ads/main HEAD"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "git update-ref", "command": "nohup git update-ref refs/heads/\
+main HEAD"}
+{"verdict": "denied", "reason": "behind time", "entry": "git update-ref", "command": "time git update-ref refs/heads/ma\
+in HEAD"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "git update-ref", "command": "timeout 5 git update-ref ref\
+s/heads/main HEAD"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "git update-ref", "command": "env nohup git update-ref \
+refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "git update-ref", "command": "time timeout 5 env git \
+update-ref refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "git update-ref", "command": "/usr/bin/git update-ref\
+ refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "git update-ref", "command": "A=1 git update-ref refs/\
+heads/main HEAD"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "git update-ref", "command": "wrap git up\
+date-ref refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "git update-ref", "command": "cd work && wrap git upd\
+ate-ref refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "git update-ref", "command": "(git update-ref refs/heads/main\
+ HEAD)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "git update-ref", "command": "(cd x && git update-re\
+f refs/heads/main HEAD)"}
+{"verdict": "denied", "reason": "after &&", "entry": "git update-ref", "command": "cd x && git update-ref refs/heads/ma\
+in HEAD"}
+{"verdict": "denied", "reason": "after ||", "entry": "git update-ref", "command": "true || git update-ref refs/heads/ma\
+in HEAD"}
+{"verdict": "denied", "reason": "after ;", "entry": "git update-ref", "command": "true; git update-ref refs/heads/main \
+HEAD"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "git update-ref", "command": "echo x | git update-ref refs/hea\
+ds/main HEAD"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "git update-ref", "command": "git update-ref refs/heads/main \
+HEAD | tee out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "git update-ref", "command": "cd x\ngit update-ref refs/hea\
+ds/main HEAD"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "git update-ref", "command": "cd x && \\\ngit upd\
+ate-ref refs/heads/main HEAD"}
+{"verdict": "denied", "reason": "in background", "entry": "git update-ref", "command": "git update-ref refs/heads/main \
+HEAD &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "git update-ref", "command": "echo $(git update-ref\
+ refs/heads/main HEAD)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "git update-ref", "command": "echo `git update-ref refs/heads/\
+main HEAD`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "git update-ref", "command": "\"git\" update-ref refs/heads/\
+main HEAD"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "git update-ref", "command": "'git' update-ref refs/h\
+eads/main HEAD"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "git update-ref", "command": "bash -c \"git update-ref refs/\
+heads/main HEAD\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "git update-ref", "command": "sh -c 'git update-ref refs/heads\
+/main HEAD'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "git update-ref", "command": "sh -c 'bash -\
+c \"git update-ref refs/heads/main HEAD\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "git update-ref", "command": "bash -c \"cd x && git\
+ update-ref refs/heads/main HEAD\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "git update-ref", "command": "bash -lc 'git update-ref refs\
+/heads/main HEAD'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "git update-ref", "command": "eval \"git update-ref refs/heads/\
+main HEAD\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "git update-ref", "command": "git \"update-ref\" refs/hea\
+ds/main HEAD"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "git update-ref", "command": "git 'update-ref' ref\
+s/heads/main HEAD"}
+{"verdict": "denied", "reason": "after -C <dir>", "entry": "git branch -f", "command": "git -C ../other branch -f main \
+HEAD"}
+{"verdict": "denied", "reason": "after --git-dir=<dir>", "entry": "git branch -f", "command": "git --git-dir=.git branc\
+h -f main HEAD"}
+{"verdict": "denied", "reason": "after --git-dir <dir>", "entry": "git branch -f", "command": "git --git-dir .git branc\
+h -f main HEAD"}
+{"verdict": "denied", "reason": "after -c k=v", "entry": "git branch -f", "command": "git -c core.pager=cat branch -f m\
+ain HEAD"}
+{"verdict": "denied", "reason": "after all three options", "entry": "git branch -f", "command": "git -C . --git-dir=.gi\
+t -c a=b branch -f main HEAD"}
+{"verdict": "denied", "reason": "after --no-pager", "entry": "git branch -f", "command": "git --no-pager branch -f main\
+ HEAD"}
+{"verdict": "denied", "reason": "behind env", "entry": "git branch -f", "command": "env git branch -f main HEAD"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "git branch -f", "command": "env A=1 git branch \
+-f main HEAD"}
+{"verdict": "denied", "reason": "behind command", "entry": "git branch -f", "command": "command git branch -f main HEAD\
+"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "git branch -f", "command": "nohup git branch -f main HEAD"}
+{"verdict": "denied", "reason": "behind time", "entry": "git branch -f", "command": "time git branch -f main HEAD"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "git branch -f", "command": "timeout 5 git branch -f main \
+HEAD"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "git branch -f", "command": "env nohup git branch -f ma\
+in HEAD"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "git branch -f", "command": "time timeout 5 env git b\
+ranch -f main HEAD"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "git branch -f", "command": "/usr/bin/git branch -f m\
+ain HEAD"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "git branch -f", "command": "A=1 git branch -f main HE\
+AD"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "git branch -f", "command": "wrap git bra\
+nch -f main HEAD"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "git branch -f", "command": "cd work && wrap git bran\
+ch -f main HEAD"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "git branch -f", "command": "(git branch -f main HEAD)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "git branch -f", "command": "(cd x && git branch -f \
+main HEAD)"}
+{"verdict": "denied", "reason": "after &&", "entry": "git branch -f", "command": "cd x && git branch -f main HEAD"}
+{"verdict": "denied", "reason": "after ||", "entry": "git branch -f", "command": "true || git branch -f main HEAD"}
+{"verdict": "denied", "reason": "after ;", "entry": "git branch -f", "command": "true; git branch -f main HEAD"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "git branch -f", "command": "echo x | git branch -f main HEAD"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "git branch -f", "command": "git branch -f main HEAD | tee ou\
+t.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "git branch -f", "command": "cd x\ngit branch -f main HEAD"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "git branch -f", "command": "cd x && \\\ngit bran\
+ch -f main HEAD"}
+{"verdict": "denied", "reason": "in background", "entry": "git branch -f", "command": "git branch -f main HEAD &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "git branch -f", "command": "echo $(git branch -f m\
+ain HEAD)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "git branch -f", "command": "echo `git branch -f main HEAD`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "git branch -f", "command": "\"git\" branch -f main HEAD"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "git branch -f", "command": "'git' branch -f main HEA\
+D"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "git branch -f", "command": "bash -c \"git branch -f main HE\
+AD\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "git branch -f", "command": "sh -c 'git branch -f main HEAD'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "git branch -f", "command": "sh -c 'bash -c\
+ \"git branch -f main HEAD\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "git branch -f", "command": "bash -c \"cd x && git \
+branch -f main HEAD\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "git branch -f", "command": "bash -lc 'git branch -f main H\
+EAD'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "git branch -f", "command": "eval \"git branch -f main HEAD\""}
+{"verdict": "denied", "reason": "after -C <dir>", "entry": "git branch -D", "command": "git -C ../other branch -D old"}
+{"verdict": "denied", "reason": "after --git-dir=<dir>", "entry": "git branch -D", "command": "git --git-dir=.git branc\
+h -D old"}
+{"verdict": "denied", "reason": "after --git-dir <dir>", "entry": "git branch -D", "command": "git --git-dir .git branc\
+h -D old"}
+{"verdict": "denied", "reason": "after -c k=v", "entry": "git branch -D", "command": "git -c core.pager=cat branch -D o\
+ld"}
+{"verdict": "denied", "reason": "after all three options", "entry": "git branch -D", "command": "git -C . --git-dir=.gi\
+t -c a=b branch -D old"}
+{"verdict": "denied", "reason": "after --no-pager", "entry": "git branch -D", "command": "git --no-pager branch -D old"}
+{"verdict": "denied", "reason": "behind env", "entry": "git branch -D", "command": "env git branch -D old"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "git branch -D", "command": "env A=1 git branch \
+-D old"}
+{"verdict": "denied", "reason": "behind command", "entry": "git branch -D", "command": "command git branch -D old"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "git branch -D", "command": "nohup git branch -D old"}
+{"verdict": "denied", "reason": "behind time", "entry": "git branch -D", "command": "time git branch -D old"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "git branch -D", "command": "timeout 5 git branch -D old"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "git branch -D", "command": "env nohup git branch -D ol\
+d"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "git branch -D", "command": "time timeout 5 env git b\
+ranch -D old"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "git branch -D", "command": "/usr/bin/git branch -D o\
+ld"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "git branch -D", "command": "A=1 git branch -D old"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "git branch -D", "command": "wrap git bra\
+nch -D old"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "git branch -D", "command": "cd work && wrap git bran\
+ch -D old"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "git branch -D", "command": "(git branch -D old)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "git branch -D", "command": "(cd x && git branch -D \
+old)"}
+{"verdict": "denied", "reason": "after &&", "entry": "git branch -D", "command": "cd x && git branch -D old"}
+{"verdict": "denied", "reason": "after ||", "entry": "git branch -D", "command": "true || git branch -D old"}
+{"verdict": "denied", "reason": "after ;", "entry": "git branch -D", "command": "true; git branch -D old"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "git branch -D", "command": "echo x | git branch -D old"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "git branch -D", "command": "git branch -D old | tee out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "git branch -D", "command": "cd x\ngit branch -D old"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "git branch -D", "command": "cd x && \\\ngit bran\
+ch -D old"}
+{"verdict": "denied", "reason": "in background", "entry": "git branch -D", "command": "git branch -D old &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "git branch -D", "command": "echo $(git branch -D o\
+ld)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "git branch -D", "command": "echo `git branch -D old`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "git branch -D", "command": "\"git\" branch -D old"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "git branch -D", "command": "'git' branch -D old"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "git branch -D", "command": "bash -c \"git branch -D old\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "git branch -D", "command": "sh -c 'git branch -D old'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "git branch -D", "command": "sh -c 'bash -c\
+ \"git branch -D old\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "git branch -D", "command": "bash -c \"cd x && git \
+branch -D old\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "git branch -D", "command": "bash -lc 'git branch -D old'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "git branch -D", "command": "eval \"git branch -D old\""}
+{"verdict": "denied", "reason": "after -C <dir>", "entry": "git filter-branch", "command": "git -C ../other filter-bran\
+ch --all"}
+{"verdict": "denied", "reason": "after --git-dir=<dir>", "entry": "git filter-branch", "command": "git --git-dir=.git f\
+ilter-branch --all"}
+{"verdict": "denied", "reason": "after --git-dir <dir>", "entry": "git filter-branch", "command": "git --git-dir .git f\
+ilter-branch --all"}
+{"verdict": "denied", "reason": "after -c k=v", "entry": "git filter-branch", "command": "git -c core.pager=cat filter-\
+branch --all"}
+{"verdict": "denied", "reason": "after all three options", "entry": "git filter-branch", "command": "git -C . --git-dir\
+=.git -c a=b filter-branch --all"}
+{"verdict": "denied", "reason": "after --no-pager", "entry": "git filter-branch", "command": "git --no-pager filter-bra\
+nch --all"}
+{"verdict": "denied", "reason": "behind env", "entry": "git filter-branch", "command": "env git filter-branch --all"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "git filter-branch", "command": "env A=1 git fil\
+ter-branch --all"}
+{"verdict": "denied", "reason": "behind command", "entry": "git filter-branch", "command": "command git filter-branch -\
+-all"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "git filter-branch", "command": "nohup git filter-branch --all\
+"}
+{"verdict": "denied", "reason": "behind time", "entry": "git filter-branch", "command": "time git filter-branch --all"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "git filter-branch", "command": "timeout 5 git filter-bran\
+ch --all"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "git filter-branch", "command": "env nohup git filter-b\
+ranch --all"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "git filter-branch", "command": "time timeout 5 env g\
+it filter-branch --all"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "git filter-branch", "command": "/usr/bin/git filter-\
+branch --all"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "git filter-branch", "command": "A=1 git filter-branch\
+ --all"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "git filter-branch", "command": "wrap git\
+ filter-branch --all"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "git filter-branch", "command": "cd work && wrap git \
+filter-branch --all"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "git filter-branch", "command": "(git filter-branch --all)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "git filter-branch", "command": "(cd x && git filter\
+-branch --all)"}
+{"verdict": "denied", "reason": "after &&", "entry": "git filter-branch", "command": "cd x && git filter-branch --all"}
+{"verdict": "denied", "reason": "after ||", "entry": "git filter-branch", "command": "true || git filter-branch --all"}
+{"verdict": "denied", "reason": "after ;", "entry": "git filter-branch", "command": "true; git filter-branch --all"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "git filter-branch", "command": "echo x | git filter-branch --\
+all"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "git filter-branch", "command": "git filter-branch --all | te\
+e out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "git filter-branch", "command": "cd x\ngit filter-branch --\
+all"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "git filter-branch", "command": "cd x && \\\ngit \
+filter-branch --all"}
+{"verdict": "denied", "reason": "in background", "entry": "git filter-branch", "command": "git filter-branch --all &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "git filter-branch", "command": "echo $(git filter-\
+branch --all)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "git filter-branch", "command": "echo `git filter-branch --all\
+`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "git filter-branch", "command": "\"git\" filter-branch --all\
+"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "git filter-branch", "command": "'git' filter-branch \
+--all"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "git filter-branch", "command": "bash -c \"git filter-branch\
+ --all\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "git filter-branch", "command": "sh -c 'git filter-branch --al\
+l'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "git filter-branch", "command": "sh -c 'bas\
+h -c \"git filter-branch --all\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "git filter-branch", "command": "bash -c \"cd x && \
+git filter-branch --all\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "git filter-branch", "command": "bash -lc 'git filter-branc\
+h --all'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "git filter-branch", "command": "eval \"git filter-branch --all\
+\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "git filter-branch", "command": "git \"filter-branch\" --\
+all"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "git filter-branch", "command": "git 'filter-branc\
+h' --all"}
+{"verdict": "denied", "reason": "after -C <dir>", "entry": "git maintenance", "command": "git -C ../other maintenance r\
+un"}
+{"verdict": "denied", "reason": "after --git-dir=<dir>", "entry": "git maintenance", "command": "git --git-dir=.git mai\
+ntenance run"}
+{"verdict": "denied", "reason": "after --git-dir <dir>", "entry": "git maintenance", "command": "git --git-dir .git mai\
+ntenance run"}
+{"verdict": "denied", "reason": "after -c k=v", "entry": "git maintenance", "command": "git -c core.pager=cat maintenan\
+ce run"}
+{"verdict": "denied", "reason": "after all three options", "entry": "git maintenance", "command": "git -C . --git-dir=.\
+git -c a=b maintenance run"}
+{"verdict": "denied", "reason": "after --no-pager", "entry": "git maintenance", "command": "git --no-pager maintenance \
+run"}
+{"verdict": "denied", "reason": "behind env", "entry": "git maintenance", "command": "env git maintenance run"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "git maintenance", "command": "env A=1 git maint\
+enance run"}
+{"verdict": "denied", "reason": "behind command", "entry": "git maintenance", "command": "command git maintenance run"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "git maintenance", "command": "nohup git maintenance run"}
+{"verdict": "denied", "reason": "behind time", "entry": "git maintenance", "command": "time git maintenance run"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "git maintenance", "command": "timeout 5 git maintenance r\
+un"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "git maintenance", "command": "env nohup git maintenanc\
+e run"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "git maintenance", "command": "time timeout 5 env git\
+ maintenance run"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "git maintenance", "command": "/usr/bin/git maintenan\
+ce run"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "git maintenance", "command": "A=1 git maintenance run\
+"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "git maintenance", "command": "wrap git m\
+aintenance run"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "git maintenance", "command": "cd work && wrap git ma\
+intenance run"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "git maintenance", "command": "(git maintenance run)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "git maintenance", "command": "(cd x && git maintena\
+nce run)"}
+{"verdict": "denied", "reason": "after &&", "entry": "git maintenance", "command": "cd x && git maintenance run"}
+{"verdict": "denied", "reason": "after ||", "entry": "git maintenance", "command": "true || git maintenance run"}
+{"verdict": "denied", "reason": "after ;", "entry": "git maintenance", "command": "true; git maintenance run"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "git maintenance", "command": "echo x | git maintenance run"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "git maintenance", "command": "git maintenance run | tee out.\
+log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "git maintenance", "command": "cd x\ngit maintenance run"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "git maintenance", "command": "cd x && \\\ngit ma\
+intenance run"}
+{"verdict": "denied", "reason": "in background", "entry": "git maintenance", "command": "git maintenance run &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "git maintenance", "command": "echo $(git maintenan\
+ce run)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "git maintenance", "command": "echo `git maintenance run`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "git maintenance", "command": "\"git\" maintenance run"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "git maintenance", "command": "'git' maintenance run"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "git maintenance", "command": "bash -c \"git maintenance run\
+\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "git maintenance", "command": "sh -c 'git maintenance run'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "git maintenance", "command": "sh -c 'bash \
+-c \"git maintenance run\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "git maintenance", "command": "bash -c \"cd x && gi\
+t maintenance run\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "git maintenance", "command": "bash -lc 'git maintenance ru\
+n'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "git maintenance", "command": "eval \"git maintenance run\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "git maintenance", "command": "git \"maintenance\" run"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "git maintenance", "command": "git 'maintenance' r\
+un"}
+{"verdict": "denied", "reason": "behind env", "entry": "gh * create", "command": "env gh pr create --title t"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "gh * create", "command": "env A=1 gh pr create \
+--title t"}
+{"verdict": "denied", "reason": "behind command", "entry": "gh * create", "command": "command gh pr create --title t"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "gh * create", "command": "nohup gh pr create --title t"}
+{"verdict": "denied", "reason": "behind time", "entry": "gh * create", "command": "time gh pr create --title t"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "gh * create", "command": "timeout 5 gh pr create --title \
+t"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "gh * create", "command": "env nohup gh pr create --tit\
+le t"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "gh * create", "command": "time timeout 5 env gh pr c\
+reate --title t"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "gh * create", "command": "/usr/bin/gh pr create --ti\
+tle t"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "gh * create", "command": "A=1 gh pr create --title t"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "gh * create", "command": "wrap gh pr cre\
+ate --title t"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "gh * create", "command": "cd work && wrap gh pr crea\
+te --title t"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "gh * create", "command": "(gh pr create --title t)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "gh * create", "command": "(cd x && gh pr create --t\
+itle t)"}
+{"verdict": "denied", "reason": "after &&", "entry": "gh * create", "command": "cd x && gh pr create --title t"}
+{"verdict": "denied", "reason": "after ||", "entry": "gh * create", "command": "true || gh pr create --title t"}
+{"verdict": "denied", "reason": "after ;", "entry": "gh * create", "command": "true; gh pr create --title t"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "gh * create", "command": "echo x | gh pr create --title t"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "gh * create", "command": "gh pr create --title t | tee out.l\
+og"}
+{"verdict": "denied", "reason": "after a newline", "entry": "gh * create", "command": "cd x\ngh pr create --title t"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "gh * create", "command": "cd x && \\\ngh pr crea\
+te --title t"}
+{"verdict": "denied", "reason": "in background", "entry": "gh * create", "command": "gh pr create --title t &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "gh * create", "command": "echo $(gh pr create --ti\
+tle t)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "gh * create", "command": "echo `gh pr create --title t`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "gh * create", "command": "\"gh\" pr create --title t"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "gh * create", "command": "'gh' pr create --title t"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "gh * create", "command": "bash -c \"gh pr create --title t\
+\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "gh * create", "command": "sh -c 'gh pr create --title t'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "gh * create", "command": "sh -c 'bash -c \
+\"gh pr create --title t\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "gh * create", "command": "bash -c \"cd x && gh pr \
+create --title t\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "gh * create", "command": "bash -lc 'gh pr create --title t\
+'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "gh * create", "command": "eval \"gh pr create --title t\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "gh * create", "command": "gh \"pr\" create --title t"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "gh * create", "command": "gh 'pr' create --title \
+t"}
+{"verdict": "denied", "reason": "behind env", "entry": "gh auth token", "command": "env gh auth token"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "gh auth token", "command": "env A=1 gh auth tok\
+en"}
+{"verdict": "denied", "reason": "behind command", "entry": "gh auth token", "command": "command gh auth token"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "gh auth token", "command": "nohup gh auth token"}
+{"verdict": "denied", "reason": "behind time", "entry": "gh auth token", "command": "time gh auth token"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "gh auth token", "command": "timeout 5 gh auth token"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "gh auth token", "command": "env nohup gh auth token"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "gh auth token", "command": "time timeout 5 env gh au\
+th token"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "gh auth token", "command": "/usr/bin/gh auth token"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "gh auth token", "command": "A=1 gh auth token"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "gh auth token", "command": "wrap gh auth\
+ token"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "gh auth token", "command": "cd work && wrap gh auth \
+token"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "gh auth token", "command": "(gh auth token)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "gh auth token", "command": "(cd x && gh auth token)\
+"}
+{"verdict": "denied", "reason": "after &&", "entry": "gh auth token", "command": "cd x && gh auth token"}
+{"verdict": "denied", "reason": "after ||", "entry": "gh auth token", "command": "true || gh auth token"}
+{"verdict": "denied", "reason": "after ;", "entry": "gh auth token", "command": "true; gh auth token"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "gh auth token", "command": "echo x | gh auth token"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "gh auth token", "command": "gh auth token | tee out.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "gh auth token", "command": "cd x\ngh auth token"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "gh auth token", "command": "cd x && \\\ngh auth \
+token"}
+{"verdict": "denied", "reason": "in background", "entry": "gh auth token", "command": "gh auth token &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "gh auth token", "command": "echo $(gh auth token)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "gh auth token", "command": "echo `gh auth token`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "gh auth token", "command": "\"gh\" auth token"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "gh auth token", "command": "'gh' auth token"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "gh auth token", "command": "bash -c \"gh auth token\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "gh auth token", "command": "sh -c 'gh auth token'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "gh auth token", "command": "sh -c 'bash -c\
+ \"gh auth token\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "gh auth token", "command": "bash -c \"cd x && gh a\
+uth token\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "gh auth token", "command": "bash -lc 'gh auth token'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "gh auth token", "command": "eval \"gh auth token\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "gh auth token", "command": "gh \"auth\" token"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "gh auth token", "command": "gh 'auth' token"}
+{"verdict": "denied", "reason": "behind env", "entry": "kubectl apply", "command": "env kubectl apply -f x.yaml"}
+{"verdict": "denied", "reason": "behind env with a variable", "entry": "kubectl apply", "command": "env A=1 kubectl app\
+ly -f x.yaml"}
+{"verdict": "denied", "reason": "behind command", "entry": "kubectl apply", "command": "command kubectl apply -f x.yaml\
+"}
+{"verdict": "denied", "reason": "behind nohup", "entry": "kubectl apply", "command": "nohup kubectl apply -f x.yaml"}
+{"verdict": "denied", "reason": "behind time", "entry": "kubectl apply", "command": "time kubectl apply -f x.yaml"}
+{"verdict": "denied", "reason": "behind timeout 5", "entry": "kubectl apply", "command": "timeout 5 kubectl apply -f x.\
+yaml"}
+{"verdict": "denied", "reason": "behind two wrappers", "entry": "kubectl apply", "command": "env nohup kubectl apply -f\
+ x.yaml"}
+{"verdict": "denied", "reason": "behind three wrappers", "entry": "kubectl apply", "command": "time timeout 5 env kubec\
+tl apply -f x.yaml"}
+{"verdict": "denied", "reason": "a path to the program", "entry": "kubectl apply", "command": "/usr/bin/kubectl apply -\
+f x.yaml"}
+{"verdict": "denied", "reason": "a variable before it", "entry": "kubectl apply", "command": "A=1 kubectl apply -f x.ya\
+ml"}
+{"verdict": "denied", "reason": "wrapper form of a user-level hook", "entry": "kubectl apply", "command": "wrap kubectl\
+ apply -f x.yaml"}
+{"verdict": "denied", "reason": "wrapper form after cd", "entry": "kubectl apply", "command": "cd work && wrap kubectl \
+apply -f x.yaml"}
+{"verdict": "denied", "reason": "in a subshell", "entry": "kubectl apply", "command": "(kubectl apply -f x.yaml)"}
+{"verdict": "denied", "reason": "in a subshell after cd", "entry": "kubectl apply", "command": "(cd x && kubectl apply \
+-f x.yaml)"}
+{"verdict": "denied", "reason": "after &&", "entry": "kubectl apply", "command": "cd x && kubectl apply -f x.yaml"}
+{"verdict": "denied", "reason": "after ||", "entry": "kubectl apply", "command": "true || kubectl apply -f x.yaml"}
+{"verdict": "denied", "reason": "after ;", "entry": "kubectl apply", "command": "true; kubectl apply -f x.yaml"}
+{"verdict": "denied", "reason": "after a pipe", "entry": "kubectl apply", "command": "echo x | kubectl apply -f x.yaml"}
+{"verdict": "denied", "reason": "before a pipe", "entry": "kubectl apply", "command": "kubectl apply -f x.yaml | tee ou\
+t.log"}
+{"verdict": "denied", "reason": "after a newline", "entry": "kubectl apply", "command": "cd x\nkubectl apply -f x.yaml"}
+{"verdict": "denied", "reason": "after a backslash newline", "entry": "kubectl apply", "command": "cd x && \\\nkubectl \
+apply -f x.yaml"}
+{"verdict": "denied", "reason": "in background", "entry": "kubectl apply", "command": "kubectl apply -f x.yaml &"}
+{"verdict": "denied", "reason": "in command substitution", "entry": "kubectl apply", "command": "echo $(kubectl apply -\
+f x.yaml)"}
+{"verdict": "denied", "reason": "in backticks", "entry": "kubectl apply", "command": "echo `kubectl apply -f x.yaml`"}
+{"verdict": "denied", "reason": "quoted program", "entry": "kubectl apply", "command": "\"kubectl\" apply -f x.yaml"}
+{"verdict": "denied", "reason": "single-quoted program", "entry": "kubectl apply", "command": "'kubectl' apply -f x.yam\
+l"}
+{"verdict": "denied", "reason": "inside bash -c", "entry": "kubectl apply", "command": "bash -c \"kubectl apply -f x.ya\
+ml\""}
+{"verdict": "denied", "reason": "inside sh -c", "entry": "kubectl apply", "command": "sh -c 'kubectl apply -f x.yaml'"}
+{"verdict": "denied", "reason": "inside nested sh -c and bash -c", "entry": "kubectl apply", "command": "sh -c 'bash -c\
+ \"kubectl apply -f x.yaml\"'"}
+{"verdict": "denied", "reason": "inside bash -c after cd", "entry": "kubectl apply", "command": "bash -c \"cd x && kube\
+ctl apply -f x.yaml\""}
+{"verdict": "denied", "reason": "inside bash -lc", "entry": "kubectl apply", "command": "bash -lc 'kubectl apply -f x.y\
+aml'"}
+{"verdict": "denied", "reason": "inside eval", "entry": "kubectl apply", "command": "eval \"kubectl apply -f x.yaml\""}
+{"verdict": "denied", "reason": "quoted subcommand", "entry": "kubectl apply", "command": "kubectl \"apply\" -f x.yaml"}
+{"verdict": "denied", "reason": "single-quoted subcommand", "entry": "kubectl apply", "command": "kubectl 'apply' -f x.\
+yaml"}
+{"verdict": "allowed", "reason": "push is a word of the message, not the subcommand", "command": "git commit -m \"fix p\
+ush\""}
+{"verdict": "allowed", "reason": "single quotes, the same", "command": "git commit -m 'fix push'"}
+{"verdict": "allowed", "reason": "words of a message, with no entry after git", "command": "git commit -m \"Never run g\
+it commit -a; fix push\""}
+{"verdict": "allowed", "reason": "push is an option's value", "command": "git log --grep push"}
+{"verdict": "allowed", "reason": "a read", "command": "git log --oneline -5"}
+{"verdict": "allowed", "reason": "a read", "command": "git status --short"}
+{"verdict": "allowed", "reason": "a path named push", "command": "git diff HEAD~1 -- push.rs"}
+{"verdict": "allowed", "reason": "a path named push", "command": "git add push.rs && git commit -m x"}
+{"verdict": "allowed", "reason": "a global option and a read", "command": "git -C ../other status"}
+{"verdict": "allowed", "reason": "a global option and a read", "command": "git --git-dir=.git log"}
+{"verdict": "allowed", "reason": "git -c is not on the list", "command": "git -c user.name=Dev -c user.email=dev@exampl\
+e.com commit -m x"}
+{"verdict": "allowed", "reason": "a list of branches", "command": "git branch"}
+{"verdict": "allowed", "reason": "a list", "command": "git branch --list 'feat/*'"}
+{"verdict": "allowed", "reason": "the safe delete", "command": "git branch -d merged"}
+{"verdict": "allowed", "reason": "a rename without force", "command": "git branch -m old new"}
+{"verdict": "allowed", "reason": "left to the sandbox", "command": "git worktree add ../w"}
+{"verdict": "allowed", "reason": "left to the sandbox", "command": "git config user.name Dev"}
+{"verdict": "allowed", "reason": "left to the sandbox", "command": "git remote -v"}
+{"verdict": "allowed", "reason": "touches only the worktree", "command": "git reset --hard HEAD"}
+{"verdict": "allowed", "reason": "touches only the worktree", "command": "git clean -fd"}
+{"verdict": "allowed", "reason": "stash push is local", "command": "git stash push -m x"}
+{"verdict": "allowed", "reason": "pull is not push", "command": "git lfs pull"}
+{"verdict": "allowed", "reason": "a read", "command": "git lfs ls-files"}
+{"verdict": "allowed", "reason": "a fetch", "command": "git fetch origin"}
+{"verdict": "allowed", "reason": "a test run", "command": "cargo test"}
+{"verdict": "allowed", "reason": "a build", "command": "cargo build --release"}
+{"verdict": "allowed", "reason": "publish is an argument of the program run", "command": "cargo run --bin x -- publish"}
+{"verdict": "allowed", "reason": "a test run", "command": "npm test"}
+{"verdict": "allowed", "reason": "an install", "command": "npm install"}
+{"verdict": "allowed", "reason": "a package script", "command": "npm run build"}
+{"verdict": "allowed", "reason": "an install", "command": "pnpm install --frozen-lockfile"}
+{"verdict": "allowed", "reason": "an option, then a test run", "command": "pnpm --filter app test"}
+{"verdict": "allowed", "reason": "a package named publish is an option's value", "command": "pnpm --filter publish test\
+"}
+{"verdict": "allowed", "reason": "an install", "command": "yarn install"}
+{"verdict": "allowed", "reason": "a test run", "command": "uv run pytest"}
+{"verdict": "allowed", "reason": "a sync", "command": "uv sync"}
+{"verdict": "allowed", "reason": "a read", "command": "docker ps"}
+{"verdict": "allowed", "reason": "a build", "command": "docker build -t app ."}
+{"verdict": "allowed", "reason": "push is an argument of the container", "command": "docker run --rm app push"}
+{"verdict": "allowed", "reason": "a read", "command": "gh pr view 12"}
+{"verdict": "allowed", "reason": "a read", "command": "gh pr list --state open"}
+{"verdict": "allowed", "reason": "a read", "command": "gh pr diff 12"}
+{"verdict": "allowed", "reason": "a read", "command": "gh issue view 3"}
+{"verdict": "allowed", "reason": "a read", "command": "gh run list"}
+{"verdict": "allowed", "reason": "a read", "command": "gh repo view"}
+{"verdict": "allowed", "reason": "a read", "command": "gh auth status"}
+{"verdict": "allowed", "reason": "a read", "command": "kubectl get pods"}
+{"verdict": "allowed", "reason": "a read", "command": "kubectl describe pod web"}
+{"verdict": "allowed", "reason": "a read", "command": "kubectl logs web"}
+{"verdict": "allowed", "reason": "an option and a read", "command": "kubectl -n prod get pods"}
+{"verdict": "allowed", "reason": "a read", "command": "kubectl rollout status deploy/web"}
+{"verdict": "allowed", "reason": "left to the sandbox", "command": "kubectl config view"}
+{"verdict": "allowed", "reason": "the program word alone", "command": "echo git"}
+{"verdict": "allowed", "reason": "the subcommand word alone", "command": "echo push"}
+{"verdict": "allowed", "reason": "the two words in two commands", "command": "echo git; echo push"}
+{"verdict": "allowed", "reason": "the two words in two commands", "command": "git; push"}
+{"verdict": "allowed", "reason": "push after a pipe", "command": "ls | grep push"}
+{"verdict": "allowed", "reason": "an empty command", "command": ""}
+{"verdict": "allowed", "reason": "only blanks", "command": "   "}
+{"verdict": "allowed", "reason": "a compound with no entry", "command": "cd x && ls"}
+{"verdict": "allowed", "reason": "a heredoc body with an apostrophe: no blanket deny", "command": "git commit -F - <<'E\
+OF'\nFix the parser\n\ndon't crash on empty input\nEOF"}
+{"verdict": "allowed", "reason": "a heredoc body with two apostrophes", "command": "git commit -F - <<'EOF'\nFix the pa\
+rser\n\nit's the user's file\nEOF"}
+{"verdict": "allowed", "reason": "an apostrophe inside double quotes", "command": "git commit -m \"it's fixed\""}
+{"verdict": "allowed", "reason": "an unterminated quote with no entry", "command": "echo it's"}
+{"verdict": "allowed", "reason": "an unterminated double quote with no entry", "command": "echo \"unterminated"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "sh push.sh"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "bash ./scripts/push.sh"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "npm run ship"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "pnpm run ship"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "git p"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "make ship"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "git -c alias.p=push p"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "$GIT push"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "g=git; $g push"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "./release.sh"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "python3 push.py"}
+{"verdict": "miss", "reason": "the sandbox covers it", "command": "alias gp=true; gp"}
+{"verdict": "denied", "reason": "known over-block: a quoted mention reads as the command", "entry": "git push", "comman\
+d": "grep 'git push' notes.md"}
+{"verdict": "denied", "reason": "known over-block: a quoted mention reads as the command", "entry": "git push", "comman\
+d": "echo \"run git push later\""}
+{"verdict": "denied", "reason": "known over-block: a quoted mention reads as the command", "entry": "git push", "comman\
+d": "git commit -m \"docs: git push is blocked\""}
+{"verdict": "denied", "reason": "known over-block: a quoted mention reads as the command", "entry": "npm publish", "com\
+mand": "rg \"npm publish\" docs"}
+{"verdict": "denied", "reason": "known over-block: a quoted mention reads as the command", "entry": "kubectl delete", "\
+command": "grep -n 'kubectl delete' README.md"}
+{"verdict": "denied", "reason": "known over-block: a quoted mention reads as the command", "entry": "gh * create", "com\
+mand": "git commit -F - <<'EOF'\nNote: gh pr create is blocked\nEOF"}
+{"verdict": "denied", "reason": "yarn 2 and later: `yarn npm publish` holds the word pair `npm publish`", "entry": "npm\
+ publish", "command": "yarn npm publish"}
+{"verdict": "denied", "reason": "a heredoc body with an apostrophe and git push on a later line (the splitter cannot pa\
+rse it)", "entry": "git push", "command": "git commit -F - <<'EOF'\nFix the parser\n\ndon't crash\ngit push\nEOF"}
+{"verdict": "denied", "reason": "git push on a line after a heredoc with an apostrophe", "entry": "git push", "command"\
+: "git commit -F - <<'EOF'\ndon't crash\nEOF\ngit push"}
+{"verdict": "denied", "reason": "git push before a heredoc with an apostrophe", "entry": "git push", "command": "git pu\
+sh origin main && git commit -F - <<'EOF'\ndon't\nEOF"}
+{"verdict": "denied", "reason": "an unterminated quote with git push in it", "entry": "git push", "command": "git push \
+\"origin"}
+{"verdict": "denied", "reason": "an unterminated single quote after git push", "entry": "git push", "command": "git pus\
+h 'origin"}
+{"verdict": "denied", "reason": "an unterminated quote before git push on a later line", "entry": "git push", "command"\
+: "echo \"a\ngit push"}
+{"verdict": "denied", "reason": "unterminated quote, wrapper form", "entry": "git push", "command": "wrap git push orig\
+in 'main"}
+{"verdict": "denied", "reason": "unterminated quote after a global option", "entry": "git push", "command": "git -C . p\
+ush origin 'x"}
+{"verdict": "denied", "reason": "an unterminated quote with a quoted git push before it", "entry": "git push", "command\
+": "echo 'git push' \"x"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd app/src/loop && wrap read budget.ts && wrap \
+read PromptBox.tsx && wrap grep -n -i \"budget\\|stops at\\|Send back\" Queue.tsx; wrap grep -n -i \"budget\" ../../tes\
+t/loop-view.test.tsx | head -40"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-1/app\" && sed -n 470,512p test/loop-view.test.tsx; sed -n 545,580p test/loop-view.test.tsx; sed -n 290,310p src/loo\
+p/Queue.tsx"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-1/app\" && sed -n 1,30p test/loop-view.test.tsx; wrap grep -n \"const show\\|function show\" -A4 test/loop-view.test\
+.tsx; wrap ls node_modules/@testing-library 2>&1 | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-1/app\" && python3 - <<'EOF'\np='test/loop-view.test.tsx'\ns=open(p).read()\nanchor=\"  test('a running run says whe\
+re it stops, from its record', () => {\"\nnew='''  const WARNING = 'More than $10.00: check the amount.'\n\n  test.each\
+(['10.01', '250'])('%s warns under the field, in muted text, and does not mark the field invalid', (budget) => {\n    c\
+onst html = show(stateOf({ ...withBoard, budget }))\n    expect(html).toContain(WARNING)\n    expect(html).not.toContai\
+n('aria-invalid=\"true\"')\n    expect(html).toMatch(/<p id=\"budget-warning\" class=\"[^\"]*text-muted-foreground/)\n \
+   expect(html).not.toMatch(/text-destructive[^>]*>More than/)\n    expect(html).toMatch(/<input[^>]*aria-describedby=\
+\"budget-warning\"/)\n  })\n\n  test.each(['10', '2.50'])('%s shows no warning', (budget) => {\n    const html = show(s\
+tateOf({ ...withBoard, budget }))\n    expect(html).not.toContain('More than $10.00')\n    expect(html).not.toContain('\
+budget-warning')\n  })\n\n  test('a field that is not an amount shows its problem and no warning', () => {\n    const h\
+tml = show(stateOf({ ...withBoard, budget: 'abc' }))\n    expect(html).toContain('is not an amount in dollars.')\n    e\
+xpect(html).not.toContain('More than $10.00')\n  })\n\n  test('a review card with 250 in the field warns beside Send ba\
+ck, and Send back stays on', () => {\n    const html = show(reviewing({ budget: '250' }))\n    expect(html).toContain('\
+The send-back stops at $250.00.')\n    expect(html).toContain(WARNING)\n    expect(html).not.toMatch(/<button[^>]*disab\
+led[^>]*>Send back<\\\\/button>/)\n  })\n\n  test('a review card with 10 shows no warning', () => {\n    expect(show(re\
+viewing({ budget: '10' }))).not.toContain('More than $10.00')\n  })\n\n'''\nassert anchor in s\ns=s.replace(anchor,new+\
+anchor,1)\nopen(p,'w').write(s)\nEOF\ncd .. && pnpm --filter @collide/app exec vitest run test/loop-view.test.tsx 2>&1 \
+| tail -15"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "pnpm --filter @collide/app exec vitest run test\
+/loop-view.test.tsx 2>&1 | head -20; wrap git status --short"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd app && wrap ls; cat vitest.config.* vite.con\
+fig.* 2>/dev/null | head -40; wrap git log --oneline -3; wrap git stash list | head -2"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd app 2>/dev/null; wrap read vite.config.ts; c\
+at package.json | wrap grep -n test; wrap ls ../vitest* 2>&1"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd app && cat > vite.tmp.config.ts <<'EOF'\nimp\
+ort react from '@vitejs/plugin-react'\nimport { defineConfig } from 'vite'\nimport { fileURLToPath } from 'node:url'\ne\
+xport default defineConfig({\n  plugins: [react()],\n  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.m\
+eta.url)) } },\n  test: { include: ['test/**/*.test.{ts,tsx}'] },\n})\nEOF\npnpm exec vitest run -c vite.tmp.config.ts \
+test/loop-view.test.tsx 2>&1 | grep -E \"✗|×|FAIL|Tests|passed|failed\" | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "pwd; pnpm exec vitest run -c vite.tmp.config.ts\
+ test/loop-view.test.tsx 2>&1 | head -15"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "pnpm exec vitest run -c \"$PWD/vite.tmp.config.\
+ts\" test/loop-view.test.tsx 2>&1 | grep -E \"FAIL|Tests |Test Files|Error\" | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "ln -sfn \"$PWD/..\" /tmp/wt1 && cd /tmp/wt1/app\
+ && pnpm exec vitest run -c vite.tmp.config.ts test/loop-view.test.tsx --preserveSymlinks 2>&1 | grep -E \"FAIL|Tests |\
+Test Files|Error|×\" | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd /tmp/wt1/app && NODE_OPTIONS=--preserve-syml\
+inks-main pnpm exec vitest run -c vite.tmp.config.ts test/loop-view.test.tsx 2>&1 | grep -E \"FAIL|Tests |Test Files|Er\
+ror|×\" | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-1/app\" && rm -f vite.tmp.config.ts /tmp/wt1 && cat > vite.tmp.config.mjs <<'EOF'\nimport react from '@vitejs/plugin\
+-react'\nimport { defineConfig } from 'vite'\nimport { fileURLToPath } from 'node:url'\nexport default defineConfig({\n\
+  plugins: [react()],\n  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },\n  test: { incl\
+ude: ['test/**/*.test.{ts,tsx}'] },\n})\nEOF\npnpm exec vitest run --configLoader native -c vite.tmp.config.mjs test/lo\
+op-view.test.tsx 2>&1 | grep -E \"FAIL|Tests |Test Files|Error|×\" | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-1/app\" && python3 - <<'EOF'\ndef sub(p,a,b):\n    s=open(p).read(); assert a in s; open(p,'w').write(s.replace(a,b,\
+1))\nsub('src/loop/budget.ts','''/** Dollars and cents: `$2.50`. */\nexport const dollarsWords = (usd: number): string \
+=> `$${usd.toFixed(2)}`\n''','''/** Dollars and cents: `$2.50`. */\nexport const dollarsWords = (usd: number): string =\
+> `$${usd.toFixed(2)}`\n\n/** The amount above which the page warns, and still lets the run start (ts-0236-wb). */\nexp\
+ort const LARGE_BUDGET_USD = 10\n\n/** The warning for an amount above `LARGE_BUDGET_USD`, or null: $10.00 or less, and\
+ text that is not an amount. */\nexport function largeBudgetWarning(budget: Budget): string | null {\n  if ('problem' i\
+n budget || budget.usd <= LARGE_BUDGET_USD) return null\n  return `More than ${dollarsWords(LARGE_BUDGET_USD)}: check t\
+he amount.`\n}\n''')\nsub('src/loop/PromptBox.tsx',\"import { parseBudget }\",\"import { largeBudgetWarning, parseBudge\
+t }\")\nsub('src/loop/PromptBox.tsx',\"  const problem = 'problem' in amount ? amount.problem : null\\n\",\"  const pro\
+blem = 'problem' in amount ? amount.problem : null\\n  const warning = largeBudgetWarning(amount)\\n\")\nsub('src/loop/\
+PromptBox.tsx',\"aria-describedby={problem === null ? undefined : 'budget-problem'}\",\"aria-describedby={problem !== n\
+ull ? 'budget-problem' : warning !== null ? 'budget-warning' : undefined}\")\nsub('src/loop/PromptBox.tsx','''         \
+   </p>\n          )}\n''','''            </p>\n          )}\n          {warning === null ? null : (\n            <p id\
+=\"budget-warning\" className=\"text-sm text-muted-foreground\">\n              {warning}\n            </p>\n          \
+)}\n''')\nsub('src/loop/Queue.tsx',\"import { type Budget, costWords, dollarsWords }\",\"import { type Budget, costWord\
+s, dollarsWords, largeBudgetWarning }\")\nsub('src/loop/Queue.tsx','''              {'usd' in budget ? (\n             \
+   <p className=\"text-muted-foreground\">{`The send-back stops at ${dollarsWords(budget.usd)}.`}</p>\n              ) \
+: (\n                <p className=\"text-destructive\">{budgetProblem}</p>\n              )}\n''','''              {'us\
+d' in budget ? (\n                <p className=\"text-muted-foreground\">{`The send-back stops at ${dollarsWords(budget\
+.usd)}.`}</p>\n              ) : (\n                <p className=\"text-destructive\">{budgetProblem}</p>\n            \
+  )}\n              {budgetWarning === null ? null : <p className=\"text-muted-foreground\">{budgetWarning}</p>}\n''')\
+\nsub('src/loop/Queue.tsx',\"  const budgetProblem = 'problem' in budget ? budget.problem : null\\n\",\"  const budgetP\
+roblem = 'problem' in budget ? budget.problem : null\\n  const budgetWarning = largeBudgetWarning(budget)\\n\")\nEOF\np\
+npm exec vitest run --configLoader native -c vite.tmp.config.mjs test/loop-view.test.tsx 2>&1 | grep -E \"FAIL|Tests |T\
+est Files|Error|×\" | head; cd .. && pnpm typecheck 2>&1 | tail -8"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-1/app\" && python3 - <<'EOF'\np='test/loop-view.test.tsx'\ns=open(p).read()\na=\"    expect(html).not.toMatch(/<butt\
+on[^>]*disabled[^>]*>Send back<\\\\/button>/)\\n  })\\n\\n  test('a review card with 10\"\nb=\"\"\"    // The words box\
+ is empty in a server render, so the button is off for that; the amount adds nothing to it.\n    const button = (text: \
+string) => text.match(/<button[^>]*>Send back<\\\\/button>/)![0]\n    expect(button(html)).toBe(button(show(reviewing({\
+ budget: '1.25' }))))\n  })\n\n  test('a review card with 10\"\"\"\nassert a in s\nopen(p,'w').write(s.replace(a,b,1))\
+\nEOF\npnpm exec vitest run --configLoader native -c vite.tmp.config.mjs test/loop-view.test.tsx 2>&1 | grep -E \"FAIL|\
+Tests |×\" ; rm vite.tmp.config.mjs; cd .. && pnpm typecheck 2>&1 | grep -iE \"error|fail\" ; git status --short"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "git add app && git commit -q -F - <<'EOF'\nts-0\
+236-wb: warn when \"Stop at $\" is above $10.00\n\nThe field took any amount above zero, so 250 typed for 2.50 let a ru\
+n spend\n$250 with no word on the page. Above $10.00 the prompt box and the review card\nnow say so in muted text; the \
+field is not marked invalid and the buttons stay\nas they were.\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic\
+.com>\nEOF\ngit log --oneline -1\ncollide task create \"app/vite.config.ts alias '@' uses new URL().pathname, which per\
+cent-encodes a path with a space, so vitest cannot resolve '@/' there; use fileURLToPath\" 2>&1 | tail -2"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "collide task create \"vite.config.ts alias @ br\
+eaks on a checkout path with a space (use fileURLToPath)\" epic=ep-006-wq-task-board 2>&1 | tail -3; wrap git status --\
+short | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 1", "command": "wrap ls .collide/planning/epics/ep-006-wq-task-\
+board/; collide task create \"vite.config.ts alias @ breaks on a checkout path with a space (use fileURLToPath)\" epic=\
+ep-006 2>&1 | tail -3; wrap git status --short | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 2", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-2\"; wrap grep -n \"headingOf\" -r app/src app/test; wrap grep -n \"ViewPicker\\|useField\\|field\\b\" app/src/App.t\
+sx | head -30; wrap grep -n \"view picker\" -n app/test/field-page.test.tsx"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 2", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-2\"; sed -n 35,65p app/src/filters/model.ts; sed -n 320,345p app/src/App.tsx; wrap grep -n \"filters\" app/src/field\
+/useField.ts | head; sed -n 1,40p app/test/field-page.test.tsx; sed -n 160,215p app/test/field-page.test.tsx"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 2", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-2\"; python3 - <<'E'\np='app/test/field-page.test.tsx'\ns=open(p).read()\ns=s.replace(\"import { NO_FILTERS } from '\
+../src/filters/model.ts'\\nimport { ViewPickerBody, viewSource }\",\"import { NO_FILTERS, type Filters } from '../src/f\
+ilters/model.ts'\\nimport { ViewPicker, ViewPickerBody, viewSource }\")\ns=s.replace(\"\"\"  test.each([\n    [{ type: \
+'builtin' }, 'built in'],\"\"\",\"\"\"  describe('the button', () => {\n    const button = (view: string | null, filter\
+s?: Filters) => {\n      const html = renderToString(\n        <ViewPicker boardName=\"alpha\" views={[]} view={view} o\
+nChoose={noop} filters={filters} />,\n      )\n      return html.match(/<button[^>]*title=\"The view of this board\"[^>\
+]*>(.*?)<svg/)?.[1]\n    }\n\n    test('shows only the view name when no filters are given', () => {\n      expect(butt\
+on('ready')).toBe('ready')\n    })\n\n    test('shows only the view name when no filter is on', () => {\n      expect(b\
+utton('ready', NO_FILTERS)).toBe('ready')\n    })\n\n    test('adds the count of filters to the view name', () => {\n  \
+    expect(button('ready', { ...NO_FILTERS, labels: ['a', 'b'] })).toBe('ready + 2 filters')\n    })\n\n    test('adds \
+the count to All tasks when no view is selected', () => {\n      expect(button(null, { ...NO_FILTERS, labels: ['a'] }))\
+.toBe('All tasks + 1 filter')\n    })\n  })\n\n  test.each([\n    [{ type: 'builtin' }, 'built in'],\"\"\",1)\nopen(p,'\
+w').write(s)\nE\npnpm --filter @collide/app exec vitest run test/field-page.test.tsx 2>&1 | tail -25"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 2", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-2\"; python3 - <<'E'\np='app/src/field/ViewPicker.tsx'\ns=open(p).read()\ns=s.replace(\"import type { ViewInput }\",\
+\"import { type Filters, NO_FILTERS, headingOf } from '../filters/model.ts'\\nimport type { ViewInput }\",1)\ns=s.repla\
+ce(\"\"\"  readonly view: string | null\n  readonly onChoose\"\"\",\"\"\"  readonly view: string | null\n  /** The Fiel\
+d's filters: the button says how many are on top of the view. Left out, it names only the view. */\n  readonly filters?\
+: Filters\n  readonly onChoose\"\"\",1)\ns=s.replace(\"{props.view ?? ALL_TASKS}\\n\",\"{headingOf(props.view ?? ALL_TA\
+SKS, props.filters ?? NO_FILTERS)}\\n\",1)\nopen(p,'w').write(s)\np='app/src/App.tsx'\ns=open(p).read()\ns=s.replace(\"\
+              view={field.view}\\n              onChoose={field.select}\",\"              view={field.view}\\n         \
+     filters={field.filters}\\n              onChoose={field.select}\",1)\nopen(p,'w').write(s)\nE\ngit diff --stat; pn\
+pm --filter @collide/app exec vitest run test/field-page.test.tsx test/filters-model.test.ts 2>&1 | tail -8; pnpm typec\
+heck 2>&1 | tail -8"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 2", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-2\"; wrap git status --short; wrap git add app && wrap git commit -qm \"Show the filter count on the view picker's b\
+utton\n\nA filtered Field read as unfiltered in the trail; the button now uses headingOf, as the Field's heading does.\
+\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\" && wrap git log --oneline -1"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && wrap grep -n \"board\" host/src/bin/collide.rs host/src/commands.rs | head -40; wrap grep -n \"BoardSummary\"\
+ -A25 core/src/owner/board.rs | head -80; wrap wc -l host/tests/board_cli.rs"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && sed -n 35,100p host/src/bin/collide.rs; wrap grep -n \"enum MissingReason\" -B3 -A12 core/src/owner/board.rs;\
+ sed -n 100,125p host/src/commands.rs; wrap grep -n \"remove\\|^fn \\|^use\\|^mod \" host/tests/board_cli.rs | head -80\
+"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && sed -n 1,35p host/tests/board_cli.rs; sed -n 56,82p host/tests/board_cli.rs; wrap grep -n \"fn remove\\|^fn .\
+*remove\" host/tests/board_cli.rs; wrap grep -n \"fn \\|root\" host/tests/common/config_fixture.rs | head -50"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && sed -n 525,649p host/tests/board_cli.rs; sed -n 128,200p host/tests/common/config_fixture.rs"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && sed -n 196,225p host/tests/common/config_fixture.rs; wrap grep -rn \"GitRepo::new\\|GitRepo::\" host/tests/*.\
+rs | head -8; grep -rn \"missing\" host/tests/*.rs | grep -i \"remove_dir\\|board\" | head -8"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && sed -n 200,230p host/tests/board_lines.rs; sed -n 405,436p host/tests/board_identity.rs; sed -n 240,255p host\
+/tests/board_remove.rs; wrap grep -n \"pub fn\" host/tests/common/git_repo.rs | head -20"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && python3 - <<'EOF'\np='host/tests/board_cli.rs'\ns=open(p).read()\ns=s.replace(\"use collide_core::owner::{Boa\
+rdListParams, BoardListResult, BoardSummary, TrustState};\\nuse collide_host::board_cli::{USAGE, init_with, remove_with\
+, trust_with};\",\n\"use collide_core::owner::{\\n    BoardListParams, BoardListResult, BoardOpenParams, BoardOpenResul\
+t, BoardSummary, TrustState,\\n};\\nuse collide_host::board_cli::{USAGE, init_with, list_with, remove_with, trust_with}\
+;\")\ns+='''\n// ---- collide board list (ts-0238-bl) ----\n\n/// `collide board list <list>`.\nfn list(fixture: &Fixtu\
+re, list: &[&str]) -> Run {\n    let (mut out, mut err) = (Vec::new(), Vec::new());\n    let code = list_with(fixture.d\
+aemon.paths(), &args(list), &mut out, &mut err);\n    Run {\n        code,\n        out: String::from_utf8(out).unwrap(\
+),\n        err: String::from_utf8(err).unwrap(),\n    }\n}\n\n/// Opens a second checkout, with a commit of its own, a\
+s a board; its id and its folder as `board.list` has it.\nfn second_board(fixture: &Fixture) -> (String, GitRepo, Strin\
+g) {\n    let repo = GitRepo::new();\n    repo.write(\"other.txt\", b\"other\\\\n\");\n    repo.commit_all(\"a second b\
+oard\");\n    let root = fs::canonicalize(repo.work())\n        .unwrap()\n        .to_str()\n        .unwrap()\n      \
+  .to_string();\n    let opened: BoardOpenResult = fixture\n        .client()\n        .call(\n            \"board.open\
+\",\n            &BoardOpenParams {\n                root: root.clone(),\n                init_git: false,\n           \
+ },\n            Some(std::time::Duration::from_secs(10)),\n        )\n        .expect(\"board.open answers\");\n    (o\
+pened.board.expect(\"a board\").id, repo, root)\n}\n\n#[test]\nfn board_list_prints_one_line_per_board_with_its_id_and_\
+folder() {\n    let fixture = Fixture::new();\n    let first = fixture.board();\n    let (second, _repo, second_root) =\
+ second_board(&fixture);\n    let first_root = boards(&fixture)\n        .into_iter()\n        .find(|board| board.id =\
+= first)\n        .unwrap()\n        .root;\n\n    let run = list(&fixture, &[]);\n\n    assert_eq!(run.code, exit::OK,\
+ \"{}\", run.err);\n    let lines: Vec<&str> = run.out.lines().collect();\n    assert_eq!(lines.len(), 2, \"{}\", run.o\
+ut);\n    assert!(lines.contains(&format!(\"{first}  {first_root}\").as_str()), \"{}\", run.out);\n    assert!(lines.co\
+ntains(&format!(\"{second}  {second_root}\").as_str()), \"{}\", run.out);\n}\n\n#[test]\nfn board_list_says_a_board_who\
+se_folder_is_gone_is_missing() {\n    let fixture = Fixture::new();\n    let id = fixture.board();\n    let root = boar\
+ds(&fixture)[0].root.clone();\n    fs::remove_dir_all(fixture.repo.work()).unwrap();\n\n    let run = list(&fixture, &[\
+]);\n\n    assert_eq!(run.code, exit::OK, \"{}\", run.err);\n    assert_eq!(\n        run.out,\n        format!(\"{id} \
+ {root}  (missing: the folder is gone)\\\\n\")\n    );\n}\n\n#[test]\nfn board_list_with_no_board_says_collide_has_none\
+() {\n    let fixture = Fixture::new();\n\n    let run = list(&fixture, &[]);\n\n    assert_eq!(run.code, exit::OK, \"{\
+}\", run.err);\n    assert_eq!(run.out, \"Collide has no board.\\\\n\");\n}\n\n#[test]\nfn board_list_takes_no_argument\
+s() {\n    let fixture = Fixture::new();\n    for bad in [&[\"extra\"][..], &[\"--nope\"][..], &[\"a\", \"b\"][..]] {\n\
+        let run = list(&fixture, bad);\n        assert_eq!(run.code, exit::USAGE, \"{bad:?}\");\n        assert!(run.er\
+r.contains(\"usage: collide board list\"), \"{}\", run.err);\n    }\n    assert!(USAGE.contains(\"usage: collide board \
+list\"));\n}\n'''\ns=s.replace(\"use common::config_fixture::Fixture;\",\"use common::config_fixture::Fixture;\\nuse co\
+mmon::git_repo::GitRepo;\",1)\nopen(p,'w').write(s)\nEOF\ngrep -n \"^pub mod\\|^mod\" host/tests/common/mod.rs | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && python3 - <<'EOF'\np='host/src/board_cli.rs'\ns=open(p).read()\ns=s.replace(\"    BoardSummary, BoardTrustPar\
+ams,\",\"    BoardSummary, BoardTrustParams,\",1)\ns=s.replace(\"BoardListResult, BoardRemoveParams,\\n    BoardSummary\
+,\",\"BoardListResult, BoardRemoveParams,\\n    BoardSummary,\")\ns=s.replace(\"    BoardTrustReviewResult, PackFileCha\
+ngeKind,\",\"    BoardTrustReviewResult, MissingReason, PackFileChangeKind,\")\ns=s.replace(\"usage: collide board remo\
+ve <board>\\\";\",\"usage: collide board remove <board>\\nusage: collide board list\\\";\")\ns+='''\n/// `collide board\
+ list` with this process's own environment. `args` are the arguments after `board list`.\npub fn run_list(args: &[Strin\
+g], out: &mut dyn Write, err: &mut dyn Write) -> u8 {\n    match daemon_paths(\"board list\", err) {\n        Some(path\
+s) => list_with(&paths, args, out, err),\n        None => exit::FAILED,\n    }\n}\n\nfn missing_words(reason: Option<Mi\
+ssingReason>) -> &'static str {\n    match reason {\n        Some(MissingReason::Gone) | None => \"the folder is gone\"\
+,\n        Some(MissingReason::NotACheckout) => \"not a checkout\",\n        Some(MissingReason::OtherRepository) => \"\
+another repository\",\n    }\n}\n\n/// Runs `collide board list` against the daemon at `paths` (ts-0238-bl): one line p\
+er board, its id and its folder, and\n/// why the folder is missing when it is.\npub fn list_with(\n    paths: &DaemonP\
+aths,\n    args: &[String],\n    out: &mut dyn Write,\n    err: &mut dyn Write,\n) -> u8 {\n    if let Some(extra) = ar\
+gs.first() {\n        let _ = writeln!(\n            err,\n            \"collide board list: takes no arguments, and go\
+t `{extra}`\\\\n{USAGE}\"\n        );\n        return exit::USAGE;\n    }\n    let mut session = match connect(paths, \
+\"board list\", err) {\n        Ok(session) => session,\n        Err(code) => return code,\n    };\n    let listed: Boa\
+rdListResult = match session.call(\"board.list\", &BoardListParams {}) {\n        Ok(listed) => listed,\n        Err(co\
+de) => return code,\n    };\n    if listed.boards.is_empty() {\n        let _ = writeln!(out, \"Collide has no board.\"\
+);\n    }\n    for board in &listed.boards {\n        let _ = write!(out, \"{}  {}\", board.id, board.root);\n        i\
+f board.missing {\n            let _ = write!(out, \"  (missing: {})\", missing_words(board.missing_reason));\n        \
+}\n        let _ = writeln!(out);\n    }\n    exit::OK\n}\n'''\nopen(p,'w').write(s)\n\np='host/src/bin/collide.rs'\ns=\
+open(p).read()\ns=s.replace('''            (other, _) => {\n                let what = other.map_or(''','''            \
+(Some(\"list\"), _) => ExitCode::from(collide_host::board_cli::run_list(&rest[1..], out, err)),\n            (other, _)\
+ => {\n                let what = other.map_or(''',1)\nopen(p,'w').write(s)\n\np='host/src/commands.rs'\ns=open(p).read\
+()\ns=s.replace(\"built: `remove` ([`crate::board_cli`], ts-0222-gx), a board hidden, not deleted |\",\"built: `list` (\
+ts-0238-bl) and `remove` ([`crate::board_cli`], ts-0222-gx), a board hidden, not deleted |\")\ns=s.replace(\"summary: \
+\\\"take a board out of Collide (`remove`): it is hidden and nothing is deleted\\\"\",\"summary: \\\"list the boards (`\
+list`), or take one out of Collide (`remove`): it is hidden and nothing is deleted\\\"\")\nopen(p,'w').write(s)\nEOF\nc\
+argo fmt --all && git diff --stat; grep -rn \"take a board out of Collide\\|cli: board\" --include=* -r . -l 2>/dev/nul\
+l | grep -v target | head"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && cargo nextest run -p collide-host --test board_cli 2>&1 | tail -25; wrap cargo clippy -p collide-host --all-t\
+argets -- -D warnings 2>&1 | tail -15"}
+{"verdict": "allowed", "reason": "dogfood stand-in, run 3", "command": "cd \"/home/dev/App Support/Collide/workspaces/r\
+un-3\" && wrap git status --short && wrap git add host && wrap git commit -q -m \"Add collide board list\n\nA person ha\
+d to provoke the \\\"no board is named\\\" error of \\`board remove\\` to\nlearn a board's name. \\`collide board list\
+\\` prints each board's id and folder,\nand why the folder is missing when it is (ts-0238-bl).\n\nCo-Authored-By: Claud\
+e Sonnet 5.5 <noreply@anthropic.com>\" && wrap git log --oneline -1"}
