@@ -5,7 +5,7 @@ status: ready
 title: "The guard mode: contained or ask everything"
 owners: []
 links:
-  - { type: blocked-by, to: ts-0245-bz }
+  - { type: blocked-by, to: ts-0244-wb }
 ---
 
 ## Goal
