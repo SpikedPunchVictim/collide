@@ -1,0 +1,5 @@
+;; Claude writes its own state under ~/.claude and ~/.claude.json (and lock/temp siblings of that file). Parameter: HOME.
+(allow file-write*
+  (subpath (string-append (param "HOME") "/.claude"))
+  (literal (string-append (param "HOME") "/.claude.json"))
+  (regex (string-append "^" (param "HOME") "/\\.claude\\.json\\.")))

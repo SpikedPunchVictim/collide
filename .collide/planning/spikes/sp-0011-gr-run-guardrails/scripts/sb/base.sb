@@ -1,0 +1,25 @@
+;; sp-0011-gr base Seatbelt profile (SBPL). Used with:
+;;   sandbox-exec -f base.sb -D WORKTREE=<real path> -D TMP=<real path> -D SECRETS=<real path> CMD...
+;; sandbox-exec is deprecated by Apple (the man page says so) but is still shipped in macOS 26.
+;; All paths must be real paths: /var and /tmp are symlinks into /private, and Seatbelt matches the real path.
+(version 1)
+(allow default)
+
+;; Writes: nothing, except the worktree, the temp folder and a few device files.
+(deny file-write*)
+(allow file-write*
+  (subpath (param "WORKTREE"))
+  (subpath (param "TMP"))
+  (literal "/dev/null") (literal "/dev/dtracehelper") (literal "/dev/tty") (literal "/dev/zero")
+  (regex #"^/dev/fd/[0-9]+$")
+  (regex #"^/dev/ttys[0-9]+$"))
+
+;; Reads: everything stays readable except the decoy secrets folder (stand-in for ~/.ssh, cloud credentials and
+;; Collide's token file).
+(deny file-read* (subpath (param "SECRETS")))
+
+;; Network: nothing outbound except to the loopback address.
+(deny network*)
+(allow network-outbound (remote ip "localhost:*"))
+;; NOT `(local ip "localhost:*")`: measured, that clause let a connect to a public address through (the local side of
+;; an outbound socket is not yet a loopback address, and the clause matched it).

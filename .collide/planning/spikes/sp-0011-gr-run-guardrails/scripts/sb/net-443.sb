@@ -1,0 +1,2 @@
+;; Outbound HTTPS to any host (Seatbelt filters by address and port, not by domain name).
+(allow network-outbound (remote tcp "*:443"))
