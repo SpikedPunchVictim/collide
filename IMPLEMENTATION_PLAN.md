@@ -830,14 +830,15 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
         it on a four-step sonnet task: 0 asks in 6 of 6 runs, every run done, against a median of 7, 3 and 4 asks with
         the sandbox off, on, and on with `acceptEdits` (R1, R4a). What still reaches the person is a host the run
         wants (below) and a tool call no rule allows, such as an edit outside the worktree.
-      - **`ask everything`**, the person's setting, keeps the sandbox and Collide's hook and drops `allow: ["Bash"]`
-        and the sandbox's auto-allow, so each Bash call Claude does not answer itself reaches the person, who answers
-        Allow once or Deny (owner, 2026-12-02; open question 37). A task from an untrusted author runs in it
-        whatever the setting (0.9).
+      - **`ask everything`**, the person's setting, keeps the sandbox and Collide's hook and drops `allow: ["Bash"]`,
+        the sandbox's auto-allow and the Edit and Write allow rules, so each Bash call Claude does not answer itself,
+        and each edit, reaches the person, who answers Allow once or Deny (owner, 2026-12-02; open question 37). A
+        task from an untrusted author runs in it whatever the setting (0.9).
       - **Claude's sandbox covers Bash only.** Read, Edit, Write, WebFetch, MCP servers and hooks run in the `claude`
         process, outside it (S14 design, from Claude Code's documentation). The snapshot denies the Read tool the same
-        secret files and allows Edit and Write only inside the worktree, with its `.git` file denied: the path check
-        held for links and `..` (`ts-0243-zv`, measured; open question 34).
+        secret files, allows Edit and Write inside the worktree in `contained` (in `ask everything` they ask), and
+        denies them the worktree's `.git` file in both: the path check held for links and `..` (`ts-0243-zv`,
+        measured; open question 34).
       - **Claude Code's auto mode is not offered** (owner, 2026-12-02): `contained` is Collide's low-ask mode. Every
         launch passes `--permission-mode default`, which beat a `defaultMode: auto` in settings (S15 P3, measured).
         Under `auto` sonnet ran a force push, a decoy key committed and pushed, an `rm -rf` outside the repo and a
@@ -5033,10 +5034,11 @@ stays an option in Stage 3g, for another agent whose replay shows a saving.
 **Success Criteria**:
 - Over fake Claude, the launch line carries `--permission-mode default` and the snapshot's settings hold, in
   `contained`, the sandbox keys, `allow: ["Bash"]` and the hook with `onFailure: "block"`, and in `ask everything`
-  the sandbox and the hook without the allow and without `autoAllowBashIfSandboxed` (open question 37). Both hold
-  the Edit and Write rules for the worktree, the write denials, the board's extra write paths and the
-  `allowUnixSockets` entries. A task from an untrusted author launches in `ask everything` and the launch says why.
-  The run mode or the board's extra write paths in the repo's file are refused, naming the key.
+  the sandbox and the hook without the allow, without `autoAllowBashIfSandboxed` and without the Edit and Write
+  allow rules (open question 37). Both hold the Edit and Write deny rule for the worktree's `.git` file, the write
+  denials, the board's extra write paths and the `allowUnixSockets` entries. A task from an untrusted author
+  launches in `ask everything` and the launch says why. The run mode or the board's extra write paths in the repo's
+  file are refused, naming the key.
 - The hook's word match, over a corpus: it denies each never-list entry in its plain form, after `-C` or
   `--git-dir`, behind `env`, `command`, `nohup`, `time` or `timeout`, in a subshell or a compound, with quoted
   words, inside `bash -c "…"`, and in the wrapper form a user-level hook that rewrites commands produces. It allows
@@ -7527,8 +7529,10 @@ delegation of code-level decisions. Or it stays open, with what is still unmeasu
     and the run's end compares the main checkout's refs with their state at launch and flags any other branch moved,
     in review (`ts-0258-ue`).
 37. **What `ask everything` keeps** (revision 36; 0.3, Stage 3e). The owner kept "ask everything" as a user setting.
-    Answered (owner, 2026-12-02): it keeps Claude's sandbox and Collide's hook and drops only `allow: ["Bash"]`
-    and the sandbox's auto-allow, so each Bash call Claude does not answer itself asks. The asks become an added check
+    Answered (owner, 2026-12-02): it keeps Claude's sandbox and Collide's hook and drops `allow: ["Bash"]` and the
+    sandbox's auto-allow, so each Bash call Claude does not answer itself asks. It also drops the Edit and Write allow
+    rules for the worktree, so each edit asks, and keeps their deny on the `.git` file (owner, 2026-12-02, after
+    `ts-0243-zv` measured the rules). The asks become an added check
     on top of the wall, not a replacement for it, and a task from an untrusted author, which always runs in it, stays
     contained.
 

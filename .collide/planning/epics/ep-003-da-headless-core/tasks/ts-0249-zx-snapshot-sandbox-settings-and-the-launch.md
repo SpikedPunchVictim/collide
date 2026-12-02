@@ -67,9 +67,10 @@ item widens both.
   owner's CLI token file, and other worktrees (with the run's own worktree re-allowed through `allowRead`). The
   person's `~/.gitconfig` is not in it: git exits 128 without it (S15 E8, measured). The list is one table in the
   adapter, each row with its reason; the home is the person's real home as the daemon knows it.
-- **`permissions.allow`**: `["Bash"]` in `contained`; not in `ask everything` (open question 37). In both modes,
-  allow rules for Edit and Write in the worktree, and a deny rule for Edit and Write on the worktree's `.git` file:
-  `ask everything` drops only the Bash allow and the auto-allow (open question 37). `ts-0243-zv` measured the path
+- **`permissions.allow`**: `["Bash"]` and allow rules for Edit and Write in the worktree in `contained`; neither in
+  `ask everything`, where each edit asks too (owner, 2026-12-02; open question 37). In both modes, a deny rule for
+  Edit and Write on the worktree's `.git` file. The app's line for `ask everything` (`guardModeWords` in
+  `app/src/loop/guard.ts`, "Every command asks first.") says edits ask too. `ts-0243-zv` measured the path
   check: a Write inside went through unasked, one through a link out of the worktree was refused by Claude, one to
   a `..` path out of it asked, and one to the `.git` file was denied (open question 34). A person's own ask rule
   still asks beside `allow: ["Bash"]` (measured; open question 28). The existing `Bash(collide:*)` allow in the
@@ -103,9 +104,9 @@ and in `host/tests/` for the `file_run` wiring:
 - Contained snapshot: the sandbox keys, `allow: ["Bash"]`, the hook entry with `"onFailure": "block"`, the write
   list, the write denials, the temp-folder denials and the read-deny list as real paths (a table test over the rows,
   each path asserted), `allowLocalBinding: true`, and `allowUnixSockets` holding the daemon socket and the run temp.
-- Ask-everything snapshot: the sandbox keys without `autoAllowBashIfSandboxed`, no `allow: ["Bash"]`, the hook entry
-  still present.
-- Both modes: the Edit and Write allow rules for the worktree and the deny rule for its `.git` file.
+- Ask-everything snapshot: the sandbox keys without `autoAllowBashIfSandboxed`, no `allow: ["Bash"]`, no Edit or
+  Write allow rule, the hook entry still present.
+- Contained only: the Edit and Write allow rules for the worktree. Both modes: the deny rule for its `.git` file.
 - `excludedCommands` is absent from both.
 - The board's extra write paths: an entry reached through a link is written resolved; an entry that is not absolute
   or does not end in `**` is refused, naming it; the key set in the repo's board file is refused, naming the key; no
