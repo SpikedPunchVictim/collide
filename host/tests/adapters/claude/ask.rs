@@ -376,7 +376,17 @@ fn the_environment_drops_every_claude_variable_and_keeps_the_rest_of_the_base_en
     assert_eq!(spec.env_strip, env_strip());
     let child = base.for_child(&spec.env_strip, &spec.env);
     let names: Vec<&str> = child.keys().map(String::as_str).collect();
-    assert_eq!(names, ["ANTHROPIC_BASE_URL", "HOME", "KEEP", "PATH"]);
+    // The spec's own variable is the ask's subprocess scrub; the other four are the base environment's.
+    assert_eq!(
+        names,
+        [
+            "ANTHROPIC_BASE_URL",
+            "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
+            "HOME",
+            "KEEP",
+            "PATH"
+        ]
+    );
     assert_eq!(child["KEEP"], "z");
 }
 

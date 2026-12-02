@@ -18,6 +18,9 @@ use crate::guard_mode::{GUARD_MODE_KEY, GuardMode};
 use crate::settings::{MAX_TIMEOUT_S, MIN_TIMEOUT_S, MIN_UI_TOOLS_PORT};
 use serde_json::{Value, json};
 
+/// The key of the per-board keep list of the scrub (0.2, The base environment).
+pub const ENV_KEEP_KEY: &str = "run.env_keep";
+
 /// The smallest `disk.floor_gib`, in GiB.
 pub const MIN_FLOOR_GIB: u64 = 1;
 
@@ -28,6 +31,8 @@ pub enum ValueType {
     Boolean,
     Integer,
     Number,
+    /// A list of text. Its schema holds `items` (each a non-empty text); a key of this type has no default.
+    StringList,
 }
 
 impl ValueType {
@@ -38,6 +43,7 @@ impl ValueType {
             ValueType::Boolean => "boolean",
             ValueType::Integer => "integer",
             ValueType::Number => "number",
+            ValueType::StringList => "array",
         }
     }
 }
@@ -166,6 +172,19 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
         repo_only: false,
         per_user: true,
     },
+    // Names a run's agent keeps although the scrub would remove them (0.2). The user's default and one board's, both in
+    // the user's files: a committed list would hand the person's secrets to every agent that clones the repo.
+    CollideSetting {
+        key: ENV_KEEP_KEY,
+        value_type: ValueType::StringList,
+        min: None,
+        max: None,
+        one_of: &[],
+        default: None,
+        overridable: false,
+        repo_only: false,
+        per_user: true,
+    },
 ];
 
 /// The words `run.guard_mode` may hold: [`GuardMode::as_str`] of each mode.
@@ -183,6 +202,9 @@ impl CollideSetting {
         }
         if !self.one_of.is_empty() {
             schema["enum"] = json!(self.one_of);
+        }
+        if self.value_type == ValueType::StringList {
+            schema["items"] = json!({ "type": "string", "minLength": 1 });
         }
         schema
     }

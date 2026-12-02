@@ -65,11 +65,27 @@ impl Rig {
         Rig::build_with(recording_name, agents, claude_on_path, |_| {})
     }
 
+    /// [`Rig::new`] whose login shell also has `seeds` (name, value) in its environment, so the capture holds them.
+    fn seeded(recording_name: &str, agents: &str, seeds: &[(&str, &str)]) -> Rig {
+        Rig::build_seeded(recording_name, agents, true, seeds, |_| {})
+    }
+
     /// [`Rig::build`] with `tweak` called on the daemon's options before it starts.
     fn build_with(
         recording_name: &str,
         agents: &str,
         claude_on_path: bool,
+        tweak: impl FnOnce(&mut DaemonOptions),
+    ) -> Rig {
+        Rig::build_seeded(recording_name, agents, claude_on_path, &[], tweak)
+    }
+
+    /// [`Rig::build_with`] with `seeds` in the login shell's environment too.
+    fn build_seeded(
+        recording_name: &str,
+        agents: &str,
+        claude_on_path: bool,
+        seeds: &[(&str, &str)],
         tweak: impl FnOnce(&mut DaemonOptions),
     ) -> Rig {
         let root = TempRoot::new();
@@ -83,10 +99,14 @@ impl Rig {
             "/usr/bin:/bin".to_string()
         };
         let shell = root.join("fake-shell");
+        let seeds: String = seeds
+            .iter()
+            .map(|(name, value)| format!(" '{name}={value}'"))
+            .collect();
         write_executable(
             &shell,
             &format!(
-                "#!/bin/sh\nexec /usr/bin/env -i HOME='{home}' COLLIDE_DAEMON_ROOT='{home}' PATH='{path}' \
+                "#!/bin/sh\nexec /usr/bin/env -i HOME='{home}' COLLIDE_DAEMON_ROOT='{home}' PATH='{path}'{seeds} \
                  /bin/sh -c \"$4\"\n",
                 home = root.path().display()
             ),
@@ -660,6 +680,71 @@ fn neither_the_token_nor_the_secret_is_in_the_argv_or_the_environment_the_child_
     assert!(
         !words.contains(&"go"),
         "the request is on stdin, never in argv"
+    );
+}
+
+/// The environment the ask's child was started with, from the `launch.json` fake Claude wrote.
+fn ask_env(rig: &Rig) -> serde_json::Map<String, Value> {
+    let launch: Value =
+        serde_json::from_str(&fs::read_to_string(rig.folder.join("launch.json")).unwrap()).unwrap();
+    launch["env"].as_object().unwrap().clone()
+}
+
+#[test]
+fn the_ask_child_has_the_scrub_git_signed_out_and_claude_told_to_scrub_its_subprocesses() {
+    let rig = Rig::seeded("ask-finish", &agents(""), &super::scrub::SEEDS);
+    let mut stream = rig.start(rig.id(), "mine", "go");
+    assert_eq!(stream.end(), AskEnd::Finished {});
+    let env = ask_env(&rig);
+    for name in super::scrub::REMOVED {
+        assert!(!env.contains_key(name), "{name} reached the ask's child");
+    }
+    assert_eq!(env.get("KEEP_ME"), Some(&json!("kept")));
+    assert_eq!(
+        env.get("ANTHROPIC_API_KEY"),
+        Some(&json!("value-of-anthropic-api-key"))
+    );
+    assert_eq!(env.get("GIT_CONFIG_COUNT"), Some(&json!("1")));
+    assert_eq!(
+        env.get("GIT_CONFIG_KEY_0"),
+        Some(&json!("credential.helper"))
+    );
+    assert_eq!(env.get("GIT_CONFIG_VALUE_0"), Some(&json!("")));
+    assert_eq!(
+        env.get("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"),
+        Some(&json!("1"))
+    );
+}
+
+#[test]
+fn a_name_in_the_users_keep_list_reaches_the_ask_child() {
+    let config = format!("run:\n  env_keep: [DEPLOY_PAT]\n{}", agents(""));
+    let rig = Rig::seeded("ask-finish", &config, &super::scrub::SEEDS);
+    let mut stream = rig.start(rig.id(), "mine", "go");
+    assert_eq!(stream.end(), AskEnd::Finished {});
+    let env = ask_env(&rig);
+    assert_eq!(env.get("DEPLOY_PAT"), Some(&json!("value-of-deploy-pat")));
+    assert!(!env.contains_key("GITHUB_TOKEN"));
+}
+
+#[test]
+fn a_secret_the_entry_names_reaches_the_ask_child_though_the_scrub_removes_the_login_shells_of_that_name()
+ {
+    let rig = Rig::seeded(
+        "ask-report-env",
+        &agents("secrets: { SEEDED_KEY: my-item }"),
+        &[("SEEDED_KEY", "from-the-login-shell")],
+    );
+    let value = "seeded-value-from-the-keychain-3b7e";
+    rig.secrets.set("my-item", &Secret::new(value)).unwrap();
+    let mut stream = rig.start(rig.id(), "mine", "go");
+    assert_eq!(stream.end(), AskEnd::Finished {});
+    let sum: u64 = value.bytes().map(u64::from).sum::<u64>() % 65521;
+    let wanted = format!("env SEEDED_KEY: set, length {}, sum {sum}", value.len());
+    assert!(
+        stream.messages().contains(&wanted),
+        "{:?}",
+        stream.messages()
     );
 }
 

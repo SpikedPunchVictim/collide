@@ -8,6 +8,10 @@
 //! - **The result** is the file named by [`RESULT_VAR`], and the status in it is the verdict. A non-zero exit, or a
 //!   missing or invalid file, is `error`. [`read_result`] reads the file and gives it to [`effective_result`], which
 //!   applies the exit code and the rules for `pending` and `unverified`, so the engine never sees a raw exit.
+//!   **The scrub (ts-0247-vb)** of secret-shaped names and git's own sign-in is not applied here yet. A hook run for an
+//!   agent's phase (a gate, a phase hook) is code the person's pack or role named, and Stage 7 will call
+//!   [`crate::base_env::BaseEnvironment::for_scrubbed_child`] for the ones that run beside an agent. A hook that needs
+//!   the person's credentials (a provider write, `integrate`) keeps `for_child`.
 //! - **cwd** is the line root for `workspace.*`, `record`, `integrate` and provider writes, and the workspace for
 //!   phase hooks and gates.
 //! - **Logs:** stdout and stderr go to files, streamed to the UI.

@@ -2186,6 +2186,7 @@ fn ask_start(
         request: params.request.as_str().to_string(),
         agent,
         board_root,
+        board: board_id.to_string(),
         endpoint: params.endpoint.as_str().to_string(),
         token: params.token.as_str().to_string(),
     };
@@ -2270,6 +2271,11 @@ fn ask_host(shared: &Shared, asks_dir: std::path::PathBuf) -> AskHost {
             let wait = shared.capture.timeout + CAPTURE_WAIT_MARGIN;
             Arc::new(move || wait_for_environment(&env, wait))
         },
+        home: shared
+            .config
+            .lines()
+            .home()
+            .map(std::path::Path::to_path_buf),
         asks_dir,
         log: {
             let log = shared.log.clone();
@@ -2346,6 +2352,7 @@ fn ask_test(
         request: ask_test::test_request(&probe),
         agent: agent.clone(),
         board_root,
+        board: board_id.clone(),
         endpoint: params.endpoint.as_str().to_string(),
         token: params.token.as_str().to_string(),
     };
@@ -2835,6 +2842,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         budget_usd: shared.file_runs.budget_of(&run),
         guard_mode: guard.map(|guard| guard.mode),
         guard_source: guard.map(|guard| guard.source),
+        env_removed: shared.file_runs.env_removed_of(&run),
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
         warnings: shared
             .store
@@ -3702,6 +3710,8 @@ fn make_repository(shared: &Shared, folder: &Path) -> Result<(), RpcError> {
 /// timeout, and then for at most [`CHECK_TIMEOUT`] on `claude` itself (the two reads side by side).
 fn claude_first_run_checks(shared: &Shared) -> Vec<FirstRunCheck> {
     let base = wait_for_environment(&shared.env, shared.capture.timeout + CAPTURE_WAIT_MARGIN);
+    // Not scrubbed (ts-0247-vb): the checks are Collide's own calls to `claude` (its version and its sign-in), and the
+    // sign-in check needs the person's own credentials to tell whether `claude` can run.
     let env = base.map(|base| base.for_child(&env_strip(), &BTreeMap::new()));
     claude_checks(
         env.as_ref(),

@@ -4951,9 +4951,12 @@ builds there; Stage 9a carries it into the Queue and Stage 9b into Tracks. No ne
 - **The scrub** (0.2) for every agent child and for the commands that gates, provisioning and a workspace hook run in
   the worktree (open question 13); for Claude also `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which strips the agent's
   Bash of what `claude` keeps for itself (S15 P5). `GITHUB_TOKEN` and `GH_TOKEN`, which Claude's scrub kept (P5), go
-  in Collide's.
+  in Collide's. `run.env_keep` (the user's `config.yaml` and the board's user file, never the repo's) lists the names
+  a run's agent keeps; an adapter keeps its own sign-in family (`ANTHROPIC_*` for Claude). The run record names what
+  was removed, never a value (`ts-0247-vb`).
 - **Git sign-in**: the agent's environment sets git's `credential.helper` to empty through `GIT_CONFIG_COUNT`, which
-  should override the person's helper (inferred), and the never-list holds `git credential` (open question 33).
+  overrides the person's helper in the home and system files (measured with real git, `ts-0247-vb`), and the
+  never-list holds `git credential` (open question 33).
 - **Collide's own git calls** in a worktree pass the git folder explicitly and override the config keys that run
   programs (`core.fsmonitor`, `core.hooksPath`, `diff.external` and the like), so a file the agent planted is not
   read (inferred; design review). The sandbox lets the agent write the worktree, its `.git` file included, until the

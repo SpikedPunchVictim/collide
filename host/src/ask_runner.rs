@@ -50,7 +50,8 @@ use crate::adapters::claude::{capabilities, env_strip};
 use crate::agent_checks::read_folder;
 use crate::agent_feed::AgentFeed;
 use crate::atomic_write::write_atomically;
-use crate::base_env::BaseEnvironment;
+use crate::base_env::{BaseEnvironment, GIT_SIGN_IN_OFF};
+use crate::env_keep;
 use crate::file_run::layered_env;
 use crate::listeners::{ListenerCheck, ListenerLog, When};
 use crate::phases::{PhaseKey, PhaseSpec, Phases, read_identity};
@@ -115,6 +116,9 @@ pub struct AskHost {
     /// How an ACP ask looks for the listening ports of its agent.
     pub listeners: ListenerCheck,
     pub base: BaseSource,
+    /// The home the user's settings files are in, for the scrub's keep list (ts-0247-vb); none when the
+    /// daemon has none.
+    pub home: Option<PathBuf>,
     /// The folder of every ask's folder: `asks/` beside `runs/`.
     pub asks_dir: PathBuf,
     pub log: Logger,
@@ -128,6 +132,8 @@ pub struct AskPlan {
     pub agent: AgentView,
     /// The root `<board root>` stands for in the entry's `read`: the root of the board the window named.
     pub board_root: PathBuf,
+    /// The store's id of the board the window named, whose user file holds the board's keep list.
+    pub board: String,
     pub endpoint: String,
     pub token: String,
 }
@@ -521,16 +527,19 @@ fn start_acp(host: &AskHost, plan: &AskPlan) -> Result<(Launched, Launch), Strin
     let secrets = secret_values(host, plan)?;
     let key =
         PhaseKey::new(&plan.ask, PHASE_NAME).map_err(|error| format!("the ask's id: {error}"))?;
+    // The whole environment is the launch's and the run markers: nothing of the base but what the launch took, so
+    // there is nothing for the scrub to remove. Git's own sign-in is turned off all the same, as for every agent child.
+    let mut env = layered_env(
+        &launch.env,
+        &BTreeMap::new(),
+        &plan.ask,
+        wall_ms().saturating_mul(1000),
+    );
+    env.extend(GIT_SIGN_IN_OFF.map(|(name, value)| (name.to_string(), value.to_string())));
     let phase = PhaseSpec {
         program: launch.program.clone(),
         args: launch.args.clone(),
-        // The whole environment is the launch's and the run markers: nothing of the base but what the launch took.
-        env: layered_env(
-            &launch.env,
-            &BTreeMap::new(),
-            &plan.ask,
-            wall_ms().saturating_mul(1000),
-        ),
+        env,
         cwd: launch.cwd.clone(),
         stdio: ChildStdio::Pipes,
     };
@@ -588,6 +597,8 @@ fn start_claude(host: &AskHost, plan: &AskPlan, dir: &Path) -> Result<(Launched,
     )
     .map_err(|error| error.to_string())?;
     let secrets = secret_values(host, plan)?;
+    let keep = env_keep::read(host.home.as_deref(), Some(&plan.board))
+        .map_err(|message| format!("the keep list of the scrub: {message}"))?;
     let key =
         PhaseKey::new(&plan.ask, PHASE_NAME).map_err(|error| format!("the ask's id: {error}"))?;
     if let Err(error) = write_ask_folder(dir, &plan.endpoint, &plan.token) {
@@ -600,10 +611,12 @@ fn start_claude(host: &AskHost, plan: &AskPlan, dir: &Path) -> Result<(Launched,
         &plan.ask,
         wall_ms().saturating_mul(1000),
     );
+    // The agent's seeded `secrets` are in `extra`, so the scrub leaves them: the entry named them.
+    let scrubbed = base.for_scrubbed_child(&env_strip(), &keep, &extra);
     let phase = PhaseSpec {
         program: program.clone(),
         args: spec.argv.clone(),
-        env: base.for_child(&env_strip(), &extra),
+        env: scrubbed.env,
         cwd: spec.cwd.clone(),
         stdio: ChildStdio::Pipes,
     };

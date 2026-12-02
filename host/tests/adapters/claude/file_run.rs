@@ -362,7 +362,7 @@ impl Drop for Fixture {
 }
 
 /// `report.jsonl` with extra steps after its first step (the `expect` of the turn).
-fn recording_with(root_for_file: &Path, name: &str, extra: &[Value]) -> PathBuf {
+pub(super) fn recording_with(root_for_file: &Path, name: &str, extra: &[Value]) -> PathBuf {
     let text = fs::read_to_string(recording("report")).unwrap();
     let mut out = Vec::new();
     let mut inserted = false;

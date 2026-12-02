@@ -12,6 +12,7 @@ use collide_host::base_env::BaseEnvironment;
 use collide_host::base_env::EnvSource;
 use collide_host::clock::{Clock, Reading};
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 fn refusal_message(role: serde_json::Value) -> String {
@@ -53,7 +54,14 @@ fn the_output_caps_become_variables_and_an_unset_option_sets_nothing() {
     assert!(!spec.env.contains_key(COMPACT_AT_VAR));
 
     let plain = ClaudeAdapter.launch(&request(plain_role())).unwrap();
-    assert!(plain.env.is_empty());
+    assert_eq!(
+        plain.env,
+        BTreeMap::from([(
+            "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
+            "1".to_string()
+        )]),
+        "only the subprocess scrub: nothing a role did not ask for"
+    );
 }
 
 #[test]

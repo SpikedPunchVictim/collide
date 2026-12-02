@@ -88,11 +88,18 @@ pub const BASH_OUTPUT_MAX_VAR: &str = "BASH_MAX_OUTPUT_LENGTH";
 /// The variable a role's `mcp_output_max` sets, in tokens (default 25,000).
 pub const MCP_OUTPUT_MAX_VAR: &str = "MAX_MCP_OUTPUT_TOKENS";
 
+/// The variable that makes `claude` strip what it keeps for itself from the environment of the commands its Bash
+/// starts (ts-0247-vb; S15 P5 measured it removing `*_TOKEN`, `*_PASSWORD`, `*_KEY`, `PGPASSWORD`, `AWS_ACCESS_KEY_ID`
+/// and `SSH_AUTH_SOCK`, and `ts-0243-zv` `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`). It leaves `GITHUB_TOKEN`
+/// and `GH_TOKEN`, which Collide's own scrub removes before `claude` starts. A run's line and an ask's both set it.
+pub const SUBPROCESS_SCRUB_VAR: &str = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
+
 /// The smallest `compact_at` (0.3, Context options). A role below it is refused with a message that names this floor.
 pub const COMPACT_AT_FLOOR: u64 = 100_000;
 
-/// The launch spec for a role and a phase: the argv above, the environment the context options set after the strip,
-/// the variables to strip ([`env_strip`]) and the working directory. A `compact_at` under [`COMPACT_AT_FLOOR`], an
+/// The launch spec for a role and a phase: the argv above, the environment the context options set after the strip
+/// (and [`SUBPROCESS_SCRUB_VAR`], which no role gives up), the variables to strip ([`env_strip`]) and the working
+/// directory. A `compact_at` under [`COMPACT_AT_FLOOR`], an
 /// output cap of zero, a budget that is spent, a session the tool would name itself and a value that is not a safe
 /// token (0.5) where one becomes an argument are each a [`LaunchError::Invalid`] that says why.
 ///
@@ -105,6 +112,7 @@ pub const COMPACT_AT_FLOOR: u64 = 100_000;
 pub fn launch_spec(request: &LaunchRequest) -> Result<LaunchSpec, LaunchError> {
     let role = &request.role;
     let mut env = context_env(role)?;
+    env.insert(SUBPROCESS_SCRUB_VAR.to_string(), "1".to_string());
 
     let mut argv: Vec<String> = FIXED_ARGV.map(String::from).to_vec();
     argv.extend(session_args(&request.session)?);

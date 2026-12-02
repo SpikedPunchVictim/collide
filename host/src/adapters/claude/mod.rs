@@ -51,11 +51,19 @@ pub const STRIPPED_NAMES: [&str; 1] = ["CLAUDECODE"];
 /// beside the `CLAUDE_CODE_*` family). No `ANTHROPIC_*` variable is stripped, so a user's gateway or proxy stays.
 pub const STRIPPED_PREFIXES: [&str; 1] = ["CLAUDE_"];
 
+/// The variables the scrub of a run's agent child leaves although their names look secret (ts-0247-vb): every
+/// `ANTHROPIC_*`, because `ANTHROPIC_API_KEY` is how `claude` signs in to the person's account or gateway. The agent's
+/// Bash does not see `ANTHROPIC_API_KEY`: with [`launch::SUBPROCESS_SCRUB_VAR`] set, `claude` removes it from what its
+/// Bash starts (measured by `ts-0243-zv`).
+pub const KEPT_PREFIXES: [&str; 1] = ["ANTHROPIC_"];
+
 /// What the adapter strips, as core's [`EnvStrip`] takes it.
 pub fn env_strip() -> EnvStrip {
     EnvStrip {
         names: STRIPPED_NAMES.map(String::from).to_vec(),
         prefixes: STRIPPED_PREFIXES.map(String::from).to_vec(),
+        keep_names: Vec::new(),
+        keep_prefixes: KEPT_PREFIXES.map(String::from).to_vec(),
     }
 }
 

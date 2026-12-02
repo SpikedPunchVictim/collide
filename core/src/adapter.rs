@@ -241,10 +241,17 @@ pub struct LaunchRequest {
 
 /// The environment variables to remove from everything Collide starts (0.3, What the adapter declares): exact
 /// names and name prefixes.
+///
+/// `keep_names` and `keep_prefixes` are the other way round: variables whose names look secret
+/// ([`crate::env_scrub::is_secret_shaped`]) and that the tool needs for itself, so the scrub of a run's agent child
+/// leaves them. An adapter keeps the family of names its own sign-in uses (the Claude adapter's is in its `mod.rs`).
+/// A name in `names` or `prefixes` is removed whatever these say.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EnvStrip {
     pub names: Vec<String>,
     pub prefixes: Vec<String>,
+    pub keep_names: Vec<String>,
+    pub keep_prefixes: Vec<String>,
 }
 
 /// How to start one child: the argument vector, the environment to add, the variables to strip first, and the

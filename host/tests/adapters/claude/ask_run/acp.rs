@@ -450,7 +450,8 @@ fn the_token_is_in_no_argv_log_record_event_or_environment_and_in_the_journal_of
 // ---- the environment ---------------------------------------------------------------------------------------------
 
 #[test]
-fn the_child_gets_path_home_the_env_lines_the_secrets_and_the_run_markers_and_nothing_else() {
+fn the_child_gets_path_home_the_env_lines_the_secrets_the_run_markers_and_git_signed_out_and_nothing_else()
+ {
     let rig = rig_for(
         "ask-acp-finish",
         "fake-agent",
@@ -476,6 +477,12 @@ fn the_child_gets_path_home_the_env_lines_the_secrets_and_the_run_markers_and_no
         ("SEEDED_KEY".to_string(), value.to_string()),
         ("COLLIDE_RUN".to_string(), rig.id().to_string()),
         ("COLLIDE_RUN_START".to_string(), started.clone()),
+        ("GIT_CONFIG_COUNT".to_string(), "1".to_string()),
+        (
+            "GIT_CONFIG_KEY_0".to_string(),
+            "credential.helper".to_string(),
+        ),
+        ("GIT_CONFIG_VALUE_0".to_string(), String::new()),
     ]);
     assert_eq!(seen, child_sees(&expected, &rig.folder));
     assert!(!seen.contains_key(OPENCODE_CONFIG_VAR));
@@ -508,6 +515,12 @@ fn for_opencode_the_child_gets_path_home_the_env_lines_the_secrets_and_the_permi
         (OPENCODE_CONFIG_VAR.to_string(), OPENCODE_CONFIG.to_string()),
         ("COLLIDE_RUN".to_string(), rig.id().to_string()),
         ("COLLIDE_RUN_START".to_string(), started.clone()),
+        ("GIT_CONFIG_COUNT".to_string(), "1".to_string()),
+        (
+            "GIT_CONFIG_KEY_0".to_string(),
+            "credential.helper".to_string(),
+        ),
+        ("GIT_CONFIG_VALUE_0".to_string(), String::new()),
     ]);
     assert_eq!(seen, child_sees(&expected, &rig.folder));
 }

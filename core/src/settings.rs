@@ -21,7 +21,7 @@
 
 use crate::guard_mode::GUARD_MODE_KEY;
 use crate::profile::RoleConfig;
-use crate::settings_registry::{MIN_FLOOR_GIB, repo_file_keys};
+use crate::settings_registry::{ENV_KEEP_KEY, MIN_FLOOR_GIB, repo_file_keys};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -254,12 +254,16 @@ impl UiToolsSettings {
 /// `run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is
 /// the default for every board, and in the user's file for one board it is that board's. It is text here and
 /// checked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:
-/// the repo's file may not set it.
+/// the repo's file may not set it. `env_keep` is the names of environment variables a run's agent keeps although the
+/// scrub would remove them (0.2); it is the user's file only, like `guard_mode`, because a committed list would hand
+/// the person's secrets to agents.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_keep: Option<Vec<String>>,
 }
 
 impl RunSettings {
@@ -329,6 +333,9 @@ impl ConfigFile {
         if self.run.guard_mode.is_some() {
             keys.push(GUARD_MODE_KEY);
         }
+        if self.run.env_keep.is_some() {
+            keys.push(ENV_KEEP_KEY);
+        }
         keys
     }
 }
@@ -345,6 +352,7 @@ impl ConfigFile {
             "claude.check_published" => self.claude.check_published.map(|value| json!(value)),
             "ui_tools.port" => self.ui_tools.port.map(|value| json!(value)),
             GUARD_MODE_KEY => self.run.guard_mode.as_ref().map(|value| json!(value)),
+            ENV_KEEP_KEY => self.run.env_keep.as_ref().map(|value| json!(value)),
             _ => None,
         }
     }
@@ -652,6 +660,12 @@ impl fmt::Display for RepoFileRefusal {
                 "; a repo's run mode would decide for every developer how much their runs ask"
             )?;
         }
+        if self.key == ENV_KEEP_KEY {
+            write!(
+                f,
+                "; a committed list of variables to keep would hand the person's secrets to agents"
+            )?;
+        }
         Ok(())
     }
 }
@@ -660,7 +674,7 @@ impl std::error::Error for RepoFileRefusal {}
 
 /// The keys of a repo `config.yaml` that it may not set, one refusal each: every field of every `agents` entry, and
 /// every key of Collide's own that the registry marks per user (`ask.agent`, `claude.check_published`,
-/// `run.guard_mode`). A budget that
+/// `run.guard_mode`, `run.env_keep`). A budget that
 /// later reaches an agent which cannot enforce one is no load error (0.7), and is not looked at here.
 pub fn repo_file_refusals(file: &ConfigFile) -> Vec<RepoFileRefusal> {
     let mut refusals = Vec::new();

@@ -642,7 +642,14 @@ fn candidate_1_is_the_current_line_started_in_the_worktree() {
         .unwrap();
     assert_eq!(line, Line::of(own));
     assert_eq!(line.cwd, worktree);
-    assert!(line.env.is_empty());
+    assert_eq!(
+        line.env,
+        BTreeMap::from([(
+            "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
+            "1".to_string()
+        )]),
+        "only the subprocess scrub: nothing a role did not ask for"
+    );
     assert_eq!(
         keeps_the_snapshot_line(&line, &fixture.snapshot, &worktree),
         Ok(())
@@ -675,7 +682,13 @@ fn candidate_2_adds_the_worktree_and_the_variable_and_keeps_the_snapshot_flags()
     assert_eq!(line.value_of("--add-dir"), Some(worktree.to_str().unwrap()));
     assert_eq!(
         line.env,
-        BTreeMap::from([(ADD_DIR_VAR.to_string(), "1".to_string())])
+        BTreeMap::from([
+            (ADD_DIR_VAR.to_string(), "1".to_string()),
+            (
+                "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
+                "1".to_string()
+            ),
+        ])
     );
     assert_eq!(
         keeps_the_snapshot_line(&line, &fixture.snapshot, &worktree),
@@ -707,7 +720,14 @@ fn candidate_3_passes_the_claude_md_text_as_an_appended_prompt_file_and_keeps_th
         line.value_of("--append-system-prompt-file"),
         Some(file.to_str().unwrap())
     );
-    assert!(line.env.is_empty());
+    assert_eq!(
+        line.env,
+        BTreeMap::from([(
+            "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
+            "1".to_string()
+        )]),
+        "only the subprocess scrub: nothing a role did not ask for"
+    );
     assert_eq!(
         keeps_the_snapshot_line(&line, &fixture.snapshot, &worktree),
         Ok(())

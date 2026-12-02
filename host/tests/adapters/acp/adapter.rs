@@ -107,6 +107,7 @@ fn the_engines_flags_are_the_same_for_every_profile() {
     other.env_strip = EnvStrip {
         names: names(&["OTHER_AGENT_MARK"]),
         prefixes: vec![],
+        ..EnvStrip::default()
     };
     let (one, two) = (
         adapter().capabilities(),
@@ -137,6 +138,7 @@ fn launch_gives_the_profiles_argv_the_requests_folder_and_the_profiles_strip_lis
     profile.env_strip = EnvStrip {
         names: names(&["TEST_AGENT_MARK"]),
         prefixes: names(&["TEST_AGENT_"]),
+        ..EnvStrip::default()
     };
     let spec = AcpAdapter::new(profile).launch(&request()).unwrap();
     assert_eq!(spec.argv, names(&[PROGRAM, "serve", "--quiet"]));

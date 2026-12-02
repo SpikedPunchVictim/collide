@@ -471,6 +471,8 @@ pub struct RecordedCall {
 /// recorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.
 /// `budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the
 /// run started with and `guard_source` where it came from; both are absent for a run from before they were kept.
+/// `env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and
+/// never a value; it is absent for a run that had none removed and for a run from before it was kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecordResult {
@@ -492,6 +494,8 @@ pub struct RunRecordResult {
     pub guard_mode: Option<GuardMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard_source: Option<GuardSource>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_removed: Vec<String>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
     /// The same warnings as the run's summary.

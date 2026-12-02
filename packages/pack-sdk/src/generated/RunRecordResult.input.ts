@@ -64,10 +64,13 @@ export type RunWarningKind = 'instruction_files_changed'
  * recorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.
  * `budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the
  * run started with and `guard_source` where it came from; both are absent for a run from before they were kept.
+ * `env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and
+ * never a value; it is absent for a run that had none removed and for a run from before it was kept.
  */
 export interface RunRecordResult {
   budget_usd?: number | null
   calls?: RecordedCall[]
+  env_removed?: string[]
   failure?: string | null
   failure_evidence?: string | null
   guard_mode?: GuardMode | null

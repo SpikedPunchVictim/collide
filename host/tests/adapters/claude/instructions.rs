@@ -15,6 +15,7 @@ use collide_host::adapters::claude::instructions::{
     PLUGIN_ON_THE_LINE, is_instruction_path, skills_plugin_dir, write_skills_plugin,
 };
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -235,7 +236,14 @@ fn none_is_the_line_of_ts_0104_gx_and_the_collide_rule_word_for_word() {
     .map(String::from)
     .to_vec();
     assert_eq!(line.argv, expected);
-    assert!(line.env.is_empty());
+    assert_eq!(
+        line.env,
+        BTreeMap::from([(
+            "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
+            "1".to_string()
+        )]),
+        "only the subprocess scrub: nothing a role did not ask for"
+    );
     assert_eq!(line.cwd, start);
 }
 

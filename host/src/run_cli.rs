@@ -1377,6 +1377,7 @@ mod tests {
             budget_usd: None,
             guard_mode: None,
             guard_source: None,
+            env_removed: Vec::new(),
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
         }

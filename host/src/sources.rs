@@ -565,6 +565,8 @@ impl Sources {
             .map_err(|error| failed(error.to_string()))?;
         let environment = (self.config.base_env)()
             .ok_or_else(|| failed("the daemon has no base environment yet".to_string()))?;
+        // Not scrubbed (ts-0247-vb): a source's provider is the pack's code that talks to the person's own services
+        // (GitHub, a tracker), so it needs the person's credentials; it is no agent's child.
         let launch = launch
             .with_env(environment.for_child(&EnvStrip::default(), &BTreeMap::new()))
             .with_pack_data(&self.config.data_root, board.id, &planned.pack)

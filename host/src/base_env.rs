@@ -11,15 +11,23 @@
 //! - **It is captured again when the app starts** (R5), and each new phase uses the newest capture. A phase already
 //!   running keeps the environment it started with, which is why [`BaseEnvironment`] is a value a phase copies and not
 //!   a view of the daemon's current one.
-//! - **What a child does not get** is the adapter's [`EnvStrip`] (0.3), [`ALWAYS_STRIPPED`] and nothing else.
+//! - **What a child does not get** is the adapter's [`EnvStrip`] (0.3) and [`ALWAYS_STRIPPED`], for
+//!   [`BaseEnvironment::for_child`]: the daemon's own work and the git fetch use it, because they need the person's
+//!   credentials.
+//! - **What an agent's child does not get** is that and every secret-shaped name too
+//!   ([`BaseEnvironment::for_scrubbed_child`], ts-0247-vb): the scrub, with git's sign-in turned off. It returns the
+//!   names it removed, which a run's record keeps. The commands of gates and workspace hooks will use the same form
+//!   (Stage 7, [`crate::hooks`]).
 //!
 //! | tag | function | what it does |
 //! |---|---|---|
 //! | `daemon: base environment` | [`BaseEnvironment::capture`], [`BaseEnvironment::for_child`] | the capture, and the environment of one child |
+//! | `daemon: base environment` | [`BaseEnvironment::for_scrubbed_child`] | an agent's child's scrubbed environment |
 
 use crate::clock::{Clock, Clocks, Reading, Timer};
 use crate::stop::RUNTIME_MARKER;
 use collide_core::adapter::EnvStrip;
+use collide_core::env_scrub::is_secret_shaped;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::os::unix::io::AsRawFd;
@@ -169,7 +177,72 @@ impl BaseEnvironment {
         env.remove(RUNTIME_MARKER);
         env
     }
+
+    /// The environment of a child that must not hold the person's secrets (ts-0247-vb; 0.2, The scrub): a run's agent,
+    /// and the commands of gates and workspace hooks when Stage 7 runs them.
+    ///
+    /// The steps, in order:
+    /// 1. what [`BaseEnvironment::for_child`] takes out (the adapter's `strip` and [`ALWAYS_STRIPPED`]);
+    /// 2. every name that [`is_secret_shaped`] is removed, unless the adapter's `keep_names` and `keep_prefixes` or the
+    ///    person's `keep` list (names, whole and in their case) say to keep it;
+    /// 3. `extra` is added, so an agent entry's `secrets`, a role's `env` and the adapter's variables arrive whatever
+    ///    their names;
+    /// 4. the runtime mark is taken out and git's sign-in is turned off ([`GIT_SIGN_IN_OFF`]), last, so no layer gives
+    ///    either back.
+    ///
+    /// `removed` is the names step 2 took out of the base, sorted, and never a value. It does not hold a name step 1
+    /// removed, and a name in `extra` that is in it was removed from the base and given back by the layer.
+    pub fn for_scrubbed_child(
+        &self,
+        strip: &EnvStrip,
+        keep: &[String],
+        extra: &BTreeMap<String, String>,
+    ) -> ScrubbedEnv {
+        let mut env = self.for_child(strip, &BTreeMap::new());
+        let kept = |name: &str| {
+            strip.keep_names.iter().any(|n| n == name)
+                || strip
+                    .keep_prefixes
+                    .iter()
+                    .any(|p| name.starts_with(p.as_str()))
+                || keep.iter().any(|n| n == name)
+        };
+        let removed: Vec<String> = env
+            .keys()
+            .filter(|name| is_secret_shaped(name) && !kept(name))
+            .cloned()
+            .collect();
+        for name in &removed {
+            env.remove(name);
+        }
+        env.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
+        env.remove(RUNTIME_MARKER);
+        env.extend(
+            GIT_SIGN_IN_OFF
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string())),
+        );
+        // A `BTreeMap` is in byte order, so `removed` already is, and a lower-case name sorts after an upper-case one.
+        ScrubbedEnv { env, removed }
+    }
 }
+
+/// What a scrubbed child gets, and the names the scrub took out ([`BaseEnvironment::for_scrubbed_child`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScrubbedEnv {
+    pub env: BTreeMap<String, String>,
+    pub removed: Vec<String>,
+}
+
+/// Git's own sign-in, turned off for a scrubbed child (0.2; open question 33): `GIT_CONFIG_COUNT=1` with the one key
+/// `credential.helper` set to the empty text, which git reads as "forget every helper before this one". Environment
+/// config comes after the files, so it overrides the person's global and system helpers (the osxkeychain helper is
+/// usually in the system file). Measured with real git in `tests/git_sign_in.rs`.
+pub const GIT_SIGN_IN_OFF: [(&str, &str); 3] = [
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "credential.helper"),
+    ("GIT_CONFIG_VALUE_0", ""),
+];
 
 impl EnvSource {
     /// One line for the daemon's log: the shell, and the reason when the capture fell back.

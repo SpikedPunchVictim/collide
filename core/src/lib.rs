@@ -9,6 +9,7 @@ pub mod corpus;
 pub mod domain;
 pub mod duration;
 pub mod engine;
+pub mod env_scrub;
 pub mod events;
 pub mod feature;
 pub mod frame;

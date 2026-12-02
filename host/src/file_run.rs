@@ -66,11 +66,13 @@ use crate::adapters::claude::{
     ClaudeAdapter, PROGRAM, capabilities, env_strip, snapshot::snapshot_files,
 };
 use crate::agent_feed::{AgentFeed, SETTINGS_IGNORED_FAILURE, failure_text};
+use crate::atomic_write::write_atomically;
 use crate::base_env::BaseEnvironment;
 use crate::builtin_roles::{BUILDER_DEFINITION, BUILDER_ROLE_NAME, builder_role};
 use crate::claude_versions::{ClaudeVersions, Gate};
 use crate::clock::{Clock, Clocks};
 use crate::disk::{Before, DiskError, DiskGuard, DiskPause, FloorSource, FreeSpace};
+use crate::env_keep;
 use crate::guard_mode;
 use crate::instruction_warning::{instruction_warning, not_yet_warned};
 use crate::metrics::Metrics;
@@ -80,6 +82,7 @@ use crate::phases::{PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases};
 use crate::queue::Queue;
 use crate::shim::ChildStdio;
 use crate::store::Store;
+use crate::ui_tools::random_token;
 use crate::workspace::{BuiltinWorkspace, Git, WorkspaceError, WorkspaceSpec};
 use crate::write_guard::LivePhases;
 use collide_core::adapter::{AgentAdapter, LaunchRequest, PhaseFailure, refuse_unmet_capabilities};
@@ -223,6 +226,10 @@ struct RunContext {
     /// The guard mode the run started with and where it came from. `None` for a run from before they were kept.
     #[serde(default)]
     guard: Option<GuardChoice>,
+    /// The names the scrub took out of the agent's environment at the phase's last start (ts-0247-vb), sorted, and
+    /// never a value. Empty for a run from before they were kept.
+    #[serde(default)]
+    env_removed: Vec<String>,
 }
 
 impl RunContext {
@@ -264,6 +271,7 @@ impl RunContext {
             config: prior.config,
             base_commit: prior.base_commit.clone(),
             guard: prior.guard,
+            env_removed: Vec::new(),
         }
     }
 
@@ -614,6 +622,7 @@ impl FileRuns {
                 config: begin.config,
                 base_commit: None,
                 guard: begin.guard,
+                env_removed: Vec::new(),
             },
         };
         if let Err(error) = self.record_run(phases, &run, None, RunState::Running {}) {
@@ -901,6 +910,35 @@ impl FileRuns {
         Ok(())
     }
 
+    /// Makes the run's token and writes it in the run's folder, mode 0600, as the ask's is written in the ask folder
+    /// (ts-0247-vb). A phase that is resumed makes a new one over the old. The file is removed when the phase ends
+    /// ([`FileRuns::remove_run_token`]), so the token is on disk for as long as the child runs and not after.
+    fn write_run_token(&self, run_dir: &Path) -> Result<(), Halt> {
+        let token =
+            random_token().map_err(|error| problem(format!("making the run's token: {error}")))?;
+        write_atomically(
+            run_dir,
+            RUN_TOKEN_FILE,
+            token.as_bytes(),
+            RUN_TOKEN_MODE,
+            |file| file,
+        )
+        .map_err(|error| problem(format!("writing the run's token: {error}")))?;
+        Ok(())
+    }
+
+    /// Removes the run's token file. One that is not there is not an error; one that cannot be removed is logged.
+    fn remove_run_token(&self, run: &str) {
+        let path = self.config.runs_dir.join(run).join(RUN_TOKEN_FILE);
+        if let Err(error) = fs::remove_file(&path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            self.log(&format!(
+                "run {run}: the token's file was not removed: {error}"
+            ));
+        }
+    }
+
     /// Puts the run's folder with `collide` first on the agent's `PATH` (ts-0140-gk).
     fn put_collide_first(
         &self,
@@ -925,7 +963,7 @@ impl FileRuns {
         phases: &Phases,
         run: &str,
         workspace: &BuiltinWorkspace,
-        ctx: &RunContext,
+        ctx: &mut RunContext,
         base: &BaseEnvironment,
         first_turn: &str,
         resume: bool,
@@ -970,12 +1008,19 @@ impl FileRuns {
             .launch(&request)
             .map_err(|error| problem(format!("the launch line: {error}")))?;
 
-        // The base environment, minus the adapter's strip, then the role's env, the adapter's context variables and
-        // the run's markers, each layer over the one before.
+        // The base environment, minus the adapter's strip and every secret-shaped name the keep lists do not name, then
+        // the role's env, the adapter's context variables and the run's markers, each layer over the one before. The
+        // run's record names what the scrub removed.
         let start_us = phases.run_start_us(run).unwrap_or_default();
         let extra = layered_env(&request.role.env, &launch.env, run, start_us);
-        let mut env = base.for_child(&launch.env_strip, &extra);
+        let board = ctx.quick.as_ref().map(|quick| quick.board.as_str());
+        let keep = env_keep::read(self.config.home.as_deref().map(Path::new), board)
+            .map_err(|message| problem(format!("the keep list of the scrub: {message}")))?;
+        let scrubbed = base.for_scrubbed_child(&launch.env_strip, &keep, &extra);
+        let mut env = scrubbed.env;
+        ctx.env_removed = scrubbed.removed;
         self.put_collide_first(&run_dir, &mut env)?;
+        self.write_run_token(&run_dir)?;
 
         let program = find_on_path(PROGRAM, env.get("PATH").map(String::as_str)).ok_or_else(|| {
             problem(format!(
@@ -1060,6 +1105,7 @@ impl FileRuns {
         let Some(base) = (self.config.base_env)(wait) else {
             return;
         };
+        // Not scrubbed (ts-0247-vb): `claude --version` is Collide's own call, no agent runs, and it signs nothing in.
         let env = base.for_child(&env_strip(), &BTreeMap::new());
         match find_on_path(PROGRAM, env.get("PATH").map(String::as_str)) {
             Some(program) => {
@@ -1140,6 +1186,7 @@ impl FileRuns {
 
     /// A start that failed after the run was recorded: the workspace is released and the run is `failed`.
     fn fail(&self, phases: &Phases, live: &mut Live) {
+        self.remove_run_token(&live.ctx.run);
         if live.workspace.state() == WorkspaceState::InUse {
             self.end_workspace_phase(phases, live);
         }
@@ -1184,6 +1231,7 @@ impl FileRuns {
         }
         self.cancel_timer(run);
         self.config.queue.clear_run(run, None);
+        self.remove_run_token(run);
         // A phase that ended its turn without the canary ran without Collide's settings: the Queue says so, before the
         // run shows as failed, so a client that sees the failure finds the item.
         let record = self.config.store.phase_record(run, &end.key.phase);
@@ -1215,6 +1263,14 @@ impl FileRuns {
         locked(&live).ctx.guard
     }
 
+    /// The names the scrub took out of the run's agent environment at the phase's last start, for a run the daemon
+    /// holds a context of. Empty when it removed none.
+    pub fn env_removed_of(&self, run: &str) -> Vec<String> {
+        self.live_of(run)
+            .map(|live| locked(&live).ctx.env_removed.clone())
+            .unwrap_or_default()
+    }
+
     /// The cap the run was started with, for a run the daemon holds a context of.
     pub fn budget_of(&self, run: &str) -> Option<f64> {
         let live = self.live_of(run)?;
@@ -1240,6 +1296,7 @@ impl FileRuns {
         let Some(live) = self.live_of(run) else {
             return;
         };
+        self.remove_run_token(run);
         let mut live = locked(&live);
         if let Some(spent) = paused.pause.spent_usd {
             live.ctx.spent_usd = spent;
@@ -1760,6 +1817,10 @@ fn restored_workspace(config: &FileRunConfig, ctx: &RunContext) -> BuiltinWorksp
     )
     .with_git_env(config.git_env.clone())
 }
+
+/// The name of the run's token file in the run's folder (ts-0247-vb), and its mode: only the daemon's user reads it.
+pub const RUN_TOKEN_FILE: &str = "token";
+const RUN_TOKEN_MODE: u32 = 0o600;
 
 /// What is added to the base environment after the adapter's strip, later over earlier: the role's own `env`, the
 /// adapter's context variables (`LaunchSpec::env`), then the run's markers. A context variable is set after the role's

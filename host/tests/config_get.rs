@@ -60,7 +60,7 @@ fn value_and_layer(result: &ConfigGetResult, key: &str) -> (Option<Value>, Setti
     (found.value, found.layer)
 }
 
-const COLLIDE_KEYS: [&str; 7] = [
+const COLLIDE_KEYS: [&str; 8] = [
     "ask.agent",
     "ask.timeout_s",
     "ask.budget_usd",
@@ -68,6 +68,7 @@ const COLLIDE_KEYS: [&str; 7] = [
     "claude.check_published",
     "ui_tools.port",
     "run.guard_mode",
+    "run.env_keep",
 ];
 
 // ---- no board: the user's layers ----
@@ -299,7 +300,7 @@ fn a_packs_keys_show_as_pack_dot_key_and_its_defaults_say_default() {
     let result = get(&fixture, &params(Some(&board), None, None));
     let keys: Vec<&str> = result.entries.iter().map(|e| e.key.as_str()).collect();
     assert_eq!(
-        &keys[7..],
+        &keys[8..],
         [
             "collide/plan.layout",
             "collide/plan.roles",

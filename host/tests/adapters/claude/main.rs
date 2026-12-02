@@ -48,6 +48,7 @@ mod run_command;
 mod run_env;
 mod run_options;
 mod run_process;
+mod scrub;
 mod session;
 mod settings_schema;
 mod snapshot;

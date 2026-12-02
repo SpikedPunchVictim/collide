@@ -21,7 +21,7 @@
 //! The request goes on stdin, so it is never in argv. The ask token is in `mcp.json` (mode 0600, [`write_ask_folder`])
 //! and nowhere else: not in argv, not in the environment. The program is not part of the spec, as for a run's line.
 
-use super::launch::{MCP_FILE, SETTINGS_FILE, invalid, safe};
+use super::launch::{MCP_FILE, SETTINGS_FILE, SUBPROCESS_SCRUB_VAR, invalid, safe};
 use super::{PROGRAM, env_strip};
 use crate::atomic_write::{AtomicError, write_atomically};
 use crate::file_run::find_on_path;
@@ -85,8 +85,9 @@ pub struct AskProfile {
     pub dir: PathBuf,
 }
 
-/// The launch spec for an ask: [`ASK_PROMPT`] and the line above, the adapter's [`env_strip`] and no variable to add,
-/// and the first readable folder as the working directory. A profile that cannot make a line is a
+/// The launch spec for an ask: [`ASK_PROMPT`] and the line above, the adapter's [`env_strip`] and one variable to add
+/// ([`SUBPROCESS_SCRUB_VAR`]; the ask has no Bash, so it is a belt for the tools it does have), and the first readable
+/// folder as the working directory. A profile that cannot make a line is a
 /// [`LaunchError::Invalid`] that says why: no folder, a folder or the ask folder that is not an absolute UTF-8 path, a
 /// model that is not a safe token, and a budget that is not a positive amount.
 pub fn ask_launch_spec(profile: &AskProfile) -> Result<LaunchSpec, LaunchError> {
@@ -133,7 +134,7 @@ pub fn ask_launch_spec(profile: &AskProfile) -> Result<LaunchSpec, LaunchError> 
     }
     Ok(LaunchSpec {
         argv,
-        env: BTreeMap::new(),
+        env: BTreeMap::from([(SUBPROCESS_SCRUB_VAR.to_string(), "1".to_string())]),
         env_strip: env_strip(),
         cwd: first.clone(),
     })
