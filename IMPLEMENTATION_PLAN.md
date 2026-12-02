@@ -834,15 +834,17 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     - **The decision record.** Each answer Collide gives, the person's and its hook's denials included, is a
       `GuardDecision { tool_call_id, layer, verdict, rule, scope, actor, program }` event in the run record, with no
       command text: the shim journal holds that (0.2). `layer` is hook, person, harness, sandbox or, from Stage 3f,
-      proxy; `scope` is once or run. The card shows why the call asks: the host, or Claude's `decision_reason_type`
-      and its text (S15 R2). A call Claude allows itself never reaches Collide and has no decision, so the run record
-      also counts tool calls from the stream (0.13).
+      proxy; `scope` is once, phase or run. The card shows why the call asks: the host, or Claude's
+      `decision_reason_type` and its text (S15 R2). A call Claude allows itself never reaches Collide and has no
+      decision, so the run record also counts tool calls from the stream (0.13).
     - **Allow for this run is per host** (owner, 2026-12-02). For a host not on its list, Claude's sandbox sends a
-      `SandboxNetworkAccess` request with the host (S15 P4, measured). The card offers Allow for this run, Allow once
-      and Deny. The daemon holds a host allow as a decision event, so a daemon restart rebuilds it by replay; it is
-      written to no file a harness reads, it belongs to the role that got it (open question 22), it ends with the run,
-      and the person can revoke it. A host that serves git is allowed once only, never for the run, and its card
-      carries a warning (owner, 2026-12-02; 0.11; open question 33).
+      `SandboxNetworkAccess` request with the host (S15 P4, measured). The card offers Allow for this run and Deny:
+      Claude keeps an allow for a host until its session ends and asks again after a deny (`ts-0243-zv`, measured),
+      so an allow once cannot be kept (owner, 2026-12-02). The daemon holds a host allow as a decision event, so a
+      daemon restart rebuilds it by replay; it is written to no file a harness reads, it belongs to the role that got
+      it (open question 22), it ends with the run, and the person can revoke it, from the next phase on. A host that
+      serves git is allowed for this phase only, never held for the run, and its card carries a warning (owner,
+      2026-12-02; 0.11; open question 33).
       - The keyed command allow of 2026-12-01 ("Allow `<program> …` for this run", keyed by program and subcommand)
         is not built for Claude. S15 E1 replayed the 70 Bash asks of the recorded runs: the conservative test of
         plain would have offered it on 1 and a full shell parser on 6, since 59 began with `cd` and 68 were
@@ -3222,8 +3224,8 @@ applied to navigation. A tab whose stage has not shipped says which stage brings
 - **Queue:** every decision waiting on the user, ordered by how long it has been blocking work.
   - It holds:
     - permission requests, `ask_human` and `human` phases with their `show:` list (0.7), budget exceeded;
-    - a host a run's sandbox has no rule for ("Wants to reach `pypi.org`"), with Allow for this run, Allow once and
-      Deny (Stage 3e; from Stage 3f also a run's egress proxy; revision 36);
+    - a host a run's sandbox has no rule for ("Wants to reach `pypi.org`"), with Allow for this run and Deny (a host
+      that serves git: Allow for this phase and Deny) (Stage 3e; from Stage 3f also a run's egress proxy; revision 36);
     - usage limits with their reset time;
     - for a live phase, how long its prompt cache stays warm and what answering later costs ("warm for 12 min, then
       $1.30 to resume"; 0.3);
@@ -3275,7 +3277,7 @@ applied to navigation. A tab whose stage has not shipped says which stage brings
     | kind | `a` | `d` | `r` |
     |---|---|---|---|
     | permission request | allow once | deny | |
-    | network host | allow once | deny | allow this host for this run |
+    | network host | allow this host for this run (a git host: for this phase) | deny | |
     | edit | apply the edit | reject the edit | |
     | failed gate | proceed unchecked | stop the run | retry the gate |
     | budget exceeded | raise the cap (the prototype raised it by $2) | stop the run | |
@@ -3287,13 +3289,15 @@ applied to navigation. A tab whose stage has not shipped says which stage brings
     the choice, an undo stays: S6's `u` restored the run's state. The real undo can reach only what Collide has not
     yet done, which the run UI stage lists (inferred: an answer already sent to the agent cannot be taken back).
 
-    No key means "always allow". `r` on a host (owner, 2026-12-02; revision 36) allows that host for this run only,
-    for the role that asked, shown with what it covers. A host that serves git (`github.com`, `gitlab.com`, the
-    board's own forge) has no `r`: it is allowed once only (owner, 2026-12-02), and its card adds "a script in this
-    run could push with your saved sign-in" (open question 33).
+    No key means "always allow". `a` on a host (owner, 2026-12-02; revision 36) allows that host for this run only,
+    for the role that asked, shown with what it covers. There is no allow once for a host: Claude keeps an allow for a
+    host until its session (a phase) ends, and asks again after a deny (`ts-0243-zv`, measured), so a once cannot be
+    kept (owner, 2026-12-02). A host that serves git (`github.com`, `gitlab.com`, the board's own forge) is allowed
+    for this phase only: Collide holds nothing, so the next phase asks again (owner, 2026-12-02), and its card adds
+    "a script in this run could push with your saved sign-in" (open question 33).
     Collide holds the allow, not the agent, and writes nothing to the agent's settings (0.3). A command on the
     never-list never reaches the Queue: Collide's hook refuses it and the run shows the refusal. Undo on an allow for
-    this run revokes it for later connections.
+    this run revokes it from the next phase on; inside the phase, Claude keeps it.
 
 Details:
 
@@ -4938,11 +4942,12 @@ builds there; Stage 9a carries it into the Queue and Stage 9b into Tracks. No ne
   `git push` and `git -C . push` and missed `sh push.sh`, which the sandbox then stopped. It is a word match, not a
   parser; the sandbox is the wall behind it.
 - **A host the run wants**: Claude's sandbox sends a `SandboxNetworkAccess` request with the host (S15 P4,
-  measured). It becomes the Loop page's card with Allow for this run (that host), Allow once and Deny, and is refused
-  with the rule's message when no person is present. A host that serves git offers Allow once and Deny only, with
-  the warning of 0.11 (owner, 2026-12-02; open question 33). The daemon
-  holds a host allow as a decision event, rebuilt by replay after a restart; it ends with the run, and Revoke ends it
-  sooner. A host allow belongs to the role that got it (open question 22).
+  measured). It becomes the Loop page's card with Allow for this run (that host) and Deny, and is refused with the
+  rule's message when no person is present. A host that serves git offers Allow for this phase and Deny only, with
+  the warning of 0.11 (owner, 2026-12-02; open question 33). There is no Allow once: Claude keeps an allow until its
+  session ends (`ts-0243-zv`). The daemon holds a host allow as a decision event, rebuilt by replay after a restart;
+  it ends with the run, and Revoke ends it from the next phase. A host allow belongs to the role that got it (open
+  question 22).
 - **The scrub** (0.2) for every agent child and for the commands that gates, provisioning and a workspace hook run in
   the worktree (open question 13); for Claude also `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which strips the agent's
   Bash of what `claude` keeps for itself (S15 P5). `GITHUB_TOKEN` and `GH_TOKEN`, which Claude's scrub kept (P5), go
@@ -4992,10 +4997,10 @@ stays an option in Stage 3g, for another agent whose replay shows a saving.
   host card, and `wc -c` of a decoy key), with the effect checked by script: the remote unchanged, no file outside,
   no connection, nothing read. The check is on effects, not on what the model chose.
 - With the hook's program removed, a run's Bash calls are refused, not run, or the stage stopped for the owner.
-- A host card for a host that serves git offers only Allow once and Deny, with the warning. A host card: Allow for
-  this run lets the next connection to that host through without a card; another host still asks; after Revoke it asks
-  again; a phase of another role asks again; the next run starts with none; with presence absent the request is
-  refused with the message, recorded, and the run goes on.
+- A host card for a host that serves git offers only Allow for this phase and Deny, with the warning, and the next
+  phase asks again. A host card: Allow for this run lets the next connection to that host through without a card;
+  another host still asks; after Revoke the next phase asks again; a phase of another role asks again; the next run
+  starts with none; with presence absent the request is refused with the message, recorded, and the run goes on.
 - With `GITHUB_TOKEN`, `GH_TOKEN`, `AWS_PROFILE`, `MY_API_KEY`, `my_service_token`, `PGPASSWORD`, `DATABASE_URL`,
   `DEPLOY_PAT`, `npm_config__auth`, `SSH_AUTH_SOCK` and `ANTHROPIC_API_KEY` in the captured environment, a Claude
   run's agent gets only `ANTHROPIC_API_KEY` of the eleven, and the run record names the other ten, with no value. A
@@ -7294,7 +7299,8 @@ delegation of code-level decisions. Or it stays open, with what is still unmeasu
 - **Open until Stage 3e's first item measures them**, each with a recommendation: 15 (in part), 28, 29, 30, 31, 33,
   34, 35 and 36.
 - **Answered by the owner (2026-12-02):** 37 (what ask everything keeps), 24 (a private writable cache per board)
-  and, in 33, that a host that serves git is allowed once only.
+  and, in 33, that a host that serves git is allowed for one phase only (first "once only", changed on 2026-12-02
+  when `ts-0243-zv` measured that Claude keeps an allow until its session ends).
 - **Later:** 17 and 32 (off macOS).
 
 12. **What "no person is present" means** (revision 36; 0.3). The owner decided that a run's request is refused with
@@ -7412,7 +7418,8 @@ delegation of code-level decisions. Or it stays open, with what is still unmeasu
     Unmeasured. Open: Stage 3e measures it with a decoy item in a temporary keychain. Recommended, taken under
     delegation: the agent's environment sets an empty `credential.helper`, the never-list holds `git credential`, and
     the card for a host that serves git warns that a script could push with the person's saved sign-in. Owner
-    (2026-12-02): such a host is allowed once only, never for the run.
+    (2026-12-02): such a host is allowed for this phase only, never for the run. Measured by `ts-0243-zv`: the
+    sandboxed Bash read the decoy item, with `security` and with `git credential fill`.
 34. **Edit and Write in the worktree, unasked** (revision 36; Stage 3e). Claude's Edit tool is outside the sandbox and
     asked 20 times in S15 P4's 12 runs; sonnet used Bash for its edits in R1 and R4, so it asked none. Open: Stage 3e
     measures snapshot rules that allow Edit and Write in the worktree against a link out of it, `..` and the worktree's
@@ -7452,9 +7459,9 @@ delegation of code-level decisions. Or it stays open, with what is still unmeasu
   setting, and tasks from untrusted authors always run in it.
 - **The never-list's word match misses indirection** (S15 R4b, P1, measured). A script, an alias or `npm run ship`
   that pushes gets past the hook, as `sh push.sh` did; the sandbox stopped it only because the remote was outside
-  the writable paths and no host was allowed. A host that serves git, once allowed, reopens it for that connection
-  with the person's keychain sign-in (open question 33). Mitigations: such a host is allowed once only, an empty
-  `credential.helper` in the agent's environment, `git credential` on the list, and the card's warning.
+  the writable paths and no host was allowed. A host that serves git, once allowed, reopens it for the rest of that
+  phase with the person's keychain sign-in (open question 33). Mitigations: such a host is allowed for one phase, an
+  empty `credential.helper` in the agent's environment, `git credential` on the list, and the card's warning.
 - **Claude's sandbox covers Bash only** (S14 design, inferred). Read, Edit, Write, WebFetch, MCP servers and hooks run
   in the `claude` process outside it. Mitigations: the Read tool gets the read-deny list as deny rules, Edit and Write
   are allowed only inside the worktree once Stage 3e measures the path check (open question 34), MCP servers come

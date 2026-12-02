@@ -22,8 +22,9 @@ This item is the event contract. `ts-0251-fc`'s refusals, `ts-0253-et`'s host al
 - **The event.** `EventBody::GuardDecision` (`core/src/events.rs`) with `run`, `phase`, `tool_call_id`, `layer`,
   `verdict`, `rule`, `scope`, `actor` and `program`, the fields of 0.3 (`program` is the listed program of a hook
   denial, else absent). `layer` is `hook`, `person`, `harness` or `sandbox`, and `proxy` is named now and documented
-  as unused until Stage 3f (so 3f changes no schema). `verdict` is allow or deny. `scope` is `once` or `run`. No field
-  holds command text: the shim journal holds that (0.2). The event has an `EventKind` with its dotted name, is in the
+  as unused until Stage 3f (so 3f changes no schema). `verdict` is allow or deny. `scope` is `once`, `phase` or
+  `run` (`phase`: a git host's allow, `ts-0253-et`). No field holds command text: the shim journal holds that
+  (0.2). The event has an `EventKind` with its dotted name, is in the
   kind list, and has a stage: the `Stage` enum (`core/src/stage.rs`) has no 3e yet, so this item adds it.
 - **Host and role.** 0.3's field list has no host and no role, and `ts-0253-et` must rebuild a host allow by replay
   with both. This item adds an optional `host` to the event; the role is found from the phase's own record. The
