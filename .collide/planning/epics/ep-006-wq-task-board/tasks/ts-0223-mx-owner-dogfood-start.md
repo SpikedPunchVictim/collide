@@ -280,14 +280,15 @@ grep -rlF 'collide-check-not-a-secret' "$HOME/Library/Application Support/Collid
 ```
 
 10. [ ] Quit the app (Command-Q) and start it again with the same command as step 5 in terminal 2. The window opens on
-    the board last picked: the throwaway one. Open Settings, "Secrets": the row `token` still reads "Set" (the
-    daemon reads the item's attributes only, so no keychain dialog should show; if one does, write its words under
-    Record and choose "Allow", not "Always Allow").
+    the board last picked: the throwaway one. Open Settings, "Secrets": the row `token` still has the badge "Set" and
+    the button "Replace…" (the daemon reads the item's attributes only, so no keychain dialog should show; if one does,
+    write its words under Record and choose "Allow", not "Always Allow").
 
-11. [ ] Delete the item and see it is gone. The second command must say the item could not be found, and the exit
-    number must not be 0. The keychain may ask for your login password: it is the system's own dialog. Then in the
-    window close and open Settings, "Secrets" (it should read "Not set": inferred from the code, not yet seen), and
-    in the board menu choose "Remove from Collide…" for the throwaway board and confirm (its folder is not touched).
+11. [ ] Terminal 1 (terminal 2 holds the app). Delete the item and see it is gone. The second command must say the item
+    could not be found, and the exit number must not be 0. The keychain may ask for your login password: it is the
+    system's own dialog. Then in the window close and open Settings, "Secrets" (it should read "Not set": inferred from
+    the code, not yet seen), and in the board menu choose "Remove from Collide…" for the throwaway board and confirm
+    (its folder is not touched).
 
 ```sh
 security delete-generic-password -s collide -a pack.chk.token
