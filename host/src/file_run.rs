@@ -80,6 +80,7 @@ use crate::metrics_store::WaitKind;
 use crate::models::load_user_models;
 use crate::phases::{PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases};
 use crate::queue::Queue;
+use crate::run_hosts;
 use crate::shim::ChildStdio;
 use crate::store::Store;
 use crate::ui_tools::random_token;
@@ -99,6 +100,7 @@ use collide_core::owner::{
 use collide_core::pack::Role;
 use collide_core::profile::{RepoInstructions, RoleConfig};
 use collide_core::resolve::resolve_model_alias;
+use collide_core::run_hosts::RunHosts;
 use collide_core::state::{PauseCause, PhaseState, RunState, WorkspaceState};
 use collide_core::workflow::{AgentPhase, OnCold, Prompt};
 use quick_run::QuickRun;
@@ -230,6 +232,10 @@ struct RunContext {
     /// never a value. Empty for a run from before they were kept.
     #[serde(default)]
     env_removed: Vec<String>,
+    /// The hosts the phase's agent may reach without asking, and the hosts left off with why, as of the phase's last
+    /// start (ts-0248-nz). Empty for a run from before they were kept.
+    #[serde(default)]
+    hosts: RunHosts,
 }
 
 impl RunContext {
@@ -272,6 +278,7 @@ impl RunContext {
             base_commit: prior.base_commit.clone(),
             guard: prior.guard,
             env_removed: Vec::new(),
+            hosts: RunHosts::default(),
         }
     }
 
@@ -623,6 +630,7 @@ impl FileRuns {
                 base_commit: None,
                 guard: begin.guard,
                 env_removed: Vec::new(),
+                hosts: RunHosts::default(),
             },
         };
         if let Err(error) = self.record_run(phases, &run, None, RunState::Running {}) {
@@ -1019,6 +1027,19 @@ impl FileRuns {
         let scrubbed = base.for_scrubbed_child(&launch.env_strip, &keep, &extra);
         let mut env = scrubbed.env;
         ctx.env_removed = scrubbed.removed;
+        // The pack of the phase's role is the built-in `collide` pack, which lists no hosts. A host that serves git is
+        // left off the list: the hosts of the run's repository's remotes, read here for a prompt run and a task-file
+        // run alike, since both work in a worktree of `ctx.repo`. A run whose remotes cannot be read is refused, for a
+        // list that missed a git host would let it in.
+        let git_hosts = run_hosts::remote_hosts(&self.config.git_env, Path::new(&ctx.repo))
+            .map_err(|message| problem(format!("the run's hosts: {message}")))?;
+        ctx.hosts = run_hosts::resolve(
+            self.config.home.as_deref().map(Path::new),
+            board,
+            &[],
+            &git_hosts,
+        )
+        .map_err(|message| problem(format!("the run's hosts: {message}")))?;
         self.put_collide_first(&run_dir, &mut env)?;
         self.write_run_token(&run_dir)?;
 
@@ -1268,6 +1289,14 @@ impl FileRuns {
     pub fn env_removed_of(&self, run: &str) -> Vec<String> {
         self.live_of(run)
             .map(|live| locked(&live).ctx.env_removed.clone())
+            .unwrap_or_default()
+    }
+
+    /// The hosts the run's agent may reach without asking and the hosts left off with why, as of the phase's last
+    /// start, for a run the daemon holds a context of. Both empty when it has none.
+    pub fn hosts_of(&self, run: &str) -> RunHosts {
+        self.live_of(run)
+            .map(|live| locked(&live).ctx.hosts.clone())
             .unwrap_or_default()
     }
 

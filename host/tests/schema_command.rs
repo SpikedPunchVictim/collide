@@ -208,6 +208,7 @@ fn schema_lists_the_pack_keys_points_and_checklists() {
             "config",
             "experiment",
             "gates",
+            "hosts",
             "integrations",
             "launch",
             "metrics",

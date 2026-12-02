@@ -669,6 +669,7 @@ fn the_pack_keys_points_and_checklists_are_in_the_schema() {
             "config",
             "experiment",
             "gates",
+            "hosts",
             "integrations",
             "launch",
             "metrics",

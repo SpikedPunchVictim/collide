@@ -71,6 +71,11 @@ export interface PackManifest {
     [k: string]: HookEntry
   }
   /**
+   * Hosts a run of this pack's roles may reach without asking: host names, lowercase, no scheme, port, path or
+   * wildcard (0.7). A host that serves git is never listed here ([`crate::run_hosts`]).
+   */
+  hosts?: string[]
+  /**
    * Named `integrate` implementations (0.4).
    */
   integrations?: {

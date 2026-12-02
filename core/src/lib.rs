@@ -33,6 +33,7 @@ pub mod replay;
 pub mod report;
 pub mod resolve;
 pub mod roles;
+pub mod run_hosts;
 pub mod run_rules;
 pub mod schema;
 pub mod section;

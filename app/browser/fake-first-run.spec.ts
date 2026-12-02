@@ -266,6 +266,20 @@ test('a clone whose Collide folder brings packs, views and settings asks first, 
   expect(await callsTo(page, 'board.trust')).toEqual([])
 })
 
+test('a pack that lists hosts shows them under the words, and one that lists none shows no such line', async ({
+  openFake,
+}) => {
+  const hosted = await openFake('trust-board-hosts')
+  const window = trustWindow(hosted)
+  await expect(window).toContainText('Runs may reach these hosts without asking')
+  await expect(window.getByRole('listitem').filter({ hasText: 'registry.npmjs.org' }).last()).toBeVisible()
+  await expect(window.getByRole('listitem').filter({ hasText: 'example.com' }).last()).toBeVisible()
+
+  const plain = await openFake('trust-board')
+  await expect(trustWindow(plain)).toBeVisible()
+  await expect(trustWindow(plain)).not.toContainText('without asking')
+})
+
 test('Open without it opens the board, names what is not applied, and Review and trust asks again', async ({
   openFake,
 }) => {

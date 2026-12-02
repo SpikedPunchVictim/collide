@@ -120,11 +120,13 @@ export interface DiskSettings {
  * checked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:
  * the repo's file may not set it. `env_keep` is the names of environment variables a run's agent keeps although the
  * scrub would remove them (0.2); it is the user's file only, like `guard_mode`, because a committed list would hand
- * the person's secrets to agents.
+ * the person's secrets to agents. `hosts` is the board's hosts a run may reach without asking (0.7), besides its
+ * pack's; the user's files only, because a repo that listed its own could open the way out for a planted test.
  */
 export interface RunSettings {
   env_keep?: string[] | null
   guard_mode?: string | null
+  hosts?: string[] | null
 }
 /**
  * `ui_tools:`. `port` is the loopback port of the UI-tools endpoint (0.2). The app picks it on its first start and

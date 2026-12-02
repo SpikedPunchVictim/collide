@@ -46,6 +46,7 @@ mod reprompt;
 mod results;
 mod run_command;
 mod run_env;
+mod run_hosts;
 mod run_options;
 mod run_process;
 mod scrub;

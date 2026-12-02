@@ -21,6 +21,7 @@
 
 use crate::guard_mode::GUARD_MODE_KEY;
 use crate::profile::RoleConfig;
+use crate::run_hosts::{HostProblem, RUN_HOSTS_KEY, check_host};
 use crate::settings_registry::{ENV_KEEP_KEY, MIN_FLOOR_GIB, repo_file_keys};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -256,7 +257,8 @@ impl UiToolsSettings {
 /// checked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:
 /// the repo's file may not set it. `env_keep` is the names of environment variables a run's agent keeps although the
 /// scrub would remove them (0.2); it is the user's file only, like `guard_mode`, because a committed list would hand
-/// the person's secrets to agents.
+/// the person's secrets to agents. `hosts` is the board's hosts a run may reach without asking (0.7), besides its
+/// pack's; the user's files only, because a repo that listed its own could open the way out for a planted test.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunSettings {
@@ -264,6 +266,8 @@ pub struct RunSettings {
     pub guard_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_keep: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosts: Option<Vec<String>>,
 }
 
 impl RunSettings {
@@ -336,6 +340,9 @@ impl ConfigFile {
         if self.run.env_keep.is_some() {
             keys.push(ENV_KEEP_KEY);
         }
+        if self.run.hosts.is_some() {
+            keys.push(RUN_HOSTS_KEY);
+        }
         keys
     }
 }
@@ -353,6 +360,7 @@ impl ConfigFile {
             "ui_tools.port" => self.ui_tools.port.map(|value| json!(value)),
             GUARD_MODE_KEY => self.run.guard_mode.as_ref().map(|value| json!(value)),
             ENV_KEEP_KEY => self.run.env_keep.as_ref().map(|value| json!(value)),
+            RUN_HOSTS_KEY => self.run.hosts.as_ref().map(|value| json!(value)),
             _ => None,
         }
     }
@@ -409,6 +417,8 @@ pub enum SettingsError {
         value: u64,
         min: u64,
     },
+    /// An entry of `run.hosts` that is not a host name (the entry is read in lower case, as a run reads it).
+    BadHost { host: String, problem: HostProblem },
 }
 
 impl fmt::Display for SettingsError {
@@ -448,6 +458,9 @@ impl fmt::Display for SettingsError {
             ),
             SettingsError::BelowMinimum { key, value, min } => {
                 write!(f, "`{key}: {value}` is under the minimum of {min}")
+            }
+            SettingsError::BadHost { host, problem } => {
+                write!(f, "`{RUN_HOSTS_KEY}`: {host:?} {problem}")
             }
         }
     }
@@ -623,6 +636,14 @@ pub fn check_config_file(file: &ConfigFile) -> Result<(), Vec<SettingsError>> {
             min: u64::from(MIN_UI_TOOLS_PORT),
         });
     }
+    for host in file.run.hosts.iter().flatten() {
+        if let Err(problem) = check_host(&host.to_lowercase()) {
+            errors.push(SettingsError::BadHost {
+                host: host.clone(),
+                problem,
+            });
+        }
+    }
     if file.config.keys().any(|pack| pack.trim().is_empty()) {
         errors.push(SettingsError::EmptyConfigPack);
     }
@@ -666,6 +687,12 @@ impl fmt::Display for RepoFileRefusal {
                 "; a committed list of variables to keep would hand the person's secrets to agents"
             )?;
         }
+        if self.key == RUN_HOSTS_KEY {
+            write!(
+                f,
+                "; a repo that listed its own hosts could open the way out for a test it planted"
+            )?;
+        }
         Ok(())
     }
 }
@@ -674,7 +701,7 @@ impl std::error::Error for RepoFileRefusal {}
 
 /// The keys of a repo `config.yaml` that it may not set, one refusal each: every field of every `agents` entry, and
 /// every key of Collide's own that the registry marks per user (`ask.agent`, `claude.check_published`,
-/// `run.guard_mode`, `run.env_keep`). A budget that
+/// `run.guard_mode`, `run.env_keep`, `run.hosts`). A budget that
 /// later reaches an agent which cannot enforce one is no load error (0.7), and is not looked at here.
 pub fn repo_file_refusals(file: &ConfigFile) -> Vec<RepoFileRefusal> {
     let mut refusals = Vec::new();

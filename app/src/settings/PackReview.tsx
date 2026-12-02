@@ -1,6 +1,6 @@
 // What a person is shown before a pack is added (0.9, Per pack source; the mock's `trustModal`): where it is from, what
-// it runs, and what it needs. `config.pack_add` without `confirm` sends it as the pack's `review`. It is the window's
-// body, so a test draws it to text.
+// it runs, what it needs and the hosts its runs may reach without asking. `config.pack_add` without `confirm` sends it
+// as the pack's `review`. It is the window's body, so a test draws it to text.
 import type { Pack } from './model.ts'
 
 type Review = NonNullable<Pack['review']>
@@ -18,6 +18,7 @@ export function PackReview({ source, dev, review }: PackReviewProps) {
     ...review.providers.map((line) => ({ kind: 'provider', ...line })),
     ...review.observers.map((line) => ({ kind: 'observer', ...line })),
   ]
+  const hosts = review.hosts ?? []
   return (
     <div className="flex flex-col gap-2">
       <p>
@@ -48,6 +49,18 @@ export function PackReview({ source, dev, review }: PackReviewProps) {
           )}
         </li>
         {review.requires.length === 0 ? null : <li>It needs: {review.requires.join(', ')}</li>}
+        {hosts.length === 0 ? null : (
+          <li>
+            Runs may reach these hosts without asking:{' '}
+            <ul className="ml-4 list-disc">
+              {hosts.map((host) => (
+                <li key={host}>
+                  <code>{host}</code>
+                </li>
+              ))}
+            </ul>
+          </li>
+        )}
       </ul>
       {dev ? (
         <p className="text-xs text-muted-foreground">

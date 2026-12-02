@@ -172,6 +172,9 @@ pub struct PackReviewData {
     /// A key holds the events the observer gets.
     pub observers: Vec<PackReviewLine>,
     pub requires: Vec<String>,
+    /// The hosts a run of the pack's roles may reach without asking. Absent for a pack that lists none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
 }
 
 /// One pack of a board. `dev` is a pack run from a folder (`dev:`), which is badged everywhere (0.7). `working_copy`

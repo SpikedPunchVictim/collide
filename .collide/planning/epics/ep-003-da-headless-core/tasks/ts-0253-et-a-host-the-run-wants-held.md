@@ -27,10 +27,11 @@ The card is `ts-0254-dc`'s.
   a permission answer does; Collide never sends `updatedPermissions` or `addRules` (0.3, S14 Q1). There is no Allow
   once: Claude keeps an allow for a host until its session ends and asks again after a deny (`ts-0243-zv`, measured),
   so a once cannot be kept (owner, 2026-12-02).
-- **A git host** (a fixed list in the daemon, `github.com` and `gitlab.com`, plus the forge host of the board's
-  source configuration) takes Allow for this phase and Deny (owner, 2026-12-02). Allow for this phase answers Claude
-  `allow`, writes a decision with scope `phase`, and holds nothing, so the next phase asks again. An Allow for this
-  run for such a host is refused by the daemon with a message, whatever the client sends.
+- **A git host** (`GIT_HOSTS` in `core/src/run_hosts.rs`, `github.com` and `gitlab.com`, plus the hosts of the run
+  repository's remotes from `remote_hosts` in `host/src/run_hosts.rs`, and any name under one of them, as
+  `resolve_run_hosts` decides it; `ts-0248-nz`) takes Allow for this phase and Deny (owner, 2026-12-02). Allow for
+  this phase answers Claude `allow`, writes a decision with scope `phase`, and holds nothing, so the next phase asks
+  again. An Allow for this run for such a host is refused by the daemon with a message, whatever the client sends.
 - **The held allow.** Allow for this run writes a `GuardDecision` (`ts-0252-zh`) with the host, scope `run`, verdict
   allow, actor person, and the role of the phase. The daemon rebuilds its table of held allows from those events
   at start, so a restart keeps them (replay, as the Queue and the run state are rebuilt). A later request for the

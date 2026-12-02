@@ -1971,10 +1971,14 @@ Agent-side config (Claude Code hooks, skills, plugins, the repo's `.claude/`) is
     user's file, as a user default and per board, and at launch for one run; the launch wins, then the board, then the
     default. The names an agent keeps past the secret-shaped scrub (0.2) are set per board in the user's file; so are
     a board's extra write paths, globs ending in `**` for a project's fixed `/tmp` folders (owner, 2026-12-02; Stage
-    3e; open question 30). Each board's private toolchain cache (open question 24) lives in Collide's data folder, not
-    in a file. All are refused in the repo's file: a committed list would hand the person's secrets to agents, a
-    repo's write paths would widen the sandbox for every developer, and a repo's run mode would decide for every
-    developer how much their runs ask (open question 14). The key names are an item decision.
+    3e; open question 30). `run.hosts` lists the hosts a board's runs reach without asking, besides the `hosts` of
+    the pack whose role the phase runs (`ts-0248-nz`). A host that serves git is never on the run's list: `github.com`,
+    `gitlab.com`, the hosts of the run repository's remotes after git's URL rewrites, and any name under one of
+    them; each is left off with a problem on the run record. Each board's private toolchain cache (open question 24)
+    lives in Collide's data folder, not in a file. All are refused in the repo's file: a committed list would hand the
+    person's secrets to agents, a repo's write paths or hosts would widen the sandbox for every developer, and a
+    repo's run mode would decide for every developer how much their runs ask (open question 14). The key names are an
+    item decision (`run.guard_mode`, `run.env_keep`, `run.hosts`).
   - Some keys describe the repo and are refused in the user's file and in a user profile: a pack marks them
     `repoOnly: true`, as `collide/plan` does `layout` (owner, 2026-11-15; revision 20). The message names the key.
   - **Secrets** (`secret: true`) come only from the OS keychain, set in the UI or with `collide config set --secret`,

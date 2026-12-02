@@ -2828,6 +2828,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         .map_err(|e| unreadable("phase record", e))?
         .unwrap_or_default();
     let guard = shared.file_runs.guard_of(&run);
+    let hosts = shared.file_runs.hosts_of(&run);
     let result = RunRecordResult {
         run: run.clone(),
         state,
@@ -2843,6 +2844,8 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         guard_mode: guard.map(|guard| guard.mode),
         guard_source: guard.map(|guard| guard.source),
         env_removed: shared.file_runs.env_removed_of(&run),
+        allowed_hosts: hosts.hosts,
+        allowed_hosts_problems: hosts.problems,
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
         warnings: shared
             .store

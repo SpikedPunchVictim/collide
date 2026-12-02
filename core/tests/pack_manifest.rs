@@ -1096,6 +1096,7 @@ fn the_registry_lists_the_manifest_keys() {
         "config",
         "experiment",
         "gates",
+        "hosts",
         "integrations",
         "launch",
         "metrics",

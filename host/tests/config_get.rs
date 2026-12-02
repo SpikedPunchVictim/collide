@@ -60,7 +60,7 @@ fn value_and_layer(result: &ConfigGetResult, key: &str) -> (Option<Value>, Setti
     (found.value, found.layer)
 }
 
-const COLLIDE_KEYS: [&str; 8] = [
+const COLLIDE_KEYS: [&str; 9] = [
     "ask.agent",
     "ask.timeout_s",
     "ask.budget_usd",
@@ -69,6 +69,7 @@ const COLLIDE_KEYS: [&str; 8] = [
     "ui_tools.port",
     "run.guard_mode",
     "run.env_keep",
+    "run.hosts",
 ];
 
 // ---- no board: the user's layers ----
@@ -300,7 +301,7 @@ fn a_packs_keys_show_as_pack_dot_key_and_its_defaults_say_default() {
     let result = get(&fixture, &params(Some(&board), None, None));
     let keys: Vec<&str> = result.entries.iter().map(|e| e.key.as_str()).collect();
     assert_eq!(
-        &keys[8..],
+        &keys[9..],
         [
             "collide/plan.layout",
             "collide/plan.roles",
@@ -408,6 +409,35 @@ fn a_per_user_key_in_the_repos_file_fails_naming_the_key() {
     let (error_code, message) = refused(&fixture, &params(Some(&board), None, None));
     assert_eq!(error_code, code::CONFLICT);
     assert!(message.contains("claude.check_published"), "{message}");
+}
+
+#[test]
+fn the_board_hosts_key_in_the_repos_file_fails_naming_the_key() {
+    let fixture = Fixture::new();
+    fixture.write(
+        ".collide/config.yaml",
+        "run: { hosts: [planted.example] }\n",
+    );
+    fixture.commit();
+    let board = fixture.board();
+    let (error_code, message) = refused(&fixture, &params(Some(&board), None, None));
+    assert_eq!(error_code, code::CONFLICT);
+    assert!(message.contains("run.hosts"), "{message}");
+}
+
+#[test]
+fn the_board_hosts_key_in_the_persons_layer_is_read_and_says_user() {
+    let fixture = Fixture::new();
+    let board = fixture.board();
+    fixture.write_user(
+        &format!("boards/{board}/config.yaml"),
+        "run: { hosts: [registry.npmjs.org] }\n",
+    );
+    let result = get(&fixture, &params(Some(&board), None, None));
+    assert_eq!(
+        value_and_layer(&result, "run.hosts"),
+        (Some(json!(["registry.npmjs.org"])), SettingLayer::User)
+    );
 }
 
 #[test]

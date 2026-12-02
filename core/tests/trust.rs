@@ -406,3 +406,21 @@ fn the_rendered_review_names_the_source_the_commit_and_each_script() {
     }
     assert!(text.lines().all(|line| line.len() <= 120), "{text}");
 }
+
+#[test]
+fn a_packs_hosts_are_in_its_review_with_the_words_and_a_pack_with_none_shows_nothing() {
+    let with = pack_review(&manifest(
+        "apiVersion: collide/v0\nname: web\nhosts:\n  - registry.npmjs.org\n  - example.com\n",
+    ));
+    assert_eq!(with.hosts, ["registry.npmjs.org", "example.com"]);
+    let text = with.render("repo:p", None);
+    assert!(
+        text.contains(
+            "Runs may reach these hosts without asking:\n  registry.npmjs.org\n  example.com\n"
+        ),
+        "{text}"
+    );
+    let bare = pack_review(&manifest("apiVersion: collide/v0\nname: bare\n"));
+    assert!(bare.hosts.is_empty());
+    assert!(!bare.render("repo:p", None).contains("hosts"));
+}

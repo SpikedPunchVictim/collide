@@ -136,6 +136,13 @@ describe('a pack\'s review', () => {
     expect(text(html)).toContain('It needs: git')
   })
 
+  test('lists its hosts under the words, and a pack with none shows no such line', () => {
+    const hosted = { ...added.review!, hosts: ['registry.npmjs.org'] }
+    const shown = text(renderToString(<PackReview source={added.source} dev={added.dev} review={hosted} />))
+    expect(shown).toContain('Runs may reach these hosts without asking: registry.npmjs.org')
+    expect(text(html)).not.toContain('hosts')
+  })
+
   test('names the tree it is trusted at', () => {
     expect(text(html)).toContain('tree 0123456789ab')
   })

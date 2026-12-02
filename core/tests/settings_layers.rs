@@ -228,6 +228,7 @@ fn the_entries_list_collides_keys_first_in_registry_order_then_each_pack_by_key(
             "ui_tools.port",
             "run.guard_mode",
             "run.env_keep",
+            "run.hosts",
             "ferry.depth",
             "ferry.greeting",
             "ferry.lanePool",

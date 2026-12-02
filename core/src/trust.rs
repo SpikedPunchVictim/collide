@@ -350,7 +350,12 @@ pub struct PackReview {
     /// An observer's key holds the events it gets.
     pub observers: Vec<ReviewEntry>,
     pub requires: Vec<String>,
+    /// The hosts a run of the pack's roles may reach without asking (0.7).
+    pub hosts: Vec<String>,
 }
+
+/// What a person is told about a pack's `hosts`, here and in the app's trust screen.
+pub const HOSTS_WORDS: &str = "Runs may reach these hosts without asking";
 
 pub fn pack_review(manifest: &PackManifest) -> PackReview {
     PackReview {
@@ -371,6 +376,7 @@ pub fn pack_review(manifest: &PackManifest) -> PackReview {
             })
             .collect(),
         requires: requires_of(manifest),
+        hosts: manifest.hosts.clone(),
     }
 }
 
@@ -522,6 +528,9 @@ impl PackReview {
         list(&mut text, "Providers it runs", scripts(&self.providers));
         list(&mut text, "Observers it runs", scripts(&self.observers));
         list(&mut text, "Requires", self.requires.clone());
+        if !self.hosts.is_empty() {
+            list(&mut text, HOSTS_WORDS, self.hosts.clone());
+        }
         text
     }
 }

@@ -579,6 +579,34 @@ fn a_changed_hash_asks_again_and_require_trusted_gives_the_hash_to_ask_about() {
 }
 
 #[test]
+fn a_changed_hosts_list_in_a_repo_packs_manifest_asks_for_trust_again() {
+    let fx = Fx::basic();
+    let line = fx.load();
+    let first = fx.hash_of(&line);
+    fx.trust_line(&line, &first).unwrap();
+    assert_eq!(fx.state(&line), trusted(&first));
+
+    // Hosts added, then one more, then one gone: each list is its own hash and each asks again.
+    let mut seen = vec![first];
+    for hosts in [
+        "hosts:\n  - example.com\n",
+        "hosts:\n  - example.com\n  - registry.npmjs.org\n",
+        "hosts:\n  - registry.npmjs.org\n",
+    ] {
+        fx.write(
+            ".collide/packs/ferry/pack.yaml",
+            &manifest("ferry", &format!("version: 1.0.0\n{hosts}")),
+        );
+        fx.commit();
+        let changed = fx.load();
+        let hash = fx.hash_of(&changed);
+        assert!(!seen.contains(&hash), "{hosts:?} did not change the hash");
+        assert_eq!(fx.state(&changed), untrusted(&hash));
+        seen.push(hash);
+    }
+}
+
+#[test]
 fn two_lines_of_one_board_and_two_boards_have_their_own_entries() {
     let fx = Fx::basic();
     fx.repo.git(&["branch", "feature"]);

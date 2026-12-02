@@ -1482,6 +1482,13 @@
       },
       "type": "object"
     },
+    "hosts": {
+      "description": "Hosts a run of this pack's roles may reach without asking: host names, lowercase, no scheme, port, path or\nwildcard (0.7). A host that serves git is never listed here ([`crate::run_hosts`]).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "integrations": {
       "additionalProperties": {
         "$ref": "#/$defs/HookEntry"

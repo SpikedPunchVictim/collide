@@ -66,8 +66,13 @@ export type RunWarningKind = 'instruction_files_changed'
  * run started with and `guard_source` where it came from; both are absent for a run from before they were kept.
  * `env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and
  * never a value; it is absent for a run that had none removed and for a run from before it was kept.
+ * `allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and
+ * `allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run
+ * from before they were kept.
  */
 export interface RunRecordResult {
+  allowed_hosts?: string[]
+  allowed_hosts_problems?: string[]
   budget_usd?: number | null
   calls?: RecordedCall[]
   env_removed?: string[]

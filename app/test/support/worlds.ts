@@ -19,6 +19,7 @@ import {
   firstRunWorld,
   shareRefusedWorld,
   sharedBoardWorld,
+  trustBoardHostsWorld,
   trustBoardWorld,
 } from './first-run-world.ts'
 import { HOSTILE_BODY } from './hostile.ts'
@@ -160,6 +161,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'shared-board': sharedBoardWorld,
   'share-refused': shareRefusedWorld,
   'trust-board': trustBoardWorld,
+  'trust-board-hosts': trustBoardHostsWorld,
   'missing-board': missingBoardWorld,
   'hostile-text': hostileText,
   'run-cost': () => budgetWorld(),

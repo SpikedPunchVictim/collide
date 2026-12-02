@@ -84,6 +84,13 @@
           },
           "type": "array"
         },
+        "hosts": {
+          "description": "The hosts a run of the pack's roles may reach without asking. Absent for a pack that lists none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "name": {
           "type": "string"
         },

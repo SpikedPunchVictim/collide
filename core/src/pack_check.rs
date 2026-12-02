@@ -7,6 +7,7 @@
 //! - a path is relative to the pack directory, or `repo:<path>` for the line's snapshot ([`parse_pack_path`]);
 //! - a gate bound to an `after_*` point is refused, naming the point (0.4: gates bind only to `before_*`);
 //! - a role's `require` names capabilities of the table, and its `allow_tools` names are plain (0.3);
+//! - a `hosts` entry is a host name: lowercase, no scheme, port, path or wildcard ([`crate::run_hosts::check_host`]);
 //! - a setting's `secret`, `overridable` and `repoOnly` are booleans, and `repoOnly` excludes the other two (0.7);
 //! - a view's key is its name, and a pack's profile covers only that pack (0.7, Profiles);
 //! - every `workflows:` entry passes [`crate::workflow_check::validate`], and every view, profile and derived
@@ -21,6 +22,7 @@ use crate::duration::Duration;
 use crate::pack::{Binding, HookEntry, PackManifest, Role, SchemaObject};
 use crate::points::{Point, PointError, check_derived_points, side};
 use crate::profile::{MIN_COMPACT_AT, ProfileError, check_profile};
+use crate::run_hosts::{HostProblem, check_host};
 use crate::setting_value::{SchemaProblem, check_setting_schema};
 use crate::view::{MAX_CEL_SOURCE_BYTES, ViewError, check_view};
 use crate::workflow::{Phase, Prompt, Then, Workflow};
@@ -154,6 +156,12 @@ pub enum ManifestError {
     ZeroTimeout {
         at: String,
     },
+    /// A `hosts` entry that is not a host name as the manifest writes one.
+    BadHost {
+        at: String,
+        host: String,
+        problem: HostProblem,
+    },
     /// A `config:`, `launch:` or `outputs:` entry that is not a mapping.
     NotASchema {
         at: String,
@@ -275,6 +283,9 @@ impl fmt::Display for ManifestError {
                         "`{at}`: `when:` is {bytes} bytes; a CEL source is capped at {MAX_CEL_SOURCE_BYTES}"
                     )
                 }
+            }
+            ManifestError::BadHost { at, host, problem } => {
+                write!(f, "`{at}`: {host:?} {problem}")
             }
             ManifestError::Point(error) => write!(f, "`points`: {error}"),
             ManifestError::Workflow { name, error } => write!(f, "workflow `{name}`: {error}"),
@@ -550,6 +561,16 @@ pub fn check_manifest(manifest: &PackManifest) -> Result<(), Vec<ManifestError>>
         }
         for (index, agent) in requires.agents.iter().enumerate() {
             check.empty(&format!("requires.agents[{index}]"), agent);
+        }
+    }
+
+    for (index, host) in manifest.hosts.iter().enumerate() {
+        if let Err(problem) = check_host(host) {
+            check.errors.push(ManifestError::BadHost {
+                at: format!("hosts[{index}]"),
+                host: host.clone(),
+                problem,
+            });
         }
     }
 

@@ -1378,6 +1378,8 @@ mod tests {
             guard_mode: None,
             guard_source: None,
             env_removed: Vec::new(),
+            allowed_hosts: Vec::new(),
+            allowed_hosts_problems: Vec::new(),
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
         }

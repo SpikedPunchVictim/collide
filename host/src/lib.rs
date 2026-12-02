@@ -63,6 +63,7 @@ pub mod provider_launch;
 pub mod queue;
 pub mod run_cli;
 pub mod run_diff;
+pub mod run_hosts;
 pub mod run_record;
 pub mod run_store;
 pub mod run_summary;

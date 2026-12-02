@@ -298,6 +298,24 @@ fn board_trust_for_a_board_the_daemon_does_not_know_is_not_found() {
 // ---- the review ----
 
 #[test]
+fn the_review_of_a_pack_holds_its_hosts_and_a_pack_with_none_holds_none() {
+    let fixture = Fixture::new();
+    fixture.ferry_with("hosts:\n  - registry.npmjs.org\n  - example.com\n");
+    fixture.commit();
+    let board = fixture.board();
+    let shown = review(&fixture, &board);
+    assert_eq!(
+        shown.packs[0].review.hosts,
+        ["registry.npmjs.org", "example.com"]
+    );
+
+    fixture.ferry_with("");
+    fixture.commit();
+    let shown = review(&fixture, &board);
+    assert!(shown.packs[0].review.hosts.is_empty());
+}
+
+#[test]
 fn before_any_trust_the_review_lists_everything_as_added_with_the_packs_review() {
     let fixture = Fixture::new();
     fixture.ferry();

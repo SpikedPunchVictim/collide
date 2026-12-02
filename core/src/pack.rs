@@ -363,6 +363,10 @@ pub struct PackManifest {
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires: Option<Requires>,
+    /// Hosts a run of this pack's roles may reach without asking: host names, lowercase, no scheme, port, path or
+    /// wildcard (0.7). A host that serves git is never listed here ([`crate::run_hosts`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
     /// Launch parameters, asked in the run preview; they reach prompts and hooks as `launch` (0.7).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub launch: BTreeMap<String, SchemaObject>,

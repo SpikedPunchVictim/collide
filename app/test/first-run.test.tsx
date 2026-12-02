@@ -358,6 +358,26 @@ describe('the trust window', () => {
     expect(text).not.toContain('runs code')
   })
 
+  test('lists a pack\'s hosts under the words that say runs may reach them without asking', () => {
+    const hosted = reviewOf({ packs: ['repo:.collide/packs/tracker'], hosts: ['registry.npmjs.org', 'example.com'] })
+    const text = renderToString(
+      <TrustWindow
+        boardName="pantry"
+        review={hosted}
+        brought={broughtBy(hosted)!}
+        onTrust={async () => null}
+        onWithout={noop}
+      />,
+    ).replaceAll('<!-- -->', '')
+    expect(text).toContain('Runs may reach these hosts without asking')
+    expect(text).toContain('<li><code>registry.npmjs.org</code></li><li><code>example.com</code></li>')
+  })
+
+  test('shows nothing about hosts for a pack that lists none', () => {
+    expect(html).not.toContain('hosts')
+    expect(html).not.toContain('without asking')
+  })
+
   test('the daemon\'s problems with the line are shown', () => {
     const problem = { ...review, problems: ['packs.lock is out of date'] }
     const text = renderToString(

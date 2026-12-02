@@ -82,6 +82,10 @@ export interface PackReviewData {
    */
   commit?: string | null
   hooks: PackReviewLine[]
+  /**
+   * The hosts a run of the pack's roles may reach without asking. Absent for a pack that lists none.
+   */
+  hosts?: string[]
   name: string
   /**
    * A key holds the events the observer gets.

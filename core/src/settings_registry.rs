@@ -15,6 +15,7 @@
 //! stage that builds them. `agents.<id>.<field>` has rules of its own and is not here.
 
 use crate::guard_mode::{GUARD_MODE_KEY, GuardMode};
+use crate::run_hosts::RUN_HOSTS_KEY;
 use crate::settings::{MAX_TIMEOUT_S, MIN_TIMEOUT_S, MIN_UI_TOOLS_PORT};
 use serde_json::{Value, json};
 
@@ -176,6 +177,19 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
     // the user's files: a committed list would hand the person's secrets to every agent that clones the repo.
     CollideSetting {
         key: ENV_KEEP_KEY,
+        value_type: ValueType::StringList,
+        min: None,
+        max: None,
+        one_of: &[],
+        default: None,
+        overridable: false,
+        repo_only: false,
+        per_user: true,
+    },
+    // Hosts a run of the board's may reach without asking, besides the pack's own (0.7, Run guardrail keys). In the
+    // user's files only: a repo that listed its own hosts could open the way out for a planted test.
+    CollideSetting {
+        key: RUN_HOSTS_KEY,
         value_type: ValueType::StringList,
         min: None,
         max: None,

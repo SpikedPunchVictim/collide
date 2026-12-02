@@ -77,6 +77,8 @@ export function reviewOf(brings: {
   views?: readonly string[]
   settings?: boolean
   hash?: string
+  /** The `hosts` each pack's review lists. */
+  hosts?: readonly string[]
 }): Review {
   const changes: NonNullable<Review['changes']> = [
     { name: 'board.yaml', kind: 'added', lines: ['+packs:'] },
@@ -96,6 +98,7 @@ export function reviewOf(brings: {
         providers: [{ key: 'tasks', script: 'providers/tasks.mjs' }],
         observers: [],
         requires: ['tracker.example'],
+        ...(brings.hosts === undefined ? {} : { hosts: [...brings.hosts] }),
       },
     })),
   }
@@ -224,6 +227,14 @@ export function trustBoardWorld(): FirstRunWorld {
   world.shared = true
   world.listing = [task('scratch:1', 'A task that is here', 'ready', 'ready')]
   const brings = { packs: ['repo:.collide/packs/tracker'], views: ['mine', 'team'], settings: true }
+  world.untrust('b-alpha', reviewOf(brings))
+  return world
+}
+
+/** A clone whose pack lists the hosts its runs may reach without asking (ts-0248-nz). */
+export function trustBoardHostsWorld(): FirstRunWorld {
+  const world = trustBoardWorld()
+  const brings = { packs: ['repo:.collide/packs/tracker'], hosts: ['registry.npmjs.org', 'example.com'] }
   world.untrust('b-alpha', reviewOf(brings))
   return world
 }

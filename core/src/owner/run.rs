@@ -473,6 +473,9 @@ pub struct RecordedCall {
 /// run started with and `guard_source` where it came from; both are absent for a run from before they were kept.
 /// `env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and
 /// never a value; it is absent for a run that had none removed and for a run from before it was kept.
+/// `allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and
+/// `allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run
+/// from before they were kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecordResult {
@@ -496,6 +499,10 @@ pub struct RunRecordResult {
     pub guard_source: Option<GuardSource>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_removed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_hosts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_hosts_problems: Vec<String>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
     /// The same warnings as the run's summary.

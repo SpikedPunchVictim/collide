@@ -184,6 +184,7 @@ fn with_no_key_every_setting_is_listed_one_to_a_line_in_order() {
             "ui_tools.port",
             "run.guard_mode",
             "run.env_keep",
+            "run.hosts",
             "collide/plan.layout",
             "collide/plan.roles",
             "ferry.greeting",

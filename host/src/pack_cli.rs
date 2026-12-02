@@ -515,6 +515,7 @@ pub(crate) fn render_review(review: &PackReviewData, source: &str) -> String {
         providers: entries(&review.providers),
         observers: entries(&review.observers),
         requires: review.requires.clone(),
+        hosts: review.hosts.clone(),
     };
     shown.render(source, review.commit.as_deref())
 }
