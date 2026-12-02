@@ -1,7 +1,7 @@
 ---
 id: ts-0237-vf
 kind: task
-status: ready
+status: done
 title: "The filter count on the view picker"
 owners: []
 links: []
@@ -36,3 +36,13 @@ pnpm typecheck
 ## Notes
 
 - TypeScript only: no Rust, no cargo, no browser test, no new dependency.
+
+### Built
+
+By run 2 of the owner's dogfood (`ts-0223-mx`, 2026-12-01): a prompt run on the Loop page, sonnet, $0.20, 8 turns,
+about 3 minutes of agent time, accepted as `60fb1bb` (a fast-forward). `ViewPicker` takes an optional `filters`; the
+button reads `headingOf(view ?? ALL_TASKS, filters ?? NO_FILTERS)`; `App.tsx` passes `field.filters`. Four tests
+under "the view picker" in `field-page.test.tsx`, seen red first.
+
+- Left as `ts-0220-oc` chose: with no view, the Field's heading stays "All tasks" with no count, so the picker
+  ("All tasks + 1 filter") and the heading differ there. The agent named this in its reply and filed nothing.

@@ -18,7 +18,7 @@
 //! | `cli: pack` | `collide pack` | built: `add`, `link`, `enable`, `disable`, `list`, `update` ([`crate::pack_cli`]) |
 //! | `cli: init` | `collide init` | built: [`crate::board_cli`], the board file of Share with team (0.11) |
 //! | `cli: trust` | `collide trust` | built: [`crate::board_cli`], the review and the trust of a line (0.9) |
-//! | `cli: board` | `collide board` | built: `list` (ts-0238-bl) and `remove` ([`crate::board_cli`], ts-0222-gx), a board hidden, not deleted |
+//! | `cli: board` | `collide board` | built: `list` and `remove` ([`crate::board_cli`]), a board hidden, not deleted |
 
 use crate::task_cli::exit;
 use std::any::Any;

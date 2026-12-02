@@ -1,7 +1,7 @@
 ---
 id: ts-0238-bl
 kind: task
-status: ready
+status: done
 title: "collide board list"
 owners: []
 links: []
@@ -41,3 +41,13 @@ cargo fmt --all
 
 - Never run the built `collide` against your own daemon: the tests start their own, under a temporary folder.
 - No new dependency.
+
+### Built
+
+By run 3 of the owner's dogfood (`ts-0223-mx`, 2026-12-01): a prompt run on the Loop page, sonnet, $0.29, 13 turns,
+about 4 minutes of agent time, accepted as `2dd9d7e`. `list_with` and `run_list` in `board_cli.rs` beside
+`remove_with`; the dispatch in `bin/collide.rs`; `USAGE` and the `board` summary in `commands.rs`. Four tests in
+`host/tests/board_cli.rs` (two boards, a gone folder, none, arguments refused), seen red first.
+
+- Not tested: the "not a checkout" and "another repository" wordings (`missing_words`); only the gone folder is.
+- Coordinator's fix after the accept: the run's row in `commands.rs`'s doc table was 144 columns; it is shortened.
