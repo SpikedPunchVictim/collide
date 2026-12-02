@@ -18,6 +18,8 @@ async function frameProps(over: Partial<FrameProps> = {}): Promise<FrameProps> {
   return {
     tab: 'field',
     onTab: noop,
+    settingsOpen: false,
+    onSettingsOpen: noop,
     boards,
     boardId: boards[0]!.id,
     folderProblems: [],
@@ -120,6 +122,30 @@ describe('the top bar', () => {
   test('has an empty place for the view picker, which a picker fills', async () => {
     expect(await show()).not.toContain('the view picker')
     expect(await show({ viewPicker: <b>the view picker</b> })).toContain('the view picker')
+  })
+})
+
+describe('Settings (ts-0241-so)', () => {
+  // Whether Settings is open is the window's to say, so a board opened from the menu can close it.
+  const selected = (html: string) => html.includes('aria-selected="true"')
+
+  test('shows the page of the tab while the window says it is closed', async () => {
+    const html = await show({ settingsOpen: false })
+    expect(html).toContain('the field page')
+    expect(html).not.toContain('the settings page')
+    expect(selected(html)).toBe(true)
+  })
+
+  test('shows the Settings page and no tab while the window says it is open', async () => {
+    const html = await show({ settingsOpen: true })
+    expect(html).toContain('the settings page')
+    expect(html).not.toContain('the field page')
+    expect(selected(html)).toBe(false)
+  })
+
+  test('marks the Settings button pressed while it is open', async () => {
+    expect(await show({ settingsOpen: true })).toContain('aria-pressed="true"')
+    expect(await show({ settingsOpen: false })).not.toContain('aria-pressed="true"')
   })
 })
 

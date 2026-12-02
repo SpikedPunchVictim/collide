@@ -1,9 +1,9 @@
 // The window's frame (Stage 6a; ts-0179-ke): the top bar with the trail (the board menu, then a place for the view
 // picker) and the Settings button, the five tabs with their subtitles and keys, and the page of the tab, or the
 // Settings page the button opens. It is a function of its props, so a test renders it for any state with no browser;
-// `App.tsx` holds the state. The loop page is not part of it: `onOpenLoop` asks `App` to show that page until Stage
-// 9a replaces it.
-import { type ReactNode, useCallback, useEffect, useState } from 'react'
+// `App.tsx` holds the state, whether Settings is open too, so that opening a board can close it (ts-0241-so). The loop
+// page is not part of it: `onOpenLoop` asks `App` to show that page until Stage 9a replaces it.
+import { type ReactNode, useCallback, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { BoardSummary } from '../loop/types.ts'
@@ -16,6 +16,9 @@ import { TABS, type TabId, isTab, isTyping } from './tabs.ts'
 export interface FrameProps {
   readonly tab: TabId
   readonly onTab: (tab: TabId) => void
+  /** Whether the Settings page shows in place of the tab's page. */
+  readonly settingsOpen: boolean
+  readonly onSettingsOpen: (open: boolean) => void
   readonly boards: readonly BoardSummary[]
   /** The board the surfaces read. */
   readonly boardId: string | null
@@ -43,20 +46,19 @@ export interface FrameProps {
 }
 
 export function Frame(props: FrameProps) {
-  const { tab, onTab, onOpenLoop } = props
-  const [settings, setSettings] = useState(false)
+  const { tab, onTab, onOpenLoop, settingsOpen, onSettingsOpen } = props
   // Showing a tab, by a click or a key, also leaves Settings, as the mock does.
   const show = useCallback(
     (next: TabId) => {
-      setSettings(false)
+      onSettingsOpen(false)
       onTab(next)
     },
-    [onTab],
+    [onTab, onSettingsOpen],
   )
   useTabKeys(show)
   return (
     <Tabs
-      value={settings ? '' : tab}
+      value={settingsOpen ? '' : tab}
       onValueChange={(next) => isTab(next) && show(next)}
       className="min-h-screen gap-0"
     >
@@ -102,15 +104,20 @@ export function Frame(props: FrameProps) {
         </TabsList>
         <div className="flex items-center gap-2">
           {props.ask}
-          <Button variant="ghost" size="sm" aria-pressed={settings} onClick={() => setSettings((open) => !open)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={settingsOpen}
+            onClick={() => onSettingsOpen(!settingsOpen)}
+          >
             <Gear />
             Settings
           </Button>
         </div>
       </header>
       <main className="flex w-full flex-col gap-3 p-4">
-        {settings ? (
-          props.settings(() => setSettings(false))
+        {settingsOpen ? (
+          props.settings(() => onSettingsOpen(false))
         ) : (
           <TabsContent value={tab} className="flex flex-col gap-3">
             <Page tab={tab} field={props.field} planning={props.planning} onOpenLoop={onOpenLoop} />

@@ -184,6 +184,50 @@ test('Settings opens its page, Back to the board returns, and a tab key leaves i
   await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
 })
 
+// ---- opening a board while Settings is open (ts-0241-so) ----------------------------------------------------------
+
+test('a folder opened from the board menu while Settings is open shows its first-run page, with no tab click', async ({
+  openFake,
+}) => {
+  const page = await openFake('two-boards')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await openBoardMenu(page)
+  await page.getByLabel('Folder path').fill('/work/gamma')
+  await page.getByRole('button', { name: 'Open folder' }).click()
+  await expect(page.getByLabel('Open a folder', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
+  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('a folder that is not a repository, opened while Settings is open, shows why on the first-run page', async ({
+  openFake,
+}) => {
+  const page = await openFake('two-boards')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await openBoardMenu(page)
+  await page.getByLabel('Folder path').fill('/work/nowhere')
+  await page.getByRole('button', { name: 'Open folder' }).click()
+  const first = page.getByLabel('Open a folder', { exact: true })
+  await expect(first).toContainText('Not a git repository')
+  await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
+})
+
+test('a board chosen from the board menu while Settings is open shows that board, with no tab click', async ({
+  openFake,
+}) => {
+  const page = await openFake('two-boards')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await openBoardMenu(page)
+  await boardMenu(page).getByRole('button', { name: /beta/ }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
+  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(boardButton(page, /beta/)).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
+})
+
 // ---- the loop page --------------------------------------------------------------------------------------------------
 
 test('"Open the Loop page" shows the loop page, and its way back returns to the tab', async ({ openFake }) => {

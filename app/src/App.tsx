@@ -29,6 +29,7 @@ import { useSnapshots } from './field/useSnapshots.ts'
 import { ALL_TASKS, ViewPicker } from './field/ViewPicker.tsx'
 import { boardName, defaultLine, isMissing, missingReason } from './frame/boards.ts'
 import { Frame } from './frame/Frame.tsx'
+import { lookAtFolder } from './frame/look.ts'
 import { LocateWindow } from './frame/LocateWindow.tsx'
 import { MissingBoard } from './frame/MissingBoard.tsx'
 import { RemoveBoardWindow } from './frame/RemoveBoardWindow.tsx'
@@ -170,6 +171,8 @@ function Window({
     where: field.views.find((each) => each.view.name === field.view)?.view.where ?? null,
   }
   const [tab, setTab] = useState<TabId>('field')
+  // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [onLoopPage, setOnLoopPage] = useState(false)
   const [locating, setLocating] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -193,21 +196,18 @@ function Window({
     }, [loop, field.reload]),
   )
   // A folder opened from the menu, and a folder typed or chosen on the page, are looked at before they are opened.
-  const look = async (path: string) => {
-    const folder = path.trim()
-    if (folder === '') return
-    setTab('field')
-    setOnLoopPage(false)
-    setFirst({ folder, checks: null, problem: null, busy: false })
-    const mine = (now: FirstRun | null) => now !== null && now.folder === folder
-    try {
-      const { checks } = await owner.rpc('board.checks', { root: folder })
-      setFirst((now) => (mine(now) ? { ...now!, checks } : now))
-    } catch (failure) {
-      const problem = toOwnerError(failure).message
-      setFirst((now) => (mine(now) ? { ...now!, checks: [], problem } : now))
-    }
-  }
+  const look = (path: string) =>
+    lookAtFolder(owner, path, {
+      begin: (folder) => {
+        setTab('field')
+        setOnLoopPage(false)
+        setFirst({ folder, checks: null, problem: null, busy: false })
+      },
+      checked: (folder, checks) => setFirst((now) => (now?.folder === folder ? { ...now, checks } : now)),
+      refused: (folder, problem) =>
+        setFirst((now) => (now?.folder === folder ? { ...now, checks: [], problem } : now)),
+      leaveSettings: () => setSettingsOpen(false),
+    })
   const openFirst = async () => {
     if (first?.folder == null) return
     setFirst({ ...first, problem: null, busy: true })
@@ -298,11 +298,14 @@ function Window({
       <Frame
         tab={tab}
         onTab={setTab}
+        settingsOpen={settingsOpen}
+        onSettingsOpen={setSettingsOpen}
         boards={state.boards}
         boardId={state.boardId}
         folderProblems={state.folderProblems}
         onChooseBoard={(id) => {
           setFirst(null)
+          setSettingsOpen(false)
           loop.chooseBoard(id)
         }}
         onOpenFolder={look}
