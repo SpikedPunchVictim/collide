@@ -126,7 +126,7 @@ in an empty repo (`03-start-weight.sh`, measured):
 - **The user config adds 12-14K over `config: none`**, and the user-config figure moves by 1.7K between runs (30.9 and
   32.6K both recur; cause unmeasured). Attribution (`03` variants `k`-`n`, measured): MCP servers -2.1K (5 servers; only
   the connected one adds tools), SessionStart hooks -1.0K, auto memory -0.7K; with all three off the line is 28,418,
-  which leaves 9.6K for the user's CLAUDE.md, `RTK.md` and plugin skills.
+  which leaves 9.6K for the user's CLAUDE.md, a file it imports and plugin skills.
 - **`system/init` gives names and counts, not tokens** (measured; the `init` keys are `tools`, `mcp_servers`
   (name and status), `plugins` (name, path, source), `agents`, `skills`, `slash_commands`, `terminal_slash_commands`,
   `capabilities`, `memory_paths`, `model`, `permissionMode`, `apiKeySource` and others). `config: user` listed
@@ -141,7 +141,7 @@ in an empty repo (`03-start-weight.sh`, measured):
 | system prompt | 3,393 | 3,393 | 2,671 |
 | system tools | 757 | 8,400 | 4,663 |
 | MCP server instructions | 717 | 717 | 717 |
-| memory files | 1,770 (CLAUDE.md 1,619, RTK.md 151) | 0 | 0 |
+| memory files | 1,770 (CLAUDE.md 1,619, imported file 151) | 0 | 0 |
 | skills | 9,953 | 2,310 | 2,310 |
 | messages (attachments) | 15,948 | 3,982 | 3,946 |
 | **total** | **32,538** | **18,802** | **14,307** |

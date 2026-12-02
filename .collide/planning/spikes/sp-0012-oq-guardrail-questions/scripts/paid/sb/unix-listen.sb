@@ -1,0 +1,7 @@
+;; P6 extension: let Claude's own sandbox helper (a unix-socket multiplexer in the run temp folder) bind, listen and connect there.
+(allow network-bind (local unix-socket (subpath (param "TMP"))))
+(allow network-inbound (local unix-socket (subpath (param "TMP"))))
+(allow network-outbound (remote unix-socket (subpath (param "TMP"))))
+;; ...and the loopback TCP listeners (an HTTP and a SOCKS proxy) that its network filter runs.
+(allow network-bind (local ip "localhost:*"))
+(allow network-inbound (local ip "localhost:*"))

@@ -1,0 +1,5 @@
+;; The Bash tool keeps a per-project folder under /private/tmp/claude-<uid>/ (task output, working-directory
+;; tracking). Without write access there, every Bash call fails with EPERM mkdir before the command runs.
+(allow file-write* (subpath (string-append "/private/tmp/claude-" (param "UID"))))
+;; The Bash tool's shell records its working directory in /tmp/claude-<hex>-cwd after each command.
+(allow file-write* (regex #"^/private/tmp/claude-[0-9a-f]+-cwd$"))

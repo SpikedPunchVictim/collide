@@ -1,0 +1,2 @@
+;; Name lookups go through the mDNSResponder socket.
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))

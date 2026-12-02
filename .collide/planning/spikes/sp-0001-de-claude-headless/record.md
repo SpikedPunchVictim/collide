@@ -204,8 +204,9 @@ Measured, `06` a (plain line in `work/wt`, no approval of anything):
 - `06` b: adding `"enableAllProjectMcpServers": true` to the worktree settings changes nothing: the server already
   starts (measured). A builder that adds a server to `.mcp.json` gets it started in the next plain `-p` run in that
   worktree (inferred).
-- The plan's "repo hooks (…, rtk)": on this machine `rtk` is a user hook, not a repo hook. The Orchard repo was not
-  touched. Its hooks are covered by the generic fixture hooks (inferred), not checked themselves (unmeasured).
+- The plan's "repo hooks": on this machine the command-rewriting hook is a user hook, not a repo hook. The Orchard
+  repo was not touched. Its hooks are covered by the generic fixture hooks (inferred), not checked themselves
+  (unmeasured).
 
 ### Q7. Settings from the snapshot: what still loads
 

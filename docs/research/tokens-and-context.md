@@ -57,7 +57,7 @@ Every claim carries a label:
   - **Sequential experiment arms:** arm B can read the prompt cache arm A wrote. 0.14 already lists the provider's
     prompt cache as an order effect. The cache write/read split per arm makes it visible.
 - **User-level tooling changes phases** (measured in S1, inferred for optimaizr):
-  - S1 found that a user `PreToolUse` hook rewrites Bash commands in phases. That hook is rtk's.
+  - S1 found that a user `PreToolUse` hook rewrites Bash commands in phases (a user may have none).
   - optimaizr writes `~/.claude/settings.json`:
     - `guard on` adds hooks. One is a prompt hold for an expired cache, which could block the prompt of a resumed
       headless phase once; unmeasured.
