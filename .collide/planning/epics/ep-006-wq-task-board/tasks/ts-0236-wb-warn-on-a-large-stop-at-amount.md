@@ -1,7 +1,7 @@
 ---
 id: ts-0236-wb
 kind: task
-status: ready
+status: done
 title: "Warn on a large Stop at amount"
 owners: []
 links:
@@ -41,3 +41,18 @@ pnpm typecheck
 ## Notes
 
 - TypeScript only: no Rust, no cargo, no browser test, no new dependency.
+
+### Built
+
+By run 1 of the owner's dogfood (`ts-0223-mx`, 2026-12-01): a prompt run on the Loop page, sonnet, $0.32, 21 turns,
+about 7 minutes of agent time, accepted as `30e9f42`. `LARGE_BUDGET_USD` and `largeBudgetWarning` in `budget.ts`;
+the warning in muted text under the field (`PromptBox.tsx`, `aria-describedby` names it) and beside "Send back"
+(`Queue.tsx`); tests under "the budget" in `loop-view.test.tsx`, seen red first.
+
+- Not tested as written: that "Start" and "Send back" stay enabled. The server render draws an empty prompt and an
+  empty words box, so both buttons are off whatever the amount. The unit tests check `aria-invalid` instead.
+- The run's worktree is under `Application Support`, a path with a space, and the app's vite configs made the `@`
+  alias with `URL.pathname`, which keeps the space as `%20`: vitest could not resolve `@/components/...`. The agent
+  worked around it with a temporary config; the configs now use `fileURLToPath` (the coordinator, next commit).
+- The agent filed that as an item with `collide task create` after its last commit. The file was written in the
+  worktree and never committed, so it was lost when accept removed the worktree. A finding of the dogfood.
