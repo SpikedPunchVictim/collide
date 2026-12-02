@@ -27,8 +27,9 @@ since none runs before Stage 3f (owner, 2026-12-01).
   their documentation, S14 design); `never` means it runs every call (pi). Claude's adapter says `always`.
 - **`own_sandbox`** is a `Support` (Claude: yes, on macOS; the Claude adapter's `capabilities()` in
   `host/src/adapters/claude/mod.rs`). **`pre_tool_hook`** says whether the agent runs a hook before a tool and its
-  failure mode: `fails_closed`, `fails_open` or `unknown`. Claude's value is what `ts-0243-zv` measured. If `ts-0243-zv`
-  has no result for it yet, `unknown`, and the item says so.
+  failure mode: `fails_closed`, `fails_open` or `unknown`. Claude's value is `fails_closed`: with
+  `"onFailure": "block"` on the hook entry, which `ts-0249-zx` writes, a missing, crashing or hanging hook refused
+  the call; without the key it failed open (`ts-0243-zv`, measured on Claude Code 2.1.334).
 - Each is in `CAPABILITY_NAMES` and `support_of`, so a role's `require` can name them. `asks`, which has more
   than two values, reads as `Yes` for `always` and `No` for `never`; the builder states what `configurable` and
   `unknown` read as, and why, as `support_of` does for modes today.
@@ -51,7 +52,7 @@ Write these first:
 - Core: `Capabilities::default()` reads `unknown` for the three; `support_of` answers each name; `CAPABILITY_NAMES`
   has them; a role that `require`s `asks` against an adapter whose `asks` is `never` fails with the existing
   message.
-- Host: Claude's table says `asks: always`, `own_sandbox: yes` and the measured `pre_tool_hook`; an ACP profile with
+- Host: Claude's table says `asks: always`, `own_sandbox: yes` and `pre_tool_hook: fails_closed`; an ACP profile with
   no claim says `unknown`, and one built by a test with `never` says `never`.
 - App unit (`app/test/`, beside the Agents page tests): a card for an agent with `asks: never` shows the warning; a
   card with `always` shows none; `unknown` shows the not-known-yet line.

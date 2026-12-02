@@ -33,10 +33,10 @@ because it starts without the CLI's argument tree or the daemon client and canno
   command, an unparseable one included.) The refusal message ends with a fixed machine-readable token naming the
   entry, which `ts-0252-zh` reads back into the record. A panic ends the process with the code Claude reads as a block,
   not as success: the program sets a panic hook that exits with that code.
-- Branch on `ts-0243-zv`'s result for the failure forms outside the program (missing, crash, hang): if Claude's
-  settings take `onFailure: "block"` and it refuses the call, `ts-0249-zx` sets it. If not, the exit code of the
-  program is the only guard inside it, and the item records that a missing program is refused by whatever `ts-0243-zv`
-  found. If `ts-0243-zv` found a form that fails open, this item stops for the owner.
+- The failure forms outside the program (missing, crash, hang) are Claude's to refuse, with `"onFailure": "block"`
+  on the hook entry. `ts-0243-zv` measured it on Claude Code 2.1.334: without the key all three let the Bash call
+  through; with it all three refused the call. `ts-0249-zx` writes the key on the entry and adds it to the vendored
+  schema, whose `hookCommand` takes no other keys today. Inside the program, its exit code is the guard.
 - The program answers in under the hook's timeout with the daemon down: a test runs it with no daemon, no
   `HOME` and an empty environment (the repo's `tests-env-clear-binary` rule: `env_clear` and a temporary home).
 - The program has no dependency outside the workspace's existing set. It does not link the daemon client.
@@ -61,11 +61,11 @@ home (the pattern of `host/tests/real_tree.rs`'s guard, and the other collide-bi
 
 - IMPLEMENTATION_PLAN.md: Stage 3e, "Collide's never-list hook" and the criterion "With the hook's program removed,
   a run's Bash calls are refused, not run, or the stage stopped for the owner"; 0.3, How a Claude run is guarded;
-  open question 35. S14 design, Q2 (`onFailure`), is the measured-first question behind the branch.
+  open question 35. S14 design's Q2 (`onFailure`) is answered by `ts-0243-zv`'s Results ("Hook fails closed").
 - S15 R3: a snapshot hook's `deny` beats a user hook's rewrite and a user `allow`, 3 of 3. R3x: the user's hook
   returned `allow` exactly when the repo held a project allow rule, so this program never prints an allow.
 - Hooks run in the `claude` process, outside Claude's sandbox. The program is therefore trusted code and must not
   read anything it does not need.
-- The criterion "with the hook's program removed" is tested over real Claude in `ts-0259-tq`, not here; here the test
-  is the program's own failure behaviour.
+- The criterion "with the hook's program removed" was measured over real Claude in `ts-0243-zv`, with
+  `onFailure: "block"`; here the test is the program's own failure behaviour.
 - Area: `host` (the binary) and its tests. `ts-0244-wb` is the only `core` code it uses.

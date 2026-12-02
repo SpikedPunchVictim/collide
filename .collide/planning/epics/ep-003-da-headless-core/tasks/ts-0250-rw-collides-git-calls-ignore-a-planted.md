@@ -11,9 +11,10 @@ links:
 ## Goal
 
 Collide's own git calls in a run's worktree do not run a program the agent planted. The sandbox lets the agent write
-its worktree, including the `.git` file there (Stage 3e, "Collide's own git calls"; the first item may show the file
-can be denied). A `.git` file that points at a config with `core.fsmonitor`, `core.hooksPath` or `diff.external` set
-would make Collide's next `git status`, diff or accept run the agent's program, outside the sandbox, as the person.
+its worktree. Its Bash cannot write the `.git` file there, which `ts-0249-zx` denies (`ts-0243-zv`, measured), but
+Claude's Edit and Write tools run outside the sandbox (Stage 3e, "Collide's own git calls"). A `.git` file that
+points at a config with `core.fsmonitor`, `core.hooksPath` or `diff.external` set would make Collide's next
+`git status`, diff or accept run the agent's program, outside the sandbox, as the person.
 This item closes that for every git call Collide makes in a worktree.
 
 The fix, as the stage states it (inferred; design review): each call passes the git folder explicitly and overrides
@@ -62,8 +63,9 @@ temporary home):
 - IMPLEMENTATION_PLAN.md: Stage 3e, "Collide's own git calls" and the criterion on a repointed `.git` file; 0.2.
 - Inferred, not measured: that an explicit `--git-dir` and these `-c` overrides keep git from reading a planted
   worktree config. The tests above are the measurement; if one fails, stop and record it for the owner.
-- Whether the agent can write the worktree's `.git` file at all is `ts-0243-zv`'s result. If it found it can be denied
-  and `ts-0249-zx` denies it, this item stays: it is a second wall, and Claude's Edit and Write tools run outside the
-  sandbox (S14 design).
+- `ts-0243-zv` measured that the sandbox denies the agent's Bash a write to the worktree's `.git` file and to
+  `commondir`, `gitdir` and `config.worktree`, with commits working, and `ts-0249-zx` writes those denials. This item
+  stays as the second wall: Claude's Edit and Write tools run outside the sandbox (S14 design), held back from the
+  `.git` file only by a deny rule.
 - This item is useful before `ts-0249-zx`: it changes only how Collide calls git.
 - Area: `host` only (`workspace.rs`, the callers above).

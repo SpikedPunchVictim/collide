@@ -10,15 +10,15 @@ links:
 
 ## Goal
 
-Conditional: built only if `ts-0243-zv` finds that Claude's sandbox cannot narrow writes to the run's own ref and reflog
-(open question 36). A linked-worktree commit writes `refs` and `logs` in the main checkout, so a contained agent can
-move the person's other branches (S15 P4, inferred from the allowlist). The fallback the plan names has two parts: the
-hook denies the ref movers, and the run's end compares the main checkout's refs with their state at launch and flags any
-other branch moved, in review. The first part is already in `ts-0244-wb` (`git update-ref`, `git branch -f` and `-D`,
+Built: `ts-0243-zv` found that Claude's sandbox cannot narrow writes to the run's own ref and reflog (open question
+36). A linked-worktree commit writes `refs` and `logs` in the main checkout, so a contained agent can move the
+person's other branches. Measured: for a linked worktree Claude allows writes to the main checkout's `.git` on its
+own, and with `allowWrite` naming only the run's ref and reflog the agent's Bash still wrote under `refs/tags`; a
+`denyWrite` for the other refs broke the run's own commit, which needs a lock file beside its ref. So `refs`, `logs`
+and `packed-refs` stay whole in `ts-0249-zx`'s write list. The fallback the plan names has two parts: the hook denies
+the ref movers, and the run's end compares the main checkout's refs with their state at launch and flags any other
+branch moved, in review. The first part is already in `ts-0244-wb` (`git update-ref`, `git branch -f` and `-D`,
 `git filter-branch`). This item builds the second.
-
-If `ts-0243-zv` found the narrowing holds, do not build this item: close it as not needed, with that result as the
-reason.
 
 ## Success criteria
 
