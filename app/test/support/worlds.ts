@@ -42,6 +42,13 @@ export function twoBoards(): World {
   return world
 }
 
+/** Two boards, the second with its own guard mode: its person chose `ask_everything` for it (ts-0246-ft). */
+export function guardBoards(): World {
+  const world = twoBoards()
+  world.guards.set('b-beta', { guard_mode: 'ask_everything', source: 'board' })
+  return world
+}
+
 /**
  * One board that is there and one whose folder is gone (ts-0191-nv), and three folders to locate it at: `/work/new` is
  * accepted, `/work/unrecorded` is accepted with a note that the check could not run, and `/work/other` is refused as
@@ -147,6 +154,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'two-boards': twoBoards,
   'no-boards': noBoards,
   'remove-refused': removeRefusedWorld,
+  'guard-boards': guardBoards,
   'first-run': firstRunWorld,
   'empty-board': emptyBoardWorld,
   'shared-board': sharedBoardWorld,

@@ -196,11 +196,11 @@ use collide_core::owner::{
     DaemonSubscribeResult, EnvCapture, FirstRunCheck, MAX_MESSAGE_BYTES, Method, MissingReason,
     Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
     QueueAnswerResult, QueueItem, QueueListParams, QueueListResult, Request, Response, Routed,
-    RpcError, RunDiffParams, RunGetParams, RunGetResult, RunListParams, RunListResult,
-    RunRecordParams, RunRecordResult, RunScope, RunStartFileParams, RunStartParams, RunStartResult,
-    RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX,
-    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
-    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
+    RpcError, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams, RunListParams,
+    RunListResult, RunRecordParams, RunRecordResult, RunScope, RunStartFileParams, RunStartParams,
+    RunStartResult, RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor,
+    TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult,
+    TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
     TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
     TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
     TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
@@ -2641,6 +2641,7 @@ fn call(
         Method::RunStart => run_start(shared, session, params),
         Method::RunDiff => run_diff(shared, params),
         Method::RunRecord => run_record(shared, params),
+        Method::RunGuard => run_guard(shared, params),
         Method::RunList => run_list(shared, params),
         Method::RunGet => run_get(shared, params),
         Method::QueueList => queue_list(shared, params),
@@ -2819,6 +2820,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         .phase_record(&run, crate::file_run::PHASE_NAME)
         .map_err(|e| unreadable("phase record", e))?
         .unwrap_or_default();
+    let guard = shared.file_runs.guard_of(&run);
     let result = RunRecordResult {
         run: run.clone(),
         state,
@@ -2831,6 +2833,8 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
             .map(|path| path.to_string_lossy().into_owned()),
         wall_ms: crate::run_record::run_wall_ms(&spans, now_ns),
         budget_usd: shared.file_runs.budget_of(&run),
+        guard_mode: guard.map(|guard| guard.mode),
+        guard_source: guard.map(|guard| guard.source),
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
         warnings: shared
             .store
@@ -2838,6 +2842,20 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
             .map_err(|e| unreadable("warnings", e))?,
     };
     Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `run.guard` (ts-0246-ft): the guard mode a launch on the board would get and where it comes from, for the launch to
+/// show before anything starts. It reads the user's two files only. A board the daemon does not know is `NOT_FOUND`,
+/// and a value in a file that is not a guard mode is a `CONFLICT` naming the file, the key and the words, as the
+/// start would refuse it.
+fn run_guard(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
+    let params: RunGuardParams = read_params("run.guard", params)?;
+    board_root(shared, &params.board)?;
+    let lines = shared.config.lines();
+    // No code reads a task's author yet (Stage 6c brings the GitHub provider), so no author is untrusted here.
+    let facts = crate::guard_mode::facts(lines.home(), &params.board, params.guard_mode, false)
+        .map_err(|message| RpcError::new(code::CONFLICT, message))?;
+    Ok(serde_json::to_value(facts).expect("a result is JSON"))
 }
 
 /// How many runs `run.list` gives when the request names no limit, and the most it gives.

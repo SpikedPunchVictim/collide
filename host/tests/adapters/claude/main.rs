@@ -26,6 +26,7 @@ mod event_stream;
 mod fake;
 mod fake_claude;
 mod file_run;
+mod guard_mode;
 mod hooks;
 mod instruction_warnings;
 mod instructions;

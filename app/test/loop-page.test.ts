@@ -2,6 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import { type Loop, createLoop } from '../src/loop/index.ts'
+import { shownGuard } from '../src/loop/guard.ts'
+import type { GuardSource } from '../src/loop/types.ts'
 import { OwnerError } from '../src/owner/index.ts'
 import type { TaskOutput } from '../src/owner/generated.ts'
 import { FieldWorld, task } from './support/field-world.ts'
@@ -217,6 +219,97 @@ describe('the budget of a prompt', () => {
     loop.setBudget(typed)
     await loop.reprompt('q-review', 'Also fix the title.')
     expect(world.callsTo('queue.answer')).toEqual([])
+  })
+})
+
+describe('the guard mode of a prompt (ts-0246-ft)', () => {
+  test('is what the daemon says of the board, read when the page loads', async () => {
+    const world = oneBoard()
+    world.guards.set('b-1', { guard_mode: 'ask_everything', source: 'board' })
+    const loop = await pageOf(world)
+    expect(world.callsTo('run.guard')).toEqual([{ board: 'b-1' }])
+    expect(loop.getState().guard).toEqual({
+      board: 'b-1',
+      facts: { guard_mode: 'ask_everything', source: 'board' },
+    })
+    expect(loop.getState().guardChoice).toBeNull()
+  })
+
+  test('sends no mode with a launch when the person chose none', async () => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    await loop.startRun('Fix the typo')
+    expect(world.callsTo('run.start')).toEqual([
+      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5 },
+    ])
+  })
+
+  test('sends the mode the person chose with the launch', async () => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    loop.setGuardMode('ask_everything')
+    await loop.startRun('Fix the typo')
+    expect(world.callsTo('run.start')).toEqual([
+      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5, guard_mode: 'ask_everything' },
+    ])
+  })
+
+  test('is read again for a board that is chosen, and the answer of another board is dropped', async () => {
+    const world = new World()
+    world.boards = [board('b-1', '/work/one'), board('b-2', '/work/two')]
+    world.guards.set('b-2', { guard_mode: 'ask_everything', source: 'default' })
+    const loop = await pageOf(world)
+    loop.chooseBoard('b-2')
+    await loop.idle()
+    expect(world.callsTo('run.guard')).toEqual([{ board: 'b-1' }, { board: 'b-2' }])
+    expect(loop.getState().guard?.board).toBe('b-2')
+  })
+
+  test('is left to the built-in default, and the page works, when the daemon cannot say', async () => {
+    const world = oneBoard()
+    world.guardFails = 'a value in your settings is not a guard mode'
+    const loop = await pageOf(world)
+    expect(loop.getState().guard).toBeNull()
+    expect(loop.getState().problem).toBeNull()
+    expect(await loop.startRun('Fix the typo')).toBe(true)
+  })
+})
+
+describe('the guard mode shown', () => {
+  const facts = (guard_mode: 'contained' | 'ask_everything', source: GuardSource, reason?: string) => ({
+    board: 'b-1',
+    facts: { guard_mode, source, ...(reason === undefined ? {} : { reason }) },
+  })
+
+  test('before the daemon has said is contained, and no source is claimed', () => {
+    expect(shownGuard(null, null, 'b-1')).toEqual({ mode: 'contained', source: null })
+  })
+
+  test.each([
+    ['default', 'Your default'],
+    ['board', 'This board'],
+    ['launch', 'This launch'],
+  ] as const)('the daemon\'s %s is said as "%s"', (source, words) => {
+    expect(shownGuard(null, facts('ask_everything', source), 'b-1')).toEqual({ mode: 'ask_everything', source: words })
+  })
+
+  test('a choice of the person is "This launch", and beats what the daemon said of the board', () => {
+    expect(shownGuard('contained', facts('ask_everything', 'board'), 'b-1')).toEqual({
+      mode: 'contained',
+      source: 'This launch',
+    })
+  })
+
+  test('an untrusted author is the daemon\'s reason, and no choice overrides it', () => {
+    const reason = 'The task\'s author is not trusted: every command asks first.'
+    expect(shownGuard('contained', facts('ask_everything', 'untrusted_author', reason), 'b-1')).toEqual({
+      mode: 'ask_everything',
+      source: reason,
+    })
+  })
+
+  test('what the daemon said of another board is not shown', () => {
+    expect(shownGuard(null, facts('ask_everything', 'board'), 'b-2')).toEqual({ mode: 'contained', source: null })
   })
 })
 

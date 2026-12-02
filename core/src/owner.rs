@@ -44,7 +44,7 @@
 //! | daemon | [`daemon`] | `daemon.status`, `daemon.recapture_environment`, `daemon.agent_versions`, `daemon.subscribe` |
 //! | board | [`board`] | `board.list`, `board.open`, `board.pick`, `board.checks`, `board.locate`, `board.remove`, `board.init`, `board.trust` |
 //! | task | [`task`] | `task.list`, `task.get`, `task.apply`, `task.create`, `task.reid`, `task.preview`, `task.views`, `task.save_view`, `task.save_snapshot`, `task.snapshots`, `task.snapshot`, `task.delete_snapshot`, `task.sections`, `task.changes`, `task.diff` |
-//! | run | [`run`] | `run.start`, `run.start_file`, `run.preview`, `run.list`, `run.get`, `run.record`, `run.stop`, `run.diff`, `run.output`, `run.intervene`, and the take-over's six |
+//! | run | [`run`] | `run.start`, `run.start_file`, `run.preview`, `run.guard`, `run.list`, `run.get`, `run.record`, `run.stop`, `run.diff`, `run.output`, `run.intervene`, and the take-over's six |
 //! | queue | [`queue`] | `queue.list`, `queue.context`, `queue.answer` |
 //! | workspace | [`workspace`] | `workspace.list`, `workspace.remove`, `workspace.resume` |
 //! | config | [`config`] | `config.get`, `config.set`, `config.pack_list`, `config.pack_add`, `config.pack_link`, `config.pack_enable`, `config.pack_update` |
@@ -628,6 +628,9 @@ methods! {
     RunPreview, "run.preview", Run,
         "0.11, the run preview that Launch shows before anything starts",
         RunPreviewParams, RunPreviewResult;
+    RunGuard, "run.guard", Run,
+        "0.3 and 0.9, Launch: the run's guard mode, its source and, for an untrusted author, why",
+        RunGuardParams, RunGuardResult;
     RunList, "run.list", Run,
         "0.11, Tracks, and an app that reattaches after a restart",
         RunListParams, RunListResult;

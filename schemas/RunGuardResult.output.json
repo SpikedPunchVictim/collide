@@ -1,0 +1,45 @@
+{
+  "$defs": {
+    "GuardMode": {
+      "description": "How much a run's agent asks before it acts. `contained` lets commands run inside the sandbox and asks about a new\nhost. `ask_everything` keeps the sandbox and the hook and asks about every command (0.3).",
+      "enum": [
+        "contained",
+        "ask_everything"
+      ],
+      "type": "string"
+    },
+    "GuardSource": {
+      "description": "Where a run's guard mode came from.",
+      "enum": [
+        "launch",
+        "board",
+        "default",
+        "untrusted_author"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`run.guard` result: the guard mode a launch would get and where it comes from. `reason` is in words and is there\nwhen the source needs saying: a task from an author Collide does not trust (0.9). `ts-0251-fc` and `ts-0256-jw`\nadd to this shape, and Stage 8's `run.preview` embeds it.",
+  "properties": {
+    "guard_mode": {
+      "$ref": "#/$defs/GuardMode"
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "$ref": "#/$defs/GuardSource"
+    }
+  },
+  "required": [
+    "guard_mode",
+    "source"
+  ],
+  "title": "RunGuardResult",
+  "type": "object"
+}

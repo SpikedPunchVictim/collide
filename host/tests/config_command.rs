@@ -182,6 +182,7 @@ fn with_no_key_every_setting_is_listed_one_to_a_line_in_order() {
             "disk.floor_gib",
             "claude.check_published",
             "ui_tools.port",
+            "run.guard_mode",
             "collide/plan.layout",
             "collide/plan.roles",
             "ferry.greeting",

@@ -23,7 +23,7 @@ fn schema_file(name: &str) -> Value {
 }
 
 #[test]
-fn the_registry_holds_the_six_keys_in_order() {
+fn the_registry_holds_the_seven_keys_in_order() {
     let keys: Vec<&str> = COLLIDE_SETTINGS.iter().map(|s| s.key).collect();
     assert_eq!(
         keys,
@@ -33,7 +33,8 @@ fn the_registry_holds_the_six_keys_in_order() {
             "ask.budget_usd",
             "disk.floor_gib",
             "claude.check_published",
-            "ui_tools.port"
+            "ui_tools.port",
+            "run.guard_mode"
         ]
     );
 }
@@ -77,6 +78,13 @@ fn each_key_has_its_type_range_and_default() {
                 Some(65535),
                 None
             ),
+            (
+                "run.guard_mode",
+                ValueType::String,
+                None,
+                None,
+                Some(SettingDefault::Text("contained"))
+            ),
         ]
     );
 }
@@ -92,7 +100,8 @@ fn a_default_is_written_as_the_json_value_a_file_would_hold() {
         defaults,
         [
             ("disk.floor_gib", Some(json!(5))),
-            ("claude.check_published", Some(json!(true)))
+            ("claude.check_published", Some(json!(true))),
+            ("run.guard_mode", Some(json!("contained")))
         ]
     );
 }
@@ -106,7 +115,7 @@ fn a_value_type_is_named_as_json_schema_names_it() {
     assert_eq!(
         names,
         [
-            "string", "integer", "number", "integer", "boolean", "integer"
+            "string", "integer", "number", "integer", "boolean", "integer", "string"
         ]
     );
 }
@@ -119,7 +128,12 @@ fn the_keys_of_each_flag_are_listed_so_a_change_is_deliberate() {
     );
     assert_eq!(
         keys_where(|s| s.per_user),
-        ["ask.agent", "claude.check_published", "ui_tools.port"]
+        [
+            "ask.agent",
+            "claude.check_published",
+            "ui_tools.port",
+            "run.guard_mode"
+        ]
     );
     assert_eq!(keys_where(|s| s.repo_only), Vec::<&str>::new());
 }
@@ -161,6 +175,7 @@ fn no_key_contradicts_itself() {
                 (default, setting.value_type),
                 (SettingDefault::Boolean(_), ValueType::Boolean)
                     | (SettingDefault::Integer(_), ValueType::Integer)
+                    | (SettingDefault::Text(_), ValueType::String)
             );
             assert!(fits, "{key}: the default is not of the key's type");
             if let SettingDefault::Integer(value) = default {
@@ -185,7 +200,7 @@ fn the_timeout_range_is_the_one_the_file_check_uses() {
 }
 
 /// The `section.key` paths of `ConfigFile` that Collide owns, read from its generated schema: every property that
-/// is a section (`ask`, `disk`, `claude`, `ui_tools`) and not `agents` or `config`, which are other contracts'
+/// is a section (`ask`, `disk`, `claude`, `ui_tools`, `run`) and not `agents` or `config`, which are other contracts'
 /// (`agents.<id>.*` is `ts-0099-bw`, and `config` holds pack keys).
 fn config_file_keys() -> BTreeSet<String> {
     let schema = schema_file("ConfigFile.input.json");
@@ -221,7 +236,8 @@ fn a_file_that_sets_every_key_reports_exactly_the_registry_keys() {
         b"ask: { agent: a, timeout_s: 60, budget_usd: 1.5 }\n\
           disk: { floor_gib: 8 }\n\
           claude: { check_published: false }\n\
-          ui_tools: { port: 40123 }\n",
+          ui_tools: { port: 40123 }\n\
+          run: { guard_mode: ask_everything }\n",
         "test.yaml",
     )
     .unwrap();
@@ -265,10 +281,13 @@ fn the_registry_ranges_are_in_the_generated_schema() {
 // The layers read the registry (ts-0098-nx).
 
 #[test]
-fn the_roots_of_collides_own_keys_are_agents_ask_disk_claude_and_ui_tools() {
+fn the_roots_of_collides_own_keys_are_agents_ask_disk_claude_ui_tools_and_run() {
     let mut roots = collide_roots();
     roots.sort_unstable();
-    assert_eq!(roots, ["agents", "ask", "claude", "disk", "ui_tools"]);
+    assert_eq!(
+        roots,
+        ["agents", "ask", "claude", "disk", "run", "ui_tools"]
+    );
 }
 
 #[test]
@@ -284,7 +303,8 @@ fn every_root_that_a_registry_key_starts_with_is_a_root() {
 fn a_file_that_sets_a_key_gives_its_value_and_one_that_does_not_gives_none() {
     let all: ConfigFile = collide_core::yaml::load_yaml(
         b"ask: { agent: mine, timeout_s: 60, budget_usd: 1.5 }\ndisk: { floor_gib: 3 }\n\
-          claude: { check_published: false }\nui_tools: { port: 40123 }\n",
+          claude: { check_published: false }\nui_tools: { port: 40123 }\n\
+          run: { guard_mode: contained }\n",
         "t.yaml",
     )
     .unwrap();
@@ -295,6 +315,7 @@ fn a_file_that_sets_a_key_gives_its_value_and_one_that_does_not_gives_none() {
         ("disk.floor_gib", json!(3)),
         ("claude.check_published", json!(false)),
         ("ui_tools.port", json!(40123)),
+        ("run.guard_mode", json!("contained")),
     ];
     for (key, value) in expected {
         assert_eq!(all.collide_value(key), Some(value), "{key}");
@@ -330,5 +351,9 @@ fn the_schema_of_a_key_holds_its_type_and_range() {
     assert_eq!(
         collide_setting("ui_tools.port").unwrap().schema(),
         json!({ "type": "integer", "minimum": 1024, "maximum": 65535 })
+    );
+    assert_eq!(
+        collide_setting("run.guard_mode").unwrap().schema(),
+        json!({ "type": "string", "enum": ["contained", "ask_everything"] })
     );
 }

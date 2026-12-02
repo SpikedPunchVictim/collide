@@ -23,6 +23,7 @@ const READS = new Set([
   'daemon.agent_versions',
   'queue.list',
   'run.list',
+  'run.guard',
   // The Field's, the tab's and the drawer's.
   'task.list',
   'task.get',

@@ -127,6 +127,7 @@ impl FileRuns {
             model: prior.model.clone(),
             quick: Some(next.clone()),
             config: prior.config,
+            guard: prior.guard,
             follows: Some(prior),
         };
         let claimed = RefCell::new(None);

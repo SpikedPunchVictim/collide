@@ -9,6 +9,7 @@ import type {
   QueueListResultOutput,
   RunDiffResultOutput,
   RunGetResultOutput,
+  RunGuardResultOutput,
   RunRecordResultOutput,
   TaskApplyParamsInput,
   TaskApplyResultOutput,
@@ -28,6 +29,7 @@ export type Item = QueueListResultOutput['items'][number]
 export type Run = RunGetResultOutput['summary']
 export type Diff = RunDiffResultOutput
 export type RunRecord = RunRecordResultOutput
+export type Guard = RunGuardResultOutput
 
 /** A run's record as `run.record` gives it: no calls yet, and no cap unless the test gives one. */
 export function runRecord(id: string, over: Partial<RunRecord> = {}): RunRecord {
@@ -192,6 +194,10 @@ export class World {
   /** Set to make `task.apply` or `run.start` refuse. */
   refuseCreate: string | null = null
   refuseStart: string | null = null
+  /** What `run.guard` says of a board, by its id. A board with no entry is contained, from the default (ts-0246-ft). */
+  guards = new Map<string, Guard>()
+  /** Set to make `run.guard` fail, with these words. */
+  guardFails: string | null = null
   /** Set to make `board.pick` refuse, with these words. */
   refusePick: string | null = null
   /** What `board.remove` refuses a board with, by the board's id (ts-0222-gx). */
@@ -287,6 +293,10 @@ export class World {
         fingerprint: {},
         annotations: [],
       }
+    })
+    owner.handle('run.guard', ({ board: id }) => {
+      if (this.guardFails !== null) throw new OwnerError(CONFLICT, this.guardFails)
+      return this.guards.get(id) ?? { guard_mode: 'contained', source: 'default' }
     })
     owner.handle('run.record', ({ run: id }) => {
       const found = this.records.get(id)

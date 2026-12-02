@@ -3,6 +3,7 @@
 //! events come on the event channel.
 
 use crate::agent::{AgentEvent, Money, UsageQuality, UsageScope};
+use crate::guard_mode::{GuardMode, GuardSource};
 use crate::hook::HookStatus;
 use crate::profile::RoleConfig;
 use crate::state::{PhaseState, RunState};
@@ -54,6 +55,9 @@ pub enum RunMode {
 ///
 /// `budget_usd` is the cap of a prompt run's phase, in US dollars: Claude is passed it as `--max-budget-usd`. The
 /// window always sends one; a caller that leaves it out starts a run with no cap, as before it existed.
+///
+/// `guard_mode` is the launch's choice of guard mode, which wins over the board's and the user's. A caller that leaves
+/// it out gets the board's, else the user's default, else `contained`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunStartParams {
@@ -73,6 +77,30 @@ pub struct RunStartParams {
     pub mode: RunMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_mode: Option<GuardMode>,
+}
+
+/// `run.guard` params: the launch facts of the guard mode for one board. `guard_mode` is the launch's own choice, when
+/// the person has made one, so the answer is what `run.start` with the same value would record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunGuardParams {
+    pub board: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_mode: Option<GuardMode>,
+}
+
+/// `run.guard` result: the guard mode a launch would get and where it comes from. `reason` is in words and is there
+/// when the source needs saying: a task from an author Collide does not trust (0.9). `ts-0251-fc` and `ts-0256-jw`
+/// add to this shape, and Stage 8's `run.preview` embeds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunGuardResult {
+    pub guard_mode: GuardMode,
+    pub source: GuardSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// `run.start_file` params: a run of one task file, with no board and no workflow (ts-0065-kx). The daemon runs the
@@ -441,7 +469,8 @@ pub struct RecordedCall {
 /// of an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is
 /// the final report. `calls` are the model calls in the order they were
 /// recorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.
-/// `budget_usd` is the cap the run was started with, absent for a run with none.
+/// `budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the
+/// run started with and `guard_source` where it came from; both are absent for a run from before they were kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecordResult {
@@ -459,6 +488,10 @@ pub struct RunRecordResult {
     pub wall_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_mode: Option<GuardMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_source: Option<GuardSource>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
     /// The same warnings as the run's summary.

@@ -190,6 +190,19 @@
       ],
       "type": "string"
     },
+    "RunSettings": {
+      "additionalProperties": false,
+      "description": "`run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is\nthe default for every board, and in the user's file for one board it is that board's. It is text here and\nchecked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:\nthe repo's file may not set it.",
+      "properties": {
+        "guard_mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ToolKind": {
       "description": "A tool kind an agent may use. v0 accepts only these two: any other kind is a load error that names the key.",
       "enum": [
@@ -242,6 +255,9 @@
     },
     "disk": {
       "$ref": "#/$defs/DiskSettings"
+    },
+    "run": {
+      "$ref": "#/$defs/RunSettings"
     },
     "ui_tools": {
       "$ref": "#/$defs/UiToolsSettings"

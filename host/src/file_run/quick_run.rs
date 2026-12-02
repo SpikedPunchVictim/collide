@@ -32,6 +32,7 @@
 use super::{Begin, FileRuns, Live, locked, problem};
 use crate::boards;
 use crate::builtin_roles::BUILDER_ROLE_NAME;
+use crate::guard_mode;
 use crate::run_diff::{self, DiffError};
 use crate::run_store::RunLaunch;
 use crate::scratch::{self, ScratchSource};
@@ -212,6 +213,19 @@ impl FileRuns {
         });
         let base = self.checkout_base(board_root, problems);
         let model = self.check_agent(None, params.budget_usd, problems);
+        // No code reads a task's author yet (Stage 6c brings the GitHub provider), so no author is untrusted here.
+        let guard = match guard_mode::resolve(
+            self.config.home.as_deref().map(Path::new),
+            Some(&params.board),
+            params.guard_mode,
+            false,
+        ) {
+            Ok(guard) => Some(guard),
+            Err(message) => {
+                problems.push(problem(message));
+                None
+            }
+        };
         let (task, (root, base_branch, base_commit)) = (task?, base?);
         Some(Begin {
             repo: root,
@@ -230,6 +244,7 @@ impl FileRuns {
             }),
             follows: None,
             config: None,
+            guard,
         })
     }
 

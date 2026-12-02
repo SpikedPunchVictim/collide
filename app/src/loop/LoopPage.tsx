@@ -11,6 +11,7 @@ import { Repository } from './Repository.tsx'
 import { RunCard } from './RunCard.tsx'
 import type { Loop } from './loop.ts'
 import { parseBudget } from './budget.ts'
+import { shownGuard } from './guard.ts'
 import type { LoopState } from './state.ts'
 import { versionChips } from './words.ts'
 
@@ -20,6 +21,7 @@ export type LoopActions = Pick<
   | 'chooseBoard'
   | 'openFolder'
   | 'setBudget'
+  | 'setGuardMode'
   | 'startRun'
   | 'allowOnce'
   | 'deny'
@@ -97,6 +99,8 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           sending={state.sending}
           budget={state.budget}
           onBudget={actions.setBudget}
+          guard={shownGuard(state.guardChoice, state.guard, state.boardId)}
+          onGuard={actions.setGuardMode}
           onStart={actions.startRun}
         />
         {state.run === null || state.followed === null ? null : (

@@ -35,6 +35,7 @@ export interface ConfigFile {
     }
   }
   disk?: DiskSettings
+  run?: RunSettings
   ui_tools?: UiToolsSettings
 }
 /**
@@ -112,6 +113,15 @@ export interface ClaudeSettings {
  */
 export interface DiskSettings {
   floor_gib?: number | null
+}
+/**
+ * `run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is
+ * the default for every board, and in the user's file for one board it is that board's. It is text here and
+ * checked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:
+ * the repo's file may not set it.
+ */
+export interface RunSettings {
+  guard_mode?: string | null
 }
 /**
  * `ui_tools:`. `port` is the loopback port of the UI-tools endpoint (0.2). The app picks it on its first start and

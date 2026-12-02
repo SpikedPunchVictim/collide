@@ -18,6 +18,7 @@ use crate::board::{Board, CollidePointer};
 use crate::change::{Change, Rename, TaskPointPayload};
 use crate::context::ContextRecord;
 use crate::events::Event;
+use crate::guard_mode::{GuardMode, GuardSource};
 use crate::hook::{HookInput, HookResult};
 use crate::item::{
     Assumption, Claim, Coverage, Decision, Evidence, Feature, FeatureProblem, Finding, KindDecl,
@@ -236,6 +237,10 @@ pub fn registry() -> Registry {
     registry.add::<owner::RunEndTakeOverParams>();
     registry.add::<owner::RunGetParams>();
     registry.add::<owner::RunGetResult>();
+    registry.add::<GuardMode>();
+    registry.add::<GuardSource>();
+    registry.add::<owner::RunGuardParams>();
+    registry.add::<owner::RunGuardResult>();
     registry.add::<owner::RunIntervenParams>();
     registry.add::<owner::RunListParams>();
     registry.add::<owner::RunListResult>();

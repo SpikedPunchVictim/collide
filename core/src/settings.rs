@@ -3,7 +3,8 @@
 //! [`ConfigFile`] is `.collide/config.yaml` (committed, in the trust hash) and, the same shape, the user's
 //! `~/.config/collide/config.yaml`. It holds Collide's own settings, `agents`, `ask`, `disk`, `claude` and `ui_tools`,
 //! and the pack settings (`config:`, pack name, then key, then value, as a profile writes them). The keys of `ask`,
-//! `disk`, `claude` and `ui_tools` are listed, with their ranges, defaults and flags, in [`crate::settings_registry`].
+//! `disk`, `claude`, `ui_tools` and `run` are listed, with their ranges, defaults and flags, in
+//! [`crate::settings_registry`].
 //!
 //! The checks are pure functions over a parsed file. Reading the layers (the schema defaults, the user's file, the
 //! repo's file, the run's profile), merging them, checking a pack's values against its schema, and the keychain
@@ -18,6 +19,7 @@
 //! A tool kind other than `read` and `search` does not parse: [`ToolKind`] has two variants, so the load error
 //! names the key.
 
+use crate::guard_mode::GUARD_MODE_KEY;
 use crate::profile::RoleConfig;
 use crate::settings_registry::{MIN_FLOOR_GIB, repo_file_keys};
 use schemars::JsonSchema;
@@ -249,6 +251,23 @@ impl UiToolsSettings {
     }
 }
 
+/// `run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is
+/// the default for every board, and in the user's file for one board it is that board's. It is text here and
+/// checked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:
+/// the repo's file may not set it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_mode: Option<String>,
+}
+
+impl RunSettings {
+    fn is_empty(&self) -> bool {
+        *self == RunSettings::default()
+    }
+}
+
 /// `.collide/config.yaml` and `~/.config/collide/config.yaml`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -264,6 +283,8 @@ pub struct ConfigFile {
     pub claude: ClaudeSettings,
     #[serde(default, skip_serializing_if = "UiToolsSettings::is_empty")]
     pub ui_tools: UiToolsSettings,
+    #[serde(default, skip_serializing_if = "RunSettings::is_empty")]
+    pub run: RunSettings,
     /// Pack settings: pack name, then key, then value. A pack's schema checks each value (Stage 4a), and a key
     /// the pack marks `secret: true` is refused here ([`secrets_in_file`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -292,8 +313,8 @@ impl ConfigFile {
         serde_json::from_value(root).map_err(|error| format!("`{}`: {error}", path.join(".")))
     }
 
-    /// The keys of Collide's own settings this file sets (`ask`, `disk`, `claude` and `ui_tools`; not `agents` or
-    /// `config`), as `section.key`.
+    /// The keys of Collide's own settings this file sets (`ask`, `disk`, `claude`, `ui_tools` and `run`; not `agents`
+    /// or `config`), as `section.key`.
     pub fn collide_keys_set(&self) -> Vec<&'static str> {
         let mut keys = self.ask.keys_set();
         if self.disk.floor_gib.is_some() {
@@ -304,6 +325,9 @@ impl ConfigFile {
         }
         if self.ui_tools.port.is_some() {
             keys.push("ui_tools.port");
+        }
+        if self.run.guard_mode.is_some() {
+            keys.push(GUARD_MODE_KEY);
         }
         keys
     }
@@ -320,6 +344,7 @@ impl ConfigFile {
             "disk.floor_gib" => self.disk.floor_gib.map(|value| json!(value)),
             "claude.check_published" => self.claude.check_published.map(|value| json!(value)),
             "ui_tools.port" => self.ui_tools.port.map(|value| json!(value)),
+            GUARD_MODE_KEY => self.run.guard_mode.as_ref().map(|value| json!(value)),
             _ => None,
         }
     }
@@ -620,14 +645,22 @@ impl fmt::Display for RepoFileRefusal {
                 .map(|key| format!("`{key}`"))
                 .collect::<Vec<_>>()
                 .join(", ")
-        )
+        )?;
+        if self.key == GUARD_MODE_KEY {
+            write!(
+                f,
+                "; a repo's run mode would decide for every developer how much their runs ask"
+            )?;
+        }
+        Ok(())
     }
 }
 
 impl std::error::Error for RepoFileRefusal {}
 
 /// The keys of a repo `config.yaml` that it may not set, one refusal each: every field of every `agents` entry, and
-/// every key of Collide's own that the registry marks per user (`ask.agent`, `claude.check_published`). A budget that
+/// every key of Collide's own that the registry marks per user (`ask.agent`, `claude.check_published`,
+/// `run.guard_mode`). A budget that
 /// later reaches an agent which cannot enforce one is no load error (0.7), and is not looked at here.
 pub fn repo_file_refusals(file: &ConfigFile) -> Vec<RepoFileRefusal> {
     let mut refusals = Vec::new();

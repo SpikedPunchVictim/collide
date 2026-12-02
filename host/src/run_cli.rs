@@ -791,7 +791,7 @@ fn handle_item(
 
 /// How following ended.
 enum Followed {
-    Over(RunRecordResult),
+    Over(Box<RunRecordResult>),
     Left(String),
 }
 
@@ -808,7 +808,7 @@ fn follow(
     loop {
         let record = record_of(client, run)?;
         if is_final(&record.state) {
-            return Ok(Followed::Over(record));
+            return Ok(Followed::Over(Box::new(record)));
         }
         let words = state_words(&record.state);
         if shown.as_deref() != Some(words.as_str()) {
@@ -1375,6 +1375,8 @@ mod tests {
             workspace: None,
             wall_ms: None,
             budget_usd: None,
+            guard_mode: None,
+            guard_source: None,
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
         }

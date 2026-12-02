@@ -10,10 +10,11 @@
 //! A key is never `repo_only` together with another flag, and a `per_user` key is never `overridable`, as a pack's
 //! setting may not be (`repoOnly` with `overridable` or `secret` is refused at load). The tests hold the list.
 //!
-//! The keys are the ones [`crate::settings::ConfigFile`] can hold in `ask`, `disk`, `claude` and `ui_tools`. The
+//! The keys are the ones [`crate::settings::ConfigFile`] can hold in `ask`, `disk`, `claude`, `ui_tools` and `run`. The
 //! settings of later stages (the concurrency cap, the metrics level, retention, default aliases) are added by the
 //! stage that builds them. `agents.<id>.<field>` has rules of its own and is not here.
 
+use crate::guard_mode::{GUARD_MODE_KEY, GuardMode};
 use crate::settings::{MAX_TIMEOUT_S, MIN_TIMEOUT_S, MIN_UI_TOOLS_PORT};
 use serde_json::{Value, json};
 
@@ -46,10 +47,12 @@ impl ValueType {
 pub enum SettingDefault {
     Boolean(bool),
     Integer(i64),
+    Text(&'static str),
 }
 
 /// One setting of Collide's own. `min` and `max` are the inclusive range of a whole number, and are `None` for a
-/// key that has none. `default` is `None` for a key with no value of its own.
+/// key that has none. `one_of` is the closed set of words a text key may hold, and is empty for a key that takes any.
+/// `default` is `None` for a key with no value of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CollideSetting {
     /// `section.key`, as the file nests it.
@@ -57,6 +60,7 @@ pub struct CollideSetting {
     pub value_type: ValueType,
     pub min: Option<i64>,
     pub max: Option<i64>,
+    pub one_of: &'static [&'static str],
     pub default: Option<SettingDefault>,
     pub overridable: bool,
     pub repo_only: bool,
@@ -69,6 +73,7 @@ impl CollideSetting {
         self.default.map(|default| match default {
             SettingDefault::Boolean(value) => json!(value),
             SettingDefault::Integer(value) => json!(value),
+            SettingDefault::Text(value) => json!(value),
         })
     }
 }
@@ -81,6 +86,7 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
         value_type: ValueType::String,
         min: None,
         max: None,
+        one_of: &[],
         default: None,
         overridable: false,
         repo_only: false,
@@ -92,6 +98,7 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
         value_type: ValueType::Integer,
         min: Some(MIN_TIMEOUT_S as i64),
         max: Some(MAX_TIMEOUT_S as i64),
+        one_of: &[],
         default: None,
         overridable: true,
         repo_only: false,
@@ -103,6 +110,7 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
         value_type: ValueType::Number,
         min: None,
         max: None,
+        one_of: &[],
         default: None,
         overridable: false,
         repo_only: false,
@@ -114,6 +122,7 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
         value_type: ValueType::Integer,
         min: Some(MIN_FLOOR_GIB as i64),
         max: None,
+        one_of: &[],
         default: Some(SettingDefault::Integer(5)),
         overridable: true,
         repo_only: false,
@@ -125,6 +134,7 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
         value_type: ValueType::Boolean,
         min: None,
         max: None,
+        one_of: &[],
         default: Some(SettingDefault::Boolean(true)),
         overridable: false,
         repo_only: false,
@@ -137,12 +147,29 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
         value_type: ValueType::Integer,
         min: Some(MIN_UI_TOOLS_PORT as i64),
         max: Some(u16::MAX as i64),
+        one_of: &[],
         default: None,
         overridable: false,
         repo_only: false,
         per_user: true,
     },
+    // How much a run's agent asks (0.3): the user default in the user's file, one board's in the user's file for it. A
+    // repo's value would decide for every developer how much their runs ask, so it is never in a repo file.
+    CollideSetting {
+        key: GUARD_MODE_KEY,
+        value_type: ValueType::String,
+        min: None,
+        max: None,
+        one_of: &GUARD_MODE_WORDS,
+        default: Some(SettingDefault::Text("contained")),
+        overridable: false,
+        repo_only: false,
+        per_user: true,
+    },
 ];
+
+/// The words `run.guard_mode` may hold: [`GuardMode::as_str`] of each mode.
+const GUARD_MODE_WORDS: [&str; 2] = [GuardMode::ALL[0].as_str(), GuardMode::ALL[1].as_str()];
 
 impl CollideSetting {
     /// The registry's type and range as a JSON Schema, so a value from a profile is checked as a pack's is.
@@ -154,12 +181,15 @@ impl CollideSetting {
         if let Some(max) = self.max {
             schema["maximum"] = json!(max);
         }
+        if !self.one_of.is_empty() {
+            schema["enum"] = json!(self.one_of);
+        }
         schema
     }
 }
 
-/// The first part of every key Collide owns: `agents`, `ask`, `disk`, `claude` and `ui_tools`. A pack may not take one
-/// as its name, because `<pack>.<key>` would then name two things.
+/// The first part of every key Collide owns: `agents`, `ask`, `disk`, `claude`, `ui_tools` and `run`. A pack may not
+/// take one as its name, because `<pack>.<key>` would then name two things.
 pub fn collide_roots() -> Vec<&'static str> {
     let mut roots = vec![AGENTS_ROOT];
     for setting in COLLIDE_SETTINGS {

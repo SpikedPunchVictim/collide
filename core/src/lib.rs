@@ -12,6 +12,7 @@ pub mod engine;
 pub mod events;
 pub mod feature;
 pub mod frame;
+pub mod guard_mode;
 pub mod hook;
 pub mod item;
 pub mod journal;

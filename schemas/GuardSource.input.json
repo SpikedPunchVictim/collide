@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Where a run's guard mode came from.",
+  "enum": [
+    "launch",
+    "board",
+    "default",
+    "untrusted_author"
+  ],
+  "title": "GuardSource",
+  "type": "string"
+}

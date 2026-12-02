@@ -3,9 +3,12 @@ import type { QueueItem, RunSummary } from '../components/types.ts'
 import type {
   BoardListResultOutput,
   DaemonAgentVersionsResultOutput,
+  GuardModeOutput,
+  GuardSourceOutput,
   QueueAnswerParamsInput,
   QueueAnswerResultOutput,
   RunDiffResultOutput,
+  RunGuardResultOutput,
   RunRecordResultOutput,
 } from '../owner/generated.ts'
 
@@ -17,6 +20,11 @@ export type AgentVersions = DaemonAgentVersionsResultOutput['agents'][number]
 /** What `run.record` gives: the cap a run started with, the failure of its phase, and its model calls. */
 export type RunRecord = RunRecordResultOutput
 export type DiffResult = RunDiffResultOutput
+/** How much a run's agent asks before it acts (ts-0246-ft), and where that came from. */
+export type GuardMode = GuardModeOutput
+export type GuardSource = GuardSourceOutput
+/** What `run.guard` says of a board: the mode a launch would get, its source, and the reason when it needs one. */
+export type GuardFacts = RunGuardResultOutput
 export type DiffFile = DiffResult['files'][number]
 export type FilePatch = NonNullable<DiffResult['patch']>
 export type ItemAnswer = QueueAnswerParamsInput['answer']

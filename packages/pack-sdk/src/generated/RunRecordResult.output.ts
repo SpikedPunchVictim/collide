@@ -11,6 +11,15 @@ export type UsageQuality = 'exact' | 'partial' | 'unreported'
  */
 export type UsageScope = ('turn' | 'step' | 'running_total') | 'compaction' | 'other_calls'
 /**
+ * How much a run's agent asks before it acts. `contained` lets commands run inside the sandbox and asks about a new
+ * host. `ask_everything` keeps the sandbox and the hook and asks about every command (0.3).
+ */
+export type GuardMode = 'contained' | 'ask_everything'
+/**
+ * Where a run's guard mode came from.
+ */
+export type GuardSource = 'launch' | 'board' | 'default' | 'untrusted_author'
+/**
  * Where a run is (0.8, Run). It ends `ended(<outcome>)`, `failed` or `stopped`; `outcome` is the `end` token the run
  * reached (0.7, Outcomes and terminal states). `integrating` is a run whose `integrate` answered `pending`, so the
  * pull request is not merged yet (0.4).
@@ -53,13 +62,16 @@ export type RunWarningKind = 'instruction_files_changed'
  * of an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is
  * the final report. `calls` are the model calls in the order they were
  * recorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.
- * `budget_usd` is the cap the run was started with, absent for a run with none.
+ * `budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the
+ * run started with and `guard_source` where it came from; both are absent for a run from before they were kept.
  */
 export interface RunRecordResult {
   budget_usd?: number | null
   calls: RecordedCall[]
   failure?: string | null
   failure_evidence?: string | null
+  guard_mode?: GuardMode | null
+  guard_source?: GuardSource | null
   report?: string | null
   run: string
   state: RunState

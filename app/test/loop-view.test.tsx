@@ -41,6 +41,7 @@ const actions: LoopActions = {
   pickFile: none,
   openItem: none,
   setBudget: () => {},
+  setGuardMode: () => {},
 }
 
 function stateOf(over: Partial<LoopState> = {}): LoopState {
@@ -489,6 +490,33 @@ describe('the budget', () => {
       diff: diff([{ path: 'src/a.ts', status: 'modified', additions: 3, deletions: 1 }]),
       ...over,
     })
+
+  test('the prompt box offers Contained and Ask everything, and says what contained does', () => {
+    const html = show(stateOf(withBoard))
+    expect(html).toContain('Guard')
+    expect(html).toMatch(/<option value="contained" selected="">Contained<\/option>/)
+    expect(html).toContain('<option value="ask_everything">Ask everything</option>')
+    expect(html).toContain('Commands run inside the sandbox without asking; reaching a new host asks first.')
+    expect(html).not.toContain('Your default')
+  })
+
+  test('ask everything says every command asks, and the source says whose choice it is', () => {
+    const guard = { board: 'b-1', facts: { guard_mode: 'ask_everything' as const, source: 'board' as const } }
+    const html = show(stateOf({ ...withBoard, guard }))
+    expect(html).toMatch(/<option value="ask_everything" selected="">Ask everything<\/option>/)
+    expect(html).toContain('Every command asks first.')
+    expect(html).toContain('This board')
+  })
+
+  test('an untrusted author says why every command asks', () => {
+    const reason = "The task's author is not trusted: every command asks first."
+    const guard = {
+      board: 'b-1',
+      facts: { guard_mode: 'ask_everything' as const, source: 'untrusted_author' as const, reason },
+    }
+    const html = show(stateOf({ ...withBoard, guard }))
+    expect(html).toContain('The task&#x27;s author is not trusted: every command asks first.')
+  })
 
   test('the prompt box has a Stop at $ field that starts at 2.50', () => {
     const html = show(stateOf(withBoard))

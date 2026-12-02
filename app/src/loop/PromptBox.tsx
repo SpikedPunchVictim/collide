@@ -1,10 +1,14 @@
 // The prompt box: a prompt makes a scratch task and starts a run on it (Stage 3c, from Stage 9a). The run stops at the
-// amount in its "Stop at $" field (ts-0235-bk), so a bad amount is said beside the field and Start stays off.
+// amount in its "Stop at $" field (ts-0235-bk), so a bad amount is said beside the field and Start stays off. Its guard
+// mode is a two-way choice beside that field (ts-0246-ft), with what the mode does and where it came from under it.
 import { type FormEvent, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { largeBudgetWarning, parseBudget } from './budget.ts'
+import { GUARD_MODES, type GuardShown, guardModeWords } from './guard.ts'
+import type { GuardMode } from './types.ts'
 
 export interface PromptBoxProps {
   /** Whether there is a repository to send it to. */
@@ -13,11 +17,14 @@ export interface PromptBoxProps {
   /** The "Stop at $" field as typed. */
   readonly budget: string
   readonly onBudget: (text: string) => void
+  /** The guard mode in force for the next launch, and where it came from. */
+  readonly guard: GuardShown
+  readonly onGuard: (mode: GuardMode) => void
   /** Starts the run. True when it started, so the box can empty. */
   readonly onStart: (prompt: string) => Promise<boolean>
 }
 
-export function PromptBox({ ready, sending, budget, onBudget, onStart }: PromptBoxProps) {
+export function PromptBox({ ready, sending, budget, onBudget, guard, onGuard, onStart }: PromptBoxProps) {
   const [prompt, setPrompt] = useState('')
   const amount = parseBudget(budget)
   const problem = 'problem' in amount ? amount.problem : null
@@ -55,6 +62,21 @@ export function PromptBox({ ready, sending, budget, onBudget, onStart }: PromptB
               onChange={(e) => onBudget(e.target.value)}
             />
           </label>
+          <label className="flex items-center gap-2 text-sm">
+            Guard
+            <NativeSelect
+              className="w-40"
+              value={guard.mode}
+              aria-describedby="guard-words"
+              onChange={(e) => onGuard(e.target.value as GuardMode)}
+            >
+              {GUARD_MODES.map((each) => (
+                <option key={each.mode} value={each.mode}>
+                  {each.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
           {problem === null ? null : (
             <p id="budget-problem" className="text-sm text-destructive">
               {problem}
@@ -66,6 +88,10 @@ export function PromptBox({ ready, sending, budget, onBudget, onStart }: PromptB
             </p>
           )}
         </div>
+        <p id="guard-words" className="text-sm text-muted-foreground">
+          {guardModeWords(guard.mode)}
+          {guard.source === null ? null : <span className="block">{guard.source}</span>}
+        </p>
       </form>
     </section>
   )

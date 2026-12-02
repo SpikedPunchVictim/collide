@@ -16,6 +16,8 @@ import type {
   DiffResult,
   Followed,
   FollowUp,
+  GuardFacts,
+  GuardMode,
   ItemAnswer,
   QueueItem,
   RunRecord,
@@ -87,6 +89,8 @@ export interface Loop {
    * page. A refusal is the daemon's own words, as the problem, and the board stays; `null` when it was removed.
    */
   removeBoard(board: string): Promise<string | null>
+  /** Chooses the guard mode of the next launch (ts-0246-ft). Until it is called the daemon's own answer stands. */
+  setGuardMode(mode: GuardMode): void
   /** Sets the "Stop at $" field, as typed. A prompt and a send-back are capped at what it says (ts-0235-bk). */
   setBudget(text: string): void
   /** Makes the task and starts the run. True when the run started. */
@@ -140,6 +144,8 @@ class LoopController implements Loop {
   private closed = false
   /** Counts opens and closes, so a subscription that finishes after a close (or a newer open) is dropped. */
   private generation = 0
+  /** Reads of `run.guard` that a choice of board started and that have not finished, which `idle` waits for. */
+  private readonly guardReads = new Set<Promise<void>>()
   private wanted: 'light' | 'full' | null = null
   private draining: Promise<void> | null = null
   /** A task made for a prompt whose run was refused, so the same prompt again makes no second task. */
@@ -161,6 +167,7 @@ class LoopController implements Loop {
     this.locateBoard = this.locateBoard.bind(this)
     this.removeBoard = this.removeBoard.bind(this)
     this.setBudget = this.setBudget.bind(this)
+    this.setGuardMode = this.setGuardMode.bind(this)
     this.startRun = this.startRun.bind(this)
     this.allowOnce = this.allowOnce.bind(this)
     this.deny = this.deny.bind(this)
@@ -214,7 +221,7 @@ class LoopController implements Loop {
   }
 
   async idle(): Promise<void> {
-    while (this.draining !== null) await this.draining
+    while (this.draining !== null || this.guardReads.size > 0) await Promise.all([this.draining, ...this.guardReads])
   }
 
   private heard(event: ChannelEvent): void {
@@ -296,6 +303,28 @@ class LoopController implements Loop {
       followUps,
       followUpsProblem,
     })
+    if (full) await this.refreshGuard()
+  }
+
+  /**
+   * Reads what a launch on the board shown would get (`run.guard`). It is an extra, as the versions are: a daemon that
+   * cannot answer leaves the field on the built-in default with no source said, and the page working.
+   */
+  private async refreshGuard(): Promise<void> {
+    const board = this.state.boardId
+    if (board === null) return
+    let facts: GuardFacts | null
+    try {
+      facts = await this.owner.rpc('run.guard', { board })
+    } catch {
+      facts = null
+    }
+    this.dispatch({ type: 'guard_read', board, facts })
+  }
+
+  private readGuardSoon(): void {
+    const read = this.refreshGuard().finally(() => this.guardReads.delete(read))
+    this.guardReads.add(read)
   }
 
   private async readVersions(): Promise<AgentVersions | null> {
@@ -386,6 +415,7 @@ class LoopController implements Loop {
   chooseBoard(id: string): void {
     this.dispatch({ type: 'board_chosen', id })
     if (!this.defaults) void this.recordPick(id)
+    this.readGuardSoon()
   }
 
   /**
@@ -415,6 +445,7 @@ class LoopController implements Loop {
         this.dispatch({ type: 'board_opened', board })
         // The daemon marks only what a window picks: the command line opens boards too, and must not move the window.
         if (!this.defaults) void this.recordPick(board.id)
+        this.readGuardSoon()
         return { opened: true, problems: [] }
       }
       const failed = checks.filter((c) => !c.ok).map((c) => c.message)
@@ -456,6 +487,10 @@ class LoopController implements Loop {
     this.dispatch({ type: 'budget_typed', text })
   }
 
+  setGuardMode(mode: GuardMode): void {
+    this.dispatch({ type: 'guard_chosen', mode })
+  }
+
   async startRun(prompt: string): Promise<boolean> {
     if (this.state.sending) return false
     // A bad amount is said beside the field, so nothing is sent and no task is made for it.
@@ -476,6 +511,8 @@ class LoopController implements Loop {
         tasks: [key],
         workflow: QUICK_WORKFLOW,
         budget_usd: budget.usd,
+        // Only a mode the person chose goes with the launch: the daemon resolves the rest (`run.guard`).
+        ...(this.state.guardChoice === null ? {} : { guard_mode: this.state.guardChoice }),
       })
       if (started.outcome === 'refused') {
         this.dispatch({ type: 'refused', message: started.problems.map((p) => p.message).join(' ') })

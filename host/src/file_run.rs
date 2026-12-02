@@ -71,6 +71,7 @@ use crate::builtin_roles::{BUILDER_DEFINITION, BUILDER_ROLE_NAME, builder_role};
 use crate::claude_versions::{ClaudeVersions, Gate};
 use crate::clock::{Clock, Clocks};
 use crate::disk::{Before, DiskError, DiskGuard, DiskPause, FloorSource, FreeSpace};
+use crate::guard_mode;
 use crate::instruction_warning::{instruction_warning, not_yet_warned};
 use crate::metrics::Metrics;
 use crate::metrics_store::WaitKind;
@@ -85,6 +86,7 @@ use collide_core::adapter::{AgentAdapter, LaunchRequest, PhaseFailure, refuse_un
 use collide_core::agent::{Capabilities, ModelRef, SessionStart};
 use collide_core::change::{Actor, ActorKind};
 use collide_core::events::{BudgetScope, EventBody};
+use collide_core::guard_mode::GuardChoice;
 use collide_core::hook::WorkspaceKind;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
@@ -218,6 +220,9 @@ struct RunContext {
     /// files' warning compares with (ts-0104-gx).
     #[serde(default)]
     base_commit: Option<String>,
+    /// The guard mode the run started with and where it came from. `None` for a run from before they were kept.
+    #[serde(default)]
+    guard: Option<GuardChoice>,
 }
 
 impl RunContext {
@@ -258,6 +263,7 @@ impl RunContext {
             workspace_name: Some(prior.workspace_name().to_string()),
             config: prior.config,
             base_commit: prior.base_commit.clone(),
+            guard: prior.guard,
         }
     }
 
@@ -370,6 +376,9 @@ struct Begin {
     follows: Option<RunContext>,
     /// `collide run --config`, kept in the run's context.
     config: Option<RoleConfig>,
+    /// The guard mode the run starts with, kept in the run's context and recorded on its record. Nothing acts on it
+    /// yet: `ts-0249-zx` makes it change what the agent is allowed.
+    guard: Option<GuardChoice>,
 }
 
 fn limit_item_id(run: &str) -> String {
@@ -528,6 +537,16 @@ impl FileRuns {
         let Some((task_text, model)) = checked.filter(|_| problems.is_empty()) else {
             return Err(problems);
         };
+        // A file run has no board and no launch choice: the user's default is all that can apply.
+        let guard = match guard_mode::resolve(
+            self.config.home.as_deref().map(Path::new),
+            None,
+            None,
+            false,
+        ) {
+            Ok(guard) => Some(guard),
+            Err(message) => return Err(vec![problem(message)]),
+        };
         let begin = Begin {
             repo: params.repo.clone(),
             task_file: Some(params.task_file.clone()),
@@ -538,6 +557,7 @@ impl FileRuns {
             quick: None,
             follows: None,
             config: params.config,
+            guard,
         };
         self.begin(phases, begin, &|_| Ok(()))
     }
@@ -593,6 +613,7 @@ impl FileRuns {
                 workspace_name: None,
                 config: begin.config,
                 base_commit: None,
+                guard: begin.guard,
             },
         };
         if let Err(error) = self.record_run(phases, &run, None, RunState::Running {}) {
@@ -1186,6 +1207,12 @@ impl FileRuns {
         self.record_run_state(phases, &mut live, to);
         self.sync(&mut live);
         self.forget_context(&live);
+    }
+
+    /// The guard mode the run was started with and its source, for a run the daemon holds a context of that has them.
+    pub fn guard_of(&self, run: &str) -> Option<GuardChoice> {
+        let live = self.live_of(run)?;
+        locked(&live).ctx.guard
     }
 
     /// The cap the run was started with, for a run the daemon holds a context of.

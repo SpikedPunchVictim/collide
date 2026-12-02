@@ -436,6 +436,14 @@ fn samples() -> Vec<(Method, Value, Value)> {
             }),
         ),
         (
+            Method::RunGuard,
+            json!({ "board": "bd-1", "guard_mode": "contained" }),
+            json!({
+                "guard_mode": "ask_everything", "source": "untrusted_author",
+                "reason": "The task's author is not trusted: every command asks first."
+            }),
+        ),
+        (
             Method::RunList,
             json!({ "scope": "live" }),
             json!({ "runs": [run_summary()] }),
@@ -458,6 +466,7 @@ fn samples() -> Vec<(Method, Value, Value)> {
                 "report": "Added a line to README.",
                 "workspace": "/data/workspaces/R-119",
                 "budget_usd": 2.5,
+                "guard_mode": "contained", "guard_source": "board",
                 "wall_ms": 3100,
                 "warnings": [{
                     "kind": "instruction_files_changed", "phase": "build", "files": ["CLAUDE.md"]
