@@ -41,12 +41,21 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 pub struct TempRoot(PathBuf);
 
 impl TempRoot {
+    /// A folder left by an earlier process with the same pid (a daemon can write into its root after `Drop`) is
+    /// skipped, not reused: the next number is tried.
     pub fn new() -> TempRoot {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let dir = PathBuf::from(format!("/tmp/cda-{}-{n}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-        TempRoot(dir)
+        loop {
+            let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+            let dir = PathBuf::from(format!("/tmp/cda-{}-{n}", std::process::id()));
+            match fs::create_dir(&dir) {
+                Ok(()) => {
+                    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+                    return TempRoot(dir);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot make {}: {e}", dir.display()),
+            }
+        }
     }
 
     pub fn path(&self) -> &Path {
