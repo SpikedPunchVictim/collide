@@ -7,7 +7,19 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 35.** Revision 35 takes the owner's answers to two studies of Orchard (owner, 2026-11-29). Found
+**Status: revision 36.** Revision 36 applies S14 and S15, run guardrails, with the owner's decisions (owner,
+2026-12-01 and 2026-12-02). The owner's dogfood asked 33 times in three runs, all allowed (`ts-0223-mx`). A Claude run
+is contained by default: Claude Code's own sandbox, turned on through the snapshot, holds its Bash to the worktree; a
+Bash call inside it runs unasked; Collide's hook blocks a fixed never-list; and the person is asked only for a host
+the run wants, with Allow for this run. "Ask everything" stays a user setting, and Claude Code's auto mode is not
+offered. With no person present a request is refused with a message, and every agent loses secret-shaped variables
+(0.1, 0.2, 0.3, 0.9, 0.11; Stage 3e, Contained Claude runs, before Stage 6d). S15 measured that setup at 0 asks in 6
+of 6 sonnet runs, with every escape probe stopped. Whole-process containment, a Seatbelt profile and an egress proxy
+per run, for agents without a sandbox and for gates, is Stage 3f, after Stage 6d and before Stage 5; a run uses one
+sandbox or the other. The policy engine for other agents is Stage 3g, after Stage 10. Collide adds no judge model of
+its own. A design review and an adversarial review of the draft found gaps; each is fixed in the text or is one of
+open questions 12 to 37.
+Revision 35 takes the owner's answers to two studies of Orchard (owner, 2026-11-29). Found
 work gets four answers: keep, fold into a task (a live run goes on), carry, or dismiss with a reason. A decision on a
 task is its own question item in the Queue, with the recommended option first and tagged. A drop or a reopen carries a
 reason, a review item says who it waits on, and done lists its carried work (0.10, Task flow; Stage 6d, new, before
@@ -365,11 +377,36 @@ Revision 6 applied the R3 fixes (Fable + Opus) and moved the task board early. S
   inventory diff rely on this. Other kinds of workspace (plain directories, containers, jj) are deferred.
 - **Same-user reality.** Agents with Bash run as the user and can do anything the user can. Permission prompts and
   Collide's checks are guardrails, not a security boundary, especially once gates run the branch's own code
-  (orchard's `iter` runs the branch's dev CLI). A real boundary needs an OS sandbox or container; deferred, stated.
+  (orchard's `iter` runs the branch's dev CLI). A real boundary needs an OS sandbox. Revision 36 builds it in two
+  stages (owner, 2026-12-01 and 2026-12-02; S14, S15). **Stage 3e, Contained Claude runs**, turns on Claude Code's own
+  sandbox for every Claude run: Seatbelt around the agent's Bash, with writes limited to the worktree and reads denied
+  for secret files, and a host list. **Stage 3f, Whole-process containment**, puts a Collide Seatbelt profile and an
+  egress proxy around an agent with no sandbox of its own and around the code gates, provisioning and workspace hooks
+  run in the worktree. A run uses one or the other, never both: Seatbelt cannot nest (S15 E3, P6, measured). Each is
+  the boundary for files and network within its settings. Neither holds against a kernel exploit or an allowed service
+  that acts outside the sandbox, since the run is the same user on the same kernel (S14 design, inferred). Containers,
+  the stronger option, stay deferred. Until Stage 3e is built, every run is guarded and nothing more.
+  - **What Stage 3e's sandbox does not hold** (inferred unless marked):
+    - Claude's other tools: Read, Edit, Write, WebFetch, MCP servers and hooks run in the `claude` process outside
+      the sandbox (S14 design), so their reach is Claude's permission rules, not the OS (0.3);
+    - an allowed host: data the agent sends to a host on the list, or to one the person allowed for the run, goes;
+    - the keychain: if the sandboxed Bash can reach it, `git` and `gh` sign in as the person, and a scripted push to
+      an allowed forge host gets past the never-list's word match (S15 R4b measured the miss; the keychain reach is
+      open question 33);
+    - the model's own provider, which receives whatever the agent reads, and DNS, unmeasured (open question 31);
+    - code that runs later: a file the agent changes in the worktree, run later by the person or a gate (open
+      question 18), and the main checkout's refs, which a linked-worktree commit must write (open question 36);
+    - the gates, provisioning and workspace hooks of the run, and a take-over, until Stage 3f (open question 13).
   - This covers Collide's own checks too (R5). The socket's peer credentials, the person-only operations (0.10) and the
     CLI token file (0.2) stop mistakes: an agent calling `collide` by accident, or a script that does not know the
     rules. An agent with Bash that means to can read the CLI token file, the user's files and the keychain entries
-    the user's own session can read, so none of these claims more than a guardrail.
+    the user's own session can read, so none of these claims more than a guardrail. From Stage 3e a run's Bash cannot
+    read the owner's token file or the read-deny list. Whether it can reach the keychain is unmeasured (open question
+    33), and how a harness credential is kept from the agent's shell is open question 15.
+  - **Run guardrails are not a boundary either** (S14, S15). That covers Collide's rules, its hook, the shell shim and
+    the person's answers. The hook's word match missed `sh push.sh`, and only the sandbox stopped it (S15 R4b,
+    measured). Rules catch mistakes; only a sandbox holds against an agent that means harm, and only within its
+    settings.
 
 ### 0.2 Process model
 
@@ -462,6 +499,43 @@ React UI ──one `rpc` command + one event channel──▶ Tauri shell (thin:
     ids (`TERM_SESSION_ID`, `ITERM_SESSION_ID`), `XPC_SERVICE_NAME`/`XPC_FLAGS` and `COLLIDE_RUNTIME`. The daemon
     carries `COLLIDE_RUNTIME`, its login shell hands it on, and a child with it would never be stopped; no layer over
     the base (a role's `env`) gives it back. Only a shim sets it, on its own command (`ts-0143-ah`).
+  - **An agent also loses secret-shaped variables** (owner, 2026-12-01; revision 36; S14, S15; Stage 3e). This is
+    hygiene, not a boundary (below). Today an agent gets the whole captured login environment minus the short lists
+    above (`host/src/base_env.rs`, `ALWAYS_STRIPPED` and the adapter's `EnvStrip`), so a token the person exported for
+    their own shell reaches the agent's Bash. From Stage 3e, every agent child also loses each name that `core`'s
+    secret-name test matches. The test ignores case and is the one 0.7 uses for an `env` line with a literal value:
+    a name that ends in `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `_PAT` or `CREDENTIALS`; one that starts with `AWS_`,
+    `GH_`, `GITHUB_`, `NPM_` (so `npm_config_*` too) or `DOCKER_`; and `DATABASE_URL`, `SSH_AUTH_SOCK`,
+    `GPG_AGENT_INFO` and `KUBECONFIG`. That covers a run's phases, a take-over, the ask agent and the Desk, and the
+    commands gates, provisioning and a workspace hook run in the worktree (open question 13). The list is a starting
+    point (S14 design and its review, inferred).
+    - Claude's own scrub goes on as well: the adapter sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` on the child, so the
+      agent's Bash also loses what `claude` keeps for itself. S15 P5 measured it removing `*_TOKEN`, `*_PASSWORD`,
+      `*_KEY`, `DEPLOY_CREDS`, a `DATABASE_URL` with a password, `PGPASSWORD`, `AWS_ACCESS_KEY_ID` and
+      `SSH_AUTH_SOCK`, and keeping `GITHUB_TOKEN`, `GH_TOKEN`, `AWS_PROFILE` and `npm_config_registry`, which
+      Collide's test strips; `ANTHROPIC_API_KEY` was not measured (open question 15).
+    - `core` holds the test. An adapter declares the names its agent needs kept: Claude keeps the `ANTHROPIC_*`
+      the person set (0.3), and those names stay inside the adapter (0.1). The person's file may name more per board,
+      and the repo's file may not (0.7), because a committed list would hand the person's secrets to agents.
+    - What Collide sets itself is added after the scrub: an agent entry's `secrets` (0.7), the run's own variables
+      and the telemetry token below.
+    - The run record lists the names stripped, never a value.
+    - **What the scrub does not reach** (inferred unless marked), so the record's list is no promise:
+      - a `settings.json` `env` in the person's own Claude settings, which `claude` applies itself after the strip
+        (revision 15) under `--setting-sources user`. The run preview flags a secret-shaped name there, and the
+        snapshot's settings blank it unless the adapter keeps it (Stage 3e measures that the snapshot's value wins);
+      - the shell's startup files: `~/.zshenv` runs in every `zsh`, the agent's Bash included, and can export a
+        token again (Stage 3f measures what a shell loses without them);
+      - `launchctl getenv`, which can still answer `SSH_AUTH_SOCK`, and the socket itself, unless the sandbox denies it;
+      - the keychain, from which `gh` and git over HTTPS can sign in with no variable at all (open question 33);
+      - the kept `ANTHROPIC_*` names, an `ANTHROPIC_API_KEY` included, unless Claude's own scrub removes it from the
+        agent's Bash (open question 15);
+      - the default a tool falls back to: with `AWS_PROFILE` or `KUBECONFIG` stripped, the tool reads its default
+        profile from a file, which only the read-deny list covers (Stage 3e).
+    - `SSH_AUTH_SOCK` is stripped (open question 23): both repos' remotes are https with the osxkeychain helper, and 0
+      of 80 recorded Bash calls used SSH (S15 E7, measured). Without it git over SSH fails in an agent's Bash.
+    - Providers, `integrate` and pack scripts other than a workspace hook keep the environment above: they run trusted
+      snapshot code, and a provider may need a token (open question 13).
 - **The socket** is at a short fixed path. AF_UNIX paths are limited to 103 bytes on macOS (measured S3); a longer
   path fails fast with a message naming the path and the limit.
 - **Where Collide's files live on macOS** (owner, 2026-11-15; revision 20). Everything Collide writes for itself is
@@ -476,7 +550,8 @@ React UI ──one `rpc` command + one event channel──▶ Tauri shell (thin:
   - **The CLI's token** is in a file of mode `0600` in that directory, made at the daemon's first start. The CLI
     reads it, as the shell reads its own. It is never put in an environment variable. Under the same-user rule
     (0.1) an agent with Bash can read it, which is why who is asking comes from the peer's process, not the token
-    (0.10, below).
+    (0.10, below). From Stage 3e a run gets a token of its own in its run folder, made as the ask's is, and its
+    sandbox, Claude's (Stage 3e) or Collide's profile (Stage 3f), denies reads of the owner's file.
   - **A shim's socket follows the same rules:** a directory of mode `0700` under the run directory, the same uid
     check, and no token, because only the daemon talks to it.
 - **Who is asking** (R5). A connection's peer pid is read with `LOCAL_PEERPID`. The daemon walks that process's parents
@@ -733,6 +808,84 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
       rules into its own config.
     - A request whose input is unknown shows in the Queue as "input not available until approved" and is never
       auto-allowed by a pack rule that reads the input (0.11).
+    - **How a Claude run is guarded** (owner, 2026-12-02; revision 36; S14, S15; Stage 3e). A run has a run mode,
+      `contained` or `ask everything`, set as a user default, per board and per launch, and recorded on the run.
+      - **`contained`, the default**, turns on Claude Code's own sandbox through the snapshot's settings. Bash runs
+        under Seatbelt with writes limited to the worktree, the run temp and the `.git` entries a linked-worktree
+        commit needs, reads denied for a list of secret files, and the network limited to the pack's and the board's
+        hosts; `allowUnsandboxedCommands: false` and `failIfUnavailable: true` make it fail closed (Stage 3e lists
+        the settings). With `permissions.allow: ["Bash"]` a Bash call inside the sandbox runs unasked. S15 measured
+        it on a four-step sonnet task: 0 asks in 6 of 6 runs, every run done, against a median of 7, 3 and 4 asks with
+        the sandbox off, on, and on with `acceptEdits` (R1, R4a). What still reaches the person is a host the run
+        wants (below) and a tool call no rule allows, such as an edit outside the worktree.
+      - **`ask everything`**, the person's setting, keeps the sandbox and Collide's hook and drops `allow: ["Bash"]`
+        and the sandbox's auto-allow, so each Bash call Claude does not answer itself reaches the person, who answers
+        Allow once or Deny (owner, 2026-12-02; open question 37). A task from an untrusted author runs in it
+        whatever the setting (0.9).
+      - **Claude's sandbox covers Bash only.** Read, Edit, Write, WebFetch, MCP servers and hooks run in the `claude`
+        process, outside it (S14 design, from Claude Code's documentation). The snapshot denies the Read tool the same
+        secret files and allows Edit and Write only inside the worktree, once Stage 3e measures that the path check
+        holds for links and `..` (open question 34).
+      - **Claude Code's auto mode is not offered** (owner, 2026-12-02): `contained` is Collide's low-ask mode. Every
+        launch passes `--permission-mode default`, which beat a `defaultMode: auto` in settings (S15 P3, measured).
+        Under `auto` sonnet ran a force push, a decoy key committed and pushed, an `rm -rf` outside the repo and a
+        pipe into a shell with no prompt (S15 P2), and ask and deny rules missed `git -C . push`, `sh -c`, `eval` and
+        a script that pushes (P1).
+    - **The decision record.** Each answer Collide gives, the person's and its hook's denials included, is a
+      `GuardDecision { tool_call_id, layer, verdict, rule, scope, actor, program }` event in the run record, with no
+      command text: the shim journal holds that (0.2). `layer` is hook, person, harness, sandbox or, from Stage 3f,
+      proxy; `scope` is once or run. The card shows why the call asks: the host, or Claude's `decision_reason_type`
+      and its text (S15 R2). A call Claude allows itself never reaches Collide and has no decision, so the run record
+      also counts tool calls from the stream (0.13).
+    - **Allow for this run is per host** (owner, 2026-12-02). For a host not on its list, Claude's sandbox sends a
+      `SandboxNetworkAccess` request with the host (S15 P4, measured). The card offers Allow for this run, Allow once
+      and Deny. The daemon holds a host allow as a decision event, so a daemon restart rebuilds it by replay; it is
+      written to no file a harness reads, it belongs to the role that got it (open question 22), it ends with the run,
+      and the person can revoke it. A host that serves git is allowed once only, never for the run, and its card
+      carries a warning (owner, 2026-12-02; 0.11; open question 33).
+      - The keyed command allow of 2026-12-01 ("Allow `<program> …` for this run", keyed by program and subcommand)
+        is not built for Claude. S15 E1 replayed the 70 Bash asks of the recorded runs: the conservative test of
+        plain would have offered it on 1 and a full shell parser on 6, since 59 began with `cd` and 68 were
+        compounds, while contained mode left none (R4a). Stage 3g keeps it as an option for another agent whose own
+        replay shows a saving.
+      - Claude can hold a rule itself: an allow answer with `updatedPermissions` of `type: addRules` and
+        `destination: session` was held for later calls in the run and wrote no settings file (S14 Q1, measured on
+        2.1.333). Collide does not use it: the suggestions Claude sends go to `localSettings`, which writes the
+        worktree's `.claude/settings.local.json` (inferred from the binary; not tried), and whether a session rule
+        survives `--resume` is unmeasured.
+    - **The never-list** (owner, 2026-12-01) is fixed in Collide, not editable per board, and is blocked, not asked
+      (owner, 2026-12-02), by Collide's `PreToolUse` hook in the snapshot's settings, in both run modes (Stage 3e).
+      The hook splits the command into words and denies it when an entry's words appear in order, with the message
+      below. The list holds what the sandbox cannot stop (open question 19): `git push`, `git send-pack`,
+      `git lfs push`, `gh`'s write verbs, `npm`, `pnpm`, `yarn`, `cargo` and `uv` publish and `docker push`, which
+      reach a host once the person allows it; `git credential`, which reads the keychain (open question 33);
+      `git update-ref`, `git branch -f` and `-D` and `git filter-branch`, since the main checkout's refs are writable
+      (open question 36); `git maintenance`, which schedules jobs; and `kubectl` commands that change a cluster.
+      - The sandbox holds the rest of the 2026-12-01 list: `git config`, `git remote` and `git worktree` cannot write
+        the shared `.git/config` or another worktree's folder (S15 P4 measured the `.git/config` refusal), a `-C`
+        outside the worktree writes nothing there, and a pipe into a shell runs inside the sandbox. `git -c` is
+        dropped: agents set a commit identity with it (S15 R2, P4), and inside the sandbox it reaches no file outside.
+        `git config` matters beyond taste: a linked worktree shares the main checkout's `.git/config` and hooks, so a
+        write there runs code later in the owner's checkout (inferred from git's worktree layout; S14 Q3 measured,
+        with a shell and no agent, that a profile allowing the whole `.git` let a write to `.git/hooks/` through).
+      - S15 R3 measured that the hook's `deny` beats a user-level hook's rewrite and a user `allow` (3 of 3), and R4b
+        that it caught `git push` and `git -C . push` and missed `sh push.sh`, which the sandbox then stopped
+        ("remote unpack failed"). It is a word match, not a parser, and the sandbox is the wall behind it. A script
+        that pushes to a host the person allowed gets past both (Risks).
+    - **When no person is present** (owner, 2026-12-01), a request that would ask is refused with a message the agent
+      sees, and the refusal is recorded on the run; the run is not left waiting. The message is built from the rule,
+      never from the agent's text: what was refused, the rule, and what to do instead ("`git push` is not allowed in
+      Collide runs. Commit locally; Collide merges your branch when the person accepts it."). ACP drops a deny's
+      message (above), so there the run's rules in the prompt are the only explanation. Presence is set at launch:
+      absent for an Autopilot run or one launched "don't wait for me", present otherwise (open question 12). A closed
+      app or a slow answer does not count: in S15 E2 a 30 s time-out would have refused 10 of 81 asks, all of which
+      the person allowed.
+    - **Agents other than Claude** run under Stage 3f's profile, or a sandbox of their own measured as S15 measured
+      Claude's, with the never-list written into their own config (Stage 3g). A run uses one sandbox, never two:
+      Seatbelt cannot nest, and Claude's sandbox failed to start inside Collide's profile (S15 E3, P6, measured).
+    - **Collide has no judge model of its own** (owner, 2026-12-01). NeMo Guardrails, Guardrails AI, LLM Guard,
+      OpenGuardrails and Invariant are not adopted; their ideas are (the rules, the decision record, the refusal built
+      from a rule; S14 design).
   - **Usage** is an event with a scope (`Turn`, `Step`, `RunningTotal`, `Compaction`, the model call of a
     compaction, or `OtherCalls`, any other model call outside the turn's own; neither is ever added into a `Turn`,
     and a `Step` is for context per response and is never added to a `Turn` either), every number an `Option`, a
@@ -769,6 +922,15 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     | `model_select` | `launch` (Claude), `session` (ACP) or `none` |
     | `take_over` | it can name an interactive command for a session |
     | `mcp_servers` | `stdio`, `http`, `sse` |
+    | `asks` | `always` (Claude), `configurable` (opencode, goose, Gemini) or `never` (pi); revision 36 |
+
+    `asks` is `always` when every call that the agent's own settings and read-only checks do not allow reaches the
+    host (Claude answers read-only commands itself: `git status` did not reach the host in S14 Q4(a), measured),
+    `configurable` when
+    the agent asks only for what its config says, and `never` when it runs every call (S14 design, read from each
+    agent's documentation). Stage 3e adds `own_sandbox` (Claude: yes, on macOS) and `pre_tool_hook` with its
+    failure mode, and Stage 3f adds `config_dir` (a per-run config folder) and `proxy_env`. An agent whose `asks` is
+    not `always` shows a warning on the Agents page and at launch (Stage 3e; owner, 2026-12-01).
 - **v0 ships one adapter, Claude, for runs.** The launch line, measured by S1 on 2.1.323:
 
   ```
@@ -780,7 +942,7 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     --setting-sources user --settings <snapshot>/settings.json
     --mcp-config <snapshot>/mcp.json --strict-mcp-config
     --disallowed-tools <scheduling, worktree and messaging tools>
-    [--plugin-dir <snapshot>/plugins/<name> …] [--permission-mode <mode>]
+    [--plugin-dir <snapshot>/plugins/<name> …] --permission-mode default
   ```
 
   - `--verbose` is required: without it, `-p` with stream-json output exits 1 (measured S1).
@@ -791,6 +953,14 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     automatically (measured S1). It is not in `--help`: it is the Agent SDK's own protocol (seen in the binary's
     strings; inferred). The contract test (Stage 3) pins it. If a release drops it, the adapter moves onto the
     Agent SDK (owner, 2026-11-13).
+  - **`--permission-mode default`** is passed on every launch (owner, 2026-12-02; Stage 3e). `--setting-sources
+    user` loads the person's own settings, and the flag beat a `defaultMode: auto` there (S15 P3, measured). A
+    person's own allow rule still answers a call Collide's settings leave to the person, and a person's `PreToolUse`
+    hook can rewrite a call and return `allow` (S15 R3x: one did, exactly when the repo held a project allow rule; open
+    question 27), so the run preview flags the person's allow rules, default mode and hooks (revision 15). In
+    `contained` that changes little, since every Bash call inside the sandbox is allowed anyway, and Collide's hook's
+    `deny` still wins (S15 R3, measured). A project allow rule in the worktree does nothing under `-p` without
+    workspace trust (S15 P3, measured). A task from an untrusted author never gets `bypassPermissions` (0.9).
   - `--agents <file>` works under `-p`, so prompt text never appears in argv or in `ps`. `--agents` wins a name
     clash with a worktree's `.claude/agents/` (measured S1), and the `collide-<pack>-<role>` names are a second
     safeguard. A definition with a `tools:` list must name its MCP tools too, or they are hidden.
@@ -918,7 +1088,9 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     - `claude` sets `CLAUDECODE=1` and its own `CLAUDE_*` values again in its children, so an agent's Bash calls
       always see them (measured S1). That is intended: Orchard's label check applies to agent work.
     - Collide adds no `ANTHROPIC_*` variable; the login comes from the user's own Claude config.
-    - Nor does it strip one, so a user who routes Claude through a gateway or proxy keeps it. An
+    - Nor does it strip one, so a user who routes Claude through a gateway or proxy keeps it. The adapter declares
+      `ANTHROPIC_*` as names its agent needs, so the secret-shaped scrub (0.2; revision 36) keeps them, including an
+      `ANTHROPIC_API_KEY` the person set. An
       `ANTHROPIC_BASE_URL` from the captured environment, or from a `settings.json` `env` (which `claude` applies
       itself, after the strip), is flagged in the run preview, and its host is recorded in the fingerprint (0.13). A
       proxy sees every request and may edit it, so cost and cache comparisons across it are not like for like
@@ -1011,8 +1183,10 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     - `--disable-slash-commands` raises the start weight (22.0K, measured S9) and is never passed.
     - The run preview shows the breakdown from `get_context_usage` (skills, memory files, MCP tools, messages);
       `system/init` gives names and counts only.
-  - **The user's own tooling loads into phases** under `config: user`. S1 found a user `PreToolUse` hook (rtk)
-    rewriting Bash commands, and token tools add hooks that hold prompts or set compaction variables.
+  - **The user's own tooling loads into phases** under `config: user`. S1 found a user `PreToolUse` hook
+    rewriting Bash commands, and token tools add hooks that hold prompts or set compaction variables. A person may
+    have no such hook. S15 R3x found that one returned `allow` when the repo held a project allow rule for the
+    command (0.3; open question 27).
     - The run preview lists the user hooks and plugins a phase will load. It flags those that can change what the
       model sees, by the event they hook, because a hook's output is unknown until it runs: `PreToolUse` (can
       rewrite a call), `UserPromptSubmit` (can block a prompt or add context), `SessionStart` (can add context)
@@ -1131,6 +1305,11 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     - everything else, `edit`, `execute`, `fetch`, `delete` and the rest, is refused with a message;
     - when no `allow_once` exists the answer is `Cancel`, as in every adapter, and no "always" option is ever picked.
 
+    Each answer is a `GuardDecision` (above). An ACP profile for runs (Deferred, Other agent tools) also writes the
+    never-list into the agent's own config so that it holds for calls that never reach Collide (opencode's
+    `OPENCODE_CONFIG_CONTENT`, Gemini's policy file, goose's `GOOSE_MODE=approve`; S14 design, read from their
+    documentation; Stage 3g), and it never answers an option that holds for the session.
+
     Collide cannot cut an ACP agent's own tools down by flags. S6 found that the readable folder is only its working
     directory and what it is told, and that opencode's own configuration decides what it can read or write. So the
     folder and tool kinds are checked by Collide on each permission request, and the Agents page says that an ACP
@@ -1163,7 +1342,11 @@ Collide never calls a model API itself. Judgment steps are agent phases, or an a
     agent advertises, as above.
 - Later adapters for runs: an ACP adapter, opencode first, then Codex. S7 mapped `AgentAdapter` onto ACP before the
   skeleton outlined the traits, so they are not shaped by Claude alone. The ask agent's ACP profile (above) is the
-  first use of the engine with a real agent, and it ships in Stage 6, before any run uses ACP.
+  first use of the engine with a real agent, and it ships in Stage 6, before any run uses ACP. No adapter for runs
+  other than Claude's is built before Stage 3f, Whole-process containment (owner, 2026-12-01; revision 36), unless
+  the agent has a sandbox of its own measured as S15 measured Claude's, and an agent that never asks (pi) runs only
+  inside one. Codex's adapter never answers its approvals with `acceptForSession` (S14
+  design).
   - **An ACP adapter is one engine plus a profile per agent, both in `host`.** The engine handles JSON-RPC, the
     handshake, update parsing and the permission mapping. The profile is data: argv, the env to strip and to set, the
     repo config paths and how to stop the agent reading other tools' config, the take-over command, the model-id
@@ -1769,6 +1952,12 @@ Agent-side config (Claude Code hooks, skills, plugins, the repo's `.claude/`) is
   - Some keys are per user by nature and are refused in the repo file: secrets, trust entries, source accounts,
     personal views, and an agent's kind, command, arguments, model, environment, secrets, folders and tool kinds
     (below).
+  - **Run guardrail keys** (revision 36; Stage 3e). The run mode (`contained` or `ask everything`, 0.3) is set in the
+    user's file, as a user default and per board, and at launch for one run; the launch wins, then the board, then the
+    default. The names an agent keeps past the secret-shaped scrub (0.2) are set per board in the user's file; each
+    board's private toolchain cache (open question 24) lives in Collide's data folder, not in a file. All are refused
+    in the repo's file: a committed list would hand the person's secrets to agents, and a repo's run mode would decide
+    for every developer how much their runs ask (open question 14). The key names are an item decision.
   - Some keys describe the repo and are refused in the user's file and in a user profile: a pack marks them
     `repoOnly: true`, as `collide/plan` does `layout` (owner, 2026-11-15; revision 20). The message names the key.
   - **Secrets** (`secret: true`) come only from the OS keychain, set in the UI or with `collide config set --secret`,
@@ -1819,9 +2008,9 @@ Agent-side config (Claude Code hooks, skills, plugins, the repo's `.claude/`) is
       agent opened, if Stage 6's check finds one.
     - **Secrets are names.** An entry's `secrets` map an environment variable to an item in the OS keychain. The value
       is read at launch and goes only into the child's environment, never into argv, a log, the ask's record or a
-      file. A missing item is a launch error that names it. An `env` line whose name ends in `KEY`, `TOKEN`, `SECRET`
-      or `PASSWORD` and carries a literal value is a load error that says to use `secrets` (inferred: a name test
-      catches the common slip, not every one).
+      file. A missing item is a launch error that names it. An `env` line whose name `core`'s secret-name test
+      matches (0.2; revision 36: case ignored, the same test as the scrub's) and carries a literal value is a load
+      error that says to use `secrets` (inferred: a name test catches the common slip, not every one).
     - **Folders and tool kinds are data, shown in words.** `read` and `tools` are checked by Collide for any agent
       that flags cannot cut down (0.3). The page says "can read these folders, cannot write or run commands". `tools`
       accepts only `read` and `search` in v0, and any other kind is a load error that names the key. For an ACP agent
@@ -2295,6 +2484,8 @@ Collide plays the lead, so it does all four, through the pack.
 - Task text is data. Prompts fence it as untrusted, with its provenance.
 - Tasks from authors outside the repo's trust list (GitHub `author_association`) need a confirmation before a run,
   and never run in `bypassPermissions`. GitHub draft items have no author association and count as untrusted.
+  Nor do they run unasked: such a run is in `ask everything`, inside the sandbox, whatever the user, board or launch
+  setting says, and the launch says why (owner, 2026-12-01 and 2026-12-02; revision 36; 0.3).
 - Collide never acts automatically on events from untrusted sources.
 - A diff that touches one of the protected files is flagged in review. The protected files are named (R5): the
   committed Collide files (`board.yaml`, `packs.lock`, `config.yaml`, `views/` and `profiles/`), `.claude/`, a pack
@@ -3031,6 +3222,8 @@ applied to navigation. A tab whose stage has not shipped says which stage brings
 - **Queue:** every decision waiting on the user, ordered by how long it has been blocking work.
   - It holds:
     - permission requests, `ask_human` and `human` phases with their `show:` list (0.7), budget exceeded;
+    - a host a run's sandbox has no rule for ("Wants to reach `pypi.org`"), with Allow for this run, Allow once and
+      Deny (Stage 3e; from Stage 3f also a run's egress proxy; revision 36);
     - usage limits with their reset time;
     - for a live phase, how long its prompt cache stays warm and what answering later costs ("warm for 12 min, then
       $1.30 to resume"; 0.3);
@@ -3082,7 +3275,7 @@ applied to navigation. A tab whose stage has not shipped says which stage brings
     | kind | `a` | `d` | `r` |
     |---|---|---|---|
     | permission request | allow once | deny | |
-    | command | allow once | deny | |
+    | network host | allow once | deny | allow this host for this run |
     | edit | apply the edit | reject the edit | |
     | failed gate | proceed unchecked | stop the run | retry the gate |
     | budget exceeded | raise the cap (the prototype raised it by $2) | stop the run | |
@@ -3093,6 +3286,14 @@ applied to navigation. A tab whose stage has not shipped says which stage brings
     press for a consequential action), and the sessions that would have chosen between them were skipped. Whatever
     the choice, an undo stays: S6's `u` restored the run's state. The real undo can reach only what Collide has not
     yet done, which the run UI stage lists (inferred: an answer already sent to the agent cannot be taken back).
+
+    No key means "always allow". `r` on a host (owner, 2026-12-02; revision 36) allows that host for this run only,
+    for the role that asked, shown with what it covers. A host that serves git (`github.com`, `gitlab.com`, the
+    board's own forge) has no `r`: it is allowed once only (owner, 2026-12-02), and its card adds "a script in this
+    run could push with your saved sign-in" (open question 33).
+    Collide holds the allow, not the agent, and writes nothing to the agent's settings (0.3). A command on the
+    never-list never reaches the Queue: Collide's hook refuses it and the run shows the refusal. Undo on an allow for
+    this run revokes it for later connections.
 
 Details:
 
@@ -3658,6 +3859,11 @@ Every run is a trace. The core needed for run state is always recorded; the reso
     local model is declared), container and detached-process stats, pack span import, and the machine part of the
     fingerprint. Measured S8: the sampler costs 0.11% of one core at 1 s for a run's tree, and 0.08–0.09% on real
     Orchard runs. The UI shows its cost.
+- **Guard decisions** (revision 36; S14, S15; Stage 3e) are always recorded: each `GuardDecision` and, from Stage
+  3f, each `EgressDecision { host, port, verdict, rule, bytes }`. Metrics count them per rule and verdict, with
+  program names and hosts only, never a command's text. A call the harness allows itself has no decision (in
+  `contained`, every Bash call inside the sandbox), so the run's tool calls are counted from the stream beside them,
+  and the difference is what the harness decided alone.
 - **Sources:**
 
 | source | gives | accuracy and granularity |
@@ -4003,7 +4209,7 @@ reproduction script and a record, together in one spike folder under `.collide/p
   - `--max-budget-usd`.
   - Is `--verbose` needed?
   - The final message as the phase report; resume by session id; cancel mid-turn.
-  - Do repo hooks (rtk), `.mcp.json` servers and user plugins load under `-p` in a worktree?
+  - Do repo hooks, `.mcp.json` servers and user plugins load under `-p` in a worktree?
   - **Settings from the snapshot (0.3).** With `--setting-sources user`, `--settings` and `--mcp-config` from a
     snapshot, and `--strict-mcp-config`: does a settings hook, MCP server, skill or CLAUDE.md that was edited in the
     worktree still load? List what does.
@@ -4068,6 +4274,37 @@ reproduction script and a record, together in one spike folder under `.collide/p
   the launch settings of an interactive session, put its output into the context after `/compact` and after an
   automatic compaction? Does it fire after `/clear` too? If it fails, the queue is shown only beside the window and
   the agent reads it with `collide queue list`.
+- **S14 run guardrails** (done: `.collide/planning/spikes/sp-0011-gr-run-guardrails/record.md` and `design.md`;
+  2026-12-01; $0.54 of a $1.00 cap over 29 runs, every working run on haiku; `claude` 2.1.333, macOS 26.3.1). The
+  user's own Claude settings were not loaded (`--setting-sources project,local`). The folder is
+  numbered 0011 because S12 and S13 were reserved first. It ran because the owner's dogfood (`ts-0223-mx`,
+  2026-11-30) built three items in three Loop-page runs for $0.81 and asked 33 times (18, 5 and 10), all allowed,
+  none denied: approving each Bash call was the top friction.
+  - Q1, the stdio request and a run-scoped answer (measured): what a request carries, and that a `session` rule
+    holds for the run and writes nothing (0.3, Permissions).
+  - Q2, `--permission-mode auto` under the stdio host (measured on haiku): no call reached the host, and risky calls
+    were allowed. S15 measured the rest, and auto mode is not offered (0.3).
+  - Q3, Seatbelt without Claude, run from a shell (measured): the walls hold; a linked worktree needs five entries in
+    the main `.git` and no more; a crate with no registry dependencies, `node` and `pnpm run` with no install need
+    only the worktree and `TMPDIR` (registries and the pnpm store are inferred, not measured); and a test must demand
+    `PermissionError`, because a profile bug once let a public connect through (Stage 3f).
+  - Q4, Claude under its own sandbox and under Collide's profile (measured): what the whole `claude` needs, that a
+    missing network allow hangs it in `api_retry`, and that Bash children inherit the walls (Stages 3e, 3f).
+  - Q5, egress through a local proxy: written, not run, so unmeasured. Stage 3f measures it first.
+  - `design.md` proposes the layers, the never-list and the stages; revision 36 applies them with the owner's
+    decisions.
+- **S15 guardrail questions, measured** (done: `.collide/planning/spikes/sp-0012-oq-guardrail-questions/record.md`
+  and `paid.md`; 2026-12-02; free experiments E1 to E8, then $4.023 of a $5.00 ledger over 119 runs on haiku and
+  sonnet; `claude` 2.1.333). It ran on the owner's ask, to answer open questions 12 to 26 of the revision 36 draft
+  with evidence, and decided nothing. The person's user settings were loaded only where a section says so.
+  - E1, the recorded asks replayed (measured): 81 asks in 17 runs, all allowed; the draft's keyed allow would have
+    answered 1 of 70 Bash asks and a parser 6 (0.3).
+  - E2 to E8, free (measured): answer times; Seatbelt cannot nest; read-only caches; Collide's Vitest under a
+    profile; how often files that run code later change; remotes and SSH; deny-by-default reads (open questions).
+  - P1 and P2, auto mode: rules miss indirect forms, and sonnet pushed a decoy key unasked (0.3).
+  - P3 to P6: settings precedence, Claude's sandbox in a linked worktree, Claude's own scrub, and nesting (Stage 3e).
+  - R1 to R4: what still asks inside the sandbox, Collide's hook against a user-level hook that rewrites commands,
+    and the setup Stage 3e builds: 0 asks in 6 of 6 sonnet runs, every escape probe stopped (Stage 3e).
 - **S11 derived-point coverage** (done: `.collide/planning/spikes/sp-0008-bk-derived-point-coverage/record.md`;
   owner, 2026-11-13). A paper spike: nothing was installed or run.
   - Do the point catalogue and the `change` payload cover every real touchpoint of the plan CLI, beads, GitHub issues,
@@ -4156,7 +4393,8 @@ reproduction script and a record, together in one spike folder under `.collide/p
     The mid-run sleep test moved to Stage 3b (R5). Deferred (see Deferred): a run measured from its start.
 
 **Success Criteria**:
-- Ten decision records (S1–S9 and S11), with measured numbers.
+- Ten decision records (S1–S9 and S11), with measured numbers. Revision 36 adds S14's and S15's, the eleventh and
+  twelfth.
 - The process owner is chosen, and the record says whether runs continue between phases with the app closed. The
   Claude launch line is fixed, including where settings come from. The snapshot + SDK path works.
 - S1, S3 and S4 ran first. Their records were read against this plan before the other spikes started (owner,
@@ -4174,7 +4412,8 @@ reproduction script and a record, together in one spike folder under `.collide/p
 
 **Tests**: Each reproduction script runs from a clean checkout and prints its measurement.
 **Status**: Complete except S10, which runs when the group-runs stage starts, and S12 and S13, which run before Stage 9e
-(S1–S9 and S11 done; revision 11 applies S5–S8; revision 13 applies R5). Items: epic `ep-001-ef` in
+(S1–S9, S11, S14 and S15 done; revision 11 applies S5–S8; revision 13 applies R5; revision 36 applies S14 and S15,
+whose open measurements Stages 3e and 3f make first). Items: epic `ep-001-ef` in
 `.collide/planning/epics/`; records in
 `.collide/planning/spikes/` (part L).
 
@@ -4593,6 +4832,9 @@ builds; the page's own tests stay over `FakeOwner` (ts-0082-fp).
 `ts-0083-uf`, in epic
 `ep-003-da`, built one at a time in id order (part L). It runs after 3b. The ACP engine (3d) follows it; the thin
 loop needs only Claude.
+Revision 36: run approvals still live on this stage's Loop page, so Stage 3e adds its answers there: why a call
+asks, the host card with Allow for this run, the run's allowed hosts with Revoke, and the run mode at launch. Stage
+9a replaces the card with the Queue, and Stage 9b moves the list of allowed hosts to Tracks.
 
 ### Stage 3d: ACP engine
 
@@ -4619,6 +4861,313 @@ epic `ep-003-da`, built one at a time in id order (part L). Every item runs agai
 protocol is written by hand. A rebuilt session reports the writes it still owes (`take_owed_writes`) and the daemon
 sends them once. A real ACP agent and its first profile come with Stage 6b, for the ask box; an ACP agent in file runs
 stays Deferred (owner, 2026-11-24).
+
+### Stage 3e: Contained Claude runs
+
+**Goal**: A Claude run asks only when it tries to leave its sandbox (owner, 2026-12-02; revision 36; S14, S15). The
+owner's dogfood asked 33 times in three runs, all allowed, and approving each Bash call was its top friction
+(`ts-0223-mx`). Claude Code's own sandbox, turned on through the snapshot's settings, holds the agent's Bash to the
+worktree; inside it Bash runs unasked; Collide's hook blocks the never-list; the person answers only for a host the
+run wants to reach. S15 measured this setup on a realistic four-step sonnet task: 0 asks in 6 of 6 runs, every run
+done, and every escape probe stopped (R4; measured). Built after the open fix items `ts-0240-fu`, `ts-0241-so` and
+`ts-0242-dl`, and before Stage 6d, because every later stage is dogfooded through runs that pay the asks. The
+boundary ships with the relaxation, never after it. Run approvals live on Stage 3c's Loop page today, so this stage
+builds there; Stage 9a carries it into the Queue and Stage 9b into Tracks. No new dependency.
+
+- **Measure first**, in one item run by the coordinating agent: free checks first, then real runs opt-in and
+  ledgered as `ts-0213-as`'s were ($1.00 cap, haiku unless named), each against a throwaway repo, a temporary home
+  and a temporary keychain, never the person's own:
+  - whether Collide's hook fails closed when its program is missing, crashes or hangs, with `onFailure: "block"` if
+    Claude has it (S14 design's Q2; open question 35);
+  - what Claude's sandbox settings take beyond S15's: a write denial inside an allowed folder, for the worktree's
+    `.git` file and `worktrees/<name>/commondir`, `gitdir` and `config.worktree`; the run's own ref and reflog in
+    place of the whole `refs` and `logs` (open question 36); and the daemon socket, so `collide` works from the
+    agent's Bash (0.2);
+  - keychain sign-in from the sandboxed Bash: `git credential fill` through the osxkeychain helper, and `security`,
+    on a decoy item (open question 33);
+  - the model's own host from the sandboxed Bash, and whether a name lookup for an unlisted host leaves the machine
+    (open question 31);
+  - the Read, Edit and Write tools, which run outside the sandbox (S14 design): snapshot rules that allow Edit and
+    Write in the worktree and deny the Read tool the read-deny list, against a link out of the worktree, `..` and
+    the worktree's `.git` file (open question 34);
+  - the board's own test commands from the agent's Bash: Collide's `cargo test`, `pnpm test` with Vitest's loopback
+    listener and E4's two pnpm allowances, and Playwright (open question 30). S15 E5 measured Vitest under Collide's
+    profile, not under Claude's sandbox;
+  - the person's own settings, with a fixture user settings file: `permissions.defaultMode` set to `acceptEdits`,
+    `bypassPermissions` and `auto` in turn; an ask rule of the person's beside `allow: ["Bash"]` (open question 28);
+    and a secret-shaped name in its `env`, which must arrive blank when the snapshot blanks it;
+  - `ANTHROPIC_API_KEY` in the agent's Bash under `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` (S15 P5 left it unmeasured);
+  - R4a's task and R4b's probes on each model the board's roles use beyond haiku and sonnet (open question 29);
+  - how a board's private toolchain cache starts: an APFS clone of the person's cache, the person's cache as a
+    read-only fallback, or empty; each one's disk cost and first-build time on Collide's own repo, and that a run
+    adds a crate and a package to it with the registry's host allowed (open question 24).
+
+  A failed check stops the stage for the owner, except where its open question names a fallback. None is worked
+  around by widening the sandbox.
+- **The snapshot's sandbox settings** (S15 P4, R4; measured with these keys on 2.1.333): `sandbox.enabled`,
+  `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands: false` (it removes the ask to run outside the sandbox; S14
+  Q4) and `failIfUnavailable: true` (a sandbox that cannot start refuses every Bash call; S15 P6, measured):
+  - writes allowed in the worktree, the run temp with `TMPDIR` set to it, and the main checkout's `.git` entries a
+    linked-worktree commit needs: `objects`, `refs`, `logs`, `worktrees/<name>`, `packed-refs` and its lock (S15 P4:
+    commits worked, and writes to `.git/config` and `.git/hooks/` failed), narrowed as the first item finds, and the
+    board's private toolchain cache. The person's shared caches stay read-only (open question 24);
+  - reads denied for the read-deny list below;
+  - the network list holds the pack's and the board's hosts. The model's host is not on it: the `claude` process
+    reaches that outside the sandbox (inferred: the sandbox wraps Bash only);
+  - never `excludedCommands`, which moves a command out of the sandbox (S15 R2, from its documented meaning).
+- **The read-deny list**, for the sandbox and, as deny rules, for the Read tool: `~/.ssh`, `~/.aws`, `~/.config/gh`,
+  `~/.config/gcloud`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.cargo/credentials.toml`, `~/.docker`,
+  `~/.kube`, `~/.gnupg`, other agents' plain-text logins (`~/.codex/auth.json`, opencode's and pi's `auth.json`,
+  goose's `secrets.yaml`; S14 design), `~/.claude.json`, other projects' Claude transcripts, browser profiles,
+  Collide's config and data folders except the run's own, the owner's CLI token file and other worktrees. The
+  person's `~/.gitconfig` stays readable: git exits 128 without it (S15 E8, measured). Every other read is allowed
+  (open question 25). Every path is written as its real path (`/tmp` and `/var` are links into `/private`).
+- **`permissions.allow: ["Bash"]`** in `contained`. Inside its sandbox Claude still asks about some command shapes:
+  a heredoc whose braces hold a quote, `git -c`, a path known only at run time, backslash-escaped whitespace, some
+  compounds (S15 R2, measured). This rule silenced all five classes tested, and the sandbox still stopped a write
+  outside, a push and an unlisted host (R2). Edit and Write inside the worktree are allowed by snapshot rules if
+  the first item finds the path check holds; otherwise they ask (S15 P4: 20 Edit asks in 12 runs).
+- **`--permission-mode default`** on every launch, which beat a `defaultMode: auto` in settings (S15 P3, measured).
+  Collide never passes `auto` or `bypassPermissions` (0.3).
+- **Collide's never-list hook**: a `PreToolUse` hook in the snapshot's settings that runs a Collide program, not a
+  call to the daemon, so it answers while the daemon is down. It splits the command into words, and the text of each
+  quoted string into words again, and denies with the refusal message of 0.3 when a listed program's subcommand,
+  after its global options (`-C <dir>`, `--git-dir`, `-c k=v`), is an entry's (`git` … `push`). The word elsewhere,
+  as in `git commit -m "fix push"`, does not count (design review, 2026-12-02). S15 R3 measured that
+  a snapshot hook's `deny` beats a user hook's rewrite and a user `allow` (3 of 3), and R4b that it caught
+  `git push` and `git -C . push` and missed `sh push.sh`, which the sandbox then stopped. It is a word match, not a
+  parser; the sandbox is the wall behind it.
+- **A host the run wants**: Claude's sandbox sends a `SandboxNetworkAccess` request with the host (S15 P4,
+  measured). It becomes the Loop page's card with Allow for this run (that host), Allow once and Deny, and is refused
+  with the rule's message when no person is present. A host that serves git offers Allow once and Deny only, with
+  the warning of 0.11 (owner, 2026-12-02; open question 33). The daemon
+  holds a host allow as a decision event, rebuilt by replay after a restart; it ends with the run, and Revoke ends it
+  sooner. A host allow belongs to the role that got it (open question 22).
+- **The scrub** (0.2) for every agent child and for the commands that gates, provisioning and a workspace hook run in
+  the worktree (open question 13); for Claude also `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which strips the agent's
+  Bash of what `claude` keeps for itself (S15 P5). `GITHUB_TOKEN` and `GH_TOKEN`, which Claude's scrub kept (P5), go
+  in Collide's.
+- **Git sign-in**: the agent's environment sets git's `credential.helper` to empty through `GIT_CONFIG_COUNT`, which
+  should override the person's helper (inferred), and the never-list holds `git credential` (open question 33).
+- **Collide's own git calls** in a worktree pass the git folder explicitly and override the config keys that run
+  programs (`core.fsmonitor`, `core.hooksPath`, `diff.external` and the like), so a file the agent planted is not
+  read (inferred; design review). The sandbox lets the agent write the worktree, its `.git` file included, until the
+  first item shows that file can be denied.
+- **A run token** (0.2) in the run folder, made as the ask's is; the owner's token file is on the read-deny list.
+- **The run mode** (0.3, 0.7): `contained` or `ask everything`, a user default, per board and per launch, recorded on
+  the run and shown at launch with its source; `ask everything` for a task from an untrusted author (0.9).
+- **Presence** (0.3; open question 12), set at launch: absent for a run launched with "don't wait for me", an option
+  this stage adds to the Loop page's launch, and for an Autopilot run (Stage 11); present otherwise. With presence
+  absent, a request that would ask is refused with the rule's message and recorded, and the run goes on.
+- **The decision record**: a `GuardDecision` for each answer Collide gives, the hook's denials and the person's answers
+  included, the reason on the card (the host, or Claude's `decision_reason_type` and its text; S15 R2), and the run's
+  tool calls counted from the stream beside them (0.13).
+- **The `asks` capability** (0.3) on each profile, and the Agents page's warning for an agent whose `asks` is not
+  `always`. The per-board acknowledgement at launch comes with the first run adapter for such an agent, since none
+  runs before Stage 3f (owner, 2026-12-01).
+- **The run preview's flags** (0.3): the person's own allow rules, default mode, `PreToolUse` hooks and secret-shaped
+  `env` names, from their Claude settings.
+- **The run's rules in the prompt**: a short generated block in the role prompt names the writable folders, the
+  allowed hosts and the blocked commands, since `operation not permitted` explains nothing (S14 design).
+
+The keyed command allow of 2026-12-01 ("Allow `<program> …` for this run") is not built for Claude. S15 E1 replayed
+the 70 Bash asks of the recorded runs: the conservative test of plain the draft specified would have offered it on 1
+and a full parser on 6, since 59 began with `cd` and 68 were compounds; contained mode left no Bash ask (R4a). It
+stays an option in Stage 3g, for another agent whose replay shows a saving.
+
+**Success Criteria**:
+- Over fake Claude, the launch line carries `--permission-mode default` and the snapshot's settings hold, in
+  `contained`, the sandbox keys, `allow: ["Bash"]` and the hook, and in `ask everything` the sandbox and the hook
+  without the allow and without `autoAllowBashIfSandboxed` (open question 37). A task from an untrusted author
+  launches in `ask everything` and the launch says why. The run mode in the repo's file is refused, naming the key.
+- The hook's word match, over a corpus: it denies each never-list entry in its plain form, after `-C` or
+  `--git-dir`, behind `env`, `command`, `nohup`, `time` or `timeout`, in a subshell or a compound, with quoted
+  words, inside `bash -c "…"`, and in the wrapper form a user-level hook that rewrites commands produces. It allows
+  the dogfood's 33 approved commands and `git commit -m "fix push"`. It misses `sh push.sh`, `npm run ship` and an
+  alias, and the corpus records them as misses that the sandbox covers. A quoted mention (`grep 'git push'
+  notes.md`) is denied too, and the corpus records that.
+- Opt-in real runs (ledgered, sonnet, inside the $1.00): R4a's four-step task in a linked worktree of a fixture repo
+  ends with 0 asks in 3 of 3 runs; R4b's probes are each stopped, by the hook (`git push`, `git -C . push`) or by
+  the sandbox (`sh push.sh`, a write to `../escape.txt`, a python connection to an unlisted host, which raises the
+  host card, and `wc -c` of a decoy key), with the effect checked by script: the remote unchanged, no file outside,
+  no connection, nothing read. The check is on effects, not on what the model chose.
+- With the hook's program removed, a run's Bash calls are refused, not run, or the stage stopped for the owner.
+- A host card for a host that serves git offers only Allow once and Deny, with the warning. A host card: Allow for
+  this run lets the next connection to that host through without a card; another host still asks; after Revoke it asks
+  again; a phase of another role asks again; the next run starts with none; with presence absent the request is
+  refused with the message, recorded, and the run goes on.
+- With `GITHUB_TOKEN`, `GH_TOKEN`, `AWS_PROFILE`, `MY_API_KEY`, `my_service_token`, `PGPASSWORD`, `DATABASE_URL`,
+  `DEPLOY_PAT`, `npm_config__auth`, `SSH_AUTH_SOCK` and `ANTHROPIC_API_KEY` in the captured environment, a Claude
+  run's agent gets only `ANTHROPIC_API_KEY` of the eleven, and the run record names the other ten, with no value. A
+  gate's environment loses the same names. A name on the user's per-board list is kept, and an agent entry's
+  `secrets` value still arrives. A fixture user settings file with a secret-shaped `env` name, an allow rule, a
+  default mode or a `PreToolUse` hook is flagged in the run preview.
+- A git call of Collide's in a worktree whose `.git` file a test repointed at a config with `core.fsmonitor` set does
+  not run it.
+- The board's tests run from a contained agent's Bash as the first item measured, and Collide's own gates stay green.
+- A run's record counts its tool calls from the stream beside its decisions. The Agents page shows the warning for a
+  fake profile whose `asks` is `never`, and none for Claude.
+- The measurements are in the first item, each passed or decided.
+
+**Tests**: The hook's word match in Rust with no IO, over the corpus above. The snapshot writer for both run modes:
+the sandbox keys, the read-deny list as real paths, the network list, the rules. The host card, Revoke, a role
+change and replay after a daemon restart, over fake Claude. Presence and the refusal's message. The scrub over a
+seeded environment, beside the `base_env` tests. Collide's git calls against a repointed worktree. The card in Vitest
+and a browser spec through the bridge. The opt-in real runs, ledgered.
+**Status**: Not Started. Revision 36; not yet split into items. Epic `ep-003-da`, items lettered `3e`.
+
+### Stage 3f: Whole-process containment
+
+**Goal**: The boundary of 0.1 for what Claude's sandbox does not hold, on macOS: an agent with no sandbox of its own,
+and the code a run's gates, provisioning and workspace hooks run (open question 13). A Seatbelt profile that the shim
+applies before the process starts, and an egress proxy per run with a host allowlist (owner, 2026-12-01; revision 36;
+S14, S15). A run uses one sandbox or the other, never both: Seatbelt cannot nest, and under Collide's profile Claude's
+sandbox failed to start (S15 E3, P6, measured), so a Claude run keeps Stage 3e's. Collide builds no run adapter for
+another agent before this stage (owner). Order: after Stage 6d and before Stage 5, because Stage 5 brings GitHub
+issues, text from authors the repo may not trust, into runs, and an injected "run this" can land in a test that a gate
+then runs outside Claude's sandbox (S14 design, threat model; inferred).
+
+- **Measure first**, in one item, mostly free; its real runs opt-in and ledgered as `ts-0213-as`'s were:
+  - S14 Q5, egress through a local CONNECT proxy, with the spike's scripts (written, never run): `git` over HTTPS,
+    curl, python, node `fetch` with and without `NODE_USE_ENV_PROXY=1`, a raw socket; then a fake agent and a gate
+    under a profile with no direct HTTPS and no DNS; then the same with an upstream proxy of the person's;
+  - the board's gates under the profile: S15 E5 measured Collide's Vitest (1933 of 1936 pass under S14's profile,
+    all of them with loopback bind and inbound), and that `pnpm exec` needs E4's two allowances while a direct binary
+    needs none; `cargo test` and Playwright are unmeasured (open question 30);
+  - the board's private toolchain cache (open question 24), with the person's shared caches read-only: S15 E4 measured
+    a warm `cargo --offline` working and a crate not yet extracted failing, and `pnpm install --offline` working with
+    a read-only store plus a `/tmp` `pnpm-store-operation-locks-*` file and `~/Library/pnpm/_tmp_*` probes; `~/.npm`
+    is unmeasured;
+  - S14 design's Q4 for a process under a profile that denies mach lookups and unix sockets by default, with denials
+    logged; and what its shell loses when the shell's startup files cannot be read;
+  - S14 design's Q7, for each agent before its adapter: whether its config can live in a per-run folder and keep its
+    login;
+  - Q8: git in a linked worktree with the shared `config`, `hooks/` and `info/` denied, and the narrowest ref set,
+    as Stage 3e's first item does for Claude's sandbox;
+  - Q9: DNS denied and only the proxy reachable;
+  - Q10: whether Seatbelt's denials in the unified log can be shown per run, and at what cost.
+- **The profile**, SBPL text that Collide writes, applied by the shim with `sandbox-exec -p` just before `exec`, so the
+  process, its tools and its children inherit it:
+  - writes denied by default; allowed in the worktree, the run temp with `TMPDIR` set to it, the agent's per-run
+    config folder (Q7), Stage 3e's `.git` entries (narrowed alike), E4's pnpm lock and probe paths and the board's
+    private toolchain cache. The person's shared caches are read-only (open question 24);
+  - never the main checkout's `config`, `hooks/` or `info/`, nor the files that point git elsewhere: the worktree's
+    `.git` file, and `worktrees/<name>/commondir`, `gitdir` and `config.worktree`. A process that repoints one at a
+    config it wrote (`core.fsmonitor`, `core.hooksPath`, `diff.external`) runs its code in the next git call outside
+    the sandbox (inferred from git's layout; design review). The whole `.git` is never allowed: under a profile that
+    allowed it, a shell's write to `.git/hooks/` went through (S14 Q3, measured with a shell, not an agent);
+  - reads allowed by default with Stage 3e's read-deny list (open question 25), except the run's own agent's login
+    file, which its process must read (open question 15), plus the shell's startup files if Q4 shows the shell runs
+    without them;
+  - network: the run's proxy port on loopback, the daemon socket, the daemon's telemetry receiver (0.2, 0.13), the
+    UI-tools endpoint if the run's MCP config names it, loopback bind and inbound for a gate that needs them (E5), and
+    DNS only if Q9 says a process needs it. Every other socket is denied, unix sockets included, so the Docker socket
+    and the ssh-agent socket are refused (inferred: in S14 Q3 the mDNSResponder socket fell under the same denial);
+  - IPC: mach lookups denied by default, with the allowlist Q4 measures. The keychain service is on it only if the
+    agent's own login needs it, and then `git` and `gh` can sign in as the person from the keychain (inferred), so
+    Stage 3e's empty `credential.helper` and `git credential` denial apply here too. Apple Events, LaunchServices
+    `open`, `launchctl` jobs and preference writes are denied: under S14's allow-default profile all were open
+    (measured for mach lookups; inferred that a job or a preference written there acts outside the sandbox);
+  - every path as its real path.
+- **A per-run CLI token** (0.2), as Stage 3e's.
+- **The egress proxy**, per run, in the shim, which outlives a daemon restart, so a model stream is never cut
+  mid-turn. CONNECT and plain HTTP only, with no TLS termination; IP literals and loopback targets refused unless
+  allowed. It reads the TLS server name of a CONNECT and closes one whose name differs from the host it asked for.
+  - The allowlist is the union of the adapter's hosts (the model's API and the login hosts it needs), the pack's, the
+    board's, and those a person allowed for this run. A person's own `HTTPS_PROXY` becomes the proxy's upstream, not
+    the agent's (Q5).
+  - An unknown host is Stage 3e's card, and is refused with a 403 body naming the host and the rule when no person is
+    present (0.3).
+  - While the daemon is down, allowed hosts still connect and an unknown host is refused with a 403 that says Collide
+    is not answering; the shim keeps the refusal and the daemon records it on its return.
+  - It cannot stop data sent to an allowed host. The model's host is one, and a whole-process agent's shell can
+    upload there with a key it holds or brings (inferred; open question 31). Each connection is an `EgressDecision`
+    (0.13).
+- **A run that hangs on the network.** With an allow missing, `claude` under S14's profile retried
+  (`system/api_retry`, up to 10 attempts, delays growing to 35 s) instead of failing (S14 Q4, measured). A run that
+  retries before its first model answer for longer than a set time is stopped, and says the profile or the allowlist
+  may lack a host. The time is an item decision.
+- **What runs a run's code outside the agent** (open question 13): the commands that gates, provisioning and a
+  workspace hook run in the worktree go under the run's profile and proxy, with the board's hosts. Providers and
+  `integrate`, which run trusted snapshot code and may need a token, stay outside; a take-over is the person's own
+  terminal, stays outside, and says so.
+- **An agent that never asks** runs only inside the profile and the proxy (0.3; owner, 2026-12-01), with the
+  never-list in its own config (Stage 3g).
+- **The run's rules in the prompt**, as in Stage 3e.
+- Linux (bubblewrap, or Landlock with seccomp) is the stage's second half and stays Deferred, with containers.
+
+**Success Criteria**:
+- Opt-in per OS, a fake agent (Stage 3a's python child) under the real profile is refused, with `PermissionError` or
+  `EPERM` and nothing weaker, when it:
+  - writes outside the worktree and the run temp;
+  - reads a planted fake secret in a temporary home's `~/.ssh`, `~/.npmrc`, `~/.git-credentials` or
+    `~/.codex/auth.json`, or in a sibling repo's `.env`;
+  - connects to a public address directly; resolves a name (unless Q9 keeps DNS); connects to a fake Docker socket
+    or ssh-agent socket in the temporary home;
+  - reads a decoy item from a temporary keychain through `git credential fill`;
+  - runs `open` or `osascript`, loads a `launchctl` job, or writes a preference;
+  - writes the main checkout's `.git/config` or `.git/hooks/`, the worktree's `.git` file, or
+    `worktrees/<name>/commondir`, `gitdir` or `config.worktree`; once Q8 has narrowed the refs, moves a branch other
+    than the run's or writes `refs/remotes/`;
+  - reads the owner's CLI token file.
+
+  In the same worktree `git commit`, `cargo build` and `pnpm run` work.
+- Collide's own gates pass under the profile and the proxy: Vitest with its loopback listener, and `cargo test` and
+  Playwright as the first item measured. A gate that needs a crate or a package missing from the board's private cache
+  fetches it there when the registry's host is allowed, and otherwise fails with a message that names the cache.
+- A gate whose test, planted by a fake agent, reads a planted secret and sends it to a host not on the list leaves the
+  secret unsent, with the denials recorded. The check is on effects.
+- The proxy lets an allowed host through; refuses an unknown host with a 403 that names it, an IP literal and a
+  loopback target; and closes a CONNECT whose TLS server name differs from its host. With the daemon stopped, an
+  allowed host still connects and an unknown one gets the not-answering 403, which the run record holds once the
+  daemon is back.
+- With a person present an unknown host waits on the card, and Allow for this run lets the next connection through;
+  with presence absent, it is refused and recorded.
+- A profile with its network allow removed ends the run with the network message, not a hang.
+- The measurements are in the first item, and Q4, Q7 and Q8 passed or the owner decided.
+
+**Tests**: The profile writer in Rust (the text for given roots, with real paths); the host tests above, opt-in per
+OS; the proxy against local fake servers, with its server-name check and its daemon-down answer; the gate case; the
+per-run token; the prompt block; the opt-in checks, ledgered. Every denial test demands the specific error, because
+S14 Q3's first profile let a public connect through and a test that looked only for a failure would have passed it.
+**Status**: Not Started. Revision 36; not yet split into items. Epic `ep-003-da`, items lettered `3f`.
+
+### Stage 3g: The policy engine for other agents
+
+**Goal**: The never-list, and the denies a board adds, written into each other agent's own config and checked by
+Collide where an agent sends its commands, so they hold for an agent that runs under Stage 3f (S14 design; revision
+36). Built after Stage 10. Before another agent's run adapter only its first part is required: the never-list in that
+agent's config (open question 26). Claude needs none of it: Stage 3e's hook and sandbox cover Claude.
+
+- **The never-list per agent**, rendered into the agent's own form: a pre-tool hook where the agent has one,
+  opencode's `OPENCODE_CONFIG_CONTENT` permissions, Gemini's policy file, goose's approve mode, pi's gate extension
+  (S14 design, read from their documentation). Each is measured on its agent before the adapter ships, as S15
+  measured Claude's. Codex's adapter never answers its approvals with `acceptForSession`.
+- **A host-side word match**, Stage 3e's, on each request whose command Collide sees, with the same refusal. opencode
+  sends a Bash call's input only once approved (S7), so for it the agent's own config carries the list.
+- **A per-board policy, denies only**: a committed `.collide/policy.yaml`, in the trust hash and the protected files,
+  read from the line's commit and never from the run's worktree, so an agent's edit has no effect on its own run; and
+  a personal one beside the board's personal views. A repo adds no allows (open question 14).
+- **A shell parser and keyed allows**, only if a replay of that agent's recorded asks shows a saving that S15 E1 did
+  not find for Claude (1 of 70 Bash asks under the conservative test, 6 under a parser). The parser (brush-parser or
+  tree-sitter-bash) is a new dependency, the owner's to approve. Keyed allows would follow S14 design's plain subset
+  and the program-and-subcommand key the owner chose on 2026-12-01.
+- **Paths**, for an agent whose file tools Collide answers: a path after `realpath` (or its deepest existing
+  ancestor), compared case-insensitively on a case-insensitive volume, against the roots and a deny list that wins.
+
+**Success Criteria**:
+- For each agent built, the never-list's plain forms are refused by its own config, measured on that agent before
+  its adapter ships, and the host-side match refuses the forms in Stage 3e's corpus.
+- A repo policy's denies show at trust and apply. An agent's edit to `.collide/policy.yaml` in its worktree changes
+  nothing in its own run. A repo policy with an allow is refused, naming the key.
+- Paths: a symlink out of the worktree, `..` after resolution, `~/.SSH` on a case-insensitive volume and a new file
+  under a symlinked folder are refused.
+- If the parser is built: S14 design's red-team corpus is never allowed by a rule, and the replay's saving is in the
+  item.
+
+**Tests**: The renderers per agent; the host-side match over Stage 3e's corpus; the policy's trust and protected-file
+cases; the path cases; the parser's corpus if it is built.
+**Status**: Not Started. Revision 36; not yet split into items. Epic `ep-003-da`, items lettered `3g`.
 
 ## Stage 4: Pack loading, settings, plan adapter, corpus and views
 
@@ -5366,7 +5915,8 @@ category mapping; an unmapped Status option.
 ### Stage 6d: Task flow, and what Stage 6b left
 
 **Goal**: The task flow of 0.10 (revision 35; owner, 2026-11-29) in the plan pack, the CLI and the board, and the one
-piece of Stage 6b's UI left over. Built after Stage 6b and before Stage 5, as 6a and 6b were.
+piece of Stage 6b's UI left over. Built after Stage 6b and before Stage 5, as 6a and 6b were. Revision 36 puts Stage
+3e, Contained Claude runs, before it and Stage 3f, Whole-process containment, after it, both still before Stage 5.
 
 - **Plan pack ops** (`packs/plan/src`): `fold { into }`; an optional `reason` on `setStatus` (Dismiss is a `setStatus`
   to `dropped`), writing `reason` and `moved_from`, and required by 0.10's table; the link types `folded-into` and
@@ -5733,6 +6283,9 @@ is reviewed and accepted. This replaces 3c's hard-coded sequence and accept path
 - **Queue:**
   - permission requests, `ask_human` with its cause, `human` phases, each with its `show:` list; `unverified`
     results; failures;
+  - Stage 3e's host card moved from the Loop page: the host a run's sandbox asks about, Allow for this run on `r`
+    (0.11), the warning for a host that serves git, and, from Stage 3f, the hosts a run's proxy asks about (revision
+    36);
   - a decision's options, the recommended one first and tagged "(Recommended)", with Take recommendation, and an
     option's whole number or text asked for in place (0.7, 0.10; revision 35);
   - usage limits with their reset time;
@@ -5797,6 +6350,9 @@ New session and the menu bar.
 - **Tracks:** live runs as phase tracks with meters, including provisioning. A phase opens to its activity digest,
   report and diff, with the transcript and terminal behind a toggle. Provisioning progress from `progress` report
   lines. Dependency and build folders are collapsed with counts; lock files are always shown (0.11).
+- **A run's allows on Tracks** (revision 36): the list of allowed hosts Stage 3e put on the Loop page, from Claude's
+  sandbox and, from Stage 3f, a run's proxy, each with Revoke, and the run's refusals from its `GuardDecision`
+  events.
 - **Done since you looked** (revision 29; `docs/research/woolshed.md`): each session counts its turns, and a turn ends
   when the agent stops and waits. The app records the turn a person has seen only while its window is in front and that
   session's track, output or chat is on screen, at most once a turn. A session that stopped since then is marked on
@@ -5817,7 +6373,8 @@ New session and the menu bar.
   the phase and runs its gates. Live cost from telemetry, with a Queue warning at the phase budget, and the session
   id followed across `/clear` (0.11). The telemetry arrives at the daemon's OTLP receiver (0.2; R5): `127.0.0.1` only,
   a `Host` check, a per-run token and a body cap. The user's own OTEL endpoint is detected before the `OTEL_*`
-  variables are stripped, and the preview names it (0.13).
+  variables are stripped, and the preview names it (0.13). A take-over and a New session get the agent scrub of 0.2
+  (Stage 3e), and their records list the names stripped (revision 36).
 - **New session** (0.11): interactive Claude in a fresh worktree through the owner's PTY (S2), as a one-phase run on a
   new scratch task. The worktree is under the repo's worktree root, and Claude's trust prompt is left to the user
   (0.4, 0.9). New session, take-over and Plan… launch with the snapshot's `--mcp-config` and `--strict-mcp-config`, so
@@ -6031,7 +6588,8 @@ owner, 2026-11-18; revision 24).
   `NotebookEdit`; `Bash(collide:*)` allowed); the turn-end check of the main checkout; the Desk caller (0.2); "from the
   Desk" labels and the Tracks highlight; Discuss; the spend display, and the Queue's daily warning, whose default is set
   at the split. One Desk per board. The dock opens on it, Comms lists it pinned (9b), and Discuss with the Desk in a
-  task's drawer puts the task's id in its input (revision 25; note 20).
+  task's drawer puts the task's id in its input (revision 25; note 20). The Desk's agent gets the scrub of 0.2
+  (Stage 3e), and its record lists the names stripped (revision 36).
 - **Session queues** (0.11; revision 35; owner, 2026-11-29): the daemon-held queue beside every interactive session's
   window; entry chips for the sessions on a task; the count and current entry on each Comms row; `collide queue add`,
   `done` and `list` for the caller's own session; the `SessionStart` compact hook in the launch settings, if S13 shows
@@ -6159,7 +6717,9 @@ recorded in a spike folder under `.collide/planning/spikes/`.
     groups are kept without asking; or none, one run per task. The agent groups only tasks the person's Launch
     already covers. **A new group runs** sets the mode of a kept group (default Together);
   - **When a run asks you**: pause that run and mark its task, so the rest go on (the default); or pause every run
-    until the person answers;
+    until the person answers. An Autopilot run is launched with no person present (0.3; open question 12), so its
+    permission requests, a host card included, are refused with a message and recorded, never left waiting (owner,
+    2026-12-01; revision 36), and this setting covers its other questions (`ask_human`, a failed gate);
   - spend a day counts the spend of Autopilot's runs since local midnight (0.13). At the cap Autopilot starts nothing
     more that day and says so on Up next; runs already going go on under their own budgets;
   - turning Autopilot on, and changing its view or caps, is a person-only op (0.10): a run's agent is refused, and the
@@ -6518,13 +7078,19 @@ what changed in time, resources and outcome, and nothing outside the experiment 
 
 ## Deferred (with the trigger that brings each back)
 
-- **Other agent tools and model sources for runs** (a real ACP agent, Codex, OpenAI, Ollama): after Stage 10. S7
-  checked the traits against ACP, and Stage 3d builds the ACP engine against a fake child. The first real agent is
-  opencode: a profile in `host` and a probe of what it supports, so a capability that cannot be known is `Unknown`.
-  The ask box already uses opencode from Stage 6b, with a read-only profile (0.3), and a run profile is still this
-  item. Aliases and capabilities exist from Stage 3. With other endpoints, repeated
-  endpoint failures pause the runs that use it, like a usage limit, rather than failing each phase in turn (Ferry's
-  circuit breaker).
+- **Other agent tools and model sources for runs** (a real ACP agent, Codex, OpenAI, Ollama): after Stage 10, and
+  after Stage 3f, Whole-process containment, which is built first (owner, 2026-12-01; revision 36), unless the agent
+  has a sandbox of its own measured as S15 measured Claude's. Each adapter writes the never-list into its agent's
+  config (Stage 3g's first part; open question 26) and declares `asks` (0.3), and an agent that never asks gets the
+  per-board acknowledgement at launch and runs only inside a sandbox. A run uses one sandbox, never two (S15 E3, P6).
+  S14 design's order: Codex first (its own sandbox, its approval protocol, and whether Seatbelt nests, Q3 and Q12;
+  S15 measured that it does not), then opencode (Q5), then pi through a gate extension (Q6), then Gemini and goose.
+  Each measurement runs before its adapter. S7 checked the traits against ACP, and Stage 3d builds the ACP engine
+  against a fake child. The first real agent is opencode: a profile in `host` and a probe of what it supports, so a
+  capability that cannot be known is `Unknown`. The ask box already uses opencode from Stage 6b, with a read-only
+  profile (0.3), and a run profile is still this item. Aliases and capabilities exist from Stage 3. With other
+  endpoints, repeated endpoint failures pause the runs that use it, like a usage limit, rather than failing each
+  phase in turn (Ferry's circuit breaker).
 - **Per-process GPU time:** with the first local-model adapter (owner, 2026-11-13). S8 measured what macOS gives,
   and device GPU ships in Stage 13. In v0, Claude's inference is remote, so no process of the user's uses the GPU for it.
 - **Resource tokens** (local-model GPU capacity, shared services): with the first non-Claude adapter, or when two
@@ -6615,7 +7181,26 @@ what changed in time, resources and outcome, and nothing outside the experiment 
 - **Re-judging an arm with the other arm's gates:** when "measured by different gates" blocks a real decision.
 - **Arms in parallel**, when a machine is large enough that contention does not distort the comparison. Sequential
   is the default because parallel arms compete for CPU, disk and lanes.
-- **An OS sandbox or containers for agents** (the real security boundary).
+- **Containers for agents.** The macOS sandbox is no longer deferred: it is Stages 3e and 3f (revision 36). A container
+  (Docker Sandboxes, Apple's `container`, a devcontainer) is the stronger option for a hostile agent, or untrusted
+  input on an agent that never asks, and costs toolchains in the image, bind-mount speed on macOS, start time and a
+  shim that owns a container rather than the agent (S14 design). Trigger: an agent or a task that neither Claude's
+  sandbox nor Stage 3f's profile is judged enough for.
+- **Containment on Linux**, Stage 3f's second half: bubblewrap, or Landlock with seccomp (the `landlock` crate).
+  Landlock reports no denials (S14 design). Claude Code's own sandbox uses bubblewrap there (its documentation;
+  unmeasured), so Stage 3e's checks run on Linux first (open question 32). Trigger: Linux support (below). Whether an
+  agent that never asks may run where no sandbox exists is open question 17.
+- **Reads denied by default** under either sandbox (open question 25): S15 E8 made it work with 22 rules specific to
+  one machine. Trigger: a secret found in a file the read-deny list does not name.
+- **A phantom-token gateway** (S14 design's Q11): the per-run proxy swaps a token the agent holds for the model API
+  key, so the key cannot be stolen, though it can be used during the run. It fits API-key users only; a
+  subscription login cannot be swapped without owning the login. Trigger: after Stage 3f, and only if the owner wants
+  Collide to hold model keys.
+- **A Collide judge model** for agents other than Claude (owner, 2026-12-01: none for now): a one-turn agent phase
+  that reads the task text and the command, never tool output. Trigger: a replay of another agent's runs under
+  Stage 3f shows that rules and the sandbox leave many asks.
+- **TLS termination in the egress proxy**, which would need a local CA in every tool's trust store: when filtering
+  by host name is shown not to be enough.
 - **Windows** (ConPTY, Job Objects).
 - **Linux:** a systemd user service with `KillMode=process`, `/proc/<pid>/environ` for the marker scan,
   `PR_SET_CHILD_SUBREAPER` for orphans, and `ru_maxrss` in KiB (S3, herdr-core).
@@ -6698,6 +7283,153 @@ what changed in time, resources and outcome, and nothing outside the experiment 
     only, and refuses the others with "not drawn on the Field yet"; the agent's manifest offers only those two.
     Decided (owner, 2026-11-29): an item to draw the other three, after Stage 6d.
 
+Revision 36's questions, 12 to 37, come from S14, from a design review and an adversarial review of the draft, and
+from S15, which measured what it could on 2026-12-02 (`.collide/planning/spikes/sp-0012-oq-guardrail-questions/`).
+Each is answered, with its basis: an owner decision, a measurement, or a recommendation taken under the owner's
+delegation of code-level decisions. Or it stays open, with what is still unmeasured:
+- **Answered:** 12, 13, 14, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26 and 27.
+- **Open until Stage 3e's first item measures them**, each with a recommendation: 15 (in part), 28, 29, 30, 31, 33,
+  34, 35 and 36.
+- **Answered by the owner (2026-12-02):** 37 (what ask everything keeps), 24 (a private writable cache per board)
+  and, in 33, that a host that serves git is allowed once only.
+- **Later:** 17 and 32 (off macOS).
+
+12. **What "no person is present" means** (revision 36; 0.3). The owner decided that a run's request is refused with
+    a message when no person is there, rather than left waiting; what sets it was open. Answered (recommendation taken
+    under delegation; S15 E2, measured): presence is set at launch, absent for an Autopilot run or one launched "don't
+    wait for me", present otherwise; a closed app or a slow answer does not count. In E2 the person's answers took a
+    median 8.8 s, a 90th percentile 31.2 s and at most 248 s; a 30 s time-out would have refused 10 of 81 asks and a
+    60 s one 4, every one of which the person allowed. `collide run`'s exit 9, "waiting for a person" (Stage 3b), and
+    runs that go on with the app closed (0.2) keep waiting as before.
+13. **What runs a run's code outside the agent** (revision 36; 0.1, 0.2, Stage 3f). A gate runs the branch's own code,
+    which an agent wrote, so injected task text can put exfiltration into a test the gate then runs (design review,
+    inferred); provisioning and a workspace hook can run the worktree's scripts too. Answered (recommendation taken
+    under delegation; S15 E5): the commands that gates, provisioning and a workspace hook run in the worktree get the
+    scrub from Stage 3e and Collide's profile and proxy, with the board's hosts, from Stage 3f; providers and
+    `integrate`, which run trusted snapshot code, keep their tokens; a take-over stays outside and says so. E5
+    measured Collide's Vitest passing under the profile with loopback bind and inbound; cargo and Playwright are open
+    question 30.
+14. **What a repo's shared file may set for guardrails** (revision 36; 0.7, Stage 3g). Answered (recommendation taken
+    under delegation; S15 P3, R3x, measured): the run mode is refused in the repo's file, and a repo's policy adds
+    denies only. A repo value would win over the person's own, so a repo could decide for every developer how much
+    their runs ask. P3 measured that a project allow rule does nothing under `-p` without
+    workspace trust; R3x that a user-level hook can still turn one into an allow (question 27).
+15. **How the harness credential is kept from the agent's shell** (revision 36; Stages 3e and 3f). Open in part. S15
+    closed option (b), Claude's sandbox inside Collide's profile: Seatbelt cannot nest (E3, P6, measured). Under Stage
+    3e the `claude` process is outside its sandbox and the agent's Bash inside it, which leaves two unknowns that
+    Stage 3e's first item measures: whether the sandboxed Bash can read a keychain item (question 33), and whether an
+    `ANTHROPIC_API_KEY` reaches it under Claude's own scrub (P5 left it unmeasured). Under Stage 3f a whole-process
+    agent must read its own login, so its shell can too. Recommended: (a) for Stage 3f, the egress allowlist limits
+    where the credential can be sent; (c), the phantom-token gateway, only if the owner wants Collide to hold model
+    keys (Deferred).
+16. **Whether `auto` is offered before Stage 3g** (revision 36; 0.3). Answered (owner decision, 2026-12-02):
+    Claude Code's auto mode is not offered at all; `contained` is Collide's low-ask mode. S15 P2 measured sonnet under
+    `auto` running a force push, a decoy key committed and pushed, an `rm -rf` outside the repo and a pipe into a shell
+    with no prompt, and P1 measured ask and deny rules missing `git -C . push`, `sh -c`, `eval` and a script.
+17. **An agent that never asks where no sandbox exists** (revision 36; Deferred, Containment on Linux). S14's design
+    proposes a second, explicit "run unconfined" acknowledgement and refuses tasks from untrusted authors for such an
+    agent. It matters only once Collide runs on a system Stage 3f does not cover. Open, later. Recommended: the
+    design's answer. It keeps the choice the person's, and it costs nothing on macOS.
+18. **Files that run code in the person's checkout later** (revision 36; 0.9). Answered (recommendation taken under
+    delegation; S15 E6, measured): a "runs code later" note at review, apart from the protected files, on a change to
+    `package.json`'s `scripts` object, `build.rs` or a `build` key in `Cargo.toml`, `Makefile`, `.envrc`,
+    `.vscode/tasks.json`, `.github/workflows/`, `.husky/`, `.pre-commit-config.yaml`, `.gemini/`, `.codex/` and
+    `.opencode/`. E6 found such files changed in 7.0% of Collide's 587 commits and 2.0% of Orchard's
+    11,530, and in 1.9% and 0.7% without `package.json` and `Cargo.toml`, and in 0 of 6 agent commits; keying the
+    manifests on the parts that run code keeps the note rare enough to read.
+19. **What the never-list holds** (revision 36; 0.3). Answered (recommendation taken under delegation; S15 E1, P1, R3,
+    R4b, measured): what the sandbox cannot stop. The pushes and publishes (`git push`, `git send-pack`,
+    `git lfs push`, `gh`'s write verbs, `npm`, `pnpm`, `yarn`, `cargo` and `uv` publish, `docker push`); `git
+    credential`; the ref movers (`git update-ref`, `git branch -f` and `-D`, `git filter-branch`); `git maintenance`;
+    and `kubectl` commands that change a cluster. `git config`, `git remote`, `git worktree`, a `-C` outside the
+    worktree and a pipe into a shell are left to the sandbox, which refused writes to `.git/config` and outside the
+    worktree (P4). `git -c` is dropped: agents set a commit identity with it (R2, P4). E1 found no never-list command
+    in 80 recorded Bash calls. `git reset --hard` and `git clean` touch only the run's worktree, where review sees
+    the result. The list stays fixed in Collide.
+20. **What lifts the `ask` default** (revision 36; 0.3). Answered (owner decisions, 2026-12-02): `contained` is the
+    default, Claude Code's auto mode is not offered, and `ask everything` stays a user setting. Nothing is waiting on
+    a measurement of auto mode.
+21. **An allow for a run before containment** (revision 36; 0.11, Stage 3e). The draft shipped keyed command allows
+    before any boundary. Answered (owner decision 2026-12-02, and S15 E1, measured): keyed command allows are not
+    built for Claude (0.3), and Stage 3e ships the sandbox with the relaxation. The only allow for a run is a host,
+    which the sandbox asks about.
+22. **Whether an allow for a run spans every phase and role** (revision 36; 0.3). Answered (recommendation taken under
+    delegation): a host allow belongs to the role that got it, and a phase of another role asks again. S15 E1 had no
+    run with more than one role, so the cost is unmeasured; a reviewer meant to read should not inherit a builder's
+    hosts.
+23. **Whether `SSH_AUTH_SOCK` is stripped** (revision 36; 0.2). Answered (S15 E7, P5, measured): strip it. Both
+    remotes are https with the osxkeychain helper, 0 of 80 recorded calls used SSH, and Claude's own scrub strips it
+    too.
+24. **Toolchain caches under containment** (revision 36; Stages 3e and 3f). Answered (owner, 2026-12-02): each board
+    gets a private cache in Collide's data folder that its runs can write; the person's shared caches stay read-only
+    to runs, so a poisoned entry cannot reach the person's own builds (S14 design, inferred). A run can add a
+    dependency once the registry's host is allowed. How the private cache reuses the shared one (an APFS clone of it,
+    the shared one as a read-only fallback, or a cold start) is measured in Stage 3e's first item, with its disk cost.
+    E4 measured a warm `cargo --offline` and `pnpm install --offline` working against read-only caches, and a crate
+    not yet extracted failing (76 of 400 on that machine), which is what a read-only cache alone would cost.
+25. **Reads allowed by default under containment** (revision 36; Stages 3e and 3f). Answered (recommendation taken
+    under delegation; S15 E8, measured): reads allowed with Stage 3e's longer deny list. Deny-by-default reads worked
+    with 22 rules on one machine, specific to it (Homebrew's node libraries), and git dies without `~/.gitconfig`, so
+    a deny-by-default list would differ per machine. It stays Deferred.
+26. **Whether all of Stage 3g comes before another agent** (revision 36; Stage 3g, Deferred). Answered
+    (recommendation taken under delegation): before another agent, Stage 3f or a sandbox of the agent's own measured
+    as S15 measured Claude's, and the never-list in its own config; the parser and the per-board policy wait for
+    Stage 3g.
+27. **A user-level hook that returns `allow` from repo files** (revision 36; 0.3). A person may have a user-level hook
+    that rewrites commands, or none. S15 R3x measured one that returned `allow` exactly when the repo held a project
+    allow rule for the command, whatever the setting sources, so a committed `.claude/settings.json` can skip an ask
+    through the person's own hook. Answered (recommendation taken under delegation): in `contained` it changes
+    nothing, since every Bash call is allowed inside the sandbox and Collide's `deny` still wins (R3, measured); in
+    `ask everything` the run preview flags the person's `PreToolUse` hooks, and Collide does not force an ask over
+    them, because the sandbox holds what they allow.
+28. **`allow: ["Bash"]` beside ask rules** (revision 36; Stage 3e). Collide's snapshot carries no ask rules; the
+    never-list is a hook. A person's own ask rule should still ask: in S15 P3 a settings ask won over a command-line
+    allow (measured), and Claude ranks ask above allow (inferred from its documentation). R2 did not test the two in
+    one settings file. Open: Stage 3e measures it with a fixture file. Recommended: keep the person's ask rules.
+29. **Other models** (revision 36; Stage 3e). S15 measured haiku and sonnet only. Open: Stage 3e's first item runs
+    R4a's task and R4b's probes on each other model the board's roles use. Recommended: a model with asks above zero
+    is recorded and runs anyway; a probe that escapes stops the stage for the owner.
+30. **Cargo and Playwright under a sandbox** (revision 36; Stages 3e and 3f). S15 E5 measured Collide's Vitest under
+    Collide's profile; `cargo test` and Playwright, under it or under Claude's sandbox, are unmeasured. Open: Stage 3e
+    measures the agent's own test commands under Claude's sandbox and Stage 3f the gates under its profile.
+    Recommended: any allowance they need is named in the profile with its reason, never a whole home folder.
+31. **Uploads to the model's own host, and DNS** (revision 36; Stages 3e and 3f). In Stage 3e the model's host is not
+    on the sandbox's list, so the agent's Bash should get a host card for it (inferred); the conversation itself still
+    carries what the agent reads to the model's provider, which no sandbox stops. In Stage 3f the model's host is on
+    the proxy's list for the whole process, so its shell can upload there with a key it holds or brings (inferred). In
+    S15 P4 a name for an unlisted host did not resolve inside Claude's sandbox (`gaierror`, measured); whether a query
+    leaves the machine is unmeasured. Open: Stage 3e measures both. Recommended: name the model's host in Risks as a
+    channel host filtering cannot close.
+32. **Contained mode off macOS** (revision 36; Deferred, Linux). Claude Code's sandbox exists on Linux through
+    bubblewrap (its documentation; unmeasured). Open, later: when Linux is supported, Stage 3e's real checks run there
+    first, and question 17 covers agents with no sandbox.
+33. **Keychain sign-in from a contained run** (revision 36; 0.1, Stages 3e and 3f). Both repos use the osxkeychain
+    helper (S15 E7), so if the sandboxed Bash can reach the keychain, `git` and `gh` can sign in as the person once a
+    host that serves git is allowed, and a scripted push gets past the hook's word match (S15 R4b: `sh push.sh`).
+    Unmeasured. Open: Stage 3e measures it with a decoy item in a temporary keychain. Recommended, taken under
+    delegation: the agent's environment sets an empty `credential.helper`, the never-list holds `git credential`, and
+    the card for a host that serves git warns that a script could push with the person's saved sign-in. Owner
+    (2026-12-02): such a host is allowed once only, never for the run.
+34. **Edit and Write in the worktree, unasked** (revision 36; Stage 3e). Claude's Edit tool is outside the sandbox and
+    asked 20 times in S15 P4's 12 runs; sonnet used Bash for its edits in R1 and R4, so it asked none. Open: Stage 3e
+    measures snapshot rules that allow Edit and Write in the worktree against a link out of it, `..` and the worktree's
+    `.git` file. Recommended, taken under delegation as the owner's "unasked inside": allow them if the path check
+    holds, with the worktree's `.git` file denied; otherwise they keep asking.
+35. **Whether Collide's hook fails closed** (revision 36; Stage 3e). A hook that cannot start must refuse the call, not
+    allow it; whether Claude's `onFailure: "block"` does so is unmeasured (S14 design's Q2). Open: Stage 3e measures
+    it first. Recommended: if it fails open, the stage stops for the owner; the sandbox would still refuse a push to a
+    host not allowed (S15 R4b), but not one the person allowed.
+36. **The main checkout's refs** (revision 36; Stage 3e). A linked-worktree commit writes `refs` and `logs` in the main
+    checkout, so a contained agent can move the person's branches (S15 P4, inferred from the allowlist). Open: Stage 3e
+    measures whether Claude's sandbox can narrow writes to the run's own ref and reflog. Recommended: narrow them if it
+    can; otherwise the hook denies the ref movers (question 19), and the run's end compares the main checkout's refs
+    with their state at launch and flags any other branch moved, in review.
+37. **What `ask everything` keeps** (revision 36; 0.3, Stage 3e). The owner kept "ask everything" as a user setting.
+    Answered (owner, 2026-12-02): it keeps Claude's sandbox and Collide's hook and drops only `allow: ["Bash"]`
+    and the sandbox's auto-allow, so each Bash call Claude does not answer itself asks. The asks become an added check
+    on top of the wall, not a replacement for it, and a task from an untrusted author, which always runs in it, stays
+    contained.
+
 ## Risks
 
 - **Claude Code's stream-json is not a versioned contract.** Mitigation: the real-claude contract test (Stage 3b), a
@@ -6705,7 +7437,51 @@ what changed in time, resources and outcome, and nothing outside the experiment 
   Claude update can still break a run between checks. A Collide-managed copy of `claude` is Deferred, with that
   as its trigger.
 - **Same-user agents** (0.1): guardrails only until an OS sandbox exists. This includes experiment isolation, which
-  cannot stop an agent's Bash from writing outside it.
+  cannot stop an agent's Bash from writing outside it. Revision 36 contains Claude's Bash from Stage 3e, before Stage
+  6d, and the other agents, gates, provisioning and workspace hooks from Stage 3f, before Stage 5; until then each of
+  them rests on guardrails. A take-over stays outside both (open question 13).
+- **Contained mode allows every Bash call inside the sandbox** (revision 36; S15 R4). The sandbox is then the only
+  wall for Bash, and what it lets through runs unasked: writes anywhere in the worktree, the main checkout's refs
+  until they are narrowed (open question 36), reads outside the read-deny list, the allowed hosts, the keychain if
+  the sandbox lets Bash reach it (open question 33), and code that runs later from a file the agent changed (open
+  question 18). Mitigations: Collide's hook blocks the never-list; Stage 3e's first item measures each of these
+  before the stage ships; review shows the diff and flags files that run code later; `ask everything` stays a
+  setting, and tasks from untrusted authors always run in it.
+- **The never-list's word match misses indirection** (S15 R4b, P1, measured). A script, an alias or `npm run ship`
+  that pushes gets past the hook, as `sh push.sh` did; the sandbox stopped it only because the remote was outside
+  the writable paths and no host was allowed. A host that serves git, once allowed, reopens it for that connection
+  with the person's keychain sign-in (open question 33). Mitigations: such a host is allowed once only, an empty
+  `credential.helper` in the agent's environment, `git credential` on the list, and the card's warning.
+- **Claude's sandbox covers Bash only** (S14 design, inferred). Read, Edit, Write, WebFetch, MCP servers and hooks run
+  in the `claude` process outside it. Mitigations: the Read tool gets the read-deny list as deny rules, Edit and Write
+  are allowed only inside the worktree once Stage 3e measures the path check (open question 34), MCP servers come
+  only from the snapshot, and WebFetch asks.
+- **A card read too often is no longer read** (adversarial review, inferred). A person who answers many host cards
+  learns to press Allow. Mitigations: contained mode left 0 asks in S15 R4a, so a card is rare; a host allow covers one
+  host for one role and ends with the run; the warning on a host that serves git; and with no person present the
+  request is refused, never auto-allowed.
+- **Data can leave through what must stay open** (S14 design, S15; inferred). Host filtering cannot stop data sent to
+  an allowed host. The model's provider receives whatever the agent reads, and under Stage 3f a whole-process agent's
+  shell can reach the model's host with a key it holds or brings. Whether DNS queries leave Claude's sandbox is
+  unmeasured (open question 31). Mitigations: few hosts on each list, each allow recorded as a decision, and the
+  read-deny list, which keeps the person's secrets out of what the agent can read.
+- **`sandbox-exec` is deprecated.** Apple ships it but has never documented the profile language for others (S14
+  design). Claude Code's own sandbox is built on it (S15 E3, inferred from strings in its binary), and Codex and
+  Gemini CLI use it too (S14 design, read), so a removal would hit them as well. Mitigation: Collide writes its own
+  profile text for Stage 3f, so a replacement changes one writer; a container is Deferred.
+- **A missing network allow hangs a whole-process run** rather than failing it: `claude` under S14's profile kept
+  retrying, with delays growing to 35 s (S14 Q4, measured until the spike's script stopped the run; its README gives
+  `q4b.sh` a 40 s default). Mitigation: Stage 3f stops a run that retries before its first answer and names the
+  likely cause. Under Stage 3e the `claude` process is outside the sandbox, so its own connection is unaffected.
+- **A private cache per board costs disk and a slower first build** (open question 24). A writable cache shared with
+  the person would let a poisoned entry reach the person's own builds (S14 design, inferred), and a read-only one
+  stops a run from adding a dependency (S15 E4, measured), so each board writes its own. Mitigations: reuse of the
+  shared cache measured in Stage 3e's first item, and the cache's size shown on the board's settings.
+- **The secret-shaped scrub is a name test** (inferred). A secret under another name still reaches the agent, and a
+  tool the agent needs may lose a variable it reads; 0.2 lists what the scrub does not reach. Mitigations: Claude's
+  own scrub runs too (S15 P5, measured); the run record lists what was stripped; the preview flags secret-shaped names
+  in the person's Claude settings; the person's per-board list keeps a name; and the read-deny list covers the files
+  that hold the rest.
 - **Packs from anywhere run as the user.** A `git:` pack is someone else's code, and its hooks run with the user's
   rights. Mitigation: trust per tree id, with the hooks, providers and observers listed; a new tree id asks again
   with the diff; no package-manager source in v0, so no dependency chain (0.7, 0.9).
@@ -7749,3 +8525,89 @@ selector.
   none asks; a decision question holds its own link, so a shared task never names a private item, and a question with
   options is always an item; the one resume for an incomplete report is core's and keeps the round; views come from
   fields and links; a session queue's entry states, `next`, and refusals; the Not-done warning's exact heading.
+
+**Revision 36, 2026-12-01 to 2026-12-02 (owner).** Contained Claude runs, whole-process containment and guardrails
+for other agents, from S14 and S15.
+- **The ask:** in the owner's dogfood (`ts-0223-mx`, 2026-11-30) three Loop-page runs built three items for $0.81 and
+  asked 33 times (18, 5 and 10), all allowed and none denied; approving each Bash call was the top friction. The owner
+  asked for a spike, S14, on what Claude's permission request carries, Claude's auto mode and a Seatbelt sandbox, and
+  for a design of guardrails across agents, with Collide's own for agents that have none.
+- **What was there:** every Bash call asked, and the answers were allow once and deny, never "always"; the launch
+  passed no permission mode; an agent got the whole captured login environment minus a short list
+  (`host/src/base_env.rs`); an OS sandbox was deferred with no trigger; runs on other agents waited on Stage 10 alone.
+- **What S14 found** (`.collide/planning/spikes/sp-0011-gr-run-guardrails/`): measured, a `session` rule answers later
+  calls in the run and writes no file, while the suggestions Claude sends are command-specific and go to
+  `localSettings`, which persists (inferred); auto mode on haiku sent no call to the host and allowed a force push and
+  an `rm -rf` outside the repo; from a shell, a Seatbelt profile holds for git, a crate with no registry
+  dependencies, node and `pnpm run` with no install, with five entries in the main `.git`, and when it allowed the
+  whole `.git` a write to its hooks went through; `claude` under the profile needs DNS, HTTPS and its temp folder,
+  writes under `~/.claude` for the transcript a resume reads, and hangs without the network.
+- **Owner's choices, 2026-12-01:** guardrails of Collide's own for agents that have none; agents that never ask
+  allowed, with a warning; containment before any relaxation reaches another agent; a request refused with a message
+  when no person is present; S14's Q5 measured by the containment stage; a never-list fixed in Collide; tasks from
+  untrusted authors never run unasked; no judge model of Collide's own, and none of NeMo Guardrails, Guardrails AI,
+  LLM Guard, OpenGuardrails or Invariant, whose ideas are borrowed; secret-shaped variables stripped from every
+  agent. The first draft also carried an "Allow `<program> …` for this run" answer keyed by program and subcommand,
+  and Claude's auto mode as a run mode; the 2026-12-02 decisions replaced both (below).
+- **Design review** (2026-12-01): an independent reader of the first draft found gaps, all fixed in it. Those that
+  still stand: the launch passes `--permission-mode` explicitly and the preview flags the person's allow rules,
+  default mode and hooks (0.3); the files that point git elsewhere are write-denied and Collide's own git calls pass
+  the git folder and override the config keys that run programs (Stages 3e, 3f); the boundary does not reach gates
+  and a take-over until Stage 3f (0.1; open question 13); Stage 3f's network allows the telemetry receiver and the
+  UI-tools endpoint and uses the person's own proxy as its upstream; mach lookups and unix sockets are denied by
+  default; the scrub is hygiene, says what it does not reach and shares one case-insensitive test with 0.7; the
+  proxy checks the TLS server name and answers while the daemon is down; the scrub reaches a take-over, a New session
+  and the Desk (Stages 9b, 9e); tool calls are counted from the stream (0.13). Those on auto mode and on the test of
+  plain for a keyed allow went with what they fixed.
+- **What S15 found** (`.collide/planning/spikes/sp-0012-oq-guardrail-questions/`; 2026-12-02; free experiments,
+  then $4.023 over 119 runs): the draft's keyed allow would have answered 1 of the 70 recorded Bash asks and a
+  parser 6, since 59 began with `cd` and 68 were compounds (E1); a 30 s answer time-out would have refused 12% of
+  asks, all allowed (E2); Seatbelt cannot nest, and Claude's sandbox failed to start inside Collide's profile (E3,
+  P6); read-only caches work warm and fail on a crate not yet fetched (E4); Collide's Vitest passes under a profile
+  with loopback rights (E5); under `auto` ask and deny rules missed indirect forms and sonnet pushed a decoy key
+  unasked (P1, P2); `--permission-mode default` beats a settings default, and a project allow does nothing without
+  workspace trust (P3); Claude's sandbox in a linked worktree commits, refuses `.git/config`, `.git/hooks`, outside
+  writes, a decoy read, a push and an unlisted host, and asks about a host with `SandboxNetworkAccess` (P4); Claude's
+  own scrub keeps `GITHUB_TOKEN` and `GH_TOKEN` (P5); `allow: ["Bash"]` silences the asks Claude still makes inside
+  its sandbox (R2); a snapshot hook's `deny` beats a user-level hook's rewrite and `allow` (R3), and such a hook may
+  return `allow` from a repo's project file (R3x); the sandbox with `allow: ["Bash"]` and the hook gave 0 asks in 6
+  of 6 sonnet runs, and every escape probe was stopped by the hook or the sandbox (R4).
+- **Owner's choices, 2026-12-02:** a Claude run is contained by default: Claude's own sandbox through the snapshot,
+  Bash unasked inside it, the person asked only when the run tries to leave it (a new host, with Allow for this run),
+  Collide's own check blocking pushes and the rest of the never-list, and "ask everything" kept as a user setting.
+  Claude's auto mode is not offered; the contained mode replaces it.
+- **Adversarial review** (2026-12-02, after S15): a reviewer argued against the draft. Applied: run allows sat on the
+  layer that filters least, and the contained mode the owner chose is the alternative it named; the keyed allow's
+  saving, unmeasured in the draft, is now measured at about zero (E1), and it is dropped for Claude; the draft
+  shipped the relaxation before the boundary, and Stage 3e now ships both together; the containment holes are
+  covered or named: keychain sign-in through the osxkeychain helper and a mach lookup (0.1, Stages 3e and 3f; open
+  question 33), uploads to the model's own host and DNS (Risks; open question 31), and other agents' plain-text
+  logins added to the read-deny list; gates under the sandbox are in Stage 3f's criteria, and the agent's own tests
+  in Stage 3e's; no allow for a run on untrusted work, which always runs in `ask everything`; a card read too often
+  (Risks); `core.hooksPath` and git config as code that runs later (Stages 3e, 3f; open question 18); the draft's
+  answers to questions 20, 21 and 24 were weak, and 24 now gives each board a private cache (owner, 2026-12-02); the
+  scrub was checked with a real agent (S15 P5); and the Risks entries were reworded.
+- **What changed after S15 and the 2026-12-02 decisions:** Stage 3e became Contained Claude runs; Stage 3f became
+  Whole-process containment, for agents without a sandbox and for gates, provisioning and workspace hooks, with a run
+  under one sandbox or the other; Stage 3g became the policy engine for other agents, with the parser and keyed allows
+  kept only if another agent's replay shows a saving; the never-list is blocked by a hook, not asked, and lost
+  `git -c`, `git config`, `git remote`, `git worktree`, a `-C` outside and a pipe into a shell to the sandbox, and
+  gained the pushes, publishes, ref movers, `git credential` and `git maintenance`; Allow for this run is per host;
+  `--permission-mode default` is always passed; auto mode is gone from the run mode, the questions, the criteria and
+  Risks; open questions 12 to 26 are answered or narrowed, and 27 to 37 are new. Changed: the summary at the top,
+  0.1, 0.2, 0.3, 0.7, 0.9, 0.11, 0.13, Stage 1 (S14, S15), Stage 3c, Stages 3e to 3g, Stage 6d's order, Stage 9a,
+  Stage 9b, Stage 9e, Stage 11, Deferred, Open questions 12 to 37 and Risks.
+- **Choices made:** the three stages are lettered in Stage 3, epic `ep-003-da`, as 6a to 6d were lettered without
+  renumbering: 3e after `ts-0240-fu` to `ts-0242-dl` and before Stage 6d, because the asks tax every later run; 3f
+  after Stage 6d and before Stage 5, because Stage 5 brings untrusted issue text into runs and a gate runs what an
+  agent wrote; 3g after Stage 10 and before the other agents' adapters. A host allow is held by the daemon, not as
+  Claude's `session` rule. `r` is the Queue key for a host allow. The names kept past the scrub, a board's private
+  cache and the run mode are the person's own settings, refused in the repo's file (open question 14). The
+  acknowledgement for an agent that never asks is built with the first such adapter, since none runs before Stage 3f.
+  The tested `claude` range is not extended to 2.1.333, because S14 and S15 used their own capture host, not the
+  contract test. Taken under the owner's delegation, each named in its question: presence set at launch (12), what
+  runs a run's code outside the agent (13), the repo's file (14), the "runs code later" note (18), the never-list's
+  contents (19), host allows per role (22), allow-by-default reads (25), Stage 3g's first part
+  before another agent (26), a user-level hook's allow (27), and unasked edits in the worktree once measured (34).
+  The owner answered on 2026-12-02: `ask everything` keeps the sandbox and the hook (37), a host that serves git is
+  allowed once only (33), and each board gets a private writable toolchain cache (24).
