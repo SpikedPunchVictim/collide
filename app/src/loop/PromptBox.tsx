@@ -4,7 +4,7 @@ import { type FormEvent, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { parseBudget } from './budget.ts'
+import { largeBudgetWarning, parseBudget } from './budget.ts'
 
 export interface PromptBoxProps {
   /** Whether there is a repository to send it to. */
@@ -21,6 +21,7 @@ export function PromptBox({ ready, sending, budget, onBudget, onStart }: PromptB
   const [prompt, setPrompt] = useState('')
   const amount = parseBudget(budget)
   const problem = 'problem' in amount ? amount.problem : null
+  const warning = largeBudgetWarning(amount)
   const submit = (event: FormEvent) => {
     event.preventDefault()
     void onStart(prompt).then((started) => {
@@ -50,13 +51,18 @@ export function PromptBox({ ready, sending, budget, onBudget, onStart }: PromptB
               className="w-24"
               value={budget}
               aria-invalid={problem !== null}
-              aria-describedby={problem === null ? undefined : 'budget-problem'}
+              aria-describedby={problem !== null ? 'budget-problem' : warning !== null ? 'budget-warning' : undefined}
               onChange={(e) => onBudget(e.target.value)}
             />
           </label>
           {problem === null ? null : (
             <p id="budget-problem" className="text-sm text-destructive">
               {problem}
+            </p>
+          )}
+          {warning === null ? null : (
+            <p id="budget-warning" className="text-sm text-muted-foreground">
+              {warning}
             </p>
           )}
         </div>

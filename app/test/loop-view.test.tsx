@@ -509,6 +509,42 @@ describe('the budget', () => {
     expect(html).not.toContain('The budget must be')
   })
 
+  const WARNING = 'More than $10.00: check the amount.'
+
+  test.each(['10.01', '250'])('%s warns under the field, in muted text, and does not mark the field invalid', (budget) => {
+    const html = show(stateOf({ ...withBoard, budget }))
+    expect(html).toContain(WARNING)
+    expect(html).not.toContain('aria-invalid="true"')
+    expect(html).toMatch(/<p id="budget-warning" class="[^"]*text-muted-foreground/)
+    expect(html).not.toMatch(/text-destructive[^>]*>More than/)
+    expect(html).toMatch(/<input[^>]*aria-describedby="budget-warning"/)
+  })
+
+  test.each(['10', '2.50'])('%s shows no warning', (budget) => {
+    const html = show(stateOf({ ...withBoard, budget }))
+    expect(html).not.toContain('More than $10.00')
+    expect(html).not.toContain('budget-warning')
+  })
+
+  test('a field that is not an amount shows its problem and no warning', () => {
+    const html = show(stateOf({ ...withBoard, budget: 'abc' }))
+    expect(html).toContain('is not an amount in dollars.')
+    expect(html).not.toContain('More than $10.00')
+  })
+
+  test('a review card with 250 in the field warns beside Send back, and Send back stays on', () => {
+    const html = show(reviewing({ budget: '250' }))
+    expect(html).toContain('The send-back stops at $250.00.')
+    expect(html).toContain(WARNING)
+    // The words box is empty in a server render, so the button is off for that; the amount adds nothing to it.
+    const button = (text: string) => text.match(/<button[^>]*>Send back<\/button>/)![0]
+    expect(button(html)).toBe(button(show(reviewing({ budget: '1.25' }))))
+  })
+
+  test('a review card with 10 shows no warning', () => {
+    expect(show(reviewing({ budget: '10' }))).not.toContain('More than $10.00')
+  })
+
   test('a running run says where it stops, from its record', () => {
     const html = show(running({ record: runRecord('r-1', { budget_usd: 2.5 }) }))
     expect(html).toContain('Stops at $2.50')

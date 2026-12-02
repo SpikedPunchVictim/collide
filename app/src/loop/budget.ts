@@ -21,6 +21,15 @@ export function parseBudget(text: string): Budget {
 /** Dollars and cents: `$2.50`. */
 export const dollarsWords = (usd: number): string => `$${usd.toFixed(2)}`
 
+/** The amount above which the page warns, and still lets the run start (ts-0236-wb). */
+export const LARGE_BUDGET_USD = 10
+
+/** The warning for an amount above `LARGE_BUDGET_USD`, or null: $10.00 or less, and text that is not an amount. */
+export function largeBudgetWarning(budget: Budget): string | null {
+  if ('problem' in budget || budget.usd <= LARGE_BUDGET_USD) return null
+  return `More than ${dollarsWords(LARGE_BUDGET_USD)}: check the amount.`
+}
+
 /**
  * What the run cost, from its record: "$0.84", or "at least $0.84" when a turn did not report its cost. Nothing when no
  * turn did, since an unknown cost is not $0.00 (0.13).

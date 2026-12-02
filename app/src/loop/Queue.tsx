@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
-import { type Budget, costWords, dollarsWords } from './budget.ts'
+import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
 import type { DiffResult, QueueItem, RunRecord } from './types.ts'
 import { INPUT_UNKNOWN_WORDS, REQUEST_WORDS, countWords, fileStatusWords } from './words.ts'
 
@@ -182,6 +182,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
   const cost = costWords(record)
   const budgetProblem = 'problem' in budget ? budget.problem : null
+  const budgetWarning = largeBudgetWarning(budget)
   const changed = diff === null ? 0 : diff.files.length + diff.more
   const copy =
     diff === null
@@ -303,6 +304,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
               ) : (
                 <p className="text-destructive">{budgetProblem}</p>
               )}
+              {budgetWarning === null ? null : <p className="text-muted-foreground">{budgetWarning}</p>}
             </div>
           </form>
         ) : null}
