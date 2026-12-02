@@ -441,7 +441,7 @@ git -C "$CHECKOUT" rev-parse --short HEAD
     folder if there was none before (read each path; never remove one that is also in `lib-before.txt`); the settings
     diff shows no more than the `ui_tools` block (leave it) and a rewrite of your own lines with strings
     double-quoted; no `chk` and no `budget_usd`. The `find` can take 10 to 100 s. Files the agent's follow-ups
-    created are in the board's private folder: the last command lists files there changed in the last 3 days.
+    created are in the plan pack's private root: the last command lists files there changed in the last 3 days.
 
 ```sh
 launchctl list | grep dev.collide.daemon | sort | diff - "$SCRATCH/launchd-before.txt"
@@ -450,7 +450,7 @@ diff "$SCRATCH/config.before.yaml" "$HOME/.config/collide/config.yaml"
 diff "$SCRATCH/models.before.yaml" "$HOME/.config/collide/models.yaml"
 git -C "$CHECKOUT" worktree list | diff - "$SCRATCH/worktrees-before.txt"
 git -C "$CHECKOUT" branch --list | diff - "$SCRATCH/branches-before.txt"
-find "$HOME/.config/collide/boards" -type f -mtime -3 2>/dev/null
+find "$HOME/Library/Application Support/Collide/pack-data" -path '*planning*' -type f -mtime -3 2>/dev/null
 ```
 
     The two `git` diffs must show only the lines for what you accepted: the branch list is longer or the same, and

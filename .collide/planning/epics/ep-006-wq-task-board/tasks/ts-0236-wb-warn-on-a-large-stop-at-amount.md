@@ -54,5 +54,7 @@ the warning in muted text under the field (`PromptBox.tsx`, `aria-describedby` n
 - The run's worktree is under `Application Support`, a path with a space, and the app's vite configs made the `@`
   alias with `URL.pathname`, which keeps the space as `%20`: vitest could not resolve `@/components/...`. The agent
   worked around it with a temporary config; the configs now use `fileURLToPath` (the coordinator, next commit).
-- The agent filed that as an item with `collide task create` after its last commit. The file was written in the
-  worktree and never committed, so it was lost when accept removed the worktree. A finding of the dogfood.
+- The agent filed that as a follow-up with `collide task create` (`ts-0239-tb`). As the plan says (0.10,
+  Follow-ups), a run agent's create goes to the private root, the plan pack's data folder under the daemon's root,
+  so it is in no branch and no diff: accept neither carries nor shows it. Stage 9a's "Follow-ups on review" is where
+  it is shown with Keep, Fold into, Carry and Dismiss. The coordinator first wrote here that it was lost; it was not.
