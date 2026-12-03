@@ -85,6 +85,11 @@
           "const": "confirmation",
           "description": "A person-only write the CLI asked for: a person answers Accept or Dismiss.",
           "type": "string"
+        },
+        {
+          "const": "network_host",
+          "description": "A host the agent's sandbox wants to reach (0.11, the \"network host\" row): allow it for this run, or for this\nphase when it serves git, or deny it. The item's `host` says which host, the role and whether it serves git.",
+          "type": "string"
         }
       ]
     }

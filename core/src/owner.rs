@@ -44,7 +44,7 @@
 //! | daemon | [`daemon`] | `daemon.status`, `daemon.recapture_environment`, `daemon.agent_versions`, `daemon.subscribe` |
 //! | board | [`board`] | `board.list`, `board.open`, `board.pick`, `board.checks`, `board.locate`, `board.remove`, `board.init`, `board.trust` |
 //! | task | [`task`] | `task.list`, `task.get`, `task.apply`, `task.create`, `task.reid`, `task.preview`, `task.views`, `task.save_view`, `task.save_snapshot`, `task.snapshots`, `task.snapshot`, `task.delete_snapshot`, `task.sections`, `task.changes`, `task.diff` |
-//! | run | [`run`] | `run.start`, `run.start_file`, `run.preview`, `run.guard`, `run.list`, `run.get`, `run.record`, `run.stop`, `run.diff`, `run.output`, `run.intervene`, and the take-over's six |
+//! | run | [`run`] | `run.start`, `run.start_file`, `run.preview`, `run.guard`, `run.list`, `run.get`, `run.record`, `run.stop`, `run.revoke_host`, `run.diff`, `run.output`, `run.intervene`, and the take-over's six |
 //! | queue | [`queue`] | `queue.list`, `queue.context`, `queue.answer` |
 //! | workspace | [`workspace`] | `workspace.list`, `workspace.remove`, `workspace.resume` |
 //! | config | [`config`] | `config.get`, `config.set`, `config.pack_list`, `config.pack_add`, `config.pack_link`, `config.pack_enable`, `config.pack_update` |
@@ -643,6 +643,9 @@ methods! {
     RunStop, "run.stop", Run,
         "collide stop",
         RunStopParams, RunStopResult;
+    RunRevokeHost, "run.revoke_host", Run,
+        "0.11, Queue and the run's allowed hosts: Revoke, and the Undo of an allow for this run",
+        RunRevokeHostParams, RunRevokeHostResult;
     RunDiff, "run.diff", Run,
         "0.11, Review: a run's diff, and one file's patch",
         RunDiffParams, RunDiffResult;

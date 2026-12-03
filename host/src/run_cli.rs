@@ -38,9 +38,10 @@ use crate::owner_client::{ClientError, OwnerClient};
 use crate::task_cli::exit;
 use collide_core::agent::{Money, PermissionReply, PermissionRequest, UsageQuality, UsageScope};
 use collide_core::owner::{
-    AgentVersions, AnswerKind, DaemonAgentVersionsParams, DaemonAgentVersionsResult, QueueAnswer,
-    QueueAnswerParams, QueueAnswerResult, QueueItem, QueueKind, QueueListParams, QueueListResult,
-    RecordedCall, RunRecordParams, RunRecordResult, RunStartFileParams, RunStartResult, code,
+    AgentVersions, AnswerKind, DaemonAgentVersionsParams, DaemonAgentVersionsResult, HostReply,
+    QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueItem, QueueKind, QueueListParams,
+    QueueListResult, RecordedCall, RunRecordParams, RunRecordResult, RunStartFileParams,
+    RunStartResult, code,
 };
 use collide_core::profile::RoleConfig;
 use collide_core::state::{PauseCause, RunState};
@@ -691,8 +692,17 @@ enum Reply {
 /// Reads allow or deny from `input`, asking again for anything else. Only `y` and `n` are offered: the prompt has no
 /// option that outlasts this one call.
 fn ask(input: &mut dyn BufRead, out: &mut dyn Write) -> Reply {
+    ask_with("Allow this once? [y/N] ", input, out)
+}
+
+/// The same for a host: the allow lasts for the phase, and nothing is held for the run.
+fn ask_phase(input: &mut dyn BufRead, out: &mut dyn Write) -> Reply {
+    ask_with("Allow this phase to reach it? [y/N] ", input, out)
+}
+
+fn ask_with(prompt: &str, input: &mut dyn BufRead, out: &mut dyn Write) -> Reply {
     loop {
-        let _ = write!(out, "Allow this once? [y/N] ");
+        let _ = write!(out, "{prompt}");
         let _ = out.flush();
         let mut line = String::new();
         match input.read_line(&mut line) {
@@ -730,6 +740,13 @@ fn reset_in(reset_ms: Option<u64>) -> String {
     format!(" (resets in about {minutes} min)")
 }
 
+/// What the command says when it is left with a request nobody answered.
+fn unanswered(run: &str) -> String {
+    format!(
+        "No answer was given, so the request stays pending. Answer it with `collide run --resume {run}`."
+    )
+}
+
 fn handle_item(
     client: &mut OwnerClient,
     run: &str,
@@ -746,9 +763,7 @@ fn handle_item(
                 Reply::Allow => PermissionReply::Allow {},
                 Reply::Deny => PermissionReply::Deny { message: None },
                 Reply::None => {
-                    return Ok(Handled::Leave(format!(
-                        "No answer was given, so the request stays pending. Answer it with `collide run --resume {run}`."
-                    )));
+                    return Ok(Handled::Leave(unanswered(run)));
                 }
             };
             let said = match reply {
@@ -761,6 +776,33 @@ fn handle_item(
                 }
                 _ => {
                     let _ = writeln!(out, "{said} once");
+                }
+            }
+            Ok(Handled::Go)
+        }
+        (QueueKind::NetworkHost, _) => {
+            let Some(ask_for) = &item.host else {
+                let _ = writeln!(out, "{}", item.title);
+                return Ok(Handled::Go);
+            };
+            let _ = writeln!(out, "The run wants to reach {}.", ask_for.host);
+            let reply = match ask_phase(input, out) {
+                Reply::Allow => HostReply::AllowPhase {},
+                Reply::Deny => HostReply::Deny { message: None },
+                Reply::None => {
+                    return Ok(Handled::Leave(unanswered(run)));
+                }
+            };
+            let said = match reply {
+                HostReply::Deny { .. } => "denied",
+                _ => "allowed for this phase",
+            };
+            match answer(client, &item.id, QueueAnswer::Host { reply })? {
+                QueueAnswerResult::Refused { message } => {
+                    let _ = writeln!(out, "The daemon did not take the answer: {message}");
+                }
+                _ => {
+                    let _ = writeln!(out, "{said}");
                 }
             }
             Ok(Handled::Go)

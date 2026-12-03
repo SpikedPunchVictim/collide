@@ -489,6 +489,11 @@ fn samples() -> Vec<(Method, Value, Value)> {
             }),
         ),
         (
+            Method::RunRevokeHost,
+            json!({ "run": "R-118", "host": "registry.example.com" }),
+            json!({ "outcome": "refused", "message": "The run holds no allow for registry.example.com." }),
+        ),
+        (
             Method::RunDiff,
             json!({ "run": "R-118" }),
             json!({

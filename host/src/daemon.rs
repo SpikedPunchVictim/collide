@@ -143,8 +143,9 @@ use crate::metrics::Metrics;
 use crate::pack_location::Inputs;
 use crate::pack_update::PackError;
 use crate::phases::{
-    BIND_WAIT, ExitJson, FeedRebuilder, PhaseEndHook, PhaseKey, PhaseOptions, PhasePauseHook,
-    Phases, PhasesConfig, StopRunError, process_is_running, read_exit_json, read_identity,
+    BIND_WAIT, ExitJson, FeedRebuilder, HostFactsOf, PhaseEndHook, PhaseKey, PhaseOptions,
+    PhasePauseHook, Phases, PhasesConfig, StopRunError, process_is_running, read_exit_json,
+    read_identity,
 };
 use crate::queue::Queue;
 use crate::run_diff::DiffError;
@@ -197,16 +198,16 @@ use collide_core::owner::{
     Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
     QueueAnswerResult, QueueItem, QueueListParams, QueueListResult, Request, Response, Routed,
     RpcError, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams, RunListParams,
-    RunListResult, RunRecordParams, RunRecordResult, RunScope, RunStartFileParams, RunStartParams,
-    RunStartResult, RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor,
-    TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult,
-    TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
-    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
-    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
-    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
-    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
-    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
-    code, encode_line, parse_request, route,
+    RunListResult, RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult,
+    RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
+    RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult,
+    TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult,
+    TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams,
+    TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult,
+    TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult,
+    TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams,
+    TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport,
+    ViewTarget, WriteQueued, code, encode_line, parse_request, route,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -627,6 +628,9 @@ pub struct DaemonOptions {
     /// default, leaves a phase that is not a file run's with no session. A test passes the ACP adapter's here, until
     /// Stage 6b chooses the adapter of a run.
     pub feed_rebuilder: Option<FeedRebuilder>,
+    /// The role and the git hosts of each phase, for a phase that is not a file run's (a test of two roles passes
+    /// one). `None`, the default, is the file runs': the built-in builder role and the run's remotes.
+    pub host_facts: Option<HostFactsOf>,
     /// Makes the loader's context for `config.get` (the cache, the SDK, the built-in packs). `None`, the default,
     /// finds the bundle from the process and keeps the cache beside the runs. A test passes one over fixtures.
     pub load_context: Option<LoadContextFactory>,
@@ -711,6 +715,7 @@ impl DaemonOptions {
             claude_refresh_every: REFRESH_EVERY,
             subscriber_queue: SUBSCRIBER_QUEUE,
             feed_rebuilder: None,
+            host_facts: None,
             load_context: None,
             secret_store: Arc::new(MemorySecretStore::new()),
             supervisor: SupervisorPolicy::default(),
@@ -914,6 +919,7 @@ impl Daemon {
             view_before_parse,
             listener_check,
             feed_rebuilder,
+            host_facts,
             load_context,
             secret_store,
             supervisor,
@@ -1159,6 +1165,10 @@ impl Daemon {
                 let runs = file_runs.clone();
                 Some(Arc::new(move |run: &str| runs.presence_of(run)))
             },
+            host_facts: host_facts.or_else(|| {
+                let runs = file_runs.clone();
+                Some(Arc::new(move |key: &PhaseKey| runs.host_facts(key)))
+            }),
             on_event: {
                 let hub = hub.clone();
                 Some(Arc::new(move |event: &Event| hub.publish_event(event)))
@@ -2670,6 +2680,7 @@ fn call(
         Method::RunGet => run_get(shared, params),
         Method::QueueList => queue_list(shared, params),
         Method::QueueAnswer => queue_answer(shared, session, params),
+        Method::RunRevokeHost => run_revoke_host(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
         Method::ConfigPackUpdate => config_pack_update(shared, session, params),
@@ -3061,6 +3072,33 @@ fn queue_answer(
         Err(AnswerError::NotFound(message)) => Err(RpcError::new(code::NOT_FOUND, message)),
         Err(AnswerError::Invalid(message)) => Err(RpcError::new(code::INVALID_PARAMS, message)),
     }
+}
+
+/// `run.revoke_host` (ts-0253-et): ends a held allow of one host in a run. Only a person may: a run's agent is refused,
+/// as it is for an answer. A host the run holds no allow for, and a run that has ended, are `refused` with a message.
+fn run_revoke_host(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: RunRevokeHostParams = read_params("run.revoke_host", params)?;
+    if let Caller::RunAgent { run } = session.caller() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("the agent of run {run} may not revoke a host"),
+        ));
+    }
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    let result = match shared.phases.revoke_host(&params.run, &params.host) {
+        Ok(()) => RunRevokeHostResult::Revoked {},
+        Err(message) => RunRevokeHostResult::Refused { message },
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
 /// The answer to the Queue item of a queued write (ts-0114-hr). Retry looks again now: the write is applied when the

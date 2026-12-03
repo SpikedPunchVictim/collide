@@ -39,6 +39,7 @@ pub mod git_objects;
 pub mod guard_hook;
 pub mod guard_mode;
 pub mod guide;
+pub mod held_hosts;
 pub mod hooks;
 pub mod hosts;
 pub mod http_get;

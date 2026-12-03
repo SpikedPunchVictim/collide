@@ -7438,7 +7438,8 @@ delegation of code-level decisions. Or it stays open, with what is still unmeasu
 22. **Whether an allow for a run spans every phase and role** (revision 36; 0.3). Answered (recommendation taken under
     delegation): a host allow belongs to the role that got it, and a phase of another role asks again. S15 E1 had no
     run with more than one role, so the cost is unmeasured; a reviewer meant to read should not inherit a builder's
-    hosts.
+    hosts. Today every phase of a run is the built-in builder's, so the daemon keys a held allow by that role
+    (`ts-0253-et`); the run whose phases have a second role stores each phase's role with the phase and keys by it.
 23. **Whether `SSH_AUTH_SOCK` is stripped** (revision 36; 0.2). Answered (S15 E7, P5, measured): strip it. Both
     remotes are https with the osxkeychain helper, 0 of 80 recorded calls used SSH, and Claude's own scrub strips it
     too.

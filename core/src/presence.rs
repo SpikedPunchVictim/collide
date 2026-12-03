@@ -65,9 +65,13 @@ pub const RULE_NO_PERSON_PRESENT: &str = "no-person-present";
 /// and never the command: the tool name is cut to plain characters, and a reason that holds any text of the request's
 /// input is left out whole.
 pub fn refusal_message(request: &PermissionRequest) -> String {
-    let tool = plain_tool(request.tool.as_deref());
+    // A request for a host names the host: it is a name already (`network_host` checks), so it holds no command.
+    let what = match request.network_host() {
+        Some(host) => format!("Reaching {host}"),
+        None => plain_tool(request.tool.as_deref()),
+    };
     let mut message = format!(
-        "{tool} was refused. Rule: no person is present for this run, so a request that would ask is refused."
+        "{what} was refused. Rule: no person is present for this run, so a request that would ask is refused."
     );
     if let Some(reason) = request
         .reason

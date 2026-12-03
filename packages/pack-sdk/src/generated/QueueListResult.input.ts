@@ -4,18 +4,21 @@
  * What an answer is, as a tag. A Queue item lists the kinds it takes in `answers`.
  */
 export type AnswerKind =
-  | 'permission'
-  | 'text'
-  | 'proceed'
-  | 'stop'
-  | 'retry'
-  | 'raise_cap'
-  | 'accept'
-  | 'discard'
-  | 'reprompt'
-  | 'acknowledge'
-  | 'resume'
-  | 'dismiss'
+  | (
+      | 'permission'
+      | 'text'
+      | 'proceed'
+      | 'stop'
+      | 'retry'
+      | 'raise_cap'
+      | 'accept'
+      | 'discard'
+      | 'reprompt'
+      | 'acknowledge'
+      | 'resume'
+      | 'dismiss'
+    )
+  | 'host'
 /**
  * What a Queue item waits for: the list of 0.11, Queue.
  */
@@ -36,6 +39,7 @@ export type QueueKind =
   | 'question'
   | 'agent_setup'
   | 'confirmation'
+  | 'network_host'
 /**
  * What a tool call does, as the agent classifies it. Adapters classify by `kind` and input, never by a call's title
  * (S7, O12).
@@ -60,11 +64,13 @@ export interface QueueListResult {
  * oldest first. `permission` is set for a [`QueueKind::Permission`] item and carries the agent's request as it came;
  * `untrusted_input` says its arguments came from text Collide does not trust, and the UI flags them (0.9).
  * `reset_ms` is a usage limit's reset time on the wall clock. `show` is the phase's `show:` list. `answers` are the
- * kinds of answer the item takes.
+ * kinds of answer the item takes. `host` is set for a [`QueueKind::NetworkHost`] item, which also carries the request
+ * as it came in `permission`.
  */
 export interface QueueItem {
   answers?: AnswerKind[]
   cache?: CacheWindow | null
+  host?: HostAsk | null
   id: string
   kind: QueueKind
   permission?: PermissionRequest | null
@@ -91,6 +97,22 @@ export interface CacheWindow {
 export interface Money {
   amount: number
   currency: string
+}
+/**
+ * What a [`QueueKind::NetworkHost`] item asks about: the host, the role of the phase that asked, and whether the host
+ * serves git (the board's remotes, `github.com`, `gitlab.com`, and any name under one). A git host takes Allow for
+ * this phase and Deny only: the daemon refuses Allow for this run for it.
+ */
+export interface HostAsk {
+  git: boolean
+  /**
+   * Lowercase.
+   */
+  host: string
+  /**
+   * The role of the phase that asked. A held allow belongs to it.
+   */
+  role: string
 }
 /**
  * A request to run a tool (0.3, Permissions). `input` is `None` when the agent has not sent it yet (opencode sends

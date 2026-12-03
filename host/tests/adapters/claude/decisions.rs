@@ -526,7 +526,8 @@ fn a_host_request_has_the_host_as_its_reason() {
     });
     let (mut fx, board, key) = quick_in(Fixture::new(&recording, Setup::default()));
     let run = started(&mut fx, &board, &key);
-    let item = wait_item(&mut fx, &run, QueueKind::Permission);
+    // The sandbox's request for a host is a Queue item of its own kind (ts-0253-et); it holds the request as it came.
+    let item = wait_item(&mut fx, &run, QueueKind::NetworkHost);
     let asked = item.permission.as_ref().unwrap();
     assert_eq!(
         asked.reason.as_deref(),

@@ -15,7 +15,7 @@ use super::file_run::{Fixture, Setup, git};
 use super::pause::{Rig, Settings};
 use super::published::{BODY, Reply, Server, source};
 use collide_core::agent::PermissionReply;
-use collide_core::events::EventBody;
+use collide_core::events::{EventBody, GuardScope, GuardVerdict};
 use collide_core::owner::{
     DaemonAgentVersionsParams, DaemonAgentVersionsResult, QueueAnswer, QueueAnswerParams,
     QueueAnswerResult, QueueKind, RunRecordParams, RunRecordResult, RunStopParams, RunStopResult,
@@ -937,4 +937,112 @@ fn the_command_never_sends_an_always_answer_and_the_wire_type_has_none() {
         assert!(!wire.to_lowercase().contains("always"), "{wire}");
     }
     let _ = QueueAnswerResult::Done {};
+}
+
+// ---- a host the run wants (ts-0253-et) -----------------------------------------------------------------------------
+
+/// The guard decisions of the run's events that name a host: `(verdict, scope)`.
+fn host_decisions(fx: &Fixture) -> Vec<(GuardVerdict, GuardScope)> {
+    fx.daemon
+        .as_ref()
+        .unwrap()
+        .events_since(0)
+        .unwrap()
+        .into_iter()
+        .filter_map(|event| match event.body {
+            EventBody::GuardDecision {
+                verdict,
+                scope,
+                host: Some(_),
+                ..
+            } => Some((verdict, scope)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_host_request_is_asked_on_the_terminal_and_a_y_allows_the_phase_and_holds_nothing() {
+    use super::host_allows::{HOST, allowed, asks, stream_named};
+    let scratch = TempRoot::new();
+    let path = stream_named(
+        &scratch,
+        "host.jsonl",
+        &[asks("req-01", "toolu_01", HOST), allowed("req-01", HOST)],
+    );
+    let fx = Fixture::new(&path, Setup::default());
+    let outcome = Cli::of(&fx).run(&[&task_arg(&fx)], "y\n");
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    let out = &outcome.out;
+    assert!(
+        out.contains(&format!("The run wants to reach {HOST}")),
+        "{out}"
+    );
+    assert!(out.contains("Allow this phase to reach it? [y/N]"), "{out}");
+    assert!(out.contains("allowed for this phase"), "{out}");
+    assert!(!out.to_lowercase().contains("always"), "{out}");
+    assert!(!out.contains("for this run"), "{out}");
+    assert!(
+        out.contains(": ended\n"),
+        "the fake exits 97 on an answer it did not expect: {out}"
+    );
+    assert_eq!(
+        host_decisions(&fx),
+        [(GuardVerdict::Allow, GuardScope::Phase)]
+    );
+    assert_eq!(fx.phases.held_hosts(&first_run_of(&fx)), []);
+}
+
+#[test]
+fn an_n_denies_a_host_request_and_the_deny_reaches_claude() {
+    use super::host_allows::{HOST, asks, denied, stream_named};
+    let scratch = TempRoot::new();
+    let path = stream_named(
+        &scratch,
+        "host.jsonl",
+        &[
+            asks("req-01", "toolu_01", HOST),
+            denied("req-01", "The host denied this tool call."),
+        ],
+    );
+    let fx = Fixture::new(&path, Setup::default());
+    let outcome = Cli::of(&fx).run(&[&task_arg(&fx)], "n\n");
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    assert!(outcome.out.contains("denied"), "{}", outcome.out);
+    assert_eq!(
+        host_decisions(&fx),
+        [(GuardVerdict::Deny, GuardScope::Once)]
+    );
+}
+
+#[test]
+fn a_host_request_with_no_answer_stays_pending_for_resume() {
+    use super::host_allows::{HOST, allowed, asks, stream_named};
+    let scratch = TempRoot::new();
+    // Fake Claude waits for the answer (the `allowed` step), so the request is still asked when the command leaves.
+    let path = stream_named(
+        &scratch,
+        "host.jsonl",
+        &[asks("req-01", "toolu_01", HOST), allowed("req-01", HOST)],
+    );
+    let fx = Fixture::new(&path, Setup::default());
+    let outcome = Cli::of(&fx).run(&[&task_arg(&fx)], "");
+    assert_eq!(outcome.code, 9, "{outcome:?}");
+    assert!(outcome.out.contains("stays pending"), "{}", outcome.out);
+    assert_eq!(host_decisions(&fx), []);
+}
+
+/// The id of the one run the daemon of `fx` has.
+fn first_run_of(fx: &Fixture) -> String {
+    fx.daemon
+        .as_ref()
+        .unwrap()
+        .events_since(0)
+        .unwrap()
+        .into_iter()
+        .find_map(|event| match event.body {
+            EventBody::GuardDecision { run, .. } => Some(run),
+            _ => None,
+        })
+        .expect("a decision names the run")
 }

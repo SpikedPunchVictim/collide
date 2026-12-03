@@ -101,6 +101,7 @@ use crate::auth::check_socket_path;
 use crate::clock::{Clock, Clocks};
 use crate::daemon::{AdoptedShim, AdoptedState};
 use crate::disk::{DiskGuard, FloorSource, FreeSpace};
+use crate::held_hosts::{HeldHost, HeldHosts, is_over};
 use crate::metrics::Metrics;
 use crate::metrics_store::WaitKind;
 use crate::queue::Queue;
@@ -121,8 +122,9 @@ use collide_core::events::{
 };
 use collide_core::never_list::program_of_rule;
 use collide_core::non_empty::NonEmpty;
-use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
+use collide_core::owner::{AnswerKind, HostAsk, HostReply, QueueItem, QueueKind};
 use collide_core::presence::{Presence, RULE_NO_PERSON_PRESENT, refusal_message};
+use collide_core::run_hosts::is_git_host;
 use collide_core::shim::{DaemonMessage, ExitEnd, ExitRecord, ShimMessage};
 use collide_core::state::{PhaseState, RunState};
 use collide_core::transition::{PhaseEnding, TransitionError, phase_ending, phase_transition};
@@ -303,6 +305,18 @@ pub type FeedRebuilder = Box<dyn Fn(&PhaseKey, &Path) -> Option<AgentFeed> + Sen
 /// anything a phase's watcher could be holding up.
 pub type PresenceOf = Arc<dyn Fn(&str) -> Presence + Send + Sync>;
 
+/// What the daemon knows of a phase that a host request needs: the role it runs, and the hosts that serve git for its
+/// run (ts-0253-et). A held allow belongs to the role.
+#[derive(Debug, Clone, Default)]
+pub struct HostFacts {
+    pub role: String,
+    pub git_hosts: Vec<String>,
+}
+
+/// Gives the [`HostFacts`] of a phase. It is read when a request arrives and must not wait on anything a phase's
+/// watcher could be holding up.
+pub type HostFactsOf = Arc<dyn Fn(&PhaseKey) -> HostFacts + Send + Sync>;
+
 /// Whether a phase's shim answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Health {
@@ -449,6 +463,9 @@ pub struct PhasesConfig {
     /// Whether a person is present for a run, which decides what a permission request becomes ([`PresenceOf`]). `None`
     /// is every run present.
     pub presence_of: Option<PresenceOf>,
+    /// The role and the git hosts of a phase, which decide how a host request is asked and whose allow it is
+    /// ([`HostFactsOf`]). `None` is every phase of one unnamed role, with no git host but the fixed ones.
+    pub host_facts: Option<HostFactsOf>,
     /// Told of each event once the store has it (the event stream's hub in a running daemon).
     pub on_event: Option<EventSink>,
 }
@@ -591,6 +608,9 @@ struct PhasesShared {
     on_phase_pause: Option<PhasePauseHook>,
     metrics: Arc<Metrics>,
     presence_of: Option<PresenceOf>,
+    host_facts: Option<HostFactsOf>,
+    /// The hosts a person allowed for a run, rebuilt from the event log at start ([`HeldHosts`]).
+    held: Mutex<HeldHosts>,
     on_event: Option<EventSink>,
     table: Mutex<HashMap<PhaseKey, Arc<Entry>>>,
     /// Held to take the next event number and write the event, so two threads never take the same one.
@@ -610,14 +630,16 @@ pub struct Phases {
 /// The text stored as a phase's failure when it ended with no `result` on a full volume.
 const DISK_FAILURE: &str = "disk";
 
-/// What one `guard.decision` says that differs from one answer to the next: the scope is `once` and the host unset
-/// until a later item gives an answer more reach.
+/// What one `guard.decision` says that differs from one answer to the next. The scope is `once` and the host unset for
+/// an answer that reaches no further; an answer about a host names it, and its scope says how long the answer lasts.
 struct Decision {
     layer: GuardLayer,
     verdict: GuardVerdict,
     rule: Option<String>,
+    scope: GuardScope,
     actor: ActorKind,
     program: Option<String>,
+    host: Option<String>,
 }
 
 /// What an agent phase's session settled on, and whether the volume was full when it ended with no `result`.
@@ -656,10 +678,18 @@ impl Phases {
             rebuild_feed,
             metrics,
             presence_of,
+            host_facts,
             on_event,
         } = config;
         let mut last: HashMap<PhaseKey, PhaseState> = HashMap::new();
+        // The hosts a person allowed for a run are read back from the same events, in order.
+        let mut held = HeldHosts::default();
         for event in store.events_since(0)? {
+            held.apply(&event.body, &|run, phase| {
+                PhaseKey::new(run, phase)
+                    .map(|key| facts_of(host_facts.as_ref(), &key).role)
+                    .unwrap_or_default()
+            });
             if let EventBody::PhaseTransition { run, phase, to, .. } = event.body
                 && let Ok(key) = PhaseKey::new(&run, &phase)
             {
@@ -688,7 +718,13 @@ impl Phases {
                 if let Some(feed) = &feed
                     && !absent
                 {
-                    keep_permission_items(&queue, &key, &feed.pending_permissions(), now_ms);
+                    keep_permission_items(
+                        &queue,
+                        &key,
+                        &feed.pending_permissions(),
+                        &facts_of(host_facts.as_ref(), &key),
+                        now_ms,
+                    );
                 }
                 let entry = Arc::new(Entry {
                     key: key.clone(),
@@ -716,6 +752,8 @@ impl Phases {
                 on_phase_pause,
                 metrics,
                 presence_of,
+                host_facts,
+                held: Mutex::new(held),
                 on_event,
                 table: Mutex::new(table),
                 events: Mutex::new(()),
@@ -1303,6 +1341,13 @@ impl Phases {
             body,
         };
         self.shared.store.append_event(&event)?;
+        // The held hosts are a view over the log: each event is read once it is stored, here, so what was written and
+        // what the table says cannot differ.
+        locked(&self.shared.held).apply(&event.body, &|run, phase| {
+            PhaseKey::new(run, phase)
+                .map(|key| facts_of(self.shared.host_facts.as_ref(), &key).role)
+                .unwrap_or_default()
+        });
         if let Some(sink) = &self.shared.on_event {
             sink(&event);
         }
@@ -1402,8 +1447,10 @@ impl Phases {
                         layer: GuardLayer::Hook,
                         verdict: GuardVerdict::Deny,
                         rule,
+                        scope: GuardScope::Once,
                         actor: ActorKind::Workflow,
                         program,
+                        host: None,
                     },
                 );
             }
@@ -1425,10 +1472,10 @@ impl Phases {
                 layer: decision.layer,
                 verdict: decision.verdict,
                 rule: decision.rule,
-                scope: GuardScope::Once,
+                scope: decision.scope,
                 actor: decision.actor,
                 program: decision.program,
-                host: None,
+                host: decision.host,
             },
         );
         if let Err(error) = written {
@@ -1750,8 +1797,15 @@ impl Phases {
             self.store_record(entry, &record);
         }
         for request in &pumped.requests {
+            // A person who is not there is first: nothing asks, and nothing is held for a run that has no one to allow.
+            // Then a host the run holds for this phase's role is answered by the daemon, and the rest ask.
             if self.presence_of(&entry.key.run) == Presence::Absent {
                 self.refuse_permission(entry, link, request);
+            } else if let Some(host) = request
+                .network_host()
+                .filter(|host| self.is_held(&entry.key, host))
+            {
+                self.allow_held(entry, link, request, &host);
             } else {
                 self.ask_permission(&entry.key, request);
             }
@@ -1796,7 +1850,7 @@ impl Phases {
             .map(|request| permission_item_id(key, &request.id))
             .collect();
         for item in self.shared.queue.list(Some(&key.run)) {
-            if item.kind == QueueKind::Permission
+            if asks_a_person(&item)
                 && item.phase.as_deref() == Some(key.phase.as_str())
                 && !held.contains(&item.id)
             {
@@ -1862,8 +1916,86 @@ impl Phases {
     }
 
     /// The refusal as the run's events: the request, a `deny` the daemon gave, and the `guard.decision` of layer
-    /// `harness`. This is the one place a refusal is written.
+    /// `harness`. A refused host request names the host in its decision.
     fn record_refusal(&self, key: &PhaseKey, request: &PermissionRequest) {
+        let tool = request.tool.clone().unwrap_or_default();
+        self.record_given(
+            key,
+            request,
+            PermissionAnswer::Deny,
+            Decision {
+                layer: GuardLayer::Harness,
+                verdict: GuardVerdict::Deny,
+                rule: Some(RULE_NO_PERSON_PRESENT.to_string()),
+                scope: GuardScope::Once,
+                actor: ActorKind::Workflow,
+                program: None,
+                host: request.network_host(),
+            },
+        );
+        self.log(&format!(
+            "phase {key}: refused {} (no person is present)",
+            if tool.is_empty() { "a tool" } else { &tool }
+        ));
+    }
+
+    /// Answers a request for a host the run holds for the phase's role: an allow the daemon gives, with no Queue item
+    /// and no wait (ts-0253-et). It is written like a refusal is: the request, the daemon's own `allow`, and a
+    /// `guard.decision` of layer `harness` and scope `run`.
+    fn allow_held(
+        &self,
+        entry: &Arc<Entry>,
+        link: &Arc<Link>,
+        request: &PermissionRequest,
+        host: &str,
+    ) {
+        let Some(feed) = &entry.feed else { return };
+        let (step, events) = {
+            let mut feed = locked(feed);
+            let step = feed.answer(&request.id, PermissionReply::Allow {});
+            (step, feed.take_events())
+        };
+        self.record_events(&entry.key, &events);
+        if step.writes.is_empty() {
+            return;
+        }
+        for bytes in &step.writes {
+            if let Err(error) = send_unawaited(link, bytes) {
+                self.log(&format!(
+                    "phase {}: the allow of a held host was not sent: {error}",
+                    entry.key
+                ));
+            }
+        }
+        self.record_given(
+            &entry.key,
+            request,
+            PermissionAnswer::Allow,
+            Decision {
+                layer: GuardLayer::Harness,
+                verdict: GuardVerdict::Allow,
+                rule: None,
+                scope: GuardScope::Run,
+                actor: ActorKind::Workflow,
+                program: None,
+                host: Some(host.to_string()),
+            },
+        );
+        self.log(&format!(
+            "phase {}: allowed {host}, which the run holds",
+            entry.key
+        ));
+    }
+
+    /// The events of an answer the daemon gave and no person did: the request, the answer as the daemon's own
+    /// ([`ActorKind::Workflow`]), and the `decision`. This is the one place such an answer is written.
+    fn record_given(
+        &self,
+        key: &PhaseKey,
+        request: &PermissionRequest,
+        answer: PermissionAnswer,
+        decision: Decision,
+    ) {
         let tool = request.tool.clone().unwrap_or_default();
         let actor = |kind| Actor {
             kind,
@@ -1887,37 +2019,26 @@ impl Phases {
                         run: key.run.clone(),
                         phase: key.phase.clone(),
                         request: request.id.clone(),
-                        answer: PermissionAnswer::Deny,
+                        answer,
                     },
                 )
             });
         if let Err(error) = written {
             self.log(&format!(
-                "phase {key}: the refusal of a request was not recorded: {error}"
+                "phase {key}: the answer to a request was not recorded: {error}"
             ));
         }
-        self.record_decision(
-            key,
-            &request.tool_call_id,
-            Decision {
-                layer: GuardLayer::Harness,
-                verdict: GuardVerdict::Deny,
-                rule: Some(RULE_NO_PERSON_PRESENT.to_string()),
-                actor: ActorKind::Workflow,
-                program: None,
-            },
-        );
-        self.log(&format!(
-            "phase {key}: refused {} (no person is present)",
-            if tool.is_empty() { "a tool" } else { &tool }
-        ));
+        self.record_decision(key, &request.tool_call_id, decision);
     }
 
     /// Puts a permission request the agent asked to the person: a Queue item, and the event.
     fn ask_permission(&self, key: &PhaseKey, request: &PermissionRequest) {
-        self.shared
-            .queue
-            .push(permission_item(key, request, self.now_ms()));
+        self.shared.queue.push(request_item(
+            key,
+            request,
+            &self.host_facts_of(key),
+            self.now_ms(),
+        ));
         // The wait is from the item's push to its answer.
         self.shared.metrics.wait_started(
             &key.run,
@@ -1949,13 +2070,35 @@ impl Phases {
         ));
     }
 
-    /// Answers a permission request the phase's agent asked, and takes its Queue item out. The answer is written to the
-    /// child by the shim, which journals it first. A request the phase does not hold (answered already, or from before
-    /// a restart that could not rebuild the session) is refused with its reason.
-    pub fn answer_permission(
+    /// The request `request_id` of the phase's session, while it waits for an answer. A request the phase does not hold
+    /// (answered already, or from before a restart that could not rebuild the session) is refused with its reason.
+    fn pending_request(
         &self,
         key: &PhaseKey,
         request_id: &str,
+    ) -> Result<PermissionRequest, String> {
+        let entry = self
+            .entry(key)
+            .ok_or_else(|| format!("the daemon has no phase {key}"))?;
+        let feed = entry
+            .feed
+            .as_ref()
+            .ok_or_else(|| format!("phase {key} has no session to answer"))?;
+        locked(feed)
+            .pending_permissions()
+            .into_iter()
+            .find(|request| request.id == request_id)
+            .ok_or_else(|| {
+                format!("phase {key} holds no request {request_id:?}: it was answered already")
+            })
+    }
+
+    /// Writes `reply` to the session for `request`, which the child gets by the shim (it journals the write first), and
+    /// takes the request's Queue item out. Both ways of answering a person's card go through here.
+    fn deliver(
+        &self,
+        key: &PhaseKey,
+        request: &PermissionRequest,
         reply: PermissionReply,
     ) -> Result<(), String> {
         let entry = self
@@ -1965,37 +2108,32 @@ impl Phases {
             .feed
             .as_ref()
             .ok_or_else(|| format!("phase {key} has no session to answer"))?;
-        let answer = match &reply {
-            PermissionReply::Allow {} => PermissionAnswer::Allow,
-            PermissionReply::Deny { .. } => PermissionAnswer::Deny,
-            PermissionReply::Cancel {} => PermissionAnswer::Cancel,
-        };
-        let (step, events, call) = {
+        let (step, events) = {
             let mut feed = locked(feed);
-            let call = feed
-                .pending_permissions()
-                .into_iter()
-                .find(|request| request.id == request_id)
-                .map(|request| request.tool_call_id);
-            let step = feed.answer(request_id, reply);
-            (step, feed.take_events(), call)
+            let step = feed.answer(&request.id, reply);
+            (step, feed.take_events())
         };
         self.record_events(key, &events);
         if step.writes.is_empty() {
             return Err(format!(
-                "phase {key} holds no request {request_id:?}: it was answered already"
+                "phase {key} holds no request {:?}: it was answered already",
+                request.id
             ));
         }
         for bytes in step.writes {
             self.write(key, &String::from_utf8_lossy(&bytes))
                 .map_err(|error| format!("the answer was not sent: {error}"))?;
         }
-        self.shared.queue.take(&permission_item_id(key, request_id));
-        self.shared.metrics.wait_ended_for_item(
-            &key.run,
-            &key.phase,
-            &permission_item_id(key, request_id),
-        );
+        let item = permission_item_id(key, &request.id);
+        self.shared.queue.take(&item);
+        self.shared
+            .metrics
+            .wait_ended_for_item(&key.run, &key.phase, &item);
+        Ok(())
+    }
+
+    /// The `permission.answered` event of a person's answer.
+    fn record_person_answer(&self, key: &PhaseKey, request_id: &str, answer: PermissionAnswer) {
         let written = self.append_event(
             Actor {
                 kind: ActorKind::Person,
@@ -2014,25 +2152,175 @@ impl Phases {
                 "phase {key}: the permission answer was not recorded: {error}"
             ));
         }
-        if let Some(call) = call {
-            // A cancel is a deny: the agent is told no either way.
-            let verdict = match answer {
-                PermissionAnswer::Allow => GuardVerdict::Allow,
-                PermissionAnswer::Deny | PermissionAnswer::Cancel => GuardVerdict::Deny,
-            };
-            self.record_decision(
-                key,
-                &call,
-                Decision {
-                    layer: GuardLayer::Person,
-                    verdict,
-                    rule: None,
-                    actor: ActorKind::Person,
-                    program: None,
+    }
+
+    /// Answers a permission request the phase's agent asked, and takes its Queue item out. The answer is written to the
+    /// child by the shim, which journals it first. A request the phase does not hold (answered already, or from before
+    /// a restart that could not rebuild the session) is refused with its reason.
+    pub fn answer_permission(
+        &self,
+        key: &PhaseKey,
+        request_id: &str,
+        reply: PermissionReply,
+    ) -> Result<(), String> {
+        let request = self.pending_request(key, request_id)?;
+        let answer = match &reply {
+            PermissionReply::Allow {} => PermissionAnswer::Allow,
+            PermissionReply::Deny { .. } => PermissionAnswer::Deny,
+            PermissionReply::Cancel {} => PermissionAnswer::Cancel,
+        };
+        self.deliver(key, &request, reply)?;
+        self.record_person_answer(key, request_id, answer);
+        // A cancel is a deny: the agent is told no either way.
+        let verdict = match answer {
+            PermissionAnswer::Allow => GuardVerdict::Allow,
+            PermissionAnswer::Deny | PermissionAnswer::Cancel => GuardVerdict::Deny,
+        };
+        self.record_decision(
+            key,
+            &request.tool_call_id,
+            Decision {
+                layer: GuardLayer::Person,
+                verdict,
+                rule: None,
+                scope: GuardScope::Once,
+                actor: ActorKind::Person,
+                program: None,
+                host: None,
+            },
+        );
+        Ok(())
+    }
+
+    /// Answers a request for a host (ts-0253-et). Allow for this run holds the host for the role of the phase until the
+    /// run ends or a person revokes it; Allow for this phase and Deny hold nothing. A git host is allowed for the phase
+    /// only: Allow for this run is refused for it here, whatever the client sent. Nothing is written for Claude to
+    /// read: the daemon holds the allow ([`HeldHosts`]), and tells Claude `allow` once for each request.
+    pub fn answer_host(
+        &self,
+        key: &PhaseKey,
+        request_id: &str,
+        reply: HostReply,
+    ) -> Result<(), String> {
+        let request = self.pending_request(key, request_id)?;
+        let host = request
+            .network_host()
+            .ok_or_else(|| format!("request {request_id:?} of phase {key} asks for no host"))?;
+        let facts = self.host_facts_of(key);
+        let (reply, verdict, scope) = match reply {
+            HostReply::AllowRun {} if is_git_host(&host, &facts.git_hosts) => {
+                return Err(format!(
+                    "{host} serves git, so it can be allowed for this phase only. Allow it for this phase, or deny it."
+                ));
+            }
+            HostReply::AllowRun {} => (
+                PermissionReply::Allow {},
+                GuardVerdict::Allow,
+                GuardScope::Run,
+            ),
+            HostReply::AllowPhase {} => (
+                PermissionReply::Allow {},
+                GuardVerdict::Allow,
+                GuardScope::Phase,
+            ),
+            HostReply::Deny { message } => (
+                PermissionReply::Deny { message },
+                GuardVerdict::Deny,
+                GuardScope::Once,
+            ),
+        };
+        // The hold comes before the answer: Claude may ask for the host again as soon as it has the allow.
+        let already = self.is_held(key, &host);
+        if scope == GuardScope::Run {
+            locked(&self.shared.held).hold(&key.run, &host, &facts.role, &key.phase);
+        }
+        if let Err(error) = self.deliver(key, &request, reply) {
+            if scope == GuardScope::Run && !already {
+                locked(&self.shared.held).release(&key.run, &host, &facts.role);
+            }
+            return Err(error);
+        }
+        let answer = match verdict {
+            GuardVerdict::Allow => PermissionAnswer::Allow,
+            _ => PermissionAnswer::Deny,
+        };
+        self.record_person_answer(key, request_id, answer);
+        self.record_decision(
+            key,
+            &request.tool_call_id,
+            Decision {
+                layer: GuardLayer::Person,
+                verdict,
+                rule: None,
+                scope,
+                actor: ActorKind::Person,
+                program: None,
+                host: Some(host),
+            },
+        );
+        Ok(())
+    }
+
+    /// Ends the allow of `host` for the run (`run.revoke_host`): a `guard.decision` with verdict `deny` and scope
+    /// `run`, by the person, in the phase that got the allow. The next phase of the run asks again. Claude keeps what
+    /// it was told inside the phase it is in. A run that has ended holds nothing, and a host that was never allowed is
+    /// refused, each with its own message.
+    pub fn revoke_host(&self, run: &str, host: &str) -> Result<(), String> {
+        let host = host.to_lowercase();
+        let phase = locked(&self.shared.held).phase_of(run, &host);
+        let Some(phase) = phase else {
+            return Err(
+                if self
+                    .recorded_run_state(run)
+                    .is_some_and(|state| is_over(&state))
+                {
+                    format!("Run {run} has ended, and its allowed hosts ended with it.")
+                } else {
+                    format!("Run {run} holds no allow for {host}.")
                 },
             );
-        }
+        };
+        let key = PhaseKey::new(run, &phase).map_err(|error| error.to_string())?;
+        self.append_event(
+            Actor {
+                kind: ActorKind::Person,
+                run: Some(run.to_string()),
+                phase: Some(phase.clone()),
+            },
+            EventBody::GuardDecision {
+                run: run.to_string(),
+                phase,
+                tool_call_id: String::new(),
+                layer: GuardLayer::Person,
+                verdict: GuardVerdict::Deny,
+                rule: None,
+                scope: GuardScope::Run,
+                actor: ActorKind::Person,
+                program: None,
+                host: Some(host.clone()),
+            },
+        )
+        .map_err(|error| format!("the revoke was not recorded: {error}"))?;
+        // The event ended the hold when it was appended; this is for a phase that is not known to the table.
+        locked(&self.shared.held).revoke(run, &host);
+        self.log(&format!("phase {key}: the allow of {host} was revoked"));
         Ok(())
+    }
+
+    /// What `run` holds: the hosts a person allowed for it, and the role each is allowed for.
+    pub fn held_hosts(&self, run: &str) -> Vec<HeldHost> {
+        locked(&self.shared.held).of_run(run)
+    }
+
+    /// Whether `run` holds `host` for the role of the phase `key`.
+    fn is_held(&self, key: &PhaseKey, host: &str) -> bool {
+        let role = self.host_facts_of(key).role;
+        locked(&self.shared.held).is_held(&key.run, host, &role)
+    }
+
+    /// The role and the git hosts of a phase, from the source the daemon was given.
+    fn host_facts_of(&self, key: &PhaseKey) -> HostFacts {
+        facts_of(self.shared.host_facts.as_ref(), key)
     }
 
     /// Sends the phase's session a user turn and writes what it answers to the child, waiting for the shim's answer to
@@ -2715,6 +3003,58 @@ pub fn permission_item_id(key: &PhaseKey, request_id: &str) -> String {
     format!("{}-{}-perm-{request_id}", key.run, key.phase)
 }
 
+/// The role and the git hosts of a phase, from `source`: one role without a name and no git host but the fixed ones
+/// when the daemon was given none.
+fn facts_of(source: Option<&HostFactsOf>, key: &PhaseKey) -> HostFacts {
+    source.map_or_else(HostFacts::default, |source| source(key))
+}
+
+/// Whether the item holds a request that a person answers: a permission request or a host's.
+fn asks_a_person(item: &QueueItem) -> bool {
+    matches!(item.kind, QueueKind::Permission | QueueKind::NetworkHost)
+}
+
+/// The Queue item for a request: a host's when the request is the sandbox asking for a host, a permission item for
+/// any other.
+fn request_item(
+    key: &PhaseKey,
+    request: &PermissionRequest,
+    facts: &HostFacts,
+    since_ms: u64,
+) -> QueueItem {
+    match request.network_host() {
+        Some(host) => {
+            let git = is_git_host(&host, &facts.git_hosts);
+            let ask = HostAsk {
+                host,
+                role: facts.role.clone(),
+                git,
+            };
+            host_item(key, request, ask, since_ms)
+        }
+        None => permission_item(key, request, since_ms),
+    }
+}
+
+/// The Queue item for a request for a host (ts-0253-et). It takes one kind of answer, [`AnswerKind::Host`], which is
+/// Allow for this run, Allow for this phase or Deny: there is no Allow once, and none that outlasts the run. Which of
+/// the allows is offered is the card's to say (`HostAsk::git`); the daemon refuses the rest when it is answered.
+pub fn host_item(
+    key: &PhaseKey,
+    request: &PermissionRequest,
+    ask: HostAsk,
+    since_ms: u64,
+) -> QueueItem {
+    QueueItem {
+        title: format!("The run wants to reach {}", ask.host),
+        kind: QueueKind::NetworkHost,
+        permission: Some(request.clone()),
+        host: Some(ask),
+        answers: vec![AnswerKind::Host],
+        ..permission_item(key, request, since_ms)
+    }
+}
+
 /// The Queue item for a permission request. It takes one answer, [`AnswerKind::Permission`], which is allow or deny:
 /// there is no "always" (0.3, Permissions). `untrusted_input` stays false because nothing in 3b tracks where the
 /// request's arguments came from.
@@ -2732,6 +3072,7 @@ pub fn permission_item(key: &PhaseKey, request: &PermissionRequest, since_ms: u6
         ),
         permission: Some(request.clone()),
         untrusted_input: false,
+        host: None,
         cache: None,
         reset_ms: None,
         show: Vec::new(),
@@ -2762,6 +3103,7 @@ fn keep_permission_items(
     queue: &Queue,
     key: &PhaseKey,
     pending: &[PermissionRequest],
+    facts: &HostFacts,
     since_ms: u64,
 ) {
     let held: Vec<String> = pending
@@ -2769,7 +3111,7 @@ fn keep_permission_items(
         .map(|request| permission_item_id(key, &request.id))
         .collect();
     for item in queue.list(Some(&key.run)) {
-        if item.kind == QueueKind::Permission
+        if asks_a_person(&item)
             && item.phase.as_deref() == Some(key.phase.as_str())
             && !held.contains(&item.id)
         {
@@ -2778,7 +3120,7 @@ fn keep_permission_items(
     }
     for request in pending {
         if queue.get(&permission_item_id(key, &request.id)).is_none() {
-            queue.push(permission_item(key, request, since_ms));
+            queue.push(request_item(key, request, facts, since_ms));
         }
     }
 }

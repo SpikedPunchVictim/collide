@@ -55,6 +55,7 @@ export const QUEUE_KIND_WORDS: Record<QueueKind, string> = {
   question: 'Has a question',
   agent_setup: 'The agent tool was not ready',
   confirmation: 'Needs your confirmation',
+  network_host: 'Wants to reach a host',
 }
 
 export const ANSWER_WORDS: Record<AnswerKind, string> = {
@@ -70,6 +71,7 @@ export const ANSWER_WORDS: Record<AnswerKind, string> = {
   acknowledge: 'Acknowledge',
   resume: 'Resume',
   dismiss: 'Dismiss',
+  host: 'Allow',
 }
 
 export const TOOL_KIND_WORDS: Record<ToolKind, string> = {

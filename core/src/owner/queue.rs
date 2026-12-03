@@ -50,6 +50,9 @@ pub enum QueueKind {
     AgentSetup,
     /// A person-only write the CLI asked for: a person answers Accept or Dismiss.
     Confirmation,
+    /// A host the agent's sandbox wants to reach (0.11, the "network host" row): allow it for this run, or for this
+    /// phase when it serves git, or deny it. The item's `host` says which host, the role and whether it serves git.
+    NetworkHost,
 }
 
 /// What an answer is, as a tag. A Queue item lists the kinds it takes in `answers`.
@@ -68,6 +71,8 @@ pub enum AnswerKind {
     Acknowledge,
     Resume,
     Dismiss,
+    /// A network host: [`HostReply`].
+    Host,
 }
 
 /// How long a live phase's prompt cache stays warm and what answering later costs (0.3, 0.11): "warm for 12 min,
@@ -80,12 +85,26 @@ pub struct CacheWindow {
     pub resume_cost: Option<Money>,
 }
 
+/// What a [`QueueKind::NetworkHost`] item asks about: the host, the role of the phase that asked, and whether the host
+/// serves git (the board's remotes, `github.com`, `gitlab.com`, and any name under one). A git host takes Allow for
+/// this phase and Deny only: the daemon refuses Allow for this run for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HostAsk {
+    /// Lowercase.
+    pub host: String,
+    /// The role of the phase that asked. A held allow belongs to it.
+    pub role: String,
+    pub git: bool,
+}
+
 /// One decision waiting on the user. `title` is Collide's own words: task titles are not in it unless the setting
 /// allows (0.9, 0.11). `since_ms` is the wall clock when it began blocking work, and the list is ordered by it,
 /// oldest first. `permission` is set for a [`QueueKind::Permission`] item and carries the agent's request as it came;
 /// `untrusted_input` says its arguments came from text Collide does not trust, and the UI flags them (0.9).
 /// `reset_ms` is a usage limit's reset time on the wall clock. `show` is the phase's `show:` list. `answers` are the
-/// kinds of answer the item takes.
+/// kinds of answer the item takes. `host` is set for a [`QueueKind::NetworkHost`] item, which also carries the request
+/// as it came in `permission`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueueItem {
@@ -101,6 +120,8 @@ pub struct QueueItem {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<PermissionRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<HostAsk>,
     #[serde(default)]
     pub untrusted_input: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,6 +162,22 @@ pub struct QueueContextParams {
     pub item: String,
 }
 
+/// The answer to a [`QueueKind::NetworkHost`] item. There is no "allow once": Claude keeps an allow for a host until
+/// its session ends and asks again after a deny, so a once cannot be kept (0.3). `allow_run` holds the host for the run
+/// and the role of the phase; `allow_phase` allows it for this phase and holds nothing, so the next phase asks again.
+/// The daemon refuses `allow_run` for a host that serves git. Claude is told `allow` or `deny` and never given a rule
+/// to keep.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HostReply {
+    AllowRun {},
+    AllowPhase {},
+    Deny {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
+}
+
 /// An answer to a Queue item. The keys `a`, `d` and `r` of 0.11's triage table are `permission` (allow or deny),
 /// `proceed`, `stop`, `retry`, `raise_cap`, `accept`, `discard` and `reprompt`. `a` is never "always allow": the
 /// permission replies are [`PermissionReply`], which has no such variant (0.3).
@@ -179,6 +216,10 @@ pub enum QueueAnswer {
     Resume {},
     /// Clear a warning.
     Dismiss {},
+    /// The answer to a network host: allow it for this run or this phase, or deny it.
+    Host {
+        reply: HostReply,
+    },
 }
 
 /// `queue.answer` params. The item takes the kinds its `answers` lists, and an answer of another kind is refused with

@@ -20,6 +20,7 @@ export type QueueKind =
   | 'question'
   | 'agent_setup'
   | 'confirmation'
+  | 'network_host'
 
 /**
  * `queue.list` params. With no `board` the items of every board, because a decision waits on the person and not on

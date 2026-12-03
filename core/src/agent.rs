@@ -138,6 +138,24 @@ pub struct PermissionRequest {
     pub options: Vec<PermissionOption>,
 }
 
+/// The tool name of the request Claude's sandbox sends for a host that is not on its list (S15 P4). Its input is
+/// `{host}`.
+pub const HOST_REQUEST_TOOL: &str = "SandboxNetworkAccess";
+
+impl PermissionRequest {
+    /// The host a network request asks about, lowercase, when this is one: the tool is [`HOST_REQUEST_TOOL`] and its
+    /// input has a `host` that is a host name ([`crate::run_hosts::check_host`]). A request whose host is missing or is
+    /// not a name (a port, a path, a wildcard) is `None` and goes the ordinary way, where a person reads it as it came.
+    pub fn network_host(&self) -> Option<String> {
+        if self.tool.as_deref() != Some(HOST_REQUEST_TOOL) {
+            return None;
+        }
+        let host = self.input.as_ref()?.get("host")?.as_str()?.to_lowercase();
+        crate::run_hosts::check_host(&host).ok()?;
+        Some(host)
+    }
+}
+
 /// The answer to a [`PermissionRequest`] (0.3, Permissions). Claude maps `allow` and `deny` to `behavior`, with the
 /// message. ACP maps them to the options of kind `allow_once` and `reject_once`, drops the message and, when no
 /// `allow_once` exists, answers `cancel` and reports [`AgentEvent::PermissionUnanswerable`].

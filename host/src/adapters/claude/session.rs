@@ -57,9 +57,9 @@ use collide_core::adapter::{
     AgentSession, ExitInfo, Finished, PhaseFailure, PhaseOutcome, ReplayError, StampedEvent, Step,
 };
 use collide_core::agent::{
-    AgentEvent, CompactionTrigger, FinalReportSource, HookDecision, HookFailure, HookOutcome,
-    Money, PermissionReply, PermissionRequest, RefusalCause, SessionStart, ToolKind, TurnEndReason,
-    Usage, UsageQuality, UsageScope,
+    AgentEvent, CompactionTrigger, FinalReportSource, HOST_REQUEST_TOOL, HookDecision, HookFailure,
+    HookOutcome, Money, PermissionReply, PermissionRequest, RefusalCause, SessionStart, ToolKind,
+    TurnEndReason, Usage, UsageQuality, UsageScope,
 };
 use collide_core::events::is_rule_name;
 use collide_core::journal::JournalRecord;
@@ -79,9 +79,8 @@ const USAGE_LIMIT_STATUS: u64 = 429;
 /// The `error` of an assistant message that is a usage or rate limit (S1, Q8).
 const RATE_LIMIT_ERROR: &str = "rate_limit";
 
-/// The tool name of the request Claude's sandbox sends for a host that is not on its list (S15 P4), and the
-/// `reason_type` Collide gives such a request.
-const HOST_REQUEST_TOOL: &str = "SandboxNetworkAccess";
+/// The `reason_type` Collide gives the request Claude's sandbox sends for a host that is not on its list (S15 P4),
+/// whose tool name is [`HOST_REQUEST_TOOL`].
 const HOST_REASON_TYPE: &str = "host";
 
 /// The exit code with which a hook blocks on purpose (S9).

@@ -231,6 +231,7 @@ mod tests {
             title: "a decision".to_string(),
             permission: None,
             untrusted_input: false,
+            host: None,
             cache: None,
             reset_ms: None,
             show: Vec::new(),

@@ -48,6 +48,10 @@ export type QueueAnswer =
   | {
       type: 'dismiss'
     }
+  | {
+      reply: HostReply
+      type: 'host'
+    }
 /**
  * The answer to a [`PermissionRequest`] (0.3, Permissions). Claude maps `allow` and `deny` to `behavior`, with the
  * message. ACP maps them to the options of kind `allow_once` and `reject_once`, drops the message and, when no
@@ -72,6 +76,24 @@ export type PermissionReply =
  * never a boolean.
  */
 export type Presence = 'present' | 'absent'
+/**
+ * The answer to a [`QueueKind::NetworkHost`] item. There is no "allow once": Claude keeps an allow for a host until
+ * its session ends and asks again after a deny, so a once cannot be kept (0.3). `allow_run` holds the host for the run
+ * and the role of the phase; `allow_phase` allows it for this phase and holds nothing, so the next phase asks again.
+ * The daemon refuses `allow_run` for a host that serves git. Claude is told `allow` or `deny` and never given a rule
+ * to keep.
+ */
+export type HostReply =
+  | {
+      type: 'allow_run'
+    }
+  | {
+      type: 'allow_phase'
+    }
+  | {
+      message?: string | null
+      type: 'deny'
+    }
 
 /**
  * `queue.answer` params. The item takes the kinds its `answers` lists, and an answer of another kind is refused with

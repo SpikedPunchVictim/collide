@@ -63,3 +63,6 @@ Write these first:
 - Collide holds the allow, not the agent (0.3). Claude also keeps an allow until its session ends (`ts-0243-zv`), which
   is why Revoke and a git host's allow take effect from the next phase (`ts-0253-et`'s Revoke note).
 - No new dependency. Area: `app/src/loop/`, `app/src/owner/`, the test fakes and the browser specs.
+- Carried from `ts-0253-et` (review): `run.record` does not carry the run's held hosts; add them (host and role) so
+  the page can show what is held and offer Undo and Revoke. And a card already pending for the same host when Allow
+  for this run is given still asks: decide with the card whether that answer also settles it.

@@ -1,5 +1,55 @@
 {
   "$defs": {
+    "HostReply": {
+      "description": "The answer to a [`QueueKind::NetworkHost`] item. There is no \"allow once\": Claude keeps an allow for a host until\nits session ends and asks again after a deny, so a once cannot be kept (0.3). `allow_run` holds the host for the run\nand the role of the phase; `allow_phase` allows it for this phase and holds nothing, so the next phase asks again.\nThe daemon refuses `allow_run` for a host that serves git. Claude is told `allow` or `deny` and never given a rule\nto keep.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "allow_run",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "allow_phase",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "message": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "deny",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Money": {
       "additionalProperties": false,
       "description": "An amount in a currency. Claude reports USD.",
@@ -271,6 +321,24 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The answer to a network host: allow it for this run or this phase, or deny it.",
+          "properties": {
+            "reply": {
+              "$ref": "#/$defs/HostReply"
+            },
+            "type": {
+              "const": "host",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "reply"
           ],
           "type": "object"
         }

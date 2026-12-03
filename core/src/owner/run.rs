@@ -443,6 +443,26 @@ pub struct RunStopResult {
     pub survivors: Vec<Survivor>,
 }
 
+/// `run.revoke_host` params: end the allow for one host that a person gave for this run (ts-0253-et). The page's Revoke
+/// and the Undo of the allow call it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunRevokeHostParams {
+    pub run: String,
+    /// The host as the allow had it.
+    pub host: String,
+}
+
+/// `run.revoke_host` result. A revoke ends the daemon's hold from the next phase on: Claude keeps an allow until its
+/// session ends, so the host stays reachable inside the phase that is running. `refused` is a host the run holds no
+/// allow for, and a run that has ended (its allows ended with it); `message` says which, in Collide's words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RunRevokeHostResult {
+    Revoked {},
+    Refused { message: String },
+}
+
 /// `run.record` params (`collide run`, ts-0069-bn).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

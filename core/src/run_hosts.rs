@@ -101,6 +101,30 @@ pub struct RunHosts {
     /// One text per host left off, each naming it, sorted by host.
     #[serde(default)]
     pub problems: Vec<String>,
+    /// The hosts that serve git for this run, lowercase, each once, sorted: [`GIT_HOSTS`] and the caller's. A name
+    /// under one counts as it ([`serves_git`]). The daemon reads it to know which host request is a git host's
+    /// (ts-0253-et).
+    #[serde(default)]
+    pub git_hosts: Vec<String>,
+}
+
+/// Whether `host` serves git: it is one of `git_hosts` or a name under one (`gist.github.com` under `github.com`).
+/// `git_hosts` holds lowercase names; [`GIT_HOSTS`] is not added here.
+pub fn serves_git(host: &str, git_hosts: &[String]) -> bool {
+    let host = host.to_lowercase();
+    git_hosts.iter().any(|git_host| {
+        host == *git_host
+            || host
+                .strip_suffix(git_host.as_str())
+                .is_some_and(|rest| rest.ends_with('.'))
+    })
+}
+
+/// Whether `host` serves git for a run whose further git hosts (a remote's, the board's forge) are `git_hosts`:
+/// [`GIT_HOSTS`] count as well, and a name under any of them.
+pub fn is_git_host(host: &str, git_hosts: &[String]) -> bool {
+    let fixed: Vec<String> = GIT_HOSTS.iter().map(|host| host.to_string()).collect();
+    serves_git(host, &fixed) || serves_git(host, git_hosts)
 }
 
 /// The run's list: the union of `pack` (the hosts of the pack whose role the phase runs) and `board` (`run.hosts`),
@@ -113,20 +137,14 @@ pub fn resolve_run_hosts(pack: &[String], board: &[String], git_hosts: &[String]
         .map(|host| host.to_string())
         .chain(git_hosts.iter().map(|host| host.to_lowercase()))
         .collect();
+    let git: Vec<String> = git.into_iter().collect();
     let wanted: BTreeSet<String> = pack
         .iter()
         .chain(board)
         .map(|host| host.to_lowercase())
         .collect();
-    let serves_git = |host: &String| {
-        git.iter().any(|git_host| {
-            host == git_host
-                || host
-                    .strip_suffix(git_host.as_str())
-                    .is_some_and(|rest| rest.ends_with('.'))
-        })
-    };
-    let (left_off, hosts): (Vec<String>, Vec<String>) = wanted.into_iter().partition(serves_git);
+    let (left_off, hosts): (Vec<String>, Vec<String>) =
+        wanted.into_iter().partition(|host| serves_git(host, &git));
     let problems = left_off
         .into_iter()
         .map(|host| {
@@ -136,5 +154,9 @@ pub fn resolve_run_hosts(pack: &[String], board: &[String], git_hosts: &[String]
             )
         })
         .collect();
-    RunHosts { hosts, problems }
+    RunHosts {
+        hosts,
+        problems,
+        git_hosts: git,
+    }
 }

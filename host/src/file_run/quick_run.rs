@@ -504,6 +504,7 @@ impl FileRuns {
             title: title.to_string(),
             permission: None,
             untrusted_input: false,
+            host: None,
             cache: None,
             reset_ms: None,
             show: Vec::new(),

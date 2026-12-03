@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`run.revoke_host` params: end the allow for one host that a person gave for this run (ts-0253-et). The page's Revoke\nand the Undo of the allow call it.",
+  "properties": {
+    "host": {
+      "description": "The host as the allow had it.",
+      "type": "string"
+    },
+    "run": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "run",
+    "host"
+  ],
+  "title": "RunRevokeHostParams",
+  "type": "object"
+}

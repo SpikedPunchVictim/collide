@@ -78,7 +78,7 @@ use crate::instruction_warning::{instruction_warning, not_yet_warned};
 use crate::metrics::Metrics;
 use crate::metrics_store::WaitKind;
 use crate::models::load_user_models;
-use crate::phases::{PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases};
+use crate::phases::{HostFacts, PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases};
 use crate::queue::Queue;
 use crate::run_hosts;
 use crate::sandbox_plan::{self, PlanInputs};
@@ -369,6 +369,9 @@ pub struct FileRuns {
     /// Each run's presence. Apart from `live` so a phase's watcher reads it without taking a run's lock, which a start
     /// holds while it waits on that watcher.
     presences: Mutex<HashMap<String, Presence>>,
+    /// The hosts that serve git for each run, as of its phase's last start. Apart from `live` for the reason
+    /// `presences` is: a host request is read on a phase's watcher.
+    git_hosts: Mutex<HashMap<String, Vec<String>>>,
     /// Held while a prompt run claims its task, so two starts on one task cannot both find it ready.
     claims: Mutex<()>,
     /// Held while accept merges into a checkout, so two accepts never meet in git's own lock.
@@ -448,6 +451,7 @@ fn answer_kind(answer: &QueueAnswer) -> AnswerKind {
         QueueAnswer::Acknowledge {} => AnswerKind::Acknowledge,
         QueueAnswer::Resume {} => AnswerKind::Resume,
         QueueAnswer::Dismiss {} => AnswerKind::Dismiss,
+        QueueAnswer::Host { .. } => AnswerKind::Host,
     }
 }
 
@@ -465,6 +469,7 @@ impl FileRuns {
     pub fn new(config: FileRunConfig) -> FileRuns {
         let mut live = HashMap::new();
         let mut presences = HashMap::new();
+        let mut git_hosts = HashMap::new();
         match config.store.run_contexts() {
             Ok(rows) => {
                 for (run, json) in rows {
@@ -478,6 +483,7 @@ impl FileRuns {
                                     .started(&run, Path::new(&ctx.workspace_path), false);
                             }
                             presences.insert(run.clone(), ctx.presence);
+                            git_hosts.insert(run.clone(), ctx.hosts.git_hosts.clone());
                             live.insert(run, Arc::new(Mutex::new(Live { workspace, ctx })));
                         }
                         Err(error) => {
@@ -498,6 +504,7 @@ impl FileRuns {
             closed: AtomicBool::new(false),
             counter: AtomicU64::new(0),
             presences: Mutex::new(presences),
+            git_hosts: Mutex::new(git_hosts),
             claims: Mutex::new(()),
             merging: Mutex::new(()),
         }
@@ -1099,6 +1106,7 @@ impl FileRuns {
             &git_hosts,
         )
         .map_err(|message| problem(format!("the run's hosts: {message}")))?;
+        locked(&self.git_hosts).insert(run.to_string(), ctx.hosts.git_hosts.clone());
         let plan = self.sandbox_plan(&run_dir, &location, ctx, board)?;
         let request = LaunchRequest {
             role_name: BUILDER_ROLE_NAME.to_string(),
@@ -1225,6 +1233,7 @@ impl FileRuns {
             title: title.to_string(),
             permission: None,
             untrusted_input: false,
+            host: None,
             cache: None,
             reset_ms: None,
             show: Vec::new(),
@@ -1310,6 +1319,7 @@ impl FileRuns {
             title: format!("{} ({})", item.title, item.detail),
             permission: None,
             untrusted_input: false,
+            host: None,
             cache: None,
             reset_ms: None,
             show: Vec::new(),
@@ -1405,6 +1415,18 @@ impl FileRuns {
             .unwrap_or_default()
     }
 
+    /// The role of a phase and the hosts that serve git for its run, for a host request (ts-0253-et). Every phase of a
+    /// file run runs the built-in builder role. A run the daemon holds no record of has no git host but the fixed ones.
+    pub fn host_facts(&self, key: &PhaseKey) -> HostFacts {
+        HostFacts {
+            role: BUILDER_ROLE_NAME.to_string(),
+            git_hosts: locked(&self.git_hosts)
+                .get(&key.run)
+                .cloned()
+                .unwrap_or_default(),
+        }
+    }
+
     /// The names the scrub took out of the run's agent environment at the phase's last start, for a run the daemon
     /// holds a context of. Empty when it removed none.
     pub fn env_removed_of(&self, run: &str) -> Vec<String> {
@@ -1474,6 +1496,7 @@ impl FileRuns {
                     title: "The agent reached its usage limit".to_string(),
                     permission: None,
                     untrusted_input: false,
+                    host: None,
                     cache: None,
                     reset_ms,
                     show: Vec::new(),
@@ -1520,6 +1543,7 @@ impl FileRuns {
                     title: "The phase used its whole budget".to_string(),
                     permission: None,
                     untrusted_input: false,
+                    host: None,
                     cache: None,
                     reset_ms: None,
                     show: Vec::new(),
@@ -1826,6 +1850,16 @@ impl FileRuns {
                 let key = PhaseKey::new(run, phase)
                     .map_err(|error| AnswerError::Invalid(error.to_string()))?;
                 phases.answer_permission(&key, &request.id, reply.clone())
+            }
+            QueueAnswer::Host { reply } => {
+                let (Some(run), Some(phase), Some(request)) =
+                    (&item.run, &item.phase, &item.permission)
+                else {
+                    return refused(format!("item {item_id:?} holds no request"));
+                };
+                let key = PhaseKey::new(run, phase)
+                    .map_err(|error| AnswerError::Invalid(error.to_string()))?;
+                phases.answer_host(&key, &request.id, reply.clone())
             }
             QueueAnswer::Resume {} => match self.config.queue.take(item_id) {
                 None => Err(format!("item {item_id:?} was answered already")),
