@@ -5,7 +5,7 @@
 //! The states of runs, phases and workspaces are the types of [`crate::state`]. An experiment's state is still a plain
 //! string; the experiment stage types it.
 
-use crate::change::{Actor, Change, Rename};
+use crate::change::{Actor, ActorKind, Change, Rename};
 use crate::hook::{HookExperiment, HookStatus};
 use crate::points::Point;
 use crate::provider::{TaskChanged, TaskInvalid, TaskRemoved};
@@ -34,6 +34,57 @@ pub enum PermissionAnswer {
     Allow,
     Deny,
     Cancel,
+}
+
+/// Which layer of a run's guard gave an answer (0.3, The decision record). `hook` is Collide's `PreToolUse` hook,
+/// `person` the person's answer on a card, `harness` Collide's own refusal (no person present; a host allow it holds),
+/// `sandbox` Claude's sandbox. `proxy` is named now so that Stage 3f's egress proxy changes no schema: nothing writes
+/// it before then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum GuardLayer {
+    Hook,
+    Person,
+    Harness,
+    Sandbox,
+    /// Unused until Stage 3f.
+    Proxy,
+}
+
+/// What a guard layer answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum GuardVerdict {
+    Allow,
+    Deny,
+}
+
+/// How long an answer holds: for this call (`once`), for the phase (`phase`: a git host's allow, which is never held
+/// for the run) or for the run (`run`: a host the person allowed for this run).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum GuardScope {
+    Once,
+    Phase,
+    Run,
+}
+
+/// The longest `rule` of a [`EventBody::GuardDecision`], in characters.
+pub const RULE_NAME_CHARS: usize = 64;
+
+/// Whether `text` is a rule name that may go in a [`EventBody::GuardDecision`]: letters, digits, blanks and
+/// `* _ . : -`, at most [`RULE_NAME_CHARS`], with a letter or digit first. A never-list entry as its table writes it
+/// (`git push`, `gh * create`, `git branch -D`) is one. Text with a quote, a slash or a `$` is not, so a command cannot
+/// pass as a rule.
+pub fn is_rule_name(text: &str) -> bool {
+    text.chars().count() <= RULE_NAME_CHARS
+        && text
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '*' | '_' | '.' | ':' | '-'))
 }
 
 /// The budget that stopped a run: the run's total, a phase's, or a role's (0.7, Budgets).
@@ -116,6 +167,30 @@ pub enum EventBody {
         phase: String,
         request: String,
         answer: PermissionAnswer,
+    },
+    /// One answer Collide gave to a tool call (0.3, The decision record): the hook's denial, the person's answer, a
+    /// refusal of the harness. A call Claude allows itself has no decision; the run record counts those calls.
+    ///
+    /// No field holds command text (the shim journal holds that, 0.2). `rule` is a name: a never-list entry as its
+    /// table writes it (`git push`) or the name of a harness rule (`no-person-present`). `program` is the listed
+    /// program of a hook denial (`git`), else absent. `actor` is who answered. `host` is the host of a host allow or
+    /// deny, else absent; a host allow is rebuilt after a restart from this event and the phase's own record, which
+    /// has the role, so no field names the role.
+    #[serde(rename = "guard.decision")]
+    GuardDecision {
+        run: String,
+        phase: String,
+        tool_call_id: String,
+        layer: GuardLayer,
+        verdict: GuardVerdict,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rule: Option<String>,
+        scope: GuardScope,
+        actor: ActorKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        program: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
     },
     /// `cause` names the decision token, the budget, or the agent's stop-and-report that led to the question.
     /// `queue_item` is the Queue item the run waits on (0.13), so an answer matches its question.
@@ -206,11 +281,12 @@ pub enum EventKind {
     ExperimentTransition,
     StepIntent,
     StepOutcome,
+    GuardDecision,
 }
 
 impl EventKind {
     /// Every event kind, in the catalogue's order.
-    pub const ALL: [EventKind; 18] = [
+    pub const ALL: [EventKind; 19] = [
         EventKind::RunTransition,
         EventKind::PhaseTransition,
         EventKind::GateVerdict,
@@ -229,6 +305,7 @@ impl EventKind {
         EventKind::ExperimentTransition,
         EventKind::StepIntent,
         EventKind::StepOutcome,
+        EventKind::GuardDecision,
     ];
 
     /// The event's name, which is its `event` tag: `run.transition`.
@@ -252,6 +329,7 @@ impl EventKind {
             EventKind::ExperimentTransition => "experiment.transition",
             EventKind::StepIntent => "step.intent",
             EventKind::StepOutcome => "step.outcome",
+            EventKind::GuardDecision => "guard.decision",
         }
     }
 
@@ -275,6 +353,7 @@ impl EventKind {
             | EventKind::TaskInvalid => Stage::S4b,
             EventKind::MetricReported => Stage::S7,
             EventKind::ExperimentTransition => Stage::S15,
+            EventKind::GuardDecision => Stage::S3e,
         }
     }
 }
@@ -301,6 +380,7 @@ impl EventBody {
             EventBody::ExperimentTransition { .. } => EventKind::ExperimentTransition,
             EventBody::StepIntent { .. } => EventKind::StepIntent,
             EventBody::StepOutcome { .. } => EventKind::StepOutcome,
+            EventBody::GuardDecision { .. } => EventKind::GuardDecision,
         }
     }
 

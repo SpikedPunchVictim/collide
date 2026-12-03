@@ -10,6 +10,7 @@ export type Stage =
   | '3b'
   | '3c'
   | '3d'
+  | '3e'
   | '4a'
   | '4b'
   | '4c'

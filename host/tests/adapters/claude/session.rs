@@ -488,6 +488,7 @@ fn a_can_use_tool_request_is_a_permission_request_with_the_agents_own_options_em
                     kind: ToolKind::Execute,
                     input: Some(json!({"command": "ls"})),
                     reason: None,
+                    reason_type: None,
                     paths: Vec::new(),
                     options: vec![],
                 },

@@ -357,6 +357,7 @@ impl ChildDialect for NormalizedDialect {
                 kind: ToolKind::Execute,
                 input: Some(json!({ "command": "ls" })),
                 reason: None,
+                reason_type: None,
                 paths: Vec::new(),
                 options: Vec::new(),
             },

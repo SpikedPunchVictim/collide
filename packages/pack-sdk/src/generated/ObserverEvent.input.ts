@@ -46,6 +46,19 @@ export type EventBody =
       run: string
     }
   | {
+      actor: ActorKind
+      event: 'guard.decision'
+      host?: string | null
+      layer: GuardLayer
+      phase: string
+      program?: string | null
+      rule?: string | null
+      run: string
+      scope: GuardScope
+      tool_call_id: string
+      verdict: GuardVerdict
+    }
+  | {
       cause: string
       event: 'ask_human.asked'
       queue_item: string
@@ -212,6 +225,22 @@ export type HookStatus = 'ok' | 'fail' | 'unverified' | 'pending' | 'refused' | 
  * The answer to a permission request (0.3, S7).
  */
 export type PermissionAnswer = 'allow' | 'deny' | 'cancel'
+/**
+ * Which layer of a run's guard gave an answer (0.3, The decision record). `hook` is Collide's `PreToolUse` hook,
+ * `person` the person's answer on a card, `harness` Collide's own refusal (no person present; a host allow it holds),
+ * `sandbox` Claude's sandbox. `proxy` is named now so that Stage 3f's egress proxy changes no schema: nothing writes
+ * it before then.
+ */
+export type GuardLayer = ('hook' | 'person' | 'harness' | 'sandbox') | 'proxy'
+/**
+ * How long an answer holds: for this call (`once`), for the phase (`phase`: a git host's allow, which is never held
+ * for the run) or for the run (`run`: a host the person allowed for this run).
+ */
+export type GuardScope = 'once' | 'phase' | 'run'
+/**
+ * What a guard layer answered.
+ */
+export type GuardVerdict = 'allow' | 'deny'
 /**
  * The budget that stopped a run: the run's total, a phase's, or a role's (0.7, Budgets).
  */

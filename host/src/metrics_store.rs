@@ -306,6 +306,20 @@ impl Store {
             .map_err(|e| sql_error("reading usage", e))
     }
 
+    /// The tool calls the run's agent made, from the stream: each `ToolCall` event once (a call's row is keyed by its
+    /// id, so a call seen again does not count twice), those Claude allowed itself included. A row that only a result
+    /// or a refusal made has no kind and is not a call event, so it is not counted. 0 for a run with none.
+    pub fn tool_call_count(&self, run: &str) -> Result<u64, StoreError> {
+        self.connect()?
+            .query_row(
+                "SELECT COUNT(*) FROM tool_calls WHERE run = ?1 AND kind IS NOT NULL",
+                params![run],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|count| count as u64)
+            .map_err(|e| sql_error("counting tool calls", e))
+    }
+
     /// Records what the whitelist keeps of `events`, which came in `phase` of `run`, in one transaction. Each event
     /// carries the wall time it is recorded at.
     pub fn record_agent_events(
@@ -540,7 +554,7 @@ fn record_event(
                 params![run, phase, tool_call_id, *bytes as i64],
             )?;
         }
-        AgentEvent::ToolRefused { id, cause } => {
+        AgentEvent::ToolRefused { id, cause, .. } => {
             let text = refusal_text(*cause);
             tx.execute(
                 "INSERT INTO tool_calls (run, phase, call_id, refused) VALUES (?1, ?2, ?3, ?4)

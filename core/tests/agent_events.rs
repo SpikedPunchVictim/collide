@@ -37,6 +37,7 @@ fn request() -> PermissionRequest {
         kind: ToolKind::Execute,
         input: Some(json!({ "command": "ls" })),
         reason: Some("outside the worktree".into()),
+        reason_type: None,
         paths: Vec::new(),
         options: vec![PermissionOption {
             id: "o1".into(),
@@ -331,6 +332,7 @@ fn a_refused_tool_call_round_trips_with_every_cause() {
             AgentEvent::ToolRefused {
                 id: "c1".into(),
                 cause,
+                rule: None,
             },
             json!({ "type": "tool_refused", "id": "c1", "cause": wire }),
         );

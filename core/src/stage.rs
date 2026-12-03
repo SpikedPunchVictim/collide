@@ -19,6 +19,8 @@ pub enum Stage {
     S3c,
     #[serde(rename = "3d")]
     S3d,
+    #[serde(rename = "3e")]
+    S3e,
     #[serde(rename = "4a")]
     S4a,
     #[serde(rename = "4b")]
@@ -61,13 +63,14 @@ pub enum Stage {
 
 impl Stage {
     /// Every stage, in the plan's order.
-    pub const ALL: [Stage; 25] = [
+    pub const ALL: [Stage; 26] = [
         Stage::S1,
         Stage::S2,
         Stage::S3a,
         Stage::S3b,
         Stage::S3c,
         Stage::S3d,
+        Stage::S3e,
         Stage::S4a,
         Stage::S4b,
         Stage::S4c,
@@ -98,6 +101,7 @@ impl Stage {
             Stage::S3b => "3b",
             Stage::S3c => "3c",
             Stage::S3d => "3d",
+            Stage::S3e => "3e",
             Stage::S4a => "4a",
             Stage::S4b => "4b",
             Stage::S4c => "4c",

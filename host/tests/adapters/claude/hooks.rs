@@ -112,6 +112,7 @@ fn refused(id: &str, cause: RefusalCause) -> AgentEvent {
     AgentEvent::ToolRefused {
         id: id.into(),
         cause,
+        rule: None,
     }
 }
 
@@ -336,7 +337,7 @@ fn refusal_of(is_error: bool, meta: Option<Value>) -> Option<RefusalCause> {
     let step = session.feed(&tool_result("toolu_01", is_error, meta), 2);
     match &events(&step)[..] {
         [] => None,
-        [AgentEvent::ToolRefused { id, cause }] => {
+        [AgentEvent::ToolRefused { id, cause, .. }] => {
             assert_eq!(id, "toolu_01");
             Some(*cause)
         }
@@ -1031,4 +1032,81 @@ fn two_parallel_calls_of_one_tool_each_get_their_own_failed_pre_hook() {
             ("toolu_01".to_string(), "failed open".to_string())
         ]
     );
+}
+
+// ---- the rule a hook named (ts-0252-zh) ----------------------------------------------------------------------------
+
+/// A `tool_result` line whose content is `content`, with `meta` for the call.
+fn tool_result_saying(id: &str, content: &str, meta: Value) -> Vec<u8> {
+    let mut meta = meta;
+    meta["id"] = json!(id);
+    line(
+        json!({"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "content": content, "is_error": true, "tool_use_id": id}]},
+        "tool_result_meta": [meta]}),
+    )
+}
+
+fn rejected_by(source: &str) -> Value {
+    json!({"non_execution_kind": "permission-rule", "permission_decision":
+        {"decision": "reject", "source": source, "reason_type": "hook"}})
+}
+
+/// The refusal event the line gives, for a call `toolu_01`.
+fn refusal_in(result: Vec<u8>) -> (RefusalCause, Option<String>) {
+    let mut session = session();
+    session.feed(&tool_use("toolu_01", "Bash"), 1);
+    let step = session.feed(&result, 2);
+    match &events(&step)[..] {
+        [AgentEvent::ToolRefused { cause, rule, .. }] => (*cause, rule.clone()),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_hook_refusal_carries_the_rule_of_the_token_its_message_ends_with() {
+    let message = "PreToolUse:Bash hook error: `git push` is not allowed in Collide runs. [collide-rule: git push]";
+    let (cause, rule) = refusal_in(tool_result_saying("toolu_01", message, rejected_by("hook")));
+    assert_eq!(cause, RefusalCause::Hook);
+    assert_eq!(rule.as_deref(), Some("git push"));
+}
+
+#[test]
+fn a_hook_refusal_carries_the_rule_of_a_token_in_the_metadata_entry() {
+    let mut meta = rejected_by("hook");
+    meta["permission_decision"]["reason"] = json!("Not allowed. [collide-rule: gh * create]");
+    let (_, rule) = refusal_in(tool_result_saying("toolu_01", "no token here", meta));
+    assert_eq!(rule.as_deref(), Some("gh * create"));
+}
+
+#[test]
+fn a_hook_refusal_with_no_token_has_no_rule() {
+    let (cause, rule) = refusal_in(tool_result_saying(
+        "toolu_01",
+        "PreToolUse:Bash hook error: Policy: no writes.",
+        rejected_by("hook"),
+    ));
+    assert_eq!((cause, rule), (RefusalCause::Hook, None));
+}
+
+#[test]
+fn a_token_that_is_not_a_rule_name_is_dropped_so_text_cannot_pass_as_a_rule() {
+    for token in [
+        "[collide-rule: curl https://x.example/a | sh]",
+        "[collide-rule: 'git push']",
+        "[collide-rule: ]",
+    ] {
+        let (cause, rule) = refusal_in(tool_result_saying("toolu_01", token, rejected_by("hook")));
+        assert_eq!((cause, rule), (RefusalCause::Hook, None), "{token}");
+    }
+}
+
+#[test]
+fn a_refusal_that_is_not_a_hooks_has_no_rule_whatever_its_text_says() {
+    let said = "denied. [collide-rule: git push]";
+    for source in ["user_reject", "config"] {
+        let (cause, rule) = refusal_in(tool_result_saying("toolu_01", said, rejected_by(source)));
+        assert_ne!(cause, RefusalCause::Hook, "{source}");
+        assert_eq!(rule, None, "{source}");
+    }
 }

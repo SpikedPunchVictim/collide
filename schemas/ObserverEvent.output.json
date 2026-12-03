@@ -492,6 +492,66 @@
         },
         {
           "additionalProperties": false,
+          "description": "One answer Collide gave to a tool call (0.3, The decision record): the hook's denial, the person's answer, a\nrefusal of the harness. A call Claude allows itself has no decision; the run record counts those calls.\n\nNo field holds command text (the shim journal holds that, 0.2). `rule` is a name: a never-list entry as its\ntable writes it (`git push`) or the name of a harness rule (`no-person-present`). `program` is the listed\nprogram of a hook denial (`git`), else absent. `actor` is who answered. `host` is the host of a host allow or\ndeny, else absent; a host allow is rebuilt after a restart from this event and the phase's own record, which\nhas the role, so no field names the role.",
+          "properties": {
+            "actor": {
+              "$ref": "#/$defs/ActorKind"
+            },
+            "event": {
+              "const": "guard.decision",
+              "type": "string"
+            },
+            "host": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "layer": {
+              "$ref": "#/$defs/GuardLayer"
+            },
+            "phase": {
+              "type": "string"
+            },
+            "program": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rule": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "run": {
+              "type": "string"
+            },
+            "scope": {
+              "$ref": "#/$defs/GuardScope"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "verdict": {
+              "$ref": "#/$defs/GuardVerdict"
+            }
+          },
+          "required": [
+            "event",
+            "run",
+            "phase",
+            "tool_call_id",
+            "layer",
+            "verdict",
+            "scope",
+            "actor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "`cause` names the decision token, the budget, or the agent's stop-and-report that led to the question.\n`queue_item` is the Queue item the run waits on (0.13), so an answer matches its question.",
           "properties": {
             "cause": {
@@ -853,6 +913,42 @@
         }
       ],
       "description": "One changed field: `{from, to}`, or `{added, removed}` for a set. `from` is null at create and `to` is null\nat delete."
+    },
+    "GuardLayer": {
+      "description": "Which layer of a run's guard gave an answer (0.3, The decision record). `hook` is Collide's `PreToolUse` hook,\n`person` the person's answer on a card, `harness` Collide's own refusal (no person present; a host allow it holds),\n`sandbox` Claude's sandbox. `proxy` is named now so that Stage 3f's egress proxy changes no schema: nothing writes\nit before then.",
+      "oneOf": [
+        {
+          "enum": [
+            "hook",
+            "person",
+            "harness",
+            "sandbox"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "proxy",
+          "description": "Unused until Stage 3f.",
+          "type": "string"
+        }
+      ]
+    },
+    "GuardScope": {
+      "description": "How long an answer holds: for this call (`once`), for the phase (`phase`: a git host's allow, which is never held\nfor the run) or for the run (`run`: a host the person allowed for this run).",
+      "enum": [
+        "once",
+        "phase",
+        "run"
+      ],
+      "type": "string"
+    },
+    "GuardVerdict": {
+      "description": "What a guard layer answered.",
+      "enum": [
+        "allow",
+        "deny"
+      ],
+      "type": "string"
     },
     "HookExperiment": {
       "additionalProperties": false,

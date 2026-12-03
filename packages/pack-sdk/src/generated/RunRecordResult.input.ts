@@ -10,6 +10,23 @@ export type UsageQuality = 'exact' | 'partial' | 'unreported'
  * outside the turn's own (0.3, Usage).
  */
 export type UsageScope = ('turn' | 'step' | 'running_total') | 'compaction' | 'other_calls'
+export type ActorKind = 'person' | 'workflow' | 'agent'
+/**
+ * Which layer of a run's guard gave an answer (0.3, The decision record). `hook` is Collide's `PreToolUse` hook,
+ * `person` the person's answer on a card, `harness` Collide's own refusal (no person present; a host allow it holds),
+ * `sandbox` Claude's sandbox. `proxy` is named now so that Stage 3f's egress proxy changes no schema: nothing writes
+ * it before then.
+ */
+export type GuardLayer = ('hook' | 'person' | 'harness' | 'sandbox') | 'proxy'
+/**
+ * How long an answer holds: for this call (`once`), for the phase (`phase`: a git host's allow, which is never held
+ * for the run) or for the run (`run`: a host the person allowed for this run).
+ */
+export type GuardScope = 'once' | 'phase' | 'run'
+/**
+ * What a guard layer answered.
+ */
+export type GuardVerdict = 'allow' | 'deny'
 /**
  * How much a run's agent asks before it acts. `contained` lets commands run inside the sandbox and asks about a new
  * host. `ask_everything` keeps the sandbox and the hook and asks about every command and every edit (0.3).
@@ -69,13 +86,16 @@ export type RunWarningKind = 'instruction_files_changed'
  * never a value; it is absent for a run that had none removed and for a run from before it was kept.
  * `allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and
  * `allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run
- * from before they were kept.
+ * from before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream
+ * with each call once, those Claude allowed itself included; a run with none has 0, never absent. `decisions` are the
+ * answers Collide gave, in order. The two are different numbers: a run with 12 calls and 2 decisions has both.
  */
 export interface RunRecordResult {
   allowed_hosts?: string[]
   allowed_hosts_problems?: string[]
   budget_usd?: number | null
   calls?: RecordedCall[]
+  decisions?: RecordedDecision[]
   env_removed?: string[]
   failure?: string | null
   failure_evidence?: string | null
@@ -89,6 +109,7 @@ export interface RunRecordResult {
   report?: string | null
   run: string
   state: RunState
+  tool_calls?: number
   wall_ms?: number | null
   /**
    * The same warnings as the run's summary.
@@ -121,6 +142,22 @@ export interface RecordedCall {
 export interface Money {
   amount: number
   currency: string
+}
+/**
+ * One answer Collide gave in a run, from the run's `guard.decision` events and in their order (0.3, The decision
+ * record): the fields of the event but the run. It holds no command text. A call Claude allowed itself is not here:
+ * `RunRecordResult::tool_calls` counts those beside the decisions.
+ */
+export interface RecordedDecision {
+  actor: ActorKind
+  host?: string | null
+  layer: GuardLayer
+  phase: string
+  program?: string | null
+  rule?: string | null
+  scope: GuardScope
+  tool_call_id: string
+  verdict: GuardVerdict
 }
 /**
  * A warning on a run: a phase and the instruction files it started after the run changed.

@@ -111,7 +111,10 @@ pub struct PermissionOption {
 /// A request to run a tool (0.3, Permissions). `input` is `None` when the agent has not sent it yet (opencode sends
 /// `rawInput: {}` for a Bash call, so the command is unknown until the host answers; S7). Such a request shows in the
 /// Queue as "input not available until approved" and no pack rule that reads the input may auto-allow it.
-/// `reason` says why it was asked, when the agent says. `options` are the agent's own.
+/// `reason` says why it was asked, when the agent says, and `reason_type` is the kind of reason it gave (Claude's
+/// `decision_reason_type`: `hook`, `other`, ...). For a host request (Claude's sandbox asking about a host) the reason
+/// is the host and the type is `host`. Both reach the Queue item, so the card shows why the call asks. `options` are
+/// the agent's own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PermissionRequest {
@@ -124,6 +127,8 @@ pub struct PermissionRequest {
     pub input: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_type: Option<String>,
     /// The paths the agent says the call touches, as it reports them (ACP's `toolCall.locations`, each `path`). Empty
     /// when it reports none, which is always so for an adapter with no such list (Claude Code). They are the agent's
     /// own words, not checked here: the ask profile compares them, after `realpath`, with the readable folders.
@@ -403,10 +408,14 @@ pub enum AgentEvent {
         tool_call_id: String,
         cause: HookFailure,
     },
-    /// A tool call that did not run, by the id of the [`AgentEvent::ToolCall`], and who refused it.
+    /// A tool call that did not run, by the id of the [`AgentEvent::ToolCall`], and who refused it. `rule` is the
+    /// rule a hook named in its refusal, read from the stream's metadata for the call (never from the result's text):
+    /// a name, never the command. It is absent for any other cause, and for a hook that named none.
     ToolRefused {
         id: String,
         cause: RefusalCause,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rule: Option<String>,
     },
     /// The size in bytes of a tool call's result, by the id of the [`AgentEvent::ToolCall`] (0.13, the token and context
     /// metrics). It is given for every result, a refused call's included. The result's content is untrusted and may be

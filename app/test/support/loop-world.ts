@@ -33,7 +33,16 @@ export type Guard = RunGuardResultOutput
 
 /** A run's record as `run.record` gives it: no calls yet, and no cap unless the test gives one. */
 export function runRecord(id: string, over: Partial<RunRecord> = {}): RunRecord {
-  return { run: id, state: { state: 'running' }, presence: 'present', calls: [], warnings: [], ...over }
+  return {
+    run: id,
+    state: { state: 'running' },
+    presence: 'present',
+    tool_calls: 0,
+    decisions: [],
+    calls: [],
+    warnings: [],
+    ...over,
+  }
 }
 
 /** A turn of a record: its cost in dollars, or none when the agent did not report one. */

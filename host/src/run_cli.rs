@@ -1285,6 +1285,7 @@ mod tests {
             kind: collide_core::agent::ToolKind::Execute,
             input: None,
             reason: None,
+            reason_type: None,
             paths: Vec::new(),
             options: Vec::new(),
         };
@@ -1381,6 +1382,8 @@ mod tests {
             env_removed: Vec::new(),
             allowed_hosts: Vec::new(),
             allowed_hosts_problems: Vec::new(),
+            tool_calls: 0,
+            decisions: Vec::new(),
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
         }

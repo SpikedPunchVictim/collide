@@ -138,6 +138,7 @@ fn schema_lists_each_point_and_event_with_its_stage() {
         "  permission.requested  stage 3b",
         "  task.changed  stage 4b",
         "  step.outcome  stage 8",
+        "  guard.decision  stage 3e",
     ] {
         assert!(text.lines().any(|l| l == line), "{line} in\n{text}");
     }
@@ -165,7 +166,8 @@ fn schema_lists_the_events_in_catalogue_order() {
             "metric.reported",
             "experiment.transition",
             "step.intent",
-            "step.outcome"
+            "step.outcome",
+            "guard.decision"
         ]
     );
 }

@@ -339,10 +339,12 @@ fn a_refusal_for_a_missing_tool_is_a_finding_and_other_refusals_are_not() {
             AgentEvent::ToolRefused {
                 id: "c1".into(),
                 cause: RefusalCause::MissingTool,
+                rule: None,
             },
             AgentEvent::ToolRefused {
                 id: "c2".into(),
                 cause: RefusalCause::Hook,
+                rule: None,
             },
         ],
     );

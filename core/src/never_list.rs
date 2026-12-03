@@ -70,6 +70,16 @@ pub fn check(command: &str) -> Result<(), Refusal> {
     }
 }
 
+/// The listed program of a rule name, which is an entry as the table writes it (`git push` is `git`). `None` for a name
+/// that is no entry's program: the hook's input rules (`hook-input`), or anything else.
+pub fn program_of_rule(rule: &str) -> Option<&'static str> {
+    let first = rule.split(' ').next()?;
+    NEVER_LIST
+        .iter()
+        .find(|entry| entry.program == first)
+        .map(|entry| entry.program)
+}
+
 /// The message of 0.3, built from the rule and what the agent wrote, never from the agent's text beyond the words
 /// that matched.
 fn refusal_message(shown: &str) -> String {

@@ -431,6 +431,7 @@ impl AcpSession {
                 .map(str::to_string),
             input: known_input(call.get("rawInput")),
             reason: None,
+            reason_type: None,
             paths: location_paths(&call),
             options,
         };

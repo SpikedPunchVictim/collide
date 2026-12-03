@@ -61,6 +61,7 @@ use collide_core::agent::{
     Money, PermissionReply, PermissionRequest, RefusalCause, SessionStart, ToolKind, TurnEndReason,
     Usage, UsageQuality, UsageScope,
 };
+use collide_core::events::is_rule_name;
 use collide_core::journal::JournalRecord;
 use collide_core::replay::{Replayable, replay_records};
 use serde_json::{Map, Value, json};
@@ -77,6 +78,11 @@ const USAGE_LIMIT_STATUS: u64 = 429;
 
 /// The `error` of an assistant message that is a usage or rate limit (S1, Q8).
 const RATE_LIMIT_ERROR: &str = "rate_limit";
+
+/// The tool name of the request Claude's sandbox sends for a host that is not on its list (S15 P4), and the
+/// `reason_type` Collide gives such a request.
+const HOST_REQUEST_TOOL: &str = "SandboxNetworkAccess";
+const HOST_REASON_TYPE: &str = "host";
 
 /// The exit code with which a hook blocks on purpose (S9).
 const HOOK_BLOCK_EXIT_CODE: i32 = 2;
@@ -697,9 +703,13 @@ impl ClaudeSession {
                 .is_some_and(|(tool, tools)| tools.iter().any(|listed| listed == tool));
             let refusal = refusal_cause(meta, is_error, listed);
             if let Some(cause) = refusal {
+                let rule = (cause == RefusalCause::Hook)
+                    .then(|| hook_rule(meta, result))
+                    .flatten();
                 events.push(AgentEvent::ToolRefused {
                     id: id.into(),
                     cause,
+                    rule,
                 });
             }
             events.extend(self.settle_hooks(id, refusal.is_none()));
@@ -1171,10 +1181,12 @@ fn tool_call(block: &Value) -> Option<(AgentEvent, CallInFlight)> {
     Some((event, call))
 }
 
-/// The request as the host sees it. `input` is `None` when the request has none. `reason` is the hook's own text for
-/// a hook that asked (S9); the agent's own options are none, so no answer offers an "always" (0.3, Permissions).
+/// The request as the host sees it. `input` is `None` when the request has none. `reason` and `reason_type` are
+/// Claude's own (`decision_reason`, `decision_reason_type`; [`why_it_asks`]); the agent's own options are none, so no
+/// answer offers an "always" (0.3, Permissions).
 fn permission_request(id: &str, request: &Value) -> PermissionRequest {
     let tool = request.get("tool_name").and_then(Value::as_str);
+    let (reason, reason_type) = why_it_asks(request);
     PermissionRequest {
         id: id.into(),
         tool_call_id: request
@@ -1188,14 +1200,32 @@ fn permission_request(id: &str, request: &Value) -> PermissionRequest {
             .get("input")
             .filter(|input| !input.is_null())
             .cloned(),
-        reason: request
-            .get("decision_reason")
-            .and_then(Value::as_str)
-            .map(String::from),
+        reason,
+        reason_type,
         // Claude's request carries no list of paths; the rule that reads them is the ACP ask profile's.
         paths: Vec::new(),
         options: Vec::new(),
     }
+}
+
+/// Why Claude asked, as the card shows it: `decision_reason` and `decision_reason_type` as the request carries them
+/// (S15 R2: the Bash asks that remain are Claude's own text checks, and a hook's ask has type `hook`). A host request
+/// (`SandboxNetworkAccess`, S15 P4) carries neither; its reason is the host, of type `host`.
+fn why_it_asks(request: &Value) -> (Option<String>, Option<String>) {
+    let text = |key| request.get(key).and_then(Value::as_str).map(String::from);
+    let (reason, reason_type) = (text("decision_reason"), text("decision_reason_type"));
+    if reason.is_none() && reason_type.is_none() && is_host_request(request) {
+        let host = request
+            .pointer("/input/host")
+            .and_then(Value::as_str)
+            .map(String::from);
+        return (host, Some(HOST_REASON_TYPE.to_string()));
+    }
+    (reason, reason_type)
+}
+
+fn is_host_request(request: &Value) -> bool {
+    request.get("tool_name").and_then(Value::as_str) == Some(HOST_REQUEST_TOOL)
 }
 
 /// Who refused a tool call, from the `user` event's metadata for it (`meta`, the `tool_result_meta` entry with the
@@ -1229,6 +1259,44 @@ fn refusal_cause(meta: Option<&Value>, is_error: bool, listed: bool) -> Option<R
         Some("config") => RefusalCause::Rule,
         _ => RefusalCause::Unknown,
     })
+}
+
+/// The rule Collide's hook named in refusing a call: the fixed token `[collide-rule: <rule>]` its refusal message ends
+/// with ([`crate::guard_hook::rule_token`]). It is looked for in the metadata entry's own strings first. No recorded
+/// stream carries the message there (the entry has `permission_decision` with `decision`, `source` and `reason_type`
+/// only), so the result's content is read for the token alone, and only for a call a hook refused: the cause is the
+/// metadata's, and no other text of the result is read. A name that is not a rule name ([`is_rule_name`]) is dropped,
+/// so text of a user's hook or a command cannot pass as one.
+fn hook_rule(meta: Option<&Value>, result: &Value) -> Option<String> {
+    let mut texts = Vec::new();
+    if let Some(meta) = meta {
+        strings_of(meta, &mut texts);
+    }
+    match result.get("content") {
+        Some(Value::String(text)) => texts.push(text),
+        Some(Value::Array(blocks)) => texts.extend(
+            blocks
+                .iter()
+                .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|block| block.get("text").and_then(Value::as_str)),
+        ),
+        _ => {}
+    }
+    texts
+        .into_iter()
+        .find_map(crate::guard_hook::rule_in)
+        .filter(|rule| is_rule_name(rule))
+        .map(String::from)
+}
+
+/// Every string in `value`, at any depth.
+fn strings_of<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+    match value {
+        Value::String(text) => out.push(text),
+        Value::Array(items) => items.iter().for_each(|item| strings_of(item, out)),
+        Value::Object(map) => map.values().for_each(|item| strings_of(item, out)),
+        _ => {}
+    }
 }
 
 /// How a hook that was meant to guard a call failed without stopping it, if it did (0.13). Exit 2 is the deliberate

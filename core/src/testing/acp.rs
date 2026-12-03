@@ -224,6 +224,7 @@ impl AcpSession {
                 kind: tool_kind(call.get("kind")),
                 input: known_input(call.get("rawInput")),
                 reason: None,
+                reason_type: None,
                 paths: Vec::new(),
                 options,
             },

@@ -20,6 +20,7 @@ mod ask_run;
 mod canary;
 mod capabilities;
 mod contract;
+mod decisions;
 mod discard;
 mod divergence_run;
 mod event_stream;

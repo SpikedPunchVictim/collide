@@ -126,8 +126,8 @@ fn a_registered_tag_that_names_no_stage_fails() {
 #[test]
 fn every_stage_of_the_enum_is_a_valid_registry_value() {
     let ids = [
-        "1", "2", "3a", "3b", "3c", "3d", "4a", "4b", "4c", "5", "6a", "6b", "6c", "7", "8", "9a",
-        "9b", "9c", "9d", "10", "11", "12", "13", "14", "15",
+        "1", "2", "3a", "3b", "3c", "3d", "3e", "4a", "4b", "4c", "5", "6a", "6b", "6c", "7", "8",
+        "9a", "9b", "9c", "9d", "10", "11", "12", "13", "14", "15",
     ];
     let entries: Vec<(String, &str)> = ids.iter().map(|id| (format!("t: s{id}"), *id)).collect();
     let refs: Vec<(&str, &str)> = entries.iter().map(|(t, s)| (t.as_str(), *s)).collect();

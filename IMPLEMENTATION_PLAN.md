@@ -5022,7 +5022,9 @@ builds there; Stage 9a carries it into the Queue and Stage 9b into Tracks. No ne
   absent, a request that would ask is refused with the rule's message and recorded, and the run goes on.
 - **The decision record**: a `GuardDecision` for each answer Collide gives, the hook's denials and the person's answers
   included, the reason on the card (the host, or Claude's `decision_reason_type` and its text; S15 R2), and the run's
-  tool calls counted from the stream beside them (0.13).
+  tool calls counted from the stream beside them (0.13). The count takes each tool call once and is not the number of
+  decisions. A hook denial's rule is read from the token at the end of the refused call's result when the stream's
+  metadata holds no text (the recorded streams); `ts-0259-tq`'s real runs check where Claude puts it.
 - **The `asks` capability** (0.3) on each profile, and the Agents page's warning for an agent whose `asks` is not
   `always`. The per-board acknowledgement at launch comes with the first run adapter for such an agent, since none
   runs before Stage 3f (owner, 2026-12-01).

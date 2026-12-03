@@ -79,3 +79,6 @@ Scripts that check effects are kept in the item's folder only if the owner wants
   make.
 - No temporary keychain is made: the keychain result is `ts-0243-zv`'s (open question 33). The owner signs in once in
   the temporary config folder, as for `ts-0243-zv`.
+- Carried from `ts-0252-zh` (review): in recorded streams the hook's rule token is only in the refused call's
+  `tool_result` content, not in `tool_result_meta`. Check where real Claude puts it, and that the run's
+  `guard.decision` for a hook denial carries the rule and the program.

@@ -83,6 +83,7 @@ export type AgentEvent =
   | {
       cause: RefusalCause
       id: string
+      rule?: string | null
       type: 'tool_refused'
     }
   | {
@@ -234,7 +235,10 @@ export interface AskEventNotice {
  * A request to run a tool (0.3, Permissions). `input` is `None` when the agent has not sent it yet (opencode sends
  * `rawInput: {}` for a Bash call, so the command is unknown until the host answers; S7). Such a request shows in the
  * Queue as "input not available until approved" and no pack rule that reads the input may auto-allow it.
- * `reason` says why it was asked, when the agent says. `options` are the agent's own.
+ * `reason` says why it was asked, when the agent says, and `reason_type` is the kind of reason it gave (Claude's
+ * `decision_reason_type`: `hook`, `other`, ...). For a host request (Claude's sandbox asking about a host) the reason
+ * is the host and the type is `host`. Both reach the Queue item, so the card shows why the call asks. `options` are
+ * the agent's own.
  */
 export interface PermissionRequest {
   id: string
@@ -248,6 +252,7 @@ export interface PermissionRequest {
    */
   paths?: string[]
   reason?: string | null
+  reason_type?: string | null
   tool?: string | null
   tool_call_id: string
 }

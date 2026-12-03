@@ -3,6 +3,8 @@
 //! events come on the event channel.
 
 use crate::agent::{AgentEvent, Money, UsageQuality, UsageScope};
+use crate::change::ActorKind;
+use crate::events::{GuardLayer, GuardScope, GuardVerdict};
 use crate::guard_mode::{GuardMode, GuardSource};
 use crate::hook::HookStatus;
 use crate::presence::Presence;
@@ -475,6 +477,26 @@ pub struct RecordedCall {
     pub cost: Option<Money>,
 }
 
+/// One answer Collide gave in a run, from the run's `guard.decision` events and in their order (0.3, The decision
+/// record): the fields of the event but the run. It holds no command text. A call Claude allowed itself is not here:
+/// `RunRecordResult::tool_calls` counts those beside the decisions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedDecision {
+    pub phase: String,
+    pub tool_call_id: String,
+    pub layer: GuardLayer,
+    pub verdict: GuardVerdict,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    pub scope: GuardScope,
+    pub actor: ActorKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+}
+
 /// `run.record` result: what `collide run` prints at the end, and what it shows when it reattaches. `state` is the
 /// run's state as the daemon last recorded it. `failure` is why a phase failed when its session could say (`no_result`,
 /// `budget`, `disk`, `api_500`, ...). `failure_evidence` is the text that backs it when the session had some (the end
@@ -488,7 +510,9 @@ pub struct RecordedCall {
 /// never a value; it is absent for a run that had none removed and for a run from before it was kept.
 /// `allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and
 /// `allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run
-/// from before they were kept.
+/// from before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream
+/// with each call once, those Claude allowed itself included; a run with none has 0, never absent. `decisions` are the
+/// answers Collide gave, in order. The two are different numbers: a run with 12 calls and 2 decisions has both.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecordResult {
@@ -518,6 +542,10 @@ pub struct RunRecordResult {
     pub allowed_hosts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_hosts_problems: Vec<String>,
+    #[serde(default)]
+    pub tool_calls: u64,
+    #[serde(default)]
+    pub decisions: Vec<RecordedDecision>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
     /// The same warnings as the run's summary.

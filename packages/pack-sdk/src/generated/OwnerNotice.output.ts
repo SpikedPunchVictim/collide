@@ -71,6 +71,19 @@ export type EventBody =
       run: string
     }
   | {
+      actor: ActorKind
+      event: 'guard.decision'
+      host?: string | null
+      layer: GuardLayer
+      phase: string
+      program?: string | null
+      rule?: string | null
+      run: string
+      scope: GuardScope
+      tool_call_id: string
+      verdict: GuardVerdict
+    }
+  | {
       cause: string
       event: 'ask_human.asked'
       queue_item: string
@@ -237,6 +250,22 @@ export type HookStatus = 'ok' | 'fail' | 'unverified' | 'pending' | 'refused' | 
  * The answer to a permission request (0.3, S7).
  */
 export type PermissionAnswer = 'allow' | 'deny' | 'cancel'
+/**
+ * Which layer of a run's guard gave an answer (0.3, The decision record). `hook` is Collide's `PreToolUse` hook,
+ * `person` the person's answer on a card, `harness` Collide's own refusal (no person present; a host allow it holds),
+ * `sandbox` Claude's sandbox. `proxy` is named now so that Stage 3f's egress proxy changes no schema: nothing writes
+ * it before then.
+ */
+export type GuardLayer = ('hook' | 'person' | 'harness' | 'sandbox') | 'proxy'
+/**
+ * How long an answer holds: for this call (`once`), for the phase (`phase`: a git host's allow, which is never held
+ * for the run) or for the run (`run`: a host the person allowed for this run).
+ */
+export type GuardScope = 'once' | 'phase' | 'run'
+/**
+ * What a guard layer answered.
+ */
+export type GuardVerdict = 'allow' | 'deny'
 /**
  * The budget that stopped a run: the run's total, a phase's, or a role's (0.7, Budgets).
  */
@@ -417,6 +446,7 @@ export type AgentEvent =
   | {
       cause: RefusalCause
       id: string
+      rule?: string | null
       type: 'tool_refused'
     }
   | {
@@ -665,7 +695,10 @@ export interface OutputEntry {
  * A request to run a tool (0.3, Permissions). `input` is `None` when the agent has not sent it yet (opencode sends
  * `rawInput: {}` for a Bash call, so the command is unknown until the host answers; S7). Such a request shows in the
  * Queue as "input not available until approved" and no pack rule that reads the input may auto-allow it.
- * `reason` says why it was asked, when the agent says. `options` are the agent's own.
+ * `reason` says why it was asked, when the agent says, and `reason_type` is the kind of reason it gave (Claude's
+ * `decision_reason_type`: `hook`, `other`, ...). For a host request (Claude's sandbox asking about a host) the reason
+ * is the host and the type is `host`. Both reach the Queue item, so the card shows why the call asks. `options` are
+ * the agent's own.
  */
 export interface PermissionRequest {
   id: string
@@ -679,6 +712,7 @@ export interface PermissionRequest {
    */
   paths?: string[]
   reason?: string | null
+  reason_type?: string | null
   tool?: string | null
   tool_call_id: string
 }

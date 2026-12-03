@@ -17,6 +17,7 @@ fn request(tool: Option<&str>, input: Value, reason: Option<&str>) -> Permission
         kind: ToolKind::Execute,
         input: Some(input),
         reason: reason.map(str::to_string),
+        reason_type: None,
         paths: Vec::new(),
         options: Vec::new(),
     }

@@ -57,6 +57,9 @@ pub fn presence_for_origin(origin: RunOrigin) -> Presence {
     }
 }
 
+/// The rule a refusal for want of a person names in the decision record (`guard.decision`, layer `harness`).
+pub const RULE_NO_PERSON_PRESENT: &str = "no-person-present";
+
 /// What the agent is told when a request that would ask is refused for want of a person: what was refused, the rule and
 /// what to do instead (0.3). It names the tool and the reason the tool's own permission check gave, when it gave one,
 /// and never the command: the tool name is cut to plain characters, and a reason that holds any text of the request's

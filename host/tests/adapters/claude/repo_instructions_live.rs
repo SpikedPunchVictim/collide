@@ -1412,6 +1412,7 @@ fn permission_request(tool: Option<&str>) -> PermissionRequest {
         kind: ToolKind::Other,
         input: None,
         reason: None,
+        reason_type: None,
         paths: Vec::new(),
         options: Vec::new(),
     }

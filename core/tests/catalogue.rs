@@ -153,6 +153,14 @@ fn samples() -> Vec<(EventKind, Value)> {
             EventKind::StepOutcome,
             json!({ "event": "step.outcome", "step": "s-4", "kind": "integrate", "result": "succeeded", "detail": "" }),
         ),
+        (
+            EventKind::GuardDecision,
+            json!({
+                "event": "guard.decision", "run": "r-77", "phase": "build", "tool_call_id": "toolu_01",
+                "layer": "hook", "verdict": "deny", "rule": "git push", "scope": "once", "actor": "workflow",
+                "program": "git"
+            }),
+        ),
     ]
 }
 
@@ -177,7 +185,7 @@ const POINT_TABLE: [(&str, Object, &str); 16] = [
 ];
 
 /// Every event, with the stage that makes it fire.
-const EVENT_TABLE: [(&str, &str); 18] = [
+const EVENT_TABLE: [(&str, &str); 19] = [
     ("run.transition", "3a"),
     ("phase.transition", "3a"),
     ("gate.verdict", "8"),
@@ -196,6 +204,7 @@ const EVENT_TABLE: [(&str, &str); 18] = [
     ("experiment.transition", "15"),
     ("step.intent", "8"),
     ("step.outcome", "8"),
+    ("guard.decision", "3e"),
 ];
 
 fn plan_stage_ids() -> BTreeSet<String> {
@@ -313,8 +322,8 @@ fn the_stage_ids_are_the_plan_stages_in_order() {
     assert_eq!(
         ids,
         [
-            "1", "2", "3a", "3b", "3c", "3d", "4a", "4b", "4c", "5", "6a", "6b", "6c", "7", "8",
-            "9a", "9b", "9c", "9d", "10", "11", "12", "13", "14", "15"
+            "1", "2", "3a", "3b", "3c", "3d", "3e", "4a", "4b", "4c", "5", "6a", "6b", "6c", "7",
+            "8", "9a", "9b", "9c", "9d", "10", "11", "12", "13", "14", "15"
         ]
     );
 }
@@ -347,7 +356,7 @@ fn every_stage_named_by_a_point_or_an_event_is_a_heading_of_the_plan() {
 // Events.
 
 #[test]
-fn the_catalogue_holds_the_eighteen_events_in_order_with_their_stages() {
+fn the_catalogue_holds_the_nineteen_events_in_order_with_their_stages() {
     let names: Vec<&str> = EventKind::ALL.iter().map(|kind| kind.name()).collect();
     let expected: Vec<&str> = EVENT_TABLE.iter().map(|(name, _)| *name).collect();
     assert_eq!(names, expected);

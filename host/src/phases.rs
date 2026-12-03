@@ -114,12 +114,15 @@ use crate::stop::{
 use crate::store::{PhaseRecord, Store, StoreError};
 use crate::sysproc;
 use collide_core::adapter::{PhaseFailure, PhaseOutcome, StampedEvent};
-use collide_core::agent::{PermissionReply, PermissionRequest};
+use collide_core::agent::{AgentEvent, PermissionReply, PermissionRequest, RefusalCause};
 use collide_core::change::{Actor, ActorKind};
-use collide_core::events::{Event, EventBody, PermissionAnswer};
+use collide_core::events::{
+    Event, EventBody, GuardLayer, GuardScope, GuardVerdict, PermissionAnswer, is_rule_name,
+};
+use collide_core::never_list::program_of_rule;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
-use collide_core::presence::{Presence, refusal_message};
+use collide_core::presence::{Presence, RULE_NO_PERSON_PRESENT, refusal_message};
 use collide_core::shim::{DaemonMessage, ExitEnd, ExitRecord, ShimMessage};
 use collide_core::state::{PhaseState, RunState};
 use collide_core::transition::{PhaseEnding, TransitionError, phase_ending, phase_transition};
@@ -607,6 +610,16 @@ pub struct Phases {
 /// The text stored as a phase's failure when it ended with no `result` on a full volume.
 const DISK_FAILURE: &str = "disk";
 
+/// What one `guard.decision` says that differs from one answer to the next: the scope is `once` and the host unset
+/// until a later item gives an answer more reach.
+struct Decision {
+    layer: GuardLayer,
+    verdict: GuardVerdict,
+    rule: Option<String>,
+    actor: ActorKind,
+    program: Option<String>,
+}
+
 /// What an agent phase's session settled on, and whether the volume was full when it ended with no `result`.
 struct Settled {
     outcome: PhaseOutcome,
@@ -667,7 +680,14 @@ impl Phases {
                         .as_ref()
                         .and_then(|rebuild| rebuild(&key, &dir))
                 };
-                if let Some(feed) = &feed {
+                // A run with no person present has no card for a request: it is refused once the session has its link
+                // (`Phases::refuse_pending`).
+                let absent = presence_of
+                    .as_ref()
+                    .is_some_and(|source| source(&key.run) == Presence::Absent);
+                if let Some(feed) = &feed
+                    && !absent
+                {
                     keep_permission_items(&queue, &key, &feed.pending_permissions(), now_ms);
                 }
                 let entry = Arc::new(Entry {
@@ -1362,8 +1382,60 @@ impl Phases {
     }
 
     /// Records the events a feed took, which its caller drained while it held the feed.
+    /// A hook's denial is a `guard.decision` of the run too: the rule it named and the program of that rule.
     fn record_events(&self, key: &PhaseKey, events: &[StampedEvent]) {
         self.shared.metrics.events(&key.run, &key.phase, events);
+        for stamped in events {
+            if let AgentEvent::ToolRefused {
+                id,
+                cause: RefusalCause::Hook,
+                rule,
+            } = &stamped.event
+            {
+                // A rule that is not a name is dropped, so no text of a command is kept as one.
+                let rule = rule.clone().filter(|rule| is_rule_name(rule));
+                let program = rule.as_deref().and_then(program_of_rule).map(String::from);
+                self.record_decision(
+                    key,
+                    id,
+                    Decision {
+                        layer: GuardLayer::Hook,
+                        verdict: GuardVerdict::Deny,
+                        rule,
+                        actor: ActorKind::Workflow,
+                        program,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Writes the `guard.decision` of one answer to a tool call. It holds names only, never a command.
+    fn record_decision(&self, key: &PhaseKey, tool_call_id: &str, decision: Decision) {
+        let written = self.append_event(
+            Actor {
+                kind: decision.actor,
+                run: Some(key.run.clone()),
+                phase: Some(key.phase.clone()),
+            },
+            EventBody::GuardDecision {
+                run: key.run.clone(),
+                phase: key.phase.clone(),
+                tool_call_id: tool_call_id.to_string(),
+                layer: decision.layer,
+                verdict: decision.verdict,
+                rule: decision.rule,
+                scope: GuardScope::Once,
+                actor: decision.actor,
+                program: decision.program,
+                host: None,
+            },
+        );
+        if let Err(error) = written {
+            self.log(&format!(
+                "phase {key}: the decision on {tool_call_id} was not recorded: {error}"
+            ));
+        }
     }
 
     /// Tells the end hook that the phase reached a final state, or the pause hook that it paused. No lock is held while
@@ -1744,11 +1816,26 @@ impl Phases {
             .map_or(Presence::Present, |source| source(run))
     }
 
+    /// Refuses the requests a rebuilt session still holds, when no person is present for its run: they were asked
+    /// before the daemon restarted, and the run's presence says nobody is there to answer them. Each goes through
+    /// [`Phases::refuse_permission`], so it is recorded where every refusal is.
+    fn refuse_pending(&self, entry: &Arc<Entry>, link: &Arc<Link>) {
+        let Some(feed) = &entry.feed else { return };
+        if is_settled(&locked(&entry.inner).state)
+            || self.presence_of(&entry.key.run) != Presence::Absent
+        {
+            return;
+        }
+        let pending = locked(feed).pending_permissions();
+        for request in &pending {
+            self.refuse_permission(entry, link, request);
+        }
+    }
+
     /// Answers a request that would ask a person who is not there (ts-0251-fc): a deny with the message of
     /// [`refusal_message`], no Queue item and no wait. The agent's turn goes on. The request and the refusal are on the
     /// run's events, the refusal as the daemon's own answer ([`ActorKind::Workflow`]), not a person's. The write goes
-    /// out without waiting for the shim, as every write of the watcher does. `ts-0252-zh` replaces
-    /// [`Phases::record_refusal`] with the run's `GuardDecision`.
+    /// out without waiting for the shim, as every write of the watcher does. [`Phases::record_refusal`] writes it.
     fn refuse_permission(&self, entry: &Arc<Entry>, link: &Arc<Link>, request: &PermissionRequest) {
         let Some(feed) = &entry.feed else { return };
         let reply = PermissionReply::Deny {
@@ -1774,8 +1861,8 @@ impl Phases {
         self.record_refusal(&entry.key, request);
     }
 
-    /// The refusal as the run's events: the request, then a `deny` the daemon gave. This is the one place a refusal is
-    /// written, so `ts-0252-zh`'s `GuardDecision` replaces it here.
+    /// The refusal as the run's events: the request, a `deny` the daemon gave, and the `guard.decision` of layer
+    /// `harness`. This is the one place a refusal is written.
     fn record_refusal(&self, key: &PhaseKey, request: &PermissionRequest) {
         let tool = request.tool.clone().unwrap_or_default();
         let actor = |kind| Actor {
@@ -1809,6 +1896,17 @@ impl Phases {
                 "phase {key}: the refusal of a request was not recorded: {error}"
             ));
         }
+        self.record_decision(
+            key,
+            &request.tool_call_id,
+            Decision {
+                layer: GuardLayer::Harness,
+                verdict: GuardVerdict::Deny,
+                rule: Some(RULE_NO_PERSON_PRESENT.to_string()),
+                actor: ActorKind::Workflow,
+                program: None,
+            },
+        );
         self.log(&format!(
             "phase {key}: refused {} (no person is present)",
             if tool.is_empty() { "a tool" } else { &tool }
@@ -1872,10 +1970,15 @@ impl Phases {
             PermissionReply::Deny { .. } => PermissionAnswer::Deny,
             PermissionReply::Cancel {} => PermissionAnswer::Cancel,
         };
-        let (step, events) = {
+        let (step, events, call) = {
             let mut feed = locked(feed);
+            let call = feed
+                .pending_permissions()
+                .into_iter()
+                .find(|request| request.id == request_id)
+                .map(|request| request.tool_call_id);
             let step = feed.answer(request_id, reply);
-            (step, feed.take_events())
+            (step, feed.take_events(), call)
         };
         self.record_events(key, &events);
         if step.writes.is_empty() {
@@ -1910,6 +2013,24 @@ impl Phases {
             self.log(&format!(
                 "phase {key}: the permission answer was not recorded: {error}"
             ));
+        }
+        if let Some(call) = call {
+            // A cancel is a deny: the agent is told no either way.
+            let verdict = match answer {
+                PermissionAnswer::Allow => GuardVerdict::Allow,
+                PermissionAnswer::Deny | PermissionAnswer::Cancel => GuardVerdict::Deny,
+            };
+            self.record_decision(
+                key,
+                &call,
+                Decision {
+                    layer: GuardLayer::Person,
+                    verdict,
+                    rule: None,
+                    actor: ActorKind::Person,
+                    program: None,
+                },
+            );
         }
         Ok(())
     }
@@ -2465,6 +2586,7 @@ impl Phases {
         // A session rebuilt from the journal may owe writes: they go before anything is read, so the agent that
         // waits for one is answered first, and a close of stdin that follows a turn's end finds nothing still owed.
         self.send_owed(entry, &link);
+        self.refuse_pending(entry, &link);
         let mut stopped_since: Option<Instant> = None;
         loop {
             if self.stopping() {

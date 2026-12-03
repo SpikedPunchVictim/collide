@@ -2864,6 +2864,14 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         env_removed: shared.file_runs.env_removed_of(&run),
         allowed_hosts: hosts.hosts,
         allowed_hosts_problems: hosts.problems,
+        tool_calls: shared
+            .store
+            .tool_call_count(&run)
+            .map_err(|e| unreadable("tool calls", e))?,
+        decisions: shared
+            .store
+            .guard_decisions(&run)
+            .map_err(|e| unreadable("decisions", e))?,
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
         warnings: shared
             .store

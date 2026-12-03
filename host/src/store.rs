@@ -29,7 +29,7 @@
 use crate::run_store::note_transition;
 use collide_core::agent::Usage;
 use collide_core::events::{Event, EventBody};
-use collide_core::owner::RunWarning;
+use collide_core::owner::{RecordedDecision, RunWarning};
 use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior, params};
 use std::ffi::OsString;
 use std::fmt;
@@ -566,6 +566,58 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    /// The `guard.decision` events of `run`, in the log's order, as the run record gives them (0.3, The decision
+    /// record). The log is scanned for the event's name first, so the lines of other events are not parsed.
+    pub fn guard_decisions(&self, run: &str) -> Result<Vec<RecordedDecision>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT seq, line FROM events WHERE line LIKE '%\"guard.decision\"%' ORDER BY seq",
+            )
+            .map_err(|e| sql_error("reading the decisions", e))?;
+        let lines = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| sql_error("reading the decisions", e))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| sql_error("reading the decisions", e))?;
+        let mut decisions = Vec::new();
+        for (seq, line) in lines {
+            let event: Event = serde_json::from_str(&line).map_err(|error| StoreError::Io {
+                context: format!("reading event {seq} of the event log"),
+                source: io::Error::new(io::ErrorKind::InvalidData, error),
+            })?;
+            if let EventBody::GuardDecision {
+                run: of,
+                phase,
+                tool_call_id,
+                layer,
+                verdict,
+                rule,
+                scope,
+                actor,
+                program,
+                host,
+            } = event.body
+                && of == run
+            {
+                decisions.push(RecordedDecision {
+                    phase,
+                    tool_call_id,
+                    layer,
+                    verdict,
+                    rule,
+                    scope,
+                    actor,
+                    program,
+                    host,
+                });
+            }
+        }
+        Ok(decisions)
     }
 
     /// Writes the phase's record, replacing the one it had: the daemon writes it each time the session reports usage,

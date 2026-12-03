@@ -504,6 +504,7 @@ fn every_normalized_event() -> Vec<AgentEvent> {
                 kind: ToolKind::Read,
                 input: None,
                 reason: None,
+                reason_type: None,
                 paths: Vec::new(),
                 options: vec![],
             },
