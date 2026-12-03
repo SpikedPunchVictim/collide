@@ -35,6 +35,12 @@ path = "src/bin/collide.rs"
 name = "collide-daemon"
 path = "src/bin/collide-daemon.rs"
 
+# The snapshot's `PreToolUse` hook (ts-0245-bz): a binary of its own, so it cannot reach the CLI's argument tree or the
+# daemon client by accident. Built and placed beside the other two.
+[[bin]]
+name = "collide-guard"
+path = "src/bin/collide-guard.rs"
+
 # The Claude adapter's integration tests (ts-0061-bg). They name Claude's environment variables, which only
 # `host/src/adapters/claude/` and `host/tests/adapters/claude/` may do (the names check), so they sit below
 # `tests/adapters/claude/` and need a target of their own: cargo does not find a test two folders down.

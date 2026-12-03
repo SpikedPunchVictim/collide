@@ -36,6 +36,7 @@ pub mod first_run;
 pub mod follow_ups;
 pub mod git_fetch;
 pub mod git_objects;
+pub mod guard_hook;
 pub mod guard_mode;
 pub mod guide;
 pub mod hooks;

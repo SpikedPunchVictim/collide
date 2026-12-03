@@ -70,7 +70,8 @@ const LISTING_WITHIN = 120_000
 const END_WITHIN = 60_000
 
 const BUILD_BINARIES =
-  'cargo build --package collide-host --package collide-app --bin collide --bin collide-daemon --bin collide-bridge ' +
+  'cargo build --package collide-host --package collide-app ' +
+  '--bin collide --bin collide-daemon --bin collide-guard --bin collide-bridge ' +
   '--features collide-app/test-bridge'
 
 const buildPage = (page: string) =>

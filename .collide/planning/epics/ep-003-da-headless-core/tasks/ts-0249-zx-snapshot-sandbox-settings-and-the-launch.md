@@ -88,7 +88,9 @@ item widens both.
   the call through; with it, all three refused the call (`ts-0243-zv`, measured on 2.1.334; open question 35). The
   vendored schema (`host/tests/adapters/claude/fixtures/claude-code-settings.schema.json`) has no `onFailure` key,
   and its `hookCommand` takes no other keys, so this item adds the key there with that measurement as the reason.
-  The path comes from the daemon's own install folder.
+  The path is `collide-guard` beside the daemon's own binary (`guard_beside` in `host/src/guard_hook.rs`,
+  `ts-0245-bz`). The entry's `timeout` is 10 seconds or more: the program answers in milliseconds, and a loaded
+  machine must not turn a slow start into a refused call.
 - The canary `SessionStart` hook stays. The settings validate against the vendored schema: the golden file is
   rewritten for each mode (two golden files), `settings_golden` compares both, and `packages/claude-contract`'s ajv
   test validates both and still fails on a file the schema rejects.

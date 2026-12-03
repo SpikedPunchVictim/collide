@@ -56,7 +56,7 @@ const QUIT_WITHIN = 60_000
 const SIGNAL_WITHIN = 15_000
 
 export const BUILD_FOR_APP =
-  'cargo build --package collide-host --bin collide --bin collide-daemon'
+  'cargo build --package collide-host --bin collide --bin collide-daemon --bin collide-guard'
 
 export function isAppLook(root: string): boolean {
   return existsSync(join(root, APP_FILE))

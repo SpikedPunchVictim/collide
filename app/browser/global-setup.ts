@@ -26,7 +26,7 @@ export default function globalSetup(): () => void {
     [
       'build', '--quiet',
       '--package', 'collide-host', '--package', 'collide-app',
-      '--bin', 'collide', '--bin', 'collide-daemon', '--bin', 'collide-bridge',
+      '--bin', 'collide', '--bin', 'collide-daemon', '--bin', 'collide-guard', '--bin', 'collide-bridge',
       '--features', 'collide-app/test-bridge',
     ],
     REPO_ROOT,

@@ -1,7 +1,7 @@
 ---
 id: ts-0245-bz
 kind: task
-status: ready
+status: done
 title: "The hook program that enforces the never-list"
 owners: []
 links:
@@ -69,3 +69,75 @@ home (the pattern of `host/tests/real_tree.rs`'s guard, and the other collide-bi
 - The criterion "with the hook's program removed" was measured over real Claude in `ts-0243-zv`, with
   `onFailure: "block"`; here the test is the program's own failure behaviour.
 - Area: `host` (the binary) and its tests. `ts-0244-wb` is the only `core` code it uses.
+
+### Built
+
+- **`host/src/guard_hook.rs`** (new, `pub mod` in `host/src/lib.rs`): the program's logic, so tests and `ts-0252-zh`
+  can name it. `answer(input) -> Option<String>` (`None` allows; `Some` is the deny JSON), `run(stdin, stdout) ->
+  i32`, `install_panic_hook()`, `BLOCK_EXIT_CODE` (2), `rule_token(rule)` and `rule_in(message)` for the token,
+  `GUARD_BIN` and `guard_beside(exe)` for the path.
+- **`host/src/bin/collide-guard.rs`** (new) and a `[[bin]]` in `host/Cargo.toml`: installs the panic hook, calls `run`
+  on stdin and stdout, exits with its code. It reads no file and opens no socket. It uses `collide_core::never_list`
+  and `serde_json`, both already in `host`; no new dependency. It calls nothing of the daemon client.
+- **The answers.** A `Bash` call the match denies: stdout is
+  `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":...}}`
+  and the exit code is 0 (Claude reads JSON on exit 0 only). The reason is 0.3's refusal message plus the token
+  `[collide-rule: <entry>]` at its end, the entry as the table writes it (`git push`, `gh * create`). An allowed call
+  prints nothing and exits 0. Any other tool is allowed without reading its input.
+- **Fail closed.** Not a JSON object (empty, text, bad UTF-8, an array, `null`), a missing or non-string `tool_name`:
+  deny with rule `hook-input`. A `Bash` call with no string `command`: deny with rule `hook-no-command`. A stdout
+  that cannot be written, and a panic: exit 2. The panic hook writes one line to stderr and calls `exit(2)`.
+- **Placement.** `collide` finds `collide-daemon` beside itself (`ensure_running_from_cli_kind` in
+  `host/src/launch.rs`, inline). `collide-guard` is built by the same `[[bin]]` mechanism, so `cargo build` puts it
+  in the same folder. I added `--bin collide-guard` to the three build lines that name the daemon:
+  `app/browser/global-setup.ts`, `scripts/look.ts` and `scripts/look-app.ts`. The Tauri config bundles no daemon
+  (the app finds it beside itself), so nothing there changed. `guard_beside(exe)` is the path helper for
+  `ts-0249-zx`; the daemon had none, so this is new. It is not wired into the snapshot.
+- **Where I took the contract from** (no network): the deny shape, `hookEventName`, and exit 0 for JSON: S15 R3 in
+  `.collide/planning/spikes/sp-0012-oq-guardrail-questions/paid.md` and the recordings
+  `host/tests/adapters/claude/fixtures/recordings/hook-deny-json.jsonl`. The input fields (`tool_name`,
+  `tool_input.command`): the stream in the same record (`permission_denials` entries carry `tool_name` and
+  `tool_input`) and `host/tests/adapters/claude/hooks.rs`; the other fields in my tests' sample input are Claude's
+  documented ones as I knew them and the program ignores them. Exit code 2 as the block: `HOOK_BLOCK_EXIT_CODE`
+  in `host/src/adapters/claude/session.rs`. `onFailure`: `ts-0243-zv` Results ("Hook fails closed").
+- **Tests** (`host/tests/guard_hook.rs`, 20): the push denial with message and exit 0; the token at the end and its
+  read-back (`rule_in`, also through `bash -c` and `gh pr create`); a commit that mentions push allowed with no output;
+  `Read` and `Write` allowed (the second with a listed command in its input); extra fields ignored; not JSON, empty,
+  not UTF-8, not an object, no `tool_name`, no `command` each refused with their rule; denial with no `HOME`, no
+  `COLLIDE_DAEMON_ROOT` and no `PATH` inside the hook timeout; no file written; the panic hook; `guard_beside`;
+  the entry `{ type, command, timeout }` against the vendored schema's `hookCommand`. Every process test uses
+  `env_clear` and a temp root; children are killed and reaped by a `Drop`; every wait has a 20 s deadline.
+- **Red at runtime.** I wrote the program before the tests (against the order in the brief), then ran the tests
+  against two stubs. With `answer` stubbed to always allow, 11 of 21 failed (every denial and refusal test) and 10
+  passed (the allow tests, which an allow-all stub cannot fail, plus the token, panic, path and schema tests). With
+  `install_panic_hook` stubbed to do nothing, `a_panic_under_the_hook_ends_the_process_with_the_block_code` failed on
+  `left: Some(101) right: Some(2)`. Both stubs are gone. The schema test did not go red: it reads a fixture and the
+  entry is accepted today.
+- **Panic test.** It runs the test binary itself in a child (`--exact`, with a marker variable the parent sets), where
+  the test installs the hook and panics. The binary has no switch for a panic.
+
+### Decisions for the owner
+
+- **Deny on exit 0, not exit 2, for a refusal.** Exit 2 with stderr is Claude's other documented block, but S15 R3
+  measured the JSON deny, and Claude shows its reason to the model. Exit 2 is kept for the cases where the program
+  cannot give an answer (panic, stdout lost). Alternative: exit 2 everywhere. Recommendation: as built.
+- **Two input rules named `hook-input` and `hook-no-command`.** The item says the token names the entry; an input
+  refusal has no entry. `ts-0252-zh` will see these as `rule` values beside the entry names. Alternative: no token
+  on input refusals. Recommendation: keep, so every hook denial in the record has a rule.
+- **Token form `[collide-rule: <entry>]`.** `ts-0252-zh` reads it with `rule_in`. Alternative: a machine form
+  (`collide-rule=git_push`). Recommendation: keep; the entry text is the name the table and the card already use.
+- **A `tool_name` that is not `Bash` is allowed without a look, and a missing `tool_name` is refused.** The snapshot
+  entry will have a `Bash` matcher (`ts-0249-zx`); this is the second wall if the matcher is ever widened.
+- **The one-second criterion is checked at 10 s.** A test cannot hold 1 s on the gates' loaded machine (the brief asks
+  for waits of at least 10 s). The program takes milliseconds; I ran it by hand under `env -i`. `ts-0249-zx` should
+  write a `timeout` no lower than 10. Alternative: assert 1 s and accept a flake. Recommendation: as built.
+- **No input size cap.** Claude's own process feeds it. A cap would need a rule of its own. Recommendation: none.
+- **A read error on stdin is refused** as empty input (`hook-input`).
+
+### Not done, by design
+
+- The snapshot's hook entry, `"onFailure": "block"`, its `timeout`, the path in the settings and the schema's new
+  key: `ts-0249-zx`. This item does not touch the schema fixture.
+- The `GuardDecision` record that reads the token back from the stream: `ts-0252-zh`.
+- Shipping `collide-guard` inside the app bundle: the app bundles no daemon either; whoever does it does both.
+- No wire type, so no `pnpm gen`.
