@@ -84,27 +84,47 @@ pub(crate) struct RunInput<'a> {
     pub(crate) run: &'a str,
     pub(crate) state: &'a RunState,
     pub(crate) heads: &'a [PhaseHeads],
-    /// The folder the run works in, while it is there.
-    pub(crate) workspace: Option<&'a Path>,
+    /// The folder the run works in, while it is there, with the git folder Collide recorded for it.
+    pub(crate) workspace: Option<WorktreeRef<'a>>,
     pub(crate) place: ChangesPlace,
+}
+
+/// A run's worktree and the git folder Collide recorded when it made the worktree. A worktree whose git folder is not
+/// recorded is not given: no git runs in it.
+#[derive(Clone, Copy)]
+pub(crate) struct WorktreeRef<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) git_dir: &'a Path,
 }
 
 /// A run's span and the folder git reads it in.
 pub(crate) struct RunSpan {
     pub(crate) span: Span,
     pub(crate) cwd: PathBuf,
+    /// The recorded git folder, when `cwd` is the run's worktree.
+    git_dir: Option<PathBuf>,
+}
+
+impl RunSpan {
+    /// `git` for a call in `cwd`: pinned to the recorded git folder when `cwd` is the run's worktree.
+    pub(crate) fn git(&self, git: &Git) -> Git {
+        match &self.git_dir {
+            Some(git_dir) => git.for_worktree(&self.cwd, git_dir),
+            None => git.clone(),
+        }
+    }
 }
 
 /// The span of `input` and where to read it: its own folder while that is there, else the board's (`root`), which has
 /// the commits of a span that ended. A span that ends at the working tree needs the folder.
 pub(crate) fn run_span(input: &RunInput, root: &Path) -> Option<RunSpan> {
     let span = span_of(input.heads, is_live(input.state))?;
-    let cwd = match (&span, input.workspace) {
-        (_, Some(workspace)) => workspace.to_path_buf(),
+    let (cwd, git_dir) = match (&span, input.workspace) {
+        (_, Some(tree)) => (tree.path.to_path_buf(), Some(tree.git_dir.to_path_buf())),
         (Span::WorkingTree { .. }, None) => return None,
-        (_, None) => root.to_path_buf(),
+        (_, None) => (root.to_path_buf(), None),
     };
-    Some(RunSpan { span, cwd })
+    Some(RunSpan { span, cwd, git_dir })
 }
 
 /// One run's changes. A run with no span lists no files and says why; a run whose git failed says that instead.
@@ -126,7 +146,7 @@ pub(crate) fn changes_of_run(git: &Git, root: &Path, input: &RunInput) -> RunCha
         state: input.state.clone(),
         workspace: input
             .workspace
-            .map(|path| path.to_string_lossy().into_owned()),
+            .map(|tree| tree.path.to_string_lossy().into_owned()),
         place: input.place,
         words,
         files: Vec::new(),
@@ -136,7 +156,7 @@ pub(crate) fn changes_of_run(git: &Git, root: &Path, input: &RunInput) -> RunCha
     };
     match located {
         None => changes.note = Some(NO_CHANGES_RECORDED.to_string()),
-        Some(RunSpan { span, cwd }) => match list(git, &cwd, &span) {
+        Some(found) => match list(&found.git(git), &found.cwd, &found.span) {
             Ok(found) => {
                 changes.files = found.files;
                 changes.collapsed = found.collapsed;
@@ -1333,5 +1353,72 @@ mod tests {
             commit_words("main", "ts-0160", &[], 0).how,
             "no commit on this line names ts-0160"
         );
+    }
+
+    /// A worktree of the repository whose `.git` file is repointed at a copy of the git folder with `diff.external` and
+    /// `core.fsmonitor` set to scripts that write markers. Returns the worktree, the git folder Collide recorded, and
+    /// the two markers.
+    fn planted_worktree(repo: &Repo) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        let tree = repo.dir.join("tree");
+        repo.git(&["worktree", "add", "-q", "-b", "run", tree.to_str().unwrap()]);
+        let recorded = PathBuf::from(repo.git_in(&tree, &["rev-parse", "--absolute-git-dir"]));
+        let script = |name: &str| {
+            let marker = repo.dir.join(format!("marker-{name}"));
+            let file = repo.dir.join(format!("{name}.sh"));
+            fs::write(
+                &file,
+                format!("#!/bin/sh\necho ran >> '{}'\n", marker.display()),
+            )
+            .unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            (file, marker)
+        };
+        let (external, external_marker) = script("external");
+        let (monitor, monitor_marker) = script("monitor");
+        let own = tree.join(".agent-git");
+        let copied = Command::new("cp")
+            .arg("-R")
+            .arg(repo.root().join(".git"))
+            .arg(&own)
+            .status()
+            .unwrap();
+        assert!(copied.success());
+        let config = own.join("config");
+        for (key, value) in [
+            ("core.bare", "false".to_string()),
+            ("diff.external", external.display().to_string()),
+            ("core.fsmonitor", monitor.display().to_string()),
+        ] {
+            repo.git(&["config", "-f", config.to_str().unwrap(), key, &value]);
+        }
+        fs::write(tree.join(".git"), format!("gitdir: {}\n", own.display())).unwrap();
+        (tree, recorded, external_marker, monitor_marker)
+    }
+
+    #[test]
+    fn a_planted_diff_external_is_not_run_for_a_worktree_s_changes_and_the_patch_is_still_returned()
+    {
+        let repo = Repo::new();
+        repo.write("a.txt", "one\n");
+        let base = repo.commit("start");
+        let (tree, recorded, external_marker, monitor_marker) = planted_worktree(&repo);
+        fs::write(tree.join("a.txt"), "one\ntwo\n").unwrap();
+        let span = Span::WorkingTree { base };
+        // The plant works: plain git, reading the `.git` file, runs both programs.
+        repo.git_in(&tree, &["diff", "HEAD"]);
+        assert!(external_marker.exists() && monitor_marker.exists());
+        fs::remove_file(&external_marker).unwrap();
+        fs::remove_file(&monitor_marker).unwrap();
+
+        let git = repo.tool().for_worktree(&tree, &recorded);
+        let listed = list(&git, &tree, &span).unwrap();
+        let patch = patch(&git, &tree, &span, "a.txt").unwrap();
+        let (found, _) = whole(&git, &tree, &span, "a.txt").unwrap();
+
+        assert!(paths(&listed).contains(&"a.txt"), "{:?}", paths(&listed));
+        assert!(patch.text.contains("+two"), "{}", patch.text);
+        assert!(found.lines.iter().any(|line| line.text == "two"));
+        assert!(!external_marker.exists(), "diff.external ran");
+        assert!(!monitor_marker.exists(), "core.fsmonitor ran");
     }
 }

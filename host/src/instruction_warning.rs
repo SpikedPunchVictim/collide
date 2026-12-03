@@ -13,13 +13,15 @@ use collide_core::profile::RepoInstructions;
 use std::path::Path;
 
 /// The instruction files that differ between `base` (a commit) and `workspace`, each once, in path order.
-/// `git_env` is added to the environment of git.
+/// `git_env` is added to the environment of git. `git_dir` is the workspace's git folder as Collide recorded it, not
+/// the one its `.git` file names: git runs in it as it does for every call in a worktree ([`Git::for_worktree`]).
 pub fn changed_instruction_files(
     git_env: &[(String, String)],
     workspace: &Path,
+    git_dir: &Path,
     base: &str,
 ) -> Result<Vec<String>, String> {
-    let git = Git::with_env(git_env.to_vec());
+    let git = Git::with_env(git_env.to_vec()).for_worktree(workspace, git_dir);
     let read = |args: &[&str]| {
         git.run(workspace, args)
             .map_err(|error| format!("reading what changed since {base}: {error}"))
@@ -44,13 +46,14 @@ pub fn instruction_warning(
     role: &Role,
     git_env: &[(String, String)],
     workspace: &Path,
+    git_dir: &Path,
     base: &str,
     phase: &str,
 ) -> Result<Option<RunWarning>, String> {
     if role.repo_instructions == Some(RepoInstructions::None) {
         return Ok(None);
     }
-    let files = changed_instruction_files(git_env, workspace, base)?;
+    let files = changed_instruction_files(git_env, workspace, git_dir, base)?;
     Ok((!files.is_empty()).then(|| RunWarning {
         kind: RunWarningKind::InstructionFilesChanged,
         phase: phase.to_string(),

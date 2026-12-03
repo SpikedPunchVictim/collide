@@ -50,6 +50,31 @@
 //! The answers come from git's machine-readable output (`status --porcelain=v1 -z`, `rev-list --count`,
 //! `rev-parse`), run with `LC_ALL=C`, never from text meant for people.
 //!
+//! ## A planted `.git` file (ts-0250-rw; Stage 3e, "Collide's own git calls")
+//!
+//! The agent writes its worktree, so it can repoint the worktree's `.git` file at a git folder of its own whose config
+//! sets `core.fsmonitor`, `core.hooksPath` or `diff.external` to its program. Git run in the worktree would read that
+//! file and run the program, outside the sandbox, as the person. So every git call of Collide's that runs in a run's
+//! worktree is made with [`Git::for_worktree`], or through a [`BuiltinWorkspace`] method that does it
+//! ([`BuiltinWorkspace::head`], [`BuiltinWorkspace::commit_leftovers`], `refuse_dirty` and removal):
+//! - `--git-dir` is the folder [`BuiltinWorkspace::provision`] recorded (the daemon stores it with the run's context,
+//!   so it survives a restart), and `--work-tree` is the worktree. The `.git` file is never read. When it names
+//!   another folder, [`BuiltinWorkspace::git_file_mismatch`] says so and the run's log notes it;
+//! - `-c` sets every key in `PROGRAM_KEYS` to a value that runs nothing, and `core.hooksPath` to `/dev/null`, so no
+//!   hook runs on a call of Collide's: neither a planted folder nor the repository's own `hooks` folder, whose hooks
+//!   often run what the worktree defines (a pre-commit config, a package script, the build), which the agent writes,
+//!   while Collide's call runs outside the sandbox. The agent's own commits, in its sandboxed Bash, still run them. A
+//!   `-c` is the strongest config, and git hands it to the commands it starts.
+//!
+//! The keys were checked against the `git-config` manual of git 2.50.1. The ones left out, and why: `uploadpack.
+//! packObjectsHook` is read from protected configuration only (system, global, command line), never a repository's;
+//! `pager.<cmd>` and `trailer.<key>.command` need a terminal or a `--trailer` Collide never gives; `diff.<driver>.
+//! command` and `.textconv`, `merge.<driver>.driver` and `filter.<driver>.*` are defined by name in the config the
+//! person controls, and the agent can only pick a name with `.gitattributes`, so no program of the agent's is run (the
+//! diffs also pass `--no-ext-diff` and `--no-textconv`); `credential.<url>.helper` and `remote.<name>.*` are used by
+//! a fetch or a push, which Collide does not make in a worktree. A call in the repository that is not about a worktree
+//! (the board's checkout, a fetch, `worktree add`) is not changed: no agent can write there.
+//!
 //! ## Disk space
 //!
 //! [`disk_use`] is what `end_phase` returns: the bytes the worktree's folder occupies, like `du`. It counts
@@ -137,18 +162,105 @@ impl From<DiskError> for WorkspaceError {
 
 /// How git is run: `LC_ALL=C`, no prompts, and the environment a test or the daemon adds. The prompt run and its diff
 /// run git this way too, so one place decides how.
+///
+/// A call in a run's worktree is made with [`Git::for_worktree`] (see "A planted `.git` file" in the module notes).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Git {
     env: Vec<(String, String)>,
+    scope: Option<Scope>,
+}
+
+/// The git folder Collide recorded for a worktree. A call in the worktree is pinned to it and to the work tree. A call
+/// in the repository that acts on a worktree (`git worktree remove`) has no work tree to name and is not pinned: it
+/// only gets the `-c` keys.
+#[derive(Debug, Clone)]
+struct Scope {
+    git_dir: PathBuf,
+    work_tree: Option<PathBuf>,
+}
+
+/// Every config key that makes git run a program, with the value that turns it off. Checked against the
+/// `git-config` manual of git 2.50.1 (see "A planted `.git` file" in the module notes). `core.hooksPath` is not here:
+/// its value is a folder, [`NO_HOOKS`]. An empty string is "no program" for each of these; `:` is git's own "no
+/// editor".
+const PROGRAM_KEYS: &[(&str, &str)] = &[
+    ("core.fsmonitor", "false"),
+    ("core.sshCommand", ""),
+    ("core.pager", ""),
+    ("core.editor", ":"),
+    ("core.askPass", ""),
+    ("core.alternateRefsCommand", ""),
+    ("diff.external", ""),
+    ("gpg.program", ""),
+    ("gpg.openpgp.program", ""),
+    ("gpg.x509.program", ""),
+    ("gpg.ssh.program", ""),
+    ("gpg.ssh.defaultKeyCommand", ""),
+    ("credential.helper", ""),
+    ("sequence.editor", ":"),
+    ("gc.recentObjectsHook", ""),
+];
+
+/// The `core.hooksPath` of every guarded call: a path that holds no hook, so git runs none (see the module notes).
+const NO_HOOKS: &str = "/dev/null";
+
+/// What a guarded call puts before git's own arguments: for a call in a worktree, `--git-dir` from Collide's record
+/// and `--work-tree`, so git never reads the worktree's `.git` file; then `-c` for every key in [`PROGRAM_KEYS`] and
+/// `core.hooksPath` as [`NO_HOOKS`]. A `-c` is the strongest config there is, and it reaches the commands git starts.
+fn guard_args(scope: &Scope) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(work_tree) = &scope.work_tree {
+        args.push("--git-dir".to_string());
+        args.push(scope.git_dir.to_string_lossy().into_owned());
+        args.push("--work-tree".to_string());
+        args.push(work_tree.to_string_lossy().into_owned());
+    }
+    let hooks = ("core.hooksPath", NO_HOOKS.to_string());
+    let keys = PROGRAM_KEYS
+        .iter()
+        .map(|(key, value)| (*key, value.to_string()))
+        .chain([hooks]);
+    for (key, value) in keys {
+        args.push("-c".to_string());
+        args.push(format!("{key}={value}"));
+    }
+    args
 }
 
 impl Git {
     pub(crate) fn with_env(env: Vec<(String, String)>) -> Git {
-        Git { env }
+        Git { env, scope: None }
+    }
+
+    /// This runner for a call in a run's worktree: `git_dir` is the folder Collide recorded when it made the worktree,
+    /// never the one the worktree's `.git` file names.
+    pub(crate) fn for_worktree(&self, work_tree: &Path, git_dir: &Path) -> Git {
+        Git {
+            env: self.env.clone(),
+            scope: Some(Scope {
+                git_dir: git_dir.to_path_buf(),
+                work_tree: Some(work_tree.to_path_buf()),
+            }),
+        }
+    }
+
+    /// This runner for a call in the repository that acts on a worktree: only the `-c` keys and the recorded git folder
+    /// are added, because the call names its own worktree.
+    fn acting_on(&self, git_dir: &Path) -> Git {
+        Git {
+            env: self.env.clone(),
+            scope: Some(Scope {
+                git_dir: git_dir.to_path_buf(),
+                work_tree: None,
+            }),
+        }
     }
 
     fn command(&self, cwd: &Path, args: &[&str]) -> Command {
         let mut command = Command::new("git");
+        if let Some(scope) = &self.scope {
+            command.args(guard_args(scope));
+        }
         command
             .args(args)
             .current_dir(cwd)
@@ -337,6 +449,102 @@ impl BuiltinWorkspace {
         })
     }
 
+    /// The runner for a call in the worktree: pinned to the git folder recorded when the worktree was made, with every
+    /// key that runs a program turned off. A workspace with no recorded git folder has no worktree to run in.
+    pub(crate) fn tree_git(&self) -> Result<Git, WorkspaceError> {
+        let git_dir = self.git_dir.as_ref().ok_or_else(|| {
+            WorkspaceError::Io(io::Error::other(format!(
+                "{} has no recorded git folder, so git is not run in it",
+                self.spec.path.display()
+            )))
+        })?;
+        Ok(self.git.for_worktree(&self.spec.path, git_dir))
+    }
+
+    /// The runner for a call in the repository that acts on the worktree. Without a recorded git folder, it is the
+    /// plain runner: such a workspace was never made, or is gone.
+    fn acting_git(&self) -> Git {
+        match &self.git_dir {
+            Some(git_dir) => self.git.acting_on(git_dir),
+            None => self.git.clone(),
+        }
+    }
+
+    /// The commit the worktree is at.
+    pub fn head(&self) -> Result<String, WorkspaceError> {
+        self.tree_git()?
+            .text(&self.spec.path, &["rev-parse", "--verify", "HEAD^{commit}"])
+    }
+
+    /// Commits what the worktree holds that is not committed, as one commit of Collide's own with the message
+    /// `subject` and `body`. `false` when there was nothing to commit. No hook runs ([`NO_HOOKS`]), and signing is
+    /// off, so a commit never waits for a key.
+    pub fn commit_leftovers(&self, subject: &str, body: &str) -> Result<bool, WorkspaceError> {
+        let git = self.tree_git()?;
+        let path = &self.spec.path;
+        let status = git.run(
+            path,
+            &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        )?;
+        if status.is_empty() {
+            return Ok(false);
+        }
+        git.run(path, &["add", "-A"])?;
+        git.run(
+            path,
+            &[
+                "-c",
+                "user.name=Collide",
+                "-c",
+                "user.email=collide@localhost",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                subject,
+                "-m",
+                body,
+            ],
+        )?;
+        Ok(true)
+    }
+
+    /// What the worktree's `.git` file says when it does not name the git folder Collide recorded: the file was
+    /// changed, or is not a file. Collide's own git calls use the record either way, so this only says it happened.
+    pub fn git_file_mismatch(&self) -> Option<String> {
+        let recorded = self.git_dir.as_ref()?;
+        let file = self.spec.path.join(".git");
+        let said = match fs::read_to_string(&file) {
+            Ok(text) => text
+                .lines()
+                .next()
+                .and_then(|line| line.strip_prefix("gitdir:"))
+                .map(|dir| dir.trim().to_string()),
+            Err(error) => {
+                return Some(format!(
+                    "{} cannot be read as a file ({error}); git runs in {} as recorded",
+                    file.display(),
+                    recorded.display()
+                ));
+            }
+        };
+        let resolve = |dir: &str| {
+            let dir = self.spec.path.join(dir);
+            fs::canonicalize(&dir).unwrap_or(dir)
+        };
+        let recorded_real = fs::canonicalize(recorded).unwrap_or_else(|_| recorded.clone());
+        match said {
+            Some(dir) if resolve(&dir) == recorded_real => None,
+            other => Some(format!(
+                "{} names {}, not the recorded git folder {}; git runs in the recorded one",
+                file.display(),
+                other.as_deref().unwrap_or("no git folder"),
+                recorded.display()
+            )),
+        }
+    }
+
     fn check_move(&self, to: WorkspaceState) -> Result<(), WorkspaceError> {
         workspace_transition(self.state, to, WorkspaceVia::Engine)
             .map_err(WorkspaceError::Transition)
@@ -431,7 +639,8 @@ impl BuiltinWorkspace {
             self.move_to(WorkspaceState::Removable)?;
         }
         let path = self.spec.path.to_string_lossy().into_owned();
-        self.git
+        // `git worktree remove` looks at the worktree's status itself, so it gets the `-c` keys too.
+        self.acting_git()
             .run(&self.spec.repo, &["worktree", "remove", "--", &path])?;
         self.git
             .run(&self.spec.repo, &["branch", "-D", "--", &self.spec.branch])?;
@@ -520,7 +729,7 @@ impl BuiltinWorkspace {
     /// Refuses a worktree that has uncommitted changes or untracked files that git does not ignore.
     pub fn refuse_dirty(&self) -> Result<(), WorkspaceError> {
         let path = &self.spec.path;
-        let status = self.git.run(
+        let status = self.tree_git()?.run(
             path,
             &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
         )?;
@@ -551,7 +760,7 @@ impl BuiltinWorkspace {
         let path = &self.spec.path;
         let range = format!("{}..HEAD", self.spec.base);
         let count = self
-            .git
+            .tree_git()?
             .text(path, &["rev-list", "--count", &range])?
             .parse::<u64>()
             .map_err(|error| WorkspaceError::Git {
@@ -578,7 +787,7 @@ impl BuiltinWorkspace {
     /// contain: a squash or a rebase (see the module notes).
     fn change_is_in_base(&self) -> Result<bool, WorkspaceError> {
         let check = self
-            .git
+            .tree_git()?
             .merge_check(&self.spec.path, &self.spec.base, "HEAD")?;
         Ok(check == MergeCheck::InBase)
     }
@@ -606,4 +815,82 @@ pub fn disk_use(root: &Path) -> io::Result<u64> {
         }
     }
     Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keys that run a program, as the item names them (ts-0250-rw).
+    const NAMED: [&str; 8] = [
+        "core.fsmonitor",
+        "core.hooksPath",
+        "core.sshCommand",
+        "core.pager",
+        "core.editor",
+        "diff.external",
+        "gpg.program",
+        "credential.helper",
+    ];
+
+    fn pinned() -> Vec<String> {
+        guard_args(&Scope {
+            git_dir: PathBuf::from("/repo/.git/worktrees/ts-1"),
+            work_tree: Some(PathBuf::from("/trees/ts-1")),
+        })
+    }
+
+    fn has_key(args: &[String], key: &str) -> bool {
+        args.windows(2)
+            .any(|pair| pair[0] == "-c" && pair[1].starts_with(&format!("{key}=")))
+    }
+
+    #[test]
+    fn every_key_that_runs_a_program_is_turned_off_in_the_arguments() {
+        let args = pinned();
+        for key in NAMED {
+            assert!(has_key(&args, key), "{key} is missing from {args:?}");
+        }
+        for (key, _) in PROGRAM_KEYS {
+            assert!(has_key(&args, key), "{key} is missing from {args:?}");
+        }
+    }
+
+    #[test]
+    fn a_call_in_a_worktree_is_pinned_to_the_recorded_git_folder_and_the_work_tree() {
+        let args = pinned();
+        assert_eq!(
+            args[..4],
+            [
+                "--git-dir",
+                "/repo/.git/worktrees/ts-1",
+                "--work-tree",
+                "/trees/ts-1"
+            ]
+        );
+    }
+
+    #[test]
+    fn no_hook_runs_on_a_call_in_a_worktree() {
+        assert!(pinned().contains(&"core.hooksPath=/dev/null".to_string()));
+    }
+
+    #[test]
+    fn no_hook_runs_on_a_call_in_the_repository_that_acts_on_a_worktree() {
+        let args = guard_args(&Scope {
+            git_dir: PathBuf::from("/repo/.git"),
+            work_tree: None,
+        });
+        assert!(args.contains(&"core.hooksPath=/dev/null".to_string()));
+    }
+
+    #[test]
+    fn a_call_in_the_repository_is_not_pinned_and_still_gets_the_keys() {
+        let args = guard_args(&Scope {
+            git_dir: PathBuf::from("/repo/.git/worktrees/ts-1"),
+            work_tree: None,
+        });
+        assert!(!args.iter().any(|arg| arg.starts_with("--")));
+        assert!(has_key(&args, "core.fsmonitor"));
+    }
 }

@@ -5008,7 +5008,10 @@ builds there; Stage 9a carries it into the Queue and Stage 9b into Tracks. No ne
   gives out without a prompt (`ts-0243-zv`, measured), so the git host card's warning keeps its full strength.
 - **Collide's own git calls** in a worktree pass the git folder explicitly and override the config keys that run
   programs (`core.fsmonitor`, `core.hooksPath`, `diff.external` and the like), so a file the agent planted is not
-  read (inferred; design review). This is the second wall: the sandbox already denies writes to the worktree's
+  read (`ts-0250-rw`: a planted `core.fsmonitor`, `core.hooksPath` and `diff.external` ran under plain git and not
+  under Collide's calls). `core.hooksPath` is `/dev/null`, so no hook runs on Collide's own calls, the repository's
+  own included: a hook often runs what the worktree defines, which the agent writes. The agent's own commits, in its
+  sandboxed Bash, still run them. This is the second wall: the sandbox already denies writes to the worktree's
   `.git` file and the files that point git elsewhere (`ts-0243-zv`, measured), but Claude's Edit and Write tools run
   outside it.
 - **A run token** (0.2) in the run folder, made as the ask's is; the owner's token file is on the read-deny list.

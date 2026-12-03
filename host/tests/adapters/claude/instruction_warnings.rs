@@ -45,7 +45,8 @@ fn repo_with_instructions() -> (GitRepo, String) {
 }
 
 fn changed(repo: &GitRepo, base: &str) -> Vec<String> {
-    changed_instruction_files(&git_env(repo), repo.work(), base).expect("git reads the changes")
+    changed_instruction_files(&git_env(repo), repo.work(), &repo.git_dir(), base)
+        .expect("git reads the changes")
 }
 
 #[test]
@@ -146,8 +147,13 @@ fn a_file_that_is_back_as_it_was_is_not_a_change() {
 #[test]
 fn a_base_that_is_not_a_commit_is_an_error_naming_it() {
     let (repo, _) = repo_with_instructions();
-    let error =
-        changed_instruction_files(&git_env(&repo), repo.work(), "not-a-commit").unwrap_err();
+    let error = changed_instruction_files(
+        &git_env(&repo),
+        repo.work(),
+        &repo.git_dir(),
+        "not-a-commit",
+    )
+    .unwrap_err();
     assert!(error.contains("not-a-commit"), "{error}");
 }
 
@@ -165,9 +171,16 @@ fn a_changed_instruction_file_gives_a_warning_with_the_phase_and_the_file() {
         role(json!({ "agent": "claude" })),
         role(json!({ "agent": "claude", "repo_instructions": "worktree" })),
     ] {
-        let warning = instruction_warning(&role, &git_env(&repo), repo.work(), &base, "build")
-            .unwrap()
-            .expect("a warning");
+        let warning = instruction_warning(
+            &role,
+            &git_env(&repo),
+            repo.work(),
+            &repo.git_dir(),
+            &base,
+            "build",
+        )
+        .unwrap()
+        .expect("a warning");
         assert_eq!(
             warning,
             RunWarning {
@@ -187,6 +200,7 @@ fn no_changed_instruction_file_gives_no_warning() {
         &role(json!({ "agent": "claude" })),
         &git_env(&repo),
         repo.work(),
+        &repo.git_dir(),
         &base,
         "build",
     )
@@ -203,6 +217,7 @@ fn a_role_with_repo_instructions_none_gives_no_warning_whatever_changed() {
         &role(json!({ "agent": "claude", "repo_instructions": "none" })),
         &git_env(&repo),
         repo.work(),
+        &repo.git_dir(),
         &base,
         "build",
     )

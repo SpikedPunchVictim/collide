@@ -5212,12 +5212,14 @@ fn task_changes(
     let mut in_runs = HashSet::new();
     for row in &rows {
         let heads = shared.store.phase_heads(&row.run).map_err(store_failed)?;
-        let workspace = shared.file_runs.workspace_path(&row.run);
+        let tree = shared.file_runs.worktree_of(&row.run);
         let input = task_changes::RunInput {
             run: &row.run,
             state: &row.state,
             heads: &heads,
-            workspace: workspace.as_deref(),
+            workspace: tree
+                .as_ref()
+                .map(|(path, git_dir)| task_changes::WorktreeRef { path, git_dir }),
             place: ChangesPlace::Worktree,
         };
         if let Some(found) = task_changes::run_span(&input, root) {
@@ -5248,7 +5250,7 @@ fn commits_of_span(
         task_changes::Span::WorkingTree { base } => (base, "HEAD"),
         task_changes::Span::Commit { .. } => return HashSet::new(),
     };
-    task_changes::commits_in(git, &found.cwd, base, head).unwrap_or_else(|error| {
+    task_changes::commits_in(&found.git(git), &found.cwd, base, head).unwrap_or_else(|error| {
         shared
             .log
             .line(&format!("run {run}: its commits were not listed: {error}"));
@@ -5328,7 +5330,8 @@ fn task_diff(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
     let params: TaskDiffParams = read_params("task.diff", params)?;
     let root = board_root(shared, &params.board)?;
     let root = Path::new(&root);
-    let (span, cwd) = match (&params.run, &params.commit) {
+    let base_git = Git::with_env(shared.git_env.clone());
+    let (span, cwd, git) = match (&params.run, &params.commit) {
         (Some(run), None) => {
             let rows = task_runs(shared, &params.board, root, &params.task)?;
             let row = rows.iter().find(|row| &row.run == run).ok_or_else(|| {
@@ -5338,17 +5341,20 @@ fn task_diff(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
                 )
             })?;
             let heads = shared.store.phase_heads(run).map_err(store_failed)?;
-            let workspace = shared.file_runs.workspace_path(run);
+            let tree = shared.file_runs.worktree_of(run);
             let input = task_changes::RunInput {
                 run,
                 state: &row.state,
                 heads: &heads,
-                workspace: workspace.as_deref(),
+                workspace: tree
+                    .as_ref()
+                    .map(|(path, git_dir)| task_changes::WorktreeRef { path, git_dir }),
                 place: ChangesPlace::Worktree,
             };
             let found = task_changes::run_span(&input, root)
                 .ok_or_else(|| RpcError::new(code::NOT_FOUND, task_changes::NO_CHANGES_RECORDED))?;
-            (found.span, found.cwd)
+            let git = found.git(&base_git);
+            (found.span, found.cwd, git)
         }
         (None, Some(commit)) => {
             if commit.is_empty() || !commit.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -5360,6 +5366,7 @@ fn task_diff(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
             (
                 task_changes::Span::Commit { id: commit.clone() },
                 root.to_path_buf(),
+                base_git,
             )
         }
         _ => {
@@ -5369,7 +5376,6 @@ fn task_diff(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
             ));
         }
     };
-    let git = Git::with_env(shared.git_env.clone());
     let result = if params.whole {
         let (whole, note) =
             task_changes::whole(&git, &cwd, &span, &params.path).map_err(diff_failed)?;

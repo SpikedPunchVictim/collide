@@ -37,7 +37,7 @@ use crate::run_diff::{self, DiffError};
 use crate::run_store::RunLaunch;
 use crate::scratch::{self, ScratchSource};
 use crate::sources::changed_event;
-use crate::workspace::Git;
+use crate::workspace::{BuiltinWorkspace, Git};
 use collide_core::change::{Actor, ActorKind};
 use collide_core::item::Category;
 use collide_core::non_empty::NonEmpty;
@@ -100,6 +100,8 @@ fn failed_title(cause: Option<String>) -> String {
 
 /// The subject of the commit Collide makes of what the agent left uncommitted.
 pub const LEFTOVER_COMMIT: &str = "Commit what the agent left uncommitted";
+const LEFTOVER_BODY: &str = "The agent's phase ended with changes it had not committed. Collide committed them, so the \
+                             diff under review is exactly what accepting the run merges.";
 
 /// What a prompt run keeps beside a file run's context: the board and the task, and where the run started from. The
 /// branch is the one the checkout was on, and the commit is the one it pointed at, both when the run started.
@@ -410,7 +412,7 @@ impl FileRuns {
         };
         let run = live.ctx.run.clone();
         let committed = match live.workspace.location() {
-            Some(location) => self.commit_leftovers(Path::new(&location.path)),
+            Some(_) => self.commit_leftovers(&live.workspace),
             None => Ok(()),
         };
         if let Err(message) = &committed {
@@ -508,43 +510,13 @@ impl FileRuns {
         });
     }
 
-    /// Commits what the worktree holds that is not committed, as one commit of Collide's own. Nothing is made when
-    /// there is nothing to commit. The repository's hooks run, and signing is off, so a commit never waits for a key.
-    fn commit_leftovers(&self, tree: &Path) -> Result<(), String> {
-        let git = Git::with_env(self.config.git_env.clone());
-        let failed = |error: crate::workspace::WorkspaceError| {
-            format!("what the agent left uncommitted was not committed: {error}")
-        };
-        let status = git
-            .run(
-                tree,
-                &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-            )
-            .map_err(failed)?;
-        if status.is_empty() {
-            return Ok(());
-        }
-        git.run(tree, &["add", "-A"]).map_err(failed)?;
-        git.run(
-            tree,
-            &[
-                "-c",
-                "user.name=Collide",
-                "-c",
-                "user.email=collide@localhost",
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-q",
-                "-m",
-                LEFTOVER_COMMIT,
-                "-m",
-                "The agent's phase ended with changes it had not committed. Collide committed them, so the diff \
-                 under review is exactly what accepting the run merges.",
-            ],
-        )
-        .map_err(failed)?;
-        Ok(())
+    /// Commits what the worktree holds that is not committed, as one commit of Collide's own (the workspace does it:
+    /// [`crate::workspace::BuiltinWorkspace::commit_leftovers`]). Nothing is made when there is nothing to commit.
+    fn commit_leftovers(&self, workspace: &BuiltinWorkspace) -> Result<(), String> {
+        workspace
+            .commit_leftovers(LEFTOVER_COMMIT, LEFTOVER_BODY)
+            .map(drop)
+            .map_err(|error| format!("what the agent left uncommitted was not committed: {error}"))
     }
 
     /// Whether `run` is a prompt run this daemon drives or drove.

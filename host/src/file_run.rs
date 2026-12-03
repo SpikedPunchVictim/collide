@@ -85,7 +85,7 @@ use crate::sandbox_plan::{self, PlanInputs};
 use crate::shim::ChildStdio;
 use crate::store::Store;
 use crate::ui_tools::random_token;
-use crate::workspace::{BuiltinWorkspace, Git, WorkspaceError, WorkspaceSpec};
+use crate::workspace::{BuiltinWorkspace, WorkspaceError, WorkspaceSpec};
 use crate::write_guard::LivePhases;
 use collide_core::adapter::{AgentAdapter, LaunchRequest, PhaseFailure, refuse_unmet_capabilities};
 use collide_core::agent::{Capabilities, ModelRef, SessionStart};
@@ -489,6 +489,15 @@ impl FileRuns {
         }
     }
 
+    /// The worktree of `run` and the git folder Collide recorded for it, when both are there. A worktree with no
+    /// recorded git folder is `None`: no git is run in it.
+    pub fn worktree_of(&self, run: &str) -> Option<(PathBuf, PathBuf)> {
+        let path = self.workspace_path(run)?;
+        let live = self.live_of(run)?;
+        let git_dir = locked(&live).ctx.git_dir.clone()?;
+        Some((path, PathBuf::from(git_dir)))
+    }
+
     /// The worktree of `run`, when it has been made: the folder the run's workspace is in. `None` for a name that is no
     /// run's (the name is a path part, so a name that is not a plain one is refused here).
     pub fn workspace_path(&self, run: &str) -> Option<PathBuf> {
@@ -842,14 +851,11 @@ impl FileRuns {
     /// Keeps the commit the worktree is at as the phase's start head or its end head ([`Store::set_phase_start_head`]).
     /// A head that cannot be read or kept is logged and the run goes on: its changes then read "no changes recorded".
     fn record_head(&self, run: &str, workspace: &BuiltinWorkspace, which: Head) {
+        if matches!(which, Head::End) {
+            self.note_git_file(run, workspace);
+        }
         let kept = || -> Result<(), String> {
-            let location = workspace.location().ok_or("the worktree has no location")?;
-            let head = Git::with_env(self.config.git_env.clone())
-                .text(
-                    Path::new(&location.path),
-                    &["rev-parse", "--verify", "HEAD^{commit}"],
-                )
-                .map_err(|error| error.to_string())?;
+            let head = workspace.head().map_err(|error| error.to_string())?;
             match which {
                 Head::Start => self
                     .config
@@ -867,20 +873,20 @@ impl FileRuns {
 
     /// The commit the worktree is at, which is the one it was made from while no phase has run in it.
     fn worktree_head(&self, workspace: &BuiltinWorkspace) -> Result<String, Halt> {
-        let location = workspace
-            .location()
-            .ok_or_else(|| problem("the worktree has no location"))?;
-        Git::with_env(self.config.git_env.clone())
-            .text(
-                Path::new(&location.path),
-                &["rev-parse", "--verify", "HEAD^{commit}"],
-            )
-            .map_err(|error| {
-                problem(format!(
-                    "reading the commit the worktree was made from: {error}"
-                ))
-                .into()
-            })
+        workspace.head().map_err(|error| {
+            problem(format!(
+                "reading the commit the worktree was made from: {error}"
+            ))
+            .into()
+        })
+    }
+
+    /// Logs a worktree whose `.git` file does not name the git folder Collide recorded. Git is run in the recorded
+    /// folder either way ([`BuiltinWorkspace::tree_git`]), so the run goes on.
+    fn note_git_file(&self, run: &str, workspace: &BuiltinWorkspace) {
+        if let Some(message) = workspace.git_file_mismatch() {
+            self.log(&format!("run {run}: {message}"));
+        }
     }
 
     /// Warns of the instruction files the run changed since its base, before a phase starts that will read them. A
@@ -892,6 +898,7 @@ impl FileRuns {
         ctx: &RunContext,
         role: &Role,
         workspace_path: &Path,
+        git_dir: &Path,
     ) -> Result<(), Halt> {
         let Some(base) = ctx.base() else {
             // A run that an earlier build began has no record of its base: it gets no warning, and says so.
@@ -900,9 +907,15 @@ impl FileRuns {
             ));
             return Ok(());
         };
-        let found =
-            instruction_warning(role, &self.config.git_env, workspace_path, base, PHASE_NAME)
-                .map_err(problem)?;
+        let found = instruction_warning(
+            role,
+            &self.config.git_env,
+            workspace_path,
+            git_dir,
+            base,
+            PHASE_NAME,
+        )
+        .map_err(problem)?;
         let Some(mut warning) = found else {
             return Ok(());
         };
@@ -1093,7 +1106,13 @@ impl FileRuns {
             sandbox: plan,
         };
         write_snapshot(&request, &snapshot_dir)?;
-        self.warn_of_changed_instructions(run, ctx, &request.role, &request.cwd)?;
+        self.warn_of_changed_instructions(
+            run,
+            ctx,
+            &request.role,
+            &request.cwd,
+            Path::new(&location.git_dir),
+        )?;
         let adapter = ClaudeAdapter;
         let launch = adapter
             .launch(&request)
