@@ -247,6 +247,7 @@ impl FileRuns {
             follows: None,
             config: None,
             guard,
+            presence: params.presence,
         })
     }
 

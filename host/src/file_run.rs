@@ -99,6 +99,7 @@ use collide_core::owner::{
     RunStartFileParams,
 };
 use collide_core::pack::Role;
+use collide_core::presence::Presence;
 use collide_core::profile::{RepoInstructions, RoleConfig};
 use collide_core::resolve::resolve_model_alias;
 use collide_core::run_hosts::RunHosts;
@@ -239,6 +240,9 @@ struct RunContext {
     /// The guard mode the run started with and where it came from. `None` for a run from before they were kept.
     #[serde(default)]
     guard: Option<GuardChoice>,
+    /// Whether a person is there to answer what would ask (ts-0251-fc). A run from before it was kept is `present`.
+    #[serde(default)]
+    presence: Presence,
     /// The names the scrub took out of the agent's environment at the phase's last start (ts-0247-vb), sorted, and
     /// never a value. Empty for a run from before they were kept.
     #[serde(default)]
@@ -265,6 +269,7 @@ impl RunContext {
         task_text: String,
         quick: QuickRun,
         budget_usd: Option<f64>,
+        presence: Presence,
     ) -> RunContext {
         RunContext {
             run: run.to_string(),
@@ -288,6 +293,7 @@ impl RunContext {
             config: prior.config,
             base_commit: prior.base_commit.clone(),
             guard: prior.guard,
+            presence,
             env_removed: Vec::new(),
             hosts: RunHosts::default(),
         }
@@ -360,6 +366,9 @@ pub struct FileRuns {
     timer_threads: Mutex<Vec<JoinHandle<()>>>,
     closed: AtomicBool,
     counter: AtomicU64,
+    /// Each run's presence. Apart from `live` so a phase's watcher reads it without taking a run's lock, which a start
+    /// holds while it waits on that watcher.
+    presences: Mutex<HashMap<String, Presence>>,
     /// Held while a prompt run claims its task, so two starts on one task cannot both find it ready.
     claims: Mutex<()>,
     /// Held while accept merges into a checkout, so two accepts never meet in git's own lock.
@@ -405,6 +414,8 @@ struct Begin {
     /// The guard mode the run starts with, kept in the run's context and recorded on its record. Nothing acts on it
     /// yet: `ts-0249-zx` makes it change what the agent is allowed.
     guard: Option<GuardChoice>,
+    /// Whether a person is there to answer what would ask, kept in the run's context. A re-prompt's is its own.
+    presence: Presence,
 }
 
 fn limit_item_id(run: &str) -> String {
@@ -453,6 +464,7 @@ impl FileRuns {
     /// ran still ends its run. A context that cannot be read is logged and left out.
     pub fn new(config: FileRunConfig) -> FileRuns {
         let mut live = HashMap::new();
+        let mut presences = HashMap::new();
         match config.store.run_contexts() {
             Ok(rows) => {
                 for (run, json) in rows {
@@ -465,6 +477,7 @@ impl FileRuns {
                                     .live
                                     .started(&run, Path::new(&ctx.workspace_path), false);
                             }
+                            presences.insert(run.clone(), ctx.presence);
                             live.insert(run, Arc::new(Mutex::new(Live { workspace, ctx })));
                         }
                         Err(error) => {
@@ -484,6 +497,7 @@ impl FileRuns {
             timer_threads: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
             counter: AtomicU64::new(0),
+            presences: Mutex::new(presences),
             claims: Mutex::new(()),
             merging: Mutex::new(()),
         }
@@ -593,6 +607,8 @@ impl FileRuns {
             follows: None,
             config: params.config,
             guard,
+            // A file run has no launch to say "don't wait for me": a person is present, as `collide run` waits.
+            presence: Presence::Present,
         };
         self.begin(phases, begin, &|_| Ok(()))
     }
@@ -626,6 +642,7 @@ impl FileRuns {
                 begin.task_text,
                 quick.clone(),
                 begin.budget_usd,
+                begin.presence,
             ),
             _ => RunContext {
                 run: run.clone(),
@@ -649,10 +666,12 @@ impl FileRuns {
                 config: begin.config,
                 base_commit: None,
                 guard: begin.guard,
+                presence: begin.presence,
                 env_removed: Vec::new(),
                 hosts: RunHosts::default(),
             },
         };
+        locked(&self.presences).insert(run.clone(), ctx.presence);
         if let Err(error) = self.record_run(phases, &run, None, RunState::Running {}) {
             return Err(vec![problem(format!("recording the run: {error}"))]);
         }
@@ -1377,6 +1396,15 @@ impl FileRuns {
         locked(&live).ctx.guard
     }
 
+    /// Whether a person is there to answer what would ask of the run. `present` for a run the daemon holds no record
+    /// of: a request nobody can tell is refused is asked, as it always was.
+    pub fn presence_of(&self, run: &str) -> Presence {
+        locked(&self.presences)
+            .get(run)
+            .copied()
+            .unwrap_or_default()
+    }
+
     /// The names the scrub took out of the run's agent environment at the phase's last start, for a run the daemon
     /// holds a context of. Empty when it removed none.
     pub fn env_removed_of(&self, run: &str) -> Vec<String> {
@@ -1825,8 +1853,12 @@ impl FileRuns {
                 None => Err(format!("item {item_id:?} was answered already")),
             },
             QueueAnswer::Accept {} => return Ok(self.accept(phases, item_id)),
-            QueueAnswer::Reprompt { prompt, budget_usd } => {
-                return Ok(self.reprompt(phases, item_id, prompt, *budget_usd));
+            QueueAnswer::Reprompt {
+                prompt,
+                budget_usd,
+                presence,
+            } => {
+                return Ok(self.reprompt(phases, item_id, prompt, *budget_usd, *presence));
             }
             QueueAnswer::Discard {} => return Ok(self.discard(phases, item_id)),
             _ => Err(format!("an item of this kind does not take {kind:?} yet")),

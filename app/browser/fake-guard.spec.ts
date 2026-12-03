@@ -30,7 +30,7 @@ test('a board with no value of its own is contained, from the default, and the l
   await page.getByLabel('What should the agent do?').fill('Fix the typo')
   await start(page).click()
   await expect.poll(() => callsTo(page, 'run.start')).toEqual([
-    { board: 'b-alpha', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5 },
+    { board: 'b-alpha', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5, presence: 'present' },
   ])
 })
 
@@ -50,6 +50,7 @@ test('choosing Ask everything says every command asks, says it is this launch, a
       workflow: 'collide/quick',
       budget_usd: 2.5,
       guard_mode: 'ask_everything',
+      presence: 'present',
     },
   ])
 })

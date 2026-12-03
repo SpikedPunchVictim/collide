@@ -68,6 +68,14 @@
         }
       ]
     },
+    "Presence": {
+      "description": "Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,\nnever a boolean.",
+      "enum": [
+        "present",
+        "absent"
+      ],
+      "type": "string"
+    },
     "QueueAnswer": {
       "description": "An answer to a Queue item. The keys `a`, `d` and `r` of 0.11's triage table are `permission` (allow or deny),\n`proceed`, `stop`, `retry`, `raise_cap`, `accept`, `discard` and `reprompt`. `a` is never \"always allow\": the\npermission replies are [`PermissionReply`], which has no such variant (0.3).",
       "oneOf": [
@@ -192,13 +200,23 @@
         },
         {
           "additionalProperties": false,
-          "description": "Send a finished prompt run back to its agent with new words. `budget_usd` caps what the send-back may spend, in\nUS dollars; without it the send-back keeps the cap of the run it follows, if that had one.",
+          "description": "Send a finished prompt run back to its agent with new words. `budget_usd` caps what the send-back may spend, in\nUS dollars; without it the send-back keeps the cap of the run it follows, if that had one. `presence` is the\nsend-back's own, as the launch's is; without it the send-back keeps the presence of the run it follows.",
           "properties": {
             "budget_usd": {
               "format": "double",
               "type": [
                 "number",
                 "null"
+              ]
+            },
+            "presence": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Presence"
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "prompt": {

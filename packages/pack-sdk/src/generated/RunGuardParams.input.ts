@@ -5,12 +5,19 @@
  * host. `ask_everything` keeps the sandbox and the hook and asks about every command and every edit (0.3).
  */
 export type GuardMode = 'contained' | 'ask_everything'
+/**
+ * Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,
+ * never a boolean.
+ */
+export type Presence = 'present' | 'absent'
 
 /**
  * `run.guard` params: the launch facts of the guard mode for one board. `guard_mode` is the launch's own choice, when
- * the person has made one, so the answer is what `run.start` with the same value would record.
+ * the person has made one, so the answer is what `run.start` with the same value would record. `presence` is the
+ * launch's presence, `present` when the caller names none.
  */
 export interface RunGuardParams {
   board: string
   guard_mode?: GuardMode | null
+  presence?: Presence | null
 }

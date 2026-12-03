@@ -1377,6 +1377,7 @@ mod tests {
             budget_usd: None,
             guard_mode: None,
             guard_source: None,
+            presence: Default::default(),
             env_removed: Vec::new(),
             allowed_hosts: Vec::new(),
             allowed_hosts_problems: Vec::new(),

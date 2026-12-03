@@ -46,7 +46,7 @@ export function twoBoards(): World {
 /** Two boards, the second with its own guard mode: its person chose `ask_everything` for it (ts-0246-ft). */
 export function guardBoards(): World {
   const world = twoBoards()
-  world.guards.set('b-beta', { guard_mode: 'ask_everything', source: 'board' })
+  world.guards.set('b-beta', { guard_mode: 'ask_everything', source: 'board', presence: 'present' })
   return world
 }
 

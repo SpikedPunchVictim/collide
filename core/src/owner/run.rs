@@ -5,6 +5,7 @@
 use crate::agent::{AgentEvent, Money, UsageQuality, UsageScope};
 use crate::guard_mode::{GuardMode, GuardSource};
 use crate::hook::HookStatus;
+use crate::presence::Presence;
 use crate::profile::RoleConfig;
 use crate::state::{PhaseState, RunState};
 use crate::workflow::PhaseKind;
@@ -58,6 +59,9 @@ pub enum RunMode {
 ///
 /// `guard_mode` is the launch's choice of guard mode, which wins over the board's and the user's. A caller that leaves
 /// it out gets the board's, else the user's default, else `contained`.
+///
+/// `presence` is whether a person is there to answer what would ask: `absent` is "don't wait for me" (0.3, When no
+/// person is present). A caller that leaves it out, as every caller from before it existed does, is `present`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunStartParams {
@@ -79,21 +83,27 @@ pub struct RunStartParams {
     pub budget_usd: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard_mode: Option<GuardMode>,
+    #[serde(default)]
+    pub presence: Presence,
 }
 
 /// `run.guard` params: the launch facts of the guard mode for one board. `guard_mode` is the launch's own choice, when
-/// the person has made one, so the answer is what `run.start` with the same value would record.
+/// the person has made one, so the answer is what `run.start` with the same value would record. `presence` is the
+/// launch's presence, `present` when the caller names none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunGuardParams {
     pub board: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard_mode: Option<GuardMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presence: Option<Presence>,
 }
 
 /// `run.guard` result: the guard mode a launch would get and where it comes from. `reason` is in words and is there
-/// when the source needs saying: a task from an author Collide does not trust (0.9). `ts-0251-fc` and `ts-0256-jw`
-/// add to this shape, and Stage 8's `run.preview` embeds it.
+/// when the source needs saying: a task from an author Collide does not trust (0.9). `presence` is the presence a
+/// launch with the same value would record (`ts-0251-fc`). `ts-0256-jw` adds to this shape, and Stage 8's
+/// `run.preview` embeds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunGuardResult {
@@ -101,6 +111,8 @@ pub struct RunGuardResult {
     pub source: GuardSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default)]
+    pub presence: Presence,
 }
 
 /// `run.start_file` params: a run of one task file, with no board and no workflow (ts-0065-kx). The daemon runs the
@@ -471,6 +483,7 @@ pub struct RecordedCall {
 /// recorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.
 /// `budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the
 /// run started with and `guard_source` where it came from; both are absent for a run from before they were kept.
+/// `presence` is whether a person was there to answer what would ask; a run from before it was kept was `present`.
 /// `env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and
 /// never a value; it is absent for a run that had none removed and for a run from before it was kept.
 /// `allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and
@@ -497,6 +510,8 @@ pub struct RunRecordResult {
     pub guard_mode: Option<GuardMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard_source: Option<GuardSource>,
+    #[serde(default)]
+    pub presence: Presence,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_removed: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

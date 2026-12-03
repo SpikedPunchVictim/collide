@@ -104,6 +104,12 @@ impl OwnerClient {
         Ok(connected)
     }
 
+    /// Ends the connection from this side, as a window that was closed does. A call after it fails; connect again for
+    /// another. A connection that is already closed is no error.
+    pub fn close(&mut self) {
+        let _ = self.writer.shutdown(std::net::Shutdown::Both);
+    }
+
     /// Whether the daemon has closed the connection, asked of the socket without waiting. A socket that cannot be asked
     /// is taken to be closed. Bytes waiting on it are not read or lost.
     pub fn is_closed(&mut self) -> bool {

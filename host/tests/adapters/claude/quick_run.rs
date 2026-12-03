@@ -162,6 +162,7 @@ pub(super) fn start_params(board: &str, tasks: &[&str], workflow: Option<&str>) 
         mode: Default::default(),
         budget_usd: None,
         guard_mode: None,
+        presence: Default::default(),
     }
 }
 

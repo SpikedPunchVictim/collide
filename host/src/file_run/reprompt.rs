@@ -26,6 +26,7 @@ use super::quick_run::{QUICK, QuickRun};
 use super::{Begin, FileRuns, budget_problem, locked};
 use crate::phases::Phases;
 use collide_core::owner::{QueueAnswerResult, QueueItem};
+use collide_core::presence::Presence;
 use collide_core::state::{RunState, WorkspaceState};
 use std::cell::RefCell;
 use std::path::Path;
@@ -33,13 +34,15 @@ use std::path::Path;
 impl FileRuns {
     /// `queue.answer` with `reprompt` on a run's `Review` item. Words that say nothing and a budget that is not above
     /// zero are refused before anything else, and the item is put back when the re-prompt is refused. `budget_usd`
-    /// caps the new run; without it the new run has the cap of the run it follows, if that had one.
+    /// caps the new run; without it the new run has the cap of the run it follows, if that had one. `presence` is the
+    /// new run's own, and without it the new run has the presence of the run it follows.
     pub(super) fn reprompt(
         &self,
         phases: &Phases,
         item_id: &str,
         words: &str,
         budget_usd: Option<f64>,
+        presence: Option<Presence>,
     ) -> QueueAnswerResult {
         if words.trim().is_empty() {
             return QueueAnswerResult::Refused {
@@ -55,7 +58,7 @@ impl FileRuns {
                 message: format!("item {item_id:?} was answered already"),
             };
         };
-        match self.try_reprompt(phases, &item, words, budget_usd) {
+        match self.try_reprompt(phases, &item, words, budget_usd, presence) {
             Ok(()) => QueueAnswerResult::Done {},
             Err(message) => {
                 self.config.queue.restore(item);
@@ -70,6 +73,7 @@ impl FileRuns {
         item: &QueueItem,
         words: &str,
         budget_usd: Option<f64>,
+        presence: Option<Presence>,
     ) -> Result<(), String> {
         let run = item.run.clone().unwrap_or_default();
         let live = self
@@ -128,6 +132,7 @@ impl FileRuns {
             quick: Some(next.clone()),
             config: prior.config,
             guard: prior.guard,
+            presence: presence.unwrap_or(prior.presence),
             follows: Some(prior),
         };
         let claimed = RefCell::new(None);

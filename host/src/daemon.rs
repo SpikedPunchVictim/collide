@@ -1155,6 +1155,10 @@ impl Daemon {
                 }))
             },
             metrics: metrics.clone(),
+            presence_of: {
+                let runs = file_runs.clone();
+                Some(Arc::new(move |run: &str| runs.presence_of(run)))
+            },
             on_event: {
                 let hub = hub.clone();
                 Some(Arc::new(move |event: &Event| hub.publish_event(event)))
@@ -2856,6 +2860,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         budget_usd: shared.file_runs.budget_of(&run),
         guard_mode: guard.map(|guard| guard.mode),
         guard_source: guard.map(|guard| guard.source),
+        presence: shared.file_runs.presence_of(&run),
         env_removed: shared.file_runs.env_removed_of(&run),
         allowed_hosts: hosts.hosts,
         allowed_hosts_problems: hosts.problems,
@@ -2877,8 +2882,14 @@ fn run_guard(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
     board_root(shared, &params.board)?;
     let lines = shared.config.lines();
     // No code reads a task's author yet (Stage 6c brings the GitHub provider), so no author is untrusted here.
-    let facts = crate::guard_mode::facts(lines.home(), &params.board, params.guard_mode, false)
-        .map_err(|message| RpcError::new(code::CONFLICT, message))?;
+    let facts = crate::guard_mode::facts(
+        lines.home(),
+        &params.board,
+        params.guard_mode,
+        params.presence,
+        false,
+    )
+    .map_err(|message| RpcError::new(code::CONFLICT, message))?;
     Ok(serde_json::to_value(facts).expect("a result is JSON"))
 }
 

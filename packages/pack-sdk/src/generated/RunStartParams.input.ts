@@ -17,6 +17,9 @@ export type GuardMode = 'contained' | 'ask_everything'
  *
  * `guard_mode` is the launch's choice of guard mode, which wins over the board's and the user's. A caller that leaves
  * it out gets the board's, else the user's default, else `contained`.
+ *
+ * `presence` is whether a person is there to answer what would ask: `absent` is "don't wait for me" (0.3, When no
+ * person is present). A caller that leaves it out, as every caller from before it existed does, is `present`.
  */
 export interface RunStartParams {
   board: string
@@ -30,6 +33,11 @@ export interface RunStartParams {
    * Whether a run's agent is driven by Collide or sat in by a person in a terminal (0.11, New session).
    */
   mode?: 'headless' | 'interactive'
+  /**
+   * Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,
+   * never a boolean.
+   */
+  presence?: 'present' | 'absent'
   profile?: string | null
   /**
    * Task keys, `source:shortId`.

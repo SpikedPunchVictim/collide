@@ -8,6 +8,14 @@
       ],
       "type": "string"
     },
+    "Presence": {
+      "description": "Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,\nnever a boolean.",
+      "enum": [
+        "present",
+        "absent"
+      ],
+      "type": "string"
+    },
     "RunMode": {
       "description": "Whether a run's agent is driven by Collide or sat in by a person in a terminal (0.11, New session).",
       "oneOf": [
@@ -27,7 +35,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`run.start` params (`collide run`, Launch, the prompt box): one workflow over one or more tasks. Every field the\ncaller leaves out has the default of 0.11's run preview: the board's default workflow, its default line, the\nview's or the board's profile. `launch` is the pack's `launch` parameters. There is no actor field: the connection\nis who started it.\n\n`budget_usd` is the cap of a prompt run's phase, in US dollars: Claude is passed it as `--max-budget-usd`. The\nwindow always sends one; a caller that leaves it out starts a run with no cap, as before it existed.\n\n`guard_mode` is the launch's choice of guard mode, which wins over the board's and the user's. A caller that leaves\nit out gets the board's, else the user's default, else `contained`.",
+  "description": "`run.start` params (`collide run`, Launch, the prompt box): one workflow over one or more tasks. Every field the\ncaller leaves out has the default of 0.11's run preview: the board's default workflow, its default line, the\nview's or the board's profile. `launch` is the pack's `launch` parameters. There is no actor field: the connection\nis who started it.\n\n`budget_usd` is the cap of a prompt run's phase, in US dollars: Claude is passed it as `--max-budget-usd`. The\nwindow always sends one; a caller that leaves it out starts a run with no cap, as before it existed.\n\n`guard_mode` is the launch's choice of guard mode, which wins over the board's and the user's. A caller that leaves\nit out gets the board's, else the user's default, else `contained`.\n\n`presence` is whether a person is there to answer what would ask: `absent` is \"don't wait for me\" (0.3, When no\nperson is present). A caller that leaves it out, as every caller from before it existed does, is `present`.",
   "properties": {
     "board": {
       "type": "string"
@@ -63,6 +71,10 @@
     "mode": {
       "$ref": "#/$defs/RunMode",
       "default": "headless"
+    },
+    "presence": {
+      "$ref": "#/$defs/Presence",
+      "default": "present"
     },
     "profile": {
       "type": [

@@ -158,6 +158,7 @@ impl Reviewed {
             QueueAnswer::Reprompt {
                 prompt: words.to_string(),
                 budget_usd,
+                presence: None,
             },
         )
     }
@@ -342,6 +343,7 @@ fn a_reprompt_of_a_reprompted_run_resumes_the_same_session_in_the_same_worktree(
         QueueAnswer::Reprompt {
             prompt: WORDS.to_string(),
             budget_usd: None,
+            presence: None,
         },
     );
     assert_eq!(result, QueueAnswerResult::Done {});
@@ -534,6 +536,7 @@ fn a_second_answer_to_the_same_item_is_refused_and_changes_nothing() {
         QueueAnswer::Reprompt {
             prompt: WORDS.to_string(),
             budget_usd: None,
+            presence: None,
         },
         QueueAnswer::Discard {},
         QueueAnswer::Accept {},

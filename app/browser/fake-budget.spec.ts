@@ -26,7 +26,7 @@ test('the field starts at 2.50, and a changed amount is what the run starts with
   await field(page).fill('1.25')
   await start(page).click()
   await expect.poll(() => callsTo(page, 'run.start')).toEqual([
-    { board: 'b-alpha', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 1.25 },
+    { board: 'b-alpha', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 1.25, presence: 'present' },
   ])
 })
 
@@ -70,6 +70,6 @@ test('a send-back goes with the amount in the field', async ({ openFake }) => {
   await page.getByLabel('What should change?').fill('Also fix the title.')
   await page.getByRole('button', { name: 'Send back' }).click()
   await expect.poll(() => callsTo(page, 'queue.answer')).toEqual([
-    { item: 'q-1', answer: { type: 'reprompt', prompt: 'Also fix the title.', budget_usd: 0.75 } },
+    { item: 'q-1', answer: { type: 'reprompt', prompt: 'Also fix the title.', budget_usd: 0.75, presence: 'present' } },
   ])
 })

@@ -10,6 +10,7 @@ import type {
   FollowUp,
   GuardFacts,
   GuardMode,
+  Presence,
   QueueItem,
   RunRecord,
   RunSummary,
@@ -39,6 +40,8 @@ export interface LoopState {
   readonly budget: string
   /** The mode the person chose for the next launch (ts-0246-ft), or null while they have not: the daemon's stands. */
   readonly guardChoice: GuardMode | null
+  /** "Don't wait for me" (ts-0251-fc): `absent` when it is on. A new prompt and a send-back both take it from here. */
+  readonly presence: Presence
   /** What the daemon says a launch on `boardId` would get, or null before it has answered or when it could not. */
   readonly guard: { readonly board: string; readonly facts: GuardFacts } | null
   readonly run: RunSummary | null
@@ -86,6 +89,7 @@ export function initialLoopState(): LoopState {
     followed: null,
     budget: DEFAULT_BUDGET,
     guardChoice: null,
+    presence: 'present',
     guard: null,
     run: null,
     record: null,
@@ -127,6 +131,7 @@ export type LoopAction =
   | { type: 'folder_refused'; problems: readonly string[] }
   | { type: 'budget_typed'; text: string }
   | { type: 'guard_chosen'; mode: GuardMode }
+  | { type: 'presence_chosen'; presence: Presence }
   /** The daemon's answer for a board, or null when it could not give one. It is dropped if the window moved on. */
   | { type: 'guard_read'; board: string; facts: GuardFacts | null }
   | { type: 'sending' }
@@ -164,6 +169,8 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
       return { ...state, budget: action.text }
     case 'guard_chosen':
       return { ...state, guardChoice: action.mode }
+    case 'presence_chosen':
+      return { ...state, presence: action.presence }
     case 'guard_read':
       return action.board === state.boardId
         ? { ...state, guard: action.facts === null ? null : { board: action.board, facts: action.facts } }

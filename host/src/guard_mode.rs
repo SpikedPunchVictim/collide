@@ -11,6 +11,7 @@
 use crate::settings_files::{read_config_file, user_config_dir};
 use collide_core::guard_mode::{GUARD_MODE_KEY, GuardChoice, GuardMode, resolve_guard_mode};
 use collide_core::owner::RunGuardResult;
+use collide_core::presence::Presence;
 use collide_core::resolve::is_safe_token;
 use std::path::Path;
 
@@ -61,11 +62,13 @@ pub fn resolve(
     Ok(resolve_guard_mode(launch, board, default, author_untrusted))
 }
 
-/// What `run.guard` answers: the mode, its source and, for an untrusted author, why.
+/// What `run.guard` answers: the mode, its source and, for an untrusted author, why; and the presence a launch with
+/// the same value would record (`present` when the launch names none).
 pub fn facts(
     home: Option<&Path>,
     board: &str,
     launch: Option<GuardMode>,
+    presence: Option<Presence>,
     author_untrusted: bool,
 ) -> Result<RunGuardResult, String> {
     let choice = resolve(home, Some(board), launch, author_untrusted)?;
@@ -73,5 +76,6 @@ pub fn facts(
         guard_mode: choice.mode,
         source: choice.source,
         reason: choice.reason().map(str::to_string),
+        presence: presence.unwrap_or_default(),
     })
 }

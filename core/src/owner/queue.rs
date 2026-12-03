@@ -6,6 +6,7 @@
 //! enforcement; ts-0033-zj).
 
 use crate::agent::{Money, PermissionReply, PermissionRequest};
+use crate::presence::Presence;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -164,11 +165,14 @@ pub enum QueueAnswer {
     Accept {},
     Discard {},
     /// Send a finished prompt run back to its agent with new words. `budget_usd` caps what the send-back may spend, in
-    /// US dollars; without it the send-back keeps the cap of the run it follows, if that had one.
+    /// US dollars; without it the send-back keeps the cap of the run it follows, if that had one. `presence` is the
+    /// send-back's own, as the launch's is; without it the send-back keeps the presence of the run it follows.
     Reprompt {
         prompt: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         budget_usd: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        presence: Option<Presence>,
     },
     Acknowledge {},
     /// Resume a paused phase now, instead of at the limit's reset time.

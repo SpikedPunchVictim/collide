@@ -73,3 +73,6 @@ Write these first:
 - The shim journal holds the commands (0.2), so the event log stays free of them.
 - Area: `core` (`events.rs`, `stage.rs`, `agent.rs`, `owner/run.rs`), `host` (`phases.rs`,
   `adapters/claude/session.rs`), the generated files.
+- Carried from `ts-0251-fc` (review): a request still pending when the daemon restarts, on a run that is `absent`, is
+  queued again when the session is rebuilt (`keep_permission_items` in `Phases::new` has no link to answer through).
+  Refuse it once the rebuilt phase has its link, through the same place the refusal is recorded, and test the restart.

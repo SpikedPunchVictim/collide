@@ -17,14 +17,26 @@
         "untrusted_author"
       ],
       "type": "string"
+    },
+    "Presence": {
+      "description": "Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,\nnever a boolean.",
+      "enum": [
+        "present",
+        "absent"
+      ],
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`run.guard` result: the guard mode a launch would get and where it comes from. `reason` is in words and is there\nwhen the source needs saying: a task from an author Collide does not trust (0.9). `ts-0251-fc` and `ts-0256-jw`\nadd to this shape, and Stage 8's `run.preview` embeds it.",
+  "description": "`run.guard` result: the guard mode a launch would get and where it comes from. `reason` is in words and is there\nwhen the source needs saying: a task from an author Collide does not trust (0.9). `presence` is the presence a\nlaunch with the same value would record (`ts-0251-fc`). `ts-0256-jw` adds to this shape, and Stage 8's\n`run.preview` embeds it.",
   "properties": {
     "guard_mode": {
       "$ref": "#/$defs/GuardMode"
+    },
+    "presence": {
+      "$ref": "#/$defs/Presence",
+      "default": "present"
     },
     "reason": {
       "type": [

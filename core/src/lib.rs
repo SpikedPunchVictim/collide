@@ -26,6 +26,7 @@ pub mod pack;
 pub mod pack_check;
 pub mod points;
 pub mod ports;
+pub mod presence;
 pub mod profile;
 pub mod provider;
 pub mod ready;

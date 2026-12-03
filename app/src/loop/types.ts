@@ -5,6 +5,7 @@ import type {
   DaemonAgentVersionsResultOutput,
   GuardModeOutput,
   GuardSourceOutput,
+  PresenceOutput,
   QueueAnswerParamsInput,
   QueueAnswerResultOutput,
   RunDiffResultOutput,
@@ -23,6 +24,8 @@ export type DiffResult = RunDiffResultOutput
 /** How much a run's agent asks before it acts (ts-0246-ft), and where that came from. */
 export type GuardMode = GuardModeOutput
 export type GuardSource = GuardSourceOutput
+/** Whether a person is there to answer what would ask (ts-0251-fc): `absent` is "Don't wait for me". */
+export type Presence = PresenceOutput
 /** What `run.guard` says of a board: the mode a launch would get, its source, and the reason when it needs one. */
 export type GuardFacts = RunGuardResultOutput
 export type DiffFile = DiffResult['files'][number]

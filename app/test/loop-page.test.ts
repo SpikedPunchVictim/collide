@@ -192,7 +192,7 @@ describe('the budget of a prompt', () => {
     loop.setBudget(' 1.25 ')
     await loop.startRun('Fix the typo')
     expect(world.callsTo('run.start')).toEqual([
-      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 1.25 },
+      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 1.25, presence: 'present' },
     ])
   })
 
@@ -210,7 +210,10 @@ describe('the budget of a prompt', () => {
     loop.setBudget('0.75')
     await loop.reprompt('q-review', 'Also fix the title.')
     expect(world.callsTo('queue.answer')).toEqual([
-      { item: 'q-review', answer: { type: 'reprompt', prompt: 'Also fix the title.', budget_usd: 0.75 } },
+      {
+        item: 'q-review',
+        answer: { type: 'reprompt', prompt: 'Also fix the title.', budget_usd: 0.75, presence: 'present' },
+      },
     ])
   })
 
@@ -225,12 +228,12 @@ describe('the budget of a prompt', () => {
 describe('the guard mode of a prompt (ts-0246-ft)', () => {
   test('is what the daemon says of the board, read when the page loads', async () => {
     const world = oneBoard()
-    world.guards.set('b-1', { guard_mode: 'ask_everything', source: 'board' })
+    world.guards.set('b-1', { guard_mode: 'ask_everything', source: 'board', presence: 'present' })
     const loop = await pageOf(world)
     expect(world.callsTo('run.guard')).toEqual([{ board: 'b-1' }])
     expect(loop.getState().guard).toEqual({
       board: 'b-1',
-      facts: { guard_mode: 'ask_everything', source: 'board' },
+      facts: { guard_mode: 'ask_everything', source: 'board', presence: 'present' },
     })
     expect(loop.getState().guardChoice).toBeNull()
   })
@@ -240,7 +243,7 @@ describe('the guard mode of a prompt (ts-0246-ft)', () => {
     const loop = await pageOf(world)
     await loop.startRun('Fix the typo')
     expect(world.callsTo('run.start')).toEqual([
-      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5 },
+      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5, presence: 'present' },
     ])
   })
 
@@ -250,14 +253,21 @@ describe('the guard mode of a prompt (ts-0246-ft)', () => {
     loop.setGuardMode('ask_everything')
     await loop.startRun('Fix the typo')
     expect(world.callsTo('run.start')).toEqual([
-      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5, guard_mode: 'ask_everything' },
+      {
+        board: 'b-1',
+        tasks: ['scratch:1'],
+        workflow: 'collide/quick',
+        budget_usd: 2.5,
+        guard_mode: 'ask_everything',
+        presence: 'present',
+      },
     ])
   })
 
   test('is read again for a board that is chosen, and the answer of another board is dropped', async () => {
     const world = new World()
     world.boards = [board('b-1', '/work/one'), board('b-2', '/work/two')]
-    world.guards.set('b-2', { guard_mode: 'ask_everything', source: 'default' })
+    world.guards.set('b-2', { guard_mode: 'ask_everything', source: 'default', presence: 'present' })
     const loop = await pageOf(world)
     loop.chooseBoard('b-2')
     await loop.idle()
@@ -275,10 +285,63 @@ describe('the guard mode of a prompt (ts-0246-ft)', () => {
   })
 })
 
+describe('the presence of a prompt (ts-0251-fc)', () => {
+  test('starts present: nothing is refused for want of a person', async () => {
+    const loop = await pageOf(oneBoard())
+    expect(loop.getState().presence).toBe('present')
+  })
+
+  test('a launch carries present when the person chose nothing', async () => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    await loop.startRun('Fix the typo')
+    expect(world.callsTo('run.start')).toEqual([
+      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5, presence: 'present' },
+    ])
+  })
+
+  test('a launch carries absent once the person chose Don\'t wait for me', async () => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    loop.setPresence('absent')
+    await loop.startRun('Fix the typo')
+    expect(world.callsTo('run.start')).toEqual([
+      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5, presence: 'absent' },
+    ])
+  })
+
+  test('the choice can be taken back before the launch', async () => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    loop.setPresence('absent')
+    loop.setPresence('present')
+    await loop.startRun('Fix the typo')
+    expect(world.callsTo('run.start')[0]).toMatchObject({ presence: 'present' })
+  })
+
+  test('a send-back carries the choice, as it carries the amount', async () => {
+    const { world, loop } = await inReview()
+    loop.setPresence('absent')
+    await loop.reprompt('q-review', 'Also fix the title.')
+    expect(world.callsTo('queue.answer')).toEqual([
+      {
+        item: 'q-review',
+        answer: { type: 'reprompt', prompt: 'Also fix the title.', budget_usd: 2.5, presence: 'absent' },
+      },
+    ])
+  })
+
+  test('a send-back with nothing chosen carries present', async () => {
+    const { world, loop } = await inReview()
+    await loop.reprompt('q-review', 'Also fix the title.')
+    expect(world.callsTo('queue.answer')[0]).toMatchObject({ answer: { presence: 'present' } })
+  })
+})
+
 describe('the guard mode shown', () => {
   const facts = (guard_mode: 'contained' | 'ask_everything', source: GuardSource, reason?: string) => ({
     board: 'b-1',
-    facts: { guard_mode, source, ...(reason === undefined ? {} : { reason }) },
+    facts: { guard_mode, source, presence: 'present' as const, ...(reason === undefined ? {} : { reason }) },
   })
 
   test('before the daemon has said is contained, and no source is claimed', () => {
@@ -357,7 +420,7 @@ describe('a prompt', () => {
       { board: 'b-1', source: 'scratch', apply: { op: 'create', args: { prompt: 'Fix the typo in the readme' } } },
     ])
     expect(world.callsTo('run.start')).toEqual([
-      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5 },
+      { board: 'b-1', tasks: ['scratch:1'], workflow: 'collide/quick', budget_usd: 2.5, presence: 'present' },
     ])
     const order = world.owner.calls.map((c) => c.method).filter((m) => m === 'task.apply' || m === 'run.start')
     expect(order).toEqual(['task.apply', 'run.start'])
@@ -674,7 +737,10 @@ describe('the review item', () => {
     }
     await loop.reprompt('q-review', '  Also fix the title.\n')
     expect(world.callsTo('queue.answer')).toEqual([
-      { item: 'q-review', answer: { type: 'reprompt', prompt: '  Also fix the title.\n', budget_usd: 2.5 } },
+      {
+        item: 'q-review',
+        answer: { type: 'reprompt', prompt: '  Also fix the title.\n', budget_usd: 2.5, presence: 'present' },
+      },
     ])
     expect(loop.getState().followed?.run).toBe('r-2')
     expect(loop.getState().run?.id).toBe('r-2')

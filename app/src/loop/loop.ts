@@ -19,6 +19,7 @@ import type {
   GuardFacts,
   GuardMode,
   ItemAnswer,
+  Presence,
   QueueItem,
   RunRecord,
   RunSummary,
@@ -91,6 +92,8 @@ export interface Loop {
   removeBoard(board: string): Promise<string | null>
   /** Chooses the guard mode of the next launch (ts-0246-ft). Until it is called the daemon's own answer stands. */
   setGuardMode(mode: GuardMode): void
+  /** Chooses "Don't wait for me" for the next launch and send-back (ts-0251-fc): `absent` when it is on. */
+  setPresence(presence: Presence): void
   /** Sets the "Stop at $" field, as typed. A prompt and a send-back are capped at what it says (ts-0235-bk). */
   setBudget(text: string): void
   /** Makes the task and starts the run. True when the run started. */
@@ -168,6 +171,7 @@ class LoopController implements Loop {
     this.removeBoard = this.removeBoard.bind(this)
     this.setBudget = this.setBudget.bind(this)
     this.setGuardMode = this.setGuardMode.bind(this)
+    this.setPresence = this.setPresence.bind(this)
     this.startRun = this.startRun.bind(this)
     this.allowOnce = this.allowOnce.bind(this)
     this.deny = this.deny.bind(this)
@@ -491,6 +495,10 @@ class LoopController implements Loop {
     this.dispatch({ type: 'guard_chosen', mode })
   }
 
+  setPresence(presence: Presence): void {
+    this.dispatch({ type: 'presence_chosen', presence })
+  }
+
   async startRun(prompt: string): Promise<boolean> {
     if (this.state.sending) return false
     // A bad amount is said beside the field, so nothing is sent and no task is made for it.
@@ -513,6 +521,8 @@ class LoopController implements Loop {
         budget_usd: budget.usd,
         // Only a mode the person chose goes with the launch: the daemon resolves the rest (`run.guard`).
         ...(this.state.guardChoice === null ? {} : { guard_mode: this.state.guardChoice }),
+        // Always sent, so the word on the wire is the one on the page.
+        presence: this.state.presence,
       })
       if (started.outcome === 'refused') {
         this.dispatch({ type: 'refused', message: started.problems.map((p) => p.message).join(' ') })
@@ -624,7 +634,7 @@ class LoopController implements Loop {
     if (words.trim() === '') return
     const budget = parseBudget(this.state.budget)
     if ('problem' in budget) return
-    await this.answer(item, { type: 'reprompt', prompt: words, budget_usd: budget.usd })
+    await this.answer(item, { type: 'reprompt', prompt: words, budget_usd: budget.usd, presence: this.state.presence })
   }
 
   async discard(item: string): Promise<void> {

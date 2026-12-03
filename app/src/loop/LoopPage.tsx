@@ -22,6 +22,7 @@ export type LoopActions = Pick<
   | 'openFolder'
   | 'setBudget'
   | 'setGuardMode'
+  | 'setPresence'
   | 'startRun'
   | 'allowOnce'
   | 'deny'
@@ -101,6 +102,8 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           onBudget={actions.setBudget}
           guard={shownGuard(state.guardChoice, state.guard, state.boardId)}
           onGuard={actions.setGuardMode}
+          presence={state.presence}
+          onPresence={actions.setPresence}
           onStart={actions.startRun}
         />
         {state.run === null || state.followed === null ? null : (

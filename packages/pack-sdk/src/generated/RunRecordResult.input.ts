@@ -64,6 +64,7 @@ export type RunWarningKind = 'instruction_files_changed'
  * recorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.
  * `budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the
  * run started with and `guard_source` where it came from; both are absent for a run from before they were kept.
+ * `presence` is whether a person was there to answer what would ask; a run from before it was kept was `present`.
  * `env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and
  * never a value; it is absent for a run that had none removed and for a run from before it was kept.
  * `allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and
@@ -80,6 +81,11 @@ export interface RunRecordResult {
   failure_evidence?: string | null
   guard_mode?: GuardMode | null
   guard_source?: GuardSource | null
+  /**
+   * Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,
+   * never a boolean.
+   */
+  presence?: 'present' | 'absent'
   report?: string | null
   run: string
   state: RunState

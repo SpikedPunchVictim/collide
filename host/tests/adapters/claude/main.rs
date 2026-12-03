@@ -35,6 +35,7 @@ mod launchd_run;
 mod limits;
 mod metrics;
 mod pause;
+mod presence;
 mod published;
 mod quick_run;
 mod real;

@@ -47,6 +47,7 @@ fn guard(fx: &mut Fixture, board: &str, launch: Option<GuardMode>) -> RunGuardRe
         &RunGuardParams {
             board: board.to_string(),
             guard_mode: launch,
+            presence: None,
         },
     )
 }
@@ -212,6 +213,7 @@ fn the_launch_facts_of_a_board_the_daemon_does_not_know_are_not_found() {
         &RunGuardParams {
             board: "board-99".to_string(),
             guard_mode: None,
+            presence: None,
         },
     );
     assert_eq!(error, code::NOT_FOUND);
@@ -228,6 +230,7 @@ fn the_launch_facts_with_a_bad_value_in_the_users_file_are_a_conflict_naming_the
         &RunGuardParams {
             board: board.clone(),
             guard_mode: None,
+            presence: None,
         },
     );
     assert_eq!(error, code::CONFLICT);
@@ -242,7 +245,7 @@ fn the_launch_facts_in_words_leave_the_reason_out_unless_the_source_needs_one() 
     let value = serde_json::to_value(guard(&mut fx, &board, None)).unwrap();
     assert_eq!(
         value,
-        json!({ "guard_mode": "contained", "source": "default" })
+        json!({ "guard_mode": "contained", "source": "default", "presence": "present" })
     );
 }
 
@@ -268,7 +271,14 @@ fn an_untrusted_author_gets_ask_everything_and_the_reason_whatever_every_layer_s
     let home = temp_home(&root);
     set(&home, "config.yaml", "contained");
     set(&home, "boards/board-1/config.yaml", "contained");
-    let said = facts(Some(&home), "board-1", Some(GuardMode::Contained), true).unwrap();
+    let said = facts(
+        Some(&home),
+        "board-1",
+        Some(GuardMode::Contained),
+        None,
+        true,
+    )
+    .unwrap();
     assert_eq!(said.guard_mode, GuardMode::AskEverything);
     assert_eq!(said.source, GuardSource::UntrustedAuthor);
     assert_eq!(said.reason.as_deref(), Some(UNTRUSTED_AUTHOR_REASON));
@@ -279,7 +289,7 @@ fn a_trusted_author_has_no_reason_and_every_layer_counts() {
     let root = TempRoot::new();
     let home = temp_home(&root);
     set(&home, "boards/board-1/config.yaml", "ask_everything");
-    let said = facts(Some(&home), "board-1", None, false).unwrap();
+    let said = facts(Some(&home), "board-1", None, None, false).unwrap();
     assert_eq!(
         (said.guard_mode, said.source, said.reason),
         (GuardMode::AskEverything, GuardSource::Board, None)
@@ -290,6 +300,6 @@ fn a_trusted_author_has_no_reason_and_every_layer_counts() {
 fn a_board_id_that_is_not_a_safe_token_reads_no_file() {
     let root = TempRoot::new();
     let home = temp_home(&root);
-    let error = facts(Some(&home), "../board-1", None, false).unwrap_err();
+    let error = facts(Some(&home), "../board-1", None, None, false).unwrap_err();
     assert!(error.contains("not a safe token"), "{error}");
 }

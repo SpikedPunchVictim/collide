@@ -35,6 +35,7 @@ export type QueueAnswer =
     }
   | {
       budget_usd?: number | null
+      presence?: Presence | null
       prompt: string
       type: 'reprompt'
     }
@@ -66,6 +67,11 @@ export type PermissionReply =
   | {
       type: 'cancel'
     }
+/**
+ * Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,
+ * never a boolean.
+ */
+export type Presence = 'present' | 'absent'
 
 /**
  * `queue.answer` params. The item takes the kinds its `answers` lists, and an answer of another kind is refused with

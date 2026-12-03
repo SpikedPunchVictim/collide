@@ -45,6 +45,14 @@
       ],
       "type": "string"
     },
+    "Presence": {
+      "description": "Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,\nnever a boolean.",
+      "enum": [
+        "present",
+        "absent"
+      ],
+      "type": "string"
+    },
     "RecordedCall": {
       "additionalProperties": false,
       "description": "One model call of a run's record, as `collide run` prints it. Each figure is absent when the agent did not report\nit: 0.13's missing is not zero, so an absent `cost` is \"not reported\" and never `$0`. `scope` says what the line is: a\n`turn`, a `compaction`, `other_calls`, or a `step` for a turn that was cut before its `result` (the tokens of the\nresponses it did get, which are `partial`: their output and cost are not known). `wall_ms` is Collide's own\nmeasure of the turn it sent, and is absent for a line that is not a turn it sent. `model_ms` is the agent's\n`duration_api_ms` as a difference of its running total.",
@@ -281,7 +289,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`run.record` result: what `collide run` prints at the end, and what it shows when it reattaches. `state` is the\nrun's state as the daemon last recorded it. `failure` is why a phase failed when its session could say (`no_result`,\n`budget`, `disk`, `api_500`, ...). `failure_evidence` is the text that backs it when the session had some (the end\nof an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is\nthe final report. `calls` are the model calls in the order they were\nrecorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.\n`budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the\nrun started with and `guard_source` where it came from; both are absent for a run from before they were kept.\n`env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and\nnever a value; it is absent for a run that had none removed and for a run from before it was kept.\n`allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and\n`allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run\nfrom before they were kept.",
+  "description": "`run.record` result: what `collide run` prints at the end, and what it shows when it reattaches. `state` is the\nrun's state as the daemon last recorded it. `failure` is why a phase failed when its session could say (`no_result`,\n`budget`, `disk`, `api_500`, ...). `failure_evidence` is the text that backs it when the session had some (the end\nof an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is\nthe final report. `calls` are the model calls in the order they were\nrecorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.\n`budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the\nrun started with and `guard_source` where it came from; both are absent for a run from before they were kept.\n`presence` is whether a person was there to answer what would ask; a run from before it was kept was `present`.\n`env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and\nnever a value; it is absent for a run that had none removed and for a run from before it was kept.\n`allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and\n`allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run\nfrom before they were kept.",
   "properties": {
     "allowed_hosts": {
       "items": {
@@ -346,6 +354,10 @@
           "type": "null"
         }
       ]
+    },
+    "presence": {
+      "$ref": "#/$defs/Presence",
+      "default": "present"
     },
     "report": {
       "type": [

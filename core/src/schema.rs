@@ -29,6 +29,7 @@ use crate::observer::{ObserverAck, ObserverEvent};
 use crate::owner;
 use crate::pack::{PackManifest, RunBudget};
 use crate::points::Point;
+use crate::presence::Presence;
 use crate::profile::Profile;
 use crate::provider::{
     ApplyParams, ApplyResult, CollectionsChanged, GetParams, GetResult, InitializeParams,
@@ -239,6 +240,7 @@ pub fn registry() -> Registry {
     registry.add::<owner::RunGetResult>();
     registry.add::<GuardMode>();
     registry.add::<GuardSource>();
+    registry.add::<Presence>();
     registry.add::<owner::RunGuardParams>();
     registry.add::<owner::RunGuardResult>();
     registry.add::<owner::RunIntervenParams>();

@@ -42,6 +42,7 @@ const actions: LoopActions = {
   openItem: none,
   setBudget: () => {},
   setGuardMode: () => {},
+  setPresence: () => {},
 }
 
 function stateOf(over: Partial<LoopState> = {}): LoopState {
@@ -501,7 +502,10 @@ describe('the budget', () => {
   })
 
   test('ask everything says every command asks, and the source says whose choice it is', () => {
-    const guard = { board: 'b-1', facts: { guard_mode: 'ask_everything' as const, source: 'board' as const } }
+    const guard = {
+      board: 'b-1',
+      facts: { guard_mode: 'ask_everything' as const, source: 'board' as const, presence: 'present' as const },
+    }
     const html = show(stateOf({ ...withBoard, guard }))
     expect(html).toMatch(/<option value="ask_everything" selected="">Ask everything<\/option>/)
     expect(html).toContain('Every command and every edit asks first.')
@@ -512,10 +516,27 @@ describe('the budget', () => {
     const reason = "The task's author is not trusted: every command and every edit asks first."
     const guard = {
       board: 'b-1',
-      facts: { guard_mode: 'ask_everything' as const, source: 'untrusted_author' as const, reason },
+      facts: {
+        guard_mode: 'ask_everything' as const,
+        source: 'untrusted_author' as const,
+        presence: 'present' as const,
+        reason,
+      },
     }
     const html = show(stateOf({ ...withBoard, guard }))
     expect(html).toContain('The task&#x27;s author is not trusted: every command and every edit asks first.')
+  })
+
+  test('the prompt box has an unchecked Don\'t wait for me, and says what it does', () => {
+    const html = show(stateOf(withBoard))
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*\/>\s*Don&#x27;t wait for me/)
+    expect(html).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked/)
+    expect(html).toContain('Asks are refused and the run goes on.')
+  })
+
+  test('Don\'t wait for me is checked when the presence is absent', () => {
+    const html = show(stateOf({ ...withBoard, presence: 'absent' }))
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*checked/)
   })
 
   test('the prompt box has a Stop at $ field that starts at 2.50', () => {

@@ -7,11 +7,19 @@
         "ask_everything"
       ],
       "type": "string"
+    },
+    "Presence": {
+      "description": "Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,\nnever a boolean.",
+      "enum": [
+        "present",
+        "absent"
+      ],
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`run.guard` params: the launch facts of the guard mode for one board. `guard_mode` is the launch's own choice, when\nthe person has made one, so the answer is what `run.start` with the same value would record.",
+  "description": "`run.guard` params: the launch facts of the guard mode for one board. `guard_mode` is the launch's own choice, when\nthe person has made one, so the answer is what `run.start` with the same value would record. `presence` is the\nlaunch's presence, `present` when the caller names none.",
   "properties": {
     "board": {
       "type": "string"
@@ -20,6 +28,16 @@
       "anyOf": [
         {
           "$ref": "#/$defs/GuardMode"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "presence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Presence"
         },
         {
           "type": "null"

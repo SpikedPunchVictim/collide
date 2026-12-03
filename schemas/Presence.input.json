@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,\nnever a boolean.",
+  "enum": [
+    "present",
+    "absent"
+  ],
+  "title": "Presence",
+  "type": "string"
+}

@@ -12,11 +12,17 @@ export type GuardSource = 'launch' | 'board' | 'default' | 'untrusted_author'
 
 /**
  * `run.guard` result: the guard mode a launch would get and where it comes from. `reason` is in words and is there
- * when the source needs saying: a task from an author Collide does not trust (0.9). `ts-0251-fc` and `ts-0256-jw`
- * add to this shape, and Stage 8's `run.preview` embeds it.
+ * when the source needs saying: a task from an author Collide does not trust (0.9). `presence` is the presence a
+ * launch with the same value would record (`ts-0251-fc`). `ts-0256-jw` adds to this shape, and Stage 8's
+ * `run.preview` embeds it.
  */
 export interface RunGuardResult {
   guard_mode: GuardMode
+  /**
+   * Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,
+   * never a boolean.
+   */
+  presence: 'present' | 'absent'
   reason?: string | null
   source: GuardSource
 }

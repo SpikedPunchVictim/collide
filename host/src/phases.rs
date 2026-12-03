@@ -119,6 +119,7 @@ use collide_core::change::{Actor, ActorKind};
 use collide_core::events::{Event, EventBody, PermissionAnswer};
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
+use collide_core::presence::{Presence, refusal_message};
 use collide_core::shim::{DaemonMessage, ExitEnd, ExitRecord, ShimMessage};
 use collide_core::state::{PhaseState, RunState};
 use collide_core::transition::{PhaseEnding, TransitionError, phase_ending, phase_transition};
@@ -295,6 +296,10 @@ pub type PhasePauseHook = Box<dyn Fn(&Phases, &PhasePause) + Send + Sync>;
 /// rebuilt from its journal. `None` for a phase that is not an agent phase, or whose journal cannot be replayed.
 pub type FeedRebuilder = Box<dyn Fn(&PhaseKey, &Path) -> Option<AgentFeed> + Send + Sync>;
 
+/// Says whether a person is present for a run (ts-0251-fc). It is read when a request arrives and must not wait on
+/// anything a phase's watcher could be holding up.
+pub type PresenceOf = Arc<dyn Fn(&str) -> Presence + Send + Sync>;
+
 /// Whether a phase's shim answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Health {
@@ -438,6 +443,9 @@ pub struct PhasesConfig {
     pub rebuild_feed: Option<FeedRebuilder>,
     /// The always-recorded metrics: the phase's spans, its agent's events and how it ended.
     pub metrics: Arc<Metrics>,
+    /// Whether a person is present for a run, which decides what a permission request becomes ([`PresenceOf`]). `None`
+    /// is every run present.
+    pub presence_of: Option<PresenceOf>,
     /// Told of each event once the store has it (the event stream's hub in a running daemon).
     pub on_event: Option<EventSink>,
 }
@@ -579,6 +587,7 @@ struct PhasesShared {
     queue: Arc<Queue>,
     on_phase_pause: Option<PhasePauseHook>,
     metrics: Arc<Metrics>,
+    presence_of: Option<PresenceOf>,
     on_event: Option<EventSink>,
     table: Mutex<HashMap<PhaseKey, Arc<Entry>>>,
     /// Held to take the next event number and write the event, so two threads never take the same one.
@@ -633,6 +642,7 @@ impl Phases {
             on_phase_pause,
             rebuild_feed,
             metrics,
+            presence_of,
             on_event,
         } = config;
         let mut last: HashMap<PhaseKey, PhaseState> = HashMap::new();
@@ -685,6 +695,7 @@ impl Phases {
                 queue,
                 on_phase_pause,
                 metrics,
+                presence_of,
                 on_event,
                 table: Mutex::new(table),
                 events: Mutex::new(()),
@@ -1667,7 +1678,11 @@ impl Phases {
             self.store_record(entry, &record);
         }
         for request in &pumped.requests {
-            self.ask_permission(&entry.key, request);
+            if self.presence_of(&entry.key.run) == Presence::Absent {
+                self.refuse_permission(entry, link, request);
+            } else {
+                self.ask_permission(&entry.key, request);
+            }
         }
         if pumped.turn_ended {
             self.drop_stale_permission_items(&entry.key, &pending);
@@ -1719,6 +1734,85 @@ impl Phases {
                     .wait_ended_for_item(&key.run, &key.phase, &item.id);
             }
         }
+    }
+
+    /// Whether a person is present for `run`: every run is, when no source says otherwise.
+    fn presence_of(&self, run: &str) -> Presence {
+        self.shared
+            .presence_of
+            .as_ref()
+            .map_or(Presence::Present, |source| source(run))
+    }
+
+    /// Answers a request that would ask a person who is not there (ts-0251-fc): a deny with the message of
+    /// [`refusal_message`], no Queue item and no wait. The agent's turn goes on. The request and the refusal are on the
+    /// run's events, the refusal as the daemon's own answer ([`ActorKind::Workflow`]), not a person's. The write goes
+    /// out without waiting for the shim, as every write of the watcher does. `ts-0252-zh` replaces
+    /// [`Phases::record_refusal`] with the run's `GuardDecision`.
+    fn refuse_permission(&self, entry: &Arc<Entry>, link: &Arc<Link>, request: &PermissionRequest) {
+        let Some(feed) = &entry.feed else { return };
+        let reply = PermissionReply::Deny {
+            message: Some(refusal_message(request)),
+        };
+        let (step, events) = {
+            let mut feed = locked(feed);
+            let step = feed.answer(&request.id, reply);
+            (step, feed.take_events())
+        };
+        self.record_events(&entry.key, &events);
+        if step.writes.is_empty() {
+            return;
+        }
+        for bytes in &step.writes {
+            if let Err(error) = send_unawaited(link, bytes) {
+                self.log(&format!(
+                    "phase {}: the refusal of a request was not sent: {error}",
+                    entry.key
+                ));
+            }
+        }
+        self.record_refusal(&entry.key, request);
+    }
+
+    /// The refusal as the run's events: the request, then a `deny` the daemon gave. This is the one place a refusal is
+    /// written, so `ts-0252-zh`'s `GuardDecision` replaces it here.
+    fn record_refusal(&self, key: &PhaseKey, request: &PermissionRequest) {
+        let tool = request.tool.clone().unwrap_or_default();
+        let actor = |kind| Actor {
+            kind,
+            run: Some(key.run.clone()),
+            phase: Some(key.phase.clone()),
+        };
+        let written = self
+            .append_event(
+                actor(ActorKind::Agent),
+                EventBody::PermissionRequested {
+                    run: key.run.clone(),
+                    phase: key.phase.clone(),
+                    request: request.id.clone(),
+                    tool: tool.clone(),
+                },
+            )
+            .and_then(|()| {
+                self.append_event(
+                    actor(ActorKind::Workflow),
+                    EventBody::PermissionAnswered {
+                        run: key.run.clone(),
+                        phase: key.phase.clone(),
+                        request: request.id.clone(),
+                        answer: PermissionAnswer::Deny,
+                    },
+                )
+            });
+        if let Err(error) = written {
+            self.log(&format!(
+                "phase {key}: the refusal of a request was not recorded: {error}"
+            ));
+        }
+        self.log(&format!(
+            "phase {key}: refused {} (no person is present)",
+            if tool.is_empty() { "a tool" } else { &tool }
+        ));
     }
 
     /// Puts a permission request the agent asked to the person: a Queue item, and the event.
