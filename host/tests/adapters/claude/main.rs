@@ -60,6 +60,7 @@ mod settings_schema;
 mod snapshot;
 mod task_changes;
 mod tool_results;
+mod toolchain_cache;
 mod usage;
 mod user_config;
 mod version;

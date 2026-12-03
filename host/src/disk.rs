@@ -112,6 +112,8 @@ impl FreeSpace for SystemFreeSpace {
 pub enum Before {
     Workspace,
     Phase,
+    /// A board's private toolchain cache, which starts as a clone of the person's caches (ts-0257-gs).
+    Cache,
 }
 
 /// Free space was under the floor, so nothing was started.
@@ -151,6 +153,7 @@ impl DiskPause {
         let wanted = match self.before {
             Before::Workspace => "make a workspace",
             Before::Phase => "start a phase",
+            Before::Cache => "make the board's toolchain cache",
         };
         DiskQueueItem {
             title: format!("Paused: not enough disk space to {wanted}"),

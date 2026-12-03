@@ -7,6 +7,16 @@
 use crate::guard_mode::GuardMode;
 use std::path::PathBuf;
 
+/// What the toolchains of a board's runs may write (ts-0257-gs; Stage 3e, "The snapshot's sandbox settings"): the
+/// board's private cache, and the folders outside it that pnpm locks in. Each is a real path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolchainWrites {
+    /// The board's private toolchain cache, which the run writes and reads again.
+    pub cache: PathBuf,
+    /// pnpm's two lock folders in the shared temp folder.
+    pub lock_folders: Vec<PathBuf>,
+}
+
 /// The plan for one phase of a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SandboxPlan {
@@ -20,6 +30,8 @@ pub struct SandboxPlan {
     pub worktree_name: String,
     /// The run's own temp folder, which the agent's `TMPDIR` names.
     pub run_temp: PathBuf,
+    /// The board's toolchain cache and pnpm's lock folders; `None` for a run with no board.
+    pub toolchain: Option<ToolchainWrites>,
     /// The board's extra write paths, each already resolved: a real folder, then the glob (`/private/tmp/cdt-**`).
     pub write_paths: Vec<String>,
     /// The hosts the run may reach without asking: the pack's and the board's, and no others.

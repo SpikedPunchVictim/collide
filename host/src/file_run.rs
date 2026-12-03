@@ -84,6 +84,7 @@ use crate::run_hosts;
 use crate::sandbox_plan::{self, PlanInputs};
 use crate::shim::ChildStdio;
 use crate::store::Store;
+use crate::toolchain_cache::{self, CacheError, CloneTree, PersonCaches};
 use crate::ui_tools::random_token;
 use crate::workspace::{BuiltinWorkspace, WorkspaceError, WorkspaceSpec};
 use crate::write_guard::LivePhases;
@@ -185,6 +186,8 @@ pub struct FileRunConfig {
     /// The snapshot hook's program, `collide-guard` ([`crate::guard_hook::guard_beside`] the daemon's binary unless a
     /// test names one). `None` where the daemon cannot say, and then a phase does not start.
     pub guard_exe: Option<PathBuf>,
+    /// How a board's toolchain cache is cloned from the person's caches ([`crate::toolchain_cache`]).
+    pub cache_clone: Arc<dyn CloneTree + Send + Sync>,
 }
 
 /// The name of the folder in a run's own folder that the agent's `TMPDIR` names.
@@ -850,6 +853,9 @@ impl FileRuns {
         if ctx.quick.is_none() && ctx.base_commit.is_none() {
             ctx.base_commit = Some(self.worktree_head(workspace)?);
         }
+        // The board's cache is made here, before the phase's own floor check, so a pause for it leaves the run where a
+        // pause for the workspace does: nothing started, and a resume comes back to this step.
+        self.board_cache(&guard, ctx, base)?;
         self.disk_check(&guard, &self.config.runs_dir, Before::Phase)?;
         let workspace_before = workspace.state();
         workspace.start_phase(&guard).map_err(|error| match error {
@@ -1013,6 +1019,61 @@ impl FileRuns {
         Ok(())
     }
 
+    /// The cache folder of the run's board, made as a clone of the person's caches when the board has none yet
+    /// ([`toolchain_cache::ensure`]). `None` for a run with no board. A floor under the free space pauses the run
+    /// before anything is cloned.
+    fn board_cache(
+        &self,
+        guard: &DiskGuard,
+        ctx: &RunContext,
+        base: &BaseEnvironment,
+    ) -> Result<Option<PathBuf>, Halt> {
+        let Some(quick) = ctx.quick.as_ref() else {
+            return Ok(None);
+        };
+        let home = self
+            .config
+            .home
+            .as_deref()
+            .filter(|home| !home.is_empty())
+            .ok_or_else(|| {
+                problem(
+                    "the person's home is not known, so the board's toolchain cache has no source",
+                )
+            })?;
+        let data_dir = self.config.runs_dir.parent().ok_or_else(|| {
+            problem("the runs folder has no parent, so Collide's data folder is not known")
+        })?;
+        let person = PersonCaches {
+            home: Path::new(home),
+            env: &base.vars,
+        };
+        let cache = toolchain_cache::ensure(
+            data_dir,
+            &quick.board,
+            &person,
+            self.config.cache_clone.as_ref(),
+            guard,
+        )
+        .map_err(|error| match error {
+            CacheError::Disk(pause) => Halt::Disk(pause),
+            CacheError::Failed(message) => {
+                Halt::from(problem(format!("the board's toolchain cache: {message}")))
+            }
+        })?;
+        for (folder, start) in &cache.made {
+            self.log(&format!(
+                "board {}: toolchain cache {folder} starts {}",
+                quick.board,
+                match start {
+                    toolchain_cache::Start::Cloned => "as a clone".to_string(),
+                    toolchain_cache::Start::Empty(why) => format!("empty ({why})"),
+                }
+            ));
+        }
+        Ok(Some(cache.dir))
+    }
+
     /// The sandbox plan of a phase: the guard mode the run started with (the built-in `contained` for a run from before
     /// the mode was kept), the run's real paths, its hosts and the board's extra write paths, and the hook's program.
     /// The run's temp folder is made here. A path that cannot be resolved, and a plan the daemon cannot make,
@@ -1023,6 +1084,7 @@ impl FileRuns {
         location: &collide_core::hook::HookWorkspace,
         ctx: &RunContext,
         board: Option<&str>,
+        toolchain_cache: Option<&Path>,
     ) -> Result<collide_core::sandbox_plan::SandboxPlan, Halt> {
         let home = self
             .config
@@ -1055,6 +1117,7 @@ impl FileRuns {
             worktree: Path::new(&location.path),
             worktree_git_dir: Path::new(&location.git_dir),
             run_temp: &run_temp,
+            toolchain_cache,
             write_paths: &write_paths,
             hosts: &ctx.hosts.hosts,
             guard_hook,
@@ -1107,7 +1170,10 @@ impl FileRuns {
         )
         .map_err(|message| problem(format!("the run's hosts: {message}")))?;
         locked(&self.git_hosts).insert(run.to_string(), ctx.hosts.git_hosts.clone());
-        let plan = self.sandbox_plan(&run_dir, &location, ctx, board)?;
+        let floor = (self.config.floor)(board);
+        let guard = DiskGuard::new(self.config.free_space.as_ref(), floor);
+        let cache = self.board_cache(&guard, ctx, base)?;
+        let plan = self.sandbox_plan(&run_dir, &location, ctx, board, cache.as_deref())?;
         let request = LaunchRequest {
             role_name: BUILDER_ROLE_NAME.to_string(),
             role: ctx.role(),
@@ -1160,6 +1226,14 @@ impl FileRuns {
             "TMPDIR".to_string(),
             request.sandbox.run_temp.to_string_lossy().into_owned(),
         );
+        // The toolchains write the board's own cache, never the person's.
+        if let Some(toolchain) = &request.sandbox.toolchain {
+            env.extend(
+                toolchain_cache::environment(&toolchain.cache)
+                    .into_iter()
+                    .map(|(name, path)| (name.to_string(), path)),
+            );
+        }
         self.put_collide_first(&run_dir, &mut env)?;
         self.write_run_token(&run_dir)?;
 

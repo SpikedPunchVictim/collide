@@ -9,7 +9,8 @@
 //! The pieces, each measured on Claude Code 2.1.333 and 2.1.334 (S15 P4 and R4, `ts-0243-zv`):
 //!
 //! - writes: the worktree, the run's temp folder, the `.git` entries of the main checkout that a commit in a linked
-//!   worktree needs, and the board's extra write paths. `refs`, `logs` and `packed-refs` stay whole: Claude's sandbox
+//!   worktree needs, the board's toolchain cache and pnpm's two lock folders (`crate::toolchain_cache`), and the
+//!   board's extra write paths. `refs`, `logs` and `packed-refs` stay whole: Claude's sandbox
 //!   cannot narrow them to the run's own ref.
 //! - write denials, inside those: the worktree's `.git` file, and `commondir`, `gitdir` and `config.worktree` of its
 //!   folder under `worktrees/`. Each write was refused and a commit still worked.
@@ -186,7 +187,8 @@ pub fn read_deny_rows(plan: &SandboxPlan) -> Result<Vec<ReadDeny>, LaunchError> 
 }
 
 /// What a read-deny region gives back: the paths the run keeps reading although they are under a denied one. The run's
-/// own worktree and folder, the daemon's socket (it is in the data folder) and the run's own Claude transcripts.
+/// own worktree and folder, the daemon's socket (it is in the data folder), the board's toolchain cache and the run's
+/// own Claude transcripts.
 pub fn read_allow(plan: &SandboxPlan) -> Result<Vec<PathBuf>, LaunchError> {
     let transcripts = real_path(
         &plan
@@ -199,12 +201,19 @@ pub fn read_allow(plan: &SandboxPlan) -> Result<Vec<PathBuf>, LaunchError> {
             "the run's transcript folder cannot be resolved: {error}"
         ))
     })?;
-    Ok(vec![
+    let mut kept = vec![
         plan.worktree.clone(),
         plan.run_dir.clone(),
         plan.daemon_socket.clone(),
         transcripts,
-    ])
+    ];
+    // The board's toolchain cache is in the data folder, and the run reads what it writes there.
+    kept.extend(
+        plan.toolchain
+            .iter()
+            .map(|toolchain| toolchain.cache.clone()),
+    );
+    Ok(kept)
 }
 
 /// The name Claude gives a project's transcript folder: the working folder with every character that is not a letter
@@ -235,6 +244,12 @@ pub fn sandbox_settings(plan: &SandboxPlan) -> Result<Map<String, Value>, Launch
         format!("{git}/packed-refs"),
         format!("{git}/packed-refs.lock"),
     ];
+    if let Some(toolchain) = &plan.toolchain {
+        allow_write.push(text(&toolchain.cache)?);
+        for folder in &toolchain.lock_folders {
+            allow_write.push(text(folder)?);
+        }
+    }
     allow_write.extend(plan.write_paths.iter().cloned());
     let other_sessions = other_sessions_glob(plan.uid);
     let deny_write = vec![

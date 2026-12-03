@@ -22,6 +22,7 @@ use collide_host::file_run::PHASE_NAME;
 use collide_host::owner_client::OwnerClient;
 use collide_host::phases::{PhaseKey, PhaseOptions, Phases};
 use collide_host::store::PhaseRecord;
+use collide_host::toolchain_cache::CloneTree;
 use common::procs::Guarded;
 use common::{PYTHON, TempRoot, kill_child_of, signal_if_same, wait_until};
 use serde_json::{Value, json};
@@ -75,6 +76,10 @@ pub(super) struct Setup {
     pub(super) resumed: Option<PathBuf>,
     /// How often a board's corpus reads its checkouts again (the daemon's own, 10 s, when not set).
     pub(super) corpus_recheck: Option<Duration>,
+    /// How the daemon clones a person's cache into a board's (the real `clonefile` when not set).
+    pub(super) cache_clone: Option<Arc<dyn CloneTree + Send + Sync>>,
+    /// Free space as a path-aware reader gives it, in place of `free`.
+    pub(super) free_space: Option<Arc<dyn FreeSpace + Send + Sync>>,
 }
 
 pub(super) struct Fixture {
@@ -151,6 +156,12 @@ pub(super) fn daemon_options(
     ];
     if let Some(free) = setup.free {
         options.free_space = free;
+    }
+    if let Some(free) = setup.free_space {
+        options.free_space = free;
+    }
+    if let Some(cloner) = setup.cache_clone {
+        options.cache_clone = cloner;
     }
     if let Some(recheck) = setup.corpus_recheck {
         options.corpus_recheck = recheck;

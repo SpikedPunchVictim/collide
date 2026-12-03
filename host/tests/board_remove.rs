@@ -359,6 +359,49 @@ fn removing_a_board_drops_its_corpus_rows_and_keeps_the_rows_of_the_board_beside
     daemon.stop();
 }
 
+/// A toolchain cache folder for `board` under the daemon's data folder, with one file in a folder of it.
+fn make_cache(root: &TempRoot, board: &str) -> PathBuf {
+    let cache = root.join("data/toolchains").join(board);
+    fs::create_dir_all(cache.join("pnpm-store")).unwrap();
+    fs::write(cache.join("pnpm-store/entry"), "cloned").unwrap();
+    cache
+}
+
+#[test]
+fn removing_a_board_deletes_its_toolchain_cache_and_leaves_the_cache_of_the_board_beside_it() {
+    let root = TempRoot::new();
+    let first = checkout(&root, "first", "one\n");
+    let second = checkout(&root, "second", "two\n");
+    let daemon = start(&root);
+    let mut client = connect(&daemon);
+    let one = board_of(&mut client, &first).id;
+    let two = board_of(&mut client, &second).id;
+    let (cache_one, cache_two) = (make_cache(&root, &one), make_cache(&root, &two));
+
+    remove(&mut client, &one);
+
+    assert!(!cache_one.exists(), "the removed board's cache is deleted");
+    assert!(
+        cache_two.join("pnpm-store/entry").is_file(),
+        "the other board's is not"
+    );
+    daemon.stop();
+}
+
+#[test]
+fn a_board_with_no_toolchain_cache_is_removed_all_the_same() {
+    let root = TempRoot::new();
+    let first = checkout(&root, "first", "one\n");
+    let daemon = start(&root);
+    let mut client = connect(&daemon);
+    let one = board_of(&mut client, &first).id;
+
+    remove(&mut client, &one);
+
+    assert!(list(&mut client).is_empty());
+    daemon.stop();
+}
+
 #[test]
 fn a_removed_board_stays_removed_across_a_restart_and_the_folder_still_brings_it_back() {
     let root = TempRoot::new();

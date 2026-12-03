@@ -168,6 +168,7 @@ use crate::stop::{Cleanup, Processes, SystemProcesses};
 use crate::store::{Store, StoreError};
 use crate::supervisor::SupervisorPolicy;
 use crate::task_changes;
+use crate::toolchain_cache::{self, CloneTree, NoClone};
 use crate::views::{
     BeforeParse, Loaded, Lookup, SaveError, ViewCache, builtin_candidates, check_view_name,
     find_view, pack_candidates, personal_candidates, personal_dir, repo_candidates, repo_dir,
@@ -658,6 +659,10 @@ pub struct DaemonOptions {
     /// beside the daemon's own binary ([`crate::guard_hook::guard_beside`]). A test gives its own path, so that none
     /// depends on where the test binary sits.
     pub guard_exe: Option<PathBuf>,
+    /// How a board's toolchain cache is cloned from the person's caches. [`DaemonOptions::new`] gives
+    /// [`NoClone`] (every folder starts empty), so no test's daemon clones what may be the person's caches; the
+    /// daemon binary sets [`toolchain_cache::clone_for_root`].
+    pub cache_clone: Arc<dyn CloneTree + Send + Sync>,
 }
 
 /// Who is asking, as the daemon reads it when its options give no tree: the system's own answer, with the app known by
@@ -724,6 +729,7 @@ impl DaemonOptions {
             view_before_parse: None,
             listener_check: ListenerCheck::system(),
             guard_exe: None,
+            cache_clone: Arc::new(NoClone),
         }
     }
 }
@@ -924,6 +930,7 @@ impl Daemon {
             secret_store,
             supervisor,
             guard_exe,
+            cache_clone,
         } = options;
         let log = Arc::new(DaemonLog {
             sink: Mutex::new(log),
@@ -1117,6 +1124,7 @@ impl Daemon {
                     .ok()
                     .and_then(|exe| crate::guard_hook::guard_beside(&exe))
             }),
+            cache_clone: cache_clone.clone(),
         }));
         let on_phase_pause: Option<PhasePauseHook> = {
             let runs = file_runs.clone();
@@ -3639,11 +3647,12 @@ fn board_pick(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
 }
 
 /// `board.remove` (ts-0222-gx; 0.2, Boards and lines): takes a board out of Collide. It hides the board: the board
-/// leaves `board.list`, its providers and corpus stop and its corpus cache is dropped, and everything else of it is
-/// kept (its scratch tasks, its runs, the person's files for it and what was trusted). `board.open` of its folder
-/// brings it back as the same board. A run in progress on the board refuses it, and the run is not stopped. Every
-/// subscribed window is told with `board.changed`. The method is not one a defaults connection is served
-/// ([`defaults_serves`]).
+/// leaves `board.list`, its providers and corpus stop, its corpus cache is dropped and its private toolchain cache is
+/// deleted (ts-0257-gs; a folder of clones that opening the board again makes anew, deleted by its exact path), and
+/// everything else of it is kept (its scratch tasks, its runs, the person's files for it and what was trusted).
+/// `board.open` of its folder brings it back as the same board. A run in progress on the board refuses it, and the run
+/// is not stopped. Every subscribed window is told with `board.changed`. The method is not one a defaults connection
+/// is served ([`defaults_serves`]).
 fn board_remove(
     shared: &Shared,
     session: &Session,
@@ -3696,6 +3705,22 @@ fn board_remove(
                 run.run
             ),
         ));
+    }
+    // Before the board is hidden, so a cache that cannot be deleted leaves the board listed and the call can be made
+    // again.
+    if let Some(data_dir) = shared.paths.runs_dir.parent() {
+        match toolchain_cache::remove(data_dir, board) {
+            Ok(true) => shared
+                .log
+                .line(&format!("board {board}: its toolchain cache was deleted")),
+            Ok(false) => {}
+            Err(message) => {
+                return Err(RpcError::new(
+                    code::INTERNAL_ERROR,
+                    format!("the board {board} was not removed: {message}"),
+                ));
+            }
+        }
     }
     let now_ms = shared.clocks.read(Clock::Wall).nanos / 1_000_000;
     match shared

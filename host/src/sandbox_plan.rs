@@ -11,10 +11,11 @@
 
 use crate::settings_files::{read_config_file, user_config_dir};
 use crate::sysproc::daemon_uid;
+use crate::toolchain_cache;
 use collide_core::guard_mode::GuardMode;
 use collide_core::resolve::is_safe_token;
 use collide_core::run_write_paths::{RUN_WRITE_PATHS_KEY, check_write_path, split_write_path};
-use collide_core::sandbox_plan::SandboxPlan;
+use collide_core::sandbox_plan::{SandboxPlan, ToolchainWrites};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io;
@@ -27,6 +28,8 @@ pub struct PlanInputs<'a> {
     /// The worktree's own git folder: `<main checkout>/.git/worktrees/<name>`.
     pub worktree_git_dir: &'a Path,
     pub run_temp: &'a Path,
+    /// The board's private toolchain cache folder ([`crate::toolchain_cache`]); `None` for a run with no board.
+    pub toolchain_cache: Option<&'a Path>,
     /// The board's extra write paths as the person wrote them ([`read_write_paths`]).
     pub write_paths: &'a [String],
     pub hosts: &'a [String],
@@ -51,12 +54,26 @@ pub fn build(inputs: &PlanInputs) -> Result<SandboxPlan, String> {
     for entry in inputs.write_paths {
         write_paths.push(resolve_write_path(entry)?);
     }
+    let toolchain = match inputs.toolchain_cache {
+        Some(cache) => {
+            let mut lock_folders = Vec::new();
+            for folder in toolchain_cache::lock_folders(daemon_uid()) {
+                lock_folders.push(toolchain_cache::real_lock_folder(&folder)?);
+            }
+            Some(ToolchainWrites {
+                cache: real("board's toolchain cache", cache)?,
+                lock_folders,
+            })
+        }
+        None => None,
+    };
     Ok(SandboxPlan {
         mode: inputs.mode,
         worktree: real("worktree", inputs.worktree)?,
         git_dir,
         worktree_name,
         run_temp: real("run's temp folder", inputs.run_temp)?,
+        toolchain,
         write_paths,
         hosts: inputs.hosts.to_vec(),
         guard_hook: real("hook program", inputs.guard_hook)?,

@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+pub mod cache_clone;
 pub mod config_fixture;
 pub mod detached;
 pub mod fake_provider;

@@ -170,6 +170,7 @@ pub fn sample_sandbox_plan() -> SandboxPlan {
         git_dir: PathBuf::from("/main/.git"),
         worktree_name: "work".into(),
         run_temp: PathBuf::from("/data/runs/run-1/tmp"),
+        toolchain: None,
         write_paths: Vec::new(),
         hosts: Vec::new(),
         guard_hook: PathBuf::from("/bin/collide-guard"),

@@ -52,6 +52,17 @@ impl Tree {
 
     /// The plan for this tree, built the way the daemon builds it, from paths that are not yet real paths.
     pub fn plan(&self, mode: GuardMode, write_paths: &[&str], hosts: &[&str]) -> SandboxPlan {
+        self.plan_in(mode, write_paths, hosts, None)
+    }
+
+    /// [`Tree::plan`] for a run whose board has the toolchain cache `cache`.
+    pub fn plan_in(
+        &self,
+        mode: GuardMode,
+        write_paths: &[&str],
+        hosts: &[&str],
+        cache: Option<&Path>,
+    ) -> SandboxPlan {
         let write_paths: Vec<String> = write_paths.iter().map(ToString::to_string).collect();
         let hosts: Vec<String> = hosts.iter().map(ToString::to_string).collect();
         build(&PlanInputs {
@@ -59,6 +70,7 @@ impl Tree {
             worktree: &self.path("work"),
             worktree_git_dir: &self.path("main/.git/worktrees/work"),
             run_temp: &self.path("data/runs/run-1/tmp"),
+            toolchain_cache: cache,
             write_paths: &write_paths,
             hosts: &hosts,
             guard_hook: &self.path("bin/collide-guard"),
@@ -436,6 +448,37 @@ fn an_extra_write_path_through_a_linked_folder_of_the_temp_root_is_resolved_too(
     assert_eq!(
         plan.write_paths,
         [format!("{}/cache-**", real(&tree.path("data")))]
+    );
+}
+
+#[test]
+fn the_toolchain_cache_and_pnpms_lock_folders_are_written_before_the_extra_paths_and_the_cache_is_read_again()
+ {
+    let tree = Tree::new();
+    let cache = tree.path("data/toolchains/board-a");
+    let plan = tree.plan_in(GuardMode::Contained, &["/tmp/cdt-**"], &[], Some(&cache));
+    let settings = settings_of(plan);
+    let written = strings(&settings["sandbox"]["filesystem"]["allowWrite"]);
+    let tmp = real(Path::new("/tmp"));
+    let uid = collide_host::sysproc::daemon_uid();
+    let n = written.len();
+    assert_eq!(
+        written[n - 4..],
+        [
+            real(&tree.path("data")) + "/toolchains/board-a",
+            format!("{tmp}/pnpm-store-operation-locks-{uid}"),
+            format!("{tmp}/pnpm-dir-locks-{uid}"),
+            format!("{tmp}/cdt-**"),
+        ]
+    );
+    let read_again = strings(&settings["sandbox"]["filesystem"]["allowRead"]);
+    assert!(read_again.contains(&(real(&tree.path("data")) + "/toolchains/board-a")));
+    let none = settings_of(tree.plan(GuardMode::Contained, &[], &[]));
+    let written = strings(&none["sandbox"]["filesystem"]["allowWrite"]);
+    assert!(
+        !written
+            .iter()
+            .any(|path| path.contains("toolchains") || path.contains("pnpm-"))
     );
 }
 

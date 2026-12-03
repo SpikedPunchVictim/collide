@@ -36,6 +36,7 @@ fn inputs<'a>(write_paths: &'a [String], paths: &'a Paths) -> PlanInputs<'a> {
         worktree: &paths.worktree,
         worktree_git_dir: &paths.git_dir,
         run_temp: &paths.temp,
+        toolchain_cache: None,
         write_paths,
         hosts: &[],
         guard_hook: &paths.hook,
@@ -114,6 +115,31 @@ fn a_path_that_does_not_exist_yet_gets_the_real_form_of_the_part_that_does() {
         real(&root.join("data/run")).join("d.sock")
     );
     assert_eq!(plan.token_file, real(&root.join("data/run")).join("token"));
+}
+
+#[test]
+fn the_toolchain_cache_and_pnpms_lock_folders_are_real_paths_and_a_run_with_no_board_has_none() {
+    let root = TempRoot::new();
+    tree(&root);
+    let given = paths(&root);
+    assert_eq!(build(&inputs(&[], &given)).unwrap().toolchain, None);
+    let cache = given.data.join("toolchains/board-a");
+    let mut with = inputs(&[], &given);
+    with.toolchain_cache = Some(&cache);
+    let toolchain = build(&with).unwrap().toolchain.expect("a toolchain");
+    assert_eq!(
+        toolchain.cache,
+        real(&given.data).join("toolchains/board-a")
+    );
+    let uid = collide_host::sysproc::daemon_uid();
+    let tmp = real(Path::new("/tmp"));
+    assert_eq!(
+        toolchain.lock_folders,
+        [
+            tmp.join(format!("pnpm-store-operation-locks-{uid}")),
+            tmp.join(format!("pnpm-dir-locks-{uid}")),
+        ]
+    );
 }
 
 #[test]
