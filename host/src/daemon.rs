@@ -650,6 +650,10 @@ pub struct DaemonOptions {
     /// it first looks (ts-0208-dx). [`DaemonOptions::new`] gives `lsof` ([`ListenerCheck::system`]); a test gives a
     /// fake source, or `lsof` with no wait.
     pub listener_check: ListenerCheck,
+    /// The program of the snapshot's `PreToolUse` hook (`collide-guard`; ts-0249-zx). `None`, the default, is the one
+    /// beside the daemon's own binary ([`crate::guard_hook::guard_beside`]). A test gives its own path, so that none
+    /// depends on where the test binary sits.
+    pub guard_exe: Option<PathBuf>,
 }
 
 /// Who is asking, as the daemon reads it when its options give no tree: the system's own answer, with the app known by
@@ -714,6 +718,7 @@ impl DaemonOptions {
             corpus_recheck: CORPUS_RECHECK,
             view_before_parse: None,
             listener_check: ListenerCheck::system(),
+            guard_exe: None,
         }
     }
 }
@@ -912,6 +917,7 @@ impl Daemon {
             load_context,
             secret_store,
             supervisor,
+            guard_exe,
         } = options;
         let log = Arc::new(DaemonLog {
             sink: Mutex::new(log),
@@ -1098,6 +1104,13 @@ impl Daemon {
             metrics: metrics.clone(),
             claude: claude.clone(),
             collide_exe: shim_exe.clone(),
+            daemon_socket: paths.socket.clone(),
+            token_file: paths.token_file.clone(),
+            guard_exe: guard_exe.or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| crate::guard_hook::guard_beside(&exe))
+            }),
         }));
         let on_phase_pause: Option<PhasePauseHook> = {
             let runs = file_runs.clone();

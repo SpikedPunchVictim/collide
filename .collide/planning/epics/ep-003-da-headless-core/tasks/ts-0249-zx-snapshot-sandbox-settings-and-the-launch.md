@@ -1,7 +1,7 @@
 ---
 id: ts-0249-zx
 kind: task
-status: ready
+status: done
 title: "Snapshot sandbox settings and the launch line"
 owners: []
 links:
@@ -136,3 +136,94 @@ and in `host/tests/` for the `file_run` wiring:
 - Area: `host/src/adapters/claude/{snapshot,launch}.rs`, `core/src/adapter.rs` (`LaunchRequest`),
   `host/src/file_run.rs`, the settings registry (the extra write paths key, where `ts-0248-nz` put the board hosts
   key), the fixtures and `packages/claude-contract`.
+
+### Built
+
+- The plan value: `core/src/sandbox_plan.rs` (new) holds `SandboxPlan`: mode, worktree, the main `.git` and the
+  worktree's name, the run's temp folder, the extra write paths, the hosts, the guard program, the daemon socket, the
+  home, the user id, and the data, workspaces and run folders and the token file. Every path in it is a real path.
+  `LaunchRequest` (`core/src/adapter.rs`) gained `sandbox: SandboxPlan`, so `snapshot_files` and `launch` take the plan
+  as one value; `sample_sandbox_plan()` is in `core/src/testing`.
+- The plan builder: `host/src/sandbox_plan.rs` (new). `build(&PlanInputs)` resolves every path with `real_path` (the
+  longest existing ancestor through `canonicalize`, then the rest joined on; a link in a path is followed), splits
+  `<main>/.git/worktrees/<name>` and refuses any other shape, and resolves each write path before its glob.
+  `read_write_paths(home, board)` reads the person's two files only and never a repo file.
+- The key: `run.write_paths` (`core/src/run_write_paths.rs`, `core/src/settings_registry.rs`): a string list, per
+  person, no default, refused in the repo's board file naming the key (`repo_file_refusals`). `check_write_path`
+  refuses an entry that is empty, not absolute, not ending in `**`, with another `*`, with a `..`, or `/**`. The
+  message names the entry. `SettingsError::BadWritePath` carries it. `pnpm gen` was run (`schemas/ConfigFile.*`,
+  `packages/pack-sdk/src/generated/ConfigFile.*`).
+- The settings: `host/src/adapters/claude/sandbox_settings.rs` (new), `sandbox_settings(plan)`, called by `settings()`
+  in `snapshot.rs`. Both modes get: `sandbox.enabled`, `allowUnsandboxedCommands: false`, `failIfUnavailable: true`,
+  `autoAllowBashIfSandboxed` (true in `contained`, an explicit false in `ask_everything`, because Claude's own default
+  is true), the write list, the write denials, the read-deny list, `allowRead` for what the run must still read,
+  `allowedDomains` from the plan's hosts, `allowLocalBinding: true`, `allowUnixSockets` of the daemon socket and the
+  run temp, the `Edit` and `Write` denials for the worktree's `.git` file, and the `PreToolUse` hook on `Bash` with
+  `onFailure: "block"` and a 30 s timeout. `contained` alone adds `permissions.allow` of `Bash` and `Edit`/`Write`
+  for the worktree. `excludedCommands` is in neither. The read-deny list is `HOME_ROWS` (30 rows, each with a reason)
+  made real under the plan's home, then the data folder, the workspaces folder when it is outside it, and the token
+  file; the other sessions' temp glob is denied for reads and writes (never the whole `claude-<uid>` folder).
+- The launch line: `FIXED_ARGV` in `launch.rs` carries `--permission-mode default` on every launch.
+- The daemon: `DaemonOptions.guard_exe` (default: `collide-guard` beside the daemon's own binary) and
+  `FileRunConfig.{daemon_socket, token_file, guard_exe}`. `FileRunConfig::sandbox_plan` in `file_run.rs` makes
+  `<run folder>/tmp` (mode 0700), reads the write paths for the run's board and builds the plan; `TMPDIR` in the
+  run's environment is that folder. A bad write path refuses the start naming the key.
+- The vendored schema got an `onFailure` property on the first `hookCommand` shape; its source note says so and has
+  the new size and SHA-256. Goldens: `generated-settings.contained.golden.json` and
+  `generated-settings.ask-everything.golden.json` replace the single golden. They are written from a plan over a temp
+  tree with that tree's path as `/golden` and the user id as 501, so they are the same on every machine.
+  `settings_golden` compares both; `packages/claude-contract/test/settings-schema.test.ts` validates both and still
+  refuses three bad files (one with `onFailure: "ignore"`).
+- The app: `guardModeWords` in `app/src/loop/guard.ts` says "Every command and every edit asks first." for
+  `ask_everything`; `app/test/loop-view.test.tsx` and `app/browser/fake-guard.spec.ts` follow.
+- Tests: `host/tests/adapters/claude/sandbox_settings.rs` (35 tests: launch mode, the auto and bypass scan over
+  every launch the adapter builds and the ask spec, both snapshots, the Read-deny table over `HOME_ROWS` with a linked
+  home folder, absolute and no `~`, write paths through a link, none in `allowUnixSockets`, and four daemon tests:
+  `a_prompt_run_in_each_mode_writes_the_matching_snapshot_and_passes_permission_mode_default`, the run's own temp and
+  guard paths, write paths from the board file, a bad write path), `host/tests/sandbox_plan.rs` (13),
+  `core/tests/run_write_paths.rs`, two tests in `host/tests/config_get.rs`, and the key added to the registry tests.
+  Changed: `instructions::none_is_the_line_of_ts_0104_gx...` (the pinned line gains the mode) and
+  `settings_schema.rs`.
+- Seen red at runtime, each by a temporary change to the code that was then restored (the goldens were rewritten by
+  the `settings_golden` run and regenerated after):
+  - no `--permission-mode`: `the_launch_line_carries_permission_mode_default_in_both_modes`, the instructions line
+    test, and the daemon test;
+  - `onFailure` not `block`: `both_modes_run_the_guard_on_bash_calls_and_block_when_it_fails`, the golden, the daemon
+    test;
+  - `ask_everything` auto-allowing Bash: `ask_everything_keeps_the_sandbox_and_does_not_auto_allow_bash`, the golden;
+  - `ask_everything` with the allow rules: `ask_everything_allows_neither_bash_nor_edit_nor_write`;
+  - `excludedCommands` present: `excluded_commands_is_in_neither_mode`;
+  - write paths in the sockets: `an_extra_write_path_is_never_a_unix_socket_entry`;
+  - paths not resolved through links: 12 tests in `sandbox_settings.rs`, among them
+    `an_extra_write_path_reached_through_a_link_is_written_resolved`;
+  - a row renamed: `the_rows_name_what_the_person_asked_for_and_leave_gitconfig_out`.
+  The tests of the new key's syntax (`core/tests/run_write_paths.rs`) were written after the code and not seen red.
+
+### Decisions for the owner
+
+- The key name `run.write_paths` (the item left it open). Alternative: `sandbox.write_paths`. Recommend keeping it: it
+  sits beside `run.hosts` and `run.guard_mode`.
+- Entry syntax: absolute, ending in `**`, no other `*`, no `..`, not `/**`; the folder before the glob is resolved
+  through links. `cdt-*/**` was measured not to work, so it is refused, with the working form in the message.
+- The run temp folder is `<run folder>/tmp`, made 0700 by the daemon, with `TMPDIR` set to it. The item named a run
+  temp but nothing made one. Alternative: Claude's own `claude-<uid>` folder, which is shared. Recommend keeping.
+- `ask_everything` writes `autoAllowBashIfSandboxed: false` explicitly. Leaving it out would auto-allow Bash.
+- `Read(...)` permission rules cannot carve out an exception, so the two rows that hold something the run still reads
+  (the data folder, `~/.claude/projects`) have only the sandbox's `denyRead` plus `allowRead`; every other row has both.
+  Gap: Claude's own Read tool can read inside those two folders; the run's own transcript folder and the daemon socket
+  are what `allowRead` gives back. Recommend `ts-0259-tq` tries the Read tool on both.
+- The `allowRead` entries (the run's own transcript folder, from the worktree path with each non-alphanumeric
+  character as `-`; the socket; the run folder) were inferred, not measured. Same recommendation.
+- The hook program is named by its absolute path from `guard_beside(current_exe)`, not checked for existence: a missing
+  program fails closed under `onFailure: block`. Alternative: refuse the start when it is absent. Recommend that, in
+  `ts-0259-tq`'s real runs, once the packaged layout is settled.
+- The app line says edits ask too, and so does the untrusted-author reason (`UNTRUSTED_AUTHOR_REASON` in
+  `core/src/guard_mode.rs`, and the app's fallback for it), changed in this item by the coordinator at review.
+- Plan text: nothing proposed beyond the key name above.
+
+### Not done, by design
+
+- Real behaviour of any of these settings: `ts-0259-tq` (real runs) and `ts-0243-zv`'s Results.
+- The person's own settings in the snapshot (allow rules, `defaultMode`, hooks, secret-shaped `env`): `ts-0256-jw`.
+- The preview of the extra write paths in the run's start card, and any app field for the key: later items of Stage 3e.
+- Claude's sandbox under Collide's own sandbox profile: Stage 3f.

@@ -46,6 +46,11 @@
               "description": "Shell command to execute",
               "minLength": 1
             },
+            "onFailure": {
+              "type": "string",
+              "enum": ["block"],
+              "description": "What Claude Code does when this hook program is missing, crashes or hangs. \"block\" refuses the tool call (measured in ts-0243-zv); left out, the call goes ahead. Added to this vendored copy by ts-0249-zx: the published schema does not list it yet."
+            },
             "timeout": {
               "type": "number",
               "description": "Optional timeout in seconds (default: 600; lowered to 30 on UserPromptSubmit and 10 on MessageDisplay)",

@@ -35,6 +35,7 @@ pub mod ask;
 pub mod auth_status;
 pub mod instructions;
 pub mod launch;
+pub mod sandbox_settings;
 pub mod session;
 pub mod snapshot;
 pub mod user_config;

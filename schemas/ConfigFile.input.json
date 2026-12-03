@@ -192,7 +192,7 @@
     },
     "RunSettings": {
       "additionalProperties": false,
-      "description": "`run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is\nthe default for every board, and in the user's file for one board it is that board's. It is text here and\nchecked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:\nthe repo's file may not set it. `env_keep` is the names of environment variables a run's agent keeps although the\nscrub would remove them (0.2); it is the user's file only, like `guard_mode`, because a committed list would hand\nthe person's secrets to agents. `hosts` is the board's hosts a run may reach without asking (0.7), besides its\npack's; the user's files only, because a repo that listed its own could open the way out for a planted test.",
+      "description": "`run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is\nthe default for every board, and in the user's file for one board it is that board's. It is text here and\nchecked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:\nthe repo's file may not set it. `env_keep` is the names of environment variables a run's agent keeps although the\nscrub would remove them (0.2); it is the user's file only, like `guard_mode`, because a committed list would hand\nthe person's secrets to agents. `hosts` is the board's hosts a run may reach without asking (0.7), besides its\npack's; the user's files only, because a repo that listed its own could open the way out for a planted test.\n`write_paths` is a project's fixed `/tmp` folders a run may write in (0.7); the user's files only, because a repo\nthat listed its own would widen its own sandbox.",
       "properties": {
         "env_keep": {
           "items": {
@@ -210,6 +210,15 @@
           ]
         },
         "hosts": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "write_paths": {
           "items": {
             "type": "string"
           },

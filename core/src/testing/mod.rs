@@ -24,7 +24,9 @@ pub mod hooks;
 pub mod provider;
 
 pub use acp::{AcpDialect, AcpSession};
-pub use adapter::{FakeAdapter, NormalizedDialect, NormalizedSession, sample_launch_request};
+pub use adapter::{
+    FakeAdapter, NormalizedDialect, NormalizedSession, sample_launch_request, sample_sandbox_plan,
+};
 pub use hooks::{FakeHookRunner, hook_request, hook_result};
 pub use provider::{FakeProvider, default_initialize, fake_task};
 

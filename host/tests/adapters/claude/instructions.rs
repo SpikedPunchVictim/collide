@@ -206,6 +206,8 @@ fn none_is_the_line_of_ts_0104_gx_and_the_collide_rule_word_for_word() {
         "host",
         "--permission-prompt-tool",
         "stdio",
+        "--permission-mode",
+        "default",
         "--strict-mcp-config",
         "--session-id",
         super::ASSIGNED,

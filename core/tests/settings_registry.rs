@@ -23,7 +23,7 @@ fn schema_file(name: &str) -> Value {
 }
 
 #[test]
-fn the_registry_holds_the_nine_keys_in_order() {
+fn the_registry_holds_the_ten_keys_in_order() {
     let keys: Vec<&str> = COLLIDE_SETTINGS.iter().map(|s| s.key).collect();
     assert_eq!(
         keys,
@@ -36,7 +36,8 @@ fn the_registry_holds_the_nine_keys_in_order() {
             "ui_tools.port",
             "run.guard_mode",
             "run.env_keep",
-            "run.hosts"
+            "run.hosts",
+            "run.write_paths"
         ]
     );
 }
@@ -89,6 +90,7 @@ fn each_key_has_its_type_range_and_default() {
             ),
             ("run.env_keep", ValueType::StringList, None, None, None),
             ("run.hosts", ValueType::StringList, None, None, None),
+            ("run.write_paths", ValueType::StringList, None, None, None),
         ]
     );
 }
@@ -120,7 +122,7 @@ fn a_value_type_is_named_as_json_schema_names_it() {
         names,
         [
             "string", "integer", "number", "integer", "boolean", "integer", "string", "array",
-            "array"
+            "array", "array"
         ]
     );
 }
@@ -139,7 +141,8 @@ fn the_keys_of_each_flag_are_listed_so_a_change_is_deliberate() {
             "ui_tools.port",
             "run.guard_mode",
             "run.env_keep",
-            "run.hosts"
+            "run.hosts",
+            "run.write_paths"
         ]
     );
     assert_eq!(keys_where(|s| s.repo_only), Vec::<&str>::new());
@@ -244,7 +247,8 @@ fn a_file_that_sets_every_key_reports_exactly_the_registry_keys() {
           disk: { floor_gib: 8 }\n\
           claude: { check_published: false }\n\
           ui_tools: { port: 40123 }\n\
-          run: { guard_mode: ask_everything, env_keep: [AWS_PROFILE], hosts: [example.com] }\n",
+          run: { guard_mode: ask_everything, env_keep: [AWS_PROFILE], hosts: [example.com],\n\
+                 write_paths: [/tmp/cdt-**] }\n",
         "test.yaml",
     )
     .unwrap();
@@ -311,7 +315,8 @@ fn a_file_that_sets_a_key_gives_its_value_and_one_that_does_not_gives_none() {
     let all: ConfigFile = collide_core::yaml::load_yaml(
         b"ask: { agent: mine, timeout_s: 60, budget_usd: 1.5 }\ndisk: { floor_gib: 3 }\n\
           claude: { check_published: false }\nui_tools: { port: 40123 }\n\
-          run: { guard_mode: contained, env_keep: [AWS_PROFILE, GH_HOST], hosts: [example.com] }\n",
+          run: { guard_mode: contained, env_keep: [AWS_PROFILE, GH_HOST], hosts: [example.com],\n\
+                 write_paths: [/tmp/cdt-**] }\n",
         "t.yaml",
     )
     .unwrap();
@@ -325,6 +330,7 @@ fn a_file_that_sets_a_key_gives_its_value_and_one_that_does_not_gives_none() {
         ("run.guard_mode", json!("contained")),
         ("run.env_keep", json!(["AWS_PROFILE", "GH_HOST"])),
         ("run.hosts", json!(["example.com"])),
+        ("run.write_paths", json!(["/tmp/cdt-**"])),
     ];
     for (key, value) in expected {
         assert_eq!(all.collide_value(key), Some(value), "{key}");
@@ -371,6 +377,10 @@ fn the_schema_of_a_key_holds_its_type_and_range() {
     );
     assert_eq!(
         collide_setting("run.hosts").unwrap().schema(),
+        json!({ "type": "array", "items": { "type": "string", "minLength": 1 } })
+    );
+    assert_eq!(
+        collide_setting("run.write_paths").unwrap().schema(),
         json!({ "type": "array", "items": { "type": "string", "minLength": 1 } })
     );
 }

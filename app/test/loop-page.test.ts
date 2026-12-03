@@ -301,7 +301,7 @@ describe('the guard mode shown', () => {
   })
 
   test('an untrusted author is the daemon\'s reason, and no choice overrides it', () => {
-    const reason = 'The task\'s author is not trusted: every command asks first.'
+    const reason = 'The task\'s author is not trusted: every command and every edit asks first.'
     expect(shownGuard('contained', facts('ask_everything', 'untrusted_author', reason), 'b-1')).toEqual({
       mode: 'ask_everything',
       source: reason,

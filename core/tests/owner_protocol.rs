@@ -440,7 +440,7 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({ "board": "bd-1", "guard_mode": "contained" }),
             json!({
                 "guard_mode": "ask_everything", "source": "untrusted_author",
-                "reason": "The task's author is not trusted: every command asks first."
+                "reason": "The task's author is not trusted: every command and every edit asks first."
             }),
         ),
         (

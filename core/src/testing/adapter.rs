@@ -27,9 +27,11 @@ use crate::agent::{
     AgentEvent, Capabilities, McpServers, ModelRef, PermissionHost, PermissionReply, SessionStart,
     Support, ToolKind, TurnEndReason, UsageReport,
 };
+use crate::guard_mode::GuardMode;
 use crate::journal::JournalRecord;
 use crate::pack::Role;
 use crate::replay::{Replayable, replay_records};
+use crate::sandbox_plan::SandboxPlan;
 use crate::workflow::{AgentPhase, OnCold, Prompt};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -155,6 +157,29 @@ pub fn sample_launch_request() -> LaunchRequest {
         snapshot_dir: PathBuf::from("/snap"),
         prompt: "do the task".into(),
         budget_left_usd: None,
+        sandbox: sample_sandbox_plan(),
+    }
+}
+
+/// A plan that needs nothing from the test: `contained`, a worktree in `/work`, no hosts and no extra write paths. The
+/// paths are made up (no file is read), and each is its own real path.
+pub fn sample_sandbox_plan() -> SandboxPlan {
+    SandboxPlan {
+        mode: GuardMode::Contained,
+        worktree: PathBuf::from("/work"),
+        git_dir: PathBuf::from("/main/.git"),
+        worktree_name: "work".into(),
+        run_temp: PathBuf::from("/data/runs/run-1/tmp"),
+        write_paths: Vec::new(),
+        hosts: Vec::new(),
+        guard_hook: PathBuf::from("/bin/collide-guard"),
+        daemon_socket: PathBuf::from("/data/run/d.sock"),
+        home: PathBuf::from("/home/person"),
+        uid: 501,
+        data_dir: PathBuf::from("/data"),
+        workspaces_dir: PathBuf::from("/data/workspaces"),
+        run_dir: PathBuf::from("/data/runs/run-1"),
+        token_file: PathBuf::from("/data/run/token"),
     }
 }
 

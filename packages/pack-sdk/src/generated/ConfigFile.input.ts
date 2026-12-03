@@ -122,11 +122,14 @@ export interface DiskSettings {
  * scrub would remove them (0.2); it is the user's file only, like `guard_mode`, because a committed list would hand
  * the person's secrets to agents. `hosts` is the board's hosts a run may reach without asking (0.7), besides its
  * pack's; the user's files only, because a repo that listed its own could open the way out for a planted test.
+ * `write_paths` is a project's fixed `/tmp` folders a run may write in (0.7); the user's files only, because a repo
+ * that listed its own would widen its own sandbox.
  */
 export interface RunSettings {
   env_keep?: string[] | null
   guard_mode?: string | null
   hosts?: string[] | null
+  write_paths?: string[] | null
 }
 /**
  * `ui_tools:`. `port` is the loopback port of the UI-tools endpoint (0.2). The app picks it on its first start and

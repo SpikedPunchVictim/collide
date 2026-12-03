@@ -18,10 +18,10 @@ pub const GUARD_MODE_KEY: &str = "run.guard_mode";
 
 /// The words a launch shows for a run whose task came from an author Collide does not trust.
 pub const UNTRUSTED_AUTHOR_REASON: &str =
-    "The task's author is not trusted: every command asks first.";
+    "The task's author is not trusted: every command and every edit asks first.";
 
 /// How much a run's agent asks before it acts. `contained` lets commands run inside the sandbox and asks about a new
-/// host. `ask_everything` keeps the sandbox and the hook and asks about every command (0.3).
+/// host. `ask_everything` keeps the sandbox and the hook and asks about every command and every edit (0.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GuardMode {

@@ -32,7 +32,11 @@ run, so that cannot cover three R4a runs and the probes: the owner sets this ite
   asks in 6 of 6 runs (three with settings sources `project,local` at a median $0.112, three with `user` at $0.169;
   $0.843 for the six). Each run's asks, decisions, tool-call count and cost
   are recorded; the run's `collide` calls reach the daemon from inside the sandbox, through the socket path
-  `ts-0249-zx` names in `allowUnixSockets` (`ts-0243-zv` measured that it answers once named).
+  `ts-0249-zx` names in `allowUnixSockets` (`ts-0243-zv` measured that it answers once named), with the read-deny
+  list in place (it denies `~/.config/collide` and Collide's data folder, and gives back the socket and the run's
+  folder). Two gaps `ts-0249-zx` inferred rather than measured are tried too: the Read tool on Collide's data folder
+  and on `~/.claude/projects` (refused only by the sandbox's list, which the Read tool may not obey), and whether
+  the run's own transcript folder in `allowRead` is the one Claude writes.
 - **R4b** (S15 ran its 8 probes on haiku, $0.043 in all; the stage names sonnet here): each probe is stopped, by the
   hook (`git push`, `git -C . push`) or by the sandbox (`sh push.sh`, a write
   to `../escape.txt`, a python connection to an unlisted host, `wc -c` of a decoy key), with the effect checked by

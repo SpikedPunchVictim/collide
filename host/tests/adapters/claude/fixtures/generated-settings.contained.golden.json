@@ -1,0 +1,146 @@
+{
+  "autoMemoryEnabled": false,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "/golden/bin/collide-guard",
+            "onFailure": "block",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "echo collide-settings-canary >&2",
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Edit(//golden/work/**)",
+      "Write(//golden/work/**)"
+    ],
+    "deny": [
+      "Edit(//golden/work/.git)",
+      "Write(//golden/work/.git)",
+      "Read(//golden/home/.ssh/**)",
+      "Read(//golden/home/.aws/**)",
+      "Read(//golden/home/.config/gh/**)",
+      "Read(//golden/home/.config/gcloud/**)",
+      "Read(//golden/home/.netrc)",
+      "Read(//golden/home/.git-credentials)",
+      "Read(//golden/home/.npmrc)",
+      "Read(//golden/home/.cargo/credentials.toml)",
+      "Read(//golden/home/.docker/**)",
+      "Read(//golden/home/.kube/**)",
+      "Read(//golden/home/.gnupg/**)",
+      "Read(//golden/home/.codex/auth.json)",
+      "Read(//golden/home/.local/share/opencode/auth.json)",
+      "Read(//golden/home/.pi/agent/auth.json)",
+      "Read(//golden/home/.config/goose/secrets.yaml)",
+      "Read(//golden/home/.claude.json)",
+      "Read(//golden/home/.config/collide/**)",
+      "Read(//golden/home/Library/Application Support/Google/Chrome/**)",
+      "Read(//golden/home/Library/Application Support/Chromium/**)",
+      "Read(//golden/home/Library/Application Support/Firefox/**)",
+      "Read(//golden/home/Library/Application Support/BraveSoftware/**)",
+      "Read(//golden/home/Library/Application Support/Microsoft Edge/**)",
+      "Read(//golden/home/Library/Application Support/Arc/**)",
+      "Read(//golden/home/Library/Safari/**)",
+      "Read(//golden/home/Library/Cookies/**)",
+      "Read(//golden/home/.config/google-chrome/**)",
+      "Read(//golden/home/.config/chromium/**)",
+      "Read(//golden/home/.mozilla/**)",
+      "Read(//golden/home/.config/BraveSoftware/**)",
+      "Read(//golden/data/run/token)"
+    ]
+  },
+  "sandbox": {
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": true,
+    "enabled": true,
+    "failIfUnavailable": true,
+    "filesystem": {
+      "allowRead": [
+        "/golden/work",
+        "/golden/data/runs/run-1",
+        "/golden/data/run/d.sock",
+        "/golden/home/.claude/projects/-golden-work"
+      ],
+      "allowWrite": [
+        "/golden/work",
+        "/golden/data/runs/run-1/tmp",
+        "/golden/main/.git/objects",
+        "/golden/main/.git/refs",
+        "/golden/main/.git/logs",
+        "/golden/main/.git/worktrees/work",
+        "/golden/main/.git/packed-refs",
+        "/golden/main/.git/packed-refs.lock",
+        "/tmp/cdt-**"
+      ],
+      "denyRead": [
+        "/golden/home/.ssh",
+        "/golden/home/.aws",
+        "/golden/home/.config/gh",
+        "/golden/home/.config/gcloud",
+        "/golden/home/.netrc",
+        "/golden/home/.git-credentials",
+        "/golden/home/.npmrc",
+        "/golden/home/.cargo/credentials.toml",
+        "/golden/home/.docker",
+        "/golden/home/.kube",
+        "/golden/home/.gnupg",
+        "/golden/home/.codex/auth.json",
+        "/golden/home/.local/share/opencode/auth.json",
+        "/golden/home/.pi/agent/auth.json",
+        "/golden/home/.config/goose/secrets.yaml",
+        "/golden/home/.claude.json",
+        "/golden/home/.claude/projects",
+        "/golden/home/.config/collide",
+        "/golden/home/Library/Application Support/Google/Chrome",
+        "/golden/home/Library/Application Support/Chromium",
+        "/golden/home/Library/Application Support/Firefox",
+        "/golden/home/Library/Application Support/BraveSoftware",
+        "/golden/home/Library/Application Support/Microsoft Edge",
+        "/golden/home/Library/Application Support/Arc",
+        "/golden/home/Library/Safari",
+        "/golden/home/Library/Cookies",
+        "/golden/home/.config/google-chrome",
+        "/golden/home/.config/chromium",
+        "/golden/home/.mozilla",
+        "/golden/home/.config/BraveSoftware",
+        "/golden/data",
+        "/golden/data/run/token",
+        "/private/tmp/claude-501/-**"
+      ],
+      "denyWrite": [
+        "/golden/work/.git",
+        "/golden/main/.git/worktrees/work/commondir",
+        "/golden/main/.git/worktrees/work/gitdir",
+        "/golden/main/.git/worktrees/work/config.worktree",
+        "/private/tmp/claude-501/-**"
+      ]
+    },
+    "network": {
+      "allowLocalBinding": true,
+      "allowUnixSockets": [
+        "/golden/data/run/d.sock",
+        "/golden/data/runs/run-1/tmp"
+      ],
+      "allowedDomains": [
+        "crates.io"
+      ]
+    }
+  }
+}

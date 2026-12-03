@@ -504,18 +504,18 @@ describe('the budget', () => {
     const guard = { board: 'b-1', facts: { guard_mode: 'ask_everything' as const, source: 'board' as const } }
     const html = show(stateOf({ ...withBoard, guard }))
     expect(html).toMatch(/<option value="ask_everything" selected="">Ask everything<\/option>/)
-    expect(html).toContain('Every command asks first.')
+    expect(html).toContain('Every command and every edit asks first.')
     expect(html).toContain('This board')
   })
 
   test('an untrusted author says why every command asks', () => {
-    const reason = "The task's author is not trusted: every command asks first."
+    const reason = "The task's author is not trusted: every command and every edit asks first."
     const guard = {
       board: 'b-1',
       facts: { guard_mode: 'ask_everything' as const, source: 'untrusted_author' as const, reason },
     }
     const html = show(stateOf({ ...withBoard, guard }))
-    expect(html).toContain('The task&#x27;s author is not trusted: every command asks first.')
+    expect(html).toContain('The task&#x27;s author is not trusted: every command and every edit asks first.')
   })
 
   test('the prompt box has a Stop at $ field that starts at 2.50', () => {

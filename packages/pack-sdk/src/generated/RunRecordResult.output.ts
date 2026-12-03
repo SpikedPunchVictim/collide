@@ -12,7 +12,7 @@ export type UsageQuality = 'exact' | 'partial' | 'unreported'
 export type UsageScope = ('turn' | 'step' | 'running_total') | 'compaction' | 'other_calls'
 /**
  * How much a run's agent asks before it acts. `contained` lets commands run inside the sandbox and asks about a new
- * host. `ask_everything` keeps the sandbox and the hook and asks about every command (0.3).
+ * host. `ask_everything` keeps the sandbox and the hook and asks about every command and every edit (0.3).
  */
 export type GuardMode = 'contained' | 'ask_everything'
 /**

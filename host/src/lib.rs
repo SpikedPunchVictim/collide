@@ -69,6 +69,7 @@ pub mod run_record;
 pub mod run_store;
 pub mod run_summary;
 pub mod sampler;
+pub mod sandbox_plan;
 pub mod schema_list;
 pub mod scratch;
 pub mod scratch_store;

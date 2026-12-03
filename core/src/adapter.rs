@@ -23,6 +23,7 @@ use crate::agent::{
 };
 use crate::journal::JournalRecord;
 use crate::pack::Role;
+use crate::sandbox_plan::SandboxPlan;
 use crate::shim::ExitRecord;
 use crate::workflow::AgentPhase;
 use std::collections::BTreeMap;
@@ -237,6 +238,9 @@ pub struct LaunchRequest {
     pub prompt: String,
     /// What is left of the phase's budget, for a tool that enforces one itself (`budget_native`).
     pub budget_left_usd: Option<f64>,
+    /// The guard mode, the real paths, the hosts and the hook's path (ts-0249-zx). An adapter whose tool has a
+    /// sandbox of its own renders them into that tool's settings; one that has none reads nothing of it.
+    pub sandbox: SandboxPlan,
 }
 
 /// The environment variables to remove from everything Collide starts (0.3, What the adapter declares): exact

@@ -39,7 +39,7 @@ test('choosing Ask everything says every command asks, says it is this launch, a
 }) => {
   const page = await openLoopPage(openFake, 'guard-boards')
   await choice(page).selectOption('ask_everything')
-  await expect(page.getByText('Every command asks first.')).toBeVisible()
+  await expect(page.getByText('Every command and every edit asks first.')).toBeVisible()
   await expect(page.getByText('This launch')).toBeVisible()
   await page.getByLabel('What should the agent do?').fill('Fix the typo')
   await start(page).click()

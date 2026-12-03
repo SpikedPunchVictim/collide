@@ -16,7 +16,7 @@ export const DEFAULT_GUARD_MODE: GuardMode = 'contained'
 export function guardModeWords(mode: GuardMode): string {
   return mode === 'contained'
     ? 'Commands run inside the sandbox without asking; reaching a new host asks first.'
-    : 'Every command asks first.'
+    : 'Every command and every edit asks first.'
 }
 
 /**
@@ -32,7 +32,7 @@ export function guardSourceWords(source: GuardSource, reason: string | null): st
     case 'default':
       return 'Your default'
     case 'untrusted_author':
-      return reason ?? "The task's author is not trusted: every command asks"
+      return reason ?? "The task's author is not trusted: every command and every edit asks first."
   }
 }
 

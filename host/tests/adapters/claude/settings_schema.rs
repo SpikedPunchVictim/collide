@@ -2,15 +2,17 @@
 //! validation are ignored silently under `-p`). The schema is vendored (`fixtures/claude-code-settings.schema.json`; its
 //! source note says where it came from) and Rust has no JSON Schema validator here, so the check is in two steps:
 //!
-//! 1. this test renders the adapter's settings and compares them with `fixtures/generated-settings.golden.json`. When
-//!    they differ it writes the new golden next to the old and fails, so a change to the settings is a visible change
-//!    to a committed file;
-//! 2. `packages/claude-contract` validates that golden file against the schema with `ajv` (`pnpm test`), and checks
+//! 1. this test renders the adapter's settings in each guard mode and compares them with the two golden files
+//!    (`fixtures/generated-settings.<mode>.golden.json`). When one differs it writes the new golden over the old and
+//!    fails, so a change to the settings is a visible change to a committed file;
+//! 2. `packages/claude-contract` validates both golden files against the schema with `ajv` (`pnpm test`), and checks
 //!    that a settings file the schema rejects is rejected, so the validator is known to be able to fail.
 //!
 //! The test never touches the network.
 
+use super::sandbox_settings::Tree;
 use super::{plain_role, request};
+use collide_core::guard_mode::GuardMode;
 use collide_host::adapters::claude::snapshot::snapshot_files;
 use serde_json::Map;
 use std::fs;
@@ -18,24 +20,81 @@ use std::path::PathBuf;
 
 const DEFINITION: &str = "---\nname: builder\ndescription: Builds the thing\n---\nYou build.\n";
 
-fn golden_path() -> PathBuf {
+/// One golden file per guard mode (ts-0249-zx): the two modes write different permissions.
+const GOLDENS: [(GuardMode, &str); 2] = [
+    (
+        GuardMode::Contained,
+        "generated-settings.contained.golden.json",
+    ),
+    (
+        GuardMode::AskEverything,
+        "generated-settings.ask-everything.golden.json",
+    ),
+];
+
+/// The settings the adapter writes for a plan over a temp tree, with the tree's real path written as `/golden` and the
+/// user id as 501, so the file is the same on every machine (`/tmp` is `/private/tmp` here, a link on macOS).
+fn golden_settings(mode: GuardMode) -> collide_host::adapters::claude::snapshot::SnapshotFiles {
+    let tree = Tree::new();
+    let mut plan = tree.plan(mode, &["/tmp/cdt-**"], &["crates.io"]);
+    plan.uid = 501;
+    let mut request = request(plain_role());
+    request.sandbox = plan;
+    let mut files = snapshot_files(&request, DEFINITION, &Map::new()).expect("files");
+    let real = fs::canonicalize(tree.root.path()).unwrap();
+    // The run's own transcript folder is named from its path with every other character made a `-`.
+    let encoded: String = real
+        .to_str()
+        .unwrap()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    files.settings = files
+        .settings
+        .replace(real.to_str().unwrap(), "/golden")
+        .replace(&encoded, "-golden")
+        .replace("/private/tmp/cdt-**", "/tmp/cdt-**");
+    files
+}
+
+fn golden_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/adapters/claude/fixtures/generated-settings.golden.json")
+        .join("tests/adapters/claude/fixtures")
+        .join(name)
 }
 
 #[test]
-fn settings_golden_is_what_the_adapter_generates() {
-    let files = snapshot_files(&request(plain_role()), DEFINITION, &Map::new()).expect("files");
-    let path = golden_path();
-    let golden = fs::read_to_string(&path).unwrap_or_default();
-    if golden != files.settings {
-        fs::write(&path, &files.settings).expect("the golden file is written");
-        panic!(
-            "the generated settings.json changed; {} was rewritten. Run `pnpm --filter @collide/claude-contract test` \
-             to validate it against Claude's schema, then keep the change.",
-            path.display()
-        );
+fn settings_golden_is_what_the_adapter_generates_in_both_modes() {
+    let mut changed = Vec::new();
+    for (mode, name) in GOLDENS {
+        let files = golden_settings(mode);
+        let path = golden_path(name);
+        let golden = fs::read_to_string(&path).unwrap_or_default();
+        if golden != files.settings {
+            fs::write(&path, &files.settings).expect("the golden file is written");
+            changed.push(path.display().to_string());
+        }
     }
+    assert!(
+        changed.is_empty(),
+        "the generated settings.json changed; {changed:?} was rewritten. Run `pnpm --filter @collide/claude-contract \
+         test` to validate it against Claude's schema, then keep the change."
+    );
+}
+
+#[test]
+fn the_two_golden_files_differ_where_the_modes_differ() {
+    let read = |name: &str| fs::read_to_string(golden_path(name)).expect("a golden file");
+    let contained: serde_json::Value = serde_json::from_str(&read(GOLDENS[0].1)).unwrap();
+    let asking: serde_json::Value = serde_json::from_str(&read(GOLDENS[1].1)).unwrap();
+    assert_eq!(contained["sandbox"]["autoAllowBashIfSandboxed"], true);
+    assert_eq!(asking["sandbox"]["autoAllowBashIfSandboxed"], false);
+    assert!(contained["permissions"]["allow"].is_array());
+    assert!(asking["permissions"].get("allow").is_none());
+    assert_eq!(
+        contained["hooks"]["PreToolUse"],
+        asking["hooks"]["PreToolUse"]
+    );
 }
 
 #[test]

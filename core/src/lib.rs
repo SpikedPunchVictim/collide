@@ -35,6 +35,8 @@ pub mod resolve;
 pub mod roles;
 pub mod run_hosts;
 pub mod run_rules;
+pub mod run_write_paths;
+pub mod sandbox_plan;
 pub mod schema;
 pub mod section;
 pub mod setting_value;

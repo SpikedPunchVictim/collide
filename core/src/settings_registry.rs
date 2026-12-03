@@ -16,6 +16,7 @@
 
 use crate::guard_mode::{GUARD_MODE_KEY, GuardMode};
 use crate::run_hosts::RUN_HOSTS_KEY;
+use crate::run_write_paths::RUN_WRITE_PATHS_KEY;
 use crate::settings::{MAX_TIMEOUT_S, MIN_TIMEOUT_S, MIN_UI_TOOLS_PORT};
 use serde_json::{Value, json};
 
@@ -190,6 +191,19 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
     // user's files only: a repo that listed its own hosts could open the way out for a planted test.
     CollideSetting {
         key: RUN_HOSTS_KEY,
+        value_type: ValueType::StringList,
+        min: None,
+        max: None,
+        one_of: &[],
+        default: None,
+        overridable: false,
+        repo_only: false,
+        per_user: true,
+    },
+    // Folders a run of the board's may write in besides its worktree and temp folder: a project's fixed `/tmp` folders
+    // (0.7, Run guardrail keys). In the user's files only: a repo that listed its own would widen its own sandbox.
+    CollideSetting {
+        key: RUN_WRITE_PATHS_KEY,
         value_type: ValueType::StringList,
         min: None,
         max: None,

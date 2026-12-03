@@ -185,6 +185,7 @@ fn with_no_key_every_setting_is_listed_one_to_a_line_in_order() {
             "run.guard_mode",
             "run.env_keep",
             "run.hosts",
+            "run.write_paths",
             "collide/plan.layout",
             "collide/plan.roles",
             "ferry.greeting",

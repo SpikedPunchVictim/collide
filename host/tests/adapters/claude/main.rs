@@ -49,6 +49,7 @@ mod run_env;
 mod run_hosts;
 mod run_options;
 mod run_process;
+mod sandbox_settings;
 mod scrub;
 mod session;
 mod settings_schema;

@@ -1,7 +1,7 @@
 {
   "$defs": {
     "GuardMode": {
-      "description": "How much a run's agent asks before it acts. `contained` lets commands run inside the sandbox and asks about a new\nhost. `ask_everything` keeps the sandbox and the hook and asks about every command (0.3).",
+      "description": "How much a run's agent asks before it acts. `contained` lets commands run inside the sandbox and asks about a new\nhost. `ask_everything` keeps the sandbox and the hook and asks about every command and every edit (0.3).",
       "enum": [
         "contained",
         "ask_everything"

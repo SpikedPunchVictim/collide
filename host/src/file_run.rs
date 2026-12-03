@@ -81,6 +81,7 @@ use crate::models::load_user_models;
 use crate::phases::{PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases};
 use crate::queue::Queue;
 use crate::run_hosts;
+use crate::sandbox_plan::{self, PlanInputs};
 use crate::shim::ChildStdio;
 use crate::store::Store;
 use crate::ui_tools::random_token;
@@ -176,7 +177,17 @@ pub struct FileRunConfig {
     /// The `collide` binary the daemon runs from, which every run's agent finds first on its `PATH`
     /// ([`collide_path`]). `None` where the daemon cannot say, and then the agent has no `collide`.
     pub collide_exe: Option<PathBuf>,
+    /// The daemon's socket, which the agent's `collide` connects to: the sandbox lets the agent's Bash reach it.
+    pub daemon_socket: PathBuf,
+    /// The owner's CLI token file, which the sandbox keeps the agent from reading.
+    pub token_file: PathBuf,
+    /// The snapshot hook's program, `collide-guard` ([`crate::guard_hook::guard_beside`] the daemon's binary unless a
+    /// test names one). `None` where the daemon cannot say, and then a phase does not start.
+    pub guard_exe: Option<PathBuf>,
 }
+
+/// The name of the folder in a run's own folder that the agent's `TMPDIR` names.
+pub const RUN_TEMP_DIR: &str = "tmp";
 
 /// The text of the turn that goes first to a session that was resumed: the stream ended mid-work, and the tool waits for
 /// a user turn before it goes on (S1).
@@ -963,6 +974,62 @@ impl FileRuns {
         Ok(())
     }
 
+    /// The sandbox plan of a phase: the guard mode the run started with (the built-in `contained` for a run from before
+    /// the mode was kept), the run's real paths, its hosts and the board's extra write paths, and the hook's program.
+    /// The run's temp folder is made here. A path that cannot be resolved, and a plan the daemon cannot make,
+    /// refuse the phase naming why.
+    fn sandbox_plan(
+        &self,
+        run_dir: &Path,
+        location: &collide_core::hook::HookWorkspace,
+        ctx: &RunContext,
+        board: Option<&str>,
+    ) -> Result<collide_core::sandbox_plan::SandboxPlan, Halt> {
+        let home = self
+            .config
+            .home
+            .as_deref()
+            .filter(|home| !home.is_empty())
+            .ok_or_else(|| {
+                problem(
+                    "the person's home is not known, so the sandbox's read-deny list has no root",
+                )
+            })?;
+        let guard_hook = self.config.guard_exe.as_deref().ok_or_else(|| {
+            problem(
+                "the daemon cannot find `collide-guard` beside itself, so the phase cannot start",
+            )
+        })?;
+        let data_dir = self.config.runs_dir.parent().ok_or_else(|| {
+            problem("the runs folder has no parent, so Collide's data folder is not known")
+        })?;
+        let write_paths = sandbox_plan::read_write_paths(Some(Path::new(home)), board)
+            .map_err(|message| problem(format!("the board's extra write paths: {message}")))?;
+        let run_temp = run_dir.join(RUN_TEMP_DIR);
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&run_temp)
+            .map_err(|error| problem(format!("making {}: {error}", run_temp.display())))?;
+        let plan = sandbox_plan::build(&PlanInputs {
+            mode: ctx.guard.map(|choice| choice.mode).unwrap_or_default(),
+            worktree: Path::new(&location.path),
+            worktree_git_dir: Path::new(&location.git_dir),
+            run_temp: &run_temp,
+            write_paths: &write_paths,
+            hosts: &ctx.hosts.hosts,
+            guard_hook,
+            daemon_socket: &self.config.daemon_socket,
+            home: Path::new(home),
+            data_dir,
+            workspaces_dir: &self.config.workspaces_dir,
+            run_dir,
+            token_file: &self.config.token_file,
+        })
+        .map_err(|message| problem(format!("the sandbox plan: {message}")))?;
+        Ok(plan)
+    }
+
     /// Starts the phase's agent: the first attempt (`resume` false) or a later one, which resumes the session.
     /// `first_turn` is what the session is told first.
     #[allow(clippy::too_many_arguments)]
@@ -986,6 +1053,21 @@ impl FileRuns {
         } else {
             ctx.budget_usd
         };
+        let board = ctx.quick.as_ref().map(|quick| quick.board.as_str());
+        // The pack of the phase's role is the built-in `collide` pack, which lists no hosts. A host that serves git is
+        // left off the list: the hosts of the run's repository's remotes, read here for a prompt run and a task-file
+        // run alike, since both work in a worktree of `ctx.repo`. A run whose remotes cannot be read is refused, for a
+        // list that missed a git host would let it in.
+        let git_hosts = run_hosts::remote_hosts(&self.config.git_env, Path::new(&ctx.repo))
+            .map_err(|message| problem(format!("the run's hosts: {message}")))?;
+        ctx.hosts = run_hosts::resolve(
+            self.config.home.as_deref().map(Path::new),
+            board,
+            &[],
+            &git_hosts,
+        )
+        .map_err(|message| problem(format!("the run's hosts: {message}")))?;
+        let plan = self.sandbox_plan(&run_dir, &location, ctx, board)?;
         let request = LaunchRequest {
             role_name: BUILDER_ROLE_NAME.to_string(),
             role: ctx.role(),
@@ -1008,6 +1090,7 @@ impl FileRuns {
             snapshot_dir: snapshot_dir.clone(),
             prompt: first_turn.to_string(),
             budget_left_usd: budget_left,
+            sandbox: plan,
         };
         write_snapshot(&request, &snapshot_dir)?;
         self.warn_of_changed_instructions(run, ctx, &request.role, &request.cwd)?;
@@ -1021,25 +1104,16 @@ impl FileRuns {
         // run's record names what the scrub removed.
         let start_us = phases.run_start_us(run).unwrap_or_default();
         let extra = layered_env(&request.role.env, &launch.env, run, start_us);
-        let board = ctx.quick.as_ref().map(|quick| quick.board.as_str());
         let keep = env_keep::read(self.config.home.as_deref().map(Path::new), board)
             .map_err(|message| problem(format!("the keep list of the scrub: {message}")))?;
         let scrubbed = base.for_scrubbed_child(&launch.env_strip, &keep, &extra);
         let mut env = scrubbed.env;
         ctx.env_removed = scrubbed.removed;
-        // The pack of the phase's role is the built-in `collide` pack, which lists no hosts. A host that serves git is
-        // left off the list: the hosts of the run's repository's remotes, read here for a prompt run and a task-file
-        // run alike, since both work in a worktree of `ctx.repo`. A run whose remotes cannot be read is refused, for a
-        // list that missed a git host would let it in.
-        let git_hosts = run_hosts::remote_hosts(&self.config.git_env, Path::new(&ctx.repo))
-            .map_err(|message| problem(format!("the run's hosts: {message}")))?;
-        ctx.hosts = run_hosts::resolve(
-            self.config.home.as_deref().map(Path::new),
-            board,
-            &[],
-            &git_hosts,
-        )
-        .map_err(|message| problem(format!("the run's hosts: {message}")))?;
+        // The agent's temp folder is the run's own, which the sandbox lets it write in.
+        env.insert(
+            "TMPDIR".to_string(),
+            request.sandbox.run_temp.to_string_lossy().into_owned(),
+        );
         self.put_collide_first(&run_dir, &mut env)?;
         self.write_run_token(&run_dir)?;
 

@@ -5,13 +5,14 @@
 //!
 //! | file | what it holds |
 //! |---|---|
-//! | `settings.json` | `autoMemoryEnabled: false` (shared by every worktree of a repo, so one run's notes would reach another) and the canary: a `SessionStart` hook that writes a marker to stderr, whose absence from the first turn means `claude` ignored the file |
+//! | `settings.json` | `autoMemoryEnabled: false` (shared by every worktree of a repo, so one run's notes would reach another), the canary (a `SessionStart` hook that writes a marker to stderr, whose absence from the first turn means `claude` ignored the file) and, from the request's sandbox plan, Claude's own sandbox, the permission rules and the `PreToolUse` hook that runs `collide-guard` ([`super::sandbox_settings`]) |
 //! | `agents.json` | the role's definition, under `collide-<pack>-<role>` |
 //! | `mcp.json` | the MCP servers the daemon passes, none by default |
 
 use super::launch::{AGENTS_FILE, MCP_FILE, SETTINGS_FILE, agent_name};
-use super::version::CANARY_MARKER;
+use super::sandbox_settings::{sandbox_settings, session_start};
 use collide_core::adapter::{LaunchError, LaunchRequest};
+use collide_core::sandbox_plan::SandboxPlan;
 use collide_core::yaml::load_yaml;
 use serde_json::{Map, Value, json};
 
@@ -46,7 +47,7 @@ pub fn snapshot_files(
     let agents = Value::Object(Map::from_iter([(name, agent_of(definition)?)]));
     Ok(SnapshotFiles {
         agents: render(&agents),
-        settings: render(&settings()),
+        settings: render(&settings(&request.sandbox)?),
         mcp: render(&json!({ "mcpServers": mcp_servers })),
     })
 }
@@ -57,18 +58,19 @@ fn render(value: &Value) -> String {
     text
 }
 
-/// Auto memory off, and the canary: a `SessionStart` hook that writes its marker to stderr and nothing to stdout (a
-/// `SessionStart` hook's stdout becomes context; its stderr does not). The session reads the marker in the hook's
-/// `hook_response` ([`super::version::canary_started`]).
-fn settings() -> Value {
-    json!({
-        "autoMemoryEnabled": false,
-        "hooks": {
-            "SessionStart": [
-                { "hooks": [{ "type": "command", "command": format!("echo {CANARY_MARKER} >&2") }] }
-            ]
-        }
-    })
+/// Auto memory off, the canary, and the sandbox plan's keys ([`sandbox_settings`]). The canary is a `SessionStart` hook
+/// that writes its marker to stderr and nothing to stdout (a `SessionStart` hook's stdout becomes context; its stderr
+/// does not). The session reads the marker in the hook's `hook_response` ([`super::version::canary_started`]). It stays
+/// beside the guard hook, which is the `PreToolUse` entry.
+fn settings(plan: &SandboxPlan) -> Result<Value, LaunchError> {
+    let mut settings = sandbox_settings(plan)?;
+    settings.insert("autoMemoryEnabled".into(), json!(false));
+    let hooks = settings
+        .get_mut("hooks")
+        .and_then(Value::as_object_mut)
+        .expect("the sandbox settings carry the guard hook");
+    hooks.insert("SessionStart".into(), session_start());
+    Ok(Value::Object(settings))
 }
 
 /// The agent object `--agents` takes: `description`, `prompt` and, when the definition lists them, `tools`. The

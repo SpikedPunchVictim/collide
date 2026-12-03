@@ -5,6 +5,7 @@
 //! claude -p --input-format stream-json --output-format stream-json --verbose --include-hook-events
 //!   --session-id <uuid>                       # `Assign`; a resumed phase passes --resume <uuid> instead
 //!   --permission-prompts host --permission-prompt-tool stdio
+//!   --permission-mode default                 # in both guard modes; never `auto` or `bypassPermissions` (0.3)
 //!   --model <model.name> --max-budget-usd <budget left for this phase>
 //!   --agents <snapshot>/agents.json --agent collide-<pack>-<role>
 //!   --setting-sources user --settings <snapshot>/settings.json
@@ -12,7 +13,6 @@
 //!   --disallowed-tools <scheduling, worktree and messaging tools, but the ones the role allows>
 //!   --allowed-tools Bash(collide:*)           # a `collide` command in Bash needs no answer from the host
 //!   [--add-dir <the folder the phase starts in> [--plugin-dir <snapshot>/plugins/repo-skills]]   # worktree
-//!   [--permission-mode <mode>]
 //! ```
 //!
 //! The `--add-dir` part is the role's `repo_instructions` (`worktree`, the default; `none` leaves it off). It comes
@@ -39,8 +39,9 @@ use std::collections::BTreeMap;
 /// The words of the line that never change, in order: `-p`, the stream formats, `--verbose` (without it `-p` with
 /// stream-json output exits 1), `--include-hook-events` (without it a failed hook leaves no event), the host as the
 /// permission prompter (`--permission-prompt-tool stdio` is the Agent SDK's own protocol: without it every prompt is
-/// denied) and `--strict-mcp-config`.
-pub const FIXED_ARGV: [&str; 12] = [
+/// denied), `--permission-mode default` and `--strict-mcp-config`. The mode is on every launch: it beat a
+/// `defaultMode: auto` in settings (S15 P3, measured), and Collide never passes `auto` or `bypassPermissions` (0.3).
+pub const FIXED_ARGV: [&str; 14] = [
     "-p",
     "--input-format",
     "stream-json",
@@ -52,6 +53,8 @@ pub const FIXED_ARGV: [&str; 12] = [
     "host",
     "--permission-prompt-tool",
     "stdio",
+    "--permission-mode",
+    "default",
     "--strict-mcp-config",
 ];
 

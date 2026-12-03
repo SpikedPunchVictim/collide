@@ -135,6 +135,7 @@ pub(super) fn daemon_options(
         fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
     };
     options.shim_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_collide")));
+    options.guard_exe = Some(root.join("bin/collide-guard"));
     options.phases = PhaseOptions {
         reply_wait: Duration::from_millis(1500),
         unresponsive_after: Duration::from_millis(800),
