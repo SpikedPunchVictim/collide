@@ -1,11 +1,12 @@
 {
   "$defs": {
     "PauseCause": {
-      "description": "Why a run or a phase is paused (0.2, 0.3, 0.8). `ask_human` waits in the Queue, `usage_limit` waits for the\naccount's reset time, and `disk` is the free-space floor: nothing is started until space comes back (0.2).",
+      "description": "Why a run or a phase is paused (0.2, 0.3, 0.8). `ask_human` waits in the Queue, `usage_limit` waits for the\naccount's reset time, and `disk` is the free-space floor: nothing is started until space comes back (0.2).\n`cache` is a run that waits for its board's toolchain cache to be made (ts-0260-rt): only a run has it, never a\nphase, and it ends by itself when the cache is there.",
       "enum": [
         "ask_human",
         "usage_limit",
-        "disk"
+        "disk",
+        "cache"
       ],
       "type": "string"
     },

@@ -17,6 +17,7 @@ mod accept;
 mod agent_setup;
 mod ask;
 mod ask_run;
+mod cache_background;
 mod canary;
 mod capabilities;
 mod contract;

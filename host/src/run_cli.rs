@@ -323,6 +323,7 @@ fn state_words(state: &RunState) -> String {
                 PauseCause::UsageLimit => "usage limit",
                 PauseCause::Disk => "disk full",
                 PauseCause::AskHuman => "waiting for a person",
+                PauseCause::Cache => "making the board's toolchain cache",
             }
         ),
         RunState::Integrating {} => "integrating".to_string(),
@@ -987,6 +988,17 @@ pub fn run_in(
                         );
                     }
                     return final_code(state);
+                }
+                // The wait has no Queue item to answer: the daemon goes on when the cache is made, and a second
+                // clone or an early start is not one `--resume` can cause.
+                RunState::Paused {
+                    cause: PauseCause::Cache,
+                } => {
+                    let _ = writeln!(
+                        out,
+                        "The run is making the board's toolchain cache and goes on by itself; \
+                         there is nothing to resume."
+                    );
                 }
                 RunState::Paused { .. } => {
                     if let Err(error) = resume_paused(&mut client, run, out) {

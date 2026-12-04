@@ -88,7 +88,9 @@ use crate::toolchain_cache::{self, CacheError, CloneTree, PersonCaches};
 use crate::ui_tools::random_token;
 use crate::workspace::{BuiltinWorkspace, WorkspaceError, WorkspaceSpec};
 use crate::write_guard::LivePhases;
-use collide_core::adapter::{AgentAdapter, LaunchRequest, PhaseFailure, refuse_unmet_capabilities};
+use collide_core::adapter::{
+    AgentAdapter, LaunchRequest, LaunchSpec, PhaseFailure, refuse_unmet_capabilities,
+};
 use collide_core::agent::{Capabilities, ModelRef, SessionStart};
 use collide_core::change::{Actor, ActorKind};
 use collide_core::events::{BudgetScope, EventBody};
@@ -375,6 +377,10 @@ pub struct FileRuns {
     /// The hosts that serve git for each run, as of its phase's last start. Apart from `live` for the reason
     /// `presences` is: a host request is read on a phase's watcher.
     git_hosts: Mutex<HashMap<String, Vec<String>>>,
+    /// The runs that wait for a board's toolchain cache, by board id. A board with an entry has a thread making its
+    /// cache, so a run that starts during the clone joins the entry and never starts a second clone. The thread takes
+    /// the entry out when the cache is made.
+    cache_waits: Mutex<HashMap<String, Vec<String>>>,
     /// Held while a prompt run claims its task, so two starts on one task cannot both find it ready.
     claims: Mutex<()>,
     /// Held while accept merges into a checkout, so two accepts never meet in git's own lock.
@@ -392,10 +398,40 @@ fn problem(message: impl Into<String>) -> LaunchProblem {
     }
 }
 
+/// How a toolchain cache that could not be made halts a start: a floor under the free space pauses it for disk, and
+/// anything else refuses it, naming the cache.
+fn cache_halt(error: CacheError) -> Halt {
+    match error {
+        CacheError::Disk(pause) => Halt::Disk(pause),
+        CacheError::Failed(message) => {
+            Halt::from(problem(format!("the board's toolchain cache: {message}")))
+        }
+    }
+}
+
 /// Where a start stopped: refused with its problems, or paused for disk (the run exists and is `paused: disk`).
+#[derive(Clone)]
 enum Halt {
     Refused(Vec<LaunchProblem>),
     Disk(DiskPause),
+}
+
+/// What [`FileRuns::prepare_start`] built: the launch request and line, the agent's environment, the `claude` it found
+/// and the version the gate read, with the run's folders.
+struct Prepared {
+    request: LaunchRequest,
+    launch: LaunchSpec,
+    env: BTreeMap<String, String>,
+    program: PathBuf,
+    version: ClaudeVersion,
+    run_dir: PathBuf,
+}
+
+/// How a start that did not halt went: the phase started, or the run has to wait for its board's toolchain cache,
+/// which is made in the background ([`FileRuns::wait_for_cache`]).
+enum Launched {
+    Started,
+    WaitingForCache,
 }
 
 impl From<LaunchProblem> for Halt {
@@ -508,6 +544,7 @@ impl FileRuns {
             counter: AtomicU64::new(0),
             presences: Mutex::new(presences),
             git_hosts: Mutex::new(git_hosts),
+            cache_waits: Mutex::new(HashMap::new()),
             claims: Mutex::new(()),
             merging: Mutex::new(()),
         }
@@ -587,7 +624,7 @@ impl FileRuns {
     /// Starts a run. `Ok` is the run's id, for a run that is running and for one that is paused for disk; `Err` is every
     /// problem that kept it from starting (the run is then recorded `failed` if it got as far as being recorded).
     pub fn start(
-        &self,
+        self: &Arc<Self>,
         phases: &Phases,
         params: &RunStartFileParams,
     ) -> Result<String, Vec<LaunchProblem>> {
@@ -627,7 +664,7 @@ impl FileRuns {
     /// `linked` (which a prompt run uses to link its board and task and to claim the task), then makes the worktree
     /// and starts the phase. A `linked` that refuses ends the run `failed`, as a start that is refused later does.
     fn begin(
-        &self,
+        self: &Arc<Self>,
         phases: &Phases,
         begin: Begin,
         linked: &dyn Fn(&str) -> Result<(), Vec<LaunchProblem>>,
@@ -697,10 +734,11 @@ impl FileRuns {
         // In the table before the phase starts, so a phase that ends at once finds its run.
         locked(&self.live).insert(run.clone(), live.clone());
         let mut live = locked(&live);
-        let halted = linked(&run)
+        let launched = linked(&run)
             .map_err(Halt::Refused)
             .and_then(|()| self.launch(phases, &run, &mut live, &base));
         self.sync(&mut live);
+        let halted = self.settle_wait(phases, &mut live, launched);
         match halted {
             Ok(()) => Ok(run),
             Err(Halt::Disk(pause)) => {
@@ -814,7 +852,7 @@ impl FileRuns {
         run: &str,
         live: &mut Live,
         base: &BaseEnvironment,
-    ) -> Result<(), Halt> {
+    ) -> Result<Launched, Halt> {
         let board = live.ctx.quick.as_ref().map(|quick| quick.board.as_str());
         let floor = (self.config.floor)(board);
         let guard = DiskGuard::new(self.config.free_space.as_ref(), floor);
@@ -853,9 +891,28 @@ impl FileRuns {
         if ctx.quick.is_none() && ctx.base_commit.is_none() {
             ctx.base_commit = Some(self.worktree_head(workspace)?);
         }
-        // The board's cache is made here, before the phase's own floor check, so a pause for it leaves the run where a
-        // pause for the workspace does: nothing started, and a resume comes back to this step.
-        self.board_cache(&guard, ctx, base)?;
+        // The board's cache is looked for here, before the phase's own floor check, so a pause for it leaves the run
+        // where a pause for the workspace does: nothing started, and a resume comes back to this step. A cache that is
+        // still to be made is made in the background, and the run waits for it ([`FileRuns::wait_for_cache`]); the
+        // wait ends in this function again, past the steps that are done.
+        if self.cache_pending(&guard, ctx)? {
+            // The start is checked as it will be after the wait, so one that would be refused is refused now and not
+            // after minutes of cloning. The files can change meanwhile: the start after the wait checks again.
+            let planned = self.planned_cache(ctx)?;
+            let first_turn = ctx.task_text.clone();
+            let budget = ctx.budget_usd;
+            self.prepare_start(
+                phases,
+                run,
+                workspace,
+                ctx,
+                base,
+                &first_turn,
+                budget,
+                planned.as_deref(),
+            )?;
+            return Ok(Launched::WaitingForCache);
+        }
         self.disk_check(&guard, &self.config.runs_dir, Before::Phase)?;
         let workspace_before = workspace.state();
         workspace.start_phase(&guard).map_err(|error| match error {
@@ -877,7 +934,8 @@ impl FileRuns {
             WorkspaceState::InUse,
         );
         let first_turn = ctx.task_text.clone();
-        self.start_attempt(phases, run, workspace, ctx, base, &first_turn, false)
+        self.start_attempt(phases, run, workspace, ctx, base, &first_turn, false)?;
+        Ok(Launched::Started)
     }
 
     /// Keeps the commit the worktree is at as the phase's start head or its end head ([`Store::set_phase_start_head`]).
@@ -1019,9 +1077,34 @@ impl FileRuns {
         Ok(())
     }
 
-    /// The cache folder of the run's board, made as a clone of the person's caches when the board has none yet
-    /// ([`toolchain_cache::ensure`]). `None` for a run with no board. A floor under the free space pauses the run
-    /// before anything is cloned.
+    /// Collide's data folder, the parent of the runs' folder, where the boards' toolchain caches are.
+    fn data_dir(&self) -> Result<&Path, LaunchProblem> {
+        self.config.runs_dir.parent().ok_or_else(|| {
+            problem("the runs folder has no parent, so Collide's data folder is not known")
+        })
+    }
+
+    /// Whether the run's board has a toolchain cache still to be made ([`toolchain_cache::pending`]). `false` for a run
+    /// with no board. A floor under the free space pauses the run before anything is cloned.
+    fn cache_pending(&self, guard: &DiskGuard, ctx: &RunContext) -> Result<bool, Halt> {
+        let Some(quick) = ctx.quick.as_ref() else {
+            return Ok(false);
+        };
+        toolchain_cache::pending(self.data_dir()?, &quick.board, guard).map_err(cache_halt)
+    }
+
+    /// Where the run's board keeps its toolchain cache, made or not. `None` for a run with no board.
+    fn planned_cache(&self, ctx: &RunContext) -> Result<Option<PathBuf>, Halt> {
+        let Some(quick) = ctx.quick.as_ref() else {
+            return Ok(None);
+        };
+        toolchain_cache::cache_path(self.data_dir()?, &quick.board)
+            .map(Some)
+            .map_err(|message| problem(message).into())
+    }
+
+    /// The cache folder of the run's board, which a start has waited for ([`FileRuns::wait_for_cache`]); it is made
+    /// here, as a clone, only when it is somehow not there. `None` for a run with no board.
     fn board_cache(
         &self,
         guard: &DiskGuard,
@@ -1031,6 +1114,23 @@ impl FileRuns {
         let Some(quick) = ctx.quick.as_ref() else {
             return Ok(None);
         };
+        self.make_board_cache(guard, &quick.board, base).map(Some)
+    }
+
+    /// Whether a thread is making the cache of `board` now, whether or not a run still waits for it.
+    pub fn cache_is_being_made(&self, board: &str) -> bool {
+        locked(&self.cache_waits).contains_key(board)
+    }
+
+    /// Makes the cache of `board` when it is not there, as a clone of the person's caches
+    /// ([`toolchain_cache::ensure`]), and returns its folder. It takes as long as the clone does: a run's start never
+    /// calls it on the request path ([`FileRuns::make_cache`] does, in a thread).
+    fn make_board_cache(
+        &self,
+        guard: &DiskGuard,
+        board: &str,
+        base: &BaseEnvironment,
+    ) -> Result<PathBuf, Halt> {
         let home = self
             .config
             .home
@@ -1041,37 +1141,224 @@ impl FileRuns {
                     "the person's home is not known, so the board's toolchain cache has no source",
                 )
             })?;
-        let data_dir = self.config.runs_dir.parent().ok_or_else(|| {
-            problem("the runs folder has no parent, so Collide's data folder is not known")
-        })?;
         let person = PersonCaches {
             home: Path::new(home),
             env: &base.vars,
         };
         let cache = toolchain_cache::ensure(
-            data_dir,
-            &quick.board,
+            self.data_dir()?,
+            board,
             &person,
             self.config.cache_clone.as_ref(),
             guard,
         )
-        .map_err(|error| match error {
-            CacheError::Disk(pause) => Halt::Disk(pause),
-            CacheError::Failed(message) => {
-                Halt::from(problem(format!("the board's toolchain cache: {message}")))
-            }
-        })?;
+        .map_err(cache_halt)?;
         for (folder, start) in &cache.made {
             self.log(&format!(
-                "board {}: toolchain cache {folder} starts {}",
-                quick.board,
+                "board {board}: toolchain cache {folder} starts {}",
                 match start {
                     toolchain_cache::Start::Cloned => "as a clone".to_string(),
                     toolchain_cache::Start::Empty(why) => format!("empty ({why})"),
                 }
             ));
         }
-        Ok(Some(cache.dir))
+        Ok(cache.dir)
+    }
+
+    /// What a launch did, settled: a start that waits for the cache is now `paused: cache` and has joined the clone
+    /// ([`FileRuns::wait_for_cache`]); the others are as [`FileRuns::launch`] gave them.
+    fn settle_wait(
+        self: &Arc<Self>,
+        phases: &Phases,
+        live: &mut Live,
+        launched: Result<Launched, Halt>,
+    ) -> Result<(), Halt> {
+        match launched {
+            Ok(Launched::Started) => Ok(()),
+            Ok(Launched::WaitingForCache) => self
+                .wait_for_cache(phases, live)
+                .map_err(|message| Halt::from(problem(message))),
+            Err(halt) => Err(halt),
+        }
+    }
+
+    /// Puts the run to wait for its board's toolchain cache, which takes minutes the first time (`ts-0243-zv`,
+    /// measured: 2.5 minutes). The run is `paused` with cause `cache`, which the Loop page says in its own words, and
+    /// joins the board's wait; the first run to wait for a board starts the thread that makes the cache, so the board
+    /// has one clone however many runs start during it. The caller's request is answered at once: the thread starts
+    /// the run's phase when the cache is made ([`FileRuns::go_on_after_cache`]), and the run is kept in the store as
+    /// paused, so a restart starts the wait again ([`FileRuns::recover`]).
+    fn wait_for_cache(self: &Arc<Self>, phases: &Phases, live: &mut Live) -> Result<(), String> {
+        let run = live.ctx.run.clone();
+        let Some(board) = live.ctx.quick.as_ref().map(|quick| quick.board.clone()) else {
+            return Err("a run with no board has no toolchain cache to wait for".to_string());
+        };
+        let waiting = RunState::Paused {
+            cause: PauseCause::Cache,
+        };
+        if live.ctx.run_state != waiting {
+            self.record_run_state(phases, live, waiting);
+        }
+        self.sync(live);
+        let starts = {
+            let mut waits = locked(&self.cache_waits);
+            // An entry with no runs left (the last was stopped) is a clone still going: the next run joins it.
+            let starts = !waits.contains_key(&board);
+            waits.entry(board.clone()).or_default().push(run.clone());
+            starts
+        };
+        self.log(&format!(
+            "run {run}: waiting for the toolchain cache of board {board}{}",
+            if starts { ", which it starts" } else { "" }
+        ));
+        if !starts {
+            return Ok(());
+        }
+        let runs = self.clone();
+        let phases = phases.clone();
+        let named = board.clone();
+        let spawned = thread::Builder::new()
+            .name(format!("collide-cache-{board}"))
+            .spawn(move || runs.make_cache(&phases, &named));
+        match spawned {
+            // Not joined at shutdown: a clone is one call that cannot be cut short, and a daemon that stops in the
+            // middle of it leaves only a temporary folder ([`toolchain_cache::ensure`]).
+            Ok(_) => Ok(()),
+            Err(error) => {
+                locked(&self.cache_waits).remove(&board);
+                Err(format!(
+                    "the thread that makes the board's toolchain cache could not start: {error}"
+                ))
+            }
+        }
+    }
+
+    /// The thread of a board's cache: makes it, then goes on with every run that waited for it. A daemon that stopped
+    /// meanwhile goes on with none: the runs stay `paused: cache` in the store and the next daemon waits for them.
+    fn make_cache(self: &Arc<Self>, phases: &Phases, board: &str) {
+        let made =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.ensure_cache(board)))
+                .unwrap_or_else(|_| {
+                    Err(Halt::from(problem(
+                        "the thread that makes the board's toolchain cache stopped unexpectedly",
+                    )))
+                });
+        let runs = locked(&self.cache_waits).remove(board).unwrap_or_default();
+        if self.closed.load(Ordering::SeqCst) {
+            self.log(&format!(
+                "board {board}: the daemon is stopping, so {} waiting run(s) are left for the next one",
+                runs.len()
+            ));
+            return;
+        }
+        for run in runs {
+            self.go_on_after_cache(phases, &run, &made);
+        }
+    }
+
+    /// Makes the cache of `board`, and returns the base environment its runs start with.
+    fn ensure_cache(&self, board: &str) -> Result<BaseEnvironment, Halt> {
+        let base = (self.config.base_env)(self.config.capture_wait).ok_or_else(|| {
+            problem("the base environment was not captured in time, so no phase can start")
+        })?;
+        let guard = DiskGuard::new(
+            self.config.free_space.as_ref(),
+            (self.config.floor)(Some(board)),
+        );
+        self.make_board_cache(&guard, board, &base)?;
+        Ok(base)
+    }
+
+    /// Goes on with a run that waited for its board's cache, which `made` says how it went: the run is `running`
+    /// again, and its start goes on from the step the wait stopped, as a resume from a disk pause does. A run that was
+    /// stopped meanwhile is left as it is. A cache that could not be made fails the run, naming it; a floor that came
+    /// under the free space meanwhile pauses it for disk.
+    fn go_on_after_cache(
+        self: &Arc<Self>,
+        phases: &Phases,
+        run: &str,
+        made: &Result<BaseEnvironment, Halt>,
+    ) {
+        let Some(live) = self.live_of(run) else {
+            return;
+        };
+        let mut live = locked(&live);
+        let waiting = RunState::Paused {
+            cause: PauseCause::Cache,
+        };
+        if live.ctx.run_state != waiting {
+            return;
+        }
+        self.record_run_state(phases, &mut live, RunState::Running {});
+        let launched = match made {
+            Ok(base) => self.launch(phases, run, &mut live, base),
+            Err(halt) => Err(halt.clone()),
+        };
+        self.sync(&mut live);
+        let halted = match launched {
+            Ok(Launched::Started) => Ok(()),
+            // The cache was made, so a start that still finds it to be made is not waited for again.
+            Ok(Launched::WaitingForCache) => Err(Halt::from(problem(
+                "the board's toolchain cache is still not there after it was made",
+            ))),
+            Err(halt) => Err(halt),
+        };
+        match halted {
+            Ok(()) => {}
+            Err(Halt::Disk(pause)) => self.pause_for_disk(phases, &mut live, &pause),
+            Err(Halt::Refused(problems)) => {
+                for each in &problems {
+                    self.log(&format!("run {run}: did not start: {}", each.message));
+                }
+                let reason = problems
+                    .iter()
+                    .map(|each| each.message.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                self.fail_after_answer(phases, &mut live, &reason);
+            }
+        }
+    }
+
+    /// A start that failed after its request was answered, as a run's does when it waited for its cache: no caller is
+    /// left to refuse. A prompt run goes to its review as failed, so the person finds it, re-prompts it or discards its
+    /// work, and the task is not left `active`. Any other run is `failed`. `reason` is kept on the run's record as
+    /// the failure `cache` with the words as its evidence, so `run.record`, the review and `collide run` say it.
+    fn fail_after_answer(&self, phases: &Phases, live: &mut Live, reason: &str) {
+        self.record_cache_failure(&live.ctx.run, reason);
+        if live.ctx.quick.is_none() {
+            self.fail(phases, live);
+            return;
+        }
+        let run = live.ctx.run.clone();
+        self.remove_run_token(&run);
+        if live.workspace.state() == WorkspaceState::InUse {
+            self.end_workspace_phase(phases, live);
+        }
+        self.config.queue.clear_run(&run, None);
+        let to = self.finish_quick(phases, live, RunState::Failed {});
+        self.record_run_state(phases, live, to);
+        self.sync(live);
+    }
+
+    /// Keeps why a run's start failed after the wait for its cache, in the record `run.record` reads: the failure is
+    /// `start` (the cause need not be the cache) and the evidence is the reason in words.
+    fn record_cache_failure(&self, run: &str, reason: &str) {
+        let store = &self.config.store;
+        let mut record = match store.phase_record(run, PHASE_NAME) {
+            Ok(found) => found.unwrap_or_default(),
+            Err(error) => {
+                self.log(&format!("run {run}: its record was not read: {error}"));
+                return;
+            }
+        };
+        record.failure = Some("start".to_string());
+        record.failure_evidence = collide_core::adapter::evidence_tail(reason);
+        if let Err(error) = store.set_phase_record(run, PHASE_NAME, &record) {
+            self.log(&format!(
+                "run {run}: its cache failure was not recorded: {error}"
+            ));
+        }
     }
 
     /// The sandbox plan of a phase: the guard mode the run started with (the built-in `contained` for a run from before
@@ -1132,10 +1419,14 @@ impl FileRuns {
         Ok(plan)
     }
 
-    /// Starts the phase's agent: the first attempt (`resume` false) or a later one, which resumes the session.
-    /// `first_turn` is what the session is told first.
+    /// Builds what a start launches with (writing the run's snapshot, which the launch line reads), and runs every
+    /// check that can refuse the start: the run's hosts, the sandbox plan's paths, the scrub's keep list, the launch
+    /// line, `claude` on the base environment's `PATH` and the version gate (cached by the binary's path and time, so
+    /// asking twice runs it once). `cache` is the board's toolchain cache folder as the plan names it: it need not be
+    /// made yet, so a start that waits for the clone is checked with the same code the start after the wait runs
+    /// ([`FileRuns::launch`]).
     #[allow(clippy::too_many_arguments)]
-    fn start_attempt(
+    fn prepare_start(
         &self,
         phases: &Phases,
         run: &str,
@@ -1143,18 +1434,14 @@ impl FileRuns {
         ctx: &mut RunContext,
         base: &BaseEnvironment,
         first_turn: &str,
-        resume: bool,
-    ) -> Result<(), Halt> {
+        budget_left: Option<f64>,
+        cache: Option<&Path>,
+    ) -> Result<Prepared, Halt> {
         let location = workspace
             .location()
             .ok_or_else(|| problem("the worktree has no location"))?;
         let run_dir = self.config.runs_dir.join(run);
         let snapshot_dir = run_dir.join("snapshot");
-        let budget_left = if resume {
-            ctx.budget_left()
-        } else {
-            ctx.budget_usd
-        };
         let board = ctx.quick.as_ref().map(|quick| quick.board.as_str());
         // The pack of the phase's role is the built-in `collide` pack, which lists no hosts. A host that serves git is
         // left off the list: the hosts of the run's repository's remotes, read here for a prompt run and a task-file
@@ -1170,10 +1457,7 @@ impl FileRuns {
         )
         .map_err(|message| problem(format!("the run's hosts: {message}")))?;
         locked(&self.git_hosts).insert(run.to_string(), ctx.hosts.git_hosts.clone());
-        let floor = (self.config.floor)(board);
-        let guard = DiskGuard::new(self.config.free_space.as_ref(), floor);
-        let cache = self.board_cache(&guard, ctx, base)?;
-        let plan = self.sandbox_plan(&run_dir, &location, ctx, board, cache.as_deref())?;
+        let plan = self.sandbox_plan(&run_dir, &location, ctx, board, cache)?;
         let request = LaunchRequest {
             role_name: BUILDER_ROLE_NAME.to_string(),
             role: ctx.role(),
@@ -1198,16 +1482,9 @@ impl FileRuns {
             budget_left_usd: budget_left,
             sandbox: plan,
         };
+        // The snapshot is written before the launch line, which names its skills plugin only when the folder is there.
         write_snapshot(&request, &snapshot_dir)?;
-        self.warn_of_changed_instructions(
-            run,
-            ctx,
-            &request.role,
-            &request.cwd,
-            Path::new(&location.git_dir),
-        )?;
-        let adapter = ClaudeAdapter;
-        let launch = adapter
+        let launch = ClaudeAdapter
             .launch(&request)
             .map_err(|error| problem(format!("the launch line: {error}")))?;
 
@@ -1235,15 +1512,12 @@ impl FileRuns {
             );
         }
         self.put_collide_first(&run_dir, &mut env)?;
-        self.write_run_token(&run_dir)?;
 
         let program = find_on_path(PROGRAM, env.get("PATH").map(String::as_str)).ok_or_else(|| {
             problem(format!(
                 "`{PROGRAM}` is not on the PATH of the base environment, so the phase cannot start"
             ))
         })?;
-        let key = PhaseKey::new(run, PHASE_NAME)
-            .map_err(|error| problem(format!("the phase's name: {error}")))?;
         // The version is read before each phase (cached by the binary's path and time); one outside the tested range
         // gets a smoke check, here and not in the phase, so a failed one refuses the phase before it starts.
         let version = match self.config.claude.gate(&program, &run_dir, &env) {
@@ -1253,8 +1527,70 @@ impl FileRuns {
                 return Err(problem(message).into());
             }
         };
+        Ok(Prepared {
+            request,
+            launch,
+            env,
+            program,
+            version,
+            run_dir,
+        })
+    }
+
+    /// Starts the phase's agent: the first attempt (`resume` false) or a later one, which resumes the session.
+    /// `first_turn` is what the session is told first.
+    #[allow(clippy::too_many_arguments)]
+    fn start_attempt(
+        &self,
+        phases: &Phases,
+        run: &str,
+        workspace: &BuiltinWorkspace,
+        ctx: &mut RunContext,
+        base: &BaseEnvironment,
+        first_turn: &str,
+        resume: bool,
+    ) -> Result<(), Halt> {
+        let location = workspace
+            .location()
+            .ok_or_else(|| problem("the worktree has no location"))?;
+        let budget_left = if resume {
+            ctx.budget_left()
+        } else {
+            ctx.budget_usd
+        };
+        let floor = (self.config.floor)(ctx.quick.as_ref().map(|quick| quick.board.as_str()));
+        let guard = DiskGuard::new(self.config.free_space.as_ref(), floor);
+        let cache = self.board_cache(&guard, ctx, base)?;
+        let Prepared {
+            request,
+            launch,
+            env,
+            program,
+            version,
+            run_dir,
+        } = self.prepare_start(
+            phases,
+            run,
+            workspace,
+            ctx,
+            base,
+            first_turn,
+            budget_left,
+            cache.as_deref(),
+        )?;
+        self.warn_of_changed_instructions(
+            run,
+            ctx,
+            &request.role,
+            &request.cwd,
+            Path::new(&location.git_dir),
+        )?;
+        self.write_run_token(&run_dir)?;
+        let key = PhaseKey::new(run, PHASE_NAME)
+            .map_err(|error| problem(format!("the phase's name: {error}")))?;
         self.record_agent_version(run, version);
         self.record_fingerprint(run, request.role.config, &env);
+        let adapter = ClaudeAdapter;
         let feed =
             AgentFeed::new(adapter.session(&request), &run_dir.join(PHASE_NAME)).close_after_turn();
         let spec = PhaseSpec {
@@ -1625,7 +1961,8 @@ impl FileRuns {
                 });
                 self.log(&format!("run {run}: paused, its phase used its budget"));
             }
-            PauseCause::Disk => {}
+            // A phase never pauses for the cache: only a run waits for it, before it has a phase.
+            PauseCause::Disk | PauseCause::Cache => {}
         }
         // A prompt run has no step to go on to, so Stop is the only answer its budget item takes: the run stops here
         // and goes to its review, where its work is re-prompted or discarded. The item stays for the person to answer
@@ -1700,8 +2037,31 @@ impl FileRuns {
                 self.arm_timer(phases, &run, reset_ms, Duration::ZERO);
             }
         }
+        self.recover_cache_waits(phases);
         self.recover_accepts(phases);
         self.recover_discards(phases);
+    }
+
+    /// The runs that were waiting for their board's toolchain cache when the last daemon ended wait for it again: the
+    /// clone starts again (or the cache is found made), then each run goes on. The other way to go, a pause with
+    /// Resume, would ask the person for what they did not do; the wait costs nothing to repeat, since a clone that was
+    /// stopped left no cache folder ([`toolchain_cache::ensure`]).
+    fn recover_cache_waits(self: &Arc<Self>, phases: &Phases) {
+        let runs: Vec<Arc<Mutex<Live>>> = locked(&self.live).values().cloned().collect();
+        let waiting = RunState::Paused {
+            cause: PauseCause::Cache,
+        };
+        for live in runs {
+            let mut live = locked(&live);
+            if live.ctx.run_state != waiting {
+                continue;
+            }
+            let run = live.ctx.run.clone();
+            if let Err(message) = self.wait_for_cache(phases, &mut live) {
+                self.log(&format!("run {run}: not waiting for its cache: {message}"));
+                self.fail_after_answer(phases, &mut live, &message);
+            }
+        }
     }
 
     /// Starts a thread that resumes the run when its limit has reset. A limit with no reset time has no timer: only the
@@ -1835,7 +2195,7 @@ impl FileRuns {
 
     /// Resumes a run that paused for disk: the start goes on from the step the floor stopped. A floor that is still
     /// there pauses it again with a new item.
-    fn resume_disk(&self, phases: &Phases, item: QueueItem) -> Result<(), String> {
+    fn resume_disk(self: &Arc<Self>, phases: &Phases, item: QueueItem) -> Result<(), String> {
         let run = item.run.clone().unwrap_or_default();
         let restore = |message: String| {
             self.config.queue.restore(item.clone());
@@ -1851,8 +2211,9 @@ impl FileRuns {
         };
         let mut live = locked(&live);
         self.record_run_state(phases, &mut live, RunState::Running {});
-        let halted = self.launch(phases, &run, &mut live, &base);
+        let launched = self.launch(phases, &run, &mut live, &base);
         self.sync(&mut live);
+        let halted = self.settle_wait(phases, &mut live, launched);
         match halted {
             Ok(()) => Ok(()),
             Err(Halt::Disk(pause)) => {
@@ -1870,20 +2231,22 @@ impl FileRuns {
         }
     }
 
-    /// Stops a run that paused for disk before it had a phase: there is nothing to signal, so the run is recorded
-    /// `stopped` and its Queue items are dropped. `false` for any other run, which [`Phases::stop_run`] stops. The
-    /// worktree is left as it was (`provisioning` means none was made; `ready` can be removed).
+    /// Stops a run that paused for disk, or waits for its board's toolchain cache, before it had a phase: there is
+    /// nothing to signal, so the run is recorded `stopped` and its Queue items are dropped. A run that waited for the
+    /// cache stops waiting; the clone goes on and is kept for the next run. `false` for any other run, which
+    /// [`Phases::stop_run`] stops. The worktree is left as it was (`provisioning` means none was made; `ready` can be
+    /// removed).
     pub fn stop_unstarted(&self, phases: &Phases, run: &str) -> bool {
         let Some(live) = self.live_of(run) else {
             return false;
         };
         let mut live = locked(&live);
-        if live.ctx.run_state
-            != (RunState::Paused {
-                cause: PauseCause::Disk,
-            })
-        {
+        let unstarted = |cause| live.ctx.run_state == RunState::Paused { cause };
+        if !unstarted(PauseCause::Disk) && !unstarted(PauseCause::Cache) {
             return false;
+        }
+        for runs in locked(&self.cache_waits).values_mut() {
+            runs.retain(|waiting| waiting != run);
         }
         self.config.queue.clear_run(run, None);
         let to = self.finish_quick(phases, &mut live, RunState::Stopped {});

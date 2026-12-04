@@ -9,14 +9,15 @@ mod common;
 
 use collide_host::disk::{Before, DiskGuard, Floor, FreeSpace};
 use collide_host::toolchain_cache::{
-    CACHES_DIR, CacheError, LOCK_ROWS, PersonCaches, ROWS, Source, Start, SystemClone, cache_path,
-    ensure, environment, lock_folders, real_lock_folder, remove,
+    CACHES_DIR, CacheError, CloneTree, LOCK_ROWS, PersonCaches, ROWS, Source, Start, SystemClone,
+    cache_path, ensure, environment, lock_folders, pending, real_lock_folder, remove,
 };
 use common::TempRoot;
 use common::cache_clone::{Answer, FROM_FILE, RecordingClone};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -191,20 +192,25 @@ fn a_clone_is_one_call_for_each_of_the_four_caches_landing_where_the_table_says(
     let person = Person::new();
     let cloner = RecordingClone::new(Answer::Clone);
     let cache = person.ensure("board-a", &cloner, 50 * GIB).unwrap();
+    // A clone lands under a temporary name beside its folder, and is renamed into place.
     let want: Vec<(PathBuf, PathBuf)> = ROWS
         .iter()
         .map(|row| {
             (
                 person.source(row.source),
-                cache.dir.join(row.folder).join(row.clone_at),
+                cache
+                    .dir
+                    .join(format!("{}.making", row.folder))
+                    .join(row.clone_at),
             )
         })
         .collect();
     assert_eq!(cloner.calls(), want);
     assert!(cache.made.iter().all(|(_, start)| *start == Start::Cloned));
-    for (from, to) in want {
+    for (row, (from, _)) in ROWS.iter().zip(&want) {
+        let landed = cache.dir.join(row.folder).join(row.clone_at);
         assert_eq!(
-            fs::read_to_string(to.join(FROM_FILE)).unwrap(),
+            fs::read_to_string(landed.join(FROM_FILE)).unwrap(),
             from.to_str().unwrap()
         );
     }
@@ -401,6 +407,102 @@ fn a_cache_that_is_there_needs_no_free_space() {
         .ensure("board-a", &cloner, 0)
         .expect("nothing to make");
     assert!(again.made.is_empty());
+}
+
+// ---- no half-made cache ---------------------------------------------------------------------------------------------
+
+/// A clone that is stopped half way, as a daemon that stops mid-clone: it leaves part of the new folder and never
+/// returns (the panic stands for the stop).
+struct StoppedClone;
+
+impl CloneTree for StoppedClone {
+    fn clone_tree(&self, _from: &Path, to: &Path) -> io::Result<()> {
+        fs::create_dir(to)?;
+        fs::write(to.join("stale-partial-file"), "half a clone")?;
+        panic!("the daemon stopped in the middle of the clone");
+    }
+}
+
+#[test]
+fn a_clone_stopped_before_the_rename_leaves_no_cache_folder_and_the_next_start_clones_again() {
+    let person = Person::new();
+    let home = person.home();
+    let caches = PersonCaches {
+        home: &home,
+        env: &person.env,
+    };
+    let free = Free(50 * GIB);
+    let guard = DiskGuard::new(&free, Floor::from_gib(5));
+    let stopped = catch_unwind(AssertUnwindSafe(|| {
+        ensure(&person.data(), "board-a", &caches, &StoppedClone, &guard)
+    }));
+    assert!(stopped.is_err(), "the clone was stopped");
+    let dir = real(&person.data()).join(CACHES_DIR).join("board-a");
+    for row in ROWS {
+        assert!(
+            !dir.join(row.folder).exists(),
+            "{} would be kept as made",
+            row.folder
+        );
+    }
+    assert!(
+        entries(&dir).iter().any(|name| name.ends_with(".making")),
+        "the stop left its temporary folder: {:?}",
+        entries(&dir)
+    );
+    assert!(
+        pending(&person.data(), "board-a", &guard).unwrap(),
+        "the cache is still to be made"
+    );
+
+    let cloner = RecordingClone::new(Answer::Clone);
+    let cache = person.ensure("board-a", &cloner, 50 * GIB).unwrap();
+    assert!(cache.made.iter().all(|(_, start)| *start == Start::Cloned));
+    assert_eq!(cloner.calls().len(), 4, "it cloned again");
+    assert_eq!(
+        entries(&cache.dir),
+        ["cargo", "pnpm-cache", "pnpm-home", "pnpm-store"],
+        "no temporary folder is left"
+    );
+    for row in ROWS {
+        let landed = cache.dir.join(row.folder).join(row.clone_at);
+        assert!(landed.join(FROM_FILE).is_file(), "{}", landed.display());
+        assert!(
+            !landed.join("stale-partial-file").exists(),
+            "{}",
+            row.folder
+        );
+    }
+}
+
+#[test]
+fn a_cache_is_pending_until_every_folder_is_made_and_pending_makes_nothing() {
+    let person = Person::new();
+    let free = Free(50 * GIB);
+    let guard = DiskGuard::new(&free, Floor::from_gib(5));
+    assert!(pending(&person.data(), "board-a", &guard).unwrap());
+    assert!(!person.data().exists(), "reading it made nothing");
+    person
+        .ensure("board-a", &RecordingClone::new(Answer::Clone), 50 * GIB)
+        .unwrap();
+    assert!(!pending(&person.data(), "board-a", &guard).unwrap());
+    let dir = real(&person.data()).join(CACHES_DIR).join("board-a");
+    fs::remove_dir_all(dir.join("pnpm-cache")).unwrap();
+    assert!(pending(&person.data(), "board-a", &guard).unwrap());
+}
+
+#[test]
+fn a_pending_cache_under_the_floor_is_a_pause_and_one_that_is_there_needs_no_space() {
+    let person = Person::new();
+    let low = Free(GIB);
+    let low_guard = DiskGuard::new(&low, Floor::from_gib(5));
+    let error = pending(&person.data(), "board-a", &low_guard).unwrap_err();
+    assert!(matches!(error, CacheError::Disk(_)), "{error}");
+    assert!(!person.data().exists(), "no folder was made");
+    person
+        .ensure("board-a", &RecordingClone::new(Answer::Clone), 50 * GIB)
+        .unwrap();
+    assert!(!pending(&person.data(), "board-a", &low_guard).unwrap());
 }
 
 // ---- the table ------------------------------------------------------------------------------------------------------

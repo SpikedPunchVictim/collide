@@ -16,6 +16,9 @@
 //! [`SystemClone`].
 //!
 //! The disk floor is read before anything is made ([`Before::Cache`]): under it the run pauses and nothing is cloned.
+//!
+//! A clone takes minutes (ts-0260-rt), so the daemon makes the cache off the request path ([`pending`], [`ensure`]),
+//! and a clone is whole before it is a cache folder: it lands under a temporary name and is renamed into place.
 
 use crate::disk::{Before, DiskError, DiskGuard, DiskPause};
 use crate::sandbox_plan::real_path;
@@ -321,9 +324,51 @@ impl fmt::Display for CacheError {
     }
 }
 
+/// What a board's cache lacks: its real folder, and each folder of [`ROWS`] that is not there.
+struct Located {
+    dir: PathBuf,
+    missing: Vec<&'static Row>,
+}
+
+fn locate(data_dir: &Path, board: &str) -> Result<Located, CacheError> {
+    let planned = cache_path(data_dir, board).map_err(CacheError::Failed)?;
+    let dir = real_path(&planned)
+        .map_err(|error| CacheError::Failed(format!("resolving {}: {error}", planned.display())))?;
+    let missing = ROWS
+        .iter()
+        .filter(|row| !dir.join(row.folder).exists())
+        .collect();
+    Ok(Located { dir, missing })
+}
+
+/// Reads the disk floor on the volume of a cache that is to be made.
+fn read_floor(dir: &Path, guard: &DiskGuard) -> Result<(), CacheError> {
+    match guard.check(dir, Before::Cache) {
+        Ok(()) => Ok(()),
+        Err(DiskError::Paused(pause)) => Err(CacheError::Disk(pause)),
+        Err(error) => Err(CacheError::Failed(error.to_string())),
+    }
+}
+
+/// Whether `board`'s cache is yet to be made: some folder of [`ROWS`] is not there. The disk floor is read for a cache
+/// that is, so a run that must wait for the clone ([`ensure`]) pauses for disk at once instead. Nothing is made.
+pub fn pending(data_dir: &Path, board: &str, guard: &DiskGuard) -> Result<bool, CacheError> {
+    let located = locate(data_dir, board)?;
+    if located.missing.is_empty() {
+        return Ok(false);
+    }
+    read_floor(&located.dir, guard)?;
+    Ok(true)
+}
+
 /// The cache of `board`, made when it is not there. Each folder of [`ROWS`] that is missing is made, as a clone of the
 /// person's cache when `cloner` takes it, else empty; a folder that is there is left as it is, so nothing is made
 /// twice and a run's own additions are never cloned over. The disk guard is read before the first folder is made.
+///
+/// A clone lands under a temporary name beside its folder ([`MAKING`]) and is renamed into place when it is whole, so
+/// a folder that is there was made whole: a stop in the middle of a clone leaves only the temporary folder, which the
+/// next call deletes by its exact path before it clones again. It takes minutes for a big cache: call it off the
+/// request path, and never twice at once for one board.
 pub fn ensure(
     data_dir: &Path,
     board: &str,
@@ -332,20 +377,10 @@ pub fn ensure(
     guard: &DiskGuard,
 ) -> Result<Cache, CacheError> {
     let failed = |what: String, error: io::Error| CacheError::Failed(format!("{what}: {error}"));
-    let planned = cache_path(data_dir, board).map_err(CacheError::Failed)?;
-    let dir = real_path(&planned)
-        .map_err(|error| failed(format!("resolving {}", planned.display()), error))?;
-    let missing: Vec<&Row> = ROWS
-        .iter()
-        .filter(|row| !dir.join(row.folder).exists())
-        .collect();
+    let Located { dir, missing } = locate(data_dir, board)?;
     let mut made = Vec::new();
     if !missing.is_empty() {
-        match guard.check(&dir, Before::Cache) {
-            Ok(()) => {}
-            Err(DiskError::Paused(pause)) => return Err(CacheError::Disk(pause)),
-            Err(error) => return Err(CacheError::Failed(error.to_string())),
-        }
+        read_floor(&dir, guard)?;
         make_folder(&dir).map_err(|error| failed(format!("making {}", dir.display()), error))?;
     }
     for row in missing {
@@ -356,30 +391,47 @@ pub fn ensure(
     Ok(Cache { dir, made })
 }
 
+/// The end of the name a folder's clone has until it is whole: `pnpm-store.making`.
+const MAKING: &str = ".making";
+
 /// Makes one folder of the cache, as a clone of `source` when there is one and `cloner` takes it.
 fn start_folder(dir: &Path, row: &Row, source: &Path, cloner: &dyn CloneTree) -> io::Result<Start> {
     let folder = dir.join(row.folder);
+    let making = dir.join(format!("{}{MAKING}", row.folder));
+    // What a stop left of an earlier clone is not a cache: it is deleted by its exact path, so the clone starts clean.
+    delete_folder(&making)?;
     if !source.is_dir() {
         make_folder(&folder)?;
         return Ok(Start::Empty(format!("there is no {}", source.display())));
     }
     let target = if row.clone_at.is_empty() {
-        folder.clone()
+        making.clone()
     } else {
-        make_folder(&folder)?;
-        folder.join(row.clone_at)
+        make_folder(&making)?;
+        making.join(row.clone_at)
     };
     match cloner.clone_tree(source, &target) {
-        Ok(()) => Ok(Start::Cloned),
+        Ok(()) => {
+            fs::rename(&making, &folder)?;
+            Ok(Start::Cloned)
+        }
         Err(error) => {
-            if row.clone_at.is_empty() {
-                make_folder(&folder)?;
-            }
+            // A refusal may leave part of a folder; the folder starts empty.
+            delete_folder(&making)?;
+            make_folder(&folder)?;
             Ok(Start::Empty(format!(
                 "cloning {} was refused: {error}",
                 source.display()
             )))
         }
+    }
+}
+
+/// Deletes the folder `path`, by its exact path. A folder that is not there is not an error.
+fn delete_folder(path: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
 }
 

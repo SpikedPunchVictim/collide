@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// A login shell whose capture is `PATH` and a `HOME` and nothing of the test process's environment.
-const PROFILE: &str =
+pub(super) const PROFILE: &str =
     "exec /usr/bin/env -i PATH=\"$PATH\" HOME=/nonexistent-home /bin/sh -c \"$4\"";
 
 fn setup(cloner: &Arc<RecordingClone>) -> Setup {
@@ -52,7 +52,7 @@ fn person_sources(fx: &Fixture) -> Vec<PathBuf> {
 }
 
 /// Makes each of the person's caches in the fixture's home, with one file.
-fn person_has_caches(fx: &Fixture) -> Vec<PathBuf> {
+pub(super) fn person_has_caches(fx: &Fixture) -> Vec<PathBuf> {
     let sources = person_sources(fx);
     for source in &sources {
         fs::create_dir_all(source).unwrap();
@@ -61,7 +61,7 @@ fn person_has_caches(fx: &Fixture) -> Vec<PathBuf> {
     sources
 }
 
-fn cache_of(fx: &Fixture, board: &str) -> PathBuf {
+pub(super) fn cache_of(fx: &Fixture, board: &str) -> PathBuf {
     real(&fx.root.join("data")).join("toolchains").join(board)
 }
 
@@ -141,7 +141,10 @@ fn the_first_run_clones_each_of_the_persons_caches_once_and_a_second_run_clones_
     let want: Vec<(PathBuf, PathBuf)> = ROWS
         .iter()
         .zip(&first.sources)
-        .map(|(row, source)| (source.clone(), cache.join(row.folder).join(row.clone_at)))
+        .map(|(row, source)| {
+            let making = cache.join(format!("{}.making", row.folder));
+            (source.clone(), making.join(row.clone_at))
+        })
         .collect();
     assert_eq!(first.cloner.calls(), want);
     let second_key = create(&mut first.fx, &first.board, "a second task");
@@ -225,8 +228,8 @@ fn a_run_with_no_board_has_no_cache_and_no_toolchain_variables() {
 }
 
 /// Free space that is low for the board's cache folder and high everywhere else, until `freed`.
-struct LowForTheCache {
-    freed: Arc<AtomicBool>,
+pub(super) struct LowForTheCache {
+    pub(super) freed: Arc<AtomicBool>,
 }
 
 impl FreeSpace for LowForTheCache {

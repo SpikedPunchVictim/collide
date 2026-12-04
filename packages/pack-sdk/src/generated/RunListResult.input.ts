@@ -36,8 +36,10 @@ export type PhaseState =
 /**
  * Why a run or a phase is paused (0.2, 0.3, 0.8). `ask_human` waits in the Queue, `usage_limit` waits for the
  * account's reset time, and `disk` is the free-space floor: nothing is started until space comes back (0.2).
+ * `cache` is a run that waits for its board's toolchain cache to be made (ts-0260-rt): only a run has it, never a
+ * phase, and it ends by itself when the cache is there.
  */
-export type PauseCause = 'ask_human' | 'usage_limit' | 'disk'
+export type PauseCause = 'ask_human' | 'usage_limit' | 'disk' | 'cache'
 /**
  * Why a phase failed when the cause is known. A phase that ends with no `result` on a full volume fails with cause
  * `disk`, not `lost` (0.2).

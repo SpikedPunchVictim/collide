@@ -8,7 +8,7 @@
 use super::accept::{
     Reviewed, adds, commit_file, review_back_after_an_unknown_outcome, reviewed_in, step_events,
 };
-use super::common::TempRoot;
+use super::common::{TempRoot, wait_until};
 use super::discard::stopped_for_disk;
 use super::file_run::{Fixture, Setup, no_result_recording};
 use super::pause::written;
@@ -78,6 +78,13 @@ pub(super) fn stopped_run(root: &TempRoot, resumed: Option<PathBuf>) -> Reviewed
     );
     let (mut fx, board, key) = playing(&hang, resumed);
     let run = started(&mut fx, &board, &key);
+    // `run.start` answers while the board's cache may still be made, so the agent's phase starts a little later: a
+    // stop before it is a run that never started, which has no session.
+    wait_until(
+        "the agent's phase starts",
+        std::time::Duration::from_secs(30),
+        || fx.phases.state(&Fixture::key(&run)).is_some(),
+    );
     let _: RunStopResult = call(
         &mut fx,
         "run.stop",

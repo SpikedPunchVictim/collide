@@ -431,8 +431,9 @@ pub struct PhaseRecord {
     pub usage: Option<Usage>,
     /// `no_result`, `refusal`, `max_tokens`, `max_turns`, `budget`, `blocked`, `api` (`api_<status>` when the result
     /// had a status), `empty_turn`, `settings_ignored` (the settings canary never appeared) or `model_unavailable`
-    /// (the agent does not offer the model the role names): what the session said the failure was. Core's
-    /// `PhaseState::Failed` carries only `disk`, so the cause is kept here.
+    /// (the agent does not offer the model the role names): what the session said the failure was. `cache` is the
+    /// daemon's own: the board's toolchain cache could not be made after the run's request was answered, and the
+    /// evidence is the reason. Core's `PhaseState::Failed` carries only `disk`, so the cause is kept here.
     pub failure: Option<String>,
     /// What backs `failure` when the session had some: the end of the agent's stderr for an `empty_turn`, the error
     /// code for an error response. At most [`collide_core::adapter::EVIDENCE_BYTES`], from the end, on a character

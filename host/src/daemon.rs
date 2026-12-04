@@ -2788,7 +2788,9 @@ fn run_start_file(
 
 /// `run.start` for a prompt (ts-0078-ye): one scratch task of a board, run through `collide/quick` in a worktree up to
 /// its review. A board the daemon does not know is `NOT_FOUND`; everything the run is refused for is in the answer, in
-/// Collide's words. It may take as long as the first capture of the base environment and the worktree take.
+/// Collide's words. It may take as long as the first capture of the base environment and the worktree take. It does
+/// not wait for the board's toolchain cache, which takes minutes the first time: the run is `paused` for `cache` while
+/// the cache is made in the background (ts-0260-rt), and its first phase starts when it is whole.
 fn run_start(
     shared: &Shared,
     session: &Session,
@@ -3713,6 +3715,16 @@ fn board_remove(
                 "run {} is in progress on the board {board}, so it was not removed. Stop the run or wait for it to \
                  end, then remove the board",
                 run.run
+            ),
+        ));
+    }
+    // The clone would put the cache back after it was deleted, and deleting under it would fail it.
+    if shared.file_runs.cache_is_being_made(board) {
+        return Err(RpcError::new(
+            code::CONFLICT,
+            format!(
+                "the board {board} was not removed: its toolchain cache is being made. Remove the board when it is \
+                 done"
             ),
         ));
     }

@@ -239,7 +239,12 @@ impl Fixture {
     }
 
     pub(super) fn start_daemon(&mut self) {
-        let options = daemon_options(&self.root, &self.shell, &self.home, Setup::default());
+        self.start_daemon_with(Setup::default());
+    }
+
+    /// Starts the daemon again under the same root, with `setup` (a restart that keeps a test's helper doubles).
+    pub(super) fn start_daemon_with(&mut self, setup: Setup) {
+        let options = daemon_options(&self.root, &self.shell, &self.home, setup);
         let daemon = Daemon::start(options).expect("the daemon starts");
         self.phases = daemon.phases();
         self.client = OwnerClient::connect(daemon.paths(), "file-run-test").expect("connects");

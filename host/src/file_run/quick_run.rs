@@ -53,6 +53,7 @@ use serde_json::json;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 /// What the sequence does, as `packs/collide/pack.yaml` declares `quick`.
 pub struct QuickSequence {
@@ -141,7 +142,7 @@ impl FileRuns {
     /// starts the run like a file run, with the task claimed once the run is recorded. `board_root` is the folder of
     /// the board's checkout.
     pub fn start_quick(
-        &self,
+        self: &Arc<Self>,
         phases: &crate::phases::Phases,
         params: &RunStartParams,
         board_root: &str,

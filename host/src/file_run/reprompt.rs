@@ -30,6 +30,7 @@ use collide_core::presence::Presence;
 use collide_core::state::{RunState, WorkspaceState};
 use std::cell::RefCell;
 use std::path::Path;
+use std::sync::Arc;
 
 impl FileRuns {
     /// `queue.answer` with `reprompt` on a run's `Review` item. Words that say nothing and a budget that is not above
@@ -37,7 +38,7 @@ impl FileRuns {
     /// caps the new run; without it the new run has the cap of the run it follows, if that had one. `presence` is the
     /// new run's own, and without it the new run has the presence of the run it follows.
     pub(super) fn reprompt(
-        &self,
+        self: &Arc<Self>,
         phases: &Phases,
         item_id: &str,
         words: &str,
@@ -68,7 +69,7 @@ impl FileRuns {
     }
 
     fn try_reprompt(
-        &self,
+        self: &Arc<Self>,
         phases: &Phases,
         item: &QueueItem,
         words: &str,
