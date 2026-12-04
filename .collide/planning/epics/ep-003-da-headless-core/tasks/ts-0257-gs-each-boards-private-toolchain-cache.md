@@ -1,7 +1,7 @@
 ---
 id: ts-0257-gs
 kind: task
-status: ready
+status: done
 title: "Each board's private toolchain cache"
 owners: []
 links:

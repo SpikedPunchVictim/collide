@@ -1,7 +1,7 @@
 ---
 id: ts-0254-dc
 kind: task
-status: ready
+status: done
 title: "The host card and allowed hosts on the Loop page"
 owners: []
 links:

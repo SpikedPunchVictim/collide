@@ -1,7 +1,7 @@
 ---
 id: ts-0251-fc
 kind: task
-status: ready
+status: done
 title: "Presence and the don't-wait-for-me launch option"
 owners: []
 links:

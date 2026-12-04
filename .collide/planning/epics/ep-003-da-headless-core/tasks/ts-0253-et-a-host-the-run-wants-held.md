@@ -1,7 +1,7 @@
 ---
 id: ts-0253-et
 kind: task
-status: ready
+status: done
 title: "A host the run wants: held allows and Revoke"
 owners: []
 links:

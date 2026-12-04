@@ -1,7 +1,7 @@
 ---
 id: ts-0252-zh
 kind: task
-status: ready
+status: done
 title: "The decision record and the tool-call count"
 owners: []
 links:
