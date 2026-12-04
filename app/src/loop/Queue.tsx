@@ -11,8 +11,9 @@ import { DiffLines } from '../drawer/DiffLines.tsx'
 import { patchLines } from '../drawer/diff.ts'
 import { HostCard, type HostActions, WhyItAsks } from './HostCard.tsx'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
-import type { DiffResult, FollowUp, QueueItem, RunRecord } from './types.ts'
+import type { DiffResult, FollowUp, QueueItem, RefFinding, RunRecord } from './types.ts'
 import { unkept } from './follow-ups.ts'
+import { FLAG_STAYS_WORDS, refFindingPieces } from './ref-findings.ts'
 import type { LoopState } from './state.ts'
 import {
   INPUT_UNKNOWN_WORDS,
@@ -63,6 +64,28 @@ export interface QueueProps {
   /** The record of the run on the card, whose cost the review shows. */
   readonly record: RunRecord | null
   readonly actions: QueueActions
+}
+
+/** The red line for a branch or tag the run changed: one sentence a finding, the names as text and as code. */
+function RefFindings({ findings }: { readonly findings: readonly RefFinding[] }) {
+  return (
+    <div role="note" aria-label="Branches the run changed" className="flex flex-col gap-1 text-destructive">
+      {findings.map((finding, at) => (
+        <p key={at} className="rounded-md border border-destructive/40 p-3">
+          {refFindingPieces(finding).map((piece, i) => {
+            if (piece.code === true) {
+              return (
+                <code key={i} className="font-mono">
+                  {piece.text}
+                </code>
+              )
+            }
+            return piece.strong === true ? <strong key={i}>{piece.text}</strong> : piece.text
+          })}
+        </p>
+      ))}
+    </div>
+  )
 }
 
 const plural = (count: number, word: string) => (count === 1 ? word : `${word}s`)
@@ -283,6 +306,8 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
   const patchRows = useMemo(() => (patch === null ? [] : patchLines(patch.text)), [patch])
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
   const cost = costWords(record)
+  const findings = record?.ref_findings ?? []
+  const flagged = findings.length > 0
   const budgetProblem = 'problem' in budget ? budget.problem : null
   const budgetWarning = largeBudgetWarning(budget)
   const changed = diff === null ? 0 : diff.files.length + diff.more
@@ -341,6 +366,8 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
                 {`${folder.path} holds ${folder.files} files, which are not listed.`}
               </p>
             ))}
+            {/* Under the changed files and above a picked file's patch, so a long patch never pushes it down. */}
+            {flagged ? <RefFindings findings={findings} /> : null}
             {patch === null ? null : (
               <div>
                 <div className="overflow-hidden rounded-md border">
@@ -351,6 +378,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
             )}
           </div>
         )}
+        {flagged && diff === null ? <RefFindings findings={findings} /> : null}
         <FollowUps
           followUps={followUps}
           problem={followUpsProblem}
@@ -360,9 +388,12 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
         />
         <div className="flex flex-wrap gap-2">
           {takes('accept') ? (
-            <Button disabled={sending} onClick={() => void actions.accept(item.id)}>
-              Accept
-            </Button>
+            <div className="flex flex-col gap-1">
+              <Button disabled={sending} onClick={() => void actions.accept(item.id)}>
+                Accept
+              </Button>
+              {flagged ? <small className="text-muted-foreground">{FLAG_STAYS_WORDS}</small> : null}
+            </div>
           ) : null}
           {takes('discard') && !confirmingDiscard ? (
             <Button variant="outline" disabled={sending} onClick={() => void actions.discard(item.id)}>

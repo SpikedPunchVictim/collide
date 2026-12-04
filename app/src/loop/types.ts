@@ -23,6 +23,8 @@ export type AgentVersions = DaemonAgentVersionsResultOutput['agents'][number]
 export type RunRecord = RunRecordResultOutput
 /** A host a person allowed for the run, with its role and when: one row of `run.record`'s `held_hosts`. */
 export type HeldHost = NonNullable<RunRecord['held_hosts']>[number]
+/** A branch or tag of the main checkout that a run changed and should not have, or the word it was not compared. */
+export type RefFinding = NonNullable<RunRecord['ref_findings']>[number]
 export type DiffResult = RunDiffResultOutput
 /** How much a run's agent asks before it acts (ts-0246-ft), and where that came from. */
 export type GuardMode = GuardModeOutput

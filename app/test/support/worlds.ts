@@ -161,6 +161,32 @@ export function followUpsWorld(): World {
   return world
 }
 
+/**
+ * One board and a run of it that is ready to review, whose record says the run's end found `main` moved, a tag made
+ * and a branch deleted, with markup in the name of one (ts-0263-rd).
+ */
+export function movedBranchWorld(): World {
+  const world = new FieldWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  const state = { state: 'ended', outcome: 'done' } as const
+  world.seed('b-alpha', 'scratch:1', 'Fix the typo in the readme', run('r-1', 'scratch:1', { state }))
+  world.items = [reviewItem('q-1', 'r-1', 'scratch:1')]
+  world.diffs.set('r-1', diff())
+  const ref_findings = [
+    {
+      change: 'moved',
+      name: 'refs/heads/main',
+      before: '3f2a91c0d4e5b6a7988776655443322110ffeedd',
+      after: '8d04e7b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7',
+      checked_out: true,
+    },
+    { change: 'created', name: 'refs/tags/v<i>2</i>', after: '8d04e7b1c2d3e4f5a6b7', checked_out: false },
+    { change: 'deleted', name: 'refs/heads/old', before: '3f2a91c0d4e5b6a7988776', checked_out: false },
+  ] as const
+  world.records.set('r-1', runRecord('r-1', { state, calls: [turn(0.84)], ref_findings: [...ref_findings] }))
+  return world
+}
+
 /** One board and a run of it that is working, which can ask for hosts (`window.collideFake.hostAsk`; ts-0254-dc). */
 export function hostAsksWorld(): World {
   const world = new FieldWorld()
@@ -199,6 +225,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-cost': () => budgetWorld(),
   'run-budget-stop': () => budgetWorld(true),
   'run-follow-ups': followUpsWorld,
+  'run-moved-branch': movedBranchWorld,
   'host-asks': hostAsksWorld,
   'field-one-source': onePlanSource,
   'field-eight': eightStatuses,

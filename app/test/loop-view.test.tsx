@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { AllowedHosts, HostCard } from '../src/loop/HostCard.tsx'
 import { LoopPage, type LoopActions } from '../src/loop/LoopPage.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
-import type { FollowUp, UserFlag } from '../src/loop/types.ts'
+import type { FollowUp, RefFinding, UserFlag } from '../src/loop/types.ts'
 import { versionChips } from '../src/loop/words.ts'
 import {
   board,
@@ -592,6 +592,89 @@ describe('the review item', () => {
     expect(html).toContain('could not read what changed: the run&#x27;s branch is gone')
     expect(html).not.toContain('0 changed files')
     expect(html).toMatch(/<button[^>]*>Yes, delete this work<\/button>/)
+  })
+
+  describe('the line for a branch the run moved (ts-0263-rd)', () => {
+    const moved: RefFinding = {
+      change: 'moved',
+      name: 'refs/heads/main',
+      before: '3f2a91c0d4e5b6a7',
+      after: '8d04e7b1c2d3e4f5',
+      checked_out: true,
+    }
+    const withFindings = (findings: RefFinding[]) =>
+      reviewing({ record: runRecord('r-1', { state: ended.state, ref_findings: findings }) })
+
+    test('shows the sentence under the changed files, with the name as code', () => {
+      const html = show(withFindings([moved]))
+      expect(html).toContain('<code class="font-mono">main</code>')
+      expect(html).toContain('moved while this run worked, and Collide did not move it.')
+      expect(html).toContain('<code class="font-mono">3f2a91c</code>')
+      expect(html.indexOf('Changed files')).toBeLessThan(html.indexOf('and Collide did not move it.'))
+    })
+
+    test("comes before a picked file's patch, so a long patch does not push it down", () => {
+      const text = 'diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-old\n+new\n'
+      const html = show(
+        reviewing({
+          record: runRecord('r-1', { state: ended.state, ref_findings: [moved] }),
+          picked: 'src/a.ts',
+          patch: { path: 'src/a.ts', text, bytes: 40, truncated: false },
+        }),
+      )
+      expect(html.indexOf('and Collide did not move it.')).toBeGreaterThan(0)
+      expect(html.indexOf('and Collide did not move it.')).toBeLessThan(html.indexOf('data-kind="hunk"'))
+    })
+
+    test('shows when what changed could not be read', () => {
+      const html = show(
+        reviewing({
+          record: runRecord('r-1', { state: ended.state, ref_findings: [moved] }),
+          diff: null,
+          diffProblem: 'git failed',
+        }),
+      )
+      expect(html).toContain('Collide could not read what changed')
+      expect(html).toContain('and Collide did not move it.')
+    })
+
+    test('keeps Accept, Send back and Discard, and says the flag stays on the record', () => {
+      const html = show(withFindings([moved]))
+      expect(html).toMatch(/<button[^>]*>Accept<\/button>/)
+      expect(html).toMatch(/<button[^>]*>Send back<\/button>/)
+      expect(html).toMatch(/<button[^>]*>Discard<\/button>/)
+      expect(html).toContain('Still yours. The flag stays on the run&#x27;s record.')
+    })
+
+    test('shows a name with markup in it as text', () => {
+      const created: RefFinding = {
+        change: 'created',
+        name: 'refs/heads/<img src=x>',
+        after: 'abc',
+        checked_out: false,
+      }
+      const html = show(withFindings([created]))
+      expect(html).toContain('&lt;img src=x&gt;')
+      expect(html).not.toContain('<img src=x>')
+    })
+
+    test('shows one line for each finding', () => {
+      const html = show(withFindings([moved, { change: 'more', count: 2 }]))
+      expect(html).toContain('2 more branches and tags changed.')
+      expect(html).toContain('and Collide did not move it.')
+    })
+
+    test('shows nothing for a record with no findings, an empty list, or no record', () => {
+      for (const state of [
+        reviewing({ record: runRecord('r-1') }),
+        withFindings([]),
+        reviewing({ record: null }),
+      ]) {
+        const html = show(state)
+        expect(html).not.toContain('Collide did not')
+        expect(html).not.toContain('Still yours')
+      }
+    })
   })
 
   test('a refusal has a button that dismisses it', () => {
