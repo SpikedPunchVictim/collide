@@ -16,6 +16,9 @@
   Round 11 (2026-12-02) adds Stage 3e, contained Claude runs (ts-0246, ts-0252 to ts-0255): the guard mode at launch,
   the host card, why a call asks, the run's allowed hosts with Revoke, and the Agents page warning (notes 64 to 74).
   The hosts, runs and commands are made up.
+  Round 12 (2026-12-04) adds ts-0256: what in your own Claude settings can change how a run asks, listed at launch
+  (note 76). The settings named are made up. It also adds ts-0258: a review card flags a run that moved another
+  branch (note 77). The owner approved both as drawn (2026-12-04).
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet"
@@ -746,6 +749,7 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .ghosts{display:flex;flex-direction:column;gap:8px}
 .ghosts h4{margin:4px 0 0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;
   color:var(--muted-foreground);font-weight:600}
+.gflags{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
 .gwarn{border-radius:var(--radius-xs);border:1px solid var(--waiting);padding:6px 10px;margin:6px 0 0;
   background:color-mix(in srgb,var(--waiting) 10%,var(--card));font-size:13px;line-height:1.45}
 .qlist{display:flex;flex-direction:column;gap:10px}
@@ -3406,6 +3410,7 @@ const GUARD = {
     'ts-0160-th': { run: 'R-119', mode: 'contained', src: 'default', ended: true } },
   hosts: [{ run: 'R-121', role: 'builder', host: 'pypi.org', at: '09:48' }],
   asks: [],
+  moved: null, // round 12: a run waiting for review that moved another branch (ts-0258)
 };
 const GASKS = [
   { id: 'g1', kind: 'host', task: 'ts-0178-fw', run: 'R-121', phase: 'Build', role: 'builder',
@@ -3843,6 +3848,22 @@ const NOTES = [
     + ' Owner, 2026-12-04: as drawn.',
   'Alternative: a third mode button beside Contained and Ask everything. It mixes two questions (how much it asks, '
     + 'and whether you are there), so it is not drawn.', 'kept', 11],
+  ['Your own Claude settings at launch', 'The launch lists what in your own Claude settings can change how this run '
+    + 'asks, one line each: an allow rule, a default mode, a hook that runs before each command, and a secret-shaped '
+    + 'name your settings put in the environment (the name only; Collide blanks it for the run). The words follow the '
+    + 'mode, so switching it changes the lines. Nothing shows when your settings hold none of these. Recommendation: '
+    + 'as drawn.',
+  'Alternative: list only what changes this run in the chosen mode (in Contained, the hook and the blanked name; the '
+    + 'default mode never). Shorter; a person who set a bypass mode is not told it does not apply.', 'kept', 12],
+  ['A run that moved another branch', 'At a run\'s end Collide compares the main checkout\'s branches and tags with '
+    + 'their state at launch. If any other than the run\'s own moved, appeared or went, its review card gets a red '
+    + 'line: which branch, where it was and where it is, and "Check before you accept." Collide cannot tell who '
+    + 'moved it, so the line does not say the run did: your own commits in the main checkout during a run show too. '
+    + 'Merges of Collide\'s own (accepting another run) are left out. Accept stays, as a protected file\'s flag does '
+    + '(0.9); the flag stays on the run\'s record. Collide puts nothing back. When a repository has too many refs to '
+    + 'read in time, the line says the other branches were not checked. Recommendation: as drawn.',
+  'Alternative: Accept stays off until you clear the flag. Safer; one more step for a tag a script made on purpose.',
+  'kept', 12],
 ];
 
 /* ---------- top bar ---------- */
@@ -5627,7 +5648,9 @@ function queueHtml() {
   const rows = board().tasks.flatMap((t) => openQs(t).map((q) => ({ t, q })));
   const cut = (s) => (s.length > 96 ? `${s.slice(0, 95)}…` : s).replace(/`/g, '');
   const gcards = state.g.asks.filter((a) => byId(a.task));
-  const gq = gcards.length ? `<div class="qlist">${gcards.map((a) => gCardHtml(a, true)).join('')}</div>` : '';
+  const moved = state.g.moved ? gMovedHtml(state.g.moved) : '';
+  const gq = gcards.length || moved ? `<div class="qlist">${moved}${gcards.map((a) => gCardHtml(a, true))
+    .join('')}</div>` : '';
   return `<section class="panel card center"><h1>Queue ${nm(2)}</h1><p>Every decision waiting on you, longest wait
     first.</p>${gq}${rows.length ? `<div class="links">${rows.map(({ t, q }) => `<button class="lk" data-act="qopen"
       data-id="${t.id}"><span class="chip ask">${svg.ask}Question</span><span class="grow">${esc(t.title)}<span
@@ -6334,6 +6357,27 @@ function rotateTok() {
 const openGuard = (t) => state.g.asks.filter((a) => a.task === t.id);
 const gSrcHtml = (src) => (src === 'trust' ? `<div class="gwarn" role="note">${esc(GSRC.trust)}</div>`
   : `<small>Mode taken from: <b>${esc(GSRC[src])}</b></small>`);
+// What the person's own Claude settings hold that can change how a run asks (ts-0256), in words that follow the mode.
+const GFLAGS = [
+  { kind: 'allow', name: 'Bash(git:*)' }, { kind: 'mode', name: 'acceptEdits' },
+  { kind: 'hook', name: 'lint-guard.sh' }, { kind: 'env', name: 'MY_API_KEY' },
+];
+function gFlagWords(f, mode) {
+  const c = `<code>${esc(f.name)}</code>`;
+  if (f.kind === 'allow') {
+    return mode === 'ask' ? `Your allow rule ${c} lets those commands run without asking you. They still run fenced in.`
+      : `Your allow rule ${c}: in Contained, commands run without asking anyway. It matters when a run asks `
+        + 'everything.';
+  }
+  if (f.kind === 'mode') return `Your default mode ${c} does not apply: Collide starts each run in its own mode.`;
+  if (f.kind === 'hook') {
+    return mode === 'ask' ? `Your hook ${c} runs before each command and can let one through before Collide asks you.`
+      : `Your hook ${c} runs before each command. Collide's fence still holds over it.`;
+  }
+  return `Your settings set ${c}. Collide blanks it for this run.`;
+}
+const gFlagsHtml = (on, mode) => (on ? `<div class="frow"><b>From your own Claude settings</b>${nm(76)}</div>
+  <ul class="gflags">${GFLAGS.map((f) => `<li>${gFlagWords(f, mode)}</li>`).join('')}</ul>` : '');
 function gWhyHtml(r) {
   if (!r) return '';
   return `<div class="gwhy"><b>Why it asks:</b> <span class="chip">${esc(GREASON[r.type])}</span> ${esc(r.text)}</div>`;
@@ -6366,6 +6410,22 @@ function gCardHtml(a, inQueue) {
     ${host ? `<div>Wants to reach <code>${esc(a.host)}</code></div>`
     : `<div>Wants to run this ${esc(a.tool)} command:</div><pre class="snip">${esc(a.cmd)}</pre>`}
     ${gWhyHtml(a.reason)}${warn}${refused}<div class="gbtns">${btns}</div></div>`;
+}
+// A run waiting for review whose end found another branch moved (ts-0258): accept stays, flagged.
+function gMovedHtml(m) {
+  const t = byId(m.task);
+  return `<div class="qi open gc" role="group" aria-label="A run to review">
+    <div class="frow"><span class="chip">Ready for review</span><small>${esc(m.run)} · ${esc(m.role)} role ·
+      ${esc(m.at)}</small>${nm(77)}</div>
+    ${t ? `<div><button class="lk" data-act="qopen" data-id="${t.id}"><span class="grow"><b>${esc(t.title)}</b>
+      </span><span class="muted mono" style="font-size:12.5px">${esc(shortId(t.id))}</span></button></div>` : ''}
+    <div class="muted">${m.files} files changed on its branch <code>${esc(m.branch)}</code>.</div>
+    <div class="flag bad" role="note"><span class="grow"><b>Branch <code>${esc(m.moved)}</code> moved while this run
+      worked, and Collide did not move it.</b> It was at <code>${esc(m.was)}</code> at launch and is at
+      <code>${esc(m.now)}</code> now. If you did not move it either, the run did. Check before you accept.</span></div>
+    <div class="gbtns"><div class="gb"><button class="btn">Accept…</button><small>Still yours. The flag stays on
+      the run's record.</small></div><div class="gb"><button class="btn">Send back…</button></div>
+      <div class="gb"><button class="btn">Discard…</button></div></div></div>`;
 }
 function gAsksHtml(t) {
   const list = openGuard(t);
@@ -6408,10 +6468,10 @@ function asksWarnHtml(a) {
     with it are not held to Collide's asking.${a.asks === 'unknown' ? ` <span class="muted">Collide does not know yet
     whether this agent asks.</span>` : ''}</span>${nm(72)}</div>`;
 }
-function launchModal(src) {
+function launchModal(src, flags = false) {
   const trust = src === 'trust';
   const mode = src === 'board' || trust ? 'ask' : 'contained';
-  state.gl = { mode, src };
+  state.gl = { mode, src, flags };
   const t = byId('ts-0178-fw');
   modal(`<h2>Launch a run${nm(70)}</h2>
     <p>${trust ? '<code>gh:142</code>, an issue opened by someone you have not trusted'
@@ -6422,6 +6482,7 @@ function launchModal(src) {
       data-act="g-mode" data-v="${k}" aria-pressed="${mode === k}" ${trust ? 'disabled' : ''}>${GMODE[k][0]}</button>`)
       .join('')}</div>
     <p id="gline">${esc(GMODE[mode][1])}</p><div id="gsrc">${gSrcHtml(src)}</div>
+    <div id="gflags">${gFlagsHtml(flags, mode)}</div>
     <div class="frow"><label><input type="checkbox" id="gaway"> Don't wait for me</label>${nm(75)}</div>
     <p class="muted">Asks are refused and the run goes on.</p>
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
@@ -6432,6 +6493,7 @@ function pickGuardMode(k) {
   Object.assign(state.gl, { mode: k, src: 'launch' });
   document.querySelectorAll('#gseg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === k)));
   $('#gline').textContent = GMODE[k][1];
+  $('#gflags').innerHTML = gFlagsHtml(state.gl.flags, k);
   $('#gsrc').innerHTML = gSrcHtml('launch');
 }
 function guardDemo(ids) {
@@ -6478,9 +6540,11 @@ const SCN = {
   'epics-50-graph': '50 epics: graph across epics', 'epics-box': 'The Epic box',
   'filters-shut': 'Filters folded: epics picked',
   'g-launch': 'Launch: the guard mode', 'g-launch-board': 'Launch: this board asks everything',
-  'g-launch-trust': 'Launch: author not trusted', 'g-queue': 'Queue: a host and a call',
+  'g-launch-trust': 'Launch: author not trusted', 'g-launch-flags': 'Launch: your own Claude settings',
+  'g-queue': 'Queue: a host and a call',
   'g-panel': 'The run\'s panel', 'g-git': 'A git host', 'g-why': 'Why a call asks',
   'g-hosts': 'Tracks: allowed hosts', 'g-refuse': 'A refusal in the card', 'g-agents': 'Agents: the asking warning',
+  'g-moved': 'Review: a run moved another branch',
   'sim-finish': 'ts-0178 goes to review', 'sim-diverge': 'A run\'s copy moves ts-0168'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
@@ -6500,7 +6564,7 @@ const NOTE_SCN = {
   61: ['epics-50', 'epics-50-pick', 'epics-50-grid', 'epics-50-graph'], 62: ['epics-box'], 63: ['epics-only'],
   64: ['g-queue', 'g-panel'], 65: ['g-panel', 'g-hosts'], 66: ['g-queue'], 67: ['g-queue'], 68: ['g-git'],
   69: ['g-why'], 70: ['g-launch', 'g-launch-board', 'g-launch-trust'], 71: ['g-panel', 'g-hosts'], 72: ['g-agents'],
-  73: ['g-agents'], 74: ['g-refuse'], 75: ['g-launch']
+  73: ['g-agents'], 74: ['g-refuse'], 75: ['g-launch'], 76: ['g-launch-flags'], 77: ['g-moved']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -6782,6 +6846,12 @@ function scenario(v) {
       render();
       $('#ep').scrollIntoView();
       return;
+    case 'g-launch-flags':
+      goBoard('collide', 's6');
+      state.layout = 'board';
+      render();
+      launchModal('default', true);
+      return;
     case 'g-launch': case 'g-launch-board': case 'g-launch-trust':
       goBoard('collide', 's6');
       state.layout = 'board';
@@ -6806,6 +6876,12 @@ function scenario(v) {
       break;
     case 'g-hosts': goBoard('collide'); guardDemo([]); Object.assign(state, { surface: 'tracks', track: 'r121',
       tphase: null, ttab: 'table' }); break;
+    case 'g-moved':
+      goBoard('collide');
+      state.g.moved = { task: 'ts-0178-fw', run: 'R-121', role: 'builder', at: '10:40', files: 6,
+        branch: 'collide/r-121', moved: 'main', was: '3f2a91c', now: '8d04e7b' };
+      state.surface = 'queue';
+      break;
     case 'g-refuse':
       goBoard('collide');
       guardDemo(['g2']);
