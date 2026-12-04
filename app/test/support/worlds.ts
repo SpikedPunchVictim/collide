@@ -51,6 +51,28 @@ export function guardBoards(): World {
 }
 
 /**
+ * One board whose person's own Claude settings hold an allow rule, a hook with markup in its name and an `env` name:
+ * the sentences differ with the mode `run.guard` is asked about (ts-0262-jp). Its second board holds none.
+ */
+export function guardFlagsWorld(): World {
+  const world = twoBoards()
+  const rule = 'Bash(git:*)'
+  const hook = '<b>lint</b>.sh'
+  world.guardFlags.set('b-alpha', {
+    contained: [
+      { kind: 'allow_rule', name: rule, sentence: `Your allow rule \`${rule}\`: in Contained, it changes nothing.` },
+      { kind: 'hook', name: hook, sentence: `Your hook \`${hook}\` runs before each command. The fence holds.` },
+    ],
+    ask_everything: [
+      { kind: 'allow_rule', name: rule, sentence: `Your allow rule \`${rule}\` lets those commands run unasked.` },
+      { kind: 'hook', name: hook, sentence: `Your hook \`${hook}\` can let a command through before Collide asks.` },
+      { kind: 'secret_env', name: 'MY_API_KEY', sentence: 'Your settings set `MY_API_KEY`. Collide blanks it.' },
+    ],
+  })
+  return world
+}
+
+/**
  * One board that is there and one whose folder is gone (ts-0191-nv), and three folders to locate it at: `/work/new` is
  * accepted, `/work/unrecorded` is accepted with a note that the check could not run, and `/work/other` is refused as
  * another repository. `/work/gamma` can be opened as a new board.
@@ -165,6 +187,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'no-boards': noBoards,
   'remove-refused': removeRefusedWorld,
   'guard-boards': guardBoards,
+  'guard-flags': guardFlagsWorld,
   'first-run': firstRunWorld,
   'empty-board': emptyBoardWorld,
   'shared-board': sharedBoardWorld,

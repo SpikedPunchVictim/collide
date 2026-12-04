@@ -1,15 +1,16 @@
 // The prompt box: a prompt makes a scratch task and starts a run on it (Stage 3c, from Stage 9a). The run stops at the
 // amount in its "Stop at $" field (ts-0235-bk), so a bad amount is said beside the field and Start stays off. Its guard
 // mode is a two-way choice beside that field (ts-0246-ft), with what the mode does and where it came from under it.
-// "Don't wait for me" (ts-0251-fc) is a checkbox under them, off by default, with what it does in one line.
+// What the person's own Claude settings can change in how the run asks (ts-0262-jp) is listed under them.
+// "Don't wait for me" (ts-0251-fc) is a checkbox under that, off by default, with what it does in one line.
 import { type FormEvent, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { largeBudgetWarning, parseBudget } from './budget.ts'
-import { GUARD_MODES, type GuardShown, guardModeWords } from './guard.ts'
-import type { GuardMode, Presence } from './types.ts'
+import { FLAGS_HEADING, GUARD_MODES, type GuardShown, flagParts, guardModeWords } from './guard.ts'
+import type { GuardMode, Presence, UserFlag } from './types.ts'
 
 export interface PromptBoxProps {
   /** Whether there is a repository to send it to. */
@@ -21,6 +22,8 @@ export interface PromptBoxProps {
   /** The guard mode in force for the next launch, and where it came from. */
   readonly guard: GuardShown
   readonly onGuard: (mode: GuardMode) => void
+  /** What in the person's own Claude settings can change how the run asks, for the mode shown. Often empty. */
+  readonly flags: readonly UserFlag[]
   /** "Don't wait for me" (ts-0251-fc): `absent` when it is on. */
   readonly presence: Presence
   readonly onPresence: (presence: Presence) => void
@@ -35,6 +38,7 @@ export function PromptBox({
   onBudget,
   guard,
   onGuard,
+  flags,
   presence,
   onPresence,
   onStart,
@@ -106,6 +110,31 @@ export function PromptBox({
           {guardModeWords(guard.mode)}
           {guard.source === null ? null : <span className="block">{guard.source}</span>}
         </p>
+        {flags.length === 0 ? null : (
+          <div className="flex flex-col gap-1">
+            <p id="guard-flags-heading" className="text-sm font-medium">
+              {FLAGS_HEADING}
+            </p>
+            <ul
+              aria-labelledby="guard-flags-heading"
+              className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground"
+            >
+              {flags.map((flag, n) => (
+                <li key={`${n}:${flag.kind}:${flag.name}`} className="[overflow-wrap:anywhere]">
+                  {flagParts(flag).map((part, i) =>
+                    part.code ? (
+                      <code key={i} className="font-mono">
+                        {part.text}
+                      </code>
+                    ) : (
+                      part.text
+                    ),
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

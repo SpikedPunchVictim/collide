@@ -10,6 +10,7 @@ import type {
   FollowUp,
   GuardFacts,
   GuardMode,
+  GuardRead,
   Presence,
   QueueItem,
   RunRecord,
@@ -43,7 +44,7 @@ export interface LoopState {
   /** "Don't wait for me" (ts-0251-fc): `absent` when it is on. A new prompt and a send-back both take it from here. */
   readonly presence: Presence
   /** What the daemon says a launch on `boardId` would get, or null before it has answered or when it could not. */
-  readonly guard: { readonly board: string; readonly facts: GuardFacts } | null
+  readonly guard: GuardRead | null
   readonly run: RunSummary | null
   /** The record of the run on the card, or null when the daemon has none to give. */
   readonly record: RunRecord | null
@@ -139,8 +140,11 @@ export type LoopAction =
   | { type: 'budget_typed'; text: string }
   | { type: 'guard_chosen'; mode: GuardMode }
   | { type: 'presence_chosen'; presence: Presence }
-  /** The daemon's answer for a board, or null when it could not give one. It is dropped if the window moved on. */
-  | { type: 'guard_read'; board: string; facts: GuardFacts | null }
+  /**
+   * The daemon's answer for a board and the mode it was asked with (`asked`, null when none), or null when it could not
+   * give one. It is dropped if the window moved on to another board or another mode.
+   */
+  | { type: 'guard_read'; board: string; asked: GuardMode | null; facts: GuardFacts | null }
   | { type: 'sending' }
   | { type: 'run_started'; followed: Followed }
   | { type: 'refused'; message: string }
@@ -180,8 +184,12 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
     case 'presence_chosen':
       return { ...state, presence: action.presence }
     case 'guard_read':
-      return action.board === state.boardId
-        ? { ...state, guard: action.facts === null ? null : { board: action.board, facts: action.facts } }
+      // An answer is for the board and the mode it was asked about: one that comes late for another is dropped.
+      return action.board === state.boardId && action.asked === state.guardChoice
+        ? {
+            ...state,
+            guard: action.facts === null ? null : { board: action.board, asked: action.asked, facts: action.facts },
+          }
         : state
     case 'sending':
       return {

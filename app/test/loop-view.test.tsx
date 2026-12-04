@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { AllowedHosts, HostCard } from '../src/loop/HostCard.tsx'
 import { LoopPage, type LoopActions } from '../src/loop/LoopPage.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
-import type { FollowUp } from '../src/loop/types.ts'
+import type { FollowUp, UserFlag } from '../src/loop/types.ts'
 import { versionChips } from '../src/loop/words.ts'
 import {
   board,
@@ -795,6 +795,7 @@ describe('the budget', () => {
   test('ask everything says every command asks, and the source says whose choice it is', () => {
     const guard = {
       board: 'b-1',
+      asked: null,
       facts: { guard_mode: 'ask_everything' as const, source: 'board' as const, presence: 'present' as const },
     }
     const html = show(stateOf({ ...withBoard, guard }))
@@ -807,6 +808,7 @@ describe('the budget', () => {
     const reason = "The task's author is not trusted: every command and every edit asks first."
     const guard = {
       board: 'b-1',
+      asked: null,
       facts: {
         guard_mode: 'ask_everything' as const,
         source: 'untrusted_author' as const,
@@ -816,6 +818,53 @@ describe('the budget', () => {
     }
     const html = show(stateOf({ ...withBoard, guard }))
     expect(html).toContain('The task&#x27;s author is not trusted: every command and every edit asks first.')
+  })
+
+  describe('the flags of the person\'s own Claude settings (ts-0262-jp)', () => {
+    const flagsOf = (flags: UserFlag[] | undefined) => ({
+      board: 'b-1',
+      asked: null,
+      facts: {
+        guard_mode: 'contained' as const,
+        source: 'default' as const,
+        presence: 'present' as const,
+        ...(flags === undefined ? {} : { flags }),
+      },
+    })
+    const one = (name: string, sentence: string): UserFlag => ({ kind: 'hook', name, sentence })
+    const items = (html: string) => {
+      const list = /<ul[^>]*aria-labelledby="guard-flags-heading"[^>]*>(.*?)<\/ul>/.exec(html)
+      return [...(list?.[1] ?? '').matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((m) => m[1])
+    }
+
+    test('the block is headed, and has one line for each flag, in the order given', () => {
+      const guard = flagsOf([one('a.sh', 'Your hook `a.sh` first.'), one('b.sh', 'Your hook `b.sh` second.')])
+      const html = show(stateOf({ ...withBoard, guard }))
+      expect(html).toContain('From your own Claude settings')
+      expect(items(html)).toEqual([
+        'Your hook <code class="font-mono">a.sh</code> first.',
+        'Your hook <code class="font-mono">b.sh</code> second.',
+      ])
+    })
+
+    test('no block shows for an empty list, or for none', () => {
+      expect(show(stateOf({ ...withBoard, guard: flagsOf([]) }))).not.toContain('From your own Claude settings')
+      expect(show(stateOf({ ...withBoard, guard: flagsOf(undefined) }))).not.toContain('From your own Claude settings')
+      expect(show(stateOf(withBoard))).not.toContain('From your own Claude settings')
+    })
+
+    test('a name with markup in it is shown as written, never read as markup', () => {
+      const name = '<b>x</b> *y*'
+      const html = show(stateOf({ ...withBoard, guard: flagsOf([one(name, `Your hook \`${name}\` runs.`)]) }))
+      expect(html).not.toContain('<b>x</b>')
+      expect(items(html)).toEqual(['Your hook <code class="font-mono">&lt;b&gt;x&lt;/b&gt; *y*</code> runs.'])
+    })
+
+    test('the lines are those of the mode the person chose, not of one read for another', () => {
+      const guard = { ...flagsOf([one('a.sh', 'Your hook `a.sh` first.')]), asked: 'contained' as const }
+      const html = show(stateOf({ ...withBoard, guard, guardChoice: 'ask_everything' }))
+      expect(html).not.toContain('From your own Claude settings')
+    })
   })
 
   test('the prompt box has an unchecked Don\'t wait for me, and says what it does', () => {

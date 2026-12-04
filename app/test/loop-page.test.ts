@@ -1,9 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { type Loop, createLoop } from '../src/loop/index.ts'
-import { shownGuard } from '../src/loop/guard.ts'
-import type { GuardSource } from '../src/loop/types.ts'
+import { flagParts, shownFlags, shownGuard } from '../src/loop/guard.ts'
+import type { GuardSource, UserFlag } from '../src/loop/types.ts'
 import { OwnerError } from '../src/owner/index.ts'
 import type { TaskOutput } from '../src/owner/generated.ts'
 import { FieldWorld, task } from './support/field-world.ts'
@@ -234,6 +234,7 @@ describe('the guard mode of a prompt (ts-0246-ft)', () => {
     expect(world.callsTo('run.guard')).toEqual([{ board: 'b-1' }])
     expect(loop.getState().guard).toEqual({
       board: 'b-1',
+      asked: null,
       facts: { guard_mode: 'ask_everything', source: 'board', presence: 'present' },
     })
     expect(loop.getState().guardChoice).toBeNull()
@@ -283,6 +284,129 @@ describe('the guard mode of a prompt (ts-0246-ft)', () => {
     expect(loop.getState().guard).toBeNull()
     expect(loop.getState().problem).toBeNull()
     expect(await loop.startRun('Fix the typo')).toBe(true)
+  })
+})
+
+describe('the flags of the person\'s own Claude settings (ts-0262-jp)', () => {
+  const rule: UserFlag = { kind: 'allow_rule', name: 'Bash(git:*)', sentence: 'Your allow rule `Bash(git:*)` is Ask.' }
+  const hook: UserFlag = { kind: 'hook', name: 'lint.sh', sentence: 'Your hook `lint.sh` is Ask.' }
+  const calm: UserFlag = { kind: 'allow_rule', name: 'Bash(git:*)', sentence: 'Your allow rule `Bash(git:*)` is Calm.' }
+
+  function flagged(): World {
+    const world = oneBoard()
+    world.guardFlags.set('b-1', { ask_everything: [rule, hook], contained: [calm] })
+    return world
+  }
+
+  const shown = (loop: Loop) => {
+    const { guardChoice, guard, boardId } = loop.getState()
+    return shownFlags(guardChoice, guard, boardId)
+  }
+
+  test('are read with the board, in the mode the daemon says, and shown in the order it gave', async () => {
+    const world = flagged()
+    const loop = await pageOf(world)
+    expect(world.callsTo('run.guard')).toEqual([{ board: 'b-1' }])
+    expect(shown(loop)).toEqual([calm])
+  })
+
+  test('a mode switch asks run.guard with the new mode, and shows what it answers', async () => {
+    const world = flagged()
+    const loop = await pageOf(world)
+    loop.setGuardMode('ask_everything')
+    await loop.idle()
+    expect(world.callsTo('run.guard')).toEqual([{ board: 'b-1' }, { board: 'b-1', guard_mode: 'ask_everything' }])
+    expect(shown(loop)).toEqual([rule, hook])
+  })
+
+  test('between the switch and the answer, the lines of the old mode are not shown for the new one', async () => {
+    const world = flagged()
+    const loop = await pageOf(world)
+    let release = () => {}
+    world.guardGate = () => new Promise<void>((resolve) => (release = resolve))
+    loop.setGuardMode('ask_everything')
+    expect(shown(loop)).toEqual([])
+    release()
+    await loop.idle()
+    expect(shown(loop)).toEqual([rule, hook])
+  })
+
+  test('a late answer for the mode that was switched away from is dropped', async () => {
+    const world = flagged()
+    const loop = await pageOf(world)
+    let release = () => {}
+    world.guardGate = (asked) =>
+      asked === 'ask_everything' ? new Promise<void>((resolve) => (release = resolve)) : undefined
+    loop.setGuardMode('ask_everything')
+    loop.setGuardMode('contained')
+    // The answer for contained comes first; the one for ask_everything comes after it and is not shown.
+    await vi.waitFor(() => expect(shown(loop)).toEqual([calm]))
+    release()
+    await loop.idle()
+    expect(shown(loop)).toEqual([calm])
+    expect(loop.getState().guard?.asked).toBe('contained')
+  })
+
+  test('a board chosen after a mode was picked is read with that mode', async () => {
+    const world = new World()
+    world.boards = [board('b-1', '/work/one'), board('b-2', '/work/two')]
+    world.guardFlags.set('b-2', { ask_everything: [hook] })
+    const loop = await pageOf(world)
+    loop.setGuardMode('ask_everything')
+    loop.chooseBoard('b-2')
+    await loop.idle()
+    expect(world.callsTo('run.guard').at(-1)).toEqual({ board: 'b-2', guard_mode: 'ask_everything' })
+    expect(shown(loop)).toEqual([hook])
+  })
+
+  test('are none for a board the daemon gave none for, and none after a read that failed', async () => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    expect(shown(loop)).toEqual([])
+    world.guardFails = 'no'
+    loop.setGuardMode('ask_everything')
+    await loop.idle()
+    expect(shown(loop)).toEqual([])
+  })
+})
+
+describe('a sentence of a flag, as the parts it is drawn from', () => {
+  const flag = (name: string, sentence: string): UserFlag => ({ kind: 'hook', name, sentence })
+
+  test('a backticked name is code, and the words around it are text', () => {
+    expect(flagParts(flag('lint.sh', 'Your hook `lint.sh` runs first.'))).toEqual([
+      { code: false, text: 'Your hook ' },
+      { code: true, text: 'lint.sh' },
+      { code: false, text: ' runs first.' },
+    ])
+  })
+
+  test('a name with markup in it is kept as written', () => {
+    expect(flagParts(flag('<b>x</b>*y*', 'Your hook `<b>x</b>*y*` runs first.'))).toEqual([
+      { code: false, text: 'Your hook ' },
+      { code: true, text: '<b>x</b>*y*' },
+      { code: false, text: ' runs first.' },
+    ])
+  })
+
+  test('a name with a backtick in it is still the one piece of code', () => {
+    expect(flagParts(flag('Bash(echo `date`)', 'Your allow rule `Bash(echo `date`)` lets it run.'))).toEqual([
+      { code: false, text: 'Your allow rule ' },
+      { code: true, text: 'Bash(echo `date`)' },
+      { code: false, text: ' lets it run.' },
+    ])
+  })
+
+  test('a sentence without its name is split on its backticks', () => {
+    expect(flagParts(flag('other', 'Your `hook` and `more'))).toEqual([
+      { code: false, text: 'Your ' },
+      { code: true, text: 'hook' },
+      { code: false, text: ' and `more' },
+    ])
+  })
+
+  test('a sentence with no backtick is one piece of text', () => {
+    expect(flagParts(flag('x', 'Nothing here.'))).toEqual([{ code: false, text: 'Nothing here.' }])
   })
 })
 
@@ -342,6 +466,7 @@ describe('the presence of a prompt (ts-0251-fc)', () => {
 describe('the guard mode shown', () => {
   const facts = (guard_mode: 'contained' | 'ask_everything', source: GuardSource, reason?: string) => ({
     board: 'b-1',
+    asked: null,
     facts: { guard_mode, source, presence: 'present' as const, ...(reason === undefined ? {} : { reason }) },
   })
 

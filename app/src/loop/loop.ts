@@ -328,19 +328,22 @@ class LoopController implements Loop {
   }
 
   /**
-   * Reads what a launch on the board shown would get (`run.guard`). It is an extra, as the versions are: a daemon that
-   * cannot answer leaves the field on the built-in default with no source said, and the page working.
+   * Reads what a launch on the board shown would get (`run.guard`), for the mode the person has chosen, when they have.
+   * The answer is kept with the board and the mode it was asked about, so one that comes late for a board or a mode
+   * that is no longer shown is dropped. It is an extra, as the versions are: a daemon that cannot answer leaves the
+   * field on the built-in default with no source said, and the page working.
    */
   private async refreshGuard(): Promise<void> {
     const board = this.state.boardId
     if (board === null) return
+    const asked = this.state.guardChoice
     let facts: GuardFacts | null
     try {
-      facts = await this.owner.rpc('run.guard', { board })
+      facts = await this.owner.rpc('run.guard', asked === null ? { board } : { board, guard_mode: asked })
     } catch {
       facts = null
     }
-    this.dispatch({ type: 'guard_read', board, facts })
+    this.dispatch({ type: 'guard_read', board, asked, facts })
   }
 
   private readGuardSoon(): void {
@@ -510,6 +513,8 @@ class LoopController implements Loop {
 
   setGuardMode(mode: GuardMode): void {
     this.dispatch({ type: 'guard_chosen', mode })
+    // The flags' sentences follow the mode, so the daemon is asked again with it (ts-0262-jp).
+    this.readGuardSoon()
   }
 
   setPresence(presence: Presence): void {

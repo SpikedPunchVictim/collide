@@ -4,6 +4,7 @@
 import type {
   BoardListResultOutput,
   DaemonAgentVersionsResultOutput,
+  GuardModeOutput,
   QueueAnswerParamsInput,
   QueueAnswerResultOutput,
   QueueListResultOutput,
@@ -18,6 +19,7 @@ import type {
   TaskGetResultOutput,
   TaskListResultOutput,
   TaskOutput,
+  UserFlagOutput,
 } from '../../src/owner/generated.ts'
 import { FakeOwner, OwnerError } from '../../src/owner/index.ts'
 
@@ -245,6 +247,10 @@ export class World {
   guards = new Map<string, Guard>()
   /** Set to make `run.guard` fail, with these words. */
   guardFails: string | null = null
+  /** The flags `run.guard` gives for a board, by its id and the mode it is asked about (ts-0262-jp). */
+  guardFlags = new Map<string, Partial<Record<GuardModeOutput, UserFlagOutput[]>>>()
+  /** Called with the mode each `run.guard` asks about: a promise it returns holds that answer until it resolves. */
+  guardGate: ((askedMode: GuardModeOutput | null) => Promise<void> | undefined) | null = null
   /** The hosts a person allowed for a run, by run, as the daemon's held table: `run.record` gives them (ts-0254-dc). */
   heldHosts = new Map<string, HeldHost[]>()
   /** The time the next allow is given at: each one later than the last. */
@@ -346,9 +352,15 @@ export class World {
         annotations: [],
       }
     })
-    owner.handle('run.guard', ({ board: id }) => {
+    owner.handle('run.guard', async ({ board: id, guard_mode: asked }) => {
+      await this.guardGate?.(asked ?? null)
       if (this.guardFails !== null) throw new OwnerError(CONFLICT, this.guardFails)
-      return this.guards.get(id) ?? { guard_mode: 'contained', source: 'default', presence: 'present' }
+      const held = this.guards.get(id) ?? { guard_mode: 'contained', source: 'default', presence: 'present' }
+      // A mode the call names is the launch's own, unless the author is not trusted: nothing overrides that.
+      const answer: Guard =
+        asked == null || held.source === 'untrusted_author' ? held : { ...held, guard_mode: asked, source: 'launch' }
+      const flags = this.guardFlags.get(id)?.[answer.guard_mode] ?? []
+      return flags.length === 0 ? answer : { ...answer, flags }
     })
     owner.handle('run.record', ({ run: id }) => {
       const found = this.records.get(id)

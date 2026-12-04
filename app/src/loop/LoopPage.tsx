@@ -12,7 +12,7 @@ import { Repository } from './Repository.tsx'
 import { RunCard } from './RunCard.tsx'
 import type { Loop } from './loop.ts'
 import { parseBudget } from './budget.ts'
-import { shownGuard } from './guard.ts'
+import { shownFlags, shownGuard } from './guard.ts'
 import type { LoopState } from './state.ts'
 import type { RunSummary } from './types.ts'
 import { versionChips } from './words.ts'
@@ -111,6 +111,7 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           onBudget={actions.setBudget}
           guard={shownGuard(state.guardChoice, state.guard, state.boardId)}
           onGuard={actions.setGuardMode}
+          flags={shownFlags(state.guardChoice, state.guard, state.boardId)}
           presence={state.presence}
           onPresence={actions.setPresence}
           onStart={actions.startRun}

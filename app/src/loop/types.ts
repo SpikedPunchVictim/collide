@@ -11,6 +11,7 @@ import type {
   RunDiffResultOutput,
   RunGuardResultOutput,
   RunRecordResultOutput,
+  UserFlagOutput,
 } from '../owner/generated.ts'
 
 export type { QueueItem, RunSummary }
@@ -30,6 +31,17 @@ export type GuardSource = GuardSourceOutput
 export type Presence = PresenceOutput
 /** What `run.guard` says of a board: the mode a launch would get, its source, and the reason when it needs one. */
 export type GuardFacts = RunGuardResultOutput
+/** One setting of the person's own Claude settings that can change how a run asks, with its sentence (ts-0256-jw). */
+export type UserFlag = UserFlagOutput
+/**
+ * The daemon's answer to `run.guard`, with what it was asked: the board, and the mode the person had chosen then
+ * (`null` when none), so an answer for a board or a mode no longer shown is told from the one that is (ts-0262-jp).
+ */
+export interface GuardRead {
+  readonly board: string
+  readonly asked: GuardMode | null
+  readonly facts: GuardFacts
+}
 export type DiffFile = DiffResult['files'][number]
 export type FilePatch = NonNullable<DiffResult['patch']>
 export type ItemAnswer = QueueAnswerParamsInput['answer']
