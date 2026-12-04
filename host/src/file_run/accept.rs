@@ -3,6 +3,9 @@
 //!
 //! `queue.answer` with `accept` merges the run's branch into the board's checkout, in this order:
 //!
+//! 0. **The branch.** It must be at the commit the run ended at, which Collide kept
+//!    ([`FileRuns::check_branch_unmoved`]). A branch that moved since, and a run with no kept end, are refused before
+//!    anything else is looked at.
 //! 1. **The check.** `git merge-tree --write-tree` of the base branch and the run's branch ([`MergeCheck`]). A conflict
 //!    refuses the accept and names the files. A clean merge that makes the base's own tree means the base already has
 //!    the change (merged, squash merged, rebased, or no change): nothing is merged, and it is accepted as merged.
@@ -39,7 +42,7 @@
 //! Dismiss after fixing the checkout, which puts the review item back.
 
 use super::quick_run::{QUICK, QuickRun, READY_TITLE};
-use super::{FileRuns, Live, locked};
+use super::{FileRuns, Live, PHASE_NAME, locked};
 use crate::checkout::root_busy;
 use crate::phases::Phases;
 use crate::workspace::{Git, MergeCheck, WorkspaceError};
@@ -72,6 +75,11 @@ impl Refs {
             branch: format!("refs/heads/{}", live.ctx.branch),
         }
     }
+}
+
+/// A commit id as the person reads it: its first 7 characters.
+fn short(commit: &str) -> &str {
+    commit.get(..7).unwrap_or(commit)
 }
 
 fn git_failed(error: &WorkspaceError) -> String {
@@ -116,6 +124,7 @@ impl FileRuns {
         let checkout = PathBuf::from(&live.ctx.repo);
         let refs = Refs::of(&live, &quick);
 
+        self.check_branch_unmoved(&live, &run)?;
         let already = self.check_merge(&git, &checkout, &live, &quick, &refs)?;
         live.workspace
             .refuse_dirty()
@@ -165,6 +174,45 @@ impl FileRuns {
         }
         drop(merging);
         Ok(commit)
+    }
+
+    /// Step 0: the run's branch is where Collide left it when the run ended. `git merge` takes the branch as it is,
+    /// so a branch another run's agent (or the person) moved since the review would merge commits nobody reviewed. A
+    /// run with no recorded end head is refused too: there is nothing to compare with. The branch is read with the
+    /// workspace's pinned git (`BuiltinWorkspace::pinned_branch_head`), because the worktree's own `.git` file is
+    /// the agent's to repoint.
+    fn check_branch_unmoved(&self, live: &Live, run: &str) -> Result<(), String> {
+        let branch = &live.ctx.branch;
+        let ended_at = self
+            .config
+            .store
+            .phase_heads(run)
+            .map_err(|error| {
+                format!(
+                    "Collide could not read where run {run} ended: {error}. Nothing was merged."
+                )
+            })?
+            .into_iter()
+            .find(|heads| heads.phase == PHASE_NAME)
+            .and_then(|heads| heads.end_head);
+        let Some(ended_at) = ended_at else {
+            return Err(format!(
+                "Collide did not keep the commit run {run} ended at, so it cannot tell whether the branch `{branch}` \
+                 is what was reviewed. Check the branch, then re-prompt or discard. Nothing was merged."
+            ));
+        };
+        let now = live.workspace.pinned_branch_head().map_err(|error| {
+            format!("Git could not read the branch `{branch}`: {error}. Nothing was merged.")
+        })?;
+        if now == ended_at {
+            return Ok(());
+        }
+        Err(format!(
+            "The branch `{branch}` moved after the run ended: it was at {} and is now at {}. Check what changed on it, \
+             then re-prompt (a change of yours goes into the run that way) or discard. Nothing was merged.",
+            short(&ended_at),
+            short(&now)
+        ))
     }
 
     /// Steps 1 and 2: the merge check, then the checkout. `Ok(true)` when the base already has the change.

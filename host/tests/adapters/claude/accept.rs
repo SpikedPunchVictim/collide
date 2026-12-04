@@ -13,6 +13,7 @@ use super::quick_run::{
     PROMPT, answer, create, git_out, quick, rpc_error, run_get, started, status_moves,
     stored_board, task, wait_ended, wait_item, workspace_moves, write_file,
 };
+use super::reprompt::reviewed_twice;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::events::{Event, EventBody, StepKind, StepResult};
 use collide_core::item::Category;
@@ -498,6 +499,143 @@ fn a_worktree_with_uncommitted_changes_refuses_the_accept_before_anything_is_mer
     assert_eq!(run.head(), head);
     assert!(tree.join("extra.txt").is_file());
     assert!(step_events(&run.fx.events()).is_empty());
+}
+
+// ---- a branch that moved after the run ended ----------------------------------------------------------------------
+
+impl Reviewed {
+    /// The commit Collide recorded as the end of the run's phase, once its leftovers were committed.
+    fn end_head(&self) -> String {
+        let heads = Store::open(&self.fx.paths().store_dir)
+            .unwrap()
+            .phase_heads(&self.run)
+            .unwrap();
+        heads[0].end_head.clone().expect("the end head is kept")
+    }
+}
+
+/// A commit that is not in the run's branch or the base: what another run's agent could point the branch at.
+fn stray_commit(repo: &Path) -> String {
+    git_out(
+        repo,
+        &[
+            "commit-tree",
+            "main^{tree}",
+            "-p",
+            "main",
+            "-m",
+            "not reviewed",
+        ],
+    )
+}
+
+fn short(commit: &str) -> &str {
+    &commit[..7]
+}
+
+#[test]
+fn a_branch_moved_after_the_run_ended_is_refused_and_names_both_commits() {
+    let root = TempRoot::new();
+    let mut run = reviewed(&root, &adds("a.txt"));
+    let ended_at = run.end_head();
+    let stray = stray_commit(&run.fx.repo);
+    git_out(
+        &run.fx.repo,
+        &[
+            "update-ref",
+            &format!("refs/heads/{}", run.branch()),
+            &stray,
+        ],
+    );
+    let head = run.head();
+
+    let message = run.refused();
+
+    assert!(message.contains(short(&ended_at)), "{message}");
+    assert!(message.contains(short(&stray)), "{message}");
+    assert!(
+        !message.contains(&ended_at) && !message.contains(&stray),
+        "{message}"
+    );
+    assert!(
+        message.contains("re-prompt") && message.contains("discard"),
+        "{message}"
+    );
+    assert_eq!(run.head(), head, "the base is unchanged");
+    assert_eq!(status(&run.fx.repo), "");
+    assert_eq!(run.category(), Category::Review);
+    assert!(
+        step_events(&run.fx.events()).is_empty(),
+        "nothing was started"
+    );
+}
+
+#[test]
+fn a_commit_of_the_persons_own_on_the_branch_after_the_end_is_refused() {
+    let root = TempRoot::new();
+    let mut run = reviewed(&root, &adds("a.txt"));
+    let ended_at = run.end_head();
+    let tree = run.fx.workspace_dir(&run.run);
+    commit_file(&tree, "mine.txt", "by hand\n", "My change");
+    let head = run.head();
+
+    let message = run.refused();
+
+    assert!(message.contains(short(&ended_at)), "{message}");
+    assert!(message.contains(short(&run.branch_head())), "{message}");
+    assert!(message.contains("re-prompt"), "{message}");
+    assert_eq!(run.head(), head);
+    assert!(!run.fx.repo.join("mine.txt").exists());
+}
+
+#[test]
+fn a_run_with_no_recorded_end_head_is_refused_because_collide_cannot_tell_what_was_reviewed() {
+    let root = TempRoot::new();
+    let mut run = reviewed(&root, &adds("a.txt"));
+    run.fx.stop_daemon();
+    let store = Store::open(&run.fx.paths().store_dir).unwrap();
+    let conn = rusqlite::Connection::open(store.db_path()).unwrap();
+    conn.execute("DELETE FROM phase_heads WHERE run = ?1", [&run.run])
+        .unwrap();
+    drop(conn);
+    run.fx.start_daemon();
+    run.item = wait_item(&mut run.fx, &run.run, QueueKind::Review);
+    let head = run.head();
+
+    let message = run.refused();
+
+    assert!(message.contains("cannot tell"), "{message}");
+    assert!(
+        message.contains("re-prompt") && message.contains("discard"),
+        "{message}"
+    );
+    assert_eq!(run.head(), head);
+    assert!(step_events(&run.fx.events()).is_empty());
+}
+
+#[test]
+fn a_branch_at_its_end_head_merges_it() {
+    let root = TempRoot::new();
+    let mut run = reviewed(&root, &adds("a.txt"));
+    assert_eq!(run.end_head(), run.branch_head());
+
+    let commit = run.merged();
+
+    assert_eq!(commit, run.head());
+    run.assert_removed();
+}
+
+#[test]
+fn accept_after_a_reprompt_merges_the_commits_of_both_phases() {
+    let root = TempRoot::new();
+    let mut first = reviewed_twice(&root, &adds("a.txt"), &adds("b.txt"));
+    let second = first.reprompted("Also add b.txt");
+    first.item = second.item;
+
+    first.merged();
+
+    assert!(first.fx.repo.join("a.txt").is_file() && first.fx.repo.join("b.txt").is_file());
+    first.assert_removed();
 }
 
 // ---- a branch whose change is already in the base -----------------------------------------------------------------

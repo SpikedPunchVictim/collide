@@ -499,6 +499,15 @@ impl BuiltinWorkspace {
         }
     }
 
+    /// The commit the workspace's branch points at, read by the runner [`Self::repository_git`] gives: pinned to the
+    /// repository's own git folder, never the one the worktree's `.git` file names, which the agent can repoint. A
+    /// branch that is not there is an error, unlike [`Self::branch_head`].
+    pub fn pinned_branch_head(&self) -> Result<String, WorkspaceError> {
+        let (git, folder) = self.repository_git()?;
+        let name = format!("refs/heads/{}^{{commit}}", self.spec.branch);
+        git.text(&folder, &["rev-parse", "--verify", &name])
+    }
+
     /// The full names of the branches that a worktree of the repository has checked out, the main checkout's included.
     pub fn checked_out_branches(&self, timeout: Duration) -> Result<BTreeSet<String>, String> {
         let (git, folder) = self.repository_git().map_err(|error| error.to_string())?;
