@@ -89,7 +89,7 @@ pub fn build(inputs: &PlanInputs) -> Result<SandboxPlan, String> {
 }
 
 /// `<main checkout>/.git` and `<name>` from `<main checkout>/.git/worktrees/<name>`.
-fn split_worktree_git_dir(worktree_git_dir: &Path) -> Result<(PathBuf, String), String> {
+pub(crate) fn split_worktree_git_dir(worktree_git_dir: &Path) -> Result<(PathBuf, String), String> {
     let not_linked = || {
         format!(
             "the worktree's git folder `{}` is not `<repository>/.git/worktrees/<name>`, so the \

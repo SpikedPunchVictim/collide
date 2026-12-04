@@ -102,6 +102,9 @@ impl FileRuns {
         let live = self
             .live_of(&run)
             .ok_or_else(|| format!("the daemon has no run {run:?}"))?;
+        // One merge at a time: two runs of one checkout would otherwise meet in git's own lock. It is taken before the
+        // run's lock, because the carry below locks the other runs while it holds it.
+        let merging = locked(&self.merging);
         let mut live = locked(&live);
         let quick = live.ctx.quick.clone().ok_or_else(|| {
             format!("run {run} is not a prompt run, so there is nothing to merge")
@@ -109,8 +112,6 @@ impl FileRuns {
         if !matches!(live.ctx.run_state, RunState::Ended { .. }) {
             return Err(format!("run {run} has not ended, so it cannot be accepted"));
         }
-        // One merge at a time: two runs of one checkout would otherwise meet in git's own lock.
-        let _merging = locked(&self.merging);
         let git = Git::with_env(self.config.git_env.clone());
         let checkout = PathBuf::from(&live.ctx.repo);
         let refs = Refs::of(&live, &quick);
@@ -134,6 +135,14 @@ impl FileRuns {
             format!("the merge was not started, because its intent was not recorded: {error}")
         })?;
 
+        // Where the base branch is before the merge, for the carry into the other runs' launch state. A base that
+        // cannot be read is not carried: the other runs are then flagged, never missed.
+        let base_before = (!already)
+            .then(|| {
+                git.text(&checkout, &["rev-parse", "--verify", &refs.base])
+                    .ok()
+            })
+            .flatten();
         let merged = if already {
             git.text(&checkout, &["rev-parse", "--verify", &refs.base])
                 .map_err(|error| git_failed(&error))
@@ -149,6 +158,12 @@ impl FileRuns {
         };
         self.write_outcome(phases, &run, StepResult::Succeeded, &commit);
         self.finish_merged(phases, &mut live, &commit);
+        let repo = live.ctx.repo.clone();
+        drop(live);
+        if let Some(before) = base_before {
+            self.carry_own_move(&run, &repo, &refs.base, &before, &commit);
+        }
+        drop(merging);
         Ok(commit)
     }
 

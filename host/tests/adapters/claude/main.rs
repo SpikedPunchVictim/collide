@@ -44,6 +44,7 @@ mod published;
 mod quick_run;
 mod real;
 mod real_claude;
+mod ref_findings;
 mod replay;
 mod repo_instructions;
 mod repo_instructions_live;

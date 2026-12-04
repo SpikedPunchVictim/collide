@@ -54,6 +54,7 @@ mod accept;
 pub mod collide_path;
 mod discard;
 pub mod quick_run;
+mod ref_check;
 mod reprompt;
 
 use crate::adapters::claude::instructions::write_skills_plugin;
@@ -81,6 +82,7 @@ use crate::metrics_store::WaitKind;
 use crate::models::load_user_models;
 use crate::phases::{HostFacts, PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases};
 use crate::queue::Queue;
+use crate::ref_watch::RefsRead;
 use crate::run_hosts;
 use crate::sandbox_plan::{self, PlanInputs};
 use crate::shim::ChildStdio;
@@ -99,7 +101,7 @@ use collide_core::guard_mode::GuardChoice;
 use collide_core::hook::WorkspaceKind;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
-    AnswerKind, LaunchProblem, QueueAnswer, QueueAnswerResult, QueueItem, QueueKind,
+    AnswerKind, LaunchProblem, QueueAnswer, QueueAnswerResult, QueueItem, QueueKind, RefFinding,
     RunStartFileParams,
 };
 use collide_core::pack::Role;
@@ -261,6 +263,16 @@ struct RunContext {
     /// start (ts-0248-nz). Empty for a run from before they were kept.
     #[serde(default)]
     hosts: RunHosts,
+    /// The branches and tags of the main checkout as they were when the agent was about to start (ts-0258-ue). Kept in
+    /// the stored context, so a daemon that starts again compares against the launch state. Taken out when the run's
+    /// phase ends and is compared, so the stored context does not keep a list of every ref. `None` for a run from
+    /// before it was kept, and then the end compares nothing.
+    #[serde(default)]
+    refs_at_launch: Option<RefsRead>,
+    /// What the end found: the refs other than the run's own branch that the run changed, sorted by name. Empty for a
+    /// run that changed none and for one from before they were kept.
+    #[serde(default)]
+    ref_findings: Vec<RefFinding>,
 }
 
 impl RunContext {
@@ -307,6 +319,9 @@ impl RunContext {
             env_removed: Vec::new(),
             env_blanked: Vec::new(),
             hosts: RunHosts::default(),
+            // A re-prompt is a launch of its own: its refs are read when its agent is about to start.
+            refs_at_launch: None,
+            ref_findings: Vec::new(),
         }
     }
 
@@ -725,6 +740,8 @@ impl FileRuns {
                 env_removed: Vec::new(),
                 env_blanked: Vec::new(),
                 hosts: RunHosts::default(),
+                refs_at_launch: None,
+                ref_findings: Vec::new(),
             },
         };
         locked(&self.presences).insert(run.clone(), ctx.presence);
@@ -942,6 +959,8 @@ impl FileRuns {
             Some(workspace_before),
             WorkspaceState::InUse,
         );
+        // Read now and not at the first step: the person's own commits during a cache clone are not the run's.
+        self.record_refs_at_launch(workspace, ctx);
         let first_turn = ctx.task_text.clone();
         self.start_attempt(phases, run, workspace, ctx, base, &first_turn, false)?;
         Ok(Launched::Started)
@@ -1822,6 +1841,8 @@ impl FileRuns {
         if live.workspace.state() == WorkspaceState::InUse {
             self.end_workspace_phase(phases, &mut live);
         }
+        // Before the run shows as final and before its review item, so a client that sees either finds the finding.
+        self.check_other_refs(phases, &mut live);
         self.cancel_timer(run);
         self.config.queue.clear_run(run, None);
         self.remove_run_token(run);

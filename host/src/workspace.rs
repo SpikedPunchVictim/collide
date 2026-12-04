@@ -87,17 +87,19 @@
 //! written `exit.json`, not by the shim, so a large tree never delays that record.
 
 use crate::disk::{Before, DiskError, DiskGuard};
+use crate::ref_watch::{RefLimits, RefsRead};
 use collide_core::hook::{HookWorkspace, WorkspaceKind};
 use collide_core::owner::RemoveRefusal;
 use collide_core::state::WorkspaceState;
 use collide_core::transition::{TransitionError, WorkspaceVia, workspace_transition};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 /// What a workspace is made from. The daemon chooses the layout (a repo's worktrees go under one root, 0.4), so `path`
 /// is the whole folder.
@@ -256,7 +258,7 @@ impl Git {
         }
     }
 
-    fn command(&self, cwd: &Path, args: &[&str]) -> Command {
+    pub(crate) fn command(&self, cwd: &Path, args: &[&str]) -> Command {
         let mut command = Command::new("git");
         if let Some(scope) = &self.scope {
             command.args(guard_args(scope));
@@ -468,6 +470,39 @@ impl BuiltinWorkspace {
             Some(git_dir) => self.git.acting_on(git_dir),
             None => self.git.clone(),
         }
+    }
+
+    /// The runner for a read of the repository's own refs: pinned to the repository's git folder, which is the parent
+    /// of the `worktrees` folder the recorded worktree folder is in, with every key that runs a program turned off. It
+    /// is never the folder the worktree's `.git` file names, which the agent can repoint. Returns the runner and the
+    /// folder to run it in.
+    fn repository_git(&self) -> Result<(Git, PathBuf), WorkspaceError> {
+        let git_dir = self.git_dir.as_ref().ok_or_else(|| {
+            WorkspaceError::Io(io::Error::other(format!(
+                "{} has no recorded git folder, so its repository's refs are not read",
+                self.spec.path.display()
+            )))
+        })?;
+        let (repository, _name) = crate::sandbox_plan::split_worktree_git_dir(git_dir)
+            .map_err(|message| WorkspaceError::Io(io::Error::other(message)))?;
+        Ok((self.git.acting_on(&repository), repository))
+    }
+
+    /// The branches and tags of the worktree's repository, within `limits` (see [`crate::ref_watch`]). A read that
+    /// cannot be made, is cut or fails is [`RefsRead::Unchecked`], never an empty list.
+    pub fn read_refs(&self, limits: RefLimits) -> RefsRead {
+        match self.repository_git() {
+            Ok((git, folder)) => git.read_refs(&folder, limits),
+            Err(error) => RefsRead::Unchecked {
+                reason: error.to_string(),
+            },
+        }
+    }
+
+    /// The full names of the branches that a worktree of the repository has checked out, the main checkout's included.
+    pub fn checked_out_branches(&self, timeout: Duration) -> Result<BTreeSet<String>, String> {
+        let (git, folder) = self.repository_git().map_err(|error| error.to_string())?;
+        git.checked_out_branches(&folder, timeout)
     }
 
     /// The commit the worktree is at.

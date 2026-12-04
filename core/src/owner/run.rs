@@ -557,6 +557,42 @@ pub struct HeldHostRecord {
     pub since_ms: u64,
 }
 
+/// One ref of the repository's main checkout that a run changed and should not have, or the word that the refs were not
+/// compared (`ts-0258-ue`; Stage 3e, "The snapshot's sandbox settings"). Claude's sandbox cannot narrow a linked
+/// worktree's writes to the run's own branch, so Collide reads the branches and tags at launch and again at the end.
+/// `name` is the full ref name (`refs/heads/main`, `refs/tags/v1`). `before` is the object id at launch and `after` the
+/// id at the end, in full; each is absent where the ref did not exist then. `checked_out` is whether the ref is a
+/// branch that a worktree of the repository (the main checkout included) has checked out; it is also true when that
+/// could not be read, so a doubt never reads as safe. The run's own branch and the branches Collide makes for runs
+/// (`collide/run-*`) are never listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "change", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RefFinding {
+    /// A ref that was there at launch and points at another object now.
+    Moved {
+        name: String,
+        before: String,
+        after: String,
+        checked_out: bool,
+    },
+    /// A ref that was not there at launch.
+    Created {
+        name: String,
+        after: String,
+        checked_out: bool,
+    },
+    /// A ref that was there at launch and is gone.
+    Deleted {
+        name: String,
+        before: String,
+        checked_out: bool,
+    },
+    /// More refs changed than are listed: `count` is how many were left off.
+    More { count: u64 },
+    /// The refs were not compared: a read was cut at its limit, or failed. `reason` says which, in words.
+    NotChecked { reason: String },
+}
+
 /// `run.record` result: what `collide run` prints at the end, and what it shows when it reattaches. `state` is the
 /// run's state as the daemon last recorded it. `failure` is why a phase failed when its session could say (`no_result`,
 /// `budget`, `disk`, `api_500`, ...). `failure_evidence` is the text that backs it when the session had some (the end
@@ -576,7 +612,9 @@ pub struct HeldHostRecord {
 /// with each call once, those Claude allowed itself included; a run with none has 0, never absent. `decisions` are the
 /// answers Collide gave, in order. The two are different numbers: a run with 12 calls and 2 decisions has both.
 /// `held_hosts` are the hosts a person allowed for the run that it still holds, by host and then role; each is absent
-/// when empty, and a run that has ended holds none.
+/// when empty, and a run that has ended holds none. `ref_findings` are the refs of the main checkout other than the
+/// run's own branch that the run changed, found when its phase ended, sorted by ref name ([`RefFinding`]); absent when
+/// it changed none, and for a run from before they were kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecordResult {
@@ -614,6 +652,8 @@ pub struct RunRecordResult {
     pub decisions: Vec<RecordedDecision>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held_hosts: Vec<HeldHostRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ref_findings: Vec<RefFinding>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
     /// The same warnings as the run's summary.

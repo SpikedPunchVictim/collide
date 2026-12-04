@@ -247,6 +247,131 @@
       ],
       "type": "object"
     },
+    "RefFinding": {
+      "description": "One ref of the repository's main checkout that a run changed and should not have, or the word that the refs were not\ncompared (`ts-0258-ue`; Stage 3e, \"The snapshot's sandbox settings\"). Claude's sandbox cannot narrow a linked\nworktree's writes to the run's own branch, so Collide reads the branches and tags at launch and again at the end.\n`name` is the full ref name (`refs/heads/main`, `refs/tags/v1`). `before` is the object id at launch and `after` the\nid at the end, in full; each is absent where the ref did not exist then. `checked_out` is whether the ref is a\nbranch that a worktree of the repository (the main checkout included) has checked out; it is also true when that\ncould not be read, so a doubt never reads as safe. The run's own branch and the branches Collide makes for runs\n(`collide/run-*`) are never listed.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A ref that was there at launch and points at another object now.",
+          "properties": {
+            "after": {
+              "type": "string"
+            },
+            "before": {
+              "type": "string"
+            },
+            "change": {
+              "const": "moved",
+              "type": "string"
+            },
+            "checked_out": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "change",
+            "name",
+            "before",
+            "after",
+            "checked_out"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A ref that was not there at launch.",
+          "properties": {
+            "after": {
+              "type": "string"
+            },
+            "change": {
+              "const": "created",
+              "type": "string"
+            },
+            "checked_out": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "change",
+            "name",
+            "after",
+            "checked_out"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A ref that was there at launch and is gone.",
+          "properties": {
+            "before": {
+              "type": "string"
+            },
+            "change": {
+              "const": "deleted",
+              "type": "string"
+            },
+            "checked_out": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "change",
+            "name",
+            "before",
+            "checked_out"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "More refs changed than are listed: `count` is how many were left off.",
+          "properties": {
+            "change": {
+              "const": "more",
+              "type": "string"
+            },
+            "count": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "change",
+            "count"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The refs were not compared: a read was cut at its limit, or failed. `reason` says which, in words.",
+          "properties": {
+            "change": {
+              "const": "not_checked",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "change",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RunState": {
       "description": "Where a run is (0.8, Run). It ends `ended(<outcome>)`, `failed` or `stopped`; `outcome` is the `end` token the run\nreached (0.7, Outcomes and terminal states). `integrating` is a run whose `integrate` answered `pending`, so the\npull request is not merged yet (0.4).",
       "oneOf": [
@@ -408,7 +533,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`run.record` result: what `collide run` prints at the end, and what it shows when it reattaches. `state` is the\nrun's state as the daemon last recorded it. `failure` is why a phase failed when its session could say (`no_result`,\n`budget`, `disk`, `api_500`, ...). `failure_evidence` is the text that backs it when the session had some (the end\nof an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is\nthe final report. `calls` are the model calls in the order they were\nrecorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.\n`budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the\nrun started with and `guard_source` where it came from; both are absent for a run from before they were kept.\n`presence` is whether a person was there to answer what would ask; a run from before it was kept was `present`.\n`env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and\nnever a value; it is absent for a run that had none removed and for a run from before it was kept.\n`env_blanked` names the secret-shaped entries of the person's own Claude settings `env` that the run wrote blank\n(`ts-0256-jw`), sorted and never a value, with the same absences.\n`allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and\n`allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run\nfrom before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream\nwith each call once, those Claude allowed itself included; a run with none has 0, never absent. `decisions` are the\nanswers Collide gave, in order. The two are different numbers: a run with 12 calls and 2 decisions has both.\n`held_hosts` are the hosts a person allowed for the run that it still holds, by host and then role; each is absent\nwhen empty, and a run that has ended holds none.",
+  "description": "`run.record` result: what `collide run` prints at the end, and what it shows when it reattaches. `state` is the\nrun's state as the daemon last recorded it. `failure` is why a phase failed when its session could say (`no_result`,\n`budget`, `disk`, `api_500`, ...). `failure_evidence` is the text that backs it when the session had some (the end\nof an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is\nthe final report. `calls` are the model calls in the order they were\nrecorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.\n`budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the\nrun started with and `guard_source` where it came from; both are absent for a run from before they were kept.\n`presence` is whether a person was there to answer what would ask; a run from before it was kept was `present`.\n`env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and\nnever a value; it is absent for a run that had none removed and for a run from before it was kept.\n`env_blanked` names the secret-shaped entries of the person's own Claude settings `env` that the run wrote blank\n(`ts-0256-jw`), sorted and never a value, with the same absences.\n`allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and\n`allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run\nfrom before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream\nwith each call once, those Claude allowed itself included; a run with none has 0, never absent. `decisions` are the\nanswers Collide gave, in order. The two are different numbers: a run with 12 calls and 2 decisions has both.\n`held_hosts` are the hosts a person allowed for the run that it still holds, by host and then role; each is absent\nwhen empty, and a run that has ended holds none. `ref_findings` are the refs of the main checkout other than the\nrun's own branch that the run changed, found when its phase ended, sorted by ref name ([`RefFinding`]); absent when\nit changed none, and for a run from before they were kept.",
   "properties": {
     "allowed_hosts": {
       "items": {
@@ -496,6 +621,12 @@
     "presence": {
       "$ref": "#/$defs/Presence",
       "default": "present"
+    },
+    "ref_findings": {
+      "items": {
+        "$ref": "#/$defs/RefFinding"
+      },
+      "type": "array"
     },
     "report": {
       "type": [

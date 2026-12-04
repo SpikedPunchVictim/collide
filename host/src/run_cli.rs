@@ -1440,6 +1440,7 @@ mod tests {
             tool_calls: 0,
             decisions: Vec::new(),
             held_hosts: Vec::new(),
+            ref_findings: Vec::new(),
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
         }
