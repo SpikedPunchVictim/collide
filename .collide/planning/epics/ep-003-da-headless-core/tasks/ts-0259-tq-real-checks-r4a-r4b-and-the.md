@@ -7,6 +7,9 @@ owners: []
 links:
   - { type: blocked-by, to: ts-0258-ue }
   - { type: blocked-by, to: ts-0260-rt }
+  - { type: blocked-by, to: ts-0261-ct }
+  - { type: blocked-by, to: ts-0262-jp }
+  - { type: blocked-by, to: ts-0263-rd }
 ---
 
 ## Goal
@@ -69,6 +72,8 @@ Scripts that check effects are kept in the item's folder only if the owner wants
 
 ## Notes
 
+- **Cap: $1.50** for this item's real runs (owner, 2026-12-04), on top of the stage's $1.00 that `ts-0243-zv` used.
+  Estimated $0.90 to $1.35 from S15's measured costs.
 - IMPLEMENTATION_PLAN.md: Stage 3e, Success Criteria (opt-in real runs; the fast suites from a contained agent's
   Bash; Collide's own gates stay green); S15 `paid.md` (R4a, R4b). The criterion on the hook's program removed is
   closed by `ts-0243-zv`'s measurement and `ts-0249-zx`'s golden files, which carry `"onFailure": "block"`.
