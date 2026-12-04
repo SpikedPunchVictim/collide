@@ -2894,6 +2894,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         guard_source: guard.map(|guard| guard.source),
         presence: shared.file_runs.presence_of(&run),
         env_removed: shared.file_runs.env_removed_of(&run),
+        env_blanked: shared.file_runs.env_blanked_of(&run),
         allowed_hosts: hosts.hosts,
         allowed_hosts_problems: hosts.problems,
         tool_calls: shared

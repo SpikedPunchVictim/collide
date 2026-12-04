@@ -4,11 +4,14 @@
 //! of the model endpoint. Under `config: none` nothing of it loads, so nothing is read.
 //!
 //! What is kept is a name and a flag. A hook's command and a settings value are the user's own text and may hold a key,
-//! so neither is kept; the endpoint is kept as its host alone, never the path, the query, the port or a key in the user
-//! part of the URL. The home directory is given and never read from the environment here, so a test can point it at a
-//! temp root.
+//! so neither is kept (an allow rule and the default mode are kept: they are the pattern and the word the person
+//! wrote, and the run preview shows them); the endpoint is kept as its host alone, never the path, the query, the port
+//! or a key in the user part of the URL. The home directory is given and never read from the environment here, so a
+//! test can point it at a temp root.
 
+use super::KEPT_PREFIXES;
 use super::launch::{BASH_OUTPUT_MAX_VAR, COMPACT_AT_VAR, MCP_OUTPUT_MAX_VAR};
+use collide_core::env_scrub::is_secret_shaped;
 use collide_core::profile::RoleConfig;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -84,6 +87,8 @@ pub enum EnvFlagKind {
     ContextVariable,
     /// It sets the model endpoint.
     Endpoint,
+    /// Its name looks secret ([`collide_core::env_scrub::is_secret_shaped`]), so the run writes it blank.
+    Secret,
 }
 
 /// A settings `env` entry that the preview flags. Only the name: the value is the user's.
@@ -118,6 +123,10 @@ pub struct UserConfig {
     /// The `env` entries to flag, sorted by name. The endpoint is here too, and its host is in `endpoint`.
     pub env_flags: Vec<EnvFlag>,
     pub endpoint: Option<Endpoint>,
+    /// The `permissions.allow` rules, sorted, each once. A rule is the person's own text.
+    pub allow_rules: Vec<String>,
+    /// `permissions.defaultMode`, when the file sets it.
+    pub default_mode: Option<String>,
 }
 
 /// Why the user's settings could not be read.
@@ -164,8 +173,56 @@ pub fn read_user_config(
     home: Option<&str>,
     config: Option<RoleConfig>,
 ) -> Result<UserConfig, UserConfigError> {
-    if config == Some(RoleConfig::None) {
+    let Some((path, settings)) = load_settings(home, config)? else {
         return Ok(UserConfig::default());
+    };
+    let shape = |message: String| UserConfigError::Shape {
+        path: path.clone(),
+        message,
+    };
+    let mut user = UserConfig {
+        hooks: read_hooks(&settings).map_err(shape)?,
+        ..UserConfig::default()
+    };
+    read_env(&settings, &mut user).map_err(shape)?;
+    read_permissions(&settings, &mut user).map_err(shape)?;
+    Ok(user)
+}
+
+/// The `env` names the run writes blank, read from the `env` object alone: a wrong shape in the permissions or the
+/// hooks does not stop it, as Claude still loads the `env` of such a file. When the file cannot be read, is not a JSON
+/// object or has an `env` that is not an object, Claude cannot apply that `env` either, so there is nothing to blank:
+/// the caller gets the error to log. Sorted.
+pub fn read_blanked_env(
+    home: Option<&str>,
+    config: Option<RoleConfig>,
+) -> Result<Vec<String>, UserConfigError> {
+    let Some((path, settings)) = load_settings(home, config)? else {
+        return Ok(Vec::new());
+    };
+    let env = object_under(&settings, "env")
+        .map_err(|message| UserConfigError::Shape { path, message })?;
+    let mut names: Vec<String> = env
+        .into_iter()
+        .flatten()
+        .map(|(name, _)| name)
+        .filter(|name| is_blanked(name))
+        .cloned()
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
+/// The settings file's path and its JSON object.
+type LoadedSettings = (PathBuf, Map<String, Value>);
+
+/// The user's settings as a JSON object with the file's path, `None` when nothing loads (`config: none`, or no file).
+fn load_settings(
+    home: Option<&str>,
+    config: Option<RoleConfig>,
+) -> Result<Option<LoadedSettings>, UserConfigError> {
+    if config == Some(RoleConfig::None) {
+        return Ok(None);
     }
     let home = match home {
         Some(home) if !home.is_empty() => home,
@@ -174,7 +231,7 @@ pub fn read_user_config(
     let path = PathBuf::from(home).join(SETTINGS_BELOW_HOME);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(UserConfig::default()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(source) => return Err(UserConfigError::Read { path, source }),
     };
     let settings: Value =
@@ -182,19 +239,13 @@ pub fn read_user_config(
             path: path.clone(),
             message: error.to_string(),
         })?;
-    let shape = |message: String| UserConfigError::Shape {
-        path: path.clone(),
-        message,
-    };
     let Value::Object(settings) = settings else {
-        return Err(shape("the settings are not a JSON object".into()));
+        return Err(UserConfigError::Shape {
+            path,
+            message: "the settings are not a JSON object".into(),
+        });
     };
-    let mut user = UserConfig {
-        hooks: read_hooks(&settings).map_err(shape)?,
-        ..UserConfig::default()
-    };
-    read_env(&settings, &mut user).map_err(shape)?;
-    Ok(user)
+    Ok(Some((path, settings)))
 }
 
 /// The object under `key`, `None` when the key is absent.
@@ -257,15 +308,53 @@ fn read_env(settings: &Map<String, Value>, user: &mut UserConfig) -> Result<(), 
                 name: name.clone(),
                 kind: EnvFlagKind::ContextVariable,
             });
+        } else if is_blanked(name) {
+            user.env_flags.push(EnvFlag {
+                name: name.clone(),
+                kind: EnvFlagKind::Secret,
+            });
         }
     }
     user.env_flags.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(())
 }
 
-/// The fingerprint's user-config part (0.13): the hooks by name, event and flag, the flagged `env` names, and the
-/// endpoint's host. It is the same names and flags the run preview shows; a command, a value, a key and a path are not
-/// in it, because [`UserConfig`] never held them.
+/// Whether the run blanks a settings `env` name: it looks secret by the scrub's own test, and it is not of the family
+/// the adapter keeps for its sign-in (`ANTHROPIC_*`: a gateway's token is how `claude` reaches its model).
+fn is_blanked(name: &str) -> bool {
+    is_secret_shaped(name) && !KEPT_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// `permissions.allow` and `permissions.defaultMode`.
+fn read_permissions(settings: &Map<String, Value>, user: &mut UserConfig) -> Result<(), String> {
+    let Some(permissions) = object_under(settings, "permissions")? else {
+        return Ok(());
+    };
+    match permissions.get("allow") {
+        None => {}
+        Some(Value::Array(rules)) => {
+            for rule in rules {
+                let Value::String(rule) = rule else {
+                    return Err("`permissions.allow` has an entry that is not text".into());
+                };
+                user.allow_rules.push(rule.clone());
+            }
+            user.allow_rules.sort();
+            user.allow_rules.dedup();
+        }
+        Some(_) => return Err("`permissions.allow` is not a list".into()),
+    }
+    match permissions.get("defaultMode") {
+        None => {}
+        Some(Value::String(mode)) => user.default_mode = Some(mode.clone()),
+        Some(_) => return Err("`permissions.defaultMode` is not text".into()),
+    }
+    Ok(())
+}
+
+/// The fingerprint's user-config part (0.13): the hooks by name, event and flag, the flagged `env` names, the allow
+/// rules, the default mode and the endpoint's host. It is the same names and flags the run preview shows; a command, a
+/// value, a key and a path are not in it, because [`UserConfig`] never held them.
 pub fn user_config_fingerprint(config: &UserConfig) -> Value {
     let hooks: Vec<Value> = config
         .hooks
@@ -285,6 +374,7 @@ pub fn user_config_fingerprint(config: &UserConfig) -> Value {
             let kind = match flag.kind {
                 EnvFlagKind::ContextVariable => "context_variable",
                 EnvFlagKind::Endpoint => "endpoint",
+                EnvFlagKind::Secret => "secret",
             };
             serde_json::json!({"name": flag.name, "kind": kind})
         })
@@ -296,7 +386,13 @@ pub fn user_config_fingerprint(config: &UserConfig) -> Value {
         };
         serde_json::json!({"source": source, "host": endpoint.host})
     });
-    serde_json::json!({"hooks": hooks, "env_flags": env_flags, "endpoint": endpoint})
+    serde_json::json!({
+        "hooks": hooks,
+        "env_flags": env_flags,
+        "endpoint": endpoint,
+        "allow_rules": config.allow_rules,
+        "default_mode": config.default_mode,
+    })
 }
 
 /// The endpoint variable of the captured environment, recorded the way a settings `env` one is.

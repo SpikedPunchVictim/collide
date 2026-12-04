@@ -102,10 +102,37 @@ pub struct RunGuardParams {
     pub presence: Option<Presence>,
 }
 
+/// What kind of setting in the person's own Claude settings a [`UserFlag`] is about (0.3, The run preview's flags).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UserFlagKind {
+    /// A `permissions.allow` rule.
+    AllowRule,
+    /// A `permissions.defaultMode` other than `default`.
+    DefaultMode,
+    /// A `PreToolUse` hook.
+    Hook,
+    /// An `env` name that looks secret, which the run blanks.
+    SecretEnv,
+}
+
+/// One setting of the person's own Claude settings that changes how a run asks, flagged before the run starts.
+/// `name` is the rule, the mode, the hook's name or the `env` name: never a value and never a hook's command.
+/// `sentence` says in plain words what it can change in a run of the mode the result is for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UserFlag {
+    pub kind: UserFlagKind,
+    pub name: String,
+    pub sentence: String,
+}
+
 /// `run.guard` result: the guard mode a launch would get and where it comes from. `reason` is in words and is there
 /// when the source needs saying: a task from an author Collide does not trust (0.9). `presence` is the presence a
-/// launch with the same value would record (`ts-0251-fc`). `ts-0256-jw` adds to this shape, and Stage 8's
-/// `run.preview` embeds it.
+/// launch with the same value would record (`ts-0251-fc`). `flags` are the settings of the person's own Claude
+/// settings that change how the run asks (`ts-0256-jw`): allow rules, a default mode, `PreToolUse` hooks and
+/// secret-shaped `env` names, sorted by kind and then name; absent when there are none. Stage 8's `run.preview`
+/// embeds this result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunGuardResult {
@@ -115,6 +142,8 @@ pub struct RunGuardResult {
     pub reason: Option<String>,
     #[serde(default)]
     pub presence: Presence,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<UserFlag>,
 }
 
 /// `run.start_file` params: a run of one task file, with no board and no workflow (ts-0065-kx). The daemon runs the
@@ -539,6 +568,8 @@ pub struct HeldHostRecord {
 /// `presence` is whether a person was there to answer what would ask; a run from before it was kept was `present`.
 /// `env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and
 /// never a value; it is absent for a run that had none removed and for a run from before it was kept.
+/// `env_blanked` names the secret-shaped entries of the person's own Claude settings `env` that the run wrote blank
+/// (`ts-0256-jw`), sorted and never a value, with the same absences.
 /// `allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and
 /// `allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run
 /// from before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream
@@ -571,6 +602,8 @@ pub struct RunRecordResult {
     pub presence: Presence,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_removed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_blanked: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_hosts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

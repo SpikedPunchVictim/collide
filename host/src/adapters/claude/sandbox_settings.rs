@@ -230,27 +230,15 @@ fn transcript_folder(cwd: &Path) -> String {
 /// The caller adds the rest.
 pub fn sandbox_settings(plan: &SandboxPlan) -> Result<Map<String, Value>, LaunchError> {
     let worktree = text(&plan.worktree)?;
-    let git = text(&plan.git_dir)?;
-    let linked = format!("{git}/worktrees/{}", plan.worktree_name);
+    let linked = text(&plan.linked_git_dir())?;
     let contained = plan.mode == GuardMode::Contained;
 
-    let mut allow_write = vec![
-        worktree.clone(),
-        text(&plan.run_temp)?,
-        format!("{git}/objects"),
-        format!("{git}/refs"),
-        format!("{git}/logs"),
-        linked.clone(),
-        format!("{git}/packed-refs"),
-        format!("{git}/packed-refs.lock"),
-    ];
-    if let Some(toolchain) = &plan.toolchain {
-        allow_write.push(text(&toolchain.cache)?);
-        for folder in &toolchain.lock_folders {
-            allow_write.push(text(folder)?);
-        }
-    }
-    allow_write.extend(plan.write_paths.iter().cloned());
+    // The rules in the prompt are made from the same list (`collide_core::rules_block`).
+    let allow_write = plan
+        .writable()
+        .iter()
+        .map(|writable| text(&writable.path))
+        .collect::<Result<Vec<_>, _>>()?;
     let other_sessions = other_sessions_glob(plan.uid);
     let deny_write = vec![
         format!("{worktree}/.git"),

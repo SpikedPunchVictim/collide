@@ -2,6 +2,8 @@
 //! role's definition under `collide-<pack>-<role>`, and `mcp.json`. The adapter renders them; the daemon writes them.
 
 use super::{plain_role, request};
+use collide_core::guard_mode::GuardMode;
+use collide_core::rules_block::rules_block;
 use collide_host::adapters::claude::launch::{AGENTS_FILE, MCP_FILE, SETTINGS_FILE};
 use collide_host::adapters::claude::snapshot::snapshot_files;
 use collide_host::adapters::claude::version::CANARY_MARKER;
@@ -52,7 +54,11 @@ fn the_definition_becomes_the_agent_named_after_the_pack_and_the_role() {
     let agents = parse(&files(DEFINITION).agents);
     let agent = &agents["collide-demo-builder"];
     assert_eq!(agent["description"], "Builds the thing");
-    assert_eq!(agent["prompt"], "You build.\n\nCarefully.");
+    let block = rules_block(&request(plain_role()).sandbox);
+    assert_eq!(
+        agent["prompt"],
+        format!("You build.\n\nCarefully.\n\n{block}")
+    );
     assert_eq!(agent["tools"], json!(["Read", "Grep", "mcp__demo__map"]));
     assert_eq!(agents.as_object().unwrap().len(), 1);
 }
@@ -127,4 +133,47 @@ fn every_file_ends_in_a_newline() {
     for (name, text) in files.named() {
         assert!(text.ends_with('\n'), "{name}");
     }
+}
+
+#[test]
+fn the_agents_prompt_ends_with_the_rules_block_of_the_requests_plan_in_each_mode() {
+    for mode in GuardMode::ALL {
+        let mut request = request(plain_role());
+        request.sandbox.mode = mode;
+        let files = snapshot_files(&request, DEFINITION, &Map::new()).unwrap();
+        let agents = parse(&files.agents);
+        let prompt = agents["collide-demo-builder"]["prompt"].as_str().unwrap();
+        assert!(prompt.starts_with("You build."), "{prompt}");
+        assert!(
+            prompt.ends_with(&rules_block(&request.sandbox)),
+            "{mode:?}: {prompt}"
+        );
+    }
+}
+
+#[test]
+fn a_definition_with_no_body_has_the_rules_block_alone_as_its_prompt() {
+    let agents = parse(&files("---\ndescription: d\n---\n").agents);
+    let block = rules_block(&request(plain_role()).sandbox);
+    assert_eq!(agents["collide-demo-builder"]["prompt"], json!(block));
+}
+
+#[test]
+fn each_blanked_env_name_is_an_empty_string_in_the_settings_in_both_modes() {
+    for mode in GuardMode::ALL {
+        let mut request = request(plain_role());
+        request.sandbox.mode = mode;
+        request.sandbox.blank_env = vec!["MY_API_KEY".into(), "ZED_TOKEN".into()];
+        let files = snapshot_files(&request, DEFINITION, &Map::new()).unwrap();
+        assert_eq!(
+            parse(&files.settings)["env"],
+            json!({ "MY_API_KEY": "", "ZED_TOKEN": "" }),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn a_plan_with_nothing_to_blank_writes_no_env_key() {
+    assert!(parse(&files(DEFINITION).settings).get("env").is_none());
 }

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What kind of setting in the person's own Claude settings a [`UserFlag`] is about (0.3, The run preview's flags).",
+  "oneOf": [
+    {
+      "const": "allow_rule",
+      "description": "A `permissions.allow` rule.",
+      "type": "string"
+    },
+    {
+      "const": "default_mode",
+      "description": "A `permissions.defaultMode` other than `default`.",
+      "type": "string"
+    },
+    {
+      "const": "hook",
+      "description": "A `PreToolUse` hook.",
+      "type": "string"
+    },
+    {
+      "const": "secret_env",
+      "description": "An `env` name that looks secret, which the run blanks.",
+      "type": "string"
+    }
+  ],
+  "title": "UserFlagKind"
+}

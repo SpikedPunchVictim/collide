@@ -8,9 +8,11 @@
 //! refused value is not skipped here as the settings layers skip one: a run that fell back to `contained` on a typo
 //! would ask less than the person meant.
 
+use crate::adapters::claude::user_config::read_user_config;
+use crate::adapters::claude::user_flags::user_flags;
 use crate::settings_files::{read_config_file, user_config_dir};
 use collide_core::guard_mode::{GUARD_MODE_KEY, GuardChoice, GuardMode, resolve_guard_mode};
-use collide_core::owner::RunGuardResult;
+use collide_core::owner::{RunGuardResult, UserFlag};
 use collide_core::presence::Presence;
 use collide_core::resolve::is_safe_token;
 use std::path::Path;
@@ -62,8 +64,19 @@ pub fn resolve(
     Ok(resolve_guard_mode(launch, board, default, author_untrusted))
 }
 
-/// What `run.guard` answers: the mode, its source and, for an untrusted author, why; and the presence a launch with
-/// the same value would record (`present` when the launch names none).
+/// The flags of the person's own Claude settings for a run of `mode` (ts-0256-jw), read as the launch line will load
+/// them (the default `config: user`: the call names no role). A file that cannot be read leaves them out, as the run
+/// fingerprint does; the start logs why.
+fn flags_of_user_settings(home: Option<&Path>, mode: GuardMode) -> Vec<UserFlag> {
+    let home = home.and_then(Path::to_str);
+    match read_user_config(home, None) {
+        Ok(config) => user_flags(&config, mode),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// What `run.guard` answers: the mode, its source and, for an untrusted author, why; the presence a launch with the
+/// same value would record (`present` when the launch names none); and the flags of the person's own Claude settings.
 pub fn facts(
     home: Option<&Path>,
     board: &str,
@@ -77,5 +90,6 @@ pub fn facts(
         source: choice.source,
         reason: choice.reason().map(str::to_string),
         presence: presence.unwrap_or_default(),
+        flags: flags_of_user_settings(home, choice.mode),
     })
 }

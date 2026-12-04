@@ -303,3 +303,74 @@ fn a_board_id_that_is_not_a_safe_token_reads_no_file() {
     let error = facts(Some(&home), "../board-1", None, None, false).unwrap_err();
     assert!(error.contains("not a safe token"), "{error}");
 }
+
+// ---- the flags of the person's own Claude settings (ts-0256-jw) ---------------------------------------------------
+
+const GUARD_FIXTURE: &str = include_str!("fixtures/user-settings-guard.json");
+
+fn write_user_claude_settings(fx: &Fixture, text: &str) {
+    let dir = fx.root.join("home/.claude");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("settings.json"), text).unwrap();
+}
+
+#[test]
+fn the_launch_facts_return_the_flags_of_the_users_claude_settings_with_their_sentences() {
+    use collide_core::owner::UserFlagKind;
+    let root = TempRoot::new();
+    let (mut fx, board, _key) = quick(&root, &[]);
+    write_user_claude_settings(&fx, GUARD_FIXTURE);
+    let said = guard(&mut fx, &board, None);
+    let kinds: Vec<(UserFlagKind, &str)> = said
+        .flags
+        .iter()
+        .map(|flag| (flag.kind, flag.name.as_str()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (UserFlagKind::AllowRule, "Bash(git:*)"),
+            (UserFlagKind::AllowRule, "WebFetch(domain:example.com)"),
+            (UserFlagKind::DefaultMode, "acceptEdits"),
+            (UserFlagKind::Hook, "PreToolUse:Bash"),
+            (UserFlagKind::SecretEnv, "MY_API_KEY"),
+        ]
+    );
+    assert!(said.flags.iter().all(|flag| !flag.sentence.is_empty()));
+    let wire = serde_json::to_string(&said).unwrap();
+    assert!(!wire.contains("FIXTURE-SECRET-VALUE"), "{wire}");
+    assert!(!wire.contains("fixture-rewrite"), "{wire}");
+}
+
+#[test]
+fn for_ask_everything_the_hook_sentence_names_the_mode_and_for_contained_it_says_the_fence_holds() {
+    let root = TempRoot::new();
+    let (mut fx, board, _key) = quick(&root, &[]);
+    write_user_claude_settings(&fx, GUARD_FIXTURE);
+    let hook_sentence = |said: &RunGuardResult| {
+        said.flags
+            .iter()
+            .find(|flag| flag.name == "PreToolUse:Bash")
+            .expect("the hook is flagged")
+            .sentence
+            .clone()
+    };
+    let ask = guard(&mut fx, &board, Some(GuardMode::AskEverything));
+    assert!(hook_sentence(&ask).contains("Ask everything"), "{ask:?}");
+    let contained = guard(&mut fx, &board, Some(GuardMode::Contained));
+    assert!(
+        hook_sentence(&contained).contains("Contained"),
+        "{contained:?}"
+    );
+    assert!(hook_sentence(&contained).contains("fence still holds"));
+}
+
+#[test]
+fn a_claude_settings_file_that_cannot_be_read_leaves_the_flags_out_and_the_mode_is_still_given() {
+    let root = TempRoot::new();
+    let (mut fx, board, _key) = quick(&root, &[]);
+    write_user_claude_settings(&fx, "{ \"permissions\": ");
+    let said = guard(&mut fx, &board, None);
+    assert!(said.flags.is_empty());
+    assert_eq!(said.guard_mode, GuardMode::Contained);
+}

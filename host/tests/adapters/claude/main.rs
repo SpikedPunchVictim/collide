@@ -64,6 +64,7 @@ mod tool_results;
 mod toolchain_cache;
 mod usage;
 mod user_config;
+mod user_flags;
 mod version;
 
 pub const ASSIGNED: &str = "7c1b0e52-9f3a-4d2e-8b61-0a5d3c9e4f17";

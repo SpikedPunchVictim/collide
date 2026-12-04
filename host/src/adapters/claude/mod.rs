@@ -39,6 +39,7 @@ pub mod sandbox_settings;
 pub mod session;
 pub mod snapshot;
 pub mod user_config;
+pub mod user_flags;
 pub mod version;
 
 /// The program the adapter starts and the take-over command runs.

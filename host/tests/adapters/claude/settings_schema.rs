@@ -38,6 +38,8 @@ fn golden_settings(mode: GuardMode) -> collide_host::adapters::claude::snapshot:
     let tree = Tree::new();
     let mut plan = tree.plan(mode, &["/tmp/cdt-**"], &["crates.io"]);
     plan.uid = 501;
+    // A blanked `env` name (ts-0256-jw), so the schema check covers the `env` key too.
+    plan.blank_env = vec!["MY_API_KEY".into()];
     let mut request = request(plain_role());
     request.sandbox = plan;
     let mut files = snapshot_files(&request, DEFINITION, &Map::new()).expect("files");

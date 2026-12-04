@@ -245,6 +245,8 @@ pub fn registry() -> Registry {
     registry.add::<Presence>();
     registry.add::<owner::RunGuardParams>();
     registry.add::<owner::RunGuardResult>();
+    registry.add::<owner::UserFlag>();
+    registry.add::<owner::UserFlagKind>();
     registry.add::<owner::RunIntervenParams>();
     registry.add::<owner::RunListParams>();
     registry.add::<owner::RunListResult>();

@@ -816,3 +816,281 @@ fn a_bad_write_path_in_the_users_file_refuses_the_run_naming_the_key() {
     assert!(text.contains("run.write_paths"), "{text}");
     assert!(text.contains("/tmp/cdt-*"), "{text}");
 }
+
+// ---- the rules in the prompt and the blanked env (ts-0256-jw) -----------------------------------------------------
+
+use collide_core::rules_block::RULES_BLOCK_HEADER;
+
+const GUARD_FIXTURE: &str = include_str!("fixtures/user-settings-guard.json");
+
+/// The backticked spans of the line of `block` that starts with `label`, sorted.
+fn block_spans(block: &str, label: &str) -> Vec<String> {
+    let line = block
+        .lines()
+        .find(|line| line.starts_with(label))
+        .unwrap_or_else(|| panic!("no `{label}` line in\n{block}"));
+    let mut spans: Vec<String> = line
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(String::from)
+        .collect();
+    spans.sort();
+    spans
+}
+
+fn sorted(mut items: Vec<String>) -> Vec<String> {
+    items.sort();
+    items
+}
+
+/// The rules block at the end of an agents file's prompt.
+fn block_in(agents: &Value) -> String {
+    let prompt = agents["collide-demo-builder"]["prompt"]
+        .as_str()
+        .or_else(|| {
+            agents
+                .as_object()
+                .and_then(|all| all.values().next())
+                .and_then(|agent| agent["prompt"].as_str())
+        })
+        .expect("a prompt");
+    let start = prompt.find(RULES_BLOCK_HEADER).expect("the rules block");
+    prompt[start..].to_string()
+}
+
+#[test]
+fn every_path_in_allow_write_and_every_host_in_allowed_domains_is_in_the_block_and_nothing_else_is()
+{
+    for mode in GuardMode::ALL {
+        let tree = Tree::new();
+        let cache = tree.path("data/toolchains/board-a");
+        let plan = tree.plan_in(
+            mode,
+            &["/tmp/cdt-**"],
+            &["crates.io", "registry.npmjs.org"],
+            Some(&cache),
+        );
+        let files = snapshot_files(&request_with(plan), DEFINITION, &Map::new()).unwrap();
+        let settings: Value = serde_json::from_str(&files.settings).unwrap();
+        let agents: Value = serde_json::from_str(&files.agents).unwrap();
+        let block = block_in(&agents);
+        assert_eq!(
+            block_spans(&block, "- Writable:"),
+            sorted(strings(&settings["sandbox"]["filesystem"]["allowWrite"])),
+            "{mode:?}: the writable line and allowWrite differ"
+        );
+        assert_eq!(
+            block_spans(&block, "- Hosts:"),
+            sorted(strings(&settings["sandbox"]["network"]["allowedDomains"])),
+            "{mode:?}: the hosts line and allowedDomains differ"
+        );
+        let paths_anywhere: Vec<String> = block
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|span| span.starts_with('/'))
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            sorted(paths_anywhere),
+            block_spans(&block, "- Writable:"),
+            "{mode:?}: a path outside the writable line"
+        );
+    }
+}
+
+fn snapshot_file(fx: &Fixture, run: &str, name: &str) -> Value {
+    let path = fx.paths().runs_dir.join(run).join("snapshot").join(name);
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn write_user_settings(fx: &Fixture, text: &str) -> PathBuf {
+    let path = fx.root.join("home/.claude/settings.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    path
+}
+
+/// Starts the board's one task in `mode` and returns the run once it reaches review.
+fn run_in(fx: &mut Fixture, board: &str, key: &str, mode: GuardMode) -> String {
+    let mut params = start_params(board, &[key], None);
+    params.guard_mode = Some(mode);
+    let RunStartResult::Started { run } = start(fx, &params) else {
+        panic!("the start is refused");
+    };
+    wait_item(fx, &run, QueueKind::Review);
+    run
+}
+
+#[test]
+fn a_secret_shaped_env_name_in_the_users_settings_is_blank_in_the_snapshot_and_named_on_the_run_in_both_modes()
+ {
+    for mode in GuardMode::ALL {
+        let root = TempRoot::new();
+        let (mut fx, board, key) = quick(&root, &[]);
+        let path = write_user_settings(&fx, GUARD_FIXTURE);
+        let run = run_in(&mut fx, &board, &key, mode);
+        assert_eq!(
+            snapshot_file(&fx, &run, "settings.json")["env"],
+            json!({ "MY_API_KEY": "" }),
+            "{mode:?}"
+        );
+        let record = record_of(&mut fx, &run);
+        assert_eq!(record.env_blanked, ["MY_API_KEY"], "{mode:?}");
+        let wire = serde_json::to_string(&record).unwrap();
+        assert!(!wire.contains("FIXTURE-SECRET-VALUE"), "{wire}");
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            GUARD_FIXTURE,
+            "the person's own file is read, never written"
+        );
+    }
+}
+
+#[test]
+fn a_run_whose_users_settings_have_no_secret_env_name_writes_no_env_and_names_none() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    write_user_settings(&fx, r#"{ "env": { "EDITOR": "vi" } }"#);
+    let run = run_in(&mut fx, &board, &key, GuardMode::Contained);
+    assert!(
+        snapshot_file(&fx, &run, "settings.json")
+            .get("env")
+            .is_none()
+    );
+    assert!(record_of(&mut fx, &run).env_blanked.is_empty());
+}
+
+#[test]
+fn a_users_settings_file_that_cannot_be_read_leaves_the_blanking_out_and_the_run_still_starts() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    write_user_settings(&fx, "{ \"env\": ");
+    let run = run_in(&mut fx, &board, &key, GuardMode::Contained);
+    assert!(
+        snapshot_file(&fx, &run, "settings.json")
+            .get("env")
+            .is_none()
+    );
+    assert!(record_of(&mut fx, &run).env_blanked.is_empty());
+}
+
+#[test]
+fn the_agents_prompt_of_a_run_ends_with_the_block_and_the_block_matches_the_runs_settings() {
+    for mode in GuardMode::ALL {
+        let root = TempRoot::new();
+        let (mut fx, board, key) = quick(&root, &[]);
+        let run = run_in(&mut fx, &board, &key, mode);
+        let agents = snapshot_file(&fx, &run, "agents.json");
+        let prompt = agents
+            .as_object()
+            .and_then(|all| all.values().next())
+            .and_then(|agent| agent["prompt"].as_str())
+            .expect("a prompt")
+            .to_string();
+        let block = block_in(&agents);
+        assert!(prompt.ends_with(&block), "{mode:?}");
+        assert!(
+            prompt.len() > block.len(),
+            "the role's own prompt comes first"
+        );
+        let settings = snapshot_file(&fx, &run, "settings.json");
+        assert_eq!(
+            block_spans(&block, "- Writable:"),
+            sorted(strings(&settings["sandbox"]["filesystem"]["allowWrite"])),
+            "{mode:?}"
+        );
+        assert_eq!(
+            block_spans(&block, "- Hosts:"),
+            sorted(strings(&settings["sandbox"]["network"]["allowedDomains"])),
+            "{mode:?}"
+        );
+        assert!(
+            block.contains(if mode == GuardMode::AskEverything {
+                "each command asks the person"
+            } else {
+                "run without asking"
+            }),
+            "{mode:?}: {block}"
+        );
+    }
+}
+
+#[test]
+fn a_wrong_shape_elsewhere_in_the_users_settings_does_not_stop_the_blanking() {
+    // Claude may still load the file's `env`, so a secret-shaped name must be blank whatever else is wrong.
+    for (what, text) in [
+        (
+            "permissions.allow not a list",
+            r#"{ "permissions": { "allow": "Bash" }, "env": { "MY_API_KEY": "x", "EDITOR": "vi" } }"#,
+        ),
+        (
+            "permissions.defaultMode not text",
+            r#"{ "permissions": { "defaultMode": 3 }, "env": { "MY_API_KEY": "x" } }"#,
+        ),
+        (
+            "a hook event that is not a list",
+            r#"{ "hooks": { "PreToolUse": "oops" }, "env": { "MY_API_KEY": "x" } }"#,
+        ),
+    ] {
+        for mode in GuardMode::ALL {
+            let root = TempRoot::new();
+            let (mut fx, board, key) = quick(&root, &[]);
+            write_user_settings(&fx, text);
+            let run = run_in(&mut fx, &board, &key, mode);
+            assert_eq!(
+                snapshot_file(&fx, &run, "settings.json")["env"],
+                json!({ "MY_API_KEY": "" }),
+                "{what}, {mode:?}"
+            );
+            assert_eq!(
+                record_of(&mut fx, &run).env_blanked,
+                ["MY_API_KEY"],
+                "{what}, {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_env_that_is_not_an_object_blanks_nothing_and_the_run_still_starts() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    write_user_settings(&fx, r#"{ "env": ["MY_API_KEY"] }"#);
+    let run = run_in(&mut fx, &board, &key, GuardMode::Contained);
+    assert!(
+        snapshot_file(&fx, &run, "settings.json")
+            .get("env")
+            .is_none()
+    );
+    assert!(record_of(&mut fx, &run).env_blanked.is_empty());
+}
+
+#[test]
+fn the_ask_everything_line_holds_only_the_one_exception_the_launch_line_grants_for_collide() {
+    use collide_core::rules_block::rules_block;
+    let tree = Tree::new();
+    let spec = launch(GuardMode::AskEverything, &tree);
+    // The launch line's own allow rule (`launch.rs` `ALLOWED_TOOLS`) is the only thing that lets a command run unasked.
+    assert_eq!(
+        value_of(&spec.argv, "--allowed-tools"),
+        Some("Bash(collide:*)")
+    );
+    let settings = settings_of(tree.plan(GuardMode::AskEverything, &[], &[]));
+    assert!(settings["permissions"].get("allow").is_none());
+    assert_eq!(
+        settings["sandbox"]["autoAllowBashIfSandboxed"],
+        json!(false)
+    );
+    let block = rules_block(&tree.plan(GuardMode::AskEverything, &[], &[]));
+    let line = block
+        .lines()
+        .find(|line| line.starts_with("- Asking:"))
+        .unwrap();
+    assert_eq!(line.matches("except").count(), 1, "{line}");
+    assert!(
+        line.contains("except commands that start with collide"),
+        "{line}"
+    );
+}

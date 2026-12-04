@@ -84,6 +84,7 @@ pub fn build(inputs: &PlanInputs) -> Result<SandboxPlan, String> {
         workspaces_dir: real("workspaces folder", inputs.workspaces_dir)?,
         run_dir: real("run's folder", inputs.run_dir)?,
         token_file: real("CLI token file", inputs.token_file)?,
+        blank_env: Vec::new(),
     })
 }
 

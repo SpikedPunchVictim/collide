@@ -1434,6 +1434,7 @@ mod tests {
             guard_source: None,
             presence: Default::default(),
             env_removed: Vec::new(),
+            env_blanked: Vec::new(),
             allowed_hosts: Vec::new(),
             allowed_hosts_problems: Vec::new(),
             tool_calls: 0,

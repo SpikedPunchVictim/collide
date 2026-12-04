@@ -1,0 +1,15 @@
+{
+  "env": {
+    "EDITOR": "vi",
+    "MY_API_KEY": "FIXTURE-SECRET-VALUE-0000"
+  },
+  "permissions": {
+    "allow": ["Bash(git:*)", "WebFetch(domain:example.com)"],
+    "defaultMode": "acceptEdits"
+  },
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "fixture-rewrite --secret FIXTURE-HOOK-SECRET" }] }
+    ]
+  }
+}

@@ -6,7 +6,7 @@ use crate::common::TempRoot;
 use collide_core::profile::RoleConfig;
 use collide_host::adapters::claude::user_config::{
     Endpoint, EndpointSource, EnvFlagKind, HookFlag, UserConfig, UserConfigError, endpoint_host,
-    endpoint_in_environment, read_user_config, user_config_fingerprint,
+    endpoint_in_environment, read_blanked_env, read_user_config, user_config_fingerprint,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -280,6 +280,185 @@ fn an_empty_config_has_a_part_with_empty_lists_and_no_endpoint() {
     let part = user_config_fingerprint(&UserConfig::default());
     assert_eq!(
         part,
-        serde_json::json!({"hooks": [], "env_flags": [], "endpoint": null})
+        serde_json::json!({
+            "hooks": [], "env_flags": [], "endpoint": null, "allow_rules": [], "default_mode": null
+        })
     );
+}
+
+// ---- the flags that change how a run asks (ts-0256-jw) ------------------------------------------------------------
+
+const GUARD_FIXTURE: &str = include_str!("fixtures/user-settings-guard.json");
+
+#[test]
+fn a_settings_file_with_an_allow_rule_a_default_mode_a_hook_and_a_secret_env_name_gives_all_four() {
+    let home = home_with(GUARD_FIXTURE);
+    let config = read(&home, Some(RoleConfig::User)).unwrap();
+    assert_eq!(
+        config.allow_rules,
+        ["Bash(git:*)", "WebFetch(domain:example.com)"]
+    );
+    assert_eq!(config.default_mode.as_deref(), Some("acceptEdits"));
+    let hooks: Vec<(&str, Option<HookFlag>)> = config
+        .hooks
+        .iter()
+        .map(|hook| (hook.name.as_str(), hook.flag))
+        .collect();
+    assert_eq!(hooks, [("PreToolUse:Bash", Some(HookFlag::PreToolUse))]);
+    let env: Vec<(&str, EnvFlagKind)> = config
+        .env_flags
+        .iter()
+        .map(|flag| (flag.name.as_str(), flag.kind))
+        .collect();
+    assert_eq!(env, [("MY_API_KEY", EnvFlagKind::Secret)]);
+}
+
+#[test]
+fn no_value_of_the_secret_env_name_and_no_hook_command_is_kept() {
+    let home = home_with(GUARD_FIXTURE);
+    let config = read(&home, Some(RoleConfig::User)).unwrap();
+    let everything = format!("{config:?} {}", user_config_fingerprint(&config));
+    for leaked in [
+        "FIXTURE-SECRET-VALUE",
+        "FIXTURE-HOOK-SECRET",
+        "fixture-rewrite",
+    ] {
+        assert!(!everything.contains(leaked), "{leaked} in {everything}");
+    }
+}
+
+#[test]
+fn the_flags_are_sorted_and_each_rule_is_listed_once() {
+    let home = home_with(
+        r#"{ "permissions": { "allow": ["Write", "Bash(ls:*)", "Write", "Edit"] },
+             "env": { "ZED_TOKEN": "x", "AAA_SECRET": "y", "GH_HOST": "z" } }"#,
+    );
+    let config = read(&home, Some(RoleConfig::User)).unwrap();
+    assert_eq!(config.allow_rules, ["Bash(ls:*)", "Edit", "Write"]);
+    let names: Vec<&str> = config.env_flags.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["AAA_SECRET", "GH_HOST", "ZED_TOKEN"]);
+}
+
+#[test]
+fn a_file_with_none_of_them_has_no_rule_no_mode_and_no_secret_env_name() {
+    let home = home_with(FIXTURE);
+    let config = read(&home, Some(RoleConfig::User)).unwrap();
+    assert!(config.allow_rules.is_empty());
+    assert_eq!(config.default_mode, None);
+    assert!(
+        config
+            .env_flags
+            .iter()
+            .all(|f| f.kind != EnvFlagKind::Secret)
+    );
+}
+
+#[test]
+fn a_sign_in_variable_of_the_adapters_kept_family_is_not_flagged_as_a_secret() {
+    let home = home_with(r#"{ "env": { "ANTHROPIC_AUTH_TOKEN": "x", "ANTHROPIC_API_KEY": "y" } }"#);
+    let config = read(&home, Some(RoleConfig::User)).unwrap();
+    assert!(config.env_flags.is_empty(), "{:?}", config.env_flags);
+}
+
+#[test]
+fn config_none_reads_no_flag_even_when_the_file_has_them() {
+    let home = home_with(GUARD_FIXTURE);
+    assert_eq!(
+        read(&home, Some(RoleConfig::None)).unwrap(),
+        UserConfig::default()
+    );
+}
+
+#[test]
+fn a_permissions_key_of_the_wrong_shape_fails_with_its_path_and_what_was_wrong() {
+    for (text, part) in [
+        (r#"{ "permissions": [] }"#, "`permissions`"),
+        (
+            r#"{ "permissions": { "allow": "Bash" } }"#,
+            "`permissions.allow`",
+        ),
+        (
+            r#"{ "permissions": { "allow": [1] } }"#,
+            "`permissions.allow`",
+        ),
+        (
+            r#"{ "permissions": { "defaultMode": 3 } }"#,
+            "`permissions.defaultMode`",
+        ),
+    ] {
+        let home = home_with(text);
+        let error = read(&home, Some(RoleConfig::User)).unwrap_err().to_string();
+        assert!(error.contains(part), "{part} not in {error}");
+        assert!(error.contains(".claude/settings.json"), "{error}");
+    }
+}
+
+#[test]
+fn the_fingerprint_part_changes_when_an_allow_rule_changes_and_not_when_an_unrelated_key_does() {
+    let part_of = |settings: &str| {
+        let home = home_with(settings);
+        user_config_fingerprint(&read(&home, Some(RoleConfig::User)).unwrap())
+    };
+    let base = part_of(r#"{ "permissions": { "allow": ["Bash(git:*)"] }, "model": "a" }"#);
+    let other_rule = part_of(r#"{ "permissions": { "allow": ["Bash(ls:*)"] }, "model": "a" }"#);
+    let other_key = part_of(r#"{ "permissions": { "allow": ["Bash(git:*)"] }, "model": "b" }"#);
+    assert_ne!(base, other_rule);
+    assert_eq!(base, other_key);
+}
+
+#[test]
+fn the_fingerprint_part_changes_with_the_default_mode_and_names_the_secret_env_name() {
+    let part_of = |settings: &str| {
+        let home = home_with(settings);
+        user_config_fingerprint(&read(&home, Some(RoleConfig::User)).unwrap())
+    };
+    let plain = part_of(r#"{}"#);
+    let mode = part_of(r#"{ "permissions": { "defaultMode": "plan" } }"#);
+    assert_ne!(plain, mode);
+    let part = part_of(GUARD_FIXTURE);
+    assert_eq!(
+        part["allow_rules"],
+        serde_json::json!(["Bash(git:*)", "WebFetch(domain:example.com)"])
+    );
+    assert_eq!(part["default_mode"], "acceptEdits");
+    assert_eq!(
+        part["env_flags"],
+        serde_json::json!([{"name": "MY_API_KEY", "kind": "secret"}])
+    );
+}
+
+#[test]
+fn the_blank_list_reads_the_env_alone_so_a_wrong_shape_elsewhere_does_not_empty_it() {
+    for text in [
+        r#"{ "permissions": { "allow": 3 }, "env": { "B_TOKEN": "x", "A_KEY": "y", "EDITOR": "vi" } }"#,
+        r#"{ "hooks": { "PreToolUse": 1 }, "env": { "B_TOKEN": "x", "A_KEY": "y", "EDITOR": "vi" } }"#,
+        GUARD_FIXTURE_WITH_TWO,
+    ] {
+        let home = home_with(text);
+        let names = read_blanked_env(home.path().to_str(), Some(RoleConfig::User)).unwrap();
+        assert_eq!(names, ["A_KEY", "B_TOKEN"], "{text}");
+    }
+}
+
+const GUARD_FIXTURE_WITH_TWO: &str =
+    r#"{ "env": { "B_TOKEN": "x", "A_KEY": "y", "EDITOR": "vi", "ANTHROPIC_AUTH_TOKEN": "z" } }"#;
+
+#[test]
+fn the_blank_list_is_empty_under_config_none_and_for_a_missing_file_and_errors_for_a_bad_env() {
+    let home = home_with(GUARD_FIXTURE);
+    assert!(
+        read_blanked_env(home.path().to_str(), Some(RoleConfig::None))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        read_blanked_env(TempRoot::new().path().to_str(), None)
+            .unwrap()
+            .is_empty()
+    );
+    let bad = home_with(r#"{ "env": ["MY_API_KEY"] }"#);
+    let error = read_blanked_env(bad.path().to_str(), None)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("`env`"), "{error}");
 }

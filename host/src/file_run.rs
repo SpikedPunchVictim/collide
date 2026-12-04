@@ -59,7 +59,8 @@ mod reprompt;
 use crate::adapters::claude::instructions::write_skills_plugin;
 use crate::adapters::claude::session::ClaudeSession;
 use crate::adapters::claude::user_config::{
-    endpoint_in_environment, read_user_config, user_config_fingerprint,
+    UserConfig, endpoint_in_environment, read_blanked_env, read_user_config,
+    user_config_fingerprint,
 };
 use crate::adapters::claude::version::{CANARY_FAILURE, ClaudeVersion};
 use crate::adapters::claude::{
@@ -252,6 +253,10 @@ struct RunContext {
     /// never a value. Empty for a run from before they were kept.
     #[serde(default)]
     env_removed: Vec<String>,
+    /// The secret-shaped names of the person's own Claude settings `env` that the phase's snapshot wrote blank at its
+    /// last start (ts-0256-jw), sorted, never a value. Empty for a run from before they were kept.
+    #[serde(default)]
+    env_blanked: Vec<String>,
     /// The hosts the phase's agent may reach without asking, and the hosts left off with why, as of the phase's last
     /// start (ts-0248-nz). Empty for a run from before they were kept.
     #[serde(default)]
@@ -300,6 +305,7 @@ impl RunContext {
             guard: prior.guard,
             presence,
             env_removed: Vec::new(),
+            env_blanked: Vec::new(),
             hosts: RunHosts::default(),
         }
     }
@@ -425,6 +431,8 @@ struct Prepared {
     program: PathBuf,
     version: ClaudeVersion,
     run_dir: PathBuf,
+    /// The person's own Claude settings as the launch line loads them, `None` when they could not be read.
+    user: Option<UserConfig>,
 }
 
 /// How a start that did not halt went: the phase started, or the run has to wait for its board's toolchain cache,
@@ -715,6 +723,7 @@ impl FileRuns {
                 guard: begin.guard,
                 presence: begin.presence,
                 env_removed: Vec::new(),
+                env_blanked: Vec::new(),
                 hosts: RunHosts::default(),
             },
         };
@@ -1457,7 +1466,14 @@ impl FileRuns {
         )
         .map_err(|message| problem(format!("the run's hosts: {message}")))?;
         locked(&self.git_hosts).insert(run.to_string(), ctx.hosts.git_hosts.clone());
-        let plan = self.sandbox_plan(&run_dir, &location, ctx, board, cache)?;
+        // The person's own Claude settings, read once for the start: the secret-shaped `env` names are written blank in
+        // the snapshot (both modes), and the fingerprint records the rest. The blank list comes from the `env` object
+        // alone, so a wrong shape in the permissions or the hooks cannot stop it; the fingerprint's read is whole. A
+        // read that fails is logged and leaves its part out.
+        let user = self.read_user_config(run, ctx.role().config);
+        let mut plan = self.sandbox_plan(&run_dir, &location, ctx, board, cache)?;
+        plan.blank_env = self.read_blanked_env(run, ctx.role().config);
+        ctx.env_blanked = plan.blank_env.clone();
         let request = LaunchRequest {
             role_name: BUILDER_ROLE_NAME.to_string(),
             role: ctx.role(),
@@ -1534,6 +1550,7 @@ impl FileRuns {
             program,
             version,
             run_dir,
+            user,
         })
     }
 
@@ -1568,6 +1585,7 @@ impl FileRuns {
             program,
             version,
             run_dir,
+            user,
         } = self.prepare_start(
             phases,
             run,
@@ -1589,7 +1607,7 @@ impl FileRuns {
         let key = PhaseKey::new(run, PHASE_NAME)
             .map_err(|error| problem(format!("the phase's name: {error}")))?;
         self.record_agent_version(run, version);
-        self.record_fingerprint(run, request.role.config, &env);
+        self.record_fingerprint(run, user, &env);
         let adapter = ClaudeAdapter;
         let feed =
             AgentFeed::new(adapter.session(&request), &run_dir.join(PHASE_NAME)).close_after_turn();
@@ -1671,23 +1689,45 @@ impl FileRuns {
         }
     }
 
-    /// Writes the user-config part of the run's fingerprint (0.13): the user's hooks and flagged `env` by name and the
-    /// endpoint's host, read as the phase's launch line will load them. A settings file that cannot be read is logged and
-    /// leaves the part out: a missing part is not an empty config.
+    /// Reads the person's own Claude settings as the phase's launch line will load them. A settings file that cannot be
+    /// read is logged and gives `None`: a missing part is not an empty config.
+    fn read_user_config(&self, run: &str, config: Option<RoleConfig>) -> Option<UserConfig> {
+        match read_user_config(self.config.home.as_deref(), config) {
+            Ok(user) => Some(user),
+            Err(error) => {
+                self.log(&format!(
+                    "run {run}: the user config was not read, so none of it is fingerprinted: {error}"
+                ));
+                None
+            }
+        }
+    }
+
+    /// The `env` names to write blank, from the `env` object of the person's settings alone. Settings whose `env`
+    /// cannot be read are logged and blank nothing: Claude cannot apply an `env` of that shape either.
+    fn read_blanked_env(&self, run: &str, config: Option<RoleConfig>) -> Vec<String> {
+        match read_blanked_env(self.config.home.as_deref(), config) {
+            Ok(names) => names,
+            Err(error) => {
+                self.log(&format!(
+                    "run {run}: the settings `env` was not read, so none of it is blanked: {error}"
+                ));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Writes the user-config part of the run's fingerprint (0.13): the user's hooks, allow rules, default mode and
+    /// flagged `env` by name and the endpoint's host, as [`FileRuns::read_user_config`] read them. A settings file that
+    /// could not be read leaves the part out.
     fn record_fingerprint(
         &self,
         run: &str,
-        config: Option<RoleConfig>,
+        user: Option<UserConfig>,
         env: &BTreeMap<String, String>,
     ) {
-        let mut user = match read_user_config(self.config.home.as_deref(), config) {
-            Ok(user) => user,
-            Err(error) => {
-                self.log(&format!(
-                    "run {run}: the user config was not read for its fingerprint: {error}"
-                ));
-                return;
-            }
+        let Some(mut user) = user else {
+            return;
         };
         if user.endpoint.is_none() {
             user.endpoint = endpoint_in_environment(env);
@@ -1835,6 +1875,14 @@ impl FileRuns {
                 .cloned()
                 .unwrap_or_default(),
         }
+    }
+
+    /// The names of the person's Claude settings `env` that the phase's snapshot wrote blank at its last start, for a
+    /// run the daemon holds a context of. Empty when it blanked none.
+    pub fn env_blanked_of(&self, run: &str) -> Vec<String> {
+        self.live_of(run)
+            .map(|live| locked(&live).ctx.env_blanked.clone())
+            .unwrap_or_default()
     }
 
     /// The names the scrub took out of the run's agent environment at the phase's last start, for a run the daemon

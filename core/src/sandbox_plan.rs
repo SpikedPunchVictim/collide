@@ -52,4 +52,61 @@ pub struct SandboxPlan {
     pub run_dir: PathBuf,
     /// The owner's CLI token file.
     pub token_file: PathBuf,
+    /// The names of the person's own Claude settings `env` entries that look secret (ts-0256-jw): the snapshot writes
+    /// each as an empty string, so the agent's Bash gets it blank. Names only, sorted.
+    pub blank_env: Vec<String>,
+}
+
+/// What a writable entry of the sandbox is for, so the run's rules in the prompt can say it in words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteKind {
+    Worktree,
+    RunTemp,
+    /// An entry of the main checkout's `.git` that a commit in a linked worktree writes.
+    Git,
+    ToolchainCache,
+    ToolchainLock,
+    /// One of the board's extra write paths.
+    Extra,
+}
+
+/// One place the sandbox lets the run write, with what it is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Writable {
+    pub kind: WriteKind,
+    pub path: PathBuf,
+}
+
+impl SandboxPlan {
+    /// The worktree's own folder under the main checkout's `.git/worktrees`.
+    pub fn linked_git_dir(&self) -> PathBuf {
+        self.git_dir.join("worktrees").join(&self.worktree_name)
+    }
+
+    /// Every place the run may write, in the order the settings list them. The snapshot's `allowWrite` and the run's
+    /// rules in the prompt are both made from this, so the two cannot disagree.
+    pub fn writable(&self) -> Vec<Writable> {
+        let entry = |kind, path: PathBuf| Writable { kind, path };
+        let mut all = vec![
+            entry(WriteKind::Worktree, self.worktree.clone()),
+            entry(WriteKind::RunTemp, self.run_temp.clone()),
+        ];
+        for below_git in ["objects", "refs", "logs"] {
+            all.push(entry(WriteKind::Git, self.git_dir.join(below_git)));
+        }
+        all.push(entry(WriteKind::Git, self.linked_git_dir()));
+        for below_git in ["packed-refs", "packed-refs.lock"] {
+            all.push(entry(WriteKind::Git, self.git_dir.join(below_git)));
+        }
+        if let Some(toolchain) = &self.toolchain {
+            all.push(entry(WriteKind::ToolchainCache, toolchain.cache.clone()));
+            for folder in &toolchain.lock_folders {
+                all.push(entry(WriteKind::ToolchainLock, folder.clone()));
+            }
+        }
+        for path in &self.write_paths {
+            all.push(entry(WriteKind::Extra, PathBuf::from(path)));
+        }
+        all
+    }
 }

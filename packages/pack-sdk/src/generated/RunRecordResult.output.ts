@@ -86,6 +86,8 @@ export type RunWarningKind = 'instruction_files_changed'
  * `presence` is whether a person was there to answer what would ask; a run from before it was kept was `present`.
  * `env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and
  * never a value; it is absent for a run that had none removed and for a run from before it was kept.
+ * `env_blanked` names the secret-shaped entries of the person's own Claude settings `env` that the run wrote blank
+ * (`ts-0256-jw`), sorted and never a value, with the same absences.
  * `allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and
  * `allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run
  * from before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream
@@ -100,6 +102,7 @@ export interface RunRecordResult {
   budget_usd?: number | null
   calls: RecordedCall[]
   decisions: RecordedDecision[]
+  env_blanked?: string[]
   env_removed?: string[]
   failure?: string | null
   failure_evidence?: string | null

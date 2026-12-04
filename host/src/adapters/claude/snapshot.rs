@@ -6,12 +6,13 @@
 //! | file | what it holds |
 //! |---|---|
 //! | `settings.json` | `autoMemoryEnabled: false` (shared by every worktree of a repo, so one run's notes would reach another), the canary (a `SessionStart` hook that writes a marker to stderr, whose absence from the first turn means `claude` ignored the file) and, from the request's sandbox plan, Claude's own sandbox, the permission rules and the `PreToolUse` hook that runs `collide-guard` ([`super::sandbox_settings`]) |
-//! | `agents.json` | the role's definition, under `collide-<pack>-<role>` |
+//! | `agents.json` | the role's definition, under `collide-<pack>-<role>`, with the run's rules ending its prompt |
 //! | `mcp.json` | the MCP servers the daemon passes, none by default |
 
 use super::launch::{AGENTS_FILE, MCP_FILE, SETTINGS_FILE, agent_name};
 use super::sandbox_settings::{sandbox_settings, session_start};
 use collide_core::adapter::{LaunchError, LaunchRequest};
+use collide_core::rules_block::rules_block;
 use collide_core::sandbox_plan::SandboxPlan;
 use collide_core::yaml::load_yaml;
 use serde_json::{Map, Value, json};
@@ -44,7 +45,10 @@ pub fn snapshot_files(
     mcp_servers: &Map<String, Value>,
 ) -> Result<SnapshotFiles, LaunchError> {
     let name = agent_name(&request.role_name)?;
-    let agents = Value::Object(Map::from_iter([(name, agent_of(definition)?)]));
+    let agents = Value::Object(Map::from_iter([(
+        name,
+        agent_of(definition, &request.sandbox)?,
+    )]));
     Ok(SnapshotFiles {
         agents: render(&agents),
         settings: render(&settings(&request.sandbox)?),
@@ -65,6 +69,16 @@ fn render(value: &Value) -> String {
 fn settings(plan: &SandboxPlan) -> Result<Value, LaunchError> {
     let mut settings = sandbox_settings(plan)?;
     settings.insert("autoMemoryEnabled".into(), json!(false));
+    // The person's secret-shaped `env` names, each written blank. Claude applies this file over the user's settings,
+    // so the agent's Bash gets the blank (`ts-0243-zv`, measured).
+    if !plan.blank_env.is_empty() {
+        let blank: Map<String, Value> = plan
+            .blank_env
+            .iter()
+            .map(|name| (name.clone(), Value::String(String::new())))
+            .collect();
+        settings.insert("env".into(), Value::Object(blank));
+    }
     let hooks = settings
         .get_mut("hooks")
         .and_then(Value::as_object_mut)
@@ -75,8 +89,9 @@ fn settings(plan: &SandboxPlan) -> Result<Value, LaunchError> {
 
 /// The agent object `--agents` takes: `description`, `prompt` and, when the definition lists them, `tools`. The
 /// definition's own `model` is left out, because the launch line's `--model` decides it (measured S1), and its `name`
-/// is replaced by the key.
-fn agent_of(definition: &str) -> Result<Value, LaunchError> {
+/// is replaced by the key. The prompt is the definition's body and then the run's rules ([`rules_block`]), made from
+/// the same plan as the settings.
+fn agent_of(definition: &str, plan: &SandboxPlan) -> Result<Value, LaunchError> {
     let invalid = |message: String| LaunchError::Invalid {
         message: format!("the role's definition {message}"),
     };
@@ -98,7 +113,14 @@ fn agent_of(definition: &str) -> Result<Value, LaunchError> {
 
     let mut agent = Map::new();
     agent.insert("description".into(), description.into());
-    agent.insert("prompt".into(), body.trim().into());
+    let body = body.trim();
+    let rules = rules_block(plan);
+    let prompt = if body.is_empty() {
+        rules
+    } else {
+        format!("{body}\n\n{rules}")
+    };
+    agent.insert("prompt".into(), prompt.into());
     if let Some(tools) = tools_of(front.get("tools")).map_err(invalid)? {
         agent.insert("tools".into(), tools.into());
     }

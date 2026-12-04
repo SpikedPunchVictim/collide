@@ -25,12 +25,64 @@
         "absent"
       ],
       "type": "string"
+    },
+    "UserFlag": {
+      "additionalProperties": false,
+      "description": "One setting of the person's own Claude settings that changes how a run asks, flagged before the run starts.\n`name` is the rule, the mode, the hook's name or the `env` name: never a value and never a hook's command.\n`sentence` says in plain words what it can change in a run of the mode the result is for.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/UserFlagKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sentence": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "sentence"
+      ],
+      "type": "object"
+    },
+    "UserFlagKind": {
+      "description": "What kind of setting in the person's own Claude settings a [`UserFlag`] is about (0.3, The run preview's flags).",
+      "oneOf": [
+        {
+          "const": "allow_rule",
+          "description": "A `permissions.allow` rule.",
+          "type": "string"
+        },
+        {
+          "const": "default_mode",
+          "description": "A `permissions.defaultMode` other than `default`.",
+          "type": "string"
+        },
+        {
+          "const": "hook",
+          "description": "A `PreToolUse` hook.",
+          "type": "string"
+        },
+        {
+          "const": "secret_env",
+          "description": "An `env` name that looks secret, which the run blanks.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`run.guard` result: the guard mode a launch would get and where it comes from. `reason` is in words and is there\nwhen the source needs saying: a task from an author Collide does not trust (0.9). `presence` is the presence a\nlaunch with the same value would record (`ts-0251-fc`). `ts-0256-jw` adds to this shape, and Stage 8's\n`run.preview` embeds it.",
+  "description": "`run.guard` result: the guard mode a launch would get and where it comes from. `reason` is in words and is there\nwhen the source needs saying: a task from an author Collide does not trust (0.9). `presence` is the presence a\nlaunch with the same value would record (`ts-0251-fc`). `flags` are the settings of the person's own Claude\nsettings that change how the run asks (`ts-0256-jw`): allow rules, a default mode, `PreToolUse` hooks and\nsecret-shaped `env` names, sorted by kind and then name; absent when there are none. Stage 8's `run.preview`\nembeds this result.",
   "properties": {
+    "flags": {
+      "items": {
+        "$ref": "#/$defs/UserFlag"
+      },
+      "type": "array"
+    },
     "guard_mode": {
       "$ref": "#/$defs/GuardMode"
     },

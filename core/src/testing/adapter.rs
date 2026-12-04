@@ -181,6 +181,7 @@ pub fn sample_sandbox_plan() -> SandboxPlan {
         workspaces_dir: PathBuf::from("/data/workspaces"),
         run_dir: PathBuf::from("/data/runs/run-1"),
         token_file: PathBuf::from("/data/run/token"),
+        blank_env: Vec::new(),
     }
 }
 

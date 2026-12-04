@@ -1,0 +1,50 @@
+{
+  "$defs": {
+    "UserFlagKind": {
+      "description": "What kind of setting in the person's own Claude settings a [`UserFlag`] is about (0.3, The run preview's flags).",
+      "oneOf": [
+        {
+          "const": "allow_rule",
+          "description": "A `permissions.allow` rule.",
+          "type": "string"
+        },
+        {
+          "const": "default_mode",
+          "description": "A `permissions.defaultMode` other than `default`.",
+          "type": "string"
+        },
+        {
+          "const": "hook",
+          "description": "A `PreToolUse` hook.",
+          "type": "string"
+        },
+        {
+          "const": "secret_env",
+          "description": "An `env` name that looks secret, which the run blanks.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One setting of the person's own Claude settings that changes how a run asks, flagged before the run starts.\n`name` is the rule, the mode, the hook's name or the `env` name: never a value and never a hook's command.\n`sentence` says in plain words what it can change in a run of the mode the result is for.",
+  "properties": {
+    "kind": {
+      "$ref": "#/$defs/UserFlagKind"
+    },
+    "name": {
+      "type": "string"
+    },
+    "sentence": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "name",
+    "sentence"
+  ],
+  "title": "UserFlag",
+  "type": "object"
+}
