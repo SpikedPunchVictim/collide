@@ -517,6 +517,17 @@ pub struct RecordedDecision {
     pub host: Option<String>,
 }
 
+/// One host a person allowed for a run with Allow for this run, which the run holds until it ends or a person revokes
+/// it (ts-0254-dc). `role` is the role whose phases may reach it and `since_ms` is when the allow was given, in
+/// milliseconds since the epoch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HeldHostRecord {
+    pub host: String,
+    pub role: String,
+    pub since_ms: u64,
+}
+
 /// `run.record` result: what `collide run` prints at the end, and what it shows when it reattaches. `state` is the
 /// run's state as the daemon last recorded it. `failure` is why a phase failed when its session could say (`no_result`,
 /// `budget`, `disk`, `api_500`, ...). `failure_evidence` is the text that backs it when the session had some (the end
@@ -533,6 +544,8 @@ pub struct RecordedDecision {
 /// from before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream
 /// with each call once, those Claude allowed itself included; a run with none has 0, never absent. `decisions` are the
 /// answers Collide gave, in order. The two are different numbers: a run with 12 calls and 2 decisions has both.
+/// `held_hosts` are the hosts a person allowed for the run that it still holds, by host and then role; each is absent
+/// when empty, and a run that has ended holds none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecordResult {
@@ -566,6 +579,8 @@ pub struct RunRecordResult {
     pub tool_calls: u64,
     #[serde(default)]
     pub decisions: Vec<RecordedDecision>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_hosts: Vec<HeldHostRecord>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
     /// The same warnings as the run's summary.

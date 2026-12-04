@@ -11,7 +11,8 @@ use super::file_run::Fixture;
 use super::file_run::Setup;
 use super::pause::{said_line, written};
 use super::quick_run::{
-    answer, call, quick_in, rpc_error, start, start_params, started, wait_ended, wait_item,
+    answer, call, quick_in, record_of, rpc_error, start, start_params, started, wait_ended,
+    wait_item,
 };
 use collide_core::agent::PermissionReply;
 use collide_core::change::ActorKind;
@@ -19,8 +20,9 @@ use collide_core::events::{
     Event, EventBody, GuardLayer, GuardScope, GuardVerdict, PermissionAnswer,
 };
 use collide_core::owner::{
-    AnswerKind, HostAsk, HostReply, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueItem,
-    QueueKind, RunRevokeHostParams, RunRevokeHostResult, RunStartResult,
+    AnswerKind, HeldHostRecord, HostAsk, HostReply, QueueAnswer, QueueAnswerParams,
+    QueueAnswerResult, QueueItem, QueueKind, RunRevokeHostParams, RunRevokeHostResult,
+    RunStartResult,
 };
 use collide_core::presence::Presence;
 use collide_host::held_hosts::HeldHost;
@@ -401,6 +403,158 @@ fn a_later_request_for_the_held_host_is_answered_with_no_item_and_another_host_a
         allowed_req_02 && event.actor.kind == ActorKind::Workflow
     });
     assert!(by_daemon);
+}
+
+/// The item of `run` that holds the request `request`.
+fn item_of_request(fx: &mut Fixture, run: &str, request: &str) -> QueueItem {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let found = fx
+            .queue(run)
+            .into_iter()
+            .find(|item| item.id.ends_with(&format!("-perm-{request}")));
+        if let Some(item) = found {
+            return item;
+        }
+        assert!(Instant::now() < until, "no item for {request}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn allow_for_this_run_also_answers_the_other_open_card_for_the_same_host_and_role() {
+    let root = TempRoot::new();
+    let (mut fx, run) = run_of(
+        &root,
+        &[
+            asks("req-01", "toolu_01", HOST),
+            asks("req-02", "toolu_02", HOST),
+            asks("req-03", "toolu_03", OTHER),
+            allowed("req-01", HOST),
+            allowed("req-02", HOST),
+            denied("req-03", "No."),
+        ],
+    );
+    // The last request is queued after the others, so all three cards are open when it shows.
+    let other = wait_host_item(&mut fx, &run, OTHER);
+    let first = item_of_request(&mut fx, &run, "req-01");
+    reply(&mut fx, &first, HostReply::AllowRun {});
+
+    // The card of req-02 is answered by the daemon; only the other host's card stays.
+    let cards: Vec<String> = fx
+        .queue(&run)
+        .into_iter()
+        .filter(|item| item.kind == QueueKind::NetworkHost)
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(cards, std::slice::from_ref(&other.id));
+    reply(&mut fx, &other, no());
+    wait_item(&mut fx, &run, QueueKind::Review);
+
+    let mut written = decisions(&fx, &run);
+    written.sort_by(|a, b| a.call.cmp(&b.call));
+    assert_eq!(
+        written,
+        [
+            person("toolu_01", GuardVerdict::Allow, GuardScope::Run, HOST),
+            Decision {
+                call: "toolu_02".into(),
+                layer: GuardLayer::Harness,
+                verdict: GuardVerdict::Allow,
+                rule: None,
+                scope: GuardScope::Run,
+                actor: ActorKind::Workflow,
+                host: Some(HOST.into()),
+            },
+            person("toolu_03", GuardVerdict::Deny, GuardScope::Once, OTHER),
+        ]
+    );
+    // The card was asked once: the daemon's answer adds no second request event.
+    let asked = events_of(&fx)
+        .into_iter()
+        .filter(|event| {
+            matches!(&event.body, EventBody::PermissionRequested { request, .. } if request == "req-02")
+        })
+        .count();
+    assert_eq!(asked, 1);
+}
+
+#[test]
+fn allow_for_the_phase_leaves_the_other_open_card_for_the_same_host_asking() {
+    let root = TempRoot::new();
+    let (mut fx, run) = run_of(
+        &root,
+        &[
+            asks("req-01", "toolu_01", "github.com"),
+            asks("req-02", "toolu_02", "github.com"),
+            allowed("req-01", "github.com"),
+            denied("req-02", "No."),
+        ],
+    );
+    let second = item_of_request(&mut fx, &run, "req-02");
+    let first = item_of_request(&mut fx, &run, "req-01");
+    reply(&mut fx, &first, HostReply::AllowPhase {});
+    assert!(fx.queue(&run).iter().any(|item| item.id == second.id));
+    reply(&mut fx, &second, no());
+    wait_item(&mut fx, &run, QueueKind::Review);
+}
+
+#[test]
+fn run_record_carries_the_held_hosts_with_role_and_time_until_revoked_or_the_run_ends() {
+    let root = TempRoot::new();
+    let go = root.join("go");
+    let (mut fx, run) = run_of(
+        &root,
+        &[
+            asks("req-01", "toolu_01", HOST),
+            allowed("req-01", HOST),
+            waits_for(&go),
+        ],
+    );
+    assert_eq!(record_of(&mut fx, &run).held_hosts, []);
+    let item = wait_host_item(&mut fx, &run, HOST);
+    reply(&mut fx, &item, HostReply::AllowRun {});
+
+    let given_at = events_of(&fx)
+        .into_iter()
+        .find_map(|event| match event.body {
+            EventBody::GuardDecision {
+                layer: GuardLayer::Person,
+                host: Some(_),
+                ..
+            } => Some(event.wall_ms),
+            _ => None,
+        })
+        .expect("the person's decision");
+    assert_eq!(
+        record_of(&mut fx, &run).held_hosts,
+        [HeldHostRecord {
+            host: HOST.into(),
+            role: BUILDER.into(),
+            since_ms: given_at
+        }]
+    );
+
+    revoke(&mut fx, &run, HOST);
+    assert_eq!(record_of(&mut fx, &run).held_hosts, []);
+
+    // The run goes on to its end, and the record has none.
+    fs::write(&go, "").unwrap();
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(record_of(&mut fx, &run).held_hosts, []);
+}
+
+#[test]
+fn run_record_has_no_held_hosts_after_the_run_ended() {
+    let root = TempRoot::new();
+    let (mut fx, run) = run_of(
+        &root,
+        &[asks("req-01", "toolu_01", HOST), allowed("req-01", HOST)],
+    );
+    let item = wait_host_item(&mut fx, &run, HOST);
+    reply(&mut fx, &item, HostReply::AllowRun {});
+    wait_ended(&mut fx, &run);
+    assert_eq!(record_of(&mut fx, &run).held_hosts, []);
 }
 
 // ---- a git host --------------------------------------------------------------------------------------------------

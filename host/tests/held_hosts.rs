@@ -48,10 +48,13 @@ fn held(host: &str, role: &str) -> HeldHost {
     }
 }
 
+/// The time of the first event of a replay; each next one is a millisecond later.
+const EVENT_MS: u64 = 5_000;
+
 fn replayed(events: &[EventBody]) -> HeldHosts {
     let mut table = HeldHosts::default();
-    for event in events {
-        table.apply(event, &role_of);
+    for (at, event) in events.iter().enumerate() {
+        table.apply(event, EVENT_MS + at as u64, &role_of);
     }
     table
 }
@@ -260,4 +263,19 @@ fn the_daemon_s_own_allow_written_after_a_revoke_does_not_hold_the_host_again() 
 fn the_daemon_s_own_allow_alone_holds_nothing() {
     let table = replayed(&[harness_allow("R-1", "build", "example.com")]);
     assert!(!table.is_held("R-1", "example.com", BUILDER));
+}
+
+#[test]
+fn an_allow_is_held_since_the_time_of_its_event() {
+    let table = replayed(&[
+        allow_run("R-1", "build", "pypi.org"),
+        allow_run("R-1", "build", "crates.io"),
+    ]);
+    assert_eq!(
+        table.of_run_since("R-1"),
+        [
+            (held("crates.io", BUILDER), EVENT_MS + 1),
+            (held("pypi.org", BUILDER), EVENT_MS),
+        ]
+    );
 }

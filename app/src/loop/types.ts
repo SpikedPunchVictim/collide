@@ -20,6 +20,8 @@ export type MissingReason = NonNullable<BoardSummary['missing_reason']>
 export type AgentVersions = DaemonAgentVersionsResultOutput['agents'][number]
 /** What `run.record` gives: the cap a run started with, the failure of its phase, and its model calls. */
 export type RunRecord = RunRecordResultOutput
+/** A host a person allowed for the run, with its role and when: one row of `run.record`'s `held_hosts`. */
+export type HeldHost = NonNullable<RunRecord['held_hosts']>[number]
 export type DiffResult = RunDiffResultOutput
 /** How much a run's agent asks before it acts (ts-0246-ft), and where that came from. */
 export type GuardMode = GuardModeOutput

@@ -5,6 +5,7 @@
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Chips } from './Chips.tsx'
+import { AllowedHosts } from './HostCard.tsx'
 import { PromptBox } from './PromptBox.tsx'
 import { Queue } from './Queue.tsx'
 import { Repository } from './Repository.tsx'
@@ -13,6 +14,7 @@ import type { Loop } from './loop.ts'
 import { parseBudget } from './budget.ts'
 import { shownGuard } from './guard.ts'
 import type { LoopState } from './state.ts'
+import type { RunSummary } from './types.ts'
 import { versionChips } from './words.ts'
 
 /** What the page calls. A `Loop` has all of it. */
@@ -26,6 +28,10 @@ export type LoopActions = Pick<
   | 'startRun'
   | 'allowOnce'
   | 'deny'
+  | 'allowHostForRun'
+  | 'allowHostForPhase'
+  | 'denyHost'
+  | 'revokeHost'
   | 'accept'
   | 'acceptLeavingPrivate'
   | 'keepAndAccept'
@@ -46,6 +52,9 @@ export interface LoopPageProps {
   /** The wall clock "now", passed in so a render is the same every time. */
   readonly nowMs: number
 }
+
+/** A run that has not reached an end: the daemon holds hosts for it, and drops them when it ends. */
+const runIsLive = (run: RunSummary): boolean => !['ended', 'failed', 'stopped'].includes(run.state.state)
 
 export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
   const chips = versionChips(state.versions, nowMs)
@@ -109,6 +118,12 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
         {state.run === null || state.followed === null ? null : (
           <RunCard run={state.run} followed={state.followed} record={state.record} />
         )}
+        <AllowedHosts
+          hosts={state.run !== null && runIsLive(state.run) ? (state.record?.held_hosts ?? []) : []}
+          sending={state.sending}
+          onRevoke={actions.revokeHost}
+          refusal={state.hostRefusal?.item === null ? state.hostRefusal.message : null}
+        />
         <Queue
           open={open}
           others={others}
@@ -120,6 +135,7 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           picked={state.picked}
           patch={state.patch}
           sending={state.sending}
+          hostRefusal={state.hostRefusal}
           confirmingDiscard={state.confirmingDiscard}
           budget={parseBudget(state.budget)}
           record={state.record}

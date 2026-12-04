@@ -75,3 +75,46 @@ export function heldPhase(before: readonly Step[], after: readonly Step[]): stri
   }
   return lines.join('\n')
 }
+
+/** Claude's sandbox asking about `host` (as `host/tests/adapters/claude/host_allows.rs`: `SandboxNetworkAccess`). */
+export function asksHost(request: string, call: string, host: string): Step[] {
+  return [
+    {
+      say: {
+        type: 'control_request',
+        request_id: request,
+        request: {
+          subtype: 'can_use_tool',
+          tool_name: 'SandboxNetworkAccess',
+          display_name: 'SandboxNetworkAccess',
+          input: { host },
+          description: 'Network access',
+          tool_use_id: call,
+        },
+      },
+    },
+  ]
+}
+
+/** The step that waits for the daemon's answer to `request`: `behavior` is `allow` or `deny`. */
+export function answerIs(request: string, behavior: 'allow' | 'deny'): Step {
+  return {
+    expect: { type: 'control_response', response: { subtype: 'success', request_id: request, response: { behavior } } },
+  }
+}
+
+/**
+ * A phase that does `steps` after the prompt and reports: the init and the result are the permission recording's, so
+ * a request and its answer in `steps` are all this adds (ts-0254-dc).
+ */
+export function hostsPhase(steps: readonly Step[]): string {
+  const said = recording('permission-request')
+    .split('\n')
+    .filter((line) => line.startsWith('{"say"'))
+  const typed = (type: string) =>
+    said.filter((line) => (JSON.parse(line) as { say: { type: string } }).say.type === type)
+  const [init] = typed('system')
+  const [last] = typed('assistant').slice(-1)
+  const [result] = typed('result')
+  return [PROMPT_TURN, init!, ...steps.map((step) => JSON.stringify(step)), last!, result!].join('\n') + '\n'
+}

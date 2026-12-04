@@ -1,0 +1,219 @@
+// What the page shows of a guarded run (Stage 3e; ts-0254-dc): why a call asks, the card for a host the run wants, and
+// the hosts the person allowed for the run. The daemon decides what a card offers (`HostAsk.git`) and what a Revoke
+// does; this file only says it in plain words, as `guard.ts` names the mode. Stage 9a replaces the card with the Queue
+// and Stage 9b moves the list of hosts to Tracks.
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { QUEUE_KIND_WORDS } from '../components/words.ts'
+import { Markdown } from '../markdown/Markdown.tsx'
+import type { HeldHost, QueueItem } from './types.ts'
+import {
+  DENY_HOST_WORDS,
+  GIT_HOST_WARNING,
+  HELD_HOSTS_CAPTION,
+  HOST_WHY_WORDS,
+  REFUSED_WORDS,
+  allowForPhaseWords,
+  allowForRunWords,
+  gitHostWords,
+  heldRoleWords,
+  reasonTypeWords,
+  sinceWords,
+} from './words.ts'
+
+/** What the host card calls: the three answers a host takes, each with the item's id. */
+export interface HostActions {
+  readonly allowHostForRun: (item: string) => Promise<void>
+  readonly allowHostForPhase: (item: string) => Promise<void>
+  readonly denyHost: (item: string) => Promise<void>
+}
+
+/**
+ * "Why it asks": the kind of reason in words, then its text. Nothing when the call gave neither, never an empty line.
+ * The text is the agent's own, so it is drawn as markdown that cannot run.
+ */
+export function WhyItAsks({ type, text }: { readonly type?: string | null; readonly text?: string | null }) {
+  const label = reasonTypeWords(type)
+  const words = text == null || text.trim() === '' ? null : text
+  if (label === null && words === null) return null
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="flex flex-wrap items-center gap-2">
+        <strong>Why it asks:</strong>
+        {label === null ? null : <Badge variant="secondary">{label}</Badge>}
+      </p>
+      {words === null ? null : <Markdown text={words} />}
+    </div>
+  )
+}
+
+/**
+ * A host the run wants. A host that serves git has Allow for this phase and Deny, and the warning; any other has Allow
+ * for this run and Deny. Each answer says under its button what a yes covers and for how long.
+ */
+export function HostCard({
+  item,
+  sending,
+  actions,
+  refusal = null,
+}: {
+  readonly item: QueueItem
+  readonly sending: boolean
+  readonly actions: HostActions
+  /** The daemon's words when it refused an answer to this card: the card keeps its place and its buttons. */
+  readonly refusal?: string | null
+}) {
+  const ask = item.host!
+  const phase = item.phase ?? null
+  const forRun = `${item.id}-for-run`
+  const forPhase = `${item.id}-for-phase`
+  const deny = `${item.id}-deny`
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{QUEUE_KIND_WORDS.network_host}</CardTitle>
+        <CardDescription>
+          {`${item.run ?? 'The run'}, ${phase === null ? 'current' : phase} phase · ${ask.role} role`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm">
+        <p>
+          {'Wants to reach '}
+          <code className="font-mono">{ask.host}</code>
+        </p>
+        <div className="flex flex-col gap-1">
+          <p className="flex flex-wrap items-center gap-2">
+            <strong>Why it asks:</strong>
+            <Badge variant="secondary">{reasonTypeWords('host')}</Badge>
+          </p>
+          <p>{HOST_WHY_WORDS}</p>
+        </div>
+        {refusal === null ? null : <RefusalLine message={refusal} />}
+        {ask.git ? (
+          <p role="note" className="rounded-md border p-3">
+            <strong>{GIT_HOST_WARNING}</strong>
+            {` ${gitHostWords(ask.host)}`}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-start gap-4">
+          {ask.git ? (
+            <div className="flex max-w-xs flex-col gap-1">
+              <Button
+                variant="outline"
+                disabled={sending}
+                aria-describedby={forPhase}
+                onClick={() => void actions.allowHostForPhase(item.id)}
+              >
+                Allow for this phase
+              </Button>
+              <small id={forPhase} className="text-muted-foreground">
+                {allowForPhaseWords(ask.host, phase)}
+              </small>
+            </div>
+          ) : (
+            <div className="flex max-w-xs flex-col gap-1">
+              <Button
+                disabled={sending}
+                aria-describedby={forRun}
+                onClick={() => void actions.allowHostForRun(item.id)}
+              >
+                Allow for this run
+              </Button>
+              <small id={forRun} className="text-muted-foreground">
+                {allowForRunWords(ask.host, ask.role)}
+              </small>
+            </div>
+          )}
+          <div className="flex max-w-xs flex-col gap-1">
+            <Button
+              variant="outline"
+              disabled={sending}
+              aria-describedby={deny}
+              onClick={() => void actions.denyHost(item.id)}
+            >
+              Deny
+            </Button>
+            <small id={deny} className="text-muted-foreground">
+              {DENY_HOST_WORDS}
+            </small>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** The red line of a refusal (mock note 74): what Collide refused, then the daemon's own words. */
+function RefusalLine({ message }: { readonly message: string }) {
+  return (
+    <div role="alert" className="rounded-md border border-destructive/40 p-3 text-destructive">
+      <strong>{REFUSED_WORDS}</strong>
+      {` ${message}`}
+    </div>
+  )
+}
+
+/**
+ * The hosts the person allowed for the run while it is live: one row for each, with its role, since when, and Revoke.
+ * The rows are the daemon's (`run.record`), not a copy kept here. Nothing shows when there are none.
+ */
+export function AllowedHosts({
+  hosts,
+  sending,
+  onRevoke,
+  refusal = null,
+}: {
+  readonly hosts: readonly HeldHost[]
+  readonly sending: boolean
+  readonly onRevoke: (host: string) => Promise<void>
+  /** The daemon's words when it refused a Revoke. The section stays while they show, with or without rows. */
+  readonly refusal?: string | null
+}) {
+  if (hosts.length === 0 && refusal === null) return null
+  return (
+    <section aria-labelledby="allowed-hosts-heading" className="flex flex-col gap-2">
+      <h2 id="allowed-hosts-heading" className="text-lg font-semibold">
+        Hosts you allowed
+      </h2>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="text-muted-foreground">
+              <th className="py-1 pr-3 font-medium">Host you allowed</th>
+              <th className="py-1 pr-3 font-medium">For</th>
+              <th className="py-1 pr-3 font-medium">Since</th>
+              <th className="py-1 font-medium">
+                <span className="sr-only">Revoke</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {hosts.map((held) => (
+              <tr key={`${held.host}\n${held.role}`}>
+                <td className="py-1 pr-3">
+                  <code className="font-mono">{held.host}</code>
+                </td>
+                <td className="py-1 pr-3">{heldRoleWords(held)}</td>
+                <td className="py-1 pr-3">{sinceWords(held.since_ms)}</td>
+                <td className="py-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={sending}
+                    aria-label={`Revoke ${held.host}`}
+                    onClick={() => void onRevoke(held.host)}
+                  >
+                    Revoke
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {refusal === null ? null : <RefusalLine message={refusal} />}
+      <small className="text-muted-foreground">{HELD_HOSTS_CAPTION}</small>
+    </section>
+  )
+}

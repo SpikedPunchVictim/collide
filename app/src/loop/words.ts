@@ -3,7 +3,7 @@
 // used as they are. Each function here is total over its type, so a new tag fails `pnpm typecheck` until it has words.
 import { durationWords } from '../components/words.ts'
 import type { ToolKind } from '../components/types.ts'
-import type { AgentVersions, DiffFile, FollowUp, RunSummary } from './types.ts'
+import type { AgentVersions, DiffFile, FollowUp, HeldHost, RunSummary } from './types.ts'
 
 type PhaseState = RunSummary['phases'][number]['instances'][number]['state']
 
@@ -152,4 +152,68 @@ export function discardFollowUpWords(followUps: readonly FollowUp[]): string | n
   }
   if (followUps.some((each) => each.where === 'branch')) parts.push('Plan items on its branch are deleted with it.')
   return parts.length === 0 ? null : parts.join(' ')
+}
+
+// ---- why a call asks, and the host card (Stage 3e; ts-0254-dc) ---------------------------------------------------
+
+/**
+ * Why a call asks, by the kind of reason Claude gave (`decision_reason_type`; the daemon's own type for a host is
+ * `host`). The type is Claude's word, never shown as it came.
+ */
+const REASON_WORDS: Readonly<Record<string, string>> = {
+  host: "This board's list of hosts",
+  hook: "Collide's rule for this run",
+  other: "Claude's own check",
+  subcommandResults: "Claude's check of a command with several parts",
+  sandboxOverride: 'A call that asks to leave the sandbox',
+}
+
+/** What a reason type this page has no words for shows: not the type itself. */
+export const UNKNOWN_REASON_WORDS = 'Another reason'
+
+/** The reason type in plain words, or null when the call gave no type. A type with no words here shows as another. */
+export function reasonTypeWords(type: string | null | undefined): string | null {
+  if (type == null || type.trim() === '') return null
+  return Object.hasOwn(REASON_WORDS, type) ? REASON_WORDS[type]! : UNKNOWN_REASON_WORDS
+}
+
+/** Why a host is asked about: the sandbox asks for every host that is not on the board's list. */
+export const HOST_WHY_WORDS = 'It is not on the list for this board or its pack.'
+
+/** What a yes to Allow for this run covers, and for how long. */
+export const allowForRunWords = (host: string, role: string): string =>
+  `${host}, for the ${role} role, until this run ends. You can revoke it.`
+
+/** What a yes to Allow for this phase covers. The phase is unnamed when the daemon gave none. */
+export const allowForPhaseWords = (host: string, phase: string | null): string =>
+  `${host}, for this ${phase === null ? '' : `${phase} `}phase only. The next phase asks again.`
+
+export const DENY_HOST_WORDS = 'Claude is told no, and the run goes on.'
+
+/** The warning on a host that serves git: a script could push with the saved sign-in (0.11; open question 33). */
+export const GIT_HOST_WARNING = 'A script in this run could push with your saved sign-in.'
+export const gitHostWords = (host: string): string =>
+  `${host} serves git, so it has no Allow for this run: a yes covers this phase only.`
+
+/** A refusal of the daemon starts with these words, then says its own. */
+export const REFUSED_WORDS = 'Collide refused that.'
+
+/** The notices after a host answer or a Revoke that worked. */
+export const allowedForRunNotice = (host: string, run: string, role: string): string =>
+  `${host}: allowed for ${run}, for the ${role} role. It ends when the run ends; Revoke ends it sooner.`
+export const allowedForPhaseNotice = (host: string, phase: string | null): string =>
+  `${host}: allowed for this ${phase === null ? '' : `${phase} `}phase. The next phase asks again.`
+export const deniedHostNotice = (run: string): string => `Denied. ${run} was told no, and goes on.`
+export const revokedNotice = (host: string): string =>
+  `Revoked. ${host} stays reachable until the current phase ends. The next phase asks again.`
+
+export const HELD_HOSTS_CAPTION =
+  "Revoke: from the run's next phase, you are asked again for the host; the phase running now keeps it. " +
+  'Every one ends when the run ends.'
+
+export const heldRoleWords = (held: HeldHost): string => `${held.role} role`
+
+/** When an allow was given: hours and minutes, in the person's own clock. */
+export function sinceWords(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }

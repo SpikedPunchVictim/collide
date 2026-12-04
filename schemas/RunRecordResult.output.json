@@ -62,6 +62,29 @@
       ],
       "type": "string"
     },
+    "HeldHostRecord": {
+      "additionalProperties": false,
+      "description": "One host a person allowed for a run with Allow for this run, which the run holds until it ends or a person revokes\nit (ts-0254-dc). `role` is the role whose phases may reach it and `since_ms` is when the allow was given, in\nmilliseconds since the epoch.",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "since_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host",
+        "role",
+        "since_ms"
+      ],
+      "type": "object"
+    },
     "Money": {
       "additionalProperties": false,
       "description": "An amount in a currency. Claude reports USD.",
@@ -384,7 +407,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`run.record` result: what `collide run` prints at the end, and what it shows when it reattaches. `state` is the\nrun's state as the daemon last recorded it. `failure` is why a phase failed when its session could say (`no_result`,\n`budget`, `disk`, `api_500`, ...). `failure_evidence` is the text that backs it when the session had some (the end\nof an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is\nthe final report. `calls` are the model calls in the order they were\nrecorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.\n`budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the\nrun started with and `guard_source` where it came from; both are absent for a run from before they were kept.\n`presence` is whether a person was there to answer what would ask; a run from before it was kept was `present`.\n`env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and\nnever a value; it is absent for a run that had none removed and for a run from before it was kept.\n`allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and\n`allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run\nfrom before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream\nwith each call once, those Claude allowed itself included; a run with none has 0, never absent. `decisions` are the\nanswers Collide gave, in order. The two are different numbers: a run with 12 calls and 2 decisions has both.",
+  "description": "`run.record` result: what `collide run` prints at the end, and what it shows when it reattaches. `state` is the\nrun's state as the daemon last recorded it. `failure` is why a phase failed when its session could say (`no_result`,\n`budget`, `disk`, `api_500`, ...). `failure_evidence` is the text that backs it when the session had some (the end\nof an ACP agent's stderr for an `empty_turn`, an error response's code), at most 2 KiB and untrusted. `report` is\nthe final report. `calls` are the model calls in the order they were\nrecorded. `wall_ms` is the run's length (absent while it has none to give), and `workspace` the worktree.\n`budget_usd` is the cap the run was started with, absent for a run with none. `guard_mode` is the guard mode the\nrun started with and `guard_source` where it came from; both are absent for a run from before they were kept.\n`presence` is whether a person was there to answer what would ask; a run from before it was kept was `present`.\n`env_removed` names the environment variables the scrub took out of the agent's environment (0.2), sorted, and\nnever a value; it is absent for a run that had none removed and for a run from before it was kept.\n`allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and\n`allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run\nfrom before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream\nwith each call once, those Claude allowed itself included; a run with none has 0, never absent. `decisions` are the\nanswers Collide gave, in order. The two are different numbers: a run with 12 calls and 2 decisions has both.\n`held_hosts` are the hosts a person allowed for the run that it still holds, by host and then role; each is absent\nwhen empty, and a run that has ended holds none.",
   "properties": {
     "allowed_hosts": {
       "items": {
@@ -456,6 +479,12 @@
           "type": "null"
         }
       ]
+    },
+    "held_hosts": {
+      "items": {
+        "$ref": "#/$defs/HeldHostRecord"
+      },
+      "type": "array"
     },
     "presence": {
       "$ref": "#/$defs/Presence",

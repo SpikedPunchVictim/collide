@@ -1,5 +1,7 @@
+import { type ReactElement, type ReactNode, isValidElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
+import { AllowedHosts, HostCard } from '../src/loop/HostCard.tsx'
 import { LoopPage, type LoopActions } from '../src/loop/LoopPage.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
 import type { FollowUp } from '../src/loop/types.ts'
@@ -10,6 +12,7 @@ import {
   confirmationItem,
   diff,
   fileRun,
+  hostItem,
   permissionItem,
   reviewItem,
   run,
@@ -28,6 +31,10 @@ const actions: LoopActions = {
   startRun: async () => true,
   allowOnce: none,
   deny: none,
+  allowHostForRun: none,
+  allowHostForPhase: none,
+  denyHost: none,
+  revokeHost: none,
   accept: none,
   acceptLeavingPrivate: none,
   keepAndAccept: none,
@@ -213,6 +220,290 @@ describe('a permission request', () => {
     const state = asking({ command: 'curl x' })
     const flagged = { ...state, items: [{ ...state.items[0]!, untrusted_input: true }] }
     expect(show(flagged)).toContain('came from text Collide does not trust')
+  })
+})
+
+describe('why a permission request asks (ts-0254-dc)', () => {
+  const withReason = (type: string | null | undefined, text: string | null | undefined) => {
+    const item = permissionItem('q-1', 'r-1', 'scratch:1', { command: 'cargo test' })
+    const request = { ...item.permission! }
+    delete request.reason
+    delete request.reason_type
+    if (text !== undefined) request.reason = text
+    if (type !== undefined) request.reason_type = type
+    return stateOf({
+      ...withBoard,
+      followed,
+      run: run('r-1', 'scratch:1', { state: { state: 'paused', cause: 'ask_human' } }),
+      items: [{ ...item, permission: request }],
+    })
+  }
+
+  test('says the kind of reason in words, then its text', () => {
+    const html = show(withReason('other', 'This command requires approval'))
+    expect(html).toContain('Why it asks:')
+    expect(html).toContain("Claude&#x27;s own check")
+    expect(html).toContain('This command requires approval')
+  })
+
+  test('says a hook\'s reason as Collide\'s rule, and a check of a compound command as that', () => {
+    expect(show(withReason('hook', 'collide: ask first'))).toContain("Collide&#x27;s rule for this run")
+    expect(show(withReason('subcommandResults', 'a pipe'))).toContain('a command with several parts')
+  })
+
+  test('shows a reason type it has no words for as another reason, never as it came', () => {
+    const html = show(withReason('zzTypeFromAFutureClaude', 'Some text'))
+    expect(html).toContain('Another reason')
+    expect(html).not.toContain('zzTypeFromAFutureClaude')
+    expect(html).toContain('Some text')
+  })
+
+  test('does not take a type that is a name of every object for one it has words for', () => {
+    const html = show(withReason('toString', 'Some text'))
+    expect(html).toContain('Another reason')
+    expect(html).not.toContain('toString')
+  })
+
+  test('shows the text alone when the call gave no type, and the type alone when it gave no text', () => {
+    const textOnly = show(withReason(undefined, 'Only text'))
+    expect(textOnly).toContain('Only text')
+    expect(textOnly).not.toContain('Another reason')
+    const typeOnly = show(withReason('other', undefined))
+    expect(typeOnly).toContain("Claude&#x27;s own check")
+  })
+
+  test('shows no line at all when the call gave no reason, or only blank words', () => {
+    expect(show(withReason(undefined, undefined))).not.toContain('Why it asks')
+    expect(show(withReason(null, null))).not.toContain('Why it asks')
+    expect(show(withReason('', '  '))).not.toContain('Why it asks')
+  })
+})
+
+/** The elements of a tree that are a `button`'s or `Button`'s, with the name each has and what a click does. */
+function buttonsOf(node: ReactNode): { name: string; disabled: boolean; click: () => void }[] {
+  if (!isValidElement(node)) return Array.isArray(node) ? node.flatMap(buttonsOf) : []
+  const props = (node as ReactElement<Record<string, unknown>>).props
+  const own =
+    typeof props.onClick === 'function'
+      ? [
+          {
+            name: typeof props['aria-label'] === 'string' ? props['aria-label'] : textOf(props.children as ReactNode),
+            disabled: props.disabled === true,
+            click: props.onClick as () => void,
+          },
+        ]
+      : []
+  return [...own, ...buttonsOf(props.children as ReactNode)]
+}
+
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  return isValidElement(node) ? textOf((node.props as { children?: ReactNode }).children) : ''
+}
+
+describe('the host card (ts-0254-dc)', () => {
+  const asking = (item = hostItem('q-1', 'r-1', 'scratch:1', 'registry.example.test')) =>
+    stateOf({
+      ...withBoard,
+      followed,
+      run: run('r-1', 'scratch:1', { state: { state: 'paused', cause: 'ask_human' } }),
+      items: [item],
+    })
+  const calls: string[] = []
+  const record = (name: string) => async (item: string) => {
+    calls.push(`${name} ${item}`)
+  }
+  const recording = {
+    allowHostForRun: record('run'),
+    allowHostForPhase: record('phase'),
+    denyHost: record('deny'),
+  }
+  const cardOf = (item = hostItem('q-1', 'r-1', 'scratch:1', 'registry.example.test'), sending = false) =>
+    HostCard({ item, sending, actions: recording })
+
+  test('names the host, the run, its phase and role, and says it wants to reach the host', () => {
+    const html = show(asking())
+    expect(html).toContain('Wants to reach a host')
+    expect(html).toContain('registry.example.test')
+    expect(html).toContain('r-1, build phase')
+    expect(html).toContain('collide/builder role')
+  })
+
+  test('offers Allow for this run, as the first button, and Deny, and nothing else', () => {
+    expect(buttonsOf(cardOf()).map((b) => b.name)).toEqual(['Allow for this run', 'Deny'])
+  })
+
+  test('says under each button what a yes covers and for how long', () => {
+    const html = show(asking())
+    expect(html).toContain(
+      'registry.example.test, for the collide/builder role, until this run ends. You can revoke it.',
+    )
+    expect(html).toContain('Claude is told no, and the run goes on.')
+    expect(html).not.toContain('Allow once')
+    expect(html).not.toContain('Allow for this phase')
+  })
+
+  test('says why it asks: the host is not on the board\'s list', () => {
+    const html = show(asking())
+    expect(html).toContain('Why it asks:')
+    expect(html).toContain('This board&#x27;s list of hosts')
+    expect(html).toContain('It is not on the list for this board or its pack.')
+  })
+
+  test('uses no word of the daemon: no egress, allowlist or event name', () => {
+    const html = show(asking())
+    expect(html).not.toMatch(/egress|allowlist|network_host|guard\.decision|SandboxNetworkAccess/i)
+  })
+
+  test('each button calls its action with the item\'s id, and no other', () => {
+    calls.length = 0
+    const buttons = buttonsOf(cardOf())
+    buttons[0]!.click()
+    buttons[1]!.click()
+    expect(calls).toEqual(['run q-1', 'deny q-1'])
+  })
+
+  test('a git host offers Allow for this phase and Deny, with the warning, and no Allow for this run', () => {
+    const item = hostItem('q-2', 'r-1', 'scratch:1', 'github.com', { git: true })
+    expect(buttonsOf(cardOf(item)).map((b) => b.name)).toEqual(['Allow for this phase', 'Deny'])
+    const html = show(asking(item))
+    expect(html).toContain('A script in this run could push with your saved sign-in.')
+    expect(html).toContain('github.com serves git, so it has no Allow for this run: a yes covers this phase only.')
+    expect(html).toContain('github.com, for this build phase only. The next phase asks again.')
+    expect(html).not.toMatch(/<button[^>]*>Allow for this run<\/button>/)
+  })
+
+  test('which hosts are git hosts is the daemon\'s: the item says so, whatever the name', () => {
+    const item = hostItem('q-2', 'r-1', 'scratch:1', 'git.corp.example', { git: true })
+    expect(buttonsOf(cardOf(item)).map((b) => b.name)).toEqual(['Allow for this phase', 'Deny'])
+    const plain = hostItem('q-3', 'r-1', 'scratch:1', 'github.com', { git: false })
+    expect(buttonsOf(cardOf(plain)).map((b) => b.name)).toEqual(['Allow for this run', 'Deny'])
+  })
+
+  test('a git host\'s phase button calls Allow for this phase', () => {
+    calls.length = 0
+    const item = hostItem('q-2', 'r-1', 'scratch:1', 'github.com', { git: true })
+    buttonsOf(cardOf(item))[0]!.click()
+    expect(calls).toEqual(['phase q-2'])
+  })
+
+  test('the buttons are off while an answer is on its way', () => {
+    expect(buttonsOf(cardOf(undefined, true)).map((b) => b.disabled)).toEqual([true, true])
+  })
+
+  test('a host item the page cannot read (no host) is listed as one it cannot answer', () => {
+    const item = { ...hostItem('q-1', 'r-1', 'scratch:1', 'registry.example.test'), host: null }
+    expect(show(asking(item))).toContain('This page cannot answer this one yet.')
+  })
+
+  test('a refusal of an answer is a red line in the card it came from, and the card stays with its buttons', () => {
+    const html = show({
+      ...asking(),
+      hostRefusal: {
+        item: 'q-1',
+        message: 'registry.example.test serves git, so it can be allowed for this phase only.',
+      },
+    })
+    expect(html).toMatch(
+      /<div role="alert"[^>]*><strong>Collide refused that\.<\/strong> registry\.example\.test serves git/,
+    )
+    expect(html).toContain('Allow for this run')
+    expect(html).toContain('Deny')
+    // It is in the card, and not also in the page's banner (which has a Dismiss button).
+    expect(html.match(/Collide refused that\./g)).toHaveLength(1)
+    expect(html).not.toContain('Dismiss')
+  })
+
+  test('a refusal of another card is not in this one', () => {
+    const html = show({ ...asking(), hostRefusal: { item: 'q-other', message: 'No.' } })
+    expect(html).not.toContain('Collide refused that.')
+  })
+})
+
+describe('the hosts you allowed (ts-0254-dc)', () => {
+  const held = [
+    { host: 'pypi.org', role: 'collide/builder', since_ms: Date.UTC(2026, 11, 4, 9, 48) },
+    { host: 'static.crates.io', role: 'other/reviewer', since_ms: Date.UTC(2026, 11, 4, 10, 2) },
+  ]
+  const live = run('r-1', 'scratch:1', { state: { state: 'running' } })
+  const holding = (over: Partial<LoopState> = {}) =>
+    stateOf({ ...withBoard, followed, run: live, record: runRecord('r-1', { held_hosts: held }), ...over })
+
+  test('lists one row for each host with its role and since when', () => {
+    const html = show(holding())
+    expect(html).toContain('Host you allowed')
+    expect(html).toContain('pypi.org')
+    expect(html).toContain('static.crates.io')
+    expect(html).toContain('collide/builder role')
+    expect(html).toContain('other/reviewer role')
+    expect(html).toContain('Since')
+    expect(html).toContain(new Date(held[0]!.since_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
+    expect(html.match(/Revoke pypi\.org/g)).toHaveLength(1)
+  })
+
+  test('says what Revoke does: the phase running keeps the host and the next asks again', () => {
+    expect(show(holding())).toContain(
+      "Revoke: from the run&#x27;s next phase, you are asked again for the host; the phase running now keeps it. " +
+        'Every one ends when the run ends.',
+    )
+  })
+
+  test('shows no list for a run that holds nothing', () => {
+    expect(show(holding({ record: runRecord('r-1') }))).not.toContain('Host you allowed')
+  })
+
+  test('shows no row for a run that ended, whatever a record says', () => {
+    const ended = run('r-1', 'scratch:1', { state: { state: 'ended', outcome: 'done' } })
+    expect(show(holding({ run: ended }))).not.toContain('pypi.org')
+  })
+
+  test('shows no row for a run that was stopped or failed', () => {
+    for (const state of [{ state: 'stopped' }, { state: 'failed' }] as const) {
+      expect(show(holding({ run: run('r-1', 'scratch:1', { state }) }))).not.toContain('pypi.org')
+    }
+  })
+
+  test('shows no row without a record', () => {
+    expect(show(holding({ record: null }))).not.toContain('Host you allowed')
+  })
+
+  test('Revoke calls the action with the host of its row', () => {
+    const revoked: string[] = []
+    const tree = AllowedHosts({
+      hosts: held,
+      sending: false,
+      onRevoke: async (host) => {
+        revoked.push(host)
+      },
+    })
+    const buttons = buttonsOf(tree)
+    expect(buttons.map((b) => b.name)).toEqual(['Revoke pypi.org', 'Revoke static.crates.io'])
+    buttons[1]!.click()
+    expect(revoked).toEqual(['static.crates.io'])
+  })
+
+  test('a refusal of a Revoke is a red line under the table', () => {
+    const html = show(holding({ hostRefusal: { item: null, message: 'Run r-1 holds no allow for x.example.test.' } }))
+    expect(html).toMatch(
+      /<\/table><\/div><div role="alert"[^>]*><strong>Collide refused that\.<\/strong> Run r-1 holds/,
+    )
+    expect(html.match(/Collide refused that\./g)).toHaveLength(1)
+    expect(html).not.toContain('Dismiss')
+  })
+
+  test('the section stays for a refused Revoke when the daemon reports no rows, and for a run that ended', () => {
+    const refused = { hostRefusal: { item: null, message: 'Run r-1 has ended; nothing is held.' } }
+    const none = show(holding({ record: runRecord('r-1'), ...refused }))
+    expect(none).toContain('Hosts you allowed')
+    expect(none).toContain('Run r-1 has ended; nothing is held.')
+    const ended = run('r-1', 'scratch:1', { state: { state: 'ended', outcome: 'done' } })
+    expect(show(holding({ run: ended, ...refused }))).toContain('Run r-1 has ended; nothing is held.')
+  })
+
+  test('Revoke is off while an answer is on its way', () => {
+    const tree = AllowedHosts({ hosts: held, sending: true, onRevoke: none })
+    expect(buttonsOf(tree).map((b) => b.disabled)).toEqual([true, true])
   })
 })
 

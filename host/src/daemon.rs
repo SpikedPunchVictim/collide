@@ -195,8 +195,8 @@ use collide_core::owner::{
     ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams,
     ConfigResetParams, ConfigResetResult, ConfigSetParams, ConfigWriteLayer,
     DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
-    DaemonSubscribeResult, EnvCapture, FirstRunCheck, MAX_MESSAGE_BYTES, Method, MissingReason,
-    Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
+    DaemonSubscribeResult, EnvCapture, FirstRunCheck, HeldHostRecord, MAX_MESSAGE_BYTES, Method,
+    MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
     QueueAnswerResult, QueueItem, QueueListParams, QueueListResult, Request, Response, Routed,
     RpcError, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams, RunListParams,
     RunListResult, RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult,
@@ -2891,6 +2891,16 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
             .store
             .guard_decisions(&run)
             .map_err(|e| unreadable("decisions", e))?,
+        held_hosts: shared
+            .phases
+            .held_hosts_since(&run)
+            .into_iter()
+            .map(|(held, since_ms)| HeldHostRecord {
+                host: held.host,
+                role: held.role,
+                since_ms,
+            })
+            .collect(),
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
         warnings: shared
             .store

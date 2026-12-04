@@ -685,7 +685,7 @@ impl Phases {
         // The hosts a person allowed for a run are read back from the same events, in order.
         let mut held = HeldHosts::default();
         for event in store.events_since(0)? {
-            held.apply(&event.body, &|run, phase| {
+            held.apply(&event.body, event.wall_ms, &|run, phase| {
                 PhaseKey::new(run, phase)
                     .map(|key| facts_of(host_facts.as_ref(), &key).role)
                     .unwrap_or_default()
@@ -1343,7 +1343,7 @@ impl Phases {
         self.shared.store.append_event(&event)?;
         // The held hosts are a view over the log: each event is read once it is stored, here, so what was written and
         // what the table says cannot differ.
-        locked(&self.shared.held).apply(&event.body, &|run, phase| {
+        locked(&self.shared.held).apply(&event.body, event.wall_ms, &|run, phase| {
             PhaseKey::new(run, phase)
                 .map(|key| facts_of(self.shared.host_facts.as_ref(), &key).role)
                 .unwrap_or_default()
@@ -2031,6 +2031,45 @@ impl Phases {
         self.record_decision(key, &request.tool_call_id, decision);
     }
 
+    /// The events of a card the daemon answered `allow` because the run now holds its host: the answer as the daemon's
+    /// own ([`ActorKind::Workflow`]) and the `decision`. The request was recorded when it was asked.
+    fn record_settled(&self, key: &PhaseKey, request: &PermissionRequest, host: &str) {
+        let written = self.append_event(
+            Actor {
+                kind: ActorKind::Workflow,
+                run: Some(key.run.clone()),
+                phase: Some(key.phase.clone()),
+            },
+            EventBody::PermissionAnswered {
+                run: key.run.clone(),
+                phase: key.phase.clone(),
+                request: request.id.clone(),
+                answer: PermissionAnswer::Allow,
+            },
+        );
+        if let Err(error) = written {
+            self.log(&format!(
+                "phase {key}: the answer to a request was not recorded: {error}"
+            ));
+        }
+        self.record_decision(
+            key,
+            &request.tool_call_id,
+            Decision {
+                layer: GuardLayer::Harness,
+                verdict: GuardVerdict::Allow,
+                rule: None,
+                scope: GuardScope::Run,
+                actor: ActorKind::Workflow,
+                program: None,
+                host: Some(host.to_string()),
+            },
+        );
+        self.log(&format!(
+            "phase {key}: allowed {host}, which the run holds now"
+        ));
+    }
+
     /// Puts a permission request the agent asked to the person: a Queue item, and the event.
     fn ask_permission(&self, key: &PhaseKey, request: &PermissionRequest) {
         self.shared.queue.push(request_item(
@@ -2232,7 +2271,7 @@ impl Phases {
         // The hold comes before the answer: Claude may ask for the host again as soon as it has the allow.
         let already = self.is_held(key, &host);
         if scope == GuardScope::Run {
-            locked(&self.shared.held).hold(&key.run, &host, &facts.role, &key.phase);
+            locked(&self.shared.held).hold(&key.run, &host, &facts.role, &key.phase, self.now_ms());
         }
         if let Err(error) = self.deliver(key, &request, reply) {
             if scope == GuardScope::Run && !already {
@@ -2255,10 +2294,46 @@ impl Phases {
                 scope,
                 actor: ActorKind::Person,
                 program: None,
-                host: Some(host),
+                host: Some(host.clone()),
             },
         );
+        if scope == GuardScope::Run {
+            self.settle_open_hosts(key, &host, &facts.role);
+        }
         Ok(())
+    }
+
+    /// Answers `allow` to the cards still open in the run for `host` and `role`, once Allow for this run is given
+    /// (ts-0254-dc): the run holds the host now, so no card asks for it. Each is answered as a held host is, by the
+    /// daemon: a `harness` decision with scope `run`. The card the person answered is out of the Queue by now.
+    fn settle_open_hosts(&self, key: &PhaseKey, host: &str, role: &str) {
+        for item in self.shared.queue.list(Some(&key.run)) {
+            let open = item.kind == QueueKind::NetworkHost
+                && item
+                    .host
+                    .as_ref()
+                    .is_some_and(|ask| ask.host == host && ask.role == role);
+            let (Some(phase), Some(request)) = (item.phase.as_deref(), item.permission.as_ref())
+            else {
+                continue;
+            };
+            if !open {
+                continue;
+            }
+            let Ok(other) = PhaseKey::new(&key.run, phase) else {
+                continue;
+            };
+            let Ok(request) = self.pending_request(&other, &request.id) else {
+                continue;
+            };
+            if let Err(error) = self.deliver(&other, &request, PermissionReply::Allow {}) {
+                self.log(&format!(
+                    "phase {other}: the allow of a held host was not sent: {error}"
+                ));
+                continue;
+            }
+            self.record_settled(&other, &request, host);
+        }
     }
 
     /// Ends the allow of `host` for the run (`run.revoke_host`): a `guard.decision` with verdict `deny` and scope
@@ -2310,6 +2385,11 @@ impl Phases {
     /// What `run` holds: the hosts a person allowed for it, and the role each is allowed for.
     pub fn held_hosts(&self, run: &str) -> Vec<HeldHost> {
         locked(&self.shared.held).of_run(run)
+    }
+
+    /// What `run` holds with the time each allow was given, for `run.record`.
+    pub fn held_hosts_since(&self, run: &str) -> Vec<(HeldHost, u64)> {
+        locked(&self.shared.held).of_run_since(run)
     }
 
     /// Whether `run` holds `host` for the role of the phase `key`.

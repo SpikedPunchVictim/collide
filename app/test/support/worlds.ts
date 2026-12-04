@@ -139,6 +139,15 @@ export function followUpsWorld(): World {
   return world
 }
 
+/** One board and a run of it that is working, which can ask for hosts (`window.collideFake.hostAsk`; ts-0254-dc). */
+export function hostAsksWorld(): World {
+  const world = new FieldWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  world.seed('b-alpha', 'scratch:1', 'Fetch the crate', run('r-1', 'scratch:1'))
+  world.records.set('r-1', runRecord('r-1'))
+  return world
+}
+
 /** Two boards, and the daemon refuses to remove the first: a run is in progress on it (ts-0222-gx). */
 export function removeRefusedWorld(): World {
   const world = twoBoards()
@@ -167,6 +176,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-cost': () => budgetWorld(),
   'run-budget-stop': () => budgetWorld(true),
   'run-follow-ups': followUpsWorld,
+  'host-asks': hostAsksWorld,
   'field-one-source': onePlanSource,
   'field-eight': eightStatuses,
   'field-mixed': mixedSources,

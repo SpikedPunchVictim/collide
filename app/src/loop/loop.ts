@@ -34,13 +34,17 @@ import {
   NO_BOARD_WORDS,
   QUEUED_WORDS,
   SENT_BACK_WORDS,
+  allowedForPhaseNotice,
+  allowedForRunNotice,
+  deniedHostNotice,
+  revokedNotice,
 } from './words.ts'
 
 /** The workflow of a prompt: `collide/quick` (Stage 3c). */
 export const QUICK_WORKFLOW = 'collide/quick'
 
 /** The Queue kinds whose item holds the card on its run while it waits. */
-const FOLLOWED_KINDS: ReadonlySet<QueueItem['kind']> = new Set(['permission', 'review'])
+const FOLLOWED_KINDS: ReadonlySet<QueueItem['kind']> = new Set(['permission', 'network_host', 'review'])
 
 /** The daemon events that say a run or the Queue may have changed. The rest are not worth a reload. */
 const RELOAD_EVENTS: ReadonlySet<string> = new Set([
@@ -48,6 +52,8 @@ const RELOAD_EVENTS: ReadonlySet<string> = new Set([
   'phase.transition',
   'permission.requested',
   'permission.answered',
+  // A host held for the run, or let go of: the rows of the allowed hosts are the daemon's, so they are read again.
+  'guard.decision',
   'workspace.transition',
   'task.changed',
 ])
@@ -100,6 +106,13 @@ export interface Loop {
   startRun(prompt: string): Promise<boolean>
   allowOnce(item: string): Promise<void>
   deny(item: string): Promise<void>
+  /** Allow for this run: the daemon holds the host for the role of the phase until the run ends (ts-0254-dc). */
+  allowHostForRun(item: string): Promise<void>
+  /** Allow for this phase: nothing is held, so the next phase asks again. The one allow a git host takes. */
+  allowHostForPhase(item: string): Promise<void>
+  denyHost(item: string): Promise<void>
+  /** Ends the allow of a host the person gave for the run on the card. The phase running keeps it; the next asks. */
+  revokeHost(host: string): Promise<void>
   accept(item: string): Promise<void>
   /** Accepts the run and leaves its private follow-ups private: an answer of the question Accept asked. */
   acceptLeavingPrivate(item: string): Promise<void>
@@ -175,6 +188,10 @@ class LoopController implements Loop {
     this.startRun = this.startRun.bind(this)
     this.allowOnce = this.allowOnce.bind(this)
     this.deny = this.deny.bind(this)
+    this.allowHostForRun = this.allowHostForRun.bind(this)
+    this.allowHostForPhase = this.allowHostForPhase.bind(this)
+    this.denyHost = this.denyHost.bind(this)
+    this.revokeHost = this.revokeHost.bind(this)
     this.accept = this.accept.bind(this)
     this.acceptLeavingPrivate = this.acceptLeavingPrivate.bind(this)
     this.keepAndAccept = this.keepAndAccept.bind(this)
@@ -566,6 +583,35 @@ class LoopController implements Loop {
     return this.answer(item, { type: 'permission', reply: { type: 'deny' } })
   }
 
+  allowHostForRun(item: string): Promise<void> {
+    return this.answer(item, { type: 'host', reply: { type: 'allow_run' } })
+  }
+
+  allowHostForPhase(item: string): Promise<void> {
+    return this.answer(item, { type: 'host', reply: { type: 'allow_phase' } })
+  }
+
+  denyHost(item: string): Promise<void> {
+    return this.answer(item, { type: 'host', reply: { type: 'deny' } })
+  }
+
+  async revokeHost(host: string): Promise<void> {
+    const run = this.state.run?.id
+    if (run === undefined || this.state.sending) return
+    this.dispatch({ type: 'sending' })
+    try {
+      const result = await this.owner.rpc('run.revoke_host', { run, host })
+      if (result.outcome === 'refused') {
+        this.dispatch({ type: 'host_refused', item: null, message: result.message })
+      } else {
+        this.dispatch({ type: 'answered', notice: revokedNotice(host), sentBack: false })
+      }
+    } catch (failure) {
+      this.dispatch({ type: 'refused', message: toOwnerError(failure).message })
+    }
+    await this.reload(false)
+  }
+
   async accept(item: string): Promise<void> {
     // The run's follow-ups that are private are in no branch: Accept merges the branch and leaves them, so it asks.
     const found = this.state.items.find((i) => i.id === item)
@@ -661,13 +707,18 @@ class LoopController implements Loop {
 
   /** Sends an answer the page has marked as sending, then reloads: what is true is what the daemon says. */
   private async deliver(item: string, answer: ItemAnswer): Promise<void> {
+    // The item is read before the answer takes it out of the Queue: a host answer's notice names its host and phase.
+    const asked = this.state.items.find((i) => i.id === item)
     try {
       const result = await this.owner.rpc('queue.answer', { item, answer })
-      if (result.outcome === 'refused') this.dispatch({ type: 'refused', message: result.message })
-      else
+      if (result.outcome === 'refused') {
+        // A host answer's refusal sits in its card; every other refusal is shown in the page's banner.
+        if (answer.type === 'host') this.dispatch({ type: 'host_refused', item, message: result.message })
+        else this.dispatch({ type: 'refused', message: result.message })
+      } else
         this.dispatch({
           type: 'answered',
-          notice: noticeFor(answer, result),
+          notice: noticeFor(answer, result, asked),
           sentBack: answer.type === 'reprompt' && result.outcome === 'done',
         })
     } catch (failure) {
@@ -706,7 +757,21 @@ class LoopController implements Loop {
   }
 }
 
-function noticeFor(answer: ItemAnswer, result: AnsweredResult): string | null {
+/** The notice for a host answer that worked, or null for an item that is not a host's. */
+function hostNotice(answer: Extract<ItemAnswer, { type: 'host' }>, asked: QueueItem | undefined): string | null {
+  const ask = asked?.host
+  if (ask == null) return null
+  switch (answer.reply.type) {
+    case 'allow_run':
+      return allowedForRunNotice(ask.host, asked?.run ?? 'the run', ask.role)
+    case 'allow_phase':
+      return allowedForPhaseNotice(ask.host, asked?.phase ?? null)
+    case 'deny':
+      return deniedHostNotice(asked?.run ?? 'The run')
+  }
+}
+
+function noticeFor(answer: ItemAnswer, result: AnsweredResult, asked: QueueItem | undefined): string | null {
   switch (result.outcome) {
     case 'merged':
       return ACCEPTED_WORDS
@@ -717,6 +782,7 @@ function noticeFor(answer: ItemAnswer, result: AnsweredResult): string | null {
     case 'discarded':
       return `${DISCARDED_WORDS} ${result.note}`
     case 'done':
+      if (answer.type === 'host') return hostNotice(answer, asked)
       return answer.type === 'accept'
         ? 'Accepted.'
         : answer.type === 'reprompt'

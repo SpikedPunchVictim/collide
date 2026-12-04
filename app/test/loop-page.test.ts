@@ -15,6 +15,7 @@ import {
   confirmationItem,
   diff,
   fileRun,
+  hostItem,
   missingBoard,
   permissionItem,
   reviewItem,
@@ -619,6 +620,204 @@ describe('a permission request', () => {
     const { world, loop } = await asked()
     await Promise.all([loop.allowOnce('q-1'), loop.allowOnce('q-1')])
     expect(world.callsTo('queue.answer')).toHaveLength(1)
+  })
+})
+
+/** The page with a run that is working, and a record of it (which is where its held hosts are read). */
+async function working(): Promise<{ world: World; loop: Loop }> {
+  const world = oneBoard()
+  const loop = await pageOf(world)
+  await loop.startRun('Fetch the crate')
+  await loop.idle()
+  world.records.set('r-1', runRecord('r-1'))
+  return { world, loop }
+}
+
+const HOST = 'registry.example.test'
+
+/** The page with a run that asked for `HOST`. */
+async function askedHost(git = false): Promise<{ world: World; loop: Loop }> {
+  const { world, loop } = await working()
+  world.hostAsk('r-1', git ? 'github.com' : HOST)
+  await loop.idle()
+  return { world, loop }
+}
+
+describe('a host the run wants (ts-0254-dc)', () => {
+  test('is in the Queue with its host, role and phase, and holds the card on its run', async () => {
+    const { loop } = await askedHost()
+    const item = loop.getState().items[0]!
+    expect(item.kind).toBe('network_host')
+    expect(item.host).toEqual({ host: HOST, role: 'collide/builder', git: false })
+    expect(item.phase).toBe('build')
+  })
+
+  test('allow for this run answers allow_run with the item, says what it covers, and lists the host', async () => {
+    const { world, loop } = await askedHost()
+    await loop.allowHostForRun('q-host-1')
+    expect(world.callsTo('queue.answer')).toEqual([
+      { item: 'q-host-1', answer: { type: 'host', reply: { type: 'allow_run' } } },
+    ])
+    const state = loop.getState()
+    expect(state.items).toEqual([])
+    expect(state.notice).toBe(
+      `${HOST}: allowed for r-1, for the collide/builder role. It ends when the run ends; Revoke ends it sooner.`,
+    )
+    expect(state.record?.held_hosts?.map((h) => [h.host, h.role])).toEqual([[HOST, 'collide/builder']])
+  })
+
+  test('allow for this phase answers allow_phase and holds nothing', async () => {
+    const { world, loop } = await askedHost(true)
+    await loop.allowHostForPhase('q-host-1')
+    expect(world.callsTo('queue.answer')).toEqual([
+      { item: 'q-host-1', answer: { type: 'host', reply: { type: 'allow_phase' } } },
+    ])
+    expect(loop.getState().notice).toBe('github.com: allowed for this build phase. The next phase asks again.')
+    expect(loop.getState().record?.held_hosts ?? []).toEqual([])
+  })
+
+  test('deny answers deny, with no message, and the run goes on', async () => {
+    const { world, loop } = await askedHost()
+    await loop.denyHost('q-host-1')
+    expect(world.callsTo('queue.answer')).toEqual([
+      { item: 'q-host-1', answer: { type: 'host', reply: { type: 'deny' } } },
+    ])
+    expect(loop.getState().notice).toBe('Denied. r-1 was told no, and goes on.')
+    expect(loop.getState().record?.held_hosts ?? []).toEqual([])
+  })
+
+  test('a refusal of the daemon is the card\'s, in the daemon\'s words, and the item stays', async () => {
+    const { loop } = await askedHost(true)
+    await loop.allowHostForRun('q-host-1')
+    expect(loop.getState().hostRefusal).toEqual({
+      item: 'q-host-1',
+      message: 'github.com serves git, so it can be allowed for this phase only. Allow it for this phase, or deny it.',
+    })
+    expect(loop.getState().refusal).toBeNull()
+    expect(loop.getState().items.map((i) => i.id)).toEqual(['q-host-1'])
+  })
+
+  test('the card\'s refusal clears when the person answers again', async () => {
+    const { loop } = await askedHost(true)
+    await loop.allowHostForRun('q-host-1')
+    await loop.allowHostForPhase('q-host-1')
+    expect(loop.getState().hostRefusal).toBeNull()
+  })
+
+  test('the card\'s refusal clears when the card leaves', async () => {
+    const { world, loop } = await askedHost(true)
+    await loop.allowHostForRun('q-host-1')
+    expect(loop.getState().hostRefusal).not.toBeNull()
+    world.items = []
+    world.announce('r-1')
+    await loop.idle()
+    expect(loop.getState().hostRefusal).toBeNull()
+  })
+
+  test('a failed call, which is not the daemon\'s refusal, still shows in the page\'s banner', async () => {
+    const { world, loop } = await askedHost()
+    world.onAnswer = () => {
+      throw new Error('the shell lost the daemon')
+    }
+    await loop.denyHost('q-host-1')
+    expect(loop.getState().hostRefusal).toBeNull()
+    expect(loop.getState().refusal).toContain('the shell lost the daemon')
+  })
+
+  test('a second request for the host the run holds makes no card', async () => {
+    const { world, loop } = await askedHost()
+    await loop.allowHostForRun('q-host-1')
+    world.hostAsk('r-1', HOST)
+    await loop.idle()
+    expect(loop.getState().items).toEqual([])
+  })
+
+  test('allow for this run settles another open card for the same host and role, and no other', async () => {
+    const { world, loop } = await askedHost()
+    world.hostAsk('r-1', HOST)
+    world.hostAsk('r-1', 'cdn.example.test')
+    await loop.idle()
+    expect(loop.getState().items.map((i) => i.id)).toEqual(['q-host-1', 'q-host-2', 'q-host-3'])
+    await loop.allowHostForRun('q-host-1')
+    expect(loop.getState().items.map((i) => i.host?.host)).toEqual(['cdn.example.test'])
+  })
+
+  test('Revoke sends the run and the host, the row goes, and the notice says the phase running keeps it', async () => {
+    const { world, loop } = await askedHost()
+    await loop.allowHostForRun('q-host-1')
+    await loop.revokeHost(HOST)
+    expect(world.callsTo('run.revoke_host')).toEqual([{ run: 'r-1', host: HOST }])
+    expect(loop.getState().record?.held_hosts ?? []).toEqual([])
+    expect(loop.getState().notice).toBe(
+      `Revoked. ${HOST} stays reachable until the current phase ends. The next phase asks again.`,
+    )
+    // The next request, from the next phase on, asks again.
+    world.hostAsk('r-1', HOST)
+    await loop.idle()
+    expect(loop.getState().items.map((i) => i.kind)).toEqual(['network_host'])
+  })
+
+  test('a Revoke the daemon refuses shows its message, and the rows stay as the daemon has them', async () => {
+    const { world, loop } = await askedHost()
+    await loop.allowHostForRun('q-host-1')
+    await loop.revokeHost('other.example.test')
+    expect(loop.getState().hostRefusal).toEqual({
+      item: null,
+      message: 'Run r-1 holds no allow for other.example.test.',
+    })
+    expect(loop.getState().refusal).toBeNull()
+    expect(loop.getState().record?.held_hosts?.map((h) => h.host)).toEqual([HOST])
+    expect(world.callsTo('run.revoke_host')).toHaveLength(1)
+  })
+
+  test('a Revoke with no run on the page sends nothing', async () => {
+    const world = oneBoard()
+    const loop = await pageOf(world)
+    await loop.revokeHost(HOST)
+    expect(world.callsTo('run.revoke_host')).toEqual([])
+  })
+
+  test('the hosts come from the daemon: one held by another window shows after its decision event', async () => {
+    const { world, loop } = await working()
+    world.heldHosts.set('r-1', [{ host: HOST, role: 'collide/builder', since_ms: 4_000_000 }])
+    expect(loop.getState().record?.held_hosts).toBeUndefined()
+    world.owner.push({
+      method: 'daemon.event',
+      params: {
+        seq: 9,
+        wall_ms: 1,
+        actor: { kind: 'person' },
+        experiment: null,
+        body: { event: 'guard.decision', run: 'r-1', phase: 'build' } as never,
+      },
+    })
+    await loop.idle()
+    expect(loop.getState().record?.held_hosts?.map((h) => h.host)).toEqual([HOST])
+  })
+
+  test('after the run ends the daemon gives no hosts', async () => {
+    const { world, loop } = await askedHost()
+    await loop.allowHostForRun('q-host-1')
+    world.finish('r-1')
+    world.announce('r-1')
+    await loop.idle()
+    expect(loop.getState().record?.held_hosts ?? []).toEqual([])
+  })
+
+  test('its item of the opened run holds the card the same way, and lets go when answered', async () => {
+    const world = oneBoard()
+    world.seed('b-1', 'scratch:1', 'Old words', run('r-a', 'scratch:1', { started_ms: 500 }))
+    world.items = [hostItem('q-a', 'r-a', 'scratch:1', HOST)]
+    const loop = await pageOf(world)
+    await loop.openItem('q-a')
+    world.addRun('b-1', fileRun('r-file', { started_ms: 900 }))
+    world.announce('r-file')
+    await loop.idle()
+    expect(loop.getState().run?.id).toBe('r-a')
+    world.items = []
+    world.announce('r-a')
+    await loop.idle()
+    expect(loop.getState().run?.id).toBe('r-file')
   })
 })
 

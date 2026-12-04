@@ -64,6 +64,12 @@ export interface LoopState {
    * through reloads and a change of run, until the person dismisses them or sends another answer.
    */
   readonly refusal: string | null
+  /**
+   * The daemon's refusal of a host answer or a Revoke (ts-0254-dc), shown in the card it came from (`item` is its id)
+   * or, for a Revoke, under the hosts the run holds (`item` is null). It clears when the person acts again, when the
+   * card leaves, and with a change of run. A failed call is not this: it shows in `refusal`.
+   */
+  readonly hostRefusal: { readonly item: string | null; readonly message: string } | null
   /** What the last answer did, in words. */
   readonly notice: string | null
   /**
@@ -102,6 +108,7 @@ export function initialLoopState(): LoopState {
     patch: null,
     sending: false,
     refusal: null,
+    hostRefusal: null,
     notice: null,
     sentBack: null,
     confirmingDiscard: false,
@@ -137,6 +144,7 @@ export type LoopAction =
   | { type: 'sending' }
   | { type: 'run_started'; followed: Followed }
   | { type: 'refused'; message: string }
+  | { type: 'host_refused'; item: string | null; message: string }
   | { type: 'answered'; notice: string | null; sentBack: boolean }
   | { type: 'file_picked'; path: string | null }
   | { type: 'patch_loaded'; patch: FilePatch }
@@ -180,6 +188,7 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
         ...state,
         sending: true,
         refusal: null,
+        hostRefusal: null,
         notice: null,
         sentBack: null,
         problem: null,
@@ -190,10 +199,13 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
       return { ...afterRunChange(state), followed: action.followed, sending: false }
     case 'refused':
       return { ...state, sending: false, refusal: action.message }
+    case 'host_refused':
+      return { ...state, sending: false, hostRefusal: { item: action.item, message: action.message } }
     case 'answered':
       return {
         ...state,
         sending: false,
+        hostRefusal: null,
         notice: action.notice,
         sentBack: action.sentBack ? { from: state.run?.id ?? null } : null,
       }
@@ -231,6 +243,7 @@ function afterRunChange(state: LoopState): LoopState {
     picked: null,
     patch: null,
     notice: state.sentBack === null ? null : state.notice,
+    hostRefusal: null,
     confirmingDiscard: false,
     askingAccept: false,
   }
@@ -267,6 +280,8 @@ function synced(state: LoopState, action: Extract<LoopAction, { type: 'synced' }
     boardId,
     versions: action.versions === undefined ? base.versions : action.versions,
     items: action.items,
+    // The words of a refusal belong to the card they came from, which has gone when the Queue no longer holds it.
+    hostRefusal: cardStays(base.hostRefusal, action.items) ? base.hostRefusal : null,
     followed: action.followed,
     run: action.run,
     record: action.record,
@@ -282,6 +297,11 @@ function synced(state: LoopState, action: Extract<LoopAction, { type: 'synced' }
     notice: sentBackDone ? null : base.notice,
     sentBack: sentBackDone ? null : base.sentBack,
   }
+}
+
+/** Whether a refusal still has its place: a Revoke's is under the hosts, and a card's needs its card. */
+function cardStays(refusal: LoopState['hostRefusal'], items: readonly QueueItem[]): boolean {
+  return refusal === null || refusal.item === null || items.some((i) => i.id === refusal.item)
 }
 
 /**

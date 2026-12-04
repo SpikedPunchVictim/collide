@@ -89,6 +89,8 @@ export type RunWarningKind = 'instruction_files_changed'
  * from before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream
  * with each call once, those Claude allowed itself included; a run with none has 0, never absent. `decisions` are the
  * answers Collide gave, in order. The two are different numbers: a run with 12 calls and 2 decisions has both.
+ * `held_hosts` are the hosts a person allowed for the run that it still holds, by host and then role; each is absent
+ * when empty, and a run that has ended holds none.
  */
 export interface RunRecordResult {
   allowed_hosts?: string[]
@@ -101,6 +103,7 @@ export interface RunRecordResult {
   failure_evidence?: string | null
   guard_mode?: GuardMode | null
   guard_source?: GuardSource | null
+  held_hosts?: HeldHostRecord[]
   /**
    * Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,
    * never a boolean.
@@ -158,6 +161,16 @@ export interface RecordedDecision {
   scope: GuardScope
   tool_call_id: string
   verdict: GuardVerdict
+}
+/**
+ * One host a person allowed for a run with Allow for this run, which the run holds until it ends or a person revokes
+ * it (ts-0254-dc). `role` is the role whose phases may reach it and `since_ms` is when the allow was given, in
+ * milliseconds since the epoch.
+ */
+export interface HeldHostRecord {
+  host: string
+  role: string
+  since_ms: number
 }
 /**
  * A warning on a run: a phase and the instruction files it started after the run changed.

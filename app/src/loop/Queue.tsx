@@ -1,6 +1,6 @@
 // The one-item Queue of the thin loop (Stage 3c; 0.11, Queue): a permission request, with what the agent asks to do,
-// and a run that is ready to review, and a confirmation the CLI asked for (a person-only write, 0.10). An item of
-// another kind is listed and not answered here (Stage 9a).
+// a host the run wants (`HostCard.tsx`), a run that is ready to review, and a confirmation the CLI asked for (a
+// person-only write, 0.10). An item of another kind is listed and not answered here (Stage 9a).
 import { type FormEvent, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,10 +9,11 @@ import { cn } from '@/lib/utils'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { DiffLines } from '../drawer/DiffLines.tsx'
 import { patchLines } from '../drawer/diff.ts'
-import { Markdown } from '../markdown/Markdown.tsx'
+import { HostCard, type HostActions, WhyItAsks } from './HostCard.tsx'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
 import type { DiffResult, FollowUp, QueueItem, RunRecord } from './types.ts'
 import { unkept } from './follow-ups.ts'
+import type { LoopState } from './state.ts'
 import {
   INPUT_UNKNOWN_WORDS,
   REQUEST_WORDS,
@@ -23,7 +24,7 @@ import {
   unlistedPlanItemsWords,
 } from './words.ts'
 
-export interface QueueActions {
+export interface QueueActions extends HostActions {
   readonly allowOnce: (item: string) => Promise<void>
   readonly deny: (item: string) => Promise<void>
   readonly accept: (item: string) => Promise<void>
@@ -54,6 +55,8 @@ export interface QueueProps {
   readonly picked: string | null
   readonly patch: { readonly text: string; readonly truncated: boolean } | null
   readonly sending: boolean
+  /** The daemon's refusal of a host answer, which the card it came from shows (ts-0254-dc). */
+  readonly hostRefusal: LoopState['hostRefusal']
   readonly confirmingDiscard: boolean
   /** The "Stop at $" field read: a send-back is capped at it (ts-0235-bk). */
   readonly budget: Budget
@@ -157,6 +160,10 @@ function Item(props: QueueProps & { readonly item: QueueItem }) {
     return <PermissionItem {...props} />
   }
   if (item.kind === 'review') return <ReviewItem {...props} />
+  if (item.kind === 'network_host' && item.host != null && takes('host')) {
+    const refusal = props.hostRefusal?.item === item.id ? props.hostRefusal.message : null
+    return <HostCard item={item} sending={props.sending} actions={props.actions} refusal={refusal} />
+  }
   return (
     <Card>
       <CardHeader>
@@ -179,7 +186,7 @@ function PermissionItem({ item, sending, actions }: QueueProps & { readonly item
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         {request.tool == null ? null : <p>{`Tool: ${request.tool}`}</p>}
-        {request.reason == null ? null : <Markdown text={request.reason} />}
+        <WhyItAsks type={request.reason_type} text={request.reason} />
         <div>
           <h3 className="font-medium">What it would use</h3>
           {input == null ? (

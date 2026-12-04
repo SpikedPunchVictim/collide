@@ -43,6 +43,8 @@ declare global {
       refuseRotate(words: string | null): void
       /** Lets the first `board.list` answer, when the address holds `hold-boards` (ts-0218-sc). */
       releaseBoards(): void
+      /** The run's sandbox asks for a host: a card for it, unless the run holds the host for the role (ts-0254-dc). */
+      hostAsk(run: string, host: string): void
     }
   }
 }
@@ -101,6 +103,7 @@ window.collideFake = {
     world.commit()
   },
   releaseBoards: () => releaseBoards(),
+  hostAsk: (run, host) => world.hostAsk(run, host),
   refuseRotate: (words) => {
     if (!(world instanceof AgentsWorld)) throw new Error(`the world "${name}" is not an agents world`)
     world.refuseRotate = words

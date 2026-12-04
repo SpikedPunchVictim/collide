@@ -19,22 +19,35 @@ pub struct HeldHost {
     pub role: String,
 }
 
+/// The phase that got one allow, and when it was given (the event's time, in milliseconds since the epoch).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Allow {
+    phase: String,
+    since_ms: u64,
+}
+
 /// The held allows of every run. The key is the run, so the next run starts with none.
 #[derive(Debug, Default)]
 pub struct HeldHosts {
-    /// Run, then host, then role, with the phase that got the allow.
-    by_run: HashMap<String, BTreeMap<String, BTreeMap<String, String>>>,
+    /// Run, then host, then role, with the allow.
+    by_run: HashMap<String, BTreeMap<String, BTreeMap<String, Allow>>>,
 }
 
 impl HeldHosts {
-    /// Holds `host` for `role` in `run`, got in `phase`.
-    pub fn hold(&mut self, run: &str, host: &str, role: &str, phase: &str) {
+    /// Holds `host` for `role` in `run`, got in `phase` at `since_ms`.
+    pub fn hold(&mut self, run: &str, host: &str, role: &str, phase: &str, since_ms: u64) {
         self.by_run
             .entry(run.to_string())
             .or_default()
             .entry(host.to_string())
             .or_default()
-            .insert(role.to_string(), phase.to_string());
+            .insert(
+                role.to_string(),
+                Allow {
+                    phase: phase.to_string(),
+                    since_ms,
+                },
+            );
     }
 
     /// Whether `run` holds `host` for `role`. Another role, another host and another run do not.
@@ -48,7 +61,8 @@ impl HeldHosts {
     /// The phase that got the allow of `host` in `run`, or `None` when it holds none. Another role's allow of the same
     /// host is another entry; this gives the first.
     pub fn phase_of(&self, run: &str, host: &str) -> Option<String> {
-        self.by_run.get(run)?.get(host)?.values().next().cloned()
+        let allow = self.by_run.get(run)?.get(host)?.values().next()?;
+        Some(allow.phase.clone())
     }
 
     /// Ends the hold of `host` for `role` in `run` and no other.
@@ -75,7 +89,7 @@ impl HeldHosts {
         if hosts.is_empty() {
             self.by_run.remove(run);
         }
-        roles.into_values().next()
+        roles.into_values().next().map(|allow| allow.phase)
     }
 
     /// Drops everything `run` held.
@@ -85,23 +99,40 @@ impl HeldHosts {
 
     /// What `run` holds, by host and then role.
     pub fn of_run(&self, run: &str) -> Vec<HeldHost> {
+        self.of_run_since(run)
+            .into_iter()
+            .map(|(held, _since_ms)| held)
+            .collect()
+    }
+
+    /// What `run` holds, by host and then role, each with the time its allow was given.
+    pub fn of_run_since(&self, run: &str) -> Vec<(HeldHost, u64)> {
         self.by_run
             .get(run)
             .into_iter()
             .flatten()
             .flat_map(|(host, roles)| {
-                roles.keys().map(|role| HeldHost {
-                    host: host.clone(),
-                    role: role.clone(),
+                roles.iter().map(|(role, allow)| {
+                    let held = HeldHost {
+                        host: host.clone(),
+                        role: role.clone(),
+                    };
+                    (held, allow.since_ms)
                 })
             })
             .collect()
     }
 
-    /// Reads one event of the log, in order. `role_of` gives the role of a phase of a run. A decision that names a host
+    /// Reads one event of the log, in order, which was written at `wall_ms`. `role_of` gives the role of a phase of a
+    /// run. A decision that names a host
     /// with scope `run` holds it (a person's allow) or ends it (deny); a run that reached a final state loses what it
     /// held. No other event changes the table.
-    pub fn apply(&mut self, body: &EventBody, role_of: &dyn Fn(&str, &str) -> String) {
+    pub fn apply(
+        &mut self,
+        body: &EventBody,
+        wall_ms: u64,
+        role_of: &dyn Fn(&str, &str) -> String,
+    ) {
         match body {
             EventBody::GuardDecision {
                 run,
@@ -113,7 +144,7 @@ impl HeldHosts {
                 ..
             } => match verdict {
                 GuardVerdict::Allow if *layer == GuardLayer::Person => {
-                    self.hold(run, host, &role_of(run, phase), phase)
+                    self.hold(run, host, &role_of(run, phase), phase, wall_ms)
                 }
                 GuardVerdict::Allow => {}
                 GuardVerdict::Deny => {

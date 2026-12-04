@@ -11,6 +11,7 @@ import type {
   RunGetResultOutput,
   RunGuardResultOutput,
   RunRecordResultOutput,
+  RunRevokeHostResultOutput,
   TaskApplyParamsInput,
   TaskApplyResultOutput,
   TaskGetParamsInput,
@@ -30,6 +31,7 @@ export type Run = RunGetResultOutput['summary']
 export type Diff = RunDiffResultOutput
 export type RunRecord = RunRecordResultOutput
 export type Guard = RunGuardResultOutput
+export type HeldHost = NonNullable<RunRecord['held_hosts']>[number]
 
 /** A run's record as `run.record` gives it: no calls yet, and no cap unless the test gives one. */
 export function runRecord(id: string, over: Partial<RunRecord> = {}): RunRecord {
@@ -166,6 +168,42 @@ export function permissionItem(id: string, runId: string, task: string, input?: 
   }
 }
 
+/**
+ * A host the run wants (ts-0254-dc), as the daemon queues it: the host item of a sandbox request, whose reason is the
+ * host and whose type is `host`.
+ */
+export function hostItem(
+  id: string,
+  runId: string,
+  task: string,
+  host: string,
+  over: { git?: boolean; role?: string; phase?: string } = {},
+): Item {
+  return {
+    id,
+    kind: 'network_host',
+    run: runId,
+    phase: over.phase ?? 'build',
+    task,
+    since_ms: 2_000,
+    title: `The run wants to reach ${host}`,
+    untrusted_input: false,
+    show: [],
+    answers: ['host'],
+    host: { host, role: over.role ?? 'collide/builder', git: over.git ?? false },
+    permission: {
+      id: `${id}-request`,
+      kind: 'other',
+      tool: 'SandboxNetworkAccess',
+      tool_call_id: `call-${id}`,
+      reason: host,
+      reason_type: 'host',
+      options: [],
+      input: { host },
+    },
+  }
+}
+
 export function diff(
   files: Diff['files'] = [{ path: 'src/a.ts', status: 'modified', additions: 3, deletions: 1 }],
 ): Diff {
@@ -207,6 +245,10 @@ export class World {
   guards = new Map<string, Guard>()
   /** Set to make `run.guard` fail, with these words. */
   guardFails: string | null = null
+  /** The hosts a person allowed for a run, by run, as the daemon's held table: `run.record` gives them (ts-0254-dc). */
+  heldHosts = new Map<string, HeldHost[]>()
+  /** The time the next allow is given at: each one later than the last. */
+  private heldAt = 3_000_000
   /** Set to make `board.pick` refuse, with these words. */
   refusePick: string | null = null
   /** What `board.remove` refuses a board with, by the board's id (ts-0222-gx). */
@@ -217,6 +259,7 @@ export class World {
   private openedAt = 10_000
   private nextTask = 1
   private nextRun = 1
+  private nextHost = 0
 
   constructor() {
     const owner = this.owner
@@ -310,8 +353,12 @@ export class World {
     owner.handle('run.record', ({ run: id }) => {
       const found = this.records.get(id)
       if (found === undefined) throw new OwnerError(NOT_FOUND, `no record of run ${id}`)
-      return found
+      // A run that ended holds nothing: its allows ended with it, as the daemon says.
+      const live = !['ended', 'failed', 'stopped'].includes(this.runs.get(id)?.state.state ?? 'running')
+      const held = live ? (this.heldHosts.get(id) ?? []) : []
+      return held.length === 0 ? found : { ...found, held_hosts: held }
     })
+    owner.handle('run.revoke_host', ({ run: id, host }) => this.revokeHost(id, host))
     owner.handle('run.diff', ({ run: id, path }) => {
       const found = this.diffs.get(id)
       if (found === undefined) throw new Error(`no diff for ${id}`)
@@ -321,10 +368,70 @@ export class World {
     })
     owner.handle('queue.list', () => ({ items: this.items }))
     owner.handle('queue.answer', (params) => {
-      const result = this.answerResult(params)
+      const result = params.answer.type === 'host' ? this.answerHost(params) : this.answerResult(params)
       if (result.outcome !== 'refused') this.onAnswer(params)
       return result
     })
+  }
+
+  /**
+   * The agent's sandbox asks for `host`, as the daemon sees it: a host the run holds for the role gets no card (the
+   * daemon answers it), and any other is a host item in the Queue, which the page is told of.
+   */
+  hostAsk(runId: string, host: string, over: { git?: boolean; role?: string; phase?: string } = {}): void {
+    const role = over.role ?? 'collide/builder'
+    if (this.heldHosts.get(runId)?.some((h) => h.host === host && h.role === role)) return
+    const task = this.runs.get(runId)!.tasks[0]?.key ?? 'unused'
+    const git = over.git ?? servesGit(host)
+    this.items = [...this.items, hostItem(`q-host-${++this.nextHost}`, runId, task, host, { ...over, role, git })]
+    this.owner.push({
+      method: 'queue.changed',
+      params: { count: this.items.length, added: [this.items[this.items.length - 1]!.id], removed: [] },
+    })
+  }
+
+  /**
+   * What `queue.answer` does for a host answer, as the daemon does: Allow for this run holds the host and answers the
+   * other open cards for it, but is refused for a git host; the other two hold nothing. The item leaves the Queue.
+   */
+  private answerHost({ item, answer }: QueueAnswerParamsInput): QueueAnswerResultOutput {
+    const found = this.items.find((i) => i.id === item)
+    const ask = found?.host
+    if (found === undefined || ask == null || answer.type !== 'host') {
+      return { outcome: 'refused', message: `the Queue has no host item ${item}` }
+    }
+    if (answer.reply.type === 'allow_run') {
+      if (ask.git) {
+        return {
+          outcome: 'refused',
+          message:
+            `${ask.host} serves git, so it can be allowed for this phase only. ` +
+            'Allow it for this phase, or deny it.',
+        }
+      }
+      const run = found.run!
+      const held = { host: ask.host, role: ask.role, since_ms: ++this.heldAt }
+      this.heldHosts.set(run, [...(this.heldHosts.get(run) ?? []), held])
+      this.items = this.items.filter(
+        (i) => !(i.run === run && i.host?.host === ask.host && i.host.role === ask.role),
+      )
+    } else {
+      this.items = this.items.filter((i) => i.id !== item)
+    }
+    this.onAnswer({ item, answer })
+    return { outcome: 'done' }
+  }
+
+  /** What `run.revoke_host` does: the host leaves the table, or the run is refused as the daemon refuses it. */
+  private revokeHost(runId: string, host: string): RunRevokeHostResultOutput {
+    const live = !['ended', 'failed', 'stopped'].includes(this.runs.get(runId)?.state.state ?? 'running')
+    if (!live) return { outcome: 'refused', message: `Run ${runId} has ended, and its allowed hosts ended with it.` }
+    const held = this.heldHosts.get(runId) ?? []
+    if (!held.some((h) => h.host === host)) {
+      return { outcome: 'refused', message: `Run ${runId} holds no allow for ${host}.` }
+    }
+    this.heldHosts.set(runId, held.filter((h) => h.host !== host))
+    return { outcome: 'revoked' }
   }
 
   /**
@@ -415,6 +522,11 @@ export class World {
   callsTo(method: string): unknown[] {
     return this.owner.calls.filter((c) => c.method === method).map((c) => c.params)
   }
+}
+
+/** The hosts the fake daemon counts as git hosts: the daemon's list is its own, and the page never holds one. */
+function servesGit(host: string): boolean {
+  return ['github.com', 'gitlab.com'].some((git) => host === git || host.endsWith(`.${git}`))
 }
 
 /** The first page of a `task.list` of a board with no task, as the daemon gives it. */

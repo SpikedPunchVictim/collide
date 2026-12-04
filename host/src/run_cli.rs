@@ -1426,6 +1426,7 @@ mod tests {
             allowed_hosts_problems: Vec::new(),
             tool_calls: 0,
             decisions: Vec::new(),
+            held_hosts: Vec::new(),
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
         }
