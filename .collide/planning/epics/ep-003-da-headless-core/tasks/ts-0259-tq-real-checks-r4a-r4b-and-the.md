@@ -6,6 +6,7 @@ title: "Real checks: R4a, R4b and the gates"
 owners: []
 links:
   - { type: blocked-by, to: ts-0258-ue }
+  - { type: blocked-by, to: ts-0260-rt }
 ---
 
 ## Goal

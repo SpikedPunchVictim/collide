@@ -187,3 +187,4 @@ Write these first, in `host/tests/`:
 - Open, not fixed here: the cache is made inside `run.start`, and the daemon answers one connection's requests one at
   a time, so the board's first contained run holds the window's other calls for the clone (the pnpm store took
   143 s in `ts-0243-zv`). Read from the code with that measured time; not run end to end. It goes to the owner.
+  Filed as `ts-0260-rt` (owner, 2026-12-04: make the cache in the background).

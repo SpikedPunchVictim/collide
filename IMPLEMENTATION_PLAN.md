@@ -7449,7 +7449,8 @@ delegation of code-level decisions. Or it stays open, with what is still unmeasu
     dependency once the registry's host is allowed (`ts-0243-zv`, measured: a crate and a package, with
     `index.crates.io`, `static.crates.io` and `registry.npmjs.org` allowed). How it starts (owner, 2026-12-02, on
     `ts-0243-zv`'s measurement): a clone of each of the person's caches, one `clonefile` call per folder, at the
-    board's first contained run, through the disk guard. The cargo registry took 3.3 s and the pnpm store 143 s, for
+    board's first contained run, through the disk guard, in the background (owner, 2026-12-04, `ts-0260-rt`): that run
+    waits for it and the window is never held. The cargo registry took 3.3 s and the pnpm store 143 s, for
     about 0.9 GB of free space: about 2.5 minutes once per board. On a volume without clones the cache starts empty
     and fills from the three registries (33 s for cargo, 28 s for pnpm). Never a plain copy: about 20 GB here. The
     person's caches read-only do not work: pnpm cannot install, since its store index needs its `-wal` and `-shm`
