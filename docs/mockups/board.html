@@ -13,6 +13,9 @@
   Round 2 (2026-11-22) adds, from the owner's notes: Comms, a Tracks preview with Optimize, a Graph layout beside
   Run order, "Describe what to show", the drawer's Changes and pack fields, and "Plan it first" on an empty board.
   Runs, sessions and research results are made up; the diffs of ts-0178 are its real ones (commit 660efc8).
+  Round 11 (2026-12-02) adds Stage 3e, contained Claude runs (ts-0246, ts-0252 to ts-0255): the guard mode at launch,
+  the host card, why a call asks, the run's allowed hosts with Revoke, and the Agents page warning (notes 64 to 74).
+  The hosts, runs and commands are made up.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet"
@@ -314,6 +317,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .notes-list b{display:block}
 .notes-list .alt{color:var(--muted-foreground)}
 .notes-list .verdict{font-size:11.5px;margin-left:6px}
+.notes-list .nscn{margin-top:6px}
 .newtag{font-size:11px;font-weight:600;color:var(--cold);border:1px solid
   color-mix(in srgb,var(--cold) 40%,var(--border));border-radius:999px;padding:0 6px;margin-left:4px}
 
@@ -725,6 +729,26 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
   font-size:12.5px;white-space:pre}
 .modal .hint{display:block;font-size:12.5px;color:var(--muted-foreground)}
 .modal .radios{display:flex;flex-direction:column;gap:8px}
+/* Round 11: a host or a call that asks, and a run's guard (notes 64 to 74) */
+.gc small,.gb small,.ghosts small{font-size:12.5px;color:var(--muted-foreground);line-height:1.4}
+.seg button[disabled]{opacity:.55;cursor:not-allowed}
+#gseg{align-self:flex-start}
+.gbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:start}
+.gb{display:flex;flex-direction:column;gap:4px;min-width:0}
+.gb .btn{justify-content:center}
+.gwhy{font-size:13px;color:var(--muted-foreground);line-height:1.5}
+.gwhy b{color:var(--foreground);font-weight:600}
+.gc code{font-size:13px}
+.gc pre.snip{white-space:pre-wrap;word-break:break-all}
+.gline{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;line-height:1.5}
+.gline .chip{flex:none}
+.gline .gtxt{flex:1;min-width:220px}
+.ghosts{display:flex;flex-direction:column;gap:8px}
+.ghosts h4{margin:4px 0 0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;
+  color:var(--muted-foreground);font-weight:600}
+.gwarn{border-radius:var(--radius-xs);border:1px solid var(--waiting);padding:6px 10px;margin:6px 0 0;
+  background:color-mix(in srgb,var(--waiting) 10%,var(--card));font-size:13px;line-height:1.45}
+.qlist{display:flex;flex-direction:column;gap:10px}
 /* A narrow window: settings' column shrinks to fit, and a wide table or snippet scrolls inside it */
 .setgrid > *{min-width:0}
 </style>
@@ -3348,14 +3372,15 @@ const ASK_MISS = { kind: 'none', fail: 'the agent finished without changing the 
 // The agents of the Agents page, with the layer each value comes from (0.7).
 const AGENTS = {
   'claude-haiku': { kind: 'claude-code', word: 'Claude Code', note: 'built in', model: 'haiku', outcome: 'ok',
-    tested: 'Today 09:58', timeout: ['120 s', 'user', 'From ask.timeout_s in your file.'],
+    asks: 'always', tested: 'Today 09:58', timeout: ['120 s', 'user', 'From ask.timeout_s in your file.'],
     budget: ['$0.25 an ask', 'repo', 'From this repo\'s ask.budget_usd. A team\'s cap wins over the agent\'s own.'],
     used: 'Today 10:12 · 23 asks this week · $0.11', versions: true,
     fields: [['kind', 'claude-code', 'default'], ['model', 'haiku', 'default'], ['config', 'none', 'default'],
       ['read', '[<board root>]', 'default'], ['tools', '[read, search]', 'default'],
       ['timeout_s', '120, from ask.timeout_s', 'user'], ['budget_usd', '0.25, from ask.budget_usd', 'repo']] },
   'local-opencode': { kind: 'acp', word: 'ACP agent', note: 'opencode acp', model: 'ollama/qwen2.5:7b', outcome: 'red',
-    command: 'opencode', timeout: ['300 s', 'user', 'From this agent\'s timeout_s in your file.'], budget: null,
+    asks: 'unknown', command: 'opencode',
+    timeout: ['300 s', 'user', 'From this agent\'s timeout_s in your file.'], budget: null,
     secret: ['SOME_API_KEY', 'opencode-key'], used: 'Yesterday 16:20 · 4 asks this week · spend not reported',
     fields: [['kind', 'acp', 'user'], ['command', 'opencode', 'user'], ['args', '[acp]', 'user'],
       ['model', 'ollama/qwen2.5:7b', 'user'], ['env', 'OPENCODE_DISABLE_CLAUDE_CODE: "1"', 'user'],
@@ -3364,6 +3389,38 @@ const AGENTS = {
   'my-client': { kind: 'external', word: 'A client you run', note: 'Collide launches nothing', seen: 'acme-mcp 0.4',
     used: 'Last seen today 09:30 · 41 calls this week · spend not reported', fields: [['kind', 'external', 'user']] },
 };
+// Round 11 (Stage 3e): what a run's guard says in words, where its mode came from, and the asks of the demo.
+const GMODE = {
+  contained: ['Contained', 'Commands run fenced in: they can change only this run\'s folder and reach only the hosts '
+    + 'on the list. You are asked only when the run wants more.'],
+  ask: ['Ask everything', 'The same fence, and you are also asked about each command that Claude does not clear for '
+    + 'itself.'],
+};
+const GSRC = { default: 'Your default', board: 'This board', launch: 'This launch',
+  trust: 'The task\'s author is not trusted: every command asks' };
+const GREASON = { list: 'This board\'s list of hosts', check: 'Claude\'s own check' };
+const GUARD = {
+  listed: ['static.crates.io', 'index.crates.io', 'api.example.test'],
+  runs: { 'ts-0178-fw': { run: 'R-121', mode: 'contained', src: 'default' },
+    'fx-0001-hb': { run: 'R-124', mode: 'ask', src: 'board' },
+    'ts-0160-th': { run: 'R-119', mode: 'contained', src: 'default', ended: true } },
+  hosts: [{ run: 'R-121', role: 'builder', host: 'pypi.org', at: '09:48' }],
+  asks: [],
+};
+const GASKS = [
+  { id: 'g1', kind: 'host', task: 'ts-0178-fw', run: 'R-121', phase: 'Build', role: 'builder',
+    host: 'registry.npmjs.org', git: false, at: '10:02',
+    reason: { type: 'list', text: 'It is not on the list for this board or its pack.' } },
+  { id: 'g2', kind: 'host', task: 'fx-0001-hb', run: 'R-124', phase: 'Build', role: 'builder',
+    host: 'github.com', git: true, at: '10:09',
+    reason: { type: 'list', text: 'It is not on the list for this board or its pack.' } },
+  { id: 'g3', kind: 'call', task: 'ts-0178-fw', run: 'R-121', phase: 'Build', role: 'builder', tool: 'Bash',
+    cmd: 'cp target/report.json "$OUT_DIR/report.json"', at: '10:04',
+    reason: { type: 'check', text: 'This command builds the place it writes to while it runs, so Claude cannot tell '
+      + 'where it will write.' } },
+  { id: 'g4', kind: 'call', task: 'fx-0001-hb', run: 'R-124', phase: 'Build', role: 'builder', tool: 'Bash',
+    cmd: 'cargo test -p collide-core', at: '10:11', reason: null },
+];
 const AGENT_TESTS = {
   ok: [[true, 'Reached Collide\'s endpoint with the ask\'s token'], [true, 'First tool call after 2.4 s'],
     [true, 'Finished after 4.0 s'], [true, 'Cost: $0.0009'],
@@ -3399,6 +3456,7 @@ const state = {
   // Round 8: the picked epic, the strip folded per view, its find box, and rows in place of one row (notes 58 to 61).
   epic: null, eshut: new Set(), efind: '', egrid: false,
   mfind: '', // round 9: the Epic box's find words
+  g: clone(GUARD), gl: null, // round 11: each run's guard, and the launch form's choice
 };
 const board = () => state.boards[state.board];
 const view = () => board().views.find((v) => v.id === state.view) || board().views[0];
@@ -3700,6 +3758,91 @@ const NOTES = [
     + 'so you can move to another. Owner, 2026-11-25: as drawn.', 'Alternative: "Show only '
     + 'this epic" on the line over the board, for the picked epic alone. No control on each card; it needs a pick '
     + 'first.', 'kept', 9],
+  ['Where a host card sits', 'A run that wants a host waits, so its card is in the Queue and at the top of the '
+    + 'task\'s panel, above its questions: one card, answered in either place, and the other copy goes. The task gets '
+    + '"Needs you" and the Queue tab counts it, as for a question. In the app, until Stage 9a, the card is on the Loop '
+    + 'page. Recommendation: as drawn (Round 11, "Queue: a host and a call" and "The run\'s panel").'
+    + ' Owner, 2026-12-04: as drawn, in both places; the side panel on the board especially.',
+  'Alternative: only in the Queue. One place to look; you leave the task you are reading, and a run waits longer.',
+  'kept', 11],
+  ['How the allowed hosts are reached', 'A part of the task\'s panel, "Guard of this run", while its run is live: '
+    + 'the mode with its source, the hosts the board allows, and each host you allowed for the run with its role, the '
+    + 'time and Revoke. Tracks shows the same card for the run picked there (Stage 9b moves it there). The part '
+    + 'goes when the run ends, since its hosts end with it. Revoke says what happens next: from the run\'s next '
+    + 'phase you are asked again, and the phase running now keeps the host (Claude keeps an allow for its session, '
+    + 'ts-0243; owner, 2026-12-02). Recommendation: as drawn.'
+    + ' Owner, 2026-12-04: as drawn.',
+  'Alternative: a chip on the run\'s row ("2 hosts allowed") that opens the list. Less on the panel; a host you '
+    + 'allowed is out of sight until you look for it.', 'kept', 11],
+  ['Which button comes first', 'A host: Allow for this run, then Deny, with the first one filled. There is no Allow '
+    + 'once for a host, since Claude keeps an allow for its session (ts-0243; owner, 2026-12-02). A call: Allow once, '
+    + 'filled, then Deny. On the Queue, the `r` key will do the filled one (0.11). A git host has no filled button. '
+    + 'Recommendation: as drawn.'
+    + ' Owner, 2026-12-04: as drawn.',
+  'Alternative: Deny first and filled. The safe answer is the easy one; a run that needs the host waits for a second '
+    + 'look every time.', 'kept', 11],
+  ['What a yes covers, in words', 'Each button has a line under it: for this run, "registry.npmjs.org, for the '
+    + 'builder role, until this run ends. You can revoke it."; a git host\'s, "github.com, for this build phase only. '
+    + 'The next phase asks again."; Deny, "Claude is told no and the run goes on." A call\'s Allow once says "This '
+    + 'one command only. The next one asks again." '
+    + 'Recommendation: as drawn.'
+    + ' Owner, 2026-12-04: as drawn, a line under each button.',
+  'Alternative: one sentence under all three buttons, or the lines on hover only. '
+    + 'The card is shorter; a hover is missed on a trackpad and by a keyboard.', 'kept', 11],
+  ['A git host: the warning beside its two buttons', 'github.com and gitlab.com, and the board\'s own forge, show only '
+    + 'Allow for this phase and Deny (owner, 2026-12-02): nothing is held, so the next phase asks again. An amber line '
+    + 'above the buttons says "A script in this run could push with your saved sign-in" and why there is no Allow for '
+    + 'this run; neither button is filled. ts-0243 measured that a sandboxed command can read keychain items given '
+    + 'out without a prompt, so the warning keeps its full strength. Recommendation: as drawn.'
+    + ' Owner, 2026-12-04: as drawn.',
+  'Alternative: the same line '
+    + 'under the buttons, or Allow for this run shown but off with the line as its reason. A disabled button '
+    + 'invites a click; a line below is read after the click.', 'kept', 11],
+  ['How "why it asks" reads', 'A line "Why it asks:" with a chip saying whose check it is, and Claude\'s own words. '
+    + 'For a host, Collide says it: the host is not on the list. A call with no reason from Claude shows no line, '
+    + 'never an empty one (ts-0252). Recommendation: as drawn.'
+    + ' Owner, 2026-12-04: as drawn.', 'Alternative: when Claude gives none, Collide says '
+    + 'why in its own words ("This run asks about every command."). Always a line; one Collide wrote, not the agent, '
+    + 'and it may be wrong about a call Claude asked for itself.', 'kept', 11],
+  ['The guard mode at launch', 'Two buttons, Contained and Ask everything, one plain line under them for the chosen '
+    + 'one, and a line naming where it came from: Your default, This board or This launch. Choosing one makes the '
+    + 'source "This launch". A task whose author is not trusted is locked to Ask everything, with its reason in an '
+    + 'amber line in place of the source. Where the default and the board value are set is not drawn (ts-0246 names '
+    + 'the keys, not a page). Recommendation: as drawn.'
+    + ' Owner, 2026-12-04: as drawn.', 'Alternative: the choice in Settings only, and the launch '
+    + 'shows the mode as words. Less to read at launch; changing it once means leaving the form.', 'kept', 11],
+  ['The mode on a run that has started', 'The run shows its mode, one plain line and its source, in the panel\'s '
+    + 'guard part and on Tracks, and cannot change it: the fence is written when a phase starts. Recommendation: as '
+    + 'drawn.'
+    + ' Owner, 2026-12-04: as drawn.',
+  'Alternative: a switch on the live run, in force from its next phase. Handy after a scare; a phase '
+    + 'already running keeps its fence, so the switch needs a sentence to say so.', 'kept', 11],
+  ['The Agents page warning', 'An agent that may run commands without asking gets an amber line on its card: "This '
+    + 'agent may run commands without asking you. Runs with it are not held to Collide\'s asking." The same for one '
+    + 'that can be set either way. One whose answer is not known yet gets it plus "Collide does not know yet whether '
+    + 'this agent asks." Claude\'s card has none. The page\'s opening line still says no agent starts a run: it '
+    + 'speaks of the Ask box, and this warning of runs. Recommendation: as drawn.'
+    + ' Owner, 2026-12-04: as drawn.', 'Alternative: for "not known '
+    + 'yet", a grey note and no amber, since nothing is known against it. Calmer; a person skimming sees no warning '
+    + 'on an agent that may be the least careful.', 'kept', 11],
+  ['A warning at launch, or the page only', 'The Agents page carries the warning and nothing at launch: no run adapter '
+    + 'for such an agent exists before Stage 3f, and the per-board acknowledgement comes with the first one (owner, '
+    + '2026-12-01). Plan 0.3 says "on the Agents page and at launch". Recommendation: the page only, for now.'
+    + ' Owner, 2026-12-04: as drawn.',
+  'Alternative: a line in the launch form too, without an acknowledgement. Nothing can launch such an agent yet, so '
+    + 'it would show on no launch.', 'kept', 11],
+  ['A refusal sits in the card', 'When Collide refuses an answer (Allow for this run for a git host, or a Revoke after '
+    + 'the run ended), the card keeps its place and gets a red line in the refusal\'s words: what was refused, the '
+    + 'rule, and what to do instead. The buttons stay. Recommendation: as drawn (Round 11, "A refusal in the card").'
+    + ' Owner, 2026-12-04: as drawn.',
+  'Alternative: a toast that goes in four seconds. Less to clear; a person who looks away misses why the answer did '
+    + 'not take.', 'kept', 11],
+  ['"Don\'t wait for me" at launch', 'A checkbox under the mode, off by default, with one line: "Asks are refused and '
+    + 'the run goes on." A run launched with it never waits on you: an ask is answered no, with the rule\'s reason, '
+    + 'and kept on the run (ts-0251). A closed app or a slow answer never counts as away. Recommendation: as drawn.'
+    + ' Owner, 2026-12-04: as drawn.',
+  'Alternative: a third mode button beside Contained and Ask everything. It mixes two questions (how much it asks, '
+    + 'and whether you are there), so it is not drawn.', 'kept', 11],
 ];
 
 /* ---------- top bar ---------- */
@@ -4021,7 +4164,7 @@ function cardHtml(t, mode) {
   const c = catOf(t);
   const chips = [];
   if (mode !== 'status') chips.push(`<span class="chip st cat-${c}"><span class="dot"></span>${esc(t.status)}</span>`);
-  const asks = openQs(t).length;
+  const asks = openQs(t).length + openGuard(t).length;
   if (asks) {
     chips.unshift(`<span class="chip ask" title="A run waits for your answer">${svg.ask}Needs you${asks > 1
       ? ` · ${asks}` : ''}</span>${noteOnce(40)}`);
@@ -4384,7 +4527,7 @@ function drawerHtml(t) {
       <span class="spacer"></span><button class="btn sm" data-act="discuss" data-id="${t.id}">Discuss with the Desk
       </button></div>
     </div>
-    <div class="db">${openQs(t).length ? qaHtml(t) : ''}
+    <div class="db">${gAsksHtml(t)}${openQs(t).length ? qaHtml(t) : ''}
       <section class="ds"><h3>Description</h3><div class="md">${mdHtml(t.body || '')}</div></section>
       ${src.links ? `<section class="ds"><h3>Waits on</h3>${waits.length
         ? `<div class="links">${waits.map(linkRow).join('')}</div>`
@@ -4398,6 +4541,7 @@ function drawerHtml(t) {
         EPICS[t.epic].name)}</span>` : ''}${views.map((v) => `<span class="chip">view: ${esc(v.name)}</span>`).join('')}
       </div></section>
       ${openQs(t).length ? '' : qaHtml(t)}
+      ${gGuardPartHtml(t)}
       ${ch ? changesHtml(t, ch) : ''}
       ${src.fields.length ? fieldsHtml(t, src) : ''}
       ${src.scope === 'ref' ? `<section class="ds"><h3>In each copy of the project</h3><table class="t"><thead><tr>
@@ -4659,7 +4803,7 @@ function tracksHtml() {
   const top = banner + `<section class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">
     <div class="frow"><h1 style="font-size:var(--fs-xl);font-weight:650">Runs</h1><span class="muted">${
       RUNS.filter((r) => r.live).length} running · click a phase to see it alone, or the rest of a row for the
-      whole run</span>${nm(25)}</div><div class="runs">${runs}</div></section>`;
+      whole run</span>${nm(25)}</div><div class="runs">${runs}</div></section>${gTracksHtml(run)}`;
   if (one && one.state === 'wait') {
     const prev = run.phases[run.phases.indexOf(one) - 1];
     return top + `<section class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:12px">${head}
@@ -5392,7 +5536,7 @@ function hubCount(t) {
   return HUBS.get(t.id) || 0;
 }
 const openQs = (t) => ((state.qa && state.qa[t.id]) || []).filter((q) => !q.a);
-const asksOnBoard = () => board().tasks.reduce((n, t) => n + openQs(t).length, 0);
+const asksOnBoard = () => board().tasks.reduce((n, t) => n + openQs(t).length + openGuard(t).length, 0);
 const KEEP = {
   task: ['In the task\'s notes', 'Kept in the task\'s notes, on the task itself (in a plan file, its Notes part). '
     + 'It goes where the task goes.'],
@@ -5428,6 +5572,8 @@ const SEC_IC = {
   Fields: '<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   In: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   Details: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+  Guard: '<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/>',
+  Needs: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17h.01"/>',
 };
 const secIcon = (key) => `<svg class="ic si" viewBox="0 0 24 24" aria-hidden="true">${SEC_IC[key.split(' ')[0]]
   || ''}</svg>`;
@@ -5480,14 +5626,16 @@ function qkeepRow(name, key) {
 function queueHtml() {
   const rows = board().tasks.flatMap((t) => openQs(t).map((q) => ({ t, q })));
   const cut = (s) => (s.length > 96 ? `${s.slice(0, 95)}…` : s).replace(/`/g, '');
+  const gcards = state.g.asks.filter((a) => byId(a.task));
+  const gq = gcards.length ? `<div class="qlist">${gcards.map((a) => gCardHtml(a, true)).join('')}</div>` : '';
   return `<section class="panel card center"><h1>Queue ${nm(2)}</h1><p>Every decision waiting on you, longest wait
-    first.</p>${rows.length ? `<div class="links">${rows.map(({ t, q }) => `<button class="lk" data-act="qopen"
+    first.</p>${gq}${rows.length ? `<div class="links">${rows.map(({ t, q }) => `<button class="lk" data-act="qopen"
       data-id="${t.id}"><span class="chip ask">${svg.ask}Question</span><span class="grow">${esc(t.title)}<span
       class="muted" style="display:block;font-size:12.5px">${esc(q.run)}, ${esc(q.phase)} · ${esc(q.at)} ·
       ${esc(cut(q.q))}</span></span><span class="muted mono" style="font-size:12.5px">${esc(shortId(t.id))}</span>
-      </button>`).join('')}</div>` : '<p class="muted">Nothing waits on you.</p>'}
-    <p class="muted">The full Queue arrives in Stage 9a: permission requests, failures, usage limits. A question shows
-      here and on its task.</p></section>`;
+      </button>`).join('')}</div>` : gcards.length ? '' : '<p class="muted">Nothing waits on you.</p>'}
+    <p class="muted">The full Queue arrives in Stage 9a: failures, usage limits. A question, a host or a command that
+      asks shows here and on its task.</p></section>`;
 }
 
 /* autopilot (notes 42, 43) */
@@ -6047,7 +6195,7 @@ function agentCardHtml(id, a) {
       ${state.askAgent === id ? '<span class="chip info">The Ask box uses it</span>' : ''}<span class="spacer"></span>
       ${a.kind === 'external' ? '' : `<button class="btn sm" data-act="ag-test" data-id="${esc(id)}" ${r === 'run'
         ? 'disabled' : ''}>Test this agent</button>${id === 'claude-haiku' ? nm(56) : ''}`}</div>
-    <p class="can">${canWords(a)}</p>
+    <p class="can">${canWords(a)}</p>${asksWarnHtml(a)}
     <dl class="kv">${kv.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('')}</dl>${res}${det}</article>`;
 }
 function agentsHtml() {
@@ -6182,50 +6330,193 @@ function rotateTok() {
   toast('Rotated. The old token is refused from now on; the snippets show the new one.');
 }
 
+/* ---------- round 11: contained runs (Stage 3e; notes 64 to 74) ---------- */
+const openGuard = (t) => state.g.asks.filter((a) => a.task === t.id);
+const gSrcHtml = (src) => (src === 'trust' ? `<div class="gwarn" role="note">${esc(GSRC.trust)}</div>`
+  : `<small>Mode taken from: <b>${esc(GSRC[src])}</b></small>`);
+function gWhyHtml(r) {
+  if (!r) return '';
+  return `<div class="gwhy"><b>Why it asks:</b> <span class="chip">${esc(GREASON[r.type])}</span> ${esc(r.text)}</div>`;
+}
+// One card for a host the run wants or a command that asks (notes 64 to 69, 74). inQueue adds the task's name.
+function gCardHtml(a, inQueue) {
+  const host = a.kind === 'host';
+  const btn = (act, label, cap, main) => `<div class="gb"><button class="btn ${main ? 'main' : ''}" data-act="${act}"
+    data-id="${a.id}">${label}</button><small>${cap}</small></div>`;
+  const once = 'This one command only. The next one asks again.';
+  const deny = 'Claude is told no, and the run goes on.';
+  const forRun = `${esc(a.host)}, for the ${esc(a.role)} role, until this run ends. You can revoke it.`;
+  const forPhase = `${esc(a.host)}, for this ${esc(a.phase)} phase only. The next phase asks again.`;
+  let btns = btn('g-once', 'Allow once', once, true) + btn('g-deny', 'Deny', deny);
+  if (host) btns = (a.git ? btn('g-phase', 'Allow for this phase', forPhase, false)
+    : btn('g-run', 'Allow for this run', forRun, true)) + btn('g-deny', 'Deny', deny);
+  const t = byId(a.task);
+  const warn = host && a.git ? `<div class="flag" role="note"><span class="grow"><b>A script in this run could push
+    with your saved sign-in.</b> ${esc(a.host)} serves git, so it has no Allow for this run: a yes covers this
+    phase only.</span>${nm(68)}</div>` : '';
+  const refused = a.refusal ? `<div class="flag bad" role="alert"><span class="grow"><b>Collide refused that.</b>
+    ${esc(a.refusal)}</span>${nm(74)}</div>` : '';
+  return `<div class="qi open gc" role="group" aria-label="${host ? 'A host the run wants' : 'A command that asks'}">
+    <div class="frow"><span class="chip ask">${svg.ask}${host ? 'Wants to reach a host'
+      : 'Asks to run a command'}</span>
+      <small>${esc(a.run)}, ${esc(a.phase)} phase · ${esc(a.role)} role · ${esc(a.at)}</small>
+      ${nm(host ? 64 : 69)}</div>
+    ${inQueue && t ? `<div><button class="lk" data-act="qopen" data-id="${t.id}"><span class="grow"><b>${esc(t.title)}
+      </b></span><span class="muted mono" style="font-size:12.5px">${esc(shortId(t.id))}</span></button></div>` : ''}
+    ${host ? `<div>Wants to reach <code>${esc(a.host)}</code></div>`
+    : `<div>Wants to run this ${esc(a.tool)} command:</div><pre class="snip">${esc(a.cmd)}</pre>`}
+    ${gWhyHtml(a.reason)}${warn}${refused}<div class="gbtns">${btns}</div></div>`;
+}
+function gAsksHtml(t) {
+  const list = openGuard(t);
+  if (!list.length) return '';
+  const cards = list.map((a) => gCardHtml(a)).join('');
+  return `<section class="ds"><h3>Needs you: this run asks${nm(64)}</h3><div class="qlist">${cards}</div></section>`;
+}
+// The run's guard: its mode and where it came from, the hosts the board allows, and yours (notes 65, 71).
+function gBodyHtml(r) {
+  const m = GMODE[r.mode];
+  const held = r.ended ? [] : state.g.hosts.filter((h) => h.run === r.run);
+  const rows = held.map((h) => `<tr><td><code>${esc(h.host)}</code></td><td>${esc(h.role)} role</td>
+    <td>${esc(h.at)}</td><td><button class="btn sm" data-act="g-revoke"
+    data-v="${state.g.hosts.indexOf(h)}">Revoke</button></td></tr>`);
+  const mine = r.ended ? '<small>The hosts you allowed during the run ended with it.</small>' : held.length
+    ? `<div style="overflow-x:auto"><table class="t"><thead><tr><th>Host you allowed</th><th>For</th><th>Since</th><th>
+      </th></tr></thead><tbody>${rows.join('')}</tbody></table></div><small>Revoke: from the run's next phase, you are
+      asked again for the host; the phase running now keeps it. Every one ends when the run ends.</small>`
+    : '<small>None of your own. A host the run wants that is not on the list asks you first.</small>';
+  return `<div class="ghosts"><div class="gline"><span class="chip ${r.mode === 'ask' ? 'info' : ''}">${m[0]}</span>
+    <span class="gtxt">${esc(m[1])}</span>${nm(71)}</div>${gSrcHtml(r.src)}
+    <h4>Hosts it may reach</h4><small>The board and its pack allow: ${GUARD.listed.map((h) => `<code>${esc(h)}</code>`)
+      .join(', ')}.</small>${mine}</div>`;
+}
+function gGuardPartHtml(t) {
+  const r = state.g.runs[t.id];
+  if (!r || r.ended || catOf(t) !== 'active') return '';
+  return `<section class="ds"><h3>Guard of this run${nm(65)}</h3>${gBodyHtml(r)}</section>`;
+}
+function gTracksHtml(run) {
+  const r = run.task && state.g.runs[run.task];
+  if (!r) return '';
+  return `<section class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px"
+    aria-label="Guard of ${esc(run.label)}"><div class="frow"><h2 style="font-size:var(--fs-lg)">Guard of
+    ${esc(run.label)}</h2>${nm(65)}</div>${gBodyHtml({ ...r, ended: r.ended || !run.live })}</section>`;
+}
+function asksWarnHtml(a) {
+  if (!a.asks || a.asks === 'always') return '';
+  return `<div class="flag" role="note"><span class="grow"><b>This agent may run commands without asking you.</b> Runs
+    with it are not held to Collide's asking.${a.asks === 'unknown' ? ` <span class="muted">Collide does not know yet
+    whether this agent asks.</span>` : ''}</span>${nm(72)}</div>`;
+}
+function launchModal(src) {
+  const trust = src === 'trust';
+  const mode = src === 'board' || trust ? 'ask' : 'contained';
+  state.gl = { mode, src };
+  const t = byId('ts-0178-fw');
+  modal(`<h2>Launch a run${nm(70)}</h2>
+    <p>${trust ? '<code>gh:142</code>, an issue opened by someone you have not trusted'
+      : `<code>${esc(shortId(t.id))}</code> ${esc(t.title)}`}. It runs through <code>collide/quick</code>, in its own
+      copy of the project.</p>
+    <div class="frow"><b id="glab">How much this run asks you</b></div>
+    <div class="seg" id="gseg" role="group" aria-labelledby="glab">${['contained', 'ask'].map((k) => `<button
+      data-act="g-mode" data-v="${k}" aria-pressed="${mode === k}" ${trust ? 'disabled' : ''}>${GMODE[k][0]}</button>`)
+      .join('')}</div>
+    <p id="gline">${esc(GMODE[mode][1])}</p><div id="gsrc">${gSrcHtml(src)}</div>
+    <div class="frow"><label><input type="checkbox" id="gaway"> Don't wait for me</label>${nm(75)}</div>
+    <p class="muted">Asks are refused and the run goes on.</p>
+    <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
+    <button class="btn main" data-act="g-launch-go">Launch</button></div>`);
+}
+function pickGuardMode(k) {
+  if (state.gl.mode === k && state.gl.src === 'launch') return;
+  Object.assign(state.gl, { mode: k, src: 'launch' });
+  document.querySelectorAll('#gseg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === k)));
+  $('#gline').textContent = GMODE[k][1];
+  $('#gsrc').innerHTML = gSrcHtml('launch');
+}
+function guardDemo(ids) {
+  state.g.asks = clone(GASKS).filter((a) => ids.includes(a.id));
+  const t = byId('fx-0001-hb');
+  if (t && catOf(t) !== 'active') t.status = 'active';
+}
+function answerGuard(act, id) {
+  const a = state.g.asks.find((x) => x.id === id);
+  if (!a) return;
+  state.g.asks = state.g.asks.filter((x) => x !== a);
+  if (act === 'g-run') {
+    state.g.hosts.push({ run: a.run, role: a.role, host: a.host, at: clock() });
+    toast(`${a.host}: allowed for ${a.run}, for the ${a.role} role. It ends when the run ends; Revoke ends it sooner.`);
+  } else if (act === 'g-phase') {
+    toast(`${a.host}: allowed for this ${a.phase} phase. The next phase asks again.`);
+  } else if (act === 'g-once') {
+    toast('Allowed once. The next command asks again.');
+  } else toast(`Denied. ${a.run} was told no, and goes on.`);
+}
+
 /* ---------- mock panel ---------- */
+// The mock's states, by the button that shows each one.
+const SCN = {
+  reset: 'Reset everything',
+  collide: 'Collide board', pantry: 'Pantry: 8 statuses', mixed: 'Pantry: mixed view', runorder: 'Run order',
+  hostile: 'Hostile body', fresh: 'Fresh repo, first open', nogit: 'Not a git repo', logout: 'Claude logged out',
+  missing: 'Missing board', clone: 'Second clone: trust', settings: 'Settings', graph: 'Graph: toward Stage 5',
+  ask: 'Describe what to show', changes: 'Changes: ts-0178, live', changes2: 'Changes: hand-made commits',
+  fields: 'Fields from a pack', comms: 'Comms', tracks: 'Tracks: where the time went', optimize: 'Optimize a step',
+  'tracks-phase': 'Tracks: one phase, and the task link', 'tracks-tl': 'Timeline: hover a bar',
+  'opt-pick': 'Optimize: pick two', bake: 'Bake-off result', 'opt-comms': 'Comms from Optimize',
+  whole: 'Diff: the whole file', cnotes: 'Session notes window', pins: 'Pins in a session', dock: 'The Desk, docked',
+  dockterm: 'The Desk as a terminal', peek: 'Peek at a task id', plansess: 'Plan…: the session',
+  'plansess-q': 'Plan…: the Quality tab', 'plansess-term': 'Plan…: as a terminal', fold: 'Filters folded: Collide',
+  dfold: 'Task panel: folded, wide', needs: 'A task that needs you', queue: 'Queue: what waits on you',
+  hubs: 'Bottlenecks', 'auto-setup': 'Autopilot: set up', 'auto-on': 'Autopilot: running', upnext: 'Up next',
+  grouping: 'Group tasks', qkeep: 'Where answers are kept', 'ask-run': 'Ask: while it works',
+  'ask-lens': 'Ask: a lens', 'ask-noread': 'Ask: no files read', 'ask-mark': 'Ask: marked tasks',
+  'ask-view': 'Ask: a view', 'ask-fail': 'Ask: a failure', snap: 'A saved snapshot', agents: 'Settings: Agents',
+  'agent-red': 'Agents: not confined', endpoint: 'Agents: endpoint', epics: 'Epics: one picked',
+  'epics-shut': 'Epics: the strip folded', 'epics-50': '50 epics', 'epics-50-pick': '50 epics: one picked',
+  'epics-50-grid': '50 epics in rows', 'epics-only': 'Only one epic', 'epics-graph': 'Graph: an epic picked',
+  'epics-50-graph': '50 epics: graph across epics', 'epics-box': 'The Epic box',
+  'filters-shut': 'Filters folded: epics picked',
+  'g-launch': 'Launch: the guard mode', 'g-launch-board': 'Launch: this board asks everything',
+  'g-launch-trust': 'Launch: author not trusted', 'g-queue': 'Queue: a host and a call',
+  'g-panel': 'The run\'s panel', 'g-git': 'A git host', 'g-why': 'Why a call asks',
+  'g-hosts': 'Tracks: allowed hosts', 'g-refuse': 'A refusal in the card', 'g-agents': 'Agents: the asking warning',
+  'sim-finish': 'ts-0178 goes to review', 'sim-diverge': 'A run\'s copy moves ts-0168'
+};
+// Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
+const NOTE_SCN = {
+  1: ['collide'], 2: ['collide', 'comms'], 3: ['pantry'], 4: ['collide'], 5: ['collide'],
+  6: ['collide', 'sim-diverge'], 7: ['collide'], 8: ['hostile'], 9: ['pantry', 'mixed'], 10: ['fresh', 'clone'],
+  11: ['runorder', 'graph'], 12: ['settings'], 13: ['fresh', 'nogit', 'logout'], 14: ['sim-finish'], 15: ['missing'],
+  16: ['ask'], 17: ['changes', 'changes2'], 18: ['fields'], 19: ['comms', 'dock'], 20: ['dock', 'dockterm'],
+  21: ['cnotes'], 22: ['comms'], 23: ['tracks'], 24: ['optimize', 'opt-pick'], 25: ['tracks-phase'],
+  26: ['tracks-tl'], 27: ['optimize'], 28: ['opt-comms'], 29: ['whole'], 30: ['cnotes'], 31: ['pins'], 32: ['bake'],
+  33: ['dockterm', 'plansess-term'], 34: ['peek'], 35: ['plansess', 'plansess-q'], 36: ['plansess'], 37: ['plansess'],
+  38: ['fold', 'filters-shut'], 39: ['dfold'], 40: ['needs', 'queue'], 41: ['hubs'],
+  42: ['auto-setup', 'auto-on', 'upnext'], 43: ['auto-on'], 44: ['qkeep'], 45: ['qkeep'], 46: ['grouping'],
+  47: ['ask-run'], 48: ['ask-lens'], 49: ['ask-lens', 'ask-view'], 50: ['ask-noread'], 51: ['snap'], 52: ['ask-fail'],
+  53: ['ask-mark'], 54: ['ask-run'], 55: ['agents'], 56: ['agents', 'agent-red'], 57: ['endpoint'],
+  58: ['epics', 'epics-shut'], 59: ['epics'], 60: ['epics', 'epics-graph', 'upnext'],
+  61: ['epics-50', 'epics-50-pick', 'epics-50-grid', 'epics-50-graph'], 62: ['epics-box'], 63: ['epics-only'],
+  64: ['g-queue', 'g-panel'], 65: ['g-panel', 'g-hosts'], 66: ['g-queue'], 67: ['g-queue'], 68: ['g-git'],
+  69: ['g-why'], 70: ['g-launch', 'g-launch-board', 'g-launch-trust'], 71: ['g-panel', 'g-hosts'], 72: ['g-agents'],
+  73: ['g-agents'], 74: ['g-refuse'], 75: ['g-launch']
+};
 function mockHtml() {
-  const s = (v, label) => `<button class="btn sm" data-act="scn" data-v="${v}">${label}</button>`;
-  return `<h3>Scenarios</h3><div class="grid">
-      ${s('collide', 'Collide board')}${s('pantry', 'Pantry: 8 statuses')}${s('mixed', 'Pantry: mixed view')}
-      ${s('runorder', 'Run order')}${s('hostile', 'Hostile body')}${s('fresh', 'Fresh repo, first open')}
-      ${s('nogit', 'Not a git repo')}${s('logout', 'Claude logged out')}${s('missing', 'Missing board')}
-      ${s('clone', 'Second clone: trust')}${s('settings', 'Settings')}</div>
-    <h3>Round 2</h3><div class="grid">${s('graph', 'Graph: toward Stage 5')}${s('ask', 'Describe what to show')}
-      ${s('changes', 'Changes: ts-0178, live')}${s('changes2', 'Changes: hand-made commits')}
-      ${s('fields', 'Fields from a pack')}${s('comms', 'Comms')}${s('tracks', 'Tracks: where the time went')}
-      ${s('optimize', 'Optimize a step')}${s('fresh', 'Empty board: plan or task')}</div>
-    <h3>Round 3</h3><div class="grid">${s('tracks-phase', 'Tracks: one phase, and the task link')}
-      ${s('tracks-tl', 'Timeline: hover a bar')}${s('opt-pick', 'Optimize: pick two')}${s('bake', 'Bake-off result')}
-      ${s('opt-comms', 'Comms from Optimize')}${s('whole', 'Diff: the whole file')}
-      ${s('cnotes', 'Session notes window')}${s('pins', 'Pins in a session')}${s('dock', 'The Desk, docked')}
-      ${s('dockterm', 'The Desk as a terminal')}</div>
-    <h3>Round 4</h3><div class="grid">${s('peek', 'Peek at a task id')}${s('plansess', 'Plan…: the session')}
-      ${s('plansess-q', 'Plan…: the Quality tab')}${s('plansess-term', 'Plan…: as a terminal')}</div>
-    <h3>Round 5</h3><div class="grid">${s('fold', 'Filters folded')}${s('dfold', 'Task panel: folded, wide')}
-      ${s('needs', 'A task that needs you')}${s('queue', 'Queue: what waits on you')}${s('hubs', 'Bottlenecks')}
-      ${s('auto-setup', 'Autopilot: set up')}${s('auto-on', 'Autopilot: running')}${s('upnext', 'Up next')}
-      ${s('grouping', 'Group tasks')}${s('qkeep', 'Where answers are kept')}</div>
-    <h3>Round 7: the in-app agent (6b)</h3><div class="grid">${s('ask-run', 'Ask: while it works')}
-      ${s('ask-lens', 'Ask: a lens')}${s('ask-noread', 'Ask: no files read')}${s('ask-mark', 'Ask: marked tasks')}
-      ${s('ask-view', 'Ask: a view')}${s('ask-fail', 'Ask: a failure')}${s('snap', 'A saved snapshot')}
-      ${s('agents', 'Settings: Agents')}${s('agent-red', 'Agents: not confined')}${s('endpoint', 'Agents: endpoint')}
-      </div>
-    <h3>Round 8: epics</h3><div class="grid">${s('epics', 'Epics: one picked')}
-      ${s('epics-shut', 'Epics: the strip folded')}${s('epics-50', '50 epics')}${s('epics-50-pick', '50 epics: one '
-      + 'picked')}${s('epics-50-grid', '50 epics in rows')}</div>
-    <h3>Round 9: epics and filters</h3><div class="grid">${s('epics-only', 'Only one epic')}
-      ${s('epics-graph', 'Graph: an epic picked')}${s('epics-50-graph', '50 epics: graph across epics')}
-      ${s('epics-box', 'The Epic box')}${s('filters-shut', 'Filters folded')}</div>
-    <h3>Live updates (watch)</h3><div class="grid">${s('sim-finish', 'ts-0178 goes to review')}
-      ${s('sim-diverge', "A run's copy moves ts-0168")}</div>
-    <h3>View</h3><div class="grid"><button class="btn sm" data-act="notes" aria-pressed="${state.notes}">
-      ${state.notes ? 'Hide' : 'Show'} design notes</button>${s('reset', 'Reset everything')}</div>
+  const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
+  const shown = new Set(Object.values(NOTE_SCN).flat());
+  const rest = Object.keys(SCN).filter((v) => v !== 'reset' && !shown.has(v));
+  return `<h3>View</h3><div class="grid"><button class="btn sm" data-act="notes" aria-pressed="${state.notes}">
+      ${state.notes ? 'Hide' : 'Show'} design notes</button>${s('reset')}</div>
+    ${rest.length ? `<h3>Other states</h3><div class="grid">${rest.map(s).join('')}</div>` : ''}
     <h3>Design notes</h3><p class="muted" style="margin:0;font-size:13px">Each is a choice with a recommendation.
-      Answer by number, for example "6: alternative". The tag says what the last round did with it.</p>
+      Answer by number, for example "6: alternative". The tag says what the last round did with it. The buttons under
+      a note show it in the mock.</p>
     <ol class="notes-list">${NOTES.map(([t, d, alt, v, r], i) => `<li><span class="nm">${i + 1}</span><div><b>${esc(t)}
       <span class="verdict ${v === 'kept' ? 'muted' : 'newtag'}">${v === 'kept' ? 'kept' : `${v} · round ${r || 2}`}
       </span></b>
-      ${esc(d)} <span class="alt">${esc(alt)}</span></div></li>`).join('')}</ol>`;
+      ${esc(d)} <span class="alt">${esc(alt)}</span>${(NOTE_SCN[i + 1] || []).length ? `<div class="grid nscn">
+      ${NOTE_SCN[i + 1].map(s).join('')}</div>` : ''}</div></li>`).join('')}</ol>`;
 }
 
 /* ---------- render ---------- */
@@ -6491,6 +6782,46 @@ function scenario(v) {
       render();
       $('#ep').scrollIntoView();
       return;
+    case 'g-launch': case 'g-launch-board': case 'g-launch-trust':
+      goBoard('collide', 's6');
+      state.layout = 'board';
+      render();
+      launchModal({ 'g-launch': 'default', 'g-launch-board': 'board', 'g-launch-trust': 'trust' }[v]);
+      return;
+    case 'g-queue': goBoard('collide'); guardDemo(['g1', 'g3', 'g2', 'g4']); state.surface = 'queue'; break;
+    case 'g-panel':
+      goBoard('collide', 's6');
+      guardDemo(['g1']);
+      Object.assign(state, { layout: 'board', drawer: 'ts-0178-fw', dshut: new Set() });
+      break;
+    case 'g-git':
+      goBoard('collide', 's6');
+      guardDemo(['g2']);
+      Object.assign(state, { layout: 'board', drawer: 'fx-0001-hb', dshut: new Set() });
+      break;
+    case 'g-why':
+      goBoard('collide', 's6');
+      guardDemo(['g3']);
+      Object.assign(state, { layout: 'board', drawer: 'ts-0178-fw', dshut: new Set() });
+      break;
+    case 'g-hosts': goBoard('collide'); guardDemo([]); Object.assign(state, { surface: 'tracks', track: 'r121',
+      tphase: null, ttab: 'table' }); break;
+    case 'g-refuse':
+      goBoard('collide');
+      guardDemo(['g2']);
+      state.g.asks[0].refusal = 'Allow for this run was refused for github.com: a host that serves git is allowed '
+        + 'once at a time, never for the whole run. Allow it once, or deny it.';
+      state.surface = 'queue';
+      break;
+    case 'g-agents':
+      goBoard('collide');
+      state.agents['scratch-acp'] ||= { kind: 'acp', word: 'ACP agent', note: 'scratch-acp serve', model: '',
+        outcome: 'ok', asks: 'never', command: 'scratch-acp', timeout: ['120 s', 'user', 'From ask.timeout_s in your '
+        + 'file.'], budget: null, used: 'Not used yet', fields: [['kind', 'acp', 'user'], ['command', 'scratch-acp',
+        'user'], ['args', '[serve]', 'user'], ['read', '[<board root>]', 'default'], ['tools', '[read, search]',
+        'default'], ['timeout_s', '120, from ask.timeout_s', 'user']] };
+      Object.assign(state, { settings: true, stab: 'agents' });
+      break;
     case 'reset': {
       stopAsk();
       const notes = state.notes;
@@ -6503,7 +6834,7 @@ function scenario(v) {
         qa: clone(QA), qkeep: 'task', qdraft: {}, auto: clone(AUTO), unext: clone(UP_NEXT), overlap: false,
         ak: null, akUnread: false, snaps: [], askAgent: 'claude-haiku', agents: clone(AGENTS), atest: {},
         tok: TOKENS[0], tokShow: false, snip: 'claude', lastCall: LAST_CALL,
-        epic: null, eshut: new Set(), efind: '', egrid: false, mfind: '' });
+        epic: null, eshut: new Set(), efind: '', egrid: false, mfind: '', g: clone(GUARD), gl: null });
       goBoard('collide');
       break;
     }
@@ -6858,6 +7189,22 @@ document.addEventListener('click', (e) => {
     case 'snap': snapModal(); return;
     case 'snap-yes': saveSnap(); break;
     case 'snap-open': openSnap(id); break;
+    case 'g-run': case 'g-phase': case 'g-once': case 'g-deny': answerGuard(act, id); break;
+    case 'g-revoke': {
+      const h = state.g.hosts[Number(v)];
+      state.g.hosts.splice(Number(v), 1);
+      toast(`${h.host}: revoked. The next time ${h.run} wants it, you are asked again.`);
+      break;
+    }
+    case 'g-mode': pickGuardMode(v); return;
+    case 'g-launch-go': {
+      const { mode, src } = state.gl;
+      const away = $('#gaway')?.checked ? ' Not waiting for you: asks are refused.' : '';
+      closeModal();
+      toast((src === 'trust' ? 'Launched R-125. Ask everything: the task\'s author is not trusted.'
+        : `Launched R-125 as ${GMODE[mode][0]}. Mode taken from: ${GSRC[src]}.`) + away);
+      return;
+    }
     case 'ag-test': testAgent(id); break;
     case 'ag-ack': ackModal(id); return;
     case 'ag-ack-yes':
