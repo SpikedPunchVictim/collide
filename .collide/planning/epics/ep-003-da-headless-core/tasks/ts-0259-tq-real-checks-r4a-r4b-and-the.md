@@ -10,6 +10,9 @@ links:
   - { type: blocked-by, to: ts-0261-ct }
   - { type: blocked-by, to: ts-0262-jp }
   - { type: blocked-by, to: ts-0263-rd }
+  - { type: blocked-by, to: ts-0264-aa }
+  - { type: blocked-by, to: ts-0265-kd }
+  - { type: blocked-by, to: ts-0266-uj }
 ---
 
 ## Goal
