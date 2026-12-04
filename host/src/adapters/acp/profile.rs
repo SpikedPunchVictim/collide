@@ -4,7 +4,7 @@
 
 use collide_core::adapter::{ConfigPath, EnvStrip};
 use collide_core::agent::{
-    Capabilities, McpServers, ModelSelect, PermissionHost, Support, UsageReport,
+    Asks, Capabilities, McpServers, ModelSelect, PermissionHost, Support, UsageReport,
 };
 
 /// One ACP agent, as data.
@@ -30,6 +30,10 @@ pub struct AcpProfile {
     pub output_includes_thoughts: bool,
     /// Whether the agent reports a usage limit with a reset time. `Unknown` unless the profile says.
     pub limit_signal: Support,
+    /// Whether the agent's calls reach the host to be asked about. `Unknown` unless the profile says: an agent that
+    /// runs a call unasked is shown on the Agents page with a warning. `own_sandbox` and `pre_tool_hook` are `Unknown`
+    /// for every profile until a run measures them.
+    pub asks: Asks,
 }
 
 impl AcpProfile {
@@ -46,6 +50,7 @@ impl AcpProfile {
             usage_report: UsageReport::default(),
             output_includes_thoughts: false,
             limit_signal: Support::Unknown,
+            asks: Asks::Unknown,
         }
     }
 
@@ -71,6 +76,7 @@ impl AcpProfile {
             named_agent: Support::No,
             usage_report: self.usage_report.clone(),
             limit_signal: self.limit_signal,
+            asks: self.asks,
             model_select: ModelSelect::Session,
             take_over: if self.resume_argv.is_some() {
                 Support::Yes

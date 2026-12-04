@@ -6,6 +6,7 @@ import { type Page } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { expect, test } from './support/fixtures.ts'
+import { ASKS_UNKNOWN_WORDS, ASKS_WARNING_LEAD } from '../src/settings/agents-model.ts'
 import { WITHIN, fill, openBoard } from './support/octo-board.ts'
 import type { Plan, World } from './support/world.ts'
 
@@ -51,6 +52,10 @@ test('an ACP entry is added, changed, chosen and removed in the user file, never
   await expect(page.getByRole('status')).toHaveText('Added mine to your settings. Test it before you ask with it.')
   await expect(card(page, 'mine')).toContainText('ACP agent')
   await expect(card(page, 'mine')).toContainText('Not tested')
+  // The daemon has no table for an ACP entry yet: its card warns and says the answer is not known. Claude's has none.
+  await expect(card(page, 'mine').getByRole('note')).toContainText(ASKS_WARNING_LEAD)
+  await expect(card(page, 'mine').getByRole('note')).toContainText(ASKS_UNKNOWN_WORDS)
+  await expect(card(page, 'claude-haiku').getByRole('note')).toHaveCount(0)
   expect(userText(world)).toContain('fake-agent')
   expect(existsSync(repoFile(world)) ? readFileSync(repoFile(world), 'utf8') : '').not.toContain('mine')
 

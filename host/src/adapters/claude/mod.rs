@@ -27,8 +27,8 @@ use collide_core::adapter::{
     LaunchRequest, LaunchSpec, SessionRef,
 };
 use collide_core::agent::{
-    Capabilities, ContextOptions, McpServers, ModelSelect, PermissionHost, SessionResume, Support,
-    SystemPrompt, UsageQuality, UsageReport, UsageScope,
+    Asks, Capabilities, ContextOptions, McpServers, ModelSelect, PermissionHost, PreToolHook,
+    SessionResume, Support, SystemPrompt, UsageQuality, UsageReport, UsageScope,
 };
 
 pub mod ask;
@@ -126,6 +126,14 @@ pub fn capabilities() -> Capabilities {
             http: Support::Yes,
             sse: Support::Unknown,
         },
+        // `git status` did not reach the host in S14 Q4(a): Claude answers read-only commands itself and asks for the
+        // rest.
+        asks: Asks::Always,
+        // The sandbox is Claude Code's own, on macOS (S15).
+        own_sandbox: Support::Yes,
+        // With `"onFailure": "block"` on the hook entry (ts-0249-zx writes it) a missing, crashing or hanging hook
+        // refused the call; without the key it failed open (ts-0243-zv, Claude Code 2.1.334).
+        pre_tool_hook: PreToolHook::FailsClosed,
     }
 }
 

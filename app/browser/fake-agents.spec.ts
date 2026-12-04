@@ -4,6 +4,7 @@
 // Nothing here runs an agent. The endpoint card (ts-0211-xg) is under the cards: its facts, Reveal, Copy and the Rotate
 // window over the same fake, with the clipboard replaced by a recorder.
 import { type Locator, type Page } from '@playwright/test'
+import { ASKS_UNKNOWN_WORDS, ASKS_WARNING_LEAD, ASKS_WARNING_REST } from '../src/settings/agents-model.ts'
 import { expect, test } from './support/fixtures.ts'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -41,6 +42,19 @@ test('a card for each entry says what the agent can do, its budget and timeout, 
   await expect(chips).toContainText('2.1.330')
   await expect(chips).toContainText('latest 2.1.334')
   await expect(card(page, 'mine').getByRole('group', { name: 'Claude versions' })).toHaveCount(0)
+})
+
+test('a card of an agent that never asks warns that it may run commands unasked, and Claude has none', async ({
+  openFake,
+}) => {
+  const page = await openFake('agents')
+  await openAgents(page)
+  const warning = card(page, 'mine').getByRole('note')
+  await expect(warning).toContainText(ASKS_WARNING_LEAD)
+  await expect(warning).toContainText(ASKS_WARNING_REST)
+  await expect(warning).not.toContainText(ASKS_UNKNOWN_WORDS)
+  await expect(card(page, 'claude-haiku').getByRole('note')).toHaveCount(0)
+  await expect(card(page, 'client').getByRole('note')).toHaveCount(0)
 })
 
 test('an entry never tested says so, and offers no Acknowledge', async ({ openFake }) => {

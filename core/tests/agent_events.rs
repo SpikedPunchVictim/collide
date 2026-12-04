@@ -709,7 +709,7 @@ fn every_known_event_type_in_the_schema_reads_as_itself_not_as_other() {
 // The capability table.
 
 #[test]
-fn the_default_table_is_all_unknown_and_lists_all_18_capabilities() {
+fn the_default_table_is_all_unknown_and_lists_all_21_capabilities() {
     let written = serde_json::to_value(Capabilities::default()).unwrap();
     let keys: BTreeSet<&str> = written
         .as_object()
@@ -718,7 +718,7 @@ fn the_default_table_is_all_unknown_and_lists_all_18_capabilities() {
         .map(String::as_str)
         .collect();
     assert_eq!(keys, BTreeSet::from(CAPABILITY_NAMES));
-    assert_eq!(CAPABILITY_NAMES.len(), 18);
+    assert_eq!(CAPABILITY_NAMES.len(), 21);
 
     fn leaves(value: &Value, path: &str, found: &mut Vec<(String, Value)>) {
         match value {
@@ -793,7 +793,10 @@ fn a_full_table_round_trips() {
         "context_options": { "support": "no", "compact_at": "no", "bash_output_max": "no", "mcp_output_max": "no" },
         "model_select": "session",
         "take_over": "yes",
-        "mcp_servers": { "support": "yes", "stdio": "yes", "http": "yes", "sse": "yes" }
+        "mcp_servers": { "support": "yes", "stdio": "yes", "http": "yes", "sse": "yes" },
+        "asks": "configurable",
+        "own_sandbox": "no",
+        "pre_tool_hook": "fails_open"
     }))
     .unwrap();
     let written = serde_json::to_value(&table).unwrap();
@@ -808,6 +811,8 @@ fn a_value_outside_the_capability_vocabulary_fails() {
     assert!(serde_json::from_value::<Capabilities>(json!({ "background": "maybe" })).is_err());
     assert!(serde_json::from_value::<Capabilities>(json!({ "session_resume": "yes" })).is_err());
     assert!(serde_json::from_value::<Capabilities>(json!({ "model_select": "Launch" })).is_err());
+    assert!(serde_json::from_value::<Capabilities>(json!({ "asks": "yes" })).is_err());
+    assert!(serde_json::from_value::<Capabilities>(json!({ "pre_tool_hook": "closed" })).is_err());
 }
 
 // The generated schemas.
@@ -833,7 +838,7 @@ fn the_registry_has_the_new_types_and_each_object_is_closed() {
 }
 
 #[test]
-fn the_capabilities_schema_lists_the_18_names() {
+fn the_capabilities_schema_lists_the_21_names() {
     let schema = schema_file("Capabilities.input.json");
     let names: BTreeSet<&str> = schema["properties"]
         .as_object()

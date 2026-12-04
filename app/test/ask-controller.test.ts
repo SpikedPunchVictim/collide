@@ -424,7 +424,7 @@ describe('what the box knows of its agent before an ask', () => {
     owner.handle('ask.usage', () => {
       if (over.usage === 'fails') throw new OwnerError(-32000, 'the daemon cannot read the records')
       const test = { probe: over.probe ?? 'green' }
-      const row = { agent: 'mine', asks_this_week: 0, spend_quality: 'unreported', test }
+      const row = { agent: 'mine', asks_this_week: 0, asks: 'always', spend_quality: 'unreported', test }
       return { agents: over.usage === 'no row' ? [] : [row] } as never
     })
     const ask = createAsk({ owner, board: () => BOARD, now: () => 1_000, newId: () => ASK })

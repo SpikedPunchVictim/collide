@@ -17,6 +17,10 @@ export type UsageQuality = 'exact' | 'partial' | 'unreported'
  */
 export interface Capabilities {
   /**
+   * Whether the agent's calls reach the host to be asked about.
+   */
+  asks: 'unknown' | 'always' | 'configurable' | 'never'
+  /**
    * The tool can run detached. Claude has it; ACP does not.
    */
   background: 'yes' | 'no' | 'unknown'
@@ -51,7 +55,15 @@ export interface Capabilities {
    * The tool takes a named agent definition (Claude's `--agents`).
    */
   named_agent: 'yes' | 'no' | 'unknown'
+  /**
+   * The tool has a sandbox of its own (Claude, on macOS).
+   */
+  own_sandbox: 'yes' | 'no' | 'unknown'
   permission_host: PermissionHost
+  /**
+   * Whether the tool runs a hook before a tool call, and what a failing hook does.
+   */
+  pre_tool_hook: 'unknown' | 'none' | 'fails_closed' | 'fails_open'
   /**
    * A refused call says who refused it.
    */

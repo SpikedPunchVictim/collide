@@ -61,7 +61,7 @@
 //! own tool input and the raw body of an event this version has no type for, both from [`crate::agent::AgentEvent`],
 //! and [`AskNotice::scrub_token`] takes the ask's token out of them before the daemon sends the event.
 
-use crate::agent::{AgentEvent, Money, ToolKind, UsageQuality};
+use crate::agent::{AgentEvent, Asks, Money, ToolKind, UsageQuality};
 use crate::non_empty::NonEmpty;
 use crate::owner::{Ack, Notification};
 use schemars::JsonSchema;
@@ -292,6 +292,9 @@ pub struct AgentUsage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used_ms: Option<u64>,
     pub asks_this_week: u64,
+    /// Whether the agent's calls reach the host to be asked about, from the capability table of the entry's kind
+    /// (`unknown` for a kind with no table yet). A card of an agent that is not `always` shows a warning.
+    pub asks: Asks,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spend_usd: Option<f64>,
     pub spend_quality: UsageQuality,

@@ -2475,7 +2475,18 @@ fn ask_usage(
         .collect();
     let now_ms = shared.clocks.read(Clock::Wall).nanos / 1_000_000;
     let asks_dir = asks_dir_beside(&shared.paths.runs_dir);
-    let rows = ask_usage::usage_of(&asks_dir, &agents, now_ms);
+    // An entry's `asks` is its kind's capability. The repo's file may not set an entry, so the user's layers hold
+    // them all: an id no entry has, or a config with a problem, reads as not known.
+    let path = tools_path(shared);
+    let asks_of = |id: &str| {
+        let kind = shared
+            .config
+            .agent_entry(None, &path, id)
+            .ok()
+            .and_then(|agent| agent.entry.kind);
+        ask_usage::asks_of_kind(kind)
+    };
+    let rows = ask_usage::usage_of(&asks_dir, &agents, now_ms, &asks_of);
     Ok(serde_json::to_value(AskUsageResult { agents: rows }).expect("an AskUsageResult is JSON"))
 }
 

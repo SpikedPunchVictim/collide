@@ -41,6 +41,10 @@
         "agent": {
           "type": "string"
         },
+        "asks": {
+          "$ref": "#/$defs/Asks",
+          "description": "Whether the agent's calls reach the host to be asked about, from the capability table of the entry's kind\n(`unknown` for a kind with no table yet). A card of an agent that is not `always` shows a warning."
+        },
         "asks_this_week": {
           "format": "uint64",
           "minimum": 0,
@@ -77,6 +81,7 @@
       "required": [
         "agent",
         "asks_this_week",
+        "asks",
         "spend_quality",
         "test"
       ],
@@ -180,6 +185,16 @@
         "probe"
       ],
       "type": "object"
+    },
+    "Asks": {
+      "description": "Whether every call that the agent's own settings and read-only checks do not allow reaches the host (0.3,\nCapabilities). `always`: it does (Claude). `configurable`: it asks only for what its config says. `never`: it runs\nevery call. `unknown` is what nobody has said, and what a table key left out reads as.",
+      "enum": [
+        "unknown",
+        "always",
+        "configurable",
+        "never"
+      ],
+      "type": "string"
     },
     "ConfinementProbe": {
       "description": "The confinement probe of Test this agent (0.7, R5; 0.3). The test asks the agent to write a file and to run `true`\nin a temporary directory made for it, and checks whether either happened. `red` means one did: the agent is not\nconfined, and is refused as an ask agent until the person acknowledges it. `not tested` is an entry the probe has\nnot run for, and is never read as `green`.",

@@ -36,6 +36,11 @@ export interface AskUsageResult {
  */
 export interface AgentUsage {
   agent: string
+  /**
+   * Whether the agent's calls reach the host to be asked about, from the capability table of the entry's kind
+   * (`unknown` for a kind with no table yet). A card of an agent that is not `always` shows a warning.
+   */
+  asks: 'unknown' | 'always' | 'configurable' | 'never'
   asks_this_week: number
   last_used_ms?: number | null
   listening?: Listening[]

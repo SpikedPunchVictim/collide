@@ -14,8 +14,9 @@
 //! ([`crate::listeners::ListenerLog`]); it is empty, and so left out, when nothing was found.
 
 use crate::ask_test::last_test;
-use collide_core::agent::UsageQuality;
+use collide_core::agent::{Asks, UsageQuality};
 use collide_core::ask::{AgentTestState, AgentUsage, ConfinementProbe, Listening};
+use collide_core::settings::AgentKind;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -117,7 +118,7 @@ fn test_state(asks_dir: &Path, agent: &str) -> AgentTestState {
     }
 }
 
-fn row(agent: &str, all: &[Used], asks_dir: &Path, now_ms: u64) -> AgentUsage {
+fn row(agent: &str, all: &[Used], asks_dir: &Path, now_ms: u64, asks: Asks) -> AgentUsage {
     let mine: Vec<&Used> = all.iter().filter(|used| used.agent == agent).collect();
     let week: Vec<&&Used> = mine
         .iter()
@@ -136,6 +137,7 @@ fn row(agent: &str, all: &[Used], asks_dir: &Path, now_ms: u64) -> AgentUsage {
         agent: agent.to_string(),
         last_used_ms: mine.iter().map(|used| used.ended_ms).max(),
         asks_this_week: week.len() as u64,
+        asks,
         spend_usd,
         spend_quality,
         listening: listening_of(&mine),
@@ -153,11 +155,26 @@ fn listening_of(mine: &[&Used]) -> Vec<Listening> {
         .unwrap_or_default()
 }
 
-/// One row for each of `agents`, in order, from the records under `asks_dir` as of `now_ms`.
-pub fn usage_of(asks_dir: &Path, agents: &[String], now_ms: u64) -> Vec<AgentUsage> {
+/// What the capability table says for `asks` of an entry of this kind. Claude Code has a table. An ACP entry has none
+/// until Stage 6b brings a profile for it, and an External entry is launched by nobody, so both read `unknown`.
+pub fn asks_of_kind(kind: Option<AgentKind>) -> Asks {
+    match kind {
+        Some(AgentKind::ClaudeCode) => crate::adapters::claude::capabilities().asks,
+        Some(AgentKind::Acp | AgentKind::External) | None => Asks::Unknown,
+    }
+}
+
+/// One row for each of `agents`, in order, from the records under `asks_dir` as of `now_ms`. `asks_of` says what the
+/// capability table has for an entry's `asks`.
+pub fn usage_of(
+    asks_dir: &Path,
+    agents: &[String],
+    now_ms: u64,
+    asks_of: &dyn Fn(&str) -> Asks,
+) -> Vec<AgentUsage> {
     let all = records(asks_dir);
     agents
         .iter()
-        .map(|agent| row(agent, &all, asks_dir, now_ms))
+        .map(|agent| row(agent, &all, asks_dir, now_ms, asks_of(agent)))
         .collect()
 }

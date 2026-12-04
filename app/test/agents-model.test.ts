@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import type { AskUsageResultOutput, ConfigGetResultOutput } from '../src/owner/generated.ts'
 import {
+  ASKS_UNKNOWN_WORDS,
+  ASKS_WARNING_LEAD,
+  ASKS_WARNING_REST,
   type Entry,
   acknowledgeAllowed,
   agentCards,
@@ -67,6 +70,7 @@ const notTested: Usage['test'] = { probe: 'not tested' }
 const usage = (agent: string, rest: Partial<Usage> = {}): Usage => ({
   agent,
   asks_this_week: 0,
+  asks: 'always',
   spend_quality: 'unreported',
   test: notTested,
   ...rest,
@@ -98,6 +102,46 @@ describe('a Claude Code card', () => {
   test('is built in: it is never removed', () => {
     expect(one?.builtin).toBe(true)
     expect(one?.canRemove).toBe(false)
+  })
+})
+
+describe('the warning of an agent that may not ask', () => {
+  const claude = entriesOf('claude-haiku', 'claude-code')
+  const acp = entriesOf('mine', 'acp', { command: ['fake', 'user'] })
+  const external = entriesOf('client', 'external')
+  const warning = (entries: Entry[], asks: Usage['asks'] | null) =>
+    card(entries, asks === null ? [] : [usage(entries[0]?.key.split('.')[1] ?? '', { asks })])[0]?.asksWarning
+
+  test('is the mock words for never and for configurable, with no line about not knowing', () => {
+    for (const asks of ['never', 'configurable'] as const) {
+      expect(warning(acp, asks)).toEqual({ lead: ASKS_WARNING_LEAD, rest: ASKS_WARNING_REST, unknown: null })
+    }
+  })
+
+  test('adds the line that the answer is not known yet for unknown', () => {
+    expect(warning(acp, 'unknown')).toEqual({
+      lead: ASKS_WARNING_LEAD,
+      rest: ASKS_WARNING_REST,
+      unknown: ASKS_UNKNOWN_WORDS,
+    })
+  })
+
+  test('is none for an agent that always asks', () => {
+    expect(warning(claude, 'always')).toBeNull()
+  })
+
+  test('is the not-known one when the usage could not be read: Collide cannot say the agent asks', () => {
+    expect(warning(acp, null)?.unknown).toBe(ASKS_UNKNOWN_WORDS)
+  })
+
+  test('is none for an External entry, which Collide launches nothing for', () => {
+    expect(warning(external, 'unknown')).toBeNull()
+  })
+
+  test('says it in plain words', () => {
+    expect(ASKS_WARNING_LEAD).toBe('This agent may run commands without asking you.')
+    expect(ASKS_WARNING_REST).toBe("Runs with it are not held to Collide's asking.")
+    expect(ASKS_UNKNOWN_WORDS).toBe('Collide does not know yet whether this agent asks.')
   })
 })
 

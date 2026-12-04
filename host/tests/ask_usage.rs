@@ -4,7 +4,7 @@
 
 mod common;
 
-use collide_core::agent::UsageQuality;
+use collide_core::agent::{Asks, UsageQuality};
 use collide_core::ask::{AskCost, AskTestResult, ConfinementProbe};
 use collide_host::ask_test::write_last;
 use collide_host::ask_usage::{WEEK_MS, usage_of};
@@ -51,7 +51,7 @@ fn result(probe: ConfinementProbe) -> AskTestResult {
 }
 
 fn one(asks: &Path, id: &str) -> collide_core::ask::AgentUsage {
-    usage_of(asks, &names(&[id]), NOW).remove(0)
+    usage_of(asks, &names(&[id]), NOW, &|_| Asks::Unknown).remove(0)
 }
 
 #[test]
@@ -71,7 +71,9 @@ fn an_entry_with_no_record_and_no_test_has_no_figure_and_is_not_tested() {
 #[test]
 fn one_row_for_each_id_asked_in_the_order_asked() {
     let root = TempRoot::new();
-    let rows = usage_of(root.path(), &names(&["b", "a", "c"]), NOW);
+    let rows = usage_of(root.path(), &names(&["b", "a", "c"]), NOW, &|_| {
+        Asks::Unknown
+    });
     let ids: Vec<&str> = rows.iter().map(|row| row.agent.as_str()).collect();
     assert_eq!(ids, ["b", "a", "c"]);
 }
@@ -218,6 +220,15 @@ fn an_id_that_cannot_name_a_file_has_no_test_and_no_asks() {
     let row = one(root.path(), "../escape");
     assert_eq!(row.test.probe, ConfinementProbe::NotTested);
     assert_eq!(row.asks_this_week, 0);
+}
+
+#[test]
+fn each_row_says_what_the_lookup_says_for_its_entry() {
+    let root = TempRoot::new();
+    let lookup = |id: &str| if id == "a" { Asks::Always } else { Asks::Never };
+    let rows = usage_of(root.path(), &names(&["a", "b"]), NOW, &lookup);
+    assert_eq!(rows[0].asks, Asks::Always);
+    assert_eq!(rows[1].asks, Asks::Never);
 }
 
 // ---- the ports an ACP agent opened (ts-0210-mz; 0.3, An ACP agent's listener) ---------------------------------------

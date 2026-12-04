@@ -2,7 +2,7 @@
 //! `ask.start`, the `ask.*` events, the outcome, and the result of Test this agent with its confinement probe.
 
 use collide_core::agent::{
-    AgentEvent, FinalReportSource, Money, PermissionRequest, ToolKind, TurnEndReason, Usage,
+    AgentEvent, Asks, FinalReportSource, Money, PermissionRequest, ToolKind, TurnEndReason, Usage,
     UsageQuality, UsageScope,
 };
 use collide_core::ask::{
@@ -152,6 +152,7 @@ fn an_entry_never_asked_and_never_tested_is_written_with_no_figure_and_not_teste
         agent: "mine".to_string(),
         last_used_ms: None,
         asks_this_week: 0,
+        asks: Asks::Unknown,
         spend_usd: None,
         spend_quality: UsageQuality::Unreported,
         listening: Vec::new(),
@@ -165,9 +166,35 @@ fn an_entry_never_asked_and_never_tested_is_written_with_no_figure_and_not_teste
     round_trip(
         AskUsageResult { agents: vec![row] },
         json!({ "agents": [{
-            "agent": "mine", "asks_this_week": 0, "spend_quality": "unreported",
+            "agent": "mine", "asks_this_week": 0, "asks": "unknown", "spend_quality": "unreported",
             "test": { "probe": "not tested" }
         }] }),
+    );
+}
+
+#[test]
+fn a_row_says_whether_the_entry_asks_in_the_words_of_the_capability_table() {
+    for (asks, word) in [
+        (Asks::Always, "always"),
+        (Asks::Configurable, "configurable"),
+        (Asks::Never, "never"),
+        (Asks::Unknown, "unknown"),
+    ] {
+        let wire = json!({
+            "agent": "mine", "asks_this_week": 0, "asks": word, "spend_quality": "unreported",
+            "test": { "probe": "not tested" }
+        });
+        let row: AgentUsage = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(row.asks, asks, "{word}");
+        assert_eq!(serde_json::to_value(&row).unwrap(), wire);
+    }
+    let bare = json!({
+        "agent": "mine", "asks_this_week": 0, "spend_quality": "unreported",
+        "test": { "probe": "not tested" }
+    });
+    assert!(
+        serde_json::from_value::<AgentUsage>(bare).is_err(),
+        "`asks` is always written"
     );
 }
 
@@ -177,6 +204,7 @@ fn a_port_the_agent_opened_is_named_and_the_field_is_left_out_when_there_is_none
         agent: "mine".to_string(),
         last_used_ms: Some(5),
         asks_this_week: 1,
+        asks: Asks::Always,
         spend_usd: None,
         spend_quality: UsageQuality::Unreported,
         listening: vec![Listening {

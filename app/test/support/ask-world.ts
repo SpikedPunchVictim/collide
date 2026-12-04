@@ -32,6 +32,7 @@ export function askWorld(confinement: Confinement = { probe: 'not tested' }): Fi
       {
         agent: 'claude-haiku',
         asks_this_week: 0,
+        asks: 'always',
         spend_quality: 'unreported',
         test: { probe: confinement.probe },
       },

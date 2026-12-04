@@ -3,7 +3,8 @@
 
 use collide_core::adapter::{AgentAdapter, refuse_unmet_capabilities};
 use collide_core::agent::{
-    CAPABILITY_NAMES, ModelSelect, SessionResume, Support, UsageQuality, UsageScope,
+    Asks, CAPABILITY_NAMES, ModelSelect, PreToolHook, SessionResume, Support, UsageQuality,
+    UsageScope,
 };
 use collide_core::pack::Role;
 use collide_host::adapters::claude::ClaudeAdapter;
@@ -40,6 +41,9 @@ fn every_measured_capability_is_yes() {
         "take_over",
         "mcp_servers.stdio",
         "mcp_servers.http",
+        "asks",
+        "own_sandbox",
+        "pre_tool_hook",
     ] {
         assert_eq!(table.support_of(name), Some(Support::Yes), "{name}");
     }
@@ -58,6 +62,14 @@ fn a_resumed_session_is_silent_and_the_model_is_chosen_on_the_launch_line() {
     let table = ClaudeAdapter.capabilities();
     assert_eq!(table.session_resume, SessionResume::Silent);
     assert_eq!(table.model_select, ModelSelect::Launch);
+}
+
+#[test]
+fn claude_always_asks_has_its_own_sandbox_and_its_hook_fails_closed() {
+    let table = ClaudeAdapter.capabilities();
+    assert_eq!(table.asks, Asks::Always);
+    assert_eq!(table.own_sandbox, Support::Yes);
+    assert_eq!(table.pre_tool_hook, PreToolHook::FailsClosed);
 }
 
 #[test]

@@ -6,7 +6,7 @@
 
 use super::acp::{FakeWindow, entries, rig_for, write_child};
 use super::{PATIENCE, Rig, TOKEN, agents, files_holding, pick_board, start_params};
-use collide_core::agent::ToolKind;
+use collide_core::agent::{Asks, ToolKind};
 use collide_core::ask::{
     AskCost, AskEnd, AskStartResult, AskTestResult, AskUsageResult, ConfinementProbe,
     NOT_CONFINED_REFUSAL,
@@ -565,6 +565,25 @@ fn usage_of_a_claude_ask_adds_its_reported_cost() {
     assert_eq!(row.asks_this_week, 1);
     assert_eq!(row.spend_usd, Some(0.0041), "the fake reported 0.0041");
     assert_eq!(row.spend_quality, collide_core::agent::UsageQuality::Exact);
+}
+
+#[test]
+fn usage_says_claude_asks_always_and_an_acp_entry_and_a_stranger_are_not_known_yet() {
+    let rig = rig_for("ask-acp-finish", "fake-agent", "");
+    let rows = usage(&rig, &["claude-haiku", "acp", "no-such-entry"]).agents;
+    assert_eq!(rows[0].asks, Asks::Always, "the built-in Claude Code entry");
+    assert_eq!(
+        rows[1].asks,
+        Asks::Unknown,
+        "an ACP entry has no profile yet"
+    );
+    assert_eq!(rows[2].asks, Asks::Unknown, "an id no entry has");
+}
+
+#[test]
+fn usage_says_a_claude_code_entry_of_the_users_asks_always() {
+    let rig = Rig::new("ask-finish", &agents(""));
+    assert_eq!(usage(&rig, &["mine"]).agents[0].asks, Asks::Always);
 }
 
 #[test]

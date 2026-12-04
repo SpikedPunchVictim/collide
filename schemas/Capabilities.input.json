@@ -1,5 +1,15 @@
 {
   "$defs": {
+    "Asks": {
+      "description": "Whether every call that the agent's own settings and read-only checks do not allow reaches the host (0.3,\nCapabilities). `always`: it does (Claude). `configurable`: it asks only for what its config says. `never`: it runs\nevery call. `unknown` is what nobody has said, and what a table key left out reads as.",
+      "enum": [
+        "unknown",
+        "always",
+        "configurable",
+        "never"
+      ],
+      "type": "string"
+    },
     "ContextOptions": {
       "additionalProperties": false,
       "description": "Which context options the tool supports (0.3, Context and cache).",
@@ -81,6 +91,16 @@
         }
       },
       "type": "object"
+    },
+    "PreToolHook": {
+      "description": "Whether the agent runs a hook before a tool, and what a hook that fails does: `fails_closed` refuses the call,\n`fails_open` lets it run, and `none` is an agent with no such hook.",
+      "enum": [
+        "unknown",
+        "none",
+        "fails_closed",
+        "fails_open"
+      ],
+      "type": "string"
     },
     "SessionResume": {
       "description": "How a session resumes: `none`, `replay` (the agent replays its history as updates) or `silent`.",
@@ -191,6 +211,11 @@
   "additionalProperties": false,
   "description": "The capability table of an adapter (0.3, Capabilities). `Capabilities::default()` is all `unknown`, and a key\nthat is left out reads as `unknown`. Every key is written.",
   "properties": {
+    "asks": {
+      "$ref": "#/$defs/Asks",
+      "default": "unknown",
+      "description": "Whether the agent's calls reach the host to be asked about."
+    },
     "background": {
       "$ref": "#/$defs/Support",
       "default": "unknown",
@@ -248,6 +273,11 @@
       "default": "unknown",
       "description": "The tool takes a named agent definition (Claude's `--agents`)."
     },
+    "own_sandbox": {
+      "$ref": "#/$defs/Support",
+      "default": "unknown",
+      "description": "The tool has a sandbox of its own (Claude, on macOS)."
+    },
     "permission_host": {
       "$ref": "#/$defs/PermissionHost",
       "default": {
@@ -256,6 +286,11 @@
         "request_reason": "unknown",
         "support": "unknown"
       }
+    },
+    "pre_tool_hook": {
+      "$ref": "#/$defs/PreToolHook",
+      "default": "unknown",
+      "description": "Whether the tool runs a hook before a tool call, and what a failing hook does."
     },
     "refusal_source": {
       "$ref": "#/$defs/Support",

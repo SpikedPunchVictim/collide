@@ -22,6 +22,12 @@ export const RED_FLAG_WORDS =
   'This agent is not confined; its own settings let it write and run commands. ' +
   'It cannot be the ask agent until you acknowledge it.'
 
+/** The warning on the card of an agent whose `asks` is not `always` (0.3, Capabilities; note 72 of the board mock). */
+export const ASKS_WARNING_LEAD = 'This agent may run commands without asking you.'
+export const ASKS_WARNING_REST = "Runs with it are not held to Collide's asking."
+/** Added to the warning when the capability table has no answer for the agent yet. */
+export const ASKS_UNKNOWN_WORDS = 'Collide does not know yet whether this agent asks.'
+
 const KIND_WORD: Readonly<Record<string, string>> = {
   'claude-code': 'Claude Code',
   acp: 'ACP agent',
@@ -74,6 +80,13 @@ export interface TestModel {
   readonly notes: readonly string[]
 }
 
+/** The warning of a card: bold lead, the rest, and the line that the answer is not known yet when it is not. */
+export interface AsksWarning {
+  readonly lead: string
+  readonly rest: string
+  readonly unknown: string | null
+}
+
 export interface AgentCardModel {
   readonly id: string
   readonly kind: string
@@ -104,6 +117,8 @@ export interface AgentCardModel {
   readonly listening: string | null
   readonly fields: readonly FieldRow[]
   readonly problems: readonly string[]
+  /** The warning that the agent may run commands without asking; null for an agent that always asks. */
+  readonly asksWarning: AsksWarning | null
 }
 
 export interface AgentsInput {
@@ -353,6 +368,17 @@ function testModel(test: TestState | undefined, now: number): TestModel | null {
   return { when, rows: resultRows(test.result), notes: [] }
 }
 
+/**
+ * The warning of an agent whose `asks` is not `always`. A card with no usage row has no answer either, so it reads as
+ * not known. Collide launches nothing for an External entry, so it has none.
+ */
+function asksWarning(kind: string, row: Usage | undefined): AsksWarning | null {
+  if (kind === 'external') return null
+  const asks = row?.asks ?? 'unknown'
+  if (asks === 'always') return null
+  return { lead: ASKS_WARNING_LEAD, rest: ASKS_WARNING_REST, unknown: asks === 'unknown' ? ASKS_UNKNOWN_WORDS : null }
+}
+
 /** Acknowledge is for a red result and nothing else: not an untested entry, not a green one, not a failed test. */
 export const acknowledgeAllowed = (test: TestState | undefined): boolean => test?.probe === 'red'
 
@@ -437,6 +463,7 @@ export function agentCards(input: AgentsInput): AgentCardModel[] {
       problems: problems
         .filter((problem) => problem.key === `agents.${id}` || problem.key.startsWith(`agents.${id}.`))
         .map((problem) => problem.message),
+      asksWarning: asksWarning(kind, row),
     }
   })
 }

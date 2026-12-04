@@ -8,8 +8,8 @@ use collide_core::adapter::{
     AgentAdapter, ConfigPath, ConfigRoot, EnvStrip, LaunchError, LaunchRequest, SessionRef,
 };
 use collide_core::agent::{
-    AgentEvent, Capabilities, McpServers, ModelSelect, PermissionHost, SessionResume, SessionStart,
-    Support, UsageQuality, UsageReport, UsageScope,
+    AgentEvent, Asks, Capabilities, McpServers, ModelSelect, PermissionHost, PreToolHook,
+    SessionResume, SessionStart, Support, UsageQuality, UsageReport, UsageScope,
 };
 use collide_core::testing::acp::initialize_response;
 use collide_core::testing::sample_launch_request;
@@ -99,6 +99,24 @@ fn what_the_profile_claims_about_usage_limits_and_take_over_is_in_the_table() {
     assert_eq!(table.usage_report, profile.usage_report);
     assert_eq!(table.limit_signal, Support::No);
     assert_eq!(table.take_over, Support::Yes);
+}
+
+#[test]
+fn a_profile_with_no_claim_says_unknown_for_asks_own_sandbox_and_pre_tool_hook() {
+    let table = adapter().capabilities();
+    assert_eq!(table.asks, Asks::Unknown);
+    assert_eq!(table.own_sandbox, Support::Unknown);
+    assert_eq!(table.pre_tool_hook, PreToolHook::Unknown);
+}
+
+#[test]
+fn a_profile_that_says_its_agent_never_asks_has_that_in_the_table() {
+    let mut profile = profile();
+    profile.asks = Asks::Never;
+    let table = AcpAdapter::new(profile).capabilities();
+    assert_eq!(table.asks, Asks::Never);
+    assert_eq!(table.support_of("asks"), Some(Support::No));
+    assert_eq!(table.own_sandbox, Support::Unknown);
 }
 
 #[test]

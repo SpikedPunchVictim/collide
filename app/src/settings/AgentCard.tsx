@@ -109,6 +109,14 @@ export function AgentCard(props: AgentCardProps) {
         {card.usedByAsk ? <Badge variant="outline">The Ask box uses it</Badge> : null}
       </div>
       <p>{card.access}</p>
+      {card.asksWarning === null ? null : (
+        <p role="note" className="rounded-md border border-waiting/35 bg-waiting/10 px-3 py-2">
+          <b>{card.asksWarning.lead}</b> {card.asksWarning.rest}
+          {card.asksWarning.unknown === null ? null : (
+            <span className="text-muted-foreground"> {card.asksWarning.unknown}</span>
+          )}
+        </p>
+      )}
       {chips === null ? null : <Chips inUse={chips.inUse} published={chips.published} />}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
         <dt className="text-muted-foreground">Budget</dt>

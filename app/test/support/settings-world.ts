@@ -210,6 +210,9 @@ export class AgentsWorld extends SettingsWorld {
   askAgent = BUILTIN
   /** What the next test of each agent finds. */
   nextProbe = new Map<string, 'green' | 'red' | 'failed'>([['mine', 'red']])
+  /** What the capability table says for `asks` of an agent, by id. An agent not listed reads as the daemon reads it:
+   * Claude Code `always`, any other kind `unknown`. A fake ACP agent that never asks is `mine`. */
+  asks = new Map<string, Usage['asks']>([['mine', 'never']])
   /** The last test of each agent, as the daemon keeps it. */
   tests = new Map<string, { at_ms: number; result: AskTestResultOutput }>()
   /** Set to make `ask.usage` refuse with these words. */
@@ -291,6 +294,7 @@ export class AgentsWorld extends SettingsWorld {
     return {
       agent: id,
       asks_this_week: 0,
+      asks: this.asks.get(id) ?? (this.agents.get(id)?.kind?.value === 'claude-code' ? 'always' : 'unknown'),
       spend_quality: 'unreported',
       test:
         tested === undefined

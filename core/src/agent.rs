@@ -586,9 +586,34 @@ pub struct McpServers {
     pub sse: Support,
 }
 
-/// The names of the 18 capabilities of 0.3, as they are keys of [`Capabilities`] and as a role's `require` names
+/// Whether every call that the agent's own settings and read-only checks do not allow reaches the host (0.3,
+/// Capabilities). `always`: it does (Claude). `configurable`: it asks only for what its config says. `never`: it runs
+/// every call. `unknown` is what nobody has said, and what a table key left out reads as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Asks {
+    #[default]
+    Unknown,
+    Always,
+    Configurable,
+    Never,
+}
+
+/// Whether the agent runs a hook before a tool, and what a hook that fails does: `fails_closed` refuses the call,
+/// `fails_open` lets it run, and `none` is an agent with no such hook.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PreToolHook {
+    #[default]
+    Unknown,
+    None,
+    FailsClosed,
+    FailsOpen,
+}
+
+/// The names of the 21 capabilities of 0.3, as they are keys of [`Capabilities`] and as a role's `require` names
 /// them.
-pub const CAPABILITY_NAMES: [&str; 18] = [
+pub const CAPABILITY_NAMES: [&str; 21] = [
     "headless_stream",
     "permission_host",
     "session_resume",
@@ -607,6 +632,9 @@ pub const CAPABILITY_NAMES: [&str; 18] = [
     "model_select",
     "take_over",
     "mcp_servers",
+    "asks",
+    "own_sandbox",
+    "pre_tool_hook",
 ];
 
 /// The capability table of an adapter (0.3, Capabilities). `Capabilities::default()` is all `unknown`, and a key
@@ -644,13 +672,21 @@ pub struct Capabilities {
     /// The tool can name an interactive command for a session.
     pub take_over: Support,
     pub mcp_servers: McpServers,
+    /// Whether the agent's calls reach the host to be asked about.
+    pub asks: Asks,
+    /// The tool has a sandbox of its own (Claude, on macOS).
+    pub own_sandbox: Support,
+    /// Whether the tool runs a hook before a tool call, and what a failing hook does.
+    pub pre_tool_hook: PreToolHook,
 }
 
 impl Capabilities {
     /// What the adapter says about one capability, by the name a role's `require` writes: a name of
     /// [`CAPABILITY_NAMES`], or a name with a sub-flag (`permission_host.deny_message`). A capability that has a
     /// sub-flag or a mode reads as `Yes` when the tool has any (`session_resume` is `Yes` for `replay` and `silent`,
-    /// and `usage_report` and `context_options` read their `support`). `None` is a name the table does not have.
+    /// and `usage_report` and `context_options` read their `support`). `asks` is `Yes` for `always`, `No` for `never`
+    /// and `Unknown` for `configurable` and `unknown`. `pre_tool_hook` is `Yes` only for `fails_closed`: `fails_open`
+    /// and `none` are `No`. `None` is a name the table does not have.
     pub fn support_of(&self, name: &str) -> Option<Support> {
         fn mode(has_it: bool, says_none: bool) -> Support {
             match (has_it, says_none) {
@@ -708,6 +744,20 @@ impl Capabilities {
             "mcp_servers.stdio" => self.mcp_servers.stdio,
             "mcp_servers.http" => self.mcp_servers.http,
             "mcp_servers.sse" => self.mcp_servers.sse,
+            "asks" => match self.asks {
+                Asks::Always => Support::Yes,
+                Asks::Never => Support::No,
+                // Neither can be promised to a role: `configurable` asks for what a config says, and Collide does not
+                // set that config yet.
+                Asks::Configurable | Asks::Unknown => Support::Unknown,
+            },
+            "own_sandbox" => self.own_sandbox,
+            // A hook that fails open guards nothing, so a role that requires one is not met by it.
+            "pre_tool_hook" => match self.pre_tool_hook {
+                PreToolHook::FailsClosed => Support::Yes,
+                PreToolHook::FailsOpen | PreToolHook::None => Support::No,
+                PreToolHook::Unknown => Support::Unknown,
+            },
             _ => return None,
         })
     }

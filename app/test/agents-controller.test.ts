@@ -39,6 +39,7 @@ const external = (): Entry[] => [entry('client', 'kind', 'external', 'user')]
 const fresh = (agent: string): Usage => ({
   agent,
   asks_this_week: 0,
+  asks: 'always',
   spend_quality: 'unreported',
   test: { probe: 'not tested' },
 })

@@ -2,6 +2,7 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import type { AskUsageResultOutput, ConfigGetResultOutput } from '../src/owner/generated.ts'
 import type { AgentsData, AgentsState } from '../src/settings/agents-controller.ts'
+import { ASKS_UNKNOWN_WORDS, ASKS_WARNING_LEAD, ASKS_WARNING_REST } from '../src/settings/agents-model.ts'
 import { AgentsPanel } from '../src/settings/AgentsPanel.tsx'
 
 // The Agents page, drawn (ts-0210-mz; 0.7; notes 55 and 56 of the board mock). Clicks, the windows and the commit of a
@@ -33,9 +34,14 @@ const entries = (): Entry[] => [
   entry('client', 'kind', 'external', 'user'),
 ]
 
-const fresh = (agent: string, test: Usage['test'] = { probe: 'not tested' }): Usage => ({
+const fresh = (
+  agent: string,
+  test: Usage['test'] = { probe: 'not tested' },
+  asks: Usage['asks'] = 'always',
+): Usage => ({
   agent,
   asks_this_week: 0,
+  asks,
   spend_quality: 'unreported',
   test,
 })
@@ -166,6 +172,46 @@ describe('the states of the page', () => {
   })
 })
 
+describe('the warning of an agent that may not ask (ts-0255-jc; note 72 of the board mock)', () => {
+  const rows = (asks: Usage['asks']) => [
+    fresh('claude-haiku'),
+    fresh('mine', { probe: 'not tested' }, asks),
+    fresh('client'),
+  ]
+  const cardOf = (html: string, id: string) =>
+    html.split('<div data-slot="card"').find((part) => part.includes(`aria-label="${id}"`)) ?? ''
+  const html = (asks: Usage['asks']) => panel(state({}, { usage: rows(asks) }))
+  const words = (text: string) => text.replaceAll("'", '&#x27;')
+
+  test('a card whose agent never asks says it may run commands without asking', () => {
+    const mine = cardOf(html('never'), 'mine')
+    expect(mine).toContain(words(ASKS_WARNING_LEAD))
+    expect(mine).toContain(words(ASKS_WARNING_REST))
+    expect(mine).toContain('role="note"')
+    expect(mine).not.toContain(words(ASKS_UNKNOWN_WORDS))
+  })
+
+  test('a card whose agent asks only for what its config says has the same warning', () => {
+    expect(cardOf(html('configurable'), 'mine')).toContain(words(ASKS_WARNING_LEAD))
+  })
+
+  test('a card whose answer is not known yet has the warning and a line saying so', () => {
+    const mine = cardOf(html('unknown'), 'mine')
+    expect(mine).toContain(words(ASKS_WARNING_LEAD))
+    expect(mine).toContain(words(ASKS_UNKNOWN_WORDS))
+  })
+
+  test('the card of an agent that always asks has none', () => {
+    const page = html('never')
+    expect(cardOf(page, 'claude-haiku')).not.toContain(words(ASKS_WARNING_LEAD))
+    expect(cardOf(html('always'), 'mine')).not.toContain('role="note"')
+  })
+
+  test('the card of a client the user runs has none: Collide launches nothing for it', () => {
+    expect(cardOf(html('unknown'), 'client')).not.toContain(words(ASKS_WARNING_LEAD))
+  })
+})
+
 describe('a red result', () => {
   test('shows its words, how it is not confined, and Acknowledge', () => {
     const html = panel(state({}, red()))
@@ -262,6 +308,7 @@ describe('the usage and the spend', () => {
     const used: Usage = {
       agent: 'claude-haiku',
       asks_this_week: 23,
+      asks: 'always',
       last_used_ms: new Date(2026, 10, 29, 10, 12).getTime(),
       spend_usd: 0.11,
       spend_quality: 'exact',

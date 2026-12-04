@@ -3,8 +3,8 @@
 
 use collide_core::adapter::{CapabilityRefusal, refuse_unmet_capabilities};
 use collide_core::agent::{
-    CAPABILITY_NAMES, Capabilities, ContextOptions, McpServers, ModelSelect, PermissionHost,
-    SessionResume, Support, SystemPrompt, UsageReport,
+    Asks, CAPABILITY_NAMES, Capabilities, ContextOptions, McpServers, ModelSelect, PermissionHost,
+    PreToolHook, SessionResume, Support, SystemPrompt, UsageReport,
 };
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -225,4 +225,112 @@ fn the_refusal_message_names_the_agent_and_the_capability() {
     let text = refusal("opencode", "permission_host.deny_message", Support::No).to_string();
     assert!(text.contains("opencode"), "{text}");
     assert!(text.contains("permission_host.deny_message"), "{text}");
+}
+
+// ---- `asks`, `own_sandbox` and `pre_tool_hook` (ts-0255-jc) -------------------------------------------------------
+
+#[test]
+fn the_default_table_reads_unknown_for_asks_own_sandbox_and_pre_tool_hook() {
+    let table = Capabilities::default();
+    assert_eq!(table.asks, Asks::Unknown);
+    assert_eq!(table.own_sandbox, Support::Unknown);
+    assert_eq!(table.pre_tool_hook, PreToolHook::Unknown);
+    for name in ["asks", "own_sandbox", "pre_tool_hook"] {
+        assert_eq!(table.support_of(name), Some(Support::Unknown), "{name}");
+    }
+}
+
+#[test]
+fn the_capability_names_list_asks_own_sandbox_and_pre_tool_hook() {
+    for name in ["asks", "own_sandbox", "pre_tool_hook"] {
+        assert!(CAPABILITY_NAMES.contains(&name), "{name}");
+    }
+}
+
+#[test]
+fn asks_reads_yes_for_always_and_no_for_never_and_unknown_for_the_rest() {
+    let read = |asks| {
+        Capabilities {
+            asks,
+            ..Capabilities::default()
+        }
+        .support_of("asks")
+    };
+    assert_eq!(read(Asks::Always), Some(Support::Yes));
+    assert_eq!(read(Asks::Never), Some(Support::No));
+    assert_eq!(read(Asks::Configurable), Some(Support::Unknown));
+    assert_eq!(read(Asks::Unknown), Some(Support::Unknown));
+}
+
+#[test]
+fn own_sandbox_reads_what_it_says() {
+    let read = |own_sandbox| {
+        Capabilities {
+            own_sandbox,
+            ..Capabilities::default()
+        }
+        .support_of("own_sandbox")
+    };
+    assert_eq!(read(Support::Yes), Some(Support::Yes));
+    assert_eq!(read(Support::No), Some(Support::No));
+}
+
+#[test]
+fn a_pre_tool_hook_meets_a_require_only_when_it_fails_closed() {
+    let read = |pre_tool_hook| {
+        Capabilities {
+            pre_tool_hook,
+            ..Capabilities::default()
+        }
+        .support_of("pre_tool_hook")
+    };
+    assert_eq!(read(PreToolHook::FailsClosed), Some(Support::Yes));
+    assert_eq!(read(PreToolHook::FailsOpen), Some(Support::No));
+    assert_eq!(read(PreToolHook::None), Some(Support::No));
+    assert_eq!(read(PreToolHook::Unknown), Some(Support::Unknown));
+}
+
+#[test]
+fn a_role_that_requires_asks_of_an_agent_that_never_asks_is_refused_with_the_usual_message() {
+    let table = Capabilities {
+        asks: Asks::Never,
+        ..Capabilities::default()
+    };
+    let refused = refuse_unmet_capabilities("pi", &table, &names(&["asks"])).unwrap_err();
+    assert_eq!(refused, vec![refusal("pi", "asks", Support::No)]);
+    let text = refused[0].to_string();
+    assert!(
+        text.contains("pi") && text.contains("asks") && text.contains("no"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_role_that_requires_asks_of_an_agent_that_always_asks_is_met() {
+    let table = Capabilities {
+        asks: Asks::Always,
+        ..Capabilities::default()
+    };
+    assert_eq!(
+        refuse_unmet_capabilities("claude", &table, &names(&["asks"])),
+        Ok(())
+    );
+}
+
+#[test]
+fn asks_and_pre_tool_hook_are_written_as_their_words() {
+    let table = Capabilities {
+        asks: Asks::Configurable,
+        pre_tool_hook: PreToolHook::FailsClosed,
+        own_sandbox: Support::Yes,
+        ..Capabilities::default()
+    };
+    let written = serde_json::to_value(&table).unwrap();
+    assert_eq!(written["asks"], "configurable");
+    assert_eq!(written["pre_tool_hook"], "fails_closed");
+    assert_eq!(written["own_sandbox"], "yes");
+    assert_eq!(
+        serde_json::from_value::<Capabilities>(written).unwrap(),
+        table
+    );
 }
