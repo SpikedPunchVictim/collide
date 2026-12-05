@@ -13,6 +13,7 @@ links:
   - { type: blocked-by, to: ts-0264-aa }
   - { type: blocked-by, to: ts-0265-kd }
   - { type: blocked-by, to: ts-0266-uj }
+  - { type: blocked-by, to: ts-0267-bu }
 ---
 
 ## Goal
