@@ -12,7 +12,8 @@ use collide_core::sandbox_plan::SandboxPlan;
 use collide_host::adapters::claude::ClaudeAdapter;
 use collide_host::adapters::claude::ask::{AskProfile, ask_launch_spec};
 use collide_host::adapters::claude::sandbox_settings::{
-    HOME_ROWS, HOOK_TIMEOUT_S, Kind, other_sessions_glob, read_deny_rows,
+    HOME_ROWS, HOOK_TIMEOUT_S, Kind, other_sessions_glob, read_allow, read_deny_rows, read_lists,
+    sandbox_settings,
 };
 use collide_host::adapters::claude::snapshot::snapshot_files;
 use collide_host::sandbox_plan::{PlanInputs, build};
@@ -611,6 +612,30 @@ fn every_read_deny_row_is_absolute_and_has_no_tilde() {
     for path in strings(&settings["sandbox"]["filesystem"]["denyRead"]) {
         assert!(path.starts_with('/') && !path.contains('~'), "{path}");
     }
+}
+
+#[test]
+fn the_read_lists_of_the_settings_are_the_rows_and_the_kept_paths_without_the_glob() {
+    let tree = Tree::new();
+    let plan = tree.plan(GuardMode::Contained, &[], &[]);
+    let rows: Vec<PathBuf> = read_deny_rows(&plan)
+        .unwrap()
+        .into_iter()
+        .map(|row| row.path)
+        .collect();
+    let kept = read_allow(&plan).unwrap();
+    let settings = Value::Object(sandbox_settings(&plan).unwrap());
+    let (deny, keep) = read_lists(&settings).expect("the settings have a list");
+    assert_eq!(
+        deny, rows,
+        "the glob of the other sessions' folders is left out"
+    );
+    assert_eq!(keep, kept);
+}
+
+#[test]
+fn settings_with_no_sandbox_have_no_read_lists() {
+    assert_eq!(read_lists(&json!({"permissions": {"deny": []}})), None);
 }
 
 #[test]

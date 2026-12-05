@@ -216,6 +216,26 @@ pub fn read_allow(plan: &SandboxPlan) -> Result<Vec<PathBuf>, LaunchError> {
     Ok(kept)
 }
 
+/// The read-deny rows and the kept paths of a snapshot's settings, as the run was given them: `sandbox.filesystem`'s
+/// `denyRead` and `allowRead`. `None` when the settings have no `denyRead` (a run with no sandbox). An entry that is
+/// not a plain absolute path is left out: the glob of the other sessions' folders (`other_sessions_glob`) is the
+/// sandbox's own to hold, and a path of the run's own sessions is not told apart from theirs by a request.
+pub fn read_lists(settings: &Value) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let filesystem = settings.pointer("/sandbox/filesystem")?;
+    let paths = |key: &str| -> Option<Vec<PathBuf>> {
+        let list = filesystem.get(key)?.as_array()?;
+        Some(
+            list.iter()
+                .filter_map(Value::as_str)
+                .filter(|path| path.starts_with('/') && !path.contains('*'))
+                .map(PathBuf::from)
+                .collect(),
+        )
+    };
+    let deny = paths("denyRead")?;
+    Some((deny, paths("allowRead").unwrap_or_default()))
+}
+
 /// The name Claude gives a project's transcript folder: the working folder with every character that is not a letter
 /// or a digit written as `-` (inferred from the folder names under `~/.claude/projects`; a wrong guess leaves the
 /// run's own transcripts denied, which is the safe side).

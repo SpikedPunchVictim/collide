@@ -105,6 +105,7 @@ use crate::held_hosts::{HeldHost, HeldHosts, is_over};
 use crate::metrics::Metrics;
 use crate::metrics_store::WaitKind;
 use crate::queue::Queue;
+use crate::read_guard::{self, ReadGuard};
 use crate::shim::{
     ChildIdentity, ChildStdio, DaemonStart, PROBLEM_PREFIX, ShimSpec, files as shim_files,
 };
@@ -123,7 +124,9 @@ use collide_core::events::{
 use collide_core::never_list::program_of_rule;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{AnswerKind, HostAsk, HostReply, QueueItem, QueueKind};
-use collide_core::presence::{Presence, RULE_NO_PERSON_PRESENT, refusal_message};
+use collide_core::presence::{
+    Presence, RULE_NO_PERSON_PRESENT, RULE_READ_DENY, read_deny_message, refusal_message,
+};
 use collide_core::run_hosts::is_git_host;
 use collide_core::shim::{DaemonMessage, ExitEnd, ExitRecord, ShimMessage};
 use collide_core::state::{PhaseState, RunState};
@@ -317,6 +320,11 @@ pub struct HostFacts {
 /// watcher could be holding up.
 pub type HostFactsOf = Arc<dyn Fn(&PhaseKey) -> HostFacts + Send + Sync>;
 
+/// Gives the [`ReadGuard`] of a phase: the run's read-deny list as its snapshot holds it (ts-0265-kd). `None` for a
+/// phase with none (no sandbox). It is read when a request of a file tool arrives and must not wait on anything a
+/// phase's watcher could be holding up.
+pub type ReadGuardOf = Arc<dyn Fn(&PhaseKey) -> Option<ReadGuard> + Send + Sync>;
+
 /// Whether a phase's shim answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Health {
@@ -466,6 +474,9 @@ pub struct PhasesConfig {
     /// The role and the git hosts of a phase, which decide how a host request is asked and whose allow it is
     /// ([`HostFactsOf`]). `None` is every phase of one unnamed role, with no git host but the fixed ones.
     pub host_facts: Option<HostFactsOf>,
+    /// The read-deny list of a phase, which decides whether a request of a file tool is denied by the daemon
+    /// ([`ReadGuardOf`]). `None` is no phase with a list.
+    pub read_guard_of: Option<ReadGuardOf>,
     /// Told of each event once the store has it (the event stream's hub in a running daemon).
     pub on_event: Option<EventSink>,
 }
@@ -609,6 +620,7 @@ struct PhasesShared {
     metrics: Arc<Metrics>,
     presence_of: Option<PresenceOf>,
     host_facts: Option<HostFactsOf>,
+    read_guard_of: Option<ReadGuardOf>,
     /// The hosts a person allowed for a run, rebuilt from the event log at start ([`HeldHosts`]).
     held: Mutex<HeldHosts>,
     on_event: Option<EventSink>,
@@ -679,6 +691,7 @@ impl Phases {
             metrics,
             presence_of,
             host_facts,
+            read_guard_of,
             on_event,
         } = config;
         let mut last: HashMap<PhaseKey, PhaseState> = HashMap::new();
@@ -753,6 +766,7 @@ impl Phases {
                 metrics,
                 presence_of,
                 host_facts,
+                read_guard_of,
                 held: Mutex::new(held),
                 on_event,
                 table: Mutex::new(table),
@@ -1797,9 +1811,12 @@ impl Phases {
             self.store_record(entry, &record);
         }
         for request in &pumped.requests {
-            // A person who is not there is first: nothing asks, and nothing is held for a run that has no one to allow.
-            // Then a host the run holds for this phase's role is answered by the daemon, and the rest ask.
-            if self.presence_of(&entry.key.run) == Presence::Absent {
+            // A path the run may not read is first, so the decision names the real reason whoever is there. Then a
+            // person who is not there: nothing asks, and nothing is held for a run that has no one to allow. Then a
+            // host the run holds for this phase's role is answered by the daemon, and the rest ask.
+            if self.read_denied(&entry.key, request) {
+                self.refuse_read(entry, link, request);
+            } else if self.presence_of(&entry.key.run) == Presence::Absent {
                 self.refuse_permission(entry, link, request);
             } else if let Some(host) = request
                 .network_host()
@@ -1891,9 +1908,54 @@ impl Phases {
     /// run's events, the refusal as the daemon's own answer ([`ActorKind::Workflow`]), not a person's. The write goes
     /// out without waiting for the shim, as every write of the watcher does. [`Phases::record_refusal`] writes it.
     fn refuse_permission(&self, entry: &Arc<Entry>, link: &Arc<Link>, request: &PermissionRequest) {
+        self.deny_given(
+            entry,
+            link,
+            request,
+            refusal_message(request),
+            RULE_NO_PERSON_PRESENT,
+        );
+    }
+
+    /// Whether the request is one of a file tool for a path the run may not read: under a row of its read-deny list and
+    /// not under a path it keeps ([`ReadGuard::holds`]). The list is the run's snapshot's, so a run with no snapshot
+    /// holds none.
+    fn read_denied(&self, key: &PhaseKey, request: &PermissionRequest) -> bool {
+        if !read_guard::is_file_tool(request) {
+            return false;
+        }
+        self.shared
+            .read_guard_of
+            .as_ref()
+            .and_then(|source| source(key))
+            .is_some_and(|guard| guard.holds(request))
+    }
+
+    /// Answers a request of a file tool for a path the run may not read (ts-0265-kd): a deny with the message of
+    /// [`read_deny_message`], no Queue item and no wait, written as a refusal is ([`Phases::deny_given`]).
+    fn refuse_read(&self, entry: &Arc<Entry>, link: &Arc<Link>, request: &PermissionRequest) {
+        self.deny_given(
+            entry,
+            link,
+            request,
+            read_deny_message(request),
+            RULE_READ_DENY,
+        );
+    }
+
+    /// The deny the daemon gives for the rule `rule`, with `message` for the agent. [`Phases::record_refusal`] writes
+    /// it.
+    fn deny_given(
+        &self,
+        entry: &Arc<Entry>,
+        link: &Arc<Link>,
+        request: &PermissionRequest,
+        message: String,
+        rule: &str,
+    ) {
         let Some(feed) = &entry.feed else { return };
         let reply = PermissionReply::Deny {
-            message: Some(refusal_message(request)),
+            message: Some(message),
         };
         let (step, events) = {
             let mut feed = locked(feed);
@@ -1912,12 +1974,12 @@ impl Phases {
                 ));
             }
         }
-        self.record_refusal(&entry.key, request);
+        self.record_refusal(&entry.key, request, rule);
     }
 
     /// The refusal as the run's events: the request, a `deny` the daemon gave, and the `guard.decision` of layer
-    /// `harness`. A refused host request names the host in its decision.
-    fn record_refusal(&self, key: &PhaseKey, request: &PermissionRequest) {
+    /// `harness`, naming the `rule`. A refused host request names the host in its decision.
+    fn record_refusal(&self, key: &PhaseKey, request: &PermissionRequest, rule: &str) {
         let tool = request.tool.clone().unwrap_or_default();
         self.record_given(
             key,
@@ -1926,7 +1988,7 @@ impl Phases {
             Decision {
                 layer: GuardLayer::Harness,
                 verdict: GuardVerdict::Deny,
-                rule: Some(RULE_NO_PERSON_PRESENT.to_string()),
+                rule: Some(rule.to_string()),
                 scope: GuardScope::Once,
                 actor: ActorKind::Workflow,
                 program: None,
@@ -1934,7 +1996,7 @@ impl Phases {
             },
         );
         self.log(&format!(
-            "phase {key}: refused {} (no person is present)",
+            "phase {key}: refused {} (rule {rule})",
             if tool.is_empty() { "a tool" } else { &tool }
         ));
     }

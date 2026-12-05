@@ -58,6 +58,8 @@ mod ref_check;
 mod reprompt;
 
 use crate::adapters::claude::instructions::write_skills_plugin;
+use crate::adapters::claude::launch::SETTINGS_FILE;
+use crate::adapters::claude::sandbox_settings::read_lists;
 use crate::adapters::claude::session::ClaudeSession;
 use crate::adapters::claude::user_config::{
     UserConfig, endpoint_in_environment, read_blanked_env, read_user_config,
@@ -82,11 +84,12 @@ use crate::metrics_store::WaitKind;
 use crate::models::load_user_models;
 use crate::phases::{HostFacts, PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases};
 use crate::queue::Queue;
+use crate::read_guard::ReadGuard;
 use crate::ref_watch::RefsRead;
 use crate::run_hosts;
 use crate::run_token;
 use crate::sandbox_plan::{self, PlanInputs};
-use crate::shim::ChildStdio;
+use crate::shim::{ChildStdio, ShimSpec, files as shim_files};
 use crate::store::Store;
 use crate::toolchain_cache::{self, CacheError, CloneTree, PersonCaches};
 use crate::ui_tools::random_token;
@@ -114,10 +117,10 @@ use collide_core::state::{PauseCause, PhaseState, RunState, WorkspaceState};
 use collide_core::workflow::{AgentPhase, OnCold, Prompt};
 use quick_run::QuickRun;
 use serde::{Deserialize, Serialize};
-use serde_json::Map;
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -1897,6 +1900,55 @@ impl FileRuns {
                 .cloned()
                 .unwrap_or_default(),
         }
+    }
+
+    /// The read-deny list of a phase, as the snapshot of its run holds it, for a request of a file tool (ts-0265-kd).
+    /// The snapshot's `settings.json` is what the run was given and is there after a restart; it is written again at
+    /// each start, so each request reads it. The working folder is the phase's own, from its `spec.json`. `None` when
+    /// the run has no snapshot or no list in it, and when either file cannot be read (logged), so the request asks as
+    /// it always did.
+    pub fn read_guard(&self, key: &PhaseKey) -> Option<ReadGuard> {
+        let run_dir = self.config.runs_dir.join(&key.run);
+        let settings = run_dir.join("snapshot").join(SETTINGS_FILE);
+        let text = match fs::read_to_string(&settings) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+            Err(error) => return self.read_guard_failed(key, &settings, &error),
+        };
+        let parsed: Result<Value, _> = serde_json::from_str(&text);
+        let (deny, keep) = match parsed {
+            Ok(value) => read_lists(&value)?,
+            Err(error) => return self.read_guard_failed(key, &settings, &error),
+        };
+        let spec = run_dir.join(&key.phase).join(shim_files::SPEC);
+        let cwd = fs::read_to_string(&spec)
+            .map_err(|error| error.to_string())
+            .and_then(|text| {
+                serde_json::from_str::<Value>(&text).map_err(|error| error.to_string())
+            })
+            .and_then(|value| ShimSpec::from_json(&value).map_err(|error| error.to_string()));
+        match cwd {
+            Ok(spec) => Some(ReadGuard {
+                cwd: spec.cwd,
+                home: self.config.home.as_deref().map(PathBuf::from),
+                deny,
+                keep,
+            }),
+            Err(error) => self.read_guard_failed(key, &spec, &error),
+        }
+    }
+
+    fn read_guard_failed(
+        &self,
+        key: &PhaseKey,
+        path: &Path,
+        error: &dyn std::fmt::Display,
+    ) -> Option<ReadGuard> {
+        self.log(&format!(
+            "phase {key}: {} was not read, so its read-deny list does not hold a request: {error}",
+            path.display()
+        ));
+        None
     }
 
     /// The names of the person's Claude settings `env` that the phase's snapshot wrote blank at its last start, for a

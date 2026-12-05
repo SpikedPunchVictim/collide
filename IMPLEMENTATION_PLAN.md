@@ -4974,7 +4974,11 @@ builds there; Stage 9a carries it into the Queue and Stage 9b into Tracks. No ne
   goose's `secrets.yaml`; S14 design), `~/.claude.json`, other projects' Claude transcripts, browser profiles,
   Collide's config and data folders except the run's own, the owner's CLI token file and other worktrees. The
   person's `~/.gitconfig` stays readable: git exits 128 without it (S15 E8, measured). Every other read is allowed
-  (open question 25). Every path is written as its real path (`/tmp` and `/var` are links into `/private`).
+  (open question 25). Every path is written as its real path (`/tmp` and `/var` are links into `/private`). Two rows
+  hold a path the run keeps (Collide's data folder and `~/.claude/projects`), so they get no `Read()` rule: a file
+  tool's request for a path under such a row and under no kept path, or a Grep or Glob over a folder that holds a row,
+  is denied by the daemon with no card. The decision is `harness`, rule `read-deny`, in both guard modes
+  (`ts-0265-kd`).
 - **`permissions.allow: ["Bash"]`** in `contained`. Inside its sandbox Claude still asks about some command shapes:
   a heredoc whose braces hold a quote, `git -c`, a path known only at run time, backslash-escaped whitespace, some
   compounds (S15 R2, measured). This rule silenced all five classes tested, and the sandbox still stopped a write

@@ -1178,6 +1178,10 @@ impl Daemon {
                 let runs = file_runs.clone();
                 Some(Arc::new(move |key: &PhaseKey| runs.host_facts(key)))
             }),
+            read_guard_of: {
+                let runs = file_runs.clone();
+                Some(Arc::new(move |key: &PhaseKey| runs.read_guard(key)))
+            },
             on_event: {
                 let hub = hub.clone();
                 Some(Arc::new(move |event: &Event| hub.publish_event(event)))

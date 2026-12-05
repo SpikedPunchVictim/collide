@@ -49,8 +49,13 @@ JSON Lines file. A blank line, and a line that starts with `#`, are skipped. Eve
                             as `claude` writes a `tool_use` and its `tool_result` (ts-0201-us)
     {"exit": N}             exit with code N now
 
+    {"symlink": {"path": "a/link", "target": "/abs/or/relative"}}
+                            make a link below the working folder that points at the target (ts-0265-kd)
+
 In the text of a `say`, `say_text` or `assistant`, `{{mcp_token}}` is the bearer token of the `--mcp-config` file's
-server and `{{mcp_url}}` is its URL: an agent that echoes what it was given (ts-0201-us).
+server and `{{mcp_url}}` is its URL: an agent that echoes what it was given (ts-0201-us). `{{cwd}}` is the working
+folder, `{{cwd_slug}}` the name Claude gives its transcript folder (every character that is not a letter or a digit
+written as `-`) and `{{run_dir}}` the run's folder, the parent of the `--settings` file's folder (ts-0265-kd).
 
 `expect` is a subset match: every key in the expected object must be in the line, with a value that matches, and the
 line may hold more. A list matches a list of the same length, element by element. A line that does not match, or is
@@ -61,6 +66,7 @@ that is none of the above ends it with 96. After the last step the process waits
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -199,8 +205,21 @@ def mcp_server(words):
     return next(iter(servers.values()))
 
 
+def substitute_paths(text, words):
+    """`{{cwd}}`, `{{cwd_slug}}` and `{{run_dir}}` in `text`."""
+    if "{{cwd" in text:
+        text = text.replace("{{cwd_slug}}", re.sub("[^A-Za-z0-9]", "-", os.getcwd())).replace("{{cwd}}", os.getcwd())
+    if "{{run_dir}}" in text:
+        if "--settings" not in words or words.index("--settings") + 1 >= len(words):
+            stop(EXIT_STEP_UNKNOWN, "there is no --settings in claude's line")
+        settings = words[words.index("--settings") + 1]
+        text = text.replace("{{run_dir}}", os.path.dirname(os.path.dirname(settings)))
+    return text
+
+
 def substitute(text, words):
-    """`{{mcp_token}}` and `{{mcp_url}}` in `text`, from the `--mcp-config` file."""
+    """`{{mcp_token}}` and `{{mcp_url}}` in `text`, from the `--mcp-config` file; then the paths."""
+    text = substitute_paths(text, words)
     if "{{mcp_" not in text:
         return text
     server = mcp_server(words)
@@ -328,6 +347,10 @@ def main():
             wait_file(step["wait_file"])
         elif "write_file" in step:
             write_file(step["write_file"]["path"], step["write_file"]["text"])
+        elif "symlink" in step:
+            link = below_cwd(step["symlink"]["path"])
+            os.makedirs(os.path.dirname(os.path.join(os.getcwd(), link)), exist_ok=True)
+            os.symlink(step["symlink"]["target"], link)
         elif "git_commit" in step:
             git_commit(step["git_commit"])
         elif "git" in step:

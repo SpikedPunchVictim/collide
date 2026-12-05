@@ -60,6 +60,21 @@ pub fn presence_for_origin(origin: RunOrigin) -> Presence {
 /// The rule a refusal for want of a person names in the decision record (`guard.decision`, layer `harness`).
 pub const RULE_NO_PERSON_PRESENT: &str = "no-person-present";
 
+/// The rule a refusal of a file tool's request names in the decision record (`guard.decision`, layer `harness`): the
+/// path is under a row of the run's read-deny list and is not one the run keeps (ts-0265-kd).
+pub const RULE_READ_DENY: &str = "read-deny";
+
+/// What the agent is told when a file tool's request is refused because its path is outside what the run may read: what
+/// was refused, why, and not to try another way. It names the tool, cut to plain characters as [`refusal_message`]
+/// does, and never the path.
+pub fn read_deny_message(request: &PermissionRequest) -> String {
+    format!(
+        "{} was refused. Rule: that path is outside what this run may read or change, and no person is asked about \
+         it. Instead: work with the files of your worktree, and do not try another way to reach that path.",
+        plain_tool(request.tool.as_deref())
+    )
+}
+
 /// What the agent is told when a request that would ask is refused for want of a person: what was refused, the rule and
 /// what to do instead (0.3). It names the tool and the reason the tool's own permission check gave, when it gave one,
 /// and never the command: the tool name is cut to plain characters, and a reason that holds any text of the request's
