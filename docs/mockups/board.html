@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-scheme="b">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,60 +19,102 @@
   Round 12 (2026-12-04) adds ts-0256: what in your own Claude settings can change how a run asks, listed at launch
   (note 76). The settings named are made up. It also adds ts-0258: a review card flags a run that moved another
   branch (note 77). The owner approved both as drawn (2026-12-04).
+  Round 13 (2026-12-04) restyles the mock by the rules of a UI guide the owner uses, with Collide's own colours:
+  two palettes to compare (Palette in the Mock box), a measured contrast table, Source Sans 3, Space Grotesk and
+  JetBrains Mono, one size scale, and state colours from one map (notes 78 to 88). It replaces the warm neutrals
+  and Inter of the earlier rounds. The owner chose B, Graphite and iris, and approved the rest as drawn (2026-12-04).
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet"
-  href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
 <style>
+/* Round 13 (2026-12-04), the restyle: the UI guide's rules with Collide's own colours (notes 78 to 88).
+   Three tiers: a scheme block holds every colour (the only place a hex is written); components name a role
+   (the names below, kept from the app's shadcn names where one fits); a use is a role applied to one job.
+   B, Graphite and iris, is the owner's choice (2026-12-04) and the default; A stays for comparison only (the
+   Palette buttons in the Mock box). Every pair measured, both modes. */
 :root{
-  --radius:14px;--radius-sm:10px;--radius-xs:7px;
-  --background:#f8f6f2;--foreground:#1f1b16;--card:#ffffff;--bar:#efe9e0;--popover:#ffffff;
-  --primary:#4f46e5;--primary-foreground:#ffffff;--primary-soft:#ecebfd;
-  --secondary:#f1ede6;--secondary-foreground:#3b352d;
-  --muted:#f3efe9;--muted-foreground:#675f55;--accent:#ebe6de;
-  --destructive:#c62828;--border:#e7e1d8;--input:#d8d0c4;--ring:#4f46e5;
-  --working:#0369a1;--waiting:#b45309;--blocked:#6f675d;--failed:#c62828;--done:#15803d;--cold:#a21caf;
-  --code-bg:#f3efe8;--code-fg:#2b251e;
-  --term-bg:#1c1a17;--term-fg:#e9e4db;--term-dim:#a39a8c;--term-acc:#a5abff;--term-ok:#6ee7a0;
-  --overlay:rgb(40 30 20 / .42);
-  --shadow:0 1px 2px rgb(60 40 20 / .06);
-  --shadow-card:0 1px 2px rgb(60 40 20 / .05),0 8px 28px rgb(60 40 20 / .07);
-  --shadow-lg:0 16px 48px rgb(40 25 10 / .2);
-  --font-sans:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
-  --font-mono:'DM Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;
-  --fs-xs:12.5px;--fs-sm:14px;--fs-base:15px;--fs-lg:17px;--fs-xl:22px;
+  /* Scheme A, Slate and volt, light: cool blue-grey surfaces, the icon's electric blue; running is cyan. */
+  --card:#ffffff;--background:#f1f4f8;--band:#e4e9f0;--border:#d5dce6;
+  --foreground:#18202c;--muted-foreground:#465265;--text-disabled:#77839a;
+  --primary:#1c4fd6;--info:#0a6b80;--success:#1d7337;--warning:#9a4700;--error:#c1272d;--on-fill:#ffffff;
+  --term-bg:#10151d;--term-fg:#e3e8ef;--term-dim:#9aa4b2;--term-acc:#9bb8ff;--term-ok:#6ee7a0;
+  --cold:#a21caf;--overlay:rgb(10 16 28 / .45);
+  /* Mixes the guide sets per mode: selected tint, tone tint, field border, chrome. */
+  --soft-mix:14%;--soft-hover-mix:20%;--tint-mix:14%;--field-mix:62%;--chrome-mix:6%;
+  --shadow-float:0 4px 16px 0 rgb(0 0 0 / .12);--shadow-dialog:0 8px 32px 0 rgb(0 0 0 / .16);
   color-scheme:light;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --background:#171513;--foreground:#f3efe9;--card:#211f1c;--bar:#181614;--popover:#292623;
-  --primary:#8b93f8;--primary-foreground:#14122e;--primary-soft:#2c2e5e;
-  --secondary:#2c2925;--secondary-foreground:#e8e2d8;--muted:#1d1b18;--muted-foreground:#aea699;--accent:#36322d;
-  --destructive:#f0605d;--border:#3a3631;--input:#4b463f;--ring:#8b93f8;
-  --working:#38bdf8;--waiting:#fbbf24;--blocked:#aea699;--failed:#f87171;--done:#4ade80;--cold:#e879f9;
-  --code-bg:#181614;--code-fg:#e9e4db;--overlay:rgb(0 0 0 / .62);
-  --shadow:0 1px 2px rgb(0 0 0 / .4);--shadow-card:0 1px 2px rgb(0 0 0 / .35),0 8px 28px rgb(0 0 0 / .35);
-  --shadow-lg:0 16px 48px rgb(0 0 0 / .6);color-scheme:dark}}
+:root[data-scheme="b"]{
+  /* Scheme B, Graphite and iris, light: neutral grey surfaces, an indigo accent; running is blue. */
+  --card:#ffffff;--background:#f4f4f6;--band:#e8e8ec;--border:#dcdce2;
+  --foreground:#1b1b21;--muted-foreground:#50505a;--text-disabled:#82828c;
+  --primary:#4f46d8;--info:#1b66c0;--term-acc:#b7b2ff;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --card:#1a2230;--background:#131a24;--band:#0d1219;--border:#2a3445;
+    --foreground:#e6ebf2;--muted-foreground:#a7b2c2;--text-disabled:#6c788a;
+    --primary:#a8c1ff;--info:#4cc9e0;--success:#5ccf7e;--warning:#f5a54a;--error:#ff8585;--on-fill:#0b1017;
+    --cold:#e879f9;--overlay:rgb(0 0 0 / .62);
+    --soft-mix:20%;--soft-hover-mix:28%;--tint-mix:20%;--field-mix:40%;--chrome-mix:12%;
+    --shadow-float:0 4px 16px 0 rgb(0 0 0 / .5);--shadow-dialog:0 8px 32px 0 rgb(0 0 0 / .6);color-scheme:dark}
+  :root[data-scheme="b"]:not([data-theme="light"]){
+    --card:#1d1d22;--background:#16161a;--band:#101013;--border:#2e2e35;
+    --foreground:#ececf0;--muted-foreground:#ababb5;--text-disabled:#70707a;
+    --primary:#bab6ff;--info:#6cb2f7;--on-fill:#101013}
+}
 :root[data-theme="dark"]{
-  --background:#171513;--foreground:#f3efe9;--card:#211f1c;--bar:#181614;--popover:#292623;
-  --primary:#8b93f8;--primary-foreground:#14122e;--primary-soft:#2c2e5e;
-  --secondary:#2c2925;--secondary-foreground:#e8e2d8;--muted:#1d1b18;--muted-foreground:#aea699;--accent:#36322d;
-  --destructive:#f0605d;--border:#3a3631;--input:#4b463f;--ring:#8b93f8;
-  --working:#38bdf8;--waiting:#fbbf24;--blocked:#aea699;--failed:#f87171;--done:#4ade80;--cold:#e879f9;
-  --code-bg:#181614;--code-fg:#e9e4db;--overlay:rgb(0 0 0 / .62);
-  --shadow:0 1px 2px rgb(0 0 0 / .4);--shadow-card:0 1px 2px rgb(0 0 0 / .35),0 8px 28px rgb(0 0 0 / .35);
-  --shadow-lg:0 16px 48px rgb(0 0 0 / .6);color-scheme:dark}
-/* Category colours: colour is for state only, and every state is also written in words. */
-:root{--c-backlog:var(--blocked);--c-ready:var(--primary);--c-active:var(--working);--c-review:var(--waiting);
-  --c-done:var(--done);--c-dropped:var(--muted-foreground)}
+  --card:#1a2230;--background:#131a24;--band:#0d1219;--border:#2a3445;
+  --foreground:#e6ebf2;--muted-foreground:#a7b2c2;--text-disabled:#6c788a;
+  --primary:#a8c1ff;--info:#4cc9e0;--success:#5ccf7e;--warning:#f5a54a;--error:#ff8585;--on-fill:#0b1017;
+  --cold:#e879f9;--overlay:rgb(0 0 0 / .62);
+  --soft-mix:20%;--soft-hover-mix:28%;--tint-mix:20%;--field-mix:40%;--chrome-mix:12%;
+  --shadow-float:0 4px 16px 0 rgb(0 0 0 / .5);--shadow-dialog:0 8px 32px 0 rgb(0 0 0 / .6);color-scheme:dark}
+:root[data-scheme="b"][data-theme="dark"]{
+  --card:#1d1d22;--background:#16161a;--band:#101013;--border:#2e2e35;
+  --foreground:#ececf0;--muted-foreground:#ababb5;--text-disabled:#70707a;
+  --primary:#bab6ff;--info:#6cb2f7;--on-fill:#101013}
+/* Roles derived from the scheme (no hex below this line), and the names the mock's components use. */
+:root{
+  --popover:var(--card);--secondary:var(--band);--muted:var(--band);--accent:var(--band);--bar:var(--band);
+  --secondary-foreground:var(--foreground);--primary-foreground:var(--on-fill);--ring:var(--primary);
+  --primary-soft:color-mix(in srgb,var(--primary) var(--soft-mix),var(--card));
+  --primary-soft-hover:color-mix(in srgb,var(--primary) var(--soft-hover-mix),var(--card));
+  --input:color-mix(in srgb,var(--foreground) var(--field-mix),var(--card));
+  --chrome:color-mix(in srgb,var(--primary) var(--chrome-mix),var(--background));
+  --focus-glow:color-mix(in srgb,var(--primary) 12%,transparent);
+  --code-bg:var(--band);--code-fg:var(--foreground);
+  /* State tones by the guide's map: running is info, waiting is warning, red only for faults, blocked neutral. */
+  --working:var(--info);--waiting:var(--warning);--failed:var(--error);--destructive:var(--error);
+  --done:var(--success);--blocked:var(--muted-foreground);
+  --shadow:0 0 #0000;--shadow-card:0 1px 3px 0 rgb(0 0 0 / .1),0 1px 2px 0 rgb(0 0 0 / .06);
+  --shadow-lg:var(--shadow-float);
+}
+/* Not colour: one set for every scheme. Type by job, an 8 px grid, the guide's sizes, radii and motion. */
+:root{
+  --font-sans:'Source Sans 3','Source Sans Pro',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --font-display:'Space Grotesk','Source Sans 3',sans-serif;
+  --font-mono:'JetBrains Mono','Fira Code',ui-monospace,Menlo,monospace;
+  --fs-2xs:11px;--fs-xs:12px;--fs-sm:13px;--fs-base:14px;--fs-lg:16px;--fs-xl:20px;
+  --radius:8px;--radius-sm:8px;--radius-xs:6px;
+  --control-h:32px;--icon-btn:28px;--row-h:37px;--band-h:32px;
+  --dur-fast:150ms;--dur-normal:200ms;--dur-slow:300ms;--dur-slower:500ms;
+  --ease-in-out:cubic-bezier(.4,0,.2,1);--ease-out:cubic-bezier(0,0,.2,1);--ease-in:cubic-bezier(.4,0,1,1);
+}
+/* Category colours: colour is for state only, and every state is also written in words. Ready is queued: neutral. */
+:root{--c-backlog:var(--blocked);--c-ready:var(--muted-foreground);--c-active:var(--working);--c-review:var(--waiting);
+  --c-done:var(--done);--c-dropped:var(--text-disabled)}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;
+  animation-iteration-count:1!important;transition-duration:.01ms!important}}
 
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--background);color:var(--foreground);font:400 var(--fs-base)/1.5 var(--font-sans);
-  font-feature-settings:"tnum" 1;display:flex;flex-direction:column}
+  font-feature-settings:"tnum" 1;font-variant-ligatures:none;display:flex;flex-direction:column}
 button,input,select,textarea{font:inherit;color:inherit}
 code,kbd,pre,.mono{font-family:var(--font-mono);font-size:.92em}
 code{background:var(--code-bg);color:var(--code-fg);padding:1px 5px;border-radius:5px}
-h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-.01em}
+h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-.01em;font-family:var(--font-display)}
 a{color:var(--primary)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .muted{color:var(--muted-foreground)}
@@ -81,18 +123,19 @@ a{color:var(--primary)}
 
 /* Buttons and chips */
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--input);background:var(--card);
-  border-radius:var(--radius-xs);padding:6px 12px;font-size:var(--fs-sm);font-weight:500;cursor:pointer;
-  white-space:nowrap}
-.btn:hover{background:var(--secondary)}
+  border-radius:var(--radius-xs);min-height:var(--control-h);padding:0 12px;font-size:var(--fs-sm);font-weight:500;
+  cursor:pointer;white-space:nowrap;transition:background-color var(--dur-fast),border-color var(--dur-fast)}
+.btn:hover{background:var(--secondary);border-color:var(--foreground)}
 .btn.main{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
-.btn.main:hover{filter:brightness(1.08)}
+.btn.main:hover{background:color-mix(in srgb,var(--primary) 88%,var(--foreground))}
 .btn.ghost{border-color:transparent;background:transparent}
-.btn.ghost:hover{background:var(--secondary)}
-.btn.sm{padding:4px 10px;font-size:13px}
-.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.ghost:hover{background:var(--secondary);border-color:transparent}
+.btn.sm{min-height:var(--icon-btn);padding:0 10px;font-size:var(--fs-sm)}
+.btn[disabled]{opacity:.6;cursor:not-allowed}
+.btn[aria-pressed="true"]{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
 .btn:focus-visible,.tc:focus-visible,.chipbtn:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-xs);line-height:1.4;padding:1px 8px;
-  border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted-foreground);
+  border-radius:var(--radius-xs);border:1px solid var(--border);background:var(--card);color:var(--muted-foreground);
   white-space:nowrap}
 .chip .dot,.dot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none;display:inline-block}
 .chip.warn{color:var(--waiting);border-color:color-mix(in srgb,var(--waiting) 40%,var(--border))}
@@ -105,13 +148,14 @@ a{color:var(--primary)}
 
 /* Design-note markers: shown only when design notes are on */
 .nm{display:none;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;
-  border-radius:999px;background:var(--cold);color:#fff;font:600 11px/1 var(--font-sans);vertical-align:middle;
+  border-radius:999px;background:var(--cold);color:var(--on-fill);font:600 var(--fs-2xs)/1 var(--font-sans);
+  vertical-align:middle;
   margin-left:4px;cursor:help;flex:none}
 body.notes .nm{display:inline-flex}
 
 /* Top bar */
 .top{display:flex;align-items:center;gap:16px;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px
-  max(16px,env(safe-area-inset-left,0px));background:var(--card);border-bottom:1px solid var(--border);flex-wrap:wrap}
+  max(16px,env(safe-area-inset-left,0px));background:var(--chrome);border-bottom:1px solid var(--border);flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:var(--fs-lg)}
 .logo{color:var(--primary);display:inline-flex}
 .logo .ic{width:22px;height:22px}
@@ -124,7 +168,7 @@ body.notes .nm{display:inline-flex}
 .tabs{display:flex;gap:4px;margin-inline:auto}
 .tab{display:flex;flex-direction:column;align-items:flex-start;border:0;background:transparent;cursor:pointer;
   padding:5px 12px;border-radius:var(--radius-sm);line-height:1.2;font-weight:600}
-.tab small{font-weight:400;font-size:12px;color:var(--muted-foreground)}
+.tab small{font-weight:400;font-size:var(--fs-xs);color:var(--muted-foreground)}
 .tab:hover{background:var(--secondary)}
 .tab[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary)}
 .tab.later{opacity:.6}
@@ -133,14 +177,14 @@ body.notes .nm{display:inline-flex}
 /* Popover menus */
 .pop{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:320px;background:var(--popover);
   border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:var(--shadow-lg);padding:6px}
-.pop h4{margin:6px 8px 4px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;
+.pop h4{margin:6px 8px 4px;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;
   color:var(--muted-foreground);font-weight:600}
 .opt{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;text-align:left;
   padding:7px 8px;border-radius:var(--radius-xs);cursor:pointer}
 .opt:hover{background:var(--secondary)}
 .opt[aria-current="true"]{background:var(--primary-soft)}
 .opt .grow{flex:1;min-width:0}
-.opt .sub{display:block;font-size:12.5px;color:var(--muted-foreground)}
+.opt .sub{display:block;font-size:var(--fs-xs);color:var(--muted-foreground)}
 .pop hr{border:0;border-top:1px solid var(--border);margin:6px 0}
 
 /* Layout */
@@ -148,25 +192,29 @@ body.notes .nm{display:inline-flex}
 .content{flex:1;min-width:0;overflow:auto;padding:16px max(16px,env(safe-area-inset-right,0px)) 40px
   max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:12px}
 .banner{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:var(--radius-sm);
-  background:var(--primary-soft);border:1px solid color-mix(in srgb,var(--primary) 25%,var(--border));flex-wrap:wrap}
-.banner.warn{background:color-mix(in srgb,var(--waiting) 10%,var(--card));
-  border-color:color-mix(in srgb,var(--waiting) 35%,var(--border))}
+  background:color-mix(in srgb,var(--info) var(--tint-mix),var(--card));
+  border:1px solid color-mix(in srgb,var(--info) 55%,var(--card));flex-wrap:wrap}
+.banner.warn{background:color-mix(in srgb,var(--waiting) var(--tint-mix),var(--card));
+  border-color:color-mix(in srgb,var(--waiting) 55%,var(--card))}
 .banner .grow{flex:1;min-width:220px}
 
 /* Filter bar */
 .filters{padding:10px 14px;display:flex;flex-direction:column;gap:8px}
 .frow{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .fgroup{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.fgroup .lbl{font-size:12.5px;color:var(--muted-foreground);font-weight:500}
-.chipbtn{display:inline-flex;align-items:center;gap:5px;font-size:13px;padding:2px 10px;border-radius:999px;
+.fgroup .lbl{font-size:var(--fs-xs);color:var(--muted-foreground);font-weight:500}
+.chipbtn{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-sm);padding:2px 10px;
+  border-radius:var(--radius-xs);
   border:1px solid var(--border);background:var(--card);cursor:pointer}
 .chipbtn:hover{background:var(--secondary)}
 .chipbtn[aria-pressed="true"]{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
-.chipbtn .n{color:var(--muted-foreground);font-size:12px}
-.ftext{border:1px solid var(--input);border-radius:var(--radius-xs);padding:5px 10px;background:var(--card);
-  width:260px;max-width:100%}
+.chipbtn .n{color:var(--muted-foreground);font-size:var(--fs-xs)}
+.ftext{border:1px solid var(--input);border-radius:var(--radius-xs);height:var(--control-h);padding:0 10px;
+  font-size:var(--fs-sm);background:var(--card);width:260px;max-width:100%}
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none;border-color:var(--primary);
+  box-shadow:0 0 0 3px var(--focus-glow)}
 .spacer{flex:1}
-details.adv summary{cursor:pointer;font-size:13px;color:var(--muted-foreground)}
+details.adv summary{cursor:pointer;font-size:var(--fs-sm);color:var(--muted-foreground)}
 details.adv .cel{margin-top:6px;padding:8px 10px;background:var(--code-bg);border-radius:var(--radius-xs);
   overflow-x:auto}
 details.adv .cel code{background:none;padding:0;white-space:pre}
@@ -175,10 +223,10 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .viewbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .viewbar h1{font-size:var(--fs-xl);font-weight:650}
 .seg{display:inline-flex;border:1px solid var(--input);border-radius:var(--radius-xs);overflow:hidden}
-.seg button{border:0;background:var(--card);padding:4px 10px;font-size:13px;cursor:pointer}
+.seg button{border:0;background:var(--card);padding:4px 10px;font-size:var(--fs-sm);cursor:pointer}
 .seg button+button{border-left:1px solid var(--input)}
 .seg button[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary);font-weight:600}
-.live{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted-foreground)}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--muted-foreground)}
 .live .dot{color:var(--done);animation:pulse 2.4s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
 
@@ -190,22 +238,23 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .colh .grow{flex:1;min-width:0}
 .colh .name{font-weight:600;display:flex;align-items:center;gap:6px}
 .colh .name .dot{color:inherit}
-.colh .sub{font-size:12.5px;color:var(--muted-foreground)}
-.colh .count{font-size:13px;color:var(--muted-foreground);font-weight:500}
+.colh .sub{font-size:var(--fs-xs);color:var(--muted-foreground)}
+.colh .count{font-size:var(--fs-sm);color:var(--muted-foreground);font-weight:500}
 .col.shut{flex:0 0 52px;padding:10px 4px;align-items:center;cursor:pointer}
 .col.shut .vert{writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;gap:8px;
   font-weight:600;white-space:nowrap}
-.col .empty{font-size:13px;color:var(--muted-foreground);padding:6px 4px}
+.col .empty{font-size:var(--fs-sm);color:var(--muted-foreground);padding:6px 4px}
 .tc{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;background:var(--card);
   border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;box-shadow:var(--shadow);
   cursor:pointer}
+.tc{transition:border-color var(--dur-normal) var(--ease-in-out),box-shadow var(--dur-normal) var(--ease-in-out)}
 .tc:hover{border-color:var(--input);box-shadow:var(--shadow-card)}
 .tc.lit{border-color:var(--c-active);box-shadow:0 0 0 1px var(--c-active),var(--shadow)}
 .tc.sel{outline:2px solid var(--ring);outline-offset:1px}
 .tc.flash{animation:flash 2s ease-out}
 @keyframes flash{0%{background:var(--primary-soft);transform:scale(1.02)}100%{background:var(--card)}}
 .tc-t{font-weight:500;line-height:1.35}
-.tc-m{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted-foreground)}
+.tc-m{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--muted-foreground)}
 .tc-c{display:flex;gap:5px;flex-wrap:wrap}
 .tc.dropped .tc-t{text-decoration:line-through;color:var(--muted-foreground)}
 
@@ -214,7 +263,7 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .step{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:start}
 .step .lab{padding-top:8px}
 .step .lab b{display:block}
-.step .lab span{font-size:12.5px;color:var(--muted-foreground)}
+.step .lab span{font-size:var(--fs-xs);color:var(--muted-foreground)}
 .step .row{display:flex;gap:10px;flex-wrap:wrap}
 .step .row .tc{width:280px}
 @media (max-width:640px){.step{grid-template-columns:1fr}}
@@ -226,9 +275,9 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .dh{position:sticky;top:0;background:var(--card);padding:14px 18px 10px;border-bottom:1px solid var(--border);
   display:flex;flex-direction:column;gap:8px;z-index:2}
 .dh .row{display:flex;align-items:center;gap:8px}
-.dh h2{font-size:19px;font-weight:650;line-height:1.3}
+.dh h2{font-size:var(--fs-lg);font-weight:650;line-height:1.3}
 .db{padding:0 0 40px;display:flex;flex-direction:column}
-.ds h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground);
+.ds h3{font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground);
   font-weight:600;margin-bottom:8px;display:flex;align-items:center}
 .md{line-height:1.6;max-width:65ch}
 .md p{margin:0 0 .7em}
@@ -242,14 +291,15 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .lk:hover{background:var(--secondary)}
 .lk .grow{flex:1;min-width:0}
 table.t{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
-table.t th{text-align:left;font-weight:500;color:var(--muted-foreground);font-size:12.5px;padding:4px 8px;
+table.t th{text-align:left;font-weight:600;color:var(--muted-foreground);font-size:var(--fs-xs);padding:4px 8px;
+  text-transform:uppercase;letter-spacing:.06em;line-height:1.66;
   border-bottom:1px solid var(--border)}
 table.t td{padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}
 table.t tr.diff td{background:color-mix(in srgb,var(--waiting) 8%,transparent)}
 table.t tr.coll td{background:color-mix(in srgb,var(--failed) 7%,transparent)}
 details.eng summary{cursor:pointer;font-size:var(--fs-sm);color:var(--muted-foreground)}
 details.eng pre{background:var(--code-bg);padding:8px 10px;border-radius:var(--radius-xs);overflow-x:auto;
-  font-size:12.5px}
+  font-size:var(--fs-xs)}
 dl.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:8px 0;font-size:var(--fs-sm)}
 dl.kv dt{color:var(--muted-foreground)}
 dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
@@ -270,7 +320,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .snav button{text-align:left;border:0;background:transparent;padding:7px 10px;border-radius:var(--radius-xs);
   cursor:pointer}
 .snav button[aria-current="true"]{background:var(--primary-soft);color:var(--primary);font-weight:600}
-.layer{font-size:12.5px;font-weight:500;padding:1px 8px;border-radius:999px;border:1px solid var(--border);
+.layer{font-size:var(--fs-xs);font-weight:500;padding:1px 8px;border-radius:999px;border:1px solid var(--border);
   white-space:nowrap}
 .layer.l-default{color:var(--muted-foreground)}
 .layer.l-user{color:var(--working);border-color:color-mix(in srgb,var(--working) 35%,var(--border))}
@@ -304,7 +354,8 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   font-size:var(--fs-sm);max-width:min(560px,calc(100% - 32px))}
 .toast[hidden]{display:none}
 .mockbtn{position:fixed;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(16px + var(--dockb,0px));z-index:40;
-  background:var(--cold);color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:600;cursor:pointer;
+  background:var(--cold);color:var(--on-fill);border:0;border-radius:999px;padding:8px 14px;font-weight:600;
+  cursor:pointer;
   box-shadow:var(--shadow-lg)}
 .mock{position:fixed;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(62px + var(--dockb,0px));
   z-index:40;width:min(440px,calc(100% - 32px));max-height:calc(100% - 90px - var(--dockb,0px));overflow:auto;
@@ -312,16 +363,16 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   border:2px solid var(--cold);border-radius:var(--radius);box-shadow:var(--shadow-lg);padding:14px 16px;
   display:flex;flex-direction:column;gap:10px}
 .mock[hidden]{display:none}
-.mock h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--cold)}
+.mock h3{font-size:var(--fs-sm);text-transform:uppercase;letter-spacing:.06em;color:var(--cold)}
 .mock .grid{display:flex;flex-wrap:wrap;gap:6px}
-.notes-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:13.5px}
+.notes-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:var(--fs-sm)}
 .notes-list li{display:grid;grid-template-columns:24px 1fr;gap:8px}
 .notes-list .nm{display:inline-flex;margin:0}
 .notes-list b{display:block}
 .notes-list .alt{color:var(--muted-foreground)}
-.notes-list .verdict{font-size:11.5px;margin-left:6px}
+.notes-list .verdict{font-size:var(--fs-2xs);margin-left:6px}
 .notes-list .nscn{margin-top:6px}
-.newtag{font-size:11px;font-weight:600;color:var(--cold);border:1px solid
+.newtag{font-size:var(--fs-2xs);font-weight:600;color:var(--cold);border:1px solid
   color-mix(in srgb,var(--cold) 40%,var(--border));border-radius:999px;padding:0 6px;margin-left:4px}
 
 /* Ask: describe what to show */
@@ -331,7 +382,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .askres{border:1px solid color-mix(in srgb,var(--primary) 30%,var(--border));background:var(--primary-soft);
   border-radius:var(--radius-sm);padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:var(--fs-sm)}
 .askres pre{margin:0;background:var(--code-bg);padding:6px 8px;border-radius:var(--radius-xs);overflow-x:auto;
-  font-size:12.5px}
+  font-size:var(--fs-xs)}
 .askres.miss{background:color-mix(in srgb,var(--waiting) 10%,var(--card));
   border-color:color-mix(in srgb,var(--waiting) 35%,var(--border))}
 
@@ -341,20 +392,20 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .graph svg{position:absolute;inset:0;pointer-events:none}
 .graph path{fill:none;stroke:var(--input);stroke-width:1.6}
 .graph path.hot{stroke:var(--primary);stroke-width:2.4}
-.graph .lvl{position:absolute;top:8px;font-size:12px;color:var(--muted-foreground);font-weight:600}
+.graph .lvl{position:absolute;top:8px;font-size:var(--fs-xs);color:var(--muted-foreground);font-weight:600}
 .gnode{position:absolute;width:200px;padding:7px 10px;gap:3px}
-.gnode .tc-t{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gnode .tc-t{font-size:var(--fs-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gnode.dim{opacity:.45}
 
 /* Changes and diffs */
 .files{display:flex;flex-direction:column;gap:2px}
 .file{display:flex;align-items:center;gap:8px;border:0;background:transparent;text-align:left;padding:4px 6px;
-  border-radius:var(--radius-xs);cursor:pointer;width:100%;font-size:13px}
+  border-radius:var(--radius-xs);cursor:pointer;width:100%;font-size:var(--fs-sm)}
 .file:hover{background:var(--secondary)}
 .file .grow{flex:1;min-width:0;overflow-wrap:anywhere}
 .add{color:var(--done)}.del{color:var(--failed)}
 .modal.wide{width:min(980px,100%);max-height:calc(100vh - 32px);overflow:auto}
-.diff{margin:0;background:var(--code-bg);border-radius:var(--radius-xs);overflow-x:auto;font-size:12.5px;
+.diff{margin:0;background:var(--code-bg);border-radius:var(--radius-xs);overflow-x:auto;font-size:var(--fs-xs);
   line-height:1.45;padding:6px 0}
 .diff span{display:block;padding:0 10px;white-space:pre}
 .diff .a{background:color-mix(in srgb,var(--done) 14%,transparent)}
@@ -383,11 +434,11 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .rname{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0}
 .rname .rn{border:0;background:none;padding:0;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;
   gap:6px}
-.tlink{border:0;background:none;padding:0;cursor:pointer;color:var(--primary);font-size:12.5px;text-align:left;
+.tlink{border:0;background:none;padding:0;cursor:pointer;color:var(--primary);font-size:var(--fs-xs);text-align:left;
   text-decoration:underline;text-underline-offset:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap}
 .segs{display:flex;gap:3px;height:24px;min-width:0}
-.segs .sg{display:flex;align-items:center;padding:0 6px;border:0;border-radius:5px;font:inherit;font-size:11.5px;
+.segs .sg{display:flex;align-items:center;padding:0 6px;border:0;border-radius:5px;font:inherit;font-size:var(--fs-2xs);
   white-space:nowrap;overflow:hidden;color:var(--foreground);background:var(--secondary);cursor:pointer;min-width:0}
 .segs .sg:hover{filter:brightness(.95)}
 .segs .sg.done{background:color-mix(in srgb,var(--done) 22%,var(--card))}
@@ -397,7 +448,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .share{display:flex;align-items:center;gap:8px;min-width:120px}
 .share .bar{flex:1}
 .share .bar i{background:var(--working)}
-.lanes{display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.lanes{display:flex;flex-direction:column;gap:6px;font-size:var(--fs-xs)}
 .lane{display:grid;grid-template-columns:170px 1fr;gap:10px;align-items:center}
 .lane .track{position:relative;height:18px;background:var(--muted);border-radius:4px}
 .lane .track b{position:absolute;top:2px;bottom:2px;border-radius:2px;background:var(--working);min-width:3px}
@@ -408,7 +459,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .axis{position:relative;height:18px;color:var(--muted-foreground)}
 .axis span{position:absolute;top:0;white-space:nowrap}
 .tip{position:fixed;z-index:70;pointer-events:none;background:var(--popover);border:1px solid var(--border);
-  border-radius:var(--radius-xs);box-shadow:var(--shadow-lg);padding:8px 10px;font-size:12.5px;max-width:340px;
+  border-radius:var(--radius-xs);box-shadow:var(--shadow-lg);padding:8px 10px;font-size:var(--fs-xs);max-width:340px;
   display:flex;flex-direction:column;gap:2px}
 .tip[hidden]{display:none}
 .tip .mono{overflow-wrap:anywhere}
@@ -420,14 +471,14 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 /* Comms */
 .comms{display:grid;grid-template-columns:260px minmax(0,1fr) 290px;gap:12px;align-items:start;min-height:0}
 .slist{display:flex;flex-direction:column;gap:4px;padding:10px}
-.slist h4{margin:8px 6px 2px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;
+.slist h4{margin:8px 6px 2px;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;
   color:var(--muted-foreground);font-weight:600}
 .srow{display:flex;flex-direction:column;gap:1px;border:0;background:transparent;text-align:left;padding:7px 8px;
   border-radius:var(--radius-xs);cursor:pointer;width:100%}
 .srow:hover{background:var(--secondary)}
 .srow[aria-current="true"]{background:var(--primary-soft)}
 .srow .t{font-weight:500;display:flex;align-items:center;gap:6px}
-.srow .s{font-size:12.5px;color:var(--muted-foreground)}
+.srow .s{font-size:var(--fs-xs);color:var(--muted-foreground)}
 .livedot{width:8px;height:8px;border-radius:50%;background:var(--working);display:inline-block;flex:none}
 .convo{display:flex;flex-direction:column;min-height:0}
 .convh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid
@@ -437,10 +488,10 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .turn{display:flex;flex-direction:column;gap:8px}
 .you{align-self:flex-end;max-width:85%;background:var(--primary-soft);border-radius:var(--radius-sm)
   var(--radius-sm) 4px var(--radius-sm);padding:8px 12px}
-.stamp{font-size:12px;color:var(--muted-foreground)}
-.work{font-size:13px;color:var(--muted-foreground)}
+.stamp{font-size:var(--fs-xs);color:var(--muted-foreground)}
+.work{font-size:var(--fs-sm);color:var(--muted-foreground)}
 .work summary{cursor:pointer}
-.work ul{margin:6px 0 0;padding-left:1.2em;font-family:var(--font-mono);font-size:12px}
+.work ul{margin:6px 0 0;padding-left:1.2em;font-family:var(--font-mono);font-size:var(--fs-xs)}
 .result{border-left:3px solid var(--done);padding:4px 0 4px 12px;display:flex;flex-direction:column;gap:6px}
 .result.going{border-left-color:var(--working)}
 .result .acts{display:flex;gap:6px;flex-wrap:wrap}
@@ -450,7 +501,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .side{display:flex;flex-direction:column;gap:14px;padding:14px}
 .side textarea{width:100%;border:1px solid var(--input);border-radius:var(--radius-xs);padding:7px 9px;
   background:var(--card);resize:vertical}
-.side h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground);
+.side h3{font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground);
   font-weight:600;margin-bottom:6px;display:flex;align-items:center}
 .optc .optt{display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-weight:600}
 .optc .optt input{margin-top:4px}
@@ -459,21 +510,22 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 
 /* Session notes, pins and the terminal view */
 .side h3 .btn{text-transform:none;letter-spacing:0;font-weight:500;color:var(--foreground)}
-.npv{max-height:9.5em;overflow:hidden;position:relative;font-size:13.5px;border:1px solid var(--border);
+.npv{max-height:9.5em;overflow:hidden;position:relative;font-size:var(--fs-sm);border:1px solid var(--border);
   border-radius:var(--radius-xs);padding:6px 9px;cursor:pointer;background:var(--card)}
 .npv::after{content:"";position:absolute;inset:auto 0 0;height:2.2em;
   background:linear-gradient(transparent,var(--card))}
 .npv:hover{border-color:var(--input)}
-.npv h4,.pin h4{font-size:13.5px;margin:.5em 0 .2em}
+.npv h4,.pin h4{font-size:var(--fs-sm);margin:.5em 0 .2em}
 .nwin{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .nwin .fgroup{flex-direction:column;align-items:stretch}
 .nwin textarea{width:100%;height:min(56vh,520px);border:1px solid var(--input);border-radius:var(--radius-xs);
-  padding:9px 11px;background:var(--card);resize:vertical;font-family:var(--font-mono);font-size:13px;line-height:1.55}
+  padding:9px 11px;background:var(--card);resize:vertical;font-family:var(--font-mono);font-size:var(--fs-sm);
+  line-height:1.55}
 .nwin .md{height:min(56vh,520px);overflow:auto;border:1px solid var(--border);border-radius:var(--radius-xs);
   padding:9px 13px;max-width:none}
 .pins{display:flex;flex-direction:column;gap:8px}
 .pin{border:1px solid var(--border);border-left:3px solid var(--primary);border-radius:var(--radius-xs);
-  padding:6px 9px;display:flex;flex-direction:column;gap:4px;font-size:13.5px}
+  padding:6px 9px;display:flex;flex-direction:column;gap:4px;font-size:var(--fs-sm)}
 .pin .md{max-height:4.9em;overflow:hidden}
 .pin .acts{display:flex;gap:2px;flex-wrap:wrap}
 .term{margin:0;background:var(--term-bg);color:var(--term-fg);font:12.5px/1.55 var(--font-mono);padding:12px 14px;
@@ -493,7 +545,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .dock.min .dockh{border-bottom:0}
 .dockh select{border:1px solid var(--input);border-radius:var(--radius-xs);padding:3px 8px;background:var(--card);
   font-weight:600;max-width:240px}
-.dockline{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;
+.dockline{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm);
   color:var(--muted-foreground)}
 .dockb{flex:1;min-height:0;overflow:auto;
   padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))}
@@ -508,28 +560,28 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .idref:hover,.idref:focus-visible{background:var(--primary-soft);outline:none}
 .peek{position:fixed;z-index:75;width:min(460px,calc(100vw - 24px));max-height:min(480px,72vh);display:flex;
   flex-direction:column;background:var(--popover);border:1px solid var(--border);border-radius:var(--radius-sm);
-  box-shadow:var(--shadow-lg);font-size:13.5px}
+  box-shadow:var(--shadow-lg);font-size:var(--fs-sm)}
 .peek[hidden]{display:none}
 .peek.pinned{border-color:color-mix(in srgb,var(--primary) 45%,var(--border))}
 .peekh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px 6px}
-.peekh h3{flex-basis:100%;margin:0;font-size:15px;font-weight:650;line-height:1.3}
+.peekh h3{flex-basis:100%;margin:0;font-size:var(--fs-base);font-weight:650;line-height:1.3}
 .peekb{overflow:auto;padding:4px 12px 10px;min-height:0}
-.peekb h4{margin:10px 0 4px;font-size:13px}
+.peekb h4{margin:10px 0 4px;font-size:var(--fs-sm)}
 .peekb p,.peekb ul{margin:0 0 6px}
 .peekf{display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--border);padding:8px 12px}
 .psess{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px;align-items:start}
 .psess .convo{max-height:calc(100vh - 190px - var(--dockb,0px))}
 .psess .turns{overflow:auto;min-height:0}
 .meter{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid
-  var(--border);font-size:13px}
+  var(--border);font-size:var(--fs-sm)}
 .meter .bar{width:120px}
-.wrote{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}
+.wrote{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:var(--fs-xs)}
 .wrote .lbl{color:var(--muted-foreground)}
 .ppanel{display:flex;flex-direction:column;gap:12px;padding:14px}
-.ppanel h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground);
+.ppanel h3{font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground);
   margin:0;display:flex;align-items:center;gap:8px}
 .ppanel .row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:3px 0}
-.ppanel .fid{font-family:var(--font-mono);font-size:12px;color:var(--muted-foreground);min-width:2.2em}
+.ppanel .fid{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--muted-foreground);min-width:2.2em}
 .ppanel .isnew{background:color-mix(in srgb,var(--primary) 9%,transparent);border-radius:var(--radius-xs);
   padding:3px 6px;margin:0 -6px}
 @media (max-width:1100px){.comms{grid-template-columns:230px minmax(0,1fr)}.comms .sidecard{grid-column:1 / -1}}
@@ -543,7 +595,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .dgrip:hover,.dgrip:focus-visible,.dgrip.drag{background:var(--primary-soft);outline:none}
 /* A part of the task panel: the whole bar is the button that folds it, darker than what it holds (note 39) */
 .db > .ds{border-bottom:1px solid var(--border)}
-.db > .ds > h3{margin:0;background:var(--bar);font-size:13.5px;text-transform:none;letter-spacing:0;
+.db > .ds > h3{margin:0;background:var(--bar);font-size:var(--fs-sm);text-transform:none;letter-spacing:0;
   color:var(--foreground);gap:6px}
 .db > .ds > h3 .nm{margin-right:14px}
 .dsh,.db details.eng summary{all:unset;box-sizing:border-box;flex:1;min-width:0;cursor:pointer;display:flex;
@@ -557,34 +609,33 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 @media (prefers-reduced-motion: reduce){.ic.tw{transition:none}}
 .dsb{padding:14px 18px 18px;border-top:1px solid var(--border)}
 .ds.shut > .dsb{display:none}
-.db details.eng summary{background:var(--bar);font-size:13.5px;color:var(--foreground)}
+.db details.eng summary{background:var(--bar);font-size:var(--fs-sm);color:var(--foreground)}
 .db details.eng summary::-webkit-details-marker{display:none}
 .db details.eng[open] summary{border-bottom:1px solid var(--border)}
 .db details.eng > :not(summary){margin:14px 18px}
 .chip.ask{color:var(--waiting);border-color:color-mix(in srgb,var(--waiting) 45%,var(--border));font-weight:600;
   background:color-mix(in srgb,var(--waiting) 10%,transparent)}
-.chip.hub{color:var(--cold);border-color:color-mix(in srgb,var(--cold) 35%,var(--border))}
+.chip.hub{color:var(--foreground);font-weight:500}
 .chip .ic{width:13px;height:13px}
 .tc.needs{border-left:3px solid var(--waiting)}
 .qn{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:4px;
-  border-radius:999px;font-size:11px;font-weight:700;background:var(--waiting);color:var(--card)}
+  border-radius:999px;font-size:var(--fs-2xs);font-weight:700;background:var(--waiting);color:var(--on-fill)}
 .qa{display:flex;flex-direction:column;gap:10px}
 .qi{border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;display:flex;
   flex-direction:column;gap:6px}
-.qi.open{border-color:color-mix(in srgb,var(--waiting) 50%,var(--border));
-  background:color-mix(in srgb,var(--waiting) 6%,var(--card))}
+.qi.open{background:var(--card)}
 .qi .ans{border-left:2px solid var(--done);padding-left:8px}
 .qi .opts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .qi textarea{border:1px solid var(--input);border-radius:var(--radius-xs);padding:6px 8px;background:var(--card);
   color:inherit;font:inherit;resize:vertical;width:100%}
 .auto{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 14px;border-radius:var(--radius-sm);
   border:1px solid color-mix(in srgb,var(--primary) 35%,var(--border));background:var(--primary-soft);
-  font-size:13.5px;margin-bottom:12px}
+  font-size:var(--fs-sm);margin-bottom:12px}
 .unext{display:flex;flex-direction:column;gap:10px;max-width:980px}
 /* Round 8: the epics strip, a picked epic's cards, and the epic in the panel (notes 58 to 61). */
 .estrip{flex:none;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card);
   margin-bottom:12px;overflow:hidden}
-.estrip > h3,.fbar > h3{margin:0;background:var(--bar);font-size:13.5px;text-transform:none;letter-spacing:0;
+.estrip > h3,.fbar > h3{margin:0;background:var(--bar);font-size:var(--fs-sm);text-transform:none;letter-spacing:0;
   color:var(--foreground);gap:6px}
 .estrip > h3 .nm,.fbar > h3 .nm{margin-right:14px}
 /* Round 9: the filters under a bar that folds them, as the panel's parts are (note 38). */
@@ -596,10 +647,10 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .fbar.shut > h3 > .dsh{border-radius:var(--radius) 0 0 var(--radius)}
 .fbar > .dsb{padding:10px 14px 12px;display:flex;flex-direction:column;gap:8px}
 .fbar > h3 > .btn{margin-right:8px}
-.fbar .fsum{font-weight:400;font-size:13px;color:var(--muted-foreground);min-width:0}
+.fbar .fsum{font-weight:400;font-size:var(--fs-sm);color:var(--muted-foreground);min-width:0}
 /* Round 9: the Epic box, a list of epics to tick, each with its count (note 62). */
 .mwrap{position:relative;display:inline-flex}
-.mbtn{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:2px 8px 2px 10px;max-width:280px;
+.mbtn{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);padding:2px 8px 2px 10px;max-width:280px;
   border:1px solid var(--border);border-radius:999px;background:var(--card);cursor:pointer}
 .mbtn:hover{background:var(--secondary)}
 .mbtn.on{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
@@ -611,10 +662,11 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   border-radius:4px}
 .mopt[aria-checked="true"] .mbox{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
 .mopt .mbox .ic{width:12px;height:12px;stroke-width:3}
-.mopt .n{color:var(--muted-foreground);font-size:12px}
-.mfoot{display:flex;align-items:center;gap:8px;border-top:1px solid var(--border);padding-top:6px;font-size:12.5px}
+.mopt .n{color:var(--muted-foreground);font-size:var(--fs-xs)}
+.mfoot{display:flex;align-items:center;gap:8px;border-top:1px solid var(--border);padding-top:6px;
+  font-size:var(--fs-xs)}
 .estrip > .dsb{padding:12px 14px 12px}
-.etools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
+.etools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:var(--fs-sm)}
 .etools input{border:1px solid var(--input);border-radius:var(--radius-xs);padding:5px 8px;background:var(--card);
   color:inherit;font:inherit;width:240px;max-width:100%}
 .erow{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 8px}
@@ -636,26 +688,26 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .ec.on{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary),var(--shadow)}
 .ec .et{font-weight:600;line-height:1.3;min-height:2.6em;display:-webkit-box;-webkit-line-clamp:2;
   -webkit-box-orient:vertical;overflow:hidden}
-.ec .em{font-size:12px;color:var(--muted-foreground);display:flex;gap:6px;flex-wrap:wrap}
+.ec .em{font-size:var(--fs-xs);color:var(--muted-foreground);display:flex;gap:6px;flex-wrap:wrap}
 .ebar{display:flex;height:6px;border-radius:999px;overflow:hidden;background:var(--secondary)}
 .ebar span{display:block;height:100%}
 .ebar .cat-backlog{background:var(--c-backlog)}.ebar .cat-ready{background:var(--c-ready)}
 .ebar .cat-active{background:var(--c-active)}.ebar .cat-review{background:var(--c-review)}
 .ebar .cat-done{background:var(--c-done)}.ebar .cat-dropped{background:var(--c-dropped)}
 .tc.ehl{background:var(--primary-soft);border-color:color-mix(in srgb,var(--primary) 60%,var(--border))}
-.elit{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px;margin-bottom:10px}
+.elit{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:var(--fs-sm);margin-bottom:10px}
 .elitn{font-weight:600;color:var(--primary)}
 .estep{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
 .etask{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;padding:5px 8px;
-  border-radius:var(--radius-xs);font-size:13.5px;width:100%}
+  border-radius:var(--radius-xs);font-size:var(--fs-sm);width:100%}
 .etask:hover{background:var(--muted)}
 .etask:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
 .etask .tt{flex:1;min-width:0}
-.edone summary{cursor:pointer;color:var(--muted-foreground);font-size:13px;margin-top:4px}
+.edone summary{cursor:pointer;color:var(--muted-foreground);font-size:var(--fs-sm);margin-top:4px}
 .ue{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:start;padding:12px 14px}
 .ue .pos{font-weight:700;color:var(--muted-foreground);font-variant-numeric:tabular-nums;padding-top:2px}
 .ue .main{display:flex;flex-direction:column;gap:6px;min-width:0}
-.ue .tasks{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
+.ue .tasks{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--fs-sm)}
 .ue .acts{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
 .modal.tall{max-height:calc(100vh - 32px);overflow:auto}
 .modal input[type=number],.modal select,.t select{border:1px solid var(--input);border-radius:var(--radius-xs);
@@ -663,11 +715,11 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .radios{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
 .radios legend{font-weight:600;margin-bottom:4px}
 .radios label{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:start;padding:8px 10px;
-  border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer;font-size:13.5px}
+  border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm)}
 .radios label:has(input:checked){border-color:var(--primary);background:var(--primary-soft)}
 .pick{display:flex;flex-direction:column;gap:2px;max-height:200px;overflow:auto;border:1px solid var(--border);
   border-radius:var(--radius-sm);padding:6px 8px}
-.pick label{display:flex;gap:8px;align-items:center;font-size:13.5px}
+.pick label{display:flex;gap:8px;align-items:center;font-size:var(--fs-sm)}
 .layer.l-pack{color:var(--primary);border-color:color-mix(in srgb,var(--primary) 35%,var(--border))}
 @media (max-width:900px){.dgrip{display:none}}
 @media (max-width:700px){.ue{grid-template-columns:24px minmax(0,1fr)}
@@ -678,7 +730,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   padding:14px 16px;display:flex;flex-direction:column;gap:12px;font-size:var(--fs-sm);font-weight:400;
   text-align:left;color:var(--foreground)}
 .apop h3{font-size:var(--fs-base);font-weight:650;display:flex;align-items:center;gap:6px}
-.apop p{margin:0;font-size:13px;color:var(--muted-foreground);line-height:1.5}
+.apop p{margin:0;font-size:var(--fs-sm);color:var(--muted-foreground);line-height:1.5}
 .agrid{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 12px;align-items:baseline}
 .agrid select{width:100%;min-width:0}
 .agrid input[type=number]{width:72px}
@@ -688,31 +740,31 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .acol{display:flex;flex-direction:column;gap:8px;min-width:0}
 .acheck{display:flex;align-items:flex-start;gap:8px;cursor:pointer}
 .acheck input{margin-top:3px;flex:none}
-.apop .hint{display:block;font-size:12.5px;color:var(--muted-foreground)}
+.apop .hint{display:block;font-size:var(--fs-xs);color:var(--muted-foreground)}
 @media (max-width:520px){.agrid{grid-template-columns:minmax(0,1fr);gap:4px}.agrid select{margin-bottom:6px}}
 /* Round 7: Ask (6b), a lens, the chip, the Agents page and the endpoint */
 .pop.askpop{width:min(540px,calc(100vw - 32px))}
 .askpop .ask input{min-width:0}
-.calls{list-style:none;margin:0;padding:8px 10px;display:flex;flex-direction:column;gap:3px;font-size:13px;
+.calls{list-style:none;margin:0;padding:8px 10px;display:flex;flex-direction:column;gap:3px;font-size:var(--fs-sm);
   background:var(--muted);border-radius:var(--radius-xs);max-height:220px;overflow:auto}
 .calls li{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px}
-.calls .t{color:var(--muted-foreground);font-size:12px;text-align:right}
+.calls .t{color:var(--muted-foreground);font-size:var(--fs-xs);text-align:right}
 .calls li.read{color:var(--muted-foreground)}
 .calls li.change{font-weight:600}
 .calls li.end{color:var(--muted-foreground);font-style:italic}
 .flag{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-radius:var(--radius-sm);
-  font-size:13px;line-height:1.45;background:color-mix(in srgb,var(--waiting) 10%,var(--card));
-  border:1px solid color-mix(in srgb,var(--waiting) 35%,var(--border))}
-.flag.bad{background:color-mix(in srgb,var(--failed) 8%,var(--card));
-  border-color:color-mix(in srgb,var(--failed) 35%,var(--border))}
+  font-size:var(--fs-sm);line-height:1.45;background:color-mix(in srgb,var(--waiting) var(--tint-mix),var(--card));
+  border:1px solid color-mix(in srgb,var(--waiting) 55%,var(--card))}
+.flag.bad{background:color-mix(in srgb,var(--failed) var(--tint-mix),var(--card));
+  border-color:color-mix(in srgb,var(--failed) 55%,var(--card))}
 .flag .grow{flex:1;min-width:200px}
 .achip{padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:var(--fs-sm)}
 .achip pre{margin:0;background:var(--code-bg);padding:6px 8px;border-radius:var(--radius-xs);overflow-x:auto;
-  font-size:12.5px}
-.achip .by{font-size:12.5px}
+  font-size:var(--fs-xs)}
+.achip .by{font-size:var(--fs-xs)}
 .said{color:var(--muted-foreground);line-height:1.5}
 .said b{color:var(--foreground);font-weight:600}
-.col.lens .why{font-size:12.5px;color:var(--muted-foreground);line-height:1.45;margin-top:4px}
+.col.lens .why{font-size:var(--fs-xs);color:var(--muted-foreground);line-height:1.45;margin-top:4px}
 .col.lens .why .who{font-weight:600;color:var(--waiting)}
 .col.lens.rest{opacity:.62}
 .col.lens > .btn{align-self:flex-start}
@@ -725,33 +777,33 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 #askag{border:1px solid var(--input);border-radius:var(--radius-xs);padding:5px 8px;background:var(--card);
   color:inherit;font:inherit;max-width:100%}
 .tres{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--border);padding-top:8px}
-.tlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.tlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:var(--fs-sm)}
 .tlist li{display:flex;gap:8px;align-items:flex-start}
 .tlist .ok{color:var(--done)}.tlist .no{color:var(--failed)}.tlist .nr{color:var(--muted-foreground)}
 pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(--radius-xs);overflow-x:auto;
-  font-size:12.5px;white-space:pre}
-.modal .hint{display:block;font-size:12.5px;color:var(--muted-foreground)}
+  font-size:var(--fs-xs);white-space:pre}
+.modal .hint{display:block;font-size:var(--fs-xs);color:var(--muted-foreground)}
 .modal .radios{display:flex;flex-direction:column;gap:8px}
 /* Round 11: a host or a call that asks, and a run's guard (notes 64 to 74) */
-.gc small,.gb small,.ghosts small{font-size:12.5px;color:var(--muted-foreground);line-height:1.4}
+.gc small,.gb small,.ghosts small{font-size:var(--fs-xs);color:var(--muted-foreground);line-height:1.4}
 .seg button[disabled]{opacity:.55;cursor:not-allowed}
 #gseg{align-self:flex-start}
 .gbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:start}
 .gb{display:flex;flex-direction:column;gap:4px;min-width:0}
 .gb .btn{justify-content:center}
-.gwhy{font-size:13px;color:var(--muted-foreground);line-height:1.5}
+.gwhy{font-size:var(--fs-sm);color:var(--muted-foreground);line-height:1.5}
 .gwhy b{color:var(--foreground);font-weight:600}
-.gc code{font-size:13px}
+.gc code{font-size:var(--fs-sm)}
 .gc pre.snip{white-space:pre-wrap;word-break:break-all}
 .gline{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;line-height:1.5}
 .gline .chip{flex:none}
 .gline .gtxt{flex:1;min-width:220px}
 .ghosts{display:flex;flex-direction:column;gap:8px}
-.ghosts h4{margin:4px 0 0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;
+.ghosts h4{margin:4px 0 0;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;
   color:var(--muted-foreground);font-weight:600}
 .gflags{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
 .gwarn{border-radius:var(--radius-xs);border:1px solid var(--waiting);padding:6px 10px;margin:6px 0 0;
-  background:color-mix(in srgb,var(--waiting) 10%,var(--card));font-size:13px;line-height:1.45}
+  background:color-mix(in srgb,var(--waiting) 10%,var(--card));font-size:var(--fs-sm);line-height:1.45}
 .qlist{display:flex;flex-direction:column;gap:10px}
 /* A narrow window: settings' column shrinks to fit, and a wide table or snippet scrolls inside it */
 .setgrid > *{min-width:0}
@@ -3864,6 +3916,43 @@ const NOTES = [
     + 'read in time, the line says the other branches were not checked. Recommendation: as drawn.',
   'Alternative: Accept stays off until you clear the flag. Safer; one more step for a tag a script made on purpose.',
   'kept', 12],
+  ['The palette: B, Graphite and iris', 'Neutral grey surfaces and the indigo of rounds 1 to 12, with running in '
+    + 'blue. The owner chose it over A, Slate and volt (cool blue-grey and the icon\'s electric blue, running in '
+    + 'cyan), which stays in the Palette buttons of this box for comparison only. The icon\'s orange stays in the '
+    + 'logo only.',
+    'Alternative: A, which matches the icon.', 'decided', 13],
+  ['Every colour pair is measured', '"Show contrast table" in this box measures what the page draws: 38 pairs per '
+    + 'scheme and mode, text at 4.5:1, field borders and disabled text at 3:1. All 152 pass. The app item ports it '
+    + 'as a unit test that also fails when a pair goes missing, so a failing pair cannot be deleted to pass.',
+    'Alternative: the unit test only, with no table in the mock.', 'kept', 13],
+  ['Colour in three tiers', 'A scheme block is the only place a hex is written. Components name a role: the app\'s '
+    + 'shadcn names where one fits (card, background, foreground, primary, border, input, ring), and new ones for '
+    + 'the rest (band, chrome, info, success, warning, error, text-disabled). A palette change touches one block.',
+    'Alternative: rename every role to the guide\'s own names. That renames across the app for no visible change.',
+    'kept', 13],
+  ['Type by job', 'Source Sans 3 for the UI at 14 px, Space Grotesk for headings, JetBrains Mono for ids and code, '
+    + 'with ligatures off so -> and >= read as typed. The app bundles the three (open font licence, three '
+    + 'packages); the mock loads them from Google Fonts.', 'Alternative: keep Inter at 15 px and DM Mono.', 'kept', 13],
+  ['Sizes from one set', 'Controls are 32 px high, small and icon buttons 28. Buttons, fields and chips have 6 px '
+    + 'corners (chips were pills), cards 8. Font sizes sit on one scale, 11, 12, 13, 14, 16 and 20 px, in place of '
+    + 'ten loose values.', 'Alternative: keep the pill-shaped chips.', 'kept', 13],
+  ['Shadows only on what floats', 'Popovers, dialogs and a card under the pointer have a shadow. A card at rest '
+    + 'has a border only.', 'Alternative: a small shadow on every card at rest.', 'kept', 13],
+  ['State colours come from one map', 'Running is info (blue in B), waiting on you is warning, red is for faults '
+    + 'only, and blocked is grey. Ready loses the accent colour: a queued item is normal, so it is grey too, and '
+    + 'the board\'s colour goes to Active and Review.', 'Alternative: keep Ready in the accent colour.', 'kept', 13],
+  ['Queue items are plain cards', 'The "Wants to reach a host" chip carries the warning colour. Items are no '
+    + 'longer tinted amber, since everything on the Queue waits on you.', 'Alternative: keep the tint.', 'kept', 13],
+  ['Hub chips are grey', '"Unblocks 14" is a fact, not a state, so it is no longer magenta. Magenta stays the '
+    + 'mock\'s own colour, for design notes.', 'Alternative: hub chips in the accent colour.', 'kept', 13],
+  ['Callouts, the top bar, focus and motion', 'A callout has a border and a pale fill in its tone, and its text '
+    + 'stays the body colour. The top bar takes 6% of the accent (12% in dark). Buttons show a 2 px focus ring, '
+    + 'fields a 3 px glow. Hover and focus change in 150 ms; reduced motion is honoured.',
+    'Alternative: a plain top bar, no accent tint.', 'kept', 13],
+  ['Not in this round', 'The guide\'s writing rules (a verb and a noun on every button; never "panel", so "The '
+    + 'run\'s panel" gets a new name), its date and count formats, a loading, empty, error and denied state for '
+    + 'every list, and title bands in place of page headings. The app item does them, or a later mock round.',
+    'Alternative: draw them in the mock first, before the app item.', 'kept', 13],
 ];
 
 /* ---------- top bar ---------- */
@@ -4002,7 +4091,7 @@ function filtersHtml(inView, shown) {
     <div class="frow"><label class="sr" for="ftext">Search tasks</label>
       <input class="ftext" id="ftext" type="search" placeholder="Search by name or id" value="${esc(f.text)}"
         autocomplete="off">
-      <span class="muted" style="font-size:13px">${any ? `Showing ${shown.length} of ${inView.length}` : ''}</span>
+      <span class="muted" style="font-size:var(--fs-sm)">${any ? `Showing ${shown.length} of ${inView.length}` : ''}</span>
       <span class="spacer"></span>
       <button class="btn sm" data-act="clear" ${any ? '' : 'disabled'}>Clear filters</button>
       <button class="btn sm" data-act="save-view" ${any ? '' : 'disabled'}>Save as a view…</button></div>
@@ -4126,7 +4215,7 @@ function viewbarHtml(tasks) {
     <span class="muted">${tasks.length} task${tasks.length === 1 ? '' : 's'}</span>
     <span class="live" title="The board follows the files as they change"><span class="dot"></span>Live ·
       updated ${ago < 5 ? 'just now' : ago + ' s ago'}${nm(14)}</span>
-    ${view().sort ? '<span class="muted" style="font-size:13px">Most held up first</span>' : ''}
+    ${view().sort ? '<span class="muted" style="font-size:var(--fs-sm)">Most held up first</span>' : ''}
     <span class="spacer"></span><span class="popat"><button class="btn sm${state.auto.on ? ' main' : ''}"
       data-act="menu" data-menu="auto" aria-haspopup="dialog" aria-expanded="${state.menu === 'auto'}"
       title="Start the tasks of a view in order, under your caps">Autopilot${state.auto.on ? ': on' : '…'}</button>${
@@ -4309,19 +4398,19 @@ function epicDrawerHtml(ep) {
     <span class="mono muted">${esc(shortId(t.id))}</span><span class="tt">${esc(t.title)}</span>${t.epic !== ep
       ? `<span class="chip">${esc(EPICS[t.epic] ? EPICS[t.epic].short : 'no epic')}</span>` : ''}
     <span class="muted">${esc(t.status)}</span></button>`;
-  const order = steps.map((s, i) => `<div class="estep"><div class="muted" style="font-size:12px">Step ${i + 1}${
+  const order = steps.map((s, i) => `<div class="estep"><div class="muted" style="font-size:var(--fs-xs)">Step ${i + 1}${
     s.length > 1 ? `, ${s.length} that can go side by side` : ''}</div>${s.map(row).join('')}</div>`).join('');
   const done = ts.filter((t) => !isOpen(t));
   const go = queued ? `<span class="chip good">${svg.ok}In Up next</span><button class="btn sm" data-act="layout"
     data-v="next">See Up next</button>` : `<button class="btn sm main" data-act="epic-queue" data-id="${ep}" ${
     open.length ? '' : 'disabled'}>Add to Up next</button>`;
   return `<div class="dh"><div class="row"><span class="chip info">Epic</span>
-    <span class="muted" style="font-size:13px">${open.length ? `${open.length} open of ${ts.length}`
+    <span class="muted" style="font-size:var(--fs-sm)">${open.length ? `${open.length} open of ${ts.length}`
       : 'Finished'}</span><span class="spacer"></span>
-    <span class="muted mono" style="font-size:12.5px">${esc(ep)}</span>
+    <span class="muted mono" style="font-size:var(--fs-xs)">${esc(ep)}</span>
     <button class="btn ghost sm" data-act="close" aria-label="Close">${svg.close}</button></div>
     <h2>${esc(EPICS[ep].name)}${nm(60)}</h2>
-    <div class="row muted" style="font-size:13px">Read only. Its cards are lit on the board while it is picked.</div>
+    <div class="row muted" style="font-size:var(--fs-sm)">Read only. Its cards are lit on the board while it is picked.</div>
     </div>
     <div class="db"><section class="ds"><h3>Run it</h3><p style="margin:0 0 10px">${open.length ? `Adds its ${
       open.length} open task${open.length === 1 ? '' : 's'}${outside.length ? `, and the ${outside.length} of other
@@ -4329,7 +4418,7 @@ function epicDrawerHtml(ep) {
       Autopilot can start it under its caps.` : 'Nothing is open in it.'}</p>
       <div class="frow" style="gap:8px">${go}<button class="btn sm" data-act="epic-order" data-id="${ep}">See the run
       order</button><button class="btn sm" data-act="epic-graph" data-id="${ep}">See the graph</button></div>
-      <p class="muted" style="margin:10px 0 0;font-size:12.5px">In the app, Add to Up next is off
+      <p class="muted" style="margin:10px 0 0;font-size:var(--fs-xs)">In the app, Add to Up next is off
       until Stage 11, with groups and Autopilot, and says so.</p></section>
     <section class="ds"><h3>Tasks in run order</h3>${order || '<p class="muted" style="margin:0">No open tasks.</p>'}
       ${done.length ? `<details class="edone"><summary>${done.length} done or dropped</summary>${done.map(row).join('')}
@@ -4448,21 +4537,21 @@ function emptyHtml() {
     <div class="choices">
       <div class="choice rec"><div class="frow" style="gap:8px"><b>Plan it first</b><span class="chip info">most
         people start here</span></div>
-        <label for="newplan" class="muted" style="font-size:13px">What are you building? A planning session talks it
+        <label for="newplan" class="muted" style="font-size:var(--fs-sm)">What are you building? A planning session talks it
           through with Claude Code and writes a proposal: sections, features, then tasks.</label>
         <textarea id="newplan" placeholder="For example: a pantry app that reminds you before food expires"></textarea>
         <div class="frow"><button class="btn main" data-act="plan">Start a planning session</button>
         <span class="newtag" title="Planning sessions arrive in Stage 9d">9d</span></div></div>
       <div class="choice"><b>Start with a task</b>
-        <label for="newtask" class="muted" style="font-size:13px">What needs doing? A scratch task stays on your
+        <label for="newtask" class="muted" style="font-size:var(--fs-sm)">What needs doing? A scratch task stays on your
           machine until you share it.</label>
         <textarea id="newtask" placeholder="For example: the sign-in page forgets where you were going"></textarea>
         <div class="frow"><button class="btn" data-act="scratch">Add as a scratch task</button></div></div>
     </div>
     <div class="tiles">
-      <div class="tile"><b>Sources Collide found</b><span style="font-size:13px">Scratch tasks · built in<br>
+      <div class="tile"><b>Sources Collide found</b><span style="font-size:var(--fs-sm)">Scratch tasks · built in<br>
         Planning (collide/plan) · no <code>.collide/planning</code> yet</span></div>
-      <div class="tile"><b>Add a pack</b><span class="muted" style="font-size:13px">A pack brings tasks from another
+      <div class="tile"><b>Add a pack</b><span class="muted" style="font-size:var(--fs-sm)">A pack brings tasks from another
         place, or a workflow. GitHub arrives in Stage 5.</span><button class="btn sm" data-act="addpack">Add a
         pack…</button></div>
     </div></section>`;
@@ -4509,7 +4598,7 @@ function mdHtml(src) {
 }
 function linkRow(t) {
   return `<button class="lk" data-act="open" data-id="${t.id}"><span class="dot cat-${catOf(t)}"></span>
-    <span class="grow">${esc(t.title)}</span><span class="muted" style="font-size:12.5px">${esc(shortId(t.id))} ·
+    <span class="grow">${esc(t.title)}</span><span class="muted" style="font-size:var(--fs-xs)">${esc(shortId(t.id))} ·
     ${esc(t.status)}</span></button>`;
 }
 function drawerHtml(t) {
@@ -4522,7 +4611,7 @@ function drawerHtml(t) {
     if (t.collision && t.collision.copy === cp.id) {
       return `<tr class="coll"><td><b>${esc(cp.label)}</b><br><span class="muted">${esc(cp.where)}</span></td>
         <td colspan="2"><span class="chip bad">Same id, another task</span><br>${esc(t.collision.title)}<br>
-        <span class="mono muted" style="font-size:12px">${esc(t.collision.path)}</span></td></tr>`;
+        <span class="mono muted" style="font-size:var(--fs-xs)">${esc(t.collision.path)}</span></td></tr>`;
     }
     const s = (cp.id === 'main' ? null : t.copies && t.copies[cp.id]) || t.status;
     const diff = s !== t.status;
@@ -4539,11 +4628,11 @@ function drawerHtml(t) {
       deps: t.blockedBy, fields: t.fields || {} }, null, 2);
   const ch = CHANGES[t.id];
   return `<div class="dh"><div class="row"><span class="chip st cat-${c}"><span class="dot"></span>${esc(t.status)}
-    </span><span class="muted" style="font-size:13px">${esc(CATS[c].sub)}</span><span class="spacer"></span>
-    <span class="muted mono" style="font-size:12.5px">${esc(t.id)}</span>${nm(39)}
+    </span><span class="muted" style="font-size:var(--fs-sm)">${esc(CATS[c].sub)}</span><span class="spacer"></span>
+    <span class="muted mono" style="font-size:var(--fs-xs)">${esc(t.id)}</span>${nm(39)}
     <button class="btn ghost sm" data-act="close" aria-label="Close">${svg.close}</button></div>
     <h2>${esc(t.title)}${nm(8)}</h2>
-    <div class="row muted" style="font-size:13px">Read only. ${t.src === 'plan'
+    <div class="row muted" style="font-size:var(--fs-sm)">Read only. ${t.src === 'plan'
       ? 'Edit the file, or ask an agent; the board follows it.' : `Change it in ${esc(src.name)}.`}
       <span class="spacer"></span><button class="btn sm" data-act="discuss" data-id="${t.id}">Discuss with the Desk
       </button></div>
@@ -4580,7 +4669,7 @@ function changesHtml(t, ch) {
   const live = ch.from === 'run' && catOf(t) === 'active';
   const add = ch.files.reduce((s, f) => s + f.add, 0), del = ch.files.reduce((s, f) => s + f.del, 0);
   return `<section class="ds"><h3>Changes${nm(17)}</h3>
-    <div class="muted" style="font-size:13px;margin-bottom:6px">${live
+    <div class="muted" style="font-size:var(--fs-sm);margin-bottom:6px">${live
       ? '<span class="live"><span class="dot"></span>Live, as the agent edits</span> · ' : ''}${esc(ch.where)},
       ${esc(ch.how)}. ${ch.files.length} files, <span class="add">+${add}</span>
       <span class="del">−${del}</span>.</div>
@@ -4595,7 +4684,7 @@ function fieldsHtml(t, src) {
   return `<section class="ds"><h3>Fields from ${esc(src.name)}${nm(18)}</h3><dl class="kv">${src.fields.map((f) =>
     `<dt>${esc(label(f.id))}</dt><dd>${t.fields && t.fields[f.id] != null ? esc(t.fields[f.id])
       : '<span class="muted">not set</span>'}</dd>`).join('')}</dl>
-    <div class="muted" style="font-size:12.5px">Declared by ${esc(src.pack)}. Filter on them with
+    <div class="muted" style="font-size:var(--fs-xs)">Declared by ${esc(src.pack)}. Filter on them with
       <code>has(fields.${esc(src.fields[0].id)})</code> under Advanced.</div></section>`;
 }
 
@@ -4609,7 +4698,7 @@ function planningHtml() {
     const done = mine.filter((t) => catOf(t) === 'done').length;
     const next = mine.find((t) => isOpen(t) && !openBlockers(t).length);
     return `<div class="tile"><b>${esc(EPICS[e].name)}</b><div class="bar"><i style="width:${
-      Math.round((100 * done) / mine.length)}%"></i></div><span class="muted" style="font-size:13px">${done} of
+      Math.round((100 * done) / mine.length)}%"></i></div><span class="muted" style="font-size:var(--fs-sm)">${done} of
       ${mine.length} done${next ? ` · next: ${esc(next.title)}` : ''}</span></div>`;
   }).join('');
   const feats = [
@@ -4622,7 +4711,7 @@ function planningHtml() {
   ];
   const ps = state.comms.find((x) => x.id === PLAN_SESSION.id);
   const psRow = ps ? `<div class="lk"><span class="dot cat-backlog"></span><span class="grow">${esc(
-      findItem(ps.proposal).title)} <span class="muted" style="font-size:12.5px">· draft · private · 2 sections, 4
+      findItem(ps.proposal).title)} <span class="muted" style="font-size:var(--fs-xs)">· draft · private · 2 sections, 4
       features · its session is ${ps.live ? 'live' : 'ended'}</span></span><button class="btn sm"
       data-act="psess-open">Open session</button></div>` : '';
   return `<section class="panel card" style="max-width:none" aria-label="Planning">
@@ -4633,10 +4722,10 @@ function planningHtml() {
     <h2>Proposals</h2>
     <div class="links">${psRow}
       <div class="lk"><span class="dot cat-active"></span><span class="grow">Board UI before GitHub
-        <span class="muted" style="font-size:12.5px">· draft · 3 sections, 4 features</span></span>
+        <span class="muted" style="font-size:var(--fs-xs)">· draft · 3 sections, 4 features</span></span>
         <span class="chip info">${svg.branch} only on branch plan/ui-first</span></div>
       <div class="lk"><span class="dot cat-done"></span><span class="grow">GitHub source
-        <span class="muted" style="font-size:12.5px">· accepted · 2 sections, 2 features</span></span></div>
+        <span class="muted" style="font-size:var(--fs-xs)">· accepted · 2 sections, 2 features</span></span></div>
     </div>
     <h2>Features by section</h2>
     <div style="overflow-x:auto"><table class="t"><thead><tr><th>Section</th><th>Feature</th><th>From</th>
@@ -4802,12 +4891,12 @@ function tracksHtml() {
       <span class="rname"><button class="rn" data-act="track" data-v="${r.id}">${esc(r.label)}${r.live
         ? '<span class="livedot" title="Running"></span>' : ''}</button>${t ? `<button class="tlink" data-act="open"
         data-id="${r.task}" title="Open the task beside Tracks">${esc(shortId(r.task))} · ${esc(t.title)}</button>`
-        : '<span class="muted" style="font-size:12.5px">No task</span>'}</span>
+        : '<span class="muted" style="font-size:var(--fs-xs)">No task</span>'}</span>
       <span class="segs">${r.phases.map((p) => `<button class="sg ${p.state}" style="flex:${p.mins}" data-act="phase"
         data-v="${r.id}" data-id="${p.name}" aria-pressed="${cur && state.tphase === p.name}"
         title="Show the ${p.name} phase alone">${p.name} · ${p.state === 'wait' ? 'next' : p.state === 'run'
           ? `${p.mins} m so far` : `${p.mins} m`}</button>`).join('')}</span>
-      <span class="muted" style="font-size:12.5px">${esc(r.when)}</span></div>`;
+      <span class="muted" style="font-size:var(--fs-xs)">${esc(r.when)}</span></div>`;
   }).join('');
   const one = state.tphase && run.phases.find((p) => p.name === state.tphase);
   const phases = scopeOf(run);
@@ -4844,8 +4933,8 @@ function tracksHtml() {
     <th></th></tr></thead><tbody>
     ${rows.map((x) => {
       const pct = Math.round((100 * x.secs) / total);
-      return `<tr><td><b>${esc(toolName(x))}</b></td><td class="mono" style="font-size:12.5px">${esc(x.what)}</td>
-        ${one ? '' : `<td style="font-size:13px">${x.phases.join(', ')}</td>`}<td>${x.calls || '—'}</td>
+      return `<tr><td><b>${esc(toolName(x))}</b></td><td class="mono" style="font-size:var(--fs-xs)">${esc(x.what)}</td>
+        ${one ? '' : `<td style="font-size:var(--fs-sm)">${x.phases.join(', ')}</td>`}<td>${x.calls || '—'}</td>
         <td>${fmt(x.secs)}</td><td><span class="share"><span class="bar"><i style="width:${pct}%"></i></span>${pct}%
         </span></td><td>${fmt(x.slow)}</td><td>${x.opt ? `<button class="btn sm" data-act="optimize"
         data-v="${x.opt}">Optimize…</button>` : ''}</td></tr>`;
@@ -4858,7 +4947,7 @@ function tracksHtml() {
         t === 'all' ? 'All tools' : t === 'Model' ? 'Model time' : t]), state.toolType)}</label>
         <label class="fgroup"><span class="lbl">Slowest call at least</span>${sel('tmin', [[0, 'any length'],
           [10, '10 s'], [60, '1 min']], state.minSecs)}</label>
-        <span class="muted" style="font-size:13px">Optimize asks an agent for a faster way to do a step.
+        <span class="muted" style="font-size:var(--fs-sm)">Optimize asks an agent for a faster way to do a step.
           <span class="newtag">new</span>${nm(24)}</span></div>
       ${rows.length ? (state.ttab === 'table' ? table : lanesHtml(run, phases, rows))
         : '<p class="muted">No calls match.</p>'}
@@ -4930,9 +5019,9 @@ function optimizeResult(kind) {
       class="optpick" value="${i}" ${state.optSel.has(i) ? 'checked' : ''}><span>${i + 1}. ${esc(x.title)}</span>
       </label><span>${mdInline(esc(x.how))}</span><div class="facts"><span class="chip info">Saves ${esc(x.saves)}
       </span><span class="chip">Effort: ${esc(x.effort)}</span><span class="chip warn">Risk: ${esc(x.risk)}</span>
-      </div>${x.src ? `<span style="font-size:13px">From <a href="#" data-act="ext" data-href="${esc(x.src)}">${esc(
+      </div>${x.src ? `<span style="font-size:var(--fs-sm)">From <a href="#" data-act="ext" data-href="${esc(x.src)}">${esc(
         hostOf(x.src))}</a></span>` : ''}</div>`).join('')}</div>
-    <p class="muted" style="font-size:13px">Sources: ${o.sources.map((u) => `<a href="#" data-act="ext"
+    <p class="muted" style="font-size:var(--fs-sm)">Sources: ${o.sources.map((u) => `<a href="#" data-act="ext"
       data-href="${esc(u)}">${esc(hostOf(u))}</a>`).join(', ')}. Links ask before they open.</p>
     <div class="acts"><button class="btn" data-act="modal-close">Close</button>
       <button class="btn" data-act="opt-comms" data-v="${kind}">Discuss in Comms</button>
@@ -5004,7 +5093,7 @@ function bakeResult(kind) {
     const [m, tests, tone, verdict, detail] = o.bake.arms[i];
     return `<tr><td><b>${LETTER[n]}. ${esc(o.options[i].title)}</b></td><td>${fmt(m)}</td><td>−${fmt(base - m)}
       (${Math.round((100 * (base - m)) / base)}%)</td><td>${esc(tests)}</td><td><span class="chip ${tone}">${esc(
-      verdict)}</span><br><span style="font-size:13px">${esc(detail)}</span></td><td><button class="btn sm"
+      verdict)}</span><br><span style="font-size:var(--fs-sm)">${esc(detail)}</span></td><td><button class="btn sm"
       data-act="bake-task" data-v="${kind}" data-id="${i}">Schedule</button></td></tr>`;
   }).join('');
   modal(`<h2>Bake-off: <code>${esc(o.step)}</code> <span class="newtag">Stage 15</span></h2>
@@ -5163,7 +5252,7 @@ function commsHtml() {
         <div><h3>What this session is for ${nm(21)}</h3><textarea id="cpurpose" rows="3">${esc(s.purpose)}</textarea>
         </div>
         <div><h3>Pinned${pins.length ? ` · ${pins.length}` : ''}${nm(31)}</h3>${pins.length ? `<div class="pins">${
-          pins.map(pinHtml).join('')}</div>` : `<p class="muted" style="margin:0;font-size:13px">Pin a result to keep
+          pins.map(pinHtml).join('')}</div>` : `<p class="muted" style="margin:0;font-size:var(--fs-sm)">Pin a result to keep
           it here, however long the session grows.</p>`}</div>
         <div><h3>Notes<span class="spacer"></span><button class="btn ghost sm" data-act="notes-open">Open notes
           </button>${nm(30)}</h3><div class="npv md" data-act="notes-open" title="Open notes">${s.notes
@@ -5228,7 +5317,7 @@ function endModal() {
   const s = curSess(), n = (s.pins || []).length;
   modal(`<h2>End "${esc(s.title)}"?</h2><p>The agent stops. The session stays in the list with its notes, and sending
     a message resumes it.</p>${n ? `<label><input type="checkbox" id="delpins" checked> Delete its ${n}
-    pin${n === 1 ? '' : 's'}</label><p class="muted" style="font-size:13px">To keep one, file it as a task first, or
+    pin${n === 1 ? '' : 's'}</label><p class="muted" style="font-size:var(--fs-sm)">To keep one, file it as a task first, or
     untick this. ${nm(31)}</p>` : ''}
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
       <button class="btn main" data-act="endsess-yes">End the session</button></div>`);
@@ -5474,7 +5563,7 @@ function proposalPanel(s) {
       data-act="toast" data-v="Dropped: ts-0192-ex is deleted.">Drop</button>`)}</div>
     <div><h3>Readiness · advice</h3><div class="checks">${readiness.map(([l, ok, why]) => `<div class="row">
       <span class="${ok ? 'add' : 'del'}">${ok ? svg.ok : '○'}</span><span class="grow">${esc(l)}${why
-      ? ` <span class="muted" style="font-size:12.5px">· ${idLinks(esc(why))}</span>` : ''}</span></div>`).join('')}
+      ? ` <span class="muted" style="font-size:var(--fs-xs)">· ${idLinks(esc(why))}</span>` : ''}</span></div>`).join('')}
       </div></div>`;
   const quality = `<div><h3>Decision log</h3>${rows(wroteOf(s, 'decision'), (w) => `<span class="fid">${w.id}</span>
       <span class="grow">${esc(w.title)}. <span class="muted">Passed on: keep them until you unpin them.</span>
@@ -5485,14 +5574,14 @@ function proposalPanel(s) {
     <div><h3>Coverage</h3>${feats.map((f) => `<div class="row"><span class="fid">${f.id}</span><span
       class="grow">${esc(f.title)}</span>${taskOf[f.id] ? idLinks(esc(taskOf[f.id])) : '<span class="chip warn">no '
       + 'task</span>'}</div>`).join('')}</div>
-    <div><h3>Findings</h3><p class="muted" style="margin:0;font-size:13px"><span class="livedot"></span> The
+    <div><h3>Findings</h3><p class="muted" style="margin:0;font-size:var(--fs-sm)"><span class="livedot"></span> The
       red-team pass is reading the draft. It writes nothing; its report lands here.</p></div>`;
   return `<section class="card ppanel" aria-label="Proposal ${esc(s.proposal)}">
     <div class="frow"><b>${esc(findItem(s.proposal).title)}</b>${idLinks(esc(s.proposal))}<span class="chip">draft
       </span><span class="chip">private</span><span class="spacer"></span><span class="seg" role="group"
       aria-label="Show"><button data-act="ptab" data-v="plan" aria-pressed="${state.ptab === 'plan'}">Plan</button>
       <button data-act="ptab" data-v="quality" aria-pressed="${state.ptab === 'quality'}">Quality</button></span></div>
-    <p class="muted" style="margin:0;font-size:13px">Follows the proposal's file as the agent writes. The buttons
+    <p class="muted" style="margin:0;font-size:var(--fs-sm)">Follows the proposal's file as the agent writes. The buttons
       type a request into the session; only your own steps (answer, keep, accept) write. ${nm(35)}</p>
     ${state.ptab === 'plan' ? plan : quality}
     <div class="frow"><button class="btn sm" data-act="ptype" data-v="Draft tasks for F2 and F4.">Ask for tasks for
@@ -5615,7 +5704,7 @@ function qaHtml(t) {
   const list = (state.qa[t.id] || []).map((q, i) => ({ q, i }));
   if (!list.length) return '';
   const shown = list.filter(({ q }) => state.qkeep !== 'none' || !q.a || LIVE_RUNS.has(q.run));
-  const small = 'class="muted" style="font-size:12.5px"';
+  const small = 'class="muted" style="font-size:var(--fs-xs)"';
   const item = ({ q, i }) => `<div class="qi ${q.a ? '' : 'open'}">
     <div ${small}>${esc(q.kind)} · ${esc(q.run)}, ${esc(q.phase)} · ${esc(q.at)}</div>
     <div>${mdInline(esc(q.q))}</div>
@@ -5635,10 +5724,10 @@ function qaHtml(t) {
 }
 function qkeepRow(name, key) {
   const pack = state.qkeep === 'task';
-  return `<tr><td><b>${esc(name)}</b><br><span class="mono muted" style="font-size:12px">${esc(key)}</span></td>
+  return `<tr><td><b>${esc(name)}</b><br><span class="mono muted" style="font-size:var(--fs-xs)">${esc(key)}</span></td>
     <td><label class="sr" for="qkeep">${esc(name)}</label><select id="qkeep">${Object.entries(KEEP).map(([k, [w]]) =>
       `<option value="${k}" ${k === state.qkeep ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>
-      <div class="muted" style="font-size:12.5px;margin-top:4px">${esc(KEEP[state.qkeep][1])} Permission answers
+      <div class="muted" style="font-size:var(--fs-xs);margin-top:4px">${esc(KEEP[state.qkeep][1])} Permission answers
       stay in the run's record. A pack sets the default with a hook in its pack.yaml, or asks you once, as a Beads
       pack would.</div></td>
     <td><span class="layer l-${pack ? 'pack' : 'user'}">${pack ? 'Pack: collide/plan' : 'You'}</span>${nm(45)}</td>
@@ -5654,8 +5743,8 @@ function queueHtml() {
   return `<section class="panel card center"><h1>Queue ${nm(2)}</h1><p>Every decision waiting on you, longest wait
     first.</p>${gq}${rows.length ? `<div class="links">${rows.map(({ t, q }) => `<button class="lk" data-act="qopen"
       data-id="${t.id}"><span class="chip ask">${svg.ask}Question</span><span class="grow">${esc(t.title)}<span
-      class="muted" style="display:block;font-size:12.5px">${esc(q.run)}, ${esc(q.phase)} · ${esc(q.at)} ·
-      ${esc(cut(q.q))}</span></span><span class="muted mono" style="font-size:12.5px">${esc(shortId(t.id))}</span>
+      class="muted" style="display:block;font-size:var(--fs-xs)">${esc(q.run)}, ${esc(q.phase)} · ${esc(q.at)} ·
+      ${esc(cut(q.q))}</span></span><span class="muted mono" style="font-size:var(--fs-xs)">${esc(shortId(t.id))}</span>
       </button>`).join('')}</div>` : gcards.length ? '' : '<p class="muted">Nothing waits on you.</p>'}
     <p class="muted">The full Queue arrives in Stage 9a: failures, usage limits. A question, a host or a command that
       asks shows here and on its task.</p></section>`;
@@ -5763,9 +5852,9 @@ function upNextHtml() {
         </span>${e.human ? '<span class="chip warn">A step for you</span>' : ''}</div>
       <div class="tasks">${ts.map((t) => `<span><span class="dot cat-${catOf(t)}"></span> ${idLinks(esc(t.id))}${
         e.kind === 'group' ? ` ${esc(t.title)}` : ''}</span>`).join('')}</div>
-      ${how ? `<div class="muted" style="font-size:13px">${esc(how)}</div>` : ''}
-      ${e.why ? `<div class="muted" style="font-size:13px">Why: ${esc(e.why)}</div>` : ''}
-      <div class="muted" style="font-size:12.5px">${by}</div></div>
+      ${how ? `<div class="muted" style="font-size:var(--fs-sm)">${esc(how)}</div>` : ''}
+      ${e.why ? `<div class="muted" style="font-size:var(--fs-sm)">Why: ${esc(e.why)}</div>` : ''}
+      <div class="muted" style="font-size:var(--fs-xs)">${by}</div></div>
       <div class="acts">${modes}${e.proposed ? `<button class="btn sm main" data-act="ue-keep" data-v="${i}">Keep
         </button>` : ''}${e.kind === 'group' ? `<button class="btn ghost sm" data-act="ue-split" data-v="${i}">Split
         </button>` : ''}<button class="btn ghost sm" data-act="ue-up" data-v="${i}" aria-label="Move up"
@@ -5792,7 +5881,7 @@ function grpEst(n) {
     ${row('apart', `${n}, about ${n * 6} min`, n, 'one at a time')}
     ${row('together', '1, about 6 min', 1, 'all at once')}
     ${row('tested', '1, about 6 min; more on a failure', n, 'all at once, once the group passes')}
-    </tbody></table></div><p class="muted" style="font-size:12.5px;margin:0">A full test run of this repo takes about
+    </tbody></table></div><p class="muted" style="font-size:var(--fs-xs);margin:0">A full test run of this repo takes about
     6 minutes (from its last 10 runs). The mock's numbers are made up.</p>`;
 }
 function grpModal(pre = ['ts-0181-dr', 'ts-0182-st']) {
@@ -5864,8 +5953,8 @@ function settingsHtml() {
       <div style="overflow-x:auto"><table class="t"><thead><tr><th>Setting</th><th>Value in use</th><th>Set in</th>
       </tr></thead><tbody>${SETTINGS.map(([name, key, val, layer, over]) => key === 'questions.keep'
       ? qkeepRow(name, key) : `<tr><td><b>${esc(name)}</b><br>
-      <span class="mono muted" style="font-size:12px">${esc(key)}</span></td><td>${esc(val)}${over
-        ? `<br><span class="over">${esc(over)}</span> <span class="muted" style="font-size:12.5px">yours, overridden
+      <span class="mono muted" style="font-size:var(--fs-xs)">${esc(key)}</span></td><td>${esc(val)}${over
+        ? `<br><span class="over">${esc(over)}</span> <span class="muted" style="font-size:var(--fs-xs)">yours, overridden
         by this repo</span>` : ''}</td><td><span class="layer l-${layer}">${layerWord[layer]}</span></td></tr>`)
       .join('')}
       </tbody></table></div>
@@ -5875,7 +5964,7 @@ function settingsHtml() {
         <dt>Run profile</dt><dd>applies inside a run only</dd></dl></details>`;
   } else if (state.stab === 'packs') {
     body = `<div class="links">${b.sources.map((s) => `<div class="lk"><span class="grow"><b>${esc(SOURCES[s].name)}</b>
-      <span class="sub muted" style="display:block;font-size:12.5px">${esc(SOURCES[s].pack)} · ${esc(SOURCES[s].where)}
+      <span class="sub muted" style="display:block;font-size:var(--fs-xs)">${esc(SOURCES[s].pack)} · ${esc(SOURCES[s].where)}
       </span></span><span class="chip">${SOURCES[s].statuses.length} statuses</span></div>`).join('')}</div>
       <div><button class="btn sm" data-act="addpack">Add a pack…</button></div>`;
   } else if (state.stab === 'secrets') {
@@ -5916,7 +6005,7 @@ function welcomeHtml() {
     <h1>Open a project ${nm(13)}</h1>
     <p class="muted">Any git repository opens as a board, with the built-in packs. Nothing is written into the folder
       until you choose Share with team.</p>
-    <div class="frow"><span>Folder</span><code style="font-size:14px">${esc(w.folder)}</code>
+    <div class="frow"><span>Folder</span><code style="font-size:var(--fs-base)">${esc(w.folder)}</code>
       <button class="btn sm" data-act="toast" data-v="The system folder picker opens here.">Choose another…</button>
     </div>
     <h2>Checks</h2><div class="checks">${git}${claude}${login}
@@ -5927,7 +6016,7 @@ function welcomeHtml() {
       no <code>.collide/planning</code> yet</span></span></div></div>
     <div class="frow"><button class="btn main" data-act="openfresh" ${w.git ? '' : 'disabled'}>Open the board</button>
       <button class="btn" data-act="recheck">Check again</button>
-      ${w.git ? '' : '<span class="muted" style="font-size:13px">A folder that is not a git repo cannot open.</span>'}
+      ${w.git ? '' : '<span class="muted" style="font-size:var(--fs-sm)">A folder that is not a git repo cannot open.</span>'}
     </div></section>`;
 }
 
@@ -6067,7 +6156,7 @@ function achipHtml() {
   if (!c) return '';
   const acts = [];
   if (c.undo) acts.push('<button class="btn sm" data-act="ak-undo">Undo</button>');
-  else if (c.ended) acts.push('<span class="muted" style="font-size:12.5px">Undo ended: you changed the view</span>');
+  else if (c.ended) acts.push('<span class="muted" style="font-size:var(--fs-xs)">Undo ended: you changed the view</span>');
   if (c.kind === 'lens' && !c.snap) {
     acts.push(c.saved ? `<span class="chip good">${svg.ok}Saved as a snapshot</span>`
       : '<button class="btn sm" data-act="snap">Save snapshot…</button>');
@@ -6406,7 +6495,7 @@ function gCardHtml(a, inQueue) {
       <small>${esc(a.run)}, ${esc(a.phase)} phase · ${esc(a.role)} role · ${esc(a.at)}</small>
       ${nm(host ? 64 : 69)}</div>
     ${inQueue && t ? `<div><button class="lk" data-act="qopen" data-id="${t.id}"><span class="grow"><b>${esc(t.title)}
-      </b></span><span class="muted mono" style="font-size:12.5px">${esc(shortId(t.id))}</span></button></div>` : ''}
+      </b></span><span class="muted mono" style="font-size:var(--fs-xs)">${esc(shortId(t.id))}</span></button></div>` : ''}
     ${host ? `<div>Wants to reach <code>${esc(a.host)}</code></div>`
     : `<div>Wants to run this ${esc(a.tool)} command:</div><pre class="snip">${esc(a.cmd)}</pre>`}
     ${gWhyHtml(a.reason)}${warn}${refused}<div class="gbtns">${btns}</div></div>`;
@@ -6418,7 +6507,7 @@ function gMovedHtml(m) {
     <div class="frow"><span class="chip">Ready for review</span><small>${esc(m.run)} · ${esc(m.role)} role ·
       ${esc(m.at)}</small>${nm(77)}</div>
     ${t ? `<div><button class="lk" data-act="qopen" data-id="${t.id}"><span class="grow"><b>${esc(t.title)}</b>
-      </span><span class="muted mono" style="font-size:12.5px">${esc(shortId(t.id))}</span></button></div>` : ''}
+      </span><span class="muted mono" style="font-size:var(--fs-xs)">${esc(shortId(t.id))}</span></button></div>` : ''}
     <div class="muted">${m.files} files changed on its branch <code>${esc(m.branch)}</code>.</div>
     <div class="flag bad" role="note"><span class="grow"><b>Branch <code>${esc(m.moved)}</code> moved while this run
       worked, and Collide did not move it.</b> It was at <code>${esc(m.was)}</code> at launch and is at
@@ -6564,16 +6653,23 @@ const NOTE_SCN = {
   61: ['epics-50', 'epics-50-pick', 'epics-50-grid', 'epics-50-graph'], 62: ['epics-box'], 63: ['epics-only'],
   64: ['g-queue', 'g-panel'], 65: ['g-panel', 'g-hosts'], 66: ['g-queue'], 67: ['g-queue'], 68: ['g-git'],
   69: ['g-why'], 70: ['g-launch', 'g-launch-board', 'g-launch-trust'], 71: ['g-panel', 'g-hosts'], 72: ['g-agents'],
-  73: ['g-agents'], 74: ['g-refuse'], 75: ['g-launch'], 76: ['g-launch-flags'], 77: ['g-moved']
+  73: ['g-agents'], 74: ['g-refuse'], 75: ['g-launch'], 76: ['g-launch-flags'], 77: ['g-moved'],
+  78: ['collide'], 80: ['collide'], 81: ['collide'], 82: ['collide'], 83: ['collide'], 84: ['collide'],
+  85: ['g-queue'], 86: ['collide'], 87: ['g-launch', 'g-queue']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
   const shown = new Set(Object.values(NOTE_SCN).flat());
   const rest = Object.keys(SCN).filter((v) => v !== 'reset' && !shown.has(v));
+  const sc = document.documentElement.dataset.scheme || 'b';
+  const pal = (id, name) => `<button class="btn sm" data-act="scheme" data-v="${id}" aria-pressed="${sc === id}">
+    ${name}</button>`;
   return `<h3>View</h3><div class="grid"><button class="btn sm" data-act="notes" aria-pressed="${state.notes}">
       ${state.notes ? 'Hide' : 'Show'} design notes</button>${s('reset')}</div>
+    <h3>Palette (round 13)</h3><div class="grid">${pal('a', 'A: Slate and volt')}${pal('b', 'B: Graphite and iris')}
+      <button class="btn sm" data-act="contrast">Show contrast table</button></div>
     ${rest.length ? `<h3>Other states</h3><div class="grid">${rest.map(s).join('')}</div>` : ''}
-    <h3>Design notes</h3><p class="muted" style="margin:0;font-size:13px">Each is a choice with a recommendation.
+    <h3>Design notes</h3><p class="muted" style="margin:0;font-size:var(--fs-sm)">Each is a choice with a recommendation.
       Answer by number, for example "6: alternative". The tag says what the last round did with it. The buttons under
       a note show it in the mock.</p>
     <ol class="notes-list">${NOTES.map(([t, d, alt, v, r], i) => `<li><span class="nm">${i + 1}</span><div><b>${esc(t)}
@@ -6645,6 +6741,62 @@ function modal(html, cls = '') {
   $('#modal').querySelector('input,button.main,button')?.focus();
 }
 function closeModal() { $('#overlay').hidden = true; }
+
+/* ---------- round 13: the contrast table, as the guide's check measures it ---------- */
+// Each role is read as the browser draws it (a probe element), so a mix or a var is measured as shown.
+function drawn(css) {
+  const probe = document.createElement('i');
+  probe.style.color = css;
+  document.body.append(probe);
+  const c = getComputedStyle(probe).color;
+  probe.remove();
+  const n = c.match(/[\d.]+/g).map(Number);
+  return c.startsWith('color(') ? n.slice(0, 3).map((v) => Math.round(v * 255)) : n.slice(0, 3);
+}
+function luminance(rgb) {
+  const ch = (v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2]);
+}
+function contrastRatio(fg, bg) {
+  const [hi, lo] = [luminance(drawn(fg)), luminance(drawn(bg))].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+}
+function contrastRows() {
+  const v = (n) => `var(--${n})`;
+  const tint = (t) => `color-mix(in srgb,var(--${t}) var(--tint-mix),var(--card))`;
+  const rows = [];
+  const add = (name, fg, bg, min) => rows.push({ name, ratio: contrastRatio(fg, bg), min });
+  for (const s of ['card', 'background', 'band']) {
+    const on = s === 'background' ? 'page' : s;
+    add(`Text on ${on}`, v('foreground'), v(s), 4.5);
+    add(`Secondary text on ${on}`, v('muted-foreground'), v(s), 4.5);
+    add(`Disabled text on ${on}`, v('text-disabled'), v(s), 3);
+    for (const t of ['primary', 'info', 'success', 'warning', 'error']) add(`${t} as text on ${on}`, v(t), v(s), 4.5);
+  }
+  for (const t of ['primary', 'info', 'success', 'warning', 'error']) add(`Text on a ${t} fill`, v('on-fill'), v(t), 4.5);
+  add('Field border on card', v('input'), v('card'), 3);
+  add('Field border on band', v('input'), v('band'), 3);
+  add('Primary on a selected row', v('primary'), v('primary-soft'), 4.5);
+  add('Primary on a selected row, hovered', v('primary'), v('primary-soft-hover'), 4.5);
+  add('Text on the top bar', v('foreground'), v('chrome'), 4.5);
+  add('Secondary text on the top bar', v('muted-foreground'), v('chrome'), 4.5);
+  for (const t of ['info', 'warning', 'error']) add(`Text on a ${t} callout`, v('foreground'), tint(t), 4.5);
+  return rows;
+}
+function contrastHtml() {
+  const rows = contrastRows();
+  const failed = rows.filter((r) => r.ratio < r.min).length;
+  const dark = getComputedStyle(document.documentElement).colorScheme.includes('dark');
+  const name = (document.documentElement.dataset.scheme || 'b') === 'b' ? 'B, Graphite and iris' : 'A, Slate and volt';
+  return `<h2>Contrast, scheme ${name}, ${dark ? 'dark' : 'light'}</h2>
+    <p class="muted">Measured on what this page draws now. Switch light and dark (the moon button) and open it again.
+      Text needs 4.5, a field border or disabled text 3.</p>
+    <p><b>${rows.length - failed} of ${rows.length} pairs pass.</b></p>
+    <table class="t"><thead><tr><th>Pair</th><th>Ratio</th><th>Needs</th><th>Result</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${esc(r.name)}</td><td class="mono">${r.ratio.toFixed(2)}</td><td>${r.min}</td>
+      <td>${r.ratio >= r.min ? 'Passes' : '<span class="chip bad">Below</span>'}</td></tr>`).join('')}
+    </tbody></table><div class="acts"><button class="btn" data-act="modal-close">Close the table</button></div>`;
+}
 let toastTimer;
 function toast(msg) {
   const el = $('#toast');
@@ -7029,6 +7181,8 @@ document.addEventListener('click', (e) => {
       return;
     }
     case 'mock': state.mock = !state.mock; break;
+    case 'scheme': document.documentElement.dataset.scheme = v; break;
+    case 'contrast': modal(contrastHtml(), 'wide'); return;
     case 'notes': state.notes = !state.notes; break;
     case 'scn': scenario(v); return;
     case 'toast': toast(v); return;
@@ -7432,7 +7586,7 @@ function extModal(href) {
   let host = href;
   try { host = new URL(href.replace(/&amp;/g, '&')).host; } catch (err) { /* shown as written */ }
   modal(`<h2>Open this link in your browser?</h2><p>It leads to <b>${esc(host)}</b>:</p>
-    <p class="mono" style="overflow-wrap:anywhere;font-size:13px">${href}</p>
+    <p class="mono" style="overflow-wrap:anywhere;font-size:var(--fs-sm)">${href}</p>
     <p class="muted">The link came from a task's text. Collide does not open links by itself.</p>
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
     <button class="btn main" data-act="ext-yes">Open in browser</button></div>`);
@@ -7442,7 +7596,7 @@ function saveViewModal() {
     <input type="text" id="vname" value="${esc(state.filt.text ? `Search: ${state.filt.text}` : 'My view')}">
     <p class="muted">The view is kept for you. Share with team writes it to <code>.collide/views/</code>, with this
       expression:</p><pre class="mono" style="background:var(--code-bg);padding:8px;border-radius:7px;
-      font-size:12.5px;overflow-x:auto;margin:0">${esc(celOf())}</pre>
+      font-size:var(--fs-xs);overflow-x:auto;margin:0">${esc(celOf())}</pre>
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
     <button class="btn main" data-act="save-yes">Save view</button></div>`);
 }
@@ -7464,7 +7618,7 @@ function saveView() {
 }
 function shareModal() {
   modal(`<h2>Share this board with your team?</h2><p>Collide writes these files into the repo. Nothing is committed;
-    you commit them like any change.</p><ul class="mono" style="font-size:13px"><li>.collide/board.yaml</li>
+    you commit them like any change.</p><ul class="mono" style="font-size:var(--fs-sm)"><li>.collide/board.yaml</li>
     <li>.collide/views/ (your saved views)</li><li>.collide/config.yaml (this board's settings)</li></ul>
     <p class="muted">A teammate's clone then opens the same board. If the repo brings its own packs, they are asked
     to trust them first.</p>
@@ -7528,13 +7682,13 @@ function diffModal(id, i) {
       const k = l[0] === '-' ? 'd' : l[0] === '+' ? 'a' : '';
       if (k !== 'd') n += 1;
       return `<span class="${k}"><i>${k === 'd' ? '' : n}</i>${esc(l.slice(1)) || ' '}</span>`;
-    }).join('')}</pre><p class="muted" style="font-size:13px">${n} lines after the change. Green lines were added;
+    }).join('')}</pre><p class="muted" style="font-size:var(--fs-sm)">${n} lines after the change. Green lines were added;
       red lines were removed, and show where they were.</p>`
     : `<p class="muted">This mock carries the ${view === 'whole' ? 'whole text of four' : 'real diffs of six'} ts-0178
       files only. In the app every file opens both ways.</p>`;
   const nav = (j, w) => (j >= 0 && j < ch.files.length ? `<button class="btn" data-act="diff" data-id="${id}"
     data-v="${j}">${w}</button>` : '');
-  modal(`<h2 class="mono" style="font-size:15px;overflow-wrap:anywhere">${esc(f.path)}</h2>
+  modal(`<h2 class="mono" style="font-size:var(--fs-base);overflow-wrap:anywhere">${esc(f.path)}</h2>
     <div class="frow"><span class="muted">${esc(id)} · ${esc(ch.where)} · <span class="add">+${f.add}</span>
       <span class="del">−${f.del}</span> · file ${i + 1} of ${ch.files.length}</span><span class="spacer"></span>
       <span class="seg" role="group" aria-label="Show"><button data-act="diffv" data-v="changes" data-id="${id}"
