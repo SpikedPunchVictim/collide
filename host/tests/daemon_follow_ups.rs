@@ -18,6 +18,7 @@ use collide_core::provider::{ApplyParams, ApplyResult, Task};
 use collide_core::state::RunState;
 use collide_host::auth::ProcessTree;
 use collide_host::board_load::pack_data_dir;
+use collide_host::owner_client::{ClientError, OwnerClient};
 use collide_host::run_store::RunLaunch;
 use collide_host::task_cli::{exit, parse_task};
 use collide_host::task_daemon::run_with;
@@ -25,7 +26,9 @@ use common::StopsAtThisTest;
 use common::plan_rig::{EPIC, Rig, list_until, rig_with, rpc, task, trust};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 const PLANNING: &str = ".collide/planning";
@@ -476,4 +479,146 @@ fn the_follow_ups_view_lists_open_private_items_with_a_raised_by_link_and_no_oth
         2,
         "its bare name finds it too"
     );
+}
+
+// ---- a run's own token (ts-0264-aa) ---------------------------------------------------------------------------------
+
+/// What the daemon writes for a live run (`FileRuns`, tested with real runs in `adapters/claude/scrub.rs`): the file
+/// `token` in the run's folder, mode 0600. These runs are recorded without a phase, so the test writes it.
+const RUN_TOKEN: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
+
+impl World {
+    fn token_file(&self) -> PathBuf {
+        self.rig.daemon.paths().runs_dir.join(RUN).join("token")
+    }
+
+    fn give_run_a_token(&self) {
+        std::fs::create_dir_all(self.token_file().parent().unwrap()).unwrap();
+        std::fs::write(self.token_file(), RUN_TOKEN).unwrap();
+        std::fs::set_permissions(self.token_file(), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
+    }
+
+    /// A connection signed in with the run's token. Its process tree reads as the CLI, because `ask_as` says none.
+    fn as_run_token(&self) -> Result<OwnerClient, ClientError> {
+        OwnerClient::connect_with_token(self.rig.daemon.paths(), "token-test", false, RUN_TOKEN)
+    }
+
+    fn apply_on(
+        &self,
+        client: &mut OwnerClient,
+        apply: ApplyParams,
+    ) -> Result<TaskApplyResult, ClientError> {
+        client.call(
+            "task.apply",
+            &TaskApplyParams {
+                board: self.board.clone(),
+                source: Some("plan".to_string()),
+                apply,
+                commit: false,
+            },
+            Some(std::time::Duration::from_secs(60)),
+        )
+    }
+}
+
+#[test]
+fn a_connection_with_a_runs_token_is_that_runs_agent_though_its_tree_says_the_cli() {
+    let world = world();
+    world.ask_as(None);
+    world.give_run_a_token();
+
+    let mut client = world.as_run_token().expect("the run's token signs in");
+
+    assert_eq!(client.actor().kind, ActorKind::Agent);
+    assert_eq!(client.actor().run.as_deref(), Some(RUN));
+    let answer = world
+        .apply_on(
+            &mut client,
+            ApplyParams {
+                actor: None,
+                op: "create".to_string(),
+                id: None,
+                args: args(json!({"kind": "task", "epic": "ep-001-aa", "title": "From a token", "seed": 1})),
+                version: None,
+                checkout: None,
+            },
+        )
+        .unwrap();
+    let (task, version) = made(Ok(answer));
+    assert_eq!(task.fields.get("run"), Some(&json!(RUN)));
+    // Keep is for a person, and the token does not make one.
+    let error = match world.apply_on(&mut client, keep_request(&task.id, &version)) {
+        Err(ClientError::Rpc(error)) => error,
+        other => panic!("Keep was not refused: {other:?}"),
+    };
+    assert_eq!(error.code, code::NOT_PERMITTED);
+}
+
+#[test]
+fn the_owners_token_still_reads_the_tree_when_a_run_has_a_token() {
+    let world = world();
+    world.ask_as(None);
+    world.give_run_a_token();
+
+    let client = OwnerClient::connect(world.rig.daemon.paths(), "owner-test").unwrap();
+
+    assert_eq!(client.actor().kind, ActorKind::Person);
+}
+
+#[test]
+fn a_runs_token_is_refused_once_its_file_is_gone() {
+    let world = world();
+    world.give_run_a_token();
+    assert!(world.as_run_token().is_ok());
+
+    std::fs::remove_file(world.token_file()).unwrap();
+
+    match world.as_run_token() {
+        Err(ClientError::Rpc(error)) => assert_eq!(error.code, code::TOKEN_REFUSED),
+        other => panic!("an ended run's token was taken: {:?}", other.map(|_| ())),
+    }
+}
+
+/// `collide task create` as the process a run's agent starts: `COLLIDE_RUN` set, the owner's token file out of reach
+/// and the lock file impossible to open, as the run's sandbox leaves them. A daemon answers on the socket.
+#[test]
+fn collide_task_create_in_a_run_files_the_item_as_the_runs_agent() {
+    let world = world();
+    world.ask_as(None);
+    world.give_run_a_token();
+    let paths = world.rig.daemon.paths().clone();
+    std::fs::set_permissions(&paths.token_file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    std::fs::create_dir(&paths.lock_file).unwrap();
+    let root = world.rig.repo.root();
+    let output = common::detached::Detached::start(
+        root,
+        Command::new(env!("CARGO_BIN_EXE_collide"))
+            .args(["task", "create", "Found on the way", "epic=ep-001-aa"])
+            .current_dir(world.rig.repo.work())
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root.path())
+            .env("COLLIDE_DAEMON_ROOT", root.path())
+            .env("COLLIDE_RUN", RUN),
+    )
+    .wait();
+
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let folder = world.private_root().join("epics/ep-002-bb/tasks");
+    let made: Vec<_> = std::fs::read_dir(folder).unwrap().flatten().collect();
+    assert_eq!(
+        made.len(),
+        1,
+        "one item, in the run's task's epic: {stdout}{stderr}"
+    );
+    let text = std::fs::read_to_string(made[0].path()).unwrap();
+    assert!(text.contains(&format!("run: \"{RUN}\"")), "{text}");
+    assert_eq!(status(&world), "", "nothing in the repository");
+    // Give the folders back, so the root is removed.
+    std::fs::set_permissions(&paths.token_file, std::fs::Permissions::from_mode(0o600)).unwrap();
 }

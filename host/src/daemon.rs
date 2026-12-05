@@ -151,6 +151,7 @@ use crate::queue::Queue;
 use crate::run_diff::DiffError;
 use crate::run_store::{RunFilter, RunRow};
 use crate::run_summary::summarize;
+use crate::run_token;
 use crate::sampler::{Sampler, TICK};
 use crate::scratch;
 use crate::scratch_store::{Removal, StoredBoard};
@@ -1995,7 +1996,10 @@ fn handshake(
             return None;
         }
     };
-    match admitted.initialize(|| params, &shared.token) {
+    let runs_dir = &shared.paths.runs_dir;
+    match admitted.initialize_with_runs(|| params, &shared.token, &|token| {
+        run_token::run_of_token(runs_dir, token)
+    }) {
         Ok(session) => {
             let result = OwnerInitializeResult {
                 protocol: OWNER_PROTOCOL,

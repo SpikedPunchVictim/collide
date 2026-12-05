@@ -5,6 +5,8 @@
 
 use crate::auth;
 use crate::daemon::DaemonPaths;
+use crate::run_token;
+use collide_core::change::{Actor, ActorKind};
 use collide_core::owner::{
     JsonRpc2, MAX_MESSAGE_BYTES, Notification, OWNER_PROTOCOL, OwnerInitializeParams,
     OwnerInitializeResult, Request, RequestId, Response, RpcError, encode_line,
@@ -58,6 +60,8 @@ pub struct OwnerClient {
     next_id: i64,
     /// The start of a notice that a wait that ran out left ([`OwnerClient::next_notice`]).
     partial: String,
+    /// Who the daemon took this connection for, as `initialize` answered.
+    actor: Actor,
 }
 
 impl OwnerClient {
@@ -73,11 +77,20 @@ impl OwnerClient {
         client: &str,
         defaults: bool,
     ) -> Result<OwnerClient, ClientError> {
+        let run = std::env::var_os(auth::RUN_MARKER).map(|run| run.to_string_lossy().into_owned());
+        let token = sign_in_token(paths, run.as_deref())?;
+        OwnerClient::connect_with_token(paths, client, defaults, &token)
+    }
+
+    /// Connects and initializes with `token`, which the caller read. [`OwnerClient::connect_as`] picks the token from
+    /// who is asking; this is for a caller that has one already.
+    pub fn connect_with_token(
+        paths: &DaemonPaths,
+        client: &str,
+        defaults: bool,
+        token: &str,
+    ) -> Result<OwnerClient, ClientError> {
         let io_error = |context: String| move |source| ClientError::Io { context, source };
-        let token = auth::read_token_file(&paths.token_file).map_err(|error| ClientError::Io {
-            context: "reading the token file".to_string(),
-            source: io::Error::other(error.to_string()),
-        })?;
         let stream = UnixStream::connect(&paths.socket).map_err(io_error(format!(
             "connecting to {}",
             paths.socket.display()
@@ -90,8 +103,13 @@ impl OwnerClient {
             reader: BufReader::new(reader),
             next_id: 1,
             partial: String::new(),
+            actor: Actor {
+                kind: ActorKind::Person,
+                run: None,
+                phase: None,
+            },
         };
-        let _: OwnerInitializeResult = connected.call(
+        let initialized: OwnerInitializeResult = connected.call(
             "initialize",
             &OwnerInitializeParams {
                 protocol: OWNER_PROTOCOL,
@@ -101,7 +119,14 @@ impl OwnerClient {
             },
             Some(Duration::from_secs(10)),
         )?;
+        connected.actor = initialized.actor;
         Ok(connected)
+    }
+
+    /// Who the daemon took this connection for: a person, or the agent of a run (a connection that signed in with a
+    /// run's token).
+    pub fn actor(&self) -> &Actor {
+        &self.actor
     }
 
     /// Ends the connection from this side, as a window that was closed does. A call after it fails; connect again for
@@ -214,6 +239,42 @@ impl OwnerClient {
             Response::Failure { error, .. } => Err(ClientError::Rpc(error)),
         }
     }
+}
+
+/// The token a command signs in with. Outside a run it is the owner's token file. Inside a run (`run` is its
+/// `COLLIDE_RUN`) it is that run's own, `<runs>/<run>/token`: the owner's file is not read while the run's own file
+/// is there, and the run's sandbox denies it on purpose. A run with no token file (its phase is over, or the process
+/// only has the marker from its tree) signs in as a person does, and when that fails too it says the run's token is
+/// missing. `run` is text the run controls, so it is checked before a path is made from it.
+pub fn sign_in_token(paths: &DaemonPaths, run: Option<&str>) -> Result<String, ClientError> {
+    let Some(run) = run else {
+        return read_owner_token(paths);
+    };
+    let file = run_token::token_path(&paths.runs_dir, run).ok_or_else(|| ClientError::Io {
+        context: "reading the run's token".to_string(),
+        source: io::Error::other(format!("COLLIDE_RUN is not a run id: {run:?}")),
+    })?;
+    let missing = matches!(
+        std::fs::symlink_metadata(&file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound
+    );
+    if missing {
+        return read_owner_token(paths).map_err(|_| ClientError::Io {
+            context: format!("reading the token of run {run}"),
+            source: io::Error::other(format!("the run has no token file {}", file.display())),
+        });
+    }
+    auth::read_token_file(&file).map_err(|error| ClientError::Io {
+        context: format!("reading the token of run {run}"),
+        source: io::Error::other(error.to_string()),
+    })
+}
+
+fn read_owner_token(paths: &DaemonPaths) -> Result<String, ClientError> {
+    auth::read_token_file(&paths.token_file).map_err(|error| ClientError::Io {
+        context: "reading the token file".to_string(),
+        source: io::Error::other(error.to_string()),
+    })
 }
 
 /// A read that found nothing yet, because its wait ran out.

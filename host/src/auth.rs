@@ -209,10 +209,35 @@ impl Admitted {
         read: impl FnOnce() -> OwnerInitializeParams,
         expected_token: &str,
     ) -> Result<Session, RpcError> {
+        self.initialize_with_runs(read, expected_token, &|_| None)
+    }
+
+    /// As [`Admitted::initialize`], and a token that is not `expected_token` is looked up by `run_of_token`. A token
+    /// that is a live run's makes the connection that run's agent, whatever the process tree said: the least power, and
+    /// only that run. The owner's token keeps the actor of the tree. A token that is neither is refused as a wrong one
+    /// is, and the version is checked for both.
+    pub fn initialize_with_runs(
+        self,
+        read: impl FnOnce() -> OwnerInitializeParams,
+        expected_token: &str,
+        run_of_token: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Session, RpcError> {
         let params = read();
-        check_initialize(&params, expected_token)?;
+        let caller = match check_initialize(&params, expected_token) {
+            Ok(()) => self.caller,
+            Err(refused) if refused.code == code::TOKEN_REFUSED => {
+                let given = params.token.as_deref().unwrap_or_default();
+                let Some(run) = run_of_token(given) else {
+                    return Err(refused);
+                };
+                // The token is the run's, so this checks the version and nothing else.
+                check_initialize(&params, given)?;
+                Caller::RunAgent { run }
+            }
+            Err(other) => return Err(other),
+        };
         Ok(Session {
-            caller: self.caller,
+            caller,
             defaults: params.defaults,
         })
     }

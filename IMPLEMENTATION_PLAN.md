@@ -562,8 +562,12 @@ React UI ──one `rpc` command + one event channel──▶ Tauri shell (thin:
   - **The CLI's token** is in a file of mode `0600` in that directory, made at the daemon's first start. The CLI
     reads it, as the shell reads its own. It is never put in an environment variable. Under the same-user rule
     (0.1) an agent with Bash can read it, which is why who is asking comes from the peer's process, not the token
-    (0.10, below). From Stage 3e a run gets a token of its own in its run folder, made as the ask's is, and its
-    sandbox, Claude's (Stage 3e) or Collide's profile (Stage 3f), denies reads of the owner's file.
+    (0.10, below). From Stage 3e the daemon makes a token for each run when its phase starts and writes it in the
+    run's folder as `token`, mode `0600`; it removes the file when the phase ends or pauses, and a restarted daemon
+    removes any left by a run that is not running. The run's `collide` (with `COLLIDE_RUN` set) reads that file, not
+    the owner's, which the run's sandbox, Claude's (Stage 3e) or Collide's profile (Stage 3f), denies. A connection
+    that signs in with a run's token is that run's agent, whatever its process tree says; the token of a run that
+    ended is a wrong token. The token is in no environment variable, record, event, log or Queue item.
   - **A shim's socket follows the same rules:** a directory of mode `0700` under the run directory, the same uid
     check, and no token, because only the daemon talks to it.
 - **Who is asking** (R5). A connection's peer pid is read with `LOCAL_PEERPID`. The daemon walks that process's parents
@@ -636,13 +640,16 @@ React UI ──one `rpc` command + one event channel──▶ Tauri shell (thin:
   (0.5).
   - The daemon and the shims carry `COLLIDE_RUNTIME=1` and are never swept. A shim must outlive the stop to reap its
     child and write `exit.json`.
-  - When the CLI starts a daemon from inside a run (an agent's Bash), it strips `COLLIDE_RUN`, `COLLIDE_RUN_START` and
-    `COLLIDE_SPAN` first, so that run's stop cannot kill the daemon. From the Desk it strips `COLLIDE_DESK` too (Stage
-    9e), so the daemon is never taken for the Desk.
-- The socket requires a per-client token. The token is never put in an agent's or hook's environment. Nothing hands a
-  run's agent a token (0.3). From revision 24 it may call the CLI on purpose, to file follow-ups (0.10): every run has
-  `collide` first on its `PATH` (a `bin/` in its run folder, holding a link to the daemon's own `collide`; Plan… does
-  the same, 0.11), and the CLI reads its token file as it does in a terminal. A call from a run's tree is recognised by
+  - Inside a run (`COLLIDE_RUN` set) the CLI never starts a daemon: it uses the one that answers, and says so when
+    none does (Stage 3e). A start looks at the socket before it takes the lock, so a run's sandbox, which gives back
+    the socket and not the lock file, still reaches the daemon. A start from a run's tree (a shim's) strips
+    `COLLIDE_RUN`, `COLLIDE_RUN_START` and `COLLIDE_SPAN` first, so that run's stop cannot kill the daemon. From the
+    Desk the CLI strips `COLLIDE_DESK` too (Stage 9e), so the daemon is never taken for the Desk.
+- The socket requires a per-client token. The token is never put in an agent's or hook's environment. A run's agent
+  has the token of its own run only (0.2). From revision 24 it may call the CLI on purpose, to file follow-ups (0.10):
+  every run has `collide` first on its `PATH` (a `bin/` in its run folder, holding a link to the daemon's own
+  `collide`; Plan… does the same, 0.11), and the CLI reads its run's token file.
+  A call from a run's tree is recognised by
   its peer process and gets the `run agent` actor, so it may read, create and link items (its creates go to the private
   root), and starting a run, the person-only operations and `move` are refused (0.10, above). A headless run's Bash call
   would otherwise be a permission prompt to the host (0.3), so Claude's launch line allows `Bash(collide:*)`: Claude

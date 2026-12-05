@@ -6,8 +6,9 @@
 use super::common::{TempRoot, wait_until};
 use super::file_run::{Fixture, Setup, recording_with};
 use super::quick_run::{quick_in, record_of, report_with, started, wait_item};
-use collide_core::owner::{QueueKind, RunStartResult};
+use collide_core::owner::{QueueKind, RunStartResult, RunStopParams, RunStopResult, code};
 use collide_core::state::PhaseState;
+use collide_host::owner_client::{ClientError, OwnerClient};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -284,4 +285,125 @@ fn two_runs_have_two_tokens() {
         assert_eq!(fx.wait_final(&held.run), PhaseState::Ended {});
     }
     assert_ne!(tokens[0], tokens[1]);
+}
+
+// ---- a run's token signs in (ts-0264-aa) ----------------------------------------------------------------------------
+
+/// A held run's token, read from its file.
+fn token_of(held: &Held) -> String {
+    fs::read_to_string(held.folder.join("token")).unwrap()
+}
+
+/// A connection signed in with `token`, or the code the daemon refused it with.
+fn sign_in(fx: &Fixture, token: &str) -> Result<OwnerClient, i64> {
+    match OwnerClient::connect_with_token(&fx.paths(), "run-token-test", false, token) {
+        Ok(client) => Ok(client),
+        Err(ClientError::Rpc(error)) => Err(error.code),
+        Err(other) => panic!("not an answer of the daemon: {other}"),
+    }
+}
+
+/// A fake Claude run that holds in its phase until the test says go.
+fn held_run(root: &TempRoot, name: &str) -> (Fixture, Held) {
+    let (ready, release) = (
+        root.join(&format!("{name}-ready")),
+        root.join(&format!("{name}-go")),
+    );
+    let path = recording_with(
+        root.path(),
+        &format!("{name}.jsonl"),
+        &[json!({"touch": ready}), json!({"wait_file": release})],
+    );
+    let mut fx = Fixture::new(&path, setup());
+    let held = held(&mut fx, &ready, &release);
+    (fx, held)
+}
+
+#[test]
+fn a_live_runs_token_signs_in_as_that_runs_agent_and_is_refused_once_the_run_ended() {
+    let root = TempRoot::new();
+    let (mut fx, held) = held_run(&root, "ends");
+    let token = token_of(&held);
+
+    let client = sign_in(&fx, &token).expect("the live run's token signs in");
+
+    assert_eq!(client.actor().kind, collide_core::change::ActorKind::Agent);
+    assert_eq!(client.actor().run.as_deref(), Some(held.run.as_str()));
+    fs::write(&held.release, "go").unwrap();
+    assert_eq!(fx.wait_final(&held.run), PhaseState::Ended {});
+    wait_until("the token file is removed", Duration::from_secs(30), || {
+        !held.folder.join("token").exists()
+    });
+    assert_eq!(sign_in(&fx, &token).err(), Some(code::TOKEN_REFUSED));
+    // The token is in the file only: not in the run's record, its events or the Queue.
+    let seen = format!(
+        "{:?}{:?}{:?}",
+        fx.record(&held.run),
+        fx.events(),
+        fx.queue_all()
+    );
+    assert!(
+        !seen.contains(&token),
+        "the token is in what the daemon keeps"
+    );
+}
+
+#[test]
+fn a_stopped_runs_token_file_is_gone_and_its_token_is_refused() {
+    let root = TempRoot::new();
+    let (mut fx, held) = held_run(&root, "stops");
+    let token = token_of(&held);
+    assert!(sign_in(&fx, &token).is_ok());
+
+    let stopped: RunStopResult = fx
+        .client
+        .call(
+            "run.stop",
+            &RunStopParams {
+                run: held.run.clone(),
+                grace_secs: Some(1),
+            },
+            Some(Duration::from_secs(30)),
+        )
+        .unwrap();
+
+    assert_eq!(stopped.state, collide_core::state::RunState::Stopped {});
+    wait_until("the token file is removed", Duration::from_secs(30), || {
+        !held.folder.join("token").exists()
+    });
+    assert_eq!(sign_in(&fx, &token).err(), Some(code::TOKEN_REFUSED));
+}
+
+#[test]
+fn a_restarted_daemon_that_adopts_a_live_run_keeps_its_token_working() {
+    let root = TempRoot::new();
+    let (mut fx, held) = held_run(&root, "restarts");
+    let token = token_of(&held);
+    fx.stop_daemon();
+
+    fx.start_daemon();
+
+    assert_eq!(token_of(&held), token, "the file was left alone");
+    let client = sign_in(&fx, &token).expect("the adopted run's token signs in");
+    assert_eq!(client.actor().run.as_deref(), Some(held.run.as_str()));
+}
+
+#[test]
+fn a_restarted_daemon_removes_the_token_file_of_a_run_it_knows_nothing_of() {
+    let root = TempRoot::new();
+    let (mut fx, held) = held_run(&root, "stale");
+    fx.stop_daemon();
+    // A run that ended while the daemon was down, with a crash before its file was removed.
+    let stale = fx.paths().runs_dir.join("run-1-9");
+    fs::create_dir_all(&stale).unwrap();
+    fs::write(stale.join("token"), "stale-token").unwrap();
+    fs::set_permissions(stale.join("token"), fs::Permissions::from_mode(0o600)).unwrap();
+
+    fx.start_daemon();
+
+    assert!(
+        !stale.join("token").exists(),
+        "the stale token file is gone"
+    );
+    assert!(held.folder.join("token").exists(), "the live run's is not");
 }

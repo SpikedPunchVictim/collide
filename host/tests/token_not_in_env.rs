@@ -68,6 +68,26 @@ fn no_function_in_host_puts_a_token_in_an_environment_variable() {
     );
 }
 
+/// A run's token (ts-0264-aa) is a file in the run's folder, and the files that write it, read it and look it up are in
+/// the scan. The run's child's environment is checked through a real run in `adapters/claude/scrub.rs`.
+#[test]
+fn the_scan_reaches_the_files_that_write_read_and_look_up_a_runs_token() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    for name in [
+        "file_run.rs",
+        "run_token.rs",
+        "owner_client.rs",
+        "daemon.rs",
+    ] {
+        assert!(
+            files.iter().any(|file| file.ends_with(name)),
+            "{name} is not in the scan"
+        );
+    }
+}
+
 #[test]
 fn the_scan_does_see_a_token_set_in_an_environment() {
     let bad = "fn start() {\n    let token = read();\n    cmd.env(\"X\", token);\n}\n";

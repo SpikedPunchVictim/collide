@@ -1,7 +1,7 @@
 ---
 id: ts-0264-aa
 kind: task
-status: ready
+status: done
 title: "A run's collide reaches the daemon from inside its sandbox"
 owners: []
 links:
@@ -70,3 +70,110 @@ Write these first:
   (made at launch, removed at the end). `RunToken` in `host/src/otlp.rs` may be reused.
 - The run's folder is `SandboxPlan.run_dir`, already in `allowRead`.
 - `ts-0259-tq` checks it for real: a contained run's agent runs `collide task create`.
+
+### Built
+
+- **The start** (`host/src/launch.rs`): `ensure_daemon` looks at the socket (`answers`) before it takes the lock, and
+  again with the lock held. A daemon that answers is `AlreadyRunning` and the lock file is not opened.
+  `ensure_running_from_cli_kind` reads `COLLIDE_RUN` and calls the new `start_from_cli(paths, in_run)`. With `in_run`
+  it never starts a daemon: it returns `AlreadyRunning` when the socket answers, else `NO_START_IN_A_RUN` ("the daemon
+  is not answering, and a run's `collide` does not start it"). The shim's start and `collide-daemon start` call
+  `ensure_daemon` as before.
+- **The run's token file.** `write_run_token` and `remove_run_token` in `host/src/file_run.rs` already made and
+  removed `<run folder>/token` (mode `0600`, `ui_tools::random_token`, as `ts-0247-vb` built it), at every end
+  (`on_phase_end`, `on_phase_pause`, `fail`, `fail_after_answer`; a stop and the sweep end the phase, so they come
+  through `on_phase_end`). New: `FileRuns::remove_stale_run_tokens`, called at the end of `recover`, removes the token
+  file of any run that the restarted daemon does not hold as `Running`.
+- **Finding the run** (`host/src/run_token.rs`, new): `token_path` (a path only for a safe run id,
+  `collide_core::resolve::is_safe_token`) and `run_of_token` (reads each run folder's `token` with
+  `auth::read_token_file`, so mode `0600` and no link, and compares with `tokens_match`). The file is the one source:
+  there is no table in memory, so "forget" is the file's removal and "adopt" needs nothing. No wire change.
+- **The sign-in** (`host/src/auth.rs`): `Admitted::initialize_with_runs`; `initialize` calls it with no lookup. A token
+  that is not the owner's is looked up; a live run's makes `Caller::RunAgent { run }` whatever the tree said; the
+  version is still checked; anything else is the wrong-token refusal. `host/src/daemon.rs` `handshake` calls it with
+  `run_token::run_of_token`. `Caller::judge` already refuses a run agent.
+- **The CLI's side** (`host/src/owner_client.rs`): `sign_in_token(paths, run)` (the owner's file, or
+  `<runs>/<run>/token` for `COLLIDE_RUN`, with the owner's file read only when the run has no token file; a bad id
+  fails with "COLLIDE_RUN is not a run id" and reads nothing),
+  `OwnerClient::connect_with_token`, and `OwnerClient::actor` (what `initialize` answered). `connect_as` reads
+  `COLLIDE_RUN`.
+- Tests, seen red at runtime before the code (stubs kept the old behaviour):
+  - `host/tests/daemon_process.rs`:
+    `a_daemon_that_answers_is_used_when_the_lock_file_cannot_be_opened_and_no_lock_is_taken`,
+    `a_run_that_finds_no_daemon_is_told_it_does_not_start_one_and_nothing_is_made`, `a_run_that_finds_a_daemon_uses_it`.
+  - `host/tests/auth.rs`: `a_run_token_makes_that_runs_agent_from_a_peer_whose_tree_has_no_marker`,
+    `a_run_token_is_that_run_even_when_the_tree_says_the_app_or_another_run`,
+    `a_person_only_operation_is_refused_to_a_run_token`, `a_run_token_still_has_its_protocol_version_checked`
+    (red); `the_owners_token_still_gets_the_actor_of_the_tree_when_runs_are_looked_up` and
+    `a_token_that_is_no_live_runs_is_refused_as_a_wrong_token` guard old behaviour (green before and after).
+  - `host/tests/run_token.rs` (new): red were
+    `a_command_in_a_run_signs_in_with_the_runs_token_and_does_not_read_the_owners_file`
+    and `a_run_whose_token_file_is_gone_says_the_run_has_no_token`; the rest of the file (finding by file, mode, link,
+    empty token, safe ids, an id that is not safe) guards the rules.
+  - `host/tests/adapters/claude/scrub.rs` (real runs under fake Claude):
+    `a_live_runs_token_signs_in_as_that_runs_agent_and_is_refused_once_the_run_ended`
+    (also: the token is not in the phase record, events or Queue),
+    `a_stopped_runs_token_file_is_gone_and_its_token_is_refused`,
+    `a_restarted_daemon_that_adopts_a_live_run_keeps_its_token_working`,
+    `a_restarted_daemon_removes_the_token_file_of_a_run_it_knows_nothing_of`: all four red. The file's
+    existing tests still cover mode `0600` while the phase runs, removal after done, and no token in the child's
+    environment.
+  - `host/tests/daemon_follow_ups.rs`: `a_connection_with_a_runs_token_is_that_runs_agent_though_its_tree_says_the_cli`,
+    `a_runs_token_is_refused_once_its_file_is_gone`, and the end to end
+    `collide_task_create_in_a_run_files_the_item_as_the_runs_agent` (the real `collide`, `COLLIDE_RUN` set, the owner's
+    token file `chmod 000`, the lock path a folder: red with "could not open the lock file ... Is a directory"; green
+    files the item in the private root with `run: <run>`).
+    `the_owners_token_still_reads_the_tree_when_a_run_has_a_token`
+    guards old behaviour.
+  - `host/tests/token_not_in_env.rs`: `the_scan_reaches_the_files_that_write_read_and_look_up_a_runs_token` (green
+    before and after: the scan already covered `host/src`; it now fails if these files leave it).
+
+### Decisions for the owner
+
+- **With `COLLIDE_RUN` set and no `<run>/token` file, the CLI falls back to the owner's token file**, and if that
+  cannot be read says the run has no token. While the run's own file is there, the owner's is never read. Why: many
+  existing tests make a "run agent" by putting `COLLIDE_RUN` in a child's environment with the owner's token (who is
+  asking then comes from the tree, as plan 0.10 says). Failing hard there broke 12 of them. The fallback weakens
+  nothing: the run's sandbox denies the owner's file, and the daemon still judges the caller by the tree. Alternative:
+  fail when the run has no token and change those tests to write a token file. Recommend the fallback.
+- **The file is the only record of a run's token** (no in-memory table). Alternative: a table in `FileRuns`, filled at
+  launch and at adoption. The file wins here: it needs no adoption step, no forgetting step, and a test can give a run
+  a token by writing the file. Cost: one directory read and a few small file reads per sign-in whose token is not the
+  owner's. Recommend the file.
+- **`recover` removes token files of runs not held as `Running`.** Alternative: trust the end hooks alone. The hooks
+  cover every normal end; the sweep covers a crash between an end and its file removal, which would otherwise leave a
+  credential for a run that is over. Recommend keeping it.
+- **`COLLIDE_RUN` is read inside `OwnerClient::connect_as` and `ensure_running_from_cli_kind`.** One place each, so
+  every CLI command follows the rule. Hazard: a test process that has `COLLIDE_RUN` in its own environment (the suite
+  run from inside a run) makes the in-process CLI tests take the run path. The same is true of who-is-asking today
+  (`detached.rs` explains it). Alternative: pass the run id down from `main`. Not done: it touches every command.
+- **The probe moved before the lock for every caller**, not only the CLI's: the shim's and `collide-daemon start`'s too.
+  It changes nothing for them except that a daemon that answers no longer needs the lock file.
+- **The refusal reads "the daemon is not running and did not start: the daemon is not answering, and a run's
+  `collide` does not start it"** for `collide task`, because `task_daemon::start_daemon` adds its own front.
+  Alternative: skip the front for this case. Recommend leaving it.
+- **Plan text** (not edited; proposed). In 0.2, "The CLI's token", replace the last two sentences with: "From Stage 3e
+  the daemon makes a token for each run when its phase starts and writes it in the run's folder as `token`, mode
+  `0600`; it removes the file when the run ends or pauses. The run's `collide` (with `COLLIDE_RUN` set) reads that file
+  and not the owner's, which the run's sandbox denies (Stage 3e, Stage 3f). A connection that signs in with a run's
+  token is that run's agent, whatever its process tree says; a token of a run that ended is a wrong token. The token is
+  in no environment variable, record, event, log or Queue item. Inside a run the CLI never starts a daemon." In the
+  paragraph on the socket's per-client token, replace "Nothing hands a run's agent a token (0.3)" with "A run's agent
+  has the token of its own run only", and "the CLI reads its token file as it does in a terminal" with "the CLI reads
+  its run's token file".
+
+### Changed tests that held the old rule
+
+- `host/tests/stop_command.rs`: `a_daemon_the_cli_starts_from_inside_a_run_has_the_runs_variables_stripped` started a
+  daemon from a run's `collide`, which the item forbids now. It is now
+  `a_daemon_the_cli_starts_has_the_span_variables_stripped` (no `COLLIDE_RUN`; the strip of `COLLIDE_RUN` stays
+  covered by the `launch` unit tests for both starts) and a new
+  `a_run_that_finds_no_daemon_starts_none_for_its_stop`.
+- `host/tests/daemon_follow_ups.rs` builds its `collide` command in one statement, so the
+  `every_test_that_runs_the_collide_binary_clears_its_environment` scan sees its `env_clear`.
+
+### Not done, by design
+
+- No change to the sandbox profiles or the owner's token file's deny lists (`ts-0249-zx` unchanged).
+- The real check (a contained run's agent running `collide task create`) is `ts-0259-tq`.
+- A run's token is not rotated while its phase runs; a resumed phase makes a new one.

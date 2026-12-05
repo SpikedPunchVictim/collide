@@ -12,14 +12,14 @@
 mod common;
 
 use collide_host::daemon::DaemonPaths;
-use collide_host::launch::{StartError, StartRequest, ensure_daemon};
+use collide_host::launch::{StartError, StartKind, StartRequest, ensure_daemon, start_from_cli};
 use common::TempRoot;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -638,4 +638,58 @@ fn a_root_that_names_no_folder_is_still_made_by_a_start() {
     assert_eq!(stdout_of(&output), "started");
     guard.pid();
     assert!(paths.token_file.is_file());
+}
+
+// ---- a run's collide reaches the daemon (ts-0264-aa) ----------------------------------------------------------------
+
+/// Something bound to `paths.socket` that accepts a connection, which is all a start asks of a daemon.
+fn answering_socket(paths: &DaemonPaths) -> UnixListener {
+    fs::create_dir_all(&paths.socket_dir).unwrap();
+    UnixListener::bind(&paths.socket).unwrap()
+}
+
+#[test]
+fn a_daemon_that_answers_is_used_when_the_lock_file_cannot_be_opened_and_no_lock_is_taken() {
+    let root = TempRoot::new();
+    let mut request = failing_daemon(&root);
+    let _listener = answering_socket(&DaemonPaths::under(root.path()));
+    // A folder nobody may write in: the lock file cannot be made there. `TempRoot` opens it up again at the end.
+    let locked = root.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    request.lock_file = locked.join("lock");
+
+    let kind = ensure_daemon(&request).expect("a daemon answers, so the lock file is not needed");
+
+    assert_eq!(kind, StartKind::AlreadyRunning);
+    assert!(!request.lock_file.exists(), "no lock file was made");
+}
+
+#[test]
+fn a_run_that_finds_no_daemon_is_told_it_does_not_start_one_and_nothing_is_made() {
+    let root = TempRoot::new();
+    let paths = DaemonPaths::under(root.path());
+
+    let message = start_from_cli(&paths, true).unwrap_err();
+
+    assert!(
+        message.contains("the daemon is not answering")
+            && message.contains("a run's `collide` does not start it"),
+        "{message}"
+    );
+    assert!(!paths.lock_file.exists(), "no lock file was made");
+    assert!(!paths.socket_dir.exists(), "nothing was made for a start");
+    assert!(!paths.log_file.exists(), "no daemon was started");
+}
+
+#[test]
+fn a_run_that_finds_a_daemon_uses_it() {
+    let root = TempRoot::new();
+    let paths = DaemonPaths::under(root.path());
+    let _listener = answering_socket(&paths);
+
+    let kind = start_from_cli(&paths, true).expect("the daemon answers");
+
+    assert_eq!(kind, StartKind::AlreadyRunning);
+    assert!(!paths.lock_file.exists(), "no lock file was made");
 }

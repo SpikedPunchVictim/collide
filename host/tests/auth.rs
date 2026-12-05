@@ -680,6 +680,87 @@ fn a_run_agent_with_the_token_is_still_a_run_agent() {
     assert!(matches!(verdict, Verdict::Refuse(_)), "{verdict:?}");
 }
 
+// ---- a run's own token (ts-0264-aa) --------------------------------------------------------------------------------
+
+/// The lookup of a daemon whose only live run is `r-0042`, with the token `run-secret`.
+fn one_live_run(token: &str) -> Option<String> {
+    (token == "run-secret").then(|| "r-0042".to_string())
+}
+
+fn sign_in_with_runs(
+    pid: u32,
+    token: Option<&str>,
+) -> Result<auth::Session, collide_core::owner::RpcError> {
+    let peer = FakePeer::new(DAEMON_UID, pid);
+    auth::admit(DAEMON_UID, &peer, &the_machine())
+        .unwrap()
+        .initialize_with_runs(|| params(token), "secret", &one_live_run)
+}
+
+#[test]
+fn a_run_token_makes_that_runs_agent_from_a_peer_whose_tree_has_no_marker() {
+    // 201 is a terminal's process: its tree says the CLI.
+    let session = sign_in_with_runs(201, Some("run-secret")).unwrap();
+    assert_eq!(
+        session.caller(),
+        &Caller::RunAgent {
+            run: "r-0042".into()
+        }
+    );
+    assert_eq!(session.actor().kind, ActorKind::Agent);
+    assert_eq!(session.actor().run.as_deref(), Some("r-0042"));
+}
+
+#[test]
+fn a_run_token_is_that_run_even_when_the_tree_says_the_app_or_another_run() {
+    for pid in [102, 400] {
+        let session = sign_in_with_runs(pid, Some("run-secret")).unwrap();
+        assert_eq!(
+            session.caller(),
+            &Caller::RunAgent {
+                run: "r-0042".into()
+            },
+            "pid {pid}"
+        );
+    }
+}
+
+#[test]
+fn a_person_only_operation_is_refused_to_a_run_token() {
+    let session = sign_in_with_runs(102, Some("run-secret")).unwrap();
+    for op in ALL_OPS {
+        let verdict = session.judge(&request(op, PersonOnlyItem::Proposal));
+        assert!(matches!(verdict, Verdict::Refuse(_)), "{op:?}: {verdict:?}");
+    }
+}
+
+#[test]
+fn the_owners_token_still_gets_the_actor_of_the_tree_when_runs_are_looked_up() {
+    let session = sign_in_with_runs(102, Some("secret")).unwrap();
+    assert_eq!(session.caller(), &Caller::App);
+}
+
+#[test]
+fn a_token_that_is_no_live_runs_is_refused_as_a_wrong_token() {
+    for given in [Some("an-ended-runs-token"), Some(""), None] {
+        let error = sign_in_with_runs(201, given).unwrap_err();
+        assert_eq!(error.code, code::TOKEN_REFUSED, "{given:?}");
+        assert!(!error.message.contains("run-secret"), "{}", error.message);
+    }
+}
+
+#[test]
+fn a_run_token_still_has_its_protocol_version_checked() {
+    let peer = FakePeer::new(DAEMON_UID, 201);
+    let mut wrong_version = params(Some("run-secret"));
+    wrong_version.protocol = collide_core::owner::OWNER_PROTOCOL + 1;
+    let error = auth::admit(DAEMON_UID, &peer, &the_machine())
+        .unwrap()
+        .initialize_with_runs(|| wrong_version, "secret", &one_live_run)
+        .unwrap_err();
+    assert_ne!(error.code, code::TOKEN_REFUSED);
+}
+
 // ---- a shim's socket ----------------------------------------------------------------------------------------------
 
 #[test]

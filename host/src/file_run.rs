@@ -84,6 +84,7 @@ use crate::phases::{HostFacts, PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases
 use crate::queue::Queue;
 use crate::ref_watch::RefsRead;
 use crate::run_hosts;
+use crate::run_token;
 use crate::sandbox_plan::{self, PlanInputs};
 use crate::shim::ChildStdio;
 use crate::store::Store;
@@ -2109,6 +2110,34 @@ impl FileRuns {
         self.recover_cache_waits(phases);
         self.recover_accepts(phases);
         self.recover_discards(phases);
+        self.remove_stale_run_tokens();
+    }
+
+    /// Removes the token file of every run that is not running, after a start has adopted the phases it found: the end
+    /// of a run that finished while no daemon ran removed its own file, so what is left is a file a crash left, which
+    /// would sign in as a run that is over ([`crate::run_token::run_of_token`]). A run the daemon holds no context of
+    /// is not running.
+    fn remove_stale_run_tokens(&self) {
+        let Ok(entries) = fs::read_dir(&self.config.runs_dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Some(run) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let Some(token) = run_token::token_path(&self.config.runs_dir, &run) else {
+                continue;
+            };
+            if fs::symlink_metadata(&token).is_err() {
+                continue;
+            }
+            let running = self
+                .live_of(&run)
+                .is_some_and(|live| locked(&live).ctx.run_state == RunState::Running {});
+            if !running {
+                self.remove_run_token(&run);
+            }
+        }
     }
 
     /// The runs that were waiting for their board's toolchain cache when the last daemon ended wait for it again: the

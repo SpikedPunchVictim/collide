@@ -282,32 +282,40 @@ fn collide_stop_with_a_bad_command_line_exits_2_and_starts_no_daemon() {
 }
 
 #[test]
-fn a_daemon_the_cli_starts_from_inside_a_run_has_the_runs_variables_stripped() {
+fn a_run_that_finds_no_daemon_starts_none_for_its_stop() {
+    let root = TempRoot::new();
+    let paths = DaemonPaths::under(root.path());
+    let output = collide(
+        &root,
+        &["stop", &unique_run_id()],
+        &[("COLLIDE_RUN", &unique_run_id())],
+    );
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stderr).contains("a run's `collide` does not start it"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(daemon_status(&paths).is_none());
+}
+
+#[test]
+fn a_daemon_the_cli_starts_has_the_span_variables_stripped() {
     let root = TempRoot::new();
     let paths = DaemonPaths::under(root.path());
     let _guards = Guards {
         paths: paths.clone(),
         owned: Arc::new(Owned::default()),
     };
-    let run = unique_run_id();
     let other = unique_run_id();
-    // A run's agent asks to stop another run: the daemon refuses it, so nothing is signalled, and the CLI has started
-    // the daemon from inside the run.
+    // `COLLIDE_RUN` itself is what keeps a run's CLI from starting a daemon, so it is stripped in the starts' own
+    // tests (`launch`); the daemon the CLI starts for a person must not carry what a shim's tree would.
     let output = collide(
         &root,
         &["stop", &other],
-        &[
-            ("COLLIDE_RUN", &run),
-            ("COLLIDE_RUN_START", "1"),
-            ("COLLIDE_SPAN", "span-1"),
-        ],
+        &[("COLLIDE_RUN_START", "1"), ("COLLIDE_SPAN", "span-1")],
     );
-    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
-    assert!(
-        text(&output.stderr).contains("may not stop"),
-        "{}",
-        text(&output.stderr)
-    );
+    assert_eq!(output.status.code(), Some(3), "{}", text(&output.stderr));
     let pid = daemon_status(&paths).expect("the daemon runs")["pid"]
         .as_u64()
         .unwrap() as u32;

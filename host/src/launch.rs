@@ -17,6 +17,10 @@
 //! 4. **The resident app restarts the daemon** when the socket stops answering, the same way, and after
 //!    [`MAX_FAILED_STARTS`] failed starts in [`FAILED_START_WINDOW`] it stops trying ([`RestartPolicy`]).
 //!
+//! A start looks at the socket before it takes the lock, so a caller that cannot open the lock file still reaches a
+//! daemon that answers. Inside a run (`COLLIDE_RUN`) the CLI's start never goes further than that look
+//! ([`start_from_cli`]).
+//!
 //! A shim whose child exits while the daemon is down starts the daemon through the same entry point, so a phase
 //! boundary is not missed while the app is closed.
 //!
@@ -234,9 +238,10 @@ fn lock(lock_file: &Path, wait: Duration) -> Result<fs::File, StartError> {
     }
 }
 
-/// Makes sure a daemon answers on the socket: takes the lock, probes the socket, starts the daemon when it does not
-/// answer, and waits for the answer. The start is a one-shot launchd job when [`StartRequest::launchctl`] is set
-/// (`start_launchd_job`), and `setsid` ([`start_with_setsid`]) when it is not or when launchd refuses: that start is
+/// Makes sure a daemon answers on the socket: probes the socket, and when nothing answers takes the lock, probes
+/// again, starts the daemon when it still does not answer, and waits for the answer. The start is a one-shot launchd
+/// job when [`StartRequest::launchctl`] is set (`start_launchd_job`), and `setsid` ([`start_with_setsid`]) when it is
+/// not or when launchd refuses: that start is
 /// [`StartKind::SetsidFallback`], with the warning and, when launchd refused, what it said. The temporary plist is
 /// gone when this returns, whatever the outcome. A `HOME` that names no folder is refused before anything is made
 /// ([`StartError::HomeGone`]).
@@ -249,6 +254,11 @@ pub fn ensure_daemon(request: &StartRequest) -> Result<StartKind, StartError> {
         .cloned()
         .or_else(|| std::env::var("HOME").ok());
     check_home(home.as_deref()).map_err(StartError::HomeGone)?;
+    // A daemon that answers is used without the lock file: a caller that cannot open it (a run's sandbox gives back the
+    // socket and not the lock file) reaches the daemon all the same. The lock is for a start.
+    if answers(&request.socket) {
+        return Ok(StartKind::AlreadyRunning);
+    }
     let lock_file = lock(&request.lock_file, request.wait)?;
     // The lock file holds the socket path, for whoever looks at what a start is holding.
     let written = lock_file
@@ -260,6 +270,7 @@ pub fn ensure_daemon(request: &StartRequest) -> Result<StartKind, StartError> {
             source,
         });
     }
+    // Probed again with the lock held: a starter that held it first may have made the daemon answer.
     if answers(&request.socket) {
         return Ok(StartKind::AlreadyRunning);
     }
@@ -389,6 +400,21 @@ pub fn ensure_running_from_cli(paths: &DaemonPaths) -> Result<(), String> {
 /// As [`ensure_running_from_cli`], and says what the start did, for a command that tells the person it started the
 /// daemon.
 pub fn ensure_running_from_cli_kind(paths: &DaemonPaths) -> Result<StartKind, String> {
+    start_from_cli(paths, std::env::var_os(RUN_ENV).is_some())
+}
+
+/// [`ensure_running_from_cli_kind`] with the answer to "is this command running inside a run" given.
+///
+/// Inside a run (`in_run`) the command never starts a daemon: a daemon started from a run's sandbox would be the run's
+/// child, and a run's sandbox cannot make the lock file. It uses the one that answers, and when none does it says so.
+pub fn start_from_cli(paths: &DaemonPaths, in_run: bool) -> Result<StartKind, String> {
+    if in_run {
+        return if answers(&paths.socket) {
+            Ok(StartKind::AlreadyRunning)
+        } else {
+            Err(NO_START_IN_A_RUN.to_string())
+        };
+    }
     let exe = std::fs::canonicalize(std::env::current_exe().map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
         .and_then(|exe| {
@@ -409,6 +435,13 @@ pub fn ensure_running_from_cli_kind(paths: &DaemonPaths) -> Result<StartKind, St
     );
     ensure_daemon(&request).map_err(|e| e.to_string())
 }
+
+/// What a run's `collide` says when no daemon answers: it does not start one.
+pub const NO_START_IN_A_RUN: &str =
+    "the daemon is not answering, and a run's `collide` does not start it";
+
+/// The variable that marks a run's agent and what it starts ([`crate::auth::RUN_MARKER`]).
+pub const RUN_ENV: &str = crate::auth::RUN_MARKER;
 
 /// The path to use when the starter's own `PATH` is not set: the system's.
 const FALLBACK_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";

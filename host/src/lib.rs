@@ -70,6 +70,7 @@ pub mod run_hosts;
 pub mod run_record;
 pub mod run_store;
 pub mod run_summary;
+pub mod run_token;
 pub mod sampler;
 pub mod sandbox_plan;
 pub mod schema_list;
