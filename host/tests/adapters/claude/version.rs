@@ -210,6 +210,67 @@ fn a_turn_that_ends_in_an_error_result_fails_and_says_how_it_ended() {
     assert!(reason.contains("not `end_turn`"), "{reason}");
 }
 
+/// A fake `claude` that reads its prompt and prints one `result` line, `fields` being the JSON after `"type":"result"`.
+fn smoke_with_result(root: &TempRoot, fields: &str) -> String {
+    let line = format!(
+        "{{\"type\":\"result\",\"subtype\":\"success\",{fields},\"usage\":{{\"input_tokens\":1,\"output_tokens\":1}}}}"
+    );
+    let body = format!("#!/bin/sh\ncat > /dev/null\ncat <<'EOF'\n{line}\nEOF\nexit 1\n");
+    let path = root.script("claude", &body);
+    let work = root.join("work");
+    fs::create_dir_all(&work).unwrap();
+    match smoke_check(&path, &work, &env(root)) {
+        SmokeOutcome::Failed { reason } => reason,
+        other => panic!("expected a failure: {other:?}"),
+    }
+}
+
+#[test]
+fn an_error_result_with_text_fails_with_what_claude_said_and_no_debug_form() {
+    let root = TempRoot::new();
+    let reason = smoke_with_result(
+        &root,
+        "\"is_error\":true,\"api_error_status\":null,\"result\":\"Not logged in · Please run /login\"",
+    );
+    assert!(
+        reason.contains("Claude said: Not logged in · Please run /login"),
+        "{reason}"
+    );
+    assert!(reason.contains("the turn ended with an error"), "{reason}");
+    assert!(!reason.contains("Error {"), "{reason}");
+}
+
+#[test]
+fn an_error_result_with_a_status_names_the_status_in_plain_words() {
+    let root = TempRoot::new();
+    let reason = smoke_with_result(
+        &root,
+        "\"is_error\":true,\"api_error_status\":429,\"result\":\"Rate limited\"",
+    );
+    assert!(
+        reason.contains("the turn ended with an error (status 429)"),
+        "{reason}"
+    );
+    assert!(!reason.contains("Some("), "{reason}");
+}
+
+#[test]
+fn what_claude_said_is_one_line_cut_at_200_characters_on_a_character_boundary() {
+    let root = TempRoot::new();
+    let text = format!("first\\nsecond {}", "\u{e9}".repeat(300));
+    let reason = smoke_with_result(
+        &root,
+        &format!("\"is_error\":true,\"api_error_status\":null,\"result\":\"{text}\""),
+    );
+    let said = reason
+        .split("Claude said: ")
+        .nth(1)
+        .expect("the words are there");
+    let expected = format!("first second {}", "\u{e9}".repeat(300));
+    assert_eq!(said.chars().count(), 200, "{said}");
+    assert!(expected.starts_with(said), "{said}");
+}
+
 #[test]
 fn a_refusal_fails_the_smoke_check() {
     let root = TempRoot::new();

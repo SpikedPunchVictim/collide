@@ -319,8 +319,60 @@ pub fn smoke_check_within(
     match shape_problem(&events, run.code) {
         None => SmokeOutcome::Passed,
         Some(reason) => SmokeOutcome::Failed {
-            reason: format!("{reason}{}", stderr_note(&run.stderr)),
+            reason: format!(
+                "{reason}{}{}",
+                stderr_note(&run.stderr),
+                said_note(&run.stdout)
+            ),
         },
+    }
+}
+
+/// The most of Claude's own words a refusal carries.
+const SAID_LIMIT: usize = 200;
+
+/// `. Claude said: <text>` for the text of the stream's last `result` line, on one line and cut to [`SAID_LIMIT`]
+/// characters; empty when there is none. An error result gives no `FinalReport` event, so the line is read here. It is
+/// often the one line that says what to do (`Not logged in · Please run /login`).
+fn said_note(stdout: &[u8]) -> String {
+    let said = stdout
+        .split(|byte| *byte == b'\n')
+        .filter_map(|line| serde_json::from_slice::<Value>(line).ok())
+        .filter(|value| value.get("type").and_then(Value::as_str) == Some("result"))
+        .filter_map(|value| {
+            value
+                .get("result")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .next_back()
+        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|text| !text.is_empty());
+    match said {
+        Some(text) => format!(
+            ". Claude said: {}",
+            text.chars().take(SAID_LIMIT).collect::<String>()
+        ),
+        None => String::new(),
+    }
+}
+
+/// How a turn ended, in plain words.
+fn describe_end(reason: &TurnEndReason) -> String {
+    match reason {
+        TurnEndReason::EndTurn {} => "the turn ended".to_string(),
+        TurnEndReason::MaxTokens {} => "the turn ended at the token limit".to_string(),
+        TurnEndReason::MaxTurns {} => "the turn ended at the turn limit".to_string(),
+        TurnEndReason::Budget {} => "the turn ended with its budget spent".to_string(),
+        TurnEndReason::Refusal {} => "the turn ended with a refusal".to_string(),
+        TurnEndReason::Cancelled {} => "the turn was cancelled".to_string(),
+        TurnEndReason::Error {
+            status: Some(status),
+        } => {
+            format!("the turn ended with an error (status {status})")
+        }
+        TurnEndReason::Error { status: None } => "the turn ended with an error".to_string(),
+        TurnEndReason::Blocked { .. } => "a hook blocked the turn".to_string(),
     }
 }
 
@@ -343,7 +395,7 @@ fn shape_problem(events: &[StampedEvent], code: Option<i32>) -> Option<String> {
         return Some("the stream held no `result` line".to_string());
     };
     if !matches!(reason, TurnEndReason::EndTurn {}) {
-        return Some(format!("the turn ended with {reason:?}, not `end_turn`"));
+        return Some(format!("{}, not `end_turn`", describe_end(reason)));
     }
     if empty {
         return Some("the turn gave no output and no usage".to_string());
