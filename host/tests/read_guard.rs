@@ -12,7 +12,8 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 /// A data folder with another run's file, a worktree the run keeps and a home, under a root. The rows are the data
-/// folder and the home's `.ssh`; the run keeps its worktree and its own folder.
+/// folder and the home's `.ssh`; the run keeps its worktree and its own folder. `tmp/claude` stands in for Claude's
+/// temp folder `/private/tmp/claude-<uid>`: two session folders, `-mine` (kept) and `-other`, and a file `x`.
 struct Rig {
     root: TempRoot,
     guard: ReadGuard,
@@ -27,12 +28,19 @@ impl Rig {
             "data/runs/other",
             "data/workspaces/mine",
             "home/.ssh",
+            "tmp/claude/-mine/session/tasks",
+            "tmp/claude/-other/session/tasks",
         ] {
             fs::create_dir_all(base.join(folder)).unwrap();
         }
         fs::write(base.join("data/runs/other/token"), "t").unwrap();
         fs::write(base.join("data/runs/mine/token"), "t").unwrap();
         fs::write(base.join("home/.ssh/id"), "k").unwrap();
+        fs::write(base.join("tmp/claude/x"), "x").unwrap();
+        for session in ["-mine", "-other"] {
+            let output = base.join("tmp/claude").join(session);
+            fs::write(output.join("session/tasks/x.output"), "o").unwrap();
+        }
         let guard = ReadGuard {
             cwd: base.join("data/workspaces/mine"),
             home: Some(base.join("home")),
@@ -40,7 +48,9 @@ impl Rig {
             keep: vec![
                 base.join("data/workspaces/mine"),
                 base.join("data/runs/mine"),
+                base.join("tmp/claude/-mine"),
             ],
+            sessions: vec![base.join("tmp/claude")],
         };
         Rig { root, guard }
     }
@@ -254,5 +264,102 @@ fn a_tool_that_is_not_a_file_tool_is_never_held() {
     assert!(
         !rig.guard
             .holds(&request("Bash", json!({"file_path": text(&other)})))
+    );
+}
+
+// ---- the other sessions' temp folders (ts-0267-bu) ---------------------------------------------------------------
+
+#[test]
+fn a_read_in_another_sessions_temp_folder_is_held() {
+    let rig = Rig::new();
+    let other = rig.at("tmp/claude/-other/session/tasks/x.output");
+    assert!(
+        rig.guard
+            .holds(&request("Read", json!({"file_path": text(&other)})))
+    );
+}
+
+#[test]
+fn a_write_in_another_sessions_temp_folder_that_is_not_there_yet_is_held() {
+    let rig = Rig::new();
+    let new = rig.at("tmp/claude/-other/new/file");
+    assert!(rig.guard.holds(&request(
+        "Write",
+        json!({"file_path": text(&new), "content": "x"})
+    )));
+}
+
+#[test]
+fn a_read_in_the_runs_own_temp_folder_is_not_held() {
+    let rig = Rig::new();
+    let own = rig.at("tmp/claude/-mine/session/tasks/x.output");
+    assert!(
+        !rig.guard
+            .holds(&request("Read", json!({"file_path": text(&own)})))
+    );
+}
+
+#[test]
+fn a_file_directly_in_the_temp_folder_is_not_held() {
+    let rig = Rig::new();
+    let file = rig.at("tmp/claude/x");
+    assert!(
+        !rig.guard
+            .holds(&request("Read", json!({"file_path": text(&file)})))
+    );
+}
+
+#[test]
+fn a_folder_of_the_temp_folder_whose_name_does_not_start_with_a_dash_is_not_held() {
+    let rig = Rig::new();
+    let plain = rig.at("tmp/claude/plain/file");
+    assert!(
+        !rig.guard
+            .holds(&request("Read", json!({"file_path": text(&plain)})))
+    );
+}
+
+#[test]
+fn a_grep_or_a_glob_over_the_temp_folder_is_held_and_one_over_the_runs_own_folder_is_not() {
+    let rig = Rig::new();
+    let tmp = rig.at("tmp/claude");
+    assert!(rig.guard.holds(&request(
+        "Grep",
+        json!({"pattern": "x", "path": text(&tmp)})
+    )));
+    let pattern = format!("{}/**/*.output", text(&tmp));
+    assert!(
+        rig.guard
+            .holds(&request("Glob", json!({"pattern": pattern})))
+    );
+    let own = rig.at("tmp/claude/-mine");
+    assert!(!rig.guard.holds(&request(
+        "Grep",
+        json!({"pattern": "x", "path": text(&own)})
+    )));
+}
+
+#[test]
+fn a_link_in_the_working_folder_to_another_sessions_folder_is_held() {
+    let rig = Rig::new();
+    symlink(
+        rig.at("tmp/claude/-other"),
+        rig.at("data/workspaces/mine/session-link"),
+    )
+    .unwrap();
+    assert!(rig.guard.holds(&request(
+        "Read",
+        json!({"file_path": "session-link/session/tasks/x.output"})
+    )));
+}
+
+#[test]
+fn a_guard_with_no_session_folder_holds_nothing_in_the_temp_folder() {
+    let mut rig = Rig::new();
+    rig.guard.sessions.clear();
+    let other = rig.at("tmp/claude/-other/session/tasks/x.output");
+    assert!(
+        !rig.guard
+            .holds(&request("Read", json!({"file_path": text(&other)})))
     );
 }

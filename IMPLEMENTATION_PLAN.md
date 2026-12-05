@@ -4952,7 +4952,11 @@ builds there; Stage 9a carries it into the Queue and Stage 9b into Tracks. No ne
   - `TMPDIR`: the agent's environment sets it to the run temp, but inside the sandbox Claude sets the Bash `TMPDIR` to
     `/tmp/claude-<uid>`, one folder for all the person's Claude sessions (`ts-0243-zv`, measured). Reads and writes
     are denied in the other sessions' folders there, `/private/tmp/claude-<uid>/-**`, and the run's Bash still worked;
-    a denial of the whole folder breaks Claude's Bash (measured). A file a run leaves directly in it stays visible to
+    a denial of the whole folder breaks Claude's Bash (measured). The run's own folder there,
+    `/private/tmp/claude-<uid>/<its working folder as a name>`, is read again (`allowRead`): the Bash tool writes a
+    command's stdout and stderr to a file in it, and node aborts at start when its stdout is a file it may not read
+    (`ts-0259-tq`, measured). The daemon denies a file tool's request for a path in another session's folder
+    itself, as for the other read-deny rows (`ts-0267-bu`). A file a run leaves directly in it stays visible to
     the person's other sessions (Risks);
   - reads denied for the read-deny list below;
   - the network list holds the pack's and the board's hosts. The model's host is not on it: a Bash call to it raised
@@ -7613,7 +7617,10 @@ delegation of code-level decisions. Or it stays open, with what is still unmeasu
   sets the Bash `TMPDIR` to `/tmp/claude-<uid>` whatever the run's environment says, and that one folder holds each
   of the person's Claude sessions' folders and other runs' temp files. Without a rule, a run read files in another
   session's folder. Mitigation: reads and writes are denied in the other sessions' folders
-  (`/private/tmp/claude-<uid>/-**`), which held with the run's Bash working. A file a run puts directly in `TMPDIR`
+  (`/private/tmp/claude-<uid>/-**`), which held with the run's Bash working. The run's own session folder is
+  kept, since the Bash tool's output file is there and node aborts when it cannot read it; the Read tool reached
+  another session's folder after one ask (`ts-0259-tq`, measured), so the daemon denies a file tool's request for
+  it (`ts-0267-bu`). A file a run puts directly in `TMPDIR`
   stays visible to the person's other sessions, and theirs to it; that is not covered, and is the owner's to weigh.
 - **The secret-shaped scrub is a name test** (inferred). A secret under another name still reaches the agent, and a
   tool the agent needs may lose a variable it reads; 0.2 lists what the scrub does not reach. Mitigations: Claude's

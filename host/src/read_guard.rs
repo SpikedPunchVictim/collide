@@ -3,9 +3,10 @@
 //! The sandbox holds the list for Bash, and Claude's `Read()` deny rules hold it for the file tools, except for a
 //! row that holds a path the run keeps reading: Claude's deny wins over its allow, so a rule for the row would deny
 //! the kept path too (`adapters::claude::sandbox_settings`). Two rows are like that, Collide's data folder and the
-//! transcripts under `~/.claude/projects`. A request of a file tool for a path there asks the person, who cannot
-//! tell from the card that the path is another run's. [`ReadGuard::holds`] says such a request is one the daemon
-//! denies itself.
+//! transcripts under `~/.claude/projects`; so is the glob of the other sessions' folders in Claude's temp folder
+//! (ts-0267-bu), which the guard reads as a folder (`sessions`) and a name that starts with `-`. A request of a file
+//! tool for a path there asks the person, who cannot tell from the card that the path is another run's.
+//! [`ReadGuard::holds`] says such a request is one the daemon denies itself.
 //!
 //! The rows and the kept paths are the run's own: the `denyRead` and `allowRead` of its snapshot's settings, which are
 //! what the run was given. Paths are compared as real paths, so `..` and links do not get around the list.
@@ -39,6 +40,9 @@ pub struct ReadGuard {
     pub deny: Vec<PathBuf>,
     /// The paths the run keeps reading although they are under a row, each a real path.
     pub keep: Vec<PathBuf>,
+    /// The folders that hold the sessions of the person's Claude: a path in a folder of theirs whose name starts with
+    /// `-` is another session's, each a real path (the `<folder>/-**` glob of the snapshot's `denyRead`).
+    pub sessions: Vec<PathBuf>,
 }
 
 /// Whether the request is one of a file tool.
@@ -65,13 +69,27 @@ impl ReadGuard {
     }
 
     fn denies(&self, real: &Path) -> bool {
-        self.deny.iter().any(|row| real.starts_with(row))
+        (self.deny.iter().any(|row| real.starts_with(row)) || self.in_another_session(real))
             && !self.keep.iter().any(|kept| real.starts_with(kept))
     }
 
-    /// Whether a row of the list is inside the folder `real`.
+    /// Whether `real` is in a folder of a session: a folder of a sessions folder whose name starts with `-`. A file
+    /// directly in the sessions folder is not.
+    fn in_another_session(&self, real: &Path) -> bool {
+        self.sessions.iter().any(|folder| {
+            real.strip_prefix(folder)
+                .ok()
+                .and_then(|rest| rest.components().next())
+                .is_some_and(|name| name.as_os_str().as_encoded_bytes().starts_with(b"-"))
+        })
+    }
+
+    /// Whether a row of the list, or a sessions folder, is inside the folder `real`.
     fn holds_a_row(&self, real: &Path) -> bool {
-        self.deny.iter().any(|row| row.starts_with(real))
+        self.deny
+            .iter()
+            .chain(&self.sessions)
+            .any(|row| row.starts_with(real))
     }
 
     /// The real paths `raw` can name: as written, and with its `..` taken out first, since a tool may do that before it

@@ -615,7 +615,7 @@ fn every_read_deny_row_is_absolute_and_has_no_tilde() {
 }
 
 #[test]
-fn the_read_lists_of_the_settings_are_the_rows_and_the_kept_paths_without_the_glob() {
+fn the_read_lists_of_the_settings_are_the_rows_the_kept_paths_and_the_other_sessions_folder() {
     let tree = Tree::new();
     let plan = tree.plan(GuardMode::Contained, &[], &[]);
     let rows: Vec<PathBuf> = read_deny_rows(&plan)
@@ -625,12 +625,46 @@ fn the_read_lists_of_the_settings_are_the_rows_and_the_kept_paths_without_the_gl
         .collect();
     let kept = read_allow(&plan).unwrap();
     let settings = Value::Object(sandbox_settings(&plan).unwrap());
-    let (deny, keep) = read_lists(&settings).expect("the settings have a list");
+    let lists = read_lists(&settings).expect("the settings have a list");
     assert_eq!(
-        deny, rows,
-        "the glob of the other sessions' folders is left out"
+        lists.deny, rows,
+        "the glob of the other sessions' folders is not a row"
     );
-    assert_eq!(keep, kept);
+    assert_eq!(lists.keep, kept);
+    assert_eq!(
+        lists.sessions,
+        [PathBuf::from(format!("/private/tmp/claude-{}", plan.uid))],
+        "the guard is given the folder that holds the sessions' folders, from the snapshot's glob"
+    );
+}
+
+#[test]
+fn only_a_glob_of_the_shape_folder_slash_dash_stars_is_a_sessions_folder() {
+    let settings = json!({"sandbox": {"filesystem": {"denyRead": [
+        "/a/-**", "/b/**", "/c/-*/x", "-**", "/d/e"
+    ], "allowRead": []}}});
+    let lists = read_lists(&settings).expect("a list");
+    assert_eq!(lists.sessions, [PathBuf::from("/a")]);
+    assert_eq!(lists.deny, [PathBuf::from("/d/e")]);
+}
+
+#[test]
+fn the_runs_own_temp_folder_in_claudes_is_read_again_by_the_transcript_folders_name() {
+    let tree = Tree::new();
+    let plan = tree.plan(GuardMode::Contained, &[], &[]);
+    let worktree = real(&tree.path("work"));
+    let encoded: String = worktree
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    // The folder is not there (Claude makes it at session start), and the path is still the real `/private/tmp` one.
+    let own = format!("/private/tmp/claude-{}/{encoded}", plan.uid);
+    assert!(read_allow(&plan).unwrap().contains(&PathBuf::from(&own)));
+    let settings = settings_of(plan);
+    let filesystem = &settings["sandbox"]["filesystem"];
+    assert!(strings(&filesystem["allowRead"]).contains(&own));
+    let glob = strings(&filesystem["denyRead"]);
+    assert!(glob.iter().any(|path| path.ends_with("/-**")), "{glob:?}");
 }
 
 #[test]

@@ -1916,7 +1916,7 @@ impl FileRuns {
             Err(error) => return self.read_guard_failed(key, &settings, &error),
         };
         let parsed: Result<Value, _> = serde_json::from_str(&text);
-        let (deny, keep) = match parsed {
+        let lists = match parsed {
             Ok(value) => read_lists(&value)?,
             Err(error) => return self.read_guard_failed(key, &settings, &error),
         };
@@ -1931,8 +1931,9 @@ impl FileRuns {
             Ok(spec) => Some(ReadGuard {
                 cwd: spec.cwd,
                 home: self.config.home.as_deref().map(PathBuf::from),
-                deny,
-                keep,
+                deny: lists.deny,
+                keep: lists.keep,
+                sessions: lists.sessions,
             }),
             Err(error) => self.read_guard_failed(key, &spec, &error),
         }

@@ -79,7 +79,8 @@
         "/golden/work",
         "/golden/data/runs/run-1",
         "/golden/data/run/d.sock",
-        "/golden/home/.claude/projects/-golden-work"
+        "/golden/home/.claude/projects/-golden-work",
+        "/private/tmp/claude-501/-golden-work"
       ],
       "allowWrite": [
         "/golden/work",

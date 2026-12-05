@@ -16,6 +16,8 @@
 //!   folder under `worktrees/`. Each write was refused and a commit still worked.
 //! - Claude's shared temp folder `/private/tmp/claude-<uid>` holds every session of the person's: reads and writes
 //!   are denied in the other sessions' folders (`-**`), never in the whole folder, which broke every Bash call.
+//!   The run's own folder in it (`read_allow`) is read again: the Bash tool writes a command's output there, and node
+//!   aborts at start when its stdout is a file it may not read (`ts-0259-tq`, measured).
 //! - reads: [`HOME_ROWS`] and the rows of [`read_deny_rows`], each with its reason.
 
 use super::version::CANARY_MARKER;
@@ -34,10 +36,19 @@ pub const HOOK_TIMEOUT_S: u64 = 30;
 /// the call through (`ts-0243-zv`, measured on 2.1.334).
 pub const HOOK_ON_FAILURE: &str = "block";
 
-/// Claude's shared temp folder for a user id, and the glob that is the other sessions' folders in it.
-pub fn other_sessions_glob(uid: u32) -> String {
-    format!("/private/tmp/claude-{uid}/-**")
+/// Claude's shared temp folder for a user id. It holds a folder for each session of the person's, named from the
+/// session's working folder, so every name starts with `-`.
+fn claude_temp_folder(uid: u32) -> PathBuf {
+    PathBuf::from(format!("/private/tmp/claude-{uid}"))
 }
+
+/// The glob that is the other sessions' folders in Claude's shared temp folder.
+pub fn other_sessions_glob(uid: u32) -> String {
+    format!("{}{OTHER_SESSIONS}", claude_temp_folder(uid).display())
+}
+
+/// The end of [`other_sessions_glob`], after the shared temp folder.
+const OTHER_SESSIONS: &str = "/-**";
 
 /// Whether a read-deny row is a folder (its contents too) or one file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,7 +199,9 @@ pub fn read_deny_rows(plan: &SandboxPlan) -> Result<Vec<ReadDeny>, LaunchError> 
 
 /// What a read-deny region gives back: the paths the run keeps reading although they are under a denied one. The run's
 /// own worktree and folder, the daemon's socket (it is in the data folder), the board's toolchain cache and the run's
-/// own Claude transcripts.
+/// own Claude transcripts and the run's own folder in Claude's temp folder, where the Bash tool writes a command's
+/// output and node aborts when it cannot read its stdout. The glob of the other sessions' folders holds that folder
+/// too.
 pub fn read_allow(plan: &SandboxPlan) -> Result<Vec<PathBuf>, LaunchError> {
     let transcripts = real_path(
         &plan
@@ -201,11 +214,21 @@ pub fn read_allow(plan: &SandboxPlan) -> Result<Vec<PathBuf>, LaunchError> {
             "the run's transcript folder cannot be resolved: {error}"
         ))
     })?;
+    // Claude has not made the folder when the snapshot is written; `real_path` keeps the part that is not there.
+    let session_temp = real_path(
+        &claude_temp_folder(plan.uid).join(transcript_folder(&plan.worktree)),
+    )
+    .map_err(|error| {
+        invalid(format!(
+            "the run's folder in Claude's temp folder cannot be resolved: {error}"
+        ))
+    })?;
     let mut kept = vec![
         plan.worktree.clone(),
         plan.run_dir.clone(),
         plan.daemon_socket.clone(),
         transcripts,
+        session_temp,
     ];
     // The board's toolchain cache is in the data folder, and the run reads what it writes there.
     kept.extend(
@@ -216,11 +239,22 @@ pub fn read_allow(plan: &SandboxPlan) -> Result<Vec<PathBuf>, LaunchError> {
     Ok(kept)
 }
 
+/// What a snapshot's settings give the read guard of the file tools ([`read_lists`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadLists {
+    /// The plain rows of `denyRead`.
+    pub deny: Vec<PathBuf>,
+    /// The paths of `allowRead`.
+    pub keep: Vec<PathBuf>,
+    /// The folders of `denyRead`'s glob of other sessions' folders, each without the glob.
+    pub sessions: Vec<PathBuf>,
+}
+
 /// The read-deny rows and the kept paths of a snapshot's settings, as the run was given them: `sandbox.filesystem`'s
 /// `denyRead` and `allowRead`. `None` when the settings have no `denyRead` (a run with no sandbox). An entry that is
-/// not a plain absolute path is left out: the glob of the other sessions' folders (`other_sessions_glob`) is the
-/// sandbox's own to hold, and a path of the run's own sessions is not told apart from theirs by a request.
-pub fn read_lists(settings: &Value) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
+/// not a plain absolute path is left out of `deny`; the glob of the other sessions' folders (`other_sessions_glob`) is
+/// handed over as the folder it is in, `sessions`, and the guard tells a session's folder by its name.
+pub fn read_lists(settings: &Value) -> Option<ReadLists> {
     let filesystem = settings.pointer("/sandbox/filesystem")?;
     let paths = |key: &str| -> Option<Vec<PathBuf>> {
         let list = filesystem.get(key)?.as_array()?;
@@ -233,7 +267,20 @@ pub fn read_lists(settings: &Value) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
         )
     };
     let deny = paths("denyRead")?;
-    Some((deny, paths("allowRead").unwrap_or_default()))
+    let sessions = filesystem
+        .get("denyRead")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|entry| entry.strip_suffix(OTHER_SESSIONS))
+        .filter(|folder| folder.starts_with('/') && !folder.contains('*'))
+        .map(PathBuf::from)
+        .collect();
+    Some(ReadLists {
+        deny,
+        keep: paths("allowRead").unwrap_or_default(),
+        sessions,
+    })
 }
 
 /// The name Claude gives a project's transcript folder: the working folder with every character that is not a letter
