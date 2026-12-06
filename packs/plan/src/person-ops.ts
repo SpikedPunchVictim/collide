@@ -1,6 +1,8 @@
-import { chain, setFieldLine, setStatusLine } from './frontmatter-edit.ts'
+import { chain, setStatusLine } from './frontmatter-edit.ts'
 import { parseFeatures } from './features.ts'
 import { ID_PATTERN, INCLUDES, PROPOSAL, QUESTION } from './item.ts'
+import { clearedBy, expectedAfter, fieldEdits, quoted } from './move-fields.ts'
+import type { Field } from './move-fields.ts'
 import { article, CONTROL, onlyKeys, stringArg } from './op-util.ts'
 import type { Frontmatter, OpContext, OpSpec, Prepared } from './op-util.ts'
 import type { FoundItem, Scan } from './scan.ts'
@@ -55,15 +57,6 @@ function openQuestions(found: FoundItem, scan: Scan): string[] {
     .map((other) => `${other.item.id} (${other.item.title})`)
 }
 
-/** A field to write with the status: its name, its text in YAML, and the value the file must read back as. */
-interface Field {
-  key: string
-  yaml: string
-  value: string
-}
-
-const quoted = (key: string, value: string): Field => ({ key, yaml: JSON.stringify(value), value })
-
 const acceptRefusal = (id: string, open: string[]): string => {
   const one = open.length === 1
   const who = one ? 'a question it includes is' : 'questions it includes are'
@@ -73,7 +66,8 @@ const acceptRefusal = (id: string, open: string[]): string => {
 /**
  * Moves a proposal to `to`, writing `fields` with the status. The same table and the same rules answer `setStatus` and
  * the ops: a move the table does not have, a move to `proposed` with Feature problems, and an `accepted` while a
- * question the proposal includes is open. Accepting writes `by:`. Moving to the status it has changes nothing.
+ * question the proposal includes is open. Accepting writes `by:`. Moving to the status it has changes nothing. `drop`
+ * is the fields of an earlier move to take away (`move-fields.ts`); left out, a move to `accepted` takes them all.
  */
 export function proposalMove(
   found: FoundItem,
@@ -82,6 +76,7 @@ export function proposalMove(
   to: string,
   context: OpContext,
   fields: Field[] = [],
+  drop: string[] = clearedBy(found, to),
 ): Prepared {
   const { id, status: from } = found.item
   if (from === to) return { kind: 'nothing' }
@@ -99,16 +94,15 @@ export function proposalMove(
     if ('problem' in by) return refuse(by.problem)
     written.unshift({ key: 'by', yaml: by.by, value: by.by })
   }
-  const steps = written.map((field) => (text: string) => setFieldLine(text, field.key, field.yaml))
   return {
     kind: 'edit',
-    edit: (text) => chain(text, (t) => setStatusLine(t, to), ...steps),
-    expected: { ...frontmatter, status: to, ...Object.fromEntries(written.map((field) => [field.key, field.value])) },
+    edit: (text) => chain(text, (t) => setStatusLine(t, to), ...fieldEdits(written, drop)),
+    expected: expectedAfter(frontmatter, to, written, drop),
   }
 }
 
 /** The problem with a trigger or a reason: 1 to `NOTE_MAX` characters, no control character, no edge space. */
-function noteProblem(name: string, value: unknown): string | null {
+export function noteProblem(name: string, value: unknown): string | null {
   const text = typeof value === 'string' ? value : null
   const bad = text === null || text === '' || text.trim() !== text || text.length > NOTE_MAX || CONTROL.test(text)
   if (!bad) return null
@@ -200,10 +194,12 @@ export const PERSON_OPS: Record<string, OpSpec> = {
         }
       }
       const text = (args.text as string).trim()
+      const drop = clearedBy(found, 'resolved')
+      const written = [{ key: 'resolved_by', yaml: by, value: by }]
       return {
         kind: 'edit',
-        edit: (front) => chain(front, (t) => setStatusLine(t, 'resolved'), (t) => setFieldLine(t, 'resolved_by', by)),
-        expected: { ...frontmatter, status: 'resolved', resolved_by: by },
+        edit: (front) => chain(front, (t) => setStatusLine(t, 'resolved'), ...fieldEdits(written, drop)),
+        expected: expectedAfter(frontmatter, 'resolved', written, drop),
         body: (body, eol) => withDecision(body, text, eol),
       }
     },

@@ -529,7 +529,7 @@ describe('an agent actor, on every write the daemon reads as person-only and on 
     ['setStatus', 'deferred', { status: 'proposed' }, true],
     ['setStatus', 'draft', { status: 'proposed' }, false],
     ['setStatus', 'proposed', { status: 'draft' }, false],
-    ['setStatus', 'accepted', { status: 'superseded' }, false],
+    ['setStatus', 'accepted', { status: 'superseded', reason: 'replaced' }, false],
     ['setStatus', 'rejected', { status: 'draft' }, false],
     ['claim', 'proposed', { claimant: 'me' }, false],
   ]

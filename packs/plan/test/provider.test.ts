@@ -32,7 +32,10 @@ describe('initialize', () => {
           {
             name: 'setStatus',
             args: expect.objectContaining({
-              properties: { status: { enum: ['draft', 'proposed', 'accepted', 'deferred', 'rejected', 'superseded'] } },
+              properties: {
+                status: { enum: ['draft', 'proposed', 'accepted', 'deferred', 'rejected', 'superseded'] },
+                reason: expect.objectContaining({ maxLength: 200 }),
+              },
               required: ['status'],
             }),
           },
@@ -56,7 +59,10 @@ describe('initialize', () => {
           {
             name: 'setStatus',
             args: expect.objectContaining({
-              properties: { status: { enum: ['planned', 'running', 'results', 'concluded', 'dropped'] } },
+              properties: {
+                status: { enum: ['planned', 'running', 'results', 'concluded', 'dropped'] },
+                reason: expect.objectContaining({ maxLength: 200 }),
+              },
               required: ['status'],
             }),
           },
@@ -73,7 +79,10 @@ describe('initialize', () => {
           {
             name: 'setStatus',
             args: expect.objectContaining({
-              properties: { status: { enum: ['open', 'dropped'] } },
+              properties: {
+                status: { enum: ['open', 'dropped'] },
+                reason: expect.objectContaining({ maxLength: 200 }),
+              },
               required: ['status'],
             }),
           },

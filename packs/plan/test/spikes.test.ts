@@ -102,7 +102,10 @@ describe('initialize declares the spike kind', () => {
       {
         name: 'setStatus',
         args: expect.objectContaining({
-          properties: { status: { enum: ['planned', 'running', 'results', 'concluded', 'dropped'] } },
+          properties: {
+            status: { enum: ['planned', 'running', 'results', 'concluded', 'dropped'] },
+            reason: expect.objectContaining({ maxLength: 200 }),
+          },
           required: ['status'],
         }),
       },

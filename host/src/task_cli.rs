@@ -147,6 +147,7 @@ proposal and a feature it has (F<n>), or the link is refused and the message nam
 
 An op's words are name=value, or one bare value that sets the op's main property (setStatus active sets status).
 Lengths and patterns are checked by the provider.
+setStatus takes reason=<text> (1 to 200 characters): why it moved; a run's agent gives one to move an item out of done.
 
 An item is ready when its status is ready and each blocked-by target is done or dropped.
 

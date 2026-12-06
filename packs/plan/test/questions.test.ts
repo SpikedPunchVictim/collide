@@ -67,7 +67,10 @@ describe('initialize declares the question kind and the planning links', () => {
     expect(found?.ops).toEqual([
       {
         name: 'setStatus',
-        args: expect.objectContaining({ properties: { status: { enum: ['open', 'dropped'] } }, required: ['status'] }),
+        args: expect.objectContaining({
+          properties: { status: { enum: ['open', 'dropped'] }, reason: expect.objectContaining({ maxLength: 200 }) },
+          required: ['status'],
+        }),
       },
       { name: 'resolve', args: expect.objectContaining({ required: ['text'] }) },
     ])

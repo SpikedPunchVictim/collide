@@ -47,6 +47,13 @@ import type { WatchOptions, Watcher, Where } from './watch.ts'
 import { applyOp } from './write.ts'
 
 const noExtraArgs = { additionalProperties: false }
+/** `setStatus`'s `reason` (0.10, Task flow): why it moved. A run's agent gives one to move an item out of done. */
+const REASON_ARG = {
+  type: 'string',
+  minLength: 1,
+  maxLength: NOTE_MAX,
+  description: 'Why the item moved. Written with moved_from, moved_by and moved_at; a move to done takes them away.',
+}
 type OpDecls = NonNullable<KindDeclInput['ops']>
 
 const statuses = CATEGORIES.map((name) => ({ name, category: name }))
@@ -71,7 +78,7 @@ const ownStatusKind = (
       name: 'setStatus',
       args: {
         type: 'object',
-        properties: { status: { enum: [...settable] } },
+        properties: { status: { enum: [...settable] }, reason: REASON_ARG },
         required: ['status'],
         additionalProperties: false,
       },
@@ -161,7 +168,7 @@ const OPS: NonNullable<InitializeResultInput['ops']> = [
     name: 'setStatus',
     args: {
       type: 'object',
-      properties: { status: { enum: [...CATEGORIES] }, category: { enum: [...CATEGORIES] } },
+      properties: { status: { enum: [...CATEGORIES] }, category: { enum: [...CATEGORIES] }, reason: REASON_ARG },
       oneOf: [{ required: ['status'] }, { required: ['category'] }],
       ...noExtraArgs,
     },

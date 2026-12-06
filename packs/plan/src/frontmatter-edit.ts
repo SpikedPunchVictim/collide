@@ -78,6 +78,21 @@ export function setFieldLine(text: string, key: string, value: string): Edit {
 }
 
 /**
+ * Removes the `key:` line of a field of the item's own. An item with no such line is left as it is. A `key:` line in
+ * another form (a block scalar, say, whose later lines would be left behind) is refused. Every other line stays.
+ */
+export function removeFieldLine(text: string, key: string): Edit {
+  const all = splitLines(text)
+  const at = find(all, key)
+  if (typeof at !== 'number') return at
+  if (at === -1) return join(all)
+  const line = all[at] as string
+  if (!fieldLine(key).test(withoutEnding(line))) return unknownForm(key, line, `${key}: <value>, on one line`)
+  all.splice(at, 1)
+  return join(all)
+}
+
+/**
  * Changes the value of the `key:` line from `from` to `to`, quoted or not, and keeps a comment after it. The caller
  * parses the result and checks that only that field changed.
  */

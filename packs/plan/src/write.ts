@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { ApplyParamsOutput, ApplyResultInput } from '@collide/pack-sdk'
 import { replaceFile } from './atomic.ts'
 import { CheckoutError, isMainCheckout, resolveCheckout } from './checkout.ts'
-import { addLinkLine, clearOwnersLine, setOwnerLine, setStatusLine } from './frontmatter-edit.ts'
+import { addLinkLine, chain, clearOwnersLine, setOwnerLine, setStatusLine } from './frontmatter-edit.ts'
 import { checkCreate, CREATE, createLocked, rootOfCreate } from './create.ts'
 import { FEATURE_OPS } from './feature-ops.ts'
 import type { IdHooks } from './ids.ts'
@@ -33,7 +33,9 @@ import { LOCK_FILE, withLock } from './lock.ts'
 import type { LockOptions } from './lock.ts'
 import { article, CONTROL, onlyKeys, refused, stringArg } from './op-util.ts'
 import type { Frontmatter, OpContext, OpSpec, Prepared } from './op-util.ts'
-import { PERSON_OPS, proposalMove } from './person-ops.ts'
+import { expectedAfter, fieldEdits, movePlan } from './move-fields.ts'
+import type { MovePlan } from './move-fields.ts'
+import { noteProblem, PERSON_OPS, proposalMove } from './person-ops.ts'
 import { checkMove, MOVE, moveLocked, moveWall } from './move.ts'
 import { checkReid, REID, reidLocked } from './reid.ts'
 import { checkRenameSection, RENAME_SECTION, renameSectionLocked } from './rename-section.ts'
@@ -122,6 +124,7 @@ function setProposalStatus(
   frontmatter: Frontmatter,
   status: string,
   context: OpContext,
+  plan: MovePlan,
 ): Prepared {
   const { id, status: from } = found.item
   if (status === 'deferred' && from !== 'deferred') {
@@ -129,7 +132,7 @@ function setProposalStatus(
     const use = 'a deferred proposal holds its trigger, so use defer, which takes it'
     return { kind: 'refuse', message: table ?? `${id} cannot be set to deferred: ${use}` }
   }
-  return proposalMove(found, scan, frontmatter, status, context)
+  return proposalMove(found, scan, frontmatter, status, context, plan.fields, plan.drop)
 }
 
 const OPS: Record<string, OpSpec> = {
@@ -147,7 +150,8 @@ const OPS: Record<string, OpSpec> = {
         if (status === undefined) return `category must be one of ${CATEGORIES.join(', ')}`
         return `status must be one of ${STATUS_WORDS}`
       }
-      return onlyKeys(args, ['status', 'category'])
+      const reasonProblem = args.reason === undefined ? null : noteProblem('reason', args.reason)
+      return reasonProblem ?? onlyKeys(args, ['status', 'category', 'reason'])
     },
     prepare: (found, scan, args, frontmatter, context) => {
       const { kind, id } = found.item
@@ -170,9 +174,15 @@ const OPS: Record<string, OpSpec> = {
         const message = `${id} is resolved, and moving it would leave its resolved_by behind; reopen it by hand`
         return { kind: 'refuse', message }
       }
-      if (kind === PROPOSAL) return setProposalStatus(found, scan, frontmatter, status, context)
       if (found.item.status === status) return { kind: 'nothing' }
-      return { kind: 'edit', edit: (text) => setStatusLine(text, status), expected: { ...frontmatter, status } }
+      const plan = movePlan(found, status, args.reason as string | undefined, context)
+      if ('problem' in plan) return { kind: 'refuse', message: plan.problem }
+      if (kind === PROPOSAL) return setProposalStatus(found, scan, frontmatter, status, context, plan)
+      return {
+        kind: 'edit',
+        edit: (text) => chain(text, (t) => setStatusLine(t, status), ...fieldEdits(plan.fields, plan.drop)),
+        expected: expectedAfter(frontmatter, status, plan.fields, plan.drop),
+      }
     },
   },
   [CLAIM]: {

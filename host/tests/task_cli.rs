@@ -394,6 +394,63 @@ fn set_status_changes_one_line_of_one_file() {
 }
 
 #[test]
+fn set_status_with_a_reason_writes_it_with_where_the_item_came_from_and_who_moved_it() {
+    let (bundle, repo) = (bundle(), Repo::new("set-status-reason"));
+    let run = collide(
+        &repo,
+        &bundle,
+        &[
+            "task",
+            "3",
+            "setStatus",
+            "category=active",
+            "reason=held back by the gate",
+        ],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let diff = git(&repo.dir, &["diff", "-U0"]);
+    let mut changed: Vec<&str> = diff
+        .lines()
+        .filter(|line| {
+            (line.starts_with('+') || line.starts_with('-'))
+                && !line.starts_with("+++")
+                && !line.starts_with("---")
+        })
+        .collect();
+    // The day is the daemon's own clock, so the line is checked by its start.
+    let at = changed
+        .iter()
+        .position(|line| line.starts_with("+moved_at: \""));
+    assert!(at.is_some(), "no moved_at line in {changed:?}");
+    changed.remove(at.unwrap());
+    changed.sort();
+    assert_eq!(
+        changed,
+        [
+            "+moved_by: \"person\"",
+            "+moved_from: \"ready\"",
+            "+reason: \"held back by the gate\"",
+            "+status: active",
+            "-status: ready",
+        ]
+    );
+}
+
+#[test]
+fn a_reason_longer_than_200_characters_is_refused_by_the_provider_and_names_reason() {
+    let (bundle, repo) = (bundle(), Repo::new("set-status-long-reason"));
+    let long = format!("reason={}", "r".repeat(201));
+    let run = collide(
+        &repo,
+        &bundle,
+        &["task", "3", "setStatus", "category=active", &long],
+    );
+    assert_eq!(run.code, 5, "{}", run.stderr);
+    assert!(run.stderr.contains("reason"), "{}", run.stderr);
+    assert_eq!(git(&repo.dir, &["status", "--porcelain"]), "");
+}
+
+#[test]
 fn a_write_from_a_linked_worktree_lands_in_the_main_checkout() {
     let (bundle, repo) = (bundle(), Repo::new("worktree"));
     let linked = repo.dir.with_file_name("task-cli-worktree-linked");
@@ -559,6 +616,7 @@ fn help_prints_the_usage_the_exit_codes_and_the_forms_that_go_through_the_daemon
         "4 conflict (nothing was
 written), 5 refused by the provider,",
         "12 a person-only op: a confirmation waits in the app",
+        "setStatus takes reason=<text> (1 to 200 characters)",
     ] {
         assert!(run.stdout.contains(line), "{line} in {}", run.stdout);
     }

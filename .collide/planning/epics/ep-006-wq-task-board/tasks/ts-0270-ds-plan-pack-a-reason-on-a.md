@@ -1,7 +1,7 @@
 ---
 id: ts-0270-ds
 kind: task
-status: ready
+status: done
 title: "Plan pack: a reason on a move"
 owners: []
 links:
@@ -68,3 +68,66 @@ Write first, in `packs/plan/test/` (helpers in `helpers.ts`, `fakes.ts`; the sty
     beside `reason`.
 - No change to the daemon's walls here: `setStatus` is no person-only op (`PersonOnlyOp` in `host/src/auth.rs`).
 - Do not add `reason` to `create`. A fold sets its own reason (`ts-0272-ru`).
+
+### Built
+
+No wire type changed, so no `pnpm gen`. Everything is in `packs/plan` and the CLI's help text.
+
+- `packs/plan/src/move-fields.ts` (new). `movePlan(found, to, reason, context)` says what a `setStatus` writes
+  beside the status: with a reason, `reason`, `moved_from` (the category the item left, from `stateOf`), `moved_by` and
+  `moved_at`, and it takes away any of the four that an older move wrote and this one does not (a call with no date).
+  With none, nothing, except that a move to a `done` category takes away all four, and that an agent moving an item
+  out of `done` is refused ("give reason"). A reason on a move to `done` is refused too. `clearedBy` is the done rule
+  on its own. `fieldEdits` and `expectedAfter` turn a plan into line edits and the frontmatter the write must produce.
+  `Field` and `quoted` moved here from `person-ops.ts`.
+- `moved_by` takes `person` (an actor of kind person, or none), `run <id>` (an agent with a run), or `agent` (an
+  agent with no run). It reads `ApplyParams.actor` (`Asker` in `transitions.ts`), which the daemon fills in
+  `told_who_asked`; no wire field was added. `moved_at` is the actor's `at` date, quoted. With no date it is left out.
+- `packs/plan/src/frontmatter-edit.ts`: `removeFieldLine`, the one new line edit. A line in a form it does not edit
+  (a block scalar) is refused with the line quoted.
+- `packs/plan/src/write.ts`: the `setStatus` spec. `check` takes `reason` (`noteProblem`, the 1-200 rule of
+  `reject`'s reason, now exported from `person-ops.ts`). `prepare` returns "nothing" for the status the item has (for
+  every kind, before any reason rule), then builds the plan. The status line, the fields and the removals are one
+  edit, under the same `expected` check.
+- `packs/plan/src/person-ops.ts`: `proposalMove` takes the plan's `fields` and `drop`. Left out, `drop` is
+  `clearedBy`, so `accept` and `resolve` (both to done) take the four away as well.
+- `packs/plan/src/provider.ts`: `reason` (string, 1-200) is declared on the provider's `setStatus` and on the
+  `setStatus` of a proposal, a spike and a question, so `task.get` lists it and the CLI mapper needs no change.
+- `host/src/task_cli.rs`: one `HELP` line naming `reason`.
+- Tests: `packs/plan/test/reason.test.ts` (33 tests) and, in `host/tests/task_cli.rs`, the `HELP` check added to
+  the help test, `set_status_with_a_reason_writes_it_with_where_the_item_came_from_and_who_moved_it` and
+  `a_reason_longer_than_200_characters_is_refused_by_the_provider_and_names_reason`.
+- Four existing tests changed because they pinned the old declaration or the old agent rule: the three exact
+  `setStatus` declarations (`provider.test.ts`, `questions.test.ts`, `spikes.test.ts`) now list `reason`, and the
+  agent row `setStatus` on an accepted proposal to `superseded` in `transitions.test.ts` (a wall-parity table) gives a
+  reason, since that move now needs one.
+- Seen red at runtime. Before any code: 21 of the 33 pack tests failed (every write, every agent rule, the removal
+  tests and the four declaration tests). With `movePlan` stubbed to write nothing: 15 failed (the writes, the agent
+  rule, the replacement, the removal and the refusals of a form it does not edit and of a reason with done). The
+  ones that pass either way test what must not change (a person's move out of done, a move with no reason, a stale
+  version, the nothing case, the length refusals, which are `check`'s). In `task_cli.rs`, with `movePlan` stubbed,
+  the write test failed; the length test did not, since `check` refuses it. The `HELP` check failed before the line.
+
+### Decisions for the owner
+
+- D1 to D3 are taken as the Notes recommend. `moved_by` and `moved_at` are written beside `reason`; all four stay
+  until the item is done, a move with no reason leaves them, a move with one replaces them; every kind takes `reason`.
+- A reason on a move to done is refused (alternative: take it and drop it, or keep it). Done keeps none, so a reason
+  there would be lost without a word. Recommend: refuse.
+- With no actor date, a reason is still written, with no `moved_at` (alternative: refuse as `accept` does). The
+  daemon always sends a date; only a command that runs without it lacks one. Recommend: write.
+- `accept` and `resolve` take the four away as well (alternative: only `setStatus` does). They also move an item to a
+  done category, and a stale `reason` on a done item would show in the callout. Recommend: as built.
+- The agent rule reads categories, not words: an agent moving an accepted proposal to `superseded` gives a reason.
+  `reject`, `defer` and `accept` stay person-only and are unchanged.
+- `reject`'s own `reason` is untouched: it writes `reason` and not the other three. Alternative: have it write all
+  four. That is a change to a person's op, so it is left for Stage 9a's answers. Recommend: do it there.
+- Plan text: none.
+
+### Not done, by design
+
+- The Desk's reason rule (the plan's table, "required"): no Desk before Stage 9e; its tests cover it there.
+- The app's Dismiss button, the review's four answers and the callout "By <who>, <date>" (`moved_by`, `moved_at`):
+  Stage 9a and the board items after this one.
+- Fold's own reason ("folded into <id>"): `ts-0272-ru`, which writes through `movePlan`'s fields.
+- The `reopened` view that reads `moved_from`: `ts-0277-fc`.
