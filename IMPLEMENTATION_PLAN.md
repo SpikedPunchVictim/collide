@@ -7,7 +7,10 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 37.** Revision 37 writes in what Stage 3e's first item measured (`ts-0243-zv`) and the owner's
+**Status: revision 38.** Revision 38 restyles the app by mock round 13 (owner, 2026-12-04): the rules of a UI guide the
+owner uses, with Collide's own colours (palette B, Graphite and iris), three bundled typefaces and one size scale, built
+as `ts-0268-wz` and `ts-0269-ak` before Stage 6d (0.15; Stage 6d). Stage 3e is complete (2026-12-04).
+Revision 37 writes in what Stage 3e's first item measured (`ts-0243-zv`) and the owner's
 decisions on it (owner, 2026-12-02). Collide's hook fails closed with `onFailure: "block"`. The sandbox cannot narrow
 the main checkout's refs, so the run's end flags other refs moved (`ts-0258-ue`). Edit and Write in the worktree run
 unasked. A board's full test suite cannot pass inside Claude's sandbox: the agent runs the fast suites, and the full
@@ -4154,6 +4157,9 @@ Skeleton first, then test-first passes (owner, 2026-11-13).
   - shadcn/ui, on Radix primitives and Tailwind, for the app's components, copied into `app/` so the code is the
     repo's own (owner, 2026-11-15; revision 17, after comparing MUI on the Tracks mockup). Its look follows 0.11's
     audience rule, not shadcn's defaults.
+  - `@fontsource-variable/source-sans-3`, `@fontsource-variable/space-grotesk` and
+    `@fontsource-variable/jetbrains-mono`: the app's three typefaces, bundled so the webview's CSP keeps `font-src
+    'self'` (owner, 2026-12-04; revision 38). The fonts are under the SIL Open Font License.
 
   Not used: `specta`, `ts-rs`, `serde_yaml` (archived), `gray-matter`, any YAML parser's 1.1 mode, and MUI.
 - **Pass 1, the skeleton (Stage 2).** Two parts (owner, 2026-11-13, choosing R4's middle option):
@@ -6011,6 +6017,7 @@ category mapping; an unmapped Status option.
 **Goal**: The task flow of 0.10 (revision 35; owner, 2026-11-29) in the plan pack, the CLI and the board, and the one
 piece of Stage 6b's UI left over. Built after Stage 6b and before Stage 5, as 6a and 6b were. Revision 36 puts Stage
 3e, Contained Claude runs, before it and Stage 3f, Whole-process containment, after it, both still before Stage 5.
+Revision 38 puts the restyle, `ts-0268-wz` and `ts-0269-ak`, before it.
 
 - **Plan pack ops** (`packs/plan/src`): `fold { into }`; an optional `reason` on `setStatus` (Dismiss is a `setStatus`
   to `dropped`), writing `reason` and `moved_from`, and required by 0.10's table; the link types `folded-into` and
@@ -8777,3 +8784,16 @@ for other agents, from S14 and S15.
   questions 15, 24, 28 to 31 and 33 to 36, and Risks. The items `ts-0245-bz`, `ts-0249-zx`, `ts-0250-rw`,
   `ts-0255-jc`, `ts-0256-jw`, `ts-0257-gs`, `ts-0258-ue` and `ts-0259-tq` now read as one instruction each; the
   extra write paths are `ts-0249-zx`'s.
+
+**Revision 38, 2026-12-04 (owner).** The restyle.
+- The app takes the look of mock round 13 (`docs/mockups/board.html`, notes 78 to 88): the rules of a UI guide the owner
+  uses (colour in tiers of scheme, role and use; measured contrast; a type scale; an 8 px grid; state colours from one
+  map; focus and motion), with Collide's own colours and nothing that reads as the guide's brand. The owner chose
+  palette B, Graphite and iris, over A, Slate and volt, and approved the rest as drawn. The stack stays Tailwind and
+  shadcn/ui.
+- **Items** in `ep-006-wq`, before Stage 6d: `ts-0268-wz`, the system (the scheme blocks and roles, a contrast unit
+  test, the three typefaces, one size scale; notes 78 to 82), then `ts-0269-ak`, the parts (shadows, the state colour
+  map, Queue items, hub chips, callouts, the top bar, focus and motion; notes 83 to 87). Note 88's list (the writing
+  rules, a new name for "the run's panel", date and count formats, list states, title bands) waits for a later mock
+  round.
+- **Changed:** the summary at the top, 0.15 (three font packages) and Stage 6d's goal.
