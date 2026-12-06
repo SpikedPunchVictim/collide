@@ -6,6 +6,7 @@
 // The agent's closing words are drawn as markdown by `Markdown` (ts-0234-md), which makes no element of raw HTML and
 // asks before a link opens. The rest of what the agent said (the text of a failure, a call's line) is drawn as text:
 // React escapes it, and it is never read as markdown (0.9).
+import { Callout } from '@/components/callout'
 import { type FormEvent, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -123,13 +124,14 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
         It changes only what this window shows, and each ask starts fresh.
       </p>
       {warning !== null ? (
-        <p
+        <Callout
+          tone="error"
           role="note"
           aria-label="Whether this agent is confined"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-sm"
+          className="px-2.5 py-1.5 text-sm"
         >
           <b>{warning}</b>
-        </p>
+        </Callout>
       ) : null}
       {run === null || run.lines.length === 0 || (state.phase === 'failed' && failedRun === null) ? null : (
         <ol aria-label="What the agent did" className="flex flex-col gap-0.5 text-sm">
@@ -155,13 +157,10 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
       ) : null}
       {mine && state.phase === 'failed' && state.fail !== null ? (
         <>
-          <div
-            role="status"
-            className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-sm"
-          >
+          <Callout tone="error" role="status" className="px-2.5 py-1.5 text-sm">
             <b>{state.fail}</b>
             {failedRun !== null && failedRun.changes.length > 0 ? `. ${KEPT_WORDS}` : null}
-          </div>
+          </Callout>
           {failedRun !== null && failedRun.words !== '' ? (
             <div className="text-sm">
               <Badge variant="outline" className="border-waiting/40 text-waiting">

@@ -26,7 +26,7 @@ function PopoverContent({
         sideOffset={sideOffset}
         className={cn(
           "z-50 w-80 max-w-[calc(100vw-2rem)] rounded-lg bg-popover p-1.5 text-sm text-popover-foreground",
-          "shadow-lg ring-1 ring-foreground/10 outline-hidden",
+          "shadow-pop ring-1 ring-foreground/10 outline-hidden",
           className
         )}
         {...props}

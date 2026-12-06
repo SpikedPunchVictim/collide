@@ -2,6 +2,7 @@
 // version chips, the run and the one-item Queue. It is a function of `LoopState`, and what a person does is a call on
 // `LoopActions`, so a test renders it for any state with no browser. Stage 6a brings the tabs, and Stage 9a replaces
 // it.
+import { Callout } from '@/components/callout'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Chips } from './Chips.tsx'
@@ -74,21 +75,19 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
             </p>
           ) : null}
           {state.problem === null ? null : (
-            <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">
+            <Callout tone="error" role="alert" className="p-3 text-sm">
               {state.problem}
-            </p>
+            </Callout>
           )}
           {state.refusal === null ? null : (
-            <div
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 p-3"
-            >
-              <p role="alert" className="text-sm text-destructive">
+            <Callout tone="error" className="flex flex-wrap items-center justify-between gap-2 p-3">
+              <p role="alert" className="text-sm">
                 {state.refusal}
               </p>
               <Button variant="outline" size="sm" onClick={() => actions.dismissRefusal()}>
                 Dismiss
               </Button>
-            </div>
+            </Callout>
           )}
           {state.notice === null ? null : (
             <p role="status" className="rounded-md border p-3 text-sm">

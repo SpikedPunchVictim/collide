@@ -2,6 +2,7 @@
 // the hosts the person allowed for the run. The daemon decides what a card offers (`HostAsk.git`) and what a Revoke
 // does; this file only says it in plain words, as `guard.ts` names the mode. Stage 9a replaces the card with the Queue
 // and Stage 9b moves the list of hosts to Tracks.
+import { Callout } from '@/components/callout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -72,12 +73,14 @@ export function HostCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{QUEUE_KIND_WORDS.network_host}</CardTitle>
+        <CardTitle>
+          <Badge variant="warning">{QUEUE_KIND_WORDS.network_host}</Badge>
+        </CardTitle>
         <CardDescription>
           {`${item.run ?? 'The run'}, ${phase === null ? 'current' : phase} phase · ${ask.role} role`}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3 text-sm">
+      <CardContent className="flex flex-col gap-3 text-base">
         <p>
           {'Wants to reach '}
           <code className="font-mono">{ask.host}</code>
@@ -147,10 +150,10 @@ export function HostCard({
 /** The red line of a refusal (mock note 74): what Collide refused, then the daemon's own words. */
 function RefusalLine({ message }: { readonly message: string }) {
   return (
-    <div role="alert" className="rounded-md border border-destructive/40 p-3 text-destructive">
+    <Callout tone="error" role="alert" className="p-3">
       <strong>{REFUSED_WORDS}</strong>
       {` ${message}`}
-    </div>
+    </Callout>
   )
 }
 

@@ -3,6 +3,7 @@
 // `board.init` would write (its dry run), says nothing is committed, and writes them on Write .collide/. The daemon
 // records the hash of what it wrote as trusted for this person, so their own commit of exactly these files asks them
 // nothing, and a teammate's clone asks.
+import { Callout } from '@/components/callout'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
@@ -28,10 +29,11 @@ export function shareNotice(input: {
 export function ShareBanner({ notice, onShare }: { readonly notice: ShareNotice; readonly onShare: () => void }) {
   if (notice === 'none') return null
   return (
-    <div
+    <Callout
+      tone="info"
       role="status"
       aria-label="Share with team"
-      className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted px-3.5 py-2.5"
+      className="flex flex-wrap items-center gap-3 px-3.5 py-2.5"
     >
       {notice === 'offer' ? (
         <>
@@ -51,7 +53,7 @@ export function ShareBanner({ notice, onShare }: { readonly notice: ShareNotice;
           Commit it, like any change, and a teammate&apos;s clone opens the same board.
         </span>
       )}
-    </div>
+    </Callout>
   )
 }
 

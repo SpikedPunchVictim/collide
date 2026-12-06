@@ -3,6 +3,7 @@
 // from and what it runs, the views and settings by name. The built-in packs need no trust. Open without it opens the
 // board with the built-in packs only, and a banner names what is not applied. Trust and open sends the review's hash
 // to `board.trust`. It is a function of its props.
+import { Callout } from '@/components/callout'
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { PackReview } from '../settings/PackReview.tsx'
@@ -101,10 +102,11 @@ export function TrustWindow({ boardName, review, brought, onTrust, onWithout }: 
 /** The banner of a board opened without what its repo brings: it names what is not applied. */
 export function TrustBanner({ brought, onReview }: { readonly brought: Brought; readonly onReview: () => void }) {
   return (
-    <div
+    <Callout
+      tone="warning"
       role="status"
       aria-label="Not trusted"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-waiting/35 bg-waiting/10 px-3.5 py-2.5"
+      className="flex flex-wrap items-center gap-3 px-3.5 py-2.5"
     >
       <span className="min-w-0 flex-1">
         <b>Not applied: {bringsWords(brought)}.</b> This repo brings {kindsWords(brought)} that are not trusted. The
@@ -113,6 +115,6 @@ export function TrustBanner({ brought, onReview }: { readonly brought: Brought; 
       <Button variant="outline" size="sm" onClick={onReview}>
         Review and trust…
       </Button>
-    </div>
+    </Callout>
   )
 }

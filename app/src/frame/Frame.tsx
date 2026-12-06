@@ -62,7 +62,7 @@ export function Frame(props: FrameProps) {
       onValueChange={(next) => isTab(next) && show(next)}
       className="min-h-screen gap-0"
     >
-      <header className="flex flex-wrap items-center gap-4 border-b bg-card px-4 py-2.5">
+      <header className="flex flex-wrap items-center gap-4 border-b bg-chrome px-4 py-2.5">
         <span className="flex items-center gap-2 text-base font-bold">
           <Logo />
           Collide

@@ -406,7 +406,7 @@ describe('the host card (ts-0254-dc)', () => {
       },
     })
     expect(html).toMatch(
-      /<div role="alert"[^>]*><strong>Collide refused that\.<\/strong> registry\.example\.test serves git/,
+      /<div [^>]*role="alert"[^>]*><strong>Collide refused that\.<\/strong> registry\.example\.test serves git/,
     )
     expect(html).toContain('Allow for this run')
     expect(html).toContain('Deny')
@@ -486,7 +486,7 @@ describe('the hosts you allowed (ts-0254-dc)', () => {
   test('a refusal of a Revoke is a red line under the table', () => {
     const html = show(holding({ hostRefusal: { item: null, message: 'Run r-1 holds no allow for x.example.test.' } }))
     expect(html).toMatch(
-      /<\/table><\/div><div role="alert"[^>]*><strong>Collide refused that\.<\/strong> Run r-1 holds/,
+      /<\/table><\/div><div [^>]*role="alert"[^>]*><strong>Collide refused that\.<\/strong> Run r-1 holds/,
     )
     expect(html.match(/Collide refused that\./g)).toHaveLength(1)
     expect(html).not.toContain('Dismiss')

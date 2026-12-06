@@ -1,6 +1,7 @@
 // The Field (ts-0181-ft; 0.11; notes 3 to 7 of the board mock): the board's tasks as columns over the selected view,
 // a line for what the view says of itself, and a place for the drawer, which `ts-0184-hv` fills. The columns come from
 // the sources' declared statuses (`model.ts`); a fold is kept per board and view (`folds.ts`).
+import { Callout } from '@/components/callout'
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card as Panel } from '@/components/ui/card'
@@ -281,15 +282,11 @@ function Board(props: BoardProps) {
     <section aria-label="Field" className="flex flex-col gap-3">
       {notices}
       {lines.length === 0 ? null : (
-        <div
-          role="status"
-          aria-label="About this view"
-          className="rounded-lg border border-waiting/35 bg-waiting/10 px-3.5 py-2.5"
-        >
+        <Callout tone="warning" role="status" aria-label="About this view" className="px-3.5 py-2.5">
           {lines.map((line) => (
             <p key={line}>{line}</p>
           ))}
-        </div>
+        </Callout>
       )}
       <FilterBar
         boardId={boardId}

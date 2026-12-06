@@ -1,6 +1,7 @@
 // The banner of a window started with defaults (ts-0215-gt; plan, Stage 6a, Start with defaults), the window that lists
 // what Reset moves, and the notice that names the folder it moved them to. Each is a function of its props, so a test
 // renders them to text; `App.tsx` holds the state and the calls.
+import { Callout } from '@/components/callout'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '../firstrun/Modal.tsx'
@@ -24,10 +25,11 @@ export interface DefaultsBannerProps {
 
 export function DefaultsBanner({ onNormal, onReset, canReset }: DefaultsBannerProps) {
   return (
-    <div
+    <Callout
+      tone="warning"
       role="status"
       aria-label="Started with defaults"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-waiting/35 bg-waiting/10 px-3.5 py-2.5"
+      className="flex flex-wrap items-center gap-3 px-3.5 py-2.5"
     >
       <span className="min-w-0 flex-1">{DEFAULTS_WORDS}</span>
       <Button variant="outline" size="sm" onClick={onNormal}>
@@ -36,7 +38,7 @@ export function DefaultsBanner({ onNormal, onReset, canReset }: DefaultsBannerPr
       <Button variant="outline" size="sm" onClick={onReset} disabled={!canReset}>
         Reset…
       </Button>
-    </div>
+    </Callout>
   )
 }
 

@@ -6,7 +6,7 @@
 // made (the content security policy, `style-src 'self'`).
 import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
-import { cn } from '@/lib/utils'
+import { LIFT, cn } from '@/lib/utils'
 import { Chevron } from '../drawer/DrawerView.tsx'
 import { DOT } from '../field/colours.ts'
 import type { FoldStore } from '../field/folds.ts'
@@ -139,7 +139,8 @@ function EpicCardView({ card, on, only, onPick, onOnly }: EpicCardViewProps) {
       data-epic={card.id}
       data-on={on ? 'true' : undefined}
       className={cn(
-        'relative flex w-[230px] shrink-0 rounded-lg border bg-card shadow-sm hover:border-input',
+        'relative flex w-[230px] shrink-0 rounded-lg border bg-card',
+        LIFT,
         'data-[on=true]:border-primary data-[on=true]:ring-2 data-[on=true]:ring-primary',
       )}
     >

@@ -55,6 +55,12 @@
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 8px;
+  /* Shadows only on what floats (note 83): a card under the pointer, a popover or a menu, a dialog. Nothing at rest has
+     one, so Tailwind's own sizes are cleared. */
+  --shadow-*: initial;
+  --shadow-hover: var(--shadow-card);
+  --shadow-pop: var(--shadow-lg);
+  --shadow-modal: var(--shadow-dialog);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -81,6 +87,12 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-error: var(--error);
+  --color-info-tint: var(--info-tint);
+  --color-info-edge: var(--info-edge);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning-edge: var(--warning-edge);
+  --color-error-tint: var(--error-tint);
+  --color-error-edge: var(--error-edge);
   --color-text-disabled: var(--text-disabled);
   --color-on-fill: var(--on-fill);
   --color-focus-glow: var(--focus-glow);
@@ -127,6 +139,9 @@
   --term-acc: #b7b2ff;
   --term-ok: #6ee7a0;
   --overlay: rgb(10 16 28 / 0.45);
+  --shadow-ink: #000000;
+  --shadow-float: 0 4px 16px 0 rgb(0 0 0 / 0.12);
+  --shadow-dialog: 0 8px 32px 0 rgb(0 0 0 / 0.16);
   --soft-mix: 14%;
   --soft-hover-mix: 20%;
   --tint-mix: 14%;
@@ -151,6 +166,8 @@
   --error: #ff8585;
   --on-fill: #101013;
   --overlay: rgb(0 0 0 / 0.62);
+  --shadow-float: 0 4px 16px 0 rgb(0 0 0 / 0.5);
+  --shadow-dialog: 0 8px 32px 0 rgb(0 0 0 / 0.6);
   --soft-mix: 20%;
   --soft-hover-mix: 28%;
   --tint-mix: 20%;
@@ -180,6 +197,17 @@
   --focus-glow: color-mix(in srgb, var(--primary) 12%, transparent);
   --code-bg: var(--band);
   --code-fg: var(--foreground);
+  /* A callout: a pale fill and a border in its tone, over the card (note 87). Its text stays the body colour. */
+  --info-tint: color-mix(in srgb, var(--info) var(--tint-mix), var(--card));
+  --info-edge: color-mix(in srgb, var(--info) 55%, var(--card));
+  --warning-tint: color-mix(in srgb, var(--warning) var(--tint-mix), var(--card));
+  --warning-edge: color-mix(in srgb, var(--warning) 55%, var(--card));
+  --error-tint: color-mix(in srgb, var(--error) var(--tint-mix), var(--card));
+  --error-edge: color-mix(in srgb, var(--error) 55%, var(--card));
+  /* The shadows of what floats. A card under the pointer takes the small one, a popover the larger. */
+  --shadow-card: 0 1px 3px 0 color-mix(in srgb, var(--shadow-ink) 10%, transparent),
+    0 1px 2px 0 color-mix(in srgb, var(--shadow-ink) 6%, transparent);
+  --shadow-lg: var(--shadow-float);
   /* State tones, by the mock's map: running is info, waiting on you is warning, red only for faults, blocked is
      neutral. */
   --working: var(--info);
@@ -188,13 +216,14 @@
   --destructive: var(--error);
   --done: var(--success);
   --blocked: var(--muted-foreground);
-  /* One for each category (0.10), the mock's `--c-*`: a column, a status chip and a card's lit border use them. */
+  /* One for each category (0.10), the mock's `--c-*`: a column, a status chip and a card's lit border use them. Ready
+     is queued, which is normal, so it is neutral: the colour goes to Active and Review. */
   --c-backlog: var(--blocked);
-  --c-ready: var(--primary);
+  --c-ready: var(--muted-foreground);
   --c-active: var(--working);
   --c-review: var(--waiting);
   --c-done: var(--done);
-  --c-dropped: var(--muted-foreground);
+  --c-dropped: var(--text-disabled);
 }
 
 /* Not colour: one set for every scheme. Sizes of controls, and motion. */
@@ -209,6 +238,23 @@
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* Reduced motion turns every transition and animation off, once, for the whole page (note 87). Two animations keep
+   their own reduced forms (below), which only light and fade: a card that changed still lights, a popover opens. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  *:not(.field-flash, .try-pop),
+  *:not(.field-flash, .try-pop)::before,
+  *:not(.field-flash, .try-pop)::after {
+    animation-duration: 0.01ms !important;
+  }
 }
 
 @layer base {

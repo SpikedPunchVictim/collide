@@ -104,3 +104,19 @@ describe('type sizes come from one scale', () => {
     expect(off).toEqual([])
   })
 })
+
+describe('shadows are only on what floats (ts-0269-ak, note 83)', () => {
+  // The theme clears Tailwind's own shadows and names three: `shadow-hover` (a card under the pointer), `shadow-pop`
+  // (a popover or a menu) and `shadow-modal` (a dialog). A card, a field or a button at rest has none.
+  test('no Tailwind shadow size outside the theme: no shadow-xs, sm, md, lg, xl, 2xl or inner', () => {
+    expect(hits(/(?<![\w-])(?:[a-z-]+:)*shadow-(?:xs|sm|md|lg|xl|2xl|inner)(?![\w-])/g)).toEqual([])
+  })
+
+  test('the theme clears the default shadows and defines the three', () => {
+    const css = readFileSync(INDEX_CSS, 'utf8')
+    expect(css).toMatch(/--shadow-\*:\s*initial;/)
+    for (const name of ['hover', 'pop', 'modal']) {
+      expect(css).toMatch(new RegExp(`--shadow-${name}:\\s*var\\(--shadow-`))
+    }
+  })
+})

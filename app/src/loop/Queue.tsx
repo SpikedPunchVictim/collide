@@ -1,6 +1,7 @@
 // The one-item Queue of the thin loop (Stage 3c; 0.11, Queue): a permission request, with what the agent asks to do,
 // a host the run wants (`HostCard.tsx`), a run that is ready to review, and a confirmation the CLI asked for (a
 // person-only write, 0.10). An item of another kind is listed and not answered here (Stage 9a).
+import { Callout } from '@/components/callout'
 import { type FormEvent, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -69,9 +70,9 @@ export interface QueueProps {
 /** The red line for a branch or tag the run changed: one sentence a finding, the names as text and as code. */
 function RefFindings({ findings }: { readonly findings: readonly RefFinding[] }) {
   return (
-    <div role="note" aria-label="Branches the run changed" className="flex flex-col gap-1 text-destructive">
+    <div role="note" aria-label="Branches the run changed" className="flex flex-col gap-1">
       {findings.map((finding, at) => (
-        <p key={at} className="rounded-md border border-destructive/40 p-3">
+        <Callout key={at} tone="error" className="p-3">
           {refFindingPieces(finding).map((piece, i) => {
             if (piece.code === true) {
               return (
@@ -82,7 +83,7 @@ function RefFindings({ findings }: { readonly findings: readonly RefFinding[] })
             }
             return piece.strong === true ? <strong key={i}>{piece.text}</strong> : piece.text
           })}
-        </p>
+        </Callout>
       ))}
     </div>
   )
@@ -151,7 +152,7 @@ export function Queue(props: QueueProps) {
           <h3 className="text-sm font-medium text-muted-foreground">Also waiting</h3>
           <ul className="flex flex-col gap-2">
             {others.map((item) => (
-              <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+              <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border p-3 text-base">
                 {item.kind === 'confirmation' ? (
                   <ConfirmationRow item={item} sending={props.sending} actions={props.actions} />
                 ) : (
@@ -193,7 +194,7 @@ function Item(props: QueueProps & { readonly item: QueueItem }) {
         <CardTitle>{item.title}</CardTitle>
         <CardDescription>{QUEUE_KIND_WORDS[item.kind]}</CardDescription>
       </CardHeader>
-      <CardContent className="text-sm">This page cannot answer this one yet.</CardContent>
+      <CardContent className="text-base">This page cannot answer this one yet.</CardContent>
     </Card>
   )
 }
@@ -207,7 +208,7 @@ function PermissionItem({ item, sending, actions }: QueueProps & { readonly item
         <CardTitle>{REQUEST_WORDS[request.kind]}</CardTitle>
         <CardDescription>{item.title}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3 text-sm">
+      <CardContent className="flex flex-col gap-3 text-base">
         {request.tool == null ? null : <p>{`Tool: ${request.tool}`}</p>}
         <WhyItAsks type={request.reason_type} text={request.reason} />
         <div>
@@ -327,7 +328,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
           Look at what changed, then accept it, send it back with new words, or discard it.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4 text-sm">
+      <CardContent className="flex flex-col gap-4 text-base">
         {cost === null ? null : <p>{`Cost ${cost}`}</p>}
         {diff === null ? (
           <p className="text-muted-foreground">
@@ -424,11 +425,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
           </div>
         ) : null}
         {takes('discard') && confirmingDiscard ? (
-          <div
-            role="group"
-            aria-label="Confirm discard"
-            className="flex flex-col gap-2 rounded-md border border-destructive/40 p-3"
-          >
+          <Callout tone="error" role="group" aria-label="Confirm discard" className="flex flex-col gap-2 p-3">
             <p>
               <strong>Delete this work?</strong>
             </p>
@@ -446,7 +443,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
                 Keep it
               </Button>
             </div>
-          </div>
+          </Callout>
         ) : null}
         {takes('reprompt') ? (
           <form onSubmit={sendBack} className="flex flex-col gap-2">

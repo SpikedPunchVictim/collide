@@ -2,6 +2,7 @@
 // budget and timeout with where each came from, its last use and spend, the version chips of Claude, its last test, and
 // the buttons. The fields a person edits are in "Details", each written as it is set. Everything the daemon or a file
 // holds is drawn as text.
+import { Callout } from '@/components/callout'
 import { type KeyboardEvent, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -110,12 +111,12 @@ export function AgentCard(props: AgentCardProps) {
       </div>
       <p>{card.access}</p>
       {card.asksWarning === null ? null : (
-        <p role="note" className="rounded-md border border-waiting/35 bg-waiting/10 px-3 py-2">
+        <Callout tone="warning" role="note" className="px-3 py-2">
           <b>{card.asksWarning.lead}</b> {card.asksWarning.rest}
           {card.asksWarning.unknown === null ? null : (
             <span className="text-muted-foreground"> {card.asksWarning.unknown}</span>
           )}
-        </p>
+        </Callout>
       )}
       {chips === null ? null : <Chips inUse={chips.inUse} published={chips.published} />}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
@@ -156,7 +157,7 @@ export function AgentCard(props: AgentCardProps) {
         </div>
       )}
       {card.acknowledgeOffered ? (
-        <div role="alert" className="flex flex-col gap-2 rounded-md border border-destructive p-3">
+        <Callout tone="error" role="alert" className="flex flex-col gap-2 p-3">
           <p>{RED_FLAG_WORDS}</p>
           <div>
             <Button
@@ -168,7 +169,7 @@ export function AgentCard(props: AgentCardProps) {
               Acknowledge…
             </Button>
           </div>
-        </div>
+        </Callout>
       ) : null}
       {testError === null ? null : (
         <p role="alert" className="whitespace-pre-wrap text-destructive">

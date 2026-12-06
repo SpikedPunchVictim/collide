@@ -171,7 +171,8 @@ export interface Pair {
 }
 
 const v = (role: string) => `var(--${role})`
-const tint = (tone: string) => `color-mix(in srgb,var(--${tone}) var(--tint-mix),var(--card))`
+// The fill of a callout is a role of the scheme (`--info-tint` and the rest), so the pair measures what ships.
+const tint = (tone: string) => `var(--${tone}-tint)`
 const TONES = ['primary', 'info', 'success', 'warning', 'error'] as const
 
 /**

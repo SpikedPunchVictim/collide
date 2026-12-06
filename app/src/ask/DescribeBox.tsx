@@ -6,6 +6,7 @@
 // The agent's closing words are drawn as markdown by `Markdown` (ts-0234-md), which makes no element of raw HTML and
 // asks before a link opens. The rest of what the agent said (the text of a failure, a call's line) is drawn as text:
 // React escapes it, and it is never read as markdown (0.9).
+import { Callout } from '@/components/callout'
 import { type FormEvent, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -77,7 +78,7 @@ export function DescribeBox({ state, onDescribe, onCancel }: DescribeBoxProps) {
         </div>
       ) : null}
       {mine && state.phase === 'failed' && state.fail !== null ? (
-        <div role="status" className="flex flex-col gap-1 rounded-md border border-waiting/35 bg-waiting/10 px-2.5 py-1.5 text-sm">
+        <Callout tone="warning" role="status" className="flex flex-col gap-1 px-2.5 py-1.5 text-sm">
           <div>
             <b>That did not turn into a view:</b> {state.fail}
             {failedRun !== null && failedRun.changes.length > 0 ? `. ${KEPT_WORDS}` : null}
@@ -90,7 +91,7 @@ export function DescribeBox({ state, onDescribe, onCancel }: DescribeBoxProps) {
               <Markdown text={failedRun.words} />
             </div>
           ) : null}
-        </div>
+        </Callout>
       ) : null}
     </div>
   )

@@ -5,6 +5,7 @@
 // when, the flag about reads, Undo, and Save as a view for a change of the view. A lens saves as a snapshot, never as a
 // view (ts-0204-ea), and each chip ends with the control the mock draws: Keep for a view, Close the lens, Clear the
 // marks.
+import { Callout } from '@/components/callout'
 import { type ReactNode, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -164,13 +165,10 @@ export function AskChip(props: AskChipProps) {
         </div>
       )}
       {flag === null ? null : (
-        <div
-          role="note"
-          className={cn('rounded-md border border-waiting/35 bg-waiting/10 px-2.5 py-1.5 text-sm')}
-        >
+        <Callout tone="warning" role="note" className="px-2.5 py-1.5 text-sm">
           <b>{FLAG_WORDS[flag].bold}</b>
           {FLAG_WORDS[flag].rest}
-        </div>
+        </Callout>
       )}
     </section>
   )

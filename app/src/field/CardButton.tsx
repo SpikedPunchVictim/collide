@@ -2,8 +2,8 @@
 // The board's columns and the run order draw the same card, so a task is read the same in each.
 import { useContext } from 'react'
 import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/utils'
-import { DOT, TEXT } from './colours.ts'
+import { LIFT, cn } from '@/lib/utils'
+import { DOT, TEXT, chipTone } from './colours.ts'
 import { MarkedContext } from './marked.ts'
 import type { Card, Chip } from './model.ts'
 
@@ -29,8 +29,9 @@ export function CardButton({ card, selected, flash, lit = false, onSelect }: Car
       aria-current={selected}
       onClick={() => onSelect(card.id)}
       className={cn(
-        'flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5 text-left shadow-sm',
-        'hover:border-input focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        'flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5 text-left',
+        LIFT,
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         // A card being worked on has the lit border (note 5).
         card.category === 'active' && 'border-c-active ring-1 ring-c-active',
         selected && 'outline-2 outline-offset-1 outline-ring',
@@ -60,17 +61,28 @@ export function CardButton({ card, selected, flash, lit = false, onSelect }: Car
   )
 }
 
+/**
+ * A chip's own look. A status takes its category's colour (`--c-*`); a difference is warning and a collision a fault. A
+ * hub chip (`unblocks`) is a fact, not a state, so it is plain (note 86). The words are always written beside it.
+ */
+function chipClass(chip: Chip): string {
+  switch (chip.id) {
+    case 'status':
+      return TEXT[chip.category!]
+    case 'divergence':
+      return 'border-warning/40 text-warning'
+    case 'collision':
+      return 'border-error/40 text-error'
+    case 'unblocks':
+      return 'font-medium text-foreground'
+    case 'waits':
+      return 'text-muted-foreground'
+  }
+}
+
 function ChipView({ chip }: { chip: Chip }) {
-  const style =
-    chip.id === 'status'
-      ? TEXT[chip.category!]
-      : chip.id === 'divergence'
-        ? 'border-waiting/40 text-waiting'
-        : chip.id === 'collision'
-          ? 'border-destructive/40 text-destructive'
-          : 'text-muted-foreground'
   return (
-    <Badge variant="outline" className={cn('font-normal', style)}>
+    <Badge variant="outline" data-tone={chipTone(chip)} className={cn('font-normal', chipClass(chip))}>
       {chip.id === 'status' ? <span className={cn('size-2 rounded-full', DOT[chip.category!])} /> : null}
       {chip.id === 'divergence' ? <span aria-hidden="true">↗</span> : null}
       {chip.text}

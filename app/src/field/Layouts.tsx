@@ -3,9 +3,10 @@
 // what the daemon walked (`walk.ts`), under a goal bar that says what the walk is toward. The graph's lines are svg
 // attributes and classes, and a task's place is a React `style` prop, so none of it is a `<style>` or a style string
 // (the content security policy, `style-src 'self'`).
+import { Callout } from '@/components/callout'
 import { useState } from 'react'
 import { NativeSelect } from '@/components/ui/native-select'
-import { cn } from '@/lib/utils'
+import { LIFT, cn } from '@/lib/utils'
 import { CardButton } from './CardButton.tsx'
 import { DOT } from './colours.ts'
 import { LAYOUTS, type LayoutKind } from './layout.ts'
@@ -152,7 +153,8 @@ const LINE = cn(
 /** A task of the graph, which sits where `style` puts it. */
 const NODE = cn(
   'absolute flex cursor-pointer flex-col justify-center gap-0.5 rounded-lg border bg-card px-2.5 text-left',
-  'shadow-sm hover:border-input focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+  LIFT,
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
 )
 
 const startWords = (index: number) => (index === 0 ? 'can start now' : `after step ${index}`)
@@ -199,13 +201,9 @@ function Graph({ data, steps, cycle, selected, lit: picked, onSelect }: WalkView
   return (
     <>
       {knotted.length === 0 ? null : (
-        <p
-          role="status"
-          aria-label="A cycle"
-          className="rounded-lg border border-waiting/35 bg-waiting/10 px-3.5 py-2.5"
-        >
+        <Callout tone="warning" role="status" aria-label="A cycle" className="px-3.5 py-2.5">
           {`These tasks wait on each other, so no line is drawn among them: ${names}.`}
-        </p>
+        </Callout>
       )}
       <div aria-label="Graph" className="overflow-x-auto rounded-lg border bg-muted">
         <div className="relative" style={{ width: graph.width, height: graph.height }}>

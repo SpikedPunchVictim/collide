@@ -22,6 +22,18 @@ describe('the category colours', () => {
     expect(css).toContain(`--color-${state}: var(--${state})`)
   })
 
+  // The mock's map (note 84): a queued task is normal, so Ready is neutral; the colour goes to Active and Review.
+  test.each([
+    ['backlog', 'blocked'],
+    ['ready', 'muted-foreground'],
+    ['active', 'working'],
+    ['review', 'waiting'],
+    ['done', 'done'],
+    ['dropped', 'text-disabled'],
+  ])('%s is drawn in the role %s', (category, role) => {
+    expect(css).toContain(`--c-${category}: var(--${role});`)
+  })
+
   test('the Tracks preview draws its phases and its live dot with them', () => {
     const html = renderToString(<TracksPreview onOpenLoop={() => {}} />)
     expect(html).toContain('bg-c-done')
