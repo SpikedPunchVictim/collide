@@ -47,14 +47,16 @@ describe('the declaration', () => {
       { name: 'includes', dir: 'out', blocking: false, inverse: 'included in' },
       { name: 'supersedes', dir: 'out', blocking: false, inverse: 'superseded by' },
       { name: 'raised-by', dir: 'out', blocking: false, inverse: 'raised' },
+      { name: 'folded-into', dir: 'out', blocking: false, inverse: 'absorbed' },
+      { name: 'carries', dir: 'out', blocking: false, inverse: 'carried by' },
     ])
   })
 
-  test('link takes the five stored link types, and a target with or without a feature', async () => {
+  test('link takes the seven stored link types, and a target with or without a feature', async () => {
     const { result } = await call(repo(), 'initialize', { config: {} })
     const op = (result?.ops as Array<Record<string, any>>).find((candidate) => candidate.name === 'link')
     expect(op?.args.properties.type).toEqual({
-      enum: ['blocked-by', 'implements', 'informs', 'includes', 'supersedes'],
+      enum: ['blocked-by', 'implements', 'informs', 'includes', 'supersedes', 'folded-into', 'carries'],
     })
     const pattern = new RegExp(op?.args.properties.to.pattern)
     expect(['ts-0002-bb', 'pr-0003-km#F2', 'pr-0003-km#F10'].every((to) => pattern.test(to))).toBe(true)

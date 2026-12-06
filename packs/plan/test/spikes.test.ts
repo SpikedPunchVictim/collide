@@ -118,7 +118,7 @@ describe('initialize declares the spike kind', () => {
     expect((init?.links as Row[]).filter((link) => link.blocking).map((link) => link.name)).toEqual(['blocked-by'])
     const ops = init?.ops as Row[]
     expect(ops.find((op) => op.name === 'link')?.args.properties.type).toEqual({
-      enum: ['blocked-by', 'implements', 'informs', 'includes', 'supersedes'],
+      enum: ['blocked-by', 'implements', 'informs', 'includes', 'supersedes', 'folded-into', 'carries'],
     })
     expect(ops.find((op) => op.name === 'create')?.args.properties.kind).toEqual({
       enum: ['task', 'epic', 'proposal', 'spike', 'question'],

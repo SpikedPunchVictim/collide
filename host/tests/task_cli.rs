@@ -2130,6 +2130,48 @@ fn link_implements_writes_the_link_and_task_prints_it() {
 }
 
 #[test]
+fn link_carries_and_folded_into_are_read_written_and_named_from_the_other_end() {
+    let (bundle, repo) = (bundle(), Repo::new("link-task-flow"));
+    for (source, kind, near) in [
+        ("ts-0002", "carries", "carries"),
+        ("ts-0003", "folded-into", "folded-into"),
+        ("ts-0004", "supersedes", "supersedes"),
+    ] {
+        let run = collide(
+            &repo,
+            &bundle,
+            &[
+                "task",
+                source,
+                "link",
+                "ts-0001-aa",
+                &format!("type={kind}"),
+            ],
+        );
+        assert_eq!(run.code, 0, "{kind}: {}", run.stderr);
+        let shown = collide(&repo, &bundle, &["task", source]);
+        assert!(
+            shown
+                .stdout
+                .contains(&format!("    {near} plan:ts-0001-aa (")),
+            "{kind}: {}",
+            shown.stdout
+        );
+    }
+    let target = collide(&repo, &bundle, &["task", "ts-0001"]).stdout;
+    for (word, source) in [
+        ("carried by", "ts-0002-bb"),
+        ("absorbed", "ts-0003-cc"),
+        ("superseded by", "ts-0004-ff"),
+    ] {
+        assert!(
+            target.contains(&format!("    {word} plan:{source} (")),
+            "{word}: {target}"
+        );
+    }
+}
+
+#[test]
 fn link_implements_to_a_feature_the_proposal_lacks_is_refused_naming_its_features() {
     let (bundle, repo) = (
         bundle(),

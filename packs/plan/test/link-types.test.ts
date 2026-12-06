@@ -19,6 +19,8 @@ describe('the link types the provider declares', () => {
       includes: 'included in',
       supersedes: 'superseded by',
       'raised-by': 'raised',
+      'folded-into': 'absorbed',
+      carries: 'carried by',
     })
   })
 
@@ -38,5 +40,14 @@ describe('the link types the provider declares', () => {
       inverse: 'raised',
     })
     expect(links.find((decl) => decl.name === 'blocked-by')).toMatchObject({ dir: 'out', blocking: true })
+  })
+
+  test.each([
+    ['folded-into', 'absorbed'],
+    ['carries', 'carried by'],
+  ])('%s is outward, names an item, blocks nothing, and its other end calls it %s', async (name, inverse) => {
+    const links = await declared()
+    expect(links.find((decl) => decl.name === name)).toEqual({ name, dir: 'out', blocking: false, inverse })
+    expect(links.filter((decl) => decl.blocking).map((decl) => decl.name)).toEqual(['blocked-by'])
   })
 })

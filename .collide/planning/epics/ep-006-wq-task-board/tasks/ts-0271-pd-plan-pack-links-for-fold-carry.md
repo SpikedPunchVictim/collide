@@ -1,7 +1,7 @@
 ---
 id: ts-0271-pd
 kind: task
-status: ready
+status: done
 title: "Plan pack: links for fold, carry and supersede"
 owners: []
 links:
@@ -57,3 +57,52 @@ Write first, in `packs/plan/test/`:
   agent files items privately and that `link` may not name a private item from a shared one is unchanged.
 - Check that adding a frontmatter link type does not break the watcher's diff (`changes.ts`: `diffOf`).
 - Regenerate nothing: link types ride `initialize`, not the wire schema. If `pnpm gen` output changes, say why.
+
+### Built
+
+- `packs/plan/src/item.ts`: `FOLDED_INTO` and `CARRIES` constants; `LINK_TYPES` gains `folded-into` (inverse
+  "absorbed") and `carries` (inverse "carried by"), both `dir: out`, `blocking: false`, target an item. They come last,
+  after `raised-by`. `readItem` is unchanged: it already reads any link type from frontmatter.
+- `packs/plan/src/write.ts`: `STORED_LINKS` and the `link` op's refusal text take the two types. New
+  `taskLinkRefusal` (the target must exist and be a task; the source must be a task; no self link; no feature
+  target; a second `folded-into` to another target is refused naming the first: "is already folded into <id>; an
+  item is folded once"). The same target twice is the `nothing` outcome, as for the other types. `SUPERSEDES_RULE`
+  now names all four pairs, and `planningLinkRefusal` allows `supersedes` between two items of one kind when that
+  kind is a proposal, a spike, a task or a question (`SUPERSEDING_KINDS`). A task cannot supersede a question.
+- `packs/plan/src/provider.ts`: the `link` op's `type` enum lists the two new types; the `INITIALIZE_RESULT` comment.
+- `host/src/task_view.rs` needed no change: `incoming_label` already reads `inverse` from `link_types`.
+- `changes.ts` (`diffOf`) is generic over fields, so the watcher needs no change; a test shows a gained `carries`
+  link changes only `links`. `pnpm gen` output is unchanged: link types ride `initialize`, not the wire schema.
+- Tests: new `packs/plan/test/task-flow-links.test.ts` (writes, refusals, the four `supersedes` pairs, `readItem`,
+  a broken target does not block, `diffOf`); `link-types.test.ts` (declarations, nothing but `blocked-by` blocks);
+  the enum and list assertions in `feature-links.test.ts`, `questions.test.ts`, `spikes.test.ts` and `write.test.ts`
+  follow the new list (the question-to-question row of the refused `supersedes` table moved to a question to a
+  proposal, since a question may now supersede a question). `host/tests/daemon_plan_feature_links.rs`: the
+  declared list; `task.get` on the targets names "carried by", "superseded by" and "absorbed" through `link_types`;
+  the new links block nothing. `host/tests/task_cli.rs`: `link_carries_and_folded_into_are_read_written_and_named_
+  from_the_other_end` writes each type through `collide task <id> link <to> type=<type>` and reads both ends.
+- Seen red at runtime. Before any code, 27 of the 31 tests in `task-flow-links.test.ts` failed (every write, every
+  refusal, and the new `supersedes` pairs; the four that passed already held: the `readItem` test, the refusal of an
+  unstored type, and the proposal and spike `supersedes` writes). The `diffOf` test was added after and passes.
+  With `item.ts`, `write.ts` and `provider.ts` restored to HEAD, three Rust tests failed:
+  `link_carries_and_folded_into_are_read_written_and_named_from_the_other_end`,
+  `task_get_carries_the_link_types_of_the_plan_source_with_their_inverse` and
+  `task_get_on_the_target_of_a_carry_a_fold_and_a_supersede_names_each_incoming_link`. `the_new_links_block_nothing`
+  passes either way; it guards that `ready` is unchanged.
+
+### Decisions for the owner
+
+- `carries` and `folded-into` join a task to a task only (the coordinator's decision). Alternative: let `carries`
+  also leave a task for a proposal or a spike. Recommend: keep it until a use shows.
+- A second `folded-into` to another target is refused; the same target twice is a no-op. Alternative: let a person
+  re-point a fold. Recommend: refuse (an item is folded once); `fold` (`ts-0272-ru`) is the one writer.
+- The two types sit last in `LINK_TYPES` (after `raised-by`), so no existing order changes. Recommend: as built.
+- `supersedes` between two tasks is allowed whatever their status. Alternative: require the source to be dropped or
+  done. Recommend: leave it; the derived `superseded_by` is `ts-0273-ng`.
+- Plan text: none needed; 0.10 already names both types and the four `supersedes` pairs.
+
+### Not done, by design
+
+- The `fold` op, the fold line in `## Success criteria` and the `dropped` write: `ts-0272-ru`.
+- The derived `open_carries` and `superseded_by`: `ts-0273-ng`.
+- The app's counts and the drawer's wording from `link_types`: `ts-0281-um`.

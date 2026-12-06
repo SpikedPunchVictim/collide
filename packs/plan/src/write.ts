@@ -11,7 +11,9 @@ import type { IdHooks } from './ids.ts'
 import { FEATURE_TARGET_EXAMPLE, parseFeatureTarget } from './feature-target.ts'
 import {
   BLOCKED_BY,
+  CARRIES,
   CATEGORIES,
+  FOLDED_INTO,
   hasOwnStatuses,
   ID_PATTERN,
   IMPLEMENTS,
@@ -57,7 +59,7 @@ const UNCLAIM = 'unclaim'
 const idRegex = new RegExp(ID_PATTERN)
 
 /** The link types `link` writes. */
-const STORED_LINKS: readonly string[] = [BLOCKED_BY, IMPLEMENTS, INFORMS, INCLUDES, SUPERSEDES]
+const STORED_LINKS: readonly string[] = [BLOCKED_BY, IMPLEMENTS, INFORMS, INCLUDES, SUPERSEDES, FOLDED_INTO, CARRIES]
 
 /**
  * The status values `setStatus` takes for any kind: the five categories, and the own words of a proposal, a spike and a
@@ -83,12 +85,22 @@ const STATUS_WORDS = [
 /** The kinds that a proposal's `includes` may hold. */
 const INCLUDED_KINDS: readonly string[] = ['task', SPIKE, QUESTION]
 
-const SUPERSEDES_RULE = 'supersedes links a proposal to a proposal, or a spike to a spike'
+const SUPERSEDES_RULE =
+  'supersedes links a proposal to a proposal, a spike to a spike, a task to a task, or a question to a question'
+
+/** The kinds that may supersede an item of their own kind. */
+const SUPERSEDING_KINDS: readonly string[] = [PROPOSAL, SPIKE, 'task', QUESTION]
+
+/** What the refusal of a task-to-task link says of an item that cannot be its own target, and of a missing one. */
+const TASK_LINK_VERBS: Record<string, { verb: string; itself: string }> = {
+  [FOLDED_INTO]: { verb: 'fold into', itself: 'be folded into itself' },
+  [CARRIES]: { verb: 'carry', itself: 'carry itself' },
+}
 
 /**
  * What stops an `includes` or `supersedes` link from `source` to `to`, or null. Both name an item, and each starts from
  * the kind its rule names. An `includes` is a proposal's, to a task, a spike or a question. A `supersedes` joins two
- * proposals or two spikes.
+ * proposals, two spikes, two tasks or two questions.
  */
 function planningLinkRefusal(type: string, source: FoundItem, scan: Scan, to: string): string | null {
   const { id, kind } = source.item
@@ -103,10 +115,31 @@ function planningLinkRefusal(type: string, source: FoundItem, scan: Scan, to: st
     if (INCLUDED_KINDS.includes(targetKind)) return null
     return `${to} is ${article(targetKind)}; ${INCLUDES} holds a task, a spike or a question`
   }
-  if ((kind !== PROPOSAL && kind !== SPIKE) || targetKind !== kind) {
+  if (!SUPERSEDING_KINDS.includes(kind) || targetKind !== kind) {
     return `${id} is ${article(kind)} and ${to} is ${article(targetKind)}; ${SUPERSEDES_RULE}`
   }
   return to === id ? `${id} cannot supersede itself` : null
+}
+
+/**
+ * What stops a `folded-into` or `carries` link from `source` to `to`, or null. Both join a task to a task, and a task
+ * is folded once: a second `folded-into` names the first.
+ */
+function taskLinkRefusal(type: string, source: FoundItem, scan: Scan, to: string): string | null {
+  const { id, kind, links } = source.item
+  const { verb, itself } = TASK_LINK_VERBS[type] as { verb: string; itself: string }
+  const rule = `${type} links a task to a task`
+  if (to.includes('#')) return `${type} names an item, not a feature, so ${to} cannot be its target`
+  if (kind !== 'task') return `${id} is ${article(kind)}; ${rule}`
+  if (to === id) return `${id} cannot ${itself}`
+  const target = scan.items.find((other) => other.item.id === to)
+  if (target === undefined) return `there is no item ${to} to ${verb}`
+  if (target.item.kind !== 'task') return `${to} is ${article(target.item.kind)}; ${rule}`
+  const folded = links.find((link) => link.type === FOLDED_INTO)
+  if (type === FOLDED_INTO && folded !== undefined && folded.to !== to) {
+    return `${id} is already folded into ${folded.to}; an item is folded once`
+  }
+  return null
 }
 
 const NO_PACK_DATA =
@@ -216,7 +249,8 @@ const OPS: Record<string, OpSpec> = {
         if (!target.ok) return `to ${to}: ${target.reason}`
       }
       if (args.type !== undefined && !STORED_LINKS.includes(args.type as string)) {
-        const types = `"${BLOCKED_BY}", "${IMPLEMENTS}", "${INFORMS}", "${INCLUDES}" or "${SUPERSEDES}"`
+        const quoted = STORED_LINKS.map((name) => `"${name}"`)
+        const types = `${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}`
         return `type must be ${types}, the link types that are stored`
       }
       return onlyKeys(args, ['to', 'type'])
@@ -250,6 +284,13 @@ const OPS: Record<string, OpSpec> = {
       // includes and supersedes: the target is an item, the source is of the kind the rule names, and nothing blocks.
       if (type === INCLUDES || type === SUPERSEDES) {
         const message = planningLinkRefusal(type, found, scan, to)
+        if (message !== null) return { kind: 'refuse', message }
+        return links.some((link) => link.type === type && link.to === to) ? { kind: 'nothing' } : add()
+      }
+
+      // folded-into and carries: a task to a task, and nothing blocks.
+      if (type === FOLDED_INTO || type === CARRIES) {
+        const message = taskLinkRefusal(type, found, scan, to)
         if (message !== null) return { kind: 'refuse', message }
         return links.some((link) => link.type === type && link.to === to) ? { kind: 'nothing' } : add()
       }

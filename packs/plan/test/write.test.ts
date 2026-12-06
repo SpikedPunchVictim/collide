@@ -50,7 +50,9 @@ describe('initialize declares the write ops', () => {
     })
     expect(ops[1]?.args).toMatchObject({
       required: ['to'],
-      properties: { type: { enum: ['blocked-by', 'implements', 'informs', 'includes', 'supersedes'] } },
+      properties: {
+        type: { enum: ['blocked-by', 'implements', 'informs', 'includes', 'supersedes', 'folded-into', 'carries'] },
+      },
     })
     expect(ops[2]?.args).toMatchObject({ required: ['claimant'] })
   })

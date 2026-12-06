@@ -9,7 +9,7 @@
 
 mod common;
 
-use collide_core::item::LinkDir;
+use collide_core::item::{Category, LinkDir};
 use collide_core::owner::{TaskGetParams, TaskGetResult};
 use common::plan_rig::{EPIC, Rig, list_until, rig, rpc, trust};
 
@@ -34,6 +34,15 @@ fn implements(to: &str) -> String {
     format!("links:\n  - {{ type: implements, to: {to} }}\n")
 }
 
+/// The implementer's links: the feature it builds, a task whose work it carries, a task it replaces, and a task it
+/// is folded into. Revision 35's three task-flow links; each blocks nothing.
+fn implementer_links() -> String {
+    format!(
+        "links:\n  - {{ type: implements, to: {PROPOSAL}#F1 }}\n  - {{ type: carries, to: {BROKEN} }}\n  \
+         - {{ type: supersedes, to: {BROKEN} }}\n  - {{ type: folded-into, to: {UNLINKED} }}\n"
+    )
+}
+
 /// A trusted board: a proposal with F1 and F2, a task that implements F1, one that implements an F9 the proposal
 /// lacks, and one that implements nothing. The proposal includes the third.
 fn board() -> (Rig, String) {
@@ -46,7 +55,7 @@ fn board() -> (Rig, String) {
         &doc("proposal", PROPOSAL, "accepted", &includes, features),
     );
     for (id, links) in [
-        (IMPLEMENTER, implements(&format!("{PROPOSAL}#F1"))),
+        (IMPLEMENTER, implementer_links()),
         (BROKEN, implements(&format!("{PROPOSAL}#F9"))),
         (UNLINKED, "links: []\n".to_string()),
     ] {
@@ -144,8 +153,70 @@ fn task_get_carries_the_link_types_of_the_plan_source_with_their_inverse() {
             ("includes", Some("included in")),
             ("supersedes", Some("superseded by")),
             ("raised-by", Some("raised")),
+            ("folded-into", Some("absorbed")),
+            ("carries", Some("carried by")),
         ]
     );
+}
+
+/// The incoming links of `id` as `(link_type, source key)`, with the word each one is named by in `link_types`.
+fn incoming(got: &TaskGetResult) -> Vec<(String, String, Option<String>)> {
+    got.links
+        .iter()
+        .filter(|link| link.dir == LinkDir::In)
+        .map(|link| {
+            let inverse = got
+                .link_types
+                .iter()
+                .find(|decl| decl.name == link.link_type)
+                .and_then(|decl| decl.inverse.clone());
+            (link.link_type.clone(), link.key.clone(), inverse)
+        })
+        .collect()
+}
+
+#[test]
+fn task_get_on_the_target_of_a_carry_a_fold_and_a_supersede_names_each_incoming_link() {
+    let (rig, board) = board();
+    let source = format!("plan:{IMPLEMENTER}");
+
+    let carried = get(&rig, &board, &format!("plan:{BROKEN}"));
+    let words = incoming(&carried);
+    for (link_type, word) in [("carries", "carried by"), ("supersedes", "superseded by")] {
+        assert!(
+            words.contains(&(
+                link_type.to_string(),
+                source.clone(),
+                Some(word.to_string())
+            )),
+            "{link_type} names {word}: {words:?}"
+        );
+    }
+
+    let absorbing = get(&rig, &board, &format!("plan:{UNLINKED}"));
+    assert!(
+        incoming(&absorbing).contains(&(
+            "folded-into".to_string(),
+            source,
+            Some("absorbed".to_string())
+        )),
+        "folded-into names absorbed"
+    );
+}
+
+#[test]
+fn the_new_links_block_nothing() {
+    let (rig, board) = board();
+    let got = get(&rig, &board, &format!("plan:{IMPLEMENTER}"));
+    let task = got.task.unwrap();
+    assert_eq!(task.state.category, Category::Ready);
+    let blocking: Vec<&str> = got
+        .link_types
+        .iter()
+        .filter(|decl| decl.blocking)
+        .map(|decl| decl.name.as_str())
+        .collect();
+    assert_eq!(blocking, ["blocked-by"]);
 }
 
 #[test]

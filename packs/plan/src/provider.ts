@@ -20,7 +20,9 @@ import { DEFAULT_LAYOUT, resolveLayout, rootsOf, spikesDirsOf } from './layout.t
 import type { Layout } from './layout.ts'
 import {
   BLOCKED_BY,
+  CARRIES,
   CATEGORIES,
+  FOLDED_INTO,
   ID_PATTERN,
   IMPLEMENTS,
   INCLUDES,
@@ -179,7 +181,7 @@ const OPS: NonNullable<InitializeResultInput['ops']> = [
       type: 'object',
       properties: {
         to: { type: 'string', pattern: LINK_TO_PATTERN },
-        type: { enum: [BLOCKED_BY, IMPLEMENTS, INFORMS, INCLUDES, SUPERSEDES] },
+        type: { enum: [BLOCKED_BY, IMPLEMENTS, INFORMS, INCLUDES, SUPERSEDES, FOLDED_INTO, CARRIES] },
       },
       required: ['to'],
       ...noExtraArgs,
@@ -242,7 +244,7 @@ const OPS: NonNullable<InitializeResultInput['ops']> = [
 /**
  * `initialize`'s answer: kinds `task`, `epic`, `proposal`, `spike` and `question`, the five categories as a task's
  * statuses, `blocked-by` as the one blocking link, `implements`, whose target is a feature, and `informs`, `includes`
- * and `supersedes`.
+ * and `supersedes`, and, from revision 35, `folded-into` and `carries`, which join a task to a task.
  */
 export const INITIALIZE_RESULT: InitializeResultInput = {
   scope: 'ref',

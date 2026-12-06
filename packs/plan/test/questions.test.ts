@@ -84,7 +84,7 @@ describe('initialize declares the question kind and the planning links', () => {
     expect(blocking.map((candidate) => candidate.name)).toEqual(['blocked-by'])
     const ops = init?.ops as Row[]
     expect(ops.find((op) => op.name === 'link')?.args.properties.type).toEqual({
-      enum: ['blocked-by', 'implements', 'informs', 'includes', 'supersedes'],
+      enum: ['blocked-by', 'implements', 'informs', 'includes', 'supersedes', 'folded-into', 'carries'],
     })
     expect(ops.find((op) => op.name === 'create')?.args.properties.kind).toEqual({
       enum: ['task', 'epic', 'proposal', 'spike', 'question'],
@@ -575,7 +575,7 @@ describe('link includes and supersedes', () => {
 
   test.each([
     ['ts-0001-aa', 'pr-0002-bb', 'a task'],
-    ['qu-0001-aa', 'qu-0001-aa', 'a question'],
+    ['qu-0001-aa', 'pr-0002-bb', 'a question'],
     ['ep-001-aa', 'ep-001-aa', 'an epic'],
     ['sp-0001-aa', 'pr-0002-bb', 'a spike'],
   ])('supersedes from %s to %s is refused with the rule', async (id, to, what) => {
@@ -583,7 +583,9 @@ describe('link includes and supersedes', () => {
     const { result } = await link(root, id, { type: 'supersedes', to })
     expect(result).toMatchObject({
       outcome: 'refused',
-      message: expect.stringContaining(`supersedes links a proposal to a proposal, or a spike to a spike`),
+      message: expect.stringContaining(
+        'supersedes links a proposal to a proposal, a spike to a spike, a task to a task, or a question to a question',
+      ),
     })
     expect(result?.message).toContain(what)
     expect(git(root, 'status', '--porcelain')).toBe('')
