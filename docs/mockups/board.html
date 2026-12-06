@@ -758,6 +758,17 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .flag.bad{background:color-mix(in srgb,var(--failed) var(--tint-mix),var(--card));
   border-color:color-mix(in srgb,var(--failed) 55%,var(--card))}
 .flag .grow{flex:1;min-width:200px}
+.flag.info{background:color-mix(in srgb,var(--info) var(--tint-mix),var(--card));
+  border-color:color-mix(in srgb,var(--info) 55%,var(--card))}
+/* Round 14: the wait's chip clips its action; the task panel's flow lines; a superseded decision */
+.chip.wait{max-width:100%;min-width:0}
+.chip .clip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+.qi.dec .dopts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.dflow{display:flex;flex-direction:column;gap:8px;padding:12px 18px;border-bottom:1px solid var(--border)}
+.qi.dec .dq{font-weight:600}
+.qi.dec.sup .dq,.qi.dec.sup .ans{text-decoration:line-through;color:var(--muted-foreground)}
+.qi.dec.sup .ans{border-left-color:var(--border)}
+ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:10px}
 .achip{padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:var(--fs-sm)}
 .achip pre{margin:0;background:var(--code-bg);padding:6px 8px;border-radius:var(--radius-xs);overflow-x:auto;
   font-size:var(--fs-xs)}
@@ -3053,6 +3064,78 @@ const COLLISION = {
     path: '.collide/planning/epics/ep-006-wq-task-board/tasks/ts-0185-kd-settings-a-keys-layer.md' },
 };
 
+// Round 14 (notes 89 to 98): Stage 6d's task flow. Made-up items, as DEMO_6A's are: waiting, decisions, done with
+// work not done, carries, a fold, a supersede and a reopen. `links` holds the item's own outgoing links of the plan
+// pack's new types; the drawer names the other end by the type's inverse.
+const DEMO_6D = [
+  { id: 'ts-0186-wp', status: 'review', title: 'Settings: where the gh token is kept', waiting: 'person',
+    clears: 'Answer qu-0017-cl: does Sign out of GitHub delete the token?', waitBy: 'run R-123, as it ended',
+    body: 'A demo item. Its run ended in review with one question for you. The answer decides the last test.' },
+  { id: 'ts-0187-wa', status: 'review', title: 'GitHub pack: the wait after a rate limit', waiting: 'agent',
+    clears: 'Run R-124 finishes the retry test on the recorded replies', waitBy: 'run R-122, as it ended',
+    body: 'A demo item. Its review waits on another run.' },
+  { id: 'ts-0188-wx', status: 'review', title: 'GitHub pack: a token that cannot list private forks',
+    waiting: 'external', clears: 'GitHub support says whether a fine-grained token can list private forks',
+    waitBy: 'you, 2026-12-04', body: 'A demo item. Its review waits on someone outside the project.' },
+  { id: 'ts-0189-nd', status: 'done', title: 'Field: a folded column stays folded in each view',
+    body: '## Built\n\nThe fold is kept per board and view, on this Mac.\n\n### Not done\n\n'
+      + '- The fold is not kept when the board opens on another Mac.\n'
+      + '- A column whose status a source renames loses its fold.' },
+  { id: 'ts-0190-bd', status: 'done', title: 'Filter bar: a chip for each epic',
+    body: '## Built\n\nOne chip for each open epic, with its count.\n\n### Not done, by design\n\n'
+      + '- No chip for a closed epic: the Epic box finds it.' },
+  { id: 'ts-0191-dc', status: 'done', title: 'Task drawer: links named from both ends',
+    links: { carries: ['ts-0192-cr', 'ts-0193-cd'] },
+    body: '## Built\n\nEach link shows on both items, named by its type and its inverse.\n\n### Not done\n\n'
+      + '- A link type the source does not declare: carried by ts-0192-cr.\n'
+      + '- A link to an item on another board: carried by ts-0193-cd.' },
+  { id: 'ts-0192-cr', status: 'ready', title: 'Task drawer: a link type the source does not declare',
+    body: 'A demo item, carried from ts-0191-dc.' },
+  { id: 'ts-0193-cd', status: 'done', title: 'Task drawer: a link to an item on another board',
+    body: 'A demo item, carried from ts-0191-dc and done since.' },
+  { id: 'ts-0194-fo', status: 'dropped', title: 'Task drawer: the link list scrolls with the body',
+    links: { foldedInto: 'ts-0181-dr' }, movedFrom: 'ready', reason: 'folded into ts-0181-dr',
+    movedBy: 'you, from the review of run R-120, 2026-12-05',
+    body: 'A demo item. A run found it; its review folded it into ts-0181-dr.' },
+  { id: 'ts-0195-sp', status: 'dropped', title: 'Owner check: the board, first draft', movedFrom: 'backlog',
+    reason: 'superseded by ts-0184-ow, which covers the new drawer', movedBy: 'you, 2026-12-03',
+    body: 'A demo item. ts-0184-ow supersedes it.' },
+  { id: 'ts-0196-ro', status: 'ready', title: 'GitHub pack: the scope check at sign-in', movedFrom: 'done',
+    reason: 'It passed a token without the repo scope (found in the review of ts-0188-wx)',
+    movedBy: 'you, 2026-12-05', body: 'A demo item, done once and reopened.' },
+].map((t) => ({ blockedBy: [], epic: 'ep-006-wq', src: 'plan', ...t }));
+
+// The questions linked to a task (raised-by when its run filed one, informs otherwise), newest first (note 91).
+const DECISIONS = {
+  'ts-0186-wp': [
+    { id: 'qu-0017-cl', at: '2026-12-05', how: 'raised-by', run: 'R-123',
+      title: 'Does Sign out of GitHub also delete the token?',
+      options: ['Delete it', 'Keep it until Settings removes it'], recommended: 'Delete it' },
+    { id: 'qu-0016-tk', at: '2026-12-03', how: 'raised-by', run: 'R-121', title: 'Where is the gh token kept?',
+      options: ['The keychain', 'A file only you can read'], recommended: 'The keychain', choice: 'The keychain',
+      supersedes: 'qu-0013-tk' },
+    { id: 'qu-0015-sc', at: '2026-12-01', how: 'informs', title: 'Ask for the repo scope at setup, or at first use?',
+      options: ['At setup', 'At first use'], recommended: 'At setup',
+      choice: 'At setup, and again when a call is refused for its scope' },
+    { id: 'qu-0013-tk', at: '2026-11-28', how: 'raised-by', run: 'R-117', title: 'Where is the gh token kept?',
+      options: ['A file only you can read', 'The keychain'], recommended: 'A file only you can read',
+      choice: 'A file only you can read', supersededBy: 'qu-0016-tk' },
+  ],
+};
+const outLinks = (t, type) => [].concat((t.links && t.links[type]) || []);
+const inLinks = (t, type) => board().tasks.filter((x) => outLinks(x, type).includes(t.id));
+const openCarries = (t) => outLinks(t, 'carries').map(byId).filter((x) => x && isOpen(x)).length;
+// A heading exactly "Not done" (any level) with a bullet, on a done item with no carries link (0.10, Done with
+// carries). "Not done, by design" is another heading, so it never warns.
+function notCarried(t) {
+  if (catOf(t) !== 'done' || outLinks(t, 'carries').length) return 0;
+  const lines = (t.body || '').split('\n');
+  const at = lines.findIndex((l) => /^#{1,6}\s+Not done\s*$/.test(l));
+  if (at < 0) return 0;
+  const end = lines.findIndex((l, i) => i > at && /^#{1,6}\s/.test(l));
+  return lines.slice(at + 1, end < 0 ? undefined : end).filter((l) => /^\s*[-*]\s/.test(l)).length;
+}
+
 function collideTasks() {
   const tasks = TASKS.map((t) => ({ ...t, src: 'plan' }));
   for (const t of tasks) {
@@ -3060,7 +3143,12 @@ function collideTasks() {
     if (t.id === 'ts-0168-tq') t.blockedBy = ['ts-0184-ow'];
     if (t.id === 'ts-0160-th') t.status = 'review';
   }
-  return [...tasks, ...DEMO_6A.map((t) => ({ ...t })), { ...HOSTILE }, { ...COLLISION }];
+  const demo = DEMO_6A.map((t) => ({ ...t }));
+  const owner = demo.find((t) => t.id === 'ts-0184-ow'), drawer = demo.find((t) => t.id === 'ts-0181-dr');
+  owner.links = { supersedes: ['ts-0195-sp'] };
+  drawer.body += '\n\n## Success criteria\n\n- Each link shows on both items.\n- 2026-12-05, folded in from '
+    + 'ts-0194-fo: the link list scrolls with the body, and its heading stays in view.';
+  return [...tasks, ...demo, ...DEMO_6D.map((t) => ({ ...t })), { ...HOSTILE }, { ...COLLISION }];
 }
 
 const PANTRY_TRACKER = [
@@ -3291,6 +3379,17 @@ const COLLIDE_VIEWS = [
     test: (t) => t.epic === 'ep-005-hs', goal: 'ep-005-hs' },
   { id: 'hubs', name: 'Bottlenecks', where: 'unblocks >= 3', test: (t) => isOpen(t) && hubCount(t) >= 3,
     sort: (a, b) => hubCount(b) - hubCount(a) },
+  // The plan pack's own views (Stage 6d; note 97): they come with the pack, on every board that uses it.
+  { id: 'p-waiting', name: 'Waiting on me', pack: true, about: 'In review, and waiting on you',
+    where: 'category == "review" && fields.waiting == "person"',
+    test: (t) => catOf(t) === 'review' && t.waiting === 'person' },
+  { id: 'p-reopened', name: 'Reopened', pack: true, about: 'Moved out of done, with the reason',
+    where: 'category != "done" && fields.moved_from == "done"',
+    test: (t) => catOf(t) !== 'done' && t.movedFrom === 'done' },
+  { id: 'p-superseded', name: 'Superseded', pack: true, about: 'Replaced by another item',
+    where: 'has(fields.superseded_by)', test: (t) => inLinks(t, 'supersedes').length > 0 },
+  { id: 'p-carries', name: 'Done with carries', pack: true, about: 'Done, and work it carries is still open',
+    where: 'category == "done" && fields.open_carries > 0', test: (t) => catOf(t) === 'done' && openCarries(t) > 0 },
 ];
 
 function freshBoards() {
@@ -3953,6 +4052,61 @@ const NOTES = [
     + 'run\'s panel" gets a new name), its date and count formats, a loading, empty, error and denied state for '
     + 'every list, and title bands in place of page headings. The app item does them, or a later mock round.',
     'Alternative: draw them in the mock first, before the app item.', 'kept', 13],
+  ['Waiting on you', 'A task in review whose run ended waiting on you says "Waiting on you:" and the one action that '
+    + 'clears the wait, in the colour of everything that needs you. The card shows the start of it, the task panel '
+    + 'all of it and who set it. It goes when the task leaves review. The plan pack\'s Waiting on me view lists '
+    + 'these. Recommendation: as drawn.',
+    'Alternative: the chip says only "Waiting on you", and the action shows in the panel. Shorter cards; one more '
+    + 'click to see what to do.', 'kept', 14],
+  ['Waiting on an agent, or outside', 'The two other waits have grey chips: "Waiting on an agent:" (another run must '
+    + 'finish first) and "Waiting outside:" (a person or a service outside the project). Neither needs you, so '
+    + 'neither takes the colour of what does, and neither is in Waiting on me. Recommendation: as drawn.',
+    'Alternative: no chip for these two, only the line in the panel. A quieter board; a review that cannot move yet '
+    + 'looks like one you can take.', 'kept', 14],
+  ['Decisions in the task panel', 'The questions linked to a task, raised by its runs or informing it, newest first. '
+    + 'An open one lists its options, the recommended one first, and "Answer in the Queue". An answered one shows '
+    + 'the choice, tagged (Recommended) when it was, or your own words. A ruling that replaces another says so, and '
+    + 'the old one is struck through. The panel stays read only. Recommendation: as drawn.',
+    'Alternative: answer an open one in the panel, its options as buttons. One place fewer to go; the panel stops '
+    + 'being read only.', 'kept', 14],
+  ['Done, with work not done and not carried', 'A done card whose "Not done" heading lists items, with no carries '
+    + 'link, says "2 not done, not carried" in the warning colour, and its panel says what to do. Nothing is '
+    + 'refused and the task stays done. A heading "Not done, by design" never warns (the second button). '
+    + 'Recommendation: as drawn.',
+    'Alternative: a Carry… button in the panel that files each item as a task this one carries. Faster; the panel '
+    + 'stops being read only.', 'kept', 14],
+  ['Done with carries', 'A done task that carries open work says "Carries 1 open" in the accent colour; carried work '
+    + 'never holds it open. Its panel lists what it carries and how many are open, and each carried task names it '
+    + 'under "Carried by". The plan pack\'s Done with carries view lists these; a task leaves it when the last of '
+    + 'its carries is done or dropped. Recommendation: as drawn.',
+    'Alternative: no chip, only the view. A quieter Done column; open carries show only when you look for them.',
+    'kept', 14],
+  ['A fold', 'A task folded into another is dropped, and its card says "Folded into ts-0181". Its panel gives the '
+    + 'reason and who folded it. The task it went into names it under "Absorbed", and its success criteria gain a '
+    + 'dated line that names it. Recommendation: as drawn.',
+    'Alternative: a folded task\'s panel opens on the task it went into. One click fewer; the folded one is harder '
+    + 'to read.', 'kept', 14],
+  ['Superseded', 'A task another one replaces says "Superseded by ts-0184", and the two panels name the link from '
+    + 'each end: "Supersedes" and "Superseded by". The plan pack\'s Superseded view lists these. Recommendation: as '
+    + 'drawn.',
+    'Alternative: strike the card\'s title through, as a superseded decision is. Clearer at a glance; a struck card '
+    + 'reads as deleted.', 'kept', 14],
+  ['Reopened', 'A task moved out of done says "Reopened", and its panel says from where, why and who moved it. From '
+    + 'the app or a terminal the reason is asked for and not required; a run\'s agent and the Desk must give one. '
+    + 'The plan pack\'s Reopened view lists these. Recommendation: as drawn.',
+    'Alternative: no chip, only the view and the panel. A reopened task then looks like any ready one.', 'kept', 14],
+  ['The plan pack\'s views', 'Waiting on me, Reopened, Superseded and Done with carries come with the plan pack, '
+    + 'under their own heading in the view menu, each with a line in words; its rule shows on hover. Superseded '
+    + 'tests a field the pack works out, superseded_by, as it works out open_carries, since a view reads one task at '
+    + 'a time (0.9). Recommendation: as drawn.',
+    'Alternative: one list with the board\'s own views, each rule shown as theirs are. One list; the pack\'s views '
+    + 'mixed with yours.', 'kept', 14],
+  ['Save as a view, over another view', 'Save as a view works on any view now. The dialog says the view\'s rules '
+    + 'pick the tasks first (its where, include and closure), then your filter keeps those it matches, and shows '
+    + 'both. The saved view copies the rules in, so a later change to the view it started from does not change '
+    + 'yours. Recommendation: as drawn.',
+    'Alternative: the saved view names the view it starts from (from: done-with-carries) and follows its changes. '
+    + 'In step with the pack; a pack update can change your view without a word.', 'kept', 14],
 ];
 
 /* ---------- top bar ---------- */
@@ -3983,10 +4137,13 @@ function popHtml() {
       <span class="sub">Any git repo opens as a board, with no setup</span></span></button></div>`;
   }
   if (state.menu === 'view') {
-    const rows = board().views.map((v) => `<button class="opt" data-act="view" data-id="${v.id}"
-      aria-current="${v.id === view().id}"><span class="grow">${esc(v.name)}<span class="sub mono">${esc(v.where)}
-      </span></span>${v.mine ? '<span class="chip">yours</span>' : ''}</button>`).join('');
-    return `<div class="pop" role="menu" style="left:auto;right:0"><h4>Views of ${esc(board().name)}</h4>${rows}
+    const row = (v) => `<button class="opt" data-act="view" data-id="${v.id}" aria-current="${v.id === view().id}"
+      ${v.pack ? `title="${esc(v.where)}"` : ''}><span class="grow">${esc(v.name)}<span class="sub${v.pack ? ''
+      : ' mono'}">${esc(v.pack ? v.about : v.where)}</span></span>${v.mine ? '<span class="chip">yours</span>' : ''}
+      </button>`;
+    const own = board().views.filter((v) => !v.pack), pack = board().views.filter((v) => v.pack);
+    return `<div class="pop" role="menu" style="left:auto;right:0"><h4>Views of ${esc(board().name)}</h4>${
+      own.map(row).join('')}${pack.length ? `<h4>From the plan pack${nm(97)}</h4>${pack.map(row).join('')}` : ''}
       ${snapsHtml()}</div>`;
   }
   return '';
@@ -4051,8 +4208,13 @@ function applyFilters(tasks) {
     && (!f.deps || t.blockedBy.length > 0));
 }
 function celOf() {
+  const f = filterCel();
+  if (view().where === 'true') return f;
+  return f === 'true' ? `(${view().where})` : `(${view().where})\n  && ${f}`;
+}
+// The filter bar's choices alone: what a saved view's `filter` keeps after its rules (note 98).
+function filterCel() {
   const f = state.filt, parts = [];
-  if (view().where !== 'true') parts.push(`(${view().where})`);
   if (f.stage.size) parts.push(`(${[...f.stage].map((e) => `"plan:${e}" in collections`).join(' || ')})`);
   if (f.cat.size) parts.push(`category in [${[...f.cat].map((c) => `"${c}"`).join(', ')}]`);
   if (f.src.size) parts.push(`source in [${[...f.src].map((s) => `"${s}"`).join(', ')}]`);
@@ -4291,6 +4453,7 @@ function cardHtml(t, mode) {
     esc(dv)}</span>${notedCard[6] ? '' : ((notedCard[6] = true), nm(6))}`);
   if (t.collision) chips.push(`<span class="chip bad" title="Two different tasks share this short id">Same id in 2
     copies</span>${notedCard[7] ? '' : ((notedCard[7] = true), nm(7))}`);
+  chips.push(...flowChips(t));
   const epic = t.epic && EPICS[t.epic] ? ` · ${esc(EPICS[t.epic].short)}` : '';
   const first = notedCard[5] ? '' : ((notedCard[5] = true), nm(5));
   return `<button class="tc ${c === 'active' ? 'lit' : ''} ${c} ${state.drawer === t.id ? 'sel' : ''}
@@ -4637,8 +4800,9 @@ function drawerHtml(t) {
       <span class="spacer"></span><button class="btn sm" data-act="discuss" data-id="${t.id}">Discuss with the Desk
       </button></div>
     </div>
-    <div class="db">${gAsksHtml(t)}${openQs(t).length ? qaHtml(t) : ''}
+    <div class="db">${flowTopHtml(t)}${gAsksHtml(t)}${openQs(t).length ? qaHtml(t) : ''}
       <section class="ds"><h3>Description</h3><div class="md">${mdHtml(t.body || '')}</div></section>
+      ${decisionsHtml(t)}
       ${src.links ? `<section class="ds"><h3>Waits on</h3>${waits.length
         ? `<div class="links">${waits.map(linkRow).join('')}</div>`
         : '<span class="muted">Nothing. It can start.</span>'}
@@ -4646,7 +4810,7 @@ function drawerHtml(t) {
       <section class="ds"><h3>Unblocks</h3>${unblocks.length
         ? `<div class="links">${unblocks.map(linkRow).join('')}</div>`
         : '<span class="muted">Nothing waits on it.</span>'}
-      </section>` : ''}
+      </section>${flowLinksHtml(t)}` : ''}
       <section class="ds"><h3>Part of</h3><div class="tc-c">${t.epic ? `<span class="chip info">${esc(
         EPICS[t.epic].name)}</span>` : ''}${views.map((v) => `<span class="chip">view: ${esc(v.name)}</span>`).join('')}
       </div></section>
@@ -4686,6 +4850,101 @@ function fieldsHtml(t, src) {
       : '<span class="muted">not set</span>'}</dd>`).join('')}</dl>
     <div class="muted" style="font-size:var(--fs-xs)">Declared by ${esc(src.pack)}. Filter on them with
       <code>has(fields.${esc(src.fields[0].id)})</code> under Advanced.</div></section>`;
+}
+
+/* ---------- round 14: Stage 6d's task flow on the card and in the task panel (notes 89 to 98) ---------- */
+const WAIT_WORDS = { person: 'Waiting on you', agent: 'Waiting on an agent', external: 'Waiting outside' };
+const XS = 'class="muted" style="font-size:var(--fs-xs)"';
+function flowChips(t) {
+  const c = catOf(t), out = [];
+  if (c === 'review' && t.waiting) {
+    const you = t.waiting === 'person', words = WAIT_WORDS[t.waiting];
+    out.push(`<span class="chip wait${you ? ' ask' : ''}" title="${esc(words)}: ${esc(t.clears)}"><span>${
+      esc(words)}:</span><span class="clip">${esc(t.clears)}</span></span>${noteOnce(you ? 89 : 90)}`);
+  }
+  const carried = c === 'done' ? openCarries(t) : 0;
+  if (carried) {
+    out.push(`<span class="chip info" title="Work this task carries is still open. It does not hold the task open."
+      >Carries ${carried} open</span>${noteOnce(93)}`);
+  }
+  const left = notCarried(t);
+  if (left) {
+    out.push(`<span class="chip warn" title="Its Not done heading lists ${left}, and no task carries them">${left} not
+      done, not carried</span>${noteOnce(92)}`);
+  }
+  if (c !== 'done' && t.movedFrom === 'done') {
+    out.push(`<span class="chip" title="Reopened: ${esc(t.reason || 'no reason given')}">Reopened</span>${
+      noteOnce(96)}`);
+  }
+  const into = outLinks(t, 'foldedInto')[0];
+  if (into) out.push(`<span class="chip">Folded into ${esc(shortId(into))}</span>${noteOnce(94)}`);
+  const by = inLinks(t, 'supersedes')[0];
+  if (by) out.push(`<span class="chip">Superseded by ${esc(shortId(by.id))}</span>${noteOnce(95)}`);
+  return out;
+}
+// What the task's own fields say, above its parts: the wait, the warning, and the reason it moved.
+function flowTopHtml(t) {
+  const c = catOf(t), out = [];
+  if (c === 'review' && t.waiting) {
+    const you = t.waiting === 'person';
+    out.push(`<div class="flag${you ? '' : ' info'}" role="status"><span class="grow"><b>${esc(WAIT_WORDS[t.waiting])}:
+      </b> ${esc(t.clears)}<br><span ${XS}>Set by ${esc(t.waitBy)}. It clears when the task leaves review.</span>
+      </span>${nm(you ? 89 : 90)}</div>`);
+  }
+  const left = notCarried(t);
+  if (left) {
+    out.push(`<div class="flag" role="note"><span class="grow"><b>Done, with ${left} item${left > 1 ? 's' : ''} under
+      Not done that no task carries.</b> The task stays done, and nothing is refused. To keep them, file each as a
+      task that this one carries. If they are left out on purpose, name the heading <i>Not done, by design</i>.
+      </span>${nm(92)}</div>`);
+  }
+  if (t.movedFrom && t.reason) {
+    const word = t.movedFrom === 'done' && c !== 'done' ? 'Reopened from Done'
+      : c === 'dropped' ? `Dropped from ${CATS[t.movedFrom].word}` : `Moved from ${CATS[t.movedFrom].word}`;
+    const n = t.movedFrom === 'done' ? 96 : outLinks(t, 'foldedInto').length ? 94 : 95;
+    out.push(`<div class="flag info" role="note"><span class="grow"><b>${esc(word)}:</b> ${idLinks(esc(t.reason))}<br>
+      <span ${XS}>By ${esc(t.movedBy)}.</span></span>${nm(n)}</div>`);
+  }
+  return out.length ? `<div class="dflow">${out.join('')}</div>` : '';
+}
+// The plan pack's links, each named from its own end: the type on the item that holds it, the inverse on the other.
+const FLOW_LINKS = [
+  ['Carries', (t) => outLinks(t, 'carries').map(byId), 93], ['Carried by', (t) => inLinks(t, 'carries'), 93],
+  ['Folded into', (t) => outLinks(t, 'foldedInto').map(byId), 94], ['Absorbed', (t) => inLinks(t, 'foldedInto'), 94],
+  ['Supersedes', (t) => outLinks(t, 'supersedes').map(byId), 95],
+  ['Superseded by', (t) => inLinks(t, 'supersedes'), 95],
+];
+function flowLinksHtml(t) {
+  return FLOW_LINKS.map(([name, get, n]) => {
+    const list = get(t).filter(Boolean);
+    if (!list.length) return '';
+    const open = name === 'Carries' ? ` <span class="muted" style="font-weight:400">${list.filter(isOpen).length} of
+      ${list.length} open</span>` : '';
+    return `<section class="ds"><h3>${name}${open}${nm(n)}</h3><div class="links">${list.map(linkRow).join('')}
+      </div></section>`;
+  }).join('');
+}
+// The questions linked to the task, newest first, open and answered; a superseded one is struck through (note 91).
+function decisionsHtml(t) {
+  const list = DECISIONS[t.id];
+  if (!list) return '';
+  const row = (d) => {
+    const how = d.how === 'raised-by' ? `raised by run ${esc(d.run)}` : 'informs this task';
+    const opts = [d.recommended, ...d.options.filter((o) => o !== d.recommended)];
+    const said = d.options.includes(d.choice) ? `Chose <b>${esc(d.choice)}</b>${d.choice === d.recommended
+      ? ' <span class="muted">(Recommended)</span>' : ''}` : `In your words: ${esc(d.choice)}`;
+    const body = d.choice ? `<div class="ans">${said}</div>` : `<div class="dopts">${opts.map((o) => `<span
+      class="chip">${esc(o)}${o === d.recommended ? ' (Recommended)' : ''}</span>`).join('')}<button class="btn sm"
+      data-act="tab" data-id="queue">Answer in the Queue</button></div>`;
+    const tail = d.supersededBy ? `<div ${XS}>Superseded by <span class="mono">${esc(d.supersededBy)}</span></div>`
+      : d.supersedes ? `<div ${XS}>Replaces <span class="mono">${esc(d.supersedes)}</span></div>` : '';
+    return `<div class="qi dec${d.choice ? '' : ' open'}${d.supersededBy ? ' sup' : ''}"><div ${XS}><span
+      class="mono">${esc(d.id)}</span> · ${how} · ${esc(d.at)}${d.choice ? '' : ' · <b>open</b>'}</div>
+      <div class="dq">${esc(d.title)}</div>${body}${tail}</div>`;
+  };
+  const open = list.filter((d) => !d.choice).length;
+  return `<section class="ds"><h3>Decisions${open ? ` <span class="qn">${open}</span>` : ''}${nm(91)}</h3>
+    <div class="qa">${list.map(row).join('')}</div></section>`;
 }
 
 /* ---------- planning ---------- */
@@ -5684,6 +5943,13 @@ const SEC_IC = {
   Details: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
   Guard: '<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/>',
   Needs: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17h.01"/>',
+  Decisions: '<path d="M12 3v18"/><path d="M5 5h11l3 3-3 3H5z"/>',
+  Carries: '<rect x="3" y="7" width="10" height="10" rx="2"/><path d="M13 12h8M18 9l3 3-3 3"/>',
+  Carried: '<rect x="11" y="7" width="10" height="10" rx="2"/><path d="M3 12h8M8 9l3 3-3 3"/>',
+  Folded: '<path d="M6 3v6a6 6 0 0 0 6 6h6M15 12l3 3-3 3M6 21v-6"/>',
+  Absorbed: '<path d="M18 3v6a6 6 0 0 1-6 6H6M9 12l-3 3 3 3"/>',
+  Supersedes: '<path d="M4 12h16M14 6l6 6-6 6"/>',
+  Superseded: '<path d="M5 12h14M8 7h8M8 17h8"/>',
 };
 const secIcon = (key) => `<svg class="ic si" viewBox="0 0 24 24" aria-hidden="true">${SEC_IC[key.split(' ')[0]]
   || ''}</svg>`;
@@ -6634,7 +6900,12 @@ const SCN = {
   'g-panel': 'The run\'s panel', 'g-git': 'A git host', 'g-why': 'Why a call asks',
   'g-hosts': 'Tracks: allowed hosts', 'g-refuse': 'A refusal in the card', 'g-agents': 'Agents: the asking warning',
   'g-moved': 'Review: a run moved another branch',
-  'sim-finish': 'ts-0178 goes to review', 'sim-diverge': 'A run\'s copy moves ts-0168'
+  'sim-finish': 'ts-0178 goes to review', 'sim-diverge': 'A run\'s copy moves ts-0168',
+  'd-wait': 'Review: waiting on you', 'd-review': 'Review: three kinds of wait', 'd-waits': 'View: Waiting on me',
+  'd-notdone': 'Done: not done, not carried', 'd-bydesign': 'Done: not done, by design',
+  'd-carries': 'View: Done with carries', 'd-carried': 'A carried task', 'd-fold': 'A folded task',
+  'd-absorbed': 'The task it went into', 'd-super': 'View: Superseded', 'd-reopen': 'View: Reopened',
+  'd-views': 'The view menu', 'd-save': 'Save over a view with a closure', 'd-save-pack': 'Save over a pack view'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -6655,7 +6926,10 @@ const NOTE_SCN = {
   69: ['g-why'], 70: ['g-launch', 'g-launch-board', 'g-launch-trust'], 71: ['g-panel', 'g-hosts'], 72: ['g-agents'],
   73: ['g-agents'], 74: ['g-refuse'], 75: ['g-launch'], 76: ['g-launch-flags'], 77: ['g-moved'],
   78: ['collide'], 80: ['collide'], 81: ['collide'], 82: ['collide'], 83: ['collide'], 84: ['collide'],
-  85: ['g-queue'], 86: ['collide'], 87: ['g-launch', 'g-queue']
+  85: ['g-queue'], 86: ['collide'], 87: ['g-launch', 'g-queue'],
+  89: ['d-wait', 'd-waits'], 90: ['d-review'], 91: ['d-wait'], 92: ['d-notdone', 'd-bydesign'],
+  93: ['d-carries', 'd-carried'], 94: ['d-fold', 'd-absorbed'], 95: ['d-super'], 96: ['d-reopen'], 97: ['d-views'],
+  98: ['d-save', 'd-save-pack']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -7050,6 +7324,45 @@ function scenario(v) {
         'default'], ['timeout_s', '120, from ask.timeout_s', 'user']] };
       Object.assign(state, { settings: true, stab: 'agents' });
       break;
+    case 'd-views':
+      state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide');
+      state.menu = 'view';
+      render();
+      return;
+    case 'd-wait': case 'd-review': case 'd-notdone': case 'd-bydesign': case 'd-carried': case 'd-fold':
+    case 'd-absorbed': {
+      // Round 14: the Collide board, with the column and the task the note is about.
+      const at = { 'd-wait': 'ts-0186-wp', 'd-notdone': 'ts-0189-nd', 'd-bydesign': 'ts-0190-bd',
+        'd-carried': 'ts-0192-cr', 'd-fold': 'ts-0194-fo', 'd-absorbed': 'ts-0181-dr' };
+      state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide');
+      // Fold the columns the note is not about, so its card shows beside the panel.
+      if (['d-wait', 'd-notdone', 'd-bydesign', 'd-fold'].includes(v)) ['backlog', 'ready', 'active']
+        .forEach((c) => state.shut.add(c));
+      if (['d-notdone', 'd-bydesign', 'd-fold'].includes(v)) {
+        state.shut.add('review');
+        state.filt.stage.add('ep-006-wq');
+      }
+      if (v === 'd-notdone' || v === 'd-bydesign') state.open.add('done');
+      if (v === 'd-fold') state.open.add('dropped');
+      state.drawer = at[v] || null;
+      break;
+    }
+    case 'd-waits': case 'd-carries': case 'd-super': case 'd-reopen': {
+      const go = { 'd-waits': ['p-waiting', 'ts-0186-wp'], 'd-carries': ['p-carries', 'ts-0191-dc'],
+        'd-super': ['p-superseded', 'ts-0195-sp'], 'd-reopen': ['p-reopened', 'ts-0196-ro'] }[v];
+      state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide', go[0]);
+      ['done', 'dropped'].forEach((c) => state.open.add(c));
+      state.drawer = go[1];
+      break;
+    }
+    case 'd-save': case 'd-save-pack':
+      state.layout = 'board'; state.groupBy = 'auto';
+      if (v === 'd-save') { goBoard('collide', 's5'); state.filt.text = 'GitHub pack'; } else {
+        goBoard('collide', 'p-carries'); state.open.add('done'); state.filt.stage.add('ep-006-wq');
+      }
+      render();
+      saveViewModal();
+      return;
     case 'reset': {
       stopAsk();
       const notes = state.notes;
@@ -7592,11 +7905,23 @@ function extModal(href) {
     <button class="btn main" data-act="ext-yes">Open in browser</button></div>`);
 }
 function saveViewModal() {
+  const base = view(), over = base.id !== 'all';
+  const name = state.filt.text ? `Search: ${state.filt.text}` : over ? `${base.name}, filtered` : 'My view';
+  const pre = (text) => `<pre class="mono" style="background:var(--code-bg);padding:8px;border-radius:7px;
+    font-size:var(--fs-xs);overflow-x:auto;margin:4px 0 0">${esc(text)}</pre>`;
+  const rules = [base.where !== 'true' ? `where: '${base.where}'` : '',
+    base.goal ? `closure: { goal: plan:${base.goal}, follow: blocked-by }` : ''].filter(Boolean).join('\n');
+  const whose = base.pack ? "the plan pack's view" : base.mine ? 'your view' : "this board's view";
+  const body = over ? `<p>It starts from ${esc(whose)} <b>${esc(base.name)}</b>. Its rules pick the tasks first; then
+      your filter keeps the ones it matches.${nm(98)}</p>
+    <ol class="steps"><li><b>Its rules</b>, copied in${pre(rules || 'where: true')}</li>
+      <li><b>Then your filter</b>${pre(`filter: '${filterCel()}'`)}</li></ol>
+    <p class="muted">The view is kept for you. A later change to ${esc(base.name)} does not change it. Share with team
+      writes it to <code>.collide/views/</code>.</p>`
+    : `<p class="muted">The view is kept for you. Share with team writes it to <code>.collide/views/</code>, with this
+      expression:</p>${pre(celOf())}`;
   modal(`<h2>Save as a view</h2><label for="vname">Name</label>
-    <input type="text" id="vname" value="${esc(state.filt.text ? `Search: ${state.filt.text}` : 'My view')}">
-    <p class="muted">The view is kept for you. Share with team writes it to <code>.collide/views/</code>, with this
-      expression:</p><pre class="mono" style="background:var(--code-bg);padding:8px;border-radius:7px;
-      font-size:var(--fs-xs);overflow-x:auto;margin:0">${esc(celOf())}</pre>
+    <input type="text" id="vname" value="${esc(name)}">${body}
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
     <button class="btn main" data-act="save-yes">Save view</button></div>`);
 }
