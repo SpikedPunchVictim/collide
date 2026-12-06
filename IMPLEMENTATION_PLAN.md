@@ -7,7 +7,10 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 38.** Revision 38 restyles the app by mock round 13 (owner, 2026-12-04): the rules of a UI guide the
+**Status: revision 39.** Revision 39 writes in mock round 14 (owner, 2026-12-06): Stage 6d's board parts as drawn (notes
+89 to 99), a derived `superseded_by` that the `superseded` view needs, and a path back through the task drawer (0.10;
+Stage 6d). The restyle is built (2026-12-06).
+Revision 38 restyles the app by mock round 13 (owner, 2026-12-04): the rules of a UI guide the
 owner uses, with Collide's own colours (palette B, Graphite and iris), three bundled typefaces and one size scale, built
 as `ts-0268-wz` and `ts-0269-ak` before Stage 6d (0.15; Stage 6d). Stage 3e is complete (2026-12-04).
 Revision 37 writes in what Stage 3e's first item measured (`ts-0243-zv`) and the owner's
@@ -3132,7 +3135,9 @@ layout: { default: board, groupBy: category }
   - **A reason on every non-plain move.** `setStatus` takes an optional `reason` of 1-200 characters; Dismiss is a
     `setStatus` to `dropped`. With a reason it writes `reason` and `moved_from`, the category the item left. The
     table above says who must give one. The plan pack's view `reopened` lists items outside `done` whose
-    `moved_from` is `done`, and `superseded` lists items that an incoming `supersedes` link names;
+    `moved_from` is `done`, and `superseded` lists items that an incoming `supersedes` link names. A view reads one
+    item at a time, so the pack derives `superseded_by`, the item that link comes from, as it derives `open_carries`
+    (mock round 14, note 97);
   - **Waiting on** (owner, 2026-11-29). An item in category `active` or `review` may carry `waiting` (`person`,
     `agent` or `external`) and `clears`, the one action that ends the wait (at most 200 characters). Both show only
     in `review`, and the provider clears them whenever the item moves to any other category. So a run's agent sets
@@ -6023,14 +6028,23 @@ Revision 38 puts the restyle, `ts-0268-wz` and `ts-0269-ak`, before it.
   to `dropped`), writing `reason` and `moved_from`, and required by 0.10's table; the link types `folded-into` and
   `carries`; `supersedes` from a task to a task and from a question to a question; a question's `options` and
   `recommended`, and `resolve`'s `choice`; a follow-up's `suggest` field; `waiting` and `clears` on items in category
-  `review`, cleared when an item leaves it; the derived `open_carries`.
+  `review`, cleared when an item leaves it; the derived `open_carries` and `superseded_by`.
 - **Views:** `waiting-on-me`, `reopened`, `superseded` and `done-with-carries`, all the plan pack's; and the board's
   warning on a done item with a `Not done` heading that has a bullet but no `carries` link.
 - **A view-level `filter`** (open question 10; `ts-0190-tz`): applied after `include` and `closure`, and over the
-  built-in views, so the filter bar can save on any view.
+  built-in views, so the filter bar can save on any view. A view saved over another view copies that view's rules in,
+  so a later change to it does not change the saved one (note 98).
 - **The CLI** takes each new op and argument, so a run's agent and the Desk can use them.
-- **The board:** the "Waiting on you: <clears>" chip; the drawer's list of a task's decisions; the warning on a done
-  card.
+- **The board**, as mock round 14 draws it (`docs/mockups/board.html`, notes 89 to 99; owner, 2026-12-06). On a card:
+  the "Waiting on you: <clears>" chip, a calmer one for an agent or outside, and chips for open carries, work not done
+  and not carried, reopened, folded into and superseded by. In the drawer: a callout for the wait (who set it; it clears
+  when the item leaves review), for work not done and not carried, and for a move with a reason (from where, by whom);
+  the list of a task's decisions; the links both ways (Carries with how many are open, Carried by, Folded into,
+  Absorbed, Supersedes, Superseded by). The plan pack's views in a group of their own in the view menu. A path back
+  through the drawer (note 99): a task or an epic opened from the drawer takes its place and adds the one it replaced to
+  a path at its top, by short id; a crumb reopens that one and drops those after it, the arrow or ⌘[ goes one back, and
+  opening one already on the path goes back to it; past three the middle ones fold into one crumb; opening from anywhere
+  else starts a new path, and closing ends it.
 - **Briefs:** the built-in prompts file a build's decisions as questions with options and a recommendation, suggest an
   answer for each follow-up, and set `waiting` and `clears` when a run ends in `review`.
 - **Left by Stage 6b:** the Agents… button on the not-confined refusal, which opens Settings on its Agents tab
@@ -6052,18 +6066,24 @@ The `waiting-on-me` lane is Stage 9d's, which brings lanes from views. The Desk'
   `resolved_by` as before. A `recommended` that is not one of the `options` is refused.
 - `waiting` and `clears` are cleared when the item leaves `review`. `waiting-on-me` lists only items in `review` that
   wait on a person. `done-with-carries` lists a done task whose carried item is open, and drops it once that item is
-  done or dropped. `reopened` lists an item moved out of `done` with a reason.
+  done or dropped. `reopened` lists an item moved out of `done` with a reason. `superseded` lists an item that an
+  incoming `supersedes` link names, and no other.
 - The warning shows on a done fixture item with `### Not done` and a bullet but no `carries` link, and not on one
   with `### Not done, by design`.
 - The drawer lists a task's decisions newest first, with a superseded one struck through. The chip shows the item's
   `clears` text.
 - The Agents… button opens Settings on the Agents tab.
 - A view saved from the filter bar over a built-in view, and over one with `include` and `closure`, lists only the
-  items its `filter` keeps after them.
+  items its `filter` keeps after them. A change to the view it was saved over does not change what it lists.
+- Opening a task from the drawer's links adds the drawer's task to its path; a crumb or ⌘[ reopens it and drops
+  those after it; opening a task already on the path goes back to it; a card opened from the board starts a new
+  path, and closing the drawer ends it.
 
 **Tests**: The plan pack's op and link tables in Vitest, over fixture boards; the views over fixtures; the drawer's
-decisions list and the chip in Vitest; a browser spec through the bridge for the chip and the decisions list.
-**Status**: Not Started. Revision 35; not yet split into items. Epic `ep-006-wq`, items lettered `6d`.
+decisions list, the chip and the drawer's path in Vitest; a browser spec through the bridge for the chip, the
+decisions list and the drawer's path.
+**Status**: Not Started. Revision 35; mock round 14 approved (revision 39); not yet split into items. Epic
+`ep-006-wq`, items lettered `6d`.
 
 ## Milestone B: Workflows and packs (Orchard drives it)
 
@@ -8797,3 +8817,15 @@ for other agents, from S14 and S15.
   rules, a new name for "the run's panel", date and count formats, list states, title bands) waits for a later mock
   round.
 - **Changed:** the summary at the top, 0.15 (three font packages) and Stage 6d's goal.
+
+**Revision 39, 2026-12-06 (owner).** Stage 6d's mock.
+- Mock round 14 (`docs/mockups/board.html`, notes 89 to 98) draws Stage 6d's board parts: the waiting chips and
+  callouts, the decisions list, the warning on work not done and not carried, carries, a fold and what absorbed it,
+  superseded, reopened, the plan pack's views in the view menu, and Save as a view over another view. The owner approved
+  them as drawn.
+- **Found while drawing:** the `superseded` view cannot see an incoming link, since a view reads one item at a time; the
+  plan pack derives `superseded_by` for it, as it derives `open_carries` (0.10).
+- **New** (owner): a path back through the task drawer (note 99). A task opened from the drawer replaced it with no way
+  back. Crumbs by short id, with the title on hover; crumbs by title were drawn first, and titles that start alike
+  looked the same.
+- **Changed:** the summary at the top, 0.10 (Task flow) and Stage 6d.
