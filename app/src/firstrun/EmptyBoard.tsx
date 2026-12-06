@@ -45,7 +45,7 @@ export function EmptyBoard({ folder, sources, onScratch, onAddPack }: EmptyBoard
         <section aria-label="Plan it first" className="flex flex-col gap-2 rounded-lg border border-primary/40 p-3">
           <div className="flex items-center gap-2">
             <b>Plan it first</b>
-            <span className="rounded-full bg-muted px-2 text-xs">most people start here</span>
+            <span className="rounded-md bg-muted px-2 text-xs">most people start here</span>
           </div>
           <label htmlFor={planId} className="text-sm text-muted-foreground">
             What are you building? A planning session talks it through with Claude Code and writes a proposal:

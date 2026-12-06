@@ -99,7 +99,7 @@ export function TracksPreview({ onOpenLoop }: { onOpenLoop: () => void }) {
                     key={phase.name}
                     style={{ flex: phase.mins }}
                     className={cn(
-                      'flex min-w-0 items-center overflow-hidden rounded-[5px] px-1.5 text-xs whitespace-nowrap',
+                      'flex min-w-0 items-center overflow-hidden rounded-md px-1.5 text-xs whitespace-nowrap',
                       PHASE_STYLE[phase.state],
                     )}
                   >

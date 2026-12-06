@@ -30,9 +30,9 @@ export function PacksTab({ packs, sources, onAdd }: PacksTabProps) {
                 )}
               </span>
             </span>
-            {row.enabled ? null : <span className="rounded-4xl bg-muted px-2 py-0.5 text-xs">Off</span>}
+            {row.enabled ? null : <span className="rounded-md bg-muted px-2 py-0.5 text-xs">Off</span>}
             {row.statuses === null ? null : (
-              <span className="rounded-4xl bg-secondary px-2 py-0.5 text-xs">{statusesWord(row.statuses)}</span>
+              <span className="rounded-md bg-secondary px-2 py-0.5 text-xs">{statusesWord(row.statuses)}</span>
             )}
           </li>
         ))}

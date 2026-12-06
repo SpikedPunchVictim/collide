@@ -11,5 +11,10 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The page driver (ts-0225-sz) is never in the fake-owner page.
   define: { __COLLIDE_DEV_DRIVE__: 'false' },
-  build: { rollupOptions: { input: 'browser/fake/index.html' } },
+  // A font is always a file of its own: the page's policy is `font-src 'self'`, which refuses a `data:` font, and vite
+  // would inline a small subset of a typeface as one (ts-0268-wz).
+  build: {
+    rollupOptions: { input: 'browser/fake/index.html' },
+    assetsInlineLimit: (file: string) => (file.endsWith('.woff2') ? false : undefined),
+  },
 })

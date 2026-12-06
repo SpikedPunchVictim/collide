@@ -30,7 +30,7 @@ export function SecretsTab({ listing, onSet }: SecretsTabProps) {
                 ))}
               </td>
               <td className="py-2 pr-4">
-                <span className="rounded-4xl bg-muted px-2 py-0.5 text-xs">{row.set === true ? 'Set' : 'Not set'}</span>
+                <span className="rounded-md bg-muted px-2 py-0.5 text-xs">{row.set === true ? 'Set' : 'Not set'}</span>
               </td>
               <td className="py-2 text-right">
                 <Button

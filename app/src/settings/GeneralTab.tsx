@@ -65,7 +65,7 @@ export function GeneralTab({ listing }: { readonly listing: Listing }) {
                   ))}
                 </td>
                 <td className="py-2">
-                  <span className={cn('rounded-4xl px-2 py-0.5 text-xs font-medium', BADGE[row.layer])}>
+                  <span className={cn('rounded-md px-2 py-0.5 text-xs font-medium', BADGE[row.layer])}>
                     {row.layerWord}
                   </span>
                 </td>

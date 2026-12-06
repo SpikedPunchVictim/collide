@@ -14,7 +14,7 @@ import { type DiffLine, firstChange, patchLines, wholeLines } from './diff.ts'
 
 const WINDOW = [
   'm-auto w-[min(64rem,calc(100vw-2rem))] max-h-[calc(100vh-3rem)] flex-col rounded-lg border bg-card p-0',
-  'text-sm text-card-foreground shadow-lg backdrop:bg-black/40 open:flex',
+  'text-sm text-card-foreground shadow-lg backdrop:bg-overlay open:flex',
 ].join(' ')
 
 const words = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))

@@ -1,10 +1,15 @@
 @import "tailwindcss";
+@import "@fontsource-variable/source-sans-3/wght.css";
+@import "@fontsource-variable/space-grotesk/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
 
 /*
- * The theme. Every colour below is a CSS variable, so a theme change is a change to this file and nothing else.
- * The values are shadcn's neutral defaults and are NOT final: the owner asked for an approachable, non-IDE look for
- * product managers as well as engineers, and the mockups are being reworked (plan 0.11, "Who it is for"). The values
- * await that mockup pass. Colour is reserved for state (0.11): until the pass, a state is named in words as well.
+ * The look of the board mock's round 13 (docs/mockups/board.html, notes 78 to 82), palette B, Graphite and iris.
+ * Three tiers. A scheme block holds every colour: `:root` is light, `.dark` is dark, and a hex or an `rgb()` is written
+ * nowhere else in the app. A role names one job (`card`, `primary`, `info`, `text-disabled`), and the roles below the
+ * scheme are derived from it with `color-mix`, so a palette change touches the scheme block alone. A component uses a
+ * role as a Tailwind colour (`bg-card`, `text-info`, `border-input`). `test/contrast.test.ts` measures the roles as
+ * they are written here. Colour is for state only, and every state is also written in words (plan 0.11).
  */
 
 @custom-variant dark (&:is(.dark *));
@@ -31,9 +36,25 @@
 }
 
 @theme inline {
-  /* Plain readable sans-serif for the interface; monospace is for code, commands and output only (0.11). */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  /* Type by job (note 81): Source Sans 3 for the interface, Space Grotesk for headings, JetBrains Mono for ids, code
+     and output. The three are bundled (the imports above), so the webview loads none from the network. */
+  --font-sans: "Source Sans 3 Variable", "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk Variable", "Space Grotesk", "Source Sans 3 Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, monospace;
+  /* One scale of sizes (note 82), and no other: 11, 12, 13, 14, 16 and 20 px. */
+  --text-*: initial;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  /* Buttons, fields and chips have 6 px corners, cards 8. */
+  --radius-xs: 6px;
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -46,57 +67,127 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-hover: var(--primary-soft-hover);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-band: var(--band);
+  --color-chrome: var(--chrome);
+  --color-info: var(--info);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-error: var(--error);
+  --color-text-disabled: var(--text-disabled);
+  --color-on-fill: var(--on-fill);
+  --color-focus-glow: var(--focus-glow);
+  --color-overlay: var(--overlay);
+  --color-code-bg: var(--code-bg);
+  --color-code-fg: var(--code-fg);
+  --color-term-bg: var(--term-bg);
+  --color-term-fg: var(--term-fg);
+  --color-term-dim: var(--term-dim);
+  --color-term-acc: var(--term-acc);
+  --color-term-ok: var(--term-ok);
   --color-working: var(--working);
   --color-waiting: var(--waiting);
   --color-blocked: var(--blocked);
   --color-done: var(--done);
+  --color-failed: var(--failed);
   --color-c-backlog: var(--c-backlog);
   --color-c-ready: var(--c-ready);
   --color-c-active: var(--c-active);
   --color-c-review: var(--c-review);
   --color-c-done: var(--c-done);
   --color-c-dropped: var(--c-dropped);
-  --color-foreground: var(--foreground);
-  --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* The scheme, light: palette B. Neutral grey surfaces, an indigo accent, and running in blue. The mixes are what the
+   derived roles below take of a colour: a selected tint, a tone tint, a field border, the top bar. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --radius: 0.625rem;
-  /* State colours, the board mock's: working, waiting, blocked and done. Colour is for state only, and every state is
-     also written in words (0.11). */
-  --working: #0369a1;
-  --waiting: #b45309;
-  --blocked: #6f675d;
-  --done: #15803d;
+  --card: #ffffff;
+  --background: #f4f4f6;
+  --band: #e8e8ec;
+  --border: #dcdce2;
+  --foreground: #1b1b21;
+  --muted-foreground: #50505a;
+  --text-disabled: #82828c;
+  --primary: #4f46d8;
+  --info: #1b66c0;
+  --success: #1d7337;
+  --warning: #9a4700;
+  --error: #c1272d;
+  --on-fill: #ffffff;
+  --term-bg: #10151d;
+  --term-fg: #e3e8ef;
+  --term-dim: #9aa4b2;
+  --term-acc: #b7b2ff;
+  --term-ok: #6ee7a0;
+  --overlay: rgb(10 16 28 / 0.45);
+  --soft-mix: 14%;
+  --soft-hover-mix: 20%;
+  --tint-mix: 14%;
+  --field-mix: 62%;
+  --chrome-mix: 6%;
+  color-scheme: light;
+}
+
+/* The scheme, dark. Only what changes: the terminal colours and anything not named here stay as in light. */
+.dark {
+  --card: #1d1d22;
+  --background: #16161a;
+  --band: #101013;
+  --border: #2e2e35;
+  --foreground: #ececf0;
+  --muted-foreground: #ababb5;
+  --text-disabled: #70707a;
+  --primary: #bab6ff;
+  --info: #6cb2f7;
+  --success: #5ccf7e;
+  --warning: #f5a54a;
+  --error: #ff8585;
+  --on-fill: #101013;
+  --overlay: rgb(0 0 0 / 0.62);
+  --soft-mix: 20%;
+  --soft-hover-mix: 28%;
+  --tint-mix: 20%;
+  --field-mix: 40%;
+  --chrome-mix: 12%;
+  color-scheme: dark;
+}
+
+/* Roles derived from the scheme: no colour value is written below this line. They sit on both selectors, so a `.dark`
+   on any element, not only the root, derives them from its own values. The shadcn names the app had are kept. */
+:root,
+.dark {
+  --popover: var(--card);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--band);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--band);
+  --accent: var(--band);
+  --accent-foreground: var(--foreground);
+  --primary-foreground: var(--on-fill);
+  --ring: var(--primary);
+  --primary-soft: color-mix(in srgb, var(--primary) var(--soft-mix), var(--card));
+  --primary-soft-hover: color-mix(in srgb, var(--primary) var(--soft-hover-mix), var(--card));
+  --input: color-mix(in srgb, var(--foreground) var(--field-mix), var(--card));
+  --chrome: color-mix(in srgb, var(--primary) var(--chrome-mix), var(--background));
+  --focus-glow: color-mix(in srgb, var(--primary) 12%, transparent);
+  --code-bg: var(--band);
+  --code-fg: var(--foreground);
+  /* State tones, by the mock's map: running is info, waiting on you is warning, red only for faults, blocked is
+     neutral. */
+  --working: var(--info);
+  --waiting: var(--warning);
+  --failed: var(--error);
+  --destructive: var(--error);
+  --done: var(--success);
+  --blocked: var(--muted-foreground);
   /* One for each category (0.10), the mock's `--c-*`: a column, a status chip and a card's lit border use them. */
   --c-backlog: var(--blocked);
   --c-ready: var(--primary);
@@ -104,42 +195,39 @@
   --c-review: var(--waiting);
   --c-done: var(--done);
   --c-dropped: var(--muted-foreground);
-  /* What a card that just changed is lit with, before it settles to `--card` (note 14). */
-  --primary-soft: oklch(0.93 0.04 250);
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --working: #38bdf8;
-  --waiting: #fbbf24;
-  --blocked: #aea699;
-  --done: #4ade80;
-  --primary-soft: oklch(0.32 0.06 250);
+/* Not colour: one set for every scheme. Sizes of controls, and motion. */
+:root {
+  --radius: 8px;
+  --control-h: 32px;
+  --icon-btn: 28px;
+  --dur-fast: 150ms;
+  --dur-normal: 200ms;
+  --dur-slow: 300ms;
+  --dur-slower: 500ms;
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  /* 14 px body text, tabular figures, and no ligatures, so `->` and `>=` read as typed (note 81). */
   body {
-    @apply bg-background text-foreground font-sans;
+    @apply bg-background text-foreground font-sans text-base;
+    line-height: 1.5;
+    font-feature-settings: "tnum" 1;
+    font-variant-ligatures: none;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
   }
 }
 
@@ -206,7 +294,8 @@
   max-width: 65ch;
 }
 
-/* The inline form sits in a line of the surrounding text, so it takes that line's height and has no width of its own. */
+/* The inline form sits in a line of the surrounding text, so it takes that line's height and has no width of
+   its own. */
 .md-inline {
   line-height: inherit;
   max-width: none;
@@ -245,7 +334,7 @@
 }
 
 .md pre {
-  background: var(--muted);
+  background: var(--code-bg);
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   overflow-x: auto;
@@ -257,7 +346,7 @@
 }
 
 .md :not(pre) > code {
-  background: var(--muted);
+  background: var(--code-bg);
   padding: 0.1em 0.3em;
   border-radius: var(--radius-sm);
 }
@@ -282,7 +371,7 @@
 
 /* A kept link is a button, so it needs the look of a link. */
 .md .md-link {
-  color: var(--working);
+  color: var(--primary);
   text-decoration: underline;
   cursor: pointer;
   font: inherit;
@@ -291,7 +380,7 @@
 
 /* An id of a task in the text is a button too, set apart from a link by a dotted underline (the peek, note 34). */
 .md .id-ref {
-  color: var(--working);
+  color: var(--primary);
   text-decoration: underline dotted;
   text-underline-offset: 3px;
   cursor: pointer;

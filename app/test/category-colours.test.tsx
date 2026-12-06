@@ -16,8 +16,10 @@ describe('the category colours', () => {
     expect(css).toContain(`--color-c-${category}: var(--c-${category})`)
   })
 
-  test.each(['working', 'waiting', 'blocked', 'done'])('the state colour %s has a token for both themes', (state) => {
-    expect(css.match(new RegExp(`--${state}:`, 'g'))).toHaveLength(2)
+  // The state tones are roles of the scheme (ts-0268-wz): each names a colour, and so follows both themes.
+  test.each(['working', 'waiting', 'blocked', 'done'])('the state colour %s is a role of the scheme', (state) => {
+    expect(css.match(new RegExp(`--${state}:\\s*var\\(--[\\w-]+\\);`, 'g'))).toHaveLength(1)
+    expect(css).toContain(`--color-${state}: var(--${state})`)
   })
 
   test('the Tracks preview draws its phases and its live dot with them', () => {

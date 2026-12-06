@@ -29,7 +29,7 @@ export function CardButton({ card, selected, flash, lit = false, onSelect }: Car
       aria-current={selected}
       onClick={() => onSelect(card.id)}
       className={cn(
-        'flex w-full cursor-pointer flex-col gap-1.5 rounded-[10px] border bg-card px-3 py-2.5 text-left shadow-sm',
+        'flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5 text-left shadow-sm',
         'hover:border-input focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         // A card being worked on has the lit border (note 5).
         card.category === 'active' && 'border-c-active ring-1 ring-c-active',

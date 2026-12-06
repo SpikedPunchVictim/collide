@@ -237,7 +237,7 @@ function Chip({ label, count, on, dot, onClick }: ChipProps) {
       aria-label={`${label}, ${taskCount(count)}`}
       onClick={onClick}
       className={cn(
-        'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-sm',
+        'inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-sm',
         'hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring',
         'aria-pressed:border-primary aria-pressed:bg-primary/10',
       )}
@@ -262,7 +262,7 @@ function SetChip({ words, onRemove }: { readonly words: string; readonly onRemov
       title="Remove this filter"
       onClick={onRemove}
       className={cn(
-        'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-sm',
+        'inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-sm',
         'border-primary bg-primary/10 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring',
       )}
     >

@@ -78,7 +78,7 @@ export function EpicStrip(props: EpicStripProps) {
           <span>Epics</span>
           <span className="font-normal text-muted-foreground">{cards.length}</span>
           {folded && pickedCard !== undefined ? (
-            <span className={cn('rounded-full border px-2 py-0.5 text-xs font-normal', LIT_PILL)}>
+            <span className={cn('rounded-md border px-2 py-0.5 text-xs font-normal', LIT_PILL)}>
               {`${pickedCard.short} is lit`}
             </span>
           ) : null}
@@ -139,7 +139,7 @@ function EpicCardView({ card, on, only, onPick, onOnly }: EpicCardViewProps) {
       data-epic={card.id}
       data-on={on ? 'true' : undefined}
       className={cn(
-        'relative flex w-[230px] shrink-0 rounded-[10px] border bg-card shadow-sm hover:border-input',
+        'relative flex w-[230px] shrink-0 rounded-lg border bg-card shadow-sm hover:border-input',
         'data-[on=true]:border-primary data-[on=true]:ring-2 data-[on=true]:ring-primary',
       )}
     >
@@ -148,7 +148,7 @@ function EpicCardView({ card, on, only, onPick, onOnly }: EpicCardViewProps) {
         aria-pressed={on}
         onClick={onPick}
         className={cn(
-          'flex min-w-0 flex-1 cursor-pointer flex-col gap-1.5 rounded-[10px] px-3 py-2.5 text-left',
+          'flex min-w-0 flex-1 cursor-pointer flex-col gap-1.5 rounded-lg px-3 py-2.5 text-left',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         )}
       >

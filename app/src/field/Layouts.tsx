@@ -151,7 +151,7 @@ const LINE = cn(
 
 /** A task of the graph, which sits where `style` puts it. */
 const NODE = cn(
-  'absolute flex cursor-pointer flex-col justify-center gap-0.5 rounded-[10px] border bg-card px-2.5 text-left',
+  'absolute flex cursor-pointer flex-col justify-center gap-0.5 rounded-lg border bg-card px-2.5 text-left',
   'shadow-sm hover:border-input focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
 )
 
@@ -261,7 +261,7 @@ function Graph({ data, steps, cycle, selected, lit: picked, onSelect }: WalkView
                   id === selected && 'outline-2 outline-offset-1 outline-ring',
                 )}
               >
-                <span className="truncate text-[13.5px] leading-snug font-medium">{node.task.title}</span>
+                <span className="truncate text-sm leading-snug font-medium">{node.task.title}</span>
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <span className={cn('size-2 shrink-0 rounded-full', DOT[node.task.state.category])} />
                   {`${shortIdOf(node.task, data.sources)} · ${node.task.state.status}`}
