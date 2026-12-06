@@ -276,6 +276,14 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
   display:flex;flex-direction:column;gap:8px;z-index:2}
 .dh .row{display:flex;align-items:center;gap:8px}
 .dh h2{font-size:var(--fs-lg);font-weight:650;line-height:1.3}
+.crumbs{display:flex;align-items:center;gap:2px;margin:-6px 0 8px -8px;font-size:var(--fs-sm);min-width:0}
+.crumbs ol{display:flex;align-items:center;gap:2px;list-style:none;margin:0;padding:0;min-width:0;overflow:hidden}
+.crumbs li{min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden}
+.crumbs li.sep{flex:none;color:var(--muted-foreground)}
+.crumb{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;
+  background:none;padding:2px 4px;border-radius:4px;color:var(--primary);font:inherit;cursor:pointer}
+.crumb:hover{text-decoration:underline}
+.crumbs .here{text-overflow:ellipsis;padding:2px 4px;color:var(--muted-foreground)}
 .db{padding:0 0 40px;display:flex;flex-direction:column}
 .ds h3{font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground);
   font-weight:600;margin-bottom:8px;display:flex;align-items:center}
@@ -2524,6 +2532,7 @@ const shortId = (id) => id.split('-').slice(0, 2).join('-');
 const nm = (n) => `<span class="nm" title="Design note ${n}: see the Mock panel">${n}</span>`;
 const svg = {
   close: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  back: '<svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
   down: '<svg class="ic" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="m6 9 6 6 6-6"/></svg>',
   gear: '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 '
     + '1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 '
@@ -3605,6 +3614,7 @@ const state = {
   psess: null, ptab: 'plan', pview: 'chat', pdraft: '',
   // Round 5: folded filters per board, shut panel parts, the panel's width, questions, autopilot, Up next.
   ffold: new Set(), dshut: new Set(), dw: 460, qa: clone(QA), qkeep: 'task', qdraft: {}, auto: clone(AUTO),
+  dtrail: [], dtopen: false,
   unext: clone(UP_NEXT), overlap: false,
   // Round 7: the ask, the lens, marks and chip, snapshots, the agents, the endpoint's token and snippet.
   ak: null, akUnread: false, lens: null, chip: null, hl: null, snaps: [], askAgent: 'claude-haiku',
@@ -4107,6 +4117,16 @@ const NOTES = [
     + 'yours. Recommendation: as drawn.',
     'Alternative: the saved view names the view it starts from (from: done-with-carries) and follows its changes. '
     + 'In step with the pack; a pack update can change your view without a word.', 'kept', 14],
+  ['Back through the panel', 'A task opened from the task panel (a link row, an id\'s Open, an epic\'s task list) '
+    + 'opens in the same panel, and a path at its top shows the panels before it, by short id (an epic by its '
+    + 'short name), with the title on hover. A crumb opens that panel '
+    + 'again and drops the ones after it; the arrow, or ⌘[, goes one back. Opening a task already on the path goes '
+    + 'back to it. Past three earlier panels the middle ones fold into "…", which opens the whole path. A task '
+    + 'opened from the board, the Queue or a search starts a new path, and closing the panel ends it. One panel '
+    + 'alone shows no path. Asked by the owner, 2026-12-06. Recommendation: as drawn.',
+    'Alternative: crumbs by title, cut short. Easier to read, but in the mock titles that start alike ("Task '
+    + 'drawer: the…") looked the same. Or only a Back button with the previous panel\'s title, as in a browser: '
+    + 'less to read, no jump back more than one step.', 'kept', 14],
 ];
 
 /* ---------- top bar ---------- */
@@ -4947,6 +4967,51 @@ function decisionsHtml(t) {
     <div class="qa">${list.map(row).join('')}</div></section>`;
 }
 
+/* Round 14 (note 99): the path back through the panel. A task or an epic opened from the panel takes its place and
+   adds the one it replaced to the path; a crumb opens that one again and drops those after it. */
+const CRUMBS_SHOWN = 3; // past this many earlier panels, the middle ones fold into one "…"
+function crumbLabel(key) { // short: an epic's short name, a task's short id
+  if (key.startsWith('epic:')) return EPICS[key.slice(5)] ? EPICS[key.slice(5)].short : key;
+  return shortId(key);
+}
+function crumbName(key) {
+  if (key.startsWith('epic:')) return EPICS[key.slice(5)] ? EPICS[key.slice(5)].name : key;
+  const t = byId(key);
+  return t ? t.title : key;
+}
+function crumbsHtml() {
+  const path = state.dtrail;
+  if (!path.length) return '';
+  const crumb = (i) => `<li><button class="crumb" data-act="crumb" data-v="${i}"
+    title="${esc(path[i].replace(/^epic:/, ''))}: ${esc(crumbName(path[i]))}">${esc(crumbLabel(path[i]))}</button>
+    </li>`;
+  const folded = !state.dtopen && path.length > CRUMBS_SHOWN;
+  const items = folded ? [crumb(0), `<li><button class="crumb" data-act="crumb-all" aria-label="Show the whole path"
+    title="${esc(path.slice(1, -2).map(crumbName).join(' › '))}">…</button></li>`, crumb(path.length - 2),
+  crumb(path.length - 1)] : path.map((_, i) => crumb(i));
+  const sep = '<li class="sep" aria-hidden="true">›</li>';
+  const last = esc(crumbName(path[path.length - 1]));
+  return `<nav class="crumbs" aria-label="Back through the panel"><button class="btn ghost sm" data-act="crumb"
+    data-v="${path.length - 1}" aria-label="Back to ${last}" title="Back to ${last} (⌘[)">${svg.back}</button>
+    <ol>${items.join(sep)}${sep}<li class="here" aria-current="page">${esc(crumbLabel(state.drawer))}</li></ol>${nm(99)}
+    </nav>`;
+}
+// After a click: a panel opened from the panel (or from an id's peek there) adds the one it replaced; one already
+// on the path goes back to it; any other way in starts a new path.
+function trailStep(was, fromPanel, act) {
+  if (act === 'crumb' || state.drawer === was) return;
+  state.dtopen = false;
+  if (!state.drawer || !was || !fromPanel) { state.dtrail = []; return; }
+  const back = state.dtrail.indexOf(state.drawer);
+  if (back >= 0) state.dtrail = state.dtrail.slice(0, back);
+  else state.dtrail.push(was);
+}
+function crumbBack(i) {
+  state.drawer = state.dtrail[i];
+  state.dtrail = state.dtrail.slice(0, i);
+  state.dtopen = false;
+}
+
 /* ---------- planning ---------- */
 function planningHtml() {
   if (state.psess && planSess()) return planSessionHtml();
@@ -5657,7 +5722,7 @@ function placePeek() {
 }
 function showPeek(el, pinned) {
   clearTimeout(peekShow); clearTimeout(peekHide);
-  PEEK = { stack: [el.dataset.id], pinned, at: el.getBoundingClientRect() };
+  PEEK = { stack: [el.dataset.id], pinned, at: el.getBoundingClientRect(), inPanel: !!el.closest('#drawer') };
   drawPeek();
 }
 function drawPeek() {
@@ -6905,7 +6970,8 @@ const SCN = {
   'd-notdone': 'Done: not done, not carried', 'd-bydesign': 'Done: not done, by design',
   'd-carries': 'View: Done with carries', 'd-carried': 'A carried task', 'd-fold': 'A folded task',
   'd-absorbed': 'The task it went into', 'd-super': 'View: Superseded', 'd-reopen': 'View: Reopened',
-  'd-views': 'The view menu', 'd-save': 'Save over a view with a closure', 'd-save-pack': 'Save over a pack view'
+  'd-views': 'The view menu', 'd-save': 'Save over a view with a closure', 'd-save-pack': 'Save over a pack view',
+  'd-trail': 'Back through the panel', 'd-trail-long': 'A long path, folded'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -6929,7 +6995,8 @@ const NOTE_SCN = {
   85: ['g-queue'], 86: ['collide'], 87: ['g-launch', 'g-queue'],
   89: ['d-wait', 'd-waits'], 90: ['d-review'], 91: ['d-wait'], 92: ['d-notdone', 'd-bydesign'],
   93: ['d-carries', 'd-carried'], 94: ['d-fold', 'd-absorbed'], 95: ['d-super'], 96: ['d-reopen'], 97: ['d-views'],
-  98: ['d-save', 'd-save-pack']
+  98: ['d-save', 'd-save-pack'],
+  99: ['d-trail', 'd-trail-long']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -6978,6 +7045,7 @@ function render() {
   d.hidden = !(t || (ep && EPICS[ep])) || state.screen === 'welcome';
   if (ep && EPICS[ep]) d.innerHTML = foldSections(epicDrawerHtml(ep));
   else if (t) d.innerHTML = foldSections(drawerHtml(t));
+  if (!d.hidden) d.querySelector('.dh')?.insertAdjacentHTML('afterbegin', crumbsHtml());
   $('#dgrip').hidden = d.hidden;
   d.style.flexBasis = `${state.dw}px`;
   for (const [k, x, y] of kept) { // round 9: a pick leaves the epic row where it was (note 61)
@@ -7103,6 +7171,7 @@ function goBoard(id, viewId) {
 /* ---------- scenarios ---------- */
 function scenario(v) {
   const b = state.boards;
+  Object.assign(state, { dtrail: [], dtopen: false });
   switch (v) {
     case 'collide': state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide'); break;
     case 'epics': case 'epics-shut':
@@ -7355,6 +7424,13 @@ function scenario(v) {
       state.drawer = go[1];
       break;
     }
+    case 'd-trail': case 'd-trail-long':
+      state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide');
+      state.filt.stage.add('ep-006-wq');
+      state.drawer = v === 'd-trail' ? 'ts-0179-fd' : 'ts-0178-fw';
+      state.dtrail = v === 'd-trail' ? ['ts-0194-fo', 'ts-0181-dr']
+        : ['epic:ep-006-wq', 'ts-0194-fo', 'ts-0181-dr', 'ts-0179-fd'];
+      break;
     case 'd-save': case 'd-save-pack':
       state.layout = 'board'; state.groupBy = 'auto';
       if (v === 'd-save') { goBoard('collide', 's5'); state.filt.text = 'GitHub pack'; } else {
@@ -7372,6 +7448,7 @@ function scenario(v) {
         minSecs: 0, toolType: 'all', cq: '', tphase: null, optCtx: null, optSel: new Set(), optCap: false,
         optTime: false, diffView: 'changes', dock: false, dockSess: 'desk', dview: 'chat', ddraft: '',
         psess: null, ptab: 'plan', pview: 'chat', pdraft: '', ffold: new Set(), dshut: new Set(), dw: 460,
+        dtrail: [], dtopen: false,
         qa: clone(QA), qkeep: 'task', qdraft: {}, auto: clone(AUTO), unext: clone(UP_NEXT), overlap: false,
         ak: null, akUnread: false, snaps: [], askAgent: 'claude-haiku', agents: clone(AGENTS), atest: {},
         tok: TOKENS[0], tokShow: false, snip: 'claude', lastCall: LAST_CALL,
@@ -7409,6 +7486,8 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const { act, id, v, g } = el.dataset;
   const b = board();
+  const was = state.drawer;
+  const fromPanel = !!el.closest('#drawer') || (!!el.closest('#peek') && !!PEEK.inPanel);
   if (state.chip && state.chip.undo && ['chip', 'clear', 'group', 'deps-off', 'epic-only', 'epic-pick', 'epic-none']
     .includes(act)) {
     Object.assign(state.chip, { undo: false, ended: true });
@@ -7439,6 +7518,8 @@ document.addEventListener('click', (e) => {
     case 'clear': resetFilters(); break;
     case 'open': state.drawer = id; break;
     case 'close': state.drawer = null; break;
+    case 'crumb': crumbBack(Number(v)); break;
+    case 'crumb-all': state.dtopen = true; break;
     case 'epic':
       if (state.epic === id) {
         if (state.drawer === `epic:${id}`) state.drawer = null;
@@ -7777,6 +7858,7 @@ document.addEventListener('click', (e) => {
     }
     default: return;
   }
+  trailStep(was, fromPanel, act);
   render();
 });
 document.addEventListener('change', (e) => {
@@ -7865,10 +7947,16 @@ document.addEventListener('mouseout', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if ((e.metaKey || e.ctrlKey) && e.key === '[' && !typing && state.drawer && state.dtrail.length) {
+    e.preventDefault();
+    crumbBack(state.dtrail.length - 1);
+    render();
+    return;
+  }
   if (e.key === 'Escape') {
     if (!$('#overlay').hidden) closeModal();
     else if (state.menu) { const m = state.menu; state.menu = null; render(); $(`[data-menu="${m}"]`)?.focus(); }
-    else if (state.drawer) { state.drawer = null; render(); }
+    else if (state.drawer) { state.drawer = null; state.dtrail = []; render(); }
     else if (state.settings) { state.settings = false; render(); }
     return;
   }
