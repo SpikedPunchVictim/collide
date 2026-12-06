@@ -6082,8 +6082,8 @@ The `waiting-on-me` lane is Stage 9d's, which brings lanes from views. The Desk'
 **Tests**: The plan pack's op and link tables in Vitest, over fixture boards; the views over fixtures; the drawer's
 decisions list, the chip and the drawer's path in Vitest; a browser spec through the bridge for the chip, the
 decisions list and the drawer's path.
-**Status**: Not Started. Revision 35; mock round 14 approved (revision 39); not yet split into items. Epic
-`ep-006-wq`, items lettered `6d`.
+**Status**: Not Started. Revision 35; mock round 14 approved (revision 39); split into `ts-0270-ds` to `ts-0287-xf`
+(2026-12-06). Epic `ep-006-wq`, items lettered `6d`.
 
 ## Milestone B: Workflows and packs (Orchard drives it)
 
