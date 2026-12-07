@@ -1,7 +1,7 @@
 ---
 id: ts-0278-ae
 kind: task
-status: ready
+status: done
 title: "Views: a filter, a base view and a description"
 owners: []
 links:
@@ -77,3 +77,51 @@ Write first:
   CLI, the closure walk, the Queue lanes). Do not put it in `narrowed`.
 - The sentences of 0.10 to change when this is done: the view key list, the `filter` rule, the built-in views sentence,
   and open question 10 (built).
+
+### Built
+
+- `core/src/view.rs`: `View` has `filter`, `over` and `description` (`Option<String>`, `deny_unknown_fields` kept).
+  `check_view` refuses an empty or over-long `filter`, an `over` that is no built-in name, an `over` beside `where`,
+  `include` or `closure` (one error per key), and a `description` over 200 characters or with a line break (`\n`,
+  `\r`, U+0085, U+000B, U+000C, U+2028, U+2029). New `ViewError` variants: `EmptyFilter`, `FilterTooLong`, `BadOver`,
+  `OverBeside`, `DescriptionTooLong`, `DescriptionLineBreak`; each message names its key.
+- `core/src/view_eval.rs`: `compile_view_with` compiles the `filter` as a `where` is (`compile_with_hook`,
+  `check_cost`). `evaluate_view` joins `(where + include + closure or over's members) - exclude`, then cuts it by the
+  `filter` over the members' rows (one `evaluate_pass`, same budgets). The cut applies to `members`, `steps` (an
+  emptied step is dropped), a closure's `cycle` and `part_problems`. Filter errors and budget counts add to the
+  `where`'s counts. A bad filter is that view's `ViewFailure::Expr`. `over` keeps the built-in's order,
+  `unknown_blockers` and `cycle`. The wire `filter` of `task.list` still runs after the view, in `narrowed`.
+- `host/src/task_cli.rs` and its stored help fixture: the `--view` text says a view's `filter` has already cut the
+  members. `task_daemon.rs`: a doc line only. Host and pack views needed no code: both load `View`.
+- `packs/plan/pack.yaml`: a one-line `description` on the four flow views.
+- `pnpm gen` ran twice with an identical diff the second time (schemas, pack-sdk types). The app needed no change.
+- Tests: `core/tests/view_filter.rs` (33 tests); host test
+  `a_view_file_with_filter_over_and_description_lists_the_kept_members_and_the_wire_filter_composes_with_it` in
+  `host/tests/daemon_corpus.rs`. The fixture `fixtures/views/invalid/unknown-key.yaml` and its test used `filter` as the
+  unknown key; they now use `colour`.
+- Seen red at runtime (against a stub with the new fields and no logic): 24 of the 33 core tests. The 9 that passed on
+  the stub are the ones that hold on a no-op (serde round trip, `exclude` wins, no `filter` as before, and the like).
+  The host test was written after the core logic and was not seen red.
+- Checks: build, nextest (6304 run; 3 failed on the first run, the unknown-key fixture, its test, and the stored help
+  text, all fixed and rerun green), clippy, fmt, `pnpm test` (Playwright 336 passed, plan pack 1243), typecheck, app
+  build, `build:packs`, `pnpm check`: all green. No flake showed.
+
+### Decisions for the owner
+
+- One `ViewFailure::Expr` covers both `where` and `filter`; its text says "`where:` or `filter:` is refused" and the
+  error itself names what is wrong. Recommended: keep it. A keyed variant would change the criterion.
+- `over` keeps the built-in's `cycle` and `unknown_blockers` whole even when the `filter` cuts the members, because
+  they name tasks that are not members of `ready`. A closure's `cycle` is cut with its steps. Recommended: keep.
+- An empty `description` is allowed (the item says only a limit). Recommended: keep.
+- The CLI has no view list; "names the filter" is the `--view` help sentence. The report has no `filter` field. If the
+  owner wants the filter text printed with a listing, `ViewReport` needs a field. Recommended: not now.
+- The filter's `evaluate_pass` runs over the members' rows only, so `not_reached` and `over_task_budget` count member
+  rows, not the corpus.
+
+### Not done, by design
+
+- IMPLEMENTATION_PLAN.md is not edited. Sentences of 0.10 to change: the view key list (add `filter`, `over`,
+  `description`); the `filter` rule (applied after the join and `exclude`, over built-in views too, cuts members and
+  steps); the built-in views sentence (a view may start `over` one); open question 10 (built); the ts-0190 notes
+  (a saved view over a built-in is `over`, not a copy of rules).
+- No Save over a view and no UI for the keys (later items). No on_end or Queue lane use of `filter`.

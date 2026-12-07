@@ -1178,12 +1178,26 @@
             }
           ]
         },
+        "description": {
+          "description": "One line in words, shown beside the view in the view menu: at most [`MAX_DESCRIPTION_CHARS`] characters.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "exclude": {
           "description": "Task keys taken out of the view, after the other three are joined.",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "filter": {
+          "description": "CEL over one task, as `where` is, that cuts the members after `include`, `closure` and `exclude` are joined\n(0.10). Its length is capped at [`MAX_CEL_SOURCE_BYTES`].",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "include": {
           "description": "Task keys such as `plan:T-01-042`, hand-picked into the view.",
@@ -1205,6 +1219,13 @@
         "name": {
           "minLength": 1,
           "type": "string"
+        },
+        "over": {
+          "description": "The name of a built-in view (`ready`, `bottlenecks`) whose members the view starts from. It is held beside\n`exclude`, `filter` and the rest, never beside `where`, `include` or `closure`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "profile": {
           "description": "The profile runs launched from this view get (0.7, Profiles).",

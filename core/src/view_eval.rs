@@ -1,8 +1,14 @@
 //! Evaluating a view over the corpus (0.10, Views): its members, the steps of its closure, and the counts of what
 //! went wrong on it. Pure: no I/O, no daemon, no store. The daemon (`ts-0119-tj`) loads view files and calls this.
 //!
-//! - **Membership** is `(where ∪ include ∪ closure) − exclude`, as task keys, in the corpus's order (key order), each
-//!   key once. A view with none of the three parts has no members.
+//! - **Membership** is `(where ∪ include ∪ closure ∪ over's members) − exclude`, then cut by `filter`, as task keys,
+//!   in the corpus's order (key order), each key once. A view with none of the four parts has no members.
+//! - **`over`** names a built-in view ([`crate::view_builtin`]) the view starts from. Its members keep the built-in's
+//!   order, and its `cycle` and `unknown_blockers` come with them. It stands alone: `where`, `include` and `closure`
+//!   are refused beside it.
+//! - **`filter`** is a CEL expression over the same names as `where`, tested on the rows of the members once the
+//!   rest is joined and `exclude` is out. It only cuts: it never adds a member. It cuts `members`, `steps` and a
+//!   closure's `cycle`. It is compiled and budgeted as a `where` is.
 //! - **`where`** is tested on each row of the corpus. A key at two paths has a row for each, and is a member when
 //!   either row matches.
 //! - **`include`, `exclude` and the closure goal** are task keys, as the corpus holds them (a key that was renamed
@@ -43,7 +49,7 @@ use std::fmt;
 pub enum ViewFailure {
     /// [`check_view`] refused it, with every reason.
     Check(Vec<ViewError>),
-    /// Its `where` did not compile, names something a view may not, is too costly, or could not run.
+    /// Its `where` or its `filter` did not compile, names something a view may not, is too costly, or could not run.
     Expr(ExprError),
     /// A view of the closure alone names a goal that matches no task, so there is nothing to show.
     GoalUnmatched { goal: String },
@@ -56,7 +62,7 @@ impl fmt::Display for ViewFailure {
                 let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
                 write!(f, "{}", reasons.join("; "))
             }
-            ViewFailure::Expr(error) => write!(f, "`where:` is refused: {error}"),
+            ViewFailure::Expr(error) => write!(f, "`where:` or `filter:` is refused: {error}"),
             ViewFailure::GoalUnmatched { goal } => {
                 write!(f, "`closure.goal` `{goal}` matches no task")
             }
@@ -72,11 +78,14 @@ impl From<ExprError> for ViewFailure {
     }
 }
 
-/// A view that passed [`compile_view`]: its checks, and its `where` compiled and estimated.
+/// A view that passed [`compile_view`]: its checks, and its `where` and `filter` compiled and estimated.
 #[derive(Debug)]
 pub struct CompiledView {
     view: View,
     where_: Option<(CompiledExpr, Estimate)>,
+    filter: Option<(CompiledExpr, Estimate)>,
+    /// The built-in view `over` names: the view starts from its members.
+    over: Option<BuiltinView>,
     /// The view core holds ([`crate::view_builtin`]) that this is: it has no `where`, and its members come from a rule.
     builtin: Option<BuiltinView>,
 }
@@ -87,6 +96,8 @@ impl CompiledView {
         CompiledView {
             view: which.view(),
             where_: None,
+            filter: None,
+            over: None,
             builtin: Some(which),
         }
     }
@@ -135,25 +146,36 @@ pub fn compile_view_with(
     before_parse: &(dyn Fn(&str) + Sync),
 ) -> Result<CompiledView, ViewFailure> {
     check_view(view).map_err(ViewFailure::Check)?;
-    let where_ = match &view.where_ {
-        Some(source) => {
-            let compiled = compile_with_hook(source, before_parse)?;
-            let estimate = check_cost(&compiled, board_tasks, budgets)?;
-            Some((compiled, estimate))
-        }
-        None => None,
-    };
+    let where_ = compile_part(view.where_.as_deref(), board_tasks, budgets, before_parse)?;
+    let filter = compile_part(view.filter.as_deref(), board_tasks, budgets, before_parse)?;
     Ok(CompiledView {
         view: view.clone(),
         where_,
+        filter,
+        over: view.over.as_deref().and_then(BuiltinView::named),
         builtin: None,
     })
+}
+
+/// One CEL part of a view (`where` or `filter`), compiled and estimated: `None` when the view has none.
+fn compile_part(
+    source: Option<&str>,
+    board_tasks: usize,
+    budgets: &Budgets,
+    before_parse: &(dyn Fn(&str) + Sync),
+) -> Result<Option<(CompiledExpr, Estimate)>, ViewFailure> {
+    let Some(source) = source else {
+        return Ok(None);
+    };
+    let compiled = compile_with_hook(source, before_parse)?;
+    let estimate = check_cost(&compiled, board_tasks, budgets)?;
+    Ok(Some((compiled, estimate)))
 }
 
 /// What went wrong on one view. A clean view has the default: nothing, nothing and `false`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ViewCounts {
-    /// The tasks whose `where` raised an error, counted by reason. Each is excluded from `where`'s matches.
+    /// The tasks whose `where` or `filter` raised an error, counted by reason. Each is excluded from `where`'s matches.
     pub errors: BTreeMap<String, u64>,
     /// The tasks that ran out of their own step budget.
     pub over_task_budget: u64,
@@ -231,7 +253,34 @@ pub fn evaluate_view(
     if let Some(builtin) = compiled.builtin {
         return Ok(builtin.evaluate(corpus));
     }
+    let mut result = joined(compiled, corpus, budgets)?;
+    if let Some((expression, _)) = &compiled.filter {
+        cut_by_filter(
+            &mut result,
+            expression,
+            compiled.over.is_none(),
+            corpus,
+            budgets,
+        )?;
+    }
+    Ok(result)
+}
+
+/// The members the view's parts join to, `exclude` out and `filter` not yet applied.
+fn joined(
+    compiled: &CompiledView,
+    corpus: &Corpus,
+    budgets: &Budgets,
+) -> Result<ViewResult, ViewFailure> {
     let view = &compiled.view;
+    if let Some(over) = compiled.over {
+        let mut result = over.evaluate(corpus);
+        let (excluded, unmatched) = resolve_keys(corpus, &view.exclude);
+        result.counts.unmatched_exclude = unmatched;
+        result.members.retain(|key| !excluded.contains(key));
+        result.counts.part_problems = part_problems_of(&corpus.rows(), &result.members);
+        return Ok(result);
+    }
     let rows = corpus.rows();
     let mut counts = ViewCounts {
         invalid_items: corpus.invalid().len(),
@@ -292,6 +341,38 @@ pub fn evaluate_view(
     })
 }
 
+/// Cuts `result` to the members `expression` keeps. It tests the rows of the members only, and adds what went wrong to
+/// the counts of the `where`. `cycle` of a closure is cut with the steps; `cycle` of `over` is the built-in's, and
+/// stays whole, as it names tasks the built-in does not list.
+fn cut_by_filter(
+    result: &mut ViewResult,
+    expression: &CompiledExpr,
+    cut_cycle: bool,
+    corpus: &Corpus,
+    budgets: &Budgets,
+) -> Result<(), ViewFailure> {
+    let held: BTreeSet<&String> = result.members.iter().collect();
+    let rows: Vec<Row<'_>> = corpus
+        .rows()
+        .into_iter()
+        .filter(|row| held.contains(&row.task.key))
+        .collect();
+    let kept: BTreeSet<String> = matching(expression, corpus, &rows, budgets, &mut result.counts)?
+        .into_iter()
+        .collect();
+    result.members.retain(|key| kept.contains(key));
+    result
+        .steps
+        .iter_mut()
+        .for_each(|step| step.retain(|key| kept.contains(key)));
+    result.steps.retain(|step| !step.is_empty());
+    if cut_cycle {
+        result.cycle.retain(|key| kept.contains(key));
+    }
+    result.counts.part_problems = part_problems_of(&corpus.rows(), &result.members);
+    Ok(())
+}
+
 /// The keys of the rows `expression` matches, with what went wrong written into `counts`.
 fn matching(
     expression: &CompiledExpr,
@@ -324,14 +405,24 @@ fn matching(
     for (reason, tasks) in &outcome.errors {
         *counts.errors.entry(reason.clone()).or_default() += tasks;
     }
-    counts.over_task_budget = outcome.over_task_budget;
-    counts.pass_budget_exhausted = outcome.pass_budget_exhausted;
-    counts.not_reached = outcome.not_reached;
+    counts.over_task_budget += outcome.over_task_budget;
+    counts.pass_budget_exhausted |= outcome.pass_budget_exhausted;
+    counts.not_reached += outcome.not_reached;
     Ok(outcome
         .matched
         .into_iter()
         .map(|position| keys[position].clone())
         .collect())
+}
+
+/// The entries of `part_problems` the tasks `members` name hold, a member once.
+fn part_problems_of(rows: &[Row<'_>], members: &[String]) -> usize {
+    let held: BTreeSet<&String> = members.iter().collect();
+    let mut seen = BTreeSet::new();
+    rows.iter()
+        .filter(|row| held.contains(&row.task.key) && seen.insert(&row.task.key))
+        .map(|row| row.task.part_problems.len())
+        .sum()
 }
 
 /// The keys the corpus holds, for `wanted`, and the entries that match none.

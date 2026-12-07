@@ -263,8 +263,8 @@ fn a_namespaced_name_is_pack_slash_name() {
 
 #[test]
 fn an_unknown_key_fails_in_a_view() {
-    let error = parse_error::<View>("name: MVP\nfilter: 'true'\n");
-    assert!(error.contains("filter"), "{error}");
+    let error = parse_error::<View>("name: MVP\ncolour: red\n");
+    assert!(error.contains("colour"), "{error}");
     let error = parse_error::<View>("name: MVP\nlayout: { sortBy: id }\n");
     assert!(error.contains("sortBy"), "{error}");
     let error =

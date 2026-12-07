@@ -5,6 +5,7 @@
 //! and `exclude:`. Parsing, the static cost estimate and evaluation are [`crate::view_expr`]'s. [`check_view`] is the
 //! pure check a view load runs, with every refusal in one pass.
 
+use crate::view_builtin::BuiltinView;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -12,6 +13,9 @@ use std::fmt;
 /// The longest CEL source a view may hold, in bytes (0.9: "a 1 KB source cap"). A source of exactly this many
 /// bytes is accepted.
 pub const MAX_CEL_SOURCE_BYTES: usize = 1024;
+
+/// The longest `description:` of a view, in characters.
+pub const MAX_DESCRIPTION_CHARS: usize = 200;
 
 /// The most entries a list may hold when it is bound into CEL, or listed in a view (0.9: `labels`, `collections` and
 /// the dependencies at 1,000). A list of exactly this many is accepted.
@@ -99,6 +103,17 @@ pub struct View {
     /// Feeds a Queue lane (0.10, Planning sources).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub queue: bool,
+    /// CEL over one task, as `where` is, that cuts the members after `include`, `closure` and `exclude` are joined
+    /// (0.10). Its length is capped at [`MAX_CEL_SOURCE_BYTES`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    /// The name of a built-in view (`ready`, `bottlenecks`) whose members the view starts from. It is held beside
+    /// `exclude`, `filter` and the rest, never beside `where`, `include` or `closure`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<String>,
+    /// One line in words, shown beside the view in the view menu: at most [`MAX_DESCRIPTION_CHARS`] characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +145,26 @@ pub enum ViewError {
     EmptyLayoutField {
         key: &'static str,
     },
+    /// `filter:` is empty or only white space.
+    EmptyFilter,
+    /// `filter:` is longer than [`MAX_CEL_SOURCE_BYTES`].
+    FilterTooLong {
+        bytes: usize,
+    },
+    /// `over:` names no built-in view.
+    BadOver {
+        name: String,
+    },
+    /// `over:` is held beside `key` (`where`, `include` or `closure`).
+    OverBeside {
+        key: &'static str,
+    },
+    /// `description:` is longer than [`MAX_DESCRIPTION_CHARS`] characters.
+    DescriptionTooLong {
+        chars: usize,
+    },
+    /// `description:` has a line break.
+    DescriptionLineBreak,
 }
 
 impl fmt::Display for ViewError {
@@ -153,6 +188,27 @@ impl fmt::Display for ViewError {
                 write!(f, "`{key}: {name}` is not a usable name")
             }
             ViewError::EmptyLayoutField { key } => write!(f, "`{key}` is empty"),
+            ViewError::EmptyFilter => write!(f, "`filter:` is empty"),
+            ViewError::FilterTooLong { bytes } => write!(
+                f,
+                "`filter:` is {bytes} bytes; a CEL source is capped at {MAX_CEL_SOURCE_BYTES}"
+            ),
+            ViewError::BadOver { name } => write!(
+                f,
+                "`over: {name}` is not a built-in view; `over:` names one of: {}",
+                BuiltinView::ALL.map(BuiltinView::name).join(", ")
+            ),
+            ViewError::OverBeside { key } => write!(
+                f,
+                "`over:` starts the view from a built-in view, so `{key}:` cannot be beside it"
+            ),
+            ViewError::DescriptionTooLong { chars } => write!(
+                f,
+                "`description:` is {chars} characters; it is capped at {MAX_DESCRIPTION_CHARS}"
+            ),
+            ViewError::DescriptionLineBreak => {
+                write!(f, "`description:` is one line: it has a line break")
+            }
         }
     }
 }
@@ -172,6 +228,14 @@ pub fn is_namespaced_name(name: &str) -> bool {
     }
 }
 
+/// Whether `c` ends a line: `\n`, `\r`, and the Unicode line and paragraph separators.
+fn is_line_break(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\u{2028}' | '\u{2029}' | '\u{85}' | '\u{b}' | '\u{c}'
+    )
+}
+
 /// Checks a view: its names, task keys, the length of `where:` and of the two key lists. Returns every refusal, in the
 /// order the keys are written. CEL syntax and cost are checked by [`crate::view_expr`].
 pub fn check_view(view: &View) -> Result<(), Vec<ViewError>> {
@@ -186,6 +250,38 @@ pub fn check_view(view: &View) -> Result<(), Vec<ViewError>> {
             errors.push(ViewError::WhereTooLong {
                 bytes: source.len(),
             });
+        }
+    }
+    if let Some(source) = &view.filter {
+        if source.trim().is_empty() {
+            errors.push(ViewError::EmptyFilter);
+        } else if source.len() > MAX_CEL_SOURCE_BYTES {
+            errors.push(ViewError::FilterTooLong {
+                bytes: source.len(),
+            });
+        }
+    }
+    if let Some(over) = &view.over {
+        if BuiltinView::named(over).is_none() {
+            errors.push(ViewError::BadOver { name: over.clone() });
+        }
+        for (key, present) in [
+            ("where", view.where_.is_some()),
+            ("include", !view.include.is_empty()),
+            ("closure", view.closure.is_some()),
+        ] {
+            if present {
+                errors.push(ViewError::OverBeside { key });
+            }
+        }
+    }
+    if let Some(description) = &view.description {
+        let chars = description.chars().count();
+        if chars > MAX_DESCRIPTION_CHARS {
+            errors.push(ViewError::DescriptionTooLong { chars });
+        }
+        if description.chars().any(is_line_break) {
+            errors.push(ViewError::DescriptionLineBreak);
         }
     }
     for (key, keys) in [("include", &view.include), ("exclude", &view.exclude)] {

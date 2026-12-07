@@ -467,7 +467,7 @@ fn list_text(tasks: &[Task]) -> String {
 }
 
 /// What a view could not check, as one line, or `None` when it checked every task: the board's invalid items, the tasks
-/// whose `where` raised an error, and those that ran out of steps.
+/// whose `where` or `filter` raised an error, and those that ran out of steps.
 fn errors_line(report: &ViewReport) -> Option<String> {
     let mut parts = Vec::new();
     if report.invalid_items > 0 {

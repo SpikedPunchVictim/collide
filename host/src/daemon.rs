@@ -4389,6 +4389,9 @@ fn narrowed(
         profile: None,
         layout: None,
         queue: false,
+        filter: None,
+        over: None,
+        description: None,
     };
     let tasks = service.read(|corpus| corpus.rows().len());
     let compiled = shared.views.compile(&view, tasks).map_err(refused)?;

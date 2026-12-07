@@ -37,12 +37,14 @@ views:
   # 9d's Queue lane, which brings lanes from views, and that item sets it.
   waiting-on-me:
     name: waiting-on-me
+    description: Tasks in review that wait on a person.
     where: >-
       category == 'review' && 'waiting' in fields && fields.waiting == 'person'
   # What was moved out of done with a reason: an item that is not done and whose `moved_from` is `done`. A move to done
   # takes the field away, so the item leaves when it is done again.
   reopened:
     name: reopened
+    description: Items moved out of done with a reason.
     where: >-
       category != 'done' && 'moved_from' in fields && fields.moved_from == 'done'
   # What a later item replaced: any item, of any kind, that an incoming `supersedes` link names. The scan derives
@@ -50,11 +52,13 @@ views:
   # no field.
   superseded:
     name: superseded
+    description: Items a later item replaced.
     where: "'superseded_by' in fields"
   # Done tasks that leave work open: the scan derives `open_carries`, how many of the items a done task `carries` are
   # neither done nor dropped. A task with no `carries` link has no field.
   done-with-carries:
     name: done-with-carries
+    description: Done tasks that carry work still open.
     where: >-
       category == 'done' && 'open_carries' in fields && fields.open_carries > 0
 

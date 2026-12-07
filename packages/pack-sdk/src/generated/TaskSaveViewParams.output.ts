@@ -29,15 +29,29 @@ export interface TaskSaveViewParams {
 export interface View {
   closure?: Closure | null
   /**
+   * One line in words, shown beside the view in the view menu: at most [`MAX_DESCRIPTION_CHARS`] characters.
+   */
+  description?: string | null
+  /**
    * Task keys taken out of the view, after the other three are joined.
    */
   exclude?: string[]
+  /**
+   * CEL over one task, as `where` is, that cuts the members after `include`, `closure` and `exclude` are joined
+   * (0.10). Its length is capped at [`MAX_CEL_SOURCE_BYTES`].
+   */
+  filter?: string | null
   /**
    * Task keys such as `plan:T-01-042`, hand-picked into the view.
    */
   include?: string[]
   layout?: Layout | null
   name: string
+  /**
+   * The name of a built-in view (`ready`, `bottlenecks`) whose members the view starts from. It is held beside
+   * `exclude`, `filter` and the rest, never beside `where`, `include` or `closure`.
+   */
+  over?: string | null
   /**
    * The profile runs launched from this view get (0.7, Profiles).
    */

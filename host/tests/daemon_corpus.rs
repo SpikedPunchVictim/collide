@@ -2583,6 +2583,67 @@ fn a_filter_narrows_the_members_of_every_kind_of_view_and_keeps_the_views_order(
 }
 
 #[test]
+fn a_view_file_with_filter_over_and_description_lists_the_kept_members_and_the_wire_filter_composes_with_it()
+ {
+    let rig = rig();
+    rig.f().write(
+        ".collide/views/over-ready.yaml",
+        "name: over-ready\nover: ready\nfilter: \"'x' in labels\"\ndescription: Ready, and only the x ones.\n",
+    );
+    rig.f().write(
+        ".collide/views/cut-perf.yaml",
+        "name: cut-perf\nwhere: \"'perf' in labels\"\nfilter: \"key != 'files:1'\"\n",
+    );
+    rig.f().write(
+        ".collide/views/bad-filter.yaml",
+        "name: bad-filter\nover: ready\nfilter: \"title ==\"\n",
+    );
+    let board = rig.board_with(&[&FILES], "");
+    let root = rig.root();
+    nine_tasks(&rig, &root);
+    rig.settled(&board);
+
+    // The view's filter cuts what the view joined: `ready` is 1 and 5, and only 5 carries `x`.
+    let over = rig.named(&board, "over-ready", json!({})).unwrap();
+    assert_eq!(Rig::keys(&over), ["files:5"]);
+    assert_eq!(over.view.expect("a report").members, 1);
+    let cut = rig.named(&board, "cut-perf", json!({})).unwrap();
+    assert_eq!(Rig::keys(&cut), ["files:5"]);
+
+    // The wire filter applies after the view, and the two both hold.
+    let both = rig
+        .named(
+            &board,
+            "over-ready",
+            json!({ "filter": "'perf' in labels" }),
+        )
+        .unwrap();
+    assert_eq!(Rig::keys(&both), ["files:5"]);
+    let none = rig
+        .named(
+            &board,
+            "over-ready",
+            json!({ "filter": "key == 'files:1'" }),
+        )
+        .unwrap();
+    assert_eq!(Rig::keys(&none), Vec::<String>::new());
+
+    // `task.views` holds the three keys, and a bad filter is that view's error only.
+    let views = rig.views(&board);
+    let entry = |name: &str| views.iter().find(|entry| entry.view.name == name).unwrap();
+    let held = &entry("over-ready").view;
+    assert_eq!(held.over.as_deref(), Some("ready"));
+    assert_eq!(held.filter.as_deref(), Some("'x' in labels"));
+    assert_eq!(
+        held.description.as_deref(),
+        Some("Ready, and only the x ones.")
+    );
+    assert_eq!(entry("over-ready").error, None);
+    assert!(entry("bad-filter").error.is_some(), "{views:?}");
+    assert_eq!(entry("cut-perf").error, None);
+}
+
+#[test]
 fn a_filter_alone_lists_the_tasks_it_matches_and_pages_with_a_view() {
     let rig = rig();
     let board = rig.board_with(&[&FILES], "");

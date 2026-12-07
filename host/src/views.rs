@@ -96,6 +96,9 @@ fn stand_in(name: &str) -> View {
         profile: None,
         layout: None,
         queue: false,
+        filter: None,
+        over: None,
+        description: None,
     }
 }
 
