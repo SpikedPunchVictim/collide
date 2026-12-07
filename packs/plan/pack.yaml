@@ -6,9 +6,11 @@ requires:
 providers:
   plan: { script: src/main.ts }
 
-# Views a board adopts by name (0.10, Views): `collide/plan/spikes`, `collide/plan/decisions-needed` and
-# `collide/plan/follow-ups`, or just `spikes` while no other pack has that name. `ready` is built into core and is
-# not declared here: a view's expression sees one task, and whether a task is ready depends on its blockers' states.
+# Views a board adopts by name (0.10, Views): `collide/plan/spikes`, `collide/plan/decisions-needed`,
+# `collide/plan/follow-ups` and the four of the task flow (0.10, Task flow), `collide/plan/waiting-on-me`,
+# `collide/plan/reopened`, `collide/plan/superseded` and `collide/plan/done-with-carries`, or just `spikes` while no
+# other pack has that name. `ready` is built into core and is not declared here: a view's expression sees one task,
+# and whether a task is ready depends on its blockers' states.
 views:
   spikes:
     name: spikes
@@ -28,6 +30,33 @@ views:
       && 'raised-by' in link_types
     layout:
       sort: { by: id, dir: desc }
+  # The four views of the task flow. Each reads one task, over fields that most tasks lack: a field is named only after
+  # `'<field>' in fields`, because `fields.x` on a task with no `x` is an error for that task.
+  # What waits for a person to act: an item in review that says it waits on a person (`waiting`, set by `wait`, which a
+  # move out of review takes away). It has no `queue: true` yet: nothing reads a view's `queue` in the app until Stage
+  # 9d's Queue lane, which brings lanes from views, and that item sets it.
+  waiting-on-me:
+    name: waiting-on-me
+    where: >-
+      category == 'review' && 'waiting' in fields && fields.waiting == 'person'
+  # What was moved out of done with a reason: an item that is not done and whose `moved_from` is `done`. A move to done
+  # takes the field away, so the item leaves when it is done again.
+  reopened:
+    name: reopened
+    where: >-
+      category != 'done' && 'moved_from' in fields && fields.moved_from == 'done'
+  # What a later item replaced: any item, of any kind, that an incoming `supersedes` link names. The scan derives
+  # `superseded_by` (the first such item's id) because a view reads one item at a time; an item with no such link has
+  # no field.
+  superseded:
+    name: superseded
+    where: "'superseded_by' in fields"
+  # Done tasks that leave work open: the scan derives `open_carries`, how many of the items a done task `carries` are
+  # neither done nor dropped. A task with no `carries` link has no field.
+  done-with-carries:
+    name: done-with-carries
+    where: >-
+      category == 'done' && 'open_carries' in fields && fields.open_carries > 0
 
 # Where the shared planning folder is (0.10, Planning sources). The repo's `.collide/config.yaml` sets it, so the whole
 # team reads and writes one place; the user's files may not (`repoOnly`). The provider checks every path at start and

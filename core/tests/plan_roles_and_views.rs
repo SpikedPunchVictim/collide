@@ -103,13 +103,24 @@ fn the_manifest_passes_the_checks_and_validates_against_the_generated_schema() {
 }
 
 #[test]
-fn the_pack_declares_three_views_and_only_decisions_needed_feeds_the_queue() {
+fn the_pack_declares_seven_views_and_only_decisions_needed_feeds_the_queue() {
     let manifest = manifest();
     let names: Vec<&str> = manifest.views.keys().map(String::as_str).collect();
-    assert_eq!(names, ["decisions-needed", "follow-ups", "spikes"]);
-    assert!(manifest.views["decisions-needed"].queue);
-    assert!(!manifest.views["follow-ups"].queue);
-    assert!(!manifest.views["spikes"].queue);
+    assert_eq!(
+        names,
+        [
+            "decisions-needed",
+            "done-with-carries",
+            "follow-ups",
+            "reopened",
+            "spikes",
+            "superseded",
+            "waiting-on-me"
+        ]
+    );
+    for (name, view) in &manifest.views {
+        assert_eq!(view.queue, name == "decisions-needed", "{name}");
+    }
     assert_eq!(
         manifest.views["spikes"].where_.as_deref(),
         Some("kind == 'spike'")
@@ -315,6 +326,22 @@ fn item(id: &str, kind: &str, status: &str, category: Category) -> Task {
 }
 
 fn plan_board() -> Corpus {
+    board_of(vec![
+        item("pr-1", "proposal", "draft", Category::Active),
+        item("pr-2", "proposal", "proposed", Category::Review),
+        item("pr-3", "proposal", "accepted", Category::Done),
+        item("pr-4", "proposal", "deferred", Category::Backlog),
+        item("qu-1", "question", "open", Category::Ready),
+        item("qu-2", "question", "resolved", Category::Done),
+        item("qu-3", "question", "dropped", Category::Dropped),
+        item("sp-1", "spike", "planned", Category::Ready),
+        item("sp-2", "spike", "concluded", Category::Done),
+        item("ts-1", "task", "ready", Category::Ready),
+        item("ep-1", "epic", "active", Category::Active),
+    ])
+}
+
+fn board_of(items: Vec<Task>) -> Corpus {
     let mut init = default_initialize();
     init.scope = Scope::Global;
     init.kinds = markdown_kinds();
@@ -331,6 +358,8 @@ fn plan_board() -> Corpus {
         ("concluded", Category::Done),
         ("ready", Category::Ready),
         ("active", Category::Active),
+        ("review", Category::Review),
+        ("done", Category::Done),
     ]
     .map(|(name, category)| StatusDecl {
         name: name.to_string(),
@@ -339,19 +368,6 @@ fn plan_board() -> Corpus {
     .to_vec();
     let mut corpus = Corpus::default();
     corpus.declare_source("plan", &init);
-    let items = vec![
-        item("pr-1", "proposal", "draft", Category::Active),
-        item("pr-2", "proposal", "proposed", Category::Review),
-        item("pr-3", "proposal", "accepted", Category::Done),
-        item("pr-4", "proposal", "deferred", Category::Backlog),
-        item("qu-1", "question", "open", Category::Ready),
-        item("qu-2", "question", "resolved", Category::Done),
-        item("qu-3", "question", "dropped", Category::Dropped),
-        item("sp-1", "spike", "planned", Category::Ready),
-        item("sp-2", "spike", "concluded", Category::Done),
-        item("ts-1", "task", "ready", Category::Ready),
-        item("ep-1", "epic", "active", Category::Active),
-    ];
     corpus
         .load(
             "plan",
@@ -392,4 +408,133 @@ fn decisions_needed_has_the_open_questions_and_the_proposals_that_are_proposed_a
         members_of("decisions-needed", &plan_board()),
         ["pr-2", "qu-1"]
     );
+}
+
+// ---- the task flow views (ts-0277-fc) ----
+
+/// A task of the plan source with plain fields, as the provider sends them: text, and the derived counts as numbers.
+fn with_fields(id: &str, status: &str, category: Category, fields: Value) -> Task {
+    let mut task = item(id, "task", status, category);
+    task.fields = serde_json::from_value(fields).unwrap();
+    task
+}
+
+/// Items with every field of the four views, and items that lack all of them (a task with no fields, one with others).
+fn flow_board() -> Corpus {
+    board_of(vec![
+        item("t-bare", "task", "review", Category::Review),
+        with_fields(
+            "t-other",
+            "review",
+            Category::Review,
+            json!({ "root": "private" }),
+        ),
+        with_fields(
+            "t-me",
+            "review",
+            Category::Review,
+            json!({ "waiting": "person", "clears": "Merge" }),
+        ),
+        with_fields(
+            "t-agent",
+            "review",
+            Category::Review,
+            json!({ "waiting": "agent" }),
+        ),
+        with_fields(
+            "t-ext",
+            "review",
+            Category::Review,
+            json!({ "waiting": "external" }),
+        ),
+        with_fields(
+            "t-active",
+            "active",
+            Category::Active,
+            json!({ "waiting": "person" }),
+        ),
+        with_fields(
+            "t-carry",
+            "done",
+            Category::Done,
+            json!({ "open_carries": 2, "not_carried": 0 }),
+        ),
+        with_fields(
+            "t-closed",
+            "done",
+            Category::Done,
+            json!({ "open_carries": 0 }),
+        ),
+        with_fields(
+            "t-note",
+            "done",
+            Category::Done,
+            json!({ "not_carried": 3 }),
+        ),
+        with_fields(
+            "t-back",
+            "ready",
+            Category::Ready,
+            json!({ "moved_from": "done", "reason": "No" }),
+        ),
+        with_fields(
+            "t-gone",
+            "dropped",
+            Category::Dropped,
+            json!({ "moved_from": "done" }),
+        ),
+        with_fields(
+            "t-fresh",
+            "done",
+            Category::Done,
+            json!({ "moved_from": "done" }),
+        ),
+        with_fields(
+            "t-slow",
+            "active",
+            Category::Active,
+            json!({ "moved_from": "review" }),
+        ),
+        with_fields(
+            "t-old",
+            "dropped",
+            Category::Dropped,
+            json!({ "superseded_by": "ts-9-zz" }),
+        ),
+        item("pr-old", "proposal", "draft", Category::Active),
+    ])
+}
+
+#[test]
+fn waiting_on_me_lists_the_review_items_that_wait_on_a_person_and_no_item_errors() {
+    assert_eq!(members_of("waiting-on-me", &flow_board()), ["t-me"]);
+}
+
+#[test]
+fn reopened_lists_items_outside_done_that_were_moved_out_of_done_and_no_item_errors() {
+    assert_eq!(members_of("reopened", &flow_board()), ["t-back", "t-gone"]);
+}
+
+#[test]
+fn superseded_lists_the_items_with_a_superseded_by_and_no_item_errors() {
+    assert_eq!(members_of("superseded", &flow_board()), ["t-old"]);
+}
+
+#[test]
+fn done_with_carries_lists_the_done_items_with_open_carries_above_zero_and_no_item_errors() {
+    assert_eq!(members_of("done-with-carries", &flow_board()), ["t-carry"]);
+}
+
+#[test]
+fn the_flow_views_list_nothing_and_raise_no_error_on_a_board_whose_items_have_none_of_their_fields()
+{
+    let board = plan_board();
+    for view in [
+        "waiting-on-me",
+        "reopened",
+        "superseded",
+        "done-with-carries",
+    ] {
+        assert_eq!(members_of(view, &board), Vec::<String>::new(), "{view}");
+    }
 }
