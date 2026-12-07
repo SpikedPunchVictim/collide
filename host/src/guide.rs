@@ -23,7 +23,7 @@ pub struct Form {
 }
 
 /// The forms of `collide task` the guide names, in order.
-pub const TASK_FORMS: [Form; 4] = [
+pub const TASK_FORMS: [Form; 5] = [
     Form {
         usage: "collide task create <title> [epic=<epic>] [kind=<kind>]",
         example: &["create", "A title", "epic=ep-2"],
@@ -47,6 +47,17 @@ pub const TASK_FORMS: [Form; 4] = [
         example: &["12", "link", "13", "type=blocked-by"],
         is_read_as: |parsed| matches!(parsed, Parsed::Task(task) if task.op.as_deref() == Some("link")),
         meaning: "links one item to another.",
+    },
+    Form {
+        usage: "collide task <id> wait waiting=<person|agent|external> clears=<text>",
+        example: &[
+            "12",
+            "wait",
+            "waiting=person",
+            "clears=Merge the pull request",
+        ],
+        is_read_as: |parsed| matches!(parsed, Parsed::Task(task) if task.op.as_deref() == Some("wait")),
+        meaning: "says your item waits, and the one action that ends the wait. Call it before your run ends.",
     },
 ];
 
@@ -148,6 +159,15 @@ mod tests {
         let parsed = parse_task(&words(&["12"])).unwrap();
         assert!(!(TASK_FORMS[0].is_read_as)(&parsed));
         assert!(!(TASK_FORMS[3].is_read_as)(&parsed));
+        assert!(!(TASK_FORMS[4].is_read_as)(&parsed));
+    }
+
+    #[test]
+    fn the_guide_tells_an_agent_it_may_call_wait_and_wait_is_no_person_only_op() {
+        let text = text();
+        assert!(text.contains("collide task <id> wait waiting="), "{text}");
+        assert!(text.contains("Call it before your run ends."), "{text}");
+        assert!(PERSON_ONLY_OPS.iter().all(|op| op.name() != "wait"));
     }
 
     #[test]

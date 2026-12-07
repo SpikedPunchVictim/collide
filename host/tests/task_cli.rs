@@ -649,6 +649,81 @@ fn help_names_fold_and_says_who_may_make_it() {
 }
 
 #[test]
+fn help_names_wait_and_says_what_it_takes() {
+    let run = collide_with(&std::env::temp_dir(), Path::new("/nowhere"), &[], &["help"]);
+    assert_eq!(run.code, 0);
+    for line in [
+        "wait takes waiting=<person|agent|external> and clears=<text> (1 to 200 characters)",
+        "wait: collide task <id> wait waiting=person clears=<text> marks an item in active or review as waiting.",
+        "A person or a\nrun's agent may make it.",
+    ] {
+        assert!(run.stdout.contains(line), "{line} in {}", run.stdout);
+    }
+}
+
+#[test]
+fn wait_writes_the_pair_and_who_set_it_on_an_active_item_and_a_move_to_review_keeps_it() {
+    let (bundle, repo) = (bundle(), Repo::new("wait"));
+    let run = collide(&repo, &bundle, &["task", "3", "setStatus", "active"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let run = collide(
+        &repo,
+        &bundle,
+        &[
+            "task",
+            "3",
+            "wait",
+            "waiting=person",
+            "clears=Merge the pull request",
+        ],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let file = fs::read_to_string(
+        repo.dir
+            .join(".collide/planning/epics/ep-001-aa-alpha/tasks/ts-0003-cc-third.md"),
+    )
+    .unwrap();
+    for line in [
+        "waiting: \"person\"",
+        "clears: \"Merge the pull request\"",
+        "waiting_by: \"person\"",
+    ] {
+        assert!(file.lines().any(|found| found == line), "{line} in {file}");
+    }
+    let run = collide(&repo, &bundle, &["task", "3", "setStatus", "review"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let moved = fs::read_to_string(
+        repo.dir
+            .join(".collide/planning/epics/ep-001-aa-alpha/tasks/ts-0003-cc-third.md"),
+    )
+    .unwrap();
+    assert!(moved.contains("status: review"), "{moved}");
+    assert!(moved.contains("waiting: \"person\""), "{moved}");
+    let run = collide(&repo, &bundle, &["task", "3", "setStatus", "active"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let back = fs::read_to_string(
+        repo.dir
+            .join(".collide/planning/epics/ep-001-aa-alpha/tasks/ts-0003-cc-third.md"),
+    )
+    .unwrap();
+    for key in ["waiting", "clears", "waiting_by"] {
+        assert!(!back.contains(&format!("{key}:")), "{key} in {back}");
+    }
+}
+
+#[test]
+fn wait_on_a_ready_item_is_refused_naming_the_category() {
+    let (bundle, repo) = (bundle(), Repo::new("wait-ready"));
+    let run = collide(
+        &repo,
+        &bundle,
+        &["task", "3", "wait", "waiting=person", "clears=Anything"],
+    );
+    assert_eq!(run.code, 5, "{}", run.stderr);
+    assert!(run.stderr.contains("ready"), "{}", run.stderr);
+}
+
+#[test]
 fn outside_a_repository_the_error_says_where_it_looked_from() {
     let bundle = bundle();
     let outside =

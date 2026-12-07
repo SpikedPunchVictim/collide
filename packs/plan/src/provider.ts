@@ -202,6 +202,18 @@ const OPS: NonNullable<InitializeResultInput['ops']> = [
   },
   { name: 'unclaim', args: { type: 'object', properties: {}, ...noExtraArgs } },
   {
+    name: 'wait',
+    args: {
+      type: 'object',
+      properties: {
+        waiting: { enum: ['person', 'agent', 'external'] },
+        clears: { type: 'string', minLength: 1, maxLength: NOTE_MAX },
+      },
+      required: ['waiting', 'clears'],
+      ...noExtraArgs,
+    },
+  },
+  {
     name: 'create',
     args: {
       type: 'object',

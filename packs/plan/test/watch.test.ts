@@ -246,6 +246,22 @@ describe('watch: task.changed', () => {
     expect(changed?.params.diff).toEqual({ title: { from: 'Item ts-0001-aa', to: 'A better title' } })
   })
 
+  test('a wait written on a task is named by field: waiting, clears and waiting_by', async () => {
+    const main = repo({ 'ep-001-aa-alpha/tasks/ts-0003-cc-three.md': task('ts-0003-cc', 'review') })
+    const watch = await watching(main)
+    const path = `${ALPHA}/tasks/ts-0003-cc-three.md`
+    const pair = 'waiting: "person"\nclears: "Merge the pull request"\nwaiting_by: "run R-7"\n'
+    write(main, path, read(main, path).replace('owners: []\n', `owners: []\n${pair}`))
+    watch.touch(main)
+    watch.settle()
+    const [changed] = await watch.client.notifications('task.changed')
+    expect(changed?.params.diff).toEqual({
+      'fields.waiting': { from: null, to: 'person' },
+      'fields.clears': { from: null, to: 'Merge the pull request' },
+      'fields.waiting_by': { from: null, to: 'run R-7' },
+    })
+  })
+
   test('a feature added to a proposal names the features, so that core reads the proposal again', async () => {
     const main = repo({ 'ep-001-aa-alpha/proposals/pr-0001-aa-p.md': PROPOSAL })
     const watch = await watching(main)

@@ -148,6 +148,9 @@ proposal and a feature it has (F<n>), or the link is refused and the message nam
 An op's words are name=value, or one bare value that sets the op's main property (setStatus active sets status).
 Lengths and patterns are checked by the provider.
 setStatus takes reason=<text> (1 to 200 characters): why it moved; a run's agent gives one to move an item out of done.
+wait takes waiting=<person|agent|external> and clears=<text> (1 to 200 characters), the one action that ends the
+wait: collide task <id> wait waiting=person clears=<text> marks an item in active or review as waiting. A person or a
+run's agent may make it. A move takes it away, except a move into review from active or review.
 fold takes into=<task id>: collide task <id> fold into=<target> adds a dated line naming <id> to the target's Success
 criteria, links <id> folded-into the target, and sets <id> dropped with the reason folded into <target>. The app and the
 CLI apply it, with no confirmation; a run's agent is refused.

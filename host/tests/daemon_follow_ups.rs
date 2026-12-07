@@ -795,3 +795,83 @@ fn a_fold_into_the_task_of_a_live_run_changes_nothing_in_the_run() {
     }
     live.ended(RUN);
 }
+
+// ---- wait -----------------------------------------------------------------------------------------------------------
+
+/// A `setStatus` or `wait` on the plan item `id`, with the args `with` names, applied as whoever `ask_as` set.
+fn on_item(world: &World, op: &str, id: &str, with: Value) -> (Task, String) {
+    let listed: TaskListResult =
+        rpc(&world.rig, "task.list", &json!({ "board": world.board })).unwrap();
+    let key = format!("plan:{id}");
+    let version = listed
+        .tasks
+        .iter()
+        .find(|task| task.key == key)
+        .unwrap()
+        .version
+        .clone();
+    made(world.apply(ApplyParams {
+        actor: None,
+        op: op.to_string(),
+        id: Some(id.to_string()),
+        args: args(with),
+        version: Some(version),
+        checkout: None,
+    }))
+}
+
+fn field(task: &Task, key: &str) -> Option<String> {
+    task.fields
+        .get(key)
+        .and_then(|value| value.as_str().map(str::to_string))
+}
+
+#[test]
+fn a_runs_agent_may_call_wait_and_its_pair_is_kept_by_the_move_to_review_that_ends_its_run() {
+    let world = world();
+    on_item(&world, "setStatus", RUN_TASK, json!({"status": "active"}));
+    world.ask_as(Some(RUN));
+
+    let (task, _) = on_item(
+        &world,
+        "wait",
+        RUN_TASK,
+        json!({"waiting": "person", "clears": "Merge the pull request"}),
+    );
+    assert_eq!(field(&task, "waiting").as_deref(), Some("person"));
+    assert_eq!(
+        field(&task, "clears").as_deref(),
+        Some("Merge the pull request")
+    );
+    assert_eq!(
+        field(&task, "waiting_by").as_deref(),
+        Some(format!("run {RUN}").as_str())
+    );
+
+    // The move an `on_end` makes: the same op, as the run, to review.
+    let (task, _) = on_item(&world, "setStatus", RUN_TASK, json!({"status": "review"}));
+    assert_eq!(task.state.status, "review");
+    assert_eq!(field(&task, "waiting").as_deref(), Some("person"));
+    assert_eq!(
+        field(&task, "clears").as_deref(),
+        Some("Merge the pull request")
+    );
+}
+
+#[test]
+fn a_person_sending_a_waiting_item_back_to_active_takes_the_pair_away() {
+    let world = world();
+    on_item(&world, "setStatus", RUN_TASK, json!({"status": "review"}));
+    on_item(
+        &world,
+        "wait",
+        RUN_TASK,
+        json!({"waiting": "external", "clears": "The vendor answers"}),
+    );
+
+    let (task, _) = on_item(&world, "setStatus", RUN_TASK, json!({"status": "active"}));
+
+    for key in ["waiting", "clears", "waiting_by"] {
+        assert_eq!(field(&task, key), None, "{key}");
+    }
+}

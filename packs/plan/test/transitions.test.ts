@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { PROPOSAL_MOVES } from '../src/transitions.ts'
@@ -601,5 +601,88 @@ describe('a person with no actor', () => {
     const root = repoOf({ [PROPOSAL_FILE]: proposal('proposed') })
     const { result } = await onProposal(root, 'reject', {}, null)
     expect(result).toMatchObject({ outcome: 'ok', task: { state: { status: 'rejected' } } })
+  })
+})
+
+describe('a move takes the wait away, unless it goes to review from active or review', () => {
+  const PAIR = 'waiting: "person"\nclears: "Merge the pull request"\nwaiting_by: "run R-7"\n'
+  const WAIT_KEYS = ['waiting', 'clears', 'waiting_by']
+  const heldKeys = (root: string): string[] =>
+    read(root, TASK_FILE)
+      .split('\n')
+      .map((line) => line.split(':')[0] as string)
+      .filter((key) => WAIT_KEYS.includes(key))
+  const waiting = (status: string, extra = PAIR): string =>
+    doc('task', 'ts-0001-aa', status, extra, undefined, '## Goal\n')
+  const move = (root: string, category: string, args: Row = {}, actor: Row | null = person) =>
+    send(root, TASK_FILE, 'ts-0001-aa', 'setStatus', { category, ...args }, actor)
+
+  test.each([
+    ['active', 'review', WAIT_KEYS],
+    ['review', 'review', WAIT_KEYS],
+    ['review', 'active', []],
+    ['review', 'done', []],
+    ['review', 'ready', []],
+    ['review', 'dropped', []],
+    ['active', 'done', []],
+    ['active', 'ready', []],
+    ['active', 'dropped', []],
+    // A pair on a ready item is a hand edit; the move out of ready takes it away too.
+    ['ready', 'review', []],
+    ['ready', 'active', []],
+  ])('%s to %s leaves %j', async (from, to, left) => {
+    const root = repoOf({ [TASK_FILE]: waiting(from) })
+    const { result } = await move(root, to)
+    expect(result).toMatchObject({ outcome: 'ok' })
+    expect(heldKeys(root)).toEqual(left)
+  })
+
+  test('a move with a reason takes the pair away in the same write as it writes the reason', async () => {
+    const root = repoOf({ [TASK_FILE]: waiting('review') })
+    const { result } = await move(root, 'active', { reason: 'sent back' })
+    expect(result).toMatchObject({
+      outcome: 'ok',
+      task: { state: { status: 'active' }, fields: { reason: 'sent back', moved_from: 'review' } },
+    })
+    expect(heldKeys(root)).toEqual([])
+  })
+
+  test('a move that keeps the pair does not rewrite it', async () => {
+    const root = repoOf({ [TASK_FILE]: waiting('active') })
+    await move(root, 'review')
+    expect(read(root, TASK_FILE)).toBe(waiting('review'))
+  })
+
+  test('a move by a run\'s agent clears it as a person\'s does', async () => {
+    const root = repoOf({ [TASK_FILE]: waiting('review') })
+    await move(root, 'active', {}, agent)
+    expect(heldKeys(root)).toEqual([])
+  })
+
+  test('an item that carries none moves as before', async () => {
+    const root = repoOf({ [TASK_FILE]: waiting('review', '') })
+    const { result } = await move(root, 'active')
+    expect(result).toMatchObject({ outcome: 'ok', task: { state: { status: 'active' } } })
+    expect(read(root, TASK_FILE)).toBe(waiting('active', ''))
+  })
+
+  test('an epic is cleared the same way', async () => {
+    const epic = EPIC_FILE.replace('status: active\n', `status: review\n${PAIR}`)
+    const root = repoOf({})
+    writeFileSync(join(root, EPICS, FOLDER, 'epic.md'), epic)
+    const { result } = await send(root, `${FOLDER}/epic.md`, 'ep-001-aa', 'setStatus', { category: 'active' })
+    expect(result).toMatchObject({ outcome: 'ok' })
+    expect(read(root, `${FOLDER}/epic.md`)).not.toContain('waiting')
+  })
+
+  test('accepting a proposal and resolving a question take a pair away too', async () => {
+    const root = repoOf({
+      [PROPOSAL_FILE]: proposal('proposed', PAIR),
+      [QUESTION_ONE]: question('open', PAIR),
+    })
+    expect((await onProposal(root, 'accept')).result).toMatchObject({ outcome: 'ok' })
+    expect((await onQuestion(root, 'resolve', { text: 'Yes' })).result).toMatchObject({ outcome: 'ok' })
+    expect(read(root, PROPOSAL_FILE)).not.toContain('waiting')
+    expect(read(root, QUESTION_ONE)).not.toContain('clears')
   })
 })

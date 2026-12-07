@@ -14,6 +14,15 @@ export const MOVED_BY = 'moved_by'
 export const MOVED_AT = 'moved_at'
 export const MOVE_KEYS: readonly string[] = [REASON, MOVED_FROM, MOVED_BY, MOVED_AT]
 
+/**
+ * A wait (0.10, Task flow, "Waiting on"): `wait` writes `waiting` (who the item waits on), `clears` (the one action
+ * that ends the wait) and `waiting_by` (who set it). A move keeps the three only into review from review or active.
+ */
+export const WAITING = 'waiting'
+export const CLEARS = 'clears'
+export const WAITING_BY = 'waiting_by'
+export const WAIT_KEYS: readonly string[] = [WAITING, CLEARS, WAITING_BY]
+
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
 
 /** The day of the actor's `at` (YYYY-MM-DD, which the daemon sets), or null when there is none. */
@@ -40,12 +49,27 @@ export interface MovePlan {
 /** The four fields that `found` has, which a move to done takes away. */
 const held = (found: FoundItem): string[] => MOVE_KEYS.filter((key) => Object.hasOwn(found.item.fields, key))
 
-/** What a move of `found` to `to` takes away when it gives no reason: all four on a move to done, else nothing. */
-export const clearedBy = (found: FoundItem, to: string): string[] =>
-  stateOf(found.item.kind, to).category === 'done' ? held(found) : []
+/**
+ * The wait fields of `found` that a move to `to` takes away: all of them, except on a move into review from review or
+ * active, which keeps them (an agent's `on_end` move to review keeps what its run set).
+ */
+export function waitCleared(found: FoundItem, to: string): string[] {
+  const { kind, status } = found.item
+  const keeps = stateOf(kind, to).category === 'review' && ['review', 'active'].includes(stateOf(kind, status).category)
+  return keeps ? [] : WAIT_KEYS.filter((key) => Object.hasOwn(found.item.fields, key))
+}
 
-/** Who moved the item, as the callout says it: `person`, `run <id>`, or `agent` when the actor has no run. */
-function movedBy(context: OpContext): string {
+/**
+ * What a move of `found` to `to` takes away when it gives no reason: the four move fields on a move to done, and the
+ * wait fields on any move but the one `waitCleared` keeps them on.
+ */
+export const clearedBy = (found: FoundItem, to: string): string[] => [
+  ...(stateOf(found.item.kind, to).category === 'done' ? held(found) : []),
+  ...waitCleared(found, to),
+]
+
+/** Who acted, as the callout says it: `person`, `run <id>`, or `agent` when the actor has no run. */
+export function movedBy(context: OpContext): string {
   const asker = context.asker
   if (asker?.kind !== 'agent') return 'person'
   return typeof asker.run === 'string' && asker.run !== '' ? `run ${asker.run}` : 'agent'
@@ -55,7 +79,8 @@ function movedBy(context: OpContext): string {
  * What `setStatus` writes for a move of `found` to `to`, given the `reason` argument (checked already), or why the
  * move is refused. With a reason: the four fields, and none of an older move's that this one does not write. Without
  * one: nothing, except that a move to done takes the four away, and that a run's agent moving an item out of done must
- * give one. A move to done takes no reason, because done keeps none.
+ * give one. Every move takes the wait away (`waitCleared`), with a reason or without. A move to done takes no reason,
+ * because done keeps none.
  */
 export function movePlan(
   found: FoundItem,
@@ -73,12 +98,13 @@ export function movePlan(
     if (context.asker?.kind === 'agent' && left === 'done') {
       return { problem: `${id} is done, and a run's agent gives a reason to move it out of done: give reason` }
     }
-    return { fields: [], drop: [] }
+    return { fields: [], drop: waitCleared(found, to) }
   }
   const fields = [quoted(REASON, reason), quoted(MOVED_FROM, left), quoted(MOVED_BY, movedBy(context))]
   const at = dayOf(context)
   if (at !== null) fields.push(quoted(MOVED_AT, at))
-  return { fields, drop: held(found).filter((key) => !fields.some((field) => field.key === key)) }
+  const replaced = held(found).filter((key) => !fields.some((field) => field.key === key))
+  return { fields, drop: [...replaced, ...waitCleared(found, to)] }
 }
 
 /** The edits that set `fields` and then take `drop` away, one after the other. */

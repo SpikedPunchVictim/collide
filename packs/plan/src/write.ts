@@ -38,6 +38,7 @@ import type { Frontmatter, OpContext, OpSpec, Prepared } from './op-util.ts'
 import { expectedAfter, fieldEdits, movePlan } from './move-fields.ts'
 import type { MovePlan } from './move-fields.ts'
 import { noteProblem, PERSON_OPS, proposalMove } from './person-ops.ts'
+import { WAIT, WAIT_OP } from './wait.ts'
 import { checkMove, MOVE, moveLocked, moveWall } from './move.ts'
 import { checkFold, FOLD, foldLocked, foldWall } from './fold.ts'
 import { checkReid, REID, reidLocked } from './reid.ts'
@@ -146,6 +147,7 @@ function setProposalStatus(
 const OPS: Record<string, OpSpec> = {
   ...PERSON_OPS,
   ...FEATURE_OPS,
+  [WAIT]: WAIT_OP,
   [SET_STATUS]: {
     check: (args) => {
       const { status, category } = args
