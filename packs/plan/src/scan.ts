@@ -8,6 +8,7 @@ import type { Decision, ItemLookup } from './decisions.ts'
 import { readClaims } from './claims.ts'
 import type { Claim } from './claims.ts'
 import { coverageOf } from './coverage.ts'
+import { DERIVED_FIELDS, derivedFieldsOf } from './derived.ts'
 import { parseFeatures } from './features.ts'
 import { readFindings } from './findings.ts'
 import type { Finding } from './findings.ts'
@@ -306,9 +307,11 @@ export function toTask(found: FoundItem, withBody: boolean, items: readonly Foun
     epicId !== null && items.some((other) => other.item.kind === EPIC && other.item.id === epicId)
       ? [collectionOf(epicId)]
       : []
-  // A private item says so in `fields.root`, over any `root` field the file has.
-  const own = Object.keys(item.fields).length === 0 ? null : item.fields
-  const fields = found.root === 'private' ? { ...item.fields, root: 'private' } : own
+  // The derived fields and a private item's `root` replace any field of the same name that the file has.
+  const own = Object.entries(item.fields).filter(([name]) => !(DERIVED_FIELDS as readonly string[]).includes(name))
+  const kept = Object.fromEntries(own)
+  const merged = { ...kept, ...derivedFieldsOf(found, items), ...(found.root === 'private' ? { root: 'private' } : {}) }
+  const fields = Object.keys(merged).length === 0 ? null : merged
   return {
     key: `plan:${item.id}`,
     id: item.id,

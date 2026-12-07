@@ -302,8 +302,10 @@ fn task_says_why_an_item_is_not_ready() {
         looped.contains("  ready   no (waiting on ts-0007-ii (ready))"),
         "{looped}"
     );
+    // A done task also shows the derived `not_carried`, whose name is the widest, so the values line up under it.
     let done = collide(&repo, &bundle, &["task", "ts-1"]).stdout;
-    assert!(done.contains("  ready   no (status is done)"), "{done}");
+    assert!(done.contains("  ready       no (status is done)"), "{done}");
+    assert!(done.contains("  not_carried 0\n"), "{done}");
 }
 
 #[test]
