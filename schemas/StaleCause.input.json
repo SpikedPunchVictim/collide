@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Why a source is stale.",
+  "enum": [
+    "auth",
+    "network",
+    "rate_limit",
+    "missing",
+    "other"
+  ],
+  "title": "StaleCause",
+  "type": "string"
+}

@@ -1,13 +1,41 @@
 {
+  "$defs": {
+    "StaleCause": {
+      "description": "Why a source is stale.",
+      "enum": [
+        "auth",
+        "network",
+        "rate_limit",
+        "missing",
+        "other"
+      ],
+      "type": "string"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "`source.stale`: the source could not refresh, and what core holds may be out of date. `checkout` names the one\ncheckout that could not be read, for a ref-scoped source; absent when the whole source could not refresh.",
   "properties": {
+    "cause": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StaleCause"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Why, in a word the app can act on. Absent when the provider does not say."
+    },
     "checkout": {
       "type": [
         "string",
         "null"
       ]
+    },
+    "quiet": {
+      "description": "The source is stale and keeps its tasks, and the app need not make a fuss. False when absent.",
+      "type": "boolean"
     },
     "reason": {
       "type": "string"

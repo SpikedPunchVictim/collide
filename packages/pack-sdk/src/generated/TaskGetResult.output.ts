@@ -187,6 +187,10 @@ export interface Task {
    * A spike's Pre-registration part (0.10). Left out when its record has none.
    */
   preregistration?: Preregistration | null
+  /**
+   * Who the task came from. Left out when the provider does not say.
+   */
+  provenance?: TaskProvenance | null
   state: ItemState
   templateFields: {
     [k: string]: string
@@ -336,4 +340,12 @@ export interface Preregistration {
   hashMatches?: boolean | null
   hypothesis?: string | null
   killCriterion?: string | null
+}
+/**
+ * Who a task came from, as the provider read it. The corpus caps both strings. `association` is the author's
+ * relation to the repo (GitHub's `authorAssociation`); core turns it into a trust level (`trust_of`).
+ */
+export interface TaskProvenance {
+  association?: string | null
+  author?: string | null
 }

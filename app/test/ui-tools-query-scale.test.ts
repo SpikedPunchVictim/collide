@@ -184,7 +184,7 @@ describe('fields', () => {
 
   test('refuse a key that is not a field, and list the fields', () => {
     expect(refused({ subject: 'tasks', fields: ['id', 'colour'] })).toContain(
-      'unknown field "colour" for query; known: id, title, epic, status, labels, source, depends_on, body',
+      'unknown field "colour" for query; known: id, title, epic, status, labels, source, depends_on, trusted, body',
     )
   })
 

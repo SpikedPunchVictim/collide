@@ -12,8 +12,8 @@ use collide_core::owner::task::{TaskBranchOnly, TaskGetResult, TaskListResult};
 use collide_core::ports::TaskProvider;
 use collide_core::provider::{
     ChangeCause, Collection, CollectionGroup, CollectionMember, CollectionsChanged, ListParams,
-    ListResult, ProviderEvent, RemovedCause, Scope, SourceStale, Task, TaskChanged, TaskInvalid,
-    TaskRemoved,
+    ListResult, ProviderEvent, RemovedCause, Scope, SourceStale, StaleCause, Task, TaskChanged,
+    TaskInvalid, TaskProvenance, TaskRemoved,
 };
 use collide_core::ready::UnknownTarget;
 use collide_core::testing::{FakeProvider, default_initialize, fake_task};
@@ -2013,6 +2013,8 @@ fn applying_a_stale_notification_twice_is_the_same_as_once() {
         let stale = SourceStale {
             reason: "could not read".into(),
             checkout: None,
+            cause: None,
+            quiet: false,
         };
         corpus.mark_stale("plan", &stale.reason)
     });
@@ -2902,5 +2904,183 @@ fn a_hooks_links_never_carry_a_title() {
             .links_of("plan:T-01")
             .iter()
             .all(|link| link.title.is_none())
+    );
+}
+
+// --- provenance and the stale cause (ts-0168) ---
+
+fn written_by(mut task: Task, author: &str, association: &str) -> Task {
+    task.provenance = Some(TaskProvenance {
+        author: Some(author.into()),
+        association: Some(association.into()),
+    });
+    task
+}
+
+#[test]
+fn a_tasks_provenance_survives_ingest_and_is_listed() {
+    let corpus = plan_corpus(&[written_by(ready_task("T-01"), "ana", "MEMBER")], &[ROOT]);
+    let want = Some(TaskProvenance {
+        author: Some("ana".into()),
+        association: Some("MEMBER".into()),
+    });
+    assert_eq!(corpus.rows()[0].task.provenance, want);
+    assert_eq!(corpus.list_result().tasks[0].provenance, want);
+}
+
+#[test]
+fn a_provenance_string_over_the_cap_makes_the_item_invalid_and_one_at_the_cap_is_a_task() {
+    let long = "a".repeat(4097);
+    let limit = "a".repeat(4096);
+    let corpus = plan_corpus(
+        &[
+            written_by(ready_task("T-01"), &long, "NONE"),
+            written_by(ready_task("T-02"), "ana", &long),
+            written_by(ready_task("T-03"), &limit, &limit),
+        ],
+        &[ROOT],
+    );
+    let keys: Vec<_> = corpus
+        .rows()
+        .iter()
+        .map(|row| row.task.key.clone())
+        .collect();
+    assert_eq!(keys, ["plan:T-03"]);
+    let reasons: Vec<_> = corpus
+        .invalid()
+        .iter()
+        .map(|entry| entry.item.reason.clone())
+        .collect();
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(
+        reasons[0].contains("`provenance.author`") && reasons[0].contains("4097"),
+        "{reasons:?}"
+    );
+    assert!(
+        reasons[1].contains("`provenance.association`"),
+        "{reasons:?}"
+    );
+}
+
+fn notice(reason: &str, cause: Option<StaleCause>, quiet: bool) -> SourceStale {
+    SourceStale {
+        reason: reason.into(),
+        checkout: None,
+        cause,
+        quiet,
+    }
+}
+
+fn stale_of(corpus: &Corpus) -> Vec<(String, String, Option<StaleCause>, bool)> {
+    corpus
+        .list(&ListFilter::default(), &Page::default())
+        .stale_sources
+        .into_iter()
+        .map(|stale| (stale.source, stale.reason, stale.cause, stale.quiet))
+        .collect()
+}
+
+#[test]
+fn a_stale_cause_shows_in_the_list_and_the_source_keeps_its_tasks() {
+    let mut corpus = two_sources();
+    corpus
+        .mark_stale_notified(
+            "gh",
+            &notice("the token was refused", Some(StaleCause::Auth), true),
+        )
+        .unwrap();
+    assert_eq!(
+        stale_of(&corpus),
+        [(
+            "gh".into(),
+            "the token was refused".into(),
+            Some(StaleCause::Auth),
+            true
+        )]
+    );
+    assert!(
+        corpus
+            .rows()
+            .iter()
+            .any(|row| row.task.key == "gh:acme/edge#7")
+    );
+    assert!(
+        corpus
+            .list_result()
+            .tasks
+            .iter()
+            .any(|task| task.key == "gh:acme/edge#7")
+    );
+}
+
+#[test]
+fn a_stale_notice_with_no_cause_lists_none_and_not_quiet() {
+    let mut corpus = two_sources();
+    corpus
+        .mark_stale_notified("gh", &notice("rate limited", None, false))
+        .unwrap();
+    assert_eq!(
+        stale_of(&corpus),
+        [("gh".into(), "rate limited".into(), None, false)]
+    );
+    assert_eq!(corpus.stale_sources(), [("gh", "rate limited")]);
+}
+
+#[test]
+fn a_source_that_reads_again_is_fresh_and_its_cause_is_gone() {
+    let mut corpus = two_sources();
+    corpus
+        .mark_stale_notified("gh", &notice("offline", Some(StaleCause::Network), true))
+        .unwrap();
+    corpus.mark_fresh("gh").unwrap();
+    assert!(stale_of(&corpus).is_empty());
+    corpus.mark_stale("gh", "a later call failed").unwrap();
+    assert_eq!(
+        stale_of(&corpus),
+        [("gh".into(), "a later call failed".into(), None, false)]
+    );
+}
+
+#[test]
+fn the_reason_and_cause_a_source_gave_stand_over_a_later_failed_call() {
+    let mut corpus = two_sources();
+    corpus
+        .mark_stale_notified(
+            "gh",
+            &notice("rate limited", Some(StaleCause::RateLimit), true),
+        )
+        .unwrap();
+    corpus
+        .mark_stale("gh", "the provider failed: broken pipe")
+        .unwrap();
+    assert_eq!(
+        stale_of(&corpus),
+        [(
+            "gh".into(),
+            "rate limited".into(),
+            Some(StaleCause::RateLimit),
+            true
+        )]
+    );
+}
+
+#[test]
+fn the_first_failed_call_stands_over_the_next_and_a_notice_replaces_either() {
+    let mut corpus = two_sources();
+    corpus.mark_stale("gh", "first").unwrap();
+    corpus.mark_stale("gh", "second").unwrap();
+    assert_eq!(
+        stale_of(&corpus),
+        [("gh".into(), "first".into(), None, false)]
+    );
+    corpus
+        .mark_stale_notified("gh", &notice("denied", Some(StaleCause::Auth), false))
+        .unwrap();
+    corpus
+        .mark_stale_notified("gh", &notice("gone", Some(StaleCause::Missing), false))
+        .unwrap();
+    assert_eq!(
+        stale_of(&corpus),
+        [("gh".into(), "gone".into(), Some(StaleCause::Missing), false)]
     );
 }

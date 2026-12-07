@@ -282,8 +282,37 @@ describe('tools run against state', () => {
       labels: ['api'],
       source: 'plan',
       depends_on: [],
+      trusted: false,
     })
     expect(result.rows.some((row: object) => 'body' in row)).toBe(false)
+  })
+
+  test('query rows say whether a task is trusted: its author is the repo owner, a member or a collaborator', () => {
+    const by = (association?: string) => ({ provenance: { author: 'someone', association } })
+    const tasks = [
+      task('gh:1', 'Owner', 'open', 'ready', by('OWNER')),
+      task('gh:2', 'Member', 'open', 'ready', by('MEMBER')),
+      task('gh:3', 'Collaborator', 'open', 'ready', by('COLLABORATOR')),
+      task('gh:4', 'Contributor', 'open', 'ready', by('CONTRIBUTOR')),
+      task('gh:5', 'Stranger', 'open', 'ready', by('NONE')),
+      task('gh:6', 'No association', 'open', 'ready', by()),
+      task('gh:7', 'No provenance', 'open', 'ready'),
+    ]
+    const store = window(tasks)
+    const arguments_ = { subject: 'tasks', fields: ['id', 'trusted'] }
+    const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'query', arguments: arguments_ } }
+    const ask = (id: string) => ASKS[id as keyof typeof ASKS] ?? null
+    const reply = answerToolCall(store, { caller: 'ask-1', message }, { tasks, at, ask })
+    const rows = JSON.parse(text(reply)).rows as { id: string; trusted: boolean }[]
+    expect(rows.map((row) => [row.id, row.trusted])).toEqual([
+      ['gh:1', true],
+      ['gh:2', true],
+      ['gh:3', true],
+      ['gh:4', false],
+      ['gh:5', false],
+      ['gh:6', false],
+      ['gh:7', false],
+    ])
   })
 
   test('query takes a filter by label and by ids, and a limit that cuts the rows and says how many are left', () => {

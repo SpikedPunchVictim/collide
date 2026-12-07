@@ -982,6 +982,7 @@ fn the_scratch_source_lists_one_board_and_declines_watch_and_preview() {
         .initialize(&InitializeParams {
             config: BTreeMap::new(),
             root: "/some/first".to_string(),
+            board: None,
         })
         .unwrap();
     assert!(described.capabilities.create);

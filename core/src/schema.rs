@@ -32,9 +32,10 @@ use crate::points::Point;
 use crate::presence::Presence;
 use crate::profile::Profile;
 use crate::provider::{
-    ApplyParams, ApplyResult, CollectionsChanged, GetParams, GetResult, InitializeParams,
-    InitializeResult, ListParams, ListResult, PreviewResult, SourceStale, Task, TaskChanged,
-    TaskCollision, TaskInvalid, TaskRemoved, WatchParams, WatchResult,
+    ApplyParams, ApplyResult, BoardInfo, CollectionsChanged, GetParams, GetResult,
+    InitializeParams, InitializeResult, ListParams, ListResult, PreviewResult, SourceStale,
+    StaleCause, Task, TaskChanged, TaskCollision, TaskInvalid, TaskProvenance, TaskRemoved,
+    WatchParams, WatchResult,
 };
 use crate::report::ReportLine;
 use crate::section::{NearDuplicateGroup, SectionUse, Sections};
@@ -111,6 +112,7 @@ pub fn registry() -> Registry {
     registry.add::<ApplyResult>();
     registry.add::<Assumption>();
     registry.add::<Board>();
+    registry.add::<BoardInfo>();
     registry.add::<Capabilities>();
     registry.add::<Change>();
     registry.add::<Claim>();
@@ -161,9 +163,11 @@ pub fn registry() -> Registry {
     registry.add::<SessionStart>();
     registry.add::<ShimMessage>();
     registry.add::<SourceStale>();
+    registry.add::<StaleCause>();
     registry.add::<Span>();
     registry.add::<Stage>();
     registry.add::<Task>();
+    registry.add::<TaskProvenance>();
     registry.add::<TaskChanged>();
     registry.add::<TaskCollision>();
     registry.add::<TaskInvalid>();

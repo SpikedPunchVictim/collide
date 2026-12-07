@@ -1217,6 +1217,7 @@ impl Daemon {
                 let wait = capture.timeout + CAPTURE_WAIT_MARGIN;
                 Arc::new(move || wait_for_environment(&env, wait))
             },
+            git_env: git_env.clone(),
         }));
 
         let uid = auth::daemon_uid();

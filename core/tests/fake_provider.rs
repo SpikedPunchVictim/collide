@@ -56,6 +56,7 @@ fn initialize_returns_the_declaration_the_provider_was_given() {
     let params = InitializeParams {
         config: BTreeMap::new(),
         root: "/repo".into(),
+        board: None,
     };
     assert_eq!(provider.initialize(&params).unwrap(), init);
 }

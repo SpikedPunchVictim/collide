@@ -31,6 +31,7 @@
 //!   view that is refused, and nothing else is affected.
 
 use crate::corpus::{Corpus, Row};
+use crate::domain::Provenance;
 use crate::item::Category;
 use crate::owner::task::ViewReport;
 use crate::provider::Task;
@@ -392,7 +393,8 @@ fn matching(
             .map_or("", |(source, _)| source);
         let kind = corpus.kind_of(source, row.task);
         // The corpus's ingest caps every task, so a bind that fails here is a bug, counted and not hidden.
-        match TaskVars::bind(row.task, &kind, None) {
+        let provenance = row.task.provenance.as_ref().map(Provenance::from);
+        match TaskVars::bind(row.task, &kind, provenance.as_ref()) {
             Ok(mut vars) => {
                 vars.unblocks = unblocks.get(&vars.key).copied().unwrap_or(0);
                 bound.push(vars);

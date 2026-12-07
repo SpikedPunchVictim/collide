@@ -58,6 +58,33 @@ pub struct InitializeParams {
     #[serde(default)]
     pub config: BTreeMap<String, Value>,
     pub root: String,
+    /// What the board says about itself, for a provider that reads a remote (Stage 5). Left out by a host that has
+    /// none; every provider is sent it, and a pack that does not need it ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<BoardInfo>,
+}
+
+/// The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`
+/// (`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote
+/// names, or null when there is no remote or it is on another host.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardInfo {
+    #[serde(default)]
+    pub repos: Vec<String>,
+    #[serde(default)]
+    pub origin: Option<String>,
+}
+
+/// Who a task came from, as the provider read it. The corpus caps both strings. `association` is the author's
+/// relation to the repo (GitHub's `authorAssociation`); core turns it into a trust level (`trust_of`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskProvenance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub association: Option<String>,
 }
 
 /// Whether one task has one state (`global`) or one state per checkout (`ref`).
@@ -184,6 +211,9 @@ pub struct Task {
     /// What a proposal's features and included tasks cover, derived (0.10). Left out when it has neither.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coverage: Option<Coverage>,
+    /// Who the task came from. Left out when the provider does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<TaskProvenance>,
     /// A spike's claims, read from the fenced `claim` blocks of its record (0.10). Left out when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub claims: Vec<Claim>,
@@ -390,6 +420,23 @@ pub struct SourceStale {
     pub reason: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkout: Option<String>,
+    /// Why, in a word the app can act on. Absent when the provider does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<StaleCause>,
+    /// The source is stale and keeps its tasks, and the app need not make a fuss. False when absent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
+}
+
+/// Why a source is stale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StaleCause {
+    Auth,
+    Network,
+    RateLimit,
+    Missing,
+    Other,
 }
 
 /// What made a `task.changed`: a source's `journal`, or Collide's `store` (scratch).

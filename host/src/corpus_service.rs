@@ -48,7 +48,7 @@ use collide_core::events::EventBody;
 use collide_core::owner::task::{NotStartedSource, TaskListResult};
 use collide_core::provider::{
     ChangeCause, CollectionsChanged, GetParams, InitializeResult, ListParams, ListResult,
-    ProviderEvent, Scope, SourceStale, Task, TaskChanged, WatchParams,
+    ProviderEvent, Scope, Task, TaskChanged, WatchParams,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsString;
@@ -1243,9 +1243,10 @@ impl Inner {
                 locked(&self.state).wanted.insert(name.to_string());
             }
             ProviderEvent::Collections(change) => self.collections_changed(name, &change),
-            ProviderEvent::Stale(SourceStale { reason, checkout }) => {
+            ProviderEvent::Stale(stale) => {
                 let mut state = locked(&self.state);
-                let _ = state.corpus.mark_stale(name, &reason);
+                let _ = state.corpus.mark_stale_notified(name, &stale);
+                let checkout = stale.checkout;
                 if let Some(run) = state.runs.get_mut(name) {
                     let stale = run.stale.get_or_insert_with(StaleAt::default);
                     match checkout {

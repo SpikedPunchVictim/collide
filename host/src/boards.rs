@@ -411,3 +411,12 @@ fn git_repo_check(ok: bool, message: String) -> FirstRunCheck {
         could_not_check: false,
     }
 }
+
+/// The URL the `origin` remote of the checkout at `root` is set to, as written in its git config. `None` when there is
+/// no such remote or git cannot be run.
+pub fn remote_origin_url(root: &Path, env: &[(String, String)]) -> Option<String> {
+    git(root, env, &["config", "--get", "remote.origin.url"])
+        .ok()
+        .flatten()
+        .filter(|url| !url.is_empty())
+}

@@ -20,7 +20,7 @@
 use crate::board::{Board, BoardPack};
 use crate::hook::{HookStatus, WorkspaceKind};
 use crate::item::Category;
-use crate::provider::Task;
+use crate::provider::{Task, TaskProvenance};
 use crate::resolve::ResolvedImplementations;
 use crate::state::{PhaseState, RunState, WorkspaceState};
 use crate::view::View;
@@ -80,11 +80,39 @@ pub enum TrustLevel {
     Untrusted,
 }
 
+impl TrustLevel {
+    /// The word a view reads as `trust`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TrustLevel::Trusted => "trusted",
+            TrustLevel::Untrusted => "untrusted",
+        }
+    }
+}
+
+/// How far to trust a task's author, from the association a provider reports (GitHub's `authorAssociation`): `OWNER`,
+/// `MEMBER` and `COLLABORATOR`, in those capitals, are trusted. Any other word, or none, is untrusted.
+pub fn trust_of(association: Option<&str>) -> TrustLevel {
+    match association {
+        Some("OWNER" | "MEMBER" | "COLLABORATOR") => TrustLevel::Trusted,
+        _ => TrustLevel::Untrusted,
+    }
+}
+
 /// Who wrote a task and how far to trust them (0.8, Task).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provenance {
     pub author: Option<String>,
     pub trust: TrustLevel,
+}
+
+impl From<&TaskProvenance> for Provenance {
+    fn from(reported: &TaskProvenance) -> Provenance {
+        Provenance {
+            author: reported.author.clone(),
+            trust: trust_of(reported.association.as_deref()),
+        }
+    }
 }
 
 /// A task as the corpus caches it (0.8, Task cache): what its source reported, the status category, and the

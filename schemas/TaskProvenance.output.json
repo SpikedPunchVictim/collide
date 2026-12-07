@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Who a task came from, as the provider read it. The corpus caps both strings. `association` is the author's\nrelation to the repo (GitHub's `authorAssociation`); core turns it into a trust level (`trust_of`).",
+  "properties": {
+    "association": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "author": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "TaskProvenance",
+  "type": "object"
+}

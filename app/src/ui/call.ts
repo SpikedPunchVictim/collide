@@ -124,10 +124,16 @@ export function matches(task: Task, filter: Filters): boolean {
 /** The link types that say a task waits on another (0.10, Views): `blocked-by` and `depends_on`. */
 const WAITS = ['blocked-by', 'depends_on']
 
-/**
- * One task as `query` gives it: every key but the body (0.11). `trusted` waits for a trust level on the wire `Task`:
- * `ts-0168-tq` brings the author, and no item puts the level in a row yet.
- */
+/** The author associations that make a task trusted: the same three as core's `trust_of` (0.9, Trust). */
+const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR']
+
+/** Whether a task came from someone trusted. A task with no provenance, or no association, is not. */
+function trustedOf(task: Task): boolean {
+  const association = task.provenance?.association
+  return association !== undefined && association !== null && TRUSTED_ASSOCIATIONS.includes(association)
+}
+
+/** One task as `query` gives it: every key but the body (0.11). */
 function rowOf(task: Task): Record<Exclude<QueryField, 'body'>, unknown> {
   return {
     id: task.key,
@@ -139,6 +145,7 @@ function rowOf(task: Task): Record<Exclude<QueryField, 'body'>, unknown> {
     depends_on: task.links
       .filter((link) => WAITS.includes(link.type) && link.blocking !== false)
       .map((link) => link.to),
+    trusted: trustedOf(task),
   }
 }
 

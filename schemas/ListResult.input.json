@@ -691,6 +691,17 @@
           ],
           "description": "A spike's Pre-registration part (0.10). Left out when its record has none."
         },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who the task came from. Left out when the provider does not say."
+        },
         "state": {
           "$ref": "#/$defs/ItemState"
         },
@@ -747,6 +758,25 @@
         "path",
         "reason"
       ],
+      "type": "object"
+    },
+    "TaskProvenance": {
+      "additionalProperties": false,
+      "description": "Who a task came from, as the provider read it. The corpus caps both strings. `association` is the author's\nrelation to the repo (GitHub's `authorAssociation`); core turns it into a trust level (`trust_of`).",
+      "properties": {
+        "association": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     }
   },

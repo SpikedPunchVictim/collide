@@ -26,6 +26,7 @@ use crate::base_env::BaseEnvironment;
 use crate::board_lines::{LineError, SourceLine};
 use crate::board_load::{LoadedLine, LoadedPack, PackOrigin};
 use crate::config_get::{BoardRef, ConfigService};
+use crate::github_origin::board_info;
 use crate::provider_launch::provider_launch;
 use crate::scratch::{self, ScratchSource};
 use crate::store::Store;
@@ -280,6 +281,8 @@ impl Source {
                 .initialize(&InitializeParams {
                     config: BTreeMap::new(),
                     root: String::new(),
+                    // Only the scratch source gets here, and it reads nothing of the board.
+                    board: None,
                 })
                 .map_err(|e| self.failed(e)),
         }
@@ -418,6 +421,8 @@ pub struct SourcesConfig {
     pub policy: SupervisorPolicy,
     /// The captured base environment, waiting for the first capture. `None` when there is none.
     pub base_env: Arc<dyn Fn() -> Option<BaseEnvironment> + Send + Sync>,
+    /// Added to the environment of the git commands that read a checkout's remote ([`board_info`]).
+    pub git_env: Vec<(String, String)>,
 }
 
 /// The sources of every board the daemon has been asked about.
@@ -584,6 +589,11 @@ impl Sources {
         let init = InitializeParams {
             config,
             root: board.root.display().to_string(),
+            board: Some(board_info(
+                &current.line.board,
+                board.root,
+                &self.config.git_env,
+            )),
         };
         let roles = init.config.get("roles").cloned();
         let declared = match provider.initialize(&init) {

@@ -78,6 +78,7 @@ fn id_pattern_of(launch: ProviderLaunch, root: &TempRoot) -> String {
         .initialize(&collide_core::provider::InitializeParams {
             config: Default::default(),
             root: "/work".to_string(),
+            board: None,
         })
         .expect("the provider answers");
     result.id_pattern

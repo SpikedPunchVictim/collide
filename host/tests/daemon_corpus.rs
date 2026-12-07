@@ -21,7 +21,7 @@ use collide_core::owner::{
     TaskApplyResult, TaskGetParams, TaskGetResult, TaskListResult, TaskSaveViewResult,
     TaskViewsParams, TaskViewsResult, TrustState, ViewEntry, ViewSource,
 };
-use collide_core::provider::{ApplyParams, ApplyResult};
+use collide_core::provider::{ApplyParams, ApplyResult, StaleCause};
 use collide_core::state::RunState;
 use collide_core::view::View;
 use collide_core::yaml::load_yaml_file;
@@ -1342,6 +1342,41 @@ fn a_stale_notice_marks_the_source_stale_until_a_look_lists_it_again() {
     assert_eq!(Rig::keys(&list), ["files:1"], "its last tasks stay listed");
     fs::remove_file(rig.data(&board, &FILES).join("fail-list")).unwrap();
     rig.list_until(&board, "the source is listed again", |list| {
+        list.stale_sources.is_empty()
+    });
+}
+
+#[test]
+fn a_stale_notice_keeps_its_reason_and_cause_over_the_failed_listing_that_follows_it() {
+    let rig = rig();
+    let board = rig.board_with(&[&FILES], "");
+    let root = rig.root();
+    rig.task(&root, "1.json", "1", "todo", "v1");
+    rig.settled(&board);
+    rig.wait_watched(&board, &FILES);
+    // Listing keeps failing, so the failure follows the notice and has its say on the mark.
+    fs::write(rig.data(&board, &FILES).join("fail-list"), "").unwrap();
+
+    rig.notify(
+        &board,
+        &FILES,
+        "source.stale",
+        json!({ "reason": "GitHub is limiting us", "cause": "rate_limit", "quiet": true }),
+    );
+    let list = rig.list_until(&board, "the notice's reason is the reason", |list| {
+        !list.refreshing
+            && list
+                .stale_sources
+                .iter()
+                .any(|stale| stale.reason == "GitHub is limiting us")
+    });
+
+    let stale = &list.stale_sources[0];
+    assert_eq!(stale.cause, Some(StaleCause::RateLimit));
+    assert!(stale.quiet);
+    assert_eq!(Rig::keys(&list), ["files:1"], "its last tasks stay listed");
+    fs::remove_file(rig.data(&board, &FILES).join("fail-list")).unwrap();
+    rig.list_until(&board, "the source is fresh after a read", |list| {
         list.stale_sources.is_empty()
     });
 }

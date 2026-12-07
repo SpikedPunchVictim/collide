@@ -83,6 +83,38 @@ fn initialize_params_carry_the_packs_config_and_the_root() {
 }
 
 #[test]
+fn initialize_params_carry_the_board_and_write_a_null_origin() {
+    let params: InitializeParams = round_trip(json!({
+        "config": {}, "root": "/work/repo",
+        "board": { "repos": ["acme/edge", "acme/web"], "origin": "acme/edge" }
+    }));
+    let board = params.board.expect("the board is read");
+    assert_eq!(board.repos, ["acme/edge", "acme/web"]);
+    assert_eq!(board.origin.as_deref(), Some("acme/edge"));
+    let none: InitializeParams = round_trip(json!({
+        "config": {}, "root": "/work/repo", "board": { "repos": [], "origin": null }
+    }));
+    assert_eq!(none.board.expect("read").origin, None);
+}
+
+#[test]
+fn initialize_params_without_a_board_read_none_and_write_no_key() {
+    let params: InitializeParams = round_trip(json!({ "config": {}, "root": "/work/repo" }));
+    assert!(params.board.is_none());
+    refused::<InitializeParams>(json!({ "root": "/r", "board": { "repos": [], "extra": 1 } }));
+}
+
+#[test]
+fn the_board_is_in_the_initialize_params_schema() {
+    assert!(keys_of("InitializeParams").contains("board"));
+    let required = schema_of("InitializeParams")["required"].clone();
+    assert!(
+        !required.as_array().unwrap().contains(&json!("board")),
+        "{required}"
+    );
+}
+
+#[test]
 fn initialize_params_require_the_root() {
     refused::<InitializeParams>(json!({ "config": {} }));
 }
@@ -590,6 +622,61 @@ fn the_coverage_key_is_in_the_task_schema() {
 }
 
 #[test]
+fn a_task_carries_its_provenance_and_it_round_trips() {
+    let mut doc = task();
+    doc["provenance"] = json!({ "author": "octo", "association": "MEMBER" });
+    let parsed: Task = round_trip(doc);
+    let provenance = parsed.provenance.expect("read");
+    assert_eq!(provenance.author.as_deref(), Some("octo"));
+    assert_eq!(provenance.association.as_deref(), Some("MEMBER"));
+}
+
+#[test]
+fn a_provenance_may_leave_either_key_out_and_refuses_an_unknown_one() {
+    let mut doc = task();
+    doc["provenance"] = json!({ "author": "octo" });
+    round_trip::<Task>(doc.clone());
+    doc["provenance"] = json!({});
+    round_trip::<Task>(doc.clone());
+    doc["provenance"] = json!({ "author": "octo", "trust": "trusted" });
+    refused::<Task>(doc);
+}
+
+#[test]
+fn a_task_with_no_provenance_serializes_no_key_and_the_key_is_in_the_schema() {
+    let parsed: Task = round_trip(task());
+    assert!(parsed.provenance.is_none());
+    assert!(keys_of("Task").contains("provenance"));
+}
+
+#[test]
+fn a_stale_notice_carries_a_cause_and_quiet_and_each_is_read_as_sent() {
+    let loud: SourceStale = round_trip(json!({ "reason": "denied", "cause": "auth" }));
+    assert_eq!(loud.cause, Some(provider::StaleCause::Auth));
+    assert!(!loud.quiet);
+    let quiet: SourceStale =
+        round_trip(json!({ "reason": "x", "cause": "rate_limit", "quiet": true }));
+    assert_eq!(quiet.cause, Some(provider::StaleCause::RateLimit));
+    assert!(quiet.quiet);
+}
+
+#[test]
+fn a_stale_notice_with_no_cause_or_quiet_reads_none_and_false_and_writes_neither() {
+    let old: SourceStale = round_trip(json!({ "reason": "rate limited" }));
+    assert_eq!((old.cause, old.quiet), (None, false));
+}
+
+#[test]
+fn every_stale_cause_word_reads_and_another_is_refused() {
+    for word in ["auth", "network", "rate_limit", "missing", "other"] {
+        round_trip::<SourceStale>(json!({ "reason": "r", "cause": word }));
+    }
+    refused::<SourceStale>(json!({ "reason": "r", "cause": "rateLimit" }));
+    refused::<SourceStale>(json!({ "reason": "r", "cause": "weather" }));
+    refused::<SourceStale>(json!({ "reason": "r", "quiet": "yes" }));
+}
+
+#[test]
 fn watch_params_and_result_round_trip() {
     round_trip::<WatchParams>(json!({ "checkouts": ["main", "wt-1"] }));
     round_trip::<WatchResult>(json!({}));
@@ -837,6 +924,14 @@ fn notifications() -> Vec<(&'static str, Value)> {
         (
             "source.stale with checkout",
             json!({ "reason": "the checkout could not be read", "checkout": "wt-1" }),
+        ),
+        (
+            "source.stale with a cause",
+            json!({ "reason": "the token was refused", "cause": "auth" }),
+        ),
+        (
+            "source.stale quiet with a cause",
+            json!({ "reason": "offline", "cause": "network", "quiet": true }),
         ),
         (
             "collections.changed",

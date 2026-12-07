@@ -20,7 +20,7 @@
 //!   the pass when its own budget is spent. The counter is thread local: a pass runs on one thread, and nothing here
 //!   shares a budget across threads. Steps bound time, not memory.
 
-use crate::domain::Provenance;
+use crate::domain::{Provenance, TrustLevel};
 use crate::item::Category;
 use crate::provider::Task;
 use crate::view::{MAX_CEL_SOURCE_BYTES, MAX_LIST_ENTRIES, MAX_STRING_BYTES};
@@ -46,7 +46,7 @@ pub const ESTIMATE_LIST_SIZE: u128 = 64;
 pub const MIN_ESTIMATE_TASKS: u128 = 1_600;
 
 /// The names a view may use for a task (0.10, Fields), and `kind`, `unblocks` and `fields`.
-pub const TASK_NAMES: [&str; 13] = [
+pub const TASK_NAMES: [&str; 14] = [
     "key",
     "source",
     "title",
@@ -59,6 +59,7 @@ pub const TASK_NAMES: [&str; 13] = [
     "link_types",
     "unblocks",
     "author",
+    "trust",
     "fields",
 ];
 
@@ -520,7 +521,8 @@ pub fn link_types(task: &Task) -> Vec<String> {
 /// The caps of 0.9 on what a view reads of a task: [`MAX_LIST_ENTRIES`] in `labels`, `collections` and the
 /// dependencies, and [`MAX_STRING_BYTES`] in each string, `fields` included (a list or an object inside `fields` has
 /// the list cap). The body is not bound, so it is not checked. `author` is the provenance's author, when there is
-/// one. The corpus's ingest and [`TaskVars::bind`] both call this, so the two cannot disagree.
+/// one, and the task's own provenance is checked too. The corpus's ingest and [`TaskVars::bind`] both call this, so
+/// the two cannot disagree.
 pub fn check_task_caps(task: &Task, author: Option<&str>) -> Result<(), CapError> {
     check_string("key", &task.key)?;
     check_string("title", &task.title)?;
@@ -530,6 +532,14 @@ pub fn check_task_caps(task: &Task, author: Option<&str>) -> Result<(), CapError
     }
     if let Some(author) = author {
         check_string("author", author)?;
+    }
+    if let Some(provenance) = &task.provenance {
+        if let Some(author) = &provenance.author {
+            check_string("provenance.author", author)?;
+        }
+        if let Some(association) = &provenance.association {
+            check_string("provenance.association", association)?;
+        }
     }
     check_strings("labels", &task.labels)?;
     check_strings("collections", &task.collections)?;
@@ -573,6 +583,8 @@ pub struct TaskVars {
     /// has the corpus sets it, since a task alone cannot know.
     pub unblocks: u32,
     pub author: String,
+    /// `trusted` or `untrusted`: from the provenance's association, and `untrusted` when the source gave none.
+    pub trust: String,
     pub fields: BTreeMap<String, Json>,
 }
 
@@ -603,6 +615,10 @@ impl TaskVars {
             link_types: link_types(task),
             unblocks: 0,
             author: author.unwrap_or_default().to_string(),
+            trust: provenance
+                .map_or(TrustLevel::Untrusted, |provenance| provenance.trust)
+                .as_str()
+                .to_string(),
             fields: task.fields.clone(),
         })
     }
@@ -625,6 +641,7 @@ impl TaskVars {
         bind("link_types", cel::to_value(&self.link_types));
         bind("unblocks", cel::to_value(i64::from(self.unblocks)));
         bind("author", cel::to_value(&self.author));
+        bind("trust", cel::to_value(&self.trust));
         bind("fields", cel::to_value(&self.fields));
         context
     }

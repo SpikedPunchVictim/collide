@@ -639,6 +639,56 @@ fn the_packs_settings_through_the_layers_reach_initialize_with_the_boards_root()
     assert_eq!(init["root"], json!(rig.root()));
 }
 
+/// A trusted board with the pack `ferry`, a `board.yaml` of `extra` after its packs, and `origin` as its remote.
+fn board_told(rig: &Rig, extra: &str, origin: Option<&str>) -> String {
+    rig.pack("ferry", "fake", "one", "");
+    rig.fixture.write(
+        ".collide/board.yaml",
+        &format!("packs:\n  - source: repo:.collide/packs/ferry\n{extra}"),
+    );
+    if let Some(url) = origin {
+        rig.fixture.repo.git(&["remote", "add", "origin", url]);
+    }
+    rig.fixture.commit();
+    let board = rig.fixture.board();
+    rig.trust(&board);
+    board
+}
+
+#[test]
+fn initialize_carries_the_boards_github_repos_and_the_github_repo_of_its_origin() {
+    let rig = rig();
+    let board = board_told(
+        &rig,
+        "sources:\n  github:\n    repos: [acme/shop, acme/web]\n",
+        Some("git@github.com:acme/shop.git"),
+    );
+
+    let init = rig.echo(&board, "fake")["init"].clone();
+    assert_eq!(
+        init["board"],
+        json!({ "repos": ["acme/shop", "acme/web"], "origin": "acme/shop" })
+    );
+}
+
+#[test]
+fn initialize_gives_no_repos_and_no_origin_for_a_board_with_neither() {
+    let rig = rig();
+    let board = board_told(&rig, "", None);
+
+    let init = rig.echo(&board, "fake")["init"].clone();
+    assert_eq!(init["board"], json!({ "repos": [], "origin": null }));
+}
+
+#[test]
+fn initialize_gives_no_origin_for_a_remote_on_another_host() {
+    let rig = rig();
+    let board = board_told(&rig, "", Some("https://gitlab.com/acme/shop.git"));
+
+    let init = rig.echo(&board, "fake")["init"].clone();
+    assert_eq!(init["board"]["origin"], json!(null));
+}
+
 #[test]
 fn a_secret_setting_is_read_from_the_secret_store_and_reaches_no_log_or_event() {
     let rig = rig();
@@ -990,7 +1040,7 @@ fn the_reference_adapter_starts_under_the_supervisor_from_a_fixture_repo_and_lis
     let config = ConfigService::new(
         Some(root.path().display().to_string()),
         factory,
-        git_env,
+        git_env.clone(),
         Arc::new(MemorySecretStore::new()),
     );
     let tools = std::env::var_os("PATH").unwrap();
@@ -1034,6 +1084,7 @@ fn the_reference_adapter_starts_under_the_supervisor_from_a_fixture_repo_and_lis
         data_root: root.join("pack-data"),
         policy: SupervisorPolicy::default(),
         base_env: Arc::new(move || Some(environment.clone())),
+        git_env,
     });
 
     // The provider's `initialize` answer passed `check_initialize`, which the supervisor enforces, or this fails.

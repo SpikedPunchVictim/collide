@@ -51,7 +51,17 @@ const MAX_LISTED = 20
 export const DEFAULT_ROWS = 100
 export const MAX_ROWS = 500
 /** The keys of a `query` row that `fields` may name (ts-0207-en). `id` is always there, so a page can be followed. */
-export const QUERY_FIELDS = ['id', 'title', 'epic', 'status', 'labels', 'source', 'depends_on', 'body'] as const
+export const QUERY_FIELDS = [
+  'id',
+  'title',
+  'epic',
+  'status',
+  'labels',
+  'source',
+  'depends_on',
+  'trusted',
+  'body',
+] as const
 export type QueryField = (typeof QUERY_FIELDS)[number]
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/

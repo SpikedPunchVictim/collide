@@ -1,8 +1,42 @@
 {
+  "$defs": {
+    "BoardInfo": {
+      "additionalProperties": false,
+      "description": "The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`\n(`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote\nnames, or null when there is no remote or it is on another host.",
+      "properties": {
+        "origin": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repos": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "`initialize` params: the pack's settings (`config`, 0.7), already checked against the pack's own schema, and\n`root`, the main checkout's absolute path (owner, 2026-11-14). A provider never infers the root from its working\ndirectory.",
   "properties": {
+    "board": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BoardInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the board says about itself, for a provider that reads a remote (Stage 5). Left out by a host that has\nnone; every provider is sent it, and a pack that does not need it ignores it."
+    },
     "config": {
       "additionalProperties": true,
       "default": {},

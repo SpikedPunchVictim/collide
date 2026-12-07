@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`\n(`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote\nnames, or null when there is no remote or it is on another host.",
+  "properties": {
+    "origin": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "repos": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "repos",
+    "origin"
+  ],
+  "title": "BoardInfo",
+  "type": "object"
+}

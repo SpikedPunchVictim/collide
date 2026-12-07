@@ -2,11 +2,14 @@ import { expect, test } from 'vitest'
 import type {
   ApplyParamsOutput,
   ApplyResultOutput,
+  InitializeParamsInput,
   InitializeResultInput,
   ObserverAckOutput,
   ObserverEventOutput,
   PreviewResultOutput,
+  SourceStaleOutput,
   TaskInvalidOutput,
+  TaskOutput,
 } from '../src/index.ts'
 
 // These checks run in `pnpm typecheck`: vitest strips the types, so the `@ts-expect-error` lines are the assertions.
@@ -77,4 +80,24 @@ test('an apply may carry the actor the daemon read, and an older call carries no
   // @ts-expect-error an actor has the date it asked on.
   const noDate: ApplyParamsOutput = { op: 'setStatus', args: {}, actor: { kind: 'person' } }
   expect([older.actor, person.actor?.kind, agent.actor?.run, robot, noDate]).toHaveLength(5)
+})
+
+test('initialize may carry the board, and a provider that is not sent one still type-checks', () => {
+  const told: InitializeParamsInput = { root: '/r', board: { repos: ['acme/shop'], origin: 'acme/shop' } }
+  const bare: InitializeParamsInput = { root: '/r' }
+  // @ts-expect-error `origin` is a string or null, never a number.
+  const bad: InitializeParamsInput = { root: '/r', board: { repos: [], origin: 7 } }
+  expect([told.board?.origin, bare.board, bad]).toHaveLength(3)
+})
+
+test('a task may say who it came from, and a source.stale may say why and keep quiet', () => {
+  const base = { aliases: [], collections: [], fields: {}, id: '1', key: 'g:1', labels: [], links: [], owners: [] }
+  const rest = { state: { category: 'ready' as const, status: 'open' }, templateFields: {}, title: 't', version: 'v' }
+  const from: TaskOutput = { ...base, ...rest, provenance: { author: 'ann', association: 'MEMBER' } }
+  const nobody: TaskOutput = { ...base, ...rest }
+  const stale: SourceStaleOutput = { reason: 'slow down', cause: 'rate_limit', quiet: true }
+  const plain: SourceStaleOutput = { reason: 'gone' }
+  // @ts-expect-error a cause is one of the five words.
+  const odd: SourceStaleOutput = { reason: 'gone', cause: 'weather' }
+  expect([from.provenance?.author, nobody.provenance, stale.cause, plain.quiet, odd]).toHaveLength(5)
 })

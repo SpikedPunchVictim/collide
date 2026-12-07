@@ -39,7 +39,8 @@ use crate::owner::task::{
 };
 use crate::provider::{
     ChangeCause, Collection, CollectionsChanged, FieldDecl, InitializeResult, ListResult,
-    ProviderEvent, RemovedCause, Scope, Task, TaskChanged, TaskCollision, TaskInvalid, TaskRemoved,
+    ProviderEvent, RemovedCause, Scope, SourceStale, StaleCause, Task, TaskChanged, TaskCollision,
+    TaskInvalid, TaskRemoved,
 };
 use crate::ready::UnknownTarget;
 use crate::short_id;
@@ -179,12 +180,20 @@ struct SourceState {
     links: Vec<LinkTypeDecl>,
     /// The names of those that target a feature of a proposal.
     feature_links: BTreeSet<String>,
-    stale: Option<String>,
+    stale: Option<StaleMark>,
     /// By (checkout, path): the source's own invalid items, and the tasks whose status was not declared.
     invalid: BTreeMap<(Option<String>, String), TaskInvalid>,
     collections: BTreeMap<Option<String>, Vec<Collection>>,
     /// The checkouts a `list` was loaded for.
     listed: BTreeSet<Option<String>>,
+}
+
+/// A source's stale mark: what `source.stale` said, or that a call failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StaleMark {
+    reason: String,
+    cause: Option<StaleCause>,
+    quiet: bool,
 }
 
 impl SourceState {
@@ -732,9 +741,33 @@ impl Corpus {
         Ok(())
     }
 
-    /// `source.stale`: what the source gave last may be out of date. Links to its tasks say so.
+    /// A call to the source failed, so what it gave last may be out of date. Links to its tasks say so. A mark the
+    /// source already has stands, so the reason a provider gave is not lost to the failure that followed it.
     pub fn mark_stale(&mut self, source: &str, reason: &str) -> Result<(), CorpusError> {
-        self.source_mut(source)?.stale = Some(reason.to_string());
+        let state = self.source_mut(source)?;
+        if state.stale.is_none() {
+            state.stale = Some(StaleMark {
+                reason: reason.to_string(),
+                cause: None,
+                quiet: false,
+            });
+            self.touch();
+        }
+        Ok(())
+    }
+
+    /// `source.stale` as the provider sent it: its reason, cause and `quiet` replace any mark the source had, since
+    /// the provider knows why better than a failed call does.
+    pub fn mark_stale_notified(
+        &mut self,
+        source: &str,
+        stale: &SourceStale,
+    ) -> Result<(), CorpusError> {
+        self.source_mut(source)?.stale = Some(StaleMark {
+            reason: stale.reason.clone(),
+            cause: stale.cause,
+            quiet: stale.quiet,
+        });
         self.touch();
         Ok(())
     }
@@ -752,7 +785,9 @@ impl Corpus {
     pub fn stale_sources(&self) -> Vec<(&str, &str)> {
         self.sources
             .iter()
-            .filter_map(|(name, state)| Some((name.as_str(), state.stale.as_deref()?)))
+            .filter_map(|(name, state)| {
+                Some((name.as_str(), state.stale.as_ref()?.reason.as_str()))
+            })
             .collect()
     }
 
@@ -1116,11 +1151,16 @@ impl Corpus {
             result.sources = self.declarations();
             result.collisions = self.collisions();
             result.stale_sources = self
-                .stale_sources()
-                .into_iter()
-                .map(|(source, reason)| StaleSource {
-                    source: source.to_string(),
-                    reason: reason.to_string(),
+                .sources
+                .iter()
+                .filter_map(|(name, state)| {
+                    let mark = state.stale.as_ref()?;
+                    Some(StaleSource {
+                        source: name.clone(),
+                        reason: mark.reason.clone(),
+                        cause: mark.cause,
+                        quiet: mark.quiet,
+                    })
                 })
                 .collect();
         }

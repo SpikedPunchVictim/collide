@@ -235,7 +235,7 @@ fn every_task_name_is_bound_to_a_value() {
     let compiled = must_compile(
         "size(key) > 0 && size(source) > 0 && size(title) > 0 && size(status) > 0 && size(category) > 0 \
          && size(kind) > 0 && size(labels) > 0 && size(collections) > 0 && size(deps) > 0 \
-         && size(link_types) > 0 && size(author) > 0 && size(fields) > 0",
+         && size(link_types) > 0 && size(author) > 0 && size(trust) > 0 && size(fields) > 0",
     );
     let mut task = task("a title");
     task.labels = vec!["mvp".into()];
@@ -308,6 +308,54 @@ fn author_comes_from_the_provenance_and_is_empty_when_unknown() {
         ""
     );
     assert_eq!(TaskVars::bind(&task, "", None).unwrap().author, "");
+}
+
+#[test]
+fn trust_is_trusted_for_a_trusted_provenance_and_untrusted_for_any_other_or_none() {
+    let task = task("t");
+    let trusted = Provenance {
+        author: None,
+        trust: TrustLevel::Trusted,
+    };
+    let untrusted = Provenance {
+        author: Some("ana".into()),
+        trust: TrustLevel::Untrusted,
+    };
+    let trust_of =
+        |provenance: Option<&Provenance>| TaskVars::bind(&task, "", provenance).unwrap().trust;
+    assert_eq!(trust_of(Some(&trusted)), "trusted");
+    assert_eq!(trust_of(Some(&untrusted)), "untrusted");
+    assert_eq!(trust_of(None), "untrusted");
+}
+
+#[test]
+fn a_view_reads_author_and_trust_and_a_task_with_no_provenance_is_untrusted() {
+    let compiled = must_compile("author == 'ana' && trust == 'trusted'");
+    let task = task("t");
+    let ana = Provenance {
+        author: Some("ana".into()),
+        trust: TrustLevel::Trusted,
+    };
+    let other = Provenance {
+        author: Some("ana".into()),
+        trust: TrustLevel::Untrusted,
+    };
+    let bound = [
+        TaskVars::bind(&task, "", Some(&ana)).unwrap(),
+        TaskVars::bind(&task, "", Some(&other)).unwrap(),
+        TaskVars::bind(&task, "", None).unwrap(),
+    ];
+    let outcome = evaluate_pass(&compiled, &bound, &unlimited());
+    assert_eq!(
+        (outcome.matched.as_slice(), outcome.errors.len()),
+        ([0].as_slice(), 0)
+    );
+}
+
+#[test]
+fn trust_is_a_reserved_name_beside_author() {
+    assert!(TASK_NAMES.contains(&"trust"));
+    assert!(TASK_NAMES.contains(&"author"));
 }
 
 #[test]

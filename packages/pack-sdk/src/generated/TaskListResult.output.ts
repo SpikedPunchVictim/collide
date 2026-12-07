@@ -9,6 +9,10 @@ export type Category = 'backlog' | 'ready' | 'active' | 'review' | 'done' | 'dro
  */
 export type Scope = 'global' | 'ref'
 /**
+ * Why a source is stale.
+ */
+export type StaleCause = 'auth' | 'network' | 'rate_limit' | 'missing' | 'other'
+/**
  * What an `Evidence:` entry names: an item, a feature of a proposal as `pr-0003-km#F2`, or a path in the repo.
  */
 export type EvidenceKind = 'item' | 'feature' | 'path'
@@ -197,6 +201,14 @@ export interface StatusDecl {
  * A source whose last answer may be out of date, and why (`source.stale`, or a provider that is gone).
  */
 export interface StaleSource {
+  /**
+   * Why, as the source's `source.stale` gave it. Absent when it did not say, or the source's provider is gone.
+   */
+  cause?: StaleCause | null
+  /**
+   * The source keeps its tasks and the app need not make a fuss. False when absent.
+   */
+  quiet?: boolean
   reason: string
   source: string
 }
@@ -256,6 +268,10 @@ export interface Task {
    * A spike's Pre-registration part (0.10). Left out when its record has none.
    */
   preregistration?: Preregistration | null
+  /**
+   * Who the task came from. Left out when the provider does not say.
+   */
+  provenance?: TaskProvenance | null
   state: ItemState
   templateFields: {
     [k: string]: string
@@ -405,6 +421,14 @@ export interface Preregistration {
   hashMatches?: boolean | null
   hypothesis?: string | null
   killCriterion?: string | null
+}
+/**
+ * Who a task came from, as the provider read it. The corpus caps both strings. `association` is the author's
+ * relation to the repo (GitHub's `authorAssociation`); core turns it into a trust level (`trust_of`).
+ */
+export interface TaskProvenance {
+  association?: string | null
+  author?: string | null
 }
 /**
  * An item's status and its category.

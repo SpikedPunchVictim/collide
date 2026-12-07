@@ -11,7 +11,8 @@ use crate::hook::HookLink;
 use crate::item::{Category, LinkTypeDecl, OpDecl, StatusDecl};
 use crate::owner::run::{CollapsedFolder, DiffFile, FilePatch};
 use crate::provider::{
-    ApplyParams, ApplyResult, Collection, FieldDecl, Scope, Task, TaskCollision, TaskInvalid,
+    ApplyParams, ApplyResult, Collection, FieldDecl, Scope, StaleCause, Task, TaskCollision,
+    TaskInvalid,
 };
 use crate::ready::UnknownTarget;
 use crate::state::RunState;
@@ -60,6 +61,12 @@ pub struct TaskListParams {
 pub struct StaleSource {
     pub source: String,
     pub reason: String,
+    /// Why, as the source's `source.stale` gave it. Absent when it did not say, or the source's provider is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<StaleCause>,
+    /// The source keeps its tasks and the app need not make a fuss. False when absent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
 }
 
 /// A source of the board that is not running, and why: its pack did not load, was not trusted, or its provider did not

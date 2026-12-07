@@ -707,10 +707,36 @@
       ],
       "type": "string"
     },
+    "StaleCause": {
+      "description": "Why a source is stale.",
+      "enum": [
+        "auth",
+        "network",
+        "rate_limit",
+        "missing",
+        "other"
+      ],
+      "type": "string"
+    },
     "StaleSource": {
       "additionalProperties": false,
       "description": "A source whose last answer may be out of date, and why (`source.stale`, or a provider that is gone).",
       "properties": {
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StaleCause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why, as the source's `source.stale` gave it. Absent when it did not say, or the source's provider is gone."
+        },
+        "quiet": {
+          "description": "The source keeps its tasks and the app need not make a fuss. False when absent.",
+          "type": "boolean"
+        },
         "reason": {
           "type": "string"
         },
@@ -896,6 +922,17 @@
           ],
           "description": "A spike's Pre-registration part (0.10). Left out when its record has none."
         },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who the task came from. Left out when the provider does not say."
+        },
         "state": {
           "$ref": "#/$defs/ItemState"
         },
@@ -1015,6 +1052,25 @@
         "path",
         "reason"
       ],
+      "type": "object"
+    },
+    "TaskProvenance": {
+      "additionalProperties": false,
+      "description": "Who a task came from, as the provider read it. The corpus caps both strings. `association` is the author's\nrelation to the repo (GitHub's `authorAssociation`); core turns it into a trust level (`trust_of`).",
+      "properties": {
+        "association": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "UnknownTarget": {

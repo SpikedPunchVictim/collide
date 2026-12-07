@@ -6,8 +6,22 @@
  * directory.
  */
 export interface InitializeParams {
+  /**
+   * What the board says about itself, for a provider that reads a remote (Stage 5). Left out by a host that has
+   * none; every provider is sent it, and a pack that does not need it ignores it.
+   */
+  board?: BoardInfo | null
   config: {
     [k: string]: unknown
   }
   root: string
+}
+/**
+ * The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`
+ * (`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote
+ * names, or null when there is no remote or it is on another host.
+ */
+export interface BoardInfo {
+  origin: string | null
+  repos: string[]
 }

@@ -5,7 +5,9 @@
 use collide_core::corpus::{CheckoutInfo, CheckoutKind, Corpus};
 use collide_core::item::{Category, PartProblem, StatusDecl};
 use collide_core::owner::task::ViewReport;
-use collide_core::provider::{Collection, InitializeResult, ListResult, Scope, Task, TaskInvalid};
+use collide_core::provider::{
+    Collection, InitializeResult, ListResult, Scope, Task, TaskInvalid, TaskProvenance,
+};
 use collide_core::testing::{default_initialize, fake_task};
 use collide_core::view::{MAX_LIST_ENTRIES, View, ViewError};
 use collide_core::view_eval::{
@@ -149,6 +151,49 @@ fn keys(short: &[&str]) -> Vec<String> {
 
 fn step(short: &[&str]) -> Vec<String> {
     keys(short)
+}
+
+fn written_by(mut task: Task, author: &str, association: Option<&str>) -> Task {
+    task.provenance = Some(TaskProvenance {
+        author: Some(author.into()),
+        association: association.map(str::to_string),
+    });
+    task
+}
+
+#[test]
+fn a_view_filters_on_the_authors_trust_from_the_association_the_source_reported() {
+    let corpus = board(vec![
+        written_by(task("OWN", "ready"), "ana", Some("OWNER")),
+        written_by(task("MEM", "ready"), "bo", Some("MEMBER")),
+        written_by(task("COL", "ready"), "cy", Some("COLLABORATOR")),
+        written_by(task("CON", "ready"), "di", Some("CONTRIBUTOR")),
+        written_by(task("NON", "ready"), "ed", Some("NONE")),
+        written_by(task("BAR", "ready"), "flo", None),
+        task("NOP", "ready"),
+    ]);
+    let trusted = run("name: v\nwhere: \"trust == 'trusted'\"", &corpus);
+    assert_eq!(trusted.members, keys(&["COL", "MEM", "OWN"]));
+    let untrusted = run("name: v\nwhere: \"trust == 'untrusted'\"", &corpus);
+    assert_eq!(untrusted.members, keys(&["BAR", "CON", "NON", "NOP"]));
+    assert!(trusted.counts.errors.is_empty() && untrusted.counts.errors.is_empty());
+}
+
+#[test]
+fn a_view_filters_on_the_author_and_a_task_with_none_has_an_empty_author() {
+    let corpus = board(vec![
+        written_by(task("A", "ready"), "ana", Some("NONE")),
+        written_by(task("B", "ready"), "bo", Some("OWNER")),
+        task("C", "ready"),
+    ]);
+    assert_eq!(
+        run("name: v\nwhere: \"author == 'ana'\"", &corpus).members,
+        keys(&["A"])
+    );
+    assert_eq!(
+        run("name: v\nwhere: \"author == ''\"", &corpus).members,
+        keys(&["C"])
+    );
 }
 
 // --- the set algebra ---

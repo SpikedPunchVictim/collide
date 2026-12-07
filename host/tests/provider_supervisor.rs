@@ -77,6 +77,7 @@ fn params() -> InitializeParams {
             ("count".to_string(), json!(3)),
         ]),
         root: "/work/main".to_string(),
+        board: None,
     }
 }
 
