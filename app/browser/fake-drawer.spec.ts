@@ -301,7 +301,7 @@ test('the hostile body shows as text in the drawer, and nothing leaves the page 
 // The drawer of a task of the plan's flow (ts-0281-um; notes 89 to 96 of the board mock): the `field-flow` world.
 async function openFlowTask(openFake: (world: string) => Promise<Page>, title: string) {
   const page = await openFake('field-flow')
-  for (const name of [/^Done\s*3$/, /^Dropped\s*2$/]) {
+  for (const name of [/^Done\s*8$/, /^Dropped\s*3$/]) {
     await page.getByRole('button', { name }).click()
   }
   await card(page, title).click()
@@ -369,4 +369,51 @@ test('a Carries part counts the open tasks, and a click opens a carried task', a
   // It is carried, and it absorbed a fold; the way back is a link.
   await expect(partBar(drawer, 'Carried by')).toBeVisible()
   await expect(partBar(drawer, 'Absorbed')).toBeVisible()
+})
+
+// The drawer's list of decisions (ts-0282-ba; note 91 of the board mock): the questions of the `field-flow` world.
+test('the Decisions part lists the questions of a task, newest first, with the open ones counted on its bar', async ({
+  openFake,
+}) => {
+  const { drawer } = await openFlowTask(openFake, 'Has decisions')
+  await expect(partBar(drawer, 'Decisions 1 open')).toBeVisible()
+  const rows = drawer.locator('[data-decision]')
+  await expect(rows).toHaveCount(7)
+  await expect(rows.first()).toHaveAttribute('data-decision', 'qu-0013-ff')
+  await expect(rows.nth(1)).toHaveAttribute('data-decision', 'qu-0012-aa')
+  await expect(drawer.locator('[data-decision="qu-0012-aa"] [data-option]')).toHaveText([
+    'Everywhere (Recommended)',
+    'Only there',
+    'Nowhere',
+  ])
+  await expect(drawer.locator('[data-decision="qu-0011-bb"]')).toContainText('Chose Keep the old logo')
+  await expect(drawer.locator('[data-decision="qu-0009-dd"]')).toContainText('Chose Use the new logo (Recommended)')
+  await expect(drawer.locator('[data-decision="qu-0010-cc"]')).toContainText('In your words: Only on the sign-in page,')
+  await expect(drawer.locator('[data-decision="qu-0007-gg"]')).toContainText('Dropped')
+})
+
+test('Answer in the Queue shows the Queue tab', async ({ openFake }) => {
+  const { page, drawer } = await openFlowTask(openFake, 'Has decisions')
+  await drawer.getByRole('button', { name: 'Answer in the Queue' }).click()
+  await expect(page.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('the id of a question opens its task, and a ruling and the one it replaces name each other', async ({
+  openFake,
+}) => {
+  const { drawer } = await openFlowTask(openFake, 'Has decisions')
+  const ruling = drawer.locator('[data-decision="qu-0013-ff"]')
+  await expect(ruling).toContainText('Replaces qu-0008-ee')
+  await expect(drawer.locator('[data-decision="qu-0008-ee"]')).toContainText('Superseded by qu-0013-ff')
+  await ruling.getByRole('button', { name: 'qu-0008-ee' }).click()
+  // Both questions have the same title, so the task opened is told by the id in the drawer's header.
+  await expect(drawer.locator('header')).toContainText('qu-0008-ee')
+})
+
+test('a task with only an open question has the part, and a task with none does not', async ({ openFake }) => {
+  const { page, drawer } = await openFlowTask(openFake, 'Has only an open question')
+  await expect(partBar(drawer, 'Decisions 1 open')).toBeVisible()
+  await card(page, 'Plain task').click()
+  await expect(drawer.getByRole('heading', { level: 2, name: 'Plain task' })).toBeVisible()
+  await expect(drawer.getByRole('button', { name: /^Decisions/ })).toHaveCount(0)
 })

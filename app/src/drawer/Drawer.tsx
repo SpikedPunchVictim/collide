@@ -21,7 +21,8 @@ import type { DiffTarget } from './changes.ts'
 import { DiffWindow } from './DiffWindow.tsx'
 import { DrawerView } from './DrawerView.tsx'
 import { readShut, toggleShut } from './folds.ts'
-import { useTaskGet } from './load.ts'
+import { decisionsOf } from './decisions.ts'
+import { useDecisionBodies, useTaskGet } from './load.ts'
 import type { BoardNote } from './types.ts'
 import { useChanges } from './useChanges.ts'
 import {
@@ -46,6 +47,8 @@ export interface DrawerProps {
   readonly stamp: number | null
   /** Where folds and the width are kept. The webview's own, unless a test gives another. */
   readonly store?: FoldStore | null
+  /** Shows the Queue tab, which a decision's "Answer in the Queue" asks for. With none, the part has no button. */
+  readonly onShowQueue?: () => void
   readonly onOpenTask: (key: string) => void
   readonly onClose: () => void
 }
@@ -114,12 +117,26 @@ export function DrawerShell({ store, onClose, children }: DrawerShellProps) {
   )
 }
 
-export function Drawer({ owner, boardId, shown, data, board, stamp, store, onOpenTask, onClose }: DrawerProps) {
+export function Drawer({
+  owner,
+  boardId,
+  shown,
+  data,
+  board,
+  stamp,
+  store,
+  onShowQueue,
+  onOpenTask,
+  onClose,
+}: DrawerProps) {
   const kept = useKeptStore(store)
   // The folds are read each time, so a change to them is seen with no state of their own to keep in step.
   const [, remember] = useState(0)
   const { got, problem } = useTaskGet(owner, boardId, shown.key, stamp)
   const shut = readShut(kept)
+  // The answers of the decisions are read with one call for the answered ones, and none for a task with no such one.
+  const wanted = got === null || shut.includes('decisions') ? [] : decisionsOf(got, data, null).bodyKeys
+  const bodies = useDecisionBodies(owner, boardId, wanted, stamp)
   // Changes is read while its part is open, for a task the daemon names (a collided key has no changes to ask for).
   const changes = useChanges(owner, boardId, shown.key, got?.task != null && !shut.includes('changes'))
   // The diff window is for one task: another task shown closes it.
@@ -134,6 +151,8 @@ export function Drawer({ owner, boardId, shown, data, board, stamp, store, onOpe
         board={board}
         shut={shut}
         changes={changes}
+        bodies={bodies}
+        onShowQueue={onShowQueue}
         onFlip={(part) => {
           toggleShut(kept, part)
           remember((count) => count + 1)

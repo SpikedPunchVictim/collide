@@ -28,6 +28,7 @@ import { fieldScopeOf, useField } from './field/useField.ts'
 import { useSnapshots } from './field/useSnapshots.ts'
 import { ALL_TASKS, ViewPicker } from './field/ViewPicker.tsx'
 import { boardName, defaultLine, isMissing, missingReason } from './frame/boards.ts'
+import { tabOfAction } from './frame/actions.ts'
 import { Frame } from './frame/Frame.tsx'
 import { lookAtFolder } from './frame/look.ts'
 import { LocateWindow } from './frame/LocateWindow.tsx'
@@ -171,6 +172,8 @@ function Window({
     where: field.views.find((each) => each.view.name === field.view)?.view.where ?? null,
   }
   const [tab, setTab] = useState<TabId>('field')
+  // "Answer in the Queue" of a decision in the drawer: the frame's own action, not a second way to switch tabs.
+  const showQueue = () => setTab(tabOfAction('show-queue') ?? 'queue')
   // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [onLoopPage, setOnLoopPage] = useState(false)
@@ -362,6 +365,7 @@ function Window({
             boardId={missing ? null : state.boardId}
             board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
             field={field}
+            onShowQueue={showQueue}
           />
         }
         field={
@@ -395,6 +399,7 @@ function Window({
               boardId={state.boardId}
               board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
               field={field}
+              onShowQueue={showQueue}
               describe={
                 <DescribeBox
                   state={ask.state}

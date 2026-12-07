@@ -179,6 +179,8 @@ export class FieldWorld extends World {
   fileDiffs = new Map<string, TaskDiffResultOutput>()
   /** Set to make `task.changes` refuse with these words. */
   refuseChanges: string | null = null
+  /** What `task.bodies` answers, by task key. A key with none here has no body. */
+  bodies = new Map<string, string>()
   /** The board's line has a Collide folder, so a view can be shared (`task.views`). */
   shared = false
   /** Set to make `task.list` refuse a `filter` with these words. */
@@ -444,6 +446,9 @@ export class FieldWorld extends World {
       const place = 'Your checkout, line main'
       return this.changes.get(task) ?? { runs: [], commits: [], commits_words: { place, how } }
     })
+    this.owner.handle('task.bodies', ({ ids }) => ({
+      bodies: ids.map((id) => ({ id, body: this.bodies.get(id) ?? null })),
+    }))
     this.owner.handle('task.diff', (params) => {
       const found = this.fileDiffs.get(diffKey(params))
       if (found === undefined) throw new OwnerError(-32010, `${params.path} has no change to show`)

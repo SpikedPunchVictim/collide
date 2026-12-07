@@ -4,11 +4,13 @@
 import { movedOf, notCarriedOf, waitOf, WAIT_WORDS } from '../field/flow.ts'
 import { CATEGORIES, capital, categoryOf, sourceOf, tailOf } from '../field/model.ts'
 import type { Category, FieldData, SourceDecl, Task } from '../field/types.ts'
+import { decisionsOf, isDecisionLink } from './decisions.ts'
 import type { BoardNote, Got, GotLink } from './types.ts'
 
 /** The parts of the drawer, in the order they are drawn. */
 export type PartId =
   | 'description'
+  | 'decisions'
   | 'waits'
   | 'unblocks'
   | 'carries'
@@ -238,14 +240,16 @@ export interface LinkRow {
  * The links the Waits on and Unblocks parts do not show, both ways, outgoing first: a link of any other type, named by
  * its type going out and by the type's `inverse` coming in (`implemented by`, `included in`). An incoming link of a
  * type with no inverse is "<type> (incoming)", as `collide task` prints it. An outgoing `part-of` is left out, since
- * Part of names it, and so are the links the task flow's own parts show (`flowLinks`).
+ * Part of names it, and so are the links the task flow's own parts show (`flowLinks`) and the questions Decisions
+ * lists.
  */
 export function linkRows(got: Got, source?: SourceDecl): LinkRow[] {
   const types = got.link_types ?? []
   const held = blockingLinks(got, source)
   const blocking = new Set([...(held?.waits ?? []), ...(held?.unblocks ?? [])])
   const rows = got.links
-    .filter((link) => !blocking.has(link) && !(link.type === 'part-of' && link.dir === 'out') && !isFlowLink(link))
+    .filter((link) => !blocking.has(link) && !(link.type === 'part-of' && link.dir === 'out') && !isFlowLink(link) &&
+        !isDecisionLink(link))
     .map((link) => {
       const inverse = types.find((each) => each.name === link.type)?.inverse
       const incoming = inverse === undefined || inverse === null ? `${link.type} (incoming)` : inverse
@@ -449,6 +453,11 @@ export function partsOf(input: DrawerInput): Part[] {
   const body = got.task?.body
   if (body !== undefined && body !== null && body.trim() !== '') {
     parts.push({ id: 'description', title: 'Description' })
+  }
+  // The questions linked to the task. Their answers are not read here, only counted.
+  const decisions = decisionsOf(got, data, null)
+  if (decisions.rows.length > 0) {
+    parts.push({ id: 'decisions', title: 'Decisions', note: decisions.open > 0 ? `${decisions.open} open` : null })
   }
   // A collided key has no links to read: the daemon names no task for it.
   if (!isCollided(got) && blockingLinks(got, source) !== null) {

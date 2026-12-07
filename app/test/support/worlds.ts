@@ -205,7 +205,31 @@ const FLOW_LINK_TYPES: LinkType[] = [
   { name: 'supersedes', dir: 'out', blocking: false, inverse: 'superseded by' },
   { name: 'folded-into', dir: 'out', blocking: false, inverse: 'absorbed' },
   { name: 'carries', dir: 'out', blocking: false, inverse: 'carried by' },
+  { name: 'raised-by', dir: 'out', blocking: false, inverse: 'raised' },
+  { name: 'informs', dir: 'out', blocking: false, inverse: 'informed by' },
 ]
+
+const QUESTION_CATEGORY = { open: 'ready', resolved: 'done', dropped: 'dropped' } as const
+
+/**
+ * A question of the plan pack as the board lists it: its status maps to a category (`QUESTION_STATUSES`), and the
+ * plan source here names its statuses by category, so the status is the category's name. `over` adds the fields.
+ */
+export function question(
+  id: string,
+  title: string,
+  state: keyof typeof QUESTION_CATEGORY,
+  over: { fields?: Record<string, unknown>; links?: { type: string; to: string }[] } = {},
+) {
+  const category = QUESTION_CATEGORY[state]
+  return task(`plan:${id}`, title, category, category, { kind: 'question', fields: {}, links: [], ...over })
+}
+
+/** The `## Decision` of a question as `resolve` writes it, after the text a question's body has. */
+export const decisionBody = (text: string) => `The question.\n\n## Decision\n\n${text}\n`
+
+const WHERE_OPTIONS = ['Keep the old logo', 'Use the new logo']
+const TOKEN_OPTIONS = ['The keychain', 'A file only you can read']
 
 /** A reason of about 200 characters, with an id in it and a word too long to break at a space. */
 const LONG_REASON =
@@ -270,6 +294,9 @@ export function flowWorld(): FieldWorld {
       links: [{ type: 'supersedes', to: 'ts-9012-ll' }],
     }),
     task('plan:ts-9014-nn', 'Plain task', 'ready', 'ready'),
+    task('plan:ts-9016-pp', 'Has decisions', 'ready', 'ready'),
+    task('plan:ts-9017-qq', 'Has only an open question', 'ready', 'ready'),
+    ...decisionQuestions(),
     task('plan:ts-9015-oo', 'Waits on you and on a blocker', 'review', 'review', {
       fields: {
         waiting: 'person',
@@ -281,7 +308,73 @@ export function flowWorld(): FieldWorld {
       links: [{ type: 'blocked-by', to: 'ts-9014-nn' }],
     }),
   ]
+  const answers = new Map<string, string>([
+    ['plan:qu-0013-ff', 'The keychain'],
+    ['plan:qu-0011-bb', 'Keep the old logo'],
+    ['plan:qu-0010-cc', 'Only on the sign-in page, <b>not</b> on the sign-out one'],
+    ['plan:qu-0009-dd', 'Use the new logo'],
+    ['plan:qu-0008-ee', 'A file only you can read'],
+  ])
+  for (const [key, text] of answers) world.bodies.set(key, decisionBody(text))
   return world
+}
+
+/**
+ * The questions the flow world links to `ts-9016-pp` and `ts-9017-qq` (ts-0282-ba): one of each state a decision can
+ * be in. Their numbers rise with time, as the pack's do, so the drawer lists them 13, 12, 11, 10, 9, 8, 7.
+ */
+function decisionQuestions() {
+  const [logo, token] = [{ options: WHERE_OPTIONS }, { options: TOKEN_OPTIONS }]
+  return [
+    // A ruling that replaces `qu-0008-ee`, answered with the recommended option.
+    question('qu-0013-ff', 'Where is the gh token kept?', 'resolved', {
+      fields: { ...token, recommended: 'The keychain', run: 'r-5', resolved_by: 'human:2026-12-06' },
+      links: [
+        { type: 'raised-by', to: 'ts-9016-pp' },
+        { type: 'supersedes', to: 'qu-0008-ee' },
+      ],
+    }),
+    // Open, with a recommended option that is not the first one listed.
+    question('qu-0012-aa', 'Does the new logo go on the sign-in page?', 'open', {
+      fields: { options: ['Only there', 'Everywhere', 'Nowhere'], recommended: 'Everywhere', run: 'r-5' },
+      links: [{ type: 'raised-by', to: 'ts-9016-pp' }],
+    }),
+    // Answered with an option that is not the recommended one, and linked by `informs`.
+    question('qu-0011-bb', 'Does the old logo stay?', 'resolved', {
+      fields: { ...logo, recommended: 'Use the new logo', resolved_by: 'human:2026-12-05' },
+      links: [{ type: 'informs', to: 'ts-9016-pp' }],
+    }),
+    // Answered in the person's own words, which hold markup.
+    question('qu-0010-cc', 'Where does the sign-in logo go?', 'resolved', {
+      fields: { ...logo, recommended: 'Keep the old logo', resolved_by: 'human:2026-12-04' },
+      links: [{ type: 'informs', to: 'ts-9016-pp' }],
+    }),
+    // Answered with the recommended option.
+    question('qu-0009-dd', 'Which logo does the footer use?', 'resolved', {
+      fields: { ...logo, recommended: 'Use the new logo', resolved_by: 'human:2026-12-03' },
+      links: [{ type: 'informs', to: 'ts-9016-pp' }],
+    }),
+    // Replaced by `qu-0013-ff`.
+    question('qu-0008-ee', 'Where is the gh token kept?', 'resolved', {
+      fields: {
+        ...token,
+        recommended: 'A file only you can read',
+        run: 'r-2',
+        resolved_by: 'human:2026-11-28',
+        superseded_by: 'qu-0013-ff',
+      },
+      links: [{ type: 'raised-by', to: 'ts-9016-pp' }],
+    }),
+    question('qu-0007-gg', 'Does the header get a border?', 'dropped', {
+      fields: { options: ['Yes', 'No'], recommended: 'No' },
+      links: [{ type: 'informs', to: 'ts-9016-pp' }],
+    }),
+    // The only question of its task, and open: nothing is read for it.
+    question('qu-0020-hh', 'Which font does the sign use?', 'open', {
+      fields: { options: ['Sans', 'Serif'], recommended: 'Sans', run: 'r-9' },
+      links: [{ type: 'raised-by', to: 'ts-9017-qq' }],
+    }),
+  ]
 }
 
 /** Two boards, and the daemon refuses to remove the first: a run is in progress on it (ts-0222-gx). */

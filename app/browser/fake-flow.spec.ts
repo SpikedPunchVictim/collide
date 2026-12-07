@@ -17,8 +17,8 @@ function chip(page: Page, title: string, words: string): Locator {
 async function openFlow(openFake: (world: string) => Promise<Page>): Promise<Page> {
   const page = await openFake('field-flow')
   await expect(card(page, 'Plain task')).toBeVisible()
-  await page.getByRole('button', { name: /^Done\s*3$/ }).click()
-  await page.getByRole('button', { name: /^Dropped\s*2$/ }).click()
+  await page.getByRole('button', { name: /^Done\s*8$/ }).click()
+  await page.getByRole('button', { name: /^Dropped\s*3$/ }).click()
   await expect(card(page, 'Done, carries open work')).toBeVisible()
   return page
 }

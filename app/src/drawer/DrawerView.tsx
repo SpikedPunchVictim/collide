@@ -4,7 +4,7 @@
 // Everything it shows from a task is text: the description goes through `Markdown`, and the rest is React text.
 import type { ReactNode } from 'react'
 import { Callout } from '@/components/callout'
-import { Badge } from '@/components/ui/badge'
+import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { DOT, TEXT } from '../field/colours.ts'
@@ -13,6 +13,7 @@ import type { FieldData, Task } from '../field/types.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { ChangesPart } from './Changes.tsx'
 import type { DiffTarget } from './changes.ts'
+import { type Bodies, type DecisionRow, decisionsOf, type Ref } from './decisions.ts'
 import type { ChangesRead } from './changes-feed.ts'
 import {
   type CopyRow,
@@ -51,6 +52,10 @@ export interface DrawerViewProps {
   readonly shut: readonly string[]
   /** What the Changes part shows: the feed's state, or null before it has been asked (or when it is folded). */
   readonly changes: ChangesRead | null
+  /** What the Decisions part shows the answers from: the bodies read for it, or null before they were. */
+  readonly bodies?: Bodies | null
+  /** "Answer in the Queue" shows the Queue tab. With none given the part has no such button. */
+  readonly onShowQueue?: () => void
   readonly onFlip: (part: PartId) => void
   /** A task named in a link opens in the drawer, by its key. */
   readonly onOpenTask: (key: string) => void
@@ -113,6 +118,8 @@ export function DrawerView(props: DrawerViewProps) {
                   id={part.id}
                   input={input}
                   changes={props.changes}
+                  bodies={props.bodies ?? null}
+                  onShowQueue={props.onShowQueue}
                   onOpenTask={props.onOpenTask}
                   onOpenFile={props.onOpenFile}
                 />
@@ -233,17 +240,27 @@ interface PartBodyProps {
   readonly id: PartId
   readonly input: DrawerInput
   readonly changes: ChangesRead | null
+  readonly bodies: Bodies | null
+  readonly onShowQueue: (() => void) | undefined
   readonly onOpenTask: (key: string) => void
   readonly onOpenFile: (target: DiffTarget) => void
 }
 
-function PartBody({ id, input, changes, onOpenTask, onOpenFile }: PartBodyProps) {
+function PartBody({ id, input, changes, bodies, onShowQueue, onOpenTask, onOpenFile }: PartBodyProps) {
   const { got, data } = input
   const task = got.task ?? input.shown
   const source = data.sources.find((each) => each.name === task.key.slice(0, task.key.indexOf(':')))
   switch (id) {
     case 'description':
       return <Markdown text={got.task?.body ?? ''} />
+    case 'decisions':
+      return (
+        <DecisionsPart
+          list={decisionsOf(got, data, bodies)}
+          onShowQueue={onShowQueue}
+          onOpenTask={onOpenTask}
+        />
+      )
     case 'waits':
       return (
         <LinkRows
@@ -287,6 +304,149 @@ function PartBody({ id, input, changes, onOpenTask, onOpenFile }: PartBodyProps)
       return <Copies rows={copyRows(input)} />
     case 'details':
       return <Details input={input} />
+  }
+}
+
+/** The id of a question: a button that opens its task when the board holds it, else plain text. */
+function QuestionId({
+  id,
+  openKey,
+  onOpenTask,
+}: {
+  id: string
+  openKey: string | null
+  onOpenTask: (key: string) => void
+}) {
+  if (openKey === null) return <span className="font-mono text-xs">{id}</span>
+  return (
+    <button
+      type="button"
+      data-open={openKey}
+      onClick={() => onOpenTask(openKey)}
+      className={cn(
+        'cursor-pointer font-mono text-xs underline-offset-2 hover:underline',
+        'focus-visible:outline-2 focus-visible:outline-ring',
+      )}
+    >
+      {id}
+    </button>
+  )
+}
+
+const refKey = (ref: Ref) => (ref.openable ? ref.key : null)
+
+/** The questions linked to the task, newest first. Read only: the answer is given in the Queue. Everything is text. */
+function DecisionsPart({
+  list,
+  onShowQueue,
+  onOpenTask,
+}: {
+  list: ReturnType<typeof decisionsOf>
+  onShowQueue: (() => void) | undefined
+  onOpenTask: (key: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-2">
+        {list.rows.map((row) => (
+          <li
+            key={row.key}
+            data-decision={row.id}
+            className="flex flex-col gap-1 rounded-md border px-2.5 py-2"
+          >
+            <DecisionRowView row={row} onShowQueue={onShowQueue} onOpenTask={onOpenTask} />
+          </li>
+        ))}
+      </ul>
+      {list.hidden === 0 ? null : (
+        <p className="text-xs text-muted-foreground">
+          {`${list.hidden} more answered decision${list.hidden === 1 ? ' is' : 's are'} not shown`}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function DecisionRowView({
+  row,
+  onShowQueue,
+  onOpenTask,
+}: {
+  row: DecisionRow
+  onShowQueue: (() => void) | undefined
+  onOpenTask: (key: string) => void
+}) {
+  const struck = row.supersededBy !== null
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
+        <QuestionId id={row.id} openKey={row.openable ? row.key : null} onOpenTask={onOpenTask} />
+        <span>{` · ${row.how}`}</span>
+        {row.state === 'open' ? (
+          <>
+            <span> · </span>
+            <b className="font-semibold text-foreground">open</b>
+          </>
+        ) : row.settled === null ? null : (
+          <span>{` · ${row.settled}`}</span>
+        )}
+      </div>
+      <div className={cn('font-semibold break-words', struck && 'text-muted-foreground line-through')}>
+        {row.title}
+      </div>
+      {row.state === 'open' ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {row.options.map((option) => (
+            <span
+              key={option}
+              data-option
+              className={cn(badgeVariants({ variant: 'outline' }), 'h-auto font-normal whitespace-normal')}
+            >
+              {option === row.recommended ? `${option} (Recommended)` : option}
+            </span>
+          ))}
+          {onShowQueue === undefined ? null : (
+            <Button variant="outline" size="sm" onClick={onShowQueue}>
+              Answer in the Queue
+            </Button>
+          )}
+        </div>
+      ) : null}
+      {row.state === 'dropped' ? <p className="text-muted-foreground">Dropped</p> : null}
+      {row.answer === null ? null : <AnswerLine answer={row.answer} />}
+      {row.supersededBy === null ? null : (
+        <p className="text-xs text-muted-foreground">
+          {'Superseded by '}
+          <QuestionId id={row.supersededBy.id} openKey={refKey(row.supersededBy)} onOpenTask={onOpenTask} />
+        </p>
+      )}
+      {row.replaces === null ? null : (
+        <p className="text-xs text-muted-foreground">
+          {'Replaces '}
+          <QuestionId id={row.replaces.id} openKey={refKey(row.replaces)} onOpenTask={onOpenTask} />
+        </p>
+      )}
+    </>
+  )
+}
+
+function AnswerLine({ answer }: { answer: NonNullable<DecisionRow['answer']> }) {
+  const line = 'border-l-2 border-done pl-2 whitespace-pre-wrap break-words'
+  switch (answer.kind) {
+    case 'chose':
+      return (
+        <p className={line}>
+          {'Chose '}
+          <b className="font-semibold">{answer.text}</b>
+          {answer.recommended ? ' (Recommended)' : ''}
+        </p>
+      )
+    case 'words':
+      return <p className={line}>{`In your words: ${answer.text}`}</p>
+    case 'reading':
+      return <p className="text-muted-foreground">Reading the answer…</p>
+    case 'none':
+      return <p className="text-muted-foreground">No decision text is written.</p>
   }
 }
 

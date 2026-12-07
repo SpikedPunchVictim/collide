@@ -50,6 +50,8 @@ export interface FieldPageProps {
   readonly describe?: ReactNode
   /** What the page shows in place of the board when the board has no task at all (`ts-0194-qp`). */
   readonly empty?: ReactNode
+  /** A decision in the drawer asks to answer in the Queue: the frame shows that tab. */
+  readonly onShowQueue?: () => void
 }
 
 const NO_LIT: ReadonlyMap<string, number> = new Map()
@@ -63,7 +65,17 @@ const ARROWS: Record<string, Direction> = {
   'card-left': 'left',
 }
 
-export function FieldPage({ owner, boardId, board = null, field, store, notices, describe, empty }: FieldPageProps) {
+export function FieldPage({
+  owner,
+  boardId,
+  board = null,
+  field,
+  store,
+  notices,
+  describe,
+  empty,
+  onShowQueue,
+}: FieldPageProps) {
   if (boardId === null) {
     return (
       <Panel aria-label="Field" className="mx-auto w-full max-w-xl items-center px-6 text-center">
@@ -120,6 +132,7 @@ export function FieldPage({ owner, boardId, board = null, field, store, notices,
       flashed={field.flashed}
       updatedAt={field.updatedAt}
       store={store}
+      onShowQueue={onShowQueue}
     />
     </MarkedContext.Provider>
   )
@@ -170,12 +183,13 @@ interface BoardProps {
   readonly store?: FoldStore | null
   readonly notices?: ReactNode
   readonly describe?: ReactNode
+  readonly onShowQueue?: () => void
 }
 
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe } = props
+  const { describe, onShowQueue } = props
   const { lens, selectedIds, onSelectGroup } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -391,6 +405,7 @@ function Board(props: BoardProps) {
             board={board}
             stamp={updatedAt}
             store={store}
+            onShowQueue={onShowQueue}
             onOpenTask={openTask}
             onClose={closeDrawer}
           />

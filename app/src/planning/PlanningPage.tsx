@@ -17,9 +17,11 @@ export interface PlanningPageProps {
   readonly field: FieldState
   /** Where the drawer keeps its folds and width. The webview's own, unless a test gives another. */
   readonly store?: FoldStore | null
+  /** A decision in the drawer asks to answer in the Queue: the frame shows that tab. */
+  readonly onShowQueue?: () => void
 }
 
-export function PlanningPage({ owner, boardId, board = null, field, store }: PlanningPageProps) {
+export function PlanningPage({ owner, boardId, board = null, field, store, onShowQueue }: PlanningPageProps) {
   const sections = useSections(owner, boardId, field.updatedAt)
   const [picked, setPicked] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -61,6 +63,7 @@ export function PlanningPage({ owner, boardId, board = null, field, store }: Pla
           board={board}
           stamp={field.updatedAt}
           store={store}
+          onShowQueue={onShowQueue}
           onOpenTask={setSelected}
           onClose={() => setSelected(null)}
         />
