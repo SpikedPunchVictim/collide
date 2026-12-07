@@ -148,6 +148,9 @@ proposal and a feature it has (F<n>), or the link is refused and the message nam
 An op's words are name=value, or one bare value that sets the op's main property (setStatus active sets status).
 Lengths and patterns are checked by the provider.
 setStatus takes reason=<text> (1 to 200 characters): why it moved; a run's agent gives one to move an item out of done.
+fold takes into=<task id>: collide task <id> fold into=<target> adds a dated line naming <id> to the target's Success
+criteria, links <id> folded-into the target, and sets <id> dropped with the reason folded into <target>. The app and the
+CLI apply it, with no confirmation; a run's agent is refused.
 
 An item is ready when its status is ready and each blocked-by target is done or dropped.
 

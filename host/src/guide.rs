@@ -99,7 +99,8 @@ pub fn text() -> String {
          Say so in your reply, and go on; do not retry it.\n\
          \n\
          In a Collide run, an item you create is private to the person, who decides whether to keep it, and\n\
-         `collide run` is refused: a run's agent does not start runs.\n",
+         `collide run` and `collide task <id> fold` are refused: a run's agent does not start runs, and does not\n\
+         fold an item into another.\n",
         ops.join(", "),
         exit::CONFIRMATION,
     ));
@@ -181,6 +182,17 @@ mod tests {
         let text = text();
         assert!(text.contains(&names.join(", ")), "{text}");
         assert!(text.contains("in the app"), "{text}");
+    }
+
+    #[test]
+    fn the_guide_tells_a_runs_agent_that_run_and_fold_are_refused_to_it_and_fold_is_no_person_only_op()
+     {
+        let text = text();
+        assert!(
+            text.contains("`collide run` and `collide task <id> fold` are refused"),
+            "{text}"
+        );
+        assert!(!PERSON_ONLY_OPS.iter().any(|op| op.name() == "fold"));
     }
 
     #[test]

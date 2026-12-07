@@ -635,6 +635,18 @@ written), 5 refused by the provider,",
 }
 
 #[test]
+fn help_names_fold_and_says_who_may_make_it() {
+    let run = collide_with(&std::env::temp_dir(), Path::new("/nowhere"), &[], &["help"]);
+    assert_eq!(run.code, 0);
+    for line in [
+        "fold takes into=<task id>: collide task <id> fold into=<target> adds a dated line naming <id>",
+        "CLI apply it, with no confirmation; a run's agent is refused.",
+    ] {
+        assert!(run.stdout.contains(line), "{line} in {}", run.stdout);
+    }
+}
+
+#[test]
 fn outside_a_repository_the_error_says_where_it_looked_from() {
     let bundle = bundle();
     let outside =
@@ -2169,6 +2181,53 @@ fn link_carries_and_folded_into_are_read_written_and_named_from_the_other_end() 
             "{word}: {target}"
         );
     }
+}
+
+#[test]
+fn fold_from_a_terminal_writes_both_items_with_no_confirmation_and_the_target_names_the_source_absorbed()
+ {
+    let (bundle, repo) = (bundle(), Repo::new("fold"));
+    let folder = repo
+        .dir
+        .join(".collide/planning/epics/ep-001-aa-alpha/tasks");
+
+    let run = collide(
+        &repo,
+        &bundle,
+        &["task", "ts-0003", "fold", "into=ts-0002-bb"],
+    );
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let target = fs::read_to_string(folder.join("ts-0002-bb-second.md")).unwrap();
+    assert!(
+        target.lines().any(|line| line.starts_with("- (folded in ")
+            && line.ends_with(") ts-0003-cc: Third task, waits for the second")),
+        "{target}"
+    );
+    let source = collide(&repo, &bundle, &["task", "ts-0003"]).stdout;
+    assert!(source.contains("dropped"), "{source}");
+    assert!(
+        source.contains("    folded-into plan:ts-0002-bb ("),
+        "{source}"
+    );
+    let shown = collide(&repo, &bundle, &["task", "ts-0002"]).stdout;
+    assert!(shown.contains("    absorbed plan:ts-0003-cc ("), "{shown}");
+}
+
+#[test]
+fn fold_into_a_task_that_is_done_is_refused_by_the_provider_and_writes_nothing() {
+    let (bundle, repo) = (bundle(), Repo::new("fold-done"));
+    let before = git(&repo.dir, &["status", "--porcelain"]);
+
+    let run = collide(
+        &repo,
+        &bundle,
+        &["task", "ts-0003", "fold", "into=ts-0001-aa"],
+    );
+
+    assert_eq!(run.code, 5, "{}", run.stderr);
+    assert!(run.stderr.contains("ts-0001-aa is done"), "{}", run.stderr);
+    assert_eq!(git(&repo.dir, &["status", "--porcelain"]), before);
 }
 
 #[test]

@@ -39,6 +39,7 @@ import { expectedAfter, fieldEdits, movePlan } from './move-fields.ts'
 import type { MovePlan } from './move-fields.ts'
 import { noteProblem, PERSON_OPS, proposalMove } from './person-ops.ts'
 import { checkMove, MOVE, moveLocked, moveWall } from './move.ts'
+import { checkFold, FOLD, foldLocked, foldWall } from './fold.ts'
 import { checkReid, REID, reidLocked } from './reid.ts'
 import { checkRenameSection, RENAME_SECTION, renameSectionLocked } from './rename-section.ts'
 import { BODY_CAP, findFence, parseFrontmatter, readItemFile, versionOf } from './read-file.ts'
@@ -46,6 +47,7 @@ import { DEFAULT_LAYOUT, rootsOf, spikesDirsOf } from './layout.ts'
 import type { Layout } from './layout.ts'
 import { scanEpics, toTask } from './scan.ts'
 import type { FoundItem, RootName, Scan } from './scan.ts'
+import { taskLinkRefusal } from './task-links.ts'
 import { agentRefusal, moveRefusal, personOnlyWrite } from './transitions.ts'
 import type { Asker } from './transitions.ts'
 
@@ -91,12 +93,6 @@ const SUPERSEDES_RULE =
 /** The kinds that may supersede an item of their own kind. */
 const SUPERSEDING_KINDS: readonly string[] = [PROPOSAL, SPIKE, 'task', QUESTION]
 
-/** What the refusal of a task-to-task link says of an item that cannot be its own target, and of a missing one. */
-const TASK_LINK_VERBS: Record<string, { verb: string; itself: string }> = {
-  [FOLDED_INTO]: { verb: 'fold into', itself: 'be folded into itself' },
-  [CARRIES]: { verb: 'carry', itself: 'carry itself' },
-}
-
 /**
  * What stops an `includes` or `supersedes` link from `source` to `to`, or null. Both name an item, and each starts from
  * the kind its rule names. An `includes` is a proposal's, to a task, a spike or a question. A `supersedes` joins two
@@ -119,27 +115,6 @@ function planningLinkRefusal(type: string, source: FoundItem, scan: Scan, to: st
     return `${id} is ${article(kind)} and ${to} is ${article(targetKind)}; ${SUPERSEDES_RULE}`
   }
   return to === id ? `${id} cannot supersede itself` : null
-}
-
-/**
- * What stops a `folded-into` or `carries` link from `source` to `to`, or null. Both join a task to a task, and a task
- * is folded once: a second `folded-into` names the first.
- */
-function taskLinkRefusal(type: string, source: FoundItem, scan: Scan, to: string): string | null {
-  const { id, kind, links } = source.item
-  const { verb, itself } = TASK_LINK_VERBS[type] as { verb: string; itself: string }
-  const rule = `${type} links a task to a task`
-  if (to.includes('#')) return `${type} names an item, not a feature, so ${to} cannot be its target`
-  if (kind !== 'task') return `${id} is ${article(kind)}; ${rule}`
-  if (to === id) return `${id} cannot ${itself}`
-  const target = scan.items.find((other) => other.item.id === to)
-  if (target === undefined) return `there is no item ${to} to ${verb}`
-  if (target.item.kind !== 'task') return `${to} is ${article(target.item.kind)}; ${rule}`
-  const folded = links.find((link) => link.type === FOLDED_INTO)
-  if (type === FOLDED_INTO && folded !== undefined && folded.to !== to) {
-    return `${id} is already folded into ${folded.to}; an item is folded once`
-  }
-  return null
 }
 
 const NO_PACK_DATA =
@@ -311,7 +286,7 @@ const OPS: Record<string, OpSpec> = {
   },
 }
 
-export const OP_NAMES = [...Object.keys(OPS), CREATE, MOVE, REID, RENAME_SECTION]
+export const OP_NAMES = [...Object.keys(OPS), CREATE, MOVE, FOLD, REID, RENAME_SECTION]
 
 /** Reads the item back from disk, so the reply is what is on disk. */
 async function readBack(found: FoundItem, absolute: string): Promise<FoundItem> {
@@ -449,7 +424,7 @@ export async function applyOp(
 ): Promise<ApplyResultInput> {
   const { op, id, version, checkout } = params
   const spec = Object.hasOwn(OPS, op) ? OPS[op] : undefined
-  if (spec === undefined && op !== CREATE && op !== MOVE && op !== REID && op !== RENAME_SECTION) {
+  if (spec === undefined && ![CREATE, MOVE, FOLD, REID, RENAME_SECTION].includes(op)) {
     return refused(`unknown op "${op}"; this provider has ${OP_NAMES.join(', ')}`)
   }
   const args = params.args ?? {}
@@ -509,6 +484,9 @@ export async function applyOp(
     if (problem !== null) return refused(`renameSection: ${problem}`)
   } else {
     if (typeof id !== 'string' || id === '') return refused(`${op} needs the id of the item to change`)
+    // The second wall (the daemon's is the first): before the version is compared, so a stale version hides nothing.
+    const wall = op === FOLD ? foldWall(id, params.actor ?? null) : null
+    if (wall !== null) return refused(wall)
     if (op === REID) {
       if (version !== undefined && version !== null) {
         return refused('reid takes no version: it rewrites several files, each read under the lock')
@@ -519,7 +497,7 @@ export async function applyOp(
       const why = 'so that a write over a newer file can be told from one over the file you saw'
       return refused(`${op} needs the version you last read: send it, ${why}`)
     }
-    const problem = spec === undefined ? null : spec.check(args)
+    const problem = op === FOLD ? checkFold(args) : spec === undefined ? null : spec.check(args)
     if (problem !== null) return refused(`${op}: ${problem}`)
   }
 
@@ -528,7 +506,7 @@ export async function applyOp(
   // write: a shared root that is not there yet is made when a previous root has items.
   const sharedFolders = [...rootsOf(layout), ...spikesDirsOf(layout)].map((path) => join(root, path))
   const locked: RootName[] = []
-  const everyRoot = op === REID || op === RENAME_SECTION
+  const everyRoot = op === REID || op === RENAME_SECTION || op === FOLD
   if (everyRoot || privateDir === null) {
     if (await anyFolder(sharedFolders)) locked.push('shared')
     if (everyRoot && privateDir !== null && (await anyFolder([privateDir]))) locked.push('private')
@@ -543,7 +521,9 @@ export async function applyOp(
   const itemId = id as string
   let work: () => Promise<ApplyResultInput>
   if (op === RENAME_SECTION) work = () => renameSectionLocked(root, args, layout, privateDir)
-  else if (spec === undefined) work = () => reidLocked(root, itemId, args, hooks, layout, privateDir)
+  else if (op === FOLD) {
+    work = () => foldLocked(root, itemId, version as string, args, params.actor ?? null, layout, privateDir)
+  } else if (spec === undefined) work = () => reidLocked(root, itemId, args, hooks, layout, privateDir)
   else {
     const asker = params.actor ?? null
     const held = locked[0] as RootName

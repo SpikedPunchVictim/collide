@@ -12,6 +12,7 @@ import { snapshotOf } from './changes.ts'
 import type { Snapshot } from './changes.ts'
 import { isMainCheckout, resolveCheckout } from './checkout.ts'
 import { ROOT_NAMES, RUN_MAX, TITLE_MAX } from './create.ts'
+import { FOLD } from './fold.ts'
 import { MOVE } from './move.ts'
 import { ADD_FEATURE, FEATURE_PATTERN, MOVE_FEATURE } from './feature-ops.ts'
 import { SECTION_MAX } from './features.ts'
@@ -215,6 +216,20 @@ const OPS: NonNullable<InitializeResultInput['ops']> = [
       type: 'object',
       description: 'Keeps one private item: moves it to the shared root, in the folder of its epic, under its id.',
       properties: {},
+      ...noExtraArgs,
+    },
+  },
+  {
+    name: FOLD,
+    args: {
+      type: 'object',
+      description:
+        "Folds one task into another: adds a dated line naming it to the target's Success criteria, links it " +
+        'folded-into the target, and drops it with the reason "folded into <id>". A run\u2019s agent is refused.',
+      properties: {
+        into: { type: 'string', pattern: ID_PATTERN, description: 'The task it is folded into: still open.' },
+      },
+      required: ['into'],
       ...noExtraArgs,
     },
   },

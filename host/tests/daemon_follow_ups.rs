@@ -12,7 +12,8 @@ mod common;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::events::EventBody;
 use collide_core::owner::{
-    RpcError, TaskApplyParams, TaskApplyResult, TaskCreateParams, TaskListResult, code,
+    RpcError, TaskApplyParams, TaskApplyResult, TaskCreateParams, TaskGetParams, TaskGetResult,
+    TaskListResult, code,
 };
 use collide_core::provider::{ApplyParams, ApplyResult, Task};
 use collide_core::state::RunState;
@@ -29,6 +30,7 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const PLANNING: &str = ".collide/planning";
@@ -40,10 +42,11 @@ const EPIC_TWO: &str = "---\nid: ep-002-bb\nkind: epic\nstatus: active\ntitle: \
                         owners: []\nlinks: []\n---\n";
 
 /// The tree the other daemon tests use, which stops at this test's process (so the test reads as the CLI), except that
-/// this test's process is the agent of the run `agent` holds, while it holds one.
+/// this test's process is the agent of the run `agent` holds, while it holds one, or the app while `app` is set.
 struct AskerTree {
     inner: StopsAtThisTest,
     agent: Arc<Mutex<Option<String>>>,
+    app: Arc<AtomicBool>,
 }
 
 impl ProcessTree for AskerTree {
@@ -59,7 +62,7 @@ impl ProcessTree for AskerTree {
     }
 
     fn is_app(&self, pid: u32) -> bool {
-        self.inner.is_app(pid)
+        (pid == std::process::id() && self.app.load(Ordering::SeqCst)) || self.inner.is_app(pid)
     }
 }
 
@@ -67,16 +70,19 @@ struct World {
     rig: Rig,
     board: String,
     agent: Arc<Mutex<Option<String>>>,
+    app: Arc<AtomicBool>,
 }
 
 /// A trusted board over a repository with two epics, a task in each, and the run `RUN` working on `RUN_TASK`.
 fn world() -> World {
     let agent = Arc::new(Mutex::new(None));
-    let tree = agent.clone();
+    let app = Arc::new(AtomicBool::new(false));
+    let (tree, flag) = (agent.clone(), app.clone());
     let rig = rig_with("daemon-follow-ups", move |options| {
         options.process_tree = Some(Arc::new(AskerTree {
             inner: StopsAtThisTest::new(),
             agent: tree,
+            app: flag,
         }));
     });
     rig.write(&format!("{PLANNING}/epics/ep-001-aa-alpha/epic.md"), EPIC);
@@ -99,7 +105,12 @@ fn world() -> World {
     list_until(&rig, &board, "the plan source lists", |list| {
         !list.refreshing && list.tasks.len() == 4
     });
-    let world = World { rig, board, agent };
+    let world = World {
+        rig,
+        board,
+        agent,
+        app,
+    };
     world.record_run(RUN, &format!("plan:{RUN_TASK}"));
     world
 }
@@ -147,6 +158,11 @@ impl World {
     /// The connections made from now on are the agent of `run`, or the CLI when `None`.
     fn ask_as(&self, run: Option<&str>) {
         *self.agent.lock().unwrap() = run.map(str::to_string);
+    }
+
+    /// The connections made from now on are the app's.
+    fn as_the_app(&self) {
+        self.app.store(true, Ordering::SeqCst);
     }
 
     fn private_root(&self) -> PathBuf {
@@ -621,4 +637,161 @@ fn collide_task_create_in_a_run_files_the_item_as_the_runs_agent() {
     assert_eq!(status(&world), "", "nothing in the repository");
     // Give the folders back, so the root is removed.
     std::fs::set_permissions(&paths.token_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+// ---- Fold (ts-0272-ru) ----------------------------------------------------------------------------------------------
+
+const SOURCE_FILE: &str = ".collide/planning/epics/ep-001-aa-alpha/tasks/ts-0001-aa-work.md";
+const TARGET_FILE: &str = ".collide/planning/epics/ep-002-bb-beta/tasks/ts-0002-bb-work.md";
+
+impl World {
+    fn text(&self, rel: &str) -> String {
+        std::fs::read_to_string(self.rig.repo.work().join(rel)).unwrap()
+    }
+
+    /// The version the daemon last read of the item `id` of the plan source.
+    fn version_of(&self, id: &str) -> String {
+        let got: TaskGetResult = rpc(
+            &self.rig,
+            "task.get",
+            &TaskGetParams {
+                board: self.board.clone(),
+                id: format!("plan:{id}"),
+                checkout: None,
+            },
+        )
+        .unwrap();
+        got.task.expect("the item is listed").version
+    }
+
+    /// Folds `OTHER_TASK` into `RUN_TASK`, the task the run works on, at the item's current version.
+    fn fold_into_the_runs_task(&self) -> Result<TaskApplyResult, RpcError> {
+        self.apply(ApplyParams {
+            actor: None,
+            op: "fold".to_string(),
+            id: Some(OTHER_TASK.to_string()),
+            args: args(json!({ "into": RUN_TASK })),
+            version: Some(self.version_of(OTHER_TASK)),
+            checkout: None,
+        })
+    }
+}
+
+/// Whether `text` has the line a fold writes for `OTHER_TASK`, whatever the day.
+fn has_the_fold_line(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.starts_with("- (folded in ")
+            && line.ends_with(&format!(") {OTHER_TASK}: Made-up item"))
+    })
+}
+
+#[test]
+fn fold_is_refused_to_a_runs_agent_naming_the_run_the_op_and_the_item_and_writes_nothing() {
+    let world = world();
+    world.ask_as(Some(RUN));
+    let (source, target) = (world.text(SOURCE_FILE), world.text(TARGET_FILE));
+    let events = world.rig.daemon.store().last_seq().unwrap();
+
+    let error = world.fold_into_the_runs_task().unwrap_err();
+
+    assert_eq!(error.code, code::NOT_PERMITTED);
+    assert!(error.message.contains(RUN), "{}", error.message);
+    assert!(error.message.contains(OTHER_TASK), "{}", error.message);
+    assert!(
+        error.message.contains("the app or the CLI"),
+        "{}",
+        error.message
+    );
+    assert_eq!(
+        error.data,
+        Some(json!({"run": RUN, "op": "fold", "item": OTHER_TASK}))
+    );
+    assert_eq!(world.text(SOURCE_FILE), source);
+    assert_eq!(world.text(TARGET_FILE), target);
+    assert_eq!(world.rig.daemon.store().last_seq().unwrap(), events);
+    assert_eq!(status(&world), "");
+}
+
+#[test]
+fn fold_from_the_cli_is_applied_with_no_confirmation() {
+    let world = world();
+
+    let answer = world.fold_into_the_runs_task().unwrap();
+
+    assert!(answer.confirmation.is_none(), "{answer:?}");
+    assert!(
+        matches!(answer.result, Some(ApplyResult::Ok { .. })),
+        "{answer:?}"
+    );
+    assert!(has_the_fold_line(&world.text(TARGET_FILE)));
+    let source = world.text(SOURCE_FILE);
+    assert!(source.contains("status: dropped\n"), "{source}");
+    assert!(
+        source.contains(&format!("  - {{ type: folded-into, to: {RUN_TASK} }}\n")),
+        "{source}"
+    );
+    assert!(
+        source.contains(&format!("reason: \"folded into {RUN_TASK}\"\n")),
+        "{source}"
+    );
+}
+
+#[test]
+fn fold_from_the_app_is_applied_with_no_confirmation() {
+    let world = world();
+    world.as_the_app();
+
+    let answer = world.fold_into_the_runs_task().unwrap();
+
+    assert!(answer.confirmation.is_none(), "{answer:?}");
+    assert!(
+        matches!(answer.result, Some(ApplyResult::Ok { .. })),
+        "{answer:?}"
+    );
+    assert!(has_the_fold_line(&world.text(TARGET_FILE)));
+}
+
+#[test]
+fn a_fold_into_the_task_of_a_live_run_changes_nothing_in_the_run() {
+    let world = world();
+    // The run's own checkout, with a live phase in it: the fold writes in the main checkout, which is not busy.
+    let checkout = world.rig.home().join("run-checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::write(checkout.join("work.txt"), "the run's work\n").unwrap();
+    let live = world.rig.daemon.live_phases();
+    live.started(RUN, &checkout.canonicalize().unwrap(), false);
+    let store = world.rig.daemon.store();
+    let run_before = store.run(RUN).unwrap();
+    let state_before = world.rig.daemon.phases().run_state(RUN);
+    let seq_before = store.last_seq().unwrap();
+
+    let answer = world.fold_into_the_runs_task().unwrap();
+
+    assert!(
+        matches!(answer.result, Some(ApplyResult::Ok { .. })),
+        "applied, not queued: {answer:?}"
+    );
+    assert!(has_the_fold_line(&world.text(TARGET_FILE)));
+    // The run's record, its state and its checkout are as they were.
+    assert_eq!(store.run(RUN).unwrap(), run_before);
+    assert_eq!(world.rig.daemon.phases().run_state(RUN), state_before);
+    assert_eq!(
+        std::fs::read_to_string(checkout.join("work.txt")).unwrap(),
+        "the run's work\n"
+    );
+    assert_eq!(std::fs::read_dir(&checkout).unwrap().count(), 1);
+    // The events the fold adds are the two items' changes, made by the person: none is the run's own.
+    let added = store.events_since(seq_before).unwrap();
+    assert!(!added.is_empty(), "the fold is recorded");
+    for event in &added {
+        assert!(
+            matches!(
+                event.body,
+                EventBody::TaskChanged { .. } | EventBody::TaskWritten { .. }
+            ),
+            "{event:?}"
+        );
+        assert_eq!(event.actor.run, None, "{event:?}");
+    }
+    live.ended(RUN);
 }

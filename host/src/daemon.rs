@@ -5547,17 +5547,23 @@ fn judge_write(
     if source.name() == scratch::SOURCE {
         return Verdict::Allow;
     }
-    // `move` is Share's op, and Keep's for one item: the app and the CLI may, and a run's agent may not, on any source,
-    // since any provider may now declare it.
-    if let (Caller::RunAgent { run }, "move") = (session.caller(), apply.op.as_str()) {
+    // `move` is Share's op, and Keep's for one item; `fold` is Fold into's (0.10, Task flow). The app and the CLI may
+    // make either, and a run's agent may not, on any source, since any provider may declare them. Neither is a
+    // `PersonOnlyOp`: a person at a terminal is not asked to confirm.
+    let verb = match apply.op.as_str() {
+        "move" => Some("keep"),
+        "fold" => Some("fold"),
+        _ => None,
+    };
+    if let (Caller::RunAgent { run }, Some(verb)) = (session.caller(), verb) {
         return Verdict::Refuse(
             RpcError::new(
                 code::NOT_PERMITTED,
                 format!(
-                    "run {run} may not keep {id}: only a person does that, in the app or the CLI"
+                    "run {run} may not {verb} {id}: only a person does that, in the app or the CLI"
                 ),
             )
-            .with_data(serde_json::json!({"run": run, "op": "move", "item": id})),
+            .with_data(serde_json::json!({"run": run, "op": apply.op, "item": id})),
         );
     }
     // The app may do all of it, and most ops are never person-only: neither asks the corpus or the provider anything.

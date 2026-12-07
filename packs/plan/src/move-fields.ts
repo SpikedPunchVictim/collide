@@ -16,6 +16,12 @@ export const MOVE_KEYS: readonly string[] = [REASON, MOVED_FROM, MOVED_BY, MOVED
 
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
 
+/** The day of the actor's `at` (YYYY-MM-DD, which the daemon sets), or null when there is none. */
+export function dayOf(context: OpContext): string | null {
+  const at = context.asker?.at
+  return typeof at === 'string' && DATE.test(at) ? at : null
+}
+
 /** A field to write with the status: its name, its text in YAML, and the value the file must read back as. */
 export interface Field {
   key: string
@@ -70,8 +76,8 @@ export function movePlan(
     return { fields: [], drop: [] }
   }
   const fields = [quoted(REASON, reason), quoted(MOVED_FROM, left), quoted(MOVED_BY, movedBy(context))]
-  const at = context.asker?.at
-  if (typeof at === 'string' && DATE.test(at)) fields.push(quoted(MOVED_AT, at))
+  const at = dayOf(context)
+  if (at !== null) fields.push(quoted(MOVED_AT, at))
   return { fields, drop: held(found).filter((key) => !fields.some((field) => field.key === key)) }
 }
 
