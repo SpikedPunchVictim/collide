@@ -23,12 +23,24 @@ pub struct Form {
 }
 
 /// The forms of `collide task` the guide names, in order.
-pub const TASK_FORMS: [Form; 5] = [
+pub const TASK_FORMS: [Form; 6] = [
     Form {
-        usage: "collide task create <title> [epic=<epic>] [kind=<kind>]",
-        example: &["create", "A title", "epic=ep-2"],
+        usage: "collide task create <title> [epic=<epic>] [kind=<kind>] [suggest=<keep|fold:<id>|carry|dismiss>]",
+        example: &["create", "A title", "epic=ep-2", "suggest=keep"],
         is_read_as: |parsed| matches!(parsed, Parsed::Create(_)),
         meaning: "makes an item of the plan, in a file. This is how you file a follow-up.",
+    },
+    Form {
+        usage: "collide task create <title> kind=question options=<json list of labels> recommended=<label>",
+        example: &[
+            "create",
+            "Which store?",
+            "kind=question",
+            r#"options=["A","B"]"#,
+            "recommended=A",
+        ],
+        is_read_as: |parsed| matches!(parsed, Parsed::Create(create) if create.kind.as_deref() == Some("question")),
+        meaning: "files a decision: 2 or more short options, and the one you recommend. One item for each decision.",
     },
     Form {
         usage: "collide task new <prompt>",
@@ -111,9 +123,10 @@ pub fn text() -> String {
          \n\
          In a Collide run, an item you create is private to the person, who decides whether to keep it, and\n\
          `collide run` and `collide task <id> fold` are refused: a run's agent does not start runs, and does not\n\
-         fold an item into another. Say what you think the person should do with an item you file: add\n\
-         suggest=keep, suggest=fold:<id> (the task it belongs in), suggest=carry or suggest=dismiss. It is only a\n\
-         suggestion. When you file a decision, give options (a list of labels) and recommended, one of them.\n",
+         fold an item into another. `collide task <id> move` (Keep) is refused to it too. Say what you think the\n\
+         person should do with an item you file: add suggest=keep, suggest=fold:<id> (the task it belongs in),\n\
+         suggest=carry or suggest=dismiss. It is only a suggestion.\n\
+         When you file a decision, give options (a list of labels) and recommended, one of them.\n",
         ops.join(", "),
         exit::CONFIRMATION,
     ));
@@ -159,9 +172,14 @@ mod tests {
     fn a_form_whose_example_is_the_other_form_is_caught() {
         // The check above would pass for any parseable example: `create` read as a show of an item is not a create.
         let parsed = parse_task(&words(&["12"])).unwrap();
-        assert!(!(TASK_FORMS[0].is_read_as)(&parsed));
-        assert!(!(TASK_FORMS[3].is_read_as)(&parsed));
-        assert!(!(TASK_FORMS[4].is_read_as)(&parsed));
+        for form in &TASK_FORMS {
+            if [" create ", " link ", " wait "]
+                .iter()
+                .any(|op| form.usage.contains(op))
+            {
+                assert!(!(form.is_read_as)(&parsed), "{}", form.usage);
+            }
+        }
     }
 
     #[test]
@@ -232,6 +250,57 @@ mod tests {
             text.contains("give options (a list of labels) and recommended"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_guide_lists_a_create_of_a_question_with_options_and_a_recommendation_that_the_parser_reads()
+     {
+        let form = TASK_FORMS
+            .iter()
+            .find(|form| form.usage.contains("options=") && form.usage.contains("recommended="))
+            .expect("a form with options and recommended");
+        assert!(form.usage.contains("kind=question"), "{}", form.usage);
+        let parsed = parse_task(&words(form.example)).unwrap();
+        assert!(
+            matches!(
+                &parsed,
+                Parsed::Create(create) if create.kind.as_deref() == Some("question")
+                    && create.args.get("options").map(String::as_str) == Some(r#"["A","B"]"#)
+                    && create.args.get("recommended").map(String::as_str) == Some("A")
+            ),
+            "{parsed:?}"
+        );
+    }
+
+    #[test]
+    fn the_guide_lists_suggest_on_a_create_that_the_parser_reads() {
+        let form = TASK_FORMS
+            .iter()
+            .find(|form| form.usage.contains("suggest="))
+            .expect("a form with suggest");
+        assert!(
+            form.usage.starts_with("collide task create"),
+            "{}",
+            form.usage
+        );
+        let parsed = parse_task(&words(form.example)).unwrap();
+        assert!(
+            matches!(
+                &parsed,
+                Parsed::Create(create) if create.args.contains_key("suggest")
+            ),
+            "{parsed:?}"
+        );
+    }
+
+    #[test]
+    fn the_guide_says_move_is_refused_to_a_runs_agent_and_is_no_person_only_op() {
+        let text = text();
+        assert!(
+            text.contains("`collide task <id> move` (Keep) is refused to it too"),
+            "{text}"
+        );
+        assert!(!PERSON_ONLY_OPS.iter().any(|op| op.name() == "move"));
     }
 
     #[test]

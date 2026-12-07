@@ -31,6 +31,18 @@ and a short title, one item for each, and do not leave it only in your last repl
 decides whether to keep it. `collide task new` makes a scratch task, which is not a follow-up. `collide guide` lists
 the commands.
 
+A decision that needs the owner is a question, one item for each, filed with `collide task create` and not left in
+your last reply:
+`collide task create \"<question>\" kind=question options='[\"A\",\"B\"]' recommended=A`. Give 2 or more short
+labels in `options`, and `recommended` is one of them. Give each follow-up `suggest=<answer>`: `keep`, `fold:<id>`,
+`carry` or `dismiss`. It is only a suggestion: the person answers. Never call `fold`, `move`, `resolve` or any op only
+a person does: it is refused.
+
+When the work is done and a person must do something before it can finish, say so before your final report:
+`collide task <id> wait waiting=person clears=\"<the one action>\"`. The `<id>` is on the `id:` line at the top of the
+first message; a message with no such line is not a plan item, so skip this. Use `waiting=agent` for a wait on another
+run and `waiting=external` for one on something outside the project. Otherwise do not call `wait`.
+
 When you are done, end with a short report: what you changed, what you ran and what it said, and anything you left
 undone and why.
 ";
@@ -47,6 +59,7 @@ pub fn builder_role() -> Role {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::task_cli::{Command, parse_task};
 
     #[test]
     fn the_builder_runs_on_claude_with_the_default_alias_and_nothing_else_set() {
@@ -73,6 +86,129 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ");
         assert!(flat.contains("anything you left undone and why"));
+    }
+
+    fn flat() -> String {
+        BUILDER_DEFINITION
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The words of a shell line, quotes taken out as a shell takes them (single and double quotes, no escapes).
+    fn shell_words(line: &str) -> Vec<String> {
+        let mut words = Vec::new();
+        let mut word = String::new();
+        let (mut started, mut quote) = (false, None);
+        for c in line.chars() {
+            match (quote, c) {
+                (Some(open), c) if c == open => quote = None,
+                (Some(_), c) => word.push(c),
+                (None, '\'' | '"') => {
+                    started = true;
+                    quote = Some(c);
+                }
+                (None, c) if c.is_whitespace() => {
+                    if started {
+                        words.push(std::mem::take(&mut word));
+                        started = false;
+                    }
+                }
+                (None, c) => {
+                    started = true;
+                    word.push(c);
+                }
+            }
+        }
+        if started {
+            words.push(word);
+        }
+        words
+    }
+
+    /// The `collide task` lines the definition quotes in backticks, with an argument after the op's name.
+    fn quoted_task_lines() -> Vec<String> {
+        flat()
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|quoted| quoted.starts_with("collide task "))
+            .map(|quoted| quoted.to_string())
+            .filter(|line| shell_words(line).len() > 3)
+            .collect()
+    }
+
+    #[test]
+    fn the_definition_names_the_forms_of_a_decision_a_suggestion_and_a_wait() {
+        let flat = flat();
+        for word in [
+            "kind=question",
+            "options=",
+            "recommended=",
+            "suggest=<answer>",
+            "`keep`",
+            "`dismiss`",
+            "waiting=person",
+            "waiting=agent",
+            "waiting=external",
+            "wait",
+        ] {
+            assert!(flat.contains(word), "{word} in {flat}");
+        }
+    }
+
+    #[test]
+    fn every_collide_task_line_the_definition_quotes_is_read_by_the_cli_parser() {
+        let lines = quoted_task_lines();
+        // The decision, and the wait: a brief that quotes fewer has lost one.
+        assert!(lines.len() >= 2, "{lines:?}");
+        for line in lines {
+            let words = shell_words(&line);
+            parse_task(&words[2..]).unwrap_or_else(|error| panic!("{line}: {}", error.message));
+        }
+    }
+
+    #[test]
+    fn the_definition_quotes_a_question_create_with_options_and_a_wait_for_a_person() {
+        let lines = quoted_task_lines();
+        let parsed: Vec<Command> = lines
+            .iter()
+            .map(|line| parse_task(&shell_words(line)[2..]).unwrap())
+            .collect();
+        assert!(parsed.iter().any(|command| matches!(
+            command,
+            Command::Create(create) if create.kind.as_deref() == Some("question")
+                && create.args.contains_key("options")
+                && create.args.contains_key("recommended")
+        )));
+        assert!(parsed.iter().any(|command| matches!(
+            command,
+            Command::Task(task) if task.op.as_deref() == Some("wait")
+                && task.words.iter().any(|word| word == "waiting=person")
+                && task.words.iter().any(|word| word.starts_with("clears="))
+        )));
+    }
+
+    #[test]
+    fn the_definition_says_a_suggestion_is_only_one_and_the_agent_never_answers() {
+        let flat = flat();
+        assert!(
+            flat.contains("It is only a suggestion: the person answers."),
+            "{flat}"
+        );
+        for op in ["`fold`", "`move`", "`resolve`"] {
+            assert!(flat.contains(op), "{op} in {flat}");
+        }
+        assert!(flat.contains("Never call"), "{flat}");
+    }
+
+    #[test]
+    fn the_definition_names_where_the_agent_reads_its_tasks_id() {
+        let flat = flat();
+        assert!(
+            flat.contains("`id:` line at the top of the first message"),
+            "{flat}"
+        );
     }
 
     #[test]
