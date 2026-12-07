@@ -22,9 +22,10 @@ of any source. No test yet has both packs on one board or the daemon's start wit
 
 What this adds. Tests only, and fixes for what they find (each fix is small or becomes a follow-up item).
 - A temp board whose `board.yaml` names `sources.github.repos`, whose checkout has an `origin` remote (added with
-  `git remote add`, never fetched), with plan items in `.collide/planning/`, a view over both sources, a login-shell
-  `.zprofile` that puts the fake `gh` first on `PATH`, and the fake API on loopback with `apiUrl` set in the temp
-  user's settings.
+  `git remote add`, never fetched), with plan items in `.collide/planning/`, a view file whose `where:` matches both
+  sources (the `source` variable; a built-in view's `over:` names a built-in view, not a source), the fake `gh` first on
+  the `PATH` that the `clean_shell` variant of `ts-0172-xc` gives the daemon's base environment, and the fake API on
+  loopback with `apiUrl` set in the temp user's settings.
 - The scenarios below, run through the daemon's socket and the `collide` binary (`collide tasks`, `collide task <key>`,
   the CLI's op form).
 
@@ -42,20 +43,27 @@ What this adds. Tests only, and fixes for what they find (each fix is small or b
   stale source with cause `auth`, and `queue.list` has one item. Fixing the fake and answering `Retry` clears it.
 - A pull request is listed and read-only, an issue of a repo that is not the origin is listed and not launchable with
   its reason, and a scope failure names the fix.
-- A board with no GitHub block and no GitHub `origin` runs no `gh`. A clone whose `origin` is on GitHub, with no
-  `.collide/` and the fake `gh` logged in, opens with its origin's issues; logged out, with a hint (revision 25).
+- A board with no GitHub block and no GitHub `origin` runs no `gh` and produces no `gh` first-run check. A clone whose
+  `origin` is on GitHub, with no `.collide/` and the fake `gh` logged in, opens with its origin's issues; logged out,
+  it opens with a quiet hint: the first-run `gh` check fails with its fix, the source is stale with cause `auth` and
+  `quiet`, and the Queue lists nothing for it (revision 25; owner, 2026-12-07).
 - A fake issue whose body holds raw HTML, a `javascript:` link, a `file:` link and an image that fetches a remote URL
   is shown in the drawer as text: nothing runs, nothing is fetched, and the CSP blocks the image (6a's check, in its
-  GitHub form; revision 25).
+  GitHub form; revision 25). The daemon half is a test here (the body arrives unchanged and is never marked safe). The
+  drawer half is an `app/browser/` spec with a fake task of that body, in the shape of 6a's hostile-body spec (plan
+  0.9, "Markdown in the webview"); if no spec takes a task from the fake daemon, this item adds one.
 - The test of the settings: `collide config set collide/github.account <name>` reaches the fake `gh` as `--user <name>`
-  and the provider restarts once.
+  and the provider restarts once (`ts-0170-gh`).
+- Containment, at the daemon: with a fake run's environment built the way a run's child is (`for_scrubbed_child` in
+  `host/src/base_env.rs`), `GITHUB_TOKEN` and `GH_TOKEN` set in the daemon's own environment appear nowhere in it, and
+  the fake token the fake `gh` prints appears in no event, log or `task.list` output.
 
 ## Tests
 
 Write these first.
 
 - `host/tests/daemon_github.rs` with the scenarios above, using the support code of `packs/github/test/support/` (the
-  fake `gh` and the fake API) and the `TempRoot` of `host/tests/common/mod.rs`.
+  fake `gh` and the fake API) and the `TempRoot` and the `clean_shell` variant of `host/tests/common/mod.rs`.
 - A view file in the temp board and `collide tasks --view` over both sources, in `--json` and in the text form.
 - Seen red: each scenario is run once with its code removed (the poll, the reconcile, the conflict check, the stale
   rule) and shown to fail, then restored.
@@ -69,9 +77,11 @@ Write these first.
   root, as `host/tests/common/mod.rs` `TempRoot` does. A temp repository sets `GIT_CONFIG_GLOBAL` and
   `GIT_CONFIG_SYSTEM` to empty files. No test, build or builder runs the real `gh`, reads a real token or reaches
   GitHub: `gh` is a script in the test's own temp folder, first on the `PATH` the test builds, and the API is the fake
-  server on a loopback port. A guard test, like the one in `checks/tests/real_tree.rs`, fails if a test of the pack
-  resolves `gh` outside its temp folder.
+  server on a loopback port. A new guard test fails if a test of the pack resolves `gh` outside its temp folder. It
+  lives in `host/tests/` (or `checks/tests/`), not in `real_tree.rs`, whose guards are about stubs, names,
+  dependencies and dev-drive. The existing token-scrub tests are `host/tests/base_env.rs` and
+  `host/tests/adapters/claude/scrub.rs`.
 - The `stub-tags.json` list and `FILLED_TAGS` in `checks/tests/real_tree.rs` have no Stage 5 tag today, so no stub lands
   here. If a builder adds one for a deferred piece, it is added to the list in the same commit.
-- Stage 5 items run one at a time, in id order. Nothing here runs a real `claude`. No dependency is added.
+- Stage 5 items run one at a time, in link order. Nothing here runs a real `claude`. No dependency is added.
 - Owner decisions: none recorded yet. The recommendations stand until the owner answers at the split.

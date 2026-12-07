@@ -59,7 +59,10 @@ Write these first.
   runs the `collide` binary clears the environment (`env_clear()`) and sets `HOME` and `COLLIDE_DAEMON_ROOT` to a temp
   root, as `host/tests/common/mod.rs` `TempRoot` does. Settings files are fixtures. A temp repository sets
   `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` to empty files.
-- Stage 5 items run one at a time, in id order. Nothing here runs a real `claude`. No dependency is added.
+- Stage 5 items run one at a time, in link order. Nothing here runs a real `claude`. No dependency is added.
 - The cause `remote` for Collide's own write is a recommendation: the change lives on the remote side, and the next poll
   sees the same version and emits nothing. The alternative is a new cause, which widens the contract for no reader.
+- A global source's write comes from a provider the daemon started with the captured base environment, outside any run's
+  sandbox. It is not a run's write, and no run's agent reaches it except through the daemon's task write path (plan open
+  question 13). Nothing here widens a run's reach.
 - Owner decisions: none recorded yet. The recommendations stand until the owner answers at the split.

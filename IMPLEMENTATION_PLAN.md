@@ -7,7 +7,9 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 41.** Revision 41 moves Stage 3f, Whole-process containment, to just before Stage 7 (owner,
+**Status: revision 42.** Revision 42 checks Stage 5's items against the code before they are built, and makes the
+hint for a signed-out `gh` quiet (owner, 2026-12-07).
+Revision 41 moves Stage 3f, Whole-process containment, to just before Stage 7 (owner,
 2026-12-07): nothing runs a run's code outside Claude's sandbox before Stage 7 builds the gates, so Stage 5 comes
 next.
 Revision 40 writes in Stage 6d as built (2026-12-07): the four move fields, the `wait` op and its one clearing rule,
@@ -5663,7 +5665,11 @@ Projects keys.
 - Any protocol change this adapter forces goes back into 0.10 and the plan adapter.
 - **No-setup open's GitHub source** (0.11; moved from 6a, owner, 2026-11-21; revision 25). A board whose
   `board.yaml` names no repos takes its `origin` repository as its GitHub source when `origin` is on GitHub and `gh`
-  is logged in, and shows a hint otherwise. The first-run page gains the optional `gh` check. Built in `ts-0172-xc`.
+  is logged in, and shows a hint otherwise. The first-run page gains the optional `gh` check. Built in `ts-0172-xc`
+  and `ts-0289-fe`. The hint is quiet (owner, 2026-12-07): the first-run `gh` check fails with its fix and an empty
+  board says the origin's issues show once `gh` is signed in, with no Queue item, so a person who does not use `gh`
+  is never asked. The source is stale with cause `auth` and keeps what it had (a `quiet` stale notice, `ts-0168-tq`);
+  a board that names its repos still gets the Queue item (`ts-0171-ds`).
 
 **Success Criteria**:
 - An issue edit appears within 60 s (measured).
@@ -5680,7 +5686,9 @@ Projects keys.
 removal; PR items; category mapping; mixed-source view test; the no-setup source from `origin`; the hostile issue
 body.
 **Status**: Not Started. Split into `ts-0168-tq` to `ts-0177-hd` (revision 24 scope, 2026-11-21), in epic `ep-005-hs`,
-built one at a time in id order (part L). It runs after Stage 6d (revision 35). Nothing in it runs a real `claude`,
+built one at a time in link order (part L). Checked against the code and revision 41 on 2026-12-07 (revision 42): the
+items now name what was built since, Stage 3e's containment, and the first-run `gh` check split out of `ts-0172-xc`
+into `ts-0289-fe`, built after it. It runs after Stage 6d (revision 35). Nothing in it runs a real `claude`,
 reaches GitHub or reads a token: its tests use recorded fixtures, a fake `gh` on the test's own `PATH` and a fake API
 on loopback.
 The criteria that need real GitHub (the 60 s measurement, a real close, delete, transfer, expiry and scope failure)
@@ -8911,3 +8919,16 @@ for other agents, from S14 and S15.
   split then. Stage 5 comes next. The draft split's findings are kept in Stage 3f for that split.
 - **Changed:** the summary at the top, Stage 3e's order line, Stage 3f (order, findings, status), Stage 7's goal and
   the risk on same-user agents.
+
+**Revision 42, 2026-12-07.** Stage 5's items checked against the code.
+- **Found while checking:** the items were filed under revision 24. They named a test seam that does not exist (a
+  login-shell `.zprofile`; tests set the daemon's shell to `clean_shell`), lists of built-in packs that are not lists,
+  a settings check in the wrong function, a Queue item with no source field to route it, an op argument `reason` that
+  the plan pack already uses for free text (now `state_reason`), and no view variable for trust. One item's note said
+  a board with a GitHub `origin` and no repos shows no issues, the opposite of revision 25. None said what Stage 3e
+  means for a provider: it is trusted snapshot code outside any sandbox and holds the token, and a run's environment
+  has the token names removed.
+- **Changed** (owner, 2026-12-07): with `gh` signed out, a board that reads its `origin` shows a quiet hint and no
+  Queue item.
+- **Changed:** the first-run `gh` check is split out of `ts-0172-xc` into `ts-0289-fe`, so each fits one builder.
+- **Changed:** the status line at the top and Stage 5.

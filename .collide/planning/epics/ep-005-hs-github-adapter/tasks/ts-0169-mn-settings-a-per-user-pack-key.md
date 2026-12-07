@@ -13,21 +13,26 @@ links:
 A pack can declare a setting that is per user, so the `gh` account and the API address of the GitHub pack live only in
 the person's own settings, never in the repo's. Plan section 0.7 says source accounts are per user by nature.
 
-What exists. `core/src/settings_registry.rs` marks some of Collide's own keys `per_user`, and
-`core/src/settings_layers.rs` refuses a per-user key in the repo's file (`repo_file_refusals`) and in a repo profile
-(`check_profile_key`, `ProfileSource::Repo`). A pack's setting under `config:` carries `secret`, `overridable` and
-`repoOnly`, read in `key_infos` and checked in `core/src/pack_check.rs` (each a boolean, `repoOnly` excludes the other
-two). `key_infos` sets `per_user: false` for every pack key, and `read_file` skips the per-user refusal for pack keys.
-There is no `perUser` flag and no account key anywhere. `collide config get`, `set` and the layers' origin report are
-built (`host/tests/config_get.rs`, `config_set.rs`).
+What exists. `core/src/settings_registry.rs` marks some of Collide's own keys `per_user`. In
+`core/src/settings_layers.rs`, `read_file` skips the repo-file refusal of a per-user key for Collide's own keys only
+(`COLLIDE_SETTINGS`), and `repo_file_refusals` in `core/src/settings.rs` takes a `ConfigFile` and knows only those keys.
+A pack key is read by `read_section`, which pushes it as a `Set` with the origin of the file it came from. `check_set`
+matches on `set.origin` (`Origin::User | UserBoard if info.repo_only`, `Origin::Profile(profile) =>
+check_profile_key`), and `check_profile_key` already refuses a per-user key in a repo profile
+(`ProfileSource::Repo`). A pack's setting under `config:` carries `secret`, `overridable` and `repoOnly`, read in
+`key_infos` and checked in `core/src/pack_check.rs` (each a boolean, `repoOnly` excludes the other two). `key_infos`
+sets `per_user: false` for every pack key. There is no `perUser` flag and no account key anywhere. `collide config get`,
+`set` and the layers' origin report are built (`host/tests/config_get.rs`, `config_set.rs`, `config_command.rs`).
 
 What this adds.
 - `perUser: true` beside the schema keywords of a pack setting. `pack_check.rs` reads it as a boolean, a non-boolean is
   a problem, and `perUser` with `repoOnly` is a problem naming both flags (`secret` may go with `perUser`).
   `core/src/pack.rs` `SchemaObject`'s description lists it, and the schema of `pack.yaml` is regenerated.
-- `key_infos` sets `per_user` from the flag. A pack's per-user key in the repo's settings file or in a repo profile is
-  refused with a problem that names the key and says it is per user, the same words as a Collide key's. The user's own
-  file sets it, and `collide config get <pack>.<key>` reports its value and the layer it came from.
+- `key_infos` sets `per_user` from the flag. In `check_set`, an arm `Origin::Repo if info.per_user` refuses the key
+  with a problem that names the key and says it is per user, the same words as a Collide key's (read them from the
+  existing refusal and reuse them). A per-user pack key in a repo profile is already refused by `check_profile_key`;
+  a test shows it. The user's own file sets it, and `collide config get <pack>.<key>` reports its value and the layer it
+  came from.
 - No GitHub key is declared here. `ts-0172-xc` declares `account` and `apiUrl` as per-user keys of `collide/github`.
 
 ## Success criteria
@@ -43,12 +48,14 @@ What this adds.
 
 Write these first.
 
-- `core/tests/` pack-check cases beside the existing flag cases: accepted, non-boolean, with `repoOnly`, with
-  `secret`.
-- Settings-layer tests in `core/tests/` with a fixture pack that has a per-user key: repo file refused, repo profile
-  refused, user file applied, an unset key absent.
+- Pack-check cases in `core/tests/pack_manifest.rs`, beside the existing flag cases: accepted, non-boolean, with
+  `repoOnly`, with `secret`.
+- Settings-layer tests in `core/tests/settings_layers.rs` with a fixture pack that has a per-user key: repo file
+  refused, repo profile refused, user file applied, an unset key absent. `core/tests/settings_registry.rs` is where a
+  registry-level case goes if one is needed.
 - `host/tests/config_get.rs` and `config_set.rs` extended with that fixture pack: the origin report names the user's
-  file; `config set` writes only the user's file.
+  file; `config set <pack>.<key>` writes only the user's file. (The key form of a pack key is `<pack name>.<key>`,
+  for example `collide/plan.layout`; no existing test of `config set` uses one, so this adds the first.)
 - The schema drift check that already guards `pack.yaml`'s generated schema.
 
 ## Notes
@@ -61,5 +68,5 @@ Write these first.
   `settings.json`. A temp repository sets `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` to empty files.
 - A user profile still needs `overridable` to set a pack key (`check_profile_key`, `ProfileSource::User`); that is not
   changed here.
-- Stage 5 items run one at a time, in id order. Nothing here runs a real `claude`. No dependency is added.
+- Stage 5 items run one at a time, in link order. Nothing here runs a real `claude`. No dependency is added.
 - Owner decisions: none recorded yet. The recommendations stand until the owner answers at the split.

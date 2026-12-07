@@ -82,5 +82,5 @@ Write these first.
   and the known-version map make a repeat harmless. It is not removed here.
 - Defaults are a recommendation: poll 30 s (a 60 s criterion has room for one slow poll), reconcile 3600 s. They are
   settings of the pack, per `ts-0172-xc`. The 60 s criterion itself is measured by the owner in `ts-0177-hd`.
-- Stage 5 items run one at a time, in id order. Nothing here runs a real `claude`. No dependency is added.
+- Stage 5 items run one at a time, in link order. Nothing here runs a real `claude`. No dependency is added.
 - Owner decisions: none recorded yet. The recommendations stand until the owner answers at the split.

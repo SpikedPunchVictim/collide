@@ -18,12 +18,15 @@ What exists. `ts-0172-xc` declares the ops `setStatus` and `comment` and the sta
 version of each issue. `core/src/provider.rs` has `ApplyParams` (`op`, `id`, `args`, `version`, `actor`) and the three
 `ApplyResult`s, `ok` (the task, its version, `items`), `conflict` (the current task) and `refused`. `ts-0170-gh` makes a
 global source's write skip the checkout wait and record cause `remote`. `host/src/task_args.rs` reads op arguments from
-the declared schema, and the daemon's `judged_write` and `apply_and_record` call the provider and record the event.
+the declared schema (the CLI's `key=value` form), and the daemon's `judged_write` and `apply_and_record` call the
+provider and record the event.
 
 What this adds.
 - `setStatus`, by category or status name. `done` closes with `state_reason` `completed`; `dropped` closes with
   `not_planned`; `ready` reopens. The status names `closed`, `not_planned` and `open` do the same. `closed` may carry
-  a `reason` argument (`completed` or `not_planned`). `backlog`, `active` and `review` are `refused` with the words
+  a `state_reason` argument (`completed` or `not_planned`). It is not called `reason`: the `plan` pack's `setStatus`
+  already has a free-text `reason` (1 to 200 characters), and one name must not mean two things on the CLI. `backlog`,
+  `active` and `review` are `refused` with the words
   "GitHub Issues have no <category> status". Setting the status an issue already has writes nothing and answers `ok`.
 - The conflict check: before any write, `GET /repos/<repo>/issues/<n>` and compare `updated_at` with `params.version`.
   A difference answers `conflict` with the current task and writes nothing. A 404 or 410 answers `refused` ("the issue
@@ -33,7 +36,7 @@ What this adds.
 - `comment` (`body`, required): `POST /repos/<repo>/issues/<n>/comments`. It does not compare versions: a comment
   cannot overwrite anything. The answer is `ok` with the issue re-read.
 - Pull requests: both ops are `refused` ("A pull request is read-only here"). So is any id whose repo is not in
-  `board.repos`.
+  the effective repo set of `ts-0172-xc`.
 - Write errors: 401 sends `source.stale` cause `auth` and refuses with the sign-in words; 403 or 404 on the write names
   the missing permission (a classic token without `public_repo` or `repo`: `gh auth refresh -s public_repo`; a
   fine-grained token: "Issues: read and write on <repo>"); 422 and other answers are `refused` with GitHub's message,
@@ -60,7 +63,8 @@ Write these first.
   comment, a deleted issue, 401, 403, 422, and the poll after a write.
 - A daemon test in `host/tests/`: the real pack, `collide task <key> setStatus` over the CLI's op form
   (`host/src/task_args.rs`) closes the fake issue, and a second write with the old version prints the conflict and
-  uses the conflict exit code of the task CLI; the event's cause is `remote` and its actor is the CLI's.
+  exits 4, the conflict code of `host/src/task_cli.rs` (refused is 5; 3 is an id not found or ambiguous); the event's
+  cause is `remote` and its actor is the CLI's.
 
 ## Notes
 
@@ -71,6 +75,12 @@ Write these first.
   `GIT_CONFIG_SYSTEM` to empty files. No test, build or builder runs the real `gh`, reads a real token or reaches
   GitHub: `gh` is a script in the test's own temp folder, first on the `PATH` the test builds, and the API is the fake
   server of `packs/github/test/support/` on a loopback port.
+- The key of a GitHub task has a `#` (`github:acme/edge#7`), so a shell needs it quoted. A short form such as `7` may
+  match more than one source and then exits 3 (ambiguous); the test uses the full key.
+- `--commit` and `--checkout` mean nothing for a global source, which has no checkout. The CLI refuses them for a
+  global source with a plain message and exit 2, rather than ignore them.
+- A run's agent that reopens an issue needs no reason: the rule that a run's agent must give a reason to move out of
+  done is a convention of the `plan` pack (`move-fields.ts`), not of core. Carried to Stage 9.
 - GitHub has no conditional write. The check is a read before the write, so a change between the read and the PATCH is
   not seen, and two edits in one second share a version. Plan section 0.10 states it. A test must not claim to catch it.
 - Plan wording to settle (the proposal of the split): Stage 5 says categories map "through `board.yaml`'s status
@@ -81,5 +91,5 @@ Write these first.
   anyone else has commented since.
 - Run agents: a person-only rule for issues is not set. The kinds the rule covers are proposals and questions
   (`host/src/auth.rs`), and no issue is one.
-- Stage 5 items run one at a time, in id order. Nothing here runs a real `claude`. No dependency is added.
+- Stage 5 items run one at a time, in link order. Nothing here runs a real `claude`. No dependency is added.
 - Owner decisions: none recorded yet. The recommendations stand until the owner answers at the split.

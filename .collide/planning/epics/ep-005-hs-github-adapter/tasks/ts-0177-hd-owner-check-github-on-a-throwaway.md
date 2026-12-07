@@ -41,6 +41,11 @@ The owner's run is also where a difference between a fixture and a real response
 - A pull request on the throwaway is listed and read-only; an issue of a repo that is not the checkout's origin is
   listed and says it cannot be launched. A view over the real plan items and the issues lists both. Owner-run.
 - The fixtures of `ts-0172-xc` match the real responses, or each difference is written down. Owner-run.
+- The containment line, optional and owner-run (it costs a real run), from a real run on a board that names the
+  throwaway: the run's environment holds no `GITHUB_TOKEN` or `GH_TOKEN` (the scrub of Stage 3e), and the run's agent
+  cannot read the pack's token. Written with its known limit: the keychain can still let `gh` and
+  git sign in from a sandboxed Bash once a git host is allowed for a phase (plan open question 33), so the check
+  records what the person allowed.
 - After ten minutes of watching, the rate-limit remaining is recorded, to show that a 304 poll costs nothing. Owner-run.
 
 ## Tests
@@ -52,7 +57,7 @@ None. The owner's run is the test.
 - The test rule for every item of Stage 5 applies to the builder who writes the checklist: no test touches the real
   home, real launchd, a real daemon, the keychain or the network. Tests that run the `collide` binary clear the
   environment (`env_clear()`) and set `HOME` and `COLLIDE_DAEMON_ROOT` to a temp root.
-- Stage 5 items run one at a time, in id order. This is the last. Nothing here runs a real `claude`. No dependency is
+- Stage 5 items run one at a time, in link order. This is the last. Nothing here runs a real `claude`. No dependency is
   added.
 - The checklist is written after `ts-0176-ds` is done, so it names the real commands and settings.
 - Owner decisions: none recorded yet. The repository choice is an Owner's choice in the proposal of the split; the
