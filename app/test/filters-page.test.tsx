@@ -217,13 +217,13 @@ describe('the Save dialog', () => {
     expect(html).toContain('The view is kept for you. A later change to open-work does not change it.')
   })
 
-  test("over a pack's view names the pack, and the rules show the closure", () => {
+  test("over a pack's view names the pack and the view's title, and the rules show the closure", () => {
     const closure = { goal: 'plan:ep-001-aa', follow: 'depends_on' as const }
     const entry = view('collide/plan/run', { type: 'pack', pack: 'collide/plan' }, { closure })
     const html = body(entry)
-    expect(html).toContain("the plan pack&#x27;s view collide/plan/run")
+    expect(html).toContain('the plan pack&#x27;s view Run.')
     expect(html).toContain('closure: { goal: plan:ep-001-aa, follow: depends_on }')
-    expect(html).toContain('A later change to collide/plan/run does not change it.')
+    expect(html).toContain('A later change to Run does not change it.')
   })
 
   test("over a view of the person's own says it is theirs", () => {

@@ -182,8 +182,10 @@ describe('the view picker', () => {
   test('says where each view is kept', async () => {
     const html = await body()
     expect(html).toContain('built in')
-    expect(html).toContain('from collide/plan')
     expect(html).toContain('in this repo')
+    // A pack's view is under the pack's heading, which says it, so it has no "from" line.
+    expect(html).toContain('From the plan pack')
+    expect(html).not.toContain('from collide/plan')
   })
 
   test('marks the view that is shown, and only it', async () => {

@@ -394,9 +394,9 @@ describe('the name the Save box starts with (note 98)', () => {
     expect(defaultNameOf(saveFromOf(undefined, chips), chips)).toBe('My view')
   })
 
-  test("is the view's own name and filtered, without the pack's part", () => {
+  test("is the view's own name and filtered, a pack's view by its title", () => {
     const pack = view('collide/plan/spikes', { type: 'pack', pack: 'collide/plan' }, { where: 'true' })
-    expect(defaultNameOf(saveFromOf(pack, chips), chips)).toBe('spikes, filtered')
+    expect(defaultNameOf(saveFromOf(pack, chips), chips)).toBe('Spikes, filtered')
   })
 
   test('is the words searched for, over any base', () => {
@@ -453,6 +453,12 @@ describe('the filters on top of a view', () => {
 
   test('are not said with no chips: the name alone', () => {
     expect(headingOf('Slow spots', NO_FILTERS)).toBe('Slow spots')
+  })
+
+  test("names a pack's view by its title, and leaves any other name as it is", () => {
+    expect(headingOf('collide/plan/waiting-on-me', NO_FILTERS)).toBe('Waiting on me')
+    expect(headingOf('collide/plan/reopened', on({ labels: ['perf'] }))).toBe('Reopened + 1 filter')
+    expect(headingOf('slow-spots', NO_FILTERS)).toBe('slow-spots')
   })
 })
 

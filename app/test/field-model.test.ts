@@ -11,6 +11,7 @@ import {
   reportLines,
   shortIdOf,
   stageOf,
+  viewTitle,
   wordsOf,
 } from '../src/field/model.ts'
 import type { FieldData, Task } from '../src/field/types.ts'
@@ -74,6 +75,18 @@ describe('loading', () => {
       'mine',
       'collide/plan/spikes',
     ])
+  })
+})
+
+describe('the title of a view', () => {
+  test.each([
+    ['collide/plan/waiting-on-me', 'Waiting on me'],
+    ['collide/plan/done-with-carries', 'Done with carries'],
+    ['collide/plan/spikes', 'Spikes'],
+    ['open_work', 'Open work'],
+    ['mine', 'Mine'],
+  ])('%s reads as "%s"', (name, title) => {
+    expect(viewTitle(name)).toBe(title)
   })
 })
 

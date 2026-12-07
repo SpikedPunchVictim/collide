@@ -1,11 +1,14 @@
 // The view picker of the trail (ts-0181-ft; note 1; 0.11, the Field): the whole board first, then the board's views,
-// the built-in ones before the rest, each named. Choosing one only changes which view the Field shows.
-import { useState } from 'react'
+// the built-in ones before the rest, each named. The views a pack brings are in groups of their own, the plan pack's
+// first (ts-0283-ej; note 97). Choosing one only changes which view the Field shows.
+import { Fragment, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { type Filters, NO_FILTERS, headingOf } from '../filters/model.ts'
 import type { ViewInput } from '../owner/generated.ts'
+import { viewTitle } from './model.ts'
 import { type SnapshotEntry, snapshotLine } from './snapshots.ts'
 import type { ViewEntry } from './types.ts'
 
@@ -36,6 +39,45 @@ export interface ViewPickerProps {
   readonly onOpenSnapshot?: (name: string) => void
   /** Deletes a snapshot. A refusal is the words it throws. */
   readonly onDeleteSnapshot?: (name: string) => Promise<void>
+}
+
+/** The pack whose views come first among the packs' (its manifest is `packs/plan/pack.yaml`). */
+const PLAN_PACK = 'collide/plan'
+
+/**
+ * A view's rule in words, for the tooltip of a pack view: its `where` text, alone when it is all there is, otherwise
+ * each part named (`over`, `where`, `filter`). A rule of several lines is on one.
+ */
+export function ruleOf(view: ViewEntry['view']): string {
+  const one = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim()
+  const parts = [
+    ['over', one(view.over)],
+    ['where', one(view.where)],
+    ['filter', one(view.filter)],
+  ].filter(([, text]) => text !== '')
+  if (parts.length === 1 && parts[0]![0] === 'where') return parts[0]![1]!
+  return parts.map(([name, text]) => `${name}: ${text}`).join(' · ')
+}
+
+/** One pack's views, under the heading that says where they come from. */
+interface PackGroup {
+  readonly heading: string
+  readonly entries: readonly ViewEntry[]
+}
+
+/** The views that come from a pack, a group for each pack: the plan pack's first, the others by name. */
+export function packGroupsOf(rows: readonly ViewEntry[]): PackGroup[] {
+  const byPack = new Map<string, ViewEntry[]>()
+  for (const entry of rows) {
+    if (entry.source.type !== 'pack') continue
+    byPack.set(entry.source.pack, [...(byPack.get(entry.source.pack) ?? []), entry])
+  }
+  const planFirst = (pack: string) => (pack === PLAN_PACK ? 0 : 1)
+  const packs = [...byPack.keys()].sort((a, b) => planFirst(a) - planFirst(b) || a.localeCompare(b))
+  return packs.map((pack) => ({
+    heading: pack === PLAN_PACK ? 'From the plan pack' : `From the ${pack} pack`,
+    entries: byPack.get(pack) ?? [],
+  }))
 }
 
 /** Where a view is kept, in a few words. */
@@ -129,22 +171,35 @@ export function ViewPickerBody(props: ViewPickerProps) {
       note(false, failure instanceof Error ? failure.message : String(failure))
     }
   }
-  const row = (name: string | null, label: string, sub: string, key: string, entry?: ViewEntry) => {
+  const row = (name: string | null, label: string, sub: string, key: string, entry?: ViewEntry, rule = '') => {
     const said = entry === undefined ? undefined : shares.get(entry.view.name)
+    const pick = (
+      <button
+        type="button"
+        aria-current={name === view}
+        onClick={() => onChoose(name)}
+        className="flex min-w-0 flex-1 items-center rounded-md px-2 py-1.5 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{label}</span>
+          {sub === '' ? null : <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
+        </span>
+      </button>
+    )
     return (
       <div key={key} className="flex flex-col">
         <div className="flex items-center rounded-md hover:bg-muted has-[[aria-current=true]]:bg-muted">
-          <button
-            type="button"
-            aria-current={name === view}
-            onClick={() => onChoose(name)}
-            className="flex min-w-0 flex-1 items-center rounded-md px-2 py-1.5 text-left"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{label}</span>
-              <span className="block truncate text-xs text-muted-foreground">{sub}</span>
-            </span>
-          </button>
+          {rule === '' ? (
+            pick
+          ) : (
+            // The rule shows on hover and when the row has the keyboard's focus, as a tooltip does.
+            <Tooltip>
+              <TooltipTrigger asChild>{pick}</TooltipTrigger>
+              <TooltipContent side="left" className="font-mono">
+                {rule}
+              </TooltipContent>
+            </Tooltip>
+          )}
           {shared && entry?.source.type === 'personal' && onShare !== undefined ? (
             <Button
               variant="ghost"
@@ -166,18 +221,32 @@ export function ViewPickerBody(props: ViewPickerProps) {
     )
   }
   const rows = rowsOf(views)
+  const heading = 'mx-2 mt-1.5 mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase'
   return (
-    <div className="flex flex-col">
-      <h4 className="mx-2 mt-1.5 mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {`Views of ${boardName}`}
-      </h4>
-      {row(null, ALL_TASKS, 'every task of the board', 'all')}
-      {rows.map((entry, index) => {
-        const sub = entry.error == null ? viewSource(entry) : `${viewSource(entry)} · has an error`
-        return row(entry.view.name, entry.view.name, sub, String(index), entry)
-      })}
-      <SnapshotRows {...props} />
-    </div>
+    <TooltipProvider>
+      <div className="flex flex-col">
+        <h4 className={heading}>{`Views of ${boardName}`}</h4>
+        {row(null, ALL_TASKS, 'every task of the board', 'all')}
+        {rows
+          .filter((entry) => entry.source.type !== 'pack')
+          .map((entry, index) => {
+            const sub = entry.error == null ? viewSource(entry) : `${viewSource(entry)} · has an error`
+            return row(entry.view.name, entry.view.name, sub, String(index), entry)
+          })}
+        {packGroupsOf(rows).map((group) => (
+          <Fragment key={group.heading}>
+            <h4 className={heading}>{group.heading}</h4>
+            {group.entries.map((entry) => {
+              // The line is the pack's own words for the view; a rule in CEL is not shown in its place.
+              const line = entry.view.description ?? ''
+              const sub = entry.error == null ? line : [line, 'has an error'].filter((part) => part !== '').join(' · ')
+              return row(entry.view.name, viewTitle(entry.view.name), sub, entry.view.name, entry, ruleOf(entry.view))
+            })}
+          </Fragment>
+        ))}
+        <SnapshotRows {...props} />
+      </div>
+    </TooltipProvider>
   )
 }
 

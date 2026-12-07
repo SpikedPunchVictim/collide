@@ -12,6 +12,8 @@ import {
   manyEpicsWorld,
   PLAN,
   mixedSources,
+  report,
+  view,
   onePlanSource,
   task,
   walkWorld,
@@ -320,6 +322,42 @@ export function flowWorld(): FieldWorld {
 }
 
 /**
+ * The flow world with the plan pack's four views of the task flow in the view menu, each with the line and the rule
+ * the pack gives it (`packs/plan/pack.yaml`), and one view of the repo's (ts-0283-ej). A view holds the tasks that a
+ * view of that rule would list over this board; the world does not run the rule.
+ */
+export function packViewsWorld(): FieldWorld {
+  const world = flowWorld()
+  const pack = { type: 'pack', pack: 'collide/plan' } as const
+  const held = (name: string, keys: string[]) => world.held.set(name, { keys, report: report(name, keys.length) })
+  world.views = [
+    view('open-work', { type: 'repo' }, { where: "category == 'ready'" }),
+    view('collide/plan/waiting-on-me', pack, {
+      description: 'In review, and waiting on you',
+      where: "category == 'review' && 'waiting' in fields && fields.waiting == 'person'",
+    }),
+    view('collide/plan/reopened', pack, {
+      description: 'Moved out of done, with the reason',
+      where: "category != 'done' && 'moved_from' in fields && fields.moved_from == 'done'",
+    }),
+    view('collide/plan/superseded', pack, {
+      description: 'Replaced by another item',
+      where: "'superseded_by' in fields",
+    }),
+    view('collide/plan/done-with-carries', pack, {
+      description: 'Done, and work it carries is still open',
+      where: "category == 'done' && 'open_carries' in fields && fields.open_carries > 0",
+    }),
+  ]
+  held('open-work', ['plan:ts-9011-kk', 'plan:ts-9014-nn'])
+  held('collide/plan/waiting-on-me', ['plan:ts-9001-aa', 'plan:ts-9015-oo'])
+  held('collide/plan/reopened', ['plan:ts-9008-hh', 'plan:ts-9009-ii', 'plan:ts-9015-oo'])
+  held('collide/plan/superseded', ['plan:ts-9012-ll'])
+  held('collide/plan/done-with-carries', ['plan:ts-9005-ee'])
+  return world
+}
+
+/**
  * The questions the flow world links to `ts-9016-pp` and `ts-9017-qq` (ts-0282-ba): one of each state a decision can
  * be in. Their numbers rise with time, as the pack's do, so the drawer lists them 13, 12, 11, 10, 9, 8, 7.
  */
@@ -410,6 +448,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'host-asks': hostAsksWorld,
   'field-one-source': onePlanSource,
   'field-flow': flowWorld,
+  'field-pack-views': packViewsWorld,
   'field-eight': eightStatuses,
   'field-mixed': mixedSources,
   'field-drawer': drawerWorld,

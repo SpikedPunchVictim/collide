@@ -3,7 +3,7 @@
 // functions over data, so each rule is tested with no page. The bar is a form for the `filter` of `task.list`: the
 // board is the view asked for, narrowed by this expression.
 import type { ViewInput } from '../owner/generated.ts'
-import { CATEGORIES, sourceOf } from '../field/model.ts'
+import { CATEGORIES, shownName, sourceOf } from '../field/model.ts'
 import type { Category, Collection, Task, ViewEntry } from '../field/types.ts'
 
 /** What the person has chosen. A group with nothing in it is no choice; the groups are and-ed, the values or-ed. */
@@ -46,10 +46,11 @@ export function filterCount(filters: Filters): number {
   return chips + named + (filters.text.trim() === '' ? 0 : 1)
 }
 
-/** What the heading says of a saved view: its name, and how many filters are on top of it, if any. */
+/** What the heading says of a saved view: its name as shown, and how many filters are on top of it, if any. */
 export function headingOf(view: string, filters: Filters): string {
   const count = filterCount(filters)
-  return count === 0 ? view : `${view} + ${count} filter${count === 1 ? '' : 's'}`
+  const name = shownName(view)
+  return count === 0 ? name : `${name} + ${count} filter${count === 1 ? '' : 's'}`
 }
 
 /** A value in or out of a group, the others keeping their order. */
@@ -235,6 +236,7 @@ export function saveOf(base: ViewEntry | undefined, filters: Filters, name: stri
 
 /** What the Save dialog says of the view it starts from: whose it is, and the text of the keys it will write. */
 export interface SaveFrom {
+  /** The base view's name as shown (`shownName`): words only, never written to a file. */
   readonly name: string
   /** "the plan pack's view", "your view", "this board's view" or "Collide's own view". */
   readonly whose: string
@@ -277,7 +279,7 @@ export function saveFromOf(base: ViewEntry | undefined, filters: Filters): SaveF
     if (view.closure != null) lines.push(`closure: { goal: ${view.closure.goal}, follow: ${view.closure.follow} }`)
   }
   return {
-    name: view.name,
+    name: shownName(view.name),
     whose: whoseOf(base),
     builtin,
     rules: lines.join('\n'),
@@ -287,11 +289,11 @@ export function saveFromOf(base: ViewEntry | undefined, filters: Filters): SaveF
 
 /**
  * The name the Save box starts with (note 98): the words searched for, else the base view's own name and "filtered",
- * else "My view" over the whole board. The pack's part of a name is left off, as a saved name has no `/`.
+ * else "My view" over the whole board. A pack's view is named by its title, as a saved name has no `/`.
  */
 export function defaultNameOf(from: SaveFrom | null, filters: Filters): string {
   const text = filters.text.trim()
   if (text !== '') return `Search: ${text}`
   if (from === null) return 'My view'
-  return `${from.name.split('/').pop()}, filtered`
+  return `${from.name}, filtered`
 }

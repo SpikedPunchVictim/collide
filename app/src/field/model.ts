@@ -83,6 +83,15 @@ export const capital = (text: string) => text.charAt(0).toUpperCase() + text.sli
 /** A status name as a header shows it: `in_review` is "In review". A hyphen stays, as in "On-hold". */
 export const wordsOf = (name: string) => capital(name.replaceAll('_', ' '))
 
+/**
+ * A view's name as the menu titles it: a pack's view is `collide/plan/waiting-on-me`, shown as "Waiting on me". Only
+ * the last part of the name is used, and a hyphen or an underscore is a space.
+ */
+export const viewTitle = (name: string) => capital(name.slice(name.lastIndexOf('/') + 1).replace(/[-_]/g, ' '))
+
+/** How a view's name is shown: a pack's view (its name has a `/`) by its title (`viewTitle`), any other as named. */
+export const shownName = (name: string) => (name.includes('/') ? viewTitle(name) : name)
+
 /** The source of a key: `plan:ts-0001-aa` is `plan`. */
 export const sourceOf = (key: string) => (key.includes(':') ? key.slice(0, key.indexOf(':')) : '')
 

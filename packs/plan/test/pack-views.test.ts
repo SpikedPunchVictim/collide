@@ -8,6 +8,7 @@ import { parse } from 'yaml'
 
 interface ViewDecl {
   name: string
+  description?: string
   where?: string
   queue?: boolean
 }
@@ -28,6 +29,24 @@ describe('the views of pack.yaml', () => {
       'waiting-on-me',
     ])
     for (const [key, view] of Object.entries(manifest.views)) expect(view.name).toBe(key)
+  })
+
+  // The view menu shows the line beside the view (ts-0283-ej); the core caps it at 200 characters.
+  test('each has a line in words, on one line, of at most 200 characters', () => {
+    for (const [key, view] of Object.entries(manifest.views)) {
+      expect(view.description, key).toBeTruthy()
+      expect(view.description!.length, key).toBeLessThanOrEqual(200)
+      expect(view.description, key).not.toContain('\n')
+    }
+  })
+
+  test.each([
+    ['waiting-on-me', 'In review, and waiting on you'],
+    ['reopened', 'Moved out of done, with the reason'],
+    ['superseded', 'Replaced by another item'],
+    ['done-with-carries', 'Done, and work it carries is still open'],
+  ])('%s says "%s", as the board mock draws it', (key, line) => {
+    expect(manifest.views[key]?.description).toBe(line)
   })
 
   test('only decisions-needed feeds a queue lane', () => {

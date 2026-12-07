@@ -304,3 +304,37 @@ test('Share with team is on a personal view, writes it to the repo, and then the
   await expect(page.getByRole('button', { name: /^mine/ })).toContainText('in this repo')
   await expect(page.getByRole('button', { name: /^mine/ })).toHaveCount(1)
 })
+
+test('the plan pack\'s views are a group of their own, with a line each, and the rule on hover and on focus', async ({
+  openFake,
+}) => {
+  const page = await openFake('field-pack-views')
+  await page.getByRole('button', { name: 'All tasks' }).click()
+  const menu = page.getByRole('dialog', { name: 'Views' })
+  await expect(menu.getByRole('heading', { name: 'Views of alpha' })).toBeVisible()
+  await expect(menu.getByRole('heading', { name: 'From the plan pack' })).toBeVisible()
+  const waiting = menu.getByRole('button', { name: /^Waiting on me/ })
+  await expect(waiting).toContainText('In review, and waiting on you')
+  await expect(waiting).not.toContainText('from collide/plan')
+  await expect(menu.getByRole('button', { name: /^Done with carries/ })).toContainText('Done, and work it carries')
+  // The rule shows when the pointer rests on the row ...
+  await waiting.hover()
+  await expect(page.getByRole('tooltip')).toContainText("category == 'review' && 'waiting' in fields")
+  // ... and when the row has the keyboard's focus, with the pointer elsewhere.
+  await menu.getByRole('button', { name: /^Reopened/ }).focus()
+  await page.mouse.move(0, 0)
+  await expect(page.getByRole('tooltip')).toContainText("fields.moved_from == 'done'")
+})
+
+test('picking Waiting on me lists the waiting tasks of the board and no other', async ({ openFake }) => {
+  const page = await openFake('field-pack-views')
+  await expect(card(page, 'Plain task')).toBeVisible()
+  await page.getByRole('button', { name: 'All tasks' }).click()
+  await page.getByRole('dialog', { name: 'Views' }).getByRole('button', { name: /^Waiting on me/ }).click()
+  await expect(page.getByRole('heading', { name: 'Waiting on me', exact: true })).toBeVisible()
+  await expect(card(page, 'Waits on a person')).toBeVisible()
+  await expect(card(page, 'Waits on you and on a blocker')).toBeVisible()
+  await expect(card(page, 'Plain task')).toHaveCount(0)
+  await expect(card(page, 'Waits on an agent')).toHaveCount(0)
+  await expect(card(page, 'Wait left on an active task')).toHaveCount(0)
+})

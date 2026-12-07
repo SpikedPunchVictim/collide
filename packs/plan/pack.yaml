@@ -14,17 +14,20 @@ providers:
 views:
   spikes:
     name: spikes
+    description: Short trials that answer one question before a build
     where: "kind == 'spike'"
   # What waits for a person to decide: an open question, or a proposal that is proposed. `queue: true` feeds a Queue
   # lane (0.11, Queue).
   decisions-needed:
     name: decisions-needed
+    description: Questions waiting for an answer, and proposals waiting for a verdict
     where: "(kind == 'question' && category == 'ready') || (kind == 'proposal' && status == 'proposed')"
     queue: true
   # What a run's agent raised and nobody has kept or dismissed: open private items with a `raised-by` link, newest
   # first (0.10, Follow-ups). `link_types` is the type of each link the task has, blocking or not.
   follow-ups:
     name: follow-ups
+    description: Work an agent raised that nobody has kept or dismissed yet
     where: >-
       'root' in fields && fields.root == 'private' && !(category in ['done', 'dropped'])
       && 'raised-by' in link_types
@@ -37,14 +40,14 @@ views:
   # 9d's Queue lane, which brings lanes from views, and that item sets it.
   waiting-on-me:
     name: waiting-on-me
-    description: Tasks in review that wait on a person.
+    description: In review, and waiting on you
     where: >-
       category == 'review' && 'waiting' in fields && fields.waiting == 'person'
   # What was moved out of done with a reason: an item that is not done and whose `moved_from` is `done`. A move to done
   # takes the field away, so the item leaves when it is done again.
   reopened:
     name: reopened
-    description: Items moved out of done with a reason.
+    description: Moved out of done, with the reason
     where: >-
       category != 'done' && 'moved_from' in fields && fields.moved_from == 'done'
   # What a later item replaced: any item, of any kind, that an incoming `supersedes` link names. The scan derives
@@ -52,13 +55,13 @@ views:
   # no field.
   superseded:
     name: superseded
-    description: Items a later item replaced.
+    description: Replaced by another item
     where: "'superseded_by' in fields"
   # Done tasks that leave work open: the scan derives `open_carries`, how many of the items a done task `carries` are
   # neither done nor dropped. A task with no `carries` link has no field.
   done-with-carries:
     name: done-with-carries
-    description: Done tasks that carry work still open.
+    description: Done, and work it carries is still open
     where: >-
       category == 'done' && 'open_carries' in fields && fields.open_carries > 0
 

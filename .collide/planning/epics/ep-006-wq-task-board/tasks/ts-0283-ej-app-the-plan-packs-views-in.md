@@ -1,7 +1,7 @@
 ---
 id: ts-0283-ej
 kind: task
-status: ready
+status: done
 title: "App: the plan pack's views in the view menu"
 owners: []
 links:
@@ -59,3 +59,58 @@ Write first:
 - The `description` key is `ts-0278-ae`'s (open, split D10). If it is not built, the lines live in a small table in the
   app keyed by view name, and the builder says so. The table is worse (a pack that is not the plan pack has no lines).
 - Where a view with a `queue: true` shows its lane is Stage 9d's. This menu does not show it.
+
+### Built
+
+- `app/src/field/ViewPicker.tsx`: the menu has the board's own views (`All tasks`, built-in, personal, repo) under
+  "Views of <board>", then one group for each pack under its own heading, the plan pack's ("From the plan pack") first
+  and the others by name ("From the <pack> pack"). A group with no view is not drawn. New: `packGroupsOf`, `ruleOf`
+  (the `where` text alone, or each of `over`, `where`, `filter` named, on one line). A pack row shows its title
+  (`viewTitle`), the view's `description` as its line, and no "from <pack>" line; an error adds "has an error" to the
+  line. The rule is in a Radix `Tooltip` around the row's button (`TooltipProvider` inside `ViewPickerBody`), so it
+  shows on hover and on keyboard focus. Choosing, Share with team and the snapshot rows are as they were.
+- `app/src/field/model.ts`: `viewTitle`: the last part of a name, `-` and `_` as spaces, first letter raised
+  (`collide/plan/waiting-on-me` is "Waiting on me").
+- `packs/plan/pack.yaml`: `description:` on all seven views. The four flow views use the mock's words; the three older
+  ones are new ("Short trials that answer one question before a build", "Questions waiting for an answer, and proposals
+  waiting for a verdict", "Work an agent raised that nobody has kept or dismissed yet").
+- The daemon already sends `description` with the view (`ViewEntry.view` is the core `View`), so no Rust change.
+- Tests: `app/test/view-picker.test.tsx` (new: groups and order, lines, no empty group, another pack's group, no
+  description, error, selected row, `ruleOf`); `app/test/field-model.test.ts` (`viewTitle`);
+  `app/test/field-page.test.tsx`
+  ("says where each view is kept" now expects the heading, not "from collide/plan");
+  `packs/plan/test/pack-views.test.ts` (a line of at most 200 characters on each view, and the mock's four lines);
+  `app/test/support/worlds.ts` (`packViewsWorld`, world `field-pack-views`: the flow world with the four views and a
+  repo view); `app/browser/fake-filters.spec.ts` (the group, its lines, the rule on hover and on focus; picking Waiting
+  on me lists the two waiting tasks and no other).
+- Red at runtime: against a stub (`viewTitle` returns the name, `ruleOf` returns ''), 16 failed: all five `viewTitle`
+  cases, eight of the group tests and the three `ruleOf` tests. Against the old `pack.yaml`, 5 of the 6 new manifest
+  tests failed. With the tooltip rule blanked, the hover/focus spec failed on the missing tooltip. The pick spec was not
+  run against the old menu: it looks for a "Waiting on me" row, which the old menu did not have.
+- Checks: `pnpm typecheck`, `pnpm test` (app unit; Playwright 355 passed, 4 skipped; plan pack 1248 passed),
+  `pnpm --filter @collide/app build`, `pnpm build:packs`, `pnpm check`, `cargo build --workspace`, `cargo clippy`
+  (`-D warnings`) and `cargo fmt --check` all pass. No Rust changed, so nextest was not run.
+- UI check, real dev app (`pnpm look start --app`): the menu shows "Views of larder" with All tasks, ready and
+  bottlenecks, then "From the plan pack" with Decisions needed, Follow ups and Spikes as titles. That app's daemon has
+  the staged pack from before this change, so it showed no lines and not the four flow views. The tooltip could not be
+  reached there: `drive` has no hover and its Tab key did not move focus. The fake-owner spec covers both.
+
+### Decisions for the owner
+
+- A pack view with no description shows no line. Alternative: the first words of its rule. A rule is an expression,
+  not words, so I left it out. Recommend as built.
+- The tooltip has the rule only: the `where` text alone, or `over: ..`, `where: ..`, `filter: ..` when there is more
+  than one part. Alternative: always labelled. Recommend as built (the mock shows the `where` text).
+- Another pack's group is headed "From the <pack name> pack" with its full pack name, after the plan pack's. The plan
+  pack is `collide/plan` by name. Recommend as built.
+- The header button and the Field's heading showed a pack view's full name (`collide/plan/waiting-on-me`), as they
+  did for `spikes`. The coordinator changed it in this item, as the mock names it: `shownName` in `field/model.ts`
+  titles a name with a `/` (a pack's view) and leaves any other as named. `headingOf` uses it (the header button and
+  the heading), and so does `saveFromOf`, so the Save box says "the plan pack's view Waiting on me" and its default
+  name is "Waiting on me, filtered". The rules written to the file keep the full name.
+- The manifest test is in `packs/plan/test/pack-views.test.ts`, where the other manifest tests are, not in
+  `provider.test.ts` as the item says.
+
+### Not done, by design
+
+- The lane of a view with `queue: true`: Stage 9d.
