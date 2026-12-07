@@ -22,8 +22,12 @@
 //! it stops the runs that are live, then the daemon, so no process of the test is left behind.
 //!
 //! ```text
-//! collide-bridge --root <dir> --shell <login shell> --static <built page> [--parent <pid>]
+//! collide-bridge --root <dir> --shell <login shell> --static <built page> [--parent <pid>] [--packs <dir>]
 //! ```
+//!
+//! `--packs` names a bundle of built-in packs (what `pnpm build:packs --out <dir>` stages). The daemon is given it as
+//! `COLLIDE_BUILTIN_PACKS`, the one variable it gets beyond the four of `daemon.rs`; without it the daemon finds the
+//! folder `pnpm build:packs` stages in the checkout, as it does everywhere else.
 
 mod daemon;
 mod http;
@@ -75,11 +79,16 @@ struct Args {
     shell: PathBuf,
     page: PathBuf,
     parent: Option<String>,
+    packs: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
+    parse_args_from(std::env::args().skip(1))
+}
+
+fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut values = std::collections::BTreeMap::new();
-    let mut args = std::env::args().skip(1);
+    let mut args = args.into_iter();
     while let Some(flag) = args.next() {
         let name = flag
             .strip_prefix("--")
@@ -100,6 +109,7 @@ fn parse_args() -> Result<Args, String> {
         shell: take("shell")?.into(),
         page: take("static")?.into(),
         parent: take("parent").ok(),
+        packs: take("packs").ok().map(PathBuf::from),
     };
     if let Some(other) = values.keys().next() {
         return Err(format!("unknown argument `--{other}`"));
@@ -336,6 +346,7 @@ fn main() -> ExitCode {
         beside.join("collide-daemon"),
         &args.root,
         args.shell,
+        args.packs,
     ));
     let access = Arc::new(DaemonAccess::new(
         DaemonPaths::under(&args.root),
@@ -426,5 +437,30 @@ struct Starter(Arc<ChildDaemon>);
 impl collide_app::shell::DaemonStarter for Starter {
     fn ensure_running(&self) -> Result<(), String> {
         self.0.ensure_running()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(list: &[&str]) -> Vec<String> {
+        list.iter().map(|word| word.to_string()).collect()
+    }
+
+    const BASE: [&str; 6] = ["--root", "/r", "--shell", "/s", "--static", "/p"];
+
+    #[test]
+    fn packs_is_none_without_the_flag() {
+        let args = parse_args_from(words(&BASE)).unwrap();
+        assert_eq!(args.packs, None);
+    }
+
+    #[test]
+    fn packs_is_the_folder_the_flag_names() {
+        let mut list = words(&BASE);
+        list.extend(words(&["--packs", "/b/packs"]));
+        let args = parse_args_from(list).unwrap();
+        assert_eq!(args.packs, Some(PathBuf::from("/b/packs")));
     }
 }

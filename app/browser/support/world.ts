@@ -55,6 +55,8 @@ export interface Plan {
   readonly path?: readonly string[]
   /** `none` leaves fake Claude out, so the daemon finds no `claude` on its `PATH` (ts-0194-qp). */
   readonly claude?: 'fake' | 'none'
+  /** A bundle of built-in packs for the daemon to read, in place of the suite's own copy (ts-0288-te). */
+  readonly packs?: string
 }
 
 /** A repository named `name` with a commit of its own, in the world's root. Its content makes its first commit. */
@@ -88,8 +90,10 @@ export class World {
   private bridgePid: number
   private launches = 1
   private stopped = false
+  private readonly packs: string
 
-  private constructor(root: string, bridged: StartLines, detachedDir: string, bridgePid: number) {
+  private constructor(root: string, packs: string, bridged: StartLines, detachedDir: string, bridgePid: number) {
+    this.packs = packs
     this.root = root
     this.repo = join(root, 'repo')
     this.claudeLog = join(root, 'bin', 'claude-calls.log')
@@ -122,8 +126,9 @@ export class World {
     writeFileSync(join(repo, 'README'), 'hello\n')
     commitAll(repo, 'start')
 
-    const started = await launchBridge(bridgeStart(root, shell, join(root, 'bridge')))
-    return new World(root, started.bridged, started.detachedDir, started.pid)
+    const packs = plan.packs ?? suitePacks()
+    const started = await launchBridge(bridgeStart(root, shell, join(root, 'bridge'), packs))
+    return new World(root, packs, started.bridged, started.detachedDir, started.pid)
   }
 
   /**
@@ -136,7 +141,8 @@ export class World {
     await waitFor('the first bridge and its daemon to be gone', 30_000, () => processesNaming(this.root).length === 0)
     this.launches += 1
     const shell = join(this.root, 'fake-shell')
-    const started = await launchBridge(bridgeStart(this.root, shell, join(this.root, `bridge-${this.launches}`)))
+    const detached = join(this.root, `bridge-${this.launches}`)
+    const started = await launchBridge(bridgeStart(this.root, shell, detached, this.packs))
     this.url = `http://127.0.0.1:${started.bridged.port}`
     this.token = started.bridged.token
     this.detachedDir = started.detachedDir
@@ -264,8 +270,15 @@ export class World {
 }
 
 /** A bridge over `root` that ends with this process, serving the page the global setup built. */
-function bridgeStart(root: string, shell: string, detachedDir: string) {
-  return { root, shell, page: process.env.COLLIDE_BRIDGE_PAGE ?? '', detachedDir, parent: process.pid }
+function bridgeStart(root: string, shell: string, detachedDir: string, packs: string) {
+  return { root, shell, page: process.env.COLLIDE_BRIDGE_PAGE ?? '', detachedDir, parent: process.pid, packs }
+}
+
+/** The built-in packs the global setup staged from the tree for this run, which the bridge's daemon reads. */
+function suitePacks(): string {
+  const dir = process.env.COLLIDE_SUITE_PACKS
+  if (dir === undefined || dir === '') throw new Error('the built-in packs were not staged: global setup did not run')
+  return dir
 }
 
 /** The regular files below `dir`, but not below any of `skip`. */

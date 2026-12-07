@@ -228,6 +228,12 @@ export interface BridgeStart {
    * leader of a process group of its own, so that a signal to the caller's group does not reach it.
    */
   readonly parent: number | null
+  /**
+   * A bundle of built-in packs for the daemon to read, as `--packs` (the bridge hands it to the daemon as
+   * `COLLIDE_BUILTIN_PACKS`, its one variable beyond the cleared four). With none, the daemon reads the folder
+   * `pnpm build:packs` stages in the checkout.
+   */
+  readonly packs?: string
 }
 
 export interface Launched {
@@ -242,6 +248,7 @@ export async function launchBridge(start: BridgeStart): Promise<Launched> {
   mkdirSync(detachedDir)
   const args = ['--root', start.root, '--shell', start.shell, '--static', start.page]
   if (start.parent !== null) args.push('--parent', String(start.parent))
+  if (start.packs !== undefined) args.push('--packs', start.packs)
   const launcher = spawn('/bin/sh', ['-c', LAUNCHER, 'sh', detachedDir, BRIDGE_EXE, ...args], {
     env: { PATH: '/usr/bin:/bin' },
     stdio: 'ignore',
