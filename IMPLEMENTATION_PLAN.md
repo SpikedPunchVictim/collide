@@ -7,7 +7,10 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 39.** Revision 39 writes in mock round 14 (owner, 2026-12-06): Stage 6d's board parts as drawn (notes
+**Status: revision 40.** Revision 40 writes in Stage 6d as built (2026-12-07): the four move fields, the `wait` op
+and its one clearing rule, and the view keys `filter`, `over` and `description` (0.10), with a fake-Claude run of the
+task flow left to Stage 8. Stage 6d is complete (2026-12-07).
+Revision 39 writes in mock round 14 (owner, 2026-12-06): Stage 6d's board parts as drawn (notes
 89 to 99), a derived `superseded_by` that the `superseded` view needs, and a path back through the task drawer (0.10;
 Stage 6d). The restyle is built (2026-12-06).
 Revision 38 restyles the app by mock round 13 (owner, 2026-12-04): the rules of a UI guide the
@@ -2821,6 +2824,8 @@ where: '"plan:E-07" in collections || "mvp" in labels'   # CEL
 include: [plan:T-01-042, github:acme/edge#212]
 exclude: [plan:T-01-043]
 closure: { goal: plan:T-01-042, follow: depends_on }
+filter: 'category != "review"'                           # cuts the members once the rest is joined
+description: The MVP's tasks, less those in review        # one line under the name in the view menu
 workflow: orchard/loop                                    # default for runs launched from this view
 layout: { default: board, groupBy: category }
 ```
@@ -2829,7 +2834,19 @@ layout: { default: board, groupBy: category }
   included: 1 to 64 characters, no `/` and not a built-in's name. Loading reads the name from the file. Saving makes
   the file name from it (`Slow spots` in `slow-spots.yaml`), replaces the file that already holds that name, and
   refuses a name whose file holds another (`ts-0217-dy`).
-- **Membership = (where ∪ include ∪ closure) − exclude.**
+- **Membership = ((where ∪ include ∪ closure) − exclude), cut by `filter`** (revision 40; open question 10;
+  `ts-0278-ae`).
+  - `filter` is a CEL expression over the same names as `where`, compiled, estimated and budgeted as `where` is. It
+    is tested on the members' rows once the rest is joined and `exclude` is out, and it only cuts: the members, a
+    closure's steps (an emptied step goes) and its `cycle`. Its errors are counted with the `where`'s.
+  - `over` names a built-in view (`ready` or `bottlenecks`; below) that the view starts from, in its order, with its
+    `cycle` and `unknown_blockers` whole. It stands alone: `where`, `include` and `closure` are refused beside it, and
+    `exclude` and `filter` apply.
+  - `description` is one line of at most 200 characters, shown under the view's name in the view menu
+    (`ts-0283-ej`).
+  - Save as a view, from the filter bar, works over any view (note 98; `ts-0279-gc`). Over a built-in it writes
+    `over` and the choices as `filter`. Over any other view it copies that view's rules in, its `filter` included, and
+    adds the choices to the `filter`, so a later change to the view it was saved over does not change it.
 - **Fields:**
   - Normalized fields are always present: `key`, `source`, `title`, `status`, `category`, `labels` (empty when a
     source has none), `collections`, `deps`, `author`.
@@ -2876,7 +2893,9 @@ layout: { default: board, groupBy: category }
   its `unknown_blockers`. It has no `where`, its source is `builtin`, and it comes first, so a file or pack view named
   `ready` is listed with an error. Core also holds `bottlenecks` (revision 25; note 41): open tasks with
   `unblocks >= 3`, the most first. `collide/plan` declares `spikes` and `decisions-needed` (`queue: true`: an open
-  question, or a proposal that is `proposed`), listed as `collide/plan/spikes` and `collide/plan/decisions-needed`. A
+  question, or a proposal that is `proposed`), listed as `collide/plan/spikes` and `collide/plan/decisions-needed`,
+  and from revision 35 the four task flow views (Task flow, below), each with a `description`. A view may start `over`
+  a built-in (above). A
   view may be named by the part after its last `/` when one view has it, or when only one of those that do comes from a
   pack that supplies a source of the board; otherwise the error names them all. The daemon resolves the name, so the app
   and the CLI agree; a name no view has is `NOT_FOUND` (CLI exit 3) and a tie is `INVALID_PARAMS` (exit 1).
@@ -3107,7 +3126,9 @@ layout: { default: board, groupBy: category }
 - **Task flow** (owner, 2026-11-29; revision 35; Stage 6d). A study of Orchard's 1,850 tasks found that tasks are
   born in other tasks' reviews (27-54%), change after they start (31%), and often end in a way that is not plain:
   folded, superseded, or done with work carried. Orchard had no words for these, so each became a free-form section.
-  Collide records them as links and fields. The plan pack (`packs/plan`) carries them; core is unchanged:
+  Collide records them as links and fields. The plan pack (`packs/plan`) carries them. Outside it, core adds only the
+  view keys that let a view be saved over another (`filter`, `over` and `description`; Views, above), and the daemon
+  refuses a run's agent's fold and Keep before the pack does (revision 40):
   - **Found work** has four answers: Keep (above); **Fold into…** a task; **Carry**; and Dismiss, which asks for a
     reason. Fold appends one dated line to the target's `## Success criteria` naming the source, links the source
     `folded-into` the target, and sets the source `dropped` with the reason "folded into <id>". A fold from a run's
@@ -3133,18 +3154,22 @@ layout: { default: board, groupBy: category }
     task as its decisions, open and answered, newest first, with superseded ones struck through. Builds file their
     "Decisions for the owner" as such questions, not as prose;
   - **A reason on every non-plain move.** `setStatus` takes an optional `reason` of 1-200 characters; Dismiss is a
-    `setStatus` to `dropped`. With a reason it writes `reason` and `moved_from`, the category the item left. The
-    table above says who must give one. The plan pack's view `reopened` lists items outside `done` whose
+    `setStatus` to `dropped`. With a reason it writes `reason`, `moved_from` (the category the item left),
+    `moved_by` (`person`, `run <id>` or `agent`) and `moved_at` (the day). A move into `done` takes all four away
+    and refuses a reason, since done keeps none (revision 40; `ts-0270-ds`). The table above says who must give
+    one. The plan pack's view `reopened` lists items outside `done` whose
     `moved_from` is `done`, and `superseded` lists items that an incoming `supersedes` link names. A view reads one
     item at a time, so the pack derives `superseded_by`, the item that link comes from, as it derives `open_carries`
     (mock round 14, note 97);
   - **Waiting on** (owner, 2026-11-29). An item in category `active` or `review` may carry `waiting` (`person`,
     `agent` or `external`) and `clears`, the one action that ends the wait (at most 200 characters). Both show only
-    in `review`, and the provider clears them whenever the item moves to any other category. So a run's agent sets
-    them before it ends, and `on_end`'s move to `review` keeps them. The card's chip says "Waiting on you: <clears>".
-    The plan pack's view `waiting-on-me` (`category == 'review' && fields.waiting == 'person'`) feeds a Queue lane
-    from Stage 9d, which brings lanes from views. The lane leaves out an item that already waits as a finished run's
-    Review item;
+    in `review`, and the provider clears them whenever the item moves to any other category. The op
+    `wait { waiting, clears }` sets them, with `waiting_by` (who set it), and a run's agent may call it. So a run's
+    agent sets them before it ends, and `on_end`'s move to `review` keeps them. A pair written by hand outside
+    `review` is read as written and shown nowhere (`ts-0275-yq`; revision 40). The card's chip says "Waiting on
+    you: <clears>". The plan pack's view `waiting-on-me` (`category == 'review' && fields.waiting == 'person'`)
+    feeds a Queue lane from Stage 9d, which brings lanes from views. The lane leaves out an item that already waits
+    as a finished run's Review item;
   - **Done with carries** (owner, 2026-11-29). The plan pack derives `open_carries` on a done item: how many of the
     items it `carries` are neither done nor dropped. Its view `done-with-carries` lists done items whose
     `open_carries` is above 0. A carry never holds its task or its epic open. The board warns, and never refuses, on a
@@ -6027,13 +6052,14 @@ Revision 38 puts the restyle, `ts-0268-wz` and `ts-0269-ak`, before it.
 - **Plan pack ops** (`packs/plan/src`): `fold { into }`; an optional `reason` on `setStatus` (Dismiss is a `setStatus`
   to `dropped`), writing `reason` and `moved_from`, and required by 0.10's table; the link types `folded-into` and
   `carries`; `supersedes` from a task to a task and from a question to a question; a question's `options` and
-  `recommended`, and `resolve`'s `choice`; a follow-up's `suggest` field; `waiting` and `clears` on items in category
-  `review`, cleared when an item leaves it; the derived `open_carries` and `superseded_by`.
+  `recommended`, and `resolve`'s `choice`; a follow-up's `suggest` field; the op `wait { waiting, clears }` on items
+  in category `active` or `review`, which also writes `waiting_by`, the pair kept on a move into `review` from
+  `review` or `active` and taken away on every other move; the derived `open_carries` and `superseded_by`.
 - **Views:** `waiting-on-me`, `reopened`, `superseded` and `done-with-carries`, all the plan pack's; and the board's
   warning on a done item with a `Not done` heading that has a bullet but no `carries` link.
 - **A view-level `filter`** (open question 10; `ts-0190-tz`): applied after `include` and `closure`, and over the
   built-in views, so the filter bar can save on any view. A view saved over another view copies that view's rules in,
-  so a later change to it does not change the saved one (note 98).
+  or over a built-in names it in `over`, so a later change to it does not change the saved one (note 98).
 - **The CLI** takes each new op and argument, so a run's agent and the Desk can use them.
 - **The board**, as mock round 14 draws it (`docs/mockups/board.html`, notes 89 to 99; owner, 2026-12-06). On a card:
   the "Waiting on you: <clears>" chip, a calmer one for an agent or outside, and chips for open carries, work not done
@@ -6064,14 +6090,16 @@ The `waiting-on-me` lane is Stage 9d's, which brings lanes from views. The Desk'
   the task, and the shared task names no link to it. Resolving it on a shared task Keeps it.
 - A question resolves with a `choice` from its options or the person's own words, and writes `## Decision` and
   `resolved_by` as before. A `recommended` that is not one of the `options` is refused.
-- `waiting` and `clears` are cleared when the item leaves `review`. `waiting-on-me` lists only items in `review` that
+- `waiting` and `clears` are kept on a move into `review` from `review` or `active`, and cleared on every other
+  move. `waiting-on-me` lists only items in `review` that
   wait on a person. `done-with-carries` lists a done task whose carried item is open, and drops it once that item is
   done or dropped. `reopened` lists an item moved out of `done` with a reason. `superseded` lists an item that an
   incoming `supersedes` link names, and no other.
 - The warning shows on a done fixture item with `### Not done` and a bullet but no `carries` link, and not on one
   with `### Not done, by design`.
 - The drawer lists a task's decisions newest first, with a superseded one struck through. The chip shows the item's
-  `clears` text.
+  `clears` text. Each chip and callout of mock round 14 shows on a fixture item that has its fields, and on none
+  without them.
 - The Agents… button opens Settings on the Agents tab.
 - A view saved from the filter bar over a built-in view, and over one with `include` and `closure`, lists only the
   items its `filter` keeps after them. A change to the view it was saved over does not change what it lists.
@@ -6082,8 +6110,10 @@ The `waiting-on-me` lane is Stage 9d's, which brings lanes from views. The Desk'
 **Tests**: The plan pack's op and link tables in Vitest, over fixture boards; the views over fixtures; the drawer's
 decisions list, the chip and the drawer's path in Vitest; a browser spec through the bridge for the chip, the
 decisions list and the drawer's path.
-**Status**: Not Started. Revision 35; mock round 14 approved (revision 39); split into `ts-0270-ds` to `ts-0287-xf`
-(2026-12-06). Epic `ep-006-wq`, items lettered `6d`.
+**Status**: Complete (2026-12-07): every item is done (revision 40). Revision 35; mock round 14 approved (revision 39);
+split into `ts-0270-ds` to `ts-0287-xf` (2026-12-06), built in id order. Epic `ep-006-wq`, items lettered `6d`. Gates
+on the last item: 6313 Rust tests, 2340 app unit tests, 1248 plan pack tests and 369 browser tests passed. Nothing in
+it ran a real `claude`; the fake-Claude run of the brief is Stage 8's.
 
 ## Milestone B: Workflows and packs (Orchard drives it)
 
@@ -6205,6 +6235,9 @@ and sandboxes, with no real agent.
   `task.*` is refused for several tasks.
 - Lifecycle steps 3–5 (0.4): `on_start` and `on_end` ops by status category through the provider's `apply`, each
   firing `task.before_status`, then `record`. `on_end`'s `when:` reads `outcome`.
+- **The task flow under a fake Claude** (0.10; left by Stage 6d, `ts-0275-yq` and `ts-0285-jp`): a fake run that
+  follows the built-in brief files a decision as a question with `options` and `recommended`, writes `suggest` on each
+  follow-up, and calls `wait` before `on_end` moves its plan item to `review`, which keeps the wait.
 - Sandbox workspaces per phase instance, for the models listed.
 - Prompts: minijinja templates, or an earlier phase's artifact.
 - Points `phase.before_start`, `phase.after_end` and `task.before_status`. Run state readable in `when:`, with
@@ -7399,7 +7432,8 @@ what changed in time, resources and outcome, and nothing outside the experiment 
 10. **A filter on a saved view** (`ts-0190-tz`, 2026-11-25). Save is off today when the filter bar sits on a built-in
     view, or on a view that uses `include` or `closure`. A view-level `filter` that applies after `include` and
     `closure`, and over the built-in views, would let a person save those too. The owner asked for this proposal.
-    Decided (owner, 2026-11-29), applied in Stage 6d: built with Stage 6d.
+    Decided (owner, 2026-11-29), applied in Stage 6d: built with Stage 6d. Built (`ts-0278-ae`, `ts-0279-gc`;
+    revision 40): a view's `filter`, and `over` a built-in view (0.10, Views).
 11. **Field lanes by epic, label or source** (`ts-0202-ab`, 2026-11-28). The Field draws lanes by status and category
     only, and refuses the others with "not drawn on the Field yet"; the agent's manifest offers only those two.
     Decided (owner, 2026-11-29): an item to draw the other three, after Stage 6d.
@@ -8829,3 +8863,17 @@ for other agents, from S14 and S15.
   back. Crumbs by short id, with the title on hover; crumbs by title were drawn first, and titles that start alike
   looked the same.
 - **Changed:** the summary at the top, 0.10 (Task flow) and Stage 6d.
+
+**Revision 40, 2026-12-07.** Stage 6d as built.
+- Stage 6d is built (`ts-0270-ds` to `ts-0287-xf`). The text now says what was built where it said less, or said one
+  thing two ways: a move with a reason also writes `moved_by` and `moved_at`, and a move into `done` takes all four
+  fields away; the `wait` op writes `waiting_by`, and the stage's clearing sentence now matches 0.10's (kept on a move
+  into `review` from `review` or `active`, taken away on every other); a view takes `filter`, `over` and
+  `description`, and Save over a built-in view writes `over`; and the daemon refuses a run's agent's fold and Keep, so
+  core and the daemon are not untouched.
+- **Found while building:** the plan pack's seven views, each with its line, made the view menu taller than a short
+  window, and the menu did not scroll. The browser specs ran on a stale staged copy of the packs, which hid it until
+  the last item. The menu now scrolls (`ts-0287-xf`).
+- **Left to Stage 8:** a fake-Claude run that follows the built-in brief and ends with `on_end` keeping a wait.
+- **Changed:** the summary at the top, 0.10 (Views, Built-in and pack views, Task flow), Stage 6d, Stage 8 and open
+  question 10.
