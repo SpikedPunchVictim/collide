@@ -1,6 +1,7 @@
+import type { ReactElement, ReactNode } from 'react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
-import { AskBox, EXAMPLES } from '../src/ask/AskBox.tsx'
+import { AskBox, ConfinementWarning, EXAMPLES } from '../src/ask/AskBox.tsx'
 import { AskButton } from '../src/ask/AskButton.tsx'
 import { AskChip } from '../src/ask/AskChip.tsx'
 import { type AskAction, type AskState, askReducer, initialAsk } from '../src/ask/model.ts'
@@ -48,7 +49,8 @@ const answered = (text: string, chip: string | null): AskAction => ({
   at: 3_400,
 })
 
-const box = (state: AskState) => renderToString(<AskBox state={state} onAsk={noop} onCancel={noop} />)
+const box = (state: AskState, onOpenAgents: () => void = noop) =>
+  renderToString(<AskBox state={state} onAsk={noop} onCancel={noop} onOpenAgents={onOpenAgents} />)
 /** An agent the box read as confined: the only one it says cannot write or run commands of. */
 const CONFINED = { agent: 'claude-haiku', confinement: 'confined', acknowledgedOn: null } as const
 
@@ -237,7 +239,9 @@ describe('the standing warning of an idle box (ts-0210-mz)', () => {
 
 describe('the button', () => {
   const button = (state: AskState) =>
-    renderToString(<AskButton state={state} onOpen={noop} onClose={noop} onAsk={noop} onCancel={noop} />)
+    renderToString(
+      <AskButton state={state} onOpen={noop} onClose={noop} onAsk={noop} onCancel={noop} onOpenAgents={noop} />,
+    )
 
   test('says Ask, and Asking… with a live dot while an ask runs', () => {
     expect(button(initialAsk())).toContain('>Ask<')
@@ -456,5 +460,60 @@ describe('the chip', () => {
     expect(html).toContain("This client&#x27;s reads are not visible to Collide.")
     expect(html).toContain('its reads are not visible')
     expect(html).not.toContain('“')
+  })
+})
+
+describe('the Agents… button beside the warning (ts-0286-mn)', () => {
+  const BUTTON = />Agents…<\/button>/
+  const withheld: AskAction = { type: 'ask/withheld', id: 'ask-1' }
+  const idle = (standing: AskState['standing']) => box({ ...go({ type: 'ask/opened' }), agent: AGENT_LABEL, standing })
+
+  test('is drawn with the refusal of a red agent nobody acknowledged', () => {
+    expect(idle({ agent: 'mine', confinement: 'red', acknowledgedOn: null })).toMatch(BUTTON)
+  })
+
+  test('is drawn with the standing warning of an acknowledged red agent', () => {
+    expect(idle({ agent: 'mine', confinement: 'red', acknowledgedOn: '2026-11-28' })).toMatch(BUTTON)
+  })
+
+  test('is drawn with the standing warning while a withheld ask runs', () => {
+    expect(box({ ...go(START, withheld), agent: AGENT_LABEL })).toMatch(BUTTON)
+  })
+
+  test('is not drawn for a confined agent, an unchecked one, or one not read yet', () => {
+    expect(idle({ agent: 'mine', confinement: 'confined', acknowledgedOn: null })).not.toMatch(BUTTON)
+    expect(idle({ agent: 'mine', confinement: 'unchecked', acknowledgedOn: null })).not.toMatch(BUTTON)
+    expect(idle(null)).not.toMatch(BUTTON)
+  })
+
+  test('is not drawn beside the words that Collide could not check, which the Agents page cannot fix', () => {
+    const html = idle({ agent: 'mine', confinement: 'unknown', acknowledgedOn: null })
+    expect(html).toContain('Collide could not check whether mine is confined.')
+    expect(html).not.toMatch(BUTTON)
+  })
+
+  test('is not drawn once the withheld ask has ended', () => {
+    expect(box({ ...go(START, withheld, failed()), agent: AGENT_LABEL })).not.toMatch(BUTTON)
+  })
+
+  test('is a button inside the warning, which the box names for what it says', () => {
+    const html = idle({ agent: 'mine', confinement: 'red', acknowledgedOn: null })
+    expect(html).toMatch(/<div[^>]*aria-label="Whether this agent is confined"[^>]*>.*<button[^>]*>Agents…<\/button>/)
+  })
+
+  type Clickable = ReactElement<{ children?: ReactNode; onClick?: () => void }>
+  const find = (node: ReactNode, label: string): Clickable | null => {
+    if (node === null || typeof node !== 'object') return null
+    if (Array.isArray(node)) return node.map((each) => find(each, label)).find((hit) => hit !== null) ?? null
+    const element = node as Clickable
+    if (element.props.children === label && typeof element.props.onClick === 'function') return element
+    return find(element.props.children, label)
+  }
+
+  test('calls onOpenAgents once when it is clicked', () => {
+    let opened = 0
+    const warning = ConfinementWarning({ words: 'mine is not confined.', onOpenAgents: () => (opened += 1) })
+    find(warning, 'Agents…')?.props.onClick?.()
+    expect(opened).toBe(1)
   })
 })

@@ -44,7 +44,7 @@ import { createUiStore } from './ui/store.ts'
 import { useUiTools } from './ui/useUiTools.ts'
 import { PlanningPage } from './planning/PlanningPage.tsx'
 import { AddPackWindow } from './settings/AddPackWindow.tsx'
-import { SettingsPage } from './settings/SettingsPage.tsx'
+import { SettingsPage, type SettingsTabId } from './settings/SettingsPage.tsx'
 
 // The window is the board's frame (Stage 6a): the top bar and the five tabs. The thin loop's page (Stage 3c) stays
 // reachable from Queue and Tracks, with a way back, until Stage 9a replaces it. One loop serves both, so the board
@@ -176,6 +176,17 @@ function Window({
   const showQueue = () => setTab(tabOfAction('show-queue') ?? 'queue')
   // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // The tab something asked Settings to open on (the Ask box's Agents… button). Each request has its own number, so
+  // a second one after the person moved to another tab makes a new page. The gear and Back clear it.
+  const [settingsRequest, setSettingsRequest] = useState<{ tab: SettingsTabId; n: number } | null>(null)
+  const openSettings = (open: boolean) => {
+    setSettingsRequest(null)
+    setSettingsOpen(open)
+  }
+  const openAgents = () => {
+    setSettingsRequest((now) => ({ tab: 'agents', n: (now?.n ?? 0) + 1 }))
+    setSettingsOpen(true)
+  }
   const [onLoopPage, setOnLoopPage] = useState(false)
   const [locating, setLocating] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -302,7 +313,7 @@ function Window({
         tab={tab}
         onTab={setTab}
         settingsOpen={settingsOpen}
-        onSettingsOpen={setSettingsOpen}
+        onSettingsOpen={openSettings}
         boards={state.boards}
         boardId={state.boardId}
         folderProblems={state.folderProblems}
@@ -324,6 +335,7 @@ function Window({
               onClose={ask.controller.close}
               onAsk={(request) => void ask.controller.start(request)}
               onCancel={() => void ask.controller.cancel()}
+              onOpenAgents={openAgents}
             />
           )
         }
@@ -351,7 +363,8 @@ function Window({
         }
         settings={(back) => (
           <SettingsPage
-            key={state.boardId ?? ''}
+            key={`${state.boardId ?? ''}:${settingsRequest?.n ?? 0}`}
+            initialTab={settingsRequest?.tab}
             owner={owner}
             boardId={state.boardId}
             boardName={board === undefined ? null : boardName(board)}

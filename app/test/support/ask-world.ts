@@ -46,3 +46,6 @@ export function askWorld(confinement: Confinement = { probe: 'not tested' }): Fi
 
 /** The same board, whose agent's last test was red and was acknowledged on 2026-11-28. */
 export const askRedWorld = (): FieldWorld => askWorld({ probe: 'red', acknowledgedOn: '2026-11-28' })
+
+/** The same board, whose agent's last test was red and which nobody acknowledged: the box refuses its asks. */
+export const askUnacknowledgedWorld = (): FieldWorld => askWorld({ probe: 'red' })

@@ -104,7 +104,8 @@ describe('the Describe box', () => {
 })
 
 describe('the Ask box beside it', () => {
-  const ask = (state: AskState) => renderToString(<AskBox state={state} onAsk={noop} onCancel={noop} />)
+  const ask = (state: AskState) =>
+    renderToString(<AskBox state={state} onAsk={noop} onCancel={noop} onOpenAgents={noop} />)
 
   test('does not show the failure of a Describe ask, which the filter bar shows', () => {
     const html = ask(go(start('describe'), answered(null), said('A view sees each task.'), end))

@@ -29,6 +29,8 @@ export interface AskBoxProps {
   readonly state: AskState
   readonly onAsk: (request: string) => void
   readonly onCancel: () => void
+  /** Opens Settings on its Agents tab, where a red agent is acknowledged. */
+  readonly onOpenAgents: () => void
 }
 
 /**
@@ -47,12 +49,11 @@ export const unacknowledgedWords = (agentId: string) =>
 /** When the usage could not be read: the box does not say the agent is confined. */
 export const unknownWords = (agentId: string) => `Collide could not check whether ${agentId} is confined.`
 
-/** The warning the box shows now, or null. A red agent or a withheld run is warned of, once. */
 /**
  * What the box says the agent can do: that it cannot write or run commands only for an agent read as confined, and
  * for one no test has looked at that its own settings decide. Nothing before the read, and nothing beside a warning.
  */
-function claimOf(state: AskState, warning: string | null): string | null {
+function claimOf(state: AskState, warning: Warning | null): string | null {
   if (warning !== null || state.standing === null) return null
   if (state.standing.confinement === 'confined') {
     return " It can read and search this board's folder; it cannot write or run commands."
@@ -63,24 +64,55 @@ function claimOf(state: AskState, warning: string | null): string | null {
   return null
 }
 
-function warningOf(state: AskState): string | null {
+/**
+ * The warning the box shows now: a red agent or a withheld run is warned of, once. `agents` says whether the Agents
+ * page can fix what the words say; it cannot for a usage that could not be read.
+ */
+interface Warning {
+  readonly words: string
+  readonly agents: boolean
+}
+
+function warningOf(state: AskState): Warning | null {
   const { standing } = state
   const run = state.runs.at(-1) ?? null
   if (state.phase === 'run' && run !== null && run.withheld) {
     const known = standing !== null && standing.agent === run.agentId ? standing.acknowledgedOn : null
-    return confinedWords(run.agentId, known)
+    return { words: confinedWords(run.agentId, known), agents: true }
   }
   if (standing === null || standing.confinement === 'confined' || standing.confinement === 'unchecked') return null
-  if (standing.confinement === 'unknown') return unknownWords(standing.agent)
-  return standing.acknowledgedOn === null
-    ? unacknowledgedWords(standing.agent)
-    : confinedWords(standing.agent, standing.acknowledgedOn)
+  if (standing.confinement === 'unknown') return { words: unknownWords(standing.agent), agents: false }
+  const words =
+    standing.acknowledgedOn === null
+      ? unacknowledgedWords(standing.agent)
+      : confinedWords(standing.agent, standing.acknowledgedOn)
+  return { words, agents: true }
+}
+
+/**
+ * The warning and the way to Agents (ts-0286-mn; note 52 of the board mock). A function of its props, with no hook,
+ * so a test calls it and clicks the button in the tree it returns.
+ */
+export function ConfinementWarning({ words, onOpenAgents }: { words: string; onOpenAgents: () => void }) {
+  return (
+    <Callout
+      tone="error"
+      role="note"
+      aria-label="Whether this agent is confined"
+      className="flex items-center gap-2 px-2.5 py-1.5 text-sm"
+    >
+      <b className="grow">{words}</b>
+      <Button variant="outline" size="sm" onClick={onOpenAgents}>
+        Agents…
+      </Button>
+    </Callout>
+  )
 }
 
 /** What the daemon cannot say for a failure after a change: the change is still on the Field. */
 export const KEPT_WORDS = 'The change it made before this keeps its chip and its Undo.'
 
-export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
+export function AskBox({ state, onAsk, onCancel, onOpenAgents }: AskBoxProps) {
   // A Describe ask's words and failure belong to the filter bar's box.
   const mine = state.kind === 'ask'
   const [typed, setTyped] = useState(mine ? state.request : '')
@@ -123,16 +155,13 @@ export function AskBox({ state, onAsk, onCancel }: AskBoxProps) {
         {claimOf(state, warning)}{' '}
         It changes only what this window shows, and each ask starts fresh.
       </p>
-      {warning !== null ? (
-        <Callout
-          tone="error"
-          role="note"
-          aria-label="Whether this agent is confined"
-          className="px-2.5 py-1.5 text-sm"
-        >
-          <b>{warning}</b>
+      {warning === null ? null : warning.agents ? (
+        <ConfinementWarning words={warning.words} onOpenAgents={onOpenAgents} />
+      ) : (
+        <Callout tone="error" role="note" aria-label="Whether this agent is confined" className="px-2.5 py-1.5 text-sm">
+          <b>{warning.words}</b>
         </Callout>
-      ) : null}
+      )}
       {run === null || run.lines.length === 0 || (state.phase === 'failed' && failedRun === null) ? null : (
         <ol aria-label="What the agent did" className="flex flex-col gap-0.5 text-sm">
           {run.lines.map((line, index) => (

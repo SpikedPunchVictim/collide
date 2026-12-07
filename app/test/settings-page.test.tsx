@@ -1,9 +1,11 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
+import type { OwnerClient } from '../src/owner/index.ts'
 import { GeneralTab } from '../src/settings/GeneralTab.tsx'
 import { PackReview } from '../src/settings/PackReview.tsx'
 import { PacksTab } from '../src/settings/PacksTab.tsx'
 import { SecretsTab } from '../src/settings/SecretsTab.tsx'
+import { SettingsPage, type SettingsTabId } from '../src/settings/SettingsPage.tsx'
 import { PLAN, TRACKER } from './support/field-world.ts'
 import { mockListing, pack, reviewed, settingsProblemsWorld } from './support/settings-world.ts'
 
@@ -159,5 +161,36 @@ describe('a pack\'s review', () => {
     const shown = text(renderToString(<PackReview source={pinned.source} dev={pinned.dev} review={pinned.review!} />))
     expect(shown).toContain('A change to it asks again')
     expect(shown).not.toContain('trusted as a folder')
+  })
+})
+
+describe('the tab the page opens on (ts-0286-mn)', () => {
+  // The page reads in effects, which a render to a string does not run: the tabs are what shows.
+  const owner = { rpc: () => new Promise(() => {}) } as unknown as OwnerClient
+  const page = (initialTab?: SettingsTabId) =>
+    renderToString(
+      <SettingsPage
+        owner={owner}
+        boardId="b-alpha"
+        boardName="alpha"
+        sources={[]}
+        onBack={noop}
+        initialTab={initialTab}
+      />,
+    )
+  const selected = (html: string) => [...html.matchAll(/<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*>(\w+)</g)]
+
+  test('is General with no request', () => {
+    expect(selected(page()).map((hit) => hit[1])).toEqual(['General'])
+  })
+
+  test('is the tab a request names', () => {
+    expect(selected(page('agents')).map((hit) => hit[1])).toEqual(['Agents'])
+    expect(selected(page('secrets')).map((hit) => hit[1])).toEqual(['Secrets'])
+  })
+
+  test('shows the page of that tab, and only that one', () => {
+    expect(text(page('agents'))).not.toContain('Reading…')
+    expect(text(page())).toContain('Reading…')
   })
 })

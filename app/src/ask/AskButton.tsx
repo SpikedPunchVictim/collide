@@ -1,5 +1,6 @@
 // The Ask button of the top bar and the box it opens (ts-0203-xn; note 47 of the board mock). While an ask runs the
 // button says so, and a red dot shows on it when an ask failed while the box was shut (note 52).
+import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { AskBox } from './AskBox.tsx'
@@ -11,10 +12,19 @@ export interface AskButtonProps {
   readonly onClose: () => void
   readonly onAsk: (request: string) => void
   readonly onCancel: () => void
+  /** Shows Settings on its Agents tab. The box is closed first. */
+  readonly onOpenAgents: () => void
 }
 
-export function AskButton({ state, onOpen, onClose, onAsk, onCancel }: AskButtonProps) {
+export function AskButton({ state, onOpen, onClose, onAsk, onCancel, onOpenAgents }: AskButtonProps) {
   const running = state.phase === 'run'
+  // The box shuts for Agents, and the focus is the Settings page's: the popover must not give it back to the button.
+  const leaving = useRef(false)
+  const openAgents = () => {
+    leaving.current = true
+    onClose()
+    onOpenAgents()
+  }
   return (
     <Popover open={state.open} onOpenChange={(next) => (next ? onOpen() : onClose())}>
       <PopoverTrigger asChild>
@@ -40,8 +50,15 @@ export function AskButton({ state, onOpen, onClose, onAsk, onCancel }: AskButton
           ) : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-auto p-0">
-        <AskBox state={state} onAsk={onAsk} onCancel={onCancel} />
+      <PopoverContent
+        align="end"
+        className="w-auto p-0"
+        onCloseAutoFocus={(event) => {
+          if (leaving.current) event.preventDefault()
+          leaving.current = false
+        }}
+      >
+        <AskBox state={state} onAsk={onAsk} onCancel={onCancel} onOpenAgents={openAgents} />
       </PopoverContent>
     </Popover>
   )

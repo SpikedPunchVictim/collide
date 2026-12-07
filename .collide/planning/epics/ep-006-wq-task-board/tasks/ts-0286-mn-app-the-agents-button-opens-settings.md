@@ -1,7 +1,7 @@
 ---
 id: ts-0286-mn
 kind: task
-status: ready
+status: done
 title: "App: the Agents button opens Settings on Agents"
 owners: []
 links:
@@ -59,3 +59,50 @@ Write first:
   `app/src`).
 - This item has nothing to do with the task flow and can be built first or last. It is last in the order so that the
   chain of the board items is not split.
+
+### Built
+
+- `app/src/ask/AskBox.tsx`: new `onOpenAgents` prop; new `ConfinementWarning` (the error callout with the words and an
+  "Agents…" button; no hook, so a test calls it and clicks the button in the tree it returns). `warningOf` now returns
+  `{ words, agents }`: `agents` is true for the refusal (`unacknowledgedWords`), the standing warning (`confinedWords`)
+  and the withheld run, and false for `unknownWords`, which keeps its plain callout with no button.
+- `app/src/ask/AskButton.tsx`: new `onOpenAgents` prop. The box's click shuts the popover (`onClose`) and then calls it;
+  `onCloseAutoFocus` of the popover is prevented for that close, so the focus is not given back to the Ask button.
+- `app/src/settings/SettingsPage.tsx`: new `SettingsTabId` type and optional `initialTab` prop, the tabs' starting
+  value. When it is given, the page's heading (`tabIndex={-1}`) takes the focus once. The tabs stay uncontrolled: a
+  new request is a new page, by `key`.
+- `app/src/App.tsx`: `settingsRequest` (`{ tab, n }`) beside `settingsOpen`; `openAgents` counts it up and opens
+  Settings; `openSettings` (for the frame's gear, tabs and Back) clears it. The page's `key` is the board id and `n`.
+  No `Frame` change, no route, no store.
+- The Describe box (`DescribeBox.tsx`) shows no confinement warning today, only the Describe failure; checked and
+  left as it is.
+- Fake world `field-ask-unacknowledged` (`app/test/support/ask-world.ts`, `worlds.ts`): the ask world with a red
+  agent nobody acknowledged.
+- Tests. `app/test/ask-ui.test.tsx` ("the Agents… button beside the warning"): drawn with the refusal, the standing
+  warning and the withheld run; not drawn for confined, unchecked, not read, unknown words, or an ended run; inside the
+  warning's note; one `onOpenAgents` per click. `app/test/settings-page.test.tsx` ("the tab the page opens on"):
+  General with no request, the named tab with one, only that tab's page shows. `app/browser/fake-ask.spec.ts`: the
+  refusal's "Agents…" shuts the box, shows Settings on Agents, with the heading focused; a second request after
+  moving to General shows Agents again, and the gear opens General; no button for an agent not red.
+  `ask-chip-lens.test.tsx` is unchanged and passes.
+- Red at runtime: with the button removed from `ConfinementWarning`, the three "is drawn" tests, "inside the
+  warning" and the click test failed. With `initialTab` ignored, "is the tab a request names" and "shows the page of
+  that tab" failed. With the button removed, two of the three new browser tests failed (the third, no button, passes
+  by design). The "is not drawn" tests and "General with no request" pass before the change by design.
+- The app has no DOM library, so the click is tested on the element tree of `ConfinementWarning`, and the real click
+  and the focus in Chrome by the spec. UI check: the fake-owner spec (no real board's agent was changed); a
+  screenshot of the refusal showed the warning with "Agents…" to its right, in the outline small button.
+
+### Decisions for the owner
+
+- The unknown case ("Collide could not check whether <agent> is confined") has no button. The Agents page reads the
+  same usage and cannot fix a read that failed; a button there would lead to nothing to do. Alternative: add it so the
+  person can look at Test. Recommendation: as built.
+- Focus lands on the Settings heading, not on the Agents tab: the heading names the page, and a tab would announce
+  only a tab. Alternative: focus the selected tab. Recommendation: as built.
+- A second request while Settings is open remounts the page (key), so it reads its data again. Alternative: a
+  controlled tab. Recommendation: as built; the read is short and the page is simple.
+
+### Not done, by design
+
+- Nothing left over. No plan text is needed.

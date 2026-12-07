@@ -77,6 +77,52 @@ test('an idle box warns, with the date, that its agent was acknowledged as not c
   await expect(box(page)).not.toContainText('it cannot write or run commands')
 })
 
+const agentsButton = (page: Page) => box(page).getByRole('button', { name: 'Agents…' })
+const settingsPage = (page: Page) => page.getByLabel('Settings', { exact: true })
+const settingsTab = (page: Page, name: string) => page.getByRole('tab', { name })
+
+test('a refusal has Agents…, which shuts the box and opens Settings on Agents (ts-0286-mn)', async ({
+  openFake,
+}) => {
+  const page = await openFake('field-ask-unacknowledged')
+  await expect(card(page, 'Write the parser')).toBeVisible()
+  await askButton(page).click()
+  await expect(box(page)).toContainText('Acknowledge it in Agents before you ask.')
+  await agentsButton(page).click()
+  await expect(box(page)).toHaveCount(0)
+  await expect(settingsPage(page)).toBeVisible()
+  await expect(settingsTab(page, 'Agents')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeFocused()
+})
+
+test('Agents… shows Agents again after the person moved to another tab, and the gear opens General', async ({
+  openFake,
+}) => {
+  const page = await openFake('field-ask-red')
+  await expect(card(page, 'Write the parser')).toBeVisible()
+  await askButton(page).click()
+  await expect(agentsButton(page)).toBeVisible()
+  await agentsButton(page).click()
+  await expect(settingsTab(page, 'Agents')).toHaveAttribute('aria-selected', 'true')
+  await settingsTab(page, 'General').click()
+  await expect(settingsTab(page, 'General')).toHaveAttribute('aria-selected', 'true')
+  await askButton(page).click()
+  await agentsButton(page).click()
+  await expect(settingsTab(page, 'Agents')).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: 'Back to the board' }).click()
+  await expect(settingsPage(page)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(settingsTab(page, 'General')).toHaveAttribute('aria-selected', 'true')
+})
+
+test('an agent that is not red has no Agents… in its box', async ({ openFake }) => {
+  const page = await openFake('field-ask')
+  await expect(card(page, 'Write the parser')).toBeVisible()
+  await askButton(page).click()
+  await expect(box(page)).toContainText('it cannot write or run commands')
+  await expect(agentsButton(page)).toHaveCount(0)
+})
+
 test('an example is an ask, which goes out with the board, the agent and the words', async ({ openFake }) => {
   const page = await openFake('field-ask')
   await askButton(page).click()

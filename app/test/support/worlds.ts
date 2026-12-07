@@ -28,7 +28,7 @@ import {
   trustBoardWorld,
 } from './first-run-world.ts'
 import { HOSTILE_BODY } from './hostile.ts'
-import { askRedWorld, askWorld } from './ask-world.ts'
+import { askRedWorld, askUnacknowledgedWorld, askWorld } from './ask-world.ts'
 import { World, board, diff, missingBoard, permissionItem, reviewItem, run, runRecord, turn } from './loop-world.ts'
 import { planningWorld } from './planning-world.ts'
 import {
@@ -458,6 +458,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'field-filters': filtersWorld,
   'field-ask': () => askWorld(),
   'field-ask-red': askRedWorld,
+  'field-ask-unacknowledged': askUnacknowledgedWorld,
   'field-epics-50': manyEpicsWorld,
   'field-epics-strip': epicsStripWorld,
   'field-changes': changesWorld,

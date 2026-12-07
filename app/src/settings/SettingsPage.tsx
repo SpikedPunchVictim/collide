@@ -4,7 +4,7 @@
 // field as it is set, through its own controller. The page reads `config.get` (with its
 // problems in the answer, so a bad value shows on its row) and `config.pack_list` each time it opens, and again after
 // a change.
-import { type ReactNode, useCallback, useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -18,6 +18,9 @@ import { SecretWindow } from './SecretWindow.tsx'
 import { SecretsTab } from './SecretsTab.tsx'
 import type { Listing, Pack, SecretRow } from './model.ts'
 
+/** The four tabs of the page, by the id each has. */
+export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents'
+
 export interface SettingsPageProps {
   readonly owner: OwnerClient
   /** The board the settings are for. Null when none is open. */
@@ -26,6 +29,11 @@ export interface SettingsPageProps {
   /** The Field's sources, which say how many statuses a pack's tasks have. */
   readonly sources: readonly SourceDecl[]
   readonly onBack: () => void
+  /**
+   * The tab the page opens on, and the sign that something sent the person here (ts-0286-mn): the page then takes the
+   * focus. The tabs are not controlled, so a new request is a new page: the caller changes its `key`.
+   */
+  readonly initialTab?: SettingsTabId
 }
 
 /** One read: still going, or what came, or the daemon's words for why not. */
@@ -45,11 +53,18 @@ async function read<T>(ask: () => Promise<T>): Promise<Read<T>> {
   }
 }
 
-export function SettingsPage({ owner, boardId, boardName, sources, onBack }: SettingsPageProps) {
+export function SettingsPage({ owner, boardId, boardName, sources, onBack, initialTab }: SettingsPageProps) {
   const [listing, setListing] = useState<Read<Listing>>(LOADING)
   const [packs, setPacks] = useState<Read<readonly Pack[]>>(LOADING)
   const [secret, setSecret] = useState<SecretRow | null>(null)
   const [adding, setAdding] = useState(false)
+
+  // Sent here from another place, the person is at the page's head: the box that sent them has shut.
+  const heading = useRef<HTMLHeadingElement>(null)
+  const sent = initialTab !== undefined
+  useEffect(() => {
+    if (sent) heading.current?.focus()
+  }, [sent])
 
   const load = useCallback(async () => {
     if (boardId === null) return
@@ -78,7 +93,9 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack }: Set
   return (
     <Card aria-label="Settings" className="mx-auto w-full max-w-5xl gap-0 p-0">
       <div className="flex items-center gap-3 border-b px-4 py-3">
-        <h1 className="text-xl font-semibold">Settings</h1>
+        <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
+          Settings
+        </h1>
         {boardName === null ? null : <span className="text-muted-foreground">{`for ${boardName}`}</span>}
         <span className="grow" />
         <Button variant="outline" size="sm" onClick={onBack}>
@@ -88,7 +105,7 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack }: Set
       {boardId === null ? (
         <p className="p-4 text-muted-foreground">Open a board to see its settings.</p>
       ) : (
-        <Tabs defaultValue="general" className="gap-0">
+        <Tabs defaultValue={initialTab ?? 'general'} className="gap-0">
           <TabsList variant="line" aria-label="Settings pages" className="px-4">
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="packs">Packs</TabsTrigger>
