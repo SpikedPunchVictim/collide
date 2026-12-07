@@ -7,9 +7,12 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 40.** Revision 40 writes in Stage 6d as built (2026-12-07): the four move fields, the `wait` op
-and its one clearing rule, and the view keys `filter`, `over` and `description` (0.10), with a fake-Claude run of the
-task flow left to Stage 8. Stage 6d is complete (2026-12-07).
+**Status: revision 41.** Revision 41 moves Stage 3f, Whole-process containment, to just before Stage 7 (owner,
+2026-12-07): nothing runs a run's code outside Claude's sandbox before Stage 7 builds the gates, so Stage 5 comes
+next.
+Revision 40 writes in Stage 6d as built (2026-12-07): the four move fields, the `wait` op and its one clearing rule,
+and the view keys `filter`, `over` and `description` (0.10), with a fake-Claude run of the task flow left to Stage 8.
+Stage 6d is complete (2026-12-07).
 Revision 39 writes in mock round 14 (owner, 2026-12-06): Stage 6d's board parts as drawn (notes
 89 to 99), a derived `superseded_by` that the `superseded` view needs, and a path back through the task drawer (0.10;
 Stage 6d). The restyle is built (2026-12-06).
@@ -31,10 +34,10 @@ the run wants, with Allow for this run. "Ask everything" stays a user setting, a
 offered. With no person present a request is refused with a message, and every agent loses secret-shaped variables
 (0.1, 0.2, 0.3, 0.9, 0.11; Stage 3e, Contained Claude runs, before Stage 6d). S15 measured that setup at 0 asks in 6
 of 6 sonnet runs, with every escape probe stopped. Whole-process containment, a Seatbelt profile and an egress proxy
-per run, for agents without a sandbox and for gates, is Stage 3f, after Stage 6d and before Stage 5; a run uses one
-sandbox or the other. The policy engine for other agents is Stage 3g, after Stage 10. Collide adds no judge model of
-its own. A design review and an adversarial review of the draft found gaps; each is fixed in the text or is one of
-open questions 12 to 37.
+per run, for agents without a sandbox and for gates, is Stage 3f, just before Stage 7, which builds the gates
+(revision 41); a run uses one sandbox or the other. The policy engine for other agents is Stage 3g, after Stage 10.
+Collide adds no judge model of its own. A design review and an adversarial review of the draft found gaps; each is
+fixed in the text or is one of open questions 12 to 37.
 Revision 35 takes the owner's answers to two studies of Orchard (owner, 2026-11-29). Found
 work gets four answers: keep, fold into a task (a live run goes on), carry, or dismiss with a reason. A decision on a
 task is its own question item in the Queue, with the recommended option first and tagged. A drop or a reopen carries a
@@ -5151,9 +5154,13 @@ and the code a run's gates, provisioning and workspace hooks run (open question 
 applies before the process starts, and an egress proxy per run with a host allowlist (owner, 2026-12-01; revision 36;
 S14, S15). A run uses one sandbox or the other, never both: Seatbelt cannot nest, and under Collide's profile Claude's
 sandbox failed to start (S15 E3, P6, measured), so a Claude run keeps Stage 3e's. Collide builds no run adapter for
-another agent before this stage (owner). Order: after Stage 6d and before Stage 5, because Stage 5 brings GitHub
+another agent before this stage (owner). Order (owner, 2026-12-07; revision 41): just before Stage 7, which builds
+the gates and the hook runner this stage contains. Revision 36 put it before Stage 5, because Stage 5 brings GitHub
 issues, text from authors the repo may not trust, into runs, and an injected "run this" can land in a test that a gate
-then runs outside Claude's sandbox (S14 design, threat model; inferred).
+then runs outside Claude's sandbox (S14 design, threat model; inferred). A draft split on 2026-12-07 found that
+nothing runs a run's code outside Claude's sandbox before Stage 7: gates are Stage 7's, the hook runner
+(`HookExecutor`) has no caller, provisioning runs only git, and no other agent has an adapter (read in the code). The
+risk lands with the first gate, so this stage is built before it, against real gates rather than a fake one.
 
 - **Measure first**, in one item, mostly free; its real runs opt-in and ledgered as `ts-0213-as`'s were:
   - S14 Q5, egress through a local CONNECT proxy, with the spike's scripts (written, never run): `git` over HTTPS,
@@ -5260,7 +5267,21 @@ then runs outside Claude's sandbox (S14 design, threat model; inferred).
 OS; the proxy against local fake servers, with its server-name check and its daemon-down answer; the gate case; the
 per-run token; the prompt block; the opt-in checks, ledgered. Every denial test demands the specific error, because
 S14 Q3's first profile let a public connect through and a test that looked only for a failure would have passed it.
-**Status**: Not Started. Revision 36; not yet split into items. Epic `ep-003-da`, items lettered `3f`.
+- **Found by the draft split** (2026-12-07; read in the code, for the split before Stage 7 to settle):
+  - A shim runs one child, so a run's phase, gates and hooks are separate shims; "a proxy per run, in the shim"
+    means one proxy per shim built from the same inputs, or a process of its own that outlives the shims.
+  - A shim cannot ask the daemon anything today, so an unknown host reaching Stage 3e's card needs a new message in
+    the shim protocol.
+  - The read-deny rows this stage reuses live in the Claude adapter's settings writer, and need moving out.
+  - No place keeps the refusals made while the daemon is down.
+  - Stage 3e's scrub is not applied to hooks yet; the hook runner's own text leaves it to Stage 7.
+  - The stall rule and Q7 are measured on Claude, and Claude never runs under this stage's profile; with no other
+    agent's adapter, they are checked on a fake agent, and Q7 for a real one at its adapter.
+  - The profile denies mach lookups by default, and Chrome needs some (open question 30); the gates' Playwright run
+    is measured before the profile's mach list is written.
+
+**Status**: Not Started. Revision 36; not yet split into items. Split just before Stage 7 (revision 41); the draft
+split of 2026-12-07 is not filed. Epic `ep-003-da`, items lettered `3f`.
 
 ### Stage 3g: The policy engine for other agents
 
@@ -6046,7 +6067,8 @@ category mapping; an unmapped Status option.
 
 **Goal**: The task flow of 0.10 (revision 35; owner, 2026-11-29) in the plan pack, the CLI and the board, and the one
 piece of Stage 6b's UI left over. Built after Stage 6b and before Stage 5, as 6a and 6b were. Revision 36 puts Stage
-3e, Contained Claude runs, before it and Stage 3f, Whole-process containment, after it, both still before Stage 5.
+3e, Contained Claude runs, before it. Stage 3f, Whole-process containment, which revision 36 put after it, waits
+until just before Stage 7 (revision 41).
 Revision 38 puts the restyle, `ts-0268-wz` and `ts-0269-ak`, before it.
 
 - **Plan pack ops** (`packs/plan/src`): `fold { into }`; an optional `reason` on `setStatus` (Dismiss is a `setStatus`
@@ -6123,7 +6145,8 @@ Queue.
 ## Stage 7: Hooks, workspaces and record
 
 **Goal**: The Orchard pack provisions, resumes and removes workspaces through `dev worktree`, and commits through
-`record`.
+`record`. Stage 3f, Whole-process containment, is built just before it, so its gates, provisioning and hooks run under
+Collide's profile and proxy from their first run (revision 41).
 
 - The rest of `pack.yaml` in use: roles, prompts, gates, `launch`, `workspaces`, `integrations`, `record` and
   `protectedPaths`. `metrics` and `experiment` are validated from Stage 2 and used from Stage 13.
@@ -7632,8 +7655,9 @@ delegation of code-level decisions. Or it stays open, with what is still unmeasu
   as its trigger.
 - **Same-user agents** (0.1): guardrails only until an OS sandbox exists. This includes experiment isolation, which
   cannot stop an agent's Bash from writing outside it. Revision 36 contains Claude's Bash from Stage 3e, before Stage
-  6d, and the other agents, gates, provisioning and workspace hooks from Stage 3f, before Stage 5; until then each of
-  them rests on guardrails. A take-over stays outside both (open question 13).
+  6d, and the other agents, gates, provisioning and workspace hooks from Stage 3f, just before Stage 7 (revision 41);
+  until then none of them runs a run's code (Stage 3f's order), and each rests on guardrails once it does. A
+  take-over stays outside both (open question 13).
 - **Contained mode allows every Bash call inside the sandbox** (revision 36; S15 R4). The sandbox is then the only
   wall for Bash, and what it lets through runs unasked: writes anywhere in the worktree and the board's extra write
   paths, the main checkout's refs, which the sandbox cannot narrow (open question 36), reads outside the read-deny
@@ -8877,3 +8901,13 @@ for other agents, from S14 and S15.
 - **Left to Stage 8:** a fake-Claude run that follows the built-in brief and ends with `on_end` keeping a wait.
 - **Changed:** the summary at the top, 0.10 (Views, Built-in and pack views, Task flow), Stage 6d, Stage 8 and open
   question 10.
+
+**Revision 41, 2026-12-07.** Stage 3f moves to just before Stage 7.
+- **Found while splitting:** a draft split of Stage 3f found nothing for it to contain yet. Gates are Stage 7's, the
+  hook runner has no caller, provisioning runs only git, and no agent but Claude has an adapter, so every run until
+  Stage 7 is Claude under Stage 3e's sandbox (read in the code). Built now, its profile and proxy would be checked
+  only against a fake gate.
+- **Changed** (owner, 2026-12-07): Stage 3f is built just before Stage 7, which builds the gates it contains, and is
+  split then. Stage 5 comes next. The draft split's findings are kept in Stage 3f for that split.
+- **Changed:** the summary at the top, Stage 3e's order line, Stage 3f (order, findings, status), Stage 7's goal and
+  the risk on same-user agents.
