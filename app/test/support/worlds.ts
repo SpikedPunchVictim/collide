@@ -9,6 +9,7 @@ import {
   epicsStripWorld,
   filtersWorld,
   manyEpicsWorld,
+  PLAN,
   mixedSources,
   onePlanSource,
   task,
@@ -196,6 +197,53 @@ export function hostAsksWorld(): World {
   return world
 }
 
+/**
+ * One board whose plan tasks show every chip of the task flow (ts-0280-sf; ts-0281-um and ts-0282-ba read it too): a
+ * wait on a person, an agent and an outside party, a wait that is not in review, a done task that carries open work,
+ * one with work left out and one that left it out by design, a reopened task with and without its reason, a fold, a
+ * supersede, and a plain task. The ids are made up. The fields are what the plan pack gives (`derived.ts`, `wait`).
+ */
+export function flowWorld(): FieldWorld {
+  const world = new FieldWorld()
+  world.sources = [PLAN]
+  const clears = 'Pick the header colour and say whether the old logo stays on the sign-in page, then merge it'
+  world.listing = [
+    task('plan:ts-9001-aa', 'Waits on a person', 'review', 'review', { fields: { waiting: 'person', clears } }),
+    task('plan:ts-9002-bb', 'Waits on an agent', 'review', 'review', {
+      fields: { waiting: 'agent', clears: 'The other run finishes the schema' },
+    }),
+    task('plan:ts-9003-cc', 'Waits on outside', 'review', 'review', {
+      fields: { waiting: 'external', clears: 'The vendor answers the ticket' },
+    }),
+    task('plan:ts-9004-dd', 'Wait left on an active task', 'active', 'active', {
+      fields: { waiting: 'person', clears: 'Not shown, since it is not in review' },
+    }),
+    task('plan:ts-9005-ee', 'Done, carries open work', 'done', 'done', { fields: { open_carries: 2 } }),
+    task('plan:ts-9006-ff', 'Done, work left out', 'done', 'done', { fields: { not_carried: 3 } }),
+    task('plan:ts-9007-gg', 'Done, left out by design', 'done', 'done', {
+      fields: { not_carried: 0, open_carries: 0 },
+    }),
+    task('plan:ts-9008-hh', 'Reopened with a reason', 'active', 'active', {
+      fields: { moved_from: 'done', reason: 'The fix broke the build' },
+    }),
+    task('plan:ts-9009-ii', 'Reopened, no reason', 'ready', 'ready', { fields: { moved_from: 'done' } }),
+    task('plan:ts-9010-jj', 'Folded into another', 'dropped', 'dropped', {
+      links: [{ type: 'folded-into', to: 'ts-9011-kk' }],
+    }),
+    task('plan:ts-9011-kk', 'Takes the fold', 'ready', 'ready'),
+    task('plan:ts-9012-ll', 'Superseded by another', 'dropped', 'dropped', { fields: { superseded_by: 'ts-9013-mm' } }),
+    task('plan:ts-9013-mm', 'Supersedes another', 'ready', 'ready', {
+      links: [{ type: 'supersedes', to: 'ts-9012-ll' }],
+    }),
+    task('plan:ts-9014-nn', 'Plain task', 'ready', 'ready'),
+    task('plan:ts-9015-oo', 'Waits on you and on a blocker', 'review', 'review', {
+      fields: { waiting: 'person', clears: 'Say yes' },
+      links: [{ type: 'blocked-by', to: 'ts-9014-nn' }],
+    }),
+  ]
+  return world
+}
+
 /** Two boards, and the daemon refuses to remove the first: a run is in progress on it (ts-0222-gx). */
 export function removeRefusedWorld(): World {
   const world = twoBoards()
@@ -228,6 +276,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-moved-branch': movedBranchWorld,
   'host-asks': hostAsksWorld,
   'field-one-source': onePlanSource,
+  'field-flow': flowWorld,
   'field-eight': eightStatuses,
   'field-mixed': mixedSources,
   'field-drawer': drawerWorld,

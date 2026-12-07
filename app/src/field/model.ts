@@ -1,6 +1,7 @@
 // The Field's columns and cards, as plain functions over what `task.list` gave (ts-0181-ft; 0.10, statuses as data;
 // 0.11, the Field; notes 3 to 7 of the board mock). Nothing here reads the owner or the page, so each rule is tested
 // alone.
+import { foldedIntoOf, notCarriedOf, openCarriesOf, reopenedOf, supersededByOf, waitOf, WAIT_WORDS } from './flow.ts'
 import type {
   Category,
   Collision,
@@ -25,10 +26,28 @@ export interface Column {
 }
 
 export interface Chip {
-  readonly id: 'status' | 'waits' | 'unblocks' | 'divergence' | 'collision'
+  readonly id:
+    | 'status'
+    | 'wait'
+    | 'carries'
+    | 'not-carried'
+    | 'reopened'
+    | 'folded'
+    | 'superseded'
+    | 'waits'
+    | 'unblocks'
+    | 'divergence'
+    | 'collision'
   readonly text: string
   /** The category a status chip is coloured by. */
   readonly category?: Category
+  /** What the chip says in full, for its title, when its text is clipped or leaves out what a person would ask. */
+  readonly title?: string
+  /** A wait chip: the words before what clears it. What clears it is `clip`, and is what the card's width cuts. */
+  readonly lead?: string
+  readonly clip?: string
+  /** A wait chip: the person is the one it waits on, so it is drawn as a thing that needs them (note 89). */
+  readonly person?: boolean
 }
 
 export interface Card {
@@ -123,8 +142,13 @@ export function columnsOf(mode: GroupMode, tasks: readonly Task[], sources: read
  * whole when the pattern finds nothing or is not a pattern. `plan:ts-0181-ft` is `0181-ft`; `eight:12` is `12`.
  */
 export function shortIdOf(task: Task, sources: readonly SourceDecl[]): string {
-  const tail = tailOf(task.key)
-  const pattern = sources.find((source) => source.name === sourceOf(task.key))?.short_id_pattern
+  return shortIdOfKey(task.key, sources)
+}
+
+/** The short id of a key, which is all a link to a task gives of it. */
+export function shortIdOfKey(key: string, sources: readonly SourceDecl[]): string {
+  const tail = tailOf(key)
+  const pattern = sources.find((source) => source.name === sourceOf(key))?.short_id_pattern
   if (pattern === undefined || pattern === '') return tail
   try {
     return new RegExp(pattern.replace(/^\^/, '').replace(/\$$/, '')).exec(tail)?.[0] ?? tail
@@ -210,11 +234,47 @@ function unblocksOf(task: Task, sources: readonly SourceDecl[]): number {
 /** The id of a task's card: one for each place a key is at, since a collided key is listed at each of its paths. */
 export const cardIdOf = (task: Task) => `${task.key}|${task.path ?? ''}`
 
+/**
+ * The chips of the task flow, in the order the card draws them: the wait, what a done task carries and leaves out,
+ * a reopening, a fold and a supersede. A link names a task by a key or by the id its own source gives it, so an id
+ * with no source is of the source the task is in.
+ */
+function flowChips(task: Task, sources: readonly SourceDecl[]): Chip[] {
+  const chips: Chip[] = []
+  const short = (to: string) => shortIdOfKey(to.includes(':') ? to : `${sourceOf(task.key)}:${to}`, sources)
+  const wait = waitOf(task)
+  if (wait !== null) {
+    const lead = `${WAIT_WORDS[wait.waiting]}:`
+    const text = `${lead} ${wait.clears}`
+    chips.push({ id: 'wait', text, title: text, lead, clip: wait.clears, person: wait.waiting === 'person' })
+  }
+  const carries = openCarriesOf(task)
+  if (carries > 0) {
+    const title = 'Work this task carries is still open. It does not hold the task open.'
+    chips.push({ id: 'carries', text: `Carries ${carries} open`, title })
+  }
+  const left = notCarriedOf(task)
+  if (left > 0) {
+    const title = `Its Not done heading lists ${left}, and no task carries them`
+    chips.push({ id: 'not-carried', text: `${left} not done, not carried`, title })
+  }
+  const reopened = reopenedOf(task)
+  if (reopened !== null) {
+    chips.push({ id: 'reopened', text: 'Reopened', title: `Reopened: ${reopened.reason ?? 'no reason given'}` })
+  }
+  const folded = foldedIntoOf(task)
+  if (folded !== null) chips.push({ id: 'folded', text: `Folded into ${short(folded)}` })
+  const superseded = supersededByOf(task)
+  if (superseded !== null) chips.push({ id: 'superseded', text: `Superseded by ${short(superseded)}` })
+  return chips
+}
+
 /** The card of a task: its title, short id and stage, and the chips that say what a reader should know of it. */
 export function cardOf(task: Task, data: FieldData, mode: GroupMode, index = indexOf(everyTaskOf(data))): Card {
   const chips: Chip[] = []
   const { status, category } = task.state
   if (mode === 'category') chips.push({ id: 'status', text: status, category })
+  chips.push(...flowChips(task, data.sources))
   const waits = openBlockers(task, data.sources, index)
   if (waits > 0) chips.push({ id: 'waits', text: `Waits on ${waits}` })
   const unblocks = unblocksOf(task, data.sources)

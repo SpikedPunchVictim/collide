@@ -2,11 +2,12 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { FieldPage } from '../src/field/FieldPage.tsx'
 import { loadField, loadViews } from '../src/field/load.ts'
-import { memoryStore } from '../src/field/folds.ts'
+import { foldKey, memoryStore } from '../src/field/folds.ts'
 import { NO_FILTERS, type Filters } from '../src/filters/model.ts'
 import { ViewPicker, ViewPickerBody, viewSource } from '../src/field/ViewPicker.tsx'
 import type { FieldState } from '../src/field/useField.ts'
 import { FieldWorld, eightStatuses, mixedSources, onePlanSource } from './support/field-world.ts'
+import { flowWorld } from './support/worlds.ts'
 
 // The Field's page and the view picker, drawn to text over the scripted worlds (ts-0181-ft). What a click, a key and a
 // reload do is in `browser/fake-field.spec.ts`.
@@ -223,5 +224,63 @@ describe('the view picker', () => {
     [{ type: 'pack', pack: 'octo' }, 'from octo'],
   ] as const)('words for %j', (source, words) => {
     expect(viewSource({ source } as never)).toBe(words)
+  })
+})
+
+describe('the flow chips on a card (ts-0280-sf)', () => {
+  /** The flow world drawn with Done and Dropped open, so every card is there. */
+  async function flowHtml(): Promise<string> {
+    const world = flowWorld()
+    const store = memoryStore()
+    store.setItem(foldKey('b-alpha', null), JSON.stringify({ open: ['done', 'dropped'], shut: [] }))
+    const views = await loadViews(world.owner, 'b-alpha')
+    const data = await loadField(world.owner, 'b-alpha', null)
+    const field: FieldState = { ...IDLE, views, data }
+    return renderToString(<FieldPage owner={OWNER} boardId="b-alpha" field={field} store={store} />)
+  }
+
+  /** The opening tag of the chip whose own words end with these, which holds its tone and its title. */
+  function chipWith(html: string, words: string): string {
+    const at = html.indexOf(`>${words}</span>`)
+    expect(at, `a chip that says ${words}`).toBeGreaterThan(-1)
+    const badge = html.lastIndexOf('data-slot="badge"', at)
+    return html.slice(html.lastIndexOf('<', badge), html.indexOf('>', badge) + 1)
+  }
+
+  test('Waiting on you has the warning tone, its words and the whole of the clears text in its title', async () => {
+    const html = await flowHtml()
+    const chip = chipWith(html, 'Waiting on you:')
+    expect(chip).toContain('data-tone="warning"')
+    expect(chip).toContain('title="Waiting on you: Pick the header colour')
+    expect(chip).toContain('then merge it"')
+  })
+
+  test('the other waits are neutral, and say who it is', async () => {
+    const html = await flowHtml()
+    expect(chipWith(html, 'Waiting on an agent:')).toContain('data-tone="neutral"')
+    expect(chipWith(html, 'Waiting outside:')).toContain('data-tone="neutral"')
+  })
+
+  test('Carries is info, not done is warning, and the quiet ones are neutral', async () => {
+    const html = await flowHtml()
+    expect(chipWith(html, 'Carries 2 open')).toContain('data-tone="info"')
+    expect(chipWith(html, '3 not done, not carried')).toContain('data-tone="warning"')
+    for (const words of ['Reopened', 'Folded into 9011-kk', 'Superseded by 9013-mm']) {
+      expect(chipWith(html, words)).toContain('data-tone="neutral"')
+    }
+  })
+
+  test('a wait is drawn beside the Waits on chip of a blocker', async () => {
+    const html = await flowHtml()
+    const card = html.match(/<button[^>]*data-card="plan:ts-9015-oo\|"[^]*?<\/button>/)![0]
+    expect(card).toContain('Waiting on you:')
+    expect(card).toContain('Waits on 1')
+    expect(card.indexOf('Waiting on you:')).toBeLessThan(card.indexOf('Waits on 1'))
+  })
+
+  test('a card with no flow chip draws no more than it did', async () => {
+    const html = await flowHtml()
+    const card = html.match(/<button[^>]*data-card="plan:ts-9014-nn\|"[^]*?<\/button>/)![0]
+    expect(card).not.toContain('data-tone')
   })
 })

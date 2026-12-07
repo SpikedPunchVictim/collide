@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { foldKey, isShut, readFolds, toggleFold } from '../src/field/folds.ts'
 import { loadField, loadViews } from '../src/field/load.ts'
 import {
+  type Chip,
   collisionWords,
   columnsOf,
   divergenceWords,
@@ -13,6 +14,7 @@ import {
   wordsOf,
 } from '../src/field/model.ts'
 import type { FieldData, Task } from '../src/field/types.ts'
+import { flowWorld } from './support/worlds.ts'
 import {
   FieldWorld,
   PLAN,
@@ -620,5 +622,176 @@ describe('the fold of a column', () => {
     store.setItem(foldKey('b-alpha', 'ready'), 'not json')
     expect(readFolds(store, 'b-alpha', 'ready')).toEqual(noFolds)
     expect(isShut(done, toggleFold(null, 'b-alpha', 'ready', done))).toBe(false)
+  })
+})
+
+describe('the flow chips of a card (ts-0280-sf)', () => {
+  /** The chips of each card of the flow world, by the card's title. */
+  async function chipsByTitle(): Promise<Map<string, readonly Chip[]>> {
+    const data = await read(flowWorld())
+    const { lanes } = lanesOf(data)
+    return new Map(lanes.flatMap((lane) => lane.cards).map((card) => [card.title, card.chips]))
+  }
+
+  const CLEARS = 'Pick the header colour and say whether the old logo stays on the sign-in page, then merge it'
+
+  test('a review task waiting on a person says so, with the whole of what clears it in the title', async () => {
+    const chips = (await chipsByTitle()).get('Waits on a person')!
+    expect(chips).toEqual([
+      {
+        id: 'wait',
+        text: `Waiting on you: ${CLEARS}`,
+        lead: 'Waiting on you:',
+        clip: CLEARS,
+        title: `Waiting on you: ${CLEARS}`,
+        person: true,
+      },
+    ])
+  })
+
+  test('a wait on an agent and a wait outside do not need the person', async () => {
+    const found = await chipsByTitle()
+    expect(found.get('Waits on an agent')).toEqual([
+      {
+        id: 'wait',
+        text: 'Waiting on an agent: The other run finishes the schema',
+        lead: 'Waiting on an agent:',
+        clip: 'The other run finishes the schema',
+        title: 'Waiting on an agent: The other run finishes the schema',
+        person: false,
+      },
+    ])
+    expect(found.get('Waits on outside')).toMatchObject([
+      { id: 'wait', lead: 'Waiting outside:', clip: 'The vendor answers the ticket', person: false },
+    ])
+  })
+
+  test('a task that is not in review shows no wait, whatever its fields say', async () => {
+    expect((await chipsByTitle()).get('Wait left on an active task')).toEqual([])
+  })
+
+  test('a done task that carries open work says how many, and a clean done task says nothing', async () => {
+    const found = await chipsByTitle()
+    expect(found.get('Done, carries open work')).toEqual([
+      {
+        id: 'carries',
+        text: 'Carries 2 open',
+        title: 'Work this task carries is still open. It does not hold the task open.',
+      },
+    ])
+    expect(found.get('Done, left out by design')).toEqual([])
+  })
+
+  test('a done task with work that no task carries says how much', async () => {
+    expect((await chipsByTitle()).get('Done, work left out')).toEqual([
+      {
+        id: 'not-carried',
+        text: '3 not done, not carried',
+        title: 'Its Not done heading lists 3, and no task carries them',
+      },
+    ])
+  })
+
+  test('a task taken out of done says it was reopened, with its reason, or that none was given', async () => {
+    const found = await chipsByTitle()
+    expect(found.get('Reopened with a reason')).toEqual([
+      { id: 'reopened', text: 'Reopened', title: 'Reopened: The fix broke the build' },
+    ])
+    expect(found.get('Reopened, no reason')).toEqual([
+      { id: 'reopened', text: 'Reopened', title: 'Reopened: no reason given' },
+    ])
+  })
+
+  test('a folded task names what it was folded into, by the short id its card shows', async () => {
+    expect((await chipsByTitle()).get('Folded into another')).toEqual([{ id: 'folded', text: 'Folded into 9011-kk' }])
+  })
+
+  test('a superseded task names what supersedes it, by the short id its card shows', async () => {
+    const found = await chipsByTitle()
+    expect(found.get('Superseded by another')).toEqual([{ id: 'superseded', text: 'Superseded by 9013-mm' }])
+    expect(found.get('Supersedes another')).toEqual([])
+  })
+
+  test('a plain task has no chip', async () => {
+    expect((await chipsByTitle()).get('Plain task')).toEqual([])
+  })
+
+  test('the flow chips come after the status chip and before the blockers', () => {
+    const data: FieldData = {
+      tasks: [
+        task('plan:ts-9101-aa', 'Everything', 'review', 'review', {
+          fields: {
+            waiting: 'person',
+            clears: 'Say yes',
+            moved_from: 'done',
+            reason: 'Broke',
+            superseded_by: 'ts-9102-bb',
+          },
+          links: [
+            { type: 'folded-into', to: 'ts-9102-bb' },
+            { type: 'blocked-by', to: 'ts-9103-cc' },
+          ],
+        }),
+      ],
+      corpus: [task('plan:ts-9103-cc', 'Blocker', 'ready', 'ready')],
+      sources: [PLAN],
+      collisions: [],
+      divergence: [],
+      report: null,
+      collections: [],
+      walked: null,
+      walkProblem: null,
+      filterProblem: null,
+      branchOnly: [],
+      inView: [],
+      settling: false,
+    }
+    const card = lanesOf(data, 'category').lanes.flatMap((lane) => lane.cards)[0]!
+    expect(card.chips.map((chip) => chip.id)).toEqual(['status', 'wait', 'reopened', 'folded', 'superseded', 'waits'])
+  })
+
+  test('the done chips come in their order: carries, then not done', () => {
+    const data: FieldData = {
+      tasks: [task('plan:ts-9101-aa', 'Both', 'done', 'done', { fields: { open_carries: 1, not_carried: 2 } })],
+      corpus: [],
+      sources: [PLAN],
+      collisions: [],
+      divergence: [],
+      report: null,
+      collections: [],
+      walked: null,
+      walkProblem: null,
+      filterProblem: null,
+      branchOnly: [],
+      inView: [],
+      settling: false,
+    }
+    const card = lanesOf(data, 'category').lanes.flatMap((lane) => lane.cards)[0]!
+    expect(card.chips.map((chip) => chip.id)).toEqual(['status', 'carries', 'not-carried'])
+  })
+
+  test('a field that is not a number or a word the pack gives is ignored, not shown', () => {
+    const data: FieldData = {
+      tasks: [
+        task('plan:ts-9101-aa', 'Odd', 'done', 'done', {
+          fields: { open_carries: '2', not_carried: -1, waiting: 'x' },
+        }),
+        task('plan:ts-9102-bb', 'Odd wait', 'review', 'review', { fields: { waiting: 'someone', clears: 'x' } }),
+      ],
+      corpus: [],
+      sources: [PLAN],
+      collisions: [],
+      divergence: [],
+      report: null,
+      collections: [],
+      walked: null,
+      walkProblem: null,
+      filterProblem: null,
+      branchOnly: [],
+      inView: [],
+      settling: false,
+    }
+    const cards = lanesOf(data).lanes.flatMap((lane) => lane.cards)
+    expect(cards.map((card) => card.chips)).toEqual([[], []])
   })
 })

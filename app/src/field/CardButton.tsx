@@ -75,17 +75,40 @@ function chipClass(chip: Chip): string {
       return 'border-error/40 text-error'
     case 'unblocks':
       return 'font-medium text-foreground'
+    case 'wait':
+      // What needs the person is the Queue's warning badge (`Badge variant="warning"`); a wait on another is muted.
+      return cn('max-w-full min-w-0', chip.person !== true && 'text-muted-foreground')
+    case 'carries':
+      return 'border-info/40 text-info'
+    case 'not-carried':
+      return 'border-warning/40 text-warning'
+    case 'reopened':
+    case 'folded':
+    case 'superseded':
     case 'waits':
       return 'text-muted-foreground'
   }
 }
 
 function ChipView({ chip }: { chip: Chip }) {
+  const needsPerson = chip.id === 'wait' && chip.person === true
   return (
-    <Badge variant="outline" data-tone={chipTone(chip)} className={cn('font-normal', chipClass(chip))}>
+    <Badge
+      variant={needsPerson ? 'warning' : 'outline'}
+      data-tone={chipTone(chip)}
+      title={chip.title}
+      className={cn(!needsPerson && 'font-normal', chipClass(chip))}
+    >
       {chip.id === 'status' ? <span className={cn('size-2 rounded-full', DOT[chip.category!])} /> : null}
       {chip.id === 'divergence' ? <span aria-hidden="true">↗</span> : null}
-      {chip.text}
+      {chip.lead === undefined ? (
+        chip.text
+      ) : (
+        <>
+          <span className="shrink-0">{chip.lead}</span>
+          <span className="min-w-0 truncate">{chip.clip}</span>
+        </>
+      )}
     </Badge>
   )
 }

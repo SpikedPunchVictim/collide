@@ -40,7 +40,11 @@ export const CATEGORY_TONE: Record<Category, Tone> = {
   dropped: 'disabled',
 }
 
-/** The tone of a chip on a card: a status takes its category's, a difference is warning, a collision is a fault. */
+/**
+ * The tone of a chip on a card: a status takes its category's, a difference is warning, a collision is a fault. A wait
+ * on the person is warning, as the Queue has what needs them; a wait on another, a reopening, a fold and a supersede
+ * are neutral. Work a done task carries is info, and work it leaves out is warning.
+ */
 export function chipTone(chip: Chip): Tone {
   switch (chip.id) {
     case 'status':
@@ -49,6 +53,15 @@ export function chipTone(chip: Chip): Tone {
       return 'warning'
     case 'collision':
       return 'error'
+    case 'wait':
+      return chip.person === true ? 'warning' : 'neutral'
+    case 'carries':
+      return 'info'
+    case 'not-carried':
+      return 'warning'
+    case 'reopened':
+    case 'folded':
+    case 'superseded':
     case 'waits':
     case 'unblocks':
       return 'neutral'
