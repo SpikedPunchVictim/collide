@@ -2,7 +2,7 @@
 // of the board mock): the word of its kind, who made it and when, the flag about reads, and the view that Save as View
 // writes. Plain functions over data, so each rule is tested with no page.
 import type { ViewEntry } from '../field/types.ts'
-import { type Save, cannotSave, celOf } from '../filters/model.ts'
+import { type Save, celOf } from '../filters/model.ts'
 import type { ViewInput } from '../owner/generated.ts'
 import type { ActionSource, Chip, UiState } from '../ui/state.ts'
 import type { AskRun } from './model.ts'
@@ -69,6 +69,21 @@ export function sourceWords(source: ActionSource): string {
 }
 
 export const byWords = (chip: Chip): string => sourceWords(chip.source)
+
+/**
+ * The words of why the ask chip's change cannot be saved over this view, or null. The chip writes a `where` from the
+ * view's own, so a built-in view, which has none, and one that names tasks or walks to a goal are refused. (The filter
+ * bar's Save copies those views in whole: `saveOf` in `../filters/model.ts`.)
+ */
+function cannotSave(base: ViewEntry | undefined): string | null {
+  if (base?.source.type === 'builtin') {
+    return `${base.view.name} is a built-in view, a rule no file can say. Start from All tasks instead.`
+  }
+  if ((base?.view.include?.length ?? 0) > 0 || (base?.view.closure ?? null) !== null) {
+    return 'This view names tasks or walks to a goal, which a filter in a file would not reach.'
+  }
+  return null
+}
 
 /**
  * The view that Save as View writes for a `set_view` chip: the view's `where` with the chip's filter and-ed in, as the

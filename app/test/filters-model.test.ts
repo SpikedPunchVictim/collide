@@ -1,14 +1,17 @@
 import { describe, expect, test } from 'vitest'
+import * as model from '../src/filters/model.ts'
 import {
   type Filters,
   NO_FILTERS,
   celOf,
+  defaultNameOf,
   epicWords,
   filterCount,
   groupsOf,
   headingOf,
   isFiltering,
   saveBoxOf,
+  saveFromOf,
   saveOf,
   summaryOf,
   toggle,
@@ -23,6 +26,9 @@ import { task, view } from './support/field-world.ts'
 // made of, and which rows the picker lists.
 
 const on = (over: Partial<Filters>): Filters => ({ ...NO_FILTERS, ...over })
+
+/** What joins the terms of an expression: a line each. */
+const AND = '\n  && '
 
 describe('the expression the chips write', () => {
   test('is nothing when no choice is made', () => {
@@ -197,14 +203,15 @@ describe('the words of the Epic box and of the folded bar', () => {
 
 describe('Save as a view', () => {
   const chips = on({ categories: ['active'] })
+  const CHOICES = 'category in ["active"]'
 
   test('over the whole board is the chips as a `where`', () => {
     expect(saveOf(undefined, chips, 'Active ones')).toEqual({
-      view: { name: 'Active ones', where: 'category in ["active"]' },
+      view: { name: 'Active ones', where: CHOICES },
     })
   })
 
-  test('over a view with a `where` ands the chips onto it, and keeps its `exclude` and `layout`', () => {
+  test('over a view with a `where` copies the rules in and writes the chips as the `filter`', () => {
     const base = view(
       'open',
       { type: 'repo' },
@@ -213,39 +220,189 @@ describe('Save as a view', () => {
     expect(saveOf(base, chips, 'Open and active')).toEqual({
       view: {
         name: 'Open and active',
-        where: ["(status != 'done')", 'category in ["active"]'].join('\n  && '),
+        where: "status != 'done'",
         exclude: ['plan:ts-0009-ii'],
         layout: { default: 'graph', groupBy: 'category' },
+        filter: CHOICES,
       },
     })
   })
 
-  test('is refused over a built-in view, which no file can say, and the words say why', () => {
-    const base = view('ready', { type: 'builtin' })
-    const refused = saveOf(base, chips, 'x')
-    expect(refused).toHaveProperty('why')
-    expect((refused as { why: string }).why).toContain('built-in')
+  test('over a view that names tasks or walks to a goal copies `include` and `closure` in', () => {
+    const closure = { goal: 'plan:ts-0004-dd', follow: 'depends_on' as const }
+    expect(saveOf(view('picked', { type: 'repo' }, { include: ['plan:ts-0001-aa'] }), chips, 'x')).toEqual({
+      view: { name: 'x', include: ['plan:ts-0001-aa'], filter: CHOICES },
+    })
+    expect(saveOf(view('to-the-wire', { type: 'repo' }, { closure }), chips, 'x')).toEqual({
+      view: { name: 'x', closure, filter: CHOICES },
+    })
   })
 
-  test('is refused over a view that names tasks or walks to a goal, whose members the chips would not reach', () => {
-    const named = saveOf(view('picked', { type: 'repo' }, { include: ['plan:ts-0001-aa'] }), chips, 'x')
-    const walked = saveOf(
-      view('to-the-wire', { type: 'repo' }, { closure: { goal: 'plan:ts-0004-dd', follow: 'depends_on' } }),
-      chips,
-      'x',
-    )
-    for (const refused of [named, walked]) {
-      expect(refused).toHaveProperty('why')
-      expect((refused as { why: string }).why).toContain('names tasks')
+  test('over a view that has a `filter` of its own writes (its filter) and the chips', () => {
+    const base = view('cut', { type: 'personal' }, { where: 'true', filter: 'key != "plan:ts-0002-bb"' })
+    expect(saveOf(base, chips, 'Cut and active')).toEqual({
+      view: { name: 'Cut and active', where: 'true', filter: ['(key != "plan:ts-0002-bb")', CHOICES].join(AND) },
+    })
+  })
+
+  test('over a view saved over a built-in keeps its `over`', () => {
+    const base = view('mine-ready', { type: 'personal' }, { over: 'ready', filter: 'key != "plan:ts-0002-bb"' })
+    expect(saveOf(base, chips, 'x')).toEqual({
+      view: { name: 'x', over: 'ready', filter: ['(key != "plan:ts-0002-bb")', CHOICES].join(AND) },
+    })
+  })
+
+  test('over a built-in view is `over` its name and the chips as the `filter`', () => {
+    for (const name of ['ready', 'bottlenecks']) {
+      expect(saveOf(view(name, { type: 'builtin' }), chips, 'x')).toEqual({
+        view: { name: 'x', over: name, filter: CHOICES },
+      })
     }
   })
 
+  test("over a pack's view copies its rules, and the saved view names no pack", () => {
+    const base = view(
+      'collide/plan/spikes',
+      { type: 'pack', pack: 'collide/plan' },
+      { where: 'kind == "spike"', description: 'The spikes.', queue: true },
+    )
+    const saved = saveOf(base, chips, 'Active spikes')
+    expect(saved).toEqual({ view: { name: 'Active spikes', where: 'kind == "spike"', filter: CHOICES } })
+    expect(JSON.stringify(saved)).not.toContain('collide/plan')
+  })
+
+  test('copies every key of the base but `name`, `queue` and `description`', () => {
+    const base = view(
+      'full',
+      { type: 'repo' },
+      {
+        where: 'true',
+        include: ['plan:ts-0001-aa'],
+        exclude: ['plan:ts-0002-bb'],
+        layout: { default: 'board' },
+        workflow: 'collide/plan/build',
+        profile: 'careful',
+        queue: true,
+        description: 'Everything.',
+      },
+    )
+    const saved = (saveOf(base, chips, 'Copy') as unknown as { view: Record<string, unknown> }).view
+    expect(Object.keys(saved).sort()).toEqual(
+      ['exclude', 'filter', 'include', 'layout', 'name', 'profile', 'where', 'workflow'].sort(),
+    )
+    expect(saved.name).toBe('Copy')
+    expect(saved.workflow).toBe('collide/plan/build')
+    expect(saved.profile).toBe('careful')
+  })
+
+  test('leaves out a key the base has empty or null', () => {
+    const base = view(
+      'bare',
+      { type: 'repo' },
+      { where: 'true', include: [], exclude: [], layout: null, profile: null },
+    )
+    expect(saveOf(base, chips, 'x')).toEqual({ view: { name: 'x', where: 'true', filter: CHOICES } })
+  })
+
+  test('over a base with no key that picks tasks writes `where: true`, as the dialog says', () => {
+    expect(saveOf(view('bare', { type: 'repo' }), chips, 'x')).toEqual({
+      view: { name: 'x', where: 'true', filter: CHOICES },
+    })
+  })
+
+  test('is refused over a built-in view with no choice made, in the words it has always used', () => {
+    expect(saveOf(view('ready', { type: 'builtin' }), NO_FILTERS, 'x')).toEqual({
+      why: 'Choose something to filter by first.',
+    })
+  })
+
+  test('refuses no base: a built-in view, tasks named and a goal walked all save, and no `cannotSave` is left', () => {
+    const closure = { goal: 'plan:ts-0004-dd', follow: 'depends_on' as const }
+    for (const base of [
+      view('ready', { type: 'builtin' }),
+      view('picked', { type: 'repo' }, { include: ['plan:ts-0001-aa'] }),
+      view('to', { type: 'repo' }, { closure }),
+    ]) {
+      expect(saveOf(base, chips, 'x')).toHaveProperty('view')
+    }
+    expect(Object.keys(model)).not.toContain('cannotSave')
+  })
+
   test('puts the name in as typed, less the white space round it', () => {
-    expect(saveOf(undefined, chips, '  Mine  ')).toEqual({ view: { name: 'Mine', where: 'category in ["active"]' } })
+    expect(saveOf(undefined, chips, '  Mine  ')).toEqual({ view: { name: 'Mine', where: CHOICES } })
   })
 
   test('is refused with no name', () => {
     expect(saveOf(undefined, chips, '  ')).toHaveProperty('why')
+  })
+})
+
+describe('what the Save dialog says of the view it starts from', () => {
+  const chips = on({ categories: ['active'] })
+  const CHOICES = 'category in ["active"]'
+
+  test('is nothing over the whole board', () => {
+    expect(saveFromOf(undefined, chips)).toBeNull()
+  })
+
+  test("is the rules copied in and then the filter, over a view of the person's own", () => {
+    const base = view('mine', { type: 'personal' }, { where: "status != 'done'", exclude: ['plan:ts-0009-ii'] })
+    const from = saveFromOf(base, chips)!
+    expect(from.name).toBe('mine')
+    expect(from.whose).toBe('your view')
+    expect(from.rules).toBe("where: 'status != ''done'''\nexclude: [plan:ts-0009-ii]")
+    expect(from.filter).toBe(`filter: '${CHOICES}'`)
+    expect(from.builtin).toBe(false)
+  })
+
+  test("calls a repo view this board's and a pack's view by the pack's last name", () => {
+    expect(saveFromOf(view('team', { type: 'repo' }, { where: 'true' }), chips)!.whose).toBe("this board's view")
+    const pack = view('collide/plan/spikes', { type: 'pack', pack: 'collide/plan' }, { where: 'true' })
+    expect(saveFromOf(pack, chips)!.whose).toBe("the plan pack's view")
+  })
+
+  test('shows a closure and the tasks named as the file writes them', () => {
+    const closure = { goal: 'plan:ep-001-aa', follow: 'depends_on' as const }
+    const base = view('walk', { type: 'repo' }, { include: ['plan:ts-0001-aa', 'plan:ts-0002-bb'], closure })
+    expect(saveFromOf(base, chips)!.rules).toBe(
+      'include: [plan:ts-0001-aa, plan:ts-0002-bb]\nclosure: { goal: plan:ep-001-aa, follow: depends_on }',
+    )
+  })
+
+  test('says `where: true` for a view with no rule that picks tasks', () => {
+    expect(saveFromOf(view('bare', { type: 'repo' }), chips)!.rules).toBe('where: true')
+  })
+
+  test('is `over` the name for a built-in view, which is Collide\'s own', () => {
+    const from = saveFromOf(view('ready', { type: 'builtin' }), chips)!
+    expect(from.builtin).toBe(true)
+    expect(from.rules).toBe('over: ready')
+    expect(from.whose).toBe("Collide's own view")
+    expect(from.filter).toBe(`filter: '${CHOICES}'`)
+  })
+
+  test("puts the base's own filter first in the filter step, as the file will have it", () => {
+    const base = view('cut', { type: 'personal' }, { where: 'true', filter: 'key != "x"' })
+    expect(saveFromOf(base, chips)!.filter).toBe(`filter: '${['(key != "x")', CHOICES].join(AND)}'`)
+  })
+})
+
+describe('the name the Save box starts with (note 98)', () => {
+  const chips = on({ categories: ['active'] })
+
+  test('is "My view" over the whole board', () => {
+    expect(defaultNameOf(saveFromOf(undefined, chips), chips)).toBe('My view')
+  })
+
+  test("is the view's own name and filtered, without the pack's part", () => {
+    const pack = view('collide/plan/spikes', { type: 'pack', pack: 'collide/plan' }, { where: 'true' })
+    expect(defaultNameOf(saveFromOf(pack, chips), chips)).toBe('spikes, filtered')
+  })
+
+  test('is the words searched for, over any base', () => {
+    const searched = on({ categories: ['active'], text: '  parser ' })
+    const mine = view('mine', { type: 'personal' }, { where: 'true' })
+    expect(defaultNameOf(saveFromOf(mine, searched), searched)).toBe('Search: parser')
   })
 })
 

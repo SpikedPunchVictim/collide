@@ -342,3 +342,42 @@ fn a_role_that_names_a_kind_the_source_lacks_is_a_problem_naming_role_and_kind_a
     assert_eq!(named_it.len(), 1, "{problems:?}");
     assert_eq!(problems.len(), 1, "{problems:?}");
 }
+
+#[test]
+fn a_view_saved_over_ready_or_with_a_copied_closure_lists_only_what_its_filter_keeps_of_them() {
+    // The files the app's Save as a view writes (ts-0279-gc): the base's rules, copied, and the person's choices as
+    // a `filter`. Over a built-in the rule is its name, as `over`.
+    let (rig, board) = board(&[
+        (
+            ".collide/views/ready-two.yaml",
+            "name: ready-two\nover: ready\nfilter: \"key in ['plan:ts-0001-aa', 'plan:ts-0007-gg']\"\n",
+        ),
+        (
+            ".collide/views/to-two.yaml",
+            "name: to-two\nclosure: { goal: plan:ts-0002-bb, follow: depends_on }\n",
+        ),
+        (
+            ".collide/views/to-two-saved.yaml",
+            "name: to-two-saved\nclosure: { goal: plan:ts-0002-bb, follow: depends_on }\n\
+             filter: \"key == 'plan:ts-0001-aa'\"\n",
+        ),
+    ]);
+
+    let over = named(&rig, &board, "ready-two").unwrap();
+    let base = named(&rig, &board, "to-two").unwrap();
+    let saved = named(&rig, &board, "to-two-saved").unwrap();
+
+    assert_eq!(ids(&over), ["ts-0001-aa", "ts-0007-gg"]);
+    assert_eq!(over.view.unwrap().members, 2);
+    assert_eq!(
+        ids(&base),
+        ["ts-0001-aa", "ts-0002-bb"],
+        "the base lists its whole closure"
+    );
+    assert_eq!(
+        ids(&saved),
+        ["ts-0001-aa"],
+        "the copy lists what the filter keeps"
+    );
+    assert_eq!(saved.view.unwrap().members, 1);
+}

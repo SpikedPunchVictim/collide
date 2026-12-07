@@ -21,6 +21,8 @@ declare global {
       views(): unknown[]
       /** Changes a listed task of a Field world, as an edit in a checkout would (nothing is announced). */
       edit(key: string, over: Record<string, unknown>): void
+      /** Changes the rules of a view the board lists, as an edit of its file would (nothing is announced). */
+      editView(name: string, over: Record<string, unknown>): void
       /** The daemon's event that a task of `source` changed (a Field world). */
       announce(source: string, key?: string): void
       /** Sets what `task.changes` answers for a task of a Field world (nothing is announced) (ts-0189-fg). */
@@ -88,6 +90,7 @@ window.collideFake = {
       .filter((call) => call.method === 'task.list')
       .map((call) => (call.params as { view?: unknown } | undefined)?.view),
   edit: (key, over) => fieldWorld().edit(key, over),
+  editView: (name, over) => fieldWorld().editView(name, over),
   announce: (source, key) => fieldWorld().announce(source, key),
   setChanges: (key, changes) => fieldWorld().changes.set(key, changes as never),
   announceRun: (run, event) => fieldWorld().announceRun(run, event),

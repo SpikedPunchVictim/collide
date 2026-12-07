@@ -6,7 +6,10 @@ import { loadField, loadViews } from '../src/field/load.ts'
 import type { FieldState } from '../src/field/useField.ts'
 import { ViewPickerBody } from '../src/field/ViewPicker.tsx'
 import { setBarFolded } from '../src/filters/fold.ts'
-import { type Filters, NO_FILTERS, celOf } from '../src/filters/model.ts'
+import { SaveViewBody } from '../src/filters/FilterBar.tsx'
+import { type Filters, NO_FILTERS, celOf, saveFromOf, saveOf } from '../src/filters/model.ts'
+import type { ViewEntry } from '../src/field/types.ts'
+import type { ViewInput } from '../src/owner/generated.ts'
 import { type FieldWorld, filtersWorld, manyEpicsWorld, onePlanSource, view } from './support/field-world.ts'
 
 // The filter bar drawn to text over the scripted worlds (ts-0190-tz). What a click, a key and a reload do is in
@@ -178,21 +181,94 @@ describe('Save as a view', () => {
     expect(await page(filtersWorld())).toMatch(/<button[^>]*disabled=""[^>]*>Save as a view…/)
   })
 
-  test('is on over the whole board, and over a view that has only a `where`', async () => {
+  test('is on over the whole board, and over every kind of view', async () => {
     const filters = { ...NO_FILTERS, categories: ['ready' as const] }
-    expect(await page(filtersWorld(), { filters })).not.toMatch(/<button[^>]*disabled=""[^>]*>Save as a view…/)
-    expect(await page(filtersWorld(), { view: 'open-work', filters })).not.toContain('Save is off')
+    const off = /<button[^>]*disabled=""[^>]*>Save as a view…/
+    expect(await page(filtersWorld(), { filters })).not.toMatch(off)
+    for (const name of ['open-work', 'ready', 'picked', 'drawer-run']) {
+      const html = await page(filtersWorld(), { view: name, filters })
+      expect(html).not.toMatch(off)
+      expect(html).not.toContain('Save is off')
+    }
+  })
+})
+
+describe('the Save dialog', () => {
+  const filters = { ...NO_FILTERS, labels: ['perf'] }
+  const body = (entry: ViewEntry | undefined, replacing: string | null = null) =>
+    renderToString(<SaveViewBody from={saveFromOf(entry, filters)} replacing={replacing} />)
+
+  test('over the whole board is the one line, and no steps', () => {
+    const html = body(undefined)
+    expect(html).toContain('The view is kept for you.')
+    expect(html).not.toContain('Its rules')
+    expect(html).not.toContain('<ol')
   })
 
-  test('is off over a built-in view, with the words that say why', async () => {
-    const html = await page(filtersWorld(), { view: 'ready', filters: { ...NO_FILTERS, text: 'x' } })
-    expect(html).toContain('Save is off: ready is a built-in view')
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save as a view…/)
+  test('over a view with rules says where it starts, its rules copied in, and then the filter', () => {
+    const entry = view('open-work', { type: 'repo' }, { where: 'category in ["ready"]', exclude: ['plan:ts-0009-ii'] })
+    const html = body(entry)
+    expect(html).toContain("It starts from this board&#x27;s view open-work. Its rules pick the tasks first; then")
+    expect(html).toContain('your filter keeps the ones it matches.')
+    expect(html).toContain('Its rules</b>, copied in')
+    expect(html).toContain('where: &#x27;category in [&quot;ready&quot;]&#x27;\nexclude: [plan:ts-0009-ii]')
+    expect(html).toContain('Then your filter')
+    expect(html).toContain('filter: &#x27;&quot;perf&quot; in labels&#x27;')
+    expect(html).toContain('The view is kept for you. A later change to open-work does not change it.')
   })
 
-  test('is off over a view that names tasks, with the words that say why', async () => {
-    const html = await page(filtersWorld(), { view: 'picked', filters: { ...NO_FILTERS, text: 'x' } })
-    expect(html).toContain('Save is off: This view names tasks')
+  test("over a pack's view names the pack, and the rules show the closure", () => {
+    const closure = { goal: 'plan:ep-001-aa', follow: 'depends_on' as const }
+    const entry = view('collide/plan/run', { type: 'pack', pack: 'collide/plan' }, { closure })
+    const html = body(entry)
+    expect(html).toContain("the plan pack&#x27;s view collide/plan/run")
+    expect(html).toContain('closure: { goal: plan:ep-001-aa, follow: depends_on }')
+    expect(html).toContain('A later change to collide/plan/run does not change it.')
+  })
+
+  test("over a view of the person's own says it is theirs", () => {
+    expect(body(view('mine', { type: 'personal' }, { where: 'true' }))).toContain('It starts from your view mine.')
+  })
+
+  test("over a built-in view shows `over` and says the rule is Collide's own", () => {
+    const html = body(view('ready', { type: 'builtin' }))
+    expect(html).toContain('It starts from Collide&#x27;s own view ready. Its rule is Collide&#x27;s own')
+    expect(html).toContain('over: ready')
+    expect(html).toContain('Then your filter')
+    expect(html).not.toContain('where: ')
+    expect(html).not.toContain('does not change it')
+  })
+
+  test('over a view with a filter of its own shows both, the view\'s first', () => {
+    const html = body(view('cut', { type: 'personal' }, { where: 'true', filter: 'key != "plan:ts-0002-bb"' }))
+    expect(html).toContain(
+      'filter: &#x27;(key != &quot;plan:ts-0002-bb&quot;)\n  &amp;&amp; &quot;perf&quot; in labels&#x27;',
+    )
+  })
+
+  test('over the name of one of the person\'s own views says it would replace it', () => {
+    expect(body(undefined, 'mine')).toContain('mine is already your view. Replace it with what the board shows now.')
+    expect(body(view('open-work', { type: 'repo' }, { where: 'true' }), 'mine')).toContain(
+      'mine is already your view. Replace it with what the board shows now. A later change to open-work',
+    )
+  })
+
+  test('is sent through `ViewInput`: what a built-in, a walk and a list of tasks write is accepted', async () => {
+    const world = filtersWorld()
+    const views = await loadViews(world.owner, 'b-alpha')
+    const named = (name: string) => views.find((each) => each.view.name === name)
+    const bases = ['ready', 'drawer-run', 'picked'].map((name) => saveOf(named(name), filters, `${name} perf`))
+    for (const made of bases) {
+      expect(made).toHaveProperty('view')
+      const input: ViewInput = (made as { view: ViewInput }).view
+      await world.owner.rpc('task.save_view', { board: 'b-alpha', view: input, target: 'personal' })
+    }
+    expect(world.views.filter((each) => each.source.type === 'personal').map((each) => each.view.name)).toEqual([
+      'mine',
+      'ready perf',
+      'drawer-run perf',
+      'picked perf',
+    ])
   })
 })
 

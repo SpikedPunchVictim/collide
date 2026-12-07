@@ -242,11 +242,13 @@ test('S6 scenario 2, replaced: the chips added over Slow spots are folded into i
     return (await slowSpotsDetected(world, board)) ? true : undefined
   })
   expect(await members(world, board, SLOW_SPOTS)).toEqual([...S2_TARGET].sort())
-  const listed = await world.rpc<{ views: { view: { name: string; where?: string } }[] }>('task.views', { board })
+  type Listed = { views: { view: { name: string; where?: string; filter?: string } }[] }
+  const listed = await world.rpc<Listed>('task.views', { board })
   const saved = listed.views.filter((each) => each.view.name === SLOW_SPOTS)
   expect(saved).toHaveLength(1)
+  // The epic is the view's own rule, copied in; the two chips are its `filter` (Stage 6d).
   expect(saved[0]!.view.where).toContain('in collections')
-  expect(saved[0]!.view.where).toContain('category in ["ready"]')
-  expect(saved[0]!.view.where).toContain('"perf" in labels')
+  expect(saved[0]!.view.filter).toContain('category in ["ready"]')
+  expect(saved[0]!.view.filter).toContain('"perf" in labels')
   await expect(page.getByText('5 tasks', { exact: true })).toBeVisible()
 })

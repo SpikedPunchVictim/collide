@@ -171,6 +171,8 @@ export class FieldWorld extends World {
    * with none here matches no task, and the daemon refuses the view as it does then.
    */
   walks = new Map<string, Held>()
+  /** The names of the views `task.save_view` wrote: `task.list` reads each from its rules, not from its keys. */
+  saved = new Set<string>()
   /** What `task.changes` answers, by task key. A task with none here has no run and no commit. */
   changes = new Map<string, TaskChangesResultOutput>()
   /** What `task.diff` answers, by `diffKey`. A file with none here is `not found`, as a file no run changed is. */
@@ -348,6 +350,44 @@ export class FieldWorld extends World {
     return [...out, ...incoming]
   }
 
+  /**
+   * The keys a view lists, from its rules, as the daemon reads them (`core/src/view_eval.rs`): `where`, `include`, the
+   * walk of `closure` and the members of the built-in `over`, joined; less `exclude`; then cut by `filter`. This is a
+   * small version for the fake: `over` knows `ready` by its category, and any other built-in by its held keys.
+   */
+  membersOf(view: ViewEntry['view']): string[] {
+    const picked = new Set<string>()
+    const add = (keys: readonly string[]) => keys.forEach((key) => picked.add(key))
+    if (view.where != null) add(this.listing.filter((each) => passes(view.where!, each)).map((each) => each.key))
+    add((view.include ?? []).filter((key) => this.listing.some((each) => each.key === key)))
+    if (view.closure != null) add(closureOf(this.listing, view.closure.goal).keys)
+    if (view.over === 'ready') add(this.listing.filter((each) => each.state.category === 'ready').map((e) => e.key))
+    else if (view.over != null) add(this.held.get(view.over)?.keys ?? [])
+    for (const key of view.exclude ?? []) picked.delete(key)
+    const filter = view.filter
+    if (filter == null) return [...picked]
+    return this.listing.filter((each) => picked.has(each.key) && passes(filter, each)).map((each) => each.key)
+  }
+
+  /** What a named view holds. A view the person saved is read from its rules each time, as the daemon does. */
+  private heldOf(name: string): Held | undefined {
+    const entry = this.views.find((each) => each.view.name === name && this.saved.has(name))
+    if (entry === undefined) return this.held.get(name)
+    const keys = this.membersOf(entry.view)
+    return { keys, report: report(name, keys.length) }
+  }
+
+  /** Changes the rules of a view the board lists, as an edit of its file would (nothing is announced). */
+  editView(name: string, over: Partial<ViewEntry['view']>): void {
+    const found = this.views.find((each) => each.view.name === name)
+    if (found === undefined) throw new Error(`no view named ${name}`)
+    found.view = { ...found.view, ...over }
+    if (!this.saved.has(name)) {
+      const keys = this.membersOf(found.view)
+      this.held.set(name, { keys, report: report(name, keys.length) })
+    }
+  }
+
   constructor() {
     super()
     this.boards = [board('b-alpha', '/work/alpha')]
@@ -356,9 +396,10 @@ export class FieldWorld extends World {
     this.owner.handle('task.save_view', ({ view, target, overwrite }) => {
       const found = this.views.find((each) => each.view.name === view.name && each.source.type === target)
       if (found !== undefined && overwrite !== true) throw new OwnerError(-32000, `a view named ${view.name} exists`)
-      const keys = this.listing.filter((each) => view.where == null || passes(view.where, each)).map((each) => each.key)
+      const keys = this.membersOf(view)
       this.views = [...this.views.filter((each) => each !== found), viewEntry(view, target, keys.length)]
       this.held.set(view.name, { keys, report: report(view.name, keys.length) })
+      this.saved.add(view.name)
       return { path: `${target}/${view.name}.yaml` }
     })
     // The words are the daemon's (`host/src/snapshots.rs`): a name that is not a file name is refused with plain text.
@@ -414,7 +455,7 @@ export class FieldWorld extends World {
       let tasks = this.listing
       let view: Report | undefined
       if (ref !== undefined && ref !== null && ref.type === 'named') {
-        const held = this.held.get(ref.name)
+        const held = this.heldOf(ref.name)
         if (held === undefined) throw new Error(`no view named ${ref.name}`)
         tasks = tasks.filter((each) => held.keys.includes(each.key))
         view = held.report
@@ -776,7 +817,9 @@ export function filtersWorld(): FieldWorld {
     view('open-work', { type: 'repo' }, { where: 'category in ["ready", "active", "review"]' }),
     view('picked', { type: 'repo' }, { include: ['plan:ts-0001-aa'] }),
     view('mine', { type: 'personal' }, { where: 'category in ["ready"]', layout: { groupBy: 'category' } }),
+    view('drawer-run', { type: 'repo' }, { closure: { goal: EPIC_TWO, follow: 'depends_on' } }),
   ]
+  world.held.set('drawer-run', { keys: closureOf(world.listing, EPIC_TWO).keys, report: report('drawer-run', 2) })
   world.held.set('ready', { keys: keys((each) => each.state.category === 'ready'), report: report('ready', 3) })
   world.held.set('open-work', { keys: open, report: report('open-work', open.length) })
   world.held.set('picked', { keys: ['plan:ts-0001-aa'], report: report('picked', 1) })

@@ -214,17 +214,81 @@ test('a name that differs from the person\'s own view only in case is refused, w
   await expect(dialog.getByRole('button', { name: 'Save view' })).toBeEnabled()
 })
 
-test('Save is off over a built-in view, and over a view that names tasks, with the words why', async ({ openFake }) => {
+const saved = (page: Page) =>
+  page.evaluate(() => window.collideFake.callsTo('task.save_view') as { view: Record<string, unknown> }[])
+
+test('Save over a built-in view says whose rule it is, and writes `over` with the filter', async ({ openFake }) => {
   const page = await openFake('field-filters')
   await page.getByRole('button', { name: 'All tasks' }).click()
   await page.getByRole('button', { name: /^ready/ }).click()
-  await chip(page, 'Ready, 3 tasks').click()
-  await expect(bar(page).getByRole('button', { name: 'Save as a view…' })).toBeDisabled()
-  await expect(bar(page).getByRole('note')).toContainText('Save is off: ready is a built-in view')
-  await page.getByRole('button', { name: 'ready' }).first().click()
-  await page.getByRole('button', { name: /^picked/ }).click()
-  await chip(page, 'Ready, 1 task').click()
-  await expect(bar(page).getByRole('note')).toContainText('names tasks or walks to a goal')
+  await chip(page, 'perf, 2 tasks').click()
+  await bar(page).getByRole('button', { name: 'Save as a view…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Save as a view' })
+  await expect(dialog).toContainText("It starts from Collide's own view ready. Its rule is Collide's own")
+  await expect(dialog).toContainText('Its rules, copied in')
+  await expect(dialog).toContainText('over: ready')
+  await expect(dialog).toContainText('Then your filter')
+  await expect(dialog).toContainText(`filter: '"perf" in labels'`)
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Ready perf')
+  await dialog.getByRole('button', { name: 'Save view' }).click()
+  await expect(page.getByRole('heading', { name: 'Ready perf', exact: true })).toBeVisible()
+  expect((await saved(page))[0]!.view).toEqual({ name: 'Ready perf', over: 'ready', filter: '"perf" in labels' })
+  await expect(card(page, 'Write the parser')).toBeVisible()
+  await expect(card(page, 'Design the board')).toBeVisible()
+  await expect(card(page, 'Parse the old notes')).toHaveCount(0)
+  await expect(chip(page, 'perf, 2 tasks')).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('Save over a view that walks to a goal copies the walk in, and lists only what the filter keeps', async ({
+  openFake,
+}) => {
+  const page = await openFake('field-filters')
+  await page.getByRole('button', { name: 'All tasks' }).click()
+  await page.getByRole('button', { name: /^drawer-run/ }).click()
+  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Plan the drawer')).toBeVisible()
+  await chip(page, 'Active, 1 task').click()
+  await bar(page).getByRole('button', { name: 'Save as a view…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Save as a view' })
+  await expect(dialog).toContainText("It starts from this board's view drawer-run")
+  await expect(dialog).toContainText('closure: { goal: plan:ep-002-bb, follow: depends_on }')
+  await expect(dialog).toContainText('A later change to drawer-run does not change it.')
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Drawer, active')
+  await dialog.getByRole('button', { name: 'Save view' }).click()
+  await expect(page.getByRole('heading', { name: 'Drawer, active', exact: true })).toBeVisible()
+  expect((await saved(page))[0]!.view).toEqual({
+    name: 'Drawer, active',
+    closure: { goal: 'plan:ep-002-bb', follow: 'depends_on' },
+    filter: 'category in ["active"]',
+  })
+  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Plan the drawer')).toHaveCount(0)
+})
+
+test('a later change to the view it started from leaves the saved view as it was', async ({ openFake }) => {
+  const page = await openFake('field-filters')
+  await page.getByRole('button', { name: 'All tasks' }).click()
+  await page.getByRole('button', { name: /^drawer-run/ }).click()
+  await chip(page, 'Active, 1 task').click()
+  await bar(page).getByRole('button', { name: 'Save as a view…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Save as a view' })
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Drawer, active')
+  await dialog.getByRole('button', { name: 'Save view' }).click()
+  await expect(page.getByRole('heading', { name: 'Drawer, active', exact: true })).toBeVisible()
+  // The file of drawer-run now walks to the other epic.
+  await page.evaluate(() =>
+    window.collideFake.editView('drawer-run', { closure: { goal: 'plan:ep-001-aa', follow: 'depends_on' } }),
+  )
+  await page.getByRole('button', { name: 'Drawer, active' }).click()
+  await page.getByRole('dialog', { name: 'Views' }).getByRole('button', { name: /^drawer-run/ }).click()
+  await expect(page.getByRole('heading', { name: 'drawer-run', exact: true })).toBeVisible()
+  await expect(card(page, 'Write the parser')).toBeVisible()
+  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await page.getByRole('button', { name: 'drawer-run' }).first().click()
+  await page.getByRole('dialog', { name: 'Views' }).getByRole('button', { name: /^Drawer, active/ }).click()
+  await expect(page.getByRole('heading', { name: 'Drawer, active', exact: true })).toBeVisible()
+  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Write the parser')).toHaveCount(0)
 })
 
 test('Share with team is on a personal view, writes it to the repo, and then the view is one row, in the repo', async ({

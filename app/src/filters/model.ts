@@ -167,21 +167,6 @@ export function summaryOf(filters: Filters, collections: readonly Collection[]):
 /** A view to write, or the words of why none can be. */
 export type Save = { readonly view: ViewInput } | { readonly why: string }
 
-/**
- * The words of why a view cannot be saved with the choices in it, or null when it can. A built-in view is a rule no
- * file can say. A view that names tasks or walks to a goal has members its `where` never sees, which the choices
- * would not reach in a file.
- */
-export function cannotSave(base: ViewEntry | undefined): string | null {
-  if (base?.source.type === 'builtin') {
-    return `${base.view.name} is a built-in view, a rule no file can say. Start from All tasks instead.`
-  }
-  if ((base?.view.include?.length ?? 0) > 0 || (base?.view.closure ?? null) !== null) {
-    return 'This view names tasks or walks to a goal, which a filter in a file would not reach.'
-  }
-  return null
-}
-
 /** What the save box does with the name typed: save a new view, replace one of the person's own, or refuse. */
 export type SaveBox =
   | { readonly kind: 'free' }
@@ -207,19 +192,106 @@ export function saveBoxOf(views: readonly ViewEntry[], typed: string): SaveBox {
   }
 }
 
+/** Whether a view has a key that picks tasks. A view with none of them has no members. */
+const picks = (view: ViewEntry['view']) =>
+  (view.where ?? '').trim() !== '' || (view.include?.length ?? 0) > 0 || view.closure != null || view.over != null
+
+/** The expression a base's own `filter` and the choices make together: the base's goes first, in brackets. */
+const filterOf = (filters: Filters, own: string | null | undefined): string => {
+  const terms = [celOf(filters)!]
+  if (own !== undefined && own !== null && own.trim() !== '') terms.unshift(`(${own})`)
+  return terms.join(AND)
+}
+
 /**
- * The view that lists what the board shows: the base view's `where` with the choices and-ed in, and its `exclude` and
- * `layout` as they are.
+ * The view that lists what the board shows (Stage 6d, note 98). Over the whole board the choices are the `where`.
+ * Over a view the rules are copied in, so a later change to that view leaves the saved one as it was, and the choices
+ * are its `filter`, which cuts what the rules pick. A built-in view has no rules to copy: the saved view is `over` its
+ * name. `name`, `queue` and `description` are the base's own and are not copied.
  */
 export function saveOf(base: ViewEntry | undefined, filters: Filters, name: string): Save {
   const title = name.trim()
   if (title === '') return { why: 'Give the view a name.' }
   if (!isFiltering(filters)) return { why: 'Choose something to filter by first.' }
-  const why = cannotSave(base)
-  if (why !== null) return { why }
   const view = base?.view
-  const saved: { -readonly [K in keyof ViewInput]: ViewInput[K] } = { name: title, where: celOf(filters, view?.where)! }
-  if ((view?.exclude?.length ?? 0) > 0) saved.exclude = view!.exclude
-  if (view?.layout != null) saved.layout = view.layout
+  if (base === undefined || view === undefined) return { view: { name: title, where: celOf(filters)! } }
+  const saved: { -readonly [K in keyof ViewInput]: ViewInput[K] } = { name: title }
+  if (base.source.type === 'builtin') saved.over = view.name
+  else {
+    // A base with no key that picks tasks lists nothing; the copy says `true`, so that it shows what the dialog says.
+    if ((view.where ?? '').trim() !== '') saved.where = view.where!.trim()
+    else if (!picks(view)) saved.where = 'true'
+    if (view.over != null) saved.over = view.over
+    if ((view.include?.length ?? 0) > 0) saved.include = view.include
+    if ((view.exclude?.length ?? 0) > 0) saved.exclude = view.exclude
+    if (view.closure != null) saved.closure = view.closure
+    if (view.layout != null) saved.layout = view.layout
+    if (view.workflow != null) saved.workflow = view.workflow
+    if (view.profile != null) saved.profile = view.profile
+  }
+  saved.filter = filterOf(filters, base.source.type === 'builtin' ? null : view.filter)
   return { view: saved }
+}
+
+/** What the Save dialog says of the view it starts from: whose it is, and the text of the keys it will write. */
+export interface SaveFrom {
+  readonly name: string
+  /** "the plan pack's view", "your view", "this board's view" or "Collide's own view". */
+  readonly whose: string
+  readonly builtin: boolean
+  /** The rules copied in, as the file writes them. */
+  readonly rules: string
+  /** The `filter` line, as the file writes it. */
+  readonly filter: string
+}
+
+/** A YAML string in single quotes, where a quote is doubled. */
+const yamlQuoted = (text: string) => `'${text.replace(/'/g, "''")}'`
+
+function whoseOf(base: ViewEntry): string {
+  switch (base.source.type) {
+    case 'builtin':
+      return "Collide's own view"
+    case 'pack':
+      return `the ${base.source.pack.split('/').pop()} pack's view`
+    case 'personal':
+      return 'your view'
+    default:
+      return "this board's view"
+  }
+}
+
+/** The dialog's account of the saved view, or null over the whole board, where the choices are all there is. */
+export function saveFromOf(base: ViewEntry | undefined, filters: Filters): SaveFrom | null {
+  if (base === undefined) return null
+  const view = base.view
+  const builtin = base.source.type === 'builtin'
+  const lines: string[] = []
+  if (builtin) lines.push(`over: ${view.name}`)
+  else {
+    if ((view.where ?? '').trim() !== '') lines.push(`where: ${yamlQuoted(view.where!.trim())}`)
+    else if (!picks(view)) lines.push('where: true')
+    if (view.over != null) lines.push(`over: ${view.over}`)
+    if ((view.include?.length ?? 0) > 0) lines.push(`include: [${view.include!.join(', ')}]`)
+    if ((view.exclude?.length ?? 0) > 0) lines.push(`exclude: [${view.exclude!.join(', ')}]`)
+    if (view.closure != null) lines.push(`closure: { goal: ${view.closure.goal}, follow: ${view.closure.follow} }`)
+  }
+  return {
+    name: view.name,
+    whose: whoseOf(base),
+    builtin,
+    rules: lines.join('\n'),
+    filter: `filter: ${yamlQuoted(filterOf(filters, builtin ? null : view.filter))}`,
+  }
+}
+
+/**
+ * The name the Save box starts with (note 98): the words searched for, else the base view's own name and "filtered",
+ * else "My view" over the whole board. The pack's part of a name is left off, as a saved name has no `/`.
+ */
+export function defaultNameOf(from: SaveFrom | null, filters: Filters): string {
+  const text = filters.text.trim()
+  if (text !== '') return `Search: ${text}`
+  if (from === null) return 'My view'
+  return `${from.name.split('/').pop()}, filtered`
 }

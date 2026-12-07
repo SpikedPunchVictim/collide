@@ -18,12 +18,14 @@ import { isSearchKey } from './keys.ts'
 import {
   type Filters,
   NO_FILTERS,
-  cannotSave,
   celOf,
   groupsOf,
   idsWords,
   isFiltering,
+  type SaveFrom,
+  defaultNameOf,
   saveBoxOf,
+  saveFromOf,
   saveOf,
   statusWords,
   summaryOf,
@@ -274,6 +276,56 @@ function SetChip({ words, onRemove }: { readonly words: string; readonly onRemov
   )
 }
 
+/** A block of the keys a view file will have, as the file writes them. */
+const Keys = ({ text }: { readonly text: string }) => (
+  <pre className="mt-1 overflow-x-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">{text}</pre>
+)
+
+/**
+ * What the Save dialog says under the name (Stage 6d, note 98). Over a view: where it starts from, its rules copied
+ * in, then the filter, and that a later change to the view does not reach the saved one. Over the whole board: the
+ * one line. `replacing` is the name of the view of the person's own that the name typed would replace, or null.
+ */
+export function SaveViewBody({
+  from,
+  replacing,
+}: {
+  readonly from: SaveFrom | null
+  readonly replacing: string | null
+}): ReactNode {
+  const kept = replacing === null ? 'The view is kept for you.' : `${replacing} is already your view.`
+  if (from === null) {
+    const line = replacing === null ? kept : `${kept} Replace it with what the board shows now.`
+    return <p className="text-xs text-muted-foreground">{line}</p>
+  }
+  const start = from.builtin
+    ? `It starts from ${from.whose} ${from.name}. Its rule is Collide's own, and it picks the tasks first; ` +
+      'then your filter keeps the ones it matches.'
+    : `It starts from ${from.whose} ${from.name}. Its rules pick the tasks first; then your filter keeps the ones ` +
+      'it matches.'
+  const after = from.builtin
+    ? `It follows Collide's own rule for ${from.name}.`
+    : `A later change to ${from.name} does not change it.`
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <p>{start}</p>
+      <ol className="flex list-decimal flex-col gap-2 pl-5">
+        <li>
+          <b>Its rules</b>, copied in
+          <Keys text={from.rules} />
+        </li>
+        <li>
+          <b>Then your filter</b>
+          <Keys text={from.filter} />
+        </li>
+      </ol>
+      <p className="text-xs text-muted-foreground">
+        {replacing === null ? `${kept} ${after}` : `${kept} Replace it with what the board shows now. ${after}`}
+      </p>
+    </div>
+  )
+}
+
 /** Save as a view (0.11): a name, and a view of the person's own with the choices in it. */
 function SaveView({
   entry,
@@ -284,7 +336,7 @@ function SaveView({
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('My view')
   const [problem, setProblem] = useState<string | null>(null)
-  const blocked = cannotSave(entry)
+  const from = saveFromOf(entry, filters)
   const box = saveBoxOf(views, name)
   const replacing = box.kind === 'replace'
   const save = async () => {
@@ -302,31 +354,25 @@ function SaveView({
   }
   return (
     <>
-      {blocked === null ? null : (
-        <span role="note" className="max-w-sm text-sm text-muted-foreground">{`Save is off: ${blocked}`}</span>
-      )}
       <Popover
         open={open}
         onOpenChange={(next) => {
           setOpen(next)
           setProblem(null)
+          if (next) setName(defaultNameOf(from, filters))
         }}
       >
         <PopoverTrigger asChild>
-          <Button variant="outline" size="sm" disabled={!isFiltering(filters) || blocked !== null}>
+          <Button variant="outline" size="sm" disabled={!isFiltering(filters)}>
             Save as a view…
           </Button>
         </PopoverTrigger>
-        <PopoverContent aria-label="Save as a view" className="flex flex-col gap-2 p-3">
+        <PopoverContent aria-label="Save as a view" className="flex w-96 flex-col gap-2 p-3">
           <label htmlFor="view-name" className="text-sm font-medium">
             Name
           </label>
           <Input id="view-name" value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
-          <p className="text-xs text-muted-foreground">
-            {replacing
-              ? `${box.name} is already your view. Replace it with what the board shows now.`
-              : 'The view is kept for you.'}
-          </p>
+          <SaveViewBody from={from} replacing={replacing ? box.name : null} />
           {box.kind === 'refused' ? <p className="text-sm text-destructive">{box.why}</p> : null}
           {problem === null ? null : (
             <p role="alert" className="text-sm text-destructive">
