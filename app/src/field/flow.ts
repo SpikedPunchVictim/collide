@@ -18,6 +18,8 @@ export interface Wait {
   readonly waiting: Waiting
   /** What has to happen for the wait to end. */
   readonly clears: string
+  /** Who set it, in words (`actorWords`), or null when the pack wrote none. */
+  readonly by: string | null
 }
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
@@ -25,6 +27,17 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 /** A count the pack derives: a whole number above 0, and 0 for anything else. */
 const countOf = (value: unknown): number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
+
+/**
+ * Who set a wait or made a move, as the pack writes it (`person`, `run <id>`, `agent`), in the words the drawer says it
+ * in. A value that is none of these is left out.
+ */
+export function actorWords(value: unknown): string | null {
+  if (value === 'person') return 'you'
+  if (value === 'agent') return 'an agent'
+  const run = typeof value === 'string' ? /^run (\S+)$/.exec(value) : null
+  return run === null ? null : `the agent of run ${run[1]}`
+}
 
 /**
  * What a task in review waits on. The pack clears the pair when the task leaves review, so a pair on a task in
@@ -35,7 +48,7 @@ export function waitOf(task: Task): Wait | null {
   const { waiting, clears } = task.fields
   const words = text(clears)
   if (waiting !== 'person' && waiting !== 'agent' && waiting !== 'external') return null
-  return words === null ? null : { waiting, clears: words }
+  return words === null ? null : { waiting, clears: words, by: actorWords(task.fields.waiting_by) }
 }
 
 /** How many of the items a done task carries are still open (note 93). 0 for a task that is not done. */
@@ -55,6 +68,24 @@ export function notCarriedOf(task: Task): number {
 export function reopenedOf(task: Task): { readonly reason: string | null } | null {
   if (task.state.category === 'done' || task.fields.moved_from !== 'done') return null
   return { reason: text(task.fields.reason) }
+}
+
+export interface Moved {
+  /** The category the task left, as the pack wrote it (`moved_from`). */
+  readonly from: string
+  readonly reason: string
+  /** Who moved it, in words (`actorWords`), or null when the pack wrote none. */
+  readonly by: string | null
+  /** The day it moved, or null when the pack wrote none. */
+  readonly at: string | null
+}
+
+/** A move with a reason: where the task came from and why, with who and when when they are written (notes 94 to 96). */
+export function movedOf(task: Task): Moved | null {
+  const from = text(task.fields.moved_from)
+  const reason = text(task.fields.reason)
+  if (from === null || reason === null) return null
+  return { from, reason, by: actorWords(task.fields.moved_by), at: text(task.fields.moved_at) }
 }
 
 /** The task this one was folded into, as its link names it (note 94). */

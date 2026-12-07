@@ -4,6 +4,7 @@
 import { changesWorld, peekWorld } from './changes-world.ts'
 import {
   FieldWorld,
+  type LinkType,
   drawerWorld,
   eightStatuses,
   epicsStripWorld,
@@ -197,6 +198,21 @@ export function hostAsksWorld(): World {
   return world
 }
 
+/** The plan pack's link types the task flow reads, with the name each gives the other end (`item.ts`). */
+const FLOW_LINK_TYPES: LinkType[] = [
+  { name: 'blocked-by', dir: 'out', blocking: true, inverse: 'blocks' },
+  { name: 'part-of', dir: 'out', blocking: false, inverse: 'has part' },
+  { name: 'supersedes', dir: 'out', blocking: false, inverse: 'superseded by' },
+  { name: 'folded-into', dir: 'out', blocking: false, inverse: 'absorbed' },
+  { name: 'carries', dir: 'out', blocking: false, inverse: 'carried by' },
+]
+
+/** A reason of about 200 characters, with an id in it and a word too long to break at a space. */
+const LONG_REASON =
+  'superseded by ts-9013-mm, which covers the new drawer, the new card and the long path ' +
+  'src/field/a-very-long-name-with-no-space-in-it/another-long-part/and-one-more-part/file.ts, ' +
+  'and that is quite enough for now'
+
 /**
  * One board whose plan tasks show every chip of the task flow (ts-0280-sf; ts-0281-um and ts-0282-ba read it too): a
  * wait on a person, an agent and an outside party, a wait that is not in review, a done task that carries open work,
@@ -206,11 +222,14 @@ export function hostAsksWorld(): World {
 export function flowWorld(): FieldWorld {
   const world = new FieldWorld()
   world.sources = [PLAN]
+  world.linkTypes.set('plan', FLOW_LINK_TYPES)
   const clears = 'Pick the header colour and say whether the old logo stays on the sign-in page, then merge it'
   world.listing = [
-    task('plan:ts-9001-aa', 'Waits on a person', 'review', 'review', { fields: { waiting: 'person', clears } }),
+    task('plan:ts-9001-aa', 'Waits on a person', 'review', 'review', {
+      fields: { waiting: 'person', clears, waiting_by: 'person' },
+    }),
     task('plan:ts-9002-bb', 'Waits on an agent', 'review', 'review', {
-      fields: { waiting: 'agent', clears: 'The other run finishes the schema' },
+      fields: { waiting: 'agent', clears: 'The other run finishes the schema', waiting_by: 'run r-7' },
     }),
     task('plan:ts-9003-cc', 'Waits on outside', 'review', 'review', {
       fields: { waiting: 'external', clears: 'The vendor answers the ticket' },
@@ -218,26 +237,47 @@ export function flowWorld(): FieldWorld {
     task('plan:ts-9004-dd', 'Wait left on an active task', 'active', 'active', {
       fields: { waiting: 'person', clears: 'Not shown, since it is not in review' },
     }),
-    task('plan:ts-9005-ee', 'Done, carries open work', 'done', 'done', { fields: { open_carries: 2 } }),
+    task('plan:ts-9005-ee', 'Done, carries open work', 'done', 'done', {
+      fields: { open_carries: 2 },
+      links: [
+        { type: 'carries', to: 'ts-9011-kk' },
+        { type: 'carries', to: 'ts-9013-mm' },
+        { type: 'carries', to: 'ts-9007-gg' },
+      ],
+    }),
     task('plan:ts-9006-ff', 'Done, work left out', 'done', 'done', { fields: { not_carried: 3 } }),
     task('plan:ts-9007-gg', 'Done, left out by design', 'done', 'done', {
       fields: { not_carried: 0, open_carries: 0 },
     }),
     task('plan:ts-9008-hh', 'Reopened with a reason', 'active', 'active', {
-      fields: { moved_from: 'done', reason: 'The fix broke the build' },
+      fields: {
+        moved_from: 'done',
+        reason: 'The fix broke the build',
+        moved_by: 'person',
+        moved_at: '2026-12-05',
+      },
     }),
     task('plan:ts-9009-ii', 'Reopened, no reason', 'ready', 'ready', { fields: { moved_from: 'done' } }),
     task('plan:ts-9010-jj', 'Folded into another', 'dropped', 'dropped', {
+      fields: { moved_from: 'ready', reason: 'folded into ts-9011-kk', moved_by: 'run r-3', moved_at: '2026-12-06' },
       links: [{ type: 'folded-into', to: 'ts-9011-kk' }],
     }),
     task('plan:ts-9011-kk', 'Takes the fold', 'ready', 'ready'),
-    task('plan:ts-9012-ll', 'Superseded by another', 'dropped', 'dropped', { fields: { superseded_by: 'ts-9013-mm' } }),
+    task('plan:ts-9012-ll', 'Superseded by another', 'dropped', 'dropped', {
+      fields: { superseded_by: 'ts-9013-mm', moved_from: 'ready', reason: LONG_REASON, moved_by: 'agent' },
+    }),
     task('plan:ts-9013-mm', 'Supersedes another', 'ready', 'ready', {
       links: [{ type: 'supersedes', to: 'ts-9012-ll' }],
     }),
     task('plan:ts-9014-nn', 'Plain task', 'ready', 'ready'),
     task('plan:ts-9015-oo', 'Waits on you and on a blocker', 'review', 'review', {
-      fields: { waiting: 'person', clears: 'Say yes' },
+      fields: {
+        waiting: 'person',
+        clears: 'Say yes',
+        moved_from: 'active',
+        reason: 'The tests pass',
+        moved_by: 'run r-4',
+      },
       links: [{ type: 'blocked-by', to: 'ts-9014-nn' }],
     }),
   ]

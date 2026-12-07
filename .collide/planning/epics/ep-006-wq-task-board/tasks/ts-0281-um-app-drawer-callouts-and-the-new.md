@@ -1,7 +1,7 @@
 ---
 id: ts-0281-um
 kind: task
-status: ready
+status: done
 title: "App: drawer callouts and the new links"
 owners: []
 links:
@@ -65,3 +65,44 @@ Write first:
 - The drawer's `Got` type is the generated `TaskGetResultOutput`; no new wire field is needed if the pack's fields are
   in `got.task.fields`.
 - The path back at the top of the drawer is `ts-0284-xk`. Keep the callouts below it.
+
+### Built
+
+- `app/src/field/flow.ts`: `actorWords` (`person` is "you", `agent` is "an agent", `run <id>` is "the agent of run
+  <id>", anything else is left out). `Wait` gained `by`, read from `waiting_by`. New `Moved` and `movedOf`: the
+  category left, the reason, who and the day, from `moved_from`, `reason`, `moved_by`, `moved_at`. The card and the
+  drawer read the same functions.
+- `app/src/drawer/model.ts`: `PartId` has `carries`, `carried-by`, `folded-into`, `absorbed`, `supersedes` and
+  `superseded-by`. `Part` has an optional `note`. `flowLinks(got)` makes one entry per link part, only when it has a
+  row, titled from the type going out and from `link_types.inverse` coming in; Carries has the note "N of M open",
+  counted from the linked tasks' categories (not missing, not done, not dropped). `flowOf(input)` returns up to three
+  callouts in order: wait, not carried, move. `piecesOf` cuts a reason into text and ids; an id is a link only when it
+  is a task on the board. `linkRows` leaves out the six link types, so `Links` keeps the others.
+- `app/src/drawer/DrawerView.tsx`: `FlowCallouts` draws the callouts above the parts with `Callout` (plain text only,
+  `break-words`, `min-w-0`); `PartSection` shows the part's note; `PartBody` draws the six parts as link rows.
+- `app/test/support/worlds.ts`: the `field-flow` world has link types with inverses, `LONG_REASON` (200+ characters)
+  and the fixtures the drawer needs. The card specs are unchanged.
+- Tests: `app/test/drawer-flow.test.tsx` (25: wait, not carried, move, order, link parts, parts list, none when empty,
+  no raw HTML) and six specs in `app/browser/fake-drawer.spec.ts` (not-carried warning, reopened, id in a fold's
+  reason opens its task, wait on a person, 200-character reason, Carries "2 of 3 open" and a click).
+- Red at runtime: the unit tests failed against the old `partsOf` and no `flowOf` (empty callouts, no link parts). The
+  six specs failed with `callouts={[]}` and the link parts stubbed out (count, attribute, text and visibility errors),
+  and pass with the code. The contrast test passes: callout text uses the foreground colour on the tint.
+- UI check: the fake-owner specs, not the real dev app. The 200-character spec asserts the drawer's width is unchanged
+  and the callout has no horizontal overflow. No screenshot was read.
+
+### Decisions for the owner
+
+- Tone: `warning` for a wait on a person, `info` for an agent or outside, as the item asked. Alternative: `info` for
+  all (quieter). Recommend keeping.
+- Words for who: "you", "an agent", "the agent of run <id>". Alternative: show the raw `run <id>`. Recommend keeping.
+- An id in a reason is a link only when it is a task on this board, so a stray id-like word stays text. Alternative:
+  link every match and let the open fail. Recommend keeping.
+- A move shows only when both `moved_from` and `reason` are set; without `moved_by` or `moved_at` the second line is
+  shortened or left out. Recommend keeping.
+- Link parts count "open" as not done and not dropped. A task the board cannot find counts as not open.
+
+### Not done, by design
+
+- The decisions list is `ts-0282-ba`. The path back is `ts-0284-xk`; the callouts sit in their own area it can go
+  above.

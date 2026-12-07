@@ -297,3 +297,76 @@ test('the hostile body shows as text in the drawer, and nothing leaves the page 
   expect(requests.filter((url) => url.startsWith(ELSEWHERE))).toEqual([])
   expect(dialogs).toEqual([])
 })
+
+// The drawer of a task of the plan's flow (ts-0281-um; notes 89 to 96 of the board mock): the `field-flow` world.
+async function openFlowTask(openFake: (world: string) => Promise<Page>, title: string) {
+  const page = await openFake('field-flow')
+  for (const name of [/^Done\s*3$/, /^Dropped\s*2$/]) {
+    await page.getByRole('button', { name }).click()
+  }
+  await card(page, title).click()
+  const drawer = drawerOf(page)
+  await expect(drawer.getByRole('heading', { level: 2, name: title })).toBeVisible()
+  return { page, drawer }
+}
+
+test('a done task with work left out shows the warning above its parts', async ({ openFake }) => {
+  const { drawer } = await openFlowTask(openFake, 'Done, work left out')
+  const warning = drawer.locator('[data-slot="callout"]')
+  await expect(warning).toHaveCount(1)
+  await expect(warning).toHaveAttribute('data-tone', 'warning')
+  await expect(warning).toContainText('Done, with 3 items under Not done that no task carries.')
+  await expect(warning).toContainText('The task stays done, and nothing is refused.')
+  // It sits above the first part.
+  const above = await warning.evaluate((each) => {
+    const first = each.closest('aside')!.querySelector('[data-part]')!
+    return each.getBoundingClientRect().bottom <= first.getBoundingClientRect().top
+  })
+  expect(above).toBe(true)
+})
+
+test('a reopened task shows where it came from, and who moved it', async ({ openFake }) => {
+  const { drawer } = await openFlowTask(openFake, 'Reopened with a reason')
+  const note = drawer.locator('[data-slot="callout"]')
+  await expect(note).toHaveAttribute('data-tone', 'info')
+  await expect(note).toContainText('Reopened from Done: The fix broke the build')
+  await expect(note).toContainText('By you, 2026-12-05.')
+})
+
+test('an id in the reason of a fold opens that task', async ({ openFake }) => {
+  const { drawer } = await openFlowTask(openFake, 'Folded into another')
+  const note = drawer.locator('[data-slot="callout"]')
+  await expect(note).toContainText('Dropped from Ready: folded into ts-9011-kk')
+  await note.getByRole('button', { name: 'ts-9011-kk' }).click()
+  await expect(drawer.getByRole('heading', { level: 2, name: 'Takes the fold' })).toBeVisible()
+})
+
+test('the wait of a task in review is a warning on a person, and says who set it', async ({ openFake }) => {
+  const { drawer } = await openFlowTask(openFake, 'Waits on a person')
+  const wait = drawer.locator('[data-slot="callout"]')
+  await expect(wait).toHaveAttribute('data-tone', 'warning')
+  await expect(wait).toContainText('Waiting on you: Pick the header colour')
+  await expect(wait).toContainText('Set by you. It clears when the task leaves review.')
+})
+
+test('a reason of 200 characters wraps and the drawer does not widen', async ({ openFake }) => {
+  const { drawer } = await openFlowTask(openFake, 'Superseded by another')
+  await expect(drawer.locator('[data-slot="callout"]')).toContainText('and that is quite enough for now')
+  const widths = await drawer.evaluate((each) => {
+    const callout = each.querySelector('[data-slot="callout"]')!
+    const { scrollWidth, clientWidth } = callout
+    return { drawer: each.clientWidth, scroll: each.scrollWidth, callout: scrollWidth, shown: clientWidth }
+  })
+  expect(widths.scroll).toBeLessThanOrEqual(widths.drawer)
+  expect(widths.callout).toBeLessThanOrEqual(widths.shown)
+})
+
+test('a Carries part counts the open tasks, and a click opens a carried task', async ({ openFake }) => {
+  const { drawer } = await openFlowTask(openFake, 'Done, carries open work')
+  await expect(partBar(drawer, 'Carries 2 of 3 open')).toBeVisible()
+  await drawer.getByRole('button', { name: /Takes the fold/ }).click()
+  await expect(drawer.getByRole('heading', { level: 2, name: 'Takes the fold' })).toBeVisible()
+  // It is carried, and it absorbed a fold; the way back is a link.
+  await expect(partBar(drawer, 'Carried by')).toBeVisible()
+  await expect(partBar(drawer, 'Absorbed')).toBeVisible()
+})

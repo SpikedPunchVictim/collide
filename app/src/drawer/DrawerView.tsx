@@ -3,6 +3,7 @@
 // parts in order, each of which folds. It reads nothing and keeps nothing, so a test draws it from a scripted read.
 // Everything it shows from a task is text: the description goes through `Markdown`, and the rest is React text.
 import type { ReactNode } from 'react'
+import { Callout } from '@/components/callout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -16,12 +17,15 @@ import type { ChangesRead } from './changes-feed.ts'
 import {
   type CopyRow,
   type DrawerInput,
+  type FlowCallout,
   type LinkRow,
   type PartId,
   blockingLinks,
   categoryWords,
   copyRows,
   detailsOf,
+  flowLinks,
+  flowOf,
   fieldRows,
   checklistRows,
   claimRows,
@@ -94,39 +98,97 @@ export function DrawerView(props: DrawerViewProps) {
             </p>
           ) : null
         ) : (
-          partsOf(input).map((part) => (
-            <PartSection
-              key={part.id}
-              id={part.id}
-              title={part.title}
-              folded={shut.includes(part.id)}
-              onFlip={() => onFlip(part.id)}
-            >
-              <PartBody
+          <>
+            <FlowCallouts callouts={flowOf(input)} onOpenTask={props.onOpenTask} />
+            {partsOf(input).map((part) => (
+              <PartSection
+                key={part.id}
                 id={part.id}
-                input={input}
-                changes={props.changes}
-                onOpenTask={props.onOpenTask}
-                onOpenFile={props.onOpenFile}
-              />
-            </PartSection>
-          ))
+                title={part.title}
+                note={part.note}
+                folded={shut.includes(part.id)}
+                onFlip={() => onFlip(part.id)}
+              >
+                <PartBody
+                  id={part.id}
+                  input={input}
+                  changes={props.changes}
+                  onOpenTask={props.onOpenTask}
+                  onOpenFile={props.onOpenFile}
+                />
+              </PartSection>
+            ))}
+          </>
         )}
       </div>
     </aside>
   )
 }
 
+/**
+ * What the task's own flow fields say, in callouts of their own above the parts (notes 89 to 96). Everything in them is
+ * text: an id of a task on the board in a reason opens that task, and the rest is React text.
+ */
+function FlowCallouts({
+  callouts,
+  onOpenTask,
+}: {
+  callouts: readonly FlowCallout[]
+  onOpenTask: (key: string) => void
+}) {
+  if (callouts.length === 0) return null
+  return (
+    <div data-flow className="flex flex-col gap-2 border-b px-4 py-3">
+      {callouts.map((callout) => (
+        <Callout
+          key={callout.id}
+          tone={callout.tone}
+          role={callout.id === 'wait' ? 'status' : 'note'}
+          className="min-w-0 px-3 py-2 text-sm leading-snug break-words"
+        >
+          <p>
+            <b className="font-semibold">{callout.head}</b>{' '}
+            {callout.body.map((piece, index) =>
+              piece.open === undefined ? (
+                piece.em === true ? (
+                  <i key={index}>{piece.text}</i>
+                ) : (
+                  <span key={index}>{piece.text}</span>
+                )
+              ) : (
+                <button
+                  key={index}
+                  type="button"
+                  data-open={piece.open}
+                  onClick={() => onOpenTask(piece.open!)}
+                  className={
+                    'cursor-pointer font-mono text-xs underline focus-visible:outline-2 focus-visible:outline-ring'
+                  }
+                >
+                  {piece.text}
+                </button>
+              ),
+            )}
+          </p>
+          {callout.note === null ? null : <p className="pt-0.5 text-xs">{callout.note}</p>}
+        </Callout>
+      ))}
+    </div>
+  )
+}
+
 interface PartSectionProps {
   readonly id: string
   readonly title: string
+  /** A few quiet words beside the title. */
+  readonly note?: string | null
   readonly folded: boolean
   readonly onFlip: () => void
   readonly children: ReactNode
 }
 
 /** A part of a drawer: a header that folds it, and its body. The task's parts and the epic's are drawn alike. */
-export function PartSection({ id, title, folded, onFlip, children }: PartSectionProps) {
+export function PartSection({ id, title, note, folded, onFlip, children }: PartSectionProps) {
   return (
     <section data-part={id} className="border-b px-4 py-2.5 last:border-b-0">
       <h3 className="text-sm font-semibold">
@@ -141,6 +203,9 @@ export function PartSection({ id, title, folded, onFlip, children }: PartSection
         >
           <Chevron folded={folded} />
           <span>{title}</span>
+          {note === undefined || note === null ? null : (
+            <span className="text-xs font-normal text-muted-foreground">{note}</span>
+          )}
         </button>
       </h3>
       {folded ? null : <div className="pt-1 pb-1 break-words">{children}</div>}
@@ -194,6 +259,15 @@ function PartBody({ id, input, changes, onOpenTask, onOpenFile }: PartBodyProps)
           empty="Nothing waits on it."
           onOpenTask={onOpenTask}
         />
+      )
+    case 'carries':
+    case 'carried-by':
+    case 'folded-into':
+    case 'absorbed':
+    case 'supersedes':
+    case 'superseded-by':
+      return (
+        <LinkRows links={flowLinks(got).find((each) => each.id === id)?.links ?? []} empty="" onOpenTask={onOpenTask} />
       )
     case 'links':
       return <TypedLinks rows={linkRows(got, source)} onOpenTask={onOpenTask} />

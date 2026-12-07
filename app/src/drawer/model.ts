@@ -1,7 +1,8 @@
 // What the drawer shows of a task, as plain functions over what `task.list` and `task.get` gave (ts-0184-hv; 0.11,
 // Task drawer; notes 6, 7, 8 and 18 of the board mock). Nothing here reads the owner or the page, so each rule is
 // tested alone.
-import { capital, categoryOf, sourceOf, tailOf } from '../field/model.ts'
+import { movedOf, notCarriedOf, waitOf, WAIT_WORDS } from '../field/flow.ts'
+import { CATEGORIES, capital, categoryOf, sourceOf, tailOf } from '../field/model.ts'
 import type { Category, FieldData, SourceDecl, Task } from '../field/types.ts'
 import type { BoardNote, Got, GotLink } from './types.ts'
 
@@ -10,6 +11,12 @@ export type PartId =
   | 'description'
   | 'waits'
   | 'unblocks'
+  | 'carries'
+  | 'carried-by'
+  | 'folded-into'
+  | 'absorbed'
+  | 'supersedes'
+  | 'superseded-by'
   | 'links'
   | 'part-of'
   | 'checklist'
@@ -24,6 +31,8 @@ export interface Part {
   readonly id: PartId
   /** The words on its bar. */
   readonly title: string
+  /** A few quiet words beside the title, such as "2 of 3 open", or none. */
+  readonly note?: string | null
 }
 
 export interface DrawerInput {
@@ -229,14 +238,14 @@ export interface LinkRow {
  * The links the Waits on and Unblocks parts do not show, both ways, outgoing first: a link of any other type, named by
  * its type going out and by the type's `inverse` coming in (`implemented by`, `included in`). An incoming link of a
  * type with no inverse is "<type> (incoming)", as `collide task` prints it. An outgoing `part-of` is left out, since
- * Part of names it.
+ * Part of names it, and so are the links the task flow's own parts show (`flowLinks`).
  */
 export function linkRows(got: Got, source?: SourceDecl): LinkRow[] {
   const types = got.link_types ?? []
   const held = blockingLinks(got, source)
   const blocking = new Set([...(held?.waits ?? []), ...(held?.unblocks ?? [])])
   const rows = got.links
-    .filter((link) => !blocking.has(link) && !(link.type === 'part-of' && link.dir === 'out'))
+    .filter((link) => !blocking.has(link) && !(link.type === 'part-of' && link.dir === 'out') && !isFlowLink(link))
     .map((link) => {
       const inverse = types.find((each) => each.name === link.type)?.inverse
       const incoming = inverse === undefined || inverse === null ? `${link.type} (incoming)` : inverse
@@ -295,6 +304,142 @@ export function coverageLines(task: Task): string[] {
   return lines.length === 0 ? ['Every feature has a task, and every included task has a feature'] : lines
 }
 
+export interface FlowPiece {
+  readonly text: string
+  /** The key of the task this text names: it opens that task. */
+  readonly open?: string
+  readonly em?: boolean
+}
+
+/** One callout above the parts: what a task's own flow fields say. */
+export interface FlowCallout {
+  readonly id: 'wait' | 'not-carried' | 'moved'
+  readonly tone: 'info' | 'warning'
+  /** The bold words that open it. */
+  readonly head: string
+  readonly body: readonly FlowPiece[]
+  /** A quiet line under it, or null. */
+  readonly note: string | null
+}
+
+/** The task flow's links, each as the part that shows it: the type and the end it is read from. */
+const FLOW_LINKS: readonly { readonly id: PartId; readonly type: string; readonly dir: 'out' | 'in' }[] = [
+  { id: 'carries', type: 'carries', dir: 'out' },
+  { id: 'carried-by', type: 'carries', dir: 'in' },
+  { id: 'folded-into', type: 'folded-into', dir: 'out' },
+  { id: 'absorbed', type: 'folded-into', dir: 'in' },
+  { id: 'supersedes', type: 'supersedes', dir: 'out' },
+  { id: 'superseded-by', type: 'supersedes', dir: 'in' },
+]
+
+const isFlowLink = (link: GotLink): boolean =>
+  FLOW_LINKS.some((each) => each.type === link.type && each.dir === link.dir)
+
+/** A task that still has work in it: a link's category says so, as `task.get` gives it. */
+const isOpenLink = (link: GotLink): boolean =>
+  !link.missing && link.category !== 'done' && link.category !== 'dropped'
+
+export interface FlowLinks extends Part {
+  readonly links: readonly GotLink[]
+}
+
+/**
+ * The parts for the links of the task flow (Carries, Carried by, Folded into, Absorbed, Supersedes, Superseded by),
+ * each with the links it shows, and only those that have one. Its title is the type going out and the type's `inverse`
+ * coming in, as `linkRows` names them. Carries says how many of the tasks it carries are still open.
+ */
+export function flowLinks(got: Got): FlowLinks[] {
+  if (isCollided(got)) return []
+  const types = got.link_types ?? []
+  return FLOW_LINKS.flatMap((each) => {
+    const links = got.links.filter((link) => link.type === each.type && link.dir === each.dir)
+    if (links.length === 0) return []
+    const inverse = types.find((type) => type.name === each.type)?.inverse
+    const name = each.dir === 'out' ? each.type.replace(/-/g, ' ') : (inverse ?? `${each.type} (incoming)`)
+    const open = links.filter(isOpenLink).length
+    const note = each.id === 'carries' ? `${open} of ${links.length} open` : null
+    return [{ id: each.id, title: capital(name), note, links }]
+  })
+}
+
+/** The words of the plan pack's ids, found in a reason: an id of a task on the board opens that task. */
+function piecesOf(reason: string, task: Task, data: FieldData): FlowPiece[] {
+  const source = sourceDeclOf(data, task)
+  const pattern = source?.id_pattern
+  if (pattern === undefined || pattern === null || pattern === '') return [{ text: reason }]
+  let ids: RegExp
+  try {
+    ids = new RegExp(`(?<![\\w/.#-])(${pattern.replace(/^\^/, '').replace(/\$$/, '')})(?![\\w-])`, 'g')
+  } catch {
+    return [{ text: reason }]
+  }
+  const pieces: FlowPiece[] = []
+  let from = 0
+  for (const found of reason.matchAll(ids)) {
+    const key = `${sourceOf(task.key)}:${found[1]}`
+    if (!data.tasks.some((each) => each.key === key)) continue
+    if (found.index > from) pieces.push({ text: reason.slice(from, found.index) })
+    pieces.push({ text: found[1]!, open: key })
+    from = found.index + found[1]!.length
+  }
+  return from < reason.length ? [...pieces, { text: reason.slice(from) }] : pieces
+}
+
+const NOT_CARRIED_WORDS: readonly FlowPiece[] = [
+  { text: 'The task stays done, and nothing is refused. To keep them, file each as a task that this one carries.' },
+  { text: ' If they are left out on purpose, name the heading ' },
+  { text: 'Not done, by design', em: true },
+  { text: '.' },
+]
+
+/**
+ * What the task's own flow fields say, above its parts, in this order: the wait of a task in review, work a done task
+ * leaves out that no task carries, and the reason a task moved (notes 89 to 96). Each is drawn only when the fields say
+ * it. The wait is a warning when it is on a person and info when it is on anyone else.
+ */
+export function flowOf(input: DrawerInput): FlowCallout[] {
+  const task = taskOf(input)
+  const out: FlowCallout[] = []
+  const wait = waitOf(task)
+  if (wait !== null) {
+    const clears = 'It clears when the task leaves review.'
+    out.push({
+      id: 'wait',
+      tone: wait.waiting === 'person' ? 'warning' : 'info',
+      head: `${WAIT_WORDS[wait.waiting]}:`,
+      body: [{ text: wait.clears }],
+      note: wait.by === null ? clears : `Set by ${wait.by}. ${clears}`,
+    })
+  }
+  const left = notCarriedOf(task)
+  if (left > 0) {
+    out.push({
+      id: 'not-carried',
+      tone: 'warning',
+      head: `Done, with ${left} ${left === 1 ? 'item' : 'items'} under Not done that no task carries.`,
+      body: NOT_CARRIED_WORDS,
+      note: null,
+    })
+  }
+  const moved = movedOf(task)
+  const from = CATEGORIES.find((each) => each.id === moved?.from)
+  if (moved !== null && from !== undefined) {
+    const head =
+      moved.from === 'done' && task.state.category !== 'done'
+        ? 'Reopened from Done'
+        : `${task.state.category === 'dropped' ? 'Dropped' : 'Moved'} from ${from.word}`
+    const who = moved.by === null ? null : `By ${moved.by}${moved.at === null ? '' : `, ${moved.at}`}.`
+    out.push({
+      id: 'moved',
+      tone: 'info',
+      head: `${head}:`,
+      body: piecesOf(moved.reason, task, input.data),
+      note: who,
+    })
+  }
+  return out
+}
+
 /** The parts that have something to say about the task, in order. Details for engineers is always there. */
 export function partsOf(input: DrawerInput): Part[] {
   const { got, data } = input
@@ -309,6 +454,7 @@ export function partsOf(input: DrawerInput): Part[] {
   if (!isCollided(got) && blockingLinks(got, source) !== null) {
     parts.push({ id: 'waits', title: 'Waits on' }, { id: 'unblocks', title: 'Unblocks' })
   }
+  parts.push(...flowLinks(got).map(({ id, title, note }) => ({ id, title, note })))
   if (!isCollided(got) && linkRows(got, source).length > 0) parts.push({ id: 'links', title: 'Links' })
   const part = partOf(input)
   if (part.epic !== null || part.collections.length > 0 || part.views.length > 0) {
