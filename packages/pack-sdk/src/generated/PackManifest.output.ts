@@ -61,7 +61,7 @@ export interface PackManifest {
     [k: string]: ChecklistTemplate
   }
   /**
-   * Settings, one JSON Schema per key, with `secret`, `overridable` and `repoOnly` (0.7, Settings).
+   * Settings, one JSON Schema per key, with `secret`, `overridable`, `repoOnly`, `perUser` (0.7).
    */
   config?: {
     [k: string]: SchemaObject
@@ -182,7 +182,7 @@ export interface ChecklistTemplateItem {
   when?: string | null
 }
 /**
- * A JSON Schema, its keywords not checked here. A setting may add the booleans `secret`, `overridable` and `repoOnly`.
+ * A JSON Schema, keywords unchecked. A setting may add the booleans `secret`, `overridable`, `repoOnly`, `perUser`.
  */
 export interface SchemaObject {
   [k: string]: unknown

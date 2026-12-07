@@ -1,0 +1,4 @@
+apiVersion: collide/v0
+name: demo
+config:
+  account: { type: string, perUser: true, repoOnly: true }

@@ -413,6 +413,95 @@ fn a_per_user_key_in_the_repos_file_fails_naming_the_key() {
 }
 
 #[test]
+fn a_per_user_pack_key_in_the_users_file_is_applied_and_says_user() {
+    let fixture = Fixture::new();
+    fixture.ferry_per_user();
+    fixture.commit();
+    let board = fixture.board();
+    let before = get(&fixture, &params(Some(&board), Some("ferry.account"), None));
+    assert_eq!(
+        value_and_layer(&before, "ferry.account"),
+        (None, SettingLayer::Default)
+    );
+    fixture.write_user("config.yaml", "config: { ferry: { account: me } }\n");
+    let result = get(&fixture, &params(Some(&board), Some("ferry.account"), None));
+    assert_eq!(
+        value_and_layer(&result, "ferry.account"),
+        (Some(json!("me")), SettingLayer::User)
+    );
+}
+
+#[test]
+fn a_per_user_pack_key_in_the_users_board_file_is_applied_and_says_user() {
+    let fixture = Fixture::new();
+    fixture.ferry_per_user();
+    fixture.commit();
+    let board = fixture.board();
+    fixture.write_user(
+        &format!("boards/{board}/config.yaml"),
+        "config: { ferry: { account: mine } }\n",
+    );
+    let result = get(&fixture, &params(Some(&board), Some("ferry.account"), None));
+    assert_eq!(
+        value_and_layer(&result, "ferry.account"),
+        (Some(json!("mine")), SettingLayer::User)
+    );
+}
+
+#[test]
+fn a_per_user_pack_key_in_the_repos_file_fails_naming_the_key() {
+    let fixture = Fixture::new();
+    fixture.ferry_per_user();
+    fixture.write(
+        ".collide/config.yaml",
+        "config: { ferry: { account: team } }\n",
+    );
+    fixture.commit();
+    let board = fixture.board();
+    let (error_code, message) = refused(&fixture, &params(Some(&board), None, None));
+    assert_eq!(error_code, code::CONFLICT);
+    assert!(message.contains("ferry.account"), "{message}");
+    assert!(message.contains("per-user"), "{message}");
+}
+
+#[test]
+fn a_per_user_pack_key_in_the_repos_file_is_a_problem_in_place_and_the_users_value_stays() {
+    let fixture = Fixture::new();
+    fixture.ferry_per_user();
+    fixture.write(
+        ".collide/config.yaml",
+        "config: { ferry: { account: team } }\n",
+    );
+    fixture.write_user("config.yaml", "config: { ferry: { account: me } }\n");
+    fixture.commit();
+    let board = fixture.board();
+    let result = get(&fixture, &page_params(&board, None));
+    assert_eq!(
+        value_and_layer(&result, "ferry.account"),
+        (Some(json!("me")), SettingLayer::User)
+    );
+    assert_eq!(entry(&result, "ferry.account").overridden, None);
+    let problem = problem_of(&result, "ferry.account");
+    assert!(problem.message.contains("per-user"), "{problem:?}");
+}
+
+#[test]
+fn a_per_user_pack_key_in_a_repo_profile_fails_naming_the_key_and_the_profile() {
+    let fixture = Fixture::new();
+    fixture.ferry_per_user();
+    fixture.write(
+        ".collide/profiles/team.yaml",
+        "config: { ferry: { account: team } }\n",
+    );
+    fixture.commit();
+    let board = fixture.board();
+    let (error_code, message) = refused(&fixture, &params(Some(&board), None, Some("team")));
+    assert_eq!(error_code, code::CONFLICT);
+    assert!(message.contains("ferry.account"), "{message}");
+    assert!(message.contains("per user"), "{message}");
+}
+
+#[test]
 fn the_board_hosts_key_in_the_repos_file_fails_naming_the_key() {
     let fixture = Fixture::new();
     fixture.write(

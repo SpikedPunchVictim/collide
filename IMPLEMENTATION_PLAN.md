@@ -2002,6 +2002,8 @@ Agent-side config (Claude Code hooks, skills, plugins, the repo's `.claude/`) is
     item decision (`run.guard_mode`, `run.env_keep`, `run.hosts`).
   - Some keys describe the repo and are refused in the user's file and in a user profile: a pack marks them
     `repoOnly: true`, as `collide/plan` does `layout` (owner, 2026-11-15; revision 20). The message names the key.
+  - A pack marks a setting that is one person's `perUser: true` (`ts-0169-mn`), as `collide/github` does its account:
+    the repo's file, a repo profile and the pack's own profiles may not set it, and the message names the key.
   - **Secrets** (`secret: true`) come only from the OS keychain, set in the UI or with `collide config set --secret`,
     which reads the value from standard input and refuses one on the command line. A secret in either file is a load
     error. Hooks receive settings as `config` on stdin (0.5). `collide config set` does not rewrite a file that holds

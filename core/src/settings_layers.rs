@@ -10,7 +10,7 @@ use crate::owner::{ConfigEntry, ConfigProblem, OverriddenValue, SettingLayer};
 use crate::pack::SchemaObject;
 use crate::profile::{Profile, ProfileSource, user_profile_refusals};
 use crate::setting_value::check_value;
-use crate::settings::{ConfigFile, repo_file_refusals};
+use crate::settings::{ConfigFile, RepoFileRefusal, repo_file_refusals};
 use crate::settings_registry::{AGENTS_ROOT, COLLIDE_SETTINGS, collide_roots};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -154,7 +154,7 @@ fn key_infos(packs: &[PackSettings]) -> Vec<KeyInfo> {
                 schema: schema.0.clone(),
                 overridable: flag("overridable"),
                 repo_only: flag("repoOnly"),
-                per_user: false,
+                per_user: flag("perUser"),
                 secret: flag("secret"),
             });
         }
@@ -321,6 +321,10 @@ fn check_set(info: &KeyInfo, set: &Set) -> Result<(), String> {
                 "`{key}` is repoOnly: it describes the repo, so it is set in the repo's config and not in {place}"
             ));
         }
+        // The repo's file may not set a per-user key, in the words it uses for one of Collide's own.
+        Origin::Repo if info.per_user => {
+            return Err(RepoFileRefusal { key: key.clone() }.to_string());
+        }
         Origin::Profile(profile) => check_profile_key(info, profile)?,
         _ => {}
     }
@@ -357,6 +361,12 @@ fn check_profile_key(info: &KeyInfo, profile: ProfileUse) -> Result<(), String> 
             }
         }
         ProfileSource::Pack(pack) => {
+            // A pack's profile is the same for everyone who uses the pack, so it sets no one's own value.
+            if info.per_user {
+                return Err(format!(
+                    "`{key}` is per user and may not be set in profile `{name}` of the pack `{pack}`"
+                ));
+            }
             if info.pack.as_deref() != Some(pack.as_str()) {
                 return Err(format!(
                     "`{key}` is not a setting of the pack `{pack}`, and profile `{name}` of that pack may set only \

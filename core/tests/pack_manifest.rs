@@ -13,7 +13,7 @@ use collide_core::schema;
 use collide_core::workflow::Phase;
 use collide_core::workflow_check::WorkflowError;
 use collide_core::yaml::{load_yaml, load_yaml_file};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -333,6 +333,16 @@ const INVALID: &[(&str, Fails, &str)] = &[
         "setting-repo-only-secret.yaml",
         Fails::AtCheck,
         "`repoOnly` and `secret`",
+    ),
+    (
+        "setting-per-user-not-boolean.yaml",
+        Fails::AtCheck,
+        "config.account",
+    ),
+    (
+        "setting-per-user-repo-only.yaml",
+        Fails::AtCheck,
+        "`repoOnly` and `perUser`",
     ),
     ("duplicate-key.yaml", Fails::AtLoad, "duplicate"),
     ("alias-bomb.yaml", Fails::AtLoad, "anchor"),
@@ -1360,6 +1370,73 @@ fn a_repo_only_setting_with_the_other_flags_false_is_fine() {
         "config: { layout: { type: string, repoOnly: true, overridable: false, secret: false } }\n",
     ));
     assert_eq!(check_manifest(&loaded), Ok(()));
+}
+
+// `perUser` (ts-0169-mn).
+
+#[test]
+fn a_per_user_setting_loads_with_or_without_secret_and_the_flag_is_kept() {
+    let loaded = load(&manifest(
+        "config:\n  account: { type: string, perUser: true }\n  \
+         token: { type: string, perUser: true, secret: true }\n  other: { type: string, perUser: false }\n",
+    ));
+    assert_eq!(check_manifest(&loaded), Ok(()));
+    assert_eq!(loaded.config["account"].0["perUser"], true);
+}
+
+#[test]
+fn a_per_user_flag_must_be_a_boolean() {
+    let errors = refusals("config: { account: { type: string, perUser: \"yes\" } }\n");
+    assert_eq!(
+        errors,
+        [ManifestError::NotABoolean {
+            at: "config.account".into(),
+            flag: "perUser"
+        }]
+    );
+}
+
+#[test]
+fn a_per_user_setting_that_is_also_repo_only_is_refused_naming_the_key_and_both_flags() {
+    let errors = refusals("config: { account: { type: string, perUser: true, repoOnly: true } }\n");
+    assert_eq!(
+        errors,
+        [ManifestError::RepoOnlyConflict {
+            at: "config.account".into(),
+            flag: "perUser"
+        }]
+    );
+    let text = errors[0].to_string();
+    assert!(
+        text.contains("config.account") && text.contains("repoOnly") && text.contains("perUser"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_per_user_setting_with_repo_only_false_is_fine() {
+    let loaded = load(&manifest(
+        "config: { account: { type: string, perUser: true, repoOnly: false } }\n",
+    ));
+    assert_eq!(check_manifest(&loaded), Ok(()));
+}
+
+#[test]
+fn the_schema_accepts_a_per_user_setting_and_still_refuses_an_unknown_manifest_key() {
+    let input = schema_file("PackManifest.input.json");
+    let accepted = json!({
+        "apiVersion": "collide/v0",
+        "name": "demo",
+        "config": { "account": { "type": "string", "perUser": true } }
+    });
+    assert!(schema_validate::violations(&input, &accepted).is_empty());
+    let unknown = json!({
+        "apiVersion": "collide/v0",
+        "name": "demo",
+        "perUser": true,
+        "config": { "account": { "type": "string", "perUser": true } }
+    });
+    assert!(!schema_validate::violations(&input, &unknown).is_empty());
 }
 
 #[test]

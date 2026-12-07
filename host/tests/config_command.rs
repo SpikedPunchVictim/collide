@@ -197,6 +197,24 @@ fn with_no_key_every_setting_is_listed_one_to_a_line_in_order() {
 }
 
 #[test]
+fn a_per_user_pack_key_prints_its_value_and_the_users_layer() {
+    let fixture = Fixture::new();
+    fixture.ferry_per_user();
+    fixture.commit();
+    let (code, out, _) = in_repo(&fixture, &["get", "ferry.account"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (exit::OK, "ferry.account = <not set>  (default)\n")
+    );
+    fixture.write_user("config.yaml", "config: { ferry: { account: me } }\n");
+    let (code, out, _) = in_repo(&fixture, &["get", "ferry.account"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (exit::OK, "ferry.account = \"me\"  (user)\n")
+    );
+}
+
+#[test]
 fn a_secret_entry_prints_the_keychain_line() {
     let fixture = Fixture::new();
     fixture.ferry();

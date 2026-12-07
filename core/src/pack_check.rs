@@ -8,7 +8,8 @@
 //! - a gate bound to an `after_*` point is refused, naming the point (0.4: gates bind only to `before_*`);
 //! - a role's `require` names capabilities of the table, and its `allow_tools` names are plain (0.3);
 //! - a `hosts` entry is a host name: lowercase, no scheme, port, path or wildcard ([`crate::run_hosts::check_host`]);
-//! - a setting's `secret`, `overridable` and `repoOnly` are booleans, and `repoOnly` excludes the other two (0.7);
+//! - a setting's `secret`, `overridable`, `repoOnly` and `perUser` are booleans, and `repoOnly` excludes the other
+//!   three (0.7);
 //! - a view's key is its name, and a pack's profile covers only that pack (0.7, Profiles);
 //! - every `workflows:` entry passes [`crate::workflow_check::validate`], and every view, profile and derived
 //!   point passes its own check.
@@ -166,12 +167,13 @@ pub enum ManifestError {
     NotASchema {
         at: String,
     },
-    /// A setting's `secret`, `overridable` or `repoOnly` that is not a boolean.
+    /// A setting's `secret`, `overridable`, `repoOnly` or `perUser` that is not a boolean.
     NotABoolean {
         at: String,
         flag: &'static str,
     },
-    /// A setting with `repoOnly: true` and also `overridable: true` or `secret: true`. `flag` is the other flag.
+    /// A setting with `repoOnly: true` and also `overridable: true`, `secret: true` or `perUser: true`. `flag` is the
+    /// other flag.
     RepoOnlyConflict {
         at: String,
         flag: &'static str,
@@ -250,10 +252,10 @@ impl fmt::Display for ManifestError {
             ManifestError::RepoOnlyConflict { at, flag } => write!(
                 f,
                 "`{at}`: `repoOnly` and `{flag}` cannot both be true; {}",
-                if *flag == "secret" {
-                    "a secret is never in a repo file"
-                } else {
-                    "a key the repo owns cannot be the user's to override"
+                match *flag {
+                    "secret" => "a secret is never in a repo file",
+                    "perUser" => "a key the repo owns cannot be one person's",
+                    _ => "a key the repo owns cannot be the user's to override",
                 }
             ),
             ManifestError::SettingSchema(problem) => write!(f, "{problem}"),
@@ -396,7 +398,7 @@ impl Check {
                 .into_iter()
                 .map(ManifestError::SettingSchema),
         );
-        for flag in ["secret", "overridable", "repoOnly"] {
+        for flag in ["secret", "overridable", "repoOnly", "perUser"] {
             if schema.0.get(flag).is_some_and(|value| !value.is_boolean()) {
                 self.errors.push(ManifestError::NotABoolean {
                     at: at.clone(),
@@ -404,9 +406,10 @@ impl Check {
                 });
             }
         }
-        // A key the repo owns is not the user's to override, and a secret is never in a repo file.
+        // A key the repo owns is not the user's to override, a secret is never in a repo file, and a key that is one
+        // person's is not the repo's.
         if schema.0.get("repoOnly") == Some(&Value::Bool(true)) {
-            for flag in ["overridable", "secret"] {
+            for flag in ["overridable", "secret", "perUser"] {
                 if schema.0.get(flag) == Some(&Value::Bool(true)) {
                     self.errors.push(ManifestError::RepoOnlyConflict {
                         at: at.clone(),

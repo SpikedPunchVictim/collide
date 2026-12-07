@@ -3,8 +3,8 @@
 //! The workspace has no validator crate, so this is a hand-written subset. It covers the keywords a setting uses:
 //! `type`, `enum`, `const`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `items`, `properties`,
 //! `required` and `additionalProperties`, and it reads `default`, `description` and `title` without checking them.
-//! A setting may also carry `secret`, `overridable` and `repoOnly` beside its keywords; they are the layers' and sit
-//! at the top of the schema only.
+//! A setting may also carry `secret`, `overridable`, `repoOnly` and `perUser` beside its keywords; they are the
+//! layers' and sit at the top of the schema only.
 //!
 //! **Fail closed.** [`check_setting_schema`] runs when a pack loads. A keyword outside the subset (`$ref`, `oneOf`,
 //! `format`) is a problem naming it, so a pack never relies on a check that does not run. A supported keyword of the
@@ -40,7 +40,7 @@ pub const SCHEMA_KEYWORDS: [&str; 15] = [
 ];
 
 /// The names a setting may add at the top of its schema. They are not JSON Schema: the layers read them.
-pub const SETTING_FLAGS: [&str; 3] = ["secret", "overridable", "repoOnly"];
+pub const SETTING_FLAGS: [&str; 4] = ["secret", "overridable", "repoOnly", "perUser"];
 
 /// The names `type` may take.
 const TYPES: [&str; 7] = [

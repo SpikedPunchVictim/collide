@@ -224,6 +224,15 @@ impl Fixture {
         );
     }
 
+    /// The pack `ferry` with one per-user key, `account` (ts-0169-mn), beside a key that is not.
+    pub fn ferry_per_user(&self) {
+        self.ferry_with(
+            "config:\n\
+             \x20 account: { type: string, perUser: true }\n\
+             \x20 greeting: { type: string, default: hello }\n",
+        );
+    }
+
     pub fn ferry_with(&self, config: &str) {
         self.write(
             ".collide/board.yaml",

@@ -27,8 +27,8 @@ use std::fmt;
 
 /// One JSON Schema, as a pack writes it for a setting (`config:`), a launch parameter (`launch:`) or a hook's
 /// output. It is a mapping and its contents are the schema's own, so unknown keys are not refused inside it. A
-/// setting may also carry `secret: true`, `overridable: true` and `repoOnly: true` beside its schema keywords (0.7,
-/// Settings); `repoOnly` excludes the other two.
+/// setting may also carry `secret: true`, `overridable: true`, `repoOnly: true` and `perUser: true` beside its schema
+/// keywords (0.7, Settings); `repoOnly` excludes the other three.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SchemaObject(pub Value);
@@ -42,8 +42,8 @@ impl JsonSchema for SchemaObject {
         json_schema!({
             "type": "object",
             "description": concat!(
-                "A JSON Schema, its keywords not checked here. A setting may add the booleans ",
-                "`secret`, `overridable` and `repoOnly`."
+                "A JSON Schema, keywords unchecked. A setting may add the booleans ",
+                "`secret`, `overridable`, `repoOnly`, `perUser`."
             )
         })
     }
@@ -370,7 +370,7 @@ pub struct PackManifest {
     /// Launch parameters, asked in the run preview; they reach prompts and hooks as `launch` (0.7).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub launch: BTreeMap<String, SchemaObject>,
-    /// Settings, one JSON Schema per key, with `secret`, `overridable` and `repoOnly` (0.7, Settings).
+    /// Settings, one JSON Schema per key, with `secret`, `overridable`, `repoOnly`, `perUser` (0.7).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub config: BTreeMap<String, SchemaObject>,
     /// Named workspace implementations, as `pack/name` in a workflow's `workspace:` (0.4).

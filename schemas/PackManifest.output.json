@@ -1033,7 +1033,7 @@
       "type": "object"
     },
     "SchemaObject": {
-      "description": "A JSON Schema, its keywords not checked here. A setting may add the booleans `secret`, `overridable` and `repoOnly`.",
+      "description": "A JSON Schema, keywords unchecked. A setting may add the booleans `secret`, `overridable`, `repoOnly`, `perUser`.",
       "type": "object"
     },
     "ScriptPhase": {
@@ -1487,7 +1487,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/SchemaObject"
       },
-      "description": "Settings, one JSON Schema per key, with `secret`, `overridable` and `repoOnly` (0.7, Settings).",
+      "description": "Settings, one JSON Schema per key, with `secret`, `overridable`, `repoOnly`, `perUser` (0.7).",
       "type": "object"
     },
     "experiment": {

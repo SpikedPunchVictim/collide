@@ -116,6 +116,13 @@ impl Rig {
             .unwrap_or_default()
     }
 
+    /// A checkout with the pack `ferry` and its per-user key `account` committed, opened as a board.
+    fn board_with_per_user_ferry(&self) -> String {
+        self.fixture.ferry_per_user();
+        self.fixture.commit();
+        self.fixture.board()
+    }
+
     /// A checkout with the pack `ferry` committed, opened as a board.
     fn board_with_ferry(&self) -> String {
         self.fixture.ferry();
@@ -568,6 +575,30 @@ fn a_pack_setting_is_written_under_config_and_the_pack() {
         "",
         "the user's own file is not touched"
     );
+}
+
+#[test]
+fn a_per_user_pack_key_is_written_only_to_the_users_files_and_read_back_as_the_users() {
+    let rig = rig();
+    let board = rig.board_with_per_user_ferry();
+    let result = rig
+        .user(Some(&board), "ferry.account", json!("me"))
+        .unwrap();
+    assert_eq!(result.entry.key, "ferry.account");
+    assert_eq!(result.entry.value, Some(json!("me")));
+    assert_eq!(result.entry.layer, SettingLayer::User);
+    assert_eq!(
+        rig.user_file(&format!("boards/{board}/config.yaml")),
+        "config:\n  ferry:\n    account: \"me\"\n"
+    );
+    assert_eq!(rig.user_file("config.yaml"), "");
+    let again = rig.get(Some(&board), "ferry.account").entries.remove(0);
+    assert_eq!(
+        (again.value, again.layer),
+        (Some(json!("me")), SettingLayer::User)
+    );
+    let repo_file = rig.fixture.repo.work().join(".collide/config.yaml");
+    assert!(!repo_file.exists(), "the repo's file is not written");
 }
 
 #[test]

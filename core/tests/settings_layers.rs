@@ -42,6 +42,7 @@ fn ferry() -> BTreeMap<String, SchemaObject> {
             json!({ "type": "string", "repoOnly": true, "default": "plain" }),
         ),
         ("notifyHook", json!({ "type": "string", "secret": true })),
+        ("account", json!({ "type": "string", "perUser": true })),
         ("mode", json!({ "enum": ["fast", "slow"] })),
         ("depth", json!({ "type": "integer", "minimum": 1 })),
     ])
@@ -230,6 +231,7 @@ fn the_entries_list_collides_keys_first_in_registry_order_then_each_pack_by_key(
             "run.env_keep",
             "run.hosts",
             "run.write_paths",
+            "ferry.account",
             "ferry.depth",
             "ferry.greeting",
             "ferry.lanePool",
@@ -541,6 +543,81 @@ fn the_same_repo_only_key_in_the_repos_file_loads_and_says_repo() {
     assert_eq!(world.problems(), vec![]);
 }
 
+// ---- a pack's per-user key (ts-0169-mn) ----
+
+#[test]
+fn a_per_user_pack_key_in_the_repos_file_is_refused_in_the_words_of_a_collide_key_and_not_applied()
+{
+    let world = World::new().repo("config: { ferry: { account: team } }\n");
+    assert_one_problem(&world, "ferry.account", &["repo's config", "per-user key"]);
+    assert_eq!(world.problems()[0].layer, SettingLayer::Repo);
+    let collide = World::new().repo("claude: { check_published: false }\n");
+    let words = |message: &str| {
+        message
+            .split_once(": only")
+            .map(|(_, rest)| rest.to_string())
+    };
+    assert_eq!(
+        words(&world.problems()[0].message),
+        words(&collide.problems()[0].message)
+    );
+    assert_eq!(world.entry("ferry.account").value, None);
+}
+
+#[test]
+fn a_per_user_pack_key_in_a_repo_profile_is_refused_naming_it() {
+    let world = World::new().profile(
+        ProfileSource::Repo,
+        "config: { ferry: { account: team } }\n",
+    );
+    assert_one_problem(&world, "ferry.account", &["per user", "work"]);
+    assert_eq!(world.entry("ferry.account").value, None);
+}
+
+#[test]
+fn a_per_user_pack_key_in_a_profile_the_pack_ships_is_refused_naming_it() {
+    let world = World::new().profile(
+        ProfileSource::Pack("ferry".to_string()),
+        "config: { ferry: { account: team } }\n",
+    );
+    assert_one_problem(&world, "ferry.account", &["per user", "work", "ferry"]);
+    assert_eq!(world.entry("ferry.account").value, None);
+}
+
+#[test]
+fn a_per_user_pack_key_in_the_users_file_is_applied_and_says_user() {
+    let world = World::new().user("config: { ferry: { account: me } }\n");
+    assert_entry(&world, "ferry.account", json!("me"), SettingLayer::User);
+    assert_eq!(world.problems(), vec![]);
+    let board = World::new().board("config: { ferry: { account: mine } }\n");
+    assert_entry(&board, "ferry.account", json!("mine"), SettingLayer::User);
+    assert_eq!(board.problems(), vec![]);
+}
+
+#[test]
+fn a_per_user_pack_key_set_by_the_user_and_the_repo_keeps_the_users_and_refuses_the_repos() {
+    let world = World::new()
+        .user("config: { ferry: { account: me } }\n")
+        .repo("config: { ferry: { account: team } }\n");
+    assert_one_problem(&world, "ferry.account", &["per-user key"]);
+    assert_entry(&world, "ferry.account", json!("me"), SettingLayer::User);
+}
+
+#[test]
+fn a_per_user_pack_key_that_nobody_set_has_no_value_and_says_default() {
+    let world = World::new();
+    let entry = world.entry("ferry.account");
+    assert_eq!((entry.value, entry.layer), (None, SettingLayer::Default));
+    assert_eq!(world.problems(), vec![]);
+}
+
+#[test]
+fn a_pack_key_without_the_flag_is_still_the_repos_to_set() {
+    let world = World::new().repo("config: { ferry: { greeting: team } }\n");
+    assert_entry(&world, "ferry.greeting", json!("team"), SettingLayer::Repo);
+    assert_eq!(world.problems(), vec![]);
+}
+
 const SECRET: &str = "sk-live-4242-4242-4242";
 
 #[test]
@@ -790,6 +867,8 @@ fn a_pack_key_is_found_with_its_pack_its_schema_and_its_flags() {
     assert!(lane.overridable);
     assert!(find_setting(&packs, "ferry.notifyHook").unwrap().secret);
     assert!(find_setting(&packs, "ferry.layout").unwrap().repo_only);
+    assert!(find_setting(&packs, "ferry.account").unwrap().per_user);
+    assert!(!find_setting(&packs, "ferry.greeting").unwrap().per_user);
     assert_eq!(
         find_setting(&packs, "other.color").unwrap().pack.as_deref(),
         Some("other")
