@@ -135,7 +135,9 @@ export function ViewPicker(props: ViewPickerProps) {
           <ChevronDown />
         </Button>
       </PopoverTrigger>
-      <PopoverContent aria-label="Views">
+      {/* The menu is as tall as the window lets it be, and scrolls: a board with many views and snapshots, and the plan
+          pack's group with a line for each, is taller than a short window. */}
+      <PopoverContent aria-label="Views" className="max-h-(--radix-popover-content-available-height) overflow-y-auto">
         <ViewPickerBody
           {...props}
           onChoose={(view) => {

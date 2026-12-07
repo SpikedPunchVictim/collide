@@ -338,3 +338,15 @@ test('picking Waiting on me lists the waiting tasks of the board and no other', 
   await expect(card(page, 'Waits on an agent')).toHaveCount(0)
   await expect(card(page, 'Wait left on an active task')).toHaveCount(0)
 })
+
+test('the view menu scrolls in a short window, so its last view can be picked', async ({ openFake }) => {
+  const page = await openFake('field-pack-views')
+  await page.setViewportSize({ width: 1000, height: 360 })
+  await page.getByRole('button', { name: 'All tasks' }).click()
+  const menu = page.getByRole('dialog', { name: 'Views' })
+  const box = await menu.boundingBox()
+  // Within the window, to the pixel (the box's edges are fractions of one).
+  expect(Math.floor(box!.y + box!.height)).toBeLessThanOrEqual(360)
+  await menu.getByRole('button', { name: /^Done with carries/ }).click()
+  await expect(page.getByRole('heading', { name: 'Done with carries', exact: true })).toBeVisible()
+})
