@@ -211,6 +211,18 @@ export function optionsProblem(options: unknown, recommended: unknown): string |
   return null
 }
 
+/** A follow-up's `suggest` (0.10, Follow-ups): `keep`, `carry`, `dismiss` or `fold:<id>`, <id> in the id shape. */
+export const SUGGEST_PATTERN = `^(keep|carry|dismiss|fold:${ID_PATTERN.slice(1, -1)})$`
+const suggestRegex = new RegExp(SUGGEST_PATTERN)
+
+/** The problem with a `suggest`, naming the four forms, or null. Nothing checks that the id after `fold:` exists. */
+export function suggestProblem(suggest: unknown): string | null {
+  if (suggest === undefined) return null
+  if (isString(suggest) && suggestRegex.test(suggest)) return null
+  const forms = `keep, fold:<id>, carry or dismiss, where <id> matches ${ID_PATTERN}`
+  return `suggest must be one of ${forms}, not ${JSON.stringify(suggest)}`
+}
+
 /** The rules of a question's own fields (0.10, kinds), or the first one it breaks. */
 const checkQuestion = (status: string, fields: Record<string, FieldValue>): string | null => {
   const { needs, resolved_by: resolvedBy } = fields

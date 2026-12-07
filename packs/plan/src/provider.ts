@@ -38,6 +38,7 @@ import {
   QUESTION_STATUSES,
   SPIKE,
   SPIKE_STATUSES,
+  SUGGEST_PATTERN,
   SUPERSEDES,
 } from './item.ts'
 import type { Category } from './item.ts'
@@ -236,6 +237,11 @@ const OPS: NonNullable<InitializeResultInput['ops']> = [
           minLength: 1,
           maxLength: OPTION_MAX,
           description: 'The option to take when the person has no preference, as it is written in options.',
+        },
+        suggest: {
+          type: 'string',
+          pattern: SUGGEST_PATTERN,
+          description: 'What the agent suggests the person does with it: keep, fold:<id>, carry or dismiss.',
         },
       },
       required: ['title'],

@@ -7,7 +7,7 @@ import { drawFreeId, IdSourceError, KIND_IDS, nextNumber, seededGenerator, taken
 import type { CreatableKind, IdHooks } from './ids.ts'
 import { DEFAULT_LAYOUT, spikeDirOf } from './layout.ts'
 import type { Layout } from './layout.ts'
-import { ID_PATTERN, optionsProblem, QUESTION, RAISED_BY, readItem, stateOf } from './item.ts'
+import { ID_PATTERN, optionsProblem, QUESTION, RAISED_BY, readItem, stateOf, suggestProblem } from './item.ts'
 import { CONTROL, onlyKeys, refused } from './op-util.ts'
 import { readItemFile } from './read-file.ts'
 import { pathOf, readEpicFiles, toTask } from './scan.ts'
@@ -86,8 +86,9 @@ export function checkCreate(args: Record<string, unknown>): string | null {
   }
   const asked = (['options', 'recommended'] as const).find((name) => args[name] !== undefined)
   if (asked !== undefined && (kind ?? 'task') !== QUESTION) return `${asked} is for a question: leave it out`
-  const keys = ['kind', 'epic', 'title', 'seed', 'root', 'raisedBy', 'run', 'options', 'recommended']
-  return optionsProblem(args.options, args.recommended) ?? checkSeed(args) ?? onlyKeys(args, keys)
+  const keys = ['kind', 'epic', 'title', 'seed', 'root', 'raisedBy', 'run', 'options', 'recommended', 'suggest']
+  const problem = optionsProblem(args.options, args.recommended) ?? suggestProblem(args.suggest)
+  return problem ?? checkSeed(args) ?? onlyKeys(args, keys)
 }
 
 const DRAFT_BODY = '## Features\n\n## Decision\n'
@@ -99,16 +100,17 @@ const QUESTION_BODY = '## Question\n\n## Decision\n'
  * parts 0.10 names; a spike starts `planned`, with its title as the one heading; a question starts `open`, with the
  * question and, for later, its decision. A `run` is written as a `run:` line right after `status:`, where the provider
  * puts every field of its own, and a `raisedBy` as the item's one `raised-by` link. A question's `options` and
- * `recommended` are written as fields there too.
+ * `recommended` are written as fields there too, and so is any kind's `suggest`.
  */
 const fileOf = (id: string, kind: CreatableKind, title: string, args: Record<string, unknown>): string => {
   const status = { task: 'ready', epic: 'ready', proposal: 'draft', spike: 'planned', question: 'open' }[kind]
   const run = typeof args.run === 'string' ? `run: ${JSON.stringify(args.run)}\n` : ''
   const options = Array.isArray(args.options) ? `options: ${JSON.stringify(args.options)}\n` : ''
   const recommended = typeof args.recommended === 'string' ? `recommended: ${JSON.stringify(args.recommended)}\n` : ''
+  const suggest = typeof args.suggest === 'string' ? `suggest: ${JSON.stringify(args.suggest)}\n` : ''
   const raised = typeof args.raisedBy === 'string' ? `\n  - { type: ${RAISED_BY}, to: ${args.raisedBy} }` : ' []'
   const links = `links:${raised}`
-  const first = `id: ${id}\nkind: ${kind}\nstatus: ${status}\n${run}${options}${recommended}`
+  const first = `id: ${id}\nkind: ${kind}\nstatus: ${status}\n${run}${options}${recommended}${suggest}`
   const fields = `${first}title: ${JSON.stringify(title)}\nowners: []\n${links}`
   const head = `---\n${fields}\n---\n\n`
   if (kind === 'spike') return `${head}# ${title}\n`

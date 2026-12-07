@@ -1,6 +1,5 @@
-import { mkdir, readFile, stat } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isDeepStrictEqual } from 'node:util'
 import type { ApplyParamsOutput, ApplyResultInput } from '@collide/pack-sdk'
 import { replaceFile } from './atomic.ts'
 import { CheckoutError, isMainCheckout, resolveCheckout } from './checkout.ts'
@@ -37,19 +36,21 @@ import { article, CONTROL, onlyKeys, refused, stringArg } from './op-util.ts'
 import type { Frontmatter, OpContext, OpSpec, Prepared } from './op-util.ts'
 import { expectedAfter, fieldEdits, movePlan } from './move-fields.ts'
 import type { MovePlan } from './move-fields.ts'
-import { noteProblem, PERSON_OPS, proposalMove } from './person-ops.ts'
+import { noteProblem, PERSON_OPS, proposalMove, RESOLVE } from './person-ops.ts'
 import { WAIT, WAIT_OP } from './wait.ts'
 import { checkMove, MOVE, moveLocked, moveWall } from './move.ts'
+import { resolveKeeps, resolveKeepLocked } from './resolve-keep.ts'
+import { contentOf } from './write-content.ts'
 import { checkFold, FOLD, foldLocked, foldWall } from './fold.ts'
 import { checkReid, REID, reidLocked } from './reid.ts'
 import { checkRenameSection, RENAME_SECTION, renameSectionLocked } from './rename-section.ts'
-import { BODY_CAP, findFence, parseFrontmatter, readItemFile, versionOf } from './read-file.ts'
+import { readItemFile } from './read-file.ts'
 import { DEFAULT_LAYOUT, rootsOf, spikesDirsOf } from './layout.ts'
 import type { Layout } from './layout.ts'
 import { scanEpics, toTask } from './scan.ts'
 import type { FoundItem, RootName, Scan } from './scan.ts'
 import { taskLinkRefusal } from './task-links.ts'
-import { agentRefusal, moveRefusal, personOnlyWrite } from './transitions.ts'
+import { moveRefusal } from './transitions.ts'
 import type { Asker } from './transitions.ts'
 
 export { TEMP_SUFFIX } from './atomic.ts'
@@ -321,48 +322,8 @@ async function writeLocked(
   }
   const { absolute } = found
 
-  // The second wall (the daemon's is the first): before the version is compared, so a stale version hides nothing.
-  const write = personOnlyWrite(op, found.item.kind, found.item.status, args)
-  const wall = write === null ? null : agentRefusal(id, write, asker)
-  if (wall !== null) return refused(wall)
-
-  const bytes = await readFile(absolute)
-  if (versionOf(bytes) !== found.version) return refused(`${found.path} changed while it was being read; send the op again`)
-  if (version !== found.version) return { outcome: 'conflict', current: toTask(found, true, scan.items) }
-
-  const fence = findFence(bytes, bytes.length)
-  if (!fence.ok) return refused(`${found.path}: ${fence.reason}`)
-  const text = bytes.subarray(fence.start, fence.end).toString('utf8')
-  const parsed = parseFrontmatter(text)
-  if (!parsed.ok) return refused(`${found.path}: ${parsed.reason}`)
-
-  const prepared = spec.prepare(found, scan, args, parsed.value, { asker })
-  if (prepared.kind === 'refuse') return refused(prepared.message)
-  if (prepared.kind === 'nothing') {
-    return { outcome: 'ok', task: toTask(found, true, scan.items), version: found.version, files: [], items: [] }
-  }
-
-  const edited = prepared.edit(text)
-  if (!edited.ok) return refused(`${found.path}: ${edited.reason}`)
-  const reparsed = parseFrontmatter(edited.text)
-  if (!reparsed.ok || !isDeepStrictEqual(reparsed.value, prepared.expected)) {
-    return refused(`${found.path}: the line edit would change more than the one field, so nothing was written; edit the file by hand`)
-  }
-
-  let tail = bytes.subarray(fence.end)
-  if (prepared.body !== undefined) {
-    // The file's own line ending is the one its opening line has. The closing line gets one if it was the last thing.
-    const eol = fence.start === 5 ? '\r\n' : '\n'
-    const closing = bytes.subarray(fence.end, fence.bodyStart).toString('utf8')
-    const rewritten = prepared.body(bytes.subarray(fence.bodyStart).toString('utf8'), eol)
-    if (typeof rewritten !== 'string') return refused(rewritten.refuse)
-    const body = rewritten
-    tail = Buffer.from(`${closing}${closing.endsWith('\n') ? '' : eol}${body}`, 'utf8')
-    if (Buffer.byteLength(body) > BODY_CAP) {
-      return refused(`${found.path}: the body would be over the ${BODY_CAP}-byte cap`)
-    }
-  }
-  const content = Buffer.concat([bytes.subarray(0, fence.start), Buffer.from(edited.text, 'utf8'), tail])
+  const content = await contentOf(found, scan, version, spec, args, op, asker)
+  if (!Buffer.isBuffer(content)) return content
   await replaceFile(absolute, content, (await stat(absolute)).mode & 0o777)
 
   const after = await readBack(found, absolute)
@@ -508,7 +469,10 @@ export async function applyOp(
   // write: a shared root that is not there yet is made when a previous root has items.
   const sharedFolders = [...rootsOf(layout), ...spikesDirsOf(layout)].map((path) => join(root, path))
   const locked: RootName[] = []
-  const everyRoot = op === REID || op === RENAME_SECTION || op === FOLD
+  // A resolve of a private question about a shared item keeps it too (ts-0276-pd): it writes in both roots.
+  const resolveKeep =
+    op === RESOLVE && privateDir !== null && (await resolveKeeps(root, id as string, layout, privateDir))
+  const everyRoot = resolveKeep || op === REID || op === RENAME_SECTION || op === FOLD
   if (everyRoot || privateDir === null) {
     if (await anyFolder(sharedFolders)) locked.push('shared')
     if (everyRoot && privateDir !== null && (await anyFolder([privateDir]))) locked.push('private')
@@ -523,7 +487,10 @@ export async function applyOp(
   const itemId = id as string
   let work: () => Promise<ApplyResultInput>
   if (op === RENAME_SECTION) work = () => renameSectionLocked(root, args, layout, privateDir)
-  else if (op === FOLD) {
+  else if (resolveKeep && spec !== undefined && privateDir !== null) {
+    const asker = params.actor ?? null
+    work = () => resolveKeepLocked(root, itemId, version as string, spec, args, asker, hooks, layout, privateDir)
+  } else if (op === FOLD) {
     work = () => foldLocked(root, itemId, version as string, args, params.actor ?? null, layout, privateDir)
   } else if (spec === undefined) work = () => reidLocked(root, itemId, args, hooks, layout, privateDir)
   else {

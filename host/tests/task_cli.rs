@@ -649,6 +649,19 @@ fn help_names_fold_and_says_who_may_make_it() {
 }
 
 #[test]
+fn help_names_suggest_with_its_four_forms_and_says_it_answers_nothing() {
+    let run = collide_with(&std::env::temp_dir(), Path::new("/nowhere"), &[], &["help"]);
+    assert_eq!(run.code, 0);
+    for line in [
+        "suggest=<keep|fold:<id>|carry|dismiss>",
+        "kind=task suggest=fold:ts-0194-fo",
+        "written as sent and answers nothing;\nKeep, Fold and Carry stay the person's.",
+    ] {
+        assert!(run.stdout.contains(line), "{line} in {}", run.stdout);
+    }
+}
+
+#[test]
 fn help_names_wait_and_says_what_it_takes() {
     let run = collide_with(&std::env::temp_dir(), Path::new("/nowhere"), &[], &["help"]);
     assert_eq!(run.code, 0);

@@ -111,7 +111,9 @@ pub fn text() -> String {
          \n\
          In a Collide run, an item you create is private to the person, who decides whether to keep it, and\n\
          `collide run` and `collide task <id> fold` are refused: a run's agent does not start runs, and does not\n\
-         fold an item into another.\n",
+         fold an item into another. Say what you think the person should do with an item you file: add\n\
+         suggest=keep, suggest=fold:<id> (the task it belongs in), suggest=carry or suggest=dismiss. It is only a\n\
+         suggestion. When you file a decision, give options (a list of labels) and recommended, one of them.\n",
         ops.join(", "),
         exit::CONFIRMATION,
     ));
@@ -213,6 +215,23 @@ mod tests {
             "{text}"
         );
         assert!(!PERSON_ONLY_OPS.iter().any(|op| op.name() == "fold"));
+    }
+
+    #[test]
+    fn the_guide_names_suggest_with_its_four_forms_and_a_decisions_options() {
+        let text = text();
+        for form in [
+            "suggest=keep",
+            "suggest=fold:<id>",
+            "suggest=carry",
+            "suggest=dismiss",
+        ] {
+            assert!(text.contains(form), "{form} in {text}");
+        }
+        assert!(
+            text.contains("give options (a list of labels) and recommended"),
+            "{text}"
+        );
     }
 
     #[test]

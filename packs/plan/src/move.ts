@@ -1,10 +1,11 @@
-import { copyFile, lstat, readdir, readFile, rm } from 'node:fs/promises'
+import { copyFile, lstat, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { ApplyResultInput } from '@collide/pack-sdk'
+import { failpoint, replaceFile } from './atomic.ts'
 import { epicFolder, makeDirectory } from './create.ts'
 import { IdSourceError, takenIds } from './ids.ts'
 import type { IdHooks } from './ids.ts'
-import { PROPOSAL, SPIKE, stateOf } from './item.ts'
+import { PROPOSAL, readItem, SPIKE, stateOf } from './item.ts'
 import { spikeDirOf } from './layout.ts'
 import type { Layout } from './layout.ts'
 import { onlyKeys, refused } from './op-util.ts'
@@ -75,6 +76,10 @@ async function destinationOf(
  * items; an item whose links name a private item (the first, by id); an id that a shared ref or the working tree
  * already has; an epic that has no shared folder; a destination that is there; a spike folder with a link or another
  * thing that is not a file or a folder.
+ *
+ * `resolved` is the item's file as a resolve made it (`resolve-keep.ts`): the file is written at the new place with
+ * that content, and the private copy is removed after it. Every check above still comes first, so a refusal writes
+ * nothing, and a kill between the two steps leaves the item whole in both roots.
  */
 export async function moveLocked(
   root: string,
@@ -83,6 +88,7 @@ export async function moveLocked(
   hooks: IdHooks,
   layout: Layout,
   privateDir: string,
+  resolved?: Buffer,
 ): Promise<ApplyResultInput> {
   // Every file that read, so that an id in both roots is seen (a scan would set the private one aside).
   const { items } = await readEpicFiles(root, null, layout, privateDir)
@@ -143,16 +149,22 @@ export async function moveLocked(
   }
   const copied: string[] = []
   const place = (name: string): string => (kind === SPIKE ? join(target, name) : target)
+  const written = resolved === undefined ? found.version : versionOf(resolved)
+  let read: Awaited<ReturnType<typeof readItemFile>>
   try {
     for (const name of names) {
       const to = place(name)
       await makeDirectory(dirname(to))
-      await copyFile(join(kind === SPIKE ? sourceDir : dirname(found.absolute), name), to)
+      if (resolved === undefined) {
+        await copyFile(join(kind === SPIKE ? sourceDir : dirname(found.absolute), name), to)
+      } else {
+        await replaceFile(to, resolved, (await stat(found.absolute)).mode & 0o777)
+      }
       copied.push(to)
     }
     const itemFile = place(basename(found.absolute))
-    const read = await readItemFile(itemFile)
-    if (!read.ok || read.version !== found.version) {
+    read = await readItemFile(itemFile)
+    if (!read.ok || read.version !== written) {
       throw new Error(`${pathOf(root, null, itemFile)} does not read back as the item that was moved`)
     }
   } catch (error) {
@@ -160,12 +172,22 @@ export async function moveLocked(
     if (kind === SPIKE) await rm(target, { recursive: true, force: true })
     throw error
   }
+  failpoint('between-files')
   if (kind === SPIKE) await rm(sourceDir, { recursive: true })
   else await rm(found.absolute)
 
   const absolute = place(basename(found.absolute))
-  const after: FoundItem = { ...found, root: 'shared', path: pathOf(root, privateDir, absolute), absolute }
-  const state = stateOf(kind, found.item.status)
+  const moved: FoundItem = { ...found, root: 'shared', path: pathOf(root, privateDir, absolute), absolute }
+  const from = stateOf(kind, found.item.status)
+  let after = moved
+  let toState = from
+  if (resolved !== undefined && read.ok) {
+    // The item as the file at its new place reads: its body and status are the resolve's.
+    const checked = readItem(read.frontmatter)
+    if (!checked.ok) throw new Error(`${moved.path} does not read back as an item: ${checked.reason}`)
+    after = { ...moved, item: checked.item, body: read.body, bodyLine: read.bodyLine, version: read.version }
+    toState = stateOf(kind, checked.item.status)
+  }
   return {
     outcome: 'ok',
     task: toTask(
@@ -173,8 +195,8 @@ export async function moveLocked(
       true,
       items.map((item) => (item === found ? after : item)),
     ),
-    version: found.version,
+    version: written,
     files: copied.map((path) => pathOf(root, privateDir, path)),
-    items: [{ key: `plan:${id}`, version: found.version, from: state, to: state }],
+    items: [{ key: `plan:${id}`, version: written, from, to: toState }],
   }
 }

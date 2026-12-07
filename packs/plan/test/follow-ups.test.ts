@@ -356,3 +356,115 @@ describe('move (Keep)', () => {
     expect(declared?.ops.map((op: Row) => op.name)).toContain('move')
   })
 })
+
+describe('a create with suggest', () => {
+  const FORMS = ['keep', 'carry', 'dismiss', 'fold:ts-0194-fo']
+
+  test.each(['task', 'question'])('is stored in fields and written after status, for a %s', async (kind) => {
+    const w = world()
+    const made = await withClient(w, async (client) => {
+      const out: Row[] = []
+      for (const [index, suggest] of FORMS.entries()) {
+        out.push((await create(client, privateItem(kind, `Suggest ${suggest}`, { suggest, seed: index + 1 }))) as Row)
+      }
+      return out
+    })
+    expect(made.map((reply) => reply.outcome)).toEqual(['ok', 'ok', 'ok', 'ok'])
+    expect(made.map((reply) => reply.task.fields.suggest)).toEqual(FORMS)
+    const folder = join(w.planning, 'epics', EPIC, kind === 'task' ? 'tasks' : 'questions')
+    const written = readdirSync(folder).map((name) => readFileSync(join(folder, name), 'utf8'))
+    const status = kind === 'task' ? 'ready' : 'open'
+    expect(written.filter((text) => text.includes(`status: ${status}\nsuggest: "keep"\n`))).toHaveLength(1)
+  })
+
+  test('is written as sent beside a run and a raised-by link', async () => {
+    const w = world()
+    const made = await withClient(w, (client) =>
+      create(client, privateItem('task', 'Found', { suggest: 'fold:ts-0194-fo', raisedBy: SHARED_TASK, run: 'R-7' })),
+    )
+    expect(made).toMatchObject({ outcome: 'ok' })
+    expect(made?.task.fields).toEqual({ run: 'R-7', suggest: 'fold:ts-0194-fo', root: 'private' })
+  })
+
+  test('is read back by a list, and goes shared with the item when it is kept', async () => {
+    const w = world()
+    const { listed, kept } = await withClient(w, async (client) => {
+      const made = await create(client, privateItem('task', 'Keeps it', { suggest: 'carry' }))
+      return { listed: await list(client), kept: await keep(client, made?.task.id) }
+    })
+    expect(listed.tasks.find((task) => task.id === kept?.task.id)?.fields.suggest).toBe('carry')
+    expect(kept?.task.fields.suggest).toBe('carry')
+  })
+
+  test('works on the shared root too', async () => {
+    const w = world()
+    const made = await withClient(w, (client) =>
+      create(client, { kind: 'task', epic: EPIC, title: 'Shared one', suggest: 'dismiss' }),
+    )
+    expect(made).toMatchObject({ outcome: 'ok', task: { fields: { suggest: 'dismiss' } } })
+  })
+
+  test.each([
+    ['an unknown word', 'maybe'],
+    ['fold with no id', 'fold:'],
+    ['fold with a bad id', 'fold:ts-1-x'],
+    ['fold with a space', 'fold: ts-0194-fo'],
+    ['a different case', 'Keep'],
+    ['empty text', ''],
+    ['a form with a tail', 'keep later'],
+    ['a line break', 'keep\nstatus: done'],
+    ['a number', 7],
+    ['a list', ['keep']],
+  ])('refuses %s, naming the four forms, and writes nothing', async (_name, suggest) => {
+    const w = world()
+    const replies = await withClient(w, async (client) => [
+      await create(client, privateItem('task', 'Refused', { suggest })),
+      await create(client, privateItem('question', 'Refused too', { suggest })),
+    ])
+    for (const reply of replies) {
+      expect(reply).toMatchObject({ outcome: 'refused' })
+      expect(reply?.message).toContain('suggest')
+      expect(reply?.message).toContain('keep, fold:<id>, carry or dismiss')
+    }
+    expect(existsSync(join(w.planning, 'epics', EPIC))).toBe(false)
+  })
+
+  test('does not check that the id after fold: names an item', async () => {
+    const w = world()
+    const made = await withClient(w, (client) =>
+      create(client, privateItem('task', 'Nowhere', { suggest: 'fold:ts-9999-zz' })),
+    )
+    expect(made).toMatchObject({ outcome: 'ok', task: { fields: { suggest: 'fold:ts-9999-zz' } } })
+  })
+
+  test('is declared in the create op, with the id pattern', async () => {
+    const w = world()
+    const declared = await withClient(w, async (client) => {
+      return (await client.request('initialize', { config: {}, root: w.repo })).result
+    })
+    const create = declared?.ops.find((op: Row) => op.name === 'create')
+    expect(create?.args.properties.suggest).toMatchObject({ type: 'string' })
+    expect(create?.args.properties.suggest.pattern).toContain('fold:')
+  })
+
+  test('changes who may answer nothing: an agent still cannot keep, and resolve stays a person’s', async () => {
+    const w = world()
+    const actor = { kind: 'agent', at: '2026-06-15', run: 'R-7' }
+    const { made, kept, resolved } = await withClient(w, async (client) => {
+      const made = await create(client, privateItem('question', 'Ask', { suggest: 'keep', options: ['a', 'b'] }))
+      const resolved = await apply(client, {
+        op: 'resolve',
+        id: made?.task.id,
+        version: made?.task.version,
+        args: { choice: 'a' },
+        actor,
+      })
+      return { made, kept: await keep(client, made?.task.id, { actor }), resolved }
+    })
+    expect(kept).toMatchObject({ outcome: 'refused' })
+    expect(kept?.message).toContain('the agent of run R-7')
+    expect(resolved).toMatchObject({ outcome: 'refused' })
+    expect(made?.task.fields.suggest).toBe('keep')
+    expect(readdirSync(join(w.planning, 'epics', EPIC, 'questions'))).toHaveLength(1)
+  })
+})

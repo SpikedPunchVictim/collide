@@ -231,7 +231,7 @@ fn pair(link_type: &str, to: &str) -> (String, String) {
 }
 
 fn status(world: &World) -> String {
-    world.rig.repo.git(&["status", "--porcelain"])
+    world.rig.repo.git(&["status", "--porcelain", "-uall"])
 }
 
 fn ids(list: &TaskListResult) -> Vec<String> {
@@ -597,10 +597,9 @@ fn a_runs_token_is_refused_once_its_file_is_gone() {
 }
 
 /// `collide task create` as the process a run's agent starts: `COLLIDE_RUN` set, the owner's token file out of reach
-/// and the lock file impossible to open, as the run's sandbox leaves them. A daemon answers on the socket.
-#[test]
-fn collide_task_create_in_a_run_files_the_item_as_the_runs_agent() {
-    let world = world();
+/// and the lock file impossible to open, as the run's sandbox leaves them. A daemon answers on the socket. `words` are
+/// the words after `collide task create`. The returned folders are given back when the caller is done with them.
+fn create_as_a_runs_process(world: &World, words: &[&str]) -> std::process::Output {
     world.ask_as(None);
     world.give_run_a_token();
     let paths = world.rig.daemon.paths().clone();
@@ -610,7 +609,8 @@ fn collide_task_create_in_a_run_files_the_item_as_the_runs_agent() {
     let output = common::detached::Detached::start(
         root,
         Command::new(env!("CARGO_BIN_EXE_collide"))
-            .args(["task", "create", "Found on the way", "epic=ep-001-aa"])
+            .args(["task", "create"])
+            .args(words)
             .current_dir(world.rig.repo.work())
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
@@ -619,6 +619,15 @@ fn collide_task_create_in_a_run_files_the_item_as_the_runs_agent() {
             .env("COLLIDE_RUN", RUN),
     )
     .wait();
+    // Give the folders back, so the root is removed.
+    std::fs::set_permissions(&paths.token_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    output
+}
+
+#[test]
+fn collide_task_create_in_a_run_files_the_item_as_the_runs_agent() {
+    let world = world();
+    let output = create_as_a_runs_process(&world, &["Found on the way", "epic=ep-001-aa"]);
 
     let (stdout, stderr) = (
         String::from_utf8_lossy(&output.stdout),
@@ -635,8 +644,50 @@ fn collide_task_create_in_a_run_files_the_item_as_the_runs_agent() {
     let text = std::fs::read_to_string(made[0].path()).unwrap();
     assert!(text.contains(&format!("run: \"{RUN}\"")), "{text}");
     assert_eq!(status(&world), "", "nothing in the repository");
-    // Give the folders back, so the root is removed.
-    std::fs::set_permissions(&paths.token_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+#[test]
+fn collide_task_create_with_suggest_in_a_run_writes_it_as_sent() {
+    let world = world();
+    let output = create_as_a_runs_process(
+        &world,
+        &[
+            "Fold me",
+            "kind=task",
+            "epic=ep-001-aa",
+            "suggest=fold:ts-0194-fo",
+        ],
+    );
+
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let folder = world.private_root().join("epics/ep-002-bb/tasks");
+    let made: Vec<_> = std::fs::read_dir(folder).unwrap().flatten().collect();
+    assert_eq!(made.len(), 1, "{stdout}{stderr}");
+    let text = std::fs::read_to_string(made[0].path()).unwrap();
+    assert!(text.contains("suggest: \"fold:ts-0194-fo\"\n"), "{text}");
+    assert!(text.contains(&format!("run: \"{RUN}\"")), "{text}");
+    assert_eq!(status(&world), "", "nothing in the repository");
+}
+
+#[test]
+fn collide_task_create_with_a_bad_suggest_in_a_run_files_nothing_and_names_the_forms() {
+    let world = world();
+    let output = create_as_a_runs_process(
+        &world,
+        &["Bad", "kind=task", "epic=ep-001-aa", "suggest=maybe"],
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_ne!(output.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("keep, fold:<id>, carry or dismiss"),
+        "{stderr}"
+    );
+    assert!(!world.private_root().join("epics").exists());
 }
 
 // ---- Fold (ts-0272-ru) ----------------------------------------------------------------------------------------------
@@ -874,4 +925,261 @@ fn a_person_sending_a_waiting_item_back_to_active_takes_the_pair_away() {
     for key in ["waiting", "clears", "waiting_by"] {
         assert_eq!(field(&task, key), None, "{key}");
     }
+}
+
+// ---- a run's agent's decision, and suggest (ts-0276-pd) ------------------------------------------------------
+
+const QUESTIONS_TWO: &str = ".collide/planning/epics/ep-002-bb-beta/questions";
+
+/// A question with options, as a run's agent files it, asking for the shared root, another epic and another run.
+fn file_a_decision(world: &World) -> (Task, String) {
+    world.ask_as(Some(RUN));
+    made(world.create(json!({
+        "kind": "question", "epic": "ep-001-aa", "title": "Which sample?", "root": "shared", "seed": 1,
+        "options": ["Small", "Large"], "recommended": "Small", "run": "run-forged", "raisedBy": OTHER_TASK,
+        "suggest": "keep",
+    })))
+}
+
+#[test]
+fn a_runs_agents_question_with_options_is_private_raised_by_its_task_and_leaves_the_task_file_as_it_was()
+ {
+    let world = world();
+    let task_file = world.text(TARGET_FILE);
+    let events = world.rig.daemon.store().last_seq().unwrap();
+
+    let (question, _) = file_a_decision(&world);
+
+    assert!(
+        question.path.as_deref().unwrap().starts_with("private:"),
+        "{:?}",
+        question.path
+    );
+    assert_eq!(question.kind.as_deref(), Some("question"));
+    assert_eq!(
+        links_of(&question),
+        [pair("part-of", "ep-002-bb"), pair("raised-by", RUN_TASK)]
+    );
+    assert_eq!(question.fields.get("run"), Some(&json!(RUN)));
+    assert_eq!(
+        question.fields.get("options"),
+        Some(&json!(["Small", "Large"]))
+    );
+    assert_eq!(question.fields.get("recommended"), Some(&json!("Small")));
+    // The shared task's file names no link to it, and nothing in the repository changed.
+    assert_eq!(world.text(TARGET_FILE), task_file);
+    assert!(!task_file.contains(&question.id));
+    assert_eq!(status(&world), "");
+    let folder = world.private_root().join("epics/ep-002-bb/questions");
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+    // The only events it added are the new item's own.
+    for event in world.rig.daemon.store().events_since(events).unwrap() {
+        assert!(
+            !matches!(&event.body, EventBody::TaskWritten { .. }),
+            "a private item is written to no file of the repository: {event:?}"
+        );
+    }
+}
+
+#[test]
+fn a_runs_agent_writes_suggest_as_sent_for_each_of_the_four_forms() {
+    let world = world();
+    world.ask_as(Some(RUN));
+    let forms = ["keep", "carry", "dismiss", "fold:ts-0194-fo"];
+
+    for (index, form) in forms.iter().enumerate() {
+        let (task, _) = made(world.create(json!({
+            "kind": "task", "epic": "ep-001-aa", "title": format!("Found {form}"), "seed": index + 1,
+            "suggest": form,
+        })));
+        assert_eq!(task.fields.get("suggest"), Some(&json!(form)), "{form}");
+    }
+
+    let folder = world.private_root().join("epics/ep-002-bb/tasks");
+    let mut written: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .flatten()
+        .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
+        .collect();
+    written.sort();
+    for form in forms {
+        let line = format!("suggest: \"{form}\"\n");
+        assert_eq!(
+            written.iter().filter(|text| text.contains(&line)).count(),
+            1,
+            "{form}"
+        );
+    }
+    assert_eq!(status(&world), "");
+}
+
+#[test]
+fn a_runs_agents_bad_suggest_is_refused_naming_the_four_forms() {
+    let world = world();
+    world.ask_as(Some(RUN));
+
+    let answer = world
+        .create(json!({"kind": "task", "epic": "ep-001-aa", "title": "Bad", "seed": 1, "suggest": "maybe"}))
+        .unwrap();
+
+    let Some(ApplyResult::Refused { message }) = answer.result else {
+        panic!("not refused: {answer:?}")
+    };
+    assert!(
+        message.contains("keep, fold:<id>, carry or dismiss"),
+        "{message}"
+    );
+    assert!(!world.private_root().join("epics").exists());
+}
+
+#[test]
+fn a_runs_agent_cannot_keep_fold_or_resolve_its_question_and_suggest_changes_none_of_it() {
+    let world = world();
+    let (question, version) = file_a_decision(&world);
+    let file = std::fs::read_dir(world.private_root().join("epics/ep-002-bb/questions"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let before = std::fs::read_to_string(&file).unwrap();
+
+    let keep = world
+        .apply(keep_request(&question.id, &version))
+        .unwrap_err();
+    let fold = world
+        .apply(ApplyParams {
+            actor: None,
+            op: "fold".to_string(),
+            id: Some(question.id.clone()),
+            args: args(json!({ "into": RUN_TASK })),
+            version: Some(version.clone()),
+            checkout: None,
+        })
+        .unwrap_err();
+    let resolve = world
+        .apply(ApplyParams {
+            actor: None,
+            op: "resolve".to_string(),
+            id: Some(question.id.clone()),
+            args: args(json!({ "choice": "Large" })),
+            version: Some(version),
+            checkout: None,
+        })
+        .unwrap_err();
+
+    for (name, error) in [("move", keep), ("fold", fold), ("resolve", resolve)] {
+        assert_eq!(error.code, code::NOT_PERMITTED, "{name}: {}", error.message);
+        assert!(error.message.contains(RUN), "{name}: {}", error.message);
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    assert_eq!(status(&world), "");
+}
+
+#[test]
+fn a_person_keeping_the_agents_question_by_hand_moves_it_to_the_task_epics_shared_folder() {
+    let world = world();
+    let (question, _) = file_a_decision(&world);
+    world.ask_as(None);
+
+    let (kept, _) = made(world.apply(keep_request(&question.id, &world.version_of(&question.id))));
+
+    let path = format!("{QUESTIONS_TWO}/{}-which-sample.md", question.id);
+    assert_eq!(kept.path.as_deref(), Some(path.as_str()));
+    let text = world.text(&path);
+    assert!(text.contains("suggest: \"keep\"\n"), "{text}");
+    assert!(text.contains(&format!("run: \"{RUN}\"\n")), "{text}");
+    assert_eq!(status(&world), format!("?? {path}"));
+}
+
+#[test]
+fn keep_still_refuses_a_proposal_for_a_person() {
+    let world = world();
+    world.ask_as(None);
+    let (proposal, version) = made(world.create(
+        json!({"kind": "proposal", "epic": "ep-001-aa", "title": "A plan", "root": "private", "seed": 1}),
+    ));
+
+    let answer = world.apply(keep_request(&proposal.id, &version)).unwrap();
+
+    let Some(ApplyResult::Refused { message }) = answer.result else {
+        panic!("not refused: {answer:?}")
+    };
+    assert!(message.contains("is a proposal"), "{message}");
+    assert_eq!(status(&world), "");
+}
+
+#[test]
+fn a_person_resolving_the_agents_question_in_the_app_keeps_it_beside_the_task_in_the_same_call() {
+    let world = world();
+    let (question, _) = file_a_decision(&world);
+    world.ask_as(None);
+    world.as_the_app();
+
+    let answer = world
+        .apply(ApplyParams {
+            actor: None,
+            op: "resolve".to_string(),
+            id: Some(question.id.clone()),
+            args: args(json!({ "choice": "large" })),
+            version: Some(world.version_of(&question.id)),
+            checkout: None,
+        })
+        .unwrap();
+
+    let Some(ApplyResult::Ok { task, files, .. }) = answer.result else {
+        panic!("not applied: {answer:?}")
+    };
+    let path = format!("{QUESTIONS_TWO}/{}-which-sample.md", question.id);
+    assert_eq!(files.as_slice(), std::slice::from_ref(&path));
+    assert_eq!(task.path.as_deref(), Some(path.as_str()));
+    assert_eq!(task.state.status, "resolved");
+    let text = world.text(&path);
+    assert!(text.contains("status: resolved\n"), "{text}");
+    assert!(text.ends_with("## Decision\n\nLarge\n"), "{text}");
+    // The shared task's file is still as it was: the link is the question's own.
+    assert!(!world.text(TARGET_FILE).contains(&question.id));
+    let folder = world.private_root().join("epics/ep-002-bb/questions");
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+    assert_eq!(status(&world), format!("?? {path}"));
+}
+
+#[test]
+fn collide_task_create_with_suggest_from_the_cli_is_stored() {
+    let world = world();
+    world.ask_as(None);
+    let words: Vec<String> = [
+        "create",
+        "Fold me",
+        "kind=task",
+        "epic=ep-001-aa",
+        "suggest=fold:ts-0194-fo",
+    ]
+    .iter()
+    .map(|word| word.to_string())
+    .collect();
+    let command = parse_task(&words).unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    let exit_code = run_with(
+        world.rig.daemon.paths(),
+        &command,
+        world.rig.repo.work(),
+        &mut out,
+        &mut err,
+    );
+
+    let err = String::from_utf8(err).unwrap();
+    assert_eq!(exit_code, exit::OK, "{err}");
+    let status = status(&world);
+    let path = status
+        .trim()
+        .strip_prefix("?? ")
+        .expect(&status)
+        .to_string();
+    assert!(
+        world.text(&path).contains("suggest: \"fold:ts-0194-fo\"\n"),
+        "{}",
+        world.text(&path)
+    );
 }
