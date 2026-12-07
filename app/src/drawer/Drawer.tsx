@@ -51,6 +51,8 @@ export interface DrawerProps {
   readonly onShowQueue?: () => void
   readonly onOpenTask: (key: string) => void
   readonly onClose: () => void
+  /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
+  readonly crumbs?: ReactNode
 }
 
 const roomNow = () => (typeof window === 'undefined' ? 1280 : window.innerWidth)
@@ -128,6 +130,7 @@ export function Drawer({
   onShowQueue,
   onOpenTask,
   onClose,
+  crumbs,
 }: DrawerProps) {
   const kept = useKeptStore(store)
   // The folds are read each time, so a change to them is seen with no state of their own to keep in step.
@@ -160,6 +163,7 @@ export function Drawer({
         onOpenTask={onOpenTask}
         onOpenFile={(target) => setDiff({ key: shown.key, target })}
         onClose={onClose}
+        crumbs={crumbs}
       />
       {diff === null || diff.key !== shown.key ? null : (
         <DiffWindow

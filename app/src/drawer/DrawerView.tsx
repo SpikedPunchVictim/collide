@@ -62,7 +62,13 @@ export interface DrawerViewProps {
   /** A file of the Changes part was picked: its diff opens. */
   readonly onOpenFile: (target: DiffTarget) => void
   readonly onClose: () => void
+  /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
+  readonly crumbs?: ReactNode
 }
+
+/** The heading takes the focus when a crumb or the arrow shows another target, so that the focus is not lost. */
+export const HEADING =
+  'text-base leading-snug font-semibold break-words focus-visible:outline-2 focus-visible:outline-ring'
 
 export function DrawerView(props: DrawerViewProps) {
   const { shown, got, problem, data, shut, onFlip, onClose } = props
@@ -77,6 +83,7 @@ export function DrawerView(props: DrawerViewProps) {
       )}
     >
       <header className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-3">
+        {props.crumbs}
         <div className="flex items-center gap-2">
           <Badge variant="outline" className={cn('font-normal', TEXT[category])}>
             <span className={cn('size-2 rounded-full', DOT[category])} />
@@ -89,7 +96,9 @@ export function DrawerView(props: DrawerViewProps) {
             Close
           </Button>
         </div>
-        <h2 className="text-base leading-snug font-semibold break-words">{shown.title}</h2>
+        <h2 data-drawer-heading tabIndex={-1} className={HEADING}>
+          {shown.title}
+        </h2>
         <p className="text-sm text-muted-foreground">{readOnlyLine(got?.task ?? shown, data)}</p>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">

@@ -197,6 +197,11 @@ export class FieldWorld extends World {
     this.listing = this.listing.map((each) => (each.key === key ? { ...each, ...over } : each))
   }
 
+  /** Takes a task from the listing, as deleting its file would. Nothing is announced. */
+  remove(key: string): void {
+    this.listing = this.listing.filter((each) => each.key !== key)
+  }
+
   /** The daemon's event that a task of `source` changed, as the corpus service records it. */
   announce(source: string, key = `${source}:ts-0001-aa`, event: 'task.changed' | 'task.removed' = 'task.changed') {
     const task = { key, version: 'v2', cause: 'worktree' as const, checkout: '/work/alpha' }
@@ -620,6 +625,24 @@ export const TRACKER: SourceDecl = {
 
 const PLAN_FILE = (short: string) => `.collide/planning/epics/ep-001-aa/tasks/${short}.md`
 const PART_OF = { type: 'part-of', to: 'ep-001-aa' }
+
+/** Six tasks that each wait on the next, so that the drawer's links walk a path long enough to fold (ts-0284-xk). */
+export function trailWorld(): FieldWorld {
+  const world = new FieldWorld()
+  world.sources = [PLAN]
+  const names = ['one', 'two', 'three', 'four', 'five', 'six']
+  world.listing = names.map((name, index) => {
+    const short = `ts-000${index + 1}-aa`
+    const next = index + 1 < names.length ? [{ type: 'blocked-by', to: `plan:ts-000${index + 2}-aa` }] : []
+    return task(`plan:${short}`, `Step ${name}`, 'ready', 'ready', {
+      checkout: '/work/alpha',
+      path: PLAN_FILE(short),
+      body: `Step ${name}.`,
+      links: next,
+    })
+  })
+  return world
+}
 
 /**
  * The drawer's world (ts-0184-hv): the plan's tasks with bodies, links, an epic and a collection, a task whose copies

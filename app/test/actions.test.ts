@@ -7,7 +7,7 @@ import { TABS } from '../src/frame/tabs.ts'
 describe('the list of named actions', () => {
   test('every name is its own, and every key is one per scope', () => {
     expect(new Set(ACTIONS.map((action) => action.name)).size).toBe(ACTIONS.length)
-    const keys = ACTIONS.map((action) => `${action.scope}:${action.key}`)
+    const keys = ACTIONS.map((action) => `${action.scope}:${'mod' in action ? 'mod+' : ''}${action.key}`)
     expect(new Set(keys).size).toBe(keys.length)
   })
 

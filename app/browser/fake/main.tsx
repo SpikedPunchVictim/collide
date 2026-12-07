@@ -24,7 +24,9 @@ declare global {
       /** Changes the rules of a view the board lists, as an edit of its file would (nothing is announced). */
       editView(name: string, over: Record<string, unknown>): void
       /** The daemon's event that a task of `source` changed (a Field world). */
-      announce(source: string, key?: string): void
+      announce(source: string, key?: string, event?: 'task.changed' | 'task.removed'): void
+      /** Takes a task from the listing of a Field world, as deleting its file would (nothing is announced). */
+      remove(key: string): void
       /** Sets what `task.changes` answers for a task of a Field world (nothing is announced) (ts-0189-fg). */
       setChanges(key: string, changes: unknown): void
       /** The daemon's event for a run of a Field world: `run.transition`, or `phase.transition` (ts-0189-fg). */
@@ -91,7 +93,8 @@ window.collideFake = {
       .map((call) => (call.params as { view?: unknown } | undefined)?.view),
   edit: (key, over) => fieldWorld().edit(key, over),
   editView: (name, over) => fieldWorld().editView(name, over),
-  announce: (source, key) => fieldWorld().announce(source, key),
+  announce: (source, key, event) => fieldWorld().announce(source, key, event),
+  remove: (key) => fieldWorld().remove(key),
   setChanges: (key, changes) => fieldWorld().changes.set(key, changes as never),
   announceRun: (run, event) => fieldWorld().announceRun(run, event),
   connection: (state) => world.owner.push({ method: 'shell.connection', params: { state } }),

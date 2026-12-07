@@ -2,7 +2,7 @@
 // 11, the epic's open tasks in run order with the tasks of other epics they wait on, and Details for engineers. It
 // sits in the same box as a task (`DrawerShell`), folds its parts as a task's fold, and opening one of its tasks
 // leaves the epic picked. `EpicView` draws what was read and keeps nothing, so a test draws it from a scripted read.
-import { useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -15,7 +15,7 @@ import { shortIdOf } from '../field/model.ts'
 import type { Collection, FieldData, Task } from '../field/types.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { DrawerShell } from './Drawer.tsx'
-import { PartSection } from './DrawerView.tsx'
+import { HEADING, PartSection } from './DrawerView.tsx'
 import { useEpicWalk } from './epic-walk.ts'
 import { readShut, toggleShut } from './folds.ts'
 
@@ -33,10 +33,12 @@ export interface EpicDrawerProps {
   /** See the run order and See the graph: the Field changes its layout. */
   readonly onLayout: (layout: LayoutKind) => void
   readonly onClose: () => void
+  /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
+  readonly crumbs?: ReactNode
 }
 
 export function EpicDrawer(props: EpicDrawerProps) {
-  const { owner, boardId, collection, data, stamp, store, onOpenTask, onLayout, onClose } = props
+  const { owner, boardId, collection, data, stamp, store, onOpenTask, onLayout, onClose, crumbs } = props
   const kept = useKeptStore(store)
   // The folds are read each time, so a change to them is seen with no state of their own to keep in step.
   const [, remember] = useState(0)
@@ -58,6 +60,7 @@ export function EpicDrawer(props: EpicDrawerProps) {
         onOpenTask={onOpenTask}
         onLayout={onLayout}
         onClose={onClose}
+        crumbs={crumbs}
       />
     </DrawerShell>
   )
@@ -77,6 +80,8 @@ export interface EpicViewProps {
   readonly onOpenTask: (key: string) => void
   readonly onLayout: (layout: LayoutKind) => void
   readonly onClose: () => void
+  /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
+  readonly crumbs?: ReactNode
 }
 
 const UP_NEXT_WORDS = 'Add to Up next comes in Stage 11, with groups and Autopilot. It is off until then.'
@@ -96,6 +101,7 @@ export function EpicView(props: EpicViewProps) {
       )}
     >
       <header className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-3">
+        {props.crumbs}
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="border-primary/40 bg-primary/10 font-normal text-primary">
             Epic
@@ -109,7 +115,9 @@ export function EpicView(props: EpicViewProps) {
             Close
           </Button>
         </div>
-        <h2 className="text-base leading-snug font-semibold break-words">{card.title}</h2>
+        <h2 data-drawer-heading tabIndex={-1} className={HEADING}>
+          {card.title}
+        </h2>
         <p className="text-sm text-muted-foreground">Read only. Its cards are lit on the board while it is picked.</p>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">

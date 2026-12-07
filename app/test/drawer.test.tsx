@@ -1,6 +1,9 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
+import { type CrumbInfo, Crumbs } from '../src/drawer/Crumbs.tsx'
+import { GoneView } from '../src/drawer/GoneDrawer.tsx'
 import { DrawerView, type DrawerViewProps } from '../src/drawer/DrawerView.tsx'
+import { type Target, type Trail } from '../src/drawer/trail.ts'
 import { STARTS_SHUT } from '../src/drawer/folds.ts'
 import { blockingLinks, partsOf } from '../src/drawer/model.ts'
 import { loadField } from '../src/field/load.ts'
@@ -478,5 +481,139 @@ describe('the parts as data', () => {
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'scratch:2' })
     const parts = partsOf({ shown: data.tasks[0]!, got, data, board: null })
     expect(parts.map((each) => each.id)).toEqual(['changes', 'details'])
+  })
+})
+
+describe('the path back at the top of the drawer (ts-0284-xk)', () => {
+  const info = (short: string, title: string, gone = false): CrumbInfo => ({ short, title, gone })
+  const FIRST = info('ts-0001-aa', 'Plan the work')
+  const SECOND = info('ts-0002-bb', 'Write the parser')
+  const THIRD = info('ep-006-wq', 'The task board')
+  const FOURTH = info('ts-0004-dd', 'Fourth')
+  const FIFTH = info('ts-0005-ee', 'Fifth')
+
+  /** The bar for earlier targets `path`, with the one shown named `here`, as a Field page would hand it over. */
+  function bar(path: readonly CrumbInfo[], over: { unfolded?: boolean; backTo?: number | null; mac?: boolean } = {}) {
+    const targets: Target[] = path.map((each) => ({ kind: 'task', id: each.short }))
+    const trail: Trail = { path: targets, unfolded: over.unfolded ?? false }
+    return renderToString(
+      <Crumbs
+        trail={trail}
+        path={path}
+        here="ts-0009-ii"
+        backTo={over.backTo === undefined ? path.length - 1 : over.backTo}
+        mac={over.mac ?? true}
+        onCrumb={noop}
+        onUnfold={noop}
+      />,
+    )
+  }
+
+  test('has no bar for one panel alone', () => {
+    expect(bar([])).toBe('')
+  })
+
+  test('draws one button for each earlier target, by short id, with its title on hover, in order', () => {
+    const html = bar([FIRST, SECOND, THIRD])
+    expect(html).toMatch(/<button[^>]*title="Plan the work"[^>]*>ts-0001-aa<\/button>/)
+    expect(html).toMatch(/<button[^>]*title="Write the parser"[^>]*>ts-0002-bb<\/button>/)
+    expect(html).toMatch(/<button[^>]*title="The task board"[^>]*>ep-006-wq<\/button>/)
+    expect(html.indexOf('ts-0001-aa<')).toBeLessThan(html.indexOf('ts-0002-bb<'))
+    expect(html.indexOf('ts-0002-bb<')).toBeLessThan(html.indexOf('ep-006-wq<'))
+  })
+
+  test('ends with the shown target as plain text, marked as the current page', () => {
+    const html = bar([FIRST])
+    expect(html).toMatch(/<li[^>]*aria-current="page"[^>]*>ts-0009-ii<\/li>/)
+    expect(html).not.toMatch(/<button[^>]*>ts-0009-ii</)
+  })
+
+  test('has a back button that names where it goes, with the key in its title', () => {
+    const html = bar([FIRST, SECOND])
+    const button = html.match(/<button[^>]*aria-label="Back to Write the parser"[^>]*>/)?.[0]
+    expect(button).toContain('title="Back to Write the parser (⌘[)"')
+    expect(html.indexOf('Back to Write the parser')).toBeLessThan(html.indexOf('ts-0001-aa<'))
+  })
+
+  test('says Ctrl+[ off macOS', () => {
+    expect(bar([FIRST], { mac: false })).toContain('title="Back to Plan the work (Ctrl+[)"')
+  })
+
+  test('has no back button when no earlier target is left to go to', () => {
+    const html = bar([info('ts-0001-aa', 'Gone', true)], { backTo: null })
+    expect(html).not.toContain('Back to')
+    expect(html).toContain('ts-0001-aa')
+  })
+
+  test('shows up to three earlier targets whole', () => {
+    const html = bar([FIRST, SECOND, THIRD])
+    expect(html).not.toContain('Show the whole path')
+  })
+
+  test('folds the middle ones past three: the first, the fold, and the last two', () => {
+    const html = bar([FIRST, SECOND, THIRD, FOURTH, FIFTH])
+    expect(html).toContain('ts-0001-aa<')
+    expect(html).not.toContain('ts-0002-bb<')
+    expect(html).not.toContain('ep-006-wq<')
+    expect(html).toContain('ts-0004-dd<')
+    expect(html).toContain('ts-0005-ee<')
+    const fold = html.match(/<button[^>]*aria-label="Show the whole path"[^>]*>…<\/button>/)?.[0]
+    expect(fold).toContain('title="Write the parser › The task board"')
+  })
+
+  test('unfolded, shows the whole path in place of the fold', () => {
+    const html = bar([FIRST, SECOND, THIRD, FOURTH, FIFTH], { unfolded: true })
+    expect(html).not.toContain('Show the whole path')
+    for (const each of [FIRST, SECOND, THIRD, FOURTH, FIFTH]) expect(html).toContain(`${each.short}<`)
+  })
+
+  test('says of a target that left the board that it did, on hover', () => {
+    const html = bar([info('ts-0001-aa', 'No longer on the board', true), SECOND])
+    expect(html).toMatch(/<button[^>]*title="No longer on the board"[^>]*>ts-0001-aa<\/button>/)
+  })
+
+  test('sits at the top of the task drawer, above its title', async () => {
+    const crumbs = (
+      <Crumbs
+        trail={{ path: [{ kind: 'task', id: 'a' }], unfolded: false }}
+        path={[FIRST]}
+        here="x"
+        backTo={0}
+        onCrumb={noop}
+        onUnfold={noop}
+      />
+    )
+    const html = await drawer(drawerWorld(), 'plan:ts-0002-bb', { crumbs })
+    expect(html).toContain('aria-label="Back to Plan the work')
+    expect(html.indexOf('Back to Plan the work')).toBeLessThan(html.indexOf('<h2'))
+    expect(html.indexOf('Back to Plan the work')).toBeGreaterThan(html.indexOf('<header'))
+  })
+
+  test('is not drawn when the drawer is given none', async () => {
+    expect(await drawer(drawerWorld(), 'plan:ts-0002-bb')).not.toContain('Back to')
+  })
+
+  test('gives the heading a place for the focus to go to after a crumb', async () => {
+    const heading = (await drawer(drawerWorld(), 'plan:ts-0002-bb')).match(/<h2[^>]*>/)![0]
+    expect(heading).toContain('tabindex="-1"')
+    expect(heading).toContain('data-drawer-heading')
+  })
+})
+
+describe('a target that left the board (ts-0284-xk)', () => {
+  test('says so in the words of the board, with its path and a heading for the focus', () => {
+    const html = renderToString(
+      <GoneView kind="task" short="ts-0002-bb" crumbs={<nav data-crumbs>path</nav>} onClose={noop} />,
+    )
+    expect(html).toContain('aria-label="Task drawer"')
+    expect(html).toContain('This task is no longer on the board.')
+    expect(html).toMatch(/<h2[^>]*data-drawer-heading[^>]*>ts-0002-bb<\/h2>/)
+    expect(html.indexOf('data-crumbs')).toBeLessThan(html.indexOf('<h2'))
+  })
+
+  test('says epic for an epic, in the epic drawer', () => {
+    const html = renderToString(<GoneView kind="epic" short="ep-006-wq" onClose={noop} />)
+    expect(html).toContain('aria-label="Epic drawer"')
+    expect(html).toContain('This epic is no longer on the board.')
   })
 })

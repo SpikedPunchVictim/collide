@@ -1,7 +1,7 @@
 ---
 id: ts-0284-xk
 kind: task
-status: ready
+status: done
 title: "App: a path back through the drawer"
 owners: []
 links:
@@ -71,3 +71,53 @@ Write first:
 - The two drawers share a header and width. The path bar must keep the width store (`drawer/width.ts`) and the folds
   (`folds.ts`) as they are.
 - Keep the path model free of React so that it is a plain unit test.
+
+### Built
+
+- `app/src/drawer/trail.ts` (new, no React): `Target`, `Trail`, `open`, `crumb`, `back`, `clear`, `unfold`, `crumbsOf`,
+  `MAX_PATH` (20) and `SHOWN` (3). `open` pushes the target left, goes back to one already on the path, and leaves the
+  path alone for the one shown. A fold shows the first, "…", and the last two.
+- `app/src/drawer/Crumbs.tsx` (new): the bar. Back button (label "Back to <title>", title adds the key), one button per
+  earlier target by short id with the title in `title`, a fold button with the folded titles joined by " › ", and the
+  target shown as plain text with `aria-current="page"`. No bar with an empty path.
+- `app/src/drawer/GoneDrawer.tsx` (new): the drawer for a target that left the board, "This task is no longer on the
+  board." (or "epic"), with the path and Close kept.
+- `app/src/drawer/DrawerView.tsx`, `EpicDrawer.tsx`, `Drawer.tsx`: a `crumbs` slot first in the header; the heading is
+  `data-drawer-heading` with `tabIndex=-1` so it can take the focus.
+- `app/src/frame/actions.ts`: `drawer-back` (`[`, scope `drawer`) with a new optional `mod` on the list; `actionForKey`
+  takes the modifier; `hasModifier` and `keyWords` (⌘[ on macOS, Ctrl+[ elsewhere). The palette's use is unchanged.
+- `app/src/field/FieldPage.tsx` (`Board`): the `trail` state; `openTask` is the one drawer-open path and adds to the
+  path; a card, the epics strip (`pick`), `clearPick`, the LitLine open, `select` and `closeDrawer` clear it. Every link
+  in the drawer goes through `openTask`: link rows, flow link parts, ids in a move reason, decision ids and the epic
+  drawer's task list. A document key listener does `drawer-back`; an effect focuses the heading after a crumb or back.
+- Test support: `FieldWorld.remove`, `trailWorld` (`field-trail`), and `remove` and an event argument on
+  `window.collideFake` in `browser/fake/main.tsx`.
+- Tests: `app/test/drawer-trail.test.ts` (17), new describes in `drawer.test.tsx` (14), `field-navigation.test.ts` (6),
+  one in `epics-page.test.tsx`, and `actions.test.ts` (key uniqueness with `mod`). Eight specs in
+  `app/browser/fake-drawer.spec.ts`: crumbs by short id with titles, a crumb and the focus, the arrow and the key,
+  Escape and a new card, a card with a path open, opening one on the path, a gone target, and the fold.
+- Red at runtime: against a stub model, 11 of 17 in `drawer-trail.test.ts`; 4 of 6 in `field-navigation.test.ts` (the
+  rest assert a null that the stub also gave); 12 of 14 in `drawer.test.tsx` and the epic crumbs test, against
+  drawers without the slot. The specs were written after the wiring. With `openTask` temporarily not adding to the
+  trail, the specs "tasks opened from the drawer make a path of crumbs by short id, with the title on hover" and
+  "a crumb shows its task, drops those after it, and puts the focus on the heading" failed at runtime (the run was
+  stopped after those two because of 90 s timeouts). The change was then undone and the full run passed.
+- Keys: no other binding uses `[` or a modifier combination. Every other key handler (`Frame.tsx`, `filters/keys.ts`,
+  `useEscape`, the card keys) returns on a meta or ctrl key. The app has no editor or terminal pane.
+- UI check: the fake-owner specs, not the real dev app.
+
+### Decisions for the owner
+
+- A target that left the board while shown now draws the "no longer on the board" drawer, where before the drawer
+  vanished. Alternative: close it. Recommend keeping, since the path stays usable.
+- The arrow skips gone targets, and a gone crumb stays in the bar and opens that drawer. Alternative: hide gone crumbs.
+  Recommend keeping, so the path does not change under the person.
+- The key is heard anywhere on the page while the drawer is open, also in a text box. Alternative: not while typing.
+  Recommend keeping: no text box here uses the combination.
+- Peek: the app's peek has no "Open in the drawer", so `PEEK.inPanel` has nothing to wire.
+- Plan text: none.
+
+### Not done, by design
+
+- An id's preview opening a task in the drawer (`PEEK.inPanel`): the app's peek has no such action; a later mock round.
+- "Part of" opening its epic: new UI, as the item's Notes say.

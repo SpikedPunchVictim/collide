@@ -138,7 +138,8 @@ test('a link in Waits on opens that task in the drawer', async ({ openFake }) =>
   await drawer.getByRole('button', { name: /Write the parser/ }).click()
   await expect(drawer.getByRole('heading', { level: 2, name: 'Write the parser' })).toBeVisible()
   await expect(drawer).toContainText('Nothing. It can start.')
-  await drawer.getByRole('button', { name: /Design the board/ }).click()
+  // The path has the back arrow of the same words, so the row is found by what it opens.
+  await drawer.locator('[data-open="plan:ts-0002-bb"]').click()
   await expect(drawer.getByRole('heading', { level: 2, name: 'Design the board' })).toBeVisible()
 })
 
@@ -416,4 +417,134 @@ test('a task with only an open question has the part, and a task with none does 
   await card(page, 'Plain task').click()
   await expect(drawer.getByRole('heading', { level: 2, name: 'Plain task' })).toBeVisible()
   await expect(drawer.getByRole('button', { name: /^Decisions/ })).toHaveCount(0)
+})
+
+// The path back through the drawer (ts-0284-xk; note 99 of the board mock): the `field-drawer` world has a chain of
+// tasks that wait on each other, which the links of the drawer open one after the other.
+
+/** The key of the drawer's back step: the command key on a Mac, Ctrl elsewhere. */
+async function backKey(page: Page): Promise<string> {
+  const mac = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform))
+  return `${mac ? 'Meta' : 'Control'}+[`
+}
+
+function heading(drawer: Locator, title: string) {
+  return drawer.getByRole('heading', { level: 2, name: title })
+}
+
+/** Build the Field, then Design the board, then Write the parser, each from the link row of the one before. */
+async function walkTheChain(openFake: (world: string) => Promise<Page>) {
+  const page = await open(openFake, 'Build the Field')
+  const drawer = drawerOf(page)
+  await expect(drawer.locator('[data-crumbs]')).toHaveCount(0)
+  await drawer.getByRole('button', { name: /Design the board/ }).click()
+  await expect(heading(drawer, 'Design the board')).toBeVisible()
+  await drawer.getByRole('button', { name: /Write the parser/ }).click()
+  await expect(heading(drawer, 'Write the parser')).toBeVisible()
+  return { page, drawer }
+}
+
+test('tasks opened from the drawer make a path of crumbs by short id, with the title on hover', async ({
+  openFake,
+}) => {
+  const { drawer } = await walkTheChain(openFake)
+  const crumbs = drawer.locator('[data-crumbs]')
+  await expect(crumbs.locator('[data-crumb]')).toHaveCount(2)
+  await expect(crumbs.locator('[data-crumb="0"]')).toHaveAttribute('title', 'Build the Field')
+  await expect(crumbs.locator('[data-crumb="0"]')).toContainText('0003-cc')
+  await expect(crumbs.locator('[data-crumb="1"]')).toHaveAttribute('title', 'Design the board')
+  // The task shown ends the path as plain text.
+  await expect(crumbs.locator('[aria-current="page"]')).toContainText('0001-aa')
+  await expect(crumbs.getByRole('button', { name: 'Back to Design the board' })).toHaveAttribute(
+    'title',
+    /^Back to Design the board \((⌘|Ctrl\+)\[\)$/,
+  )
+})
+
+test('a crumb shows its task, drops those after it, and puts the focus on the heading', async ({ openFake }) => {
+  const { drawer } = await walkTheChain(openFake)
+  await drawer.locator('[data-crumb="0"]').click()
+  await expect(heading(drawer, 'Build the Field')).toBeVisible()
+  await expect(heading(drawer, 'Build the Field')).toBeFocused()
+  await expect(drawer.locator('[data-crumbs]')).toHaveCount(0)
+})
+
+test('the arrow, and the key, go one back', async ({ openFake }) => {
+  const { page, drawer } = await walkTheChain(openFake)
+  await drawer.getByRole('button', { name: 'Back to Design the board' }).click()
+  await expect(heading(drawer, 'Design the board')).toBeFocused()
+  await expect(drawer.locator('[data-crumb]')).toHaveCount(1)
+  await page.keyboard.press(await backKey(page))
+  await expect(heading(drawer, 'Build the Field')).toBeVisible()
+  await expect(drawer.locator('[data-crumbs]')).toHaveCount(0)
+  // With no path left, the key does nothing.
+  await page.keyboard.press(await backKey(page))
+  await expect(heading(drawer, 'Build the Field')).toBeVisible()
+})
+
+test('Escape closes the drawer and ends the path, and a card starts a new one', async ({ openFake }) => {
+  const { page, drawer } = await walkTheChain(openFake)
+  await page.keyboard.press('Escape')
+  await expect(drawer).toHaveCount(0)
+  await card(page, 'Design the board').click()
+  await expect(heading(drawerOf(page), 'Design the board')).toBeVisible()
+  await expect(drawerOf(page).locator('[data-crumbs]')).toHaveCount(0)
+})
+
+test('a card clicked with a path open starts a new path', async ({ openFake }) => {
+  const { page, drawer } = await walkTheChain(openFake)
+  await card(page, 'Review the wire').click()
+  await expect(heading(drawer, 'Review the wire')).toBeVisible()
+  await expect(drawer.locator('[data-crumbs]')).toHaveCount(0)
+})
+
+test('opening a task that is already on the path goes back to it', async ({ openFake }) => {
+  const { drawer } = await walkTheChain(openFake)
+  // Write the parser has no link back to the first; its Unblocks row leads to the one before.
+  await drawer.locator('[data-open="plan:ts-0002-bb"]').click()
+  await expect(heading(drawer, 'Design the board')).toBeVisible()
+  await expect(drawer.locator('[data-crumb]')).toHaveCount(1)
+  await expect(drawer.locator('[data-crumb="0"]')).toHaveAttribute('title', 'Build the Field')
+})
+
+test('a task that left the board is skipped going back, and the drawer says so when its crumb is clicked', async ({
+  openFake,
+}) => {
+  const { page, drawer } = await walkTheChain(openFake)
+  await page.evaluate(() => {
+    window.collideFake.remove('plan:ts-0002-bb')
+    window.collideFake.announce('plan', 'plan:ts-0002-bb', 'task.removed')
+  })
+  // The crumb is still there, and the arrow goes past it to the one before.
+  await expect(drawer.getByRole('button', { name: 'Back to Build the Field' })).toBeVisible()
+  await drawer.locator('[data-crumb="1"]').click()
+  await expect(drawer.getByRole('status')).toHaveText('This task is no longer on the board.')
+  await expect(heading(drawer, '0002-bb')).toBeFocused()
+  await drawer.getByRole('button', { name: 'Back to Build the Field' }).click()
+  await expect(heading(drawer, 'Build the Field')).toBeVisible()
+})
+
+test('past three earlier tasks the middle ones fold into one crumb, which unfolds in place', async ({ openFake }) => {
+  const page = await openFake('field-trail')
+  await card(page, 'Step one').click()
+  const drawer = drawerOf(page)
+  for (const title of ['Step two', 'Step three', 'Step four', 'Step five']) {
+    await drawer.locator(`[data-open]`, { hasText: title }).click()
+    await expect(heading(drawer, title)).toBeVisible()
+  }
+  // Four earlier tasks: the first, the fold, and the last two.
+  const crumbs = drawer.locator('[data-crumbs]')
+  await expect(crumbs.locator('[data-crumb]')).toHaveCount(3)
+  const fold = crumbs.getByRole('button', { name: 'Show the whole path' })
+  await expect(fold).toHaveAttribute('title', 'Step two')
+  await fold.click()
+  await expect(crumbs.locator('[data-crumb]')).toHaveCount(4)
+  await expect(fold).toHaveCount(0)
+  // The next step folds it again.
+  await drawer.locator('[data-open]', { hasText: 'Step six' }).click()
+  await expect(crumbs.locator('[data-crumb]')).toHaveCount(3)
+  await expect(crumbs.getByRole('button', { name: 'Show the whole path' })).toHaveAttribute(
+    'title',
+    'Step two › Step three',
+  )
 })

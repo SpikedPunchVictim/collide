@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { EpicView } from '../src/drawer/EpicDrawer.tsx'
@@ -218,7 +219,10 @@ describe('the lit line', () => {
 describe('the epic in the drawer', () => {
   const FIRST = 'plan:ep-001-aa'
 
-  const draw = async (id: string, over: { read?: boolean; problem?: string | null; shut?: string[] } = {}) => {
+  const draw = async (
+    id: string,
+    over: { read?: boolean; problem?: string | null; shut?: string[]; crumbs?: ReactNode } = {},
+  ) => {
     const world = epicsStripWorld()
     const data = await loadField(world.owner, 'b-alpha', null)
     const collection = data.collections.find((each) => each.id === id)!
@@ -235,9 +239,19 @@ describe('the epic in the drawer', () => {
         onOpenTask={noop}
         onLayout={noop}
         onClose={noop}
+        crumbs={over.crumbs}
       />,
     )
   }
+
+  test('has the path back at its top when it is given one (ts-0284-xk)', async () => {
+    const crumbs = <nav data-crumbs>Back to Write the parser</nav>
+    const html = await draw(FIRST, { crumbs })
+    expect(html.indexOf('data-crumbs')).toBeGreaterThan(html.indexOf('<header'))
+    expect(html.indexOf('data-crumbs')).toBeLessThan(html.indexOf('<h2'))
+    expect(await draw(FIRST)).not.toContain('data-crumbs')
+    expect((await draw(FIRST)).match(/<h2[^>]*>/)![0]).toContain('data-drawer-heading')
+  })
 
   test('says what it is, that it is read only, and how much of it is open', async () => {
     const html = await draw(FIRST)

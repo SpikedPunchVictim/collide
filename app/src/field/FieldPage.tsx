@@ -7,14 +7,17 @@ import { Button } from '@/components/ui/button'
 import { Card as Panel } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import { Drawer } from '../drawer/Drawer.tsx'
+import { Crumbs, type CrumbInfo } from '../drawer/Crumbs.tsx'
 import { EpicDrawer } from '../drawer/EpicDrawer.tsx'
+import { GoneDrawer } from '../drawer/GoneDrawer.tsx'
+import { NO_TRAIL, type Target, type Trail, crumb as crumbOf, open as openOnTrail, unfold } from '../drawer/trail.ts'
 import type { BoardNote } from '../drawer/types.ts'
 import { EpicStrip } from '../epics/EpicStrip.tsx'
 import { LitLine } from '../epics/LitLine.tsx'
 import { boardLit, boardWords, epicsOf, litIds, outsideView, walkWords } from '../epics/model.ts'
 import { FilterBar } from '../filters/FilterBar.tsx'
 import { headingOf } from '../filters/model.ts'
-import { actionForKey } from '../frame/actions.ts'
+import { actionForKey, hasModifier } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { CardButton } from './CardButton.tsx'
 import { MarkedContext, NOT_MARKED } from './marked.ts'
@@ -26,7 +29,17 @@ import { type LayoutKind, layoutOf, writeLayout } from './layout.ts'
 import { LayoutSwitch, WalkView } from './Layouts.tsx'
 import { LensBoard } from './LensBoard.tsx'
 import { lensBoardOf } from './lens.ts'
-import { type CardSort, type Column, type Lane, cardIdOf, lanesOf, reportLines } from './model.ts'
+import {
+  type CardSort,
+  type Column,
+  type Lane,
+  cardIdOf,
+  lanesOf,
+  reportLines,
+  shortIdOf,
+  shortIdOfKey,
+  tailOf,
+} from './model.ts'
 import { type Direction, neighbour } from './navigation.ts'
 import type { FieldData, ViewEntry } from './types.ts'
 import type { FieldState } from './useField.ts'
@@ -226,7 +239,22 @@ function Board(props: BoardProps) {
   }
   const report = ownGoal === null ? data.walked : data.report
   const [selected, setSelected] = useState<string | null>(null)
+  // The path back through the drawer (ts-0284-xk): only the drawer's own links add to it; anything else ends it.
+  const [trail, setTrail] = useState<Trail>(NO_TRAIL)
+  const [wantHeading, setWantHeading] = useState(false)
+  const show = (target: Target) => {
+    if (target.kind === 'epic') {
+      setPicked(target.id)
+      setEpicOpen(true)
+      setSelected(null)
+    } else {
+      setSelected(target.id)
+      setEpicOpen(false)
+    }
+  }
+  // A card, the Queue or a search opens a task: the path starts again.
   const select = (id: string | null) => {
+    setTrail(NO_TRAIL)
     setSelected(id)
     if (id !== null) setEpicOpen(false)
   }
@@ -242,14 +270,70 @@ function Board(props: BoardProps) {
       : (data.tasks.find((task) => cardIdOf(task) === selected) ??
         everyTask.find((task) => cardIdOf(task) === selected) ??
         null)
+  // What the drawer shows now: the epic picked, else the task selected. A target that left the board is still shown.
+  const gone = epicOpen && picked !== null && pickedEpic === null
+  const here: Target | null =
+    epicOpen && picked !== null
+      ? { kind: 'epic', id: picked }
+      : selected !== null
+        ? { kind: 'task', id: selected }
+        : null
+  const taskOf = (id: string) =>
+    data.tasks.find((each) => cardIdOf(each) === id) ?? everyTask.find((each) => cardIdOf(each) === id)
+  const infoOf = (target: Target): CrumbInfo => {
+    if (target.kind === 'epic') {
+      const epic = data.collections.find((each) => each.id === target.id)
+      return { short: tailOf(target.id), title: epic?.title ?? tailOf(target.id), gone: epic === undefined }
+    }
+    const task = taskOf(target.id)
+    if (task !== undefined) return { short: shortIdOf(task, data.sources), title: task.title, gone: false }
+    const short = shortIdOfKey(target.id.slice(0, target.id.indexOf('|')), data.sources)
+    return { short, title: short, gone: true }
+  }
+  const path = trail.path.map(infoOf)
+  const backIndex = path.findLastIndex((each) => !each.gone)
+  const hereInfo = here === null ? null : infoOf(here)
+  // Every link in the drawer that opens another task comes here, and so adds the one it leaves to the path.
   const openTask = (key: string) => {
     const task = data.tasks.find((each) => each.key === key) ?? everyTask.find((each) => each.key === key)
-    if (task !== undefined) select(cardIdOf(task))
+    if (task === undefined) return
+    const next: Target = { kind: 'task', id: cardIdOf(task) }
+    setTrail(openOnTrail(trail, here, next))
+    show(next)
   }
+  const goTo = (index: number) => {
+    const step = crumbOf(trail, index)
+    if (step === null) return
+    setTrail(step.trail)
+    show(step.target)
+    setWantHeading(true)
+  }
+  const goBack = () => {
+    if (backIndex >= 0) goTo(backIndex)
+  }
+  // After a crumb or back the focus is on the drawer's heading, which the button that was clicked may have left.
+  useEffect(() => {
+    if (!wantHeading) return
+    document.querySelector<HTMLElement>('[data-drawer-heading]')?.focus()
+    setWantHeading(false)
+  }, [wantHeading, selected, picked, epicOpen])
+  // Command-[ (Ctrl+[ off macOS) goes one back while the drawer is open and has an earlier target on the board.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || actionForKey(event.key, 'drawer', hasModifier(event)) !== 'drawer-back') return
+      if (backIndex < 0 || document.querySelector('dialog[open]') !== null) return
+      event.preventDefault()
+      goTo(backIndex)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  })
   // Closing hands the focus back to the card, as the drawer's own button would otherwise lose it.
   const closeDrawer = () => {
-    if (epicShown) {
+    if (epicOpen) {
+      setTrail(NO_TRAIL)
       setEpicOpen(false)
+      if (gone) setPicked(null)
       return
     }
     document.querySelectorAll<HTMLElement>('[data-card]').forEach((card) => {
@@ -263,11 +347,13 @@ function Board(props: BoardProps) {
       clearPick()
       return
     }
+    setTrail(NO_TRAIL)
     setPicked(id)
     setEpicOpen(true)
     setSelected(null)
   }
   const clearPick = () => {
+    setTrail(NO_TRAIL)
     setPicked(null)
     setEpicOpen(false)
   }
@@ -292,6 +378,17 @@ function Board(props: BoardProps) {
         : report === null
           ? ''
           : walkWords(walkSteps, pickedEpic.id)
+  const crumbs =
+    hereInfo === null ? null : (
+      <Crumbs
+        trail={trail}
+        path={path}
+        here={hereInfo.short}
+        backTo={backIndex < 0 ? null : backIndex}
+        onCrumb={goTo}
+        onUnfold={() => setTrail(unfold(trail))}
+      />
+    )
   return (
     <section aria-label="Field" className="flex flex-col gap-3">
       {notices}
@@ -339,6 +436,7 @@ function Board(props: BoardProps) {
           words={litWords}
           drawerOpen={epicShown}
           onOpen={() => {
+            setTrail(NO_TRAIL)
             setEpicOpen(true)
             setSelected(null)
           }}
@@ -384,7 +482,9 @@ function Board(props: BoardProps) {
             onSelect={select}
           />
         )}
-        {pickedEpic !== null && epicOpen ? (
+        {gone && here !== null ? (
+          <GoneDrawer kind="epic" short={hereInfo!.short} store={store} onClose={closeDrawer} crumbs={crumbs} />
+        ) : pickedEpic !== null && epicOpen ? (
           <EpicDrawer
             owner={owner}
             boardId={boardId}
@@ -395,8 +495,13 @@ function Board(props: BoardProps) {
             onOpenTask={openTask}
             onLayout={choose}
             onClose={closeDrawer}
+            crumbs={crumbs}
           />
-        ) : chosen === null ? null : (
+        ) : chosen === null ? (
+          selected === null ? null : (
+            <GoneDrawer kind="task" short={hereInfo!.short} store={store} onClose={closeDrawer} crumbs={crumbs} />
+          )
+        ) : (
           <Drawer
             owner={owner}
             boardId={boardId}
@@ -408,6 +513,7 @@ function Board(props: BoardProps) {
             onShowQueue={onShowQueue}
             onOpenTask={openTask}
             onClose={closeDrawer}
+            crumbs={crumbs}
           />
         )}
       </div>

@@ -14,6 +14,8 @@ export interface NamedAction {
   /** The `KeyboardEvent.key` that does it. */
   readonly key: string
   readonly scope: ActionScope
+  /** The key is pressed with the command key on macOS, and with Ctrl elsewhere. Absent: with no modifier. */
+  readonly mod?: true
 }
 
 export const ACTIONS = [
@@ -29,6 +31,7 @@ export const ACTIONS = [
   { name: 'card-left', label: 'Go to the previous column', key: 'ArrowLeft', scope: 'field' },
   { name: 'card-open', label: 'Select the card', key: 'Enter', scope: 'field' },
   { name: 'drawer-close', label: 'Close the task drawer', key: 'Escape', scope: 'drawer' },
+  { name: 'drawer-back', label: 'Go back through the task drawer', key: '[', scope: 'drawer', mod: true },
   { name: 'drawer-wider', label: 'Make the task drawer wider', key: 'ArrowLeft', scope: 'drawer-edge' },
   { name: 'drawer-narrower', label: 'Make the task drawer narrower', key: 'ArrowRight', scope: 'drawer-edge' },
 ] as const satisfies readonly NamedAction[]
@@ -37,9 +40,37 @@ const SHOW = 'show-'
 
 export type ActionName = (typeof ACTIONS)[number]['name']
 
-/** The action a key does in a scope, or null. */
-export function actionForKey(key: string, scope: ActionScope): ActionName | null {
-  return ACTIONS.find((action) => action.scope === scope && action.key === key)?.name ?? null
+/** The action a key does in a scope, or null. `mod` says the key is pressed with the modifier of `NamedAction`. */
+export function actionForKey(key: string, scope: ActionScope, mod = false): ActionName | null {
+  const found = ACTIONS.find(
+    (action: NamedAction) => action.scope === scope && action.key === key && (action.mod ?? false) === mod,
+  )
+  return found?.name ?? null
+}
+
+/** Whether the window runs on macOS, where the modifier is the command key. */
+export function onMac(): boolean {
+  return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+}
+
+/** The keys of an event the modifier is read from. */
+export interface ModifierKeys {
+  readonly metaKey: boolean
+  readonly ctrlKey: boolean
+  readonly altKey: boolean
+  readonly shiftKey: boolean
+}
+
+/** Whether the event has the modifier of an action: the command key on macOS, Ctrl elsewhere, and no other. */
+export function hasModifier(event: ModifierKeys, mac = onMac()): boolean {
+  if (event.altKey || event.shiftKey) return false
+  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+}
+
+/** The key of an action in words, with its modifier: ⌘[ on macOS, Ctrl+[ elsewhere. */
+export function keyWords(name: ActionName, mac = onMac()): string {
+  const action: NamedAction = ACTIONS.find((each) => each.name === name)!
+  return action.mod === true ? `${mac ? '⌘' : 'Ctrl+'}${action.key}` : action.key
 }
 
 /** The key of an action, as the interface shows it. */
