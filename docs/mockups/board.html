@@ -321,7 +321,8 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .checks{display:flex;flex-direction:column;gap:2px}
 .chk{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:start;padding:10px 4px;
   border-bottom:1px solid var(--border)}
-.chk .ok{color:var(--done)}.chk .no{color:var(--failed)}.chk .opt{color:var(--muted-foreground)}
+.chk .ok{color:var(--done)}.chk .no{color:var(--failed)}
+.chk .opt{color:var(--muted-foreground);padding:0;cursor:default}
 .chk .fix{font-size:var(--fs-sm);color:var(--muted-foreground);margin-top:2px}
 .setgrid{display:grid;grid-template-columns:200px 1fr;gap:20px;align-items:start}
 .snav{display:flex;flex-direction:column;gap:2px;position:sticky;top:0}
@@ -2578,6 +2579,11 @@ const SOURCES = {
       { name: 'Doing', cat: 'active' }, { name: 'Code review', cat: 'review' }, { name: 'QA', cat: 'review' },
       { name: 'Shipped', cat: 'done' }, { name: "Won't do", cat: 'dropped' },
     ] },
+  // Round 15 (notes 100, 101): the GitHub pack. Its statuses are open, closed and not planned (plan 5, ts-0172-xc).
+  github: { name: 'GitHub (acme/shop)', pack: 'collide/github (built in)', where: 'github.com, repo acme/shop',
+    scope: 'global', links: true, fields: [],
+    statuses: [{ name: 'Open', cat: 'ready' }, { name: 'Closed', cat: 'done' },
+      { name: 'Not planned', cat: 'dropped' }] },
 };
 const EPICS = {
   'ep-004-qd': { short: 'Stage 4', name: 'Stage 4: Pack loading, settings, plan adapter, corpus and views' },
@@ -3432,6 +3438,35 @@ function freshBoards() {
   };
 }
 
+// Round 15 (notes 100, 101): a board whose origin is acme/shop on GitHub. gh: signed in; stale: sources that could not
+// be checked, each with the cause, the reason it gave and its fix; retryOk: whether Retry finds the source now.
+const SHOP_ISSUES = [
+  ['acme/shop#41', 'The cart total ignores the discount code', 'Open'],
+  ['acme/shop#38', 'Checkout fails when the address has an apartment number', 'Open'],
+  ['acme/shop#36', 'Order emails arrive twice', 'Closed'],
+  ['acme/shop#33', 'Product photos load slowly on a phone', 'Open'],
+  ['acme/shop#30', 'Support gift wrapping', 'Not planned'],
+].map(([id, title, status]) => ({ id, title, status, blockedBy: [], src: 'github', fields: {},
+  body: `A made-up GitHub issue for the mock. Its status, "${status}", is GitHub's own word.` }));
+function shopBoard({ gh, tasks, stale }) {
+  const scratch = { id: 'sc-0001-ph', title: 'Try the checkout on a phone', status: 'ready', blockedBy: [],
+    src: 'scratch', fields: {}, body: 'A scratch task, on this machine only.' };
+  return { id: 'shop', name: 'shop', folder: '~/projects/shop', line: 'main', shared: false, origin: 'acme/shop', gh,
+    sources: tasks.length ? ['github', 'scratch'] : ['scratch', 'plan'], tasks: tasks.length ? [...tasks, scratch] : [],
+    stale: stale || [], views: [{ id: 'all', name: 'All tasks', where: 'true', test: () => true }],
+    copies: [{ id: 'main', label: 'main', kind: 'Line root', where: 'your checkout' }] };
+}
+const STALE_AUTH = { src: 'github', cause: 'auth', since: '10:12', retryOk: false,
+  reason: 'gh is signed out. Run `gh auth login`, then Retry.', fix: 'gh auth login' };
+const STALE_NET = { src: 'github', cause: 'network', since: '10:12', retryOk: true,
+  reason: 'api.github.com did not answer within 20 seconds. Collide checks again by itself every few minutes.' };
+const STALE_TRK = { src: 'tracker', cause: 'rate_limit', since: '10:05', retryOk: false,
+  reason: 'The tracker allows 60 requests an hour and they are used. It answers again at 11:00.' };
+const STALE_TITLE = { auth: (n) => `Sign in again to check ${n}`, network: (n) => `Could not reach ${n}`,
+  rate_limit: (n) => `${n} is rate limited`, missing: (n) => `Locate the repository of ${n}`,
+  other: (n) => `${n} could not be checked` };
+const staleCards = () => (board().stale || []).filter((s) => !s.dismissed);
+
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // Round 5: every question a run asked about a task, with its answer (note 44). Made up for the mock.
 const QA = {
@@ -4127,6 +4162,30 @@ const NOTES = [
     'Alternative: crumbs by title, cut short. Easier to read, but in the mock titles that start alike ("Task '
     + 'drawer: the…") looked the same. Or only a Back button with the previous panel\'s title, as in a browser: '
     + 'less to read, no jump back more than one step.', 'kept', 14],
+  ['A source that could not be checked', 'One card in the Queue for each source that could not be checked, titled in '
+    + 'Collide\'s words for the cause: "Sign in again to check GitHub", "Could not reach it", "It is rate limited", '
+    + '"Locate the repository of it", or "It could not be checked". Under it the reason the source gave, as plain '
+    + 'text, which names the fix; for a signed-out gh the command shows with a Copy button. Two answers: Retry checks '
+    + 'that source now, and a good check clears the card; Dismiss hides it until the source is fresh and fails '
+    + 'again (a restart shows it again). The tasks stay on the board as of the last check while it waits, and '
+    + 'nothing is removed. The Queue tab counts the cards. A quiet stale source, an origin-only board with gh '
+    + 'signed out, has no card (note 101). The chip reads "Source unreachable": "Could not be checked" is the '
+    + 'words of an unverified result. Approved with that chip, 2026-12-07.',
+    'Alternative: one card for all the stale sources of a board, with a line each. Fewer cards; one Retry cannot '
+    + 'answer for one source, and a cause that needs you (sign in) hides beside one that clears alone (a network '
+    + 'blip).', 'changed', 15],
+  ['GitHub on the first-run page and the empty board', 'The first-run page gains an optional gh row, shown only when '
+    + 'the folder\'s origin is on GitHub (or board.yaml names repos). Signed in: "GitHub CLI signed in". Signed out: '
+    + 'the fix, gh auth login, with a Copy button; it never blocks Open the board, as Claude Code\'s sign-in does '
+    + 'not. An empty board whose origin is on GitHub with gh signed out adds one quiet line: the issues of '
+    + 'acme/shop show here once gh is signed in. No Queue item for it, so a person who does not use gh is never '
+    + 'asked. Signed out, the row has the neutral dash of an optional check, not the red mark of a failed one. '
+    + 'Signed in, the issues come in as cards with no extra chip: the drawer and the "Comes from" filter name the '
+    + 'source. The old row, "Checked when GitHub sources arrive", and the empty board\'s "GitHub arrives in Stage '
+    + '5" are gone. Approved with the neutral dash and no chip, 2026-12-07.',
+    'Alternative: a GitHub tile on the empty board with a Sign in button that runs nothing and only shows the '
+    + 'command. More visible; it nags a person who never meant to use GitHub, and a button that does not sign you '
+    + 'in is a promise it cannot keep.', 'changed', 15],
 ];
 
 /* ---------- top bar ---------- */
@@ -4172,7 +4231,7 @@ function tabsHtml() {
   const tabs = [['field', 'Field', 'the whole board'], ['tracks', 'Tracks', "what's running now"],
     ['queue', 'Queue', 'what needs you'], ['planning', 'Planning', 'what to build next'],
     ['comms', 'Comms', 'sessions with an agent']];
-  const asks = asksOnBoard();
+  const asks = asksOnBoard() + staleCards().length;
   return tabs.map(([id, name, sub], i) => `<button class="tab ${id === 'queue' && !asks ? 'later' : ''}"
     data-act="tab" data-id="${id}" aria-pressed="${state.surface === id && !state.settings}"
     title="${name}: ${sub} (key ${i + 1})"><span>${name}${id === 'queue' && asks ? `<span class="qn"
@@ -4716,7 +4775,9 @@ function emptyHtml() {
   return `<section class="panel card center" aria-label="Empty board">
     <h1>Nothing on this board yet ${nm(13)}</h1>
     <p class="muted">Collide opened <b>${esc(b.folder)}</b> with the built-in packs. Plan what to build, add a first
-      task, or bring in the tasks you already keep somewhere else.</p>
+      task, or bring in the tasks you already keep somewhere else.</p>${b.origin && !b.gh ? `<p class="muted"
+      style="font-size:var(--fs-sm)">The issues of ${esc(b.origin)} show here once <code>gh</code> is signed in.
+      ${nm(101)}</p>` : ''}
     <div class="choices">
       <div class="choice rec"><div class="frow" style="gap:8px"><b>Plan it first</b><span class="chip info">most
         people start here</span></div>
@@ -4735,7 +4796,7 @@ function emptyHtml() {
       <div class="tile"><b>Sources Collide found</b><span style="font-size:var(--fs-sm)">Scratch tasks · built in<br>
         Planning (collide/plan) · no <code>.collide/planning</code> yet</span></div>
       <div class="tile"><b>Add a pack</b><span class="muted" style="font-size:var(--fs-sm)">A pack brings tasks from another
-        place, or a workflow. GitHub arrives in Stage 5.</span><button class="btn sm" data-act="addpack">Add a
+        place, or a workflow.</span><button class="btn sm" data-act="addpack">Add a
         pack…</button></div>
     </div></section>`;
 }
@@ -6069,16 +6130,49 @@ function queueHtml() {
   const cut = (s) => (s.length > 96 ? `${s.slice(0, 95)}…` : s).replace(/`/g, '');
   const gcards = state.g.asks.filter((a) => byId(a.task));
   const moved = state.g.moved ? gMovedHtml(state.g.moved) : '';
-  const gq = gcards.length || moved ? `<div class="qlist">${moved}${gcards.map((a) => gCardHtml(a, true))
+  const sq = staleCards().map(sourceCheckHtml).join('');
+  const gq = gcards.length || moved || sq ? `<div class="qlist">${sq}${moved}${gcards.map((a) => gCardHtml(a, true))
     .join('')}</div>` : '';
   return `<section class="panel card center"><h1>Queue ${nm(2)}</h1><p>Every decision waiting on you, longest wait
     first.</p>${gq}${rows.length ? `<div class="links">${rows.map(({ t, q }) => `<button class="lk" data-act="qopen"
       data-id="${t.id}"><span class="chip ask">${svg.ask}Question</span><span class="grow">${esc(t.title)}<span
       class="muted" style="display:block;font-size:var(--fs-xs)">${esc(q.run)}, ${esc(q.phase)} · ${esc(q.at)} ·
       ${esc(cut(q.q))}</span></span><span class="muted mono" style="font-size:var(--fs-xs)">${esc(shortId(t.id))}</span>
-      </button>`).join('')}</div>` : gcards.length ? '' : '<p class="muted">Nothing waits on you.</p>'}
+      </button>`).join('')}</div>` : gcards.length || sq ? '' : '<p class="muted">Nothing waits on you.</p>'}
     <p class="muted">The full Queue arrives in Stage 9a: failures, usage limits. A question, a host or a command that
       asks shows here and on its task.</p></section>`;
+}
+
+// A source that could not be checked: one card for each, derived from the board, gone when the source is fresh
+// (note 100). Its tasks stay on the board as of the last check; Retry checks now; Dismiss hides it for now.
+function sourceCheckHtml(s) {
+  const src = SOURCES[s.src];
+  const kept = board().tasks.filter((t) => t.src === s.src).length;
+  const fix = s.fix ? `<div class="frow" style="gap:8px"><span class="muted">The command</span>
+    <code>${esc(s.fix)}</code><button class="btn sm" data-act="copy">Copy</button></div>` : '';
+  return `<div class="qi open gc" role="group" aria-label="A source that could not be checked">
+    <div class="frow"><span class="chip warn">Source unreachable</span><small>${esc(src.pack)} · since
+      ${esc(s.since)}</small>${nm(100)}</div>
+    <div><b>${esc(STALE_TITLE[s.cause](src.name))}</b></div>
+    <div>${esc(s.reason).replace(/`([^`]+)`/g, '<code>$1</code>')}</div>${fix}
+    <div class="muted">${kept ? `${kept} task${kept === 1 ? '' : 's'} from it stay${kept === 1 ? 's' : ''} on the
+      board as of the last check. ` : ''}Nothing is removed.</div>
+    <div class="gbtns"><div class="gb"><button class="btn main" data-act="sq-retry" data-id="${s.src}">Retry
+      </button><small>Checks ${esc(src.name)} now. A good check clears this card.</small></div>
+      <div class="gb"><button class="btn" data-act="sq-dismiss" data-id="${s.src}">Dismiss</button><small>Hides it
+      until the source is fresh and fails again. A restart shows it again.</small></div></div></div>`;
+}
+function answerSourceCheck(act, id) {
+  const s = (board().stale || []).find((x) => x.src === id);
+  if (!s) return;
+  const name = SOURCES[id].name;
+  if (act === 'sq-dismiss') {
+    s.dismissed = true;
+    toast(`Dismissed. It shows again if ${name} is fresh and fails again, or after a restart.`);
+  } else if (s.retryOk) {
+    board().stale = board().stale.filter((x) => x !== s);
+    toast(`${name} checked: it is fresh. The card is gone.`);
+  } else toast(`${name} still could not be checked. The card stays, and so do its tasks.`);
 }
 
 /* autopilot (notes 42, 43) */
@@ -6332,6 +6426,12 @@ function welcomeHtml() {
   const login = !w.claude ? '' : row(w.login, w.login ? 'Claude Code is logged in' : 'Claude Code is not logged in',
     w.login ? '' : 'Run <code>claude</code> in a terminal and log in. You can open the board now; runs need it.',
     w.login ? '' : '<button class="btn sm" data-act="copy">Copy</button>');
+  const gh = !w.origin ? '' : row(w.gh || null, `${w.gh ? 'GitHub CLI signed in' : 'GitHub CLI is not signed in'}
+    <span class="muted">· optional ${nm(101)}</span>`, w.gh ? `The issues of ${esc(w.origin)} load into the board.`
+    : `Run <code>gh auth login</code> in a terminal. You can open the board now; the issues of ${esc(w.origin)} show
+    once you are signed in.`, w.gh ? '' : '<button class="btn sm" data-act="copy">Copy</button>');
+  const found = !w.origin ? '' : `<div class="lk"><span class="grow">GitHub issues of ${esc(w.origin)} <span
+    class="muted">· from this folder's origin remote</span></span></div>`;
   return `<section class="panel card center" aria-label="Open a folder">
     <h1>Open a project ${nm(13)}</h1>
     <p class="muted">Any git repository opens as a board, with the built-in packs. Nothing is written into the folder
@@ -6339,12 +6439,11 @@ function welcomeHtml() {
     <div class="frow"><span>Folder</span><code style="font-size:var(--fs-base)">${esc(w.folder)}</code>
       <button class="btn sm" data-act="toast" data-v="The system folder picker opens here.">Choose another…</button>
     </div>
-    <h2>Checks</h2><div class="checks">${git}${claude}${login}
-      ${row(null, 'GitHub', 'Checked when GitHub sources arrive, in Stage 5.')}</div>
+    <h2>Checks</h2><div class="checks">${git}${claude}${login}${gh}</div>
     <h2>Found in this folder</h2>
     <div class="links"><div class="lk"><span class="grow">Scratch tasks <span class="muted">· built in, always on
       </span></span></div><div class="lk"><span class="grow">Planning (collide/plan) <span class="muted">· built in ·
-      no <code>.collide/planning</code> yet</span></span></div></div>
+      no <code>.collide/planning</code> yet</span></span></div>${found}</div>
     <div class="frow"><button class="btn main" data-act="openfresh" ${w.git ? '' : 'disabled'}>Open the board</button>
       <button class="btn" data-act="recheck">Check again</button>
       ${w.git ? '' : '<span class="muted" style="font-size:var(--fs-sm)">A folder that is not a git repo cannot open.</span>'}
@@ -6971,7 +7070,10 @@ const SCN = {
   'd-carries': 'View: Done with carries', 'd-carried': 'A carried task', 'd-fold': 'A folded task',
   'd-absorbed': 'The task it went into', 'd-super': 'View: Superseded', 'd-reopen': 'View: Reopened',
   'd-views': 'The view menu', 'd-save': 'Save over a view with a closure', 'd-save-pack': 'Save over a pack view',
-  'd-trail': 'Back through the panel', 'd-trail-long': 'A long path, folded'
+  'd-trail': 'Back through the panel', 'd-trail-long': 'A long path, folded',
+  's-auth': 'Queue: signed out of GitHub', 's-net': 'Queue: two sources could not be checked',
+  's-gh-first': 'First run: GitHub CLI signed out', 's-gh-out': 'Empty board: GitHub origin, gh signed out',
+  's-gh-in': 'GitHub issues on the board'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -6996,7 +7098,8 @@ const NOTE_SCN = {
   89: ['d-wait', 'd-waits'], 90: ['d-review'], 91: ['d-wait'], 92: ['d-notdone', 'd-bydesign'],
   93: ['d-carries', 'd-carried'], 94: ['d-fold', 'd-absorbed'], 95: ['d-super'], 96: ['d-reopen'], 97: ['d-views'],
   98: ['d-save', 'd-save-pack'],
-  99: ['d-trail', 'd-trail-long']
+  99: ['d-trail', 'd-trail-long'],
+  100: ['s-auth', 's-net'], 101: ['s-gh-first', 's-gh-out', 's-gh-in']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -7424,6 +7527,24 @@ function scenario(v) {
       state.drawer = go[1];
       break;
     }
+    case 's-auth': case 's-net': case 's-gh-in': case 's-gh-out': {
+      const stale = v === 's-auth' ? [STALE_AUTH] : v === 's-net' ? [STALE_NET, STALE_TRK] : [];
+      b.shop = shopBoard({ gh: v === 's-gh-in' || v === 's-net', tasks: v === 's-gh-out' ? [] : SHOP_ISSUES,
+        stale: clone(stale) });
+      if (v === 's-net') { // the second source: two tracker items, kept as of its last check
+        b.shop.sources.push('tracker');
+        b.shop.tasks.push(...clone(PANTRY_TRACKER.slice(0, 2)));
+      }
+      state.layout = 'board'; state.groupBy = 'auto'; goBoard('shop');
+      if (v === 's-auth' || v === 's-net') state.surface = 'queue';
+      break;
+    }
+    case 's-gh-first':
+      state.welcome = { folder: '~/projects/shop', git: true, claude: true, login: true, origin: 'acme/shop',
+        gh: false };
+      state.screen = 'welcome';
+      state.drawer = null;
+      break;
     case 'd-trail': case 'd-trail-long':
       state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide');
       state.filt.stage.add('ep-006-wq');
@@ -7600,7 +7721,11 @@ document.addEventListener('click', (e) => {
     }
     case 'gitinit': gitInitModal(); return;
     case 'gitinit-yes': state.welcome.git = true; closeModal(); toast('Made a git repository.'); break;
-    case 'recheck': state.welcome.login = true; state.welcome.claude = true; toast('Checked again.'); break;
+    case 'recheck':
+      Object.assign(state.welcome, { login: true, claude: true });
+      if (state.welcome.origin) state.welcome.gh = true;
+      toast('Checked again.');
+      break;
     case 'openfresh': openFresh(); break;
     case 'scratch': addScratch(); break;
     case 'addpack': toast('Add a pack: pick a built-in pack or a folder. (Not designed yet.)'); return;
@@ -7814,6 +7939,7 @@ document.addEventListener('click', (e) => {
     case 'snap-yes': saveSnap(); break;
     case 'snap-open': openSnap(id); break;
     case 'g-run': case 'g-phase': case 'g-once': case 'g-deny': answerGuard(act, id); break;
+    case 'sq-retry': case 'sq-dismiss': answerSourceCheck(act, id); break;
     case 'g-revoke': {
       const h = state.g.hosts[Number(v)];
       state.g.hosts.splice(Number(v), 1);
@@ -8139,6 +8265,7 @@ function openFresh() {
   const name = state.welcome.folder.split('/').pop();
   state.boards.fresh = { id: 'fresh', name, folder: state.welcome.folder, line: 'main', shared: false,
     sources: ['scratch', 'plan'], tasks: [], views: [{ id: 'all', name: 'All tasks', where: 'true', test: () => true }],
+    origin: state.welcome.origin, gh: state.welcome.gh,
     copies: [{ id: 'main', label: 'main', kind: 'Line root', where: 'your checkout' }] };
   goBoard('fresh');
 }
