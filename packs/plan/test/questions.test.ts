@@ -72,7 +72,10 @@ describe('initialize declares the question kind and the planning links', () => {
           required: ['status'],
         }),
       },
-      { name: 'resolve', args: expect.objectContaining({ required: ['text'] }) },
+      {
+        name: 'resolve',
+        args: expect.objectContaining({ oneOf: [{ required: ['text'] }, { required: ['choice'] }] }),
+      },
     ])
   })
 
@@ -750,5 +753,193 @@ describe('reid of an epic renames its private folder too', () => {
       `waiting for the lock file ${join(w.planning, '.write-lock')}`,
     )
     expect(existsSync(join(w.planning, 'epics', EPIC))).toBe(true)
+  })
+})
+
+describe('a question with options', () => {
+  const OPTIONS = '["File store", "Database"]'
+  const withOptions = (extra = ''): string => question('qu-0001-aa', 'open', `options: ${OPTIONS}\n${extra}`)
+  const PATH = `${QUESTIONS}/qu-0001-aa-which.md`
+
+  test('lists with options and recommended in fields', async () => {
+    const root = repoOf({ ...EPIC_FILES, [PATH]: withOptions('recommended: Database\n') })
+    const { tasks, invalid } = await listed(root)
+    expect(invalid).toEqual([])
+    expect(taskOf(tasks, 'qu-0001-aa').fields).toEqual({
+      options: ['File store', 'Database'],
+      recommended: 'Database',
+    })
+  })
+
+  test.each([
+    ['a recommended that is not one of the options', 'recommended: Cloud\n', '"recommended"'],
+    ['a duplicate option', 'options: ["A", "a"]\n', '"A" and "a"'],
+  ])('%s is a task.invalid that names the field', async (_name, extra, reason) => {
+    const path = `${QUESTIONS}/qu-0009-zz-bad.md`
+    const root = repoOf({
+      ...EPIC_FILES,
+      [path]: question('qu-0009-zz', 'open', extra),
+      [PATH]: question('qu-0001-aa'),
+    })
+    const { invalid } = await listed(root)
+    expect(invalid).toEqual([{ path, checkout: null, reason: expect.stringContaining(reason) }])
+  })
+
+  describe('create', () => {
+    const repoWithEpic = (): string => repoOf({ ...EPIC_FILES })
+    const create = (root: string, args: Record<string, unknown>) => call(root, 'apply', { op: 'create', args })
+    const asked = { kind: 'question', epic: EPIC, title: 'Which store?', seed: 1 }
+
+    test('writes options and recommended after the status line, and they list in fields', async () => {
+      const root = repoWithEpic()
+      const given = { options: ['File store', 'Database'], recommended: 'File store' }
+      const { result } = await create(root, { ...asked, ...given })
+      expect(result).toMatchObject({
+        outcome: 'ok',
+        task: { id: 'qu-0001-ra', fields: { options: ['File store', 'Database'], recommended: 'File store' } },
+      })
+      expect(read(root, `${QUESTIONS}/qu-0001-ra-which-store.md`)).toBe(
+        '---\nid: qu-0001-ra\nkind: question\nstatus: open\noptions: ["File store","Database"]\n' +
+          'recommended: "File store"\ntitle: "Which store?"\nowners: []\nlinks: []\n---\n\n' +
+          '## Question\n\n## Decision\n',
+      )
+      expect((await listed(root)).invalid).toEqual([])
+    })
+
+    test('options with no recommended writes only the options', async () => {
+      const root = repoWithEpic()
+      const { result } = await create(root, { ...asked, options: ['A', 'B'] })
+      expect(result).toMatchObject({ outcome: 'ok', task: { fields: { options: ['A', 'B'] } } })
+      expect(read(root, `${QUESTIONS}/qu-0001-ra-which-store.md`)).not.toContain('recommended')
+    })
+
+    test.each([
+      ['a task given options', { kind: 'task', options: ['A', 'B'] }, 'options is for a question'],
+      ['a proposal given recommended', { kind: 'proposal', recommended: 'A' }, 'recommended is for a question'],
+      ['a spike given options', { kind: 'spike', epic: undefined, options: ['A', 'B'] }, 'options is for a question'],
+      ['one option', { options: ['A'] }, 'at least 2'],
+      ['options that is not a list', { options: 'A,B' }, '"options" must be a list'],
+      ['options that is a list of numbers', { options: [1, 2] }, 'options[0]'],
+      ['an empty label', { options: ['A', ''] }, 'options[1]'],
+      ['a label with 81 characters', { options: ['A', 'x'.repeat(81)] }, 'options[1]'],
+      ['two options equal ignoring case', { options: ['Yes', 'yes'] }, '"Yes" and "yes"'],
+      ['a recommended that is not an option', { options: ['A', 'B'], recommended: 'C' }, '"recommended"'],
+      ['a recommended with no options', { recommended: 'A' }, '"recommended" needs "options"'],
+      ['a recommended that is not text', { options: ['A', 'B'], recommended: 1 }, '"recommended"'],
+    ])('%s is refused, and nothing is written', async (_name, extra, said) => {
+      const root = repoWithEpic()
+      const { result } = await create(root, { ...asked, ...extra })
+      expect(result).toMatchObject({ outcome: 'refused', message: expect.stringContaining(said) })
+      expect(git(root, 'status', '--porcelain')).toBe('')
+    })
+  })
+
+  describe('resolve', () => {
+    const TODAY = '2026-06-15'
+    const person = { kind: 'person', at: TODAY }
+    const agent = { kind: 'agent', at: TODAY, run: 'R-7' }
+    const rootWith = (file: string): string => repoOf({ ...EPIC_FILES, [PATH]: file })
+    const resolve = (root: string, args: Record<string, unknown>, actor: Record<string, unknown> = person) =>
+      call(root, 'apply', { op: 'resolve', id: 'qu-0001-aa', args, version: fileVersion(join(root, PATH)), actor })
+    const decision = (root: string): string => read(root, PATH).split('## Decision\n')[1] as string
+
+    test('with a choice equal to an option writes it under ## Decision, and resolved_by is human:<date>', async () => {
+      const root = rootWith(withOptions('recommended: Database\n'))
+      const { result } = await resolve(root, { choice: 'File store' })
+      expect(result).toMatchObject({
+        outcome: 'ok',
+        task: {
+          state: { status: 'resolved' },
+          fields: { resolved_by: `human:${TODAY}`, options: ['File store', 'Database'] },
+        },
+      })
+      expect(decision(root)).toBe('\nFile store\n')
+      expect(read(root, PATH)).toContain(`status: resolved\nresolved_by: human:${TODAY}\n`)
+      expect((await listed(root)).invalid).toEqual([])
+    })
+
+    test('with a choice equal to an option but for case writes the option as it is written', async () => {
+      const root = rootWith(withOptions())
+      const { result } = await resolve(root, { choice: 'file STORE' })
+      expect(result).toMatchObject({ outcome: 'ok', task: { state: { status: 'resolved' } } })
+      expect(decision(root)).toBe('\nFile store\n')
+    })
+
+    test('with a choice that is not an option writes the person\'s own words', async () => {
+      const root = rootWith(withOptions())
+      const { result } = await resolve(root, { choice: 'Neither: keep the files and add an index' })
+      expect(result).toMatchObject({ outcome: 'ok', task: { state: { status: 'resolved' } } })
+      expect(decision(root)).toBe('\nNeither: keep the files and add an index\n')
+    })
+
+    test('with a choice of 200 characters is written, and one of 201 is refused', async () => {
+      const root = rootWith(withOptions())
+      const long = await resolve(root, { choice: 'x'.repeat(201) })
+      expect(long.result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('choice') })
+      expect(read(root, PATH)).toBe(withOptions())
+      const edge = await resolve(root, { choice: 'x'.repeat(200) })
+      expect(edge.result?.outcome).toBe('ok')
+    })
+
+    test.each([
+      ['an empty one', { choice: '' }],
+      ['one with a line break', { choice: 'A\nB' }],
+      ['one that is not text', { choice: 3 }],
+    ])('with %s for the choice is refused, and writes nothing', async (_name, args) => {
+      const root = rootWith(withOptions())
+      const { result } = await resolve(root, args)
+      expect(result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('choice') })
+      expect(read(root, PATH)).toBe(withOptions())
+    })
+
+    test('with a choice and a text is refused, naming both, and writes nothing', async () => {
+      const root = rootWith(withOptions())
+      const { result } = await resolve(root, { choice: 'Database', text: 'Because.' })
+      expect(result).toMatchObject({ outcome: 'refused', message: expect.stringMatching(/choice.*text|text.*choice/) })
+      expect(result?.message).not.toContain('unknown argument')
+      expect(read(root, PATH)).toBe(withOptions())
+    })
+
+    test('with a text still writes the text, as before', async () => {
+      const root = rootWith(withOptions())
+      const { result } = await resolve(root, { text: 'Use the database.\nIt is faster.' })
+      expect(result?.outcome).toBe('ok')
+      expect(decision(root)).toBe('\nUse the database.\nIt is faster.\n')
+    })
+
+    test('on a question with no options takes a choice as free words', async () => {
+      const root = rootWith(question('qu-0001-aa'))
+      const { result } = await resolve(root, { choice: 'Ship it.' })
+      expect(result?.outcome).toBe('ok')
+      expect(decision(root)).toBe('\nShip it.\n')
+    })
+
+    test('with by and a choice writes the item that settled it', async () => {
+      const by = `${EPICS}/${FOLDER}/tasks/ts-0001-aa-x.md`
+      const root = repoOf({ ...EPIC_FILES, [PATH]: withOptions(), [by]: task('ts-0001-aa') })
+      const { result } = await resolve(root, { by: 'ts-0001-aa', choice: 'Database' })
+      expect(result).toMatchObject({ outcome: 'ok', task: { fields: { resolved_by: 'ts-0001-aa' } } })
+    })
+
+    test('with neither a choice nor a text is refused', async () => {
+      const root = rootWith(withOptions())
+      const { result } = await resolve(root, {})
+      expect(result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('choice') })
+    })
+
+    test('is refused to a run\'s agent, with a choice too, and writes nothing', async () => {
+      const root = rootWith(withOptions())
+      const { result } = await resolve(root, { choice: 'Database' }, agent)
+      expect(result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('only a person') })
+      expect(read(root, PATH)).toBe(withOptions())
+    })
+
+    test('a run\'s agent can file a question with options', async () => {
+      const root = repoOf({ ...EPIC_FILES })
+      const given = { options: ['A', 'B'], recommended: 'A' }
+      const args = { kind: 'question', epic: EPIC, title: 'Which store?', seed: 1, ...given }
+      const { result } = await call(root, 'apply', { op: 'create', args, actor: agent })
+      expect(result).toMatchObject({ outcome: 'ok', task: { fields: { options: ['A', 'B'], recommended: 'A' } } })
+    })
   })
 })

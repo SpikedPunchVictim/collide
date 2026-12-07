@@ -139,17 +139,35 @@ export function withDecision(body: string, text: string, eol: string): string {
   return `${before}${heading}${eol}${kept}${entry}${eol}${rest === '' ? '' : `${eol}${rest}`}`
 }
 
-/** The problem with `resolve`'s arguments, or null. */
+/**
+ * What `resolve` writes for `choice`: the question's own label when the choice is one of its options ignoring case
+ * (no two options are equal ignoring case, so at most one is), else the choice as the person typed it.
+ */
+function labelOf(choice: string, fields: Record<string, unknown>): string {
+  const options = Array.isArray(fields.options) ? (fields.options as unknown[]) : []
+  const label = options.find((option) => typeof option === 'string' && option.toLowerCase() === choice.toLowerCase())
+  return typeof label === 'string' ? label : choice
+}
+
+/** The problem with `resolve`'s arguments, or null. It takes `text` or `choice`, one of them. */
 function resolveProblem(args: Record<string, unknown>): string | null {
-  const text = stringArg(args, 'text')
-  if (text === null || text.trim() === '' || text.length > DECISION_MAX || OTHER_CONTROL.test(text)) {
-    const form = `1 to ${DECISION_MAX} characters, with no control character but a tab and a line break`
-    return `text must be the decision, ${form}`
+  if (args.choice !== undefined && args.text !== undefined) {
+    return 'resolve takes choice or text, not both: choice is an option or own words, text is a longer note'
+  }
+  if (args.choice !== undefined) {
+    const problem = noteProblem('choice', args.choice)
+    if (problem !== null) return problem
+  } else {
+    const text = stringArg(args, 'text')
+    if (text === null || text.trim() === '' || text.length > DECISION_MAX || OTHER_CONTROL.test(text)) {
+      const form = `1 to ${DECISION_MAX} characters, with no control character but a tab and a line break`
+      return `resolve needs a choice, or text as the decision, ${form}`
+    }
   }
   if (args.by !== undefined && !(typeof args.by === 'string' && idRegex.test(args.by))) {
     return `by must be the id of the item that settled the question, matching ${ID_PATTERN}`
   }
-  return onlyKeys(args, ['by', 'text'])
+  return onlyKeys(args, ['by', 'text', 'choice'])
 }
 
 export const PERSON_OPS: Record<string, OpSpec> = {
@@ -193,7 +211,7 @@ export const PERSON_OPS: Record<string, OpSpec> = {
           return refuse(`there is no item ${by} to resolve ${id} by`)
         }
       }
-      const text = (args.text as string).trim()
+      const text = args.choice === undefined ? (args.text as string).trim() : labelOf(args.choice as string, fields)
       const drop = clearedBy(found, 'resolved')
       const written = [{ key: 'resolved_by', yaml: by, value: by }]
       return {

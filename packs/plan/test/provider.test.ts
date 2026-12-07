@@ -86,7 +86,10 @@ describe('initialize', () => {
               required: ['status'],
             }),
           },
-          { name: 'resolve', args: expect.objectContaining({ required: ['text'] }) },
+          {
+            name: 'resolve',
+            args: expect.objectContaining({ oneOf: [{ required: ['text'] }, { required: ['choice'] }] }),
+          },
         ],
       },
     ])

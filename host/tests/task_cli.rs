@@ -1731,6 +1731,120 @@ fn create_makes_a_draft_proposal_in_the_epics_proposals_folder() {
     );
 }
 
+const ALPHA_QUESTIONS: &str = ".collide/planning/epics/ep-001-aa-alpha/questions";
+
+fn create_question(repo: &Repo, bundle: &Bundle, extra: &[&str]) -> Run {
+    let mut args = vec!["task", "create", "Which store?", "epic=ep-001-aa"];
+    args.extend(["kind=question", "seed=1"]);
+    args.extend(extra);
+    collide(repo, bundle, &args)
+}
+
+#[test]
+fn create_of_a_question_takes_options_as_a_json_list_and_recommended_as_text() {
+    let (bundle, repo) = (bundle(), Repo::new("create-question-options"));
+    let run = create_question(
+        &repo,
+        &bundle,
+        &[
+            "options=[\"File store\",\"Database\"]",
+            "recommended=Database",
+        ],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let file = repo
+        .dir
+        .join(ALPHA_QUESTIONS)
+        .join("qu-0001-ra-which-store.md");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("options: [\"File store\",\"Database\"]\nrecommended: \"Database\"\n"),
+        "{text}"
+    );
+    let listed = json(&collide(
+        &repo,
+        &bundle,
+        &["tasks", "--kind", "question", "--json"],
+    ));
+    assert_eq!(listed["invalid"], serde_json::json!([]));
+    assert_eq!(
+        listed["tasks"][0]["fields"],
+        serde_json::json!({ "options": ["File store", "Database"], "recommended": "Database" })
+    );
+}
+
+#[test]
+fn create_refuses_options_the_provider_does_not_accept_and_writes_nothing() {
+    let (bundle, repo) = (bundle(), Repo::new("create-question-bad-options"));
+    for (extra, said) in [
+        (vec!["options=[\"A\"]"], "at least 2"),
+        (
+            vec!["options=[\"A\",\"B\"]", "recommended=C"],
+            "\"recommended\"",
+        ),
+        (vec!["recommended=A"], "\"recommended\" needs \"options\""),
+    ] {
+        let run = create_question(&repo, &bundle, &extra);
+        assert_eq!(run.code, 5, "{extra:?}: {}", run.stderr);
+        assert!(run.stderr.contains(said), "{extra:?}: {}", run.stderr);
+    }
+    let task = collide(
+        &repo,
+        &bundle,
+        &[
+            "task",
+            "create",
+            "T",
+            "epic=ep-001-aa",
+            "options=[\"A\",\"B\"]",
+        ],
+    );
+    assert_eq!(task.code, 5, "{}", task.stderr);
+    assert!(
+        task.stderr.contains("options is for a question"),
+        "{}",
+        task.stderr
+    );
+    assert!(git(&repo.dir, &["status", "--porcelain"]).is_empty());
+}
+
+#[test]
+fn resolve_with_a_choice_is_a_person_only_op_that_waits_as_a_confirmation() {
+    let (bundle, repo) = (bundle(), Repo::new("resolve-choice"));
+    let made = create_question(&repo, &bundle, &["options=[\"A\",\"B\"]", "recommended=A"]);
+    assert_eq!(made.code, 0, "{}", made.stderr);
+    let file = repo
+        .dir
+        .join(ALPHA_QUESTIONS)
+        .join("qu-0001-ra-which-store.md");
+    let before = fs::read_to_string(&file).unwrap();
+
+    let run = collide(
+        &repo,
+        &bundle,
+        &["task", "qu-0001-ra", "resolve", "choice=A"],
+    );
+    assert_eq!(run.code, 12, "{}", run.stderr);
+    assert!(
+        run.stderr.contains("a confirmation waits in the app"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+
+    let both = collide(
+        &repo,
+        &bundle,
+        &["task", "qu-0001-ra", "resolve", "choice=A", "text=Because"],
+    );
+    assert_eq!(both.code, 2, "{}", both.stderr);
+    assert!(
+        both.stderr.contains("takes only one of: text, choice"),
+        "{}",
+        both.stderr
+    );
+}
+
 #[test]
 fn set_status_to_proposed_is_refused_with_every_problem_until_the_part_is_fixed() {
     let features = "### Packs\nstray\n- **F1 A**: b\n- **F1 B**: c\n";

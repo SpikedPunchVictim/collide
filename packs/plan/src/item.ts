@@ -1,4 +1,5 @@
 import type { LinkTypeDeclInput } from '@collide/pack-sdk'
+import { CONTROL } from './op-util.ts'
 
 export const ID_PATTERN = '^[a-z]{2}-[0-9]{3,}-[a-z]{2}$'
 /** What a `link`'s `to` may be: an item's id, or a feature of a proposal, `pr-0003-km#F2`. */
@@ -46,6 +47,11 @@ export const QUESTION = 'question'
 
 /** What a question's `needs` may be: who or what can close it. */
 export const NEEDS = ['human', 'evidence', 'either'] as const
+
+/** The fewest options a question that has options has: one option is no choice. */
+export const OPTIONS_MIN = 2
+/** The longest option label, in characters. */
+export const OPTION_MAX = 80
 
 export const BLOCKED_BY = 'blocked-by'
 export const IMPLEMENTS = 'implements'
@@ -167,9 +173,49 @@ const checkLinks = (value: unknown): ItemLink[] | string => {
 /** `resolved_by` is a person and a day, `human:2026-11-18`, or the id of the item that settled the question. */
 const RESOLVED_BY = new RegExp(`^(human:[0-9]{4}-[0-9]{2}-[0-9]{2}|${ID_PATTERN.slice(1, -1)})$`)
 
+/** A label is one line of text, trimmed, 1 to `OPTION_MAX` characters; this is its problem, or null. */
+const labelProblem = (label: unknown, index: number): string | null => {
+  const bad =
+    !isString(label) || label === '' || label.trim() !== label || label.length > OPTION_MAX || CONTROL.test(label)
+  if (!bad) return null
+  const form = `1 to ${OPTION_MAX} characters, with no control character and no space at either end`
+  return `options[${index}] must be text of ${form}`
+}
+
+/**
+ * The problem with a question's `options` (2 or more labels, no two equal ignoring case) and `recommended` (one of
+ * them, exactly), or null. A question read from a file and the arguments of a `create` are held to the same rule.
+ */
+export function optionsProblem(options: unknown, recommended: unknown): string | null {
+  if (options === undefined) {
+    return recommended === undefined ? null : '"recommended" needs "options"; add the options or remove it'
+  }
+  if (!Array.isArray(options)) {
+    return `"options" must be a list of at least ${OPTIONS_MIN} labels, not ${describe(options)}`
+  }
+  if (options.length < OPTIONS_MIN) return `"options" must have at least ${OPTIONS_MIN} labels, not ${options.length}`
+  for (const [index, label] of options.entries()) {
+    const problem = labelProblem(label, index)
+    if (problem !== null) return problem
+  }
+  const labels = options as string[]
+  const seen = new Map<string, string>()
+  for (const label of labels) {
+    const first = seen.get(label.toLowerCase())
+    if (first !== undefined) return `"options" has "${first}" and "${label}", which are the same ignoring case`
+    seen.set(label.toLowerCase(), label)
+  }
+  if (recommended !== undefined && !(isString(recommended) && labels.includes(recommended))) {
+    return `"recommended" must be one of "options" (${labels.join(', ')}), not ${JSON.stringify(recommended)}`
+  }
+  return null
+}
+
 /** The rules of a question's own fields (0.10, kinds), or the first one it breaks. */
 const checkQuestion = (status: string, fields: Record<string, FieldValue>): string | null => {
   const { needs, resolved_by: resolvedBy } = fields
+  const options = optionsProblem(fields.options, fields.recommended)
+  if (options !== null) return options
   if (needs !== undefined && !(NEEDS as readonly unknown[]).includes(needs)) {
     return `field "needs" must be one of ${NEEDS.join(', ')}, not ${JSON.stringify(needs)}`
   }

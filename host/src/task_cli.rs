@@ -151,6 +151,10 @@ setStatus takes reason=<text> (1 to 200 characters): why it moved; a run's agent
 fold takes into=<task id>: collide task <id> fold into=<target> adds a dated line naming <id> to the target's Success
 criteria, links <id> folded-into the target, and sets <id> dropped with the reason folded into <target>. The app and the
 CLI apply it, with no confirmation; a run's agent is refused.
+A question may carry options: collide task create <title> epic=<epic> kind=question
+options='[\"A\",\"B\"]' recommended=A gives 2 or more labels of 1 to 80 characters, and recommended is one of
+them. resolve takes choice=<an option, or your own words> (1 to 200 characters) or text=<the decision>, not both; only
+a person resolves, so it waits in the app.
 
 An item is ready when its status is ready and each blocked-by target is done or dropped.
 

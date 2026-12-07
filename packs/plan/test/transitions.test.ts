@@ -74,7 +74,7 @@ describe('initialize declares accept, defer, reject and resolve beside setStatus
     expect((await kindOf('epic')).ops).toBeUndefined()
   })
 
-  test('accept takes nothing, defer needs a trigger, reject may give a reason, resolve needs text', async () => {
+  test('accept takes nothing, defer needs a trigger, reject may give a reason, resolve text or choice', async () => {
     const proposalOps = (await kindOf('proposal')).ops as Row[]
     const args = (name: string): Row => proposalOps.find((op) => op.name === name)?.args
     expect(args('accept')).toEqual({ type: 'object', properties: {}, additionalProperties: false })
@@ -87,8 +87,12 @@ describe('initialize declares accept, defer, reject and resolve beside setStatus
     expect(args('reject').required).toBeUndefined()
     const resolve = ((await kindOf('question')).ops as Row[]).find((op) => op.name === 'resolve')?.args
     expect(resolve).toMatchObject({
-      properties: { by: { type: 'string', pattern: '^[a-z]{2}-[0-9]{3,}-[a-z]{2}$' }, text: { type: 'string' } },
-      required: ['text'],
+      properties: {
+        by: { type: 'string', pattern: '^[a-z]{2}-[0-9]{3,}-[a-z]{2}$' },
+        text: { type: 'string' },
+        choice: { type: 'string', minLength: 1, maxLength: 200 },
+      },
+      oneOf: [{ required: ['text'] }, { required: ['choice'] }],
       additionalProperties: false,
     })
   })
