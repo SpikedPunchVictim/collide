@@ -2713,6 +2713,10 @@ Why the plan adapter parses files itself:
     staleness; a failed call adds a mark only when there is none, and a read that succeeds clears it.
 - On start, core reconciles each source against its persisted cache and emits one change per item, with
   `cause: startup`.
+- A source that declares `scope: global` writes to its service, not a checkout: its writes take no line lock, are never
+  queued behind a busy checkout, and record cause `remote` (`ts-0170-gh`). A provider restarts when what it was
+  started with changes: its pack's settings (secrets aside: `config set` of a secret stops the pack) or the board
+  block of `initialize`.
 - `apply({ op, id?, args, version, checkout? })` returns one of:
   - `ok`, with the new task, its version, and the files the write touched (what `record` commits). It also returns
     `items[]`: every item the op changed, with its version, from and to

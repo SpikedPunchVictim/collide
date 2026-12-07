@@ -17,7 +17,9 @@
 //!
 //! **What is kept.** Per board, one [`Slot`] for each source, kept while the pack's folder in the cache is the same one
 //! and the line is trusted, so a commit that changes nothing a provider runs does not restart it. A settings change
-//! reaches a provider at its next start.
+//! reaches a provider by a restart: a slot also keeps what its provider was started with (a digest of the pack's
+//! settings and the board block), and a look that finds another digest stops the provider and the next use starts a
+//! new one.
 //!
 //! **One write.** [`Source::apply`] is what the daemon calls for every source's write, scratch included; the daemon's
 //! one function around it records the event. The line lock, the busy root and the queue of `ts-0114-hr` go there.
@@ -38,13 +40,15 @@ use collide_core::events::EventBody;
 use collide_core::owner::TrustState;
 use collide_core::ports::{ProviderError, TaskProvider};
 use collide_core::provider::{
-    ApplyParams, ApplyResult, ChangeCause, GetParams, GetResult, InitializeParams,
-    InitializeResult, ListParams, ListResult, PreviewResult, TaskChanged, WatchParams,
+    ApplyParams, ApplyResult, BoardInfo, ChangeCause, GetParams, GetResult, InitializeParams,
+    InitializeResult, ListParams, ListResult, PreviewResult, Scope, TaskChanged, WatchParams,
 };
 use collide_core::roles::{check_roles, read_roles};
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::collections::hash_map::DefaultHasher;
 use std::ffi::OsStr;
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -78,6 +82,9 @@ pub struct Planned {
     pub provider: String,
     pub origin: PackOrigin,
     pub dir: PathBuf,
+    /// What `start` would send the provider, as a digest ([`Sources::digested`]). Empty until it is computed: [`plan`]
+    /// reads the line only, and the settings and the checkout's `origin` are not in it.
+    pub digest: String,
 }
 
 /// A source name that more packs declare than one source can have.
@@ -146,6 +153,7 @@ pub fn plan(line: &LoadedLine) -> Plan {
             provider: provider.to_string(),
             origin: pack.origin,
             dir: pack.dir.clone(),
+            digest: String::new(),
         });
     }
     plan
@@ -257,19 +265,45 @@ impl Source {
         &self.name
     }
 
+    /// Whether the source declared `scope: global`: its tasks have one state, held by a service (GitHub), and a write
+    /// goes there, not into a checkout. The scratch source declares nothing and is not global.
+    pub fn is_global(&self) -> bool {
+        self.init
+            .as_ref()
+            .is_some_and(|init| init.scope == Scope::Global)
+    }
+
     /// The cause of a change this source's write makes: `store` for the scratch source, which lives in Collide's own
-    /// store, and `worktree` for a pack's, which writes into the checkout it is given.
+    /// store, `remote` for a global source, whose change lives on the service's side, and `worktree` for a pack's
+    /// other source, which writes into the checkout it is given.
     pub fn write_cause(&self) -> ChangeCause {
         match self.backing {
             Backing::Scratch(_) => ChangeCause::Store,
+            Backing::Pack(_) if self.is_global() => ChangeCause::Remote,
             Backing::Pack(_) => ChangeCause::Worktree,
         }
     }
 
     /// Whether this source's write goes into a checkout, so it waits for a busy one and for the line lock (ts-0114-hr).
-    /// A scratch write lives in Collide's store and touches none.
+    /// A scratch write lives in Collide's store and a global source's on its service: neither touches one.
     pub fn writes_checkout(&self) -> bool {
-        matches!(self.backing, Backing::Pack(_))
+        matches!(self.backing, Backing::Pack(_)) && !self.is_global()
+    }
+
+    /// The checkout of a write as the source takes it: none for a global source, whatever the caller named.
+    pub fn checkout_of<'a>(&self, apply: &'a ApplyParams) -> Option<&'a str> {
+        if self.is_global() {
+            None
+        } else {
+            apply.checkout.as_deref()
+        }
+    }
+
+    /// `apply` without the checkout a global source is not given.
+    fn for_provider(&self, apply: &ApplyParams) -> ApplyParams {
+        let mut given = apply.clone();
+        given.checkout = self.checkout_of(apply).map(str::to_string);
+        given
     }
 
     /// What the source declared at `initialize`: its scope, statuses, kinds, links and capabilities.
@@ -329,11 +363,15 @@ impl Source {
 
     /// The one call every source's write goes through.
     pub fn apply(&self, params: &ApplyParams) -> Result<ApplyResult, SourceError> {
-        self.provider().apply(params).map_err(|e| self.failed(e))
+        self.provider()
+            .apply(&self.for_provider(params))
+            .map_err(|e| self.failed(e))
     }
 
     pub fn preview(&self, params: &ApplyParams) -> Result<PreviewResult, SourceError> {
-        self.provider().preview(params).map_err(|e| self.failed(e))
+        self.provider()
+            .preview(&self.for_provider(params))
+            .map_err(|e| self.failed(e))
     }
 
     fn named(&self) -> String {
@@ -369,12 +407,24 @@ impl Source {
 
 // ---- the registry -------------------------------------------------------------------------------------------------
 
-/// What makes a provider the same one: the same source from the same folder of the cache.
+/// What makes a provider the same one: the same source from the same folder of the cache, started with the same
+/// settings and board block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Identity {
     pack: String,
     provider: String,
     dir: PathBuf,
+    /// [`Planned::digest`].
+    digest: String,
+}
+
+/// A short text that is the same for the same value. Not kept: it only compares a start with the next look.
+fn digest<T: serde::Serialize>(value: &T) -> String {
+    let mut hasher = DefaultHasher::new();
+    serde_json::to_string(value)
+        .unwrap_or_default()
+        .hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
 }
 
 /// A provider that started, and what it answered to `initialize`.
@@ -400,6 +450,7 @@ impl Slot {
                 pack: planned.pack.clone(),
                 provider: planned.provider.clone(),
                 dir: planned.dir.clone(),
+                digest: planned.digest.clone(),
             },
             started: Mutex::new(None),
         }
@@ -473,7 +524,10 @@ impl Sources {
             .lines()
             .for_sources(board, tools)
             .map_err(line_failed)?;
-        let plan = plan(&current.line);
+        let mut plan = plan(&current.line);
+        // One read of the checkout's `origin` per request: the digests and a start both take it from here.
+        let info = board_info(&current.line.board, board.root, &self.config.git_env);
+        self.digested(board, &current, &mut plan, &info);
         let slot = self.refresh(board.id, &current, &plan, name);
         if let Some(clash) = plan.clashes.iter().find(|clash| clash.name == name) {
             return Err(SourceError::Refused(clash.message()));
@@ -494,7 +548,7 @@ impl Sources {
         if planned.origin != PackOrigin::Builtin && !trusted(&current) {
             return Err(SourceError::Refused(untrusted_text(planned, &current)));
         }
-        let started = self.start(board, &current, planned, &slot)?;
+        let started = self.start(board, &current, planned, &slot, &info)?;
         Ok(Source {
             name: name.to_string(),
             pack: Some(planned.pack.clone()),
@@ -502,6 +556,20 @@ impl Sources {
             init: Some(started.init),
             instance: started.instance,
         })
+    }
+
+    /// Fills in each planned source's digest: what `start` would send it, which is the pack's settings through the
+    /// layers (a secret is left out: reading one is the secret store's work, and a start does it) and the board block.
+    /// A setting that cannot be read gives the digest of its error, so the same failure keeps the same digest.
+    fn digested(&self, board: BoardRef, current: &SourceLine, plan: &mut Plan, info: &BoardInfo) {
+        for planned in &mut plan.sources {
+            let settings = self.config.config.pack_settings_without_secrets(
+                board,
+                &current.line,
+                &planned.pack,
+            );
+            planned.digest = digest(&(settings, info));
+        }
     }
 
     /// Brings the board's slots in step with its line: a slot stays while its source is the same pack folder and the
@@ -553,6 +621,7 @@ impl Sources {
         current: &SourceLine,
         planned: &Planned,
         slot: &Slot,
+        info: &BoardInfo,
     ) -> Result<Started, SourceError> {
         let mut started = locked(&slot.started);
         if let Some(running) = started.as_ref() {
@@ -589,11 +658,7 @@ impl Sources {
         let init = InitializeParams {
             config,
             root: board.root.display().to_string(),
-            board: Some(board_info(
-                &current.line.board,
-                board.root,
-                &self.config.git_env,
-            )),
+            board: Some(info.clone()),
         };
         let roles = init.config.get("roles").cloned();
         let declared = match provider.initialize(&init) {

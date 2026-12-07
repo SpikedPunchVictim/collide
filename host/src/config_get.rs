@@ -301,6 +301,28 @@ impl ConfigService {
         line: &LoadedLine,
         pack: &str,
     ) -> Result<BTreeMap<String, Value>, String> {
+        self.pack_values(board, line, pack, true)
+    }
+
+    /// [`ConfigService::pack_config`] with no secret read and none left in: what a source's start is compared by
+    /// ([`crate::sources`]), so the keychain is not asked at every call. A secret changes through `config.set`, which
+    /// stops the pack's providers.
+    pub fn pack_settings_without_secrets(
+        &self,
+        board: BoardRef,
+        line: &LoadedLine,
+        pack: &str,
+    ) -> Result<BTreeMap<String, Value>, String> {
+        self.pack_values(board, line, pack, false)
+    }
+
+    fn pack_values(
+        &self,
+        board: BoardRef,
+        line: &LoadedLine,
+        pack: &str,
+        with_secrets: bool,
+    ) -> Result<BTreeMap<String, Value>, String> {
         let user =
             read_user_files(self.home()?, Some(board.id)).map_err(|errors| errors.join("\n"))?;
         let resolved = resolve(&user, Some(line), None);
@@ -321,6 +343,9 @@ impl ConfigService {
                 continue;
             };
             if entry.secret {
+                if !with_secrets {
+                    continue;
+                }
                 match self.secret_store.get(&pack_item(pack, key)) {
                     Ok(secret) => {
                         config.insert(key.to_string(), Value::String(secret.expose().to_string()));

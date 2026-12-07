@@ -5712,7 +5712,7 @@ fn apply_and_record(
             }
         }
         if let Some(corpus) = &corpus {
-            corpus.note_write(source.name(), task, items, files, apply.checkout.as_deref());
+            corpus.note_write(source.name(), task, items, files, source.checkout_of(apply));
         }
     }
     Ok(result)

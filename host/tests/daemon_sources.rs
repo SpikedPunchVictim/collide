@@ -50,6 +50,7 @@ const DEADLINE: Duration = Duration::from_secs(20);
 const CANARY: &str = "canary-3b7d1c-never-written";
 
 const PROVIDER: &str = include_str!("fixtures/fake_pack_provider.mjs");
+const GLOBAL_PROVIDER: &str = include_str!("fixtures/fake_global_provider.mjs");
 
 // ---- the rig ------------------------------------------------------------------------------------------------------
 
@@ -524,9 +525,14 @@ impl Rig {
     /// A board whose pack `ferry` has the script version `one` on `topic` and `two` on `main`, and the checkout in a
     /// rebase of `topic` onto `main` that stopped on a conflict. `main` is trusted; `topic` is when `trust_topic` is.
     fn stop_in_a_rebase(&self, trust_topic: bool) -> String {
+        self.stop_in_a_rebase_with(trust_topic, &["ferry"])
+    }
+
+    /// As [`Rig::stop_in_a_rebase`], with `packs` in `board.yaml`. The caller has written the packs but `ferry`.
+    fn stop_in_a_rebase_with(&self, trust_topic: bool, packs: &[&str]) -> String {
         let repo = &self.fixture.repo;
         self.pack("ferry", "fake", "one", "");
-        self.board_yaml(&["ferry"]);
+        self.board_yaml(packs);
         self.fixture.write("line.txt", "one\n");
         self.fixture.commit();
         let board = self.fixture.board();
@@ -966,6 +972,347 @@ fn writes_to_one_root_run_one_at_a_time_and_writes_to_two_roots_do_not_wait_for_
             "end fake2"
         ]
     );
+}
+
+// ---- a global source (ts-0170-gh) -----------------------------------------------------------------------------------
+
+/// A setting the global pack declares, for the tests that change one.
+const GREETING: &str = "config:\n  greeting: { type: string, default: hello, overridable: true }\n";
+
+impl Rig {
+    /// Writes the repo pack `pack` with one provider, the global source `source`.
+    fn global_pack(&self, pack: &str, source: &str, config: &str) {
+        let dir = format!(".collide/packs/{pack}");
+        self.fixture.write(
+            &format!("{dir}/pack.yaml"),
+            &pack_yaml(pack, source, config),
+        );
+        self.fixture.write(
+            &format!("{dir}/providers/{source}.mjs"),
+            &GLOBAL_PROVIDER.replace("__SOURCE__", source),
+        );
+    }
+
+    /// Lists the packs in `board.yaml`, then the GitHub repos of the board.
+    fn board_yaml_repos(&self, packs: &[&str], repos: &[&str]) {
+        let list: String = packs
+            .iter()
+            .map(|pack| format!("  - source: repo:.collide/packs/{pack}\n"))
+            .collect();
+        self.fixture.write(
+            ".collide/board.yaml",
+            &format!(
+                "packs:\n{list}sources:\n  github:\n    repos: [{}]\n",
+                repos.join(", ")
+            ),
+        );
+    }
+
+    /// A trusted board with the ref source `fake` (pack `ferry`) and the global source `globe` (pack `harbor`).
+    fn trusted_with_a_global_source(&self) -> String {
+        self.pack("ferry", "fake", "one", "");
+        self.global_pack("harbor", "globe", "");
+        self.board_yaml(&["ferry", "harbor"]);
+        self.fixture.commit();
+        let board = self.fixture.board();
+        self.trust(&board);
+        board
+    }
+
+    /// A trusted board with the global source `globe` (pack `harbor`) over `repos`, and `config` as its settings.
+    fn trusted_globe(&self, repos: &[&str], config: &str) -> String {
+        self.global_pack("harbor", "globe", config);
+        self.board_yaml_repos(&["harbor"], repos);
+        self.fixture.commit();
+        let board = self.fixture.board();
+        self.trust(&board);
+        board
+    }
+
+    /// The `apply` params the global provider got, oldest first.
+    fn applies(&self, board: &str) -> Vec<Value> {
+        let path = self
+            .fixture
+            .home()
+            .join("data/pack-data")
+            .join(board)
+            .join("harbor/applies.jsonl");
+        lines(&path)
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// A `setStatus` of `globe:echo`, with `checkout` as the caller's, answered as the daemon gives it.
+    fn write_globe(&self, board: &str, checkout: Option<&Path>) -> TaskApplyResult {
+        let apply = Rig::apply_params(
+            Some("echo"),
+            "setStatus",
+            checkout.map(|path| path.to_str().unwrap()),
+        );
+        rpc(
+            self,
+            "task.apply",
+            &TaskApplyParams {
+                board: board.to_string(),
+                source: Some("globe".to_string()),
+                apply,
+                commit: false,
+            },
+        )
+        .unwrap()
+    }
+
+    /// The keys `task.list` gives for the board, once the first listing ended.
+    fn listed_keys(&self, board: &str) -> Vec<String> {
+        let list: collide_core::owner::TaskListResult =
+            rpc(self, "task.list", &json!({ "board": board })).unwrap();
+        let mut keys: Vec<String> = list.tasks.iter().map(|task| task.key.clone()).collect();
+        if list.refreshing {
+            keys.clear();
+        }
+        keys.sort();
+        keys
+    }
+
+    /// Fails if the provider of `harbor` starts again in the next second.
+    fn assert_no_more_starts(&self, board: &str, starts: usize) {
+        let until = std::time::Instant::now() + Duration::from_secs(1);
+        while std::time::Instant::now() < until {
+            assert_eq!(
+                self.started(board, "harbor").len(),
+                starts,
+                "the provider started again with nothing changed"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+#[test]
+fn a_write_to_a_global_source_is_applied_while_the_checkout_is_in_a_rebase_and_a_ref_source_waits()
+{
+    let rig = rig();
+    rig.global_pack("harbor", "globe", "");
+    let board = rig.stop_in_a_rebase_with(true, &["ferry", "harbor"]);
+    let work = rig.root();
+
+    let answer = rig.write_globe(&board, None);
+    assert!(answer.queued.is_none(), "{:?}", answer.queued);
+    assert!(matches!(answer.result, Some(ApplyResult::Ok { .. })));
+    // The caller named the checkout it sits in: that is no reason to wait either.
+    let answer = rig.write_globe(&board, Some(Path::new(&work)));
+    assert!(matches!(answer.result, Some(ApplyResult::Ok { .. })));
+
+    // The ref source, in the same state, waits.
+    let answer: TaskApplyResult = rpc(
+        &rig,
+        "task.apply",
+        &TaskApplyParams {
+            board: board.clone(),
+            source: Some("fake".to_string()),
+            apply: Rig::apply_params(Some("1"), "ok", None),
+            commit: false,
+        },
+    )
+    .unwrap();
+    assert!(answer.result.is_none());
+    let queued = answer.queued.expect("the write to a ref source waits");
+    assert_eq!(queued.reason, format!("a rebase is in progress in {work}"));
+}
+
+#[test]
+fn a_write_to_a_global_source_does_not_wait_for_the_line_lock_and_a_ref_source_does() {
+    let rig = rig();
+    let board = rig.trusted_with_a_global_source();
+    let work = std::path::PathBuf::from(rig.root());
+    let (log, held, free) = (
+        rig.fixture.home().join("gate.log"),
+        rig.fixture.home().join("held"),
+        rig.fixture.home().join("free"),
+    );
+    fs::write(&free, "").unwrap();
+
+    let first = gate_write(&rig, &board, "fake", &work, (&log, &held));
+    wait_until("the first write to reach its provider", DEADLINE, || {
+        lines(&log) == ["start fake"]
+    });
+
+    // The first write holds the root's line lock, and the global write is made at that root.
+    let global = gate_write(&rig, &board, "globe", &work, (&log, &free));
+    let answer = global
+        .recv_timeout(DEADLINE)
+        .expect("the write to the global source waited for the line lock");
+    assert!(matches!(answer.result, Some(ApplyResult::Ok { .. })));
+
+    // A second write to the ref source waits for it.
+    let second = gate_write(&rig, &board, "fake", &work, (&log, &free));
+    let until = std::time::Instant::now() + Duration::from_millis(1000);
+    while std::time::Instant::now() < until {
+        assert_eq!(
+            lines(&log),
+            ["start fake"],
+            "the ref write went in while the first held the root"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    fs::write(&held, "").unwrap();
+    first.recv_timeout(DEADLINE).expect("the first write ends");
+    second
+        .recv_timeout(DEADLINE)
+        .expect("the second write ends once the root is free");
+}
+
+#[test]
+fn a_global_write_records_a_remote_change_and_the_provider_is_given_no_checkout() {
+    let rig = rig();
+    let board = rig.trusted_with_a_global_source();
+    let work = std::path::PathBuf::from(rig.root());
+
+    rig.write_globe(&board, None);
+    rig.write_globe(&board, Some(&work));
+
+    let changes: Vec<_> = rig
+        .fixture
+        .daemon
+        .events_since(0)
+        .unwrap()
+        .into_iter()
+        .filter_map(|event| match event.body {
+            EventBody::TaskChanged { source, task } => Some((source, task)),
+            _ => None,
+        })
+        .filter(|(source, _)| source == "globe")
+        .collect();
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    for (_, task) in &changes {
+        assert_eq!(task.cause, ChangeCause::Remote);
+        assert_eq!(task.checkout, None);
+    }
+    let got = rig.applies(&board);
+    assert_eq!(got.len(), 2, "{got:?}");
+    for params in got {
+        assert!(
+            params.get("checkout").is_none_or(Value::is_null),
+            "the provider was given a checkout: {params}"
+        );
+    }
+}
+
+#[test]
+fn editing_the_repos_of_the_board_restarts_the_provider_once_and_the_list_follows() {
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_millis(150));
+    let board = rig.trusted_globe(&["acme/shop", "acme/web"], "");
+    wait_until("the first listing", DEADLINE, || {
+        rig.listed_keys(&board).len() == 4
+    });
+    assert_eq!(
+        rig.listed_keys(&board),
+        [
+            "globe:acme-shop-1",
+            "globe:acme-shop-2",
+            "globe:acme-web-1",
+            "globe:acme-web-2"
+        ]
+    );
+    assert_eq!(rig.started(&board, "harbor").len(), 1);
+
+    rig.board_yaml_repos(&["harbor"], &["acme/shop", "acme/docs"]);
+    rig.fixture.commit();
+    rig.trust(&board);
+
+    wait_until("the list follows the new repos", DEADLINE, || {
+        rig.listed_keys(&board)
+            == [
+                "globe:acme-docs-1",
+                "globe:acme-docs-2",
+                "globe:acme-shop-1",
+                "globe:acme-shop-2",
+            ]
+    });
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+    rig.assert_no_more_starts(&board, 2);
+}
+
+#[test]
+fn a_trusted_edit_of_the_repos_reaches_the_provider_at_the_next_call_with_one_more_initialize() {
+    // No corpus look happens in the hour the test lasts, so the call is the only thing that starts the provider.
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_secs(3600));
+    let board = rig.trusted_globe(&["acme/shop"], "");
+    let first = rig.echo(&board, "globe");
+    assert_eq!(first["init"]["board"]["repos"], json!(["acme/shop"]));
+    assert_eq!(rig.started(&board, "harbor").len(), 1);
+    let pid = first["pid"].as_u64().unwrap() as u32;
+
+    rig.board_yaml_repos(&["harbor"], &["acme/web"]);
+    rig.fixture.commit();
+    rig.trust(&board);
+    let second = rig.echo(&board, "globe");
+
+    assert_eq!(second["init"]["board"]["repos"], json!(["acme/web"]));
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+    wait_until("the old provider is gone", DEADLINE, || !pid_alive(pid));
+    rig.echo(&board, "globe");
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+}
+
+#[test]
+fn a_pack_setting_changed_through_config_set_restarts_the_provider_once() {
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_secs(3600));
+    let board = rig.trusted_globe(&["acme/shop"], GREETING);
+    assert_eq!(
+        rig.echo(&board, "globe")["init"]["config"]["greeting"],
+        "hello"
+    );
+    assert_eq!(rig.started(&board, "harbor").len(), 1);
+
+    let _: Value = rpc(
+        &rig,
+        "config.set",
+        &json!({ "key": "harbor.greeting", "value": "bonjour", "layer": "user", "board": board }),
+    )
+    .unwrap();
+    let seen = rig.echo(&board, "globe");
+
+    assert_eq!(seen["init"]["config"]["greeting"], "bonjour");
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+    rig.echo(&board, "globe");
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+}
+
+#[test]
+fn a_pack_setting_edited_in_the_users_file_restarts_the_provider_once() {
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_secs(3600));
+    let board = rig.trusted_globe(&["acme/shop"], GREETING);
+    assert_eq!(
+        rig.echo(&board, "globe")["init"]["config"]["greeting"],
+        "hello"
+    );
+
+    // A hand edit: nothing told the daemon, so only the next call can see it.
+    rig.fixture
+        .write_user("config.yaml", "config: { harbor: { greeting: hi } }\n");
+    let seen = rig.echo(&board, "globe");
+
+    assert_eq!(seen["init"]["config"]["greeting"], "hi");
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+    rig.echo(&board, "globe");
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+}
+
+#[test]
+fn a_recheck_with_nothing_changed_does_not_restart_the_provider() {
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_millis(100));
+    let board = rig.trusted_globe(&["acme/shop"], GREETING);
+    wait_until("the first listing", DEADLINE, || {
+        rig.listed_keys(&board).len() == 2
+    });
+
+    // The corpus looks again every 100 ms, and each call is a look at the sources too.
+    for _ in 0..5 {
+        rig.echo(&board, "globe");
+    }
+    rig.assert_no_more_starts(&board, 1);
 }
 
 // ---- the reference adapter ------------------------------------------------------------------------------------------

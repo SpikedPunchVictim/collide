@@ -1,7 +1,7 @@
 ---
 id: ts-0170-gh
 kind: task
-status: ready
+status: done
 title: "Daemon: a global source writes outside a checkout and restarts with its block"
 owners: []
 links:
@@ -66,3 +66,63 @@ Write these first.
   sandbox. It is not a run's write, and no run's agent reaches it except through the daemon's task write path (plan open
   question 13). Nothing here widens a run's reach.
 - Owner decisions: none recorded yet. The recommendations stand until the owner answers at the split.
+
+### Built
+
+- `host/src/sources.rs`
+  - `Source::is_global` (the provider declared `scope: global`). `writes_checkout()` is false for a global source and
+    `write_cause()` is `Remote`. `Source::checkout_of` gives none for a global source; `Source::apply` and `preview`
+    strip `checkout` from what the provider gets (`for_provider`). A `ref` source, `plan` included, is unchanged.
+  - `Planned.digest`, `Identity.digest`, `Slot::new`. `plan` stays pure and leaves the digest empty;
+    `Sources::digested` fills it in `Sources::source` before `refresh`. The digest is a hash of the pack's settings
+    through the layers (secrets left out) and the `BoardInfo`. A changed digest makes `refresh` stop the old
+    provider; the next use starts a new one with the new `initialize`, and the corpus relists.
+  - `start` takes the `BoardInfo` that `source` read, so the digest and the `initialize` hold the same block.
+- `host/src/daemon.rs`: `apply_and_record` gives the corpus `source.checkout_of(apply)` (none for a global write).
+  `write` needed no change: it already skips the guard when `writes_checkout()` is false.
+- `host/src/config_get.rs`: `pack_settings_without_secrets` (a secret is a store read; the digest must not do one on
+  every request). `pack_config` is unchanged in what it returns.
+- `host/tests/fixtures/fake_global_provider.mjs`: scope `global`; counts starts in `started`, keeps `init.json`, lists
+  two tasks per repo of `board.repos`, logs each `apply`'s params to `applies.jsonl`.
+- `host/tests/daemon_sources.rs`, tests (red at runtime on the unchanged code, with the failure):
+  - `a_write_to_a_global_source_is_applied_while_the_checkout_is_in_a_rebase_and_a_ref_source_waits`: red, the global
+    write was queued (it also asserts the ref source `fake` still waits, with the same reason as before).
+  - `a_write_to_a_global_source_does_not_wait_for_the_line_lock_and_a_ref_source_does`: red, the global write timed
+    out waiting for the line lock.
+  - `a_global_write_records_a_remote_change_and_the_provider_is_given_no_checkout`: red, cause `Worktree`, not
+    `Remote`.
+  - `a_trusted_edit_of_the_repos_reaches_the_provider_at_the_next_call_with_one_more_initialize`: red, the provider
+    still held `acme/shop`.
+  - `a_pack_setting_edited_in_the_users_file_restarts_the_provider_once`: red, the provider still had `hello`.
+  - Green before the change too (the code already restarts here, by another path), kept as guards:
+    `editing_the_repos_of_the_board_restarts_the_provider_once_and_the_list_follows` (a trust change stops the
+    provider while the board file edit is untrusted),
+    `a_pack_setting_changed_through_config_set_restarts_the_provider_once`
+    (`config.set` calls `stop_pack`), `a_recheck_with_nothing_changed_does_not_restart_the_provider`.
+- Origin reads. Before, `plan` read nothing and the checkout's `origin` (`git config --get remote.origin.url`, one git
+  process) was read once per provider start. Now it is read once per `Sources::source` call, that is once per task
+  get, apply, preview and per source on each corpus recheck. The digest also reads the user config files and resolves
+  each planned source's settings once per call.
+- Measured: 200 `task.get` round trips on the test board, per request: 828, 857 and 838 ms with the digest, 851 ms
+  with it switched off. The difference is inside the noise of the round trip, so the added cost cannot be told apart
+  here. It is one git process (a few ms) and file reads per call.
+
+### Decisions for the owner
+
+- **Where the digest is computed.** The item says `plan` computes it. `plan` takes a line only and has no settings
+  or checkout, so it stays pure and `Sources::digested` fills the field. Alternative: give `plan` a context argument.
+  Recommend: as built (the same `plan` is used by readers that must not read a checkout).
+- **Secrets are not in the digest.** A changed secret does not restart the provider until it restarts for another
+  reason or `config set` of that pack stops it. Alternative: read the store on each look (a keychain read per call).
+  Recommend: as built.
+- **`origin` read per call.** An alternative is to cache it per board for a few seconds. Recommend: as built until a
+  measure shows a cost; the one git process is small beside the provider round trip.
+- **Global write has no checkout.** `apply` and `preview` drop the caller's `checkout` for a global source, so a
+  caller that names one is not refused. Alternative: refuse it. Recommend: as built.
+- **Plan text.** Added at review to 0.10's protocol list, after the start reconcile.
+
+### Not done, by design
+
+- The GitHub provider itself (its `list`, `apply` and polling): the next items of Stage 5, after `ts-0170-gh`.
+- A restart on a changed secret (see Decisions).
+- A real-GitHub write: no test reaches the network.
