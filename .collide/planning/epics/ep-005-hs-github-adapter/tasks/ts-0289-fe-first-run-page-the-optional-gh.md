@@ -13,7 +13,9 @@ links:
 The first-run page's optional `gh` check (0.11; revision 25), produced by the daemon for a folder that has GitHub to
 read and shown by the app, and the empty board's line for a board that reads its `origin`. It is the quiet hint of
 `ts-0172-xc`: with `gh` signed out on a board whose repos come from its `origin` alone, this check and that line are
-all the person sees (owner, 2026-12-07); no Queue item is raised.
+all the person sees (owner, 2026-12-07); no Queue item is raised. It also draws the Queue card of `ts-0171-ds`'s
+`source_check` kind, which that item left on the generic path. Both are drawn in the mock (`docs/mockups/board.html`,
+notes 100 and 101, approved by the owner 2026-12-07): follow the mock, and say under Decisions where the app differs.
 
 What exists. `CheckId::GhLoggedIn` is declared in `core/src/owner/board.rs` and never produced. The first-run checks
 are composed in `host/src/daemon.rs` (`board_open`, `board_checks`, `claude_first_run_checks`,
@@ -41,6 +43,15 @@ What this adds.
   ("Checked when GitHub sources arrive, in Stage 5.") with the real row, shown only when the check is present.
   `app/src/firstrun/EmptyBoard.tsx` stops saying "GitHub arrives in Stage 5." and says, for a board that has no repos
   and a GitHub origin, that the origin's issues show once `gh` is signed in.
+- The row is optional (note 101): signed out, it shows the neutral mark of an optional check, not the red mark of a
+  failed required one, with "· optional" after its title. It never blocks Open the board.
+- The Queue card (note 100), in `app/src/loop/Queue.tsx` beside the cards it already has: the chip is the kind's
+  `QUEUE_KIND_WORDS` entry ("Source unreachable"), then the source's pack and since when, the title by cause
+  (`ts-0171-ds` gives it), the reason as plain text, a line "N tasks from it stay on the board as of the last check.
+  Nothing is removed." (N counted from the board's tasks of that source), and Retry and Dismiss, each with its
+  one-line note as the mock draws them, answering through `queue.answer`. A command the reason quotes in backticks
+  shows as code with a Copy button; the app names no command of its own, so the card holds nothing GitHub-only.
+- GitHub task cards get no extra chip (note 101): the drawer and the "Comes from" filter name the source.
 
 ## Success criteria
 
@@ -51,6 +62,10 @@ What this adds.
 - The first-run page shows the GitHub row only when the check is present, and no longer says "in Stage 5".
 - An empty board with no repos and a GitHub origin says the origin's issues show once `gh` is signed in; no Queue item
   is listed for its quiet stale source.
+- The signed-out `gh` row shows the neutral optional mark, not the failed one.
+- A `source_check` Queue item shows the card of note 100: the chip "Source unreachable", the title, the reason, the
+  count line, and Retry and Dismiss that answer it (a fake daemon world shows the answer sent and the card gone after a
+  good Retry); a reason quoting `gh auth login` in backticks shows it with a Copy button.
 
 ## Tests
 
@@ -60,6 +75,8 @@ Write these first.
   token in the output) in the shape of the `claude` check cases, with the fake `gh` through the `clean_shell` variant.
 - `app/test/first-run.test.tsx` and `app/test/support/first-run-world.ts` for the row; `app/browser/first-run.spec.ts`
   and `app/browser/fake-first-run.spec.ts` extended for it; a component test for the empty board's line.
+- App tests for the Queue card in the shape of the existing Queue card tests (the host card of `ts-0254-dc` is the
+  nearest), and a browser spec that answers one with Retry and one with Dismiss through the fake daemon world.
 
 ## Notes
 
