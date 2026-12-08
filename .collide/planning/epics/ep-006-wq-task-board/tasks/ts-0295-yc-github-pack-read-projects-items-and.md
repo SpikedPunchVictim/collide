@@ -35,7 +35,7 @@ What this adds (plan: Stage 6c, first two bullets; 0.9; 0.10, Versions and the G
   both forms, and the `ID` regexes in `provider.ts` and `apply.ts` too. Nothing else about the key changes.
 - An issue or pull request that is an item of a named project is not a second task: it is the Stage 5 task of that
   issue (same key and id), and its status is its Status option in the first named project that holds it (Decision
-  4, recommended). Its `fields` add `project` (`<owner>/projects/<n>`) and `project_status` (the option name). An
+  4; owner, 2026-12-08). Its `fields` add `project` (`<owner>/projects/<n>`) and `project_status` (the option name). An
   issue in a project of a repo that is not in `board.repos` is read from the project, and is launchable only if its
   repo is `board.origin`, as for any issue.
 - `version`: the issue's `updated_at` joined to the item's `updatedAt` for an issue in a project, the item's
@@ -71,4 +71,5 @@ Write these first.
 - A trust mark in the app for a draft is `ts-0300-rw`; this item only makes the data right.
 - `PERSON_ONLY_SOURCES` already refuses a run's agent every `github` write, drafts included (Stage 9 revisits).
 - The test rule of Stage 5 applies: no test touches the real home, a real daemon, the keychain or the network.
-- Owner decisions: the split's Decisions 4 and 8; build as recommended unless told otherwise.
+- Owner decisions: Decision 4 is the owner's (2026-12-08): one task per issue, its status the first named
+  project's Status option. Decision 8 ("No status" is backlog) is taken as recommended.
