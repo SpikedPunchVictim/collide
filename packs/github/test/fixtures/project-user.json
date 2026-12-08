@@ -1,0 +1,26 @@
+{
+  "_follows": "GitHub GraphQL ProjectV2 of a user (docs.github.com/en/graphql/reference/objects#projectv2); inferred",
+  "id": "PVT_kwHOUser01",
+  "number": 1,
+  "title": "Personal board",
+  "url": "https://github.com/users/octocat/projects/1",
+  "fields": {
+    "nodes": [
+      { "__typename": "ProjectV2Field", "id": "PVTF_utitle01", "name": "Title", "dataType": "TITLE" },
+      {
+        "__typename": "ProjectV2SingleSelectField",
+        "id": "PVTSSF_ustatus01",
+        "name": "Status",
+        "dataType": "SINGLE_SELECT",
+        "options": [
+          { "id": "uopt_todo", "name": "Todo" },
+          { "id": "uopt_done", "name": "Done" }
+        ]
+      }
+    ]
+  },
+  "items": {
+    "pageInfo": { "hasNextPage": false, "endCursor": null },
+    "nodes": []
+  }
+}

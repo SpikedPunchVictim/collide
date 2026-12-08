@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { effectiveRepos, githubProvider } from '../src/provider.ts'
+import { effectiveRepos, githubProvider, githubSource } from '../src/provider.ts'
 import { writeFakeGh } from './support/fake-gh.ts'
 import type { FakeGh } from './support/fake-gh.ts'
-import { issueOf, publicRepo, startFakeGithub } from './support/fake-github.ts'
+import { fixture, issueOf, projectOf, projectOwner, publicRepo, startFakeGithub } from './support/fake-github.ts'
 import type { FakeGithub } from './support/fake-github.ts'
 
 let folder = ''
@@ -174,4 +174,113 @@ test('the effective set: repos, else the origin, else nothing, and the origin al
     quiet: false,
   })
   expect(effectiveRepos({ origin: 'a b/c', repos: ['x/../y', '../x/y'] })).toEqual({ repos: [], quiet: false })
+})
+
+test('the effective set with projects: the origin is not added when projects are named and no repos are', () => {
+  const projects = [{ owner: 'acme', number: 3 }]
+  expect(effectiveRepos({ origin: 'acme/a', repos: [], projects })).toEqual({ repos: [], quiet: false })
+  expect(effectiveRepos({ origin: null, repos: [], projects })).toEqual({ repos: [], quiet: false })
+  expect(effectiveRepos({ origin: 'acme/a', repos: ['acme/b'], projects })).toEqual({ repos: ['acme/b'], quiet: false })
+  expect(effectiveRepos({ origin: 'acme/a', repos: [], projects: [] })).toEqual({ repos: ['acme/a'], quiet: true })
+  expect(effectiveRepos({ origin: 'acme/a', repos: [] })).toEqual({ repos: ['acme/a'], quiet: true })
+})
+
+const projectSource = () => {
+  sent.length = 0
+  const source = githubSource({ env: { PATH: `${gh.bin}:/usr/bin:/bin` } })
+  const initialize = (projects: Array<{ owner: string; number: number }>, extra: object = {}) =>
+    source.handlers.initialize(
+      { config: { apiUrl: fake.url }, root: folder, board: { origin: null, repos: [], projects, ...extra } },
+      notify,
+    )
+  return { source, initialize }
+}
+
+const seed = (scopes: string | null) => {
+  fake.scopes = scopes
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf() }))
+  fake.owners.set('octocat', projectOwner('user', { 1: projectOf(fixture('project-user')) }))
+}
+
+test('the source keeps what it found of each project: ids, the field, and the options by id and name', async () => {
+  seed('repo, project')
+  const { source, initialize } = projectSource()
+  await initialize([{ owner: 'acme', number: 3 }, { owner: 'octocat', number: 1 }])
+  expect(source.projectsFound()).toEqual([
+    {
+      owner: 'acme',
+      number: 3,
+      id: 'PVT_kwDOAcme01',
+      title: 'Edge board',
+      field: {
+        id: 'PVTSSF_status01',
+        name: 'Status',
+        options: [
+          { id: 'opt_todo', name: 'Todo' },
+          { id: 'opt_doing', name: 'In Progress' },
+          { id: 'opt_done', name: 'Done' },
+        ],
+      },
+    },
+    {
+      owner: 'octocat',
+      number: 1,
+      id: 'PVT_kwHOUser01',
+      title: 'Personal board',
+      field: {
+        id: 'PVTSSF_ustatus01',
+        name: 'Status',
+        options: [
+          { id: 'uopt_todo', name: 'Todo' },
+          { id: 'uopt_done', name: 'Done' },
+        ],
+      },
+    },
+  ])
+  source.stop()
+})
+
+test('a source that is stale keeps nothing, and a recheck after the fix finds the projects again', async () => {
+  seed('repo')
+  const { source, initialize } = projectSource()
+  await initialize([{ owner: 'acme', number: 3 }])
+  expect(source.projectsFound()).toEqual([])
+  await expect(source.handlers.list({}, notify)).rejects.toThrow('gh auth refresh -s project')
+  expect(sent.map((message) => message.params.cause)).toEqual(['auth'])
+  fake.scopes = 'repo, project'
+  await expect(source.handlers.list({}, notify)).resolves.toEqual({ tasks: [] })
+  expect(source.projectsFound().map((project) => project.id)).toEqual(['PVT_kwDOAcme01'])
+  source.stop()
+})
+
+test('initialize reads the projects again: a changed option shows, and a new board forgets the old one', async () => {
+  seed('repo, project')
+  const { source, initialize } = projectSource()
+  await initialize([{ owner: 'acme', number: 3 }])
+  const options = [{ id: 'o9', name: 'New' }]
+  const nodes = [{ __typename: 'ProjectV2SingleSelectField', id: 'F2', name: 'Status', options }]
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf({ fields: { nodes } }) }))
+  await initialize([{ owner: 'acme', number: 3 }])
+  expect(source.projectsFound()[0]?.field).toEqual({ id: 'F2', name: 'Status', options })
+  await initialize([])
+  expect(source.projectsFound()).toEqual([])
+  source.stop()
+})
+
+test('a project is named acme/projects/3 in every reason, and the token is in none', async () => {
+  seed('repo')
+  const { source, initialize } = projectSource()
+  await initialize([{ owner: 'acme', number: 3 }])
+  await expect(source.handlers.list({}, notify)).rejects.toThrow(/acme\/projects\/3/)
+  expect(JSON.stringify(sent)).not.toContain('fake-token-for-tests')
+  source.stop()
+})
+
+test('a project named twice, with another case, is looked up once', async () => {
+  seed('repo, project')
+  const { source, initialize } = projectSource()
+  await initialize([{ owner: 'acme', number: 3 }, { owner: 'ACME', number: 3 }])
+  expect(fake.graphqlCalls('ProjectLookup')).toHaveLength(1)
+  expect(source.projectsFound()).toHaveLength(1)
+  source.stop()
 })

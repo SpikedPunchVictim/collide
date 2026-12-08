@@ -5,7 +5,17 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { FAKE_TOKEN, writeFakeGh } from './support/fake-gh.ts'
 import type { FakeGh } from './support/fake-gh.ts'
-import { issueOf, privateRepo, publicRepo, pullOf, startFakeGithub } from './support/fake-github.ts'
+import {
+  fixture,
+  issueOf,
+  privateRepo,
+  projectOf,
+  projectOwner,
+  publicRepo,
+  pullOf,
+  startFakeGithub,
+  textField,
+} from './support/fake-github.ts'
 import type { FakeGithub } from './support/fake-github.ts'
 
 const main = join(import.meta.dirname, '..', 'src', 'main.ts')
@@ -645,3 +655,245 @@ test('watch with pollSeconds 1 tells an edit, keeps its time in the data folder,
     child.kill('SIGKILL')
   }
 }, 40_000)
+
+// Stage 6c: a board that names projects. `initialize` checks the token for Projects and finds each project and its
+// Status field. The GraphQL shapes behind the fake are inferred, to be checked in the owner's live run.
+
+const ORG = { owner: 'acme', number: 3 }
+const USER = { owner: 'octocat', number: 1 }
+const StaleCauses = ['auth', 'missing', 'rate_limit', 'network', 'other']
+
+/** The fake's owners: the organisation `acme` (project 3), the user `octocat` (project 1), and a token that reads. */
+function seedProjects(scopes: string | null = 'repo, project') {
+  fake.scopes = scopes
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf() }))
+  fake.owners.set('octocat', projectOwner('user', { 1: projectOf(fixture('project-user')) }))
+}
+
+const projectBoard = (projects: object[], rest: object = {}) => ({ origin: null, repos: [], projects, ...rest })
+
+const lookups = () => fake.graphqlCalls('ProjectLookup')
+
+/** The one stale notice of a run: its params. */
+async function staleOf(board: object, config: object = {}): Promise<Record<string, any>> {
+  const { messages } = await run([initialize({ board, config }), watch])
+  expect(notices(messages)).toHaveLength(1)
+  const { cause } = notices(messages)[0]?.params ?? {}
+  expect(StaleCauses).toContain(cause)
+  return notices(messages)[0]?.params
+}
+
+test('a board that names a project is checked for it: one lookup, and no notice when it passes', async () => {
+  seedProjects()
+  const { messages } = await run([initialize({ board: projectBoard([ORG]) }), watch])
+  expect(notices(messages)).toEqual([])
+  expect(lookups().map((call) => call.variables)).toEqual([{ owner: 'acme', number: 3, field: 'Status' }])
+})
+
+test('a classic token with repo and no project is stale with cause auth, and the reason has the fix', async () => {
+  seedProjects('repo')
+  const params = await staleOf(projectBoard([ORG]))
+  expect(params.cause).toBe('auth')
+  expect(params.reason).toContain('`project` scope')
+  expect(params.reason).toContain('run `gh auth refresh -s project`')
+  expect(params.reason).toContain('acme/projects/3')
+})
+
+test('the same token with the project scope passes', async () => {
+  seedProjects('repo, project')
+  const { messages } = await run([initialize({ board: projectBoard([ORG]) }), watch])
+  expect(notices(messages)).toEqual([])
+})
+
+test('a classic token with only read:project is stale, until the live run says it reads (inferred)', async () => {
+  seedProjects('read:project')
+  const params = await staleOf(projectBoard([ORG]))
+  expect(params).toMatchObject({ cause: 'auth', reason: expect.stringContaining('gh auth refresh -s project') })
+})
+
+test('a project the fake does not know is stale with cause missing, in words that say both', async () => {
+  seedProjects()
+  const params = await staleOf(projectBoard([{ owner: 'acme', number: 99 }]))
+  expect(params.cause).toBe('missing')
+  expect(params.reason).toContain('acme/projects/99 was not found')
+  expect(params.reason).toContain('not there')
+  expect(params.reason).toContain('cannot see')
+})
+
+test('an owner the fake does not know is stale with cause missing', async () => {
+  seedProjects()
+  const params = await staleOf(projectBoard([{ owner: 'nobody', number: 1 }]))
+  expect(params).toMatchObject({ cause: 'missing', reason: expect.stringContaining('nobody/projects/1') })
+})
+
+test('a project with no Status field is stale with cause other, and names the field', async () => {
+  seedProjects()
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf({ fields: { nodes: [textField('Title')] } }) }))
+  const params = await staleOf(projectBoard([ORG]))
+  expect(params.cause).toBe('other')
+  expect(params.reason).toContain('acme/projects/3')
+  expect(params.reason).toContain('"Status"')
+})
+
+test('a Status field that is a text field is stale with cause other, and names the field', async () => {
+  seedProjects()
+  const fields = { nodes: [textField('Status')] }
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf({ fields }) }))
+  const params = await staleOf(projectBoard([ORG]))
+  expect(params.cause).toBe('other')
+  expect(params.reason).toContain('"Status"')
+  expect(params.reason).toContain('single-select')
+})
+
+test('a custom status_field is looked up by its name, and a project that has only Status then lacks it', async () => {
+  seedProjects()
+  const stage = { __typename: 'ProjectV2SingleSelectField', id: 'PVTSSF_stage', name: 'Stage', options: [] }
+  const fields = { nodes: [textField('Status'), stage] }
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf({ fields }) }))
+  const mapped = { status_mapping: { status_field: 'Stage' } }
+  const { messages } = await run([initialize({ board: projectBoard([ORG], mapped) }), watch])
+  expect(notices(messages)).toEqual([])
+  expect(lookups().map((call) => (call.variables as { field: string }).field)).toEqual(['Stage'])
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf() }))
+  const params = await staleOf(projectBoard([ORG], mapped))
+  expect(params).toMatchObject({ cause: 'other', reason: expect.stringContaining('"Stage"') })
+})
+
+test('a user project and an organisation project both resolve', async () => {
+  seedProjects()
+  const { messages } = await run([initialize({ board: projectBoard([ORG, USER]) }), watch])
+  expect(notices(messages)).toEqual([])
+  expect(lookups().map((call) => (call.variables as { owner: string }).owner)).toEqual(['acme', 'octocat'])
+})
+
+test('a board with projects and no repos reads no repository and does not add the origin', async () => {
+  seedProjects()
+  const { messages } = await run([initialize({ board: projectBoard([ORG], { origin: 'acme/edge' }) }), watch])
+  expect(notices(messages)).toEqual([])
+  expect(fake.requests.filter((r) => r.path.startsWith('/repos/'))).toEqual([])
+  expect(lookups()).toHaveLength(1)
+})
+
+test('a board with repos and projects checks the repos first, then the projects', async () => {
+  seedProjects()
+  const board = projectBoard([ORG], { origin: 'acme/hidden', repos: ['acme/edge'] })
+  const { messages } = await run([initialize({ board }), watch])
+  expect(notices(messages)).toEqual([])
+  expect(fake.requests.map((r) => r.path)).toEqual(['/repos/acme/edge', '/graphql'])
+})
+
+test('a repo that fails is told before a project is looked at', async () => {
+  seedProjects()
+  const board = projectBoard([ORG], { repos: ['acme/gone'] })
+  const params = await staleOf(board)
+  expect(params).toMatchObject({ cause: 'missing', reason: expect.stringContaining('acme/gone') })
+  expect(lookups()).toEqual([])
+})
+
+test('a board with neither repos nor projects checks nothing, and an origin alone is checked as before', async () => {
+  const { messages } = await run([initialize({ board: projectBoard([]) }), watch])
+  expect(notices(messages)).toEqual([])
+  expect(fake.requests).toEqual([])
+  await run([initialize({ board: projectBoard([], { origin: 'acme/edge' }) })])
+  expect(fake.requests.map((r) => r.path)).toEqual(['/repos/acme/edge'])
+})
+
+test('one project that fails makes the whole source stale, and names it', async () => {
+  seedProjects()
+  const params = await staleOf(projectBoard([ORG, { owner: 'octocat', number: 7 }]))
+  expect(params).toMatchObject({ cause: 'missing', reason: expect.stringContaining('octocat/projects/7') })
+  expect(lookups()).toHaveLength(2)
+})
+
+test('the scopes come from the first GraphQL answer: GET /user is not asked', async () => {
+  seedProjects()
+  await run([initialize({ board: projectBoard([ORG, USER]) })])
+  expect(fake.requests.filter((r) => r.path === '/user')).toEqual([])
+})
+
+test('with no scopes on the GraphQL answer, one GET /user supplies them, once for all the projects', async () => {
+  seedProjects('repo')
+  fake.graphqlSendsScopes = false
+  const params = await staleOf(projectBoard([ORG, USER]))
+  expect(params).toMatchObject({ cause: 'auth', reason: expect.stringContaining('gh auth refresh -s project') })
+  expect(fake.requests.filter((r) => r.path === '/user')).toHaveLength(1)
+  fake.requests.length = 0
+  seedProjects('repo, project')
+  fake.graphqlSendsScopes = false
+  const { messages } = await run([initialize({ board: projectBoard([ORG, USER]) }), watch])
+  expect(notices(messages)).toEqual([])
+  expect(fake.requests.filter((r) => r.path === '/user')).toHaveLength(1)
+})
+
+test('a fine-grained token that reads the project passes, with one GET /user for its missing scopes', async () => {
+  seedProjects(null)
+  const { messages } = await run([initialize({ board: projectBoard([ORG, USER]) }), watch])
+  expect(notices(messages)).toEqual([])
+  expect(fake.requests.filter((r) => r.path === '/user')).toHaveLength(1)
+})
+
+test('a fine-grained token refused a project says it needs access, and names no classic scope', async () => {
+  seedProjects(null)
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf({}, true) }))
+  const params = await staleOf(projectBoard([ORG]))
+  expect(params.cause).toBe('auth')
+  expect(params.reason).toContain('the token needs access to the project acme/projects/3')
+  expect(params.reason).not.toContain('gh auth refresh')
+  expect(params.reason).not.toContain('scope')
+})
+
+test('a classic token with project that GitHub refuses the project for says so, with what GitHub said', async () => {
+  seedProjects('repo, project')
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf({}, true) }))
+  const params = await staleOf(projectBoard([ORG]))
+  expect(params.cause).toBe('auth')
+  expect(params.reason).toContain('acme/projects/3')
+  expect(params.reason).toContain('Resource not accessible')
+})
+
+test('a server that rejects the token, and a used-up rate limit, are the causes of the repo pass', async () => {
+  seedProjects()
+  fake.failWith = { status: 401 }
+  expect(await staleOf(projectBoard([ORG]))).toMatchObject({
+    cause: 'auth',
+    reason: expect.stringContaining('gh auth login'),
+  })
+  fake.failWith = { status: 403, rateLimited: true }
+  expect((await staleOf(projectBoard([ORG]))).cause).toBe('rate_limit')
+})
+
+test('a GraphQL answer with errors of a kind nobody knows is stale with cause other, with what it said', async () => {
+  seedProjects()
+  fake.operations.ProjectLookup = () => ({ data: { user: null, organization: null }, errors: [{ message: 'boom' }] })
+  const params = await staleOf(projectBoard([ORG]))
+  expect(params.cause).toBe('other')
+  expect(params.reason).toContain('acme/projects/3')
+  expect(params.reason).toContain('boom')
+})
+
+test('the token is in no reason, whatever the failure', async () => {
+  seedProjects('repo')
+  const params = await staleOf(projectBoard([ORG]))
+  expect(JSON.stringify(params)).not.toContain(FAKE_TOKEN)
+  expect(JSON.stringify(fake.graphqlCalls().map((call) => call.variables))).not.toContain(FAKE_TOKEN)
+})
+
+test('a stale Projects-only board says why first, then refuses list, instead of answering empty', async () => {
+  seedProjects('repo')
+  const { messages } = await run([initialize({ board: projectBoard([ORG]) }), request(2, 'list')])
+  const notice = messages.findIndex((message) => message.method === 'source.stale')
+  const answer = messages.findIndex((message) => message.id === 2)
+  expect(messages[notice]?.params).toMatchObject({
+    cause: 'auth',
+    reason: expect.stringContaining('refresh -s project'),
+  })
+  expect(messages[answer]).toMatchObject({ error: { code: -32603 } })
+  expect(answer).toBe(notice + 1)
+})
+
+test('a Projects-only board that passes lists nothing yet, and reads no repository', async () => {
+  seedProjects()
+  const { messages } = await run([initialize({ board: projectBoard([ORG]) }), request(2, 'list')])
+  expect(messages.find((message) => message.id === 2)).toEqual({ jsonrpc: '2.0', id: 2, result: { tasks: [] } })
+  expect(fake.requests.filter((r) => r.path.startsWith('/repos/'))).toEqual([])
+})

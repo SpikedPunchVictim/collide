@@ -1,6 +1,7 @@
 // A fake GitHub REST API on a loopback `node:http` server. It serves the fixtures, counts requests, speaks ETag,
 // `Link`, `X-OAuth-Scopes` and the rate-limit headers, and keeps mutable state. The real API is never reached.
-// `POST /graphql` is answered from a table of operations a test fills (see `FakeGithub.operations`).
+// `POST /graphql` is answered from a table of operations a test fills (see `FakeGithub.operations`); the operation
+// `ProjectLookup` (the project and its Status field) is answered from `FakeGithub.owners`.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -57,6 +58,19 @@ export interface GraphqlReply {
   errors?: GraphqlErrorBody[]
 }
 
+/** One project of an owner. `body` is a project fixture (`fields.nodes` are its fields); `refused` is a 403 for it. */
+export interface FakeProject {
+  body: Record<string, unknown>
+  /** The token may not read this project: GitHub answers `FORBIDDEN` (inferred, to check in the owner's live run). */
+  refused?: boolean
+}
+
+/** A user or an organisation, and the projects it owns by number. */
+export interface FakeProjectOwner {
+  kind: 'user' | 'organization'
+  projects: Map<number, FakeProject>
+}
+
 /** A comment the fake took in. */
 export interface FakeComment {
   repo: string
@@ -79,6 +93,13 @@ export interface FakeGithub {
   pageSize: number
   /** The most items one page holds, whatever `per_page` asks for (GitHub's is 100); a test lowers it to get pages. */
   maxPerPage: number
+  /**
+   * Whether a GraphQL answer carries `X-OAuth-Scopes` when `scopes` is set. False makes the pack ask `GET /user` for
+   * the scopes (GitHub's habit with GraphQL is inferred, to check in the owner's live run).
+   */
+  graphqlSendsScopes: boolean
+  /** The owners of projects by login: what `ProjectLookup` answers from. */
+  owners: Map<string, FakeProjectOwner>
   /** The `X-RateLimit-Remaining` value sent on every answer. */
   remaining: number
   /** The `X-RateLimit-Reset` value sent on every answer, in epoch seconds. */
@@ -154,6 +175,29 @@ export function pullOf(repo: string, number: number, extra: Record<string, unkno
   }
 }
 
+/** A project: the small fixture, with `extra` replacing any key. */
+export const projectOf = (extra: Record<string, unknown> = {}, refused = false): FakeProject => ({
+  body: { ...fixture('project-small'), ...extra },
+  ...(refused ? { refused } : {}),
+})
+
+/** A field of a project that is not a single-select: a text field, say. */
+export const textField = (name: string): Record<string, unknown> => ({
+  __typename: 'ProjectV2Field',
+  id: `PVTF_${name}`,
+  name,
+  dataType: 'TEXT',
+})
+
+/** An owner of projects, by number. */
+export const projectOwner = (
+  kind: 'user' | 'organization',
+  projects: Record<number, FakeProject> = {},
+): FakeProjectOwner => ({
+  kind,
+  projects: new Map(Object.entries(projects).map(([number, project]) => [Number(number), project])),
+})
+
 export const publicRepo = (issues: Array<Record<string, unknown>> = manyIssues(5)): FakeRepo => ({
   body: fixture('repo'),
   issues,
@@ -167,6 +211,66 @@ export const privateRepo = (issues: Array<Record<string, unknown>> = manyIssues(
 /** The name of the operation a GraphQL text runs, ignoring comment lines; null when the text names none. */
 const operationOf = (query: string): string | null =>
   /\b(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(query.replace(/#.*$/gm, ''))?.[1] ?? null
+
+/** Whether a classic token's scopes let it read Projects: GitHub asks for `project` or `read:project`. */
+const readsProjects = (scopes: string | null): boolean =>
+  scopes === null || scopes.split(',').some((scope) => ['project', 'read:project'].includes(scope.trim()))
+
+/** The field of a project fixture as a query for `ProjectLookup` gets it: its type, id, name, and options if it has. */
+function fieldAnswer(body: Record<string, unknown>, name: string): Record<string, unknown> | null {
+  const nodes = ((body.fields as { nodes?: Array<Record<string, unknown>> } | undefined)?.nodes ?? []) as Array<
+    Record<string, unknown>
+  >
+  const node = nodes.find((field) => field.name === name)
+  if (node === undefined) return null
+  const { __typename, id, options } = node
+  return { __typename, id, name, ...(options === undefined ? {} : { options }) }
+}
+
+/**
+ * `ProjectLookup`: the project `number` of `owner`, asked as a user and as an organisation in one query, as GitHub is
+ * (inferred, to check in the owner's live run). The side that does not match is null with a `NOT_FOUND` error; a
+ * project the token may not read is null with `FORBIDDEN`; a classic token with no Projects scope gets
+ * `INSUFFICIENT_SCOPES`.
+ */
+function lookupProject(fake: FakeGithub, variables: Record<string, unknown>) {
+  const owner = String(variables.owner)
+  const number = Number(variables.number)
+  const field = String(variables.field)
+  const found = [...fake.owners].find(([login]) => login.toLowerCase() === owner.toLowerCase())?.[1]
+  const data: Record<string, unknown> = { user: null, organization: null }
+  const errors: GraphqlErrorBody[] = []
+  if (!readsProjects(fake.scopes)) {
+    const message =
+      "Your token has not been granted the required scopes to execute this query. The 'title' field requires one " +
+      "of the following scopes: ['read:project'], but your token has only been granted the: ['repo'] scopes."
+    return { data, errors: [{ type: 'INSUFFICIENT_SCOPES', message, path: ['user'] }] }
+  }
+  for (const kind of ['user', 'organization'] as const) {
+    if (found?.kind !== kind) {
+      const what = kind === 'user' ? 'a User' : 'an Organization'
+      const message = `Could not resolve to ${what} with the login of '${owner}'.`
+      errors.push({ type: 'NOT_FOUND', message, path: [kind] })
+      continue
+    }
+    const project = found.projects.get(number)
+    if (project === undefined || project.refused === true) {
+      data[kind] = { projectV2: null }
+      const refused = project?.refused === true
+      errors.push({
+        type: refused ? 'FORBIDDEN' : 'NOT_FOUND',
+        message: refused
+          ? 'Resource not accessible by personal access token'
+          : `Could not resolve to a ProjectV2 with the number ${number}.`,
+        path: [kind, 'projectV2'],
+      })
+      continue
+    }
+    const { id, title } = project.body
+    data[kind] = { projectV2: { id, title, field: fieldAnswer(project.body, field) } }
+  }
+  return { data, errors }
+}
 
 const REPO_PATH =
   /^\/repos\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:(\/issues)(?:\/([0-9]+)(\/comments)?)?)?$/
@@ -201,6 +305,8 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     requests: [],
     repos: new Map(Object.entries(repos)),
     scopes: 'repo',
+    graphqlSendsScopes: true,
+    owners: new Map(),
     pageSize: 2,
     maxPerPage: 100,
     remaining: 4999,
@@ -212,7 +318,7 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     delayMs: 0,
     hold: null,
     redirectTo: null,
-    operations: {},
+    operations: { ProjectLookup: (variables) => lookupProject(fake, variables) },
     holdGraphql: null,
     graphqlCalls: (operation) =>
       fake.requests.filter(
@@ -244,7 +350,8 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
         connection: 'close',
         ...extra,
       }
-      if (fake.scopes !== null) headers['x-oauth-scopes'] = fake.scopes
+      const withheld = target.pathname === '/graphql' && !fake.graphqlSendsScopes
+      if (fake.scopes !== null && !withheld) headers['x-oauth-scopes'] = fake.scopes
       response.writeHead(status, headers)
       response.end(status === 304 ? undefined : JSON.stringify(body))
     }
@@ -308,6 +415,7 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
         return answer(status, body, rateLimited ? { 'x-ratelimit-remaining': '0' } : {})
       }
       if (target.pathname === '/graphql') return graphql()
+      if (target.pathname === '/user') return answer(200, { login: 'octocat' })
       const moved = MOVED_PATH.exec(target.pathname)
       if (moved !== null) return answer(200, { ...fixture('issue'), number: Number(moved[1]) })
       const match = REPO_PATH.exec(target.pathname)

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { FAKE_TOKEN } from './support/fake-gh.ts'
-import { fixture, startFakeGithub } from './support/fake-github.ts'
+import { fixture, projectOf, projectOwner, startFakeGithub, textField } from './support/fake-github.ts'
 import type { FakeGithub } from './support/fake-github.ts'
 
 // The GraphQL half of the fake API. Its answers are hand-written from GitHub's documented shapes (inferred, to be
@@ -107,4 +107,87 @@ test('the small project fixture is served by an operation, and no fixture key le
   expect(body.data.project).toMatchObject({ number: 3, title: 'Edge board' })
   expect(body.data.project.items.nodes).toHaveLength(2)
   expect(JSON.stringify(body)).not.toContain('_follows')
+})
+
+const LOOKUP = 'query ProjectLookup($owner: String!, $number: Int!, $field: String!) { x }'
+
+const lookup = async (owner: string, number: number, field = 'Status') => {
+  return (await (await send(LOOKUP, { owner, number, field })).json()) as {
+    data: Record<string, any>
+    errors?: Array<{ type: string; path: string[] }>
+  }
+}
+
+test('ProjectLookup answers a project of an organisation, with its Status field and the options', async () => {
+  fake.scopes = 'repo, project'
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf() }))
+  const body = await lookup('acme', 3)
+  expect(body.data.user).toBeNull()
+  expect(body.data.organization.projectV2).toEqual({
+    id: 'PVT_kwDOAcme01',
+    title: 'Edge board',
+    field: {
+      __typename: 'ProjectV2SingleSelectField',
+      id: 'PVTSSF_status01',
+      name: 'Status',
+      options: [
+        { id: 'opt_todo', name: 'Todo' },
+        { id: 'opt_doing', name: 'In Progress' },
+        { id: 'opt_done', name: 'Done' },
+      ],
+    },
+  })
+  expect(body.errors).toEqual([expect.objectContaining({ type: 'NOT_FOUND', path: ['user'] })])
+})
+
+test('ProjectLookup answers a project of a user on the other side, whatever the case of the login', async () => {
+  fake.scopes = 'repo, project'
+  fake.owners.set('octocat', projectOwner('user', { 1: projectOf(fixture('project-user')) }))
+  const body = await lookup('OctoCat', 1)
+  expect(body.data.organization).toBeNull()
+  expect(body.data.user.projectV2.title).toBe('Personal board')
+  expect(body.errors).toEqual([expect.objectContaining({ type: 'NOT_FOUND', path: ['organization'] })])
+})
+
+test('ProjectLookup of a number the owner lacks is NOT_FOUND, and of no owner is null both ways', async () => {
+  fake.scopes = 'repo, project'
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf() }))
+  const missing = await lookup('acme', 9)
+  expect(missing.data.organization).toEqual({ projectV2: null })
+  expect(missing.errors?.map((error) => error.type)).toEqual(['NOT_FOUND', 'NOT_FOUND'])
+  const nobody = await lookup('nobody', 1)
+  expect(nobody.data).toEqual({ user: null, organization: null })
+})
+
+test('ProjectLookup of a field the project lacks is null; of a text field it is a field with no options', async () => {
+  const nodes = [textField('Status'), textField('Notes')]
+  fake.scopes = 'repo, project'
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf({ fields: { nodes } }) }))
+  expect((await lookup('acme', 3, 'Missing')).data.organization.projectV2.field).toBeNull()
+  expect((await lookup('acme', 3)).data.organization.projectV2.field).toEqual({
+    __typename: 'ProjectV2Field',
+    id: 'PVTF_Status',
+    name: 'Status',
+  })
+})
+
+test('ProjectLookup refuses a classic token with no Projects scope, and a project marked refused', async () => {
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf(), 4: projectOf({}, true) }))
+  fake.scopes = 'repo'
+  expect((await lookup('acme', 3)).errors?.[0]?.type).toBe('INSUFFICIENT_SCOPES')
+  fake.scopes = 'repo, read:project'
+  expect((await lookup('acme', 3)).data.organization.projectV2.id).toBe('PVT_kwDOAcme01')
+  fake.scopes = null
+  const refused = await lookup('acme', 4)
+  expect(refused.data.organization.projectV2).toBeNull()
+  expect(refused.errors?.some((error) => error.type === 'FORBIDDEN')).toBe(true)
+})
+
+test('graphqlSendsScopes false leaves the scopes off a GraphQL answer only, and GET /user carries them', async () => {
+  fake.scopes = 'repo, project'
+  fake.graphqlSendsScopes = false
+  expect((await send(LOOKUP, { owner: 'a', number: 1, field: 'Status' })).headers.get('x-oauth-scopes')).toBeNull()
+  const user = await fetch(`${fake.url}/user`, { headers: { authorization: `Bearer ${FAKE_TOKEN}` } })
+  expect(user.status).toBe(200)
+  expect(user.headers.get('x-oauth-scopes')).toBe('repo, project')
 })

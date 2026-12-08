@@ -1,7 +1,7 @@
 ---
 id: ts-0293-cb
 kind: task
-status: ready
+status: done
 title: "GitHub pack: project scope check and project lookup"
 owners: []
 links:
@@ -77,3 +77,58 @@ Write these first.
 - The test rule of Stage 5 applies: no test touches the real home, a real daemon, the keychain or the network; none
   runs the real `gh` or reads a real token. Every board in a test sets `apiUrl` to the fake on loopback.
 - Owner decisions: see the split's Decisions 5 and 6; build as recommended unless told otherwise.
+
+### Built
+
+- `packs/github/src/projects.ts` (new): `lookupProject` asks GitHub once per project for the project id and title and
+  for the status field (default `Status`, or `status_mapping.status_field`) with its option ids and names. It reads
+  the owner as a user and as an organisation in one query and takes the side that is not null. `projectName` writes
+  `<owner>/projects/<n>`.
+- `packs/github/src/provider.ts`: `check` and `initialize` check Projects after the repos. A classic token (a scopes
+  list) without `project` is stale, cause `auth`, with `PROJECT_FIX` (`run \`gh auth refresh -s project\``). Scopes come
+  from the first GraphQL answer's header; with none, one `GET /user`; still none means fine-grained, which the lookup
+  judges. A project not found or not visible is `missing`; no such field, or a field that is not single-select, is
+  `other` and names the field. One failing project makes the whole source stale. A Projects-only board does not add the
+  origin; a board with neither still does. `recheck` runs for repos or projects. `projectsFound()` keeps what was found
+  (project id, field id, option ids and names) and it is re-read on `initialize` or a recheck. A Projects-only `list`
+  on a stale source fails with the reason rather than answering an empty list.
+- Tests: `provider-stdio.test.ts` and `provider.test.ts` (about 28 new), `fake-github-graphql.test.ts` (6 new for the
+  fake). The fake gained a project table (user and organisation owners), the `ProjectLookup` operation and
+  `GET /user`; a fixture `project-user.json`.
+- Red at runtime: with `projectsFound` stubbed to return `[]` and no project code, 26 tests failed with the right
+  reasons (no lookup made, no stale notice, the origin still added, an empty list instead of a failure, nothing kept).
+  Guards that passed on the old code, so not red: the repo failing before the project, a board with neither, `/user`
+  not asked when GraphQL sends scopes, a Projects-only pass, a fine-grained pass. All 242 github pack tests pass.
+- Inferred, to check in `ts-0302-kg`: the shape of GraphQL's answer for a user versus an organisation (null side with
+  `NOT_FOUND`); a refusal being `FORBIDDEN`, `INSUFFICIENT_SCOPES` or "not accessible" / "not been granted"; that
+  `read:project` alone is not enough; that a fine-grained token sends no scopes header.
+
+### Decisions for the owner
+
+1. A fine-grained token refused the project is cause `auth`: "the token needs access to the project <name> (GitHub
+   refused it)", with no classic scope named. `ts-0292` Decision 4 left it open. Recommend: keep; confirm live.
+2. `read:project` alone leaves a classic token stale, as the check demands `project`. Inferred. Recommend: keep, and
+   relax if the live run shows reading works with it.
+3. User or organisation is told apart by asking for both in one query and taking the non-null side. Alternative:
+   `repositoryOwner` with `... on ProjectV2Owner`. Recommend: keep; check live.
+4. A classic token that has `project` and is still refused gets its own wording, cause `auth`, quoting GitHub (up to
+   300 characters). Recommend: keep.
+5. A Projects-only board's `list` fails with the stale reason, so it never answers an empty list that would clear the
+   cache. Small scope beyond the item. Recommend: keep; `ts-0295-yc` extends `list`.
+6. Projects are deduplicated by owner (case-insensitive) and number. Recommend: keep.
+7. A GraphQL error that is neither not-found nor a refusal, with no project, is cause `other` and quotes GitHub.
+   Recommend: keep.
+
+Plan text proposed (0.10 or Stage 6c): "With Projects named, the check demands `project` of a classic token and reads
+its scopes from the GraphQL header, or `GET /user` when it has none; a fine-grained token is judged by the lookup. A
+Projects-only board does not add the origin. One failing project makes the whole source stale." Mark the GraphQL shapes
+inferred until the owner's live run.
+
+- Reviewer (2026-12-08): took Decisions 1 to 7 as recommended. Re-ran the github pack's tests (242 pass). With the
+  `project` scope check and the Projects-only rule taken out, seven were red; restored.
+
+### Not done, by design
+
+- Declared statuses from the options: `ts-0294-uv`. Reading items: `ts-0295-yc`. The poll: `ts-0296-av`. `setStatus`
+  writes: `ts-0297-jv`. The Rust fake: `ts-0298-qa`. The live check of the inferred shapes: `ts-0302-kg`.
+- No Rust changed, so `cargo nextest` is not run.

@@ -18,6 +18,8 @@ import type { Answer, ApiClient } from './api.ts'
 import { GhError, readToken } from './gh.ts'
 import { STATUSES, closedBefore, readIssue, sameRepo, taskOf, windowStart } from './issues.ts'
 import type { Issue } from './issues.ts'
+import { lookupProject, projectName } from './projects.ts'
+import type { ProjectFound, ProjectRef } from './projects.ts'
 import { createWatcher, realTimers } from './watch.ts'
 import type { Timers } from './watch.ts'
 
@@ -100,9 +102,22 @@ const REPO = new RegExp(`^${REPO_PATTERN}$`)
 const isRepoName = (name: string): boolean =>
   REPO.test(name) && !name.split('/').some((part) => part === '.' || part === '..')
 
+/** The projects the board names, each once (a login is not case sensitive), as it was first spelled. */
+export function namedProjects(board: BoardInfoOutput | null | undefined): ProjectRef[] {
+  const named: ProjectRef[] = []
+  for (const { owner, number } of board?.projects ?? []) {
+    if (typeof owner !== 'string' || owner === '' || !Number.isInteger(number) || number < 1) continue
+    if (!named.some((seen) => seen.number === number && seen.owner.toLowerCase() === owner.toLowerCase())) {
+      named.push({ owner, number })
+    }
+  }
+  return named
+}
+
 /**
  * The repositories the source reads: `board.repos` when there are some, otherwise the `origin` repository, otherwise
- * none. `quiet` is true for the origin alone: a board that never asked for GitHub is not told that it is signed out.
+ * none. A board that names projects and no repos reads no repository: the origin is not added. `quiet` is true for the
+ * origin alone: a board that never asked for GitHub is not told that it is signed out.
  */
 export function effectiveRepos(board: BoardInfoOutput | null | undefined): { repos: string[]; quiet: boolean } {
   const named: string[] = []
@@ -111,6 +126,7 @@ export function effectiveRepos(board: BoardInfoOutput | null | undefined): { rep
     if (!named.some((seen) => sameRepo(seen, repo))) named.push(repo)
   }
   if (named.length > 0) return { repos: named, quiet: false }
+  if (namedProjects(board).length > 0) return { repos: [], quiet: false }
   const origin = board?.origin
   if (origin !== null && origin !== undefined && isRepoName(origin)) return { repos: [origin], quiet: true }
   return { repos: [], quiet: false }
@@ -124,6 +140,7 @@ interface Stale {
 
 const SIGN_IN_FIX = 'run `gh auth login`'
 const SCOPE_FIX = 'run `gh auth refresh -s repo`'
+const PROJECT_FIX = 'run `gh auth refresh -s project`'
 
 /** A classic token without `repo` is told 404 for a private repository: GitHub hides what the token cannot read. */
 const hiddenOrMissing = (repo: string): string =>
@@ -150,6 +167,33 @@ function staleOf(error: ApiError, repo: string): Stale {
     case 'other':
       return { cause: 'other', reason: `${error.message} for ${repo}` }
   }
+}
+
+/**
+ * A classic token reads Projects with `project`. That `read:project` is enough to read and `project` is needed only to
+ * write is inferred, to check in the owner's live run: until then a board that names a project demands `project`.
+ */
+const lacksProjectScope = (project: string): string =>
+  `the token has no \`project\` scope, which ${project} needs: ${PROJECT_FIX}`
+
+const projectNotFound = (project: string): string =>
+  `${project} was not found: it is not there, or the token cannot see it`
+
+/** What an API failure of a project's lookup means for the source. The other classes read as those of a repo. */
+function staleOfProject(error: ApiError, project: string): Stale {
+  switch (error.cls) {
+    case 'missing':
+      return { cause: 'missing', reason: projectNotFound(project) }
+    case 'other':
+      return { cause: 'other', reason: `${error.message} for ${project}` }
+    default:
+      return staleOf(error, project)
+  }
+}
+
+/** The token's scopes as the Projects check knows them: `undefined` until read, null for a token that has none. */
+interface TokenScopes {
+  scopes: string[] | null | undefined
 }
 
 /** Issues one listing may hold: GitHub's own limit on how far a list can be followed is not what is meant here. */
@@ -205,6 +249,8 @@ export interface GithubSource {
   handlers: ProviderHandlers
   stop(): void
   idle(): Promise<void>
+  /** What the last check found of each named project: its ids and the options of its status field. */
+  projectsFound(): ProjectFound[]
 }
 
 /**
@@ -218,6 +264,7 @@ export function githubProvider(options: GithubOptions = {}): ProviderHandlers {
   return githubSource(options).handlers
 }
 
+const DEFAULT_STATUS_FIELD = 'Status'
 const DEFAULT_POLL_SECONDS = 30
 const DEFAULT_RECONCILE_SECONDS = 3600
 const MIN_RECONCILE_SECONDS = 5
@@ -239,6 +286,9 @@ export function githubSource({
   let closedDays = DEFAULT_CLOSED_DAYS
   let client: ApiClient | null = null
   let repos: string[] = []
+  let projects: ProjectRef[] = []
+  let statusField = DEFAULT_STATUS_FIELD
+  let found: ProjectFound[] = []
   let quiet = false
   let initialized = false
   let stale: Stale | null = null
@@ -289,10 +339,53 @@ export function githubSource({
     }
   }
 
-  /** Reads the token and checks each repository. The first failure is the source's. Null means all is well. */
+  /**
+   * Looks one project up and judges it. The token's scopes are read once, from the first GraphQL answer, else from one
+   * `GET /user` (that this call carries `X-OAuth-Scopes` for a classic token is inferred, to check in the owner's live
+   * run); a token with still none is treated as fine-grained. A classic token needs `project`; a fine-grained one is
+   * judged by what GitHub lets it see of the project.
+   */
+  const projectCheck = async (api: ApiClient, ref: ProjectRef, token: TokenScopes): Promise<Stale | ProjectFound> => {
+    const name = projectName(ref)
+    let looked: Awaited<ReturnType<typeof lookupProject>> | ApiError
+    try {
+      looked = await lookupProject(api, ref, statusField)
+    } catch (error) {
+      // No answer to read scopes from, or no token to read them for: these are the failure.
+      const answered = error instanceof ApiError && error.cls !== 'network' && error.cls !== 'rate_limit'
+      if (!answered || error.status === 401) throw error
+      looked = error
+    }
+    if (token.scopes === undefined) token.scopes = looked.scopes ?? (await api.get('/user')).scopes
+    const { scopes } = token
+    if (scopes !== null && !scopes.includes('project')) return { cause: 'auth', reason: lacksProjectScope(name) }
+    if (looked instanceof ApiError) throw looked
+    const { result } = looked
+    switch (result.kind) {
+      case 'found':
+        return result.project
+      case 'not_found':
+        return { cause: 'missing', reason: projectNotFound(name) }
+      case 'refused':
+        // A fine-grained token has no scope to name: it needs access to the project.
+        return scopes === null
+          ? { cause: 'auth', reason: `the token needs access to the project ${name} (GitHub refused it)` }
+          : { cause: 'auth', reason: `GitHub refused the token the project ${name}: ${result.said}` }
+      case 'no_field':
+        return {
+          cause: 'other',
+          reason: `${name} has no field named "${statusField}": add it, or name the field in status_mapping.github`,
+        }
+      case 'not_single_select':
+        return { cause: 'other', reason: `the field "${statusField}" of ${name} is not a single-select field` }
+    }
+  }
+
+  /** Reads the token, checks each repository, then each project. The first failure is the source's; null: all well. */
   const check = async (): Promise<Stale | null> => {
     let api: ApiClient
     client = null
+    found = []
     try {
       // The token lives in the client, in memory, and nowhere else.
       const token = await readToken({ account, env })
@@ -310,13 +403,26 @@ export function githubSource({
         throw error
       }
     }
+    const token: TokenScopes = { scopes: undefined }
+    const kept: ProjectFound[] = []
+    for (const project of projects) {
+      try {
+        const checked = await projectCheck(api, project, token)
+        if ('cause' in checked) return checked
+        kept.push(checked)
+      } catch (error) {
+        if (error instanceof ApiError) return staleOfProject(error, projectName(project))
+        throw error
+      }
+    }
+    found = kept
     client = api
     return null
   }
 
   // `told` is not cleared here: a failure that persists (a listing over the cap, say) passes the check each time.
   const recheck = async (): Promise<void> => {
-    if (repos.length === 0) return
+    if (repos.length === 0 && projects.length === 0) return
     stale = await check()
   }
 
@@ -428,17 +534,23 @@ export function githubSource({
       const set = effectiveRepos(params.board)
       repos = set.repos
       quiet = set.quiet
+      projects = namedProjects(params.board)
+      const field = params.board?.status_mapping?.status_field
+      statusField = typeof field === 'string' && field !== '' ? field : DEFAULT_STATUS_FIELD
       initialized = true
       stale = null
       told = null
       watcher.reset()
       watcher.configure(wholeAtLeast(config.pollSeconds, 1, 30), wholeAtLeast(config.reconcileSeconds, 5, 3600))
-      if (repos.length > 0) stale = await check()
+      found = []
+      if (repos.length > 0 || projects.length > 0) stale = await check()
       return INITIALIZE_RESULT
     },
     async list(_params, send): Promise<ListResultInput> {
       if (!initialized) throw new Error('the provider is not initialized: send initialize first')
-      if (repos.length === 0) return { tasks: [] }
+      if (repos.length === 0 && projects.length === 0) return { tasks: [] }
+      // A board of projects alone reads no issue yet; it still says so when its source cannot read GitHub.
+      if (repos.length === 0) return reading(send, () => Promise.resolve({ tasks: [] }), () => '')
       let inRepo = ''
       const since = windowStart(now(), closedDays)
       const answer = await reading(
@@ -489,7 +601,7 @@ export function githubSource({
       return {}
     },
   }
-  return { handlers, stop: () => watcher.stop(), idle: () => watcher.idle() }
+  return { handlers, stop: () => watcher.stop(), idle: () => watcher.idle(), projectsFound: () => found }
 }
 
 /** Serves the provider over stdin and stdout until the input ends. */
