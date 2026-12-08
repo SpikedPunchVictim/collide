@@ -13,12 +13,15 @@ export class ApiError extends Error {
   readonly resetAt: number | null
   /** What GitHub said in its own words (the `message` of the body), scrubbed of the token; '' when it said none. */
   readonly said: string
+  /** `X-OAuth-Scopes` of the failed answer, read as `Answer.scopes` is: null when it had no such header. */
+  readonly scopes: string[] | null
   constructor(
     cls: FailureClass,
     message: string,
     status: number | null = null,
     resetAt: number | null = null,
     said = '',
+    scopes: string[] | null = null,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -26,6 +29,7 @@ export class ApiError extends Error {
     this.status = status
     this.resetAt = resetAt
     this.said = said
+    this.scopes = scopes
   }
 }
 
@@ -121,6 +125,12 @@ export interface ApiClient {
 const REDIRECTS = [301, 302, 307, 308]
 const MAX_REDIRECTS = 3
 
+/** The scopes of a classic token, from `X-OAuth-Scopes` (none is `[]`); null when the answer has no such header. */
+const scopesOf = (response: Response): string[] | null => {
+  const header = response.headers.get('x-oauth-scopes')
+  return header === null ? null : header.split(',').map((scope) => scope.trim()).filter((scope) => scope !== '')
+}
+
 const numberOf = (value: string | null): number | undefined => {
   if (value === null || value.trim() === '') return undefined
   const number = Number(value)
@@ -210,12 +220,11 @@ export function createClient({
     const status = response.status
     const text = status === 304 ? '' : await response.text()
     if (status === 304 || (status >= 200 && status < 300)) {
-      const scopes = response.headers.get('x-oauth-scopes')
       return {
         status,
         body: text === '' ? null : (JSON.parse(text) as unknown),
         etag: response.headers.get('etag'),
-        scopes: scopes === null ? null : scopes.split(',').map((scope) => scope.trim()).filter((scope) => scope !== ''),
+        scopes: scopesOf(response),
         notModified: status === 304,
         next: nextOf(response.headers.get('link')),
       }
@@ -230,12 +239,14 @@ export function createClient({
     const detail = safe(said === '' ? `HTTP ${status}` : `HTTP ${status}: ${said}`)
     const exhausted = response.headers.get('x-ratelimit-remaining') === '0'
     const words = safe(said)
-    if (status === 401) throw new ApiError('auth', `GitHub rejected the token (${detail})`, status, null, words)
+    const scopes = scopesOf(response)
+    if (status === 401) throw new ApiError('auth', `GitHub rejected the token (${detail})`, status, null, words, scopes)
     if (status === 429 || (status === 403 && exhausted)) {
-      throw new ApiError('rate_limit', `GitHub's rate limit is used up (${detail})`, status, resetAt ?? null, words)
+      const message = `GitHub's rate limit is used up (${detail})`
+      throw new ApiError('rate_limit', message, status, resetAt ?? null, words, scopes)
     }
-    if (status === 404) throw new ApiError('missing', `GitHub says not found (${detail})`, status, null, words)
-    throw new ApiError('other', `GitHub answered ${detail}`, status, null, words)
+    if (status === 404) throw new ApiError('missing', `GitHub says not found (${detail})`, status, null, words, scopes)
+    throw new ApiError('other', `GitHub answered ${detail}`, status, null, words, scopes)
   }
 
   return {

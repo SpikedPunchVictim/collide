@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import { ApiError, TooManyPages, checkApiUrl, createClient, scrub } from '../src/api.ts'
 import type { ApiClient } from '../src/api.ts'
 import { FAKE_TOKEN } from './support/fake-gh.ts'
-import { manyIssues, publicRepo, startFakeGithub } from './support/fake-github.ts'
+import { manyIssues, privateRepo, publicRepo, startFakeGithub } from './support/fake-github.ts'
 import type { FakeGithub } from './support/fake-github.ts'
 
 let fake: FakeGithub
@@ -86,6 +86,26 @@ test('any other 403 is other, with its status kept', async () => {
 test('a 404 is missing', async () => {
   const error = await failure(client.get('/repos/acme/gone'))
   expect(error.cls).toBe('missing')
+})
+
+test.each([
+  ['read:org', ['read:org']],
+  ['repo, read:org', ['repo', 'read:org']],
+  ['', []],
+  [null, null],
+])('a 404 carries the scopes of its answer (header %j)', async (header, scopes) => {
+  fake.scopes = header
+  const error = await failure(client.get('/repos/acme/gone'))
+  expect(error.cls).toBe('missing')
+  expect(error.scopes).toEqual(scopes)
+})
+
+test('a private repository asked for by a classic token without repo is a 404 that carries its scopes', async () => {
+  fake.repos.set('acme/hidden', privateRepo())
+  fake.scopes = 'read:org'
+  const error = await failure(client.get('/repos/acme/hidden'))
+  expect(error.status).toBe(404)
+  expect(error.scopes).toEqual(['read:org'])
 })
 
 test('a 500 is other', async () => {

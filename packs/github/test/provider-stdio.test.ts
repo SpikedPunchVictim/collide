@@ -240,12 +240,62 @@ test('a classic token with the repo scope passes on a private repo', async () =>
   expect(fake.requests.map((r) => r.path)).toEqual(['/repos/acme/hidden'])
 })
 
-test('a classic token without the repo scope on a private repo is stale with cause auth and the fix', async () => {
-  fake.scopes = 'read:org'
+const GONE_WORDS =
+  'acme/gone was not found: it may be renamed or deleted, or the token needs Issues: read and write on acme/gone'
+
+/** The private repository's answer to a classic token without `repo`: 404 with the token's scopes in the header. */
+test.each([
+  ['read:org', 'read:org'],
+  ['no scopes at all', ''],
+])('a classic token with %s on a private repo is stale with cause auth and the fix', async (_name, scopes) => {
+  fake.scopes = scopes
   const { messages } = await run([initialize({ board: board(null, ['acme/hidden']) }), watch, request(2, 'list')])
   const [notice] = notices(messages)
-  expect(notice?.params).toMatchObject({ cause: 'auth', reason: expect.stringContaining('gh auth refresh -s repo') })
+  expect(notice?.params).toMatchObject({
+    cause: 'auth',
+    reason: expect.stringContaining('gh auth refresh -s repo'),
+  })
+  expect(notice?.params.reason).toContain('`repo` scope')
+  expect(notice?.params.reason).toContain('acme/hidden')
   expect(messages.find((message) => message.id === 2)).toMatchObject({ error: { code: -32603 } })
+  // The check, and the list's check again: nothing under the repository is asked for.
+  expect(new Set(fake.requests.map((r) => r.path))).toEqual(new Set(['/repos/acme/hidden']))
+})
+
+test('the fake answers a private repo to a classic token without repo as 404 with the scopes header', async () => {
+  fake.scopes = 'read:org'
+  const answer = await fetch(`${fake.url}/repos/acme/hidden`, { headers: { authorization: `Bearer ${FAKE_TOKEN}` } })
+  expect(answer.status).toBe(404)
+  expect(answer.headers.get('x-oauth-scopes')).toBe('read:org')
+})
+
+test('a classic token without repo, on a repo that is not there, says it may be missing or private', async () => {
+  fake.scopes = 'read:org'
+  const { messages } = await run([initialize({ board: board(null, ['acme/gone']) }), watch])
+  const [notice] = notices(messages)
+  expect(notice?.params.cause).toBe('auth')
+  expect(notice?.params.reason).toContain('acme/gone')
+  expect(notice?.params.reason).toContain('not found')
+  expect(notice?.params.reason).toContain('private')
+  expect(notice?.params.reason).toContain('gh auth refresh -s repo')
+})
+
+test('a classic token with the repo scope that gets 404 is stale with cause missing, as before', async () => {
+  fake.scopes = 'repo, read:org'
+  const { messages } = await run([initialize({ board: board(null, ['acme/gone']) }), watch])
+  expect(notices(messages)[0]?.params).toMatchObject({
+    cause: 'missing',
+    reason: GONE_WORDS,
+  })
+})
+
+test('a fine-grained token (no scopes header) that gets 404 is stale with cause missing, as before', async () => {
+  fake.scopes = null
+  const { messages } = await run([initialize({ board: board(null, ['acme/gone']) }), watch])
+  expect(notices(messages)[0]?.params).toMatchObject({
+    cause: 'missing',
+    reason: GONE_WORDS,
+  })
 })
 
 test('a classic token without the repo scope passes on a public repo', async () => {

@@ -471,6 +471,15 @@ fn a_token_without_the_repo_scope_marks_the_source_stale_and_names_the_fix() {
         "{}",
         stale.reason
     );
+    assert!(stale.reason.contains("`repo` scope"), "{}", stale.reason);
+    assert_eq!(stale.cause, Some(StaleCause::Auth));
+    assert!(
+        api.state()
+            .requests
+            .iter()
+            .all(|request| !request.path.contains("/issues")),
+        "nothing under the repository is asked for"
+    );
     assert!(
         github_keys(&list).is_empty(),
         "no issue is read with a token that cannot read them"

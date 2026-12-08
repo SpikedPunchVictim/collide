@@ -14,7 +14,7 @@ import type {
 } from '@collide/pack-sdk'
 import { applyOp } from './apply.ts'
 import { ApiError, TooManyPages, checkApiUrl, createClient } from './api.ts'
-import type { ApiClient } from './api.ts'
+import type { Answer, ApiClient } from './api.ts'
 import { GhError, readToken } from './gh.ts'
 import { STATUSES, closedBefore, readIssue, sameRepo, taskOf, windowStart } from './issues.ts'
 import type { Issue } from './issues.ts'
@@ -124,6 +124,10 @@ interface Stale {
 
 const SIGN_IN_FIX = 'run `gh auth login`'
 const SCOPE_FIX = 'run `gh auth refresh -s repo`'
+
+/** A classic token without `repo` is told 404 for a private repository: GitHub hides what the token cannot read. */
+const hiddenOrMissing = (repo: string): string =>
+  `${repo} was not found: it is not there, or it is private and the token has no \`repo\` scope: ${SCOPE_FIX}`
 
 const needsIssues = (repo: string): string => `the token needs Issues: read and write on ${repo}`
 
@@ -256,7 +260,15 @@ export function githubSource({
 
   const scopeCheck = async (api: ApiClient, repo: string): Promise<Stale | null> => {
     const path = `/repos/${repo}`
-    const answer = await api.get(path)
+    let answer: Answer
+    try {
+      answer = await api.get(path)
+    } catch (error) {
+      // A classic token (it has scopes) without `repo` cannot tell a private repository from one that is not there.
+      const classic = error instanceof ApiError && error.status === 404 && error.scopes !== null
+      if (classic && !error.scopes.includes('repo')) return { cause: 'auth', reason: hiddenOrMissing(repo) }
+      throw error
+    }
     const body = answer.body as { private?: boolean } | null
     if (answer.scopes !== null) {
       // A classic token: it reads a private repository only with `repo`.

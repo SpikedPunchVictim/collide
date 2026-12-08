@@ -40,7 +40,8 @@ pub struct State {
     /// What the read of one issue answers when the issue is not in the repository: `repo#number` (repo in lower case)
     /// to a status, 301 for a transfer (with a `location`), 410 for a deleted one. Absent is a 404.
     pub gone: BTreeMap<String, u16>,
-    /// Answer the repository as a private one read with a classic token that has no `repo` scope (ts-0176-ds).
+    /// Answer as GitHub does a classic token without the `repo` scope that asks for a private repository: 404 with the
+    /// token's scopes in `X-OAuth-Scopes`, for the repository and for its issues (ts-0176-ds, ts-0290-dy).
     pub scope_missing: bool,
 }
 
@@ -415,16 +416,18 @@ fn answer(state: &State, target: &str, authorized: bool, port: u16) -> (u16, Vec
     else {
         return error(404, "Not Found");
     };
+    if state.scope_missing {
+        return (
+            404,
+            vec!["x-oauth-scopes: read:org".to_string()],
+            json!({ "message": "Not Found" }).to_string(),
+        );
+    }
     if !issues {
-        let (private, scopes) = if state.scope_missing {
-            (true, "read:org")
-        } else {
-            (false, "repo")
-        };
-        let body = json!({ "full_name": full, "private": private, "has_issues": true });
+        let body = json!({ "full_name": full, "private": false, "has_issues": true });
         return (
             200,
-            vec![format!("x-oauth-scopes: {scopes}")],
+            vec!["x-oauth-scopes: repo".to_string()],
             body.to_string(),
         );
     }

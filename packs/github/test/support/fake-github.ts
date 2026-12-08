@@ -53,7 +53,10 @@ export interface FakeGithub {
   requests: RequestLog[]
   /** The repositories by full name. */
   repos: Map<string, FakeRepo>
-  /** The `X-OAuth-Scopes` value sent on every answer; null sends no such header (a fine-grained token). */
+  /**
+   * The `X-OAuth-Scopes` value sent on every answer; null sends no such header (a fine-grained token). A classic token
+   * without `repo` gets 404 for a private repository, as on GitHub.
+   */
   scopes: string | null
   /** Items per page of a list that does not say `per_page`. */
   pageSize: number
@@ -226,6 +229,15 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       found.updated_at = stamp()
       return answer(200, found)
     }
+    /**
+     * GitHub hides a private repository from a classic token without `repo`: it answers 404, with the token's scopes in
+     * `X-OAuth-Scopes`, for the repository and for everything under it. A fine-grained token (`scopes` null) is not
+     * judged by its scopes here.
+     */
+    const hidden = (repo: FakeRepo): boolean => {
+      if (repo.body.private !== true || fake.scopes === null) return false
+      return !fake.scopes.split(',').some((scope) => scope.trim() === 'repo')
+    }
     const respond = () => {
       if (request.headers.authorization !== `Bearer ${FAKE_TOKEN}`) return answer(401, fixture('error-bad-credentials'))
       if (fake.failWith !== null) {
@@ -242,6 +254,7 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
           ? undefined
           : [...fake.repos].find(([name]) => name.toLowerCase() === match[1]?.toLowerCase())?.[1]
       if (match === null || repo === undefined) return answer(404, fixture('error-not-found'))
+      if (hidden(repo)) return answer(404, fixture('error-not-found'))
       if (match[2] === undefined) {
         if (fake.redirectTo !== null) {
           response.writeHead(301, { location: fake.redirectTo })

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { FAKE_TOKEN, writeFakeGh } from './support/fake-gh.ts'
 import type { FakeGh } from './support/fake-gh.ts'
-import { issueOf, publicRepo, pullOf, startFakeGithub } from './support/fake-github.ts'
+import { issueOf, privateRepo, publicRepo, pullOf, startFakeGithub } from './support/fake-github.ts'
 import type { FakeGithub, FakeRepo } from './support/fake-github.ts'
 
 const main = join(import.meta.dirname, '..', 'src', 'main.ts')
@@ -286,6 +286,33 @@ describe('what GitHub says to a write', () => {
     const { result } = await applied('setStatus', 'acme/edge#1', { status: 'done' })
     expect(result.outcome).toBe('refused')
     expect(result.message).toContain('gh auth refresh -s public_repo')
+  })
+
+  test('a 404 from a classic token without public_repo or repo names the scope to add', async () => {
+    fake.scopes = 'read:org'
+    fake.failWrite = { status: 404, message: 'Not Found' }
+    const { result } = await applied('comment', 'acme/edge#1', { body: 'hi' })
+    expect(result.outcome).toBe('refused')
+    expect(result.message).toContain('gh auth refresh -s public_repo')
+  })
+
+  test('a private repo a classic token without repo cannot see refuses with the scope, writing nothing', async () => {
+    fake.repos.set('acme/hidden', privateRepo([issueOf('acme/hidden', 1, { updated_at: OLD })]))
+    fake.scopes = 'read:org'
+    const messages = await run([
+      request(1, 'initialize', {
+        config: { apiUrl: fake.url },
+        root: folder,
+        board: { origin: null, repos: ['acme/hidden'] },
+      }),
+      apply('setStatus', 'acme/hidden#1', { status: 'done' }, OLD),
+    ])
+    const result = messages.find((message) => message.id === 2)?.result
+    expect(result).toMatchObject({ outcome: 'refused' })
+    expect(result.message).toContain('gh auth refresh -s repo')
+    expect(messages.find((message) => message.method === 'source.stale')?.params).toMatchObject({ cause: 'auth' })
+    expect(writes()).toEqual([])
+    expect(issueRequests()).toEqual([])
   })
 
   test.each([403, 404])('a %i from a fine-grained token names the permission on the repository', async (status) => {
