@@ -18,6 +18,7 @@ import type {
 } from './types.ts'
 import { DEFAULT_BUDGET } from './budget.ts'
 import { unkept } from './follow-ups.ts'
+import type { SourceFacts } from './source-facts.ts'
 
 export interface LoopState {
   /** True until the first load has finished. */
@@ -49,6 +50,8 @@ export interface LoopState {
   /** The record of the run on the card, or null when the daemon has none to give. */
   readonly record: RunRecord | null
   readonly items: readonly QueueItem[]
+  /** What each source-check card says beyond its item, by item id (ts-0289-fe). Empty with no such card. */
+  readonly sourceFacts: Readonly<Record<string, SourceFacts>>
   readonly diff: DiffResult | null
   /** Why the followed run's changes could not be read, when its Review item waits and they could not be. */
   readonly diffProblem: string | null
@@ -101,6 +104,7 @@ export function initialLoopState(): LoopState {
     run: null,
     record: null,
     items: [],
+    sourceFacts: {},
     diff: null,
     diffProblem: null,
     followUps: [],
@@ -124,6 +128,7 @@ export type LoopAction =
       boards?: readonly BoardSummary[]
       versions?: AgentVersions | null
       items: readonly QueueItem[]
+      sourceFacts: Readonly<Record<string, SourceFacts>>
       followed: Followed | null
       run: RunSummary | null
       record: RunRecord | null
@@ -288,6 +293,7 @@ function synced(state: LoopState, action: Extract<LoopAction, { type: 'synced' }
     boardId,
     versions: action.versions === undefined ? base.versions : action.versions,
     items: action.items,
+    sourceFacts: action.sourceFacts,
     // The words of a refusal belong to the card they came from, which has gone when the Queue no longer holds it.
     hostRefusal: cardStays(base.hostRefusal, action.items) ? base.hostRefusal : null,
     followed: action.followed,

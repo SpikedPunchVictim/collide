@@ -489,6 +489,9 @@ pub struct SourcesConfig {
 pub struct Sources {
     config: SourcesConfig,
     boards: Mutex<BTreeMap<String, BTreeMap<String, Arc<Slot>>>>,
+    /// The GitHub repository each board's `origin` named at the last source asked for ([`board_info`]), so a listing
+    /// of the boards names it without another `git` call.
+    origins: Mutex<BTreeMap<String, String>>,
     stopped: AtomicBool,
     /// The last number [`Source::instance`] gave.
     instances: AtomicU64,
@@ -499,6 +502,7 @@ impl Sources {
         Sources {
             config,
             boards: Mutex::new(BTreeMap::new()),
+            origins: Mutex::new(BTreeMap::new()),
             stopped: AtomicBool::new(false),
             instances: AtomicU64::new(0),
         }
@@ -536,6 +540,7 @@ impl Sources {
         let mut plan = plan(&current.line);
         // One read of the checkout's `origin` per request: the digests and a start both take it from here.
         let info = board_info(&current.line.board, board.root, &self.config.git_env);
+        self.note_origin(board.id, info.origin.as_deref());
         self.digested(board, &current, &mut plan, &info);
         let slot = self.refresh(board.id, &current, &plan, name);
         if let Some(clash) = plan.clashes.iter().find(|clash| clash.name == name) {
@@ -696,6 +701,20 @@ impl Sources {
         Ok(running)
     }
 
+    fn note_origin(&self, board: &str, origin: Option<&str>) {
+        let mut origins = locked(&self.origins);
+        match origin {
+            Some(origin) => origins.insert(board.to_string(), origin.to_string()),
+            None => origins.remove(board),
+        };
+    }
+
+    /// The `owner/name` of the GitHub repository the board's `origin` named when a source of it was last asked for.
+    /// `None` when its `origin` is not on GitHub, or no source of the board has been asked for yet. It runs no `git`.
+    pub fn github_origin(&self, board: &str) -> Option<String> {
+        locked(&self.origins).get(board).cloned()
+    }
+
     /// What the board's `roles` setting gets wrong against the planning source's kinds, one line each. Read from the
     /// providers that have started, so nothing is started to answer: a source that has not started has none yet.
     pub fn role_problems(&self, board: &str) -> Vec<String> {
@@ -763,6 +782,7 @@ impl Sources {
         for slot in slots {
             slot.stop();
         }
+        locked(&self.origins).remove(board);
     }
 
     /// Stops every provider, and starts none after. The daemon's stop calls it: no child outlives the daemon.

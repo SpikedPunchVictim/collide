@@ -12,12 +12,27 @@ export interface EmptyBoardProps {
   /** The board's folder. */
   readonly folder: string
   readonly sources: readonly SourceDecl[]
+  /**
+   * The folder's own `origin` is on GitHub, nothing else names repos, and `gh` is signed out, which the github source
+   * says quietly (`stale_sources`): its issues are not here yet, and why.
+   */
+  readonly githubSignedOut?: boolean
+  /** The `owner/name` of that origin, as the board's summary names it. Absent from an older daemon: the line says "this
+   * folder's GitHub origin" then. */
+  readonly githubOrigin?: string
   /** Makes a scratch task of the words. Resolves with the daemon's words when it did not. */
   readonly onScratch: (prompt: string) => Promise<string | null>
   readonly onAddPack: () => void
 }
 
-export function EmptyBoard({ folder, sources, onScratch, onAddPack }: EmptyBoardProps) {
+export function EmptyBoard({
+  folder,
+  sources,
+  githubSignedOut = false,
+  githubOrigin,
+  onScratch,
+  onAddPack,
+}: EmptyBoardProps) {
   const planId = useId()
   const taskId = useId()
   const [task, setTask] = useState('')
@@ -41,6 +56,12 @@ export function EmptyBoard({ folder, sources, onScratch, onAddPack }: EmptyBoard
         Collide opened <b>{folder}</b> with the built-in packs. Plan what to build, add a first task, or bring in the
         tasks you already keep somewhere else.
       </p>
+      {githubSignedOut ? (
+        <p className="text-center text-sm text-muted-foreground">
+          {`The issues of ${githubOrigin ?? "this folder's GitHub origin"} show here once `}
+          <code>gh</code> is signed in.
+        </p>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <section aria-label="Plan it first" className="flex flex-col gap-2 rounded-lg border border-primary/40 p-3">
           <div className="flex items-center gap-2">
@@ -107,7 +128,7 @@ export function EmptyBoard({ folder, sources, onScratch, onAddPack }: EmptyBoard
         <section aria-label="Add a pack" className="flex flex-col items-start gap-2 rounded-lg bg-muted p-3">
           <b>Add a pack</b>
           <span className="text-sm text-muted-foreground">
-            A pack brings tasks from another place, or a workflow. GitHub arrives in Stage 5.
+            A pack brings tasks from another place, or a workflow.
           </span>
           <Button variant="outline" size="sm" onClick={onAddPack}>
             Add a pack…

@@ -11,6 +11,8 @@ import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { DiffLines } from '../drawer/DiffLines.tsx'
 import { patchLines } from '../drawer/diff.ts'
 import { HostCard, type HostActions, WhyItAsks } from './HostCard.tsx'
+import { SourceCheckCard, type SourceCheckActions } from './SourceCheckCard.tsx'
+import type { SourceFacts } from './source-facts.ts'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
 import type { DiffResult, FollowUp, QueueItem, RefFinding, RunRecord } from './types.ts'
 import { unkept } from './follow-ups.ts'
@@ -26,7 +28,7 @@ import {
   unlistedPlanItemsWords,
 } from './words.ts'
 
-export interface QueueActions extends HostActions {
+export interface QueueActions extends HostActions, SourceCheckActions {
   readonly allowOnce: (item: string) => Promise<void>
   readonly deny: (item: string) => Promise<void>
   readonly accept: (item: string) => Promise<void>
@@ -59,6 +61,8 @@ export interface QueueProps {
   readonly sending: boolean
   /** The daemon's refusal of a host answer, which the card it came from shows (ts-0254-dc). */
   readonly hostRefusal: LoopState['hostRefusal']
+  /** What the board says of each source card, by item id (ts-0289-fe). */
+  readonly sourceFacts: LoopState['sourceFacts']
   readonly confirmingDiscard: boolean
   /** The "Stop at $" field read: a send-back is capped at it (ts-0235-bk). */
   readonly budget: Budget
@@ -137,16 +141,27 @@ function ConfirmationRow({
 }
 
 export function Queue(props: QueueProps) {
-  const { open, others } = props
+  const { open } = props
+  const cards = props.others.filter((item) => item.kind === 'source_check')
+  const others = props.others.filter((item) => item.kind !== 'source_check')
   return (
     <section aria-labelledby="queue-heading" className="flex flex-col gap-3">
       <h2 id="queue-heading" className="text-lg font-semibold">
         Needs you
       </h2>
-      {open === null && others.length === 0 ? (
+      {open === null && others.length === 0 && cards.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing is waiting on you.</p>
       ) : null}
       {open === null ? null : <Item {...props} item={open} />}
+      {cards.map((item) => (
+        <SourceCheckCard
+          key={item.id}
+          item={item}
+          facts={props.sourceFacts[item.id]}
+          sending={props.sending}
+          actions={props.actions}
+        />
+      ))}
       {others.length === 0 ? null : (
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium text-muted-foreground">Also waiting</h3>

@@ -72,6 +72,11 @@ pub struct BoardSummary {
     /// When the board was last opened or picked, in ms. The greatest is the one a window opens on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened_ms: Option<u64>,
+    /// The `owner/name` of the GitHub repository the board's `origin` remote names. Absent when its `origin` is not on
+    /// github.com, there is none, or it was not read. `board.open` reads it from the checkout; `board.list` gives what
+    /// a source of the board last read (it runs no `git`), so it is absent there until one has been asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_origin: Option<String>,
 }
 
 /// `board.list` params: none.

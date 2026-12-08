@@ -39,6 +39,7 @@ export type LoopActions = Pick<
   | 'cancelAccept'
   | 'keepFollowUp'
   | 'dismiss'
+  | 'retry'
   | 'reprompt'
   | 'discard'
   | 'keep'
@@ -136,6 +137,7 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           patch={state.patch}
           sending={state.sending}
           hostRefusal={state.hostRefusal}
+          sourceFacts={state.sourceFacts}
           confirmingDiscard={state.confirmingDiscard}
           budget={parseBudget(state.budget)}
           record={state.record}

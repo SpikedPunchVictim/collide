@@ -1,8 +1,9 @@
 // The "Open a project" page (ts-0194-qp; note 13; the mock's `welcomeHtml`): the folder, the checks of what Collide
 // needs, what the board will read, and the way to open it. It shows for a folder opened from the board menu and when
 // nothing is open yet. Only a folder that is not a git repository stops the board; `claude` missing or logged out is
-// named with its fix and the board still opens. Nothing is written into the folder from here. It is a function of its
-// props, so a test draws it for every state.
+// named with its fix and the board still opens, as does `gh` signed out (an optional check, shown only for a folder
+// with GitHub to read). Nothing is written into the folder from here. It is a function of its props, so a test draws
+// it for every state.
 import { type FormEvent, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -57,7 +58,6 @@ export function FirstRunPage(props: FirstRunPageProps) {
               {rows.map((row) => (
                 <Row key={row.id} row={row} onMakeRepo={props.onMakeRepo} write={props.write} />
               ))}
-              <Row key="github" row={GITHUB} onMakeRepo={props.onMakeRepo} />
             </ul>
           )}
           <h2 className="font-semibold">Found in this folder</h2>
@@ -87,15 +87,6 @@ export function FirstRunPage(props: FirstRunPageProps) {
       )}
     </Card>
   )
-}
-
-/** The GitHub row is text: a GitHub source arrives in Stage 5, and nothing here needs it. */
-const GITHUB: CheckRow = {
-  id: 'gh_logged_in',
-  mark: 'unknown',
-  title: 'GitHub',
-  detail: 'Checked when GitHub sources arrive, in Stage 5.',
-  copy: null,
 }
 
 function FolderRow({
@@ -167,6 +158,7 @@ const MARKS: Record<Mark, { readonly glyph: string; readonly label: string; read
   ok: { glyph: '✓', label: 'Passed', tone: 'text-done' },
   no: { glyph: '✗', label: 'Failed', tone: 'text-destructive' },
   unknown: { glyph: '–', label: 'Not checked', tone: 'text-muted-foreground' },
+  optional: { glyph: '–', label: 'Optional, not met', tone: 'text-muted-foreground' },
 }
 
 function Row({
@@ -186,6 +178,7 @@ function Row({
       </span>
       <div className="min-w-0 flex-1">
         <b>{row.title}</b>
+        {row.mark === 'optional' ? <span className="text-muted-foreground"> · optional</span> : null}
         <p className="text-muted-foreground">
           {parts(row.detail).map((part, index) =>
             part.code ? (

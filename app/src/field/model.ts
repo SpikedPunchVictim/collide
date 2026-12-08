@@ -9,6 +9,7 @@ import type {
   DivergentCopy,
   FieldData,
   SourceDecl,
+  StaleSource,
   Task,
   ViewReport,
 } from './types.ts'
@@ -94,6 +95,13 @@ export const shownName = (name: string) => (name.includes('/') ? viewTitle(name)
 
 /** The source of a key: `plan:ts-0001-aa` is `plan`. */
 export const sourceOf = (key: string) => (key.includes(':') ? key.slice(0, key.indexOf(':')) : '')
+
+/**
+ * The github source could not sign in and says so quietly: the board's folder has only its `origin` on GitHub, so
+ * nothing asked for it. The empty board names it; no Queue item does (the host raises none).
+ */
+export const githubSignedOutQuietly = (stale: readonly StaleSource[]) =>
+  stale.some((each) => each.source === 'github' && each.quiet === true && each.cause === 'auth')
 
 /** The part of a key after its source: `plan:ts-0001-aa` is `ts-0001-aa`. */
 export const tailOf = (key: string) => (key.includes(':') ? key.slice(key.indexOf(':') + 1) : key)

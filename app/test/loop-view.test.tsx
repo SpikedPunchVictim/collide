@@ -2,6 +2,7 @@ import { type ReactElement, type ReactNode, isValidElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { AllowedHosts, HostCard } from '../src/loop/HostCard.tsx'
+import { SourceCheckCard } from '../src/loop/SourceCheckCard.tsx'
 import { LoopPage, type LoopActions } from '../src/loop/LoopPage.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
 import type { FollowUp, RefFinding, UserFlag } from '../src/loop/types.ts'
@@ -17,6 +18,7 @@ import {
   reviewItem,
   run,
   runRecord,
+  sourceCheckItem,
   turn,
 } from './support/loop-world.ts'
 
@@ -41,6 +43,7 @@ const actions: LoopActions = {
   cancelAccept: () => {},
   keepFollowUp: none,
   dismiss: none,
+  retry: none,
   reprompt: none,
   discard: none,
   keep: () => {},
@@ -1205,5 +1208,93 @@ describe('the follow-ups of a run on the review card (ts-0240-fu)', () => {
     const html = show(reviewing({ confirmingDiscard: true }))
     expect(html).not.toContain('stay private')
     expect(html).not.toContain('Plan items')
+  })
+})
+
+describe('the card of a source that could not be checked (ts-0289-fe; mock note 100)', () => {
+  const item = sourceCheckItem('b-1', 'github', { title: 'Sign in again to check github', since_ms: NOW - 5_000 })
+  const facts = { 'source-check:b-1:github': { pack: 'collide/github', kept: 3 } }
+  const waiting = (items = [item], sourceFacts: LoopState['sourceFacts'] = facts) =>
+    stateOf({ ...withBoard, items, sourceFacts })
+  const calls: string[] = []
+  const record = (name: string) => async (id: string) => {
+    calls.push(`${name} ${id}`)
+  }
+  const cardOf = (over: Partial<Parameters<typeof SourceCheckCard>[0]> = {}) =>
+    SourceCheckCard({
+      item,
+      facts: facts['source-check:b-1:github'],
+      sending: false,
+      actions: { retry: record('retry'), dismiss: record('dismiss') },
+      ...over,
+    })
+
+  test('is a card of its own, not a row of Also waiting, headed Source unreachable with the pack and the time', () => {
+    const html = show(waiting())
+    expect(html).toContain('aria-label="A source that could not be checked"')
+    expect(html).toContain('Source unreachable')
+    expect(html).toContain('collide/github · since ')
+    expect(html).not.toContain('Also waiting')
+    expect(html).not.toContain('This page cannot answer this one yet.')
+  })
+
+  test('the title is the item\'s, and the reason is its detail with backticked commands as code', () => {
+    const html = show(waiting())
+    expect(html).toContain('<b>Sign in again to check github</b>')
+    expect(html).toContain('<code class="font-mono">gh auth login</code>')
+  })
+
+  test('a reason that quotes a command has a Copy button for it, and the app names no command of its own', () => {
+    expect(show(waiting())).toContain('>Copy</button>')
+    const plain = sourceCheckItem('b-1', 'github', { detail: 'GitHub could not be reached' })
+    const html = show(waiting([plain], { [plain.id]: { pack: 'collide/github', kept: 3 } }))
+    expect(html).not.toContain('>Copy</button>')
+    expect(html).not.toContain('gh auth')
+  })
+
+  test('says how many tasks of it stay on the board, and that nothing is removed', () => {
+    expect(show(waiting())).toContain('3 tasks from it stay on the board as of the last check. Nothing is removed.')
+    const one = show(waiting([item], { [item.id]: { pack: 'collide/github', kept: 1 } }))
+    expect(one).toContain('1 task from it stays on the board as of the last check. Nothing is removed.')
+  })
+
+  test('with no task, or none known, it says only that nothing is removed', () => {
+    for (const kept of [0, null]) {
+      const html = show(waiting([item], { [item.id]: { pack: 'collide/github', kept } }))
+      expect(html).not.toContain('stay on the board')
+      expect(html).toContain('Nothing is removed.')
+    }
+  })
+
+  test('with no facts at all the card still says what the item says, with no pack and no count', () => {
+    const html = show(waiting([item], {}))
+    expect(html).toContain('Source unreachable')
+    expect(html).toContain('since ')
+    expect(html).not.toContain('collide/github')
+    expect(html).toContain('Nothing is removed.')
+  })
+
+  test('offers Retry and Dismiss, each with what it does, and nothing else', () => {
+    expect(buttonsOf(cardOf()).map((b) => b.name)).toEqual(['Retry', 'Dismiss'])
+    const html = show(waiting())
+    expect(html).toContain('Checks github now. A good check clears this card.')
+    expect(html).toContain('Hides it until the source is fresh and fails again. A restart shows it again.')
+  })
+
+  test('each button calls its action with the item\'s id', () => {
+    calls.length = 0
+    const buttons = buttonsOf(cardOf())
+    buttons[0]!.click()
+    buttons[1]!.click()
+    expect(calls).toEqual(['retry source-check:b-1:github', 'dismiss source-check:b-1:github'])
+  })
+
+  test('the buttons are off while an answer is on its way', () => {
+    expect(buttonsOf(cardOf({ sending: true })).map((b) => b.disabled)).toEqual([true, true])
+  })
+
+  test('a run\'s own item does not change: the card is for this kind only', () => {
+    const html = show(stateOf({ ...withBoard, items: [confirmationItem('c-1', 'plan:pr-1')] }))
+    expect(html).not.toContain('Source unreachable')
   })
 })

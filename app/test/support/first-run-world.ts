@@ -62,13 +62,43 @@ const UNKNOWN: Check = {
     '`claude` in a terminal to see. You can open the board now; runs need it.',
 }
 
-/** The checks for a folder, in the daemon's order: git, then `claude`, then its login (left out when it is missing). */
+const GH_COMMAND = 'gh auth login'
+const GH_IN: Check = {
+  id: 'gh_logged_in',
+  ok: true,
+  required: false,
+  message: 'The GitHub CLI is signed in. The issues of acme/shop load into the board.',
+}
+const GH_OUT: Check = {
+  id: 'gh_logged_in',
+  ok: false,
+  required: false,
+  message:
+    `The GitHub CLI is not signed in. Run \`${GH_COMMAND}\` in a terminal. You can open the board now; the issues ` +
+    'of acme/shop show once you are signed in.',
+  copy: GH_COMMAND,
+}
+const GH_UNKNOWN: Check = {
+  id: 'gh_logged_in',
+  ok: true,
+  required: false,
+  could_not_check: true,
+  message: 'Could not check whether the GitHub CLI is signed in: the check did not answer in time.',
+}
+
+/**
+ * The checks for a folder, in the daemon's order: git, then `claude`, then its login (left out when it is missing),
+ * then `gh` last, for a folder with GitHub to read (`host/src/first_run.rs`).
+ */
 export const CHECKS = {
   allPass: [GIT_OK, INSTALLED, LOGGED_IN],
   notARepo: [GIT_NO, INSTALLED, LOGGED_IN],
   noClaude: [GIT_OK, MISSING],
   loggedOut: [GIT_OK, INSTALLED, LOGGED_OUT],
   couldNotCheck: [GIT_OK, INSTALLED, UNKNOWN],
+  githubIn: [GIT_OK, INSTALLED, LOGGED_IN, GH_IN],
+  githubOut: [GIT_OK, INSTALLED, LOGGED_IN, GH_OUT],
+  githubUnknown: [GIT_OK, INSTALLED, LOGGED_IN, GH_UNKNOWN],
 } as const satisfies Record<string, readonly Check[]>
 
 /** What a review says for a repo that brings these, as `board.trust_review` does. */
@@ -186,7 +216,7 @@ export class FirstRunWorld extends FieldWorld {
   }
 }
 
-/** No board yet: a daemon that knows five folders, one for each way the checks come out. */
+/** No board yet: a daemon that knows a folder for each way the checks come out. */
 export function firstRunWorld(): FirstRunWorld {
   const world = new FirstRunWorld()
   world.boards = []
@@ -195,6 +225,8 @@ export function firstRunWorld(): FirstRunWorld {
     ['/work/noclaude', CHECKS.noClaude],
     ['/work/loggedout', CHECKS.loggedOut],
     ['/work/unknown', CHECKS.couldNotCheck],
+    ['/work/ghin', CHECKS.githubIn],
+    ['/work/ghout', CHECKS.githubOut],
   ]
   for (const [root, checks] of folders) {
     world.folders.set(root, board(`b-${root.split('/').pop()}`, root))
@@ -210,6 +242,24 @@ export function emptyBoardWorld(): FirstRunWorld {
   const world = new FirstRunWorld()
   world.boards = [board('b-alpha', '/work/alpha')]
   world.shareFiles = ['.collide/board.yaml', '.collide/views/mine.yaml']
+  return world
+}
+
+/**
+ * The board of a folder whose only GitHub is its `origin`, with `gh` signed out: the github source is stale and quiet
+ * (ts-0289-fe), so the empty board says it in a line and the Queue has nothing.
+ */
+export function quietGithubWorld(): FirstRunWorld {
+  const world = emptyBoardWorld()
+  world.boards = [{ ...board('b-alpha', '/work/alpha'), github_origin: 'acme/shop' }]
+  world.staleSources = [{ source: 'github', reason: 'run `gh auth login`', cause: 'auth', quiet: true }]
+  return world
+}
+
+/** As [`quietGithubWorld`], from a daemon that does not name the repository of the `origin`. */
+export function quietGithubUnnamedWorld(): FirstRunWorld {
+  const world = quietGithubWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
   return world
 }
 

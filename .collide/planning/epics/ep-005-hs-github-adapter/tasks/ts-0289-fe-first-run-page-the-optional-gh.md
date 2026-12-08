@@ -1,7 +1,7 @@
 ---
 id: ts-0289-fe
 kind: task
-status: ready
+status: done
 title: "First-run page: the optional gh check"
 owners: []
 links:
@@ -89,3 +89,60 @@ Write these first.
   root, as `host/tests/common/mod.rs` `TempRoot` does. No test, build or builder runs the real `gh`, reads a real token
   or reaches GitHub.
 - Stage 5 items run one at a time, in link order. Nothing here runs a real `claude`.
+
+### Built
+
+- Daemon: the `gh_logged_in` check (`host/src/first_run.rs` `GhProbe`, `GhAuthStatus`, `GhNotChecked`, `gh_check`;
+  `host/src/daemon.rs` `first_run_checks`; `host/src/github_origin.rs` `github_to_read`). It is answered by `board.open`
+  and `board.checks` only for a folder with an `origin` on github.com or repos in `board.yaml`, runs `gh auth status`
+  and nothing else in the captured environment, is never required, and names `gh auth login` with a Copy command. A
+  daemon under an overridden root runs no `gh` (`gh_probe_from_env`).
+- First-run page: `firstrun/model.ts` (mark `optional`), `FirstRunPage.tsx` (neutral dash and "· optional"; the old
+  GitHub stand-in row is gone). The row exists only when the daemon sent the check.
+- Empty board: `EmptyBoard.tsx` `githubSignedOut` line, set from the quiet github source with cause `auth`
+  (`field/model.ts` `githubSignedOutQuietly`, `FieldData.staleSources`). "GitHub arrives in Stage 5." is gone. The line
+  names the repository as mock note 101 draws it ("The issues of acme/shop show here once gh is signed in."), from
+  the new `BoardSummary.github_origin`; with none (an older daemon) it says "this folder's GitHub origin".
+- Wire: `BoardSummary.github_origin` (optional, `owner/name` of the `origin` when on github.com; `pnpm gen` run).
+- Queue: `loop/SourceCheckCard.tsx` (chip, pack and since, bold title, reason with `<code>`, Copy for a quoted command,
+  kept-tasks line, Retry and Dismiss with their notes), `loop/source-facts.ts` (pack and count from a board `task.list`
+  read, only when a card exists), `Loop.retry`, the notices for each answer (`loop/words.ts`). A quiet source gets no
+  Queue item and no extra chip.
+- Tests for `github_origin`, red seen at runtime: in `host/tests/first_run_gh.rs`,
+  `board_open_names_the_github_repository_of_the_origin` (red with the field not set), its non-GitHub and no-origin
+  siblings, and `board_list_reads_no_origin_of_a_board_no_source_has_asked_for`; in `host/tests/daemon_github.rs`,
+  `board_list_names_the_repository_of_the_origin_once_the_github_source_has_been_asked_for` (red with the note
+  removed) and `board_list_names_no_repository_when_the_origin_is_not_on_github`; `app/test/first-run.test.tsx` (named
+  line, fallback); `app/browser/fake-first-run.spec.ts` (named line through `App.tsx`, red with the prop removed; the
+  fallback in the world `quiet-github-unnamed`).
+- Tests, with red seen at runtime: `host/tests/first_run_gh.rs` (13; 8 red before the composition, the 5 negative ones
+  pass vacuously by design); `app/test/first-run.test.tsx` (gh rows, empty-board line, no Stage 5; red as failing
+  assertions before the code); `app/test/loop-page.test.ts` (6 source-card controller tests; red: `loop.retry is not a
+  function`); `app/test/loop-view.test.tsx` (10 card tests; red: module not found before the component);
+  `app/browser/fake-source-check.spec.ts` (4) and `fake-first-run.spec.ts` (3 new, 2 changed), seen red by
+  switching the card off and the optional mark off for one run (6 of 8 failed), then restored; `first-run.spec.ts` (1
+  new, against the real daemon, written after the code: no red run).
+
+### Decisions for the owner
+
+- Which calls fill `BoardSummary.github_origin` (the follow-up of the review): `board.open` reads the checkout's
+  `origin` once (`github_origin::origin_of`, the same read `board_info` makes) and uses it for both the summary and
+  the `gh` check, so the open adds no `git` call. `board.list` runs no `git` per board: it gives the repository the
+  board's sources last read for the providers (`Sources::github_origin`, noted where `board_info` is made for a
+  source), so it is absent until a source of the board has been asked for, and the app's line then falls back to
+  "this folder's GitHub origin". The line only shows once the github source has said it is stale, which is after that.
+  The app reads the open board from the `board.list` result it keeps, so `board.list` must fill it. `board.locate`'s
+  result and the other summaries are unchanged (absent). Alternative: one `git` read per board in `board.list`;
+  not taken.
+- The card's pack and task count come from a board `task.list` read when a source-check item is in the Queue. If the
+  read fails the card drops the pack and the count and still says "Nothing is removed." Recommended as built.
+- Under a test's daemon root the real-daemon browser spec can only see "gh not installed" (optional), not signed in
+  or out; those two are covered by the host tests with the fake `gh`.
+
+### Not done, by design
+
+- No real `gh`, token or network was used; signed-in and signed-out states come from the fake `gh` and the fake world.
+- `gh auth status` exits 1 both when signed out and when it cannot reach GitHub, so offline the first-run row reads
+  "not signed in". The row is optional, and the github source's own check names the network cause. No change to the
+  probe.
+- No Queue item or chip for a quiet source.

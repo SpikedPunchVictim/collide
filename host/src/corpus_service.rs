@@ -405,6 +405,12 @@ impl BoardCorpus {
         locked(&self.inner.state).unread.clone()
     }
 
+    /// The GitHub repository the board's `origin` named when a source of it was last asked for ([`Sources`]'s own
+    /// read, so no `git` runs). `None` when it is not on GitHub, or nothing has asked yet.
+    pub fn github_origin(&self) -> Option<String> {
+        self.inner.config.sources.github_origin(&self.inner.board)
+    }
+
     /// The sources that could not check and have no dismissed item, oldest first: what the Queue lists (ts-0171-ds).
     /// A `quiet` notice raises none, nor does a start the state refused. A source that did not start has the cause
     /// `other`; a source that declared and then failed has the cause of its notice, or none.

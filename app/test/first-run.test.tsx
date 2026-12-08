@@ -8,6 +8,8 @@ import { TrustBanner, TrustWindow } from '../src/firstrun/TrustWindow.tsx'
 import { canOpen, checkRows, needsGit, parts } from '../src/firstrun/model.ts'
 import { makeScratch } from '../src/firstrun/scratch.ts'
 import { bringsWords, broughtBy, kindsWords } from '../src/firstrun/trust.ts'
+import { loadField } from '../src/field/load.ts'
+import { githubSignedOutQuietly } from '../src/field/model.ts'
 import { createLoop } from '../src/loop/index.ts'
 import { PLAN, SCRATCH } from './support/field-world.ts'
 import { CHECKS, FirstRunWorld, INSTALL_COMMAND, firstRunWorld, reviewOf } from './support/first-run-world.ts'
@@ -96,11 +98,42 @@ describe('the check rows', () => {
     expect(canOpen(CHECKS.couldNotCheck)).toBe(true)
   })
 
-  test('the GitHub row is text that says when it is checked, and has no button', () => {
-    const row = rowOf(page(), 'gh_logged_in')
-    expect(row).toContain('GitHub')
-    expect(row).toContain('Checked when GitHub sources arrive, in Stage 5.')
+  test('a folder with no GitHub to read has no GitHub row', () => {
+    const html = page()
+    expect(html).not.toContain('data-check="gh_logged_in"')
+    expect(html).not.toContain('Stage 5')
+    expect(checkRows(CHECKS.allPass).map((row) => row.id)).not.toContain('gh_logged_in')
+  })
+
+  test('gh signed in: the row says so, names what loads, and is marked passed with no button', () => {
+    const row = rowOf(page({ checks: CHECKS.githubIn }), 'gh_logged_in')
+    expect(row).toContain('data-mark="ok"')
+    expect(row).toContain('GitHub CLI signed in')
+    expect(row).toContain('The issues of acme/shop load into the board.')
+    expect(row).not.toContain('optional')
     expect(row).not.toContain('<button')
+  })
+
+  test('gh signed out: an optional dash, the fix and a Copy button, and the board can open', () => {
+    const html = page({ checks: CHECKS.githubOut })
+    const row = rowOf(html, 'gh_logged_in')
+    expect(row).toContain('data-mark="optional"')
+    expect(row).toContain('GitHub CLI is not signed in')
+    expect(row).toContain('· optional')
+    expect(row).toContain('<code class="font-mono [overflow-wrap:anywhere]">gh auth login</code>')
+    expect(row).toContain('>Copy</button>')
+    expect(row).not.toContain('Failed')
+    expect(row).not.toContain('text-destructive')
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Open the board/)
+    expect(canOpen(CHECKS.githubOut)).toBe(true)
+  })
+
+  test('a gh that could not be checked is shown as neither passed nor failed, with no Copy button', () => {
+    const row = rowOf(page({ checks: CHECKS.githubUnknown }), 'gh_logged_in')
+    expect(row).toContain('data-mark="unknown"')
+    expect(row).toContain('Could not check that the GitHub CLI is signed in')
+    expect(row).not.toContain('>Copy</button>')
+    expect(canOpen(CHECKS.githubUnknown)).toBe(true)
   })
 
   test('a message with backticks splits into plain and code parts', () => {
@@ -212,10 +245,42 @@ describe('the empty board', () => {
     expect(empty({ sources: [] })).toContain('Reading the sources…')
   })
 
-  test('offers Add a pack, and says GitHub arrives in Stage 5', () => {
+  test('offers Add a pack, and no longer says GitHub arrives in Stage 5', () => {
     const html = empty()
     expect(html).toContain('>Add a pack…</button>')
-    expect(html).toContain('GitHub arrives in Stage 5.')
+    expect(html).toContain('A pack brings tasks from another place, or a workflow.')
+    expect(html).not.toContain('Stage 5')
+  })
+
+  test('a GitHub origin with gh signed out names its repository', () => {
+    const html = empty({ githubSignedOut: true, githubOrigin: 'acme/shop' })
+    expect(html).toContain('The issues of acme/shop show here once <code')
+    expect(html).toContain('gh</code> is signed in.')
+    expect(html).not.toContain('this folder')
+  })
+
+  test('with no repository named (an older daemon) it says the folder\'s GitHub origin', () => {
+    const html = empty({ githubSignedOut: true })
+    expect(html).toContain('The issues of this folder&#x27;s GitHub origin show here once <code')
+    expect(html).toContain('gh</code> is signed in.')
+  })
+
+  test('the line is for a quiet github source whose cause is the sign-in, and nothing else', async () => {
+    const world = new FirstRunWorld()
+    world.boards = [board('b-1', '/work/one')]
+    const read = async () => githubSignedOutQuietly((await loadField(world.owner, 'b-1', null)).staleSources)
+    expect(await read()).toBe(false)
+    world.staleSources = [{ source: 'github', reason: 'run `gh auth login`', cause: 'auth', quiet: true }]
+    expect(await read()).toBe(true)
+    world.staleSources = [{ source: 'github', reason: 'run `gh auth login`', cause: 'auth' }]
+    expect(await read()).toBe(false)
+    world.staleSources = [{ source: 'github', reason: 'offline', cause: 'network', quiet: true }]
+    expect(await read()).toBe(false)
+  })
+
+  test('without that, the board says nothing of GitHub', () => {
+    expect(empty()).not.toContain('signed in')
+    expect(empty({ githubSignedOut: false })).not.toContain('GitHub origin')
   })
 
   test('a scratch task is made through task.apply on the scratch source, with the words trimmed', async () => {

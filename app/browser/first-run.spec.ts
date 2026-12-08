@@ -77,6 +77,24 @@ test('with claude on the PATH the row gives its version, and the login is named 
   await expect(page.getByRole('button', { name: 'Open the board' })).toBeEnabled()
 })
 
+test('a folder with no GitHub has no gh row, and a GitHub origin has one that never stops the board', async ({
+  startWorld,
+  openPage,
+}) => {
+  const world = await startWorld(plan)
+  const page = await openPage(world)
+  await look(page, world.repo)
+  await expect(check(page, 'gh_logged_in')).toHaveCount(0)
+
+  // The world's PATH has no gh: the row says so as optional, and the board opens all the same.
+  git(world.repo, 'remote', 'add', 'origin', 'https://github.com/acme/shop.git')
+  await page.getByRole('button', { name: 'Check again' }).click()
+  await expect(check(page, 'gh_logged_in')).toHaveAttribute('data-mark', 'optional')
+  await expect(check(page, 'gh_logged_in')).toContainText('The GitHub CLI (gh) is not installed')
+  await expect(check(page, 'gh_logged_in')).toContainText('optional')
+  await expect(page.getByRole('button', { name: 'Open the board' })).toBeEnabled()
+})
+
 test('a folder that is not a repository is made one only when the person says so, and nothing else', async ({
   startWorld,
   openPage,

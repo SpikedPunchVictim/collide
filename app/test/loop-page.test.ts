@@ -6,7 +6,7 @@ import { flagParts, shownFlags, shownGuard } from '../src/loop/guard.ts'
 import type { GuardSource, UserFlag } from '../src/loop/types.ts'
 import { OwnerError } from '../src/owner/index.ts'
 import type { TaskOutput } from '../src/owner/generated.ts'
-import { FieldWorld, task } from './support/field-world.ts'
+import { FieldWorld, PLAN, task } from './support/field-world.ts'
 import { WORLDS } from './support/worlds.ts'
 import {
   World,
@@ -21,6 +21,7 @@ import {
   reviewItem,
   run,
   runRecord,
+  sourceCheckItem,
   turn,
 } from './support/loop-world.ts'
 
@@ -972,6 +973,70 @@ describe('a confirmation the CLI asked for', () => {
 
     await loop.accept('confirm-1')
     expect(loop.getState().notice).toBe('Accepted.')
+  })
+})
+
+describe('a source that could not be checked (ts-0289-fe)', () => {
+  const ITEM = 'source-check:b-1:github'
+  function stale(): World {
+    const world = oneBoard()
+    world.listedSources = [{ ...PLAN, name: 'github', pack: 'collide/github' }, PLAN]
+    world.listedKeys = ['github:acme/shop#1', 'github:acme/shop#2', 'github:acme/shop#3', 'plan:ts-0001-aa']
+    world.items = [sourceCheckItem('b-1', 'github')]
+    return world
+  }
+
+  test('is in the Queue with no run, and the page reads its pack and how many of its tasks are here', async () => {
+    const loop = await pageOf(stale())
+    expect(loop.getState().items.map((item) => [item.kind, item.run ?? null])).toEqual([['source_check', null]])
+    expect(loop.getState().sourceFacts[ITEM]).toEqual({ pack: 'collide/github', kept: 3 })
+  })
+
+  test('a board that cannot list its tasks leaves the card with no facts, and the page working', async () => {
+    const world = stale()
+    world.refuseList = 'the listing is not ready'
+    const loop = await pageOf(world)
+    expect(loop.getState().items).toHaveLength(1)
+    expect(loop.getState().sourceFacts[ITEM]).toEqual({ pack: null, kept: null })
+    expect(loop.getState().problem).toBeNull()
+  })
+
+  test('no listing is read for a Queue with no such card', async () => {
+    const world = oneBoard()
+    world.items = [confirmationItem('confirm-1', 'plan:pr-0003-km')]
+    await pageOf(world)
+    expect(world.callsTo('task.list')).toEqual([])
+  })
+
+  test('Retry answers retry, and a good check says so and the card is gone', async () => {
+    const world = stale()
+    world.onAnswer = () => {
+      world.items = []
+    }
+    const loop = await pageOf(world)
+    await loop.retry(ITEM)
+    expect(world.callsTo('queue.answer')).toEqual([{ item: ITEM, answer: { type: 'retry' } }])
+    expect(loop.getState().notice).toBe('github checked: it is fresh. The card is gone.')
+    expect(loop.getState().items).toEqual([])
+  })
+
+  test('Retry on a source still stale says so, and the card stays', async () => {
+    const world = stale()
+    world.answerResult = () => ({ item: ITEM, outcome: 'queued' })
+    const loop = await pageOf(world)
+    await loop.retry(ITEM)
+    expect(loop.getState().notice).toBe('github still could not be checked. The card stays, and so do its tasks.')
+    expect(loop.getState().items).toHaveLength(1)
+  })
+
+  test('Dismiss answers dismiss, and says when it comes back', async () => {
+    const world = stale()
+    const loop = await pageOf(world)
+    await loop.dismiss(ITEM)
+    expect(world.callsTo('queue.answer')).toEqual([{ item: ITEM, answer: { type: 'dismiss' } }])
+    expect(loop.getState().notice).toBe(
+      'Dismissed. It shows again if github is fresh and fails again, or after a restart.',
+    )
   })
 })
 

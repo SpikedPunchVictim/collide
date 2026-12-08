@@ -301,6 +301,7 @@ describe('the chips of a card', () => {
       branchOnly: [],
       inView: [],
       settling: false,
+      staleSources: [],
     }
     const cards = lanesOf(data).lanes.flatMap((lane) => lane.cards)
     expect(cards[0]!.chips).toEqual([])
@@ -321,6 +322,7 @@ describe('the chips of a card', () => {
       branchOnly: [],
       inView: [],
       settling: false,
+      staleSources: [],
     }
     const cards = lanesOf(data).lanes.flatMap((lane) => lane.cards)
     expect(cards[0]!.chips).toEqual([{ id: 'waits', text: 'Waits on 1' }])
@@ -341,6 +343,7 @@ describe('the chips of a card', () => {
       branchOnly: [],
       inView: [],
       settling: false,
+      staleSources: [],
     }
     expect(lanesOf(data).lanes.flatMap((lane) => lane.cards)[0]!.chips).toEqual([])
   })
@@ -366,6 +369,7 @@ describe('the chips of a card', () => {
         branchOnly: [],
         inView: [],
         settling: false,
+        staleSources: [],
       }
       return lanesOf(data).lanes.flatMap((lane) => lane.cards)[0]!.chips
     }
@@ -395,6 +399,7 @@ describe('the chips of a card', () => {
         branchOnly: [],
         inView: [],
         settling: false,
+        staleSources: [],
       }
       return lanesOf(data).lanes.flatMap((lane) => lane.cards)[0]!.chips
     }
@@ -472,6 +477,7 @@ describe('the chips of a card', () => {
       branchOnly: [],
       inView: [],
       settling: false,
+      staleSources: [],
     }
     const { lanes } = lanesOf(data, 'category')
     const card = lanes.flatMap((lane) => lane.cards)[0]!
@@ -758,6 +764,7 @@ describe('the flow chips of a card (ts-0280-sf)', () => {
       branchOnly: [],
       inView: [],
       settling: false,
+      staleSources: [],
     }
     const card = lanesOf(data, 'category').lanes.flatMap((lane) => lane.cards)[0]!
     expect(card.chips.map((chip) => chip.id)).toEqual(['status', 'wait', 'reopened', 'folded', 'superseded', 'waits'])
@@ -778,6 +785,7 @@ describe('the flow chips of a card (ts-0280-sf)', () => {
       branchOnly: [],
       inView: [],
       settling: false,
+      staleSources: [],
     }
     const card = lanesOf(data, 'category').lanes.flatMap((lane) => lane.cards)[0]!
     expect(card.chips.map((chip) => chip.id)).toEqual(['status', 'carries', 'not-carried'])
@@ -803,6 +811,7 @@ describe('the flow chips of a card (ts-0280-sf)', () => {
       branchOnly: [],
       inView: [],
       settling: false,
+      staleSources: [],
     }
     const cards = lanesOf(data).lanes.flatMap((lane) => lane.cards)
     expect(cards.map((card) => card.chips)).toEqual([[], []])

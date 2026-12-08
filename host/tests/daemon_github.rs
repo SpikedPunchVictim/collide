@@ -10,7 +10,8 @@
 mod common;
 
 use collide_core::owner::{
-    Notice, QueueChanged, QueueItem, QueueKind, QueueListResult, StaleSource, TaskListResult,
+    BoardListResult, BoardSummary, Notice, QueueChanged, QueueItem, QueueKind, QueueListResult,
+    StaleSource, TaskListResult,
 };
 use collide_core::provider::StaleCause;
 use collide_host::config_cli::run_with;
@@ -174,6 +175,40 @@ fn a_github_origin_with_gh_signed_out_is_stale_with_cause_auth_quiet_and_has_no_
     wait_until("no Queue item for github", DEADLINE, || {
         checks(&rig, &board).is_empty()
     });
+}
+
+/// `board.list`'s summary of `board`.
+fn listed(rig: &Rig, board: &str) -> BoardSummary {
+    let result: BoardListResult = rpc(rig, "board.list", &json!({})).unwrap();
+    result
+        .boards
+        .into_iter()
+        .find(|listed| listed.id == board)
+        .expect("the board is listed")
+}
+
+#[test]
+fn board_list_names_the_repository_of_the_origin_once_the_github_source_has_been_asked_for() {
+    let rig = rig_with_gh(Gh::SignedOut);
+    let board = board(&rig, Some(ORIGIN), None);
+    list_until(&rig, &board, "the github source is stale", |list| {
+        github_stale(list).is_some()
+    });
+
+    let summary = listed(&rig, &board);
+
+    assert_eq!(summary.github_origin.as_deref(), Some("acme/edge"));
+}
+
+#[test]
+fn board_list_names_no_repository_when_the_origin_is_not_on_github() {
+    let rig = rig_with_gh(Gh::SignedOut);
+    let board = board(&rig, Some("https://example.com/acme/edge.git"), None);
+    list_until(&rig, &board, "the plan source lists", |list| {
+        !list.refreshing && !list.tasks.is_empty()
+    });
+
+    assert_eq!(listed(&rig, &board).github_origin, None);
 }
 
 #[test]

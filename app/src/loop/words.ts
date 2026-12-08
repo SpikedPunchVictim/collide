@@ -126,6 +126,13 @@ export const QUEUED_WORDS = 'Collide could not finish this and put another item 
 export const INTEGRATING_WORDS = 'Accepted. The pull request is open and not merged yet.'
 export const SENT_BACK_WORDS = 'Sent back. The agent is working on it again.'
 export const DISMISSED_WORDS = 'Dismissed. Nothing was written.'
+
+/** The notices of the card of a source that could not be checked (ts-0289-fe; the mock's `answerSourceCheck`). */
+export const sourceFreshWords = (source: string) => `${source} checked: it is fresh. The card is gone.`
+export const sourceStillStaleWords = (source: string) =>
+  `${source} still could not be checked. The card stays, and so do its tasks.`
+export const sourceDismissedWords = (source: string) =>
+  `Dismissed. It shows again if ${source} is fresh and fails again, or after a restart.`
 export const DISCARDED_WORDS = 'Discarded. The work and its copy of the project are deleted.'
 export const NO_BOARD_WORDS = 'Choose a repository first.'
 

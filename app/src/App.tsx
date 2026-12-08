@@ -17,6 +17,7 @@ import {
 import { EmptyBoard } from './firstrun/EmptyBoard.tsx'
 import { FieldPage } from './field/FieldPage.tsx'
 import { memoryStore } from './field/folds.ts'
+import { githubSignedOutQuietly } from './field/model.ts'
 import { FirstRunPage } from './firstrun/FirstRunPage.tsx'
 import { GitInitWindow } from './firstrun/GitInitWindow.tsx'
 import type { Check } from './firstrun/model.ts'
@@ -445,6 +446,8 @@ function Window({
                   <EmptyBoard
                     folder={board.root}
                     sources={field.data?.sources ?? NO_SOURCES}
+                    githubSignedOut={githubSignedOutQuietly(field.data?.staleSources ?? [])}
+                    githubOrigin={board.github_origin ?? undefined}
                     onScratch={async (prompt) => {
                       const failed = await makeScratch(owner, board.id, prompt)
                       if (failed === null) field.reload()

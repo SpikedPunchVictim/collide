@@ -134,8 +134,11 @@ use crate::disk::{FloorSource, FreeSpace, SystemFreeSpace};
 use crate::event_hub::{Hub, Subscription};
 use crate::file_run::quick_run::RunDiffError;
 use crate::file_run::{AnswerError, FileRunConfig, FileRuns};
-use crate::first_run::{CHECK_TIMEOUT, ClaudeProbes, claude_checks};
+use crate::first_run::{
+    CHECK_TIMEOUT, ClaudeProbes, GhNotChecked, GhProbe, claude_checks, gh_check,
+};
 use crate::follow_ups::{RunTask, shape_create};
+use crate::github_origin::{github_to_read, origin_of};
 use crate::launch::{Launchctl, boot_out_recorded_job};
 use crate::listeners::ListenerCheck;
 use crate::login::{self, LoginSessions, SystemLoginSession};
@@ -620,6 +623,10 @@ pub struct DaemonOptions {
     /// [`NotChecked`], which never starts `claude` ("could not check"): only the daemon's own binary gives the real
     /// probe, and only when no root is overridden ([`probe_from_env`]).
     pub claude_login: Arc<dyn LoginProbe>,
+    /// How the first-run checks ask whether `gh` is signed in (ts-0289-fe). [`DaemonOptions::new`] gives
+    /// [`GhNotChecked`], which never starts `gh` ("could not check"): only the daemon's own binary gives the real
+    /// probe, and only when no root is overridden ([`gh_probe_from_env`]).
+    pub gh_login: Arc<dyn GhProbe>,
     /// The longest the first-run checks wait on one `claude` process ([`CHECK_TIMEOUT`]). A test passes its own.
     pub claude_check_timeout: Duration,
     /// How often the published version is fetched again ([`REFRESH_EVERY`]). A test passes a short one.
@@ -718,6 +725,7 @@ impl DaemonOptions {
             sampler_tick: TICK,
             claude_published: PublishedChoice::Off,
             claude_login: Arc::new(NotChecked),
+            gh_login: Arc::new(GhNotChecked),
             claude_check_timeout: CHECK_TIMEOUT,
             claude_refresh_every: REFRESH_EVERY,
             subscriber_queue: SUBSCRIBER_QUEUE,
@@ -786,6 +794,8 @@ struct Shared {
     /// How the first-run checks ask whether `claude` is logged in, and how long they wait on one `claude` process.
     claude_login: Arc<dyn LoginProbe>,
     claude_check_timeout: Duration,
+    /// How the first-run checks ask whether `gh` is signed in; they wait on it as long as on `claude`.
+    gh_login: Arc<dyn GhProbe>,
     claude_refresher: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// What `config.get` reads: the user's files and the loader.
     config: ConfigService,
@@ -919,6 +929,7 @@ impl Daemon {
             sampler_tick,
             claude_published,
             claude_login,
+            gh_login,
             claude_check_timeout,
             claude_refresh_every,
             subscriber_queue,
@@ -1255,6 +1266,7 @@ impl Daemon {
             claude,
             claude_login,
             claude_check_timeout,
+            gh_login,
             claude_refresher: Mutex::new(None),
             config,
             sources,
@@ -3727,7 +3739,8 @@ fn captured_path(env: &Mutex<Option<BaseEnvironment>>) -> std::ffi::OsString {
 /// same board each time. A folder that is not in a checkout answers no board and a failed `git_repo` check. With
 /// `init_git` the daemon runs `git init` there first (Make it one, ts-0192-es), and opens the new repository as any
 /// other; in a checkout `init_git` does nothing more. The answer also carries the checks for `claude`
-/// ([`claude_checks`]): they name a fix and never stop the board.
+/// ([`claude_checks`]) and, for a checkout with GitHub to read, the one for `gh` ([`gh_check`]): they name a fix and
+/// never stop the board.
 ///
 /// The board is rooted at the repository's main checkout (ts-0191-nv): a folder inside a linked worktree opens the
 /// board of its repository with the worktree as a line of it, and the main checkout opens the same board.
@@ -3758,7 +3771,7 @@ fn board_open(
     let result = match git {
         Err(message) => BoardOpenResult {
             board: None,
-            checks: first_run_checks(boards::git_repo_failed(message), claude),
+            checks: first_run_checks(boards::git_repo_failed(message), claude, None),
         },
         Ok((checkout, line)) => {
             let root = checkout.root.display().to_string();
@@ -3787,12 +3800,16 @@ fn board_open(
                     lines.summary(&id, &root, &checkouts, &tools_path(shared)),
                 )
             };
+            // One read of the checkout's `origin`: the summary names its repository, and the `gh` check asks for it.
+            let origin = origin_of(&checkout.root, &shared.git_env);
+            let gh = gh_first_run_check(shared, &checkout.root, origin.as_deref());
             BoardOpenResult {
                 board: Some(BoardSummary {
                     last_opened_ms: opened_at,
+                    github_origin: origin,
                     ..summary
                 }),
-                checks: first_run_checks(boards::git_repo_ok(&checkout), claude),
+                checks: first_run_checks(boards::git_repo_ok(&checkout), claude, gh),
             }
         }
     };
@@ -3947,11 +3964,17 @@ fn board_checks(
         ));
     }
     let folder = absolute_root(&params.root)?;
-    let git = match boards_checkouts(shared, folder) {
-        Ok((checkout, _)) => boards::git_repo_ok(&checkout),
-        Err(message) => boards::git_repo_failed(message),
+    let (git, gh) = match boards_checkouts(shared, folder) {
+        Ok((checkout, _)) => {
+            let origin = origin_of(&checkout.root, &shared.git_env);
+            (
+                boards::git_repo_ok(&checkout),
+                gh_first_run_check(shared, &checkout.root, origin.as_deref()),
+            )
+        }
+        Err(message) => (boards::git_repo_failed(message), None),
     };
-    let checks = first_run_checks(git, claude_first_run_checks(shared));
+    let checks = first_run_checks(git, claude_first_run_checks(shared), gh);
     Ok(serde_json::to_value(BoardChecksResult { checks }).expect("a result is JSON"))
 }
 
@@ -3988,10 +4011,7 @@ fn make_repository(shared: &Shared, folder: &Path) -> Result<(), RpcError> {
 /// The checks for `claude`, in the base environment: it waits for the first capture, which always ends within its own
 /// timeout, and then for at most [`CHECK_TIMEOUT`] on `claude` itself (the two reads side by side).
 fn claude_first_run_checks(shared: &Shared) -> Vec<FirstRunCheck> {
-    let base = wait_for_environment(&shared.env, shared.capture.timeout + CAPTURE_WAIT_MARGIN);
-    // Not scrubbed (ts-0247-vb): the checks are Collide's own calls to `claude` (its version and its sign-in), and the
-    // sign-in check needs the person's own credentials to tell whether `claude` can run.
-    let env = base.map(|base| base.for_child(&env_strip(), &BTreeMap::new()));
+    let env = first_run_environment(shared);
     claude_checks(
         env.as_ref(),
         &ClaudeProbes {
@@ -4002,9 +4022,39 @@ fn claude_first_run_checks(shared: &Shared) -> Vec<FirstRunCheck> {
     )
 }
 
-/// The `git_repo` check first, as the page lists them, then the checks for `claude`.
-fn first_run_checks(git: FirstRunCheck, claude: Vec<FirstRunCheck>) -> Vec<FirstRunCheck> {
-    std::iter::once(git).chain(claude).collect()
+/// The environment the first-run checks run `claude` and `gh` in: the base environment, waited for as above. Not
+/// scrubbed (ts-0247-vb): the checks are Collide's own calls to `claude` (its version and its sign-in) and to `gh` (its
+/// sign-in), and a sign-in check needs the person's own credentials to tell whether the program can run.
+fn first_run_environment(shared: &Shared) -> Option<BTreeMap<String, String>> {
+    let base = wait_for_environment(&shared.env, shared.capture.timeout + CAPTURE_WAIT_MARGIN);
+    base.map(|base| base.for_child(&env_strip(), &BTreeMap::new()))
+}
+
+/// The `gh_logged_in` check (ts-0289-fe) for the checkout at `root`, whose `origin` is `origin` ([`origin_of`]), when
+/// it has GitHub to read: an `origin` on github.com, or repos in its `board.yaml` ([`github_to_read`]). `None` for any
+/// other checkout, and then no `gh` runs.
+fn gh_first_run_check(shared: &Shared, root: &Path, origin: Option<&str>) -> Option<FirstRunCheck> {
+    let repos = github_to_read(root, &shared.git_env, origin);
+    if repos.is_empty() {
+        return None;
+    }
+    let env = first_run_environment(shared);
+    Some(gh_check(
+        env.as_ref(),
+        &repos,
+        shared.gh_login.as_ref(),
+        shared.claude_check_timeout,
+    ))
+}
+
+/// The `git_repo` check first, as the page lists them, then the checks for `claude`, then the one for `gh` when the
+/// folder has GitHub to read.
+fn first_run_checks(
+    git: FirstRunCheck,
+    claude: Vec<FirstRunCheck>,
+    gh: Option<FirstRunCheck>,
+) -> Vec<FirstRunCheck> {
+    std::iter::once(git).chain(claude).chain(gh).collect()
 }
 
 /// The board's own checkout for `folder`, and the checkout of `folder` when it is a linked worktree of it: `board.open`
@@ -4337,6 +4387,12 @@ fn board_list(shared: &Shared, session: &Session) -> Result<serde_json::Value, R
                     .and_then(|corpora| corpora.get(&board.id))
                     .and_then(|service| service.sources_unread())
                     .filter(|_| !defaults),
+                // What a source of the board last read, with no `git` per board; `board.open` reads it itself.
+                github_origin: shared
+                    .corpora
+                    .get()
+                    .and_then(|corpora| corpora.get(&board.id))
+                    .and_then(|service| service.github_origin()),
                 ..summary
             }
         })

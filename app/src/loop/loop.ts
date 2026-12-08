@@ -25,6 +25,7 @@ import type {
   RunSummary,
 } from './types.ts'
 import { parseBudget } from './budget.ts'
+import { readSourceFacts } from './source-facts.ts'
 import { type FollowUpRead, NO_FOLLOW_UPS, keepInPlan, readFollowUps, unkept } from './follow-ups.ts'
 import {
   ACCEPTED_WORDS,
@@ -38,6 +39,9 @@ import {
   allowedForRunNotice,
   deniedHostNotice,
   revokedNotice,
+  sourceDismissedWords,
+  sourceFreshWords,
+  sourceStillStaleWords,
 } from './words.ts'
 
 /** The workflow of a prompt: `collide/quick` (Stage 3c). */
@@ -124,6 +128,8 @@ export interface Loop {
   keepFollowUp(key: string): Promise<void>
   /** Drops a confirmation the CLI asked for, which writes nothing. */
   dismiss(item: string): Promise<void>
+  /** Looks at a source that could not be checked, now (`queue.answer` retry). */
+  retry(item: string): Promise<void>
   reprompt(item: string, words: string): Promise<void>
   /** The first press asks again; the second sends the discard. */
   discard(item: string): Promise<void>
@@ -198,6 +204,7 @@ class LoopController implements Loop {
     this.cancelAccept = this.cancelAccept.bind(this)
     this.keepFollowUp = this.keepFollowUp.bind(this)
     this.dismiss = this.dismiss.bind(this)
+    this.retry = this.retry.bind(this)
     this.reprompt = this.reprompt.bind(this)
     this.discard = this.discard.bind(this)
     this.keep = this.keep.bind(this)
@@ -296,6 +303,7 @@ class LoopController implements Loop {
       this.owner.rpc('run.list', { limit: 1 }),
     ])
     const items = queue.items
+    const sourceFacts = await readSourceFacts(this.owner, items)
     const newest = listed.runs[0]?.id ?? null
     // A run the page has not seen takes the card, unless the person chose the run followed and its own item waits: they
     // are answering it. Otherwise the run followed stays, which keeps the person's choice.
@@ -316,6 +324,7 @@ class LoopController implements Loop {
       ...(boards === undefined ? {} : { boards }),
       ...(versions === undefined ? {} : { versions }),
       items,
+      sourceFacts,
       followed: target?.followed ?? null,
       run: target?.run ?? null,
       record,
@@ -681,6 +690,10 @@ class LoopController implements Loop {
     return this.answer(item, { type: 'dismiss' })
   }
 
+  retry(item: string): Promise<void> {
+    return this.answer(item, { type: 'retry' })
+  }
+
   async reprompt(item: string, words: string): Promise<void> {
     if (words.trim() === '') return
     const budget = parseBudget(this.state.budget)
@@ -776,7 +789,15 @@ function hostNotice(answer: Extract<ItemAnswer, { type: 'host' }>, asked: QueueI
   }
 }
 
+/** What a Retry or a Dismiss of a source that could not be checked says (ts-0289-fe; the mock's answer). */
+function sourceCheckNotice(answer: ItemAnswer, result: AnsweredResult, source: string): string | null {
+  if (answer.type === 'dismiss') return sourceDismissedWords(source)
+  if (answer.type !== 'retry') return null
+  return result.outcome === 'queued' ? sourceStillStaleWords(source) : sourceFreshWords(source)
+}
+
 function noticeFor(answer: ItemAnswer, result: AnsweredResult, asked: QueueItem | undefined): string | null {
+  if (asked?.kind === 'source_check' && asked.source != null) return sourceCheckNotice(answer, result, asked.source)
   switch (result.outcome) {
     case 'merged':
       return ACCEPTED_WORDS

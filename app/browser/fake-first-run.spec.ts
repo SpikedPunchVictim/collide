@@ -57,7 +57,9 @@ test('with no board open the window asks for a folder, and looks at it before it
   await expect(check(page, 'git_repo')).toHaveAttribute('data-mark', 'ok')
   await expect(check(page, 'claude_installed')).toContainText('version 2.1.330')
   await expect(check(page, 'claude_logged_in')).toHaveAttribute('data-mark', 'ok')
-  await expect(check(page, 'gh_logged_in')).toContainText('Checked when GitHub sources arrive, in Stage 5.')
+  // A folder with no GitHub to read has no gh row at all (ts-0289-fe).
+  await expect(check(page, 'gh_logged_in')).toHaveCount(0)
+  await expect(firstRun(page)).not.toContainText('Stage 5')
   await expect(firstRun(page)).toContainText('/work/fresh')
   expect(await calls(page)).not.toContain('board.open')
 
@@ -147,6 +149,53 @@ test('Cancel in the git window leaves the folder alone', async ({ openFake }) =>
   expect(await calls(page)).not.toContain('board.open')
 })
 
+// ---- the gh row (ts-0289-fe) -------------------------------------------------------------------------------------
+
+test('signed in, the gh row is ok and says whose issues load', async ({ openFake }) => {
+  const page = await openFake('first-run')
+  await look(page, '/work/ghin')
+  const row = check(page, 'gh_logged_in')
+  await expect(row).toHaveAttribute('data-mark', 'ok')
+  await expect(row).toContainText('GitHub CLI signed in')
+  await expect(row).toContainText('The issues of acme/shop load into the board.')
+  await expect(row).not.toContainText('optional')
+})
+
+test('signed out, the gh row is optional with the fix and Copy, and the board still opens', async ({ openFake }) => {
+  const page = await openFake('first-run', recordClipboard)
+  await look(page, '/work/ghout')
+  const row = check(page, 'gh_logged_in')
+  await expect(row).toHaveAttribute('data-mark', 'optional')
+  await expect(row).toContainText('GitHub CLI is not signed in')
+  await expect(row).toContainText('optional')
+  await expect(row.locator('code')).toHaveText('gh auth login')
+  await row.getByRole('button', { name: 'Copy' }).click()
+  expect(await copied(page)).toEqual(['gh auth login'])
+  await expect(page.getByRole('button', { name: 'Open the board' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Open the board' }).click()
+  await expect(page.getByLabel('Empty board')).toBeVisible()
+})
+
+test('a GitHub origin with gh signed out: the empty board says so, and the Queue has nothing', async ({
+  openFake,
+}) => {
+  const page = await openFake('quiet-github')
+  const empty = page.getByLabel('Empty board')
+  await expect(empty).toContainText('The issues of acme/shop show here once gh is signed in.')
+  await expect(empty).not.toContainText('Stage 5')
+  await page.keyboard.press('3')
+  await page.getByRole('button', { name: 'Open the Loop page' }).click()
+  await expect(page.getByText('Nothing is waiting on you.')).toBeVisible()
+  await expect(page.getByText('Source unreachable')).toHaveCount(0)
+})
+
+test('a daemon that does not name the origin gives the line without the repository', async ({ openFake }) => {
+  const page = await openFake('quiet-github-unnamed')
+  await expect(page.getByLabel('Empty board')).toContainText(
+    "The issues of this folder's GitHub origin show here once gh is signed in.",
+  )
+})
+
 // ---- the empty board ---------------------------------------------------------------------------------------------
 
 test('the empty board offers Plan it first (off, 9d), a scratch task, the sources, and Add a pack', async ({
@@ -161,7 +210,8 @@ test('the empty board offers Plan it first (off, 9d), a scratch task, the source
   await expect(plan).toContainText('Arrives in Stage 9d.')
   await expect(empty.getByLabel('Sources Collide found')).toContainText('scratch')
   await expect(empty.getByLabel('Sources Collide found')).toContainText('plan')
-  await expect(empty.getByLabel('Add a pack')).toContainText('GitHub arrives in Stage 5.')
+  await expect(empty.getByLabel('Add a pack')).not.toContainText('Stage 5')
+  await expect(empty).not.toContainText('GitHub origin')
 })
 
 test('Start with a task makes a scratch task, and the Field shows it', async ({ openFake }) => {

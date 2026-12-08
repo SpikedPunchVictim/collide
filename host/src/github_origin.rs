@@ -2,10 +2,15 @@
 //! provider is given at `initialize`, beside `board.repos` from `board.yaml`. Only github.com counts; another host, or
 //! no remote, is `None`.
 
-use crate::boards::remote_origin_url;
+use crate::boards::{git_dir_of, remote_origin_url};
+use crate::git_objects::GitObjects;
 use collide_core::board::Board;
 use collide_core::provider::BoardInfo;
+use collide_core::yaml::load_yaml;
 use std::path::Path;
+
+/// Where a board's own `board.yaml` is in a checkout.
+const BOARD_YAML: &str = ".collide/board.yaml";
 
 /// The `owner/repo` that `url` names on github.com, or `None` for another host or a path that is not two names. The
 /// forms are `https://github.com/o/r(.git)`, `ssh://git@github.com(:port)/o/r(.git)` and `git@github.com:o/r(.git)`; a
@@ -55,6 +60,33 @@ pub fn board_info(board: &Board, root: &Path, env: &[(String, String)]) -> Board
         .as_ref()
         .map(|github| github.repos.clone())
         .unwrap_or_default();
-    let origin = remote_origin_url(root, env).and_then(|url| github_repo_of(&url));
-    BoardInfo { repos, origin }
+    BoardInfo {
+        repos,
+        origin: origin_of(root, env),
+    }
+}
+
+/// The GitHub repository the checkout at `root` names as its `origin`, as [`board_info`] gives it to the providers.
+pub fn origin_of(root: &Path, env: &[(String, String)]) -> Option<String> {
+    remote_origin_url(root, env).and_then(|url| github_repo_of(&url))
+}
+
+/// The GitHub repositories the checkout at `root` has to read, as the first-run check asks (ts-0289-fe): the
+/// `sources.github.repos` of its `board.yaml` at `HEAD`, or when it names none, the repository its `origin` names
+/// (`origin` is [`origin_of`] for `root`, read by the caller, who has its own use for it). Empty when the folder has
+/// no GitHub to read, and then no `gh` runs for it. It reads the committed `board.yaml` only, so a folder opens nothing
+/// and no pack loads; a `.collide` that is a pointer file, or a `board.yaml` that does not read, names no repos here.
+pub fn github_to_read(root: &Path, env: &[(String, String)], origin: Option<&str>) -> Vec<String> {
+    let repos = git_dir_of(root, env)
+        .ok()
+        .and_then(|git_dir| GitObjects::new().blob_at(&git_dir, "HEAD", BOARD_YAML).ok())
+        .flatten()
+        .and_then(|bytes| load_yaml::<Board>(&bytes, BOARD_YAML).ok())
+        .and_then(|board| board.sources.github)
+        .map(|github| github.repos)
+        .unwrap_or_default();
+    if !repos.is_empty() {
+        return repos;
+    }
+    origin.map(str::to_string).into_iter().collect()
 }

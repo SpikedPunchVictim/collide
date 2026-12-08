@@ -5,8 +5,11 @@ import type { BoardChecksResultOutput } from '../owner/generated.ts'
 
 export type Check = BoardChecksResultOutput['checks'][number]
 
-/** How a row is marked: passed, failed, or a check that did not run to an answer, shown as neither. */
-export type Mark = 'ok' | 'no' | 'unknown'
+/**
+ * How a row is marked: passed, failed, a check that did not run to an answer (shown as neither), or an optional check
+ * that is not met (a neutral dash: nothing is wrong, and nothing stops the board).
+ */
+export type Mark = 'ok' | 'no' | 'unknown' | 'optional'
 
 export interface CheckRow {
   readonly id: Check['id']
@@ -22,12 +25,17 @@ const TITLES: Record<string, readonly [passed: string, failed: string]> = {
   git_repo: ['A git repository', 'Not a git repository'],
   claude_installed: ['Claude Code is installed', 'Claude Code is not installed'],
   claude_logged_in: ['Claude Code is logged in', 'Claude Code is not logged in'],
+  gh_logged_in: ['GitHub CLI signed in', 'GitHub CLI is not signed in'],
 }
 
 const UNKNOWN_TITLES: Record<string, string> = {
   claude_installed: 'Could not check that Claude Code is installed',
   claude_logged_in: 'Could not check that Claude Code is logged in',
+  gh_logged_in: 'Could not check that the GitHub CLI is signed in',
 }
+
+/** The checks whose failure is not a failure: the page marks them with a dash, and says they are optional. */
+const OPTIONAL = new Set(['gh_logged_in'])
 
 const GIT_FIX =
   "Collide needs git to keep each agent's work apart. Making it one adds a `.git` folder and changes nothing else."
@@ -37,7 +45,8 @@ export function checkRows(checks: readonly Check[]): readonly CheckRow[] {
   return checks.flatMap((check) => {
     const titles = TITLES[check.id]
     if (titles === undefined) return []
-    const mark: Mark = check.could_not_check === true ? 'unknown' : check.ok ? 'ok' : 'no'
+    const unmet: Mark = OPTIONAL.has(check.id) ? 'optional' : 'no'
+    const mark: Mark = check.could_not_check === true ? 'unknown' : check.ok ? 'ok' : unmet
     const title = mark === 'unknown' ? (UNKNOWN_TITLES[check.id] ?? titles[0]) : titles[check.ok ? 0 : 1]
     const detail = check.id === 'git_repo' && !check.ok ? GIT_FIX : check.message
     return [{ id: check.id, mark, title, detail, copy: check.copy ?? null }]

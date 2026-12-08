@@ -22,6 +22,8 @@ import {
 import {
   emptyBoardWorld,
   firstRunWorld,
+  quietGithubUnnamedWorld,
+  quietGithubWorld,
   shareRefusedWorld,
   sharedBoardWorld,
   trustBoardHostsWorld,
@@ -29,7 +31,18 @@ import {
 } from './first-run-world.ts'
 import { HOSTILE_BODY } from './hostile.ts'
 import { askRedWorld, askUnacknowledgedWorld, askWorld } from './ask-world.ts'
-import { World, board, diff, missingBoard, permissionItem, reviewItem, run, runRecord, turn } from './loop-world.ts'
+import {
+  World,
+  board,
+  diff,
+  missingBoard,
+  permissionItem,
+  reviewItem,
+  run,
+  runRecord,
+  sourceCheckItem,
+  turn,
+} from './loop-world.ts'
 import { planningWorld } from './planning-world.ts'
 import {
   agentsWorld,
@@ -198,6 +211,24 @@ export function hostAsksWorld(): World {
   world.boards = [board('b-alpha', '/work/alpha')]
   world.seed('b-alpha', 'scratch:1', 'Fetch the crate', run('r-1', 'scratch:1'))
   world.records.set('r-1', runRecord('r-1'))
+  return world
+}
+
+/**
+ * A board whose github source could not be checked (ts-0289-fe): three of its tasks are listed, and the Queue holds
+ * the card of the source. Retry or Dismiss answers it; Retry goes fresh unless `retryStaysStale` is set.
+ */
+export function sourceCheckWorld(retryStaysStale = false): FieldWorld {
+  const world = new FieldWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  world.sources = [PLAN, { ...PLAN, name: 'github', pack: 'collide/github' }]
+  world.listing = [1, 2, 3].map((n) => task(`github:acme/shop#${n}`, `Issue ${n}`, 'ready', 'ready'))
+  world.staleSources = [{ source: 'github', reason: 'run `gh auth login`', cause: 'auth' }]
+  world.items = [sourceCheckItem('b-alpha', 'github', { since_ms: Date.now() - 60_000 })]
+  world.answerResult = () => (retryStaysStale ? { item: world.items[0]!.id, outcome: 'queued' } : { outcome: 'done' })
+  world.onAnswer = ({ answer }) => {
+    if (answer.type === 'dismiss' || (answer.type === 'retry' && !retryStaysStale)) world.items = []
+  }
   return world
 }
 
@@ -447,6 +478,10 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-follow-ups': followUpsWorld,
   'run-moved-branch': movedBranchWorld,
   'host-asks': hostAsksWorld,
+  'source-check': () => sourceCheckWorld(),
+  'source-check-stale': () => sourceCheckWorld(true),
+  'quiet-github': quietGithubWorld,
+  'quiet-github-unnamed': quietGithubUnnamedWorld,
   'field-one-source': onePlanSource,
   'field-flow': flowWorld,
   'field-pack-views': packViewsWorld,

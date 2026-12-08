@@ -126,6 +126,31 @@ export function reviewItem(
   }
 }
 
+/**
+ * A source that could not be checked, as the daemon lists it (ts-0171-ds): no run, no task, the title for the cause,
+ * and the pack's reason in `detail`.
+ */
+export function sourceCheckItem(
+  board: string,
+  source: string,
+  over: { title?: string; detail?: string; since_ms?: number } = {},
+): Item {
+  return {
+    id: `source-check:${board}:${source}`,
+    kind: 'source_check',
+    run: null,
+    phase: null,
+    task: null,
+    since_ms: over.since_ms ?? 2_000,
+    title: over.title ?? `Sign in again to check ${source}`,
+    untrusted_input: false,
+    show: [],
+    answers: ['retry', 'dismiss'],
+    source,
+    detail: over.detail ?? 'run `gh auth login`',
+  }
+}
+
 /** A person-only write the CLI asked for (ts-0128-bb): no run, and the title is Collide's own words. */
 export function confirmationItem(id: string, task: string, title = 'Confirm: accept proposal plan:pr-0003-km'): Item {
   return {
@@ -228,6 +253,14 @@ export class World {
   tasks = new Map<string, Map<string, StoredTask>>()
   runs = new Map<string, Run>()
   items: Item[] = []
+  /**
+   * What this world's `task.list` holds, for the Queue's card of a source that could not be checked: the sources it
+   * declares, and the keys of the tasks on the board. (A Field world lists its own tasks.)
+   */
+  listedSources: TaskListResultOutput['sources'] = []
+  listedKeys: string[] = []
+  /** Set to make this world's `task.list` fail with these words. */
+  refuseList: string | null = null
   diffs = new Map<string, Diff>()
   patches = new Map<string, string>()
   /** What `run.record` says of a run. A run with no entry has no record, as a daemon that lost it. */
@@ -318,7 +351,15 @@ export class World {
       return this.versions
     })
     // A world that lists plan items (the Field's) answers for them; this one's board holds none.
-    owner.handle('task.list', () => emptyListing())
+    owner.handle('task.list', () => {
+      if (this.refuseList !== null) throw new OwnerError(-32603, this.refuseList)
+      return {
+        ...emptyListing(),
+        sources: this.listedSources,
+        sources_started: this.listedSources.length,
+        tasks: this.listedKeys.map((key) => taskOf(key, key)),
+      }
+    })
     // A method of the world, as `task.get` is: a world that holds plan items answers `move` too.
     owner.handle('task.apply', (params) => this.applyTask(params))
     // A method of the world, so a world that holds more (the Field's) answers for what it holds and leaves the rest.

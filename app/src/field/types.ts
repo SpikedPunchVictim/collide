@@ -13,6 +13,7 @@ export type BranchOnly = ListResult['branch_only'][number]
 export type ViewReport = NonNullable<ListResult['view']>
 export type ViewEntry = TaskViewsResultOutput['views'][number]
 export type Collection = ListResult['collections'][number]
+export type StaleSource = ListResult['stale_sources'][number]
 
 /** What one load of the Field read: the shown tasks, every task of the board, and the board-wide lists. */
 export interface FieldData {
@@ -48,4 +49,6 @@ export interface FieldData {
    * it may be this board's source coming up (`live.ts`).
    */
   readonly settling: boolean
+  /** The sources whose last answer may be out of date, from the first page of the listing (`task.list`). */
+  readonly staleSources: readonly StaleSource[]
 }

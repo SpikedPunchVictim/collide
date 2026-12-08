@@ -111,5 +111,6 @@ export async function loadField(
     walkProblem: walked.problem,
     filterProblem,
     settling: all.refreshing || all.not_started.length > 0,
+    staleSources: all.stale_sources,
   }
 }

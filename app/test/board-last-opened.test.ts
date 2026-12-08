@@ -16,6 +16,7 @@ function synced(state: LoopState, boards: ReturnType<typeof board>[]): LoopState
     diffProblem: null,
     followUps: [],
     followUpsProblem: null,
+    sourceFacts: {},
   }
   return loopReducer(state, { type: 'synced', boards, ...sync })
 }

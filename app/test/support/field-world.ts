@@ -143,6 +143,8 @@ export interface Held {
 export class FieldWorld extends World {
   sources: SourceDecl[] = []
   listing: TaskOutput[] = []
+  /** What `task.list` says of the sources whose last answer may be out of date. */
+  staleSources: TaskListResultOutput['stale_sources'] = []
   views: ViewEntry[] = []
   held = new Map<string, Held>()
   collisions: TaskListResultOutput['collisions'] = []
@@ -499,7 +501,7 @@ export class FieldWorld extends World {
         refreshing: this.refreshing,
         sources: this.sources,
         sources_started: this.sources.length,
-        stale_sources: [],
+        stale_sources: this.staleSources,
         ...(view === undefined ? {} : { view }),
       }
     })
