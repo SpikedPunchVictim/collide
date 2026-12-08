@@ -897,3 +897,226 @@ test('a Projects-only board that passes lists nothing yet, and reads no reposito
   expect(messages.find((message) => message.id === 2)).toEqual({ jsonrpc: '2.0', id: 2, result: { tasks: [] } })
   expect(fake.requests.filter((r) => r.path.startsWith('/repos/'))).toEqual([])
 })
+
+// Stage 6c: the Status options are the source's statuses. What the pack declares in `initialize` is built per board,
+// after the check. The GraphQL shapes behind the fake are inferred, to be checked in the owner's live run.
+
+/** A project whose status field has exactly these options. */
+const projectWith = (...names: string[]) => {
+  const status = {
+    __typename: 'ProjectV2SingleSelectField',
+    id: 'PVTSSF_x',
+    name: 'Status',
+    options: names.map((name, index) => ({ id: `opt_${index}`, name })),
+  }
+  return projectOf({ fields: { nodes: [textField('Title'), status] } })
+}
+
+const STAGE_FIVE = [
+  { name: 'open', category: 'ready' },
+  { name: 'closed', category: 'done' },
+  { name: 'not_planned', category: 'dropped' },
+]
+const NO_STATUS = { name: 'No status', category: 'backlog' }
+const unmapped = (name: string) => ({ name, category: 'backlog', unmapped: true })
+const categories = (mapped: Record<string, string[]>) => ({ status_mapping: { categories: mapped } })
+
+/** The `initialize` result of a run over `board`. */
+async function declared(board: object): Promise<Record<string, any>> {
+  const { messages } = await run([initialize({ board })])
+  return messages[0]?.result
+}
+
+const statusNames = (result: Record<string, any>, kind?: string): string[] =>
+  (kind === undefined ? result.statuses : result.kinds.find((k: { name: string }) => k.name === kind).statuses).map(
+    (status: { name: string }) => status.name,
+  )
+
+test('a project of Todo, In Progress and Done with a mapping for each declares them in those categories', async () => {
+  seedProjects()
+  const mapped = categories({ ready: ['Todo'], active: ['In Progress'], done: ['Done'] })
+  const result = await declared(projectBoard([ORG], mapped))
+  expect(result.statuses).toEqual([
+    ...STAGE_FIVE,
+    { name: 'Todo', category: 'ready' },
+    { name: 'In Progress', category: 'active' },
+    { name: 'Done', category: 'done' },
+    NO_STATUS,
+  ])
+  expect(result.statuses.filter((status: { unmapped?: boolean }) => status.unmapped)).toEqual([])
+})
+
+test('with the mapping omitted, every option is declared in backlog and marked unmapped', async () => {
+  seedProjects()
+  const result = await declared(projectBoard([ORG]))
+  expect(result.statuses).toEqual([
+    ...STAGE_FIVE,
+    unmapped('Todo'),
+    unmapped('In Progress'),
+    unmapped('Done'),
+    NO_STATUS,
+  ])
+})
+
+test('a mapping with no categories, and one for another status field, leave every option unmapped', async () => {
+  seedProjects()
+  const none = await declared(projectBoard([ORG], { status_mapping: {} }))
+  expect(none.statuses.slice(3, 6)).toEqual([unmapped('Todo'), unmapped('In Progress'), unmapped('Done')])
+  const empty = await declared(projectBoard([ORG], categories({})))
+  expect(empty.statuses.slice(3, 6)).toEqual([unmapped('Todo'), unmapped('In Progress'), unmapped('Done')])
+})
+
+test('an option the mapping does not list is unmapped, and the others keep their categories', async () => {
+  seedProjects()
+  const result = await declared(projectBoard([ORG], categories({ done: ['Done'] })))
+  expect(result.statuses.slice(3)).toEqual([
+    unmapped('Todo'),
+    unmapped('In Progress'),
+    { name: 'Done', category: 'done' },
+    NO_STATUS,
+  ])
+})
+
+test('names are compared exactly: a mapping for `todo` does not map the option `Todo`', async () => {
+  seedProjects()
+  const result = await declared(projectBoard([ORG], categories({ ready: ['todo'] })))
+  expect(result.statuses[3]).toEqual(unmapped('Todo'))
+  expect(statusNames(result)).not.toContain('todo')
+})
+
+test('the options are declared in the project order, whatever order the mapping lists them in', async () => {
+  seedProjects()
+  const mapped = categories({ done: ['Done'], ready: ['In Progress', 'Todo'] })
+  const result = await declared(projectBoard([ORG], mapped))
+  expect(statusNames(result)).toEqual(['open', 'closed', 'not_planned', 'Todo', 'In Progress', 'Done', 'No status'])
+})
+
+test('a mapping of Done and Shipped over a project that has only Done declares Done, and not Shipped', async () => {
+  seedProjects()
+  fake.owners.set('acme', projectOwner('organization', { 3: projectWith('Done') }))
+  const result = await declared(projectBoard([ORG], categories({ done: ['Done', 'Shipped'] })))
+  expect(result.statuses).toEqual([...STAGE_FIVE, { name: 'Done', category: 'done' }, NO_STATUS])
+})
+
+test('a stale source declares the Stage 5 three and every status the mapping lists', async () => {
+  seedProjects('repo')
+  const mapped = categories({ ready: ['Todo'], done: ['Done', 'Shipped'], dropped: ['open', 'Won\'t do'] })
+  const result = await declared(projectBoard([ORG], mapped))
+  expect(result.statuses).toEqual([
+    ...STAGE_FIVE,
+    { name: 'Todo', category: 'ready' },
+    { name: 'Done', category: 'done' },
+    { name: 'Shipped', category: 'done' },
+    { name: 'Won\'t do', category: 'dropped' },
+    NO_STATUS,
+  ])
+})
+
+test('a stale source with no mapping declares the Stage 5 three and No status, and no unmapped status', async () => {
+  seedProjects('repo')
+  const result = await declared(projectBoard([ORG]))
+  expect(result.statuses).toEqual([...STAGE_FIVE, NO_STATUS])
+})
+
+test('two projects with overlapping options declare each name once, in the first project\'s order', async () => {
+  seedProjects()
+  fake.owners.set('acme', projectOwner('organization', { 3: projectWith('Todo', 'In Progress', 'Done') }))
+  fake.owners.set('octocat', projectOwner('user', { 1: projectWith('Done', 'Blocked', 'Todo') }))
+  const result = await declared(projectBoard([ORG, USER]))
+  expect(statusNames(result)).toEqual([
+    'open', 'closed', 'not_planned', 'Todo', 'In Progress', 'Done', 'Blocked', 'No status',
+  ])
+})
+
+test('an option named like a Stage 5 status makes the source stale with cause other, naming it', async () => {
+  seedProjects()
+  fake.owners.set('acme', projectOwner('organization', { 3: projectWith('Todo', 'closed', 'Done') }))
+  const board = projectBoard([ORG], categories({ done: ['Done'] }))
+  const params = await staleOf(board)
+  expect(params.cause).toBe('other')
+  expect(params.reason).toContain('"closed"')
+  expect(params.reason).toContain('acme/projects/3')
+  const result = await declared(board)
+  expect(result.statuses).toEqual([...STAGE_FIVE, { name: 'Done', category: 'done' }, NO_STATUS])
+})
+
+test('an option named open or not_planned is stale the same way, and one project of two is enough', async () => {
+  seedProjects()
+  fake.owners.set('octocat', projectOwner('user', { 1: projectWith('Todo', 'not_planned') }))
+  const params = await staleOf(projectBoard([ORG, USER]))
+  expect(params).toMatchObject({ cause: 'other', reason: expect.stringContaining('"not_planned"') })
+  fake.owners.set('octocat', projectOwner('user', { 1: projectWith('open') }))
+  expect(await staleOf(projectBoard([ORG, USER]))).toMatchObject({ reason: expect.stringContaining('"open"') })
+})
+
+test('a mapping that lists a status named No status moves it to that category, and it is not unmapped', async () => {
+  seedProjects()
+  const result = await declared(projectBoard([ORG], categories({ ready: ['No status'] })))
+  expect(result.statuses.filter((status: { name: string }) => status.name === 'No status')).toEqual([
+    { name: 'No status', category: 'ready' },
+  ])
+})
+
+test('the kinds hold the options: issue, pull-request and draft, with a transition between any two', async () => {
+  seedProjects()
+  const result = await declared(projectBoard([ORG], categories({ done: ['Done'] })))
+  const names = ['open', 'closed', 'not_planned', 'Todo', 'In Progress', 'Done', 'No status']
+  expect(result.kinds.map((kind: { name: string }) => kind.name)).toEqual(['issue', 'pull-request', 'draft'])
+  for (const kind of ['issue', 'pull-request']) expect(statusNames(result, kind)).toEqual(names)
+  expect(statusNames(result, 'draft')).toEqual(['Todo', 'In Progress', 'Done', 'No status'])
+  const draft = result.kinds.find((kind: { name: string }) => kind.name === 'draft')
+  expect(draft.statuses[2]).toEqual({ name: 'Done', category: 'done' })
+  expect(draft.statuses[0]).toEqual(unmapped('Todo'))
+  for (const kind of result.kinds) {
+    const own: string[] = kind.statuses.map((status: { name: string }) => status.name)
+    const pairs = own.flatMap((from) => own.filter((to) => to !== from).map((to) => ({ from, to })))
+    expect(kind.transitions).toEqual(expect.arrayContaining(pairs))
+    expect(kind.transitions).toHaveLength(pairs.length)
+  }
+})
+
+test('with projects the result declares the fields project and project_status, filterable strings', async () => {
+  seedProjects()
+  const result = await declared(projectBoard([ORG]))
+  expect(result.fields.map((field: { id: string }) => field.id)).toEqual([
+    'repo', 'number', 'url', 'state_reason', 'launchable', 'launch_reason', 'project', 'project_status',
+  ])
+  expect(result.fields.slice(-2)).toEqual([
+    { id: 'project', type: 'string', filterable: true },
+    { id: 'project_status', type: 'string', filterable: true },
+  ])
+})
+
+test('categoryStatus and the ops keep their Stage 5 form when projects are named', async () => {
+  seedProjects()
+  const plain = await declared(board('acme/edge'))
+  const result = await declared(projectBoard([ORG], categories({ ready: ['Todo'] })))
+  expect(result.categoryStatus).toEqual({ ready: 'open', done: 'closed', dropped: 'not_planned' })
+  expect(result.ops).toEqual(plain.ops)
+  expect(result.idPattern).toBe(plain.idPattern)
+})
+
+test('a Stage 5 board gives the same result with a mapping and no projects as with neither', async () => {
+  const plain = await declared(board('acme/edge'))
+  expect(statusNames(plain)).toEqual(['open', 'closed', 'not_planned'])
+  expect(plain.kinds.map((kind: { name: string }) => kind.name)).toEqual(['issue', 'pull-request'])
+  expect(plain.kinds[0].transitions).toHaveLength(6)
+  expect(plain.fields).toHaveLength(6)
+  expect(await declared({ ...board('acme/edge'), ...categories({ ready: ['Todo'] }) })).toEqual(plain)
+  expect(await declared({ ...board('acme/edge'), projects: [] })).toEqual(plain)
+})
+
+test('a board with repos and projects declares the options too', async () => {
+  seedProjects()
+  const result = await declared(projectBoard([ORG], { origin: 'acme/edge', repos: ['acme/edge'] }))
+  expect(statusNames(result)).toEqual(['open', 'closed', 'not_planned', 'Todo', 'In Progress', 'Done', 'No status'])
+})
+
+test('each initialize declares afresh: a project that changed its options declares the new ones', async () => {
+  seedProjects()
+  expect(statusNames(await declared(projectBoard([ORG])))).toContain('In Progress')
+  fake.owners.set('acme', projectOwner('organization', { 3: projectWith('Todo', 'Shipped') }))
+  expect(statusNames(await declared(projectBoard([ORG])))).toEqual([
+    'open', 'closed', 'not_planned', 'Todo', 'Shipped', 'No status',
+  ])
+})

@@ -20,6 +20,8 @@ import { STATUSES, closedBefore, readIssue, sameRepo, taskOf, windowStart } from
 import type { Issue } from './issues.ts'
 import { lookupProject, projectName } from './projects.ts'
 import type { ProjectFound, ProjectRef } from './projects.ts'
+import { anyToAny, collidingOptions, projectStatuses } from './statuses.ts'
+import type { StatusDecl } from './statuses.ts'
 import { createWatcher, realTimers } from './watch.ts'
 import type { Timers } from './watch.ts'
 
@@ -73,6 +75,7 @@ const OPS = [
   },
 ]
 
+/** What a board with no project declares: the three statuses of an issue, and nothing of Projects. */
 export const INITIALIZE_RESULT: InitializeResultInput = {
   scope: 'global',
   idPattern: ID_PATTERN,
@@ -94,6 +97,31 @@ export const INITIALIZE_RESULT: InitializeResultInput = {
   ],
   ops: OPS,
   capabilities: { watch: true },
+}
+
+/**
+ * What a board that names projects declares. The Stage 5 statuses come first, then the options (see
+ * `projectStatuses`). Each kind holds them all, so the status of a Projects item is valid for its kind; a draft has the
+ * options and `No status` alone. `found` null: the check failed, the options are not known.
+ */
+export function projectsResult(board: BoardInfoOutput | null | undefined, found: ProjectFound[] | null) {
+  const added = projectStatuses(board?.status_mapping, found)
+  const statuses: StatusDecl[] = [...INITIALIZE_RESULT.statuses, ...added]
+  const everything = statuses.map((status) => status.name)
+  const result: InitializeResultInput = {
+    ...INITIALIZE_RESULT,
+    statuses,
+    kinds: [
+      ...(INITIALIZE_RESULT.kinds ?? []).map((kind) => ({ ...kind, statuses, transitions: anyToAny(everything) })),
+      { name: 'draft', statuses: added, transitions: anyToAny(added.map((status) => status.name)) },
+    ],
+    fields: [
+      ...(INITIALIZE_RESULT.fields ?? []),
+      { id: 'project', type: 'string', filterable: true },
+      { id: 'project_status', type: 'string', filterable: true },
+    ],
+  }
+  return result
 }
 
 const REPO = new RegExp(`^${REPO_PATTERN}$`)
@@ -362,8 +390,17 @@ export function githubSource({
     if (looked instanceof ApiError) throw looked
     const { result } = looked
     switch (result.kind) {
-      case 'found':
-        return result.project
+      case 'found': {
+        // An option named like a Stage 5 status could not be told apart from it: the board must rename one of them.
+        const same = collidingOptions(result.project)
+        if (same.length === 0) return result.project
+        return {
+          cause: 'other',
+          reason:
+            `${name} has a Status option named ${same.map((option) => `"${option}"`).join(', ')}, which Collide uses ` +
+            'for a GitHub issue state (open, closed, not_planned): rename the option in the project',
+        }
+      }
       case 'not_found':
         return { cause: 'missing', reason: projectNotFound(name) }
       case 'refused':
@@ -544,7 +581,8 @@ export function githubSource({
       watcher.configure(wholeAtLeast(config.pollSeconds, 1, 30), wholeAtLeast(config.reconcileSeconds, 5, 3600))
       found = []
       if (repos.length > 0 || projects.length > 0) stale = await check()
-      return INITIALIZE_RESULT
+      // A source that cannot read GitHub does not know the options: it declares what the mapping lists.
+      return projects.length === 0 ? INITIALIZE_RESULT : projectsResult(params.board, stale === null ? found : null)
     },
     async list(_params, send): Promise<ListResultInput> {
       if (!initialized) throw new Error('the provider is not initialized: send initialize first')
