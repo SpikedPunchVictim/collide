@@ -5,6 +5,7 @@ import { changesWorld, peekWorld } from './changes-world.ts'
 import {
   FieldWorld,
   type LinkType,
+  type SourceDecl,
   drawerWorld,
   trailWorld,
   eightStatuses,
@@ -117,6 +118,40 @@ export function hostileText(): World {
   const item = permissionItem('q-1', 'r-1', 'scratch:1')
   item.permission!.reason = HOSTILE_BODY
   world.items = [item]
+  return world
+}
+
+/** The `collide/github` source as the daemon declares it: issues open, closed or not planned, by their ids. */
+const GITHUB_SOURCE: SourceDecl = {
+  name: 'github',
+  pack: 'collide/github',
+  scope: 'global',
+  statuses: [
+    { name: 'open', category: 'ready' },
+    { name: 'closed', category: 'done' },
+    { name: 'not_planned', category: 'dropped' },
+  ],
+  category_status: { ready: 'open', done: 'closed', dropped: 'not_planned' },
+  fields: [],
+  blocking_links: false,
+  id_pattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$',
+  short_id_pattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$',
+}
+
+/**
+ * An issue of the `github` source whose body is hostile (ts-0176-ds): what anyone who can open an issue could write.
+ * The drawer shows it, as it shows the body of a plan task, as text.
+ */
+export function githubHostileWorld(): World {
+  const world = new FieldWorld()
+  world.sources = [GITHUB_SOURCE]
+  world.listing = [
+    task('github:acme/edge#9', 'A hostile issue', 'open', 'ready', {
+      kind: 'issue',
+      body: HOSTILE_BODY,
+      fields: { launchable: false, launch_reason: 'No board here for acme/edge' },
+    }),
+  ]
   return world
 }
 
@@ -473,6 +508,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'trust-board-hosts': trustBoardHostsWorld,
   'missing-board': missingBoardWorld,
   'hostile-text': hostileText,
+  'github-hostile': githubHostileWorld,
   'run-cost': () => budgetWorld(),
   'run-budget-stop': () => budgetWorld(true),
   'run-follow-ups': followUpsWorld,
