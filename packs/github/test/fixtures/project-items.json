@@ -1,0 +1,80 @@
+{
+  "_follows": "GitHub GraphQL ProjectV2 items (docs.github.com/en/graphql/reference/objects#projectv2item); hand-written, field names inferred",
+  "id": "PVT_kwDOAcme05",
+  "number": 5,
+  "title": "Shop board",
+  "url": "https://github.com/orgs/acme/projects/5",
+  "fields": {
+    "nodes": [
+      { "__typename": "ProjectV2Field", "id": "PVTF_title05", "name": "Title", "dataType": "TITLE" },
+      {
+        "__typename": "ProjectV2SingleSelectField",
+        "id": "PVTSSF_status05",
+        "name": "Status",
+        "dataType": "SINGLE_SELECT",
+        "options": [
+          { "id": "opt_todo", "name": "Todo" },
+          { "id": "opt_doing", "name": "In Progress" },
+          { "id": "opt_done", "name": "Done" }
+        ]
+      }
+    ]
+  },
+  "items": {
+    "nodes": [
+      {
+        "id": "PVTI_draft01",
+        "updatedAt": "2026-11-05T09:00:00Z",
+        "fieldValueByName": { "name": "Todo", "optionId": "opt_todo" },
+        "content": {
+          "__typename": "DraftIssue",
+          "title": "Plan the sale",
+          "body": "Not an issue yet",
+          "creator": { "login": "octocat" }
+        }
+      },
+      {
+        "id": "PVTI_shop12",
+        "updatedAt": "2026-11-06T10:00:00Z",
+        "fieldValueByName": { "name": "In Progress", "optionId": "opt_doing" },
+        "content": {
+          "__typename": "Issue",
+          "number": 12,
+          "title": "Checkout fails on a empty cart",
+          "body": "Steps: open the cart, press Pay.",
+          "state": "OPEN",
+          "stateReason": null,
+          "updatedAt": "2026-11-04T08:00:00Z",
+          "closedAt": null,
+          "url": "https://github.com/acme/shop/issues/12",
+          "author": { "login": "hubot" },
+          "authorAssociation": "MEMBER",
+          "labels": { "nodes": [{ "name": "bug" }] },
+          "assignees": { "nodes": [{ "login": "octocat" }] },
+          "repository": { "nameWithOwner": "acme/shop" }
+        }
+      },
+      {
+        "id": "PVTI_api07",
+        "updatedAt": "2026-11-07T11:00:00Z",
+        "fieldValueByName": null,
+        "content": {
+          "__typename": "Issue",
+          "number": 7,
+          "title": "Rate limit the orders route",
+          "body": null,
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "updatedAt": "2026-11-03T12:00:00Z",
+          "closedAt": "2026-11-03T12:00:00Z",
+          "url": "https://github.com/acme/api/issues/7",
+          "author": { "login": "octocat" },
+          "authorAssociation": "OWNER",
+          "labels": { "nodes": [] },
+          "assignees": { "nodes": [] },
+          "repository": { "nameWithOwner": "acme/api" }
+        }
+      }
+    ]
+  }
+}

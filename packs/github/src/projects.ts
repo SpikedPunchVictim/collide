@@ -61,10 +61,10 @@ fragment ProjectParts on ProjectV2 {
   }
 }`
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const shapeError = (name: string): ApiError =>
+export const shapeError = (name: string): ApiError =>
   new ApiError('other', `GitHub answered ${name} in a shape Collide does not know`, 200)
 
 /** The options of a single-select field: each with an id and a name. */

@@ -1,7 +1,8 @@
 // A fake GitHub REST API on a loopback `node:http` server. It serves the fixtures, counts requests, speaks ETag,
 // `Link`, `X-OAuth-Scopes` and the rate-limit headers, and keeps mutable state. The real API is never reached.
 // `POST /graphql` is answered from a table of operations a test fills (see `FakeGithub.operations`); the operation
-// `ProjectLookup` (the project and its Status field) is answered from `FakeGithub.owners`.
+// `ProjectLookup` (the project and its Status field) is answered from `FakeGithub.owners`, and so are `ProjectItems`
+// (a page of a project's items), `ProjectItem` (one item by its node id) and `IssueItems` (an issue and its items).
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -176,8 +177,12 @@ export function pullOf(repo: string, number: number, extra: Record<string, unkno
 }
 
 /** A project: the small fixture, with `extra` replacing any key. */
-export const projectOf = (extra: Record<string, unknown> = {}, refused = false): FakeProject => ({
-  body: { ...fixture('project-small'), ...extra },
+export const projectOf = (
+  extra: Record<string, unknown> = {},
+  refused = false,
+  more: Record<string, unknown> = {},
+): FakeProject => ({
+  body: { ...fixture('project-small'), ...extra, ...more },
   ...(refused ? { refused } : {}),
 })
 
@@ -272,6 +277,80 @@ function lookupProject(fake: FakeGithub, variables: Record<string, unknown>) {
   return { data, errors }
 }
 
+/** The items of a project fixture: `items.nodes`, in order. A test adds, removes or changes them. */
+export const itemsOf = (project: FakeProject): Array<Record<string, any>> =>
+  ((project.body.items as { nodes?: Array<Record<string, any>> } | undefined)?.nodes ?? []) as Array<
+    Record<string, any>
+  >
+
+/** An item that holds a draft, numbered `n`. `extra` replaces any key of the item. */
+export const draftItem = (n: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: `PVTI_draft${String(n).padStart(4, '0')}`,
+  updatedAt: '2026-11-05T09:00:00Z',
+  fieldValueByName: null,
+  content: { __typename: 'DraftIssue', title: `Draft ${n}`, body: null, creator: { login: 'octocat' } },
+  ...extra,
+})
+
+/** `count` items that hold a draft each, numbered 1..count. */
+export const manyDrafts = (count: number): Array<Record<string, unknown>> =>
+  Array.from({ length: count }, (_, index) => draftItem(index + 1))
+
+/** A project: the fixture of three items, in the organisation `acme` as number 5. */
+export const shopProject = (more: Record<string, unknown> = {}): FakeProject =>
+  projectOf(fixture('project-items'), false, more)
+
+/** The projects of every owner, with the number and owner kind of each. */
+const allProjects = (fake: FakeGithub): FakeProject[] =>
+  [...fake.owners.values()].flatMap((owner) => [...owner.projects.values()])
+
+const NOT_FOUND_NODE = (id: string) => ({
+  data: { node: null },
+  errors: [{ type: 'NOT_FOUND', message: `Could not resolve to a node with the global id '${id}'.`, path: ['node'] }],
+})
+
+/** `ProjectItems`: the page of a project's items after the cursor (the cursor is the index to go on from). */
+function projectItemsPage(fake: FakeGithub, variables: Record<string, unknown>) {
+  const project = allProjects(fake).find((candidate) => candidate.body.id === variables.project)
+  if (project === undefined) return NOT_FOUND_NODE(String(variables.project))
+  const first = 100
+  const start = typeof variables.after === 'string' ? Number(variables.after) : 0
+  const all = itemsOf(project)
+  const nodes = all.slice(start, start + first).map((node) => ({ ...node, project: { id: project.body.id } }))
+  const end = start + nodes.length
+  const pageInfo = { hasNextPage: end < all.length, endCursor: String(end) }
+  return { data: { node: { items: { pageInfo, nodes } } } }
+}
+
+/** `ProjectItem`: one item by its node id, with the project that holds it; null for one that is not there. */
+function projectItemOf(fake: FakeGithub, variables: Record<string, unknown>) {
+  for (const project of allProjects(fake)) {
+    const found = itemsOf(project).find((item) => item.id === variables.item)
+    if (found !== undefined) return { data: { node: { ...found, project: { id: project.body.id } } } }
+  }
+  return NOT_FOUND_NODE(String(variables.item))
+}
+
+/** `IssueItems`: an issue or pull request as the items of the projects hold it, and each item that holds it. */
+function issueItemsOf(fake: FakeGithub, variables: Record<string, unknown>) {
+  const same = (item: Record<string, any>) =>
+    item.content?.number === variables.number &&
+    String(item.content?.repository?.nameWithOwner).toLowerCase() ===
+      `${variables.owner}/${variables.name}`.toLowerCase()
+  const held: Array<Record<string, unknown>> = []
+  let content: Record<string, any> | null = null
+  for (const project of allProjects(fake)) {
+    for (const item of itemsOf(project).filter(same)) {
+      content = item.content
+      const { content: _content, ...head } = item
+      void _content
+      held.push({ ...head, project: { id: project.body.id } })
+    }
+  }
+  const issueOrPullRequest = content === null ? null : { ...content, projectItems: { nodes: held } }
+  return { data: { repository: { issueOrPullRequest } } }
+}
+
 const REPO_PATH =
   /^\/repos\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:(\/issues)(?:\/([0-9]+)(\/comments)?)?)?$/
 const MOVED_PATH = /^\/repositories\/[0-9]+\/issues\/([0-9]+)$/
@@ -318,7 +397,12 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     delayMs: 0,
     hold: null,
     redirectTo: null,
-    operations: { ProjectLookup: (variables) => lookupProject(fake, variables) },
+    operations: {
+      ProjectLookup: (variables) => lookupProject(fake, variables),
+      ProjectItems: (variables) => projectItemsPage(fake, variables),
+      ProjectItem: (variables) => projectItemOf(fake, variables),
+      IssueItems: (variables) => issueItemsOf(fake, variables),
+    },
     holdGraphql: null,
     graphqlCalls: (operation) =>
       fake.requests.filter(

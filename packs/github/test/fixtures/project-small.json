@@ -6,39 +6,80 @@
   "url": "https://github.com/orgs/acme/projects/3",
   "fields": {
     "nodes": [
-      { "__typename": "ProjectV2Field", "id": "PVTF_title01", "name": "Title", "dataType": "TITLE" },
+      {
+        "__typename": "ProjectV2Field",
+        "id": "PVTF_title01",
+        "name": "Title",
+        "dataType": "TITLE"
+      },
       {
         "__typename": "ProjectV2SingleSelectField",
         "id": "PVTSSF_status01",
         "name": "Status",
         "dataType": "SINGLE_SELECT",
         "options": [
-          { "id": "opt_todo", "name": "Todo" },
-          { "id": "opt_doing", "name": "In Progress" },
-          { "id": "opt_done", "name": "Done" }
+          {
+            "id": "opt_todo",
+            "name": "Todo"
+          },
+          {
+            "id": "opt_doing",
+            "name": "In Progress"
+          },
+          {
+            "id": "opt_done",
+            "name": "Done"
+          }
         ]
       }
     ]
   },
   "items": {
-    "pageInfo": { "hasNextPage": false, "endCursor": "Y3Vyc29yOjI=" },
     "nodes": [
       {
         "id": "PVTI_item01",
         "updatedAt": "2026-11-02T10:00:00Z",
-        "fieldValueByName": { "name": "In Progress", "optionId": "opt_doing" },
+        "fieldValueByName": {
+          "name": "In Progress",
+          "optionId": "opt_doing"
+        },
         "content": {
           "__typename": "Issue",
           "number": 1,
           "title": "Issue 1",
-          "repository": { "nameWithOwner": "acme/edge" }
+          "body": "An issue",
+          "state": "OPEN",
+          "stateReason": null,
+          "updatedAt": "2026-11-02T10:00:00Z",
+          "closedAt": null,
+          "url": "https://github.com/acme/edge/issues/1",
+          "author": {
+            "login": "octocat"
+          },
+          "authorAssociation": "MEMBER",
+          "labels": {
+            "nodes": []
+          },
+          "assignees": {
+            "nodes": []
+          },
+          "repository": {
+            "nameWithOwner": "acme/edge"
+          }
         }
       },
       {
         "id": "PVTI_item02",
         "updatedAt": "2026-11-03T10:00:00Z",
         "fieldValueByName": null,
-        "content": { "__typename": "DraftIssue", "id": "DI_draft01", "title": "A draft", "body": "Not an issue yet" }
+        "content": {
+          "__typename": "DraftIssue",
+          "title": "A draft",
+          "body": "Not an issue yet",
+          "creator": {
+            "login": "octocat"
+          }
+        }
       }
     ]
   }

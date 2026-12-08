@@ -167,7 +167,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * `RATE_LIMITED`) and the words of its messages; that these arrive in a 200 body, and their exact shape, are inferred,
  * to check in the owner's live run.
  */
-const classOfErrors = (errors: GraphqlError[]): FailureClass => {
+export const classOfErrors = (errors: GraphqlError[]): FailureClass => {
   if (errors.some((error) => error.type === 'RATE_LIMITED')) return 'rate_limit'
   if (errors.some((error) => error.type === 'INSUFFICIENT_SCOPES' || /\bscopes?\b/i.test(error.message))) return 'auth'
   if (errors.some((error) => error.type === 'NOT_FOUND' || /could not resolve/i.test(error.message))) return 'missing'

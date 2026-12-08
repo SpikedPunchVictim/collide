@@ -248,7 +248,9 @@ test('a source that is stale keeps nothing, and a recheck after the fix finds th
   await expect(source.handlers.list({}, notify)).rejects.toThrow('gh auth refresh -s project')
   expect(sent.map((message) => message.params.cause)).toEqual(['auth'])
   fake.scopes = 'repo, project'
-  await expect(source.handlers.list({}, notify)).resolves.toEqual({ tasks: [] })
+  // The project's own items now come with the list: an issue and a draft of the fake's project 3.
+  const listed = await source.handlers.list({}, notify)
+  expect(listed.tasks.map((task) => task.kind)).toEqual(['issue', 'draft'])
   expect(source.projectsFound().map((project) => project.id)).toEqual(['PVT_kwDOAcme01'])
   source.stop()
 })

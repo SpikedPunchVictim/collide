@@ -65,6 +65,10 @@ Write these first.
 
 ## Notes
 
+- From `ts-0295-yc`: an issue in a project has the joined version `<issue updated_at>|<item updatedAt>`
+  (`joinVersion` in `project-items.ts`), and the Stage 5 write checks the issue's `updated_at` alone, so a `setStatus`
+  or `comment` on such an issue reads as a conflict today. This item splits the join: an issue write checks the issue
+  half, a Status write the item half.
 - From `ts-0294-uv` (its Decision 6): the `setStatus` op's `status` enum lists only the Stage 5 three and the
   categories, so the op's own schema refuses an option's name before the pack sees it. Widen it: build the enum from
   the declared statuses, or make `status` a string checked by the pack. Record which under Decisions.

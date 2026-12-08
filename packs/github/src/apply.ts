@@ -4,6 +4,7 @@
 import type { ApplyParamsOutput, ApplyResultInput, TaskInput } from '@collide/pack-sdk'
 import { ApiError } from './api.ts'
 import type { Answer, ApiClient } from './api.ts'
+import { DRAFT_ID } from './project-items.ts'
 import { STATUSES, readIssue, sameRepo, taskOf } from './issues.ts'
 
 /** What an apply needs of its source: the effective repositories and the board's origin, as they are now. */
@@ -89,6 +90,7 @@ export async function applyOp(env: ApplyEnv, params: ApplyParamsOutput): Promise
   if (params.op !== 'setStatus' && params.op !== 'comment') {
     return refuse(`the GitHub source has no op ${params.op}`)
   }
+  if (DRAFT_ID.test(params.id ?? '')) return refuse('A draft item has no issue to write to')
   const match = ID.exec(params.id ?? '')
   if (match === null) return refuse(`${params.id ?? 'no id'} is not a GitHub issue id like acme/edge#7`)
   const repo = env.repos.find((name) => sameRepo(name, match[1] ?? ''))

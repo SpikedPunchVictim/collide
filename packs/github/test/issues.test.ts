@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
 import { readIssue, taskOf } from '../src/issues.ts'
+import { DRAFT_ID, draftTask, joinVersion, projectTasks } from '../src/project-items.ts'
+import type { DraftItem, IssueItem, ProjectItem } from '../src/project-items.ts'
 import { fixture, issueOf, pullOf } from './support/fake-github.ts'
 
 const ORIGIN = 'acme/edge'
@@ -124,4 +126,86 @@ test('an entry that is not an issue is refused whole, with what is wrong', () =>
   expect(() => readIssue({ number: 'one' })).toThrow('number')
   expect(() => readIssue({ ...issueOf('acme/edge', 1), state: 'merged' })).toThrow('state')
   expect(() => readIssue({ ...issueOf('acme/edge', 1), title: 4 })).toThrow('title')
+})
+
+// Stage 6c: the tasks of the items of a project.
+
+const project = (number: number) => ({
+  owner: 'acme',
+  number,
+  id: `PVT_${number}`,
+  title: `Board ${number}`,
+  field: { id: 'F', name: 'Status', options: [] },
+})
+
+const draftItem = (id: string, status: string | null, updatedAt = '2026-11-05T09:00:00Z'): DraftItem => ({
+  id,
+  project: project(5),
+  updatedAt,
+  status,
+  content: { kind: 'draft', title: 'Plan', body: null, author: 'octocat' },
+})
+
+const issueItem = (raw: Record<string, unknown>, repo: string, number: number, status: string | null, board = 5) =>
+  ({
+    id: `PVTI_${board}_${number}`,
+    project: project(board),
+    updatedAt: '2026-11-06T10:00:00Z',
+    status,
+    content: { kind: 'issue', issue: readIssue(raw), repo },
+  }) satisfies IssueItem
+
+test('the version of an issue in a project joins its updated_at and the updatedAt of its item, in that order', () => {
+  expect(joinVersion('2026-11-04T08:00:00Z', '2026-11-06T10:00:00Z')).toBe('2026-11-04T08:00:00Z|2026-11-06T10:00:00Z')
+})
+
+test('a draft task has the key and id of the project and the item, and the item updatedAt as its version', () => {
+  const task = draftTask(draftItem('PVTI_x1', 'Todo'), undefined)
+  expect(task).toMatchObject({
+    key: 'github:acme/projects/5/draft/PVTI_x1',
+    id: 'acme/projects/5/draft/PVTI_x1',
+    kind: 'draft',
+    version: '2026-11-05T09:00:00Z',
+    provenance: { author: 'octocat' },
+  })
+  expect(task.fields).toMatchObject({ launchable: false, launch_reason: 'A draft item has no issue to launch from' })
+})
+
+test('the key of a draft is accepted by the draft pattern, and the key of an issue is not', () => {
+  expect(DRAFT_ID.test('acme/projects/5/draft/PVTI_lADOx-1')).toBe(true)
+  expect(DRAFT_ID.test('acme/projects/5/draft/')).toBe(false)
+  expect(DRAFT_ID.test('acme/edge#7')).toBe(false)
+})
+
+test('an issue of a read repo keeps its Stage 5 task and takes the option, the project and the joined version', () => {
+  const raw = issueOf('acme/edge', 7, { updated_at: '2026-11-02T10:00:00Z' })
+  const rest = [mapped(raw)]
+  const [task] = projectTasks(rest, [issueItem(raw, 'acme/edge', 7, 'In Progress')], ORIGIN, undefined)
+  expect(task).toMatchObject({
+    key: 'github:acme/edge#7',
+    state: { status: 'In Progress', category: 'backlog' },
+    version: '2026-11-02T10:00:00Z|2026-11-06T10:00:00Z',
+    fields: { repo: 'acme/edge', project: 'acme/projects/5', project_status: 'In Progress', launchable: true },
+  })
+})
+
+test('an issue in two projects takes the option of the first item given, and is one task', () => {
+  const raw = issueOf('acme/edge', 7)
+  const items = [issueItem(raw, 'Acme/Edge', 7, 'Todo', 6), issueItem(raw, 'acme/edge', 7, 'Done', 5)]
+  const tasks = projectTasks([], items, ORIGIN, undefined)
+  expect(tasks).toHaveLength(1)
+  expect(tasks[0]?.state.status).toBe('Todo')
+  expect(tasks[0]?.fields).toMatchObject({ project: 'acme/projects/6', project_status: 'Todo' })
+})
+
+test('an issue that no project holds is the Stage 5 task as it was', () => {
+  const rest = [mapped(issueOf('acme/edge', 8))]
+  expect(projectTasks(rest, [], ORIGIN, undefined)).toEqual(rest)
+})
+
+test('a pull request in a project keeps its kind and cannot launch', () => {
+  const raw = pullOf('acme/edge', 3)
+  const [task] = projectTasks([], [issueItem(raw, 'acme/edge', 3, null)], ORIGIN, undefined)
+  expect(task).toMatchObject({ kind: 'pull-request', state: { status: 'No status' } })
+  expect(task?.fields).toMatchObject({ launchable: false, launch_reason: 'A pull request is read-only here' })
 })

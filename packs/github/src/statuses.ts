@@ -7,7 +7,7 @@ import type { ProjectFound } from './projects.ts'
 
 export type StatusDecl = InitializeResultInput['statuses'][number]
 export type Transition = { from: string; to: string }
-type Mapping = NonNullable<BoardInfoOutput['status_mapping']>
+export type Mapping = NonNullable<BoardInfoOutput['status_mapping']>
 
 /** The status of a project item that has no Status value: in `backlog`, and not `unmapped`. */
 export const NO_STATUS = 'No status'
@@ -28,6 +28,10 @@ function mappedCategories(mapping: Mapping | null | undefined): Map<string, Stat
 /** The options of one project that are named like a Stage 5 status: they could not be told apart from it. */
 export const collidingOptions = (project: ProjectFound): string[] =>
   project.field.options.map((option) => option.name).filter(isStageFive)
+
+/** The category the mapping gives a status name, else `backlog`: what `declare` does, for a task's own status. */
+export const categoryOf = (mapping: Mapping | null | undefined, name: string): StatusDecl['category'] =>
+  mappedCategories(mapping).get(name) ?? 'backlog'
 
 /** A status in the category the mapping gives it, else in `backlog` and `unmapped`. Names are compared exactly. */
 const declare = (name: string, mapped: Map<string, StatusDecl['category']>): StatusDecl => {

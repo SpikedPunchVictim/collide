@@ -58,6 +58,9 @@ Write these first, on the fake timers of `packs/github/test/watch.test.ts`.
 
 ## Notes
 
+- From `ts-0295-yc`: the watcher is seeded with the repos' tasks alone, so today the repo poll can tell a project
+  issue's change with the plain issue's status and version, undoing the project's option. This item fixes it: a task
+  a project holds keeps its option and joined version (`joinVersion`) in what the repo poll tells.
 - Area: `packs/github/src/watch.ts`, `changes.ts`, `provider.ts` (settings), the pack manifest where `pollSeconds` is
   declared, `packs/github/test/watch.test.ts`, the fake.
 - Poll cost and the chosen default are in the owner's check (`ts-0302-kg`); this item sets no number except the

@@ -6,13 +6,17 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import { FAKE_TOKEN, writeFakeGh } from './support/fake-gh.ts'
 import type { FakeGh } from './support/fake-gh.ts'
 import {
+  draftItem,
   fixture,
   issueOf,
+  itemsOf,
+  manyDrafts,
   privateRepo,
   projectOf,
   projectOwner,
   publicRepo,
   pullOf,
+  shopProject,
   startFakeGithub,
   textField,
 } from './support/fake-github.ts'
@@ -891,10 +895,11 @@ test('a stale Projects-only board says why first, then refuses list, instead of 
   expect(answer).toBe(notice + 1)
 })
 
-test('a Projects-only board that passes lists nothing yet, and reads no repository', async () => {
+test('a Projects-only board that passes reads no repository: its tasks are the items of the project', async () => {
   seedProjects()
   const { messages } = await run([initialize({ board: projectBoard([ORG]) }), request(2, 'list')])
-  expect(messages.find((message) => message.id === 2)).toEqual({ jsonrpc: '2.0', id: 2, result: { tasks: [] } })
+  const keys = tasksOf(messages, 2).map((task) => task.key)
+  expect(keys).toEqual(['github:acme/edge#1', 'github:acme/projects/3/draft/PVTI_item02'])
   expect(fake.requests.filter((r) => r.path.startsWith('/repos/'))).toEqual([])
 })
 
@@ -1093,7 +1098,6 @@ test('categoryStatus and the ops keep their Stage 5 form when projects are named
   const result = await declared(projectBoard([ORG], categories({ ready: ['Todo'] })))
   expect(result.categoryStatus).toEqual({ ready: 'open', done: 'closed', dropped: 'not_planned' })
   expect(result.ops).toEqual(plain.ops)
-  expect(result.idPattern).toBe(plain.idPattern)
 })
 
 test('a Stage 5 board gives the same result with a mapping and no projects as with neither', async () => {
@@ -1119,4 +1123,307 @@ test('each initialize declares afresh: a project that changed its options declar
   expect(statusNames(await declared(projectBoard([ORG])))).toEqual([
     'open', 'closed', 'not_planned', 'Todo', 'Shipped', 'No status',
   ])
+})
+
+// Stage 6c: the items of the named projects are tasks. `list` pages each project's items by GraphQL; a draft is a task
+// of its own, and an issue or pull request in a project is the Stage 5 task with the project's Status option as its
+// status.
+// The GraphQL shapes behind the fake are inferred, to be checked in the owner's live run.
+
+const SHOP = { owner: 'acme', number: 5 }
+const SECOND = { owner: 'acme', number: 6 }
+const DRAFT_ID = 'acme/projects/5/draft/PVTI_draft01'
+const DRAFT_REASON = 'A draft item has no issue to launch from'
+
+/** The fake's owners: `acme` with the Stage 6c project (3) and the shop project of three items (5). */
+function seedShop(): void {
+  seedProjects()
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf(), 5: shopProject() }))
+}
+
+/** A second project of `acme`, number 6, that holds the shop issue 12 with the Status `Todo`. */
+function addSecond(): void {
+  const twelve = itemsOf(shopProject())[1] ?? {}
+  const item = { ...twelve, id: 'PVTI_second12', fieldValueByName: { name: 'Todo', optionId: 'opt_todo' } }
+  const second = shopProject({ id: 'PVT_kwDOAcme06', number: 6, items: { nodes: [item] } })
+  const owner = fake.owners.get('acme')
+  owner?.projects.set(6, second)
+}
+
+const shopBoard = (rest: object = {}) => projectBoard([SHOP], { origin: 'acme/shop', ...rest })
+
+/** The tasks a `list` of `board` answered, by key. */
+async function listed(board: object): Promise<Record<string, Record<string, any>>> {
+  const { messages } = await run([initialize({ board }), request(2, 'list')])
+  expect(messages.find((message) => message.id === 2)?.error).toBeUndefined()
+  return Object.fromEntries(tasksOf(messages, 2).map((task) => [task.key, task]))
+}
+
+test('a project of a draft, an origin-repo issue and an other-repo issue lists three tasks', async () => {
+  seedShop()
+  const tasks = await listed(shopBoard())
+  expect(Object.keys(tasks)).toEqual([
+    'github:acme/projects/5/draft/PVTI_draft01',
+    'github:acme/shop#12',
+    'github:acme/api#7',
+  ])
+})
+
+test('a draft is a task of kind draft: the option is its status, it cannot launch, it has no association', async () => {
+  seedShop()
+  const draft = (await listed(shopBoard()))[`github:${DRAFT_ID}`]
+  expect(draft).toMatchObject({
+    key: `github:${DRAFT_ID}`,
+    id: DRAFT_ID,
+    kind: 'draft',
+    title: 'Plan the sale',
+    body: 'Not an issue yet',
+    state: { status: 'Todo', category: 'backlog' },
+    version: '2026-11-05T09:00:00Z',
+    fields: { project: 'acme/projects/5', project_status: 'Todo', launchable: false, launch_reason: DRAFT_REASON },
+    provenance: { author: 'octocat' },
+  })
+  expect('association' in draft.provenance).toBe(false)
+})
+
+test('a draft with no Status value is No status, and the board mapping gives a status its category', async () => {
+  seedShop()
+  const item = draftItem(1)
+  fake.owners.set('acme', projectOwner('organization', { 5: shopProject({ items: { nodes: [item] } }) }))
+  const draft = Object.values(await listed(shopBoard()))[0]
+  expect(draft?.state).toEqual({ status: 'No status', category: 'backlog' })
+  expect(draft?.fields.project_status).toBe('No status')
+  const mapped = categories({ ready: ['No status'], active: ['In Progress'] })
+  expect(Object.values(await listed(shopBoard(mapped)))[0]?.state).toEqual({ status: 'No status', category: 'ready' })
+})
+
+test('a draft with no creator has no provenance', async () => {
+  seedShop()
+  const item = draftItem(1, { content: { __typename: 'DraftIssue', title: 'Ghost', body: null, creator: null } })
+  fake.owners.set('acme', projectOwner('organization', { 5: shopProject({ items: { nodes: [item] } }) }))
+  const draft = Object.values(await listed(shopBoard()))[0]
+  expect(draft).toBeDefined()
+  expect('provenance' in (draft ?? {})).toBe(false)
+})
+
+test('an issue of the origin repo in a project is the Stage 5 task, with the project and its option', async () => {
+  seedShop()
+  const issue = (await listed(shopBoard()))['github:acme/shop#12']
+  expect(issue).toMatchObject({
+    key: 'github:acme/shop#12',
+    id: 'acme/shop#12',
+    kind: 'issue',
+    title: 'Checkout fails on a empty cart',
+    labels: ['bug'],
+    owners: ['octocat'],
+    state: { status: 'In Progress', category: 'backlog' },
+    version: '2026-11-04T08:00:00Z|2026-11-06T10:00:00Z',
+    provenance: { author: 'hubot', association: 'MEMBER' },
+    fields: {
+      repo: 'acme/shop',
+      number: 12,
+      url: 'https://github.com/acme/shop/issues/12',
+      state_reason: null,
+      launchable: true,
+      launch_reason: null,
+      project: 'acme/projects/5',
+      project_status: 'In Progress',
+    },
+  })
+})
+
+test('an issue of another repo is read from the project, and cannot launch unless its repo is the origin', async () => {
+  seedShop()
+  const issue = (await listed(shopBoard()))['github:acme/api#7']
+  expect(issue).toMatchObject({
+    kind: 'issue',
+    state: { status: 'No status', category: 'backlog' },
+    version: '2026-11-03T12:00:00Z|2026-11-07T11:00:00Z',
+    fields: {
+      repo: 'acme/api',
+      number: 7,
+      state_reason: 'completed',
+      launchable: false,
+      launch_reason: 'No board here for acme/api: launch from a board in that repository',
+      project: 'acme/projects/5',
+      project_status: 'No status',
+    },
+  })
+  expect(fake.requests.filter((r) => r.path.startsWith('/repos/'))).toEqual([])
+})
+
+test('a board with no origin names it in the launch reason of an issue in a project', async () => {
+  seedShop()
+  const issue = (await listed(shopBoard({ origin: null })))['github:acme/shop#12']
+  expect(issue?.fields).toMatchObject({ launchable: false })
+  expect(issue?.fields.launch_reason).toContain('no GitHub origin')
+})
+
+test('an issue in two named projects takes its status from the first project listed', async () => {
+  seedShop()
+  addSecond()
+  const first = (await listed(projectBoard([SHOP, SECOND], { origin: 'acme/shop' })))['github:acme/shop#12']
+  expect(first?.state.status).toBe('In Progress')
+  expect(first?.fields).toMatchObject({ project: 'acme/projects/5', project_status: 'In Progress' })
+  const flipped = (await listed(projectBoard([SECOND, SHOP], { origin: 'acme/shop' })))['github:acme/shop#12']
+  expect(flipped?.state.status).toBe('Todo')
+  expect(flipped?.fields).toMatchObject({ project: 'acme/projects/6', project_status: 'Todo' })
+  expect(flipped?.version).toBe('2026-11-04T08:00:00Z|2026-11-06T10:00:00Z')
+})
+
+test('an issue in no project keeps open or closed, and one in a project of a read repo is one task', async () => {
+  seedProjects()
+  const edge = fake.repos.get('acme/edge')
+  const closed = { state: 'closed', state_reason: 'completed', closed_at: ago(1), updated_at: ago(1) }
+  edge?.issues.push(issueOf('acme/edge', 9, closed))
+  const tasks = await listed(projectBoard([ORG], { origin: 'acme/edge', repos: ['acme/edge'] }))
+  const rest = edge?.issues.find((issue) => issue.number === 1)
+  expect(tasks['github:acme/edge#2']?.state).toEqual({ status: 'open', category: 'ready' })
+  expect(tasks['github:acme/edge#2']?.version).toBe(edge?.issues.find((issue) => issue.number === 2)?.updated_at)
+  expect(tasks['github:acme/edge#9']?.state).toEqual({ status: 'closed', category: 'done' })
+  // The issue the project holds is the REST task with the option and the joined version, once.
+  expect(tasks['github:acme/edge#1']).toMatchObject({
+    state: { status: 'In Progress' },
+    version: `${rest?.updated_at}|2026-11-02T10:00:00Z`,
+    fields: { project: 'acme/projects/3', project_status: 'In Progress', repo: 'acme/edge', number: 1 },
+  })
+  expect(Object.keys(tasks).filter((key) => key.startsWith('github:acme/edge#1'))).toEqual(['github:acme/edge#1'])
+})
+
+test('a project of 250 items is read in three pages and each item comes once', async () => {
+  seedShop()
+  fake.owners.set('acme', projectOwner('organization', { 5: shopProject({ items: { nodes: manyDrafts(250) } }) }))
+  const tasks = await listed(shopBoard())
+  expect(Object.keys(tasks)).toHaveLength(250)
+  expect(fake.graphqlCalls('ProjectItems').map((call) => (call.variables as { after: unknown }).after)).toEqual([
+    null,
+    '100',
+    '200',
+  ])
+})
+
+test('a project of exactly 1000 items is read whole; one of 1001 is a stale source, with no partial list', async () => {
+  seedShop()
+  fake.owners.set('acme', projectOwner('organization', { 5: shopProject({ items: { nodes: manyDrafts(1000) } }) }))
+  expect(Object.keys(await listed(shopBoard()))).toHaveLength(1000)
+  fake.owners.set('acme', projectOwner('organization', { 5: shopProject({ items: { nodes: manyDrafts(1001) } }) }))
+  const { messages } = await run([initialize({ board: shopBoard() }), request(2, 'list')])
+  expect(notices(messages)).toHaveLength(1)
+  expect(notices(messages)[0]?.params).toMatchObject({ cause: 'other', reason: expect.stringContaining('1000') })
+  expect(notices(messages)[0]?.params.reason).toContain('acme/projects/5')
+  expect(messages.find((message) => message.id === 2)).toMatchObject({ error: { code: -32603 } })
+  expect(tasksOf(messages, 2)).toEqual([])
+})
+
+test.each([
+  ['a token that lacks the scope', { type: 'INSUFFICIENT_SCOPES', message: 'needs read:project' }, 'auth'],
+  ['a project that is gone', { type: 'NOT_FOUND', message: 'Could not resolve to a node' }, 'missing'],
+  ['the rate limit', { type: 'RATE_LIMITED', message: 'API rate limit exceeded' }, 'rate_limit'],
+  ['an error of GitHub', { type: 'INTERNAL', message: 'Something went wrong' }, 'other'],
+])('%s in the read of a project fails the whole list with the cause of Stage 5', async (_name, error, cause) => {
+  seedShop()
+  fake.operations.ProjectItems = () => ({ errors: [error] })
+  const { messages } = await run([initialize({ board: shopBoard() }), request(2, 'list')])
+  const notice = messages.findIndex((message) => message.method === 'source.stale')
+  const answer = messages.findIndex((message) => message.id === 2)
+  expect(messages[notice]?.params.cause).toBe(cause)
+  expect(messages[notice]?.params.reason).toContain('acme/projects/5')
+  expect(messages[answer]).toMatchObject({ error: { code: -32603 } })
+  expect(answer).toBe(notice + 1)
+})
+
+test('a second project that cannot be read fails the list, and the first one is not answered alone', async () => {
+  seedShop()
+  addSecond()
+  const items = fake.operations.ProjectItems
+  fake.operations.ProjectItems = (variables) =>
+    variables.project === 'PVT_kwDOAcme06'
+      ? { errors: [{ type: 'NOT_FOUND', message: 'gone' }] }
+      : (items?.(variables) ?? {})
+  const { messages } = await run([initialize({ board: projectBoard([SHOP, SECOND]) }), request(2, 'list')])
+  expect(messages.find((message) => message.id === 2)).toMatchObject({ error: { code: -32603 } })
+  const reason = expect.stringContaining('acme/projects/6')
+  expect(notices(messages)[0]?.params).toMatchObject({ cause: 'missing', reason })
+})
+
+test('get answers what list answered for a draft and an issue in a project, its repo read or not', async () => {
+  seedShop()
+  fake.repos.set('acme/shop', publicRepo([issueOf('acme/shop', 12, { updated_at: '2026-11-04T08:00:00Z' })]))
+  for (const board of [shopBoard(), shopBoard({ repos: ['acme/shop'] })]) {
+    const ids = [DRAFT_ID, 'acme/shop#12', 'acme/api#7']
+    const asked = ids.map((id, index) => request(3 + index, 'get', { id }))
+    const { messages } = await run([initialize({ board }), request(2, 'list'), ...asked])
+    for (const [index, id] of ids.entries()) {
+      const task = tasksOf(messages, 2).find((candidate) => candidate.id === id)
+      expect(task).toBeDefined()
+      expect(messages.find((message) => message.id === 3 + index)?.result).toEqual({ task })
+    }
+  }
+})
+
+test('get reads a draft by one GraphQL read of its item', async () => {
+  seedShop()
+  const { messages } = await run([initialize({ board: shopBoard() }), request(3, 'get', { id: DRAFT_ID })])
+  expect(messages.find((message) => message.id === 3)?.result.task.id).toBe(DRAFT_ID)
+  expect(fake.graphqlCalls('ProjectItem').map((call) => (call.variables as { item: string }).item)).toEqual([
+    'PVTI_draft01',
+  ])
+  expect(fake.graphqlCalls('ProjectItems')).toEqual([])
+  expect(fake.requests.filter((r) => r.path.startsWith('/repos/'))).toEqual([])
+})
+
+test('get answers none for a removed item, an unknown id, a draft of a project the board does not name', async () => {
+  seedShop()
+  const owner = fake.owners.get('acme')
+  const gone = itemsOf(owner?.projects.get(5) ?? shopProject())
+  gone.splice(0, 1)
+  const asked = [
+    DRAFT_ID,
+    'acme/projects/5/draft/PVTI_nobody',
+    'acme/projects/9/draft/PVTI_draft01',
+    // an item that holds an issue is no draft
+    'acme/projects/5/draft/PVTI_shop12',
+    'acme/shop#99',
+    'acme/else#1',
+  ]
+  const requests = asked.map((id, index) => request(3 + index, 'get', { id }))
+  const { messages } = await run([initialize({ board: shopBoard() }), ...requests])
+  for (const index of asked.keys()) {
+    expect(messages.find((message) => message.id === 3 + index)).toEqual({ jsonrpc: '2.0', id: 3 + index, result: {} })
+  }
+})
+
+test('get fails with the cause of a project that cannot be read', async () => {
+  seedShop()
+  fake.operations.ProjectItem = () => ({ errors: [{ type: 'INSUFFICIENT_SCOPES', message: 'needs read:project' }] })
+  const { messages } = await run([initialize({ board: shopBoard() }), request(3, 'get', { id: DRAFT_ID })])
+  expect(notices(messages)[0]?.params).toMatchObject({ cause: 'auth' })
+  expect(messages.find((message) => message.id === 3)).toMatchObject({ error: { code: -32603 } })
+})
+
+test('a board of projects accepts a draft key and an issue key; a Stage 5 board keeps the issue key only', async () => {
+  seedShop()
+  const result = await declared(shopBoard())
+  for (const pattern of [result.idPattern, result.shortIdPattern]) {
+    const accepts = (id: string) => new RegExp(pattern).test(id)
+    expect(accepts(DRAFT_ID)).toBe(true)
+    expect(accepts('acme/shop#12')).toBe(true)
+    expect(accepts('acme/projects/5/draft/')).toBe(false)
+    expect(accepts('acme/projects/five/draft/PVTI_x')).toBe(false)
+    expect(accepts('acme/shop')).toBe(false)
+    expect(accepts(`x ${DRAFT_ID}`)).toBe(false)
+    expect(accepts(`${DRAFT_ID} x`)).toBe(false)
+  }
+  const plain = await declared(board('acme/edge'))
+  expect(new RegExp(plain.idPattern).test(DRAFT_ID)).toBe(false)
+  expect(new RegExp(plain.idPattern).test('acme/shop#12')).toBe(true)
+})
+
+test('an apply on a draft is refused in words that say a draft has no issue, and writes nothing', async () => {
+  seedShop()
+  const apply = request(3, 'apply', { id: DRAFT_ID, op: 'setStatus', args: { status: 'Done' } })
+  const { messages } = await run([initialize({ board: shopBoard() }), apply])
+  const result = messages.find((message) => message.id === 3)?.result
+  expect(result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('has no issue') })
+  expect(fake.requests.filter((r) => ['PATCH', 'POST'].includes(r.method) && r.path !== '/graphql')).toEqual([])
 })

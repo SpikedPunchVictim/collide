@@ -63,6 +63,10 @@ None. The owner's run is the test.
 
 ## Notes
 
+- From `ts-0295-yc`, also to check live: whether a project's `items` returns archived items (if so, the read should
+  skip `isArchived` ones; file a fix item); what GitHub gives for an item whose content the token cannot see (the
+  pack skips it); and every GraphQL shape the builders marked inferred (`node(id:)`, `items`, `fieldValueByName`,
+  `issueOrPullRequest`, `projectItems`).
 - The measurement. Pick a project with at least two sizes (a small one and one grown to a stated number of items,
   with how many of them are drafts). For each, with the daemon running and the pack at a long interval, record: the
   rate-limit remaining and its reset time before and after a fixed number of polls (the number of polls is the

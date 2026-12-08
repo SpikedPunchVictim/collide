@@ -18,15 +18,30 @@ import type { Answer, ApiClient } from './api.ts'
 import { GhError, readToken } from './gh.ts'
 import { STATUSES, closedBefore, readIssue, sameRepo, taskOf, windowStart } from './issues.ts'
 import type { Issue } from './issues.ts'
+import {
+  DRAFT_ID,
+  DRAFT_PATTERN,
+  MAX_ITEMS,
+  ProjectCapped,
+  draftTask,
+  heldTask,
+  isDraft,
+  projectTasks,
+  readIssueItems,
+  readItem,
+  readProjectItems,
+} from './project-items.ts'
+import type { ProjectItem } from './project-items.ts'
 import { lookupProject, projectName } from './projects.ts'
 import type { ProjectFound, ProjectRef } from './projects.ts'
 import { anyToAny, collidingOptions, projectStatuses } from './statuses.ts'
-import type { StatusDecl } from './statuses.ts'
+import type { Mapping, StatusDecl } from './statuses.ts'
 import { createWatcher, realTimers } from './watch.ts'
 import type { Timers } from './watch.ts'
 
 const REPO_PATTERN = '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
 const ID_PATTERN = `^${REPO_PATTERN}#[0-9]+$`
+const PROJECT_ID_PATTERN = `^(?:${REPO_PATTERN}#[0-9]+|${DRAFT_PATTERN})$`
 
 /** GitHub lets an item go from any state to any other: close as done, close as not planned, reopen. */
 const TRANSITIONS = [
@@ -110,6 +125,9 @@ export function projectsResult(board: BoardInfoOutput | null | undefined, found:
   const everything = statuses.map((status) => status.name)
   const result: InitializeResultInput = {
     ...INITIALIZE_RESULT,
+    // A board of projects holds drafts too: an id is an issue's or a draft's.
+    idPattern: PROJECT_ID_PATTERN,
+    shortIdPattern: PROJECT_ID_PATTERN,
     statuses,
     kinds: [
       ...(INITIALIZE_RESULT.kinds ?? []).map((kind) => ({ ...kind, statuses, transitions: anyToAny(everything) })),
@@ -219,6 +237,32 @@ function staleOfProject(error: ApiError, project: string): Stale {
   }
 }
 
+/** A project over the cap is a stale source of cause `other`: the list would be short, so none is given. */
+const projectCapped = (error: ProjectCapped): Stale => ({
+  cause: 'other',
+  reason: `${error.message}, more than Collide reads (${MAX_ITEMS} for each project)`,
+})
+
+/** Whether `project` is the one named by an owner (a login is not case sensitive) and a number. */
+const sameProject = (project: ProjectRef, owner: string, number: string): boolean =>
+  project.owner.toLowerCase() === owner.toLowerCase() && project.number === Number(number)
+
+/** The stale cause of a failure of a read: of the project it was reading, else of the repo. */
+function failureHere(
+  error: ApiError | Capped | ProjectCapped,
+  repo: string,
+  project: ProjectRef | null,
+  days: number,
+): Stale {
+  if (error instanceof ProjectCapped) return projectCapped(error)
+  if (project !== null && error instanceof ApiError) {
+    const name = projectName(project)
+    const stale = staleOfProject(error, name)
+    return stale.reason.includes(name) ? stale : { ...stale, reason: `${stale.reason} (reading the items of ${name})` }
+  }
+  return failureOf(error, repo, days)
+}
+
 /** The token's scopes as the Projects check knows them: `undefined` until read, null for a token that has none. */
 interface TokenScopes {
   scopes: string[] | null | undefined
@@ -316,6 +360,7 @@ export function githubSource({
   let repos: string[] = []
   let projects: ProjectRef[] = []
   let statusField = DEFAULT_STATUS_FIELD
+  let mapping: Mapping | null | undefined
   let found: ProjectFound[] = []
   let quiet = false
   let initialized = false
@@ -518,7 +563,11 @@ export function githubSource({
    * first (the host applies the notice before its own failed-call mark) and then fails the call; a success clears
    * what was told, so the same failure later is told again.
    */
-  const reading = async <T>(send: Notify, read: (api: ApiClient) => Promise<T>, repoOf: () => string): Promise<T> => {
+  const reading = async <T>(
+    send: Notify,
+    read: (api: ApiClient) => Promise<T>,
+    failure: (error: ApiError | Capped | ProjectCapped) => Stale,
+  ): Promise<T> => {
     // A failed check is tried again, so signing in again is enough: no restart.
     if (stale !== null) await recheck()
     if (stale === null && client !== null) {
@@ -527,8 +576,8 @@ export function githubSource({
         told = null
         return answer
       } catch (error) {
-        if (!(error instanceof ApiError) && !(error instanceof Capped)) throw error
-        stale = failureOf(error, repoOf(), closedDays)
+        if (!(error instanceof ApiError) && !(error instanceof Capped) && !(error instanceof ProjectCapped)) throw error
+        stale = failure(error)
       }
     }
     if (stale === null) throw new Error('the GitHub source has no client: send initialize first')
@@ -572,6 +621,7 @@ export function githubSource({
       repos = set.repos
       quiet = set.quiet
       projects = namedProjects(params.board)
+      mapping = params.board?.status_mapping
       const field = params.board?.status_mapping?.status_field
       statusField = typeof field === 'string' && field !== '' ? field : DEFAULT_STATUS_FIELD
       initialized = true
@@ -587,45 +637,74 @@ export function githubSource({
     async list(_params, send): Promise<ListResultInput> {
       if (!initialized) throw new Error('the provider is not initialized: send initialize first')
       if (repos.length === 0 && projects.length === 0) return { tasks: [] }
-      // A board of projects alone reads no issue yet; it still says so when its source cannot read GitHub.
-      if (repos.length === 0) return reading(send, () => Promise.resolve({ tasks: [] }), () => '')
       let inRepo = ''
+      let inProject: ProjectFound | null = null
       const since = windowStart(now(), closedDays)
       const answer = await reading(
         send,
         async (api) => {
-          const tasks: TaskInput[] = []
+          const rest: TaskInput[] = []
           for (const repo of repos) {
             inRepo = repo
             const issues = await readIssues(api, repo, since)
-            tasks.push(...issues.map((issue) => taskOf(issue, repo, origin)))
+            rest.push(...issues.map((issue) => taskOf(issue, repo, origin)))
           }
-          return { tasks }
+          const items: ProjectItem[] = []
+          for (const project of found) {
+            inProject = project
+            items.push(...(await readProjectItems(api, project, statusField)))
+          }
+          return { rest, tasks: projectTasks(rest, items, origin, mapping) }
         },
-        () => inRepo,
+        (error) =>
+          error instanceof ProjectCapped ? projectCapped(error) : failureHere(error, inRepo, inProject, closedDays),
       )
-      watcher.seed(answer.tasks)
-      return answer
+      // The watcher polls the repos alone: it is seeded with what the repos gave, not with the projects' overlay.
+      if (repos.length > 0) watcher.seed(answer.rest)
+      return { tasks: answer.tasks }
     },
     async get(params, send): Promise<GetResultInput> {
       if (!initialized) throw new Error('the provider is not initialized: send initialize first')
+      const draft = DRAFT_ID.exec(params.id)
+      if (draft !== null) {
+        const project = found.find((named) => sameProject(named, draft[1] ?? '', draft[2] ?? ''))
+        if (project === undefined) return {}
+        return reading(
+          send,
+          async (api) => {
+            const item = await readItem(api, project, draft[3] ?? '', statusField)
+            return item === null || !isDraft(item) ? {} : { task: draftTask(item, mapping) }
+          },
+          (error) => failureHere(error, '', project, closedDays),
+        )
+      }
       const match = ID.exec(params.id)
-      const repo = match?.[1] === undefined ? undefined : repos.find((name) => sameRepo(name, match[1] ?? ''))
-      if (match === null || repo === undefined) return {}
+      if (match === null) return {}
+      const named = repos.find((name) => sameRepo(name, match[1] ?? ''))
+      const repo = named ?? match[1] ?? ''
+      // An issue of a repo the board does not read is there only when a project holds it.
+      if (named === undefined && found.length === 0) return {}
       return reading(
         send,
         async (api) => {
-          try {
-            const answer = await api.get(`/repos/${repo}/issues/${match[2]}`, { refuseRedirects: true })
-            return { task: taskOf(readIssue(answer.body), repo, origin) }
-          } catch (error) {
-            // Not found, deleted (410) and moved (301) are answers: there is no such issue here.
-            const gone = error instanceof ApiError && error.status !== null && [301, 404, 410].includes(error.status)
-            if (gone) return {}
-            throw error
+          let task: TaskInput | null = null
+          if (named !== undefined) {
+            try {
+              const answer = await api.get(`/repos/${named}/issues/${match[2]}`, { refuseRedirects: true })
+              task = taskOf(readIssue(answer.body), named, origin)
+            } catch (error) {
+              // Not found, deleted (410) and moved (301) are answers: there is no such issue here.
+              const gone = error instanceof ApiError && error.status !== null && [301, 404, 410].includes(error.status)
+              if (!gone) throw error
+            }
+            if (task === null || found.length === 0) return task === null ? {} : { task }
           }
+          const read = await readIssueItems(api, found, repo, Number(match[2]), statusField)
+          const held = read?.held[0]
+          if (read === null || held === undefined) return task === null ? {} : { task }
+          return { task: heldTask(task ?? taskOf(read.content.issue, read.content.repo, origin), held, mapping) }
         },
-        () => repo,
+        (error) => failureHere(error, repo, null, closedDays),
       )
     },
     async apply(params, send): Promise<ApplyResultInput> {
