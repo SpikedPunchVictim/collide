@@ -65,6 +65,9 @@ Write these first.
 
 ## Notes
 
+- From `ts-0294-uv` (its Decision 6): the `setStatus` op's `status` enum lists only the Stage 5 three and the
+  categories, so the op's own schema refuses an option's name before the pack sees it. Widen it: build the enum from
+  the declared statuses, or make `status` a string checked by the pack. Record which under Decisions.
 - Area: `packs/github/src/apply.ts` (and a new `packs/github/src/project-write.ts`), `packs/github/test/`.
 - Projects automation that moves an item after Collide's close is not handled (plan 7, S11 names it for Stage 8).
 - The test rule of Stage 5 applies: no test touches the real home, a real daemon, the keychain or the network.
