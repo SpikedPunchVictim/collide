@@ -48,7 +48,7 @@ use collide_core::events::EventBody;
 use collide_core::owner::task::{NotStartedSource, TaskListResult};
 use collide_core::provider::{
     ChangeCause, CollectionsChanged, GetParams, InitializeResult, ListParams, ListResult,
-    ProviderEvent, Scope, StaleCause, Task, TaskChanged, WatchParams,
+    ProviderEvent, Scope, SourceStale, StaleCause, Task, TaskChanged, WatchParams,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsString;
@@ -241,6 +241,23 @@ pub struct SourceCheck {
     pub cause: Option<StaleCause>,
     /// When this service first saw the source unable to check, in ms of the wall clock.
     pub since_ms: u64,
+}
+
+/// A source's own `source.stale` notice: the mark it makes (with the provider's reason, cause and quiet flag) and what
+/// the source's run remembers of it. A mark made by a failed call stays until a list succeeds, so a notice that came
+/// before the failure is applied first, to be the first mark.
+fn apply_stale(state: &mut State, name: &str, stale: SourceStale) {
+    let _ = state.corpus.mark_stale_notified(name, &stale);
+    let checkout = stale.checkout;
+    if let Some(run) = state.runs.get_mut(name) {
+        let stale = run.stale.get_or_insert_with(StaleAt::default);
+        match checkout {
+            Some(checkout) => {
+                stale.checkouts.insert(checkout);
+            }
+            None => stale.whole = true,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -807,6 +824,10 @@ impl Inner {
                             list_from(&cache, name, target.as_deref()),
                         );
                     }
+                    // What the provider said before it failed (cause, quiet) is the first mark's, not a later one's.
+                    for notice in source.take_stale_notices() {
+                        let _ = fresh.mark_stale_notified(name, &notice);
+                    }
                     let _ = fresh.mark_stale(name, &why);
                     run.stale = Some(StaleAt {
                         whole: true,
@@ -1308,6 +1329,13 @@ impl Inner {
             Err(error) => {
                 let why = source_text(&error);
                 self.log_list_failure(name, &why);
+                let notices = source.take_stale_notices();
+                {
+                    let mut state = locked(&self.state);
+                    for notice in notices {
+                        apply_stale(&mut state, name, notice);
+                    }
+                }
                 self.mark_source_stale(name, &why);
                 return;
             }
@@ -1412,20 +1440,7 @@ impl Inner {
                 locked(&self.state).wanted.insert(name.to_string());
             }
             ProviderEvent::Collections(change) => self.collections_changed(name, &change),
-            ProviderEvent::Stale(stale) => {
-                let mut state = locked(&self.state);
-                let _ = state.corpus.mark_stale_notified(name, &stale);
-                let checkout = stale.checkout;
-                if let Some(run) = state.runs.get_mut(name) {
-                    let stale = run.stale.get_or_insert_with(StaleAt::default);
-                    match checkout {
-                        Some(checkout) => {
-                            stale.checkouts.insert(checkout);
-                        }
-                        None => stale.whole = true,
-                    }
-                }
-            }
+            ProviderEvent::Stale(stale) => apply_stale(&mut locked(&self.state), name, stale),
             ProviderEvent::Unreadable { method, detail } => {
                 self.log(&format!(
                     "{name} sent {method} that is not readable: {detail}"

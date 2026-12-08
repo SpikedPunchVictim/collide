@@ -39,15 +39,19 @@ export interface ProviderNotifications {
 /** Sends one notification to Collide. */
 export type Notify = <M extends keyof ProviderNotifications>(method: M, params: ProviderNotifications[M]) => void
 
-/** One function per JSON-RPC method; `watch` and `preview` are optional (0.10). */
+/**
+ * One function per JSON-RPC method; `watch` and `preview` are optional (0.10). Every handler gets `notify`. A notice
+ * a handler sends before it answers is written before the answer, so Collide has read it when the answer arrives:
+ * a source that fails a call can say why (`source.stale` with its cause) before it says that it failed.
+ */
 export interface ProviderHandlers {
-  initialize(params: InitializeParamsOutput): Awaitable<InitializeResultInput>
-  list(params: ListParamsOutput): Awaitable<ListResultInput>
-  get(params: GetParamsOutput): Awaitable<GetResultInput>
-  apply(params: ApplyParamsOutput): Awaitable<ApplyResultInput>
+  initialize(params: InitializeParamsOutput, notify: Notify): Awaitable<InitializeResultInput>
+  list(params: ListParamsOutput, notify: Notify): Awaitable<ListResultInput>
+  get(params: GetParamsOutput, notify: Notify): Awaitable<GetResultInput>
+  apply(params: ApplyParamsOutput, notify: Notify): Awaitable<ApplyResultInput>
   watch?(params: WatchParamsOutput, notify: Notify): Awaitable<WatchResultInput>
   /** `preview` takes `apply`'s params. */
-  preview?(params: ApplyParamsOutput): Awaitable<PreviewResultInput>
+  preview?(params: ApplyParamsOutput, notify: Notify): Awaitable<PreviewResultInput>
 }
 
 /** Where the server reads and writes; the defaults are the process's stdin, stdout and stderr. */
@@ -89,7 +93,8 @@ const errorText = (error: unknown): string => (error instanceof Error ? error.me
  * has no handler for, including an absent `watch` or `preview`, is "method not found". A handler that throws gets an
  * error response (-32603) and the server keeps serving. A message with no `id` is a notification: it is handled and
  * never answered. A `watch` handler must return once it is watching, since the next request waits for it; its
- * `notify` may be called at any time after that.
+ * `notify` may be called at any time after that. Every other handler gets `notify` too, for a notice that goes out
+ * before its answer; after the answer a notice is for `watch`'s handler to send.
  */
 export function defineProvider(handlers: ProviderHandlers, options: ProviderOptions = {}): Promise<void> {
   const input = options.input ?? process.stdin
@@ -107,18 +112,18 @@ export function defineProvider(handlers: ProviderHandlers, options: ProviderOpti
   const call = (method: string, params: unknown): unknown => {
     switch (method) {
       case 'initialize':
-        return handlers.initialize(params as InitializeParamsOutput)
+        return handlers.initialize(params as InitializeParamsOutput, notify)
       case 'list':
-        return handlers.list(params as ListParamsOutput)
+        return handlers.list(params as ListParamsOutput, notify)
       case 'get':
-        return handlers.get(params as GetParamsOutput)
+        return handlers.get(params as GetParamsOutput, notify)
       case 'apply':
-        return handlers.apply(params as ApplyParamsOutput)
+        return handlers.apply(params as ApplyParamsOutput, notify)
       case 'watch':
         if (handlers.watch) return handlers.watch(params as WatchParamsOutput, notify)
         break
       case 'preview':
-        if (handlers.preview) return handlers.preview(params as ApplyParamsOutput)
+        if (handlers.preview) return handlers.preview(params as ApplyParamsOutput, notify)
         break
     }
     throw new RpcError(METHOD_NOT_FOUND, `Method not found: ${method}`)

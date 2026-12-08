@@ -237,7 +237,8 @@ fn an_unknown_kind_fails_listing_the_kinds_the_boards_sources_declare() {
     assert_eq!(run.stdout, "");
     assert!(
         run.stderr.contains(
-            "unknown kind `widget`; the board's sources declare: task, epic, proposal, spike, question"
+            "unknown kind `widget`; the board's sources declare: \
+         issue, pull-request, task, epic, proposal, spike, question"
         ),
         "{}",
         run.stderr

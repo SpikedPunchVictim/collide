@@ -1,0 +1,15 @@
+{
+  "_follows": "https://docs.github.com/en/rest/repos/repos#get-a-repository",
+  "id": 1296270,
+  "name": "hidden",
+  "full_name": "acme/hidden",
+  "private": true,
+  "owner": { "login": "acme", "id": 583231, "type": "Organization" },
+  "html_url": "https://github.com/acme/hidden",
+  "description": "A made-up private repository for tests",
+  "fork": false,
+  "default_branch": "main",
+  "has_issues": true,
+  "open_issues_count": 1,
+  "permissions": { "admin": false, "push": true, "pull": true }
+}

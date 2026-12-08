@@ -498,13 +498,16 @@ fn a_pointer_dir_below_a_symlinked_folder_is_not_followed() {
 }
 
 #[test]
-fn a_line_with_no_collide_directory_loads_the_two_built_in_packs_and_no_problems() {
+fn a_line_with_no_collide_directory_loads_the_three_built_in_packs_and_no_problems() {
     let line = Line::new();
     line.write("README.md", "# nothing here\n");
     line.commit();
     let loaded = line.ok();
     assert_eq!(loaded.collide_dir, None);
-    assert_eq!(names(&loaded), ["collide", "collide/plan"]);
+    assert_eq!(
+        names(&loaded),
+        ["collide", "collide/plan", "collide/github"]
+    );
     assert_eq!(loaded.board.packs.len(), 0);
     assert!(loaded.trust_inputs().is_empty());
 }
@@ -518,7 +521,10 @@ fn a_collide_directory_with_no_files_loads_with_the_built_in_packs() {
     line.commit();
     let loaded = line.ok();
     assert_eq!(loaded.collide_dir.as_deref(), Some(".collide"));
-    assert_eq!(names(&loaded), ["collide", "collide/plan"]);
+    assert_eq!(
+        names(&loaded),
+        ["collide", "collide/plan", "collide/github"]
+    );
     assert!(loaded.trust_inputs().is_empty());
 }
 
@@ -672,21 +678,22 @@ fn a_view_is_listed_and_not_parsed() {
 fn the_built_in_packs_come_first_marked_builtin_with_no_pin_and_no_cache_entry() {
     let line = Line::basic();
     let loaded = line.ok();
-    assert_eq!(names(&loaded), ["collide", "collide/plan", "ferry"]);
-    for builtin in &loaded.packs[..2] {
+    assert_eq!(
+        names(&loaded),
+        ["collide", "collide/plan", "collide/github", "ferry"]
+    );
+    for builtin in &loaded.packs[..3] {
         assert_eq!(builtin.origin, PackOrigin::Builtin);
         assert_eq!(builtin.source, None);
         assert_eq!(builtin.pin, None);
         assert_eq!(builtin.entry, None);
         assert_eq!(
             builtin.dir,
-            repo_root()
-                .join("packs")
-                .join(if builtin.name == "collide" {
-                    "collide"
-                } else {
-                    "plan"
-                })
+            repo_root().join("packs").join(match builtin.name.as_str() {
+                "collide" => "collide",
+                "collide/plan" => "plan",
+                _ => "github",
+            })
         );
     }
     assert!(
@@ -798,7 +805,7 @@ fn packs_load_in_the_order_the_board_lists_them() {
     line.commit();
     assert_eq!(
         names(&line.ok()),
-        ["collide", "collide/plan", "zeta", "ferry"]
+        ["collide", "collide/plan", "collide/github", "zeta", "ferry"]
     );
 }
 

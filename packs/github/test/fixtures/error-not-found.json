@@ -1,0 +1,6 @@
+{
+  "_follows": "https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api#404-not-found",
+  "message": "Not Found",
+  "documentation_url": "https://docs.github.com/rest",
+  "status": "404"
+}

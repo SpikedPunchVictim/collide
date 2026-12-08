@@ -39,9 +39,9 @@ function board(count: number): string {
  */
 async function provide(root: string, now: () => number = () => Date.now() + HOUR) {
   const { handlers, stop } = planProvider({ log: () => {}, packData: null, watch: { now } })
-  await handlers.initialize({ root, config: {} } as never)
+  await handlers.initialize({ root, config: {} } as never, () => {})
   const bodyOf = async (id: string): Promise<string | undefined> =>
-    ((await handlers.get({ id, checkout: null } as never)) as { task?: { body?: string } }).task?.body
+    ((await handlers.get({ id, checkout: null } as never, () => {})) as { task?: { body?: string } }).task?.body
   return { handlers, bodyOf, stop }
 }
 

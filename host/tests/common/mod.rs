@@ -9,6 +9,7 @@
 pub mod cache_clone;
 pub mod config_fixture;
 pub mod detached;
+pub mod fake_gh;
 pub mod fake_provider;
 pub mod git_repo;
 pub mod plan_rig;
@@ -51,6 +52,18 @@ pub fn write_executable(path: &Path, contents: &str) {
 /// test's root and the `PATH` the tests run with, and nothing else of the test process's own.
 pub fn clean_shell(root: &Path) -> String {
     let path = std::env::var("PATH").expect("the tests run with a PATH");
+    clean_shell_printing(root, &path)
+}
+
+/// As [`clean_shell`], with `first` put first on the `PATH` the shell prints: a fake program the provider runs
+/// instead of the real one (ts-0172-xc: a `gh` that logs its calls).
+pub fn clean_shell_with_path(root: &Path, first: &Path) -> String {
+    let path = std::env::var("PATH").expect("the tests run with a PATH");
+    clean_shell_printing(root, &format!("{}:{path}", first.display()))
+}
+
+/// As [`clean_shell`], with exactly `path` as the printed `PATH`.
+pub fn clean_shell_printing(root: &Path, path: &str) -> String {
     let home = root.display();
     let script = format!(
         "#!/bin/sh\nexec /usr/bin/env -i HOME='{home}' COLLIDE_DAEMON_ROOT='{home}' PATH='{path}' /bin/sh -c \"$4\"\n"

@@ -18,7 +18,7 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// The two built-in packs and the fixture packs, found by listing the two pack roots.
+/// The three built-in packs and the fixture packs, found by listing the two pack roots.
 fn pack_dirs() -> Vec<PathBuf> {
     let root = repo_root();
     let mut dirs = subdirs(&root.join("packs"));
@@ -27,8 +27,8 @@ fn pack_dirs() -> Vec<PathBuf> {
 }
 
 #[test]
-fn there_are_six_pack_directories() {
-    assert_eq!(pack_dirs().len(), 6, "found: {:?}", pack_dirs());
+fn there_are_seven_pack_directories() {
+    assert_eq!(pack_dirs().len(), 7, "found: {:?}", pack_dirs());
 }
 
 #[test]
@@ -37,6 +37,7 @@ fn the_named_pack_directories_exist() {
     for rel in [
         "packs/collide",
         "packs/plan",
+        "packs/github",
         "fixtures/packs/loop",
         "fixtures/packs/pr-ci",
     ] {

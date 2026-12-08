@@ -1,0 +1,15 @@
+{
+  "_follows": "https://docs.github.com/en/rest/repos/repos#get-a-repository",
+  "id": 1296269,
+  "name": "edge",
+  "full_name": "acme/edge",
+  "private": false,
+  "owner": { "login": "acme", "id": 583231, "type": "Organization" },
+  "html_url": "https://github.com/acme/edge",
+  "description": "A made-up repository for tests",
+  "fork": false,
+  "default_branch": "main",
+  "has_issues": true,
+  "open_issues_count": 5,
+  "permissions": { "admin": false, "push": true, "pull": true }
+}

@@ -1,0 +1,39 @@
+apiVersion: collide/v0
+name: collide/github
+requires:
+  tools:
+    - { name: node, version: ">=22.18" }
+providers:
+  github: { script: src/main.ts }
+
+# The settings of the GitHub source (0.7). `account` and `apiUrl` are per user: a board's own files cannot set them, so
+# a repository cannot point the token at another host. `apiUrl` may only be https://api.github.com or a loopback
+# address (http://127.0.0.1:<port>, which the tests' fake server uses); anything else makes the source fail to start.
+config:
+  account:
+    type: string
+    perUser: true
+    description: The gh account whose token Collide uses. Empty means the account gh has active.
+  apiUrl:
+    type: string
+    perUser: true
+    default: https://api.github.com
+    description: The GitHub REST API. Only https://api.github.com, or a loopback address for tests.
+  pollSeconds:
+    type: integer
+    minimum: 1
+    default: 30
+    overridable: true
+    description: How often the source asks GitHub what changed.
+  reconcileSeconds:
+    type: integer
+    minimum: 5
+    default: 3600
+    overridable: true
+    description: How often the source lists everything again, to catch what polling missed.
+  closedDays:
+    type: integer
+    minimum: 1
+    default: 30
+    overridable: true
+    description: How many days a closed item stays on the board.

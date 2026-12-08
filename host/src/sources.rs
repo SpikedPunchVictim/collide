@@ -41,7 +41,8 @@ use collide_core::owner::TrustState;
 use collide_core::ports::{ProviderError, TaskProvider};
 use collide_core::provider::{
     ApplyParams, ApplyResult, BoardInfo, ChangeCause, GetParams, GetResult, InitializeParams,
-    InitializeResult, ListParams, ListResult, PreviewResult, Scope, TaskChanged, WatchParams,
+    InitializeResult, ListParams, ListResult, PreviewResult, Scope, SourceStale, TaskChanged,
+    WatchParams,
 };
 use collide_core::roles::{check_roles, read_roles};
 use serde_json::json;
@@ -335,6 +336,14 @@ impl Source {
             Backing::Scratch(_) => None,
             Backing::Pack(provider) => Some(provider.clone()),
         }
+    }
+
+    /// The `source.stale` notices the source sent before its pump started, taken out of its notifications. A failed
+    /// call is marked with what they say first (see [`SupervisedProvider::take_stale_notices`]). None for scratch.
+    pub fn take_stale_notices(&self) -> Vec<SourceStale> {
+        self.supervised()
+            .map(|provider| provider.take_stale_notices())
+            .unwrap_or_default()
     }
 
     /// Tells the source which checkouts to watch; each call replaces the set (0.10, Protocol).

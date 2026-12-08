@@ -18,7 +18,11 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 /// The built-in packs, by name, with the folder each has in the bundle (the same as under `packs/`).
-const BUILTIN: [(&str, &str); 2] = [("collide", "collide"), ("collide/plan", "plan")];
+const BUILTIN: [(&str, &str); 3] = [
+    ("collide", "collide"),
+    ("collide/plan", "plan"),
+    ("collide/github", "github"),
+];
 
 /// What the loader reads from the environment it is given: so far `PATH`.
 #[derive(Debug, Clone)]
@@ -179,8 +183,8 @@ impl BuiltinPacks {
     }
 
     /// The names of the built-in packs, in the order they load.
-    pub fn names() -> [&'static str; 2] {
-        [BUILTIN[0].0, BUILTIN[1].0]
+    pub fn names() -> [&'static str; 3] {
+        [BUILTIN[0].0, BUILTIN[1].0, BUILTIN[2].0]
     }
 
     /// The folder of the built-in pack `pack` in the bundle.

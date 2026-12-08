@@ -2202,9 +2202,22 @@ fn the_same_line_comes_with_a_view_and_with_ready() {
     }
 }
 
+/// Makes the built-in `github` source unable to start (an `apiUrl` that is not allowed), so a listing can find none
+/// of the board's sources started. The built-in source starts on its own otherwise, with no repo to check.
+fn stop_github_from_starting(rig: &Rig) {
+    let dir = rig.root().join(".config/collide");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("config.yaml"),
+        "config:\n  collide/github:\n    apiUrl: https://evil.example.com\n",
+    )
+    .unwrap();
+}
+
 #[test]
 fn a_listing_exits_1_when_no_source_of_the_board_started() {
     let rig = crash_rig("plan");
+    stop_github_from_starting(&rig);
 
     let (code, out, err) = rig.cli(&["tasks"]);
 
@@ -2242,7 +2255,8 @@ fn json_carries_the_unstarted_source_on_the_wire() {
             .unwrap()
             .is_empty()
     );
-    assert_eq!(listed["sources_started"], 1);
+    // The crashing pack's source did not start; the built-in `plan` and `github` sources did.
+    assert_eq!(listed["sources_started"], 2);
 }
 
 // ---- a board whose line cannot be read (ts-0152-jq) -----------------------------------------------------------------

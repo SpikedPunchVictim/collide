@@ -19,8 +19,8 @@ use crate::provider_client::{CallTimeouts, ClientError, ClientOptions, ProviderC
 use collide_core::ports::{ProviderError, TaskProvider};
 use collide_core::provider::{
     ApplyParams, ApplyResult, Capabilities, GetParams, GetResult, InitializeParams,
-    InitializeResult, ListParams, ListResult, PreviewResult, ProviderEvent, WatchParams,
-    WatchResult, check_initialize,
+    InitializeResult, ListParams, ListResult, PreviewResult, ProviderEvent, SourceStale,
+    WatchParams, WatchResult, check_initialize,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -198,6 +198,30 @@ impl SupervisedProvider {
     /// restart does not change the channel.
     pub fn take_events(&self) -> Option<Receiver<ProviderEvent>> {
         locked(&self.events_receiver).take()
+    }
+
+    /// The `source.stale` notices that are already waiting for the first reader of [`SupervisedProvider::take_events`],
+    /// taken out of the channel; every other notification stays in it, in the order it came. A notice a provider wrote
+    /// before it answered a call is here when the answer is: the reader thread queues a notification before it passes
+    /// on the reply. Nothing once the channel has been taken: its reader has the notices then.
+    pub fn take_stale_notices(&self) -> Vec<SourceStale> {
+        let held = locked(&self.events_receiver);
+        let Some(receiver) = held.as_ref() else {
+            return Vec::new();
+        };
+        let mut stale = Vec::new();
+        let mut others = Vec::new();
+        for event in receiver.try_iter() {
+            match event {
+                ProviderEvent::Stale(notice) => stale.push(notice),
+                other => others.push(other),
+            }
+        }
+        for event in others {
+            // The receiver is held, so the send cannot fail; a lost event would only be a missed refresh.
+            let _ = self.events.send(event);
+        }
+        stale
     }
 
     /// Whether a child is running now: started, and its output not closed. It does not wait for a call in progress.

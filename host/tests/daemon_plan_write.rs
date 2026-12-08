@@ -353,7 +353,8 @@ fn task_list_with_a_kind_no_source_declares_is_refused_and_names_the_kinds_the_b
     assert_eq!(error.code, code::INVALID_PARAMS);
     assert_eq!(
         error.message,
-        "unknown kind `widget`; the board's sources declare: task, epic, proposal, spike, question"
+        "unknown kind `widget`; the board's sources declare: \
+         issue, pull-request, task, epic, proposal, spike, question"
     );
 }
 

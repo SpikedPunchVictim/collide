@@ -752,11 +752,14 @@ fn the_list_a_restart_serves_while_it_refreshes_is_the_cached_one() {
 const WAITING_LINE: &str =
     "collide: the daemon is still listing the board's sources; waiting for the full list\n";
 
-/// What a command wrote to standard error, less the line about the built-in `plan` source: this rig has no bundle, so
-/// that source never starts.
+/// What a command wrote to standard error, less the lines about the built-in `plan` and `github` sources: this rig
+/// has no bundle, so those sources never start.
 fn without_plan_line(text: &str) -> String {
     text.lines()
-        .filter(|line| !line.starts_with("collide: source plan could not start"))
+        .filter(|line| {
+            !(line.starts_with("collide: source plan could not start")
+                || line.starts_with("collide: source github could not start"))
+        })
         .map(|line| format!("{line}\n"))
         .collect()
 }
@@ -1826,11 +1829,12 @@ fn a_stale_source_and_a_queued_write_are_both_in_the_list_once_and_the_kinds_fil
     let only_writes = rig.queue(json!({ "board": board, "kinds": ["conflict"] }));
     let on_the_other_board = rig.queue(json!({ "board": other }));
 
-    // The built-in `plan` source does not start where the bundle is not built: its item is not this test's.
+    // The built-in `plan` and `github` sources do not start where the bundle is not built: their items are not this
+    // test's.
     let without_plan = |items: &[QueueItem]| -> Vec<QueueItem> {
         items
             .iter()
-            .filter(|item| item.source.as_deref() != Some("plan"))
+            .filter(|item| !matches!(item.source.as_deref(), Some("plan" | "github")))
             .cloned()
             .collect()
     };
@@ -1993,19 +1997,21 @@ fn a_source_that_never_started_is_named_with_its_reason_until_it_starts() {
     let list = rig.settled(&board);
 
     assert!(list.tasks.is_empty());
-    // This rig has no built bundle, so the built-in plan source does not start either, and says why.
+    // This rig has no built bundle, so the built-in github and plan sources do not start either, and say why.
     let names: Vec<&str> = list.not_started.iter().map(|s| s.source.as_str()).collect();
-    assert_eq!(names, ["files", "plan"], "{:?}", list.not_started);
+    assert_eq!(names, ["files", "github", "plan"], "{:?}", list.not_started);
     assert!(
         list.not_started[0].reason.contains("not trusted"),
         "{:?}",
         list.not_started
     );
-    assert!(
-        list.not_started[1].reason.contains("not in the bundle"),
-        "{:?}",
-        list.not_started
-    );
+    for builtin in &list.not_started[1..] {
+        assert!(
+            builtin.reason.contains("not in the bundle"),
+            "{:?}",
+            list.not_started
+        );
+    }
     assert_eq!(list.sources_started, 0);
     assert!(list.stale_sources.is_empty(), "{:?}", list.stale_sources);
 
@@ -2014,7 +2020,7 @@ fn a_source_that_never_started_is_named_with_its_reason_until_it_starts() {
         !list.tasks.is_empty()
     });
     let names: Vec<&str> = list.not_started.iter().map(|s| s.source.as_str()).collect();
-    assert_eq!(names, ["plan"], "{:?}", list.not_started);
+    assert_eq!(names, ["github", "plan"], "{:?}", list.not_started);
     assert_eq!(list.sources_started, 1);
 }
 
@@ -2091,7 +2097,7 @@ fn a_source_that_failed_after_it_declared_is_stale_and_not_in_the_list_of_those_
     let names: Vec<&str> = list.not_started.iter().map(|s| s.source.as_str()).collect();
     assert_eq!(
         names,
-        ["plan"],
+        ["github", "plan"],
         "files is stale, not unstarted: {:?}",
         list.not_started
     );

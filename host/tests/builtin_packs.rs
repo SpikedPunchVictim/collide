@@ -175,8 +175,21 @@ fn everything_under(dir: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-fn the_bundle_holds_both_packs_the_compiled_provider_and_its_own_sdk_copy() {
+fn the_bundle_holds_every_pack_the_compiled_provider_and_its_own_sdk_copy() {
     let bundle = bundle();
+    let github = bundle.join("github");
+    assert!(github.join("pack.yaml").is_file());
+    for compiled in ["main", "provider", "gh", "api"] {
+        assert!(
+            github.join(format!("src/{compiled}.js")).is_file(),
+            "github {compiled}.js"
+        );
+    }
+    assert!(
+        github
+            .join("node_modules/@collide/pack-sdk/dist/index.js")
+            .is_file()
+    );
     let plan = bundle.join("plan");
     assert!(bundle.join("collide/pack.yaml").is_file());
     assert!(plan.join("pack.yaml").is_file());
@@ -451,7 +464,7 @@ fn a_test_that_needs_node_fails_naming_node_and_the_path_when_the_path_has_none(
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "the_bundle_holds_both_packs_the_compiled_provider_and_its_own_sdk_copy",
+            "the_bundle_holds_every_pack_the_compiled_provider_and_its_own_sdk_copy",
         ])
         .env_clear()
         .env("PATH", &empty)
@@ -478,8 +491,11 @@ fn a_test_that_needs_node_fails_naming_node_and_the_path_when_the_path_has_none(
 // ---- the names, the manifest and the folder of a built-in pack, and tool lookup (ts-0096-ph) ------------------------
 
 #[test]
-fn the_built_in_names_are_collide_then_collide_plan() {
-    assert_eq!(BuiltinPacks::names(), ["collide", "collide/plan"]);
+fn the_built_in_names_are_collide_then_plan_then_github() {
+    assert_eq!(
+        BuiltinPacks::names(),
+        ["collide", "collide/plan", "collide/github"]
+    );
 }
 
 #[test]
@@ -497,6 +513,7 @@ fn the_folder_of_a_built_in_pack_is_its_folder_in_the_bundle() {
     let packs = packs(&bundle);
     assert_eq!(packs.dir("collide").unwrap(), bundle.join("collide"));
     assert_eq!(packs.dir("collide/plan").unwrap(), bundle.join("plan"));
+    assert_eq!(packs.dir("collide/github").unwrap(), bundle.join("github"));
 }
 
 #[test]

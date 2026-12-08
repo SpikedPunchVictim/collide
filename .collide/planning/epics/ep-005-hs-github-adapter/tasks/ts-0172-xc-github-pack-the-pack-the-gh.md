@@ -1,7 +1,7 @@
 ---
 id: ts-0172-xc
 kind: task
-status: ready
+status: done
 title: "GitHub pack: the pack, the gh token, the API client and the scope check"
 owners: []
 links:
@@ -148,3 +148,84 @@ Write these first.
 - Stage 5 items run one at a time, in link order. Nothing here runs a real `claude`.
 - Owner decisions (2026-12-07): the hint for an origin-only board with `gh` signed out is quiet (above). The
   first-run `gh` check was split out of this item into `ts-0289-fe` when the items were checked against the code.
+
+### Built
+
+- `packs/github/`: the pack `collide/github` (`pack.yaml`, `package.json` as `@collide/pack-github`, tsconfigs,
+  `vitest.config.ts`, `src/main.ts`, `provider.ts`, `gh.ts`, `api.ts`), with a fake `gh` and a fake GitHub API on a
+  loopback `node:http` server under `test/support/`, and fixtures for `octocat` and `acme/edge` (each names its REST
+  page in its first key).
+- `initialize` answers the contract of the item: scope `global`, the `<owner>/<repo>#<number>` id pattern, kinds
+  `issue` and `pull-request`, statuses `open`, `closed`, `not_planned`, the six fields, the ops `setStatus` and
+  `comment` (declared only), `capabilities.watch`. `list` answers empty and `get` answers `{}` until `ts-0173-ku`.
+- The effective repo set is `board.repos`, else `[board.origin]`, else empty. An empty set runs no `gh` and no request
+  and is never stale. A failed check is `source.stale` with cause `auth` (`missing` for a repository that is gone,
+  `network`, `rate_limit`); an origin-only set sends it with `quiet: true`.
+- `gh.ts` runs `gh auth token [--user <account>]` with `execFile` and no shell; the token stays in memory. `api.ts` is
+  the thin fetch wrapper (headers, timeout, Link paging, ETag and `If-None-Match`, rate-limit headers, failure classes,
+  token scrubbed from every error text). `apiUrl` may only be `https://api.github.com` or a loopback address with a
+  port; anything else makes `initialize` fail.
+- The scope check at `initialize`, once per repo, as in the item (classic `X-OAuth-Scopes`, fine-grained by the issues
+  list), naming `gh auth refresh -s repo` or "the token needs Issues: read and write on <repo>".
+- Host: the third entry of `BUILTIN` and `names()` in `host/src/builtin_packs.rs`; `host/tests/builtin_packs.rs`
+  extended; `clean_shell_with_path` and `clean_shell_printing` in `host/tests/common/mod.rs`; `common/fake_gh.rs`;
+  `host/tests/daemon_github.rs` (a subscribed window sees no `queue.changed` of an origin-only board's source and a
+  repos board's first Queue item has its cause title; no block and no origin and a
+  non-GitHub origin run no `gh`; a GitHub origin with
+  `gh` signed out is stale, cause `auth`, quiet, no Queue item; `repos` named is not quiet and has a Queue item; no
+  `node` leaves the board open and the source not started with a `source_check` item; the token is in no output; a
+  bad `apiUrl` stops the source; `collide config get collide/github.account`).
+- Tests that count or list the built-in packs, sources, kinds, settings keys or pack folders were fixed in their
+  setup or expectation (`board_load`, `config_command`, `config_get`, `daemon_corpus`, `daemon_plan_write`, `layout`,
+  `scratch_tasks`, `task_cli`, `task_daemon_cli`). In `task_daemon_cli` the "no source started" test now gives the
+  built-in `github` source an `apiUrl` that is not allowed, since that source starts on its own otherwise. No product
+  rule was changed to make a test pass.
+- Red at runtime, by mutation: `list` sending its notice after its answer (three pack tests); the host not applying
+  the waiting notices (both new host tests, the origin-only one on a `queue.changed` added then removed);
+  origin-only not quiet (host quiet test and two pack tests fail); an empty set still
+  checked (two host tests and three pack tests); `--user` dropped (the host token test and four pack tests); no token
+  scrub (one pack test only: no host path puts the token in an error text); `apiUrl` unchecked (the host test and two
+  pack tests); no `If-None-Match` (one pack test).
+
+### Decisions for the owner
+
+- Plan text: in 0.10 the pack name in the GitHub table is `github`; it is `collide/github` (source and key prefix stay
+  `github`). Add: "The pack is `collide/github`, the third built-in."
+- The first mark of a failing source carries its cause and quiet flag (no transient blip). Done here, three parts:
+  the SDK gives `notify` to every handler (`initialize`, `list`, `get`, `apply`, `preview`, `watch`) as a last
+  parameter, not only to `watch`, and its comment says so; the pack's `list` sends `source.stale {reason, cause, quiet}`
+  and then answers with the error (`watch` still sends it once, after its answer, and a repeat of the same failure is
+  not sent twice); the host, when a first look or a relisting fails, first applies the `source.stale` notices already
+  waiting in that source's notification channel (`SupervisedProvider::take_stale_notices`: the reader thread queues a
+  notice before it passes on the next reply; the other notifications of that source go back in the same order, and no
+  other source's channel is touched), then makes its own failed-call mark, which `mark_stale` skips when a mark
+  exists. Result: an origin-only board with `gh` signed out never has a `source_check` item and never sends a
+  `queue.changed` for it; a `repos`-named board's first item already has "Sign in again to check github". Chosen over
+  error `data` carrying cause and quiet because that changes the protocol shape and the notice already exists in it.
+  Limits: `get` sends no notice (it answers `{}` and fails nothing); and once a source's pump has the channel, a
+  notice sent with a failing relisting is applied by the pump, which can run just after the failed-call mark of that
+  relisting, but that source already has a mark from the pump's earlier notice then (a failure's first notice is
+  always in the first look), so there is no blip. A signed-out check is repeated at each relisting, as before.
+- `package.json` has no `yaml` dependency (the plan pack has one); this pack reads no YAML.
+- Origin-only failures are quiet at every step (token, scope check, request), not only a signed-out `gh`.
+- `apply` throws a plain Error naming `ts-0175-gz`; there is no protocol tag for "not implemented yet".
+- HTTP 429 counts as `rate_limit`, as 403 with `X-RateLimit-Remaining: 0` does.
+- `shortIdPattern` equals `idPattern`: the short id is the whole `owner/repo#number`.
+- An account that `gh` does not know gets its own sign-in words ("run `gh auth login` as <account>").
+- Redirects are followed by hand, at most three, and only to the same origin, so the token never leaves the host the
+  `apiUrl` names. A Link `rel=next` URL must be the same origin too.
+- A 404 on `GET /repos/<repo>` is cause `missing` and names the repository and "the token needs Issues: read and write
+  on <repo>", as a private repository and a fine-grained token without access look the same from GitHub.
+
+- Reviewer (2026-12-07): `take_stale_notices` sends the other events back into the channel after it drains it, so
+  an event the reader thread queues in that moment comes before them. It runs only on a failed call before the
+  channel is taken (before `watch`), when a provider has sent nothing but these notices, so it is accepted; a
+  provider that sends task events before `watch` would need a held queue instead.
+- The fixture repository of the private-repo cases is `acme/hidden` (reviewer's rename).
+
+### Not done, by design
+
+- `list` and `get` stay empty (`ts-0173-ku`); `setStatus` and `comment` are declared and not implemented
+  (`ts-0175-gz`); no polling, ETag use in `watch`, reconcile or `closedDays` yet (`ts-0174-wf`).
+- The first-run `gh` check and its Queue card (`ts-0289-fe`).
+- No real `gh`, token, keychain or GitHub request ran. The fixtures are hand-written (`ts-0177-hd` compares them).

@@ -1,0 +1,5 @@
+{
+  "_follows": "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api",
+  "message": "API rate limit exceeded for user ID 1.",
+  "documentation_url": "https://docs.github.com/rest/overview/rate-limits-for-the-rest-api"
+}

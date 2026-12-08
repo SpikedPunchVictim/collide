@@ -476,14 +476,14 @@ fn a_task_of_a_source_the_line_does_not_have_is_not_found_and_a_write_to_it_is_r
     let board = board_of(open(&mut client, &repo)).id;
     create(&mut client, &board, "A scratch task");
 
-    assert!(get(&mut client, &board, "github:1").is_none());
+    assert!(get(&mut client, &board, "jira:1").is_none());
     let params = TaskApplyParams {
         board: board.clone(),
         source: None,
         apply: ApplyParams {
             actor: None,
             op: "setStatus".to_string(),
-            id: Some("github:1".to_string()),
+            id: Some("jira:1".to_string()),
             args: BTreeMap::from([("status".to_string(), json!("done"))]),
             version: None,
             checkout: None,
@@ -492,7 +492,7 @@ fn a_task_of_a_source_the_line_does_not_have_is_not_found_and_a_write_to_it_is_r
     };
     let (number, message) = rpc_error(&mut client, "task.apply", &params);
     assert_eq!(number, code::INVALID_PARAMS);
-    assert!(message.contains("github"), "{message}");
+    assert!(message.contains("jira"), "{message}");
 }
 
 #[test]

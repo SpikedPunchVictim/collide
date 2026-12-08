@@ -73,7 +73,7 @@ test('a field that declares a label keeps it through initialize, and one without
   ]
   const client = connect({
     ...handlers,
-    initialize: (params) => ({ ...(handlers.initialize(params) as object), fields }) as never,
+    initialize: (params, notify) => ({ ...(handlers.initialize(params, notify) as object), fields }) as never,
   })
   client.send(request(1, 'initialize', { config: {}, root: '/work/repo' }))
   const reply = await client.next()
@@ -141,6 +141,31 @@ test('notify still writes after the watch handler has returned', async () => {
   expect(await client.next()).toEqual({ jsonrpc: '2.0', method: 'task.invalid', params: { path: 'a.md', checkout: 'main', reason: 'no title' } })
   await client.close()
 })
+
+test.each(['initialize', 'list', 'get', 'apply'] as const)(
+  'a notice sent by the %s handler arrives before that handler answers, and an error answer follows it',
+  async (method) => {
+    const sends = (notify: Parameters<NonNullable<ProviderHandlers['watch']>>[1]): never => {
+      notify('source.stale', { reason: 'signed out', cause: 'auth', quiet: true })
+      throw new Error('signed out')
+    }
+    const client = connect({
+      ...handlers,
+      initialize: (_params, notify) => sends(notify),
+      list: (_params, notify) => sends(notify),
+      get: (_params, notify) => sends(notify),
+      apply: (_params, notify) => sends(notify),
+    })
+    client.send(request(8, method, {}))
+    expect(await client.next()).toEqual({
+      jsonrpc: '2.0',
+      method: 'source.stale',
+      params: { reason: 'signed out', cause: 'auth', quiet: true },
+    })
+    expect(await client.next()).toMatchObject({ id: 8, error: { code: -32603, message: 'signed out' } })
+    await client.close()
+  },
+)
 
 test('an unknown method gets -32601 and the server keeps serving', async () => {
   const client = connect(handlers)
