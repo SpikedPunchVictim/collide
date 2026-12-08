@@ -1,7 +1,7 @@
 ---
 id: ts-0291-ej
 kind: task
-status: ready
+status: done
 title: "Contract: Projects and mapping reach the GitHub pack"
 owners: []
 links:
@@ -65,3 +65,76 @@ Write these first and see each fail.
   real `gh`, or reads a real token.
 - Owner decisions: the `unmapped` flag and the two `BoardInfo` keys are the split's Decision 3; build as written
   unless the owner chose otherwise.
+
+### Built
+
+- `core/src/provider.rs`, `BoardInfo`: `projects: Vec<GithubProject>` and `status_mapping: Option<GithubStatusMapping>`,
+  both `#[serde(default)]`, with `deny_unknown_fields` kept. The wire keys are `projects` and `status_mapping`. Both
+  are left out of the JSON when empty or none (see Decisions). The doc comment says the mapping is board-wide.
+- `core/src/item.rs`, `StatusDecl`: `unmapped: bool`, `#[serde(default)]`, left out when false. Core only carries it:
+  nothing reads it here (`ts-0299-uk` does).
+- `host/src/github_origin.rs`, `board_info`: fills `projects` from `sources.github.projects` and `status_mapping`
+  from `status_mapping.github`. A board with no `github` source gives no projects.
+- `host/src/sources.rs` is unchanged: `digested` already hashes `(settings, info)`, so the two new fields are in the
+  digest by being in `BoardInfo`.
+- Struct literals of `StatusDecl` in core, host and their tests gained `unmapped: false`.
+- `pnpm gen` was run: `schemas/*.json` and `packages/pack-sdk/src/generated/*.ts` (`BoardInfo`, `InitializeParams`,
+  `InitializeResult`, `KindDecl`, `TaskListResult`; the first two now carry `GithubProject` and
+  `GithubStatusMapping`). A second `pnpm gen` leaves no further diff.
+- `check_board` and its errors are untouched.
+
+Tests, new:
+- `core/tests/provider_protocol.rs`: `the_board_carries_the_projects_and_the_status_mapping_as_written`,
+  `a_board_with_neither_reads_no_projects_and_no_mapping_and_writes_neither_key`,
+  `the_board_refuses_an_unknown_key_in_a_project_and_in_the_mapping`,
+  `the_board_schema_names_the_projects_and_the_mapping_and_requires_neither`,
+  `a_status_marked_unmapped_round_trips_and_one_that_is_not_writes_no_key`,
+  `a_status_declared_with_unmapped_false_is_read_and_written_without_the_key`,
+  `a_status_declaration_still_refuses_an_unknown_key`, `the_status_schema_names_unmapped_and_does_not_require_it`.
+- `host/tests/github_origin.rs`: `a_board_with_projects_and_a_mapping_gives_both_as_written`,
+  `a_board_with_only_repos_gives_no_projects_and_no_mapping`,
+  `a_github_source_with_projects_and_no_repos_gives_the_projects_and_no_repos`,
+  `a_mapping_with_no_project_is_still_given`.
+- `host/tests/daemon_sources.rs` (the slot digest, with the fake global provider):
+  `initialize_carries_the_boards_projects_and_status_mapping`,
+  `a_board_with_no_projects_and_no_mapping_sends_neither_key`, `changing_a_project_number_restarts_the_provider_once`,
+  `changing_one_status_of_the_mapping_restarts_the_provider_once`,
+  `changing_the_status_field_of_the_mapping_restarts_the_provider_once`.
+
+Red at runtime: with `board_info` stubbed to give no projects and no mapping, 7 of the 9 host tests above that name
+projects or a mapping failed (the 3 `github_origin` ones that expect values, and 4 `daemon_sources` ones); the
+only-repos and neither-key ones pass by design. With `unmapped` added but still written when false, 6 existing
+`provider_protocol` tests failed, and so did the two new `unmapped` round-trip tests. The `BoardInfo` serde and the
+schema tests in core passed as soon as the fields existed: before that they did not compile, so I saw them red as
+compile errors only.
+
+Gates: `cargo nextest run --workspace` 6479 passed, 1 skipped; clippy, fmt, build, `pnpm build:packs`,
+`pnpm typecheck`, `pnpm check` clean.
+
+### Decisions for the owner
+
+- **`projects` is left out of the JSON when empty**, where `repos` and `origin` are always written. The item says "a
+  board with neither gives `projects: []`"; read in Rust and in the SDK default that holds, but the wire has no key.
+  Reason: two Stage 5 tests compare the board block exactly (`daemon_sources.rs`
+  `initialize_gives_no_repos_and_no_origin_for_a_board_with_neither`, and the `provider_protocol.rs` round trip) and
+  the item says they stay green unchanged. The alternative is to always write `projects: []` and edit those two
+  expected values. I recommend leaving it as built: a provider written before this change sees the same block it saw.
+  The SDK type is `projects?: GithubProject[]`, so a pack reads `board.projects ?? []`.
+- **`status_mapping` is left out when none**, not `null`, for the same reason. The SDK type is
+  `status_mapping?: GithubStatusMapping | null`.
+- **0.10 text to write at the stage's end** (not edited here, as the brief said): in the Provider contract, where
+  `initialize` params are described: `board` also carries `projects` (`sources.github.projects`, left out when the
+  board has none) and `status_mapping` (`status_mapping.github`, left out when none); both are board-wide. Where
+  `StatusDecl` is described: a provider may set `unmapped: true` on a status its source has and the mapping does not
+  list; the status's category is `backlog`; the key is left out when false.
+
+- Reviewer (2026-12-08): kept Decision 1 (no key on the wire when empty). Re-ran provider_protocol, github_origin and
+  daemon_sources (148 pass). With `board_info` sending no projects, four of the new host tests were red; restored.
+
+### Not done, by design
+
+- Nothing reads `unmapped` in core: `ts-0299-uk`.
+- Nothing in `packs/github` reads `projects` or `status_mapping` yet: `ts-0292-qb` onward (a Projects-only board is
+  `ts-0293-cb`).
+- `github_to_read` still reads `repos` only (the split's gaps).
+- 0.10 text in `IMPLEMENTATION_PLAN.md`: the coordinator, at the stage's end.

@@ -33,6 +33,7 @@
 //! that follows another item. `members` names the tasks core holds that are now in other collections; a task that is
 //! new or renamed is left to its own notification. It records no event and changes no item's state or version.
 
+use crate::board::{GithubProject, GithubStatusMapping};
 use crate::change::{Effect, FieldDiff, ItemState, Rename};
 use crate::item::{
     Assumption, Category, Checklist, Claim, Coverage, Decision, Feature, FeatureProblem, Finding,
@@ -66,7 +67,9 @@ pub struct InitializeParams {
 
 /// The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`
 /// (`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote
-/// names, or null when there is no remote or it is on another host.
+/// names, or null when there is no remote or it is on another host. `projects` is `sources.github.projects` and
+/// `status_mapping` is `status_mapping.github` (Stage 6c), both as the board wrote them. The mapping is board-wide,
+/// not per project. A board with none of either leaves both keys out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BoardInfo {
@@ -74,6 +77,10 @@ pub struct BoardInfo {
     pub repos: Vec<String>,
     #[serde(default)]
     pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<GithubProject>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_mapping: Option<GithubStatusMapping>,
 }
 
 /// Who a task came from, as the provider read it. The corpus caps both strings. `association` is the author's

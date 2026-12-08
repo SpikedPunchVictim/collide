@@ -49,6 +49,7 @@ fn corpus(sources: &[(&str, Vec<Task>)], invalid: usize) -> Corpus {
             .map(|(name, category)| StatusDecl {
                 name: (*name).into(),
                 category: *category,
+                unmapped: false,
             })
             .collect();
         corpus.declare_source(source, &init);

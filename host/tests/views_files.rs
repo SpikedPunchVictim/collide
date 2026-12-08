@@ -90,6 +90,7 @@ fn corpus_of(shorts: &[&str]) -> Corpus {
     init.statuses = vec![StatusDecl {
         name: "ready".into(),
         category: Category::Ready,
+        unmapped: false,
     }];
     let mut corpus = Corpus::default();
     corpus.declare_source("plan", &init);

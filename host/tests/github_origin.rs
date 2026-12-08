@@ -4,6 +4,7 @@
 mod common;
 
 use collide_core::board::Board;
+use collide_core::item::Category;
 use collide_host::github_origin::{board_info, github_repo_of};
 use common::git_repo::GitRepo;
 use serde_json::json;
@@ -136,4 +137,79 @@ fn a_remote_on_another_host_gives_a_null_origin() {
 
     let info = board_info(&board(json!({})), repo.work(), &git_env(&repo));
     assert_eq!(info.origin, None);
+}
+
+// ---- Projects and the status mapping (ts-0291-ej) ----------------------------------------------------------------
+
+fn board_with_projects() -> Board {
+    board(json!({
+        "sources": { "github": {
+            "repos": ["acme/shop"],
+            "projects": [{ "owner": "acme", "number": 7 }, { "owner": "acme-labs", "number": 12 }]
+        } },
+        "status_mapping": { "github": {
+            "status_field": "Stage",
+            "categories": { "active": ["Doing"], "done": ["Shipped", "Closed"] }
+        } }
+    }))
+}
+
+#[test]
+fn a_board_with_projects_and_a_mapping_gives_both_as_written() {
+    let repo = GitRepo::new();
+
+    let info = board_info(&board_with_projects(), repo.work(), &git_env(&repo));
+
+    assert_eq!(info.repos, ["acme/shop"]);
+    let projects: Vec<(&str, u64)> = info
+        .projects
+        .iter()
+        .map(|project| (project.owner.as_str(), project.number))
+        .collect();
+    assert_eq!(projects, [("acme", 7), ("acme-labs", 12)]);
+    let mapping = info.status_mapping.expect("the mapping is given");
+    assert_eq!(mapping.status_field.as_deref(), Some("Stage"));
+    assert_eq!(mapping.categories[&Category::Active], ["Doing"]);
+    assert_eq!(mapping.categories[&Category::Done], ["Shipped", "Closed"]);
+}
+
+#[test]
+fn a_board_with_only_repos_gives_no_projects_and_no_mapping() {
+    let repo = GitRepo::new();
+    let board = board(json!({ "sources": { "github": { "repos": ["acme/shop"] } } }));
+
+    let info = board_info(&board, repo.work(), &git_env(&repo));
+
+    assert_eq!(info.repos, ["acme/shop"]);
+    assert!(info.projects.is_empty());
+    assert!(info.status_mapping.is_none());
+}
+
+#[test]
+fn a_github_source_with_projects_and_no_repos_gives_the_projects_and_no_repos() {
+    let repo = GitRepo::new();
+    let board = board(json!({
+        "sources": { "github": { "projects": [{ "owner": "acme", "number": 3 }] } }
+    }));
+
+    let info = board_info(&board, repo.work(), &git_env(&repo));
+
+    assert!(info.repos.is_empty());
+    assert_eq!(info.projects.len(), 1);
+    assert_eq!(info.projects[0].number, 3);
+    assert!(info.status_mapping.is_none());
+}
+
+#[test]
+fn a_mapping_with_no_project_is_still_given() {
+    let repo = GitRepo::new();
+    let board = board(json!({
+        "status_mapping": { "github": { "categories": { "done": ["Shipped"] } } }
+    }));
+
+    let info = board_info(&board, repo.work(), &git_env(&repo));
+
+    assert!(info.projects.is_empty());
+    let mapping = info.status_mapping.expect("the mapping is given");
+    assert_eq!(mapping.status_field, None);
 }

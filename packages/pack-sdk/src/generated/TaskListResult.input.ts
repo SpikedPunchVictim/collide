@@ -191,11 +191,14 @@ export interface FieldDecl {
   type: string
 }
 /**
- * One status of a kind and the category it maps to.
+ * One status of a kind and the category it maps to. `unmapped` is set by a provider on a status that its source has
+ * and the board's `status_mapping` does not list (0.10, "A status no one mapped"); its category is then `backlog`.
+ * Core reads the flag and does not act on it here.
  */
 export interface StatusDecl {
   category: Category
   name: string
+  unmapped?: boolean
 }
 /**
  * A source whose last answer may be out of date, and why (`source.stale`, or a provider that is gone).

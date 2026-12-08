@@ -1,7 +1,85 @@
 {
+  "$defs": {
+    "GithubProject": {
+      "additionalProperties": false,
+      "description": "A GitHub Projects v2 project: its owner (a user or an organization) and its number.",
+      "properties": {
+        "number": {
+          "format": "uint64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "owner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner",
+        "number"
+      ],
+      "type": "object"
+    },
+    "GithubStatusMapping": {
+      "additionalProperties": false,
+      "description": "The GitHub Projects v2 Status field mapped to the categories (0.10, Status categories; Stage 6c).",
+      "properties": {
+        "categories": {
+          "additionalProperties": false,
+          "description": "Each category and the Projects statuses that map to it. The first status of a category is the one a\ncategory write sets (`setStatus` with `done` sets the first status listed under `done`).",
+          "properties": {
+            "active": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "backlog": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "done": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dropped": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "ready": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "review": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "status_field": {
+          "description": "The Projects field that holds the status. When it is absent the field is named `Status`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`\n(`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote\nnames, or null when there is no remote or it is on another host.",
+  "description": "The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`\n(`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote\nnames, or null when there is no remote or it is on another host. `projects` is `sources.github.projects` and\n`status_mapping` is `status_mapping.github` (Stage 6c), both as the board wrote them. The mapping is board-wide,\nnot per project. A board with none of either leaves both keys out.",
   "properties": {
     "origin": {
       "default": null,
@@ -10,12 +88,28 @@
         "null"
       ]
     },
+    "projects": {
+      "items": {
+        "$ref": "#/$defs/GithubProject"
+      },
+      "type": "array"
+    },
     "repos": {
       "default": [],
       "items": {
         "type": "string"
       },
       "type": "array"
+    },
+    "status_mapping": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GithubStatusMapping"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

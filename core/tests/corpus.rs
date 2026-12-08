@@ -42,6 +42,7 @@ fn plan_statuses() -> Vec<StatusDecl> {
     .map(|(name, category)| StatusDecl {
         name: (*name).into(),
         category: *category,
+        unmapped: false,
     })
     .collect()
 }
@@ -83,10 +84,12 @@ fn gh_init() -> collide_core::provider::InitializeResult {
         StatusDecl {
             name: "open".into(),
             category: Category::Ready,
+            unmapped: false,
         },
         StatusDecl {
             name: "closed".into(),
             category: Category::Done,
+            unmapped: false,
         },
     ];
     init.links = vec![link_type("relates-to", LinkTarget::Item)];
@@ -605,6 +608,7 @@ fn a_status_a_kind_declares_maps_to_the_kinds_category() {
         statuses: vec![StatusDecl {
             name: "draft".into(),
             category: Category::Active,
+            unmapped: false,
         }],
         transitions: vec![],
         ops: vec![],
@@ -2690,6 +2694,7 @@ fn eight_init() -> collide_core::provider::InitializeResult {
         .map(|(name, category)| StatusDecl {
             name: (*name).into(),
             category: *category,
+            unmapped: false,
         })
         .collect();
     init.category_status = [(Category::Active, "doing"), (Category::Review, "in_review")]

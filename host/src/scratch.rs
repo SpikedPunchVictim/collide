@@ -43,6 +43,7 @@ pub fn statuses() -> Vec<StatusDecl> {
     .map(|(name, category)| StatusDecl {
         name: name.to_string(),
         category,
+        unmapped: false,
     })
     .collect()
 }

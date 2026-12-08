@@ -45,6 +45,7 @@ fn init(scope: Scope) -> InitializeResult {
         .map(|(name, category)| StatusDecl {
             name: (*name).into(),
             category: *category,
+            unmapped: false,
         })
         .collect();
     init

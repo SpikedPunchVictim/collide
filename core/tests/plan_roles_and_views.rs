@@ -364,6 +364,7 @@ fn board_of(items: Vec<Task>) -> Corpus {
     .map(|(name, category)| StatusDecl {
         name: name.to_string(),
         category,
+        unmapped: false,
     })
     .to_vec();
     let mut corpus = Corpus::default();

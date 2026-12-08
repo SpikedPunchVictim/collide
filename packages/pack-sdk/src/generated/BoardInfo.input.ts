@@ -3,9 +3,41 @@
 /**
  * The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`
  * (`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote
- * names, or null when there is no remote or it is on another host.
+ * names, or null when there is no remote or it is on another host. `projects` is `sources.github.projects` and
+ * `status_mapping` is `status_mapping.github` (Stage 6c), both as the board wrote them. The mapping is board-wide,
+ * not per project. A board with none of either leaves both keys out.
  */
 export interface BoardInfo {
   origin?: string | null
+  projects?: GithubProject[]
   repos?: string[]
+  status_mapping?: GithubStatusMapping | null
+}
+/**
+ * A GitHub Projects v2 project: its owner (a user or an organization) and its number.
+ */
+export interface GithubProject {
+  number: number
+  owner: string
+}
+/**
+ * The GitHub Projects v2 Status field mapped to the categories (0.10, Status categories; Stage 6c).
+ */
+export interface GithubStatusMapping {
+  /**
+   * Each category and the Projects statuses that map to it. The first status of a category is the one a
+   * category write sets (`setStatus` with `done` sets the first status listed under `done`).
+   */
+  categories?: {
+    active?: string[]
+    backlog?: string[]
+    done?: string[]
+    dropped?: string[]
+    ready?: string[]
+    review?: string[]
+  }
+  /**
+   * The Projects field that holds the status. When it is absent the field is named `Status`.
+   */
+  status_field?: string | null
 }

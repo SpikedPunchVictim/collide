@@ -200,13 +200,16 @@
     },
     "StatusDecl": {
       "additionalProperties": false,
-      "description": "One status of a kind and the category it maps to.",
+      "description": "One status of a kind and the category it maps to. `unmapped` is set by a provider on a status that its source has\nand the board's `status_mapping` does not list (0.10, \"A status no one mapped\"); its category is then `backlog`.\nCore reads the flag and does not act on it here.",
       "properties": {
         "category": {
           "$ref": "#/$defs/Category"
         },
         "name": {
           "type": "string"
+        },
+        "unmapped": {
+          "type": "boolean"
         }
       },
       "required": [

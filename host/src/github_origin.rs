@@ -51,18 +51,20 @@ pub fn github_repo_of(url: &str) -> Option<String> {
     (name(owner) && name(repo)).then(|| format!("{owner}/{repo}"))
 }
 
-/// What a provider is told of the board: `sources.github.repos` of its `board.yaml` (none when it has no `github`
-/// source) and the GitHub repository the checkout's `origin` names. `env` is the git environment of the daemon.
+/// What a provider is told of the board: `sources.github.repos` and `sources.github.projects` of its `board.yaml`
+/// (none when it has no `github` source), its `status_mapping.github` (none when it has none), and the GitHub
+/// repository the checkout's `origin` names. `env` is the git environment of the daemon.
 pub fn board_info(board: &Board, root: &Path, env: &[(String, String)]) -> BoardInfo {
-    let repos = board
-        .sources
-        .github
-        .as_ref()
-        .map(|github| github.repos.clone())
-        .unwrap_or_default();
+    let github = board.sources.github.as_ref();
     BoardInfo {
-        repos,
+        repos: github
+            .map(|github| github.repos.clone())
+            .unwrap_or_default(),
         origin: origin_of(root, env),
+        projects: github
+            .map(|github| github.projects.clone())
+            .unwrap_or_default(),
+        status_mapping: board.status_mapping.github.clone(),
     }
 }
 

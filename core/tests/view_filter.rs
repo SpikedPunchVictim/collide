@@ -86,6 +86,7 @@ fn board(tasks: Vec<Task>) -> Corpus {
         .map(|(name, category)| StatusDecl {
             name: (*name).into(),
             category: *category,
+            unmapped: false,
         })
         .collect();
     let mut corpus = Corpus::default();

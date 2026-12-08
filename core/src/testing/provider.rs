@@ -54,6 +54,7 @@ pub fn default_initialize() -> InitializeResult {
             .map(|(name, category)| StatusDecl {
                 name: (*name).into(),
                 category: *category,
+                unmapped: false,
             })
             .collect(),
         category_status: statuses

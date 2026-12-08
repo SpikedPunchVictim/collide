@@ -21,12 +21,16 @@ pub enum Category {
     Dropped,
 }
 
-/// One status of a kind and the category it maps to.
+/// One status of a kind and the category it maps to. `unmapped` is set by a provider on a status that its source has
+/// and the board's `status_mapping` does not list (0.10, "A status no one mapped"); its category is then `backlog`.
+/// Core reads the flag and does not act on it here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatusDecl {
     pub name: String,
     pub category: Category,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unmapped: bool,
 }
 
 /// A status change the provider allows.
@@ -363,6 +367,7 @@ fn kind(name: &str, statuses: &[(&str, Category)]) -> KindDecl {
             .map(|(status, category)| StatusDecl {
                 name: status.to_string(),
                 category: *category,
+                unmapped: false,
             })
             .collect(),
         transitions: Vec::new(),

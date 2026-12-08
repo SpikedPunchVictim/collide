@@ -1315,6 +1315,124 @@ fn a_recheck_with_nothing_changed_does_not_restart_the_provider() {
     rig.assert_no_more_starts(&board, 1);
 }
 
+// ---- Projects and the status mapping reach the provider (ts-0291-ej) ----------------------------------------------
+
+/// A `board.yaml` that lists `harbor` and names the Projects `numbers` of owner `acme`, with `status` as the status
+/// listed under `done` and `status_field` as the field.
+fn projects_yaml(numbers: &[u64], status_field: &str, status: &str) -> String {
+    let projects: String = numbers
+        .iter()
+        .map(|number| format!("      - {{ owner: acme, number: {number} }}\n"))
+        .collect();
+    format!(
+        "packs:\n  - source: repo:.collide/packs/harbor\nsources:\n  github:\n    projects:\n{projects}\
+         status_mapping:\n  github:\n    status_field: {status_field}\n    categories:\n      done: [{status}]\n"
+    )
+}
+
+impl Rig {
+    /// A trusted board with the global source `globe` over `yaml`, as its `board.yaml`.
+    fn trusted_globe_over(&self, yaml: &str) -> String {
+        self.global_pack("harbor", "globe", "");
+        self.fixture.write(".collide/board.yaml", yaml);
+        self.fixture.commit();
+        let board = self.fixture.board();
+        self.trust(&board);
+        board
+    }
+
+    /// Writes `yaml` as the board's `board.yaml` and trusts the new line.
+    fn edit_board_yaml(&self, board: &str, yaml: &str) {
+        self.fixture.write(".collide/board.yaml", yaml);
+        self.fixture.commit();
+        self.trust(board);
+    }
+}
+
+#[test]
+fn initialize_carries_the_boards_projects_and_status_mapping() {
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_secs(3600));
+    let board = rig.trusted_globe_over(&projects_yaml(&[7, 12], "Stage", "Shipped"));
+
+    let init = rig.echo(&board, "globe")["init"].clone();
+
+    assert_eq!(
+        init["board"]["projects"],
+        json!([{ "owner": "acme", "number": 7 }, { "owner": "acme", "number": 12 }])
+    );
+    assert_eq!(
+        init["board"]["status_mapping"],
+        json!({ "status_field": "Stage", "categories": { "done": ["Shipped"] } })
+    );
+}
+
+#[test]
+fn a_board_with_no_projects_and_no_mapping_sends_neither_key() {
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_secs(3600));
+    let board = rig.trusted_globe(&["acme/shop"], "");
+
+    let init = rig.echo(&board, "globe")["init"].clone();
+
+    assert_eq!(
+        init["board"],
+        json!({ "repos": ["acme/shop"], "origin": null })
+    );
+}
+
+#[test]
+fn changing_a_project_number_restarts_the_provider_once() {
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_secs(3600));
+    let board = rig.trusted_globe_over(&projects_yaml(&[7], "Status", "Shipped"));
+    let first = rig.echo(&board, "globe");
+    assert_eq!(first["init"]["board"]["projects"][0]["number"], 7);
+    assert_eq!(rig.started(&board, "harbor").len(), 1);
+    let pid = first["pid"].as_u64().unwrap() as u32;
+
+    rig.edit_board_yaml(&board, &projects_yaml(&[8], "Status", "Shipped"));
+    let second = rig.echo(&board, "globe");
+
+    assert_eq!(second["init"]["board"]["projects"][0]["number"], 8);
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+    wait_until("the old provider is gone", DEADLINE, || !pid_alive(pid));
+    rig.echo(&board, "globe");
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+}
+
+#[test]
+fn changing_one_status_of_the_mapping_restarts_the_provider_once() {
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_secs(3600));
+    let board = rig.trusted_globe_over(&projects_yaml(&[7], "Status", "Shipped"));
+    rig.echo(&board, "globe");
+    assert_eq!(rig.started(&board, "harbor").len(), 1);
+
+    rig.edit_board_yaml(&board, &projects_yaml(&[7], "Status", "Released"));
+    let seen = rig.echo(&board, "globe");
+
+    assert_eq!(
+        seen["init"]["board"]["status_mapping"]["categories"]["done"],
+        json!(["Released"])
+    );
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+    rig.echo(&board, "globe");
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+}
+
+#[test]
+fn changing_the_status_field_of_the_mapping_restarts_the_provider_once() {
+    let rig = rig_with(|options| options.corpus_recheck = Duration::from_secs(3600));
+    let board = rig.trusted_globe_over(&projects_yaml(&[7], "Status", "Shipped"));
+    rig.echo(&board, "globe");
+
+    rig.edit_board_yaml(&board, &projects_yaml(&[7], "Stage", "Shipped"));
+    let seen = rig.echo(&board, "globe");
+
+    assert_eq!(
+        seen["init"]["board"]["status_mapping"]["status_field"],
+        "Stage"
+    );
+    assert_eq!(rig.started(&board, "harbor").len(), 2);
+}
+
 // ---- the reference adapter ------------------------------------------------------------------------------------------
 
 fn copy_tree(from: &Path, repo: &GitRepo, to: &str) {

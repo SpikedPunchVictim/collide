@@ -114,6 +114,112 @@ fn the_board_is_in_the_initialize_params_schema() {
     );
 }
 
+/// The board block of a board with two Projects and a mapping, as a provider reads it (ts-0291-ej).
+fn board_with_projects() -> Value {
+    json!({
+        "repos": [], "origin": null,
+        "projects": [{ "owner": "acme", "number": 7 }, { "owner": "acme-labs", "number": 12 }],
+        "status_mapping": {
+            "status_field": "Stage",
+            "categories": { "active": ["Doing"], "done": ["Shipped", "Closed"] }
+        }
+    })
+}
+
+#[test]
+fn the_board_carries_the_projects_and_the_status_mapping_as_written() {
+    let params: InitializeParams = round_trip(json!({
+        "config": {}, "root": "/work/repo", "board": board_with_projects()
+    }));
+    let board = params.board.expect("the board is read");
+    assert_eq!(board.projects.len(), 2);
+    assert_eq!(board.projects[1].owner, "acme-labs");
+    assert_eq!(board.projects[1].number, 12);
+    let mapping = board.status_mapping.expect("the mapping is read");
+    assert_eq!(mapping.status_field.as_deref(), Some("Stage"));
+    assert_eq!(mapping.categories[&Category::Done], ["Shipped", "Closed"]);
+}
+
+#[test]
+fn a_board_with_neither_reads_no_projects_and_no_mapping_and_writes_neither_key() {
+    let params: InitializeParams = round_trip(json!({
+        "config": {}, "root": "/work/repo", "board": { "repos": ["acme/shop"], "origin": null }
+    }));
+    let board = params.board.expect("the board is read");
+    assert!(board.projects.is_empty());
+    assert!(board.status_mapping.is_none());
+}
+
+#[test]
+fn the_board_refuses_an_unknown_key_in_a_project_and_in_the_mapping() {
+    let mut doc = board_with_projects();
+    doc["projects"][0]["extra"] = json!(1);
+    refused::<InitializeParams>(json!({ "root": "/r", "board": doc }));
+    let mut doc = board_with_projects();
+    doc["status_mapping"]["extra"] = json!(1);
+    refused::<InitializeParams>(json!({ "root": "/r", "board": doc }));
+    let mut doc = board_with_projects();
+    doc["projects"] = json!([{ "owner": "acme" }]);
+    refused::<InitializeParams>(json!({ "root": "/r", "board": doc }));
+}
+
+#[test]
+fn the_board_schema_names_the_projects_and_the_mapping_and_requires_neither() {
+    let board = &schema_of("InitializeParams")["$defs"]["BoardInfo"];
+    let keys: BTreeSet<String> = board["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!(
+        keys,
+        set(&["origin", "projects", "repos", "status_mapping"])
+    );
+    let required = board["required"].as_array().cloned().unwrap_or_default();
+    assert!(!required.contains(&json!("projects")), "{required:?}");
+    assert!(!required.contains(&json!("status_mapping")), "{required:?}");
+}
+
+#[test]
+fn a_status_marked_unmapped_round_trips_and_one_that_is_not_writes_no_key() {
+    let mut doc = initialize_result();
+    doc["statuses"] = json!([
+        { "name": "Todo", "category": "ready" },
+        { "name": "Parked", "category": "backlog", "unmapped": true }
+    ]);
+    let result: InitializeResult = round_trip(doc);
+    assert!(!result.statuses[0].unmapped);
+    assert!(result.statuses[1].unmapped);
+    let plain = serde_json::to_value(&result.statuses[0]).unwrap();
+    assert_eq!(plain, json!({ "name": "Todo", "category": "ready" }));
+}
+
+#[test]
+fn a_status_declared_with_unmapped_false_is_read_and_written_without_the_key() {
+    let mut doc = initialize_result();
+    doc["statuses"] = json!([{ "name": "Todo", "category": "ready", "unmapped": false }]);
+    let result: InitializeResult = serde_json::from_value(doc).unwrap();
+    assert!(!result.statuses[0].unmapped);
+    let written = serde_json::to_value(&result.statuses[0]).unwrap();
+    assert!(written.get("unmapped").is_none(), "{written}");
+}
+
+#[test]
+fn a_status_declaration_still_refuses_an_unknown_key() {
+    let mut doc = initialize_result();
+    doc["statuses"] = json!([{ "name": "Todo", "category": "ready", "extra": true }]);
+    refused::<InitializeResult>(doc);
+}
+
+#[test]
+fn the_status_schema_names_unmapped_and_does_not_require_it() {
+    let status = &schema_of("InitializeResult")["$defs"]["StatusDecl"];
+    assert!(status["properties"]["unmapped"].is_object(), "{status}");
+    let required = status["required"].as_array().unwrap();
+    assert!(!required.contains(&json!("unmapped")), "{required:?}");
+}
+
 #[test]
 fn initialize_params_require_the_root() {
     refused::<InitializeParams>(json!({ "config": {} }));
