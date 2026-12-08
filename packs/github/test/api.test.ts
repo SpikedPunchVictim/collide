@@ -224,3 +224,194 @@ test('a list longer than maxPages fails as TooManyPages, and one of exactly maxP
   expect((error as TooManyPages).cls).toBe('other')
   expect((error as TooManyPages).message).toContain('more than 2 pages')
 })
+
+// GraphQL. What GitHub answers is not recorded here: the fake's shapes (an `errors` body in a 200, its `type`
+// words, the `rateLimit` fields, `X-OAuth-Scopes` on a GraphQL answer) are inferred from GitHub's documentation, and
+// the owner's live run (ts-0302-kg, ts-0301-qy) is where they are compared with the real answers.
+
+const PING = 'query Ping($who: String!) { viewer { login } rateLimit { cost limit remaining resetAt } }'
+
+const asked = (operation: string) => fake.requests.filter((request) => request.operation === operation)
+
+test('graphql posts the query and its variables to /graphql and returns the data and the scopes', async () => {
+  fake.operations.Ping = (variables) => ({ data: { viewer: { login: String(variables.who) } } })
+  const answer = await client.graphql(PING, { who: 'octo' })
+  expect(answer.data).toEqual({ viewer: { login: 'octo' } })
+  expect(answer.scopes).toEqual(['repo'])
+  expect(answer.errors).toEqual([])
+  const [sent] = asked('Ping')
+  expect(sent?.method).toBe('POST')
+  expect(sent?.path).toBe('/graphql')
+  expect(sent?.body).toEqual({ query: PING, variables: { who: 'octo' } })
+  expect(sent?.headers.authorization).toBe(`Bearer ${FAKE_TOKEN}`)
+})
+
+test.each([
+  ['read:project, repo', ['read:project', 'repo']],
+  ['', []],
+  [null, null],
+])('graphql reads the scopes of its answer (header %j)', async (header, scopes) => {
+  fake.operations.Ping = () => ({ data: { viewer: { login: 'octo' } } })
+  fake.scopes = header
+  expect((await client.graphql(PING, { who: 'octo' })).scopes).toEqual(scopes)
+})
+
+test('graphql refuses a redirect and the token goes nowhere but the apiUrl origin', async () => {
+  const other = await startFakeGithub()
+  try {
+    fake.redirectTo = `${other.url}/graphql`
+    const error = await failure(client.graphql(PING, { who: 'octo' }))
+    expect(error.cls).toBe('missing')
+    expect(error.status).toBe(307)
+    expect(other.requests).toEqual([])
+    expect(fake.requests.every((request) => request.headers.authorization === `Bearer ${FAKE_TOKEN}`)).toBe(true)
+  } finally {
+    await other.close()
+  }
+})
+
+test('graphql keeps the token out of an error, a text GitHub echoes and the request it sent', async () => {
+  fake.operations.Ping = () => ({ errors: [{ type: 'OTHER', message: `bad ${FAKE_TOKEN} and ${FAKE_TOKEN}` }] })
+  const error = await failure(client.graphql(PING, { who: 'octo' }))
+  for (const text of [error.message, error.said, error.stack ?? '']) expect(text).not.toContain(FAKE_TOKEN)
+  expect(error.said).toBe('bad *** and ***')
+  expect(JSON.stringify(asked('Ping').map((request) => request.body))).not.toContain(FAKE_TOKEN)
+  const echoing = createClient({
+    apiUrl: fake.url,
+    token: FAKE_TOKEN,
+    timeoutMs: 2000,
+    fetch: () => Promise.reject(new TypeError(`fetch failed for ${FAKE_TOKEN}`)),
+  })
+  expect((await failure(echoing.graphql(PING, { who: 'octo' }))).message).not.toContain(FAKE_TOKEN)
+})
+
+const SCOPE_WORDS = 'Your token has not been granted the required scopes'
+const NOT_FOUND_WORDS = "Could not resolve to a User with the login of 'ghost'."
+test.each([
+  ['an insufficient-scopes type', { type: 'INSUFFICIENT_SCOPES', message: "'items' needs read:project" }, 'auth'],
+  ['words that say the token lacks a scope', { type: null, message: SCOPE_WORDS }, 'auth'],
+  ['a not-found type', { type: 'NOT_FOUND', message: NOT_FOUND_WORDS }, 'missing'],
+  ['words that say it could not resolve', { type: null, message: NOT_FOUND_WORDS }, 'missing'],
+  ['a rate-limited type', { type: 'RATE_LIMITED', message: 'API rate limit exceeded for user ID 1.' }, 'rate_limit'],
+  ['any other error', { type: 'SERVICE_UNAVAILABLE', message: 'Something went wrong' }, 'other'],
+])('a 200 body with %s and no data is an ApiError of class %s', async (_name, error, cls) => {
+  fake.operations.Ping = () => ({ errors: [error] })
+  const thrown = await failure(client.graphql(PING, { who: 'octo' }))
+  expect(thrown.cls).toBe(cls)
+  expect(thrown.status).toBe(200)
+  expect(thrown.said).toBe(error.message)
+  expect(thrown.scopes).toEqual(['repo'])
+})
+
+test('a rate-limited body carries the reset time GitHub gave in its headers', async () => {
+  fake.operations.Ping = () => ({ errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }] })
+  expect((await failure(client.graphql(PING, { who: 'octo' }))).resetAt).toBe(1893456000)
+})
+
+test('GitHub words in an error are cut to a short text', async () => {
+  fake.operations.Ping = () => ({ errors: [{ type: 'OTHER', message: 'x'.repeat(5000) }] })
+  const error = await failure(client.graphql(PING, { who: 'octo' }))
+  expect(error.said.length).toBeLessThanOrEqual(300)
+  expect(error.message.length).toBeLessThan(400)
+})
+
+test('graphql with errors and null data is an error; the first words of every error are kept', async () => {
+  fake.operations.Ping = () => ({
+    data: null,
+    errors: [
+      { type: 'NOT_FOUND', message: 'first' },
+      { type: 'OTHER', message: 'second' },
+    ],
+  })
+  const error = await failure(client.graphql(PING, { who: 'octo' }))
+  expect(error.cls).toBe('missing')
+  expect(error.said).toBe('first; second')
+})
+
+test('graphql with data and errors returns both: the caller decides what a partial answer means', async () => {
+  fake.operations.Ping = () => ({
+    data: { user: null },
+    errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to a User', path: ['user'] }],
+  })
+  const answer = await client.graphql(PING, { who: 'octo' })
+  expect(answer.data).toEqual({ user: null })
+  expect(answer.errors).toEqual([{ type: 'NOT_FOUND', message: 'Could not resolve to a User', path: ['user'] }])
+})
+
+test('a 200 body with neither data nor errors is other', async () => {
+  fake.operations.Ping = () => ({})
+  expect((await failure(client.graphql(PING, { who: 'octo' }))).cls).toBe('other')
+})
+
+test('graphql: a 401 is auth', async () => {
+  const bad = createClient({ apiUrl: fake.url, token: 'some-other-token', timeoutMs: 2000 })
+  const error = await failure(bad.graphql(PING, { who: 'octo' }))
+  expect(error.cls).toBe('auth')
+  expect(error.status).toBe(401)
+})
+
+test.each([
+  ['a 429', { status: 429 }, null],
+  ['a 403 with nothing left', { status: 403, rateLimited: true }, 1893456000],
+])('graphql: %s is rate_limit', async (_name, failWith, resetAt) => {
+  fake.failWith = failWith
+  const error = await failure(client.graphql(PING, { who: 'octo' }))
+  expect(error.cls).toBe('rate_limit')
+  expect(error.status).toBe(failWith.status)
+  if (resetAt !== null) expect(error.resetAt).toBe(resetAt)
+})
+
+test('graphql: any other 403 and a 500 are other', async () => {
+  for (const status of [403, 500]) {
+    fake.failWith = { status }
+    const error = await failure(client.graphql(PING, { who: 'octo' }))
+    expect(error.cls).toBe('other')
+    expect(error.status).toBe(status)
+  }
+})
+
+test('graphql: a refused connection is network, and so is a server that does not answer in time', async () => {
+  fake.delayMs = 3000
+  const slow = createClient({ apiUrl: fake.url, token: FAKE_TOKEN, timeoutMs: 100 })
+  const timedOut = await failure(slow.graphql(PING, { who: 'octo' }))
+  expect(timedOut.cls).toBe('network')
+  expect(timedOut.message).toContain('timed out')
+  const url = fake.url
+  await fake.close()
+  expect((await failure(createClient({ apiUrl: url, token: FAKE_TOKEN }).graphql(PING, { who: 'octo' }))).cls).toBe(
+    'network',
+  )
+})
+
+test('graphql reads the cost and the points left from the query and keeps them with the rate limit', async () => {
+  fake.operations.Ping = () => ({
+    data: {
+      viewer: { login: 'octo' },
+      rateLimit: { cost: 2, limit: 5000, remaining: 4990, resetAt: '2030-01-02T00:00:00Z' },
+    },
+  })
+  await client.graphql(PING, { who: 'octo' })
+  expect(client.rateLimit()).toEqual({ cost: 2, limit: 5000, remaining: 4990, resetAt: 1893542400 })
+})
+
+test('a graphql query with no rateLimit leaves the headers as the rate limit, with no cost', async () => {
+  fake.operations.Ping = () => ({ data: { viewer: { login: 'octo' } } })
+  await client.graphql(PING, { who: 'octo' })
+  expect(client.rateLimit()).toEqual({ limit: 5000, remaining: 4999, resetAt: 1893456000 })
+})
+
+test('after a graphql answer that used up the points, no request is sent until the reset time', async () => {
+  fake.operations.Ping = () => ({
+    data: { rateLimit: { cost: 1, limit: 5000, remaining: 0, resetAt: '2030-01-01T00:00:00Z' } },
+  })
+  const clock = { now: 1893455000_000 }
+  const limited = createClient({ apiUrl: fake.url, token: FAKE_TOKEN, timeoutMs: 2000, now: () => clock.now })
+  await limited.graphql(PING, { who: 'octo' })
+  const error = await failure(limited.graphql(PING, { who: 'octo' }))
+  expect(error.cls).toBe('rate_limit')
+  expect(error.resetAt).toBe(1893456000)
+  expect(asked('Ping')).toHaveLength(1)
+  clock.now = 1893456001_000
+  await limited.graphql(PING, { who: 'octo' })
+  expect(asked('Ping')).toHaveLength(2)
+})

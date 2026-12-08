@@ -1,5 +1,6 @@
 // A fake GitHub REST API on a loopback `node:http` server. It serves the fixtures, counts requests, speaks ETag,
 // `Link`, `X-OAuth-Scopes` and the rate-limit headers, and keeps mutable state. The real API is never reached.
+// `POST /graphql` is answered from a table of operations a test fills (see `FakeGithub.operations`).
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -38,6 +39,22 @@ export interface RequestLog {
   headers: IncomingHttpHeaders
   /** The parsed JSON body of a write; null for a request that sent none. */
   body: unknown
+  /** For a GraphQL request: the operation name in its text (null when it has none), and its variables. */
+  operation?: string | null
+  variables?: unknown
+}
+
+/** One error of a GraphQL `errors` list, in the shape GitHub documents (inferred, to check in the owner's live run). */
+export interface GraphqlErrorBody {
+  type?: string | null
+  message: string
+  path?: string[]
+}
+
+/** What an operation of the table answers in a 200: `data`, `errors`, or both. */
+export interface GraphqlReply {
+  data?: unknown
+  errors?: GraphqlErrorBody[]
 }
 
 /** A comment the fake took in. */
@@ -83,6 +100,17 @@ export interface FakeGithub {
   hold: Promise<void> | null
   /** Redirect `GET /repos/<repo>` to this absolute URL (another host). */
   redirectTo: string | null
+  /**
+   * The GraphQL answers, by the operation name in the query text (`query <Name>` or `mutation <Name>`): the fake does
+   * not parse GraphQL. A request for a name with no entry is a bug in the test: it is answered 500 and `close()`
+   * throws, so the test fails.
+   */
+  operations: Record<string, (variables: Record<string, unknown>) => GraphqlReply>
+  /** Hold every GraphQL answer until this settles. */
+  holdGraphql: Promise<void> | null
+  /** The GraphQL requests seen, all or those of one operation. */
+  graphqlCalls(operation?: string): RequestLog[]
+  /** Stops the server. It throws when a GraphQL request named an operation with no entry in `operations`. */
   close(): Promise<void>
 }
 
@@ -136,6 +164,10 @@ export const privateRepo = (issues: Array<Record<string, unknown>> = manyIssues(
   issues,
 })
 
+/** The name of the operation a GraphQL text runs, ignoring comment lines; null when the text names none. */
+const operationOf = (query: string): string | null =>
+  /\b(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(query.replace(/#.*$/gm, ''))?.[1] ?? null
+
 const REPO_PATH =
   /^\/repos\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:(\/issues)(?:\/([0-9]+)(\/comments)?)?)?$/
 const MOVED_PATH = /^\/repositories\/[0-9]+\/issues\/([0-9]+)$/
@@ -180,8 +212,16 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     delayMs: 0,
     hold: null,
     redirectTo: null,
+    operations: {},
+    holdGraphql: null,
+    graphqlCalls: (operation) =>
+      fake.requests.filter(
+        (logged) => logged.operation !== undefined && (operation === undefined || logged.operation === operation),
+      ),
     close: () => Promise.resolve(),
   }
+  /** The operations a request named that the table has no entry for: each makes `close()` throw. */
+  const unlisted: string[] = []
   const server: Server = createServer((request, response) => {
     const address = server.address() as AddressInfo
     const base = `http://127.0.0.1:${address.port}`
@@ -238,6 +278,28 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       if (repo.body.private !== true || fake.scopes === null) return false
       return !fake.scopes.split(',').some((scope) => scope.trim() === 'repo')
     }
+    /** `POST /graphql`: the entry of the table for the operation named in the text. */
+    const graphql = () => {
+      const sent = (logged.body ?? {}) as { query?: unknown; variables?: unknown }
+      if (logged.method !== 'POST' || typeof sent.query !== 'string') {
+        return answer(400, { message: 'Problems parsing JSON' })
+      }
+      if (fake.redirectTo !== null) {
+        response.writeHead(307, { location: fake.redirectTo })
+        return response.end()
+      }
+      const variables = (sent.variables ?? {}) as Record<string, unknown>
+      const name = operationOf(sent.query)
+      logged.operation = name
+      logged.variables = variables
+      const table = name === null ? undefined : fake.operations[name]
+      if (table === undefined) {
+        const shown = name ?? '(none)'
+        unlisted.push(shown)
+        return answer(500, { message: `fake-github has no table for the GraphQL operation "${shown}"` })
+      }
+      return answer(200, table(variables), { 'x-ratelimit-resource': 'graphql' })
+    }
     const respond = () => {
       if (request.headers.authorization !== `Bearer ${FAKE_TOKEN}`) return answer(401, fixture('error-bad-credentials'))
       if (fake.failWith !== null) {
@@ -245,6 +307,7 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
         const body = fixture(rateLimited ? 'error-rate-limit' : 'error-forbidden')
         return answer(status, body, rateLimited ? { 'x-ratelimit-remaining': '0' } : {})
       }
+      if (target.pathname === '/graphql') return graphql()
       const moved = MOVED_PATH.exec(target.pathname)
       if (moved !== null) return answer(200, { ...fixture('issue'), number: Number(moved[1]) })
       const match = REPO_PATH.exec(target.pathname)
@@ -296,7 +359,8 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     }
     const dispatch = () => {
       const held = fake.hold !== null && (target.search.includes('state=all') || /\/issues\/\d+$/.test(target.pathname))
-      if (held) void fake.hold?.then(respond)
+      if (fake.holdGraphql !== null && target.pathname === '/graphql') void fake.holdGraphql.then(respond)
+      else if (held) void fake.hold?.then(respond)
       else if (fake.delayMs > 0) setTimeout(respond, fake.delayMs).unref()
       else respond()
     }
@@ -310,10 +374,15 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   fake.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  fake.close = () =>
-    new Promise<void>((resolve) => {
+  fake.close = async () => {
+    await new Promise<void>((resolve) => {
       server.closeAllConnections()
       server.close(() => resolve())
     })
+    const names = unlisted.splice(0)
+    if (names.length > 0) {
+      throw new Error(`fake-github had no table for the GraphQL operation "${[...new Set(names)].join('", "')}"`)
+    }
+  }
   return fake
 }

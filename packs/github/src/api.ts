@@ -1,6 +1,6 @@
-// A thin client over Node's `fetch` for the GitHub REST API. It sends the token only to the host `apiUrl` names: a
-// redirect or a `Link` to any other origin is refused, so the token cannot be sent elsewhere. Every error text is
-// scrubbed of the token.
+// A thin client over Node's `fetch` for the GitHub REST API and its GraphQL endpoint. It sends the token only to the
+// host `apiUrl` names: a redirect or a `Link` to any other origin is refused, so the token cannot be sent elsewhere.
+// Every error text is scrubbed of the token.
 
 /** The failure classes of the pack: what the app can act on. */
 export type FailureClass = 'network' | 'auth' | 'rate_limit' | 'missing' | 'other'
@@ -48,6 +48,8 @@ export interface RateLimit {
   limit?: number
   remaining?: number
   resetAt?: number
+  /** What the latest GraphQL query cost, in points, when the query asked for `rateLimit { cost }`. */
+  cost?: number
 }
 
 /** The text with every copy of the token replaced. */
@@ -109,6 +111,24 @@ export interface ListAnswer {
   notModified: boolean
 }
 
+/** One entry of the `errors` list of a GraphQL answer, scrubbed of the token. */
+export interface GraphqlError {
+  /** GitHub's error `type` (`NOT_FOUND`, `INSUFFICIENT_SCOPES`, ...), null when the entry has none. */
+  type: string | null
+  message: string
+  /** The `path` of the response the error is about, as strings; empty when it has none. */
+  path: string[]
+}
+
+export interface GraphqlAnswer {
+  /** The `data` of the answer: an object. */
+  data: Record<string, unknown>
+  /** The `errors` of an answer that also had `data` (a partial answer); empty for a clean one. */
+  errors: GraphqlError[]
+  /** `X-OAuth-Scopes` of the answer, as `Answer.scopes`. */
+  scopes: string[] | null
+}
+
 export interface ApiClient {
   /** One request. A 304 is an answer; any other status outside 200..299 throws an `ApiError`. */
   get(path: string, options?: { etag?: string | null; refuseRedirects?: boolean }): Promise<Answer>
@@ -116,9 +136,14 @@ export interface ApiClient {
   patch(path: string, body: object): Promise<Answer>
   /** A write: a POST with a JSON body. A redirect is refused. */
   post(path: string, body: object): Promise<Answer>
+  /**
+   * One GraphQL request: a POST of `{ query, variables }` to `<apiUrl>/graphql`, sent as `post` is. A body with
+   * `errors` and no `data` throws an `ApiError` (see `classOfErrors`); one with `data` and `errors` is returned whole.
+   */
+  graphql(query: string, variables?: Record<string, unknown>): Promise<GraphqlAnswer>
   /** A list, followed through `Link` to its last page. */
   getAll(path: string, options?: { etag?: string | null; maxPages?: number }): Promise<ListAnswer>
-  /** The rate-limit headers of the latest answer. */
+  /** The rate limit of the latest answer: its headers, and the points of a GraphQL query that asked for them. */
   rateLimit(): RateLimit
 }
 
@@ -129,6 +154,24 @@ const MAX_REDIRECTS = 3
 const scopesOf = (response: Response): string[] | null => {
   const header = response.headers.get('x-oauth-scopes')
   return header === null ? null : header.split(',').map((scope) => scope.trim()).filter((scope) => scope !== '')
+}
+
+/** The most characters of GitHub's own words an error keeps. */
+const SAID_MAX = 300
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * The class of a GraphQL `errors` list. GitHub documents the error `type` (`INSUFFICIENT_SCOPES`, `NOT_FOUND`,
+ * `RATE_LIMITED`) and the words of its messages; that these arrive in a 200 body, and their exact shape, are inferred,
+ * to check in the owner's live run.
+ */
+const classOfErrors = (errors: GraphqlError[]): FailureClass => {
+  if (errors.some((error) => error.type === 'RATE_LIMITED')) return 'rate_limit'
+  if (errors.some((error) => error.type === 'INSUFFICIENT_SCOPES' || /\bscopes?\b/i.test(error.message))) return 'auth'
+  if (errors.some((error) => error.type === 'NOT_FOUND' || /could not resolve/i.test(error.message))) return 'missing'
+  return 'other'
 }
 
 const numberOf = (value: string | null): number | undefined => {
@@ -249,10 +292,58 @@ export function createClient({
     throw new ApiError('other', `GitHub answered ${detail}`, status, null, words, scopes)
   }
 
+  /** The error list of a GraphQL body, scrubbed; an entry that is not an object with a message is dropped. */
+  const errorsOf = (raw: unknown): GraphqlError[] => {
+    if (!Array.isArray(raw)) return []
+    const errors: GraphqlError[] = []
+    for (const entry of raw) {
+      if (!isRecord(entry) || typeof entry.message !== 'string') continue
+      const path = Array.isArray(entry.path) ? entry.path.map((step) => safe(String(step))) : []
+      const type = typeof entry.type === 'string' ? safe(entry.type) : null
+      errors.push({ type, message: safe(entry.message), path })
+    }
+    return errors
+  }
+
+  /** The `rateLimit { cost limit remaining resetAt }` of a query, when it asked for it, joins the rate limit. */
+  const readPoints = (data: Record<string, unknown>) => {
+    const points = data.rateLimit
+    if (!isRecord(points)) return
+    const reset = typeof points.resetAt === 'string' ? Date.parse(points.resetAt) / 1000 : Number.NaN
+    const read = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined)
+    const fields = {
+      cost: read(points.cost),
+      limit: read(points.limit),
+      remaining: read(points.remaining),
+      resetAt: Number.isFinite(reset) ? reset : undefined,
+    }
+    for (const [name, value] of Object.entries(fields)) {
+      if (value !== undefined) latest = { ...latest, [name]: value }
+    }
+  }
+
+  const graphqlOf = (answer: Answer): GraphqlAnswer => {
+    const { body } = answer
+    if (!isRecord(body)) throw new ApiError('other', 'GitHub answered GraphQL with something else', answer.status)
+    const errors = errorsOf(body.errors)
+    if (!isRecord(body.data)) {
+      if (errors.length === 0) throw new ApiError('other', 'GitHub answered GraphQL with no data', answer.status)
+      const said = errors.map((error) => error.message).join('; ').slice(0, SAID_MAX)
+      const cls = classOfErrors(errors)
+      const resetAt = cls === 'rate_limit' ? (latest.resetAt ?? null) : null
+      const message = `GitHub's GraphQL answer had errors (${said})`
+      throw new ApiError(cls, message, answer.status, resetAt, said, answer.scopes)
+    }
+    readPoints(body.data)
+    return { data: body.data, errors, scopes: answer.scopes }
+  }
+
   return {
     get: (path, options = {}) => request(`${apiUrl}${path}`, options.etag, options.refuseRedirects),
     patch: (path, body) => request(`${apiUrl}${path}`, null, true, { method: 'PATCH', body }),
     post: (path, body) => request(`${apiUrl}${path}`, null, true, { method: 'POST', body }),
+    graphql: async (query, variables = {}) =>
+      graphqlOf(await request(`${apiUrl}/graphql`, null, true, { method: 'POST', body: { query, variables } })),
     async getAll(path, { etag, maxPages = 100 } = {}) {
       const first = await request(`${apiUrl}${path}`, etag)
       if (first.notModified) return { items: [], etag: first.etag, notModified: true }
