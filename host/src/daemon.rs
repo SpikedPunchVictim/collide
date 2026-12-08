@@ -5095,6 +5095,7 @@ fn task_get(
         result.latest_run = rows.iter().find_map(latest_of);
         result.runs = rows.into_iter().map(|row| row.run).collect();
         result.ops = ops_of(shared, &params.board, &root, task);
+        result.global = is_global_task(shared, &params.board, &root, task);
         let key = task.key.clone();
         result.views = views_holding(shared, &params.board, &root, &key, defaults)?;
     }
@@ -5176,6 +5177,19 @@ fn ops_of(
     }
 }
 
+/// Whether the task's source declared `scope: global` (ts-0175-gz): the CLI refuses `--checkout` and `--commit` for it.
+fn is_global_task(
+    shared: &Shared,
+    board: &str,
+    root: &str,
+    task: &collide_core::provider::Task,
+) -> bool {
+    task.key
+        .split_once(':')
+        .and_then(|(name, _)| source_of(shared, board, root, name).ok())
+        .is_some_and(|source| source.is_global())
+}
+
 fn empty_get() -> TaskGetResult {
     TaskGetResult {
         task: None,
@@ -5188,6 +5202,7 @@ fn empty_get() -> TaskGetResult {
         ops: Vec::new(),
         link_types: Vec::new(),
         views: Vec::new(),
+        global: false,
     }
 }
 
@@ -5726,6 +5741,36 @@ fn task_diff(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
     Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
+/// The source whose tasks a run's agent may not write: a GitHub issue is the owner's and other people's, outside any
+/// checkout, so only a person writes it (ts-0175-gz). One place to widen the rule to another source or narrow it.
+const PERSON_ONLY_SOURCES: &[&str] = &["github"];
+
+/// The refusal of a write by a run's agent to a source in `PERSON_ONLY_SOURCES`, whatever the op, and whether or not it
+/// names a task (a create names none); `None` for every other caller and source. The app and the CLI write directly.
+/// The fake API of a test sees no request at all. The owner chose it (2026-12-07): a run's agent does not write to
+/// GitHub, where a write is public and under the owner's account, until Stage 9 decides otherwise.
+fn run_agent_on_issue(caller: &Caller, source: &Source, apply: &ApplyParams) -> Option<RpcError> {
+    let Caller::RunAgent { run } = caller else {
+        return None;
+    };
+    if !PERSON_ONLY_SOURCES.contains(&source.name()) {
+        return None;
+    }
+    let what = match apply.id.as_deref() {
+        Some(id) => format!("{}:{id}", source.name()),
+        None => format!("to {}", source.name()),
+    };
+    Some(
+        RpcError::new(
+            code::NOT_PERMITTED,
+            format!(
+                "run {run} may not write {what}: only a person does that, in the app or the CLI"
+            ),
+        )
+        .with_data(serde_json::json!({"run": run, "op": apply.op, "item": apply.id})),
+    )
+}
+
 /// Whether the write is one only a person makes (0.10, Planning sources), and what the connection may do about it.
 /// The item's kind and status are the corpus's; an item it does not know yet is asked of the source, so a write is not
 /// let through for the corpus being late. The kind is judged by its name (`proposal`, `question`). A write that names
@@ -5738,6 +5783,9 @@ fn judge_write(
     source: &Source,
     apply: &ApplyParams,
 ) -> Verdict {
+    if let Some(refusal) = run_agent_on_issue(session.caller(), source, apply) {
+        return Verdict::Refuse(refusal);
+    }
     let Some(id) = apply.id.as_deref() else {
         return Verdict::Allow;
     };

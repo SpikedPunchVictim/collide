@@ -36,6 +36,15 @@ export interface RequestLog {
   method: string
   path: string
   headers: IncomingHttpHeaders
+  /** The parsed JSON body of a write; null for a request that sent none. */
+  body: unknown
+}
+
+/** A comment the fake took in. */
+export interface FakeComment {
+  repo: string
+  number: number
+  body: string
 }
 
 export interface FakeGithub {
@@ -56,6 +65,12 @@ export interface FakeGithub {
   resetAt: number
   /** Answer every request with this status, for a failure class. 403 with `rateLimited` is a rate limit. */
   failWith: { status: number; rateLimited?: boolean } | null
+  /** Answer every PATCH and POST with this status and message, for a write that GitHub refuses. */
+  failWrite: { status: number; message: string } | null
+  /** The comments POSTed, in order. */
+  comments: FakeComment[]
+  /** How many requests came with this method. */
+  count(method: string): number
   /** Hold every answer for this many milliseconds (a timeout). */
   delayMs: number
   /**
@@ -118,7 +133,8 @@ export const privateRepo = (issues: Array<Record<string, unknown>> = manyIssues(
   issues,
 })
 
-const REPO_PATH = /^\/repos\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:(\/issues)(?:\/([0-9]+))?)?$/
+const REPO_PATH =
+  /^\/repos\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:(\/issues)(?:\/([0-9]+)(\/comments)?)?)?$/
 const MOVED_PATH = /^\/repositories\/[0-9]+\/issues\/([0-9]+)$/
 
 /** The issues a list answers: `state` (open by default, or closed or all), `since` (by `updated_at`), and `sort`. */
@@ -137,6 +153,13 @@ function selected(issues: Array<Record<string, unknown>>, query: URLSearchParams
   return chosen
 }
 
+/** The time of a write: now, to the second, and later than the one before, so each write is a new version. */
+let lastStamp = 0
+function stamp(): string {
+  lastStamp = Math.max(Date.now(), lastStamp + 1000)
+  return new Date(lastStamp).toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
 export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Promise<FakeGithub> {
   const fake: FakeGithub = {
     url: '',
@@ -148,6 +171,9 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     remaining: 4999,
     resetAt: 1893456000,
     failWith: null,
+    failWrite: null,
+    comments: [],
+    count: (method) => fake.requests.filter((logged) => logged.method === method).length,
     delayMs: 0,
     hold: null,
     redirectTo: null,
@@ -157,11 +183,13 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     const address = server.address() as AddressInfo
     const base = `http://127.0.0.1:${address.port}`
     const target = new URL(request.url ?? '/', base)
-    fake.requests.push({
+    const logged: RequestLog = {
       method: request.method ?? 'GET',
       path: `${target.pathname}${target.search}`,
       headers: request.headers,
-    })
+      body: null,
+    }
+    fake.requests.push(logged)
     const answer = (status: number, body: unknown, extra: Record<string, string> = {}) => {
       const headers: Record<string, string> = {
         'content-type': 'application/json; charset=utf-8',
@@ -176,6 +204,27 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       if (fake.scopes !== null) headers['x-oauth-scopes'] = fake.scopes
       response.writeHead(status, headers)
       response.end(status === 304 ? undefined : JSON.stringify(body))
+    }
+    /** A PATCH of an issue or a POST of a comment on it: it changes the issue, which then has a new `updated_at`. */
+    const write = (match: RegExpExecArray, repo: FakeRepo, sent: RequestLog) => {
+      if (fake.failWrite !== null) return answer(fake.failWrite.status, { message: fake.failWrite.message })
+      const number = Number(match[3])
+      const found = repo.issues.find((issue) => issue.number === number)
+      if (found === undefined || repo.answers?.[number] !== undefined) return answer(404, fixture('error-not-found'))
+      const body = (sent.body ?? {}) as Record<string, unknown>
+      if (sent.method === 'POST' && match[4] === '/comments') {
+        if (typeof body.body !== 'string' || body.body === '') return answer(422, { message: 'Validation Failed' })
+        fake.comments.push({ repo: match[1] ?? '', number, body: body.body })
+        found.updated_at = stamp()
+        return answer(201, { id: fake.comments.length, body: body.body })
+      }
+      if (sent.method !== 'PATCH' || match[4] !== undefined) return answer(404, fixture('error-not-found'))
+      if (body.state !== 'open' && body.state !== 'closed') return answer(422, { message: 'Validation Failed' })
+      found.state = body.state
+      found.state_reason = body.state === 'closed' ? (body.state_reason ?? 'completed') : (body.state_reason ?? null)
+      found.closed_at = body.state === 'closed' ? stamp() : null
+      found.updated_at = stamp()
+      return answer(200, found)
     }
     const respond = () => {
       if (request.headers.authorization !== `Bearer ${FAKE_TOKEN}`) return answer(401, fixture('error-bad-credentials'))
@@ -203,6 +252,7 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       if (repo.issuesStatus !== undefined) {
         return answer(repo.issuesStatus, fixture(repo.issuesStatus === 404 ? 'error-not-found' : 'error-forbidden'))
       }
+      if (logged.method === 'PATCH' || logged.method === 'POST') return write(match, repo, logged)
       if (match[3] !== undefined) {
         const number = Number(match[3])
         const said = repo.answers?.[number]
@@ -231,10 +281,19 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       if (request.headers['if-none-match'] === etag) return answer(304, null, { etag })
       return answer(200, items, { etag, ...(links.length > 0 ? { link: links.join(', ') } : {}) })
     }
-    const held = fake.hold !== null && (target.search.includes('state=all') || /\/issues\/\d+$/.test(target.pathname))
-    if (held) void fake.hold?.then(respond)
-    else if (fake.delayMs > 0) setTimeout(respond, fake.delayMs).unref()
-    else respond()
+    const dispatch = () => {
+      const held = fake.hold !== null && (target.search.includes('state=all') || /\/issues\/\d+$/.test(target.pathname))
+      if (held) void fake.hold?.then(respond)
+      else if (fake.delayMs > 0) setTimeout(respond, fake.delayMs).unref()
+      else respond()
+    }
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8')
+      logged.body = text === '' ? null : (JSON.parse(text) as unknown)
+      dispatch()
+    })
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   fake.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`

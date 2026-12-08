@@ -2,8 +2,10 @@
 //! (ts-0173-ku): it answers the scope check of a repository and the issues listing (`state`, `since`, `sort`,
 //! `per_page`, `page`, with a `Link` header), and it fails on request. It answers only a request that carries
 //! the fake token of [`super::fake_gh`]. It also answers the read of one issue (ts-0174-wf: the pack's watch asks it
-//! of an issue that left a listing), with a 404, 410 or 301 on request. Nothing here reaches past this machine's
-//! loopback.
+//! of an issue that left a listing), with a 404, 410 or 301 on request. It takes the writes of the pack's `setStatus`
+//! and `comment` (ts-0175-gz: a PATCH of an issue's state and a POST of a comment), changes what it serves and gives
+//! the issue a newer `updated_at`, and it logs every request with its method and body, so that a test can tell that
+//! a request never came. Nothing here reaches past this machine's loopback.
 
 use super::fake_gh::FAKE_TOKEN;
 use serde_json::{Value, json};
@@ -22,13 +24,51 @@ pub struct State {
     pub repos: BTreeMap<String, Vec<Value>>,
     /// Answer every issues listing with this status (the scope check still answers), for an unreadable repository.
     pub issues_status: Option<u16>,
-    /// The paths asked for, each with its query.
-    pub requests: Vec<String>,
+    /// Every request, oldest first, with its method and the JSON body of a write.
+    pub requests: Vec<Request>,
+    /// The comments POSTed, in order: the repository as the request spelled it, the issue number and the text.
+    pub comments: Vec<(String, u32, String)>,
+    /// Answer every PATCH and POST with this status and message, for a write that GitHub refuses.
+    pub fail_write: Option<(u16, String)>,
+    /// Once set, the next GET of one issue is answered as it is and then the issue is edited on GitHub, as someone
+    /// does between a command's read and its write. Cleared by that GET.
+    pub edit_after_next_read: bool,
+    /// The time of the last write in epoch seconds, so that each write is a new version.
+    last_write: u64,
     /// Answer every request with a 401, as a token that has expired does.
     pub reject_token: bool,
     /// What the read of one issue answers when the issue is not in the repository: `repo#number` (repo in lower case)
     /// to a status, 301 for a transfer (with a `location`), 410 for a deleted one. Absent is a 404.
     pub gone: BTreeMap<String, u16>,
+}
+
+/// One request the fake took.
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub method: String,
+    /// The path with its query.
+    pub path: String,
+    /// The JSON body of a write; `None` when there was none.
+    pub body: Option<Value>,
+}
+
+impl State {
+    /// How many requests came with `method`.
+    pub fn count(&self, method: &str) -> usize {
+        self.requests
+            .iter()
+            .filter(|request| request.method == method)
+            .count()
+    }
+
+    /// The requests that are not a GET, as `METHOD path`, oldest first.
+    pub fn writes(&self) -> Vec<String> {
+        self.requests
+            .iter()
+            .filter(|request| request.method != "GET")
+            .map(|request| format!("{} {}", request.method, request.path))
+            .collect()
+    }
 }
 
 pub struct FakeApi {
@@ -173,20 +213,44 @@ fn serve(stream: TcpStream, state: &Mutex<State>, port: u16) {
         return;
     }
     let mut authorized = false;
+    let mut length = 0usize;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
             break;
         }
-        if line.to_ascii_lowercase().starts_with("authorization:") {
+        let lower = line.to_ascii_lowercase();
+        if lower.starts_with("authorization:") {
             authorized = line.trim_end().ends_with(&format!("Bearer {FAKE_TOKEN}"));
         }
+        if let Some(value) = lower.strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap_or(0);
+        }
     }
+    let mut sent = vec![0u8; length];
+    if length > 0 && reader.read_exact(&mut sent).is_err() {
+        return;
+    }
+    let method = first.split_whitespace().next().unwrap_or("GET").to_string();
     let target = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+    let body_sent: Option<Value> = serde_json::from_slice(&sent).ok();
     let (status, headers, body) = {
         let mut state = state.lock().unwrap();
-        state.requests.push(target.clone());
-        answer(&state, &target, authorized, port)
+        state.requests.push(Request {
+            method: method.clone(),
+            path: target.clone(),
+            body: body_sent.clone(),
+        });
+        match method.as_str() {
+            "PATCH" | "POST" => write(&mut state, &method, &target, authorized, body_sent),
+            _ => {
+                let answered = answer(&state, &target, authorized, port);
+                if state.edit_after_next_read && answered.0 == 200 {
+                    edit_issue_in(&mut state, &target);
+                }
+                answered
+            }
+        }
     };
     let mut stream = stream;
     let mut head =
@@ -202,6 +266,121 @@ fn serve(stream: TcpStream, state: &Mutex<State>, port: u16) {
     let _ = stream.shutdown(Shutdown::Both);
     let mut rest = Vec::new();
     let _ = reader.read_to_end(&mut rest);
+}
+
+/// Gives the issue that `target` names (`/repos/<name>/issues/<n>`) a newer `updated_at`, and clears
+/// `edit_after_next_read`. A target that names no one issue is left alone and the flag stays.
+fn edit_issue_in(state: &mut State, target: &str) {
+    let path = target.split('?').next().unwrap_or(target);
+    let Some((name, number)) = path
+        .strip_prefix("/repos/")
+        .and_then(|rest| rest.split_once("/issues/"))
+        .and_then(|(name, number)| Some((name, number.parse::<u32>().ok()?)))
+    else {
+        return;
+    };
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        .max(state.last_write + 1);
+    let Some(found) = state
+        .repos
+        .iter_mut()
+        .find(|(known, _)| known.eq_ignore_ascii_case(name))
+        .and_then(|(_, all)| all.iter_mut().find(|issue| issue["number"] == number))
+    else {
+        return;
+    };
+    found["updated_at"] = json!(iso(at));
+    state.last_write = at;
+    state.edit_after_next_read = false;
+}
+
+/// The answer to a PATCH of an issue or a POST of a comment, which changes what the fake serves.
+fn write(
+    state: &mut State,
+    method: &str,
+    target: &str,
+    authorized: bool,
+    body: Option<Value>,
+) -> (u16, Vec<String>, String) {
+    let error = |status: u16, message: &str| {
+        (
+            status,
+            Vec::new(),
+            json!({ "message": message }).to_string(),
+        )
+    };
+    if !authorized || state.reject_token {
+        return error(401, "Bad credentials");
+    }
+    if let Some((status, message)) = &state.fail_write {
+        return error(*status, message);
+    }
+    let path = target.split('?').next().unwrap_or(target);
+    let Some((name, tail)) = path
+        .strip_prefix("/repos/")
+        .and_then(|rest| rest.split_once("/issues/"))
+    else {
+        return error(404, "Not Found");
+    };
+    let (number, comments) = match tail.strip_suffix("/comments") {
+        Some(number) => (number, true),
+        None => (tail, false),
+    };
+    let Ok(number) = number.parse::<u32>() else {
+        return error(404, "Not Found");
+    };
+    let spelled = name.to_string();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let at = now.max(state.last_write + 1);
+    let Some(found) = state
+        .repos
+        .iter_mut()
+        .find(|(known, _)| known.eq_ignore_ascii_case(name))
+        .and_then(|(_, all)| all.iter_mut().find(|issue| issue["number"] == number))
+    else {
+        return error(404, "Not Found");
+    };
+    let body = body.unwrap_or(Value::Null);
+    if comments && method == "POST" {
+        let Some(text) = body["body"].as_str().filter(|text| !text.is_empty()) else {
+            return error(422, "Validation Failed");
+        };
+        found["updated_at"] = json!(iso(at));
+        let text = text.to_string();
+        state.last_write = at;
+        state.comments.push((spelled, number, text.clone()));
+        (
+            201,
+            Vec::new(),
+            json!({ "id": 1, "body": text }).to_string(),
+        )
+    } else if !comments && method == "PATCH" {
+        match body["state"].as_str() {
+            Some("closed") => {
+                found["state"] = json!("closed");
+                found["state_reason"] = body["state_reason"].clone();
+                found["closed_at"] = json!(iso(at));
+            }
+            Some("open") => {
+                found["state"] = json!("open");
+                found["state_reason"] = body["state_reason"].clone();
+                found["closed_at"] = Value::Null;
+            }
+            _ => return error(422, "Validation Failed"),
+        }
+        found["updated_at"] = json!(iso(at));
+        let answered = found.to_string();
+        state.last_write = at;
+        (200, Vec::new(), answered)
+    } else {
+        error(404, "Not Found")
+    }
 }
 
 fn answer(state: &State, target: &str, authorized: bool, port: u16) -> (u16, Vec<String>, String) {

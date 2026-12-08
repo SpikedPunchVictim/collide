@@ -1,5 +1,7 @@
 import { defineProvider } from '@collide/pack-sdk'
 import type {
+  ApplyParamsOutput,
+  ApplyResultInput,
   BoardInfoOutput,
   GetResultInput,
   InitializeParamsOutput,
@@ -10,6 +12,7 @@ import type {
   StaleCauseOutput,
   TaskInput,
 } from '@collide/pack-sdk'
+import { applyOp } from './apply.ts'
 import { ApiError, TooManyPages, checkApiUrl, createClient } from './api.ts'
 import type { ApiClient } from './api.ts'
 import { GhError, readToken } from './gh.ts'
@@ -31,13 +34,28 @@ const TRANSITIONS = [
   { from: 'not_planned', to: 'closed' },
 ]
 
-/** The ops are declared here and implemented by the write item (`ts-0175-gz`). */
+/** The statuses `setStatus` takes: the three names and every category (those GitHub has no status for are refused). */
+const SET_STATUS_NAMES = [
+  ...STATUSES.map((status) => status.name),
+  'backlog',
+  'ready',
+  'active',
+  'review',
+  'done',
+  'dropped',
+]
+
+/** The ops; their writes are in `apply.ts`. */
 const OPS = [
   {
     name: 'setStatus',
     args: {
       type: 'object',
-      properties: { status: { enum: STATUSES.map((status) => status.name) } },
+      properties: {
+        status: { enum: SET_STATUS_NAMES },
+        // For `closed` alone: why the issue closed.
+        state_reason: { enum: ['completed', 'not_planned'] },
+      },
       required: ['status'],
       additionalProperties: false,
     },
@@ -363,6 +381,29 @@ export function githubSource({
     throw new Error(stale.reason)
   }
 
+  /**
+   * Runs one write. A source that cannot read GitHub refuses it with the stale reason. A failure of the token, the
+   * rate limit or the network is the source's stale cause: it goes out as `source.stale` before the refusal, as for a
+   * read.
+   */
+  const writing = async (send: Notify, params: ApplyParamsOutput): Promise<ApplyResultInput> => {
+    if (stale !== null) await recheck()
+    if (stale === null && client !== null) {
+      try {
+        const answer = await applyOp({ api: client, repos, origin, note: (task) => watcher.note(task) }, params)
+        told = null
+        return answer
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error
+        const repo = /^([^#]+)#/.exec(params.id ?? '')?.[1] ?? ''
+        stale = failureOf(error, repo, closedDays)
+      }
+    }
+    if (stale === null) throw new Error('the GitHub source has no client: send initialize first')
+    tell(send, false)
+    return { outcome: 'refused', message: stale.reason }
+  }
+
   const handlers: ProviderHandlers = {
     async initialize(params: InitializeParamsOutput): Promise<InitializeResultInput> {
       const config = params.config
@@ -425,8 +466,9 @@ export function githubSource({
         () => repo,
       )
     },
-    apply() {
-      throw new Error('the GitHub source cannot write yet: ts-0175-gz brings setStatus and comment')
+    async apply(params, send): Promise<ApplyResultInput> {
+      if (!initialized) throw new Error('the provider is not initialized: send initialize first')
+      return writing(send, params)
     },
     watch(_params, send) {
       notifier = send

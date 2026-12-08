@@ -511,7 +511,7 @@ fn task(
         }
         return Ok(exit::OK);
     };
-    write_op(session, options, op_name, &current, &got.ops, out, err)
+    write_op(session, options, op_name, &current, &got, out, err)
 }
 
 /// The item `id` names, as `task.get` gives it, or `None` when `id` names several: the command has then said which (and
@@ -646,6 +646,7 @@ fn empty_get() -> TaskGetResult {
         ops: Vec::new(),
         link_types: Vec::new(),
         views: Vec::new(),
+        global: false,
     }
 }
 
@@ -682,10 +683,18 @@ fn write_op(
     options: &TaskOptions,
     op_name: &str,
     current: &Task,
-    declared: &[OpDecl],
+    got: &TaskGetResult,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<u8, CliError> {
+    if got.global && (options.write.checkout.is_some() || options.write.commit) {
+        return Err(CliError::usage(format!(
+            "--checkout and --commit do not apply to {}: its source keeps its tasks on a service, not in a checkout, \
+             so the write goes there and there is nothing to commit",
+            current.key
+        )));
+    }
+    let declared = &got.ops;
     if op_name == "create" {
         return Err(CliError::usage(
             "`create` makes a new item and takes no id: collide task new <prompt> makes a scratch task",

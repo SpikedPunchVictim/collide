@@ -35,6 +35,11 @@ export interface TaskGetResult {
   ambiguous?: string[]
   collisions?: TaskCollision[]
   copies?: TaskCopy[]
+  /**
+   * Whether the task's source is global (GitHub): its one state is held by a service, so a write goes there and
+   * not into a checkout, and `--checkout` and `--commit` have nothing to act on. Left out when it is not.
+   */
+  global?: boolean
   latest_run?: LatestRun | null
   link_types?: LinkTypeDecl[]
   links?: HookLink[]

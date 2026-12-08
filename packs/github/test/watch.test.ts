@@ -470,3 +470,25 @@ test('pollSeconds and reconcileSeconds that are not whole numbers in range fall 
   await pass(1)
   expect(pollRequests()).toHaveLength(1)
 })
+
+test('the poll after a write of this source tells nothing for it, and still tells a later outside edit', async () => {
+  const edge = await boot()
+  await startWatch()
+  const answer = await source?.handlers.apply?.(
+    { op: 'setStatus', id: 'acme/edge#1', args: { status: 'done' }, version: '2026-11-02T10:00:00Z' },
+    notify,
+  )
+  expect(answer).toMatchObject({ outcome: 'ok' })
+  expect(edge.issues.find((issue) => issue.number === 1)).toMatchObject({ state: 'closed' })
+
+  await tick(2)
+  expect(changes()).toEqual([])
+  expect(pollRequests().length).toBeGreaterThan(0)
+
+  // Someone else closes #2 on GitHub: that is a change, and told as one.
+  edit(edge, 2, { state: 'closed', state_reason: 'completed', closed_at: NOW, updated_at: '2026-11-10T12:01:00Z' })
+  await tick()
+  expect(changes().map((change) => [change.key, change.cause, change.to])).toEqual([
+    ['github:acme/edge#2', 'remote', CLOSED],
+  ])
+})

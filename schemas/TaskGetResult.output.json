@@ -961,6 +961,10 @@
       },
       "type": "array"
     },
+    "global": {
+      "description": "Whether the task's source is global (GitHub): its one state is held by a service, so a write goes there and\nnot into a checkout, and `--checkout` and `--commit` have nothing to act on. Left out when it is not.",
+      "type": "boolean"
+    },
     "latest_run": {
       "anyOf": [
         {

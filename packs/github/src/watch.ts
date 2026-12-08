@@ -62,6 +62,11 @@ export interface Watcher {
   reset(): void
   /** What a successful `list` found: the versions known now. A loop pass that began before it is dropped. */
   seed(tasks: TaskInput[]): void
+  /**
+   * A task that a write of this source made (GitHub's own answer to it): its version is known now, so the next poll
+   * does not tell it as a change. A loop pass that began before it is dropped.
+   */
+  note(task: TaskInput): void
   /** Starts the loop, after the answer to `watch`. */
   start(notify: Notify): void
   /** Ends the loop and its timer. */
@@ -319,6 +324,10 @@ export function createWatcher(deps: WatchDeps): Watcher {
         paused = false
         schedule(pollMs)
       }
+    },
+    note(task) {
+      known.set(task.key, task)
+      generation += 1
     },
     start(send) {
       notify = send

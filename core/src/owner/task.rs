@@ -287,6 +287,10 @@ pub struct TaskGetResult {
     pub link_types: Vec<LinkTypeDecl>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub views: Vec<String>,
+    /// Whether the task's source is global (GitHub): its one state is held by a service, so a write goes there and
+    /// not into a checkout, and `--checkout` and `--commit` have nothing to act on. Left out when it is not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub global: bool,
 }
 
 /// The most ids one `task.bodies` takes. Each body is at most the plan pack's 256 KiB, so a reply of this many is far

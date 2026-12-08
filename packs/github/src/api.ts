@@ -11,12 +11,21 @@ export class ApiError extends Error {
   readonly status: number | null
   /** When a rate limit lifts, in epoch seconds, when GitHub said. */
   readonly resetAt: number | null
-  constructor(cls: FailureClass, message: string, status: number | null = null, resetAt: number | null = null) {
+  /** What GitHub said in its own words (the `message` of the body), scrubbed of the token; '' when it said none. */
+  readonly said: string
+  constructor(
+    cls: FailureClass,
+    message: string,
+    status: number | null = null,
+    resetAt: number | null = null,
+    said = '',
+  ) {
     super(message)
     this.name = 'ApiError'
     this.cls = cls
     this.status = status
     this.resetAt = resetAt
+    this.said = said
   }
 }
 
@@ -99,6 +108,10 @@ export interface ListAnswer {
 export interface ApiClient {
   /** One request. A 304 is an answer; any other status outside 200..299 throws an `ApiError`. */
   get(path: string, options?: { etag?: string | null; refuseRedirects?: boolean }): Promise<Answer>
+  /** A write: a PATCH with a JSON body. A redirect is refused, as for `get` with `refuseRedirects`. */
+  patch(path: string, body: object): Promise<Answer>
+  /** A write: a POST with a JSON body. A redirect is refused. */
+  post(path: string, body: object): Promise<Answer>
   /** A list, followed through `Link` to its last page. */
   getAll(path: string, options?: { etag?: string | null; maxPages?: number }): Promise<ListAnswer>
   /** The rate-limit headers of the latest answer. */
@@ -134,7 +147,12 @@ export function createClient({
   let latest: RateLimit = {}
   const safe = (text: string): string => scrub(text, token)
 
-  const request = async (url: string, etag: string | null | undefined, refuseRedirects = false): Promise<Answer> => {
+  const request = async (
+    url: string,
+    etag: string | null | undefined,
+    refuseRedirects = false,
+    write: { method: 'PATCH' | 'POST'; body: object } | null = null,
+  ): Promise<Answer> => {
     // A used-up limit is not asked again before it lifts: the call fails as GitHub would have failed it.
     if (latest.remaining === 0 && latest.resetAt !== undefined && latest.resetAt * 1000 > now()) {
       throw new ApiError('rate_limit', "GitHub's rate limit is used up (no request was sent)", null, latest.resetAt)
@@ -148,9 +166,15 @@ export function createClient({
         'User-Agent': 'collide-github',
       }
       if (etag !== null && etag !== undefined && hops === 0) headers['If-None-Match'] = etag
+      if (write !== null) headers['Content-Type'] = 'application/json'
       let response: Response
       try {
-        response = await send(target, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })
+        response = await send(target, {
+          headers,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(timeoutMs),
+          ...(write === null ? {} : { method: write.method, body: JSON.stringify(write.body) }),
+        })
       } catch (error) {
         const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
         const cause = error instanceof Error ? error.message : String(error)
@@ -205,16 +229,19 @@ export function createClient({
     }
     const detail = safe(said === '' ? `HTTP ${status}` : `HTTP ${status}: ${said}`)
     const exhausted = response.headers.get('x-ratelimit-remaining') === '0'
-    if (status === 401) throw new ApiError('auth', `GitHub rejected the token (${detail})`, status)
+    const words = safe(said)
+    if (status === 401) throw new ApiError('auth', `GitHub rejected the token (${detail})`, status, null, words)
     if (status === 429 || (status === 403 && exhausted)) {
-      throw new ApiError('rate_limit', `GitHub's rate limit is used up (${detail})`, status, resetAt ?? null)
+      throw new ApiError('rate_limit', `GitHub's rate limit is used up (${detail})`, status, resetAt ?? null, words)
     }
-    if (status === 404) throw new ApiError('missing', `GitHub says not found (${detail})`, status)
-    throw new ApiError('other', `GitHub answered ${detail}`, status)
+    if (status === 404) throw new ApiError('missing', `GitHub says not found (${detail})`, status, null, words)
+    throw new ApiError('other', `GitHub answered ${detail}`, status, null, words)
   }
 
   return {
     get: (path, options = {}) => request(`${apiUrl}${path}`, options.etag, options.refuseRedirects),
+    patch: (path, body) => request(`${apiUrl}${path}`, null, true, { method: 'PATCH', body }),
+    post: (path, body) => request(`${apiUrl}${path}`, null, true, { method: 'POST', body }),
     async getAll(path, { etag, maxPages = 100 } = {}) {
       const first = await request(`${apiUrl}${path}`, etag)
       if (first.notModified) return { items: [], etag: first.etag, notModified: true }
