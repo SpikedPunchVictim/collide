@@ -13,6 +13,23 @@ export interface ProjectRef {
 /** A project as the board writes it in a reason and in a draft's key: `<owner>/projects/<n>`. */
 export const projectName = (project: ProjectRef): string => `${project.owner}/projects/${project.number}`
 
+/** Whether `project` is the one named by an owner (a login is not case sensitive) and a number. */
+export const sameProject = (project: ProjectRef, owner: string, number: string): boolean =>
+  project.owner.toLowerCase() === owner.toLowerCase() && project.number === Number(number)
+
+export const PROJECT_FIX = 'run `gh auth refresh -s project`'
+
+/**
+ * A classic token reads Projects with `project`. That `read:project` is enough to read and `project` is needed only to
+ * write is inferred, to check in the owner's live run: until then a board that names a project demands `project`.
+ */
+export const lacksProjectScope = (project: string): string =>
+  `the token has no \`project\` scope, which ${project} needs: ${PROJECT_FIX}`
+
+/** A fine-grained token has no scope to name: it needs access to the project. */
+export const projectAccess = (project: string): string =>
+  `the token needs access to the project ${project} (GitHub refused it)`
+
 /** One option of the status field. */
 export interface StatusOption {
   id: string

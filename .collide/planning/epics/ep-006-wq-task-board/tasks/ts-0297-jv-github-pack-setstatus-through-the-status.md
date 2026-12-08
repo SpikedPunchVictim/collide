@@ -1,7 +1,7 @@
 ---
 id: ts-0297-jv
 kind: task
-status: ready
+status: done
 title: "GitHub pack: setStatus through the Status field"
 owners: []
 links:
@@ -78,3 +78,92 @@ Write these first.
 - Projects automation that moves an item after Collide's close is not handled (plan 7, S11 names it for Stage 8).
 - The test rule of Stage 5 applies: no test touches the real home, a real daemon, the keychain or the network.
 - Owner decisions: the split's Decisions 4 and 9; build as recommended unless told otherwise.
+
+### Built
+
+Tests first, red at runtime before the code. On the unchanged `apply.ts`, `provider.ts` and `watch.ts`, 25 of the 26
+new tests in `apply-stdio.test.ts` failed (a draft id was refused as "no issue to write to", an issue in a project
+had its joined version rejected or went by REST). Two passed there and are guards: "state_reason goes only with
+closed, for a Status write too" and "an issue the project does not hold still goes by Stage 5". The new `watch.test.ts`
+test fails when `note` is called without the item and passes with it. All tests of the pack pass now.
+
+- `src/project-write.ts` (new): `ProjectEnv` (the repos, origin, named projects, status field, mapping and `note`),
+  `writeStatus` (resolve the option, read the item again, check the item half of the version, answer `ok` with no
+  write when the item has that option, send the `SetStatus` mutation, read the item again, build the task, `note`),
+  `optionOf` (a category word goes through `status_mapping.categories` to its first status; anything else is an
+  option's own name; both are checked against the project's options), `writeRefusal` (the missing `project` scope for
+  a classic token, `projectAccess` for a fine-grained one), `taskOfItem`, `madeOf`, `effectOf`, `refuse`, `plain`.
+- `src/apply.ts`: `ApplyEnv` is now `ProjectEnv`. `applyOp` sends a draft id to `applyToDraft` (a `comment` is
+  refused "a draft item has no comments" before any request; `setStatus` goes to `writeStatus`). For an issue id it
+  reads the issue's items by GraphQL when projects are named, then sends a status that is not `open`, `closed` or
+  `not_planned` and an issue a project holds to `writeStatus` (also when the repo is not one the board reads), and
+  the rest to `applyToIssue`, the Stage 5 REST flow. `applyToIssue` checks the issue half of the version, and
+  answers, notes and builds the conflict with the joined task when a project holds the issue.
+- `src/project-items.ts`: `splitVersion` (the issue half and the item half of a joined version), the `Made` type.
+- `src/projects.ts`: `sameProject`, `PROJECT_FIX`, `lacksProjectScope` and `projectAccess` moved here from
+  `provider.ts`, so that the apply and the source check say the same words.
+- `src/watch.ts`: `note(task, made?)`. With `made.item` the item the write left replaces the loop's copy, with
+  `made.plain` the issue's plain task does, so a repo pass does not tell the old item back. Without `made` it is as
+  before.
+- `src/provider.ts`: `writing` passes the projects, status field and mapping; a board with projects declares a
+  `setStatus` enum of the Stage 5 names, the categories and the options' names (`opsOf`).
+- `test/support/fake-github.ts`: the `SetStatus` mutation route (sets the option, moves the item's `updatedAt`),
+  `projectWrites` (the write log), `changeItem` (change an item behind the pack's back), `failProjectWrite` (answer
+  every `SetStatus` with an HTTP status).
+- Tests in `apply-stdio.test.ts`, all seen red as above: on a draft, "category done sets the first mapped status, and
+  the task has the new status and version", "a stale item version is a conflict with the current task, and the fake
+  saw no write", "the item is read again before the write, by GraphQL", "a category the mapping has no status for is
+  refused with words that name board.yaml", "a category op never writes an unmapped option, though the project has
+  one", "a write by an unmapped option's own name succeeds", "an option the project no longer has is refused with its
+  name, by category or by its own name", "a draft already in that status answers ok with no write", "No status cannot
+  be written, and a draft that is gone is refused", "a draft of a project the board does not name is refused, and
+  nothing is asked of GitHub for it", "a comment on a draft is refused: a draft has no comments"; on an issue in a
+  project, "category done sets the Status and does not close the issue", "a Status write checks the item half of the
+  version, and the issue half is not its business", "a stale item half is a conflict ...", "a category with no mapped
+  status is refused naming board.yaml, and the issue is not closed", "a write by an option's own name succeeds,
+  mapped or not", "an issue already in that status answers ok with no write", "closed goes by REST as in Stage 5: the
+  version it checks is the issue half", "a stale issue half is a conflict for an issue write, whatever the item half",
+  "a comment posts as in Stage 5, and the answer holds the new joined version", "an issue of an unread repository
+  held by a project takes a Status write and nothing else"; on GitHub's answers, "a classic token without project
+  names the scope to add", "a fine-grained token gets the words of the project check", "another refusal is worded as
+  GitHub said it, cut short, and the token is not in it", "a 401 of the write is the source's auth failure, told
+  before the refusal". In `watch.test.ts`: "note with the item a write made keeps a repo pass from telling the old
+  item back".
+- Stage 5 and 6 tests changed, and why, both in `provider-stdio.test.ts`: "an apply on a draft is refused in words
+  that say a draft has no issue, and writes nothing" is now "a comment on a draft is refused in words that say a draft
+  has no comments, and writes nothing" (a `setStatus` on a draft is a Projects write now); "categoryStatus and the ops
+  keep their Stage 5 form when projects are named" is now "categoryStatus keeps its Stage 5 form with projects, and
+  setStatus also takes the option names" (the enum is wider by design). Every other Stage 5 test is unchanged.
+- The GraphQL names of the mutation (`updateProjectV2ItemFieldValue`, `singleSelectOptionId`) and of its errors are
+  inferred from GitHub's documentation, as the reads are, to be checked in the owner's live run (`ts-0302-kg`).
+
+### Decisions for the owner
+
+1. The `status` enum is built from the declared statuses (option a): a board with projects lists the Stage 5 names,
+   the categories and every option's name; a plain board's declaration is unchanged. The alternative is a string that
+   the pack checks, which would let a stale declaration write an option that was added later. Recommend (a): core
+   validates the name before the pack sees it. If the owner prefers the string, the pack's own check is already there.
+2. A category with no status in the mapping is refused for an issue a project holds too, and does not fall back to
+   closing the issue by REST. So `done` on a held issue closes nothing until `done` is mapped. Recommend keeping this:
+   a silent close would be the surprise the mapping rule exists to prevent. Plan text: "In a project, a category op
+   writes the Status the board maps; `open`, `closed` and `not_planned` still change the issue."
+3. A category word that is also an option's exact name with no mapping writes that option, as its own name.
+   Recommend keeping it; the conflict is rare, and the board can map the category to settle it.
+4. `No status` cannot be written: GitHub's clear-value mutation is a different one. Recommend a later item if the
+   owner wants "clear the Status".
+5. One extra GraphQL read for each apply on a board that names projects, also for a REST `closed`, to learn the
+   option and the item's half of the version. Recommend keeping it: the answer must carry the joined version.
+6. An issue in two projects takes the Status write in the first project that holds it (the order of the board).
+
+- Reviewer (2026-12-08): took the Decisions as recommended; Decision 2 fits the owner's note 108 (a category writes
+  only what the board maps). Re-ran the github pack's tests (338 pass). With the item half of the conflict check
+  taken out, two were red; with `setStatus` back to the Stage 5 names, one was red (the changed enum test); restored.
+  The Playwright failure in `fake-agents.spec.ts` is outside this item's files and passed alone.
+
+### Not done, by design
+
+- Clearing a Status value; a Status write on a pull request item (read-only, refused as in Stage 5).
+- A write by a non-single-select field, or to a field other than the board's Status field.
+- A check that catches a change landing between the read and the write: GitHub has no conditional write.
+- The live check of the mutation's shape: `ts-0302-kg`.
+- No Rust, wire type or `pack.yaml` change: `pnpm gen` was not needed.

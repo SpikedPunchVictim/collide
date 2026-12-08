@@ -1092,12 +1092,17 @@ test('with projects the result declares the fields project and project_status, f
   ])
 })
 
-test('categoryStatus and the ops keep their Stage 5 form when projects are named', async () => {
+test('categoryStatus keeps its Stage 5 form with projects, and setStatus also takes the option names', async () => {
   seedProjects()
   const plain = await declared(board('acme/edge'))
   const result = await declared(projectBoard([ORG], categories({ ready: ['Todo'] })))
   expect(result.categoryStatus).toEqual({ ready: 'open', done: 'closed', dropped: 'not_planned' })
-  expect(result.ops).toEqual(plain.ops)
+  type Op = { name: string; args: any }
+  const statusEnum = (ops: Op[]) => ops.find((op) => op.name === 'setStatus')?.args.properties.status.enum
+  expect(statusEnum(result.ops)).toEqual([...statusEnum(plain.ops), 'Todo', 'In Progress', 'Done'])
+  expect(result.ops.find((op: { name: string }) => op.name === 'comment')).toEqual(
+    plain.ops.find((op: { name: string }) => op.name === 'comment'),
+  )
 })
 
 test('a Stage 5 board gives the same result with a mapping and no projects as with neither', async () => {
@@ -1419,12 +1424,12 @@ test('a board of projects accepts a draft key and an issue key; a Stage 5 board 
   expect(new RegExp(plain.idPattern).test('acme/shop#12')).toBe(true)
 })
 
-test('an apply on a draft is refused in words that say a draft has no issue, and writes nothing', async () => {
+test('a comment on a draft is refused in words that say a draft has no comments, and writes nothing', async () => {
   seedShop()
-  const apply = request(3, 'apply', { id: DRAFT_ID, op: 'setStatus', args: { status: 'Done' } })
+  const apply = request(3, 'apply', { id: DRAFT_ID, op: 'comment', args: { body: 'Hello' } })
   const { messages } = await run([initialize({ board: shopBoard() }), apply])
   const result = messages.find((message) => message.id === 3)?.result
-  expect(result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('has no issue') })
+  expect(result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('has no comments') })
   expect(fake.requests.filter((r) => ['PATCH', 'POST'].includes(r.method) && r.path !== '/graphql')).toEqual([])
 })
 

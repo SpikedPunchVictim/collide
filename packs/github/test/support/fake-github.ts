@@ -3,6 +3,7 @@
 // `POST /graphql` is answered from a table of operations a test fills (see `FakeGithub.operations`); the operation
 // `ProjectLookup` (the project and its Status field) is answered from `FakeGithub.owners`, and so are `ProjectItems`
 // (a page of a project's items), `ProjectItem` (one item by its node id) and `IssueItems` (an issue and its items).
+// `SetStatus` (the mutation that sets an item's Status option) changes the item and is logged in `projectWrites`.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -72,6 +73,14 @@ export interface FakeProjectOwner {
   projects: Map<number, FakeProject>
 }
 
+/** A Status write the fake took in, by node ids: the project, the item, the field and the option. */
+export interface FakeProjectWrite {
+  project: string
+  item: string
+  field: string
+  option: string
+}
+
 /** A comment the fake took in. */
 export interface FakeComment {
   repo: string
@@ -109,8 +118,12 @@ export interface FakeGithub {
   failWith: { status: number; rateLimited?: boolean } | null
   /** Answer every PATCH and POST with this status and message, for a write that GitHub refuses. */
   failWrite: { status: number; message: string } | null
+  /** Answer every `SetStatus` with this HTTP status and message, for a Status write that GitHub refuses whole. */
+  failProjectWrite: { status: number; message: string } | null
   /** The comments POSTed, in order. */
   comments: FakeComment[]
+  /** The Status writes of `SetStatus` that took, in order. */
+  projectWrites: FakeProjectWrite[]
   /** How many requests came with this method. */
   count(method: string): number
   /** Hold every answer for this many milliseconds (a timeout). */
@@ -351,6 +364,55 @@ function issueItemsOf(fake: FakeGithub, variables: Record<string, unknown>) {
   return { data: { repository: { issueOrPullRequest } } }
 }
 
+/** The time of a write: now, to the second, and later than the one before, so each write is a new version. */
+let lastStamp = 0
+function stamp(): string {
+  lastStamp = Math.max(Date.now(), lastStamp + 1000)
+  return new Date(lastStamp).toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
+/**
+ * Changes an item as someone else would, behind the pack's back: `change` replaces keys of the item, and its
+ * `updatedAt` is a new version unless `change` gives one. It throws when no project holds the item.
+ */
+export function changeItem(fake: FakeGithub, id: string, change: Record<string, unknown> = {}): void {
+  for (const project of allProjects(fake)) {
+    const found = itemsOf(project).find((item) => item.id === id)
+    if (found !== undefined) return void Object.assign(found, { updatedAt: stamp() }, change)
+  }
+  throw new Error(`fake-github has no item ${id}`)
+}
+
+/**
+ * `SetStatus`: `updateProjectV2ItemFieldValue` with a single-select option, as GitHub documents it (inferred, to check
+ * in the owner's live run). The item then holds the option and has a new `updatedAt`. An id that is not there is a
+ * `NOT_FOUND` error with no data.
+ */
+function setStatusOf(fake: FakeGithub, variables: Record<string, unknown>) {
+  const project = allProjects(fake).find((candidate) => candidate.body.id === variables.project)
+  const item = project === undefined ? undefined : itemsOf(project).find((found) => found.id === variables.item)
+  const fields = ((project?.body.fields as { nodes?: Array<Record<string, any>> } | undefined)?.nodes ?? []) as Array<
+    Record<string, any>
+  >
+  const field = fields.find((found) => found.id === variables.field)
+  const option = (field?.options as Array<{ id: string; name: string }> | undefined)?.find(
+    (found) => found.id === variables.option,
+  )
+  if (item === undefined || option === undefined) {
+    const message = `Could not resolve to a node with the global id '${String(variables.item)}'.`
+    return { data: null, errors: [{ type: 'NOT_FOUND', message, path: ['updateProjectV2ItemFieldValue'] }] }
+  }
+  item.fieldValueByName = { name: option.name, optionId: option.id }
+  item.updatedAt = stamp()
+  fake.projectWrites.push({
+    project: String(variables.project),
+    item: String(variables.item),
+    field: String(variables.field),
+    option: String(variables.option),
+  })
+  return { data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: item.id } } } }
+}
+
 const REPO_PATH =
   /^\/repos\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:(\/issues)(?:\/([0-9]+)(\/comments)?)?)?$/
 const MOVED_PATH = /^\/repositories\/[0-9]+\/issues\/([0-9]+)$/
@@ -371,13 +433,6 @@ function selected(issues: Array<Record<string, unknown>>, query: URLSearchParams
   return chosen
 }
 
-/** The time of a write: now, to the second, and later than the one before, so each write is a new version. */
-let lastStamp = 0
-function stamp(): string {
-  lastStamp = Math.max(Date.now(), lastStamp + 1000)
-  return new Date(lastStamp).toISOString().replace(/\.\d{3}Z$/, 'Z')
-}
-
 export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Promise<FakeGithub> {
   const fake: FakeGithub = {
     url: '',
@@ -392,7 +447,9 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     resetAt: 1893456000,
     failWith: null,
     failWrite: null,
+    failProjectWrite: null,
     comments: [],
+    projectWrites: [],
     count: (method) => fake.requests.filter((logged) => logged.method === method).length,
     delayMs: 0,
     hold: null,
@@ -402,6 +459,7 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       ProjectItems: (variables) => projectItemsPage(fake, variables),
       ProjectItem: (variables) => projectItemOf(fake, variables),
       IssueItems: (variables) => issueItemsOf(fake, variables),
+      SetStatus: (variables) => setStatusOf(fake, variables),
     },
     holdGraphql: null,
     graphqlCalls: (operation) =>
@@ -483,6 +541,9 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       const name = operationOf(sent.query)
       logged.operation = name
       logged.variables = variables
+      if (name === 'SetStatus' && fake.failProjectWrite !== null) {
+        return answer(fake.failProjectWrite.status, { message: fake.failProjectWrite.message })
+      }
       const table = name === null ? undefined : fake.operations[name]
       if (table === undefined) {
         const shown = name ?? '(none)'

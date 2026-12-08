@@ -31,10 +31,10 @@ import {
   readItem,
   readProjectItems,
 } from './project-items.ts'
-import type { ProjectItem } from './project-items.ts'
-import { lookupProject, projectName } from './projects.ts'
+import type { Made, ProjectItem } from './project-items.ts'
+import { lacksProjectScope, lookupProject, projectAccess, projectName, sameProject } from './projects.ts'
 import type { ProjectFound, ProjectRef } from './projects.ts'
-import { anyToAny, collidingOptions, projectStatuses } from './statuses.ts'
+import { NO_STATUS, anyToAny, collidingOptions, projectStatuses } from './statuses.ts'
 import type { Mapping, StatusDecl } from './statuses.ts'
 import { createWatcher, realTimers } from './watch.ts'
 import type { Timers } from './watch.ts'
@@ -64,14 +64,14 @@ const SET_STATUS_NAMES = [
   'dropped',
 ]
 
-/** The ops; their writes are in `apply.ts`. */
-const OPS = [
+/** The ops; their writes are in `apply.ts`. `names` is what `setStatus` takes. */
+const opsOf = (names: string[]) => [
   {
     name: 'setStatus',
     args: {
       type: 'object',
       properties: {
-        status: { enum: SET_STATUS_NAMES },
+        status: { enum: names },
         // For `closed` alone: why the issue closed.
         state_reason: { enum: ['completed', 'not_planned'] },
       },
@@ -89,6 +89,7 @@ const OPS = [
     },
   },
 ]
+const OPS = opsOf(SET_STATUS_NAMES)
 
 /** What a board with no project declares: the three statuses of an issue, and nothing of Projects. */
 export const INITIALIZE_RESULT: InitializeResultInput = {
@@ -123,12 +124,15 @@ export function projectsResult(board: BoardInfoOutput | null | undefined, found:
   const added = projectStatuses(board?.status_mapping, found)
   const statuses: StatusDecl[] = [...INITIALIZE_RESULT.statuses, ...added]
   const everything = statuses.map((status) => status.name)
+  const optionNames = added.map((status) => status.name).filter((name) => name !== NO_STATUS)
   const result: InitializeResultInput = {
     ...INITIALIZE_RESULT,
     // A board of projects holds drafts too: an id is an issue's or a draft's.
     idPattern: PROJECT_ID_PATTERN,
     shortIdPattern: PROJECT_ID_PATTERN,
     statuses,
+    // A Status write by an option's own name: the names of the options are what `setStatus` takes besides the rest.
+    ops: opsOf([...new Set([...SET_STATUS_NAMES, ...optionNames])]),
     kinds: [
       ...(INITIALIZE_RESULT.kinds ?? []).map((kind) => ({ ...kind, statuses, transitions: anyToAny(everything) })),
       { name: 'draft', statuses: added, transitions: anyToAny(added.map((status) => status.name)) },
@@ -186,7 +190,6 @@ interface Stale {
 
 const SIGN_IN_FIX = 'run `gh auth login`'
 const SCOPE_FIX = 'run `gh auth refresh -s repo`'
-const PROJECT_FIX = 'run `gh auth refresh -s project`'
 
 /** A classic token without `repo` is told 404 for a private repository: GitHub hides what the token cannot read. */
 const hiddenOrMissing = (repo: string): string =>
@@ -215,13 +218,6 @@ function staleOf(error: ApiError, repo: string): Stale {
   }
 }
 
-/**
- * A classic token reads Projects with `project`. That `read:project` is enough to read and `project` is needed only to
- * write is inferred, to check in the owner's live run: until then a board that names a project demands `project`.
- */
-const lacksProjectScope = (project: string): string =>
-  `the token has no \`project\` scope, which ${project} needs: ${PROJECT_FIX}`
-
 const projectNotFound = (project: string): string =>
   `${project} was not found: it is not there, or the token cannot see it`
 
@@ -242,10 +238,6 @@ const projectCapped = (error: ProjectCapped): Stale => ({
   cause: 'other',
   reason: `${error.message}, more than Collide reads (${MAX_ITEMS} for each project)`,
 })
-
-/** Whether `project` is the one named by an owner (a login is not case sensitive) and a number. */
-const sameProject = (project: ProjectRef, owner: string, number: string): boolean =>
-  project.owner.toLowerCase() === owner.toLowerCase() && project.number === Number(number)
 
 /** The stale cause of a failure of a read: of the project it was reading, else of the repo. */
 function failureHere(
@@ -452,7 +444,7 @@ export function githubSource({
       case 'refused':
         // A fine-grained token has no scope to name: it needs access to the project.
         return scopes === null
-          ? { cause: 'auth', reason: `the token needs access to the project ${name} (GitHub refused it)` }
+          ? { cause: 'auth', reason: projectAccess(name) }
           : { cause: 'auth', reason: `GitHub refused the token the project ${name}: ${result.said}` }
       case 'no_field':
         return {
@@ -598,7 +590,16 @@ export function githubSource({
     if (stale !== null) await recheck()
     if (stale === null && client !== null) {
       try {
-        const answer = await applyOp({ api: client, repos, origin, note: (task) => watcher.note(task) }, params)
+        const env = {
+          api: client,
+          repos,
+          origin,
+          projects: found,
+          statusField,
+          mapping,
+          note: (task: TaskInput, made?: Made) => watcher.note(task, made),
+        }
+        const answer = await applyOp(env, params)
         told = null
         return answer
       } catch (error) {

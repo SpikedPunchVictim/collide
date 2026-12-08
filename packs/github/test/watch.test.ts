@@ -816,3 +816,39 @@ test('note makes the next project pass tell nothing for the version a write made
   ])
   watcher.stop()
 })
+
+const NOTHING = { items: [], etag: null, notModified: false }
+
+test('note with the item a write made keeps a repo pass from telling the old item back', async () => {
+  const told: Array<{ method: string; params: Record<string, any> }> = []
+  const watcher = createWatcher({
+    now: () => Date.now(),
+    timers: realTimers,
+    packData: null,
+    closedDays: () => 30,
+    repos: () => ['acme/edge'],
+    projects: () => [FOUND],
+    api: () => ({ rateLimit: () => ({}), getAll: () => Promise.resolve(NOTHING) }) as unknown as ApiClient,
+    readRepo: () => Promise.resolve([]),
+    taskOf: () => {
+      throw new Error('no repo is read')
+    },
+    readProject: () => Promise.resolve([]),
+    overlay: (rest, items) => projectTasks(rest, items, null, undefined),
+    fail: (error) => {
+      throw error
+    },
+    recovered: () => {},
+  })
+  watcher.reset()
+  // The repos are polled every 10 seconds and the projects every hour: only a repo pass runs in the test.
+  watcher.configure(10, 3600, 3600)
+  watcher.seed([], [draftAt('2026-11-01T00:00:00Z', 'Todo')])
+  watcher.start((method, params) => void told.push({ method, params: params as Record<string, any> }))
+  const written = draftAt('2026-11-02T00:00:00Z', 'Done')
+  watcher.note(draftTask(written, undefined), { item: written })
+  await vi.advanceTimersByTimeAsync(10_000)
+  await watcher.idle()
+  expect(told).toEqual([])
+  watcher.stop()
+})

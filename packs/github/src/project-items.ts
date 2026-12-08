@@ -59,6 +59,12 @@ export type DraftItem = Held & { content: DraftContent }
 export type IssueItem = Held & { content: IssueContent }
 export type ProjectItem = DraftItem | IssueItem
 
+/** What a write made a task of, so that the loop's own copies follow it: the issue's plain task, and its item. */
+export interface Made {
+  plain?: TaskInput
+  item?: ProjectItem
+}
+
 export const isDraft = (item: ProjectItem): item is DraftItem => item.content.kind === 'draft'
 
 // What is asked. A fragment that no query uses is an error to GitHub, so each query carries the ones it needs.
@@ -284,10 +290,16 @@ export async function readIssueItems(
 
 /**
  * The version of an issue in a project: the issue's `updated_at` and the item's `updatedAt`, so that a change of either
- * is a new version. Core treats a version as text; the split of it into the two is `ts-0297-jv`'s.
+ * is a new version. Core treats a version as text; `splitVersion` takes it apart for a write to check its own half.
  */
 export const joinVersion = (issueUpdatedAt: string, itemUpdatedAt: string): string =>
   `${issueUpdatedAt}|${itemUpdatedAt}`
+
+/** The two halves of a version: the issue's and the item's. A version with no `|` is whole for both (a draft's). */
+export function splitVersion(version: string): { issue: string; item: string } {
+  const at = version.indexOf('|')
+  return at === -1 ? { issue: version, item: version } : { issue: version.slice(0, at), item: version.slice(at + 1) }
+}
 
 /** The status of an item: its option, or `No status`, in the category the board's mapping gives it. */
 const stateOf = (held: Held, mapping: Mapping | null | undefined): TaskInput['state'] => {

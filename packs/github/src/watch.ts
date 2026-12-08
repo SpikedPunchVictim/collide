@@ -14,7 +14,7 @@ import type { ApiClient } from './api.ts'
 import { diffOf } from './changes.ts'
 import { closedBefore, readIssue, sameRepo, windowStart } from './issues.ts'
 import type { Issue } from './issues.ts'
-import type { ProjectItem } from './project-items.ts'
+import type { Made, ProjectItem } from './project-items.ts'
 import type { ProjectFound } from './projects.ts'
 
 /** The timers of the loop, which a test replaces. They never keep the process alive. */
@@ -84,9 +84,11 @@ export interface Watcher {
   /**
    * A task that a write of this source made (GitHub's own answer to it): its version is known now, so the next pass
    * does not tell it as a change. A loop pass that began before it is dropped. The task is what core holds: for an
-   * issue a project holds, the one with the option and the joined version.
+   * issue a project holds, the one with the option and the joined version. `made` is what the task was made of: the
+   * plain task of the issue, and the item as the write left it. They replace what the loop holds of the same issue and
+   * item, so that the next pass does not make the old task of them and tell it back.
    */
-  note(task: TaskInput): void
+  note(task: TaskInput, made?: Made): void
   /** Starts the loop, after the answer to `watch`. */
   start(notify: Notify): void
   /** Ends the loop and its timer. */
@@ -423,10 +425,19 @@ export function createWatcher(deps: WatchDeps): Watcher {
         arm(pollMs)
       }
     },
-    note(task) {
+    note(task, made) {
       known.set(task.key, task)
       // An issue the loop has not read (one this source just made) is held as it was told, so that it stays.
-      if (task.kind !== 'draft' && !plain.has(task.key)) plain.set(task.key, task)
+      if (made === undefined) {
+        if (task.kind !== 'draft' && !plain.has(task.key)) plain.set(task.key, task)
+      } else if (made.plain !== undefined) {
+        plain.set(task.key, made.plain)
+      }
+      if (made?.item !== undefined) {
+        const written = made.item
+        const at = items.findIndex((item) => item.id === written.id)
+        items = at === -1 ? [...items, written] : items.map((item, index) => (index === at ? written : item))
+      }
       generation += 1
     },
     start(send) {
