@@ -1,7 +1,7 @@
 ---
 id: ts-0174-wf
 kind: task
-status: ready
+status: done
 title: "GitHub pack: watch, ETags, the full reconcile and removals"
 owners: []
 links:
@@ -83,4 +83,78 @@ Write these first.
 - Defaults are a recommendation: poll 30 s (a 60 s criterion has room for one slow poll), reconcile 3600 s. They are
   settings of the pack, per `ts-0172-xc`. The 60 s criterion itself is measured by the owner in `ts-0177-hd`.
 - Stage 5 items run one at a time, in link order. Nothing here runs a real `claude`. No dependency is added.
-- Owner decisions: none recorded yet. The recommendations stand until the owner answers at the split.
+
+### Built
+
+- `packs/github/src/watch.ts` (new): `createWatcher`, the loop. One timer chain: each `pass` is a reconcile when due,
+  else a poll, and a poll that passed the cap becomes a reconcile. `poll` lists `state=all&sort=updated&direction=desc`
+  with `since` (the newest known version of the repo less 1 s, never before the closed window) and the ETag of the
+  first page; the poll keeps the ts-0173 closed window with `closedBefore`. `reconcile` re-reads the window with
+  `list`'s own reader and asks `causeOf` (`GET /repos/<repo>/issues/<n>`: 404 and 410 `deleted`, 301 `transferred`,
+  200 `unknown`) for each known key that is absent. Versions, ETags and the time are committed in `apply` only when the
+  whole pass read well and no `list` came between (a `generation` counter). `nextAfter` paces from the rate-limit
+  headers. `LAST_RECONCILE_FILE` (`last-reconcile`, epoch ms) is read at `start` and written by `writeLast` through a
+  temp file and a rename. `realTimers` are unref'd.
+- `packs/github/src/changes.ts` (new): `diffOf`, the `diff` of a `task.changed`.
+- `packs/github/src/provider.ts`: `githubSource` is the factory (`githubProvider` is its handlers); it takes `timers`,
+  `now` and `packData` (default `COLLIDE_PACK_DATA`, none when unset) and returns `{ handlers, stop, idle }`.
+  `initialize` resets and configures the watcher (`pollSeconds` at least 1, default 30; `reconcileSeconds` at least 5,
+  default 3600); `list` seeds it; `watch` starts it after the answer; `failed` makes a loop failure the source's stale
+  cause and tells it once through `tell`. `serveGithub` stops the loop when stdin ends.
+- Tests: `packs/github/test/watch.test.ts` (25, vitest fake timers over the fake API), the stdio test `watch with
+  pollSeconds 1 tells an edit, ...` in `provider-stdio.test.ts`, and `host/tests/daemon_github_watch.rs` (3). Support:
+  `packs/github/test/support/fake-github.ts` (`resetAt`, `hold`, a closed connection after each answer: a kept-alive
+  socket stalled each test 6 s under fake timers) and `host/tests/common/fake_github.rs` (the read of one issue with
+  `gone` answers 301 and 410, and `reject_token`).
+- Seen red at runtime:
+  - `watch.test.ts`: 21 of 24 failed against a provider whose watch did nothing; the 3 that passed there (no change, no
+    request after a failure, no file with no data folder) cannot be red against a no-op and are guarded by the others.
+    `a reconcile that overlaps a list is dropped` fails with the `generation` check removed. The poll-overlap test
+    stays green without it (the poll compares after the list has seeded), so it is a behaviour test only.
+  - The stdio test fails with the loop's start made a no-op (it times out waiting for `task.changed`). Removing
+    `unref` alone does not fail it: stdin ending calls `stop`, which clears the timer.
+  - The three daemon tests fail with the loop's start made a no-op (each waits out its 35 s deadline).
+
+### Decisions for the owner
+
+The choices delegated are taken as recommended: poll every 30 s, reconcile every 3600 s, `actor` left off.
+
+Choices made while building, each easy to change:
+- The cap. A poll whose pages pass 1000 does not emit what it read: the pass becomes a full reconcile. A first poll
+  after a long gap is bounded the same way (a repo with more than 1000 changes since falls back to a reconcile). A
+  reconcile that is also capped fails like `list`: stale with cause `other`, nothing removed. Alternative: emit the
+  first 1000 and go on from the oldest seen; it loses order and needs a cursor. Recommend the fallback.
+- Diff keys. They follow core's `diff_of`: `status`, `title`, `kind`, `fields.<name>`, `labels` and `owners` (the
+  assignees). `body` is added; core has no such field, so a body edit makes the daemon `get` the task again, as any
+  key other than status and category does.
+- Pacing. Below 50 remaining the interval doubles once (not again and again) until the reset. At zero the pack tells
+  `rate_limit` (cause class, reset time) and waits until the reset by itself. The other failures (401, network, missing
+  repo) pause until the daemon's `list`. Alternative: pause on a rate limit too and wait for the daemon's relist,
+  whose backoff may be longer than the reset. Recommend the own resume.
+- A pass that overlaps a `list` is dropped whole; the list's answer stands. Nothing is lost: the next poll compares
+  with what the list seeded.
+- A reconcile that is due replaces that tick's poll, so it can run up to one poll interval late. A due reconcile at
+  `watch` start runs at once.
+- A failed write of the time file goes to stderr and is not a failure of the pass; the next reconcile is then due again
+  at the next start.
+- An issue that is known, closed before the window, and then touched is announced as a change, and the next reconcile
+  removes it as `unknown`. The corpus already holds it, so this is the less surprising order.
+- The timers and the clock are parameters of the factory (`GithubOptions.timers`, `now`), so a test steps a
+  fake clock; a test ends the loop with `stop` and waits for it with `idle`.
+
+Proposed plan text (`IMPLEMENTATION_PLAN.md` is not edited here), for 0.10, GitHub:
+"The GitHub pack watches by polling: every `pollSeconds` (default 30) it lists each repo's issues updated since the
+newest it knows (with the ETag of the first page, so an unchanged repo costs nothing), and tells a `task.changed` with
+cause `remote` for each one whose `updated_at` differs; it never sends an `actor`. Every `reconcileSeconds` (default
+3600, at least 5), and at start when the last one is older, it re-reads the whole window and removes each known issue
+that is absent, with the cause GitHub gives for it (`deleted`, `transferred`, `unknown`); a reconcile that could not
+read every repo removes nothing. The pace follows the rate-limit headers. A 401, a network error or a missing repo
+sends one `source.stale` and pauses the watch until the daemon's next successful `list`; a poll that passes 1000
+issues becomes a full reconcile."
+
+### Not done, by design
+
+- No write to GitHub (`ts-0175-gz`), and no `actor`.
+- No webhooks and no events API: the watch is a poll.
+- The 60 s edit-to-board time is measured by the owner in `ts-0177-hd`; here the tests use 1 s polls.
+- No new UI: a stale cause from the watch is shown as the existing stale causes are.

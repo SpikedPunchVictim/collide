@@ -14,6 +14,9 @@ import { ApiError, TooManyPages, checkApiUrl, createClient } from './api.ts'
 import type { ApiClient } from './api.ts'
 import { GhError, readToken } from './gh.ts'
 import { STATUSES, closedBefore, readIssue, sameRepo, taskOf, windowStart } from './issues.ts'
+import type { Issue } from './issues.ts'
+import { createWatcher, realTimers } from './watch.ts'
+import type { Timers } from './watch.ts'
 
 const REPO_PATTERN = '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
 const ID_PATTERN = `^${REPO_PATTERN}#[0-9]+$`
@@ -169,6 +172,17 @@ export interface GithubOptions {
   timeoutMs?: number
   /** For a test: the clock, in epoch milliseconds. */
   now?: () => number
+  /** The folder the pack keeps its data in; null for none. `COLLIDE_PACK_DATA` by default. */
+  packData?: string | null
+  /** For a test: the timers of the watch loop. The global ones by default. */
+  timers?: Timers
+}
+
+/** The provider with the hooks its owner needs: `stop` ends the watch loop, `idle` waits for a pass that runs. */
+export interface GithubSource {
+  handlers: ProviderHandlers
+  stop(): void
+  idle(): Promise<void>
 }
 
 /**
@@ -178,7 +192,25 @@ export interface GithubOptions {
  * cause and the quiet flag, and when `watch` starts. `list` answers with an error, so a source that cannot read
  * GitHub never answers an empty list that would clear the cached issues.
  */
-export function githubProvider({ env = process.env, timeoutMs, now = Date.now }: GithubOptions = {}): ProviderHandlers {
+export function githubProvider(options: GithubOptions = {}): ProviderHandlers {
+  return githubSource(options).handlers
+}
+
+const DEFAULT_POLL_SECONDS = 30
+const DEFAULT_RECONCILE_SECONDS = 3600
+const MIN_RECONCILE_SECONDS = 5
+
+/** A setting that is a whole number of at least `min`, else `fallback`. */
+const wholeAtLeast = (value: unknown, min: number, fallback: number): number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min ? value : fallback
+
+export function githubSource({
+  env = process.env,
+  timeoutMs,
+  now = Date.now,
+  packData,
+  timers = realTimers,
+}: GithubOptions = {}): GithubSource {
   let account: string | null = null
   let apiUrl = ''
   let origin: string | null = null
@@ -189,6 +221,7 @@ export function githubProvider({ env = process.env, timeoutMs, now = Date.now }:
   let initialized = false
   let stale: Stale | null = null
   let told: Stale | null = null
+  let notifier: Notify | null = null
 
   /**
    * Sends the stale notice once for each different failure. From `watch` it goes after the answer to `watch`, which
@@ -270,15 +303,42 @@ export function githubProvider({ env = process.env, timeoutMs, now = Date.now }:
     }
   }
 
-  /** The tasks of one repo: the open issues, and the closed ones of the window (the closed listing wins a tie). */
-  const readRepo = async (api: ApiClient, repo: string, since: string): Promise<TaskInput[]> => {
+  /** The issues of one repo: the open ones, and the closed ones of the window (the closed listing wins a tie). */
+  const readIssues = async (api: ApiClient, repo: string, since: string): Promise<Issue[]> => {
     const open = await listing(api, repo, 'state=open&sort=updated&direction=desc', false)
     const closed = await listing(api, repo, `state=closed&since=${encodeURIComponent(since)}`, true)
-    const byNumber = new Map<number, ReturnType<typeof readIssue>>()
+    const byNumber = new Map<number, Issue>()
     for (const issue of open) byNumber.set(issue.number, issue)
     for (const issue of closed) if (!closedBefore(issue, since)) byNumber.set(issue.number, issue)
-    return [...byNumber.values()].map((issue) => taskOf(issue, repo, origin))
+    return [...byNumber.values()]
   }
+
+  /** Makes a failure of the watch loop the source's stale cause, and tells it. */
+  const failed = (error: unknown, repo: string): void => {
+    stale =
+      error instanceof ApiError || error instanceof Capped
+        ? failureOf(error, repo, closedDays)
+        : { cause: 'other', reason: error instanceof Error ? error.message : String(error) }
+    if (notifier !== null) tell(notifier, false)
+  }
+
+  const watcher = createWatcher({
+    now,
+    timers,
+    packData: packData === undefined ? (process.env.COLLIDE_PACK_DATA ?? '') || null : packData,
+    closedDays: () => closedDays,
+    repos: () => repos,
+    api: () => client,
+    readRepo: readIssues,
+    taskOf: (issue, repo) => taskOf(issue, repo, origin),
+    fail: failed,
+    recovered() {
+      if (stale?.cause === 'rate_limit') {
+        stale = null
+        told = null
+      }
+    },
+  })
 
   /**
    * Runs `read` against the client, once the source is known to be readable. A failure goes out as `source.stale`
@@ -303,7 +363,7 @@ export function githubProvider({ env = process.env, timeoutMs, now = Date.now }:
     throw new Error(stale.reason)
   }
 
-  return {
+  const handlers: ProviderHandlers = {
     async initialize(params: InitializeParamsOutput): Promise<InitializeResultInput> {
       const config = params.config
       account = typeof config.account === 'string' && config.account !== '' ? config.account : null
@@ -318,6 +378,8 @@ export function githubProvider({ env = process.env, timeoutMs, now = Date.now }:
       initialized = true
       stale = null
       told = null
+      watcher.reset()
+      watcher.configure(wholeAtLeast(config.pollSeconds, 1, 30), wholeAtLeast(config.reconcileSeconds, 5, 3600))
       if (repos.length > 0) stale = await check()
       return INITIALIZE_RESULT
     },
@@ -326,18 +388,21 @@ export function githubProvider({ env = process.env, timeoutMs, now = Date.now }:
       if (repos.length === 0) return { tasks: [] }
       let inRepo = ''
       const since = windowStart(now(), closedDays)
-      return reading(
+      const answer = await reading(
         send,
         async (api) => {
           const tasks: TaskInput[] = []
           for (const repo of repos) {
             inRepo = repo
-            tasks.push(...(await readRepo(api, repo, since)))
+            const issues = await readIssues(api, repo, since)
+            tasks.push(...issues.map((issue) => taskOf(issue, repo, origin)))
           }
           return { tasks }
         },
         () => inRepo,
       )
+      watcher.seed(answer.tasks)
+      return answer
     },
     async get(params, send): Promise<GetResultInput> {
       if (!initialized) throw new Error('the provider is not initialized: send initialize first')
@@ -364,13 +429,17 @@ export function githubProvider({ env = process.env, timeoutMs, now = Date.now }:
       throw new Error('the GitHub source cannot write yet: ts-0175-gz brings setStatus and comment')
     },
     watch(_params, send) {
+      notifier = send
       tell(send, true)
+      watcher.start(send)
       return {}
     },
   }
+  return { handlers, stop: () => watcher.stop(), idle: () => watcher.idle() }
 }
 
 /** Serves the provider over stdin and stdout until the input ends. */
 export function serveGithub(options: GithubOptions = {}): Promise<void> {
-  return defineProvider(githubProvider(options))
+  const { handlers, stop } = githubSource(options)
+  return defineProvider(handlers).finally(stop)
 }

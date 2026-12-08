@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -542,3 +542,56 @@ test('at zero requests left the list fails with rate_limit and the reset time, b
   expect(messages.find((message) => message.id === 2)).toMatchObject({ error: { code: -32603 } })
   expect(issuePaths('acme/edge')).toEqual([])
 })
+
+/** Waits for `done` to hold, up to `ms`; the failure names `what`. */
+async function until(done: () => boolean, what: string, ms = 10_000): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
+test('watch with pollSeconds 1 tells an edit, keeps its time in the data folder, and ends with stdin', async () => {
+  const data = join(folder, 'pack-data')
+  const repo = publicRepo([issueOf('acme/edge', 1, { updated_at: ago(2) })])
+  fake.repos.set('acme/edge', repo)
+  const child = spawn(process.execPath, [main], {
+    cwd: folder,
+    env: { PATH: `${gh.bin}:/usr/bin:/bin`, HOME: folder, COLLIDE_PACK_DATA: data },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  let stdout = ''
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk))
+  child.stderr.resume()
+  const exited = new Promise<number | null>((resolve) => child.on('close', resolve))
+  const messages = (): Message[] =>
+    stdout.split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as Message)
+  try {
+    const config = { apiUrl: fake.url, pollSeconds: 1, reconcileSeconds: 3600 }
+    const params = { config, root: folder, board: board(null, ['acme/edge']) }
+    child.stdin.write(`${JSON.stringify(request(1, 'initialize', params))}\n`)
+    child.stdin.write(`${JSON.stringify(request(2, 'list'))}\n`)
+    child.stdin.write(`${JSON.stringify(watch)}\n`)
+    await until(() => messages().some((message) => message.id === 9), 'the answer to watch')
+    repo.issues = repo.issues.map((issue) => ({ ...issue, title: 'Renamed', updated_at: ago(0) }))
+    await until(() => messages().some((message) => message.method === 'task.changed'), 'a task.changed')
+    const changed = messages().find((message) => message.method === 'task.changed')
+    expect(changed?.params).toMatchObject({
+      key: 'github:acme/edge#1',
+      cause: 'remote',
+      diff: { title: { from: 'Issue 1', to: 'Renamed' } },
+    })
+    expect(changed?.params.actor).toBeUndefined()
+    expect(Number(readFileSync(join(data, 'last-reconcile'), 'utf8'))).toBeGreaterThan(0)
+    // The loop's timers do not keep the process alive: closing stdin ends it.
+    child.stdin.end()
+    const code = await Promise.race([
+      exited,
+      new Promise<string>((resolve) => setTimeout(() => resolve('still running 10 s after stdin closed'), 10_000)),
+    ])
+    expect(code).toBe(0)
+  } finally {
+    child.kill('SIGKILL')
+  }
+}, 40_000)

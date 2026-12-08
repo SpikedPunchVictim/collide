@@ -52,10 +52,17 @@ export interface FakeGithub {
   maxPerPage: number
   /** The `X-RateLimit-Remaining` value sent on every answer. */
   remaining: number
+  /** The `X-RateLimit-Reset` value sent on every answer, in epoch seconds. */
+  resetAt: number
   /** Answer every request with this status, for a failure class. 403 with `rateLimited` is a rate limit. */
   failWith: { status: number; rateLimited?: boolean } | null
   /** Hold every answer for this many milliseconds (a timeout). */
   delayMs: number
+  /**
+   * Hold the answers of listings that ask for `state=all` (the watch's poll), and of the reads of one issue, until this
+   * settles.
+   */
+  hold: Promise<void> | null
   /** Redirect `GET /repos/<repo>` to this absolute URL (another host). */
   redirectTo: string | null
   close(): Promise<void>
@@ -139,8 +146,10 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     pageSize: 2,
     maxPerPage: 100,
     remaining: 4999,
+    resetAt: 1893456000,
     failWith: null,
     delayMs: 0,
+    hold: null,
     redirectTo: null,
     close: () => Promise.resolve(),
   }
@@ -158,8 +167,10 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
         'content-type': 'application/json; charset=utf-8',
         'x-ratelimit-limit': '5000',
         'x-ratelimit-remaining': String(fake.remaining),
-        'x-ratelimit-reset': '1893456000',
+        'x-ratelimit-reset': String(fake.resetAt),
         'x-ratelimit-resource': 'core',
+        // One request for each connection: a kept-alive socket stalls under a test's fake timers.
+        connection: 'close',
         ...extra,
       }
       if (fake.scopes !== null) headers['x-oauth-scopes'] = fake.scopes
@@ -220,7 +231,9 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       if (request.headers['if-none-match'] === etag) return answer(304, null, { etag })
       return answer(200, items, { etag, ...(links.length > 0 ? { link: links.join(', ') } : {}) })
     }
-    if (fake.delayMs > 0) setTimeout(respond, fake.delayMs).unref()
+    const held = fake.hold !== null && (target.search.includes('state=all') || /\/issues\/\d+$/.test(target.pathname))
+    if (held) void fake.hold?.then(respond)
+    else if (fake.delayMs > 0) setTimeout(respond, fake.delayMs).unref()
     else respond()
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))

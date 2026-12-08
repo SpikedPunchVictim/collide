@@ -1,7 +1,9 @@
 //! A fake GitHub REST API on a loopback `TcpListener` for the tests of the built-in `collide/github` pack
 //! (ts-0173-ku): it answers the scope check of a repository and the issues listing (`state`, `since`, `sort`,
 //! `per_page`, `page`, with a `Link` header), and it fails on request. It answers only a request that carries
-//! the fake token of [`super::fake_gh`]. Nothing here reaches past this machine's loopback.
+//! the fake token of [`super::fake_gh`]. It also answers the read of one issue (ts-0174-wf: the pack's watch asks it
+//! of an issue that left a listing), with a 404, 410 or 301 on request. Nothing here reaches past this machine's
+//! loopback.
 
 use super::fake_gh::FAKE_TOKEN;
 use serde_json::{Value, json};
@@ -22,6 +24,11 @@ pub struct State {
     pub issues_status: Option<u16>,
     /// The paths asked for, each with its query.
     pub requests: Vec<String>,
+    /// Answer every request with a 401, as a token that has expired does.
+    pub reject_token: bool,
+    /// What the read of one issue answers when the issue is not in the repository: `repo#number` (repo in lower case)
+    /// to a status, 301 for a transfer (with a `location`), 410 for a deleted one. Absent is a 404.
+    pub gone: BTreeMap<String, u16>,
 }
 
 pub struct FakeApi {
@@ -206,16 +213,19 @@ fn answer(state: &State, target: &str, authorized: bool, port: u16) -> (u16, Vec
             json!({ "message": message }).to_string(),
         )
     };
-    if !authorized {
+    if !authorized || state.reject_token {
         return error(401, "Bad credentials");
     }
     let Some(rest) = path.strip_prefix("/repos/") else {
         return error(404, "Not Found");
     };
-    let (name, issues) = match rest.split_once("/issues") {
-        Some((name, "")) => (name, true),
-        Some(_) => return error(404, "Not Found"),
-        None => (rest, false),
+    let (name, issues, one) = match rest.split_once("/issues") {
+        Some((name, "")) => (name, true, None),
+        Some((name, tail)) => match tail.strip_prefix('/').and_then(|n| n.parse::<u32>().ok()) {
+            Some(number) => (name, true, Some(number)),
+            None => return error(404, "Not Found"),
+        },
+        None => (rest, false, None),
     };
     let Some((full, all)) = state
         .repos
@@ -234,6 +244,25 @@ fn answer(state: &State, target: &str, authorized: bool, port: u16) -> (u16, Vec
     }
     if let Some(status) = state.issues_status {
         return error(status, "Forbidden");
+    }
+    if let Some(number) = one {
+        if let Some(found) = all.iter().find(|issue| issue["number"] == number) {
+            return (200, Vec::new(), found.to_string());
+        }
+        return match state
+            .gone
+            .get(&format!("{}#{number}", name.to_ascii_lowercase()))
+        {
+            Some(301) => (
+                301,
+                vec![format!(
+                    "location: http://127.0.0.1:{port}/repositories/1/issues/{number}"
+                )],
+                String::new(),
+            ),
+            Some(410) => error(410, "Gone"),
+            _ => error(404, "Not Found"),
+        };
     }
     let params: BTreeMap<String, String> = query
         .split('&')
