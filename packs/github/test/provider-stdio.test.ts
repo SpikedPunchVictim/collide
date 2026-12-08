@@ -1427,3 +1427,53 @@ test('an apply on a draft is refused in words that say a draft has no issue, and
   expect(result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('has no issue') })
   expect(fake.requests.filter((r) => ['PATCH', 'POST'].includes(r.method) && r.path !== '/graphql')).toEqual([])
 })
+
+// Stage 6d (ts-0296-av): `watch` reads the named projects on their own interval, `projectsPollSeconds`.
+
+test('watch with projectsPollSeconds 1 tells a Status change of a project item, repo poll an hour away', async () => {
+  seedProjects()
+  const repo = publicRepo([issueOf('acme/edge', 1, { updated_at: '2026-11-02T10:00:00Z' })])
+  fake.repos.set('acme/edge', repo)
+  const child = spawn(process.execPath, [main], {
+    cwd: folder,
+    env: { PATH: `${gh.bin}:/usr/bin:/bin`, HOME: folder, COLLIDE_PACK_DATA: join(folder, 'pack-data') },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  let stdout = ''
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk))
+  child.stderr.resume()
+  const exited = new Promise<number | null>((resolve) => child.on('close', resolve))
+  const messages = (): Message[] =>
+    stdout.split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as Message)
+  try {
+    const config = { apiUrl: fake.url, pollSeconds: 3600, reconcileSeconds: 3600, projectsPollSeconds: 1 }
+    const params = { config, root: folder, board: projectBoard([ORG], { repos: ['acme/edge'] }) }
+    child.stdin.write(`${JSON.stringify(request(1, 'initialize', params))}\n`)
+    child.stdin.write(`${JSON.stringify(request(2, 'list'))}\n`)
+    child.stdin.write(`${JSON.stringify(watch)}\n`)
+    await until(() => messages().some((message) => message.id === 9), 'the answer to watch')
+    const nodes = itemsOf(fake.owners.get('acme')?.projects.get(3) ?? projectOf())
+    nodes[0] = {
+      ...nodes[0],
+      updatedAt: ago(0),
+      fieldValueByName: { name: 'Done', optionId: 'opt_done' },
+    }
+    await until(() => messages().some((message) => message.method === 'task.changed'), 'a task.changed')
+    const changed = messages().find((message) => message.method === 'task.changed')
+    expect(changed?.params).toMatchObject({
+      key: 'github:acme/edge#1',
+      cause: 'remote',
+      from: { status: 'In Progress' },
+      to: { status: 'Done' },
+    })
+    expect(fake.graphqlCalls('ProjectItems').length).toBeGreaterThan(1)
+    child.stdin.end()
+    const code = await Promise.race([
+      exited,
+      new Promise<string>((resolve) => setTimeout(() => resolve('still running 10 s after stdin closed'), 10_000)),
+    ])
+    expect(code).toBe(0)
+  } finally {
+    child.kill('SIGKILL')
+  }
+}, 40_000)

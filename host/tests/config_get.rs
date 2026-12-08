@@ -310,6 +310,7 @@ fn a_packs_keys_show_as_pack_dot_key_and_its_defaults_say_default() {
             "collide/github.apiUrl",
             "collide/github.closedDays",
             "collide/github.pollSeconds",
+            "collide/github.projectsPollSeconds",
             "collide/github.reconcileSeconds",
             "ferry.greeting",
             "ferry.lanePool",

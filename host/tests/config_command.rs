@@ -192,6 +192,7 @@ fn with_no_key_every_setting_is_listed_one_to_a_line_in_order() {
             "collide/github.apiUrl",
             "collide/github.closedDays",
             "collide/github.pollSeconds",
+            "collide/github.projectsPollSeconds",
             "collide/github.reconcileSeconds",
             "ferry.greeting",
             "ferry.lanePool",

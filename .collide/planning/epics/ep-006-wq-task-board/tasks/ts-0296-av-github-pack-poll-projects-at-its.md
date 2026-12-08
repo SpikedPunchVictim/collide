@@ -1,7 +1,7 @@
 ---
 id: ts-0296-av
 kind: task
-status: ready
+status: done
 title: "GitHub pack: poll Projects at its own interval"
 owners: []
 links:
@@ -67,3 +67,68 @@ Write these first, on the fake timers of `packs/github/test/watch.test.ts`.
   placeholder 30.
 - The test rule of Stage 5 applies: no test touches the real home, a real daemon, the keychain or the network.
 - Owner decisions: the split's Decision 2 (separate setting, placeholder default).
+
+### Built
+
+Tests first; red at runtime before the code. In `packs/github/test/watch.test.ts` 18 of the 45 tests failed on the
+pre-change `watch.ts` and `provider.ts` (the other 27, the Stage 5 tests and the no-projects case, passed there and
+stay unchanged), and the new stdio test timed out waiting for a `task.changed` on the pre-change code. All pass now.
+
+- `src/watch.ts`: the watcher keeps `plain` (the plain task per issue from the repos), `items` (the last project
+  read) and `known` (what core was told). `known` is always `deps.overlay(plain, items)`; `apply` computes the new
+  overlay and tells each key whose version differs (`task.changed`), and each key that is gone (`task.removed`, cause
+  from the repo read, else `deleted`). That one path fixes the ts-0295 gap: the repo poll and the reconcile tell a held
+  task with its option and `joinVersion`. `WatchDeps` gains `projects`, `readProject` and `overlay`; `configure` takes
+  `projectsPoll`; `seed(plain, items)`. Two timers (`repo`, `projects`), passes serialized through one chain, one
+  `generation`, one `paused`, one `stopped`. `nextAfter` / `untilReset` pace both loops from the client's `RateLimit`
+  (low water doubles the interval; zero left is stale `rate_limit` and no request until the reset).
+- `src/provider.ts`: `DEFAULT_PROJECTS_POLL_SECONDS = 30`; `initialize` passes `projectsPollSeconds` through
+  `wholeAtLeast(..., 1, 30)` (invalid falls back to 30); `list` always seeds `rest` and `items`; the watcher deps
+  `projects`, `readProject`, `overlay` (`projectTasks`); `failed` takes the project and accepts `ProjectCapped`.
+- `pack.yaml`: setting `projectsPollSeconds` (integer, minimum 1, default 30).
+- `host/tests/config_get.rs`, `host/tests/config_command.rs`: the new key in the expected setting lists.
+- Tests in `watch.test.ts`: "a Status change in a project is one task.changed with the new status and version in one
+  interval", "an item added to a project is a task.changed from nothing", "an item deleted from a project is a
+  task.removed with the cause deleted", "a pass that finds nothing new tells nothing, however often it reads", "a list
+  while a project pass is reading drops that pass, and the next pass tells what is then new", "projectsPollSeconds of
+  1 reads the projects each second", "projectsPollSeconds of %j falls back to 30" (0, -1, 1.5, 'ten', null), "at zero
+  left the project pass is stale with cause rate_limit and sends nothing until the reset", "a project that cannot be
+  read makes the source stale with the failure cause, and the pass stops", "the repo poll tells a task a project holds
+  with the project's option and joined version", "the reconcile keeps a held task's option too", "an issue that leaves
+  its project is told as a change back to the plain open task", "a project pass does not move the repo pass: with no
+  projects named there is only the repo timer" (green before too), "stop ends both timers", "note makes the next
+  project pass tell nothing for the version a write made, and a later one still". In `provider-stdio.test.ts`: "watch
+  with projectsPollSeconds 1 tells a Status change of a project item, repo poll an hour away".
+- What I saw for an item that leaves a project: the next PROJECT pass tells one `task.changed` from the held task
+  (`In Progress`, option) to the plain open task (status `open`, `fields.project` and `fields.project_status` set to
+  null), with the repo's issue version. A repo read in between does not tell it, since the last project read still
+  holds the item.
+
+### Decisions for the owner
+
+- A project read failure that is not a rate limit pauses BOTH loops until the next `list`, as a repo failure does.
+  Alternative: pause only the project loop and let the repo loop run. Recommend keeping it: one stale source, one
+  recovery path, and the owner sees a single cause.
+- Leave-project is told at the next project pass, not the next repo read (the brief said the latter). Alternative:
+  re-read the project on every repo pass. Recommend keeping it: it costs no extra requests and the delay is one
+  project interval (30 s).
+- Project removals use cause `deleted`, also for an issue of a repo that is not read. Alternative: tell nothing for
+  those. Recommend keeping it.
+- Passes are serialized (one chain), so a slow project read delays the repo pass. Alternative: let them overlap and
+  guard each separately. Recommend serialized: the client's shared rate limit makes overlap no faster.
+- A project item's issue content is not read for the plain base: `plain` is the repo poll's. Alternative: read the
+  issue through the project. Recommend keeping it (one source of truth for plain tasks).
+- The project loop is not armed when the board names no project, and the repo loop is not armed when it names no
+  repo. Alternative: always arm both. Recommend keeping it: no idle timers.
+- For `ts-0297-jv`: `note(task)` sets `known` to what it is given and adds to `plain` only a non-draft task that
+  `plain` lacks. Pass it the held task (the joined version) after a write; the plain base stays the poll's.
+
+- Reviewer (2026-12-08): took the Decisions as recommended. Decision 1 matches Stage 5, whose repo pass also pauses
+  the watch on a failure other than the rate limit until the daemon's next `list`. Decision 7 is carried into
+  `ts-0297-jv`'s Notes. Re-ran the github pack's tests (310 pass) and the two Rust config test files (80 pass); with
+  the overlay taken out of a pass's diff, ten were red; restored.
+
+### Not done, by design
+
+- Apply on held issues and the calls of `note` after a Projects write: `ts-0297-jv`.
+- The live run, the real GraphQL point cost and the chosen default for `projectsPollSeconds`: `ts-0302-kg`.

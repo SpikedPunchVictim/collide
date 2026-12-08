@@ -339,6 +339,7 @@ export function githubProvider(options: GithubOptions = {}): ProviderHandlers {
 const DEFAULT_STATUS_FIELD = 'Status'
 const DEFAULT_POLL_SECONDS = 30
 const DEFAULT_RECONCILE_SECONDS = 3600
+const DEFAULT_PROJECTS_POLL_SECONDS = 30
 const MIN_RECONCILE_SECONDS = 5
 
 /** A setting that is a whole number of at least `min`, else `fallback`. */
@@ -532,10 +533,10 @@ export function githubSource({
   }
 
   /** Makes a failure of the watch loop the source's stale cause, and tells it. */
-  const failed = (error: unknown, repo: string): void => {
+  const failed = (error: unknown, repo: string, project: ProjectRef | null): void => {
     stale =
-      error instanceof ApiError || error instanceof Capped
-        ? failureOf(error, repo, closedDays)
+      error instanceof ApiError || error instanceof Capped || error instanceof ProjectCapped
+        ? failureHere(error, repo, project, closedDays)
         : { cause: 'other', reason: error instanceof Error ? error.message : String(error) }
     if (notifier !== null) tell(notifier, false)
   }
@@ -549,6 +550,9 @@ export function githubSource({
     api: () => client,
     readRepo: readIssues,
     taskOf: (issue, repo) => taskOf(issue, repo, origin),
+    projects: () => found,
+    readProject: (api, project) => readProjectItems(api, project, statusField),
+    overlay: (plain, items) => projectTasks(plain, items, origin, mapping),
     fail: failed,
     recovered() {
       if (stale?.cause === 'rate_limit') {
@@ -628,7 +632,11 @@ export function githubSource({
       stale = null
       told = null
       watcher.reset()
-      watcher.configure(wholeAtLeast(config.pollSeconds, 1, 30), wholeAtLeast(config.reconcileSeconds, 5, 3600))
+      watcher.configure(
+        wholeAtLeast(config.pollSeconds, 1, DEFAULT_POLL_SECONDS),
+        wholeAtLeast(config.reconcileSeconds, MIN_RECONCILE_SECONDS, DEFAULT_RECONCILE_SECONDS),
+        wholeAtLeast(config.projectsPollSeconds, 1, DEFAULT_PROJECTS_POLL_SECONDS),
+      )
       found = []
       if (repos.length > 0 || projects.length > 0) stale = await check()
       // A source that cannot read GitHub does not know the options: it declares what the mapping lists.
@@ -654,13 +662,13 @@ export function githubSource({
             inProject = project
             items.push(...(await readProjectItems(api, project, statusField)))
           }
-          return { rest, tasks: projectTasks(rest, items, origin, mapping) }
+          return { rest, items, tasks: projectTasks(rest, items, origin, mapping) }
         },
         (error) =>
           error instanceof ProjectCapped ? projectCapped(error) : failureHere(error, inRepo, inProject, closedDays),
       )
-      // The watcher polls the repos alone: it is seeded with what the repos gave, not with the projects' overlay.
-      if (repos.length > 0) watcher.seed(answer.rest)
+      // The watcher is seeded with what the tasks are made of, so that each pass can tell what differs.
+      watcher.seed(answer.rest, answer.items)
       return { tasks: answer.tasks }
     },
     async get(params, send): Promise<GetResultInput> {

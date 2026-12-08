@@ -25,6 +25,12 @@ config:
     default: 30
     overridable: true
     description: How often the source asks GitHub what changed.
+  projectsPollSeconds:
+    type: integer
+    minimum: 1
+    default: 30
+    overridable: true
+    description: How often the source reads each GitHub project the board names, in full.
   reconcileSeconds:
     type: integer
     minimum: 5

@@ -4,19 +4,34 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { ApiClient } from '../src/api.ts'
+import { draftTask, projectTasks } from '../src/project-items.ts'
+import type { DraftItem, ProjectItem } from '../src/project-items.ts'
+import type { ProjectFound } from '../src/projects.ts'
 import { githubSource } from '../src/provider.ts'
 import type { GithubSource } from '../src/provider.ts'
+import { createWatcher, realTimers } from '../src/watch.ts'
 import { writeFakeGh } from './support/fake-gh.ts'
 import type { FakeGh } from './support/fake-gh.ts'
-import { issueOf, publicRepo, startFakeGithub } from './support/fake-github.ts'
-import type { FakeGithub, FakeRepo } from './support/fake-github.ts'
+import {
+  draftItem,
+  issueOf,
+  itemsOf,
+  projectOf,
+  projectOwner,
+  publicRepo,
+  startFakeGithub,
+} from './support/fake-github.ts'
+import type { FakeGithub, FakeProject, FakeRepo } from './support/fake-github.ts'
 
 const NOW = '2026-11-10T12:00:00Z'
 const EDGE = 'acme/edge'
 const OTHER = 'acme/other'
 const POLL = 30
+const PROJECTS = 20
 const RECONCILE = 120
 const LAST_FILE = 'last-reconcile'
+const EDGE_BOARD = { owner: 'acme', number: 3 }
 
 let folder = ''
 let dataDir = ''
@@ -58,6 +73,8 @@ interface Boot {
   last?: number | string | null
   /** Give the provider no data folder. */
   noData?: boolean
+  /** The board names project 3 of `acme` (the Edge board: acme/edge#1 In Progress, and a draft). */
+  projects?: boolean
 }
 
 /** Starts the fake, initializes, and lists: the state the daemon has just before it calls `watch`. */
@@ -71,8 +88,23 @@ async function boot(options: Boot = {}): Promise<FakeRepo> {
     now: () => Date.now(),
     packData: options.noData === true ? null : dataDir,
   })
-  const config = { apiUrl: fake.url, pollSeconds: POLL, reconcileSeconds: RECONCILE, ...options.config }
-  await source.handlers.initialize({ config, root: folder, board: { origin: null, repos: Object.keys(repos) } }, notify)
+  const config = {
+    apiUrl: fake.url,
+    pollSeconds: POLL,
+    reconcileSeconds: RECONCILE,
+    projectsPollSeconds: PROJECTS,
+    ...options.config,
+  }
+  const board = {
+    origin: null,
+    repos: Object.keys(repos),
+    ...(options.projects === true ? { projects: [EDGE_BOARD] } : {}),
+  }
+  if (options.projects === true) {
+    fake.scopes = 'repo, project'
+    fake.owners.set('acme', projectOwner('organization', { 3: projectOf() }))
+  }
+  await source.handlers.initialize({ config, root: folder, board }, notify)
   await source.handlers.list({}, notify)
   return repos[EDGE] as FakeRepo
 }
@@ -491,4 +523,296 @@ test('the poll after a write of this source tells nothing for it, and still tell
   expect(changes().map((change) => [change.key, change.cause, change.to])).toEqual([
     ['github:acme/edge#2', 'remote', CLOSED],
   ])
+})
+
+// Stage 6d (ts-0296-av): the items of the named projects are read in full every `projectsPollSeconds`, on a timer of
+// their own, and what differs from what core was told is told. The Edge board holds acme/edge#1 (In Progress) and a
+// draft; the repo pass has its own timer.
+
+const ISSUE_ONE = 'github:acme/edge#1'
+const DRAFT_TWO = 'github:acme/projects/3/draft/PVTI_item02'
+const NEW_DRAFT = 'github:acme/projects/3/draft/PVTI_draft0001'
+const DONE_VALUE = { name: 'Done', optionId: 'opt_done' }
+const SEEN = '2026-11-02T10:00:00Z'
+const LATER = '2026-11-04T10:00:00Z'
+
+const edgeBoard = (): FakeProject => {
+  const found = fake.owners.get('acme')?.projects.get(3)
+  if (found === undefined) throw new Error('the fake has no project 3: boot with projects')
+  return found
+}
+/** Changes one item of the Edge board in place, by its node id. */
+const setItem = (id: string, extra: Record<string, unknown>) => {
+  const nodes = itemsOf(edgeBoard())
+  const at = nodes.findIndex((node) => node.id === id)
+  nodes[at] = { ...nodes[at], ...extra }
+}
+const projectReads = () => fake.graphqlCalls('ProjectItems')
+const projectPass = async (times = 1) => {
+  for (let count = 0; count < times; count += 1) await pass(PROJECTS)
+}
+
+test('a Status change in a project is one task.changed with the new status and version in one interval', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  setItem('PVTI_item01', { updatedAt: LATER, fieldValueByName: DONE_VALUE })
+  await projectPass()
+  expect(changes()).toEqual([
+    {
+      key: ISSUE_ONE,
+      version: `${SEEN}|${LATER}`,
+      from: { status: 'In Progress', category: 'backlog' },
+      to: { status: 'Done', category: 'backlog' },
+      diff: {
+        status: { from: 'In Progress', to: 'Done' },
+        'fields.project_status': { from: 'In Progress', to: 'Done' },
+      },
+      cause: 'remote',
+    },
+  ])
+  // The repo pass has not run yet (30 s): the project pass is on a timer of its own.
+  expect(pollRequests()).toHaveLength(0)
+})
+
+test('an item added to a project is a task.changed from nothing', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  itemsOf(edgeBoard()).push(draftItem(1, { fieldValueByName: { name: 'Todo', optionId: 'opt_todo' } }))
+  await projectPass()
+  expect(changes()).toHaveLength(1)
+  expect(changes()[0]).toMatchObject({ key: NEW_DRAFT, from: null, to: { status: 'Todo' }, cause: 'remote' })
+  expect(removals()).toEqual([])
+})
+
+test('an item deleted from a project is a task.removed with the cause deleted', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  const nodes = itemsOf(edgeBoard())
+  nodes.splice(
+    nodes.findIndex((node) => node.id === 'PVTI_item02'),
+    1,
+  )
+  await projectPass()
+  expect(removals()).toEqual([{ key: DRAFT_TWO, cause: 'deleted' }])
+  expect(changes()).toEqual([])
+})
+
+test('a pass that finds nothing new tells nothing, however often it reads', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  const before = projectReads().length
+  await projectPass(3)
+  expect(projectReads().length - before).toBe(3)
+  expect(changes()).toEqual([])
+  expect(removals()).toEqual([])
+})
+
+test('a list while a project pass is reading drops that pass, and the next pass tells what is then new', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  let release = () => {}
+  fake.holdGraphql = new Promise<void>((resolve) => (release = resolve))
+  const asked = () =>
+    fake.requests.filter((request) =>
+      (request.body as { query?: string } | null)?.query?.includes('query ProjectItems'),
+    )
+  const before = asked().length
+  await vi.advanceTimersByTimeAsync(PROJECTS * 1000)
+  // A held request is logged when it arrives, but `graphqlCalls` names it only once it is answered.
+  await vi.waitFor(() => expect(asked().length - before).toBe(1))
+  // The daemon's list sees the project as it is now, which the loop is told nothing of.
+  setItem('PVTI_item01', { updatedAt: LATER, fieldValueByName: DONE_VALUE })
+  fake.holdGraphql = null
+  await source?.handlers.list({}, notify)
+  // The pass that began before the list reads the project again, as it is by then: it must not tell that.
+  setItem('PVTI_item01', {
+    updatedAt: '2026-11-05T10:00:00Z',
+    fieldValueByName: { name: 'Todo', optionId: 'opt_todo' },
+  })
+  release()
+  await source?.idle()
+  expect(changes()).toEqual([])
+  await projectPass()
+  expect(changes()).toHaveLength(1)
+  expect(changes()[0]).toMatchObject({ key: ISSUE_ONE, from: { status: 'Done' }, to: { status: 'Todo' } })
+})
+
+test('projectsPollSeconds of 1 reads the projects each second', async () => {
+  await boot({ projects: true, config: { projectsPollSeconds: 1 } })
+  await startWatch()
+  const before = projectReads().length
+  await pass(1)
+  await pass(1)
+  await pass(1)
+  expect(projectReads().length - before).toBe(3)
+})
+
+test.each([0, -1, 1.5, 'ten', null])('projectsPollSeconds of %j falls back to 30', async (value) => {
+  await boot({ projects: true, config: { projectsPollSeconds: value } })
+  await startWatch()
+  const before = projectReads().length
+  await pass(29)
+  expect(projectReads().length - before).toBe(0)
+  await pass(1)
+  expect(projectReads().length - before).toBe(1)
+})
+
+test('at zero left the project pass is stale with cause rate_limit and sends nothing until the reset', async () => {
+  await boot({ projects: true, config: { reconcileSeconds: 3600 } })
+  await startWatch()
+  const before = projectReads().length
+  fake.remaining = 0
+  fake.resetAt = Date.now() / 1000 + 300
+  await projectPass()
+  expect(projectReads().length - before).toBe(1)
+  expect(stales().map((stale) => stale.cause)).toEqual(['rate_limit'])
+  await pass(240)
+  expect(projectReads().length - before).toBe(1)
+  fake.remaining = 4999
+  setItem('PVTI_item01', { updatedAt: LATER, fieldValueByName: DONE_VALUE })
+  await pass(41)
+  expect(projectReads().length - before).toBe(2)
+  expect(changes().map((change) => change.key)).toEqual([ISSUE_ONE])
+})
+
+test('a project that cannot be read makes the source stale with the failure cause, and the pass stops', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  const before = projectReads().length
+  fake.operations.ProjectItems = () => ({ errors: [{ type: 'INSUFFICIENT_SCOPES', message: 'needs read:project' }] })
+  await projectPass()
+  expect(stales()).toEqual([
+    expect.objectContaining({ cause: 'auth', reason: expect.stringContaining('acme/projects/3') }),
+  ])
+  await projectPass(5)
+  expect(projectReads().length - before).toBe(1)
+  expect(changes()).toEqual([])
+})
+
+test('the repo poll tells a task a project holds with the project\'s option and joined version', async () => {
+  const edge = await boot({ projects: true, config: { projectsPollSeconds: 3600 } })
+  await startWatch()
+  edit(edge, 1, { title: 'Renamed', updated_at: LATER })
+  await tick()
+  expect(changes()).toEqual([
+    {
+      key: ISSUE_ONE,
+      version: `${LATER}|${SEEN}`,
+      from: { status: 'In Progress', category: 'backlog' },
+      to: { status: 'In Progress', category: 'backlog' },
+      diff: { title: { from: 'Issue 1', to: 'Renamed' } },
+      cause: 'remote',
+    },
+  ])
+})
+
+test('the reconcile keeps a held task\'s option too', async () => {
+  const edge = await boot({ projects: true, config: { projectsPollSeconds: 3600 }, last: null })
+  edit(edge, 1, { title: 'Renamed', updated_at: LATER })
+  await startWatch()
+  await pass(0)
+  expect(changes().map((change) => [change.key, change.to.status, change.version])).toEqual([
+    [ISSUE_ONE, 'In Progress', `${LATER}|${SEEN}`],
+  ])
+})
+
+test('an issue that leaves its project is told as a change back to the plain open task', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  const nodes = itemsOf(edgeBoard())
+  nodes.splice(
+    nodes.findIndex((node) => node.id === 'PVTI_item01'),
+    1,
+  )
+  await tick()
+  const left = changes().filter((change) => change.key === ISSUE_ONE)
+  expect(left).toEqual([
+    {
+      key: ISSUE_ONE,
+      version: SEEN,
+      from: { status: 'In Progress', category: 'backlog' },
+      to: OPEN,
+      diff: {
+        status: { from: 'In Progress', to: 'open' },
+        'fields.project': { from: 'acme/projects/3', to: null },
+        'fields.project_status': { from: 'In Progress', to: null },
+      },
+      cause: 'remote',
+    },
+  ])
+  expect(removals().filter((removed) => removed.key === ISSUE_ONE)).toEqual([])
+})
+
+test('a project pass does not move the repo pass: with no projects named there is only the repo timer', async () => {
+  await boot()
+  await startWatch()
+  expect(vi.getTimerCount()).toBe(1)
+  await tick(2)
+  expect(fake.graphqlCalls('ProjectItems')).toEqual([])
+})
+
+test('stop ends both timers', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  expect(vi.getTimerCount()).toBe(2)
+  source?.stop()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+// The watcher alone, with the deps a test gives it: what `note` does for a version a write of the source made.
+
+const FOUND: ProjectFound = {
+  owner: 'acme',
+  number: 3,
+  id: 'PVT_x',
+  title: 'Edge board',
+  field: { id: 'F', name: 'Status', options: [] },
+}
+const draftAt = (updatedAt: string, status: string): DraftItem => ({
+  id: 'PVTI_d1',
+  project: FOUND,
+  updatedAt,
+  status,
+  content: { kind: 'draft', title: 'A draft', body: null, author: null },
+})
+
+test('note makes the next project pass tell nothing for the version a write made, and a later one still', async () => {
+  let read: ProjectItem[] = [draftAt('2026-11-01T00:00:00Z', 'Todo')]
+  const told: Array<{ method: string; params: Record<string, any> }> = []
+  const watcher = createWatcher({
+    now: () => Date.now(),
+    timers: realTimers,
+    packData: null,
+    closedDays: () => 30,
+    repos: () => [],
+    projects: () => [FOUND],
+    api: () => ({ rateLimit: () => ({}) }) as unknown as ApiClient,
+    readRepo: () => Promise.resolve([]),
+    taskOf: () => {
+      throw new Error('no repo is read')
+    },
+    readProject: () => Promise.resolve(read),
+    overlay: (rest, items) => projectTasks(rest, items, null, undefined),
+    fail: (error) => {
+      throw error
+    },
+    recovered: () => {},
+  })
+  watcher.reset()
+  watcher.configure(30, 3600, 10)
+  watcher.seed([], read)
+  watcher.start((method, params) => void told.push({ method, params: params as Record<string, any> }))
+  // The write moved the draft to Done at 11-02: GitHub's answer is noted before any pass reads it.
+  read = [draftAt('2026-11-02T00:00:00Z', 'Done')]
+  watcher.note(draftTask(draftAt('2026-11-02T00:00:00Z', 'Done'), undefined))
+  await vi.advanceTimersByTimeAsync(10_000)
+  await watcher.idle()
+  expect(told).toEqual([])
+  read = [draftAt('2026-11-03T00:00:00Z', 'Todo')]
+  await vi.advanceTimersByTimeAsync(10_000)
+  await watcher.idle()
+  expect(told.map((message) => [message.method, message.params.version])).toEqual([
+    ['task.changed', '2026-11-03T00:00:00Z'],
+  ])
+  watcher.stop()
 })
