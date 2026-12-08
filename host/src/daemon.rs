@@ -189,27 +189,28 @@ use collide_core::corpus::{ListFilter, Page};
 use collide_core::events::Event;
 use collide_core::item::Category;
 use collide_core::owner::{
-    Ack, BoardChanged, BoardChecksParams, BoardChecksResult, BoardInitParams, BoardListResult,
-    BoardLocateParams, BoardLocateResult, BoardOpenParams, BoardOpenResult, BoardPickParams,
-    BoardRemoveParams, BoardSummary, BoardTrustParams, BoardTrustReviewParams, ChangeWords,
-    ChangesPlace, CommitChanges, ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams,
-    ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams,
-    ConfigResetParams, ConfigResetResult, ConfigSetParams, ConfigWriteLayer,
-    DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
+    Ack, AnswerKind, BoardChanged, BoardChecksParams, BoardChecksResult, BoardInitParams,
+    BoardListResult, BoardLocateParams, BoardLocateResult, BoardOpenParams, BoardOpenResult,
+    BoardPickParams, BoardRemoveParams, BoardSummary, BoardTrustParams, BoardTrustReviewParams,
+    ChangeWords, ChangesPlace, CommitChanges, ConfigGetParams, ConfigPackAddParams,
+    ConfigPackEnableParams, ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult,
+    ConfigPackUpdateParams, ConfigResetParams, ConfigResetResult, ConfigSetParams,
+    ConfigWriteLayer, DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
     DaemonSubscribeResult, EnvCapture, FirstRunCheck, HeldHostRecord, MAX_MESSAGE_BYTES, Method,
     MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
-    QueueAnswerResult, QueueItem, QueueListParams, QueueListResult, Request, Response, Routed,
-    RpcError, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams, RunListParams,
-    RunListResult, RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult,
-    RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
-    RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult,
-    TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult,
-    TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams,
-    TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult,
-    TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult,
-    TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams,
-    TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport,
-    ViewTarget, WriteQueued, code, encode_line, parse_request, route,
+    QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
+    Request, Response, Routed, RpcError, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams,
+    RunListParams, RunListResult, RunRecordParams, RunRecordResult, RunRevokeHostParams,
+    RunRevokeHostResult, RunScope, RunStartFileParams, RunStartParams, RunStartResult,
+    RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX,
+    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
+    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
+    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
+    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
+    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
+    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
+    code, encode_line, parse_request, route, source_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -1568,6 +1569,10 @@ fn make_corpora(
     let weak = Arc::downgrade(shared);
     let phases = shared.phases.clone();
     let log = shared.log.clone();
+    let clocks = shared.clocks.clone();
+    let told = weak.clone();
+    // One notice at a time, so the sizes in the notices are in the order of the changes.
+    let in_order = Mutex::new(());
     Corpora::new(CorporaConfig {
         sources: shared.sources.clone(),
         store: shared.store.clone(),
@@ -1601,6 +1606,27 @@ fn make_corpora(
         },
         stopping: Arc::new(move || weak.upgrade().is_none_or(|shared| shared.stopping())),
         recheck,
+        now_ms: Arc::new(move || clocks.read(Clock::Wall).nanos / 1_000_000),
+        checks_changed: Arc::new(move |board: &str, added: &[String], removed: &[String]| {
+            let Some(shared) = told.upgrade() else {
+                return;
+            };
+            let _order = in_order.lock().unwrap_or_else(|e| e.into_inner());
+            let ids = |sources: &[String]| -> Vec<String> {
+                sources
+                    .iter()
+                    .map(|source| source_check_id(board, source))
+                    .collect()
+            };
+            // The size is the Queue's as `queue.list` with no params gives it.
+            let count =
+                shared.file_runs.queue_items(None).len() + source_check_items(&shared, None).len();
+            shared.hub.publish_queue(QueueChanged {
+                count: u32::try_from(count).unwrap_or(u32::MAX),
+                added: ids(added),
+                removed: ids(removed),
+            });
+        }),
     })
 }
 
@@ -3066,13 +3092,121 @@ fn queue_list(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
             format!("the params of queue.list are not readable: {e}"),
         )
     })?;
-    let items = shared
+    let mut items: Vec<QueueItem> = shared
         .file_runs
         .queue_items(params.run.as_deref())
         .into_iter()
         .filter(|item| params.kinds.is_empty() || params.kinds.contains(&item.kind))
         .collect();
+    // The items of the sources that could not check belong to no run, so a list of one run's has none of them.
+    if params.run.is_none()
+        && (params.kinds.is_empty() || params.kinds.contains(&QueueKind::SourceCheck))
+    {
+        items.extend(source_check_items(shared, params.board.as_deref()));
+        items.sort_by_key(|item| item.since_ms);
+    }
     Ok(serde_json::to_value(QueueListResult { items }).expect("a result is JSON"))
+}
+
+/// The id of the Queue item of a source that could not check: derived from the board and the source, so it is the
+/// same each time it is listed and for as long as the source stays so (ts-0171-ds).
+fn source_check_id(board: &str, source: &str) -> String {
+    format!("source-check:{board}:{source}")
+}
+
+/// The Queue items of the stale sources of `board`, or of every board the daemon serves a corpus for. Nothing is
+/// stored: a source that is fresh has none. Looking costs a look at each board's stale marks and failing starts, in
+/// memory, so a board with none costs the same as an empty list.
+fn source_check_items(shared: &Shared, board: Option<&str>) -> Vec<QueueItem> {
+    let Some(corpora) = shared.corpora.get() else {
+        return Vec::new();
+    };
+    let services = match board {
+        Some(board) => corpora
+            .get(board)
+            .map(|service| (board.to_string(), service))
+            .into_iter()
+            .collect(),
+        None => corpora.started(),
+    };
+    let mut items = Vec::new();
+    for (board, service) in services {
+        for check in service.source_checks() {
+            items.push(QueueItem {
+                id: source_check_id(&board, &check.source),
+                kind: QueueKind::SourceCheck,
+                run: None,
+                phase: None,
+                task: None,
+                since_ms: check.since_ms,
+                title: source_check_title(check.cause, &check.source),
+                permission: None,
+                untrusted_input: false,
+                host: None,
+                cache: None,
+                reset_ms: None,
+                show: Vec::new(),
+                answers: vec![AnswerKind::Retry, AnswerKind::Dismiss],
+                source: Some(check.source),
+                detail: Some(check.reason),
+            });
+        }
+    }
+    items
+}
+
+/// The answer to the Queue item of a source that could not check (ts-0171-ds), or `None` when the id is not one of
+/// a source's. Retry looks at the source now: it is gone from the Queue when the look made it fresh, and `queued`
+/// says the item is still there. Dismiss hides it until the source is fresh and stale again. There is no Proceed
+/// ("Continue anyway" is Stage 9's).
+fn source_check_answer(
+    shared: &Shared,
+    params: &QueueAnswerParams,
+) -> Option<Result<serde_json::Value, RpcError>> {
+    if !params.item.starts_with("source-check:") {
+        return None;
+    }
+    let corpora = shared.corpora.get()?;
+    let found = corpora.started().into_iter().find_map(|(board, service)| {
+        service
+            .source_checks()
+            .into_iter()
+            .find(|check| source_check_id(&board, &check.source) == params.item)
+            .map(|check| (service, check))
+    });
+    let Some((service, check)) = found else {
+        return Some(Err(RpcError::new(
+            code::NOT_FOUND,
+            format!("the Queue has no item {:?}", params.item),
+        )));
+    };
+    let result = match params.answer {
+        QueueAnswer::Retry {} => {
+            service.retry_source(&check.source);
+            let again = service
+                .source_checks()
+                .iter()
+                .any(|still| still.source == check.source);
+            if again {
+                QueueAnswerResult::Queued {
+                    item: params.item.clone(),
+                }
+            } else {
+                QueueAnswerResult::Done {}
+            }
+        }
+        QueueAnswer::Dismiss {} => {
+            service.dismiss_source_check(&check.source);
+            QueueAnswerResult::Done {}
+        }
+        _ => {
+            return Some(Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "a source that could not check takes Retry or Dismiss",
+            )));
+        }
+    };
+    Some(Ok(serde_json::to_value(result).expect("a result is JSON")))
 }
 
 /// `queue.answer`: answers one Queue item (a permission request, a usage limit's Resume, a Stop, an accept). Only a
@@ -3099,6 +3233,9 @@ fn queue_answer(
             code::UNAVAILABLE,
             "the daemon is shutting down",
         ));
+    }
+    if let Some(answered) = source_check_answer(shared, &params) {
+        return answered;
     }
     if shared.guard.is_confirmation(&params.item) {
         return confirmation_answer(shared, session, &params);

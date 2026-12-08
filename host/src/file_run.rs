@@ -1689,6 +1689,8 @@ impl FileRuns {
             reset_ms: None,
             show: Vec::new(),
             answers: vec![AnswerKind::Dismiss],
+            source: None,
+            detail: None,
         });
     }
 
@@ -1797,6 +1799,8 @@ impl FileRuns {
             reset_ms: None,
             show: Vec::new(),
             answers: item.answers,
+            source: None,
+            detail: None,
         });
     }
 
@@ -2034,6 +2038,8 @@ impl FileRuns {
                     reset_ms,
                     show: Vec::new(),
                     answers: vec![AnswerKind::Resume, AnswerKind::Stop],
+                    source: None,
+                    detail: None,
                 });
                 self.log(&format!(
                     "run {run}: paused for a usage limit{}",
@@ -2081,6 +2087,8 @@ impl FileRuns {
                     reset_ms: None,
                     show: Vec::new(),
                     answers: vec![AnswerKind::Stop],
+                    source: None,
+                    detail: None,
                 });
                 self.log(&format!("run {run}: paused, its phase used its budget"));
             }

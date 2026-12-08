@@ -791,6 +791,23 @@ impl Corpus {
             .collect()
     }
 
+    /// Each stale source with its reason, cause and whether its notice was `quiet`, in name order. The source's own
+    /// words: what `task.list` names, and what a Queue item of the source says.
+    pub fn stale_marks(&self) -> Vec<StaleSource> {
+        self.sources
+            .iter()
+            .filter_map(|(name, state)| {
+                let mark = state.stale.as_ref()?;
+                Some(StaleSource {
+                    source: name.clone(),
+                    reason: mark.reason.clone(),
+                    cause: mark.cause,
+                    quiet: mark.quiet,
+                })
+            })
+            .collect()
+    }
+
     fn is_stale(&self, source: &str) -> bool {
         self.sources
             .get(source)
@@ -1150,19 +1167,7 @@ impl Corpus {
             result.branch_only = self.branch_only_entries();
             result.sources = self.declarations();
             result.collisions = self.collisions();
-            result.stale_sources = self
-                .sources
-                .iter()
-                .filter_map(|(name, state)| {
-                    let mark = state.stale.as_ref()?;
-                    Some(StaleSource {
-                        source: name.clone(),
-                        reason: mark.reason.clone(),
-                        cause: mark.cause,
-                        quiet: mark.quiet,
-                    })
-                })
-                .collect();
+            result.stale_sources = self.stale_marks();
         }
         result
     }

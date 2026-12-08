@@ -48,7 +48,7 @@ use collide_core::events::EventBody;
 use collide_core::owner::task::{NotStartedSource, TaskListResult};
 use collide_core::provider::{
     ChangeCause, CollectionsChanged, GetParams, InitializeResult, ListParams, ListResult,
-    ProviderEvent, Scope, Task, TaskChanged, WatchParams,
+    ProviderEvent, Scope, StaleCause, Task, TaskChanged, WatchParams,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsString;
@@ -84,6 +84,9 @@ fn without_body(task: Task) -> Task {
     Task { body: None, ..task }
 }
 
+/// What the daemon is told when the sources with a Queue item change: the board, those added and those removed.
+pub type ChecksChanged = Arc<dyn Fn(&str, &[String], &[String]) + Send + Sync>;
+
 /// What the services of all boards are made of.
 pub struct CorporaConfig {
     pub sources: Arc<Sources>,
@@ -101,6 +104,12 @@ pub struct CorporaConfig {
     pub stopping: Arc<dyn Fn() -> bool + Send + Sync>,
     /// How often the checkout set and the sources that need it are looked at again (10 s).
     pub recheck: Duration,
+    /// The wall clock in ms, for when a source was first seen unable to check ([`SourceCheck::since_ms`]).
+    pub now_ms: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// Told of the sources of a board that came to have a Queue item and those that stopped having one, as the service
+    /// last reported them: the board, the sources added and the sources removed. Never called with a lock of the
+    /// service held, and never with both lists empty (ts-0171-ds).
+    pub checks_changed: ChecksChanged,
 }
 
 /// The services of every board the daemon has been asked about.
@@ -161,6 +170,14 @@ impl Corpora {
         locked(&self.boards).get(board).cloned()
     }
 
+    /// Every service that has started, with its board's id, in id order.
+    pub fn started(&self) -> Vec<(String, Arc<BoardCorpus>)> {
+        locked(&self.boards)
+            .iter()
+            .map(|(board, service)| (board.clone(), service.clone()))
+            .collect()
+    }
+
     /// Starts the service of every board the store holds. Each does its work on its own thread.
     pub fn start_stored(&self) {
         match self.config.store.boards() {
@@ -210,6 +227,20 @@ struct Failing {
     times: u32,
     next: Instant,
     reason: String,
+    /// The state refused the start (a pack that is not trusted, a line that does not load), which is the person's to
+    /// settle in its own place and not a check that could not finish.
+    refused: bool,
+}
+
+/// A source that could not check, as the Queue says it: one item while the source is stale and its notice was not
+/// `quiet` (ts-0171-ds).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceCheck {
+    pub source: String,
+    pub reason: String,
+    pub cause: Option<StaleCause>,
+    /// When this service first saw the source unable to check, in ms of the wall clock.
+    pub since_ms: u64,
 }
 
 #[derive(Default)]
@@ -230,6 +261,12 @@ struct State {
     unread: Option<String>,
     /// The pack that provides each source of the board's line, as the last look read the line. Scratch has none.
     packs: BTreeMap<String, String>,
+    /// Sources whose item the person dismissed, until the source is fresh. Kept in memory: a restart lists them again.
+    dismissed: BTreeSet<String>,
+    /// When each source that cannot check was first seen so, until it is fresh.
+    check_since: BTreeMap<String, u64>,
+    /// The sources with an item, as `checks_changed` was last told.
+    reported: BTreeSet<String>,
 }
 
 struct Inner {
@@ -238,6 +275,11 @@ struct Inner {
     root: PathBuf,
     state: Mutex<State>,
     gate: Mutex<()>,
+    /// Held by the start and by each look, so a retry and the thread's own look never list a source at once.
+    looking: Mutex<()>,
+    /// Held while the sources with an item are compared with the last report and `checks_changed` is called, so the
+    /// reports of one board come in the order of the changes.
+    reporting: Mutex<()>,
     nudged: AtomicBool,
     /// This service was ended on its own ([`Corpora::restart`]), apart from the daemon stopping.
     closed: AtomicBool,
@@ -262,6 +304,8 @@ impl BoardCorpus {
                 ..State::default()
             }),
             gate: Mutex::new(()),
+            looking: Mutex::new(()),
+            reporting: Mutex::new(()),
             nudged: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             handles: Mutex::new(Vec::new()),
@@ -342,6 +386,27 @@ impl BoardCorpus {
     /// Why the last look could not read the board's line or its checkouts. `None` when it read both.
     pub fn sources_unread(&self) -> Option<String> {
         locked(&self.inner.state).unread.clone()
+    }
+
+    /// The sources that could not check and have no dismissed item, oldest first: what the Queue lists (ts-0171-ds).
+    /// A `quiet` notice raises none, nor does a start the state refused. A source that did not start has the cause
+    /// `other`; a source that declared and then failed has the cause of its notice, or none.
+    pub fn source_checks(&self) -> Vec<SourceCheck> {
+        self.inner.source_checks()
+    }
+
+    /// Hides the item of `source` until the source is fresh and stale again.
+    pub fn dismiss_source_check(&self, source: &str) {
+        locked(&self.inner.state)
+            .dismissed
+            .insert(source.to_string());
+        self.inner.report_checks();
+    }
+
+    /// Looks at `source` now: lists it again, or starts it again if it did not start, without the wait its failures
+    /// earned. A list that succeeds makes it fresh. The other sources are not looked at.
+    pub fn retry_source(&self, source: &str) {
+        self.inner.look_of(Some(source));
     }
 
     /// What the write path holds across a source's `apply`, its event and [`BoardCorpus::note_write`].
@@ -633,6 +698,7 @@ impl Inner {
     // ---- the start ---------------------------------------------------------------------------------------------
 
     fn startup(self: &Arc<Self>) {
+        let _looking = locked(&self.looking);
         let _gate = locked(&self.gate);
         let plan = self
             .config
@@ -760,6 +826,7 @@ impl Inner {
             state.runs = runs;
             state.refreshing = false;
         }
+        self.report_checks();
         for (name, source, init) in &up {
             self.watch_and_pump(name, source, init, &checkouts);
         }
@@ -881,6 +948,7 @@ impl Inner {
                 times,
                 next: Instant::now() + wait,
                 reason: source_text(error),
+                refused: matches!(error, SourceError::Refused(_)),
             },
         );
         let declared = state.runs.contains_key(name);
@@ -893,6 +961,7 @@ impl Inner {
             }
         }
         drop(state);
+        self.report_checks();
         if first {
             self.log(&format!(
                 "the source {name} is not started: {}",
@@ -940,18 +1009,107 @@ impl Inner {
         }
     }
 
+    /// The sources that could not check and have no dismissed item, oldest first (see [`BoardCorpus::source_checks`]).
+    fn source_checks(&self) -> Vec<SourceCheck> {
+        let now = (self.config.now_ms)();
+        let mut state = locked(&self.state);
+        let mut found: Vec<(String, String, Option<StaleCause>)> = Vec::new();
+        for mark in state.corpus.stale_marks() {
+            let refused = state.failing.get(&mark.source).is_some_and(|f| f.refused);
+            if !mark.quiet && !refused {
+                found.push((mark.source, mark.reason, mark.cause));
+            }
+        }
+        for (name, failing) in &state.failing {
+            if !failing.refused && !found.iter().any(|(source, _, _)| source == name) {
+                found.push((
+                    name.clone(),
+                    failing.reason.clone(),
+                    Some(StaleCause::Other),
+                ));
+            }
+        }
+        // What is fresh again, or no longer stale and loud, is forgotten: the next time it fails it is new.
+        state
+            .dismissed
+            .retain(|name| found.iter().any(|(source, _, _)| source == name));
+        state
+            .check_since
+            .retain(|name, _| found.iter().any(|(source, _, _)| source == name));
+        let mut checks = Vec::new();
+        for (source, reason, cause) in found {
+            let since_ms = *state.check_since.entry(source.clone()).or_insert(now);
+            if !state.dismissed.contains(&source) {
+                checks.push(SourceCheck {
+                    source,
+                    reason,
+                    cause,
+                    since_ms,
+                });
+            }
+        }
+        checks.sort_by(|a, b| (a.since_ms, &a.source).cmp(&(b.since_ms, &b.source)));
+        checks
+    }
+
+    /// Tells `checks_changed` of the sources that came to have an item or stopped having one since the last report,
+    /// and nothing when the set is the same. Called wherever a mark, a failing start or a dismissal may have changed
+    /// it, with no lock of the state held.
+    fn report_checks(&self) {
+        let _order = locked(&self.reporting);
+        let now: BTreeSet<String> = self
+            .source_checks()
+            .into_iter()
+            .map(|check| check.source)
+            .collect();
+        let (added, removed) = {
+            let mut state = locked(&self.state);
+            let added: Vec<String> = now.difference(&state.reported).cloned().collect();
+            let removed: Vec<String> = state.reported.difference(&now).cloned().collect();
+            state.reported = now;
+            (added, removed)
+        };
+        if !added.is_empty() || !removed.is_empty() {
+            (self.config.checks_changed)(&self.board, &added, &removed);
+        }
+    }
+
     fn mark_source_stale(&self, name: &str, reason: &str) {
         let mut state = locked(&self.state);
         let _ = state.corpus.mark_stale(name, reason);
         if let Some(run) = state.runs.get_mut(name) {
             run.stale.get_or_insert_with(StaleAt::default).whole = true;
         }
+        drop(state);
+        self.report_checks();
     }
 
     // ---- the looks ---------------------------------------------------------------------------------------------
 
     /// One recheck: the checkout set, then each source of the line.
     fn look(self: &Arc<Self>) {
+        self.look_of(None);
+    }
+
+    /// One recheck, or with `only` a look at that source alone, now: its backoff is ended and its list is read again
+    /// whether or not it was stale. The checkout set is left as the last full look had it, so the other sources still
+    /// see the change at their own look.
+    fn look_of(self: &Arc<Self>, only: Option<&str>) {
+        self.look_once(only);
+        // A look makes a source stale or fresh, or starts one that did not start.
+        self.report_checks();
+    }
+
+    fn look_once(self: &Arc<Self>, only: Option<&str>) {
+        let _looking = locked(&self.looking);
+        if let Some(name) = only {
+            if let Some(failing) = locked(&self.state).failing.get_mut(name) {
+                failing.next = Instant::now();
+            }
+            let checkouts = locked(&self.state).checkouts.clone();
+            self.look_at(name, &checkouts, false, true);
+            return;
+        }
         let wanted = std::mem::take(&mut locked(&self.state).wanted);
         let plan = match self
             .config
@@ -1171,6 +1329,8 @@ impl Inner {
             let _ = state.corpus.load(name, Some(checkout), empty);
         }
         let _ = state.corpus.mark_fresh(name);
+        state.dismissed.remove(name);
+        state.check_since.remove(name);
         if let Some(run) = state.runs.get_mut(name) {
             run.stale = None;
         }
@@ -1185,6 +1345,7 @@ impl Inner {
             };
             self.record(&event_source, event, Some(cause));
         }
+        self.report_checks();
     }
 
     // ---- the notifications -------------------------------------------------------------------------------------
@@ -1210,6 +1371,14 @@ impl Inner {
     }
 
     fn handle(&self, name: &str, event: ProviderEvent) {
+        let stale = matches!(event, ProviderEvent::Stale(_));
+        self.handled(name, event);
+        if stale {
+            self.report_checks();
+        }
+    }
+
+    fn handled(&self, name: &str, event: ProviderEvent) {
         let _gate = locked(&self.gate);
         match event {
             ProviderEvent::Changed(changed) => self.changed(name, changed),

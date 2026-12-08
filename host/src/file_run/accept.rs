@@ -583,6 +583,8 @@ impl FileRuns {
             reset_ms: None,
             show: Vec::new(),
             answers: vec![AnswerKind::Dismiss],
+            source: None,
+            detail: None,
         });
     }
 }

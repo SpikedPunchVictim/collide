@@ -9,8 +9,10 @@ import { expect, test } from './support/fixtures.ts'
 import { adds, firstPhase, permissionPhase, resumedPhase } from './support/recordings.ts'
 import { type World, git } from './support/world.ts'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
+// Where `node` is: the built-in plan source starts with it, and without it the Queue would list a source check.
+const NODE = [dirname(process.execPath)]
 const PROMPT = 'Rename the widget'
 const WORDS = 'Also add b.txt'
 const REVIEW = /ready to review/i
@@ -96,7 +98,7 @@ function valueOf(words: string[], flag: string): string | undefined {
 // ---- the loop ---------------------------------------------------------------------------------------------------
 
 test('a prompt runs in a fresh worktree and ends in a review that accept merges', async ({ startWorld, openPage }) => {
-  const world = await startWorld({ first: firstPhase(adds('a.txt')) })
+  const world = await startWorld({ first: firstPhase(adds('a.txt')), path: NODE })
   const page = await openPage(world)
   const start = git(world.repo, 'rev-parse', 'HEAD')
 
@@ -134,6 +136,7 @@ test('a re-prompt continues the same session and a second review follows', async
   const world = await startWorld({
     first: firstPhase(adds('a.txt')),
     resumed: resumedPhase(WORDS, adds('b.txt')),
+    path: NODE,
   })
   const page = await openPage(world)
 
@@ -160,7 +163,7 @@ test('a re-prompt continues the same session and a second review follows', async
 })
 
 test('discard removes the worktree and leaves the checkout as it was', async ({ startWorld, openPage }) => {
-  const world = await startWorld({ first: firstPhase(adds('a.txt')) })
+  const world = await startWorld({ first: firstPhase(adds('a.txt')), path: NODE })
   const page = await openPage(world)
   const start = git(world.repo, 'rev-parse', 'HEAD')
 
@@ -188,7 +191,7 @@ test('a permission request shows what the agent would use, and allowing it lets 
   startWorld,
   openPage,
 }) => {
-  const world = await startWorld({ first: permissionPhase() })
+  const world = await startWorld({ first: permissionPhase(), path: NODE })
   const page = await openPage(world)
 
   await prompted(page, world)
@@ -209,7 +212,7 @@ test('a page loaded again mid-run and at review shows the same run and the same 
   startWorld,
   openPage,
 }) => {
-  const world = await startWorld({ first: permissionPhase() })
+  const world = await startWorld({ first: permissionPhase(), path: NODE })
   const page = await openPage(world)
 
   await prompted(page, world)

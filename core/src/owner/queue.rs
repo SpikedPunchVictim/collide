@@ -7,6 +7,7 @@
 
 use crate::agent::{Money, PermissionReply, PermissionRequest};
 use crate::presence::Presence;
+use crate::provider::StaleCause;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +54,10 @@ pub enum QueueKind {
     /// A host the agent's sandbox wants to reach (0.11, the "network host" row): allow it for this run, or for this
     /// phase when it serves git, or deny it. The item's `host` says which host, the role and whether it serves git.
     NetworkHost,
+    /// A source that could not check (an expired sign-in, no network, a repository that moved): one item for each such
+    /// source of a board, derived from the corpus and gone when the source is fresh (0.2, A check that cannot finish).
+    /// The item's `source` names it and its `detail` is the reason the source gave.
+    SourceCheck,
 }
 
 /// What an answer is, as a tag. A Queue item lists the kinds it takes in `answers`.
@@ -104,7 +109,8 @@ pub struct HostAsk {
 /// `untrusted_input` says its arguments came from text Collide does not trust, and the UI flags them (0.9).
 /// `reset_ms` is a usage limit's reset time on the wall clock. `show` is the phase's `show:` list. `answers` are the
 /// kinds of answer the item takes. `host` is set for a [`QueueKind::NetworkHost`] item, which also carries the request
-/// as it came in `permission`.
+/// as it came in `permission`. `source` and `detail` are set only by a [`QueueKind::SourceCheck`] item: the source's
+/// name, and the reason it gave in plain text (it names the fix).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueueItem {
@@ -122,6 +128,10 @@ pub struct QueueItem {
     pub permission: Option<PermissionRequest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<HostAsk>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     #[serde(default)]
     pub untrusted_input: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -132,6 +142,17 @@ pub struct QueueItem {
     pub show: Vec<String>,
     #[serde(default)]
     pub answers: Vec<AnswerKind>,
+}
+
+/// The title of a [`QueueKind::SourceCheck`] item, in Collide's words for the cause. It names the source and no task.
+pub fn source_check_title(cause: Option<StaleCause>, source: &str) -> String {
+    match cause {
+        Some(StaleCause::Auth) => format!("Sign in again to check {source}"),
+        Some(StaleCause::Network) => format!("Could not reach {source}"),
+        Some(StaleCause::RateLimit) => format!("{source} is rate limited"),
+        Some(StaleCause::Missing) => format!("Locate the repository of {source}"),
+        Some(StaleCause::Other) | None => format!("{source} could not be checked"),
+    }
 }
 
 /// `queue.list` params. With no `board` the items of every board, because a decision waits on the person and not on

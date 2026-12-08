@@ -236,6 +236,8 @@ mod tests {
             reset_ms: None,
             show: Vec::new(),
             answers: Vec::new(),
+            source: None,
+            detail: None,
         }
     }
 

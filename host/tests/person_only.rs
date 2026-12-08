@@ -215,7 +215,13 @@ impl Rig {
                 },
             )
             .unwrap();
-        listed.items
+        // The built-in `plan` source is derived into a source-check item while the pack bundle is
+        // not built; these tests are about confirmations, so that item is left out.
+        listed
+            .items
+            .into_iter()
+            .filter(|i| i.kind != QueueKind::SourceCheck)
+            .collect()
     }
 
     fn answer(&self, item: &str, answer: QueueAnswer) -> Result<QueueAnswerResult, RpcError> {

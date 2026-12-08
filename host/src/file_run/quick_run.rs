@@ -510,6 +510,8 @@ impl FileRuns {
             reset_ms: None,
             show: Vec::new(),
             answers,
+            source: None,
+            detail: None,
         });
     }
 

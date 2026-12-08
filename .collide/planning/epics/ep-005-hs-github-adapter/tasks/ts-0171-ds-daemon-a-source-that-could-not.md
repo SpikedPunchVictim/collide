@@ -1,7 +1,7 @@
 ---
 id: ts-0171-ds
 kind: task
-status: ready
+status: done
 title: "Daemon: a source that could not check has one Queue item"
 owners: []
 links:
@@ -84,5 +84,64 @@ Write these first.
 - A start failure now raises a Queue item where before it only marked the source stale and logged it. The
   recommendation is yes, for one wording of one problem; the alternative is the item for a typed cause only.
 - `ts-0113-ck` has a note about a keychain check of `gh`. The code has no such check (`CheckId::GhLoggedIn` in
-  `core/src/owner/board.rs` is declared and never produced), so this item does not use it. `ts-0172-xc` produces it.
+  `core/src/owner/board.rs` is declared and never produced), so this item does not use it. `ts-0289-fe` produces it.
 - Owner decisions: none recorded yet. The recommendations stand until the owner answers at the split.
+
+### Built
+
+- `core/src/owner/queue.rs`: `QueueKind::SourceCheck`; optional `source` and `detail` on `QueueItem` (set only by this
+  kind, skipped when absent); `source_check_title(cause, source)` with the five titles. `core/src/corpus.rs`:
+  `Corpus::stale_marks()`, which `list` now uses too.
+- `host/src/corpus_service.rs`: `BoardCorpus::source_checks()`, `retry_source`, `dismiss_source_check`,
+  `Corpora::started()`. A failed start of a declared source is a source check with cause `other`; a `quiet` stale
+  source gives none, and its tasks stay. A dismissal is kept in memory and cleared when the source is fresh.
+- `host/src/daemon.rs`: `queue_list` merges the derived items (id `source-check:<board>:<source>`, answers Retry and
+  Dismiss, same `kinds` filter) with the file runs' items; `queue_answer` has a branch that finds the source by the
+  item's `source`. Retry relists that source under the board's look lock: success removes the item, failure leaves one.
+- `CorporaConfig.checks_changed` and `Inner::report_checks` (service) and its use in `make_corpora` (daemon): the
+  `queue.changed` notice for a source check that came or went (see Decisions).
+- Tests first, red seen at runtime (11 host tests failed before the derive existed; 4 `queue.changed` tests timed out
+  before the hook existed): 17 socket tests in
+  `host/tests/daemon_corpus.rs`, 4 serde and title tests in `core/tests/source_check.rs`, 2 in
+  `app/test/queue-kind-words.test.ts`. `pnpm gen` refreshed `schemas/QueueList*` and the pack-sdk types.
+- `app/src/components/words.ts`: `QUEUE_KIND_WORDS.source_check` is `Source unreachable` (mock note 100, approved).
+- Existing tests that read the whole Queue now see the built-in `plan` source's item when its provider cannot start
+  (bundle not built, or no `node` on the PATH): `host/tests/person_only.rs` leaves source checks out of its `queue()`
+  helper; `app/browser/loop.spec.ts` puts `node` on the world's PATH so `plan` starts.
+- Cost of `queue.list` on a board with no stale source: one lock of the board's state and a pass over its stale marks
+  and failing starts, all in memory. No provider call, no I/O.
+- Gates: build, clippy `-D warnings`, fmt, `pnpm build:packs` (also with `--out`), typecheck, `pnpm check`, app build,
+  `pnpm test` (vitest 2343, Playwright 369 after the loop.spec fix) all green. Full nextest 6388 of 6393 passed; the 5
+  failures were `person_only` (fixed as above; they pass, with the other 158 tests of the touched files).
+
+### Decisions for the owner
+
+- A start refused for trust (an untrusted pack, a line that does not load) raises no item: the trust flow settles it,
+  and it is not a check that could not finish.
+- The item's time (`since_ms`) is when this daemon first saw the source unable to check, so it restarts at a daemon
+  restart, as does a Dismiss.
+- A derived item sends one `queue.changed` when the set of a board's visible source-check items changes: `added` and
+  `removed` are the ids (`source-check:<board>:<source>`), `count` is the whole Queue's size as `queue.list` with no
+  params gives it. Nothing is sent when the set is the same (a recheck that finds the same stale source, a retry that
+  fails again, a quiet notice). The way: `CorporaConfig.checks_changed`, a hook next to `record`. The service keeps the
+  set it last reported and compares it at the points where a mark, a failing start or a dismissal can change it (the
+  first listing, each look and retry, a relist, a failed start, a stale notice from the provider, a Dismiss), with no
+  lock of the state held; the daemon turns the call into the notice through the hub, one at a time so the counts are in
+  order. A hook was chosen over a poll in the daemon because the service is the only one that knows when a mark moves,
+  and over recording a corpus event because the Queue's notice is not an event. A service that is ended and started
+  again (a restart of the board's service) reports its items as added again.
+- `queue.list` with an explicit `board` does not start that board's service, so a never-opened board shows none.
+- The chip is `Source unreachable` (note 100). `Queue.tsx` keeps the generic card for this kind; the card is built in
+  `ts-0289-fe`.
+- In the browser worlds the plan source now needs `node` on the PATH or it shows as a Queue item: any new spec that
+  asserts an empty Queue must use the `path` plan option.
+
+### Not done, by design
+
+- The mock (`docs/mockups/board.html`) is not edited.
+- No Retry or Dismiss buttons and no new card in `Queue.tsx` (`ts-0289-fe`); the daemon answers exist for them.
+- No `Proceed` ("Continue anyway"): carried to Stage 9.
+- The IMPLEMENTATION_PLAN.md and the item's frontmatter are untouched.
+- The `count` of a `queue.changed` the file runs' own Queue sends still counts its own items only; a source-check
+  notice counts the whole Queue. No client reads `count` today (the app lists the Queue again on any notice), so the
+  two are left as they are; one count for both is for the first client that shows it (reviewer, 2026-12-07).

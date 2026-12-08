@@ -90,6 +90,11 @@
           "const": "network_host",
           "description": "A host the agent's sandbox wants to reach (0.11, the \"network host\" row): allow it for this run, or for this\nphase when it serves git, or deny it. The item's `host` says which host, the role and whether it serves git.",
           "type": "string"
+        },
+        {
+          "const": "source_check",
+          "description": "A source that could not check (an expired sign-in, no network, a repository that moved): one item for each such\nsource of a board, derived from the corpus and gone when the source is fresh (0.2, A check that cannot finish).\nThe item's `source` names it and its `detail` is the reason the source gave.",
+          "type": "string"
         }
       ]
     }

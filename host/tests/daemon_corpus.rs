@@ -16,10 +16,12 @@ use collide_core::events::{Event, EventBody};
 use collide_core::item::LinkDir;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
-    BoardListParams, BoardListResult, BoardOpenParams, BoardOpenResult, BoardTrustParams,
-    BoardTrustResult, BoardTrustReviewParams, BoardTrustReviewResult, RpcError, TaskApplyParams,
-    TaskApplyResult, TaskGetParams, TaskGetResult, TaskListResult, TaskSaveViewResult,
-    TaskViewsParams, TaskViewsResult, TrustState, ViewEntry, ViewSource,
+    AnswerKind, BoardListParams, BoardListResult, BoardOpenParams, BoardOpenResult,
+    BoardTrustParams, BoardTrustResult, BoardTrustReviewParams, BoardTrustReviewResult, Notice,
+    QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged, QueueItem, QueueKind,
+    QueueListResult, RpcError, TaskApplyParams, TaskApplyResult, TaskGetParams, TaskGetResult,
+    TaskListResult, TaskSaveViewResult, TaskViewsParams, TaskViewsResult, TrustState, ViewEntry,
+    ViewSource,
 };
 use collide_core::provider::{ApplyParams, ApplyResult, StaleCause};
 use collide_core::state::RunState;
@@ -37,6 +39,7 @@ use collide_host::task_cli::{parse_task, parse_tasks};
 use collide_host::task_daemon::{WAIT_NOTICE_AFTER, run_noticing_after};
 use common::config_fixture::{CapturedLog, Fixture};
 use common::git_repo::{GitRepo, git_command};
+use common::subscriber::{Next, Stream};
 use common::{clean_shell, node_missing_message, wait_until};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -1379,6 +1382,488 @@ fn a_stale_notice_keeps_its_reason_and_cause_over_the_failed_listing_that_follow
     rig.list_until(&board, "the source is fresh after a read", |list| {
         list.stale_sources.is_empty()
     });
+}
+
+// ---- a source that could not check (ts-0171-ds) -------------------------------------------------------------------
+
+/// A source whose provider ends before it answers `initialize`: it cannot start.
+const DEAD: Src = Src {
+    pack: "dock",
+    source: "dead",
+    watch: false,
+    page: 100,
+    config: "",
+};
+
+const TOKEN_GONE: &str = "The GitHub token has expired. Run gh auth login, then retry.";
+
+impl Rig {
+    fn queue(&self, params: Value) -> Vec<QueueItem> {
+        let result: QueueListResult = rpc(self, "queue.list", &params).unwrap();
+        result.items
+    }
+
+    /// The Queue items of kind `source_check` of `board` that name `source`.
+    fn checks(&self, board: &str, source: &str) -> Vec<QueueItem> {
+        self.queue(json!({ "board": board, "kinds": ["source_check"] }))
+            .into_iter()
+            .filter(|item| item.source.as_deref() == Some(source))
+            .collect()
+    }
+
+    /// Polls the items of `source` until `done` holds of them, and returns them.
+    fn checks_until(
+        &self,
+        board: &str,
+        source: &str,
+        what: &str,
+        done: impl Fn(&[QueueItem]) -> bool,
+    ) -> Vec<QueueItem> {
+        let mut last = Vec::new();
+        wait_until(what, DEADLINE, || {
+            last = self.checks(board, source);
+            done(&last)
+        });
+        last
+    }
+
+    fn answer(&self, item: &str, answer: QueueAnswer) -> Result<QueueAnswerResult, RpcError> {
+        rpc(
+            self,
+            "queue.answer",
+            &QueueAnswerParams {
+                item: item.to_string(),
+                answer,
+            },
+        )
+    }
+
+    /// The provider of `src` says it is stale.
+    fn go_stale(&self, board: &str, src: &Src, reason: &str, cause: Option<&str>, quiet: bool) {
+        let mut params = json!({ "reason": reason });
+        if let Some(cause) = cause {
+            params["cause"] = json!(cause);
+        }
+        if quiet {
+            params["quiet"] = json!(true);
+        }
+        self.notify(board, src, "source.stale", params);
+    }
+
+    fn fail_list(&self, board: &str, src: &Src, failing: bool) {
+        let marker = self.data(board, src).join("fail-list");
+        if failing {
+            fs::write(marker, "").unwrap();
+        } else {
+            fs::remove_file(marker).unwrap();
+        }
+    }
+
+    /// A board with a trusted line of `files` and of `dead`, whose provider cannot start. Returns its id.
+    fn board_with_a_source_that_cannot_start(&self) -> String {
+        self.pack(&FILES);
+        self.pack(&DEAD);
+        self.f().write(
+            ".collide/packs/dock/providers/dead.mjs",
+            "process.exit(3)\n",
+        );
+        self.board_yaml(&["quay", "dock"], "");
+        self.f().commit();
+        let board = self.f().board();
+        self.trust(&board);
+        board
+    }
+
+    /// A settled board with one task whose `files` provider is watched, and a list that fails from now on.
+    fn board_with_a_failing_list(&self) -> String {
+        let board = self.board_with(&[&FILES], "");
+        let root = self.root();
+        self.task(&root, "1.json", "1", "todo", "v1");
+        self.settled(&board);
+        self.wait_watched(&board, &FILES);
+        self.fail_list(&board, &FILES, true);
+        board
+    }
+}
+
+/// A rig whose looks come an hour apart: a source stays stale until a test says otherwise.
+fn rig_that_does_not_look() -> Rig {
+    rig_with(|options| options.corpus_recheck = Duration::from_secs(3600))
+}
+
+#[test]
+fn a_stale_notice_with_the_auth_cause_gives_one_queue_item_with_the_title_and_the_reason() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    let items = rig.checks_until(&board, "files", "the item is listed", |items| {
+        !items.is_empty()
+    });
+
+    assert_eq!(items.len(), 1);
+    let item = &items[0];
+    assert_eq!(item.kind, QueueKind::SourceCheck);
+    assert_eq!(item.title, "Sign in again to check files");
+    assert_eq!(item.detail.as_deref(), Some(TOKEN_GONE));
+    assert_eq!(item.answers, [AnswerKind::Retry, AnswerKind::Dismiss]);
+    assert_eq!(item.run, None);
+    assert_eq!(item.task, None);
+    assert!(item.since_ms > 0);
+    // Its tasks stay listed.
+    let list = rig.list(&board, json!({}));
+    assert_eq!(Rig::keys(&list), ["files:1"]);
+    assert_eq!(list.stale_sources[0].source, "files");
+}
+
+#[test]
+fn a_second_notice_does_not_add_an_item_and_the_item_keeps_its_id_and_its_time() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    let first = rig.checks_until(&board, "files", "the item is listed", |items| {
+        !items.is_empty()
+    });
+
+    rig.go_stale(&board, &FILES, "Still signed out.", Some("auth"), false);
+    let items = rig.checks_until(&board, "files", "the second reason is listed", |items| {
+        items
+            .iter()
+            .any(|item| item.detail.as_deref() == Some("Still signed out."))
+    });
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, first[0].id);
+    assert_eq!(items[0].since_ms, first[0].since_ms);
+}
+
+#[test]
+fn each_cause_has_its_title_and_a_notice_with_none_is_the_plain_one() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+
+    for (cause, title) in [
+        (Some("network"), "Could not reach files"),
+        (Some("rate_limit"), "files is rate limited"),
+        (Some("missing"), "Locate the repository of files"),
+        (Some("other"), "files could not be checked"),
+        (None, "files could not be checked"),
+        (Some("auth"), "Sign in again to check files"),
+    ] {
+        rig.go_stale(&board, &FILES, "the reason", cause, false);
+        let items = rig.checks_until(&board, "files", title, |items| {
+            items.iter().any(|item| item.title == title)
+        });
+        assert_eq!(items.len(), 1, "{cause:?}");
+        // The next notice is told apart from this one by its title, so a title is not read twice.
+        rig.go_stale(&board, &FILES, "again", Some("other"), false);
+        rig.checks_until(&board, "files", "the notice after is read", |items| {
+            items
+                .iter()
+                .any(|item| item.detail.as_deref() == Some("again"))
+        });
+    }
+}
+
+#[test]
+fn no_task_text_is_in_the_title_or_the_detail() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    let root = rig.root();
+    rig.task(&root, "2.json", "2", "todo", "v1");
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+
+    let items = rig.checks_until(&board, "files", "the item is listed", |items| {
+        !items.is_empty()
+    });
+
+    assert!(!items[0].title.contains("Task 1"));
+    assert!(!items[0].detail.as_deref().unwrap().contains("Task"));
+    assert_eq!(items[0].show, Vec::<String>::new());
+}
+
+#[test]
+fn retry_of_a_source_that_still_fails_leaves_one_item_and_a_healthy_one_makes_it_fresh_and_removes_it()
+ {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    let first = rig.checks_until(&board, "files", "the item is listed", |items| {
+        !items.is_empty()
+    });
+    let id = first[0].id.clone();
+    let listed_before = rig.calls(&board, &FILES).len();
+
+    let still_failing = rig.answer(&id, QueueAnswer::Retry {}).unwrap();
+
+    assert_eq!(
+        still_failing,
+        QueueAnswerResult::Queued { item: id.clone() }
+    );
+    assert!(
+        rig.calls(&board, &FILES).len() > listed_before,
+        "the retry listed the source"
+    );
+    let items = rig.checks(&board, "files");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, id);
+
+    rig.fail_list(&board, &FILES, false);
+    let healthy = rig.answer(&id, QueueAnswer::Retry {}).unwrap();
+
+    assert_eq!(healthy, QueueAnswerResult::Done {});
+    assert!(rig.checks(&board, "files").is_empty());
+    let list = rig.list(&board, json!({}));
+    assert!(list.stale_sources.is_empty(), "{:?}", list.stale_sources);
+    assert_eq!(Rig::keys(&list), ["files:1"]);
+}
+
+#[test]
+fn an_answer_to_an_item_that_is_gone_is_not_found() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    let id = rig.checks_until(&board, "files", "the item is listed", |items| {
+        !items.is_empty()
+    })[0]
+        .id
+        .clone();
+    rig.fail_list(&board, &FILES, false);
+    assert_eq!(
+        rig.answer(&id, QueueAnswer::Retry {}).unwrap(),
+        QueueAnswerResult::Done {}
+    );
+
+    let error = rig.answer(&id, QueueAnswer::Retry {}).unwrap_err();
+
+    assert_eq!(error.code, collide_core::owner::code::NOT_FOUND);
+}
+
+#[test]
+fn an_answer_that_is_not_retry_or_dismiss_is_refused_and_the_item_stays() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    let id = rig.checks_until(&board, "files", "the item is listed", |items| {
+        !items.is_empty()
+    })[0]
+        .id
+        .clone();
+
+    let error = rig.answer(&id, QueueAnswer::Proceed {}).unwrap_err();
+
+    assert_eq!(error.code, collide_core::owner::code::INVALID_PARAMS);
+    assert_eq!(rig.checks(&board, "files").len(), 1);
+}
+
+#[test]
+fn dismiss_hides_the_item_until_the_source_is_fresh_and_stale_again() {
+    let rig = rig();
+    let board = rig.board_with_a_failing_list();
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    let id = rig.checks_until(&board, "files", "the item is listed", |items| {
+        !items.is_empty()
+    })[0]
+        .id
+        .clone();
+
+    assert_eq!(
+        rig.answer(&id, QueueAnswer::Dismiss {}).unwrap(),
+        QueueAnswerResult::Done {}
+    );
+
+    assert!(rig.checks(&board, "files").is_empty());
+    // The source stays stale through two more looks, and a new notice, and the item stays hidden.
+    let listed = rig.calls(&board, &FILES).len();
+    wait_until("two more looks", DEADLINE, || {
+        rig.calls(&board, &FILES).len() >= listed + 2
+    });
+    rig.go_stale(&board, &FILES, "Still signed out.", Some("auth"), false);
+    wait_until("the notice is read", DEADLINE, || {
+        rig.list(&board, json!({}))
+            .stale_sources
+            .iter()
+            .any(|stale| stale.reason == "Still signed out.")
+    });
+    assert!(rig.checks(&board, "files").is_empty());
+
+    // Fresh, then stale again: the item is back.
+    rig.fail_list(&board, &FILES, false);
+    rig.list_until(&board, "the source is fresh", |list| {
+        list.stale_sources.is_empty()
+    });
+    assert!(rig.checks(&board, "files").is_empty());
+    rig.fail_list(&board, &FILES, true);
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    let back = rig.checks_until(&board, "files", "the item is back", |items| {
+        !items.is_empty()
+    });
+    assert_eq!(back[0].id, id);
+}
+
+#[test]
+fn a_restart_shows_a_dismissed_item_again() {
+    let mut rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    let id = rig.checks_until(&board, "files", "the item is listed", |items| {
+        !items.is_empty()
+    })[0]
+        .id
+        .clone();
+    rig.answer(&id, QueueAnswer::Dismiss {}).unwrap();
+    assert!(rig.checks(&board, "files").is_empty());
+
+    // The list still fails, so the source is stale again once the daemon has read it.
+    rig.restart();
+
+    let items = rig.checks_until(&board, "files", "the item is listed again", |items| {
+        !items.is_empty()
+    });
+    assert_eq!(items[0].id, id);
+}
+
+#[test]
+fn a_source_that_cannot_start_has_one_item_with_the_plain_title_and_the_others_are_unaffected() {
+    let rig = rig();
+    let board = rig.board_with_a_source_that_cannot_start();
+    let root = rig.root();
+    rig.task(&root, "1.json", "1", "todo", "v1");
+    // A board's service starts when the board is first read.
+    rig.list(&board, json!({}));
+
+    let items = rig.checks_until(&board, "dead", "the item is listed", |items| {
+        !items.is_empty()
+    });
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].title, "dead could not be checked");
+    assert!(!items[0].detail.as_deref().unwrap_or("").is_empty());
+    assert_eq!(items[0].answers, [AnswerKind::Retry, AnswerKind::Dismiss]);
+    assert!(rig.checks(&board, "files").is_empty());
+    let list = rig.list_until(&board, "files is listed", |list| {
+        Rig::keys(list) == ["files:1"]
+    });
+    assert!(list.stale_sources.is_empty(), "{:?}", list.stale_sources);
+}
+
+#[test]
+fn retry_of_a_source_that_cannot_start_starts_it_again_and_the_item_stays() {
+    let rig = rig();
+    let board = rig.board_with_a_source_that_cannot_start();
+    rig.list(&board, json!({}));
+    let id = rig.checks_until(&board, "dead", "the item is listed", |items| {
+        !items.is_empty()
+    })[0]
+        .id
+        .clone();
+
+    let answer = rig.answer(&id, QueueAnswer::Retry {}).unwrap();
+
+    assert_eq!(answer, QueueAnswerResult::Queued { item: id.clone() });
+    assert_eq!(rig.checks(&board, "dead").len(), 1);
+}
+
+#[test]
+fn a_stale_notice_that_is_quiet_gives_no_item_and_the_source_keeps_its_tasks() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+
+    rig.go_stale(&board, &FILES, "Using origin alone.", Some("auth"), true);
+    let list = rig.list_until(&board, "the source is stale and quiet", |list| {
+        list.stale_sources.iter().any(|stale| stale.quiet)
+    });
+
+    assert_eq!(Rig::keys(&list), ["files:1"]);
+    assert!(rig.checks(&board, "files").is_empty());
+    let queue = rig.checks(&board, "files");
+    assert!(
+        queue.is_empty(),
+        "nothing is in the Queue for it: {queue:?}"
+    );
+}
+
+#[test]
+fn a_stale_source_and_a_queued_write_are_both_in_the_list_once_and_the_kinds_filter_them() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    let (other, _keep) = rig.second_board();
+    rig.settled(&other);
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    rig.checks_until(&board, "files", "the item is listed", |items| {
+        !items.is_empty()
+    });
+    // A write waits for a live phase: a stored item, as a run's is.
+    rig.f()
+        .daemon
+        .live_phases()
+        .started("R-7", &rig.root(), false);
+    let mut args = BTreeMap::new();
+    args.insert("status".to_string(), json!("doing"));
+    let applied: TaskApplyResult = rpc(
+        &rig,
+        "task.apply",
+        &TaskApplyParams {
+            board: board.clone(),
+            source: Some("files".to_string()),
+            apply: ApplyParams {
+                actor: None,
+                op: "setStatus".to_string(),
+                id: Some("files:1".to_string()),
+                args,
+                version: None,
+                checkout: None,
+            },
+            commit: false,
+        },
+    )
+    .unwrap();
+    let write = applied.queued.expect("the write waits for the phase").item;
+
+    let both = rig.queue(json!({ "board": board }));
+    let everywhere = rig.queue(json!({}));
+    let only_checks = rig.queue(json!({ "board": board, "kinds": ["source_check"] }));
+    let only_writes = rig.queue(json!({ "board": board, "kinds": ["conflict"] }));
+    let on_the_other_board = rig.queue(json!({ "board": other }));
+
+    // The built-in `plan` source does not start where the bundle is not built: its item is not this test's.
+    let without_plan = |items: &[QueueItem]| -> Vec<QueueItem> {
+        items
+            .iter()
+            .filter(|item| item.source.as_deref() != Some("plan"))
+            .cloned()
+            .collect()
+    };
+    let (both, everywhere) = (without_plan(&both), without_plan(&everywhere));
+    let only_checks = without_plan(&only_checks);
+    let on_the_other_board = without_plan(&on_the_other_board);
+    for items in [&both, &everywhere] {
+        let kinds: Vec<QueueKind> = items.iter().map(|item| item.kind).collect();
+        assert_eq!(items.len(), 2, "{kinds:?}");
+        assert_eq!(items.iter().filter(|item| item.id == write).count(), 1);
+        assert_eq!(
+            items
+                .iter()
+                .filter(|item| item.kind == QueueKind::SourceCheck)
+                .count(),
+            1
+        );
+    }
+    assert_eq!(only_checks.len(), 1);
+    assert_eq!(only_checks[0].kind, QueueKind::SourceCheck);
+    assert_eq!(only_writes.len(), 1);
+    assert_eq!(only_writes[0].id, write);
+    assert!(
+        on_the_other_board
+            .iter()
+            .all(|item| item.kind != QueueKind::SourceCheck),
+        "a board's stale source is not on another board"
+    );
+    // The list is oldest first.
+    assert!(
+        both.windows(2)
+            .all(|pair| pair[0].since_ms <= pair[1].since_ms)
+    );
 }
 
 // ---- the cache ----------------------------------------------------------------------------------------------------
@@ -4074,4 +4559,138 @@ fn a_run_agent_may_not_save_or_delete_a_snapshot_but_reads_the_list() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     assert_eq!(names, ["kept.json"]);
+}
+
+// ---- the notice of a source check (ts-0171-ds) -------------------------------------------------------------------
+
+impl Rig {
+    /// A client that has subscribed: the `queue.changed` notices come to it.
+    fn subscribed(&self) -> Stream {
+        let mut stream = Stream::connect(self.f().daemon.paths());
+        stream.subscribe(None);
+        stream
+    }
+
+    /// The `queue.changed` notices that name the item `id`, read until the daemon has sent no notice for `quiet`.
+    fn notices_of(stream: &mut Stream, id: &str, quiet: Duration) -> Vec<QueueChanged> {
+        let mut found = Vec::new();
+        loop {
+            match stream.next(quiet) {
+                Next::Notice(Notice::QueueChanged(changed))
+                    if changed
+                        .added
+                        .iter()
+                        .chain(&changed.removed)
+                        .any(|i| i == id) =>
+                {
+                    found.push(changed);
+                }
+                Next::Notice(_) => {}
+                Next::Quiet => return found,
+                Next::Closed => panic!("the daemon closed the connection"),
+            }
+        }
+    }
+
+    /// The notices of `id` that come within the deadline, once at least one has.
+    fn notices_after(stream: &mut Stream, id: &str) -> Vec<QueueChanged> {
+        let mut found = Vec::new();
+        wait_until("a queue.changed names the item", DEADLINE, || {
+            found.extend(Rig::notices_of(stream, id, Duration::from_millis(200)));
+            !found.is_empty()
+        });
+        found.extend(Rig::notices_of(stream, id, Duration::from_millis(700)));
+        found
+    }
+
+    /// The size of the whole Queue, as `queue.list` with no params gives it.
+    fn queue_size(&self) -> u32 {
+        u32::try_from(self.queue(json!({})).len()).unwrap()
+    }
+}
+
+#[test]
+fn a_source_going_stale_and_fresh_sends_one_queue_changed_each_and_a_quiet_one_none() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    let id = format!("source-check:{board}:files");
+    let mut stream = rig.subscribed();
+
+    rig.go_stale(&board, &FILES, "Rebuilding.", Some("network"), true);
+    rig.list_until(&board, "the quiet notice is read", |list| {
+        !list.stale_sources.is_empty()
+    });
+    assert!(Rig::notices_of(&mut stream, &id, Duration::from_millis(700)).is_empty());
+
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    let came = Rig::notices_after(&mut stream, &id);
+    assert_eq!(came.len(), 1, "{came:?}");
+    assert_eq!(came[0].added, std::slice::from_ref(&id));
+    assert!(came[0].removed.is_empty());
+    assert_eq!(came[0].count, rig.queue_size());
+
+    rig.fail_list(&board, &FILES, false);
+    rig.answer(&id, QueueAnswer::Retry {}).unwrap();
+    let went = Rig::notices_after(&mut stream, &id);
+    assert_eq!(went.len(), 1, "{went:?}");
+    assert_eq!(went[0].removed, std::slice::from_ref(&id));
+    assert!(went[0].added.is_empty());
+    assert_eq!(went[0].count, rig.queue_size());
+}
+
+#[test]
+fn the_same_stale_source_again_sends_no_queue_changed() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    let id = format!("source-check:{board}:files");
+    let mut stream = rig.subscribed();
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    assert_eq!(Rig::notices_after(&mut stream, &id).len(), 1);
+
+    // A second notice with another reason, and a Retry whose list fails again: the set is as it was.
+    rig.go_stale(&board, &FILES, "Still signed out.", Some("auth"), false);
+    rig.checks_until(&board, "files", "the second reason is listed", |items| {
+        items
+            .iter()
+            .any(|item| item.detail.as_deref() == Some("Still signed out."))
+    });
+    rig.answer(&id, QueueAnswer::Retry {}).unwrap();
+
+    assert!(Rig::notices_of(&mut stream, &id, Duration::from_millis(900)).is_empty());
+}
+
+#[test]
+fn a_dismiss_sends_one_queue_changed_with_the_item_removed() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+    let id = format!("source-check:{board}:files");
+    let mut stream = rig.subscribed();
+    rig.go_stale(&board, &FILES, TOKEN_GONE, Some("auth"), false);
+    assert_eq!(Rig::notices_after(&mut stream, &id).len(), 1);
+
+    rig.answer(&id, QueueAnswer::Dismiss {}).unwrap();
+
+    let went = Rig::notices_after(&mut stream, &id);
+    assert_eq!(went.len(), 1, "{went:?}");
+    assert_eq!(went[0].removed, std::slice::from_ref(&id));
+    assert!(went[0].added.is_empty());
+    assert_eq!(went[0].count, rig.queue_size());
+}
+
+#[test]
+fn a_source_that_cannot_start_sends_one_queue_changed_when_it_is_seen() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_source_that_cannot_start();
+    let id = format!("source-check:{board}:dead");
+    let mut stream = rig.subscribed();
+
+    // The board's service starts when the board is first read.
+    rig.list(&board, json!({}));
+
+    let came = Rig::notices_after(&mut stream, &id);
+    assert_eq!(came.len(), 1, "{came:?}");
+    assert_eq!(came[0].added, std::slice::from_ref(&id));
+    // The built-in `plan` source may raise its own item just after this one (no node on the PATH here), so the
+    // count at the time of this notice is one or two, and never more than the Queue holds now.
+    assert!((1..=rig.queue_size()).contains(&came[0].count), "{came:?}");
 }

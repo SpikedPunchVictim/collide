@@ -57,6 +57,7 @@ export const QUEUE_KIND_WORDS: Record<QueueKind, string> = {
   agent_setup: 'The agent tool was not ready',
   confirmation: 'Needs your confirmation',
   network_host: 'Wants to reach a host',
+  source_check: 'Source unreachable',
 }
 
 export const ANSWER_WORDS: Record<AnswerKind, string> = {

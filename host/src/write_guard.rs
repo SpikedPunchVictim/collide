@@ -299,6 +299,8 @@ impl WriteGuard {
             reset_ms: None,
             show: Vec::new(),
             answers: vec![AnswerKind::Retry, AnswerKind::Dismiss],
+            source: None,
+            detail: None,
         };
         self.config
             .queue
@@ -338,6 +340,8 @@ impl WriteGuard {
             reset_ms: None,
             show: Vec::new(),
             answers: vec![AnswerKind::Accept, AnswerKind::Dismiss],
+            source: None,
+            detail: None,
         };
         self.config
             .queue
@@ -522,6 +526,8 @@ impl WriteGuard {
             reset_ms: None,
             show: Vec::new(),
             answers: vec![AnswerKind::Dismiss],
+            source: None,
+            detail: None,
         });
     }
 }

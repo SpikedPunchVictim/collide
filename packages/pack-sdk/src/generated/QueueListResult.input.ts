@@ -40,6 +40,7 @@ export type QueueKind =
   | 'agent_setup'
   | 'confirmation'
   | 'network_host'
+  | 'source_check'
 /**
  * What a tool call does, as the agent classifies it. Adapters classify by `kind` and input, never by a call's title
  * (S7, O12).
@@ -65,11 +66,13 @@ export interface QueueListResult {
  * `untrusted_input` says its arguments came from text Collide does not trust, and the UI flags them (0.9).
  * `reset_ms` is a usage limit's reset time on the wall clock. `show` is the phase's `show:` list. `answers` are the
  * kinds of answer the item takes. `host` is set for a [`QueueKind::NetworkHost`] item, which also carries the request
- * as it came in `permission`.
+ * as it came in `permission`. `source` and `detail` are set only by a [`QueueKind::SourceCheck`] item: the source's
+ * name, and the reason it gave in plain text (it names the fix).
  */
 export interface QueueItem {
   answers?: AnswerKind[]
   cache?: CacheWindow | null
+  detail?: string | null
   host?: HostAsk | null
   id: string
   kind: QueueKind
@@ -79,6 +82,7 @@ export interface QueueItem {
   run?: string | null
   show?: string[]
   since_ms: number
+  source?: string | null
   task?: string | null
   title: string
   untrusted_input?: boolean
