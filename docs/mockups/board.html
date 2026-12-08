@@ -144,6 +144,9 @@ a{color:var(--primary)}
 .st{font-weight:500}
 .cat-backlog{color:var(--c-backlog)}.cat-ready{color:var(--c-ready)}.cat-active{color:var(--c-active)}
 .cat-review{color:var(--c-review)}.cat-done{color:var(--c-done)}.cat-dropped{color:var(--c-dropped)}
+.cat-none{color:var(--muted-foreground)}
+.col.unm .colh{border-bottom:1px dashed var(--border);margin-bottom:4px}
+.chip.unm{border-style:dashed;color:var(--muted-foreground)}
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
 
 /* Design-note markers: shown only when design notes are on */
@@ -244,6 +247,16 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .col.shut .vert{writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;gap:8px;
   font-weight:600;white-space:nowrap}
 .col .empty{font-size:var(--fs-sm);color:var(--muted-foreground);padding:6px 4px}
+/* Round 16: a title band (note 107) and the four list states (note 106). */
+.tband{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:-16px -16px 4px;padding:12px 24px;
+  background:var(--band);border-bottom:1px solid var(--border)}
+.tband h1{font-size:var(--fs-xl);font-weight:650;margin:0}
+.tband .scope{color:var(--muted-foreground);font-size:var(--fs-sm)}
+.lstate{display:flex;flex-direction:column;gap:8px;padding:8px 4px;font-size:var(--fs-sm)}
+.lstate small{color:var(--muted-foreground);font-size:var(--fs-xs)}
+.skel{height:12px;border-radius:6px;background:var(--band)}
+.specs{display:flex;flex-direction:column;gap:14px}
+.specs h3{margin:0 0 6px;font-size:var(--fs-sm);color:var(--muted-foreground);font-weight:600}
 .tc{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;background:var(--card);
   border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;box-shadow:var(--shadow);
   cursor:pointer}
@@ -274,7 +287,8 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .drawer[hidden]{display:none}
 .dh{position:sticky;top:0;background:var(--card);padding:14px 18px 10px;border-bottom:1px solid var(--border);
   display:flex;flex-direction:column;gap:8px;z-index:2}
-.dh .row{display:flex;align-items:center;gap:8px}
+.dh .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dh .row>.muted{white-space:nowrap}
 .dh h2{font-size:var(--fs-lg);font-weight:650;line-height:1.3}
 .crumbs{display:flex;align-items:center;gap:2px;margin:-6px 0 8px -8px;font-size:var(--fs-sm);min-width:0}
 .crumbs ol{display:flex;align-items:center;gap:2px;list-style:none;margin:0;padding:0;min-width:0;overflow:hidden}
@@ -789,6 +803,7 @@ ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:10px}
 .col.lens.rest{opacity:.62}
 .col.lens > .btn{align-self:flex-start}
 .tc.hl{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary),var(--shadow)}
+.tc.copy{border-style:dashed;background:transparent}
 .agents{display:flex;flex-direction:column;gap:12px}
 .agent{padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .agent h3{font-size:var(--fs-base);font-weight:600;margin:6px 0 0}
@@ -839,9 +854,9 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 </header>
 <div class="stage">
   <main class="content" id="content"></main>
-  <div class="dgrip" id="dgrip" hidden role="separator" aria-orientation="vertical" aria-label="Task panel width"
+  <div class="dgrip" id="dgrip" hidden role="separator" aria-orientation="vertical" aria-label="Task drawer width"
     aria-valuemin="360" tabindex="0" title="Drag to resize; double-click for 460 px"></div>
-  <aside class="drawer" id="drawer" hidden aria-label="Task"></aside>
+  <aside class="drawer" id="drawer" hidden aria-label="Task drawer"></aside>
 </div>
 <section class="dock" id="dock" hidden aria-label="Docked session"></section>
 <div class="tip" id="tip" hidden role="tooltip"></div>
@@ -2526,12 +2541,30 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 'use strict';
 /* ---------- helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
+// Round 16 (note 105): one date rule and one count rule. The pack and the files keep the ISO date; the screen shows
+// it as: Today, Yesterday, a weekday for the six days before that, "1 Dec" after, "1 Dec 2025" in another year.
+// Times are 24-hour, "14:05". A count above 999 has a comma, and a count of things has its word: "1,204 tasks".
+const MOCK_TODAY = '2026-12-08';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+function fmtDay(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const ago = Math.round((Date.parse(MOCK_TODAY) - Date.UTC(y, m - 1, d)) / 86400000);
+  if (ago === 0) return 'Today';
+  if (ago === 1) return 'Yesterday';
+  if (ago > 1 && ago < 7) return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return `${d} ${MONTHS[m - 1]}${y === Number(MOCK_TODAY.slice(0, 4)) ? '' : ` ${y}`}`;
+}
+const fmtDates = (text) => String(text).replace(/\d{4}-\d{2}-\d{2}/g, fmtDay);
+const num = (n) => n.toLocaleString('en-US');
+const countOf = (n, word) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const shortId = (id) => id.split('-').slice(0, 2).join('-');
 const nm = (n) => `<span class="nm" title="Design note ${n}: see the Mock panel">${n}</span>`;
 const svg = {
+  shield: '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.2 7.7 8 9 4.8-1.3 8-4.5 8-9V6z"/></svg>',
   close: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
   back: '<svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
   down: '<svg class="ic" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="m6 9 6 6 6-6"/></svg>',
@@ -2584,6 +2617,12 @@ const SOURCES = {
     scope: 'global', links: true, fields: [],
     statuses: [{ name: 'Open', cat: 'ready' }, { name: 'Closed', cat: 'done' },
       { name: 'Not planned', cat: 'dropped' }] },
+  // Round 16b (notes 108, 109): a GitHub Project's Status field. board.yaml maps Todo, In progress and Done;
+  // the project also has a Review option that the mapping does not list (`unmapped`), so it counts as backlog.
+  ghproj: { name: 'GitHub Project (acme/projects #3)', pack: 'collide/github (built in)',
+    where: 'github.com, project acme/projects #3', scope: 'global', links: false, fields: [],
+    statuses: [{ name: 'Todo', cat: 'backlog' }, { name: 'In progress', cat: 'active' },
+      { name: 'Review', cat: 'backlog', unmapped: true }, { name: 'Done', cat: 'done' }] },
 };
 const EPICS = {
   'ep-004-qd': { short: 'Stage 4', name: 'Stage 4: Pack loading, settings, plan adapter, corpus and views' },
@@ -3158,7 +3197,10 @@ function collideTasks() {
     if (t.id === 'ts-0168-tq') t.blockedBy = ['ts-0184-ow'];
     if (t.id === 'ts-0160-th') t.status = 'review';
   }
-  const demo = DEMO_6A.map((t) => ({ ...t }));
+  // Round 16 (note 102): made-up labels, from the plan items' own `labels`. Some tasks have two, some none.
+  const LABEL_SETS = [['ui'], ['engine'], ['docs'], ['ui', 'tests'], ['tests'], [], ['engine', 'docs']];
+  tasks.forEach((t, i) => { t.labels = LABEL_SETS[i % LABEL_SETS.length]; });
+  const demo = DEMO_6A.map((t) => ({ ...t, labels: [] }));
   const owner = demo.find((t) => t.id === 'ts-0184-ow'), drawer = demo.find((t) => t.id === 'ts-0181-dr');
   owner.links = { supersedes: ['ts-0195-sp'] };
   drawer.body += '\n\n## Success criteria\n\n- Each link shows on both items.\n- 2026-12-05, folded in from '
@@ -3372,7 +3414,7 @@ const COMMS = [
       tl('17:20', 'Shorter: one line per item, and leave out the test-only changes.', 18, [], 'Done: 9 lines.', 0.01),
     ] },
   { id: 'crates', title: 'Which crates pull in openssl', agent: 'Claude Code · sonnet', where: '~/projects/collide',
-    day: 'Earlier', date: 'Thu 19 Nov', start: '11:02', last: '11:30', live: false, sid: 'e0a55b1c-crates',
+    day: 'Earlier', date: '19 Nov', start: '11:02', last: '11:30', live: false, sid: 'e0a55b1c-crates',
     purpose: 'Can the build drop openssl?', notes: '',
     turns: [
       tl('11:02', 'Which of our dependencies pull in openssl, and can we drop it?', 212, [['Bash', 5], ['Read', 4],
@@ -3466,6 +3508,62 @@ const STALE_TITLE = { auth: (n) => `Sign in again to check ${n}`, network: (n) =
   rate_limit: (n) => `${n} is rate limited`, missing: (n) => `Locate the repository of ${n}`,
   other: (n) => `${n} could not be checked` };
 const staleCards = () => (board().stale || []).filter((s) => !s.dismissed);
+
+// Round 16b. A board whose one source is a GitHub Project. `assoc` is the author's association with the repo; a draft
+// item has none. Only OWNER, MEMBER and COLLABORATOR are trusted (plan 0.9).
+const PROJ_ITEMS = [
+  ['acme/shop#41', 'The cart total ignores the discount code', 'Todo', 'COLLABORATOR'],
+  ['acme/shop#44', 'Add a size guide to the product page', 'Todo', 'OWNER'],
+  ['acme/shop#38', 'Checkout fails when the address has an apartment number', 'In progress', 'MEMBER'],
+  ['acme/shop#36', 'Order emails arrive twice', 'Review', 'COLLABORATOR'],
+  ['acme/shop#33', 'Product photos load slowly on a phone', 'Review', 'OWNER'],
+  ['acme/shop#30', 'Support gift wrapping', 'Done', 'COLLABORATOR'],
+];
+const PROJ_OUTSIDE = [
+  ['acme/projects/3/draft/7f2a', 'Offer a free-shipping banner', 'Todo', ''],
+  ['acme/shop#52', 'Please add my plugin to the checkout page', 'Todo', 'CONTRIBUTOR'],
+];
+function projBoard(kind) {
+  const mapped = kind === 'untrusted';
+  SOURCES.ghproj.statuses.find((x) => x.name === 'Review').unmapped = !mapped;
+  SOURCES.ghproj.statuses.find((x) => x.name === 'Review').cat = mapped ? 'review' : 'backlog';
+  const rows = mapped ? [...PROJ_ITEMS.filter((r) => r[2] !== 'Review'), ...PROJ_OUTSIDE] : PROJ_ITEMS;
+  const tasks = rows.map(([id, title, status, assoc]) => ({ id, title, status, assoc, blockedBy: [], src: 'ghproj',
+    fields: {}, body: `A made-up project item for the mock. Its status, "${status}", is the project's own word.` }));
+  return { id: 'shop', name: 'shop', folder: '~/projects/shop', line: 'main', shared: false, origin: 'acme/shop',
+    gh: true, sources: ['ghproj'], tasks, stale: [], views: [{ id: 'all', name: 'All tasks', where: 'true',
+      test: () => true }], unmapped: mapped ? [] : [{ src: 'ghproj', status: 'Review' }],
+    copies: [{ id: 'main', label: 'main', kind: 'Line root', where: 'your checkout' }] };
+}
+// Note 108: one Queue card for each Status option the mapping does not list.
+const unmappedCards = () => (board().unmapped || []).filter((u) => !u.dismissed);
+const MAP_FIX = 'status_mapping:\n  github:\n    categories:\n      review: [Review]';
+function statusCheckHtml(u) {
+  const src = SOURCES[u.src];
+  const kept = board().tasks.filter((t) => t.src === u.src && t.status === u.status).length;
+  return `<div class="qi open gc" role="group" aria-label="A project status the board does not map">
+    <div class="frow"><span class="chip warn">Status not mapped</span><small>${esc(src.pack)}</small>${nm(108)}</div>
+    <div><b>${esc(u.status)} is not mapped in ${esc(src.name)}</b></div>
+    <div>The project has a Status option, <code>${esc(u.status)}</code>, that board.yaml does not list. Its
+      ${kept} task${kept === 1 ? '' : 's'} show${kept === 1 ? 's' : ''} in a column of its own and count as backlog.
+      Add it under the category you want, in <code>board.yaml</code>.</div>
+    <div class="frow" style="gap:8px;align-items:flex-start"><pre class="mono" style="margin:0;flex:1">${
+      esc(MAP_FIX)}</pre><button class="btn sm" data-act="copy">Copy the snippet</button></div>
+    <div class="muted">A category op, such as Done from a menu, never writes ${esc(u.status)}. A person can still pick
+      it by name.</div>
+    <div class="gbtns"><div class="gb"><button class="btn" data-act="um-dismiss" data-id="${esc(u.status)}">Dismiss
+      the card</button><small>Hides it until a restart. The column stays marked.</small></div></div></div>`;
+}
+
+// Note 109: why a task is untrusted, or '' when it is trusted. The same words on a card, in the drawer and in a tip.
+function untrustWhy(t) {
+  if (!('assoc' in t) || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(t.assoc)) return '';
+  const who = t.assoc === '' ? 'A draft item in a project has no author on record.'
+    : `Opened by someone outside ${board().origin}.`;
+  return `${who} Its text reaches an agent only fenced as untrusted, and a run on it asks before every command.`;
+}
+const untrustChip = (t) => (untrustWhy(t) ? `<span class="chip warn unt" title="Untrusted: ${esc(untrustWhy(t))}">${
+  svg.shield}Untrusted</span>` : '');
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // Round 5: every question a run asked about a task, with its answer (note 44). Made up for the mock.
@@ -4186,6 +4284,98 @@ const NOTES = [
     'Alternative: a GitHub tile on the empty board with a Sign in button that runs nothing and only shows the '
     + 'command. More visible; it nags a person who never meant to use GitHub, and a button that does not sign you '
     + 'in is a promise it cannot keep.', 'changed', 15],
+  ['Field columns by epic, label or source', 'The view row gains a "Columns" menu button, beside the filters. It lists '
+    + '"Auto" as what it resolves to (Auto: Status, or Auto: Stage of work when the view has more than one source), '
+    + 'then Status, Stage of work, Epic, Label and Source. A mode shows in the list only if it would give two '
+    + 'columns or more; the menu says which ones it hid. Save as a view keeps the choice in layout.groupBy and says '
+    + 'so in its dialog; opening a view puts the columns back to that view\'s own choice, or Auto. This menu takes '
+    + 'the place of the old By status / By stage of work switch. Epic: one column for each epic that has tasks in the '
+    + 'view, in the plan\'s epic order, then "No epic"; its sub line reads "17 of 20 done". Label: one column for '
+    + 'each label, sorted, then "No label". A task with two labels shows in each label\'s column. Its home is its '
+    + 'first label, where it carries "Also: <the others>". The other copy is dashed and carries "Also under <home>". '
+    + 'Opening any copy opens the one task, and every copy shows as selected. The view row says "N shown twice", and '
+    + 'the column counts then add up to more than the task count. Source: one column for each source, named as the '
+    + 'board names it; a view with one source does not offer it, since one column says nothing. Columns are built '
+    + 'from the tasks of the view, so an epic, label or source with none is not drawn (status columns still are). '
+    + 'The filter bar can empty a column; it then says "Nothing here". Each card still shows its own status, '
+    + 'coloured by its stage, as stage columns do.',
+    'Alternative: no picker. A mode comes only from a saved view or from the agent\'s set_view, as today. Less '
+    + 'to build; nobody finds the modes without asking the agent. And the other label rule: a two-label task shows '
+    + 'once, under its first label, with "Also: ..." only. Counts stay true and nothing is doubled; a person who '
+    + 'looks under the second label does not find it.', 'kept', 16],
+  ['Button words', 'Every button names a verb and a noun: "Copy the command", not "Copy". Cancel, Close and Retry '
+    + 'stay as they are, since the dialog or the failed step is the noun. I audited the file: 175 plain buttons, '
+    + 'and about 47 single-verb ones still break the rule. This round changes the 10 most seen words, 31 buttons in '
+    + 'all. Copy becomes Copy the result, Copy the command, Copy the token or Copy the snippet. Keep becomes Keep the '
+    + 'view or Keep the follow-up. Clear becomes Clear epics or Clear the epic. Send becomes Send the message. '
+    + 'Dismiss becomes Dismiss the message or Dismiss the card. Undo becomes Undo the view. Stop becomes Stop the '
+    + 'research or Stop Autopilot. Pin and Unpin become Pin the result and Unpin the result. Accept... becomes '
+    + 'Accept the plan... or Accept the run.... Replace... becomes Replace the secret.... The other 47 follow in '
+    + 'the app item once you approve the rule.',
+    'Alternative: no exceptions, so Cancel and Close become "Cancel the edit" and "Close the drawer" too. One rule '
+    + 'with no list to remember; the buttons get long, and in a dialog the noun adds nothing.', 'kept', 16],
+  ['A name for the run\'s panel', 'The side view that opens on a task is called "the panel", "the task panel" and '
+    + '"the run\'s panel" in the notes, and "drawer" in the code and in the item titles. Pick one: "Task drawer". '
+    + 'It is the name the code and the plan already use, and it says that it slides from the side. The mock uses it '
+    + 'in the aria-labels (the drawer, its width grip, the way back through it), in the Close button\'s label and in '
+    + 'the scenario names (Task drawer: folded, wide; The task drawer, with a run; Back through the drawer). Older '
+    + 'notes keep their old words as a record. The plan session\'s proposal panel is another thing and keeps its '
+    + 'name.',
+    'Alternative: "Task details". It says what is inside, not how it moves. It fits if the drawer one day becomes '
+    + 'a page; it clashes with the code, which says drawer throughout.', 'kept', 16],
+  ['Date and count formats', 'One rule for dates. Today and Yesterday as words. Two to six days ago, the weekday '
+    + '("Thursday"). Older, the day and the short month ("1 Dec"). A year only when it is not this year ("1 Dec '
+    + '2025"). Times stay on a 24-hour clock ("14:05"). One rule for counts. A count of 1,000 or more has a comma, '
+    + 'and a count of things has its word: "1,204 tasks", "1 task", "Showing 12 of 1,204 tasks". The data keeps '
+    + 'ISO dates; the format is made when it is drawn. Changed in the mock: the drawer\'s "Set by" and "By" lines, '
+    + 'the date of each decision, the task count in the view row, "Showing X of Y" in the filters, the counts on '
+    + 'column heads and folded columns, and the Comms older-session date. No scenario holds 1,000 tasks or more, '
+    + 'so the comma is in the rule and cannot be seen here.',
+    'Alternative: keep ISO dates ("2026-12-04") and bare counts everywhere. The same text on every Mac, in logs '
+    + 'and in the screen; it reads like a log, and a person scanning a list has to compute how old it is.',
+    'kept', 16],
+  ['List states', 'Every list has four states and they never merge. Loading: grey bars shaped like rows, with '
+    + 'hidden text "Loading the queue"; drawn only if the read takes longer than about a second, so a quick read does '
+    + 'not flash. Empty: one bold line saying what is missing, and a small line saying when it fills. Error: a red '
+    + 'line with Collide\'s own words and the reason, and a Retry button; rows already read stay, marked as of the '
+    + 'last read. Denied: a neutral info line that names who must act (trust the pack, sign in) with the one button '
+    + 'that does it; it is not red, since nothing broke. Drawn for the Queue and for one Field column. The rule '
+    + 'holds for the Tracks, the drawer\'s lists, the Settings lists and every other list; the app item gives each '
+    + 'its own words.',
+    'Alternative: one generic "Nothing to show" state for all four. Less to write and to test; a person cannot '
+    + 'tell a list that is empty from one that failed or one they may not read.', 'kept', 16],
+  ['Title bands', 'A title band is a full-width strip at the top of a page. It holds three things: the page\'s '
+    + 'name, a one-line scope, and the page\'s main action at the right. It replaces the page heading and the line '
+    + 'under it. Drawn on the Queue (Queue; every decision waiting on you, longest wait first; Answer the oldest) '
+    + 'and on Settings (Settings; choices for this board and for you; Back to the board). Only these two. The band '
+    + 'scrolls with the page; it is not sticky.',
+    'Alternative: keep the page headings as they are. Nothing to build; each page keeps its own look, and the main '
+    + 'action stays wherever the page puts it.', 'kept', 16],
+  ['A project Status option the board does not map', 'A GitHub Project has a Status option, Review, that the '
+    + 'board\'s status_mapping.github.categories does not list. The Field, by status, shows it as a column of its '
+    + 'own under its own name. The column has a dashed head, a "Not mapped" chip, and the sub line "not in '
+    + 'board.yaml, counts as backlog". Its cards sit in it, and by stage of work they count under Backlog, each '
+    + 'with its own status name. The Queue gets one card for the check: "Status not mapped", the name of the option, '
+    + 'the plain words (its tasks count as backlog; add it under the category you want), a short YAML snippet with '
+    + '"Copy the snippet", and "Dismiss the card", which hides it until a restart; the column stays marked. A '
+    + 'category op, such as Done from a menu, never writes Review, since the category does not name it; a person can '
+    + 'still pick Review by name. The card goes when the option is mapped or removed from the project. The Queue '
+    + 'tab counts the card.',
+    'Alternative: no Queue card, only the marked column. Nothing to dismiss and nothing in the Queue for a board '
+    + 'that does not care. A person who never opens that column never learns the option is not mapped, and a '
+    + 'Review card sits among the backlog for good.', 'kept', 16],
+  ['An untrusted task', 'Core rates a task untrusted when its author has no association with the repo or an '
+    + 'unknown one; a draft item in a project is always untrusted. Only OWNER, MEMBER and COLLABORATOR are trusted. '
+    + 'One mark, a small shield and the word "Untrusted", shown in three places: on the card, in the drawer\'s head '
+    + 'beside the status, and with a line under the title in the drawer. The words say why and never name a person: '
+    + '"A draft item in a project has no author on record." or "Opened by someone outside acme/shop.", then "Its '
+    + 'text reaches an agent only fenced as untrusted, and a run on it asks before every command." The card shows '
+    + 'the why in its tooltip. The mark is the short form of the launch lock\'s "The task\'s author is not trusted: '
+    + 'every command asks", which does not change. A trusted task shows nothing. Drawn for a draft item and for '
+    + 'an issue by an outside author, beside trusted cards.',
+    'Alternative: the mark in the drawer only. Cards stay quiet, and a board with many outside issues is not '
+    + 'covered in marks. A person picks a task to run from the card, and learns it is untrusted only once it is '
+    + 'open or at the launch.', 'kept', 16],
 ];
 
 /* ---------- top bar ---------- */
@@ -4231,7 +4421,7 @@ function tabsHtml() {
   const tabs = [['field', 'Field', 'the whole board'], ['tracks', 'Tracks', "what's running now"],
     ['queue', 'Queue', 'what needs you'], ['planning', 'Planning', 'what to build next'],
     ['comms', 'Comms', 'sessions with an agent']];
-  const asks = asksOnBoard() + staleCards().length;
+  const asks = asksOnBoard() + staleCards().length + unmappedCards().length;
   return tabs.map(([id, name, sub], i) => `<button class="tab ${id === 'queue' && !asks ? 'later' : ''}"
     data-act="tab" data-id="${id}" aria-pressed="${state.surface === id && !state.settings}"
     title="${name}: ${sub} (key ${i + 1})"><span>${name}${id === 'queue' && asks ? `<span class="qn"
@@ -4273,10 +4463,19 @@ function fieldHtml() {
     + lit + body;
 }
 
+// Round 16 (note 102): the column modes a view can offer. A mode is offered only if it would give two columns or more.
+function modesOf() {
+  const ts = visibleTasks().filter(view().test);
+  const srcs = new Set(ts.map((t) => t.src));
+  const eps = new Set(ts.map((t) => (t.epic && EPICS[t.epic] ? t.epic : '')));
+  const lbs = new Set(ts.flatMap((t) => (t.labels && t.labels.length ? t.labels : [''])));
+  const auto = srcs.size <= 1 ? 'status' : 'category';
+  return { auto, srcs: srcs.size, ok: { status: true, category: true, epic: eps.size > 1, label: lbs.size > 1,
+    source: srcs.size > 1 } };
+}
 function groupMode(tasks) {
-  if (state.groupBy !== 'auto') return state.groupBy;
-  const srcs = new Set(visibleTasks().filter(view().test).map((t) => t.src));
-  return srcs.size <= 1 ? 'status' : 'category';
+  const m = modesOf();
+  return state.groupBy !== 'auto' && m.ok[state.groupBy] ? state.groupBy : m.auto;
 }
 function applyFilters(tasks) {
   const f = state.filt;
@@ -4324,7 +4523,8 @@ function filtersHtml(inView, shown) {
   return `<section class="ds fbar card${shut ? ' shut' : ''}" aria-label="Filters"><h3><button class="dsh"
     data-act="ffold" aria-expanded="${!shut}" title="${shut ? 'Show the filters (key /)' : 'Fold the filters'}">${
     secIcon('Filters')}<span class="dt">Filters${shut ? `<span class="fsum">${sum.length ? `${esc(sum.join(' · '))}
-    · showing ${shown.length} of ${inView.length}` : `No filters · ${inView.length} tasks`}</span>` : ''}</span>${
+    · showing ${num(shown.length)} of ${num(inView.length)}`
+    : `No filters · ${countOf(inView.length, 'task')}`}</span>` : ''}</span>${
     CHEV}</button>${shut && any ? '<button class="btn sm" data-act="clear">Clear filters</button>' : ''}${nm(38)}</h3>
     <div class="dsb">
     ${askHtml(inView)}
@@ -4332,7 +4532,8 @@ function filtersHtml(inView, shown) {
     <div class="frow"><label class="sr" for="ftext">Search tasks</label>
       <input class="ftext" id="ftext" type="search" placeholder="Search by name or id" value="${esc(f.text)}"
         autocomplete="off">
-      <span class="muted" style="font-size:var(--fs-sm)">${any ? `Showing ${shown.length} of ${inView.length}` : ''}</span>
+      <span class="muted" style="font-size:var(--fs-sm)">${any
+    ? `Showing ${num(shown.length)} of ${num(inView.length)}` : ''}</span>
       <span class="spacer"></span>
       <button class="btn sm" data-act="clear" ${any ? '' : 'disabled'}>Clear filters</button>
       <button class="btn sm" data-act="save-view" ${any ? '' : 'disabled'}>Save as a view…</button></div>
@@ -4357,7 +4558,8 @@ function epicBoxHtml(inView) {
       value="${esc(state.mfind)}" autocomplete="off">` : ''}<div class="mlist" data-keep="mlist">${rows.join('')
       || '<p class="muted" style="margin:6px 8px">No epic matches.</p>'}</div><div class="mfoot"><span class="muted">${
       chosen.length ? `${chosen.length} chosen` : 'None chosen: every epic shows'}</span><span class="spacer"></span>
-      <button class="btn ghost sm" data-act="epic-none" ${chosen.length ? '' : 'disabled'}>Clear</button></div></div>`;
+      <button class="btn ghost sm" data-act="epic-none"
+      ${chosen.length ? '' : 'disabled'}>Clear epics</button></div></div>`;
   const label = !chosen.length ? 'Any' : chosen.length === 1 ? EPICS[chosen[0]].short : `${chosen.length} epics`;
   return `<div class="fgroup"><span class="lbl">Epic</span><span class="mwrap"><button class="mbtn ${chosen.length
     ? 'on' : ''}" data-act="menu" data-menu="epicbox" aria-haspopup="menu" aria-expanded="${open}"
@@ -4376,15 +4578,15 @@ function askHtml(inView) {
     res = `<div class="askres" role="status">Asking Claude Code (haiku) to write this as a view…</div>`;
   } else if (a && a.phase === 'miss') {
     res = `<div class="askres miss" role="status"><div><b>That did not turn into a view.</b> ${esc(a.msg)}</div>
-      <div><button class="btn sm" data-act="ask-undo">Dismiss</button></div></div>`;
+      <div><button class="btn sm" data-act="ask-undo">Dismiss the message</button></div></div>`;
   } else if (a && a.phase === 'done') {
     const n = applyFilters(inView).length;
-    res = `<div class="askres" role="status"><div><b>Showing ${n} of ${inView.length}</b> · from "${esc(a.q)}" ·
-      written by Claude Code (haiku) in 0.6 s, under $0.01</div>
+    res = `<div class="askres" role="status"><div><b>Showing ${num(n)} of ${num(inView.length)}</b>
+      · from "${esc(a.q)}" · written by Claude Code (haiku) in 0.6 s, under $0.01</div>
       <div class="tc-c">${a.said.map((w) => `<span class="chip info">${esc(w)}</span>`).join('')}</div>
       <pre class="mono">${esc(celOf())}</pre>${a.note ? `<div class="muted">${esc(a.note)}</div>` : ''}
-      <div class="frow"><button class="btn sm main" data-act="ask-keep">Keep</button>
-      <button class="btn sm" data-act="ask-undo">Undo</button>
+      <div class="frow"><button class="btn sm main" data-act="ask-keep">Keep the view</button>
+      <button class="btn sm" data-act="ask-undo">Undo the view</button>
       <button class="btn sm" data-act="save-view">Save as a view…</button></div></div>`;
   }
   return `<div class="ask"><label class="sr" for="askq">Describe what to show</label>
@@ -4453,7 +4655,7 @@ function viewbarHtml(tasks) {
   const mode = groupMode(tasks);
   const ago = Math.max(0, Math.round((Date.now() - state.updated) / 1000));
   return `<div class="viewbar"><h1>${esc(view().name)}</h1>
-    <span class="muted">${tasks.length} task${tasks.length === 1 ? '' : 's'}</span>
+    <span class="muted">${countOf(tasks.length, 'task')}${mode === 'label' ? copiesNote(tasks) : ''}</span>
     <span class="live" title="The board follows the files as they change"><span class="dot"></span>Live ·
       updated ${ago < 5 ? 'just now' : ago + ' s ago'}${nm(14)}</span>
     ${view().sort ? '<span class="muted" style="font-size:var(--fs-sm)">Most held up first</span>' : ''}
@@ -4466,38 +4668,95 @@ function viewbarHtml(tasks) {
       aria-pressed="${state.layout === 'run'}">Run order</button><button data-act="layout" data-v="graph"
       aria-pressed="${state.layout === 'graph'}">Graph</button><button data-act="layout" data-v="next"
       aria-pressed="${state.layout === 'next'}">Up next · ${state.unext.length}</button></span>${nm(11)}
-    ${state.layout === 'board' ? `<span class="seg" role="group" aria-label="Columns"><button data-act="group"
-      data-v="status" aria-pressed="${mode === 'status'}">By status</button><button data-act="group"
-      data-v="category" aria-pressed="${mode === 'category'}">By stage of work</button></span>` : ''}
+    ${state.layout === 'board' ? columnsPickHtml(mode) : ''}
   </div>`;
 }
+// Round 16 (note 102): the Columns menu. It replaces the two-button By status / By stage of work switch.
+const GROUP_WORDS = { status: ['Status', "the source's own states"], category: ['Stage of work', 'Backlog to Done'],
+  epic: ['Epic', 'one column for each epic'], label: ['Label', 'one column for each label'],
+  source: ['Source', 'one column for each place tasks come from'] };
+const copiesNote = (ts) => {
+  const extra = ts.reduce((n, t) => n + Math.max(0, (t.labels ? t.labels.length : 0) - 1), 0);
+  return extra ? ` · ${num(extra)} shown twice` : '';
+};
+function columnsPickHtml(mode) {
+  const m = modesOf();
+  const hidden = Object.keys(GROUP_WORDS).filter((k) => !m.ok[k]).map((k) => GROUP_WORDS[k][0].toLowerCase());
+  const head = state.groupBy === 'auto' ? `Auto: ${GROUP_WORDS[m.auto][0]}` : GROUP_WORDS[mode][0];
+  const row = (k, word, sub, cur) => `<button class="opt" data-act="group" data-v="${k}" role="menuitemradio"
+    aria-checked="${cur}" aria-current="${cur}"><span class="grow">${word}<span class="sub">${sub}</span></span>${
+    cur ? svg.ok : ''}</button>`;
+  const pop = state.menu !== 'cols' ? '' : `<div class="pop" role="menu" aria-label="Columns" style="left:auto;
+    right:0;min-width:300px"><h4>Columns${nm(102)}</h4>${row('auto', `Auto: ${GROUP_WORDS[m.auto][0]}`,
+    m.srcs > 1 ? 'More than one source here, so stage of work' : 'One source here, so its own states',
+    state.groupBy === 'auto')}${Object.keys(GROUP_WORDS).filter((k) => m.ok[k])
+    .map((k) => row(k, GROUP_WORDS[k][0], GROUP_WORDS[k][1], state.groupBy === k)).join('')}
+    <hr><div class="muted" style="padding:2px 10px;font-size:var(--fs-xs)">Save as a view keeps this choice.${
+    hidden.length ? ` Not offered here, since it would be one column: ${hidden.join(', ')}.` : ''}</div></div>`;
+  return `<span class="popat"><button class="btn sm" data-act="menu" data-menu="cols" aria-haspopup="menu"
+    aria-expanded="${state.menu === 'cols'}" title="What the columns of this view are">Columns: ${head}${svg.down}
+    </button>${pop}</span>`;
+}
+
+// What columns a mode draws, and which a task is in. Epic, label and source columns are built from the tasks of
+// the view (before the filter bar cuts them), so a column that nothing in the view needs is not drawn.
+const NONE_KEY = '_none';
+function columnKeys(t, mode) {
+  if (mode === 'category') return [catOf(t)];
+  if (mode === 'epic') return [t.epic && EPICS[t.epic] ? t.epic : NONE_KEY];
+  if (mode === 'label') return t.labels && t.labels.length ? t.labels : [NONE_KEY];
+  if (mode === 'source') return [t.src];
+  return [t.status];
+}
+function builtColumns(mode) {
+  const ts = visibleTasks().filter(view().test);
+  const keys = [...new Set(ts.flatMap((t) => columnKeys(t, mode)))];
+  const stat = (k) => {
+    const mine = ts.filter((t) => columnKeys(t, mode).includes(k));
+    const done = mine.filter((t) => !isOpen(t)).length;
+    return mode === 'epic' && k !== NONE_KEY ? `${done} of ${mine.length} done` : `${mine.length - done} open`;
+  };
+  const order = mode === 'epic' ? Object.keys(EPICS) : mode === 'source' ? board().sources
+    : keys.filter((k) => k !== NONE_KEY).sort();
+  const names = { [NONE_KEY]: mode === 'epic' ? 'No epic' : 'No label' };
+  const label = (k) => names[k] || (mode === 'epic' ? EPICS[k].short : mode === 'source' ? SOURCES[k].name : k);
+  return [...order.filter((k) => keys.includes(k)), ...(keys.includes(NONE_KEY) ? [NONE_KEY] : [])]
+    .map((k) => ({ key: k, label: label(k), cat: 'none',
+      sub: k === NONE_KEY ? (mode === 'epic' ? 'in no epic' : 'carry no label') : stat(k) }));
+}
 function columnsOf(mode, tasks) {
+  if (['epic', 'label', 'source'].includes(mode)) return builtColumns(mode);
   if (mode === 'category') return CAT_ORDER.map((c) => ({ key: c, label: CATS[c].word, cat: c, sub: CATS[c].sub }));
   const src = SOURCES[[...new Set(tasks.map((t) => t.src))][0] || board().sources[0]];
   return src.statuses.map((s) => ({ key: s.name, label: cap(s.name.replaceAll('_', ' ')), cat: s.cat,
-    sub: s.name === s.cat ? CATS[s.cat].sub : `counts as ${CATS[s.cat].word.toLowerCase()}` }));
+    unm: !!s.unmapped, sub: s.unmapped ? 'not in board.yaml, counts as backlog'
+      : s.name === s.cat ? CATS[s.cat].sub : `counts as ${CATS[s.cat].word.toLowerCase()}` }));
 }
 function isShut(col) {
   if (state.shut.has(col.key)) return true;
   return !state.open.has(col.key) && ['done', 'dropped'].includes(col.cat);
 }
 function boardHtml(tasks) {
+  if (state.specimen === 'column') return statesColumnsHtml();
   const mode = groupMode(tasks);
   const cols = columnsOf(mode, tasks);
   return `<div class="cols">${cols.map((col, i) => {
-    const mine = tasks.filter((t) => (mode === 'category' ? catOf(t) : t.status) === col.key);
+    const mine = tasks.filter((t) => columnKeys(t, mode).includes(col.key));
     if (isShut(col)) {
       return `<div class="col shut" data-act="col" data-v="${esc(col.key)}" role="button" tabindex="0"
         title="Show ${esc(col.label)}"><span class="vert"><span class="dot cat-${col.cat}"></span>${esc(col.label)}
-        <span class="muted">${mine.length}</span>${litOf(mine)}</span>${i === cols.length - 2 ? nm(4) : ''}</div>`;
+        <span class="muted">${num(mine.length)}</span>${litOf(mine)}</span>${i === cols.length - 2 ? nm(4) : ''}</div>`;
     }
-    return `<section class="col" aria-label="${esc(col.label)}"><div class="colh"><div class="grow">
+    return `<section class="col ${col.unm ? 'unm' : ''}" aria-label="${esc(col.label)}"><div class="colh"><div
+      class="grow">
       <div class="name cat-${col.cat}"><span class="dot"></span><span style="color:var(--foreground)">
-      ${esc(col.label)}</span>${i === 0 ? nm(3) : ''}</div><div class="sub">${esc(col.sub)}</div></div>
-      <span class="count">${mine.length}</span>
+      ${esc(col.label)}</span>${col.unm ? `<span class="chip unm" title="board.yaml does not list this Status
+      option, so its cards count as backlog">Not mapped</span>${nm(108)}` : ''}${i === 0 ? nm(3) : ''}</div><div
+      class="sub">${esc(col.sub)}</div></div>
+      <span class="count">${num(mine.length)}</span>
       <button class="btn ghost sm" data-act="col" data-v="${esc(col.key)}" title="Fold this column"
         aria-label="Fold ${esc(col.label)}">–</button></div>
-      ${mine.length ? mine.map((t) => cardHtml(t, mode)).join('') : '<div class="empty">Nothing here</div>'}
+      ${mine.length ? mine.map((t) => cardHtml(t, mode, col.key)).join('') : '<div class="empty">Nothing here</div>'}
     </section>`;
   }).join('')}</div>`;
 }
@@ -4511,9 +4770,18 @@ function divergence(t) {
   return `${cap(s)} in ${b.copies.find((c) => c.id === copyId).label}`;
 }
 let notedCard = { 5: false, 6: false, 7: false };
-function cardHtml(t, mode) {
+function cardHtml(t, mode, colKey) {
   const c = catOf(t);
   const chips = [];
+  // A two-label task shows in each label's column. Its first label is its home; the other copies are dashed and
+  // say where the home is. Opening any copy opens the one task, and every copy shows as selected (note 102).
+  const home = mode === 'label' && t.labels && t.labels.length > 1 ? t.labels[0] : null;
+  const isCopy = !!home && colKey !== home;
+  if (home) {
+    chips.push(isCopy ? `<span class="chip" title="A second copy of one task. Its home is under ${esc(home)}.">Also
+      under ${esc(home)}</span>${nm(102)}` : `<span class="chip" title="This task shows under each of its labels: ${
+      esc(t.labels.join(', '))}">Also: ${esc(t.labels.slice(1).join(', '))}</span>`);
+  }
   if (mode !== 'status') chips.push(`<span class="chip st cat-${c}"><span class="dot"></span>${esc(t.status)}</span>`);
   const asks = openQs(t).length + openGuard(t).length;
   if (asks) {
@@ -4533,9 +4801,11 @@ function cardHtml(t, mode) {
   if (t.collision) chips.push(`<span class="chip bad" title="Two different tasks share this short id">Same id in 2
     copies</span>${notedCard[7] ? '' : ((notedCard[7] = true), nm(7))}`);
   chips.push(...flowChips(t));
+  if (untrustWhy(t)) chips.push(`${untrustChip(t)}${noteOnce(109)}`);
   const epic = t.epic && EPICS[t.epic] ? ` · ${esc(EPICS[t.epic].short)}` : '';
   const first = notedCard[5] ? '' : ((notedCard[5] = true), nm(5));
-  return `<button class="tc ${c === 'active' ? 'lit' : ''} ${c} ${state.drawer === t.id ? 'sel' : ''}
+  return `<button class="tc ${c === 'active' ? 'lit' : ''} ${isCopy ? 'copy' : ''}
+    ${c} ${state.drawer === t.id ? 'sel' : ''}
     ${asks ? 'needs' : ''} ${state.flash.has(t.id) ? 'flash' : ''} ${marked(t) ? 'hl' : ''} ${
     state.epic && t.epic === state.epic ? 'ehl' : ''}" data-act="open"
     data-id="${t.id}">
@@ -4612,7 +4882,7 @@ function elitHtml(tasks) {
       drawn.length > own ? ` · ${drawn.length - own} of other epics they wait on` : ''}`;
     return `<div class="elit" role="status"><span class="chip info">Epic</span><b>${esc(EPICS[state.epic].name)}</b>
       <span class="muted">${words}</span>${nm(60)}<span class="spacer"></span>
-      <button class="btn sm ghost" data-act="epic-clear">Clear</button></div>`;
+      <button class="btn sm ghost" data-act="epic-clear">Clear the epic</button></div>`;
   }
   const mode = groupMode(tasks);
   const cols = columnsOf(mode, tasks);
@@ -4628,7 +4898,7 @@ function elitHtml(tasks) {
   return `<div class="elit" role="status"><span class="chip info">Epic</span><b>${esc(EPICS[state.epic].name)}</b>
     <span class="muted">${parts.join(' · ')}</span>${nm(59)}<span class="spacer"></span>
     ${state.drawer === `epic:${state.epic}` ? '' : '<button class="btn sm" data-act="epic-open">Open the epic</button>'}
-    <button class="btn sm ghost" data-act="epic-clear">Clear</button></div>`;
+    <button class="btn sm ghost" data-act="epic-clear">Clear the epic</button></div>`;
 }
 function epicDrawerHtml(ep) {
   const ts = epicTasks(ep);
@@ -4868,14 +5138,18 @@ function drawerHtml(t) {
   const file = t.src === 'plan' ? `.collide/planning/epics/${t.epic || 'none'}/tasks/${t.id}.md` : src.where;
   const front = t.src === 'plan' ? [`id: ${t.id}`, `kind: task`, `status: ${t.status}`, `title: "${t.title}"`,
     `links:${t.blockedBy.length ? '' : ' []'}`, ...t.blockedBy.map((d) => `  - { type: blocked-by, to: ${d} }`)]
-    .join('\n') : JSON.stringify({ key: `${t.src}:${t.id}`, status: t.status, category: c, labels: [],
+    .join('\n') : JSON.stringify({ key: `${t.src === 'ghproj' ? 'github' : t.src}:${t.id}`,
+      status: t.status, category: c, labels: [],
       deps: t.blockedBy, fields: t.fields || {} }, null, 2);
   const ch = CHANGES[t.id];
   return `<div class="dh"><div class="row"><span class="chip st cat-${c}"><span class="dot"></span>${esc(t.status)}
-    </span><span class="muted" style="font-size:var(--fs-sm)">${esc(CATS[c].sub)}</span><span class="spacer"></span>
-    <span class="muted mono" style="font-size:var(--fs-xs)">${esc(t.id)}</span>${nm(39)}
-    <button class="btn ghost sm" data-act="close" aria-label="Close">${svg.close}</button></div>
+    </span><span class="muted" style="font-size:var(--fs-sm)">${esc(CATS[c].sub)}</span>${untrustChip(t)}${
+    untrustWhy(t) ? nm(109) : ''}<span class="spacer"></span>
+    <span class="muted mono" style="font-size:var(--fs-xs)">${esc(t.id)}</span>${nm(39)}${nm(104)}
+    <button class="btn ghost sm" data-act="close" aria-label="Close the task drawer">${svg.close}</button></div>
     <h2>${esc(t.title)}${nm(8)}</h2>
+    ${untrustWhy(t) ? `<div class="flag info" role="note"><span class="grow"><b>Untrusted.</b> ${
+      esc(untrustWhy(t))}</span></div>` : ''}
     <div class="row muted" style="font-size:var(--fs-sm)">Read only. ${t.src === 'plan'
       ? 'Edit the file, or ask an agent; the board follows it.' : `Change it in ${esc(src.name)}.`}
       <span class="spacer"></span><button class="btn sm" data-act="discuss" data-id="${t.id}">Discuss with the Desk
@@ -4969,7 +5243,8 @@ function flowTopHtml(t) {
   if (c === 'review' && t.waiting) {
     const you = t.waiting === 'person';
     out.push(`<div class="flag${you ? '' : ' info'}" role="status"><span class="grow"><b>${esc(WAIT_WORDS[t.waiting])}:
-      </b> ${esc(t.clears)}<br><span ${XS}>Set by ${esc(t.waitBy)}. It clears when the task leaves review.</span>
+      </b> ${esc(t.clears)}<br><span ${XS}>Set by ${esc(fmtDates(t.waitBy))}. It clears when the task leaves
+      review.</span>
       </span>${nm(you ? 89 : 90)}</div>`);
   }
   const left = notCarried(t);
@@ -4984,7 +5259,7 @@ function flowTopHtml(t) {
       : c === 'dropped' ? `Dropped from ${CATS[t.movedFrom].word}` : `Moved from ${CATS[t.movedFrom].word}`;
     const n = t.movedFrom === 'done' ? 96 : outLinks(t, 'foldedInto').length ? 94 : 95;
     out.push(`<div class="flag info" role="note"><span class="grow"><b>${esc(word)}:</b> ${idLinks(esc(t.reason))}<br>
-      <span ${XS}>By ${esc(t.movedBy)}.</span></span>${nm(n)}</div>`);
+      <span ${XS}>By ${esc(fmtDates(t.movedBy))}.</span></span>${nm(n)}</div>`);
   }
   return out.length ? `<div class="dflow">${out.join('')}</div>` : '';
 }
@@ -5020,7 +5295,7 @@ function decisionsHtml(t) {
     const tail = d.supersededBy ? `<div ${XS}>Superseded by <span class="mono">${esc(d.supersededBy)}</span></div>`
       : d.supersedes ? `<div ${XS}>Replaces <span class="mono">${esc(d.supersedes)}</span></div>` : '';
     return `<div class="qi dec${d.choice ? '' : ' open'}${d.supersededBy ? ' sup' : ''}"><div ${XS}><span
-      class="mono">${esc(d.id)}</span> · ${how} · ${esc(d.at)}${d.choice ? '' : ' · <b>open</b>'}</div>
+      class="mono">${esc(d.id)}</span> · ${how} · ${esc(fmtDay(d.at))}${d.choice ? '' : ' · <b>open</b>'}</div>
       <div class="dq">${esc(d.title)}</div>${body}${tail}</div>`;
   };
   const open = list.filter((d) => !d.choice).length;
@@ -5052,7 +5327,7 @@ function crumbsHtml() {
   crumb(path.length - 1)] : path.map((_, i) => crumb(i));
   const sep = '<li class="sep" aria-hidden="true">›</li>';
   const last = esc(crumbName(path[path.length - 1]));
-  return `<nav class="crumbs" aria-label="Back through the panel"><button class="btn ghost sm" data-act="crumb"
+  return `<nav class="crumbs" aria-label="Back through the drawer"><button class="btn ghost sm" data-act="crumb"
     data-v="${path.length - 1}" aria-label="Back to ${last}" title="Back to ${last} (⌘[)">${svg.back}</button>
     <ol>${items.join(sep)}${sep}<li class="here" aria-current="page">${esc(crumbLabel(state.drawer))}</li></ol>${nm(99)}
     </nav>`;
@@ -5388,7 +5663,7 @@ function optimizeWorking(kind) {
     <ul class="checks" style="list-style:none;padding:0"><li>${svg.ok} Read the timings of ${esc(c.run.label)}'s
     ${esc(c.scope)} and of ${esc(c.otherLabel)}</li><li>${svg.ok} Read the workflow and 3 build files</li>
     <li><span class="livedot"></span> Searching the web…</li></ul>
-    <div class="acts"><button class="btn" data-act="modal-close">Stop</button></div>`, 'wide');
+    <div class="acts"><button class="btn" data-act="modal-close">Stop the research</button></div>`, 'wide');
   setTimeout(() => {
     if (!$('#overlay').hidden && $('#modal h2').textContent.startsWith('Researching')) optimizeResult(kind);
   }, 1400);
@@ -5556,9 +5831,10 @@ function termHtml(s) {
 function pinHtml(p, j) {
   return `<div class="pin"><div class="stamp">From the result of ${p.at} · pinned ${p.pinnedAt}</div>
     <div class="md">${mdHtml(p.text)}</div><div class="acts"><button class="btn ghost sm" data-act="pin-open"
-    data-v="${j}">Open</button><button class="btn ghost sm" data-act="copy">Copy</button><button class="btn ghost sm"
+    data-v="${j}">Open</button><button class="btn ghost sm" data-act="copy">Copy the result</button><button
+    class="btn ghost sm"
     data-act="pin-task" data-v="${j}">File as a task…</button><button class="btn ghost sm" data-act="unpin"
-    data-v="${j}">Unpin</button></div></div>`;
+    data-v="${j}">Unpin the result</button></div></div>`;
 }
 function commsHtml() {
   const list = state.comms;
@@ -5593,9 +5869,9 @@ function commsHtml() {
         : `<div class="result"><div class="stamp">Result · ${addTime(t.at, t.secs)} · took ${fmt(t.secs)} ·
           $${t.cost.toFixed(2)}${pin ? ' · <span class="chip info">Pinned</span>' : ''}</div><div class="md">${
           mdInline(esc(t.result))}</div>${wroteHtml(t)}<div class="acts"><button class="btn ghost sm"
-          data-act="copy">Copy</button>
-          <button class="btn ghost sm" data-act="${pin ? 'unpin-turn' : 'pin'}" data-v="${i}">${pin ? 'Unpin'
-          : 'Pin'}</button>${i === 1 && s.id === 'flaky' ? nm(31) : ''}<button class="btn ghost sm"
+          data-act="copy">Copy the result</button>
+          <button class="btn ghost sm" data-act="${pin ? 'unpin-turn' : 'pin'}" data-v="${i}">${pin ? 'Unpin the result'
+          : 'Pin the result'}</button>${i === 1 && s.id === 'flaky' ? nm(31) : ''}<button class="btn ghost sm"
           data-act="file-turn" data-v="${i}">File as a task…</button></div></div>`}</div>`;
   };
   const io = `<div style="overflow-x:auto;padding:12px 16px"><table class="t"><thead><tr><th>When</th><th>You asked</th>
@@ -5631,7 +5907,7 @@ function commsHtml() {
           through the shim's terminal. Conversation shows the same session as a chat.</div>`
           : `<div class="composer"><label class="sr" for="cmsg">Message</label><textarea id="cmsg"
           placeholder="${s.live ? `Message ${esc(s.title)}` : `This session ended at ${s.last}. Sending resumes it.`}"
-          ></textarea><button class="btn main" data-act="send">Send</button></div>`}
+          ></textarea><button class="btn main" data-act="send">Send the message</button></div>`}
       </section>
       <section class="card sidecard side" aria-label="Notes and details">
         <div><h3>What this session is for ${nm(21)}</h3><textarea id="cpurpose" rows="3">${esc(s.purpose)}</textarea>
@@ -5694,8 +5970,9 @@ function pinModal(j) {
   const s = curSess(), p = s.pins[j];
   modal(`<h2>Pinned from ${esc(s.title)}</h2><p class="muted">The result of ${p.at}, pinned at ${p.pinnedAt}. A pin is
     a copy: it stays when the conversation is compacted.</p><div class="result"><div class="md">${mdHtml(p.text)}</div>
-    </div><div class="acts"><button class="btn" data-act="unpin" data-v="${j}">Unpin</button>
-      <button class="btn" data-act="copy">Copy</button><button class="btn main" data-act="modal-close">Close</button>
+    </div><div class="acts"><button class="btn" data-act="unpin" data-v="${j}">Unpin the result</button>
+      <button class="btn" data-act="copy">Copy the result</button><button class="btn main"
+      data-act="modal-close">Close</button>
     </div>`, 'wide');
 }
 function endModal() {
@@ -5736,7 +6013,7 @@ function dockHtml() {
   return `${head}<div class="dockb">${body}</div>${state.dview === 'term' ? '' : `<div class="dockc"><label class="sr"
     for="dmsg">Message</label><textarea id="dmsg" placeholder="Message ${esc(s.title)}${s.pinned
     ? '. It reads the board and runs, and edits no code' : ''}">${esc(state.ddraft)}</textarea>
-    <button class="btn main sm" data-act="dsend">Send</button></div>`}`;
+    <button class="btn main sm" data-act="dsend">Send the message</button></div>`}`;
 }
 
 /* ---------- a task id peeks (round 4) ---------- */
@@ -5944,7 +6221,8 @@ function proposalPanel(s) {
       opens on qu-0012-sp, under Decisions needed.">Answer in the Queue</button>`)}</div>
     <div><h3>Follow-ups · not in this plan ${nm(37)}</h3>${rows(wroteOf(s, 'followup'), (w) => `${idLinks(esc(
       w.id))}<span class="grow">${esc(findItem(w.id).title)}</span><button class="btn ghost sm" data-act="toast"
-      data-v="Kept: ts-0192-ex moves to the plan, private until Share.">Keep</button><button class="btn ghost sm"
+      data-v="Kept: ts-0192-ex moves to the plan, private until Share.">Keep the follow-up</button><button
+      class="btn ghost sm"
       data-act="toast" data-v="Dropped: ts-0192-ex is deleted.">Drop</button>`)}</div>
     <div><h3>Readiness · advice</h3><div class="checks">${readiness.map(([l, ok, why]) => `<div class="row">
       <span class="${ok ? 'add' : 'del'}">${ok ? svg.ok : '○'}</span><span class="grow">${esc(l)}${why
@@ -5971,7 +6249,7 @@ function proposalPanel(s) {
     ${state.ptab === 'plan' ? plan : quality}
     <div class="frow"><button class="btn sm" data-act="ptype" data-v="Draft tasks for F2 and F4.">Ask for tasks for
       F2 and F4</button><span class="spacer"></span><button class="btn main sm" disabled title="The agent moves it
-      to proposed when it is ready">Accept…</button></div></section>`;
+      to proposed when it is ready">Accept the plan…</button></div></section>`;
 }
 function planSessionHtml() {
   const s = planSess();
@@ -5994,7 +6272,7 @@ function planSessionHtml() {
         ${body}
         ${state.pview === 'term' ? '' : `<div class="composer"><label class="sr" for="pmsg">Message</label><textarea
           id="pmsg" placeholder="Message the planning session">${esc(state.pdraft)}</textarea><button class="btn main"
-          data-act="psend">Send</button></div>`}
+          data-act="psend">Send the message</button></div>`}
       </section>
       ${proposalPanel(s)}
     </div>`;
@@ -6125,20 +6403,69 @@ function qkeepRow(name, key) {
     <td><span class="layer l-${pack ? 'pack' : 'user'}">${pack ? 'Pack: collide/plan' : 'You'}</span>${nm(45)}</td>
     </tr>`;
 }
+// Round 16 (note 106): the four states every list has. The words come from the list; the shapes are the same.
+const QUEUE_WORDS = { what: 'The Queue', empty: 'Nothing waits on you.',
+  hint: 'A question, a host or a source check shows here when a run or a source needs you.',
+  reason: 'The daemon did not answer. Nothing was changed, and the last cards stay below, marked as of 10:12.',
+  deniedTitle: "This board's packs are not trusted yet",
+  deniedWhy: 'A pack runs code on this Mac, so Collide asks nothing of it until you trust it.',
+  deniedBtn: 'Review and trust…', deniedAct: 'trust' };
+const COLUMN_WORDS = { what: 'This column', empty: 'Nothing here.',
+  hint: 'A task shows here when it is ready to start.',
+  reason: 'Its source, Design tracker, did not answer. Its tasks stay as of the last read.',
+  deniedTitle: 'Design tracker is not trusted', deniedWhy: 'Its tasks are not read until you trust it.',
+  deniedBtn: 'Review and trust…', deniedAct: 'trust' };
+function listStateHtml(kind, w) {
+  if (kind === 'loading') {
+    return `<div class="lstate" role="status" aria-busy="true"><span class="sr">Loading ${esc(w.what)}</span>${
+      [82, 64, 72].map((n) => `<div class="skel" style="width:${n}%"></div>`).join('')}</div>`;
+  }
+  if (kind === 'empty') return `<div class="lstate"><b>${esc(w.empty)}</b><small>${esc(w.hint)}</small></div>`;
+  if (kind === 'error') {
+    return `<div class="flag bad" role="alert"><span class="grow"><b>${esc(w.what)} could not be read.</b><br>${
+      esc(w.reason)}</span><button class="btn sm" data-act="lstate-retry">Retry</button></div>`;
+  }
+  return `<div class="flag info" role="note"><span class="grow"><b>${esc(w.deniedTitle)}.</b><br>${esc(w.deniedWhy)}
+    </span><button class="btn sm" data-act="${w.deniedAct}">${esc(w.deniedBtn)}</button></div>`;
+}
+const STATE_KINDS = ['loading', 'empty', 'error', 'denied'];
+function statesQueueHtml(band) {
+  return `${band}<section class="panel card center"><div class="specs">${STATE_KINDS.map((k, i) => `<div><h3>${cap(k)}${
+    i === 0 ? nm(106) : ''}</h3>${listStateHtml(k, QUEUE_WORDS)}</div>`).join('')}</div></section>`;
+}
+function statesColumnsHtml() {
+  const sub = { loading: 'loading', empty: 'nothing in it', error: 'could not be read', denied: 'not trusted' };
+  const count = { loading: '…', empty: '0', error: '–', denied: '–' };
+  return `<div class="cols">${STATE_KINDS.map((k, i) => `<section class="col" aria-label="Ready, ${sub[k]}"><div
+    class="colh"><div class="grow"><div class="name cat-ready"><span class="dot"></span><span style="color:var(
+    --foreground)">Ready</span>${i === 0 ? nm(106) : ''}</div><div class="sub">${sub[k]}</div></div><span
+    class="count">${count[k]}</span></div>${listStateHtml(k, COLUMN_WORDS)}</section>`).join('')}</div>`;
+}
+// Round 16 (note 107): a title band, in place of a heading. The name, one line of what the page covers, and its
+// main action. It runs the width of the page, above the page's own card.
+function titleBandHtml(name, scope, action, n) {
+  return `<header class="tband"><h1>${esc(name)}${nm(n)}</h1><span class="scope">${esc(scope)}</span>
+    <span class="spacer"></span>${action}</header>`;
+}
 function queueHtml() {
   const rows = board().tasks.flatMap((t) => openQs(t).map((q) => ({ t, q })));
   const cut = (s) => (s.length > 96 ? `${s.slice(0, 95)}…` : s).replace(/`/g, '');
   const gcards = state.g.asks.filter((a) => byId(a.task));
   const moved = state.g.moved ? gMovedHtml(state.g.moved) : '';
   const sq = staleCards().map(sourceCheckHtml).join('');
-  const gq = gcards.length || moved || sq ? `<div class="qlist">${sq}${moved}${gcards.map((a) => gCardHtml(a, true))
-    .join('')}</div>` : '';
-  return `<section class="panel card center"><h1>Queue ${nm(2)}</h1><p>Every decision waiting on you, longest wait
-    first.</p>${gq}${rows.length ? `<div class="links">${rows.map(({ t, q }) => `<button class="lk" data-act="qopen"
+  const uq = unmappedCards().map(statusCheckHtml).join('');
+  const gq = gcards.length || moved || sq || uq ? `<div class="qlist">${sq}${uq}${moved}${gcards.map((a) =>
+    gCardHtml(a, true)).join('')}</div>` : '';
+  const oldest = rows.length ? rows[0].t.id : gcards.length ? gcards[0].task : '';
+  const band = titleBandHtml('Queue', 'Every decision waiting on you, longest wait first', `<button class="btn sm main"
+    data-act="qopen" data-id="${oldest}" ${oldest ? '' : 'disabled'}>Answer the oldest</button>`, 107);
+  if (state.specimen === 'queue') return statesQueueHtml(band);
+  const list = rows.length ? `<div class="links">${rows.map(({ t, q }) => `<button class="lk" data-act="qopen"
       data-id="${t.id}"><span class="chip ask">${svg.ask}Question</span><span class="grow">${esc(t.title)}<span
       class="muted" style="display:block;font-size:var(--fs-xs)">${esc(q.run)}, ${esc(q.phase)} · ${esc(q.at)} ·
       ${esc(cut(q.q))}</span></span><span class="muted mono" style="font-size:var(--fs-xs)">${esc(shortId(t.id))}</span>
-      </button>`).join('')}</div>` : gcards.length || sq ? '' : '<p class="muted">Nothing waits on you.</p>'}
+      </button>`).join('')}</div>` : gcards.length || sq || uq ? '' : listStateHtml('empty', QUEUE_WORDS);
+  return `${band}<section class="panel card center">${gq}${list}
     <p class="muted">The full Queue arrives in Stage 9a: failures, usage limits. A question, a host or a command that
       asks shows here and on its task.</p></section>`;
 }
@@ -6149,7 +6476,7 @@ function sourceCheckHtml(s) {
   const src = SOURCES[s.src];
   const kept = board().tasks.filter((t) => t.src === s.src).length;
   const fix = s.fix ? `<div class="frow" style="gap:8px"><span class="muted">The command</span>
-    <code>${esc(s.fix)}</code><button class="btn sm" data-act="copy">Copy</button></div>` : '';
+    <code>${esc(s.fix)}</code><button class="btn sm" data-act="copy">Copy the command</button></div>` : '';
   return `<div class="qi open gc" role="group" aria-label="A source that could not be checked">
     <div class="frow"><span class="chip warn">Source unreachable</span><small>${esc(src.pack)} · since
       ${esc(s.since)}</small>${nm(100)}</div>
@@ -6159,7 +6486,8 @@ function sourceCheckHtml(s) {
       board as of the last check. ` : ''}Nothing is removed.</div>
     <div class="gbtns"><div class="gb"><button class="btn main" data-act="sq-retry" data-id="${s.src}">Retry
       </button><small>Checks ${esc(src.name)} now. A good check clears this card.</small></div>
-      <div class="gb"><button class="btn" data-act="sq-dismiss" data-id="${s.src}">Dismiss</button><small>Hides it
+      <div class="gb"><button class="btn" data-act="sq-dismiss" data-id="${s.src}">Dismiss the card</button>${
+      nm(103)}<small>Hides it
       until the source is fresh and fails again. A restart shows it again.</small></div></div></div>`;
 }
 function answerSourceCheck(act, id) {
@@ -6190,7 +6518,7 @@ function autoStripHtml() {
     <button class="btn sm" data-act="auto-pause">${a.paused ? 'Resume' : 'Pause'}</button>
     <span class="popat"><button class="btn sm" data-act="menu" data-menu="auto-s" aria-haspopup="dialog"
       aria-expanded="${state.menu === 'auto-s'}">Settings…</button>${state.menu === 'auto-s' ? autoPopHtml() : ''}
-    </span><button class="btn sm" data-act="auto-stop">Stop</button>
+    </span><button class="btn sm" data-act="auto-stop">Stop Autopilot</button>
     ${nm(42)}</div>`;
 }
 function autoPopHtml() {
@@ -6398,14 +6726,15 @@ function settingsHtml() {
       <tr><td><b>Webhook for the notify pack</b><br><span class="muted">demo/notify asks for it</span></td>
       <td><span class="chip">Not set</span></td><td><button class="btn sm" data-act="secret">Set…</button></td></tr>
       <tr><td><b>Model gateway key</b><br><span class="muted">demo/gateway asks for it</span></td>
-      <td><span class="chip info">Set</span></td><td><button class="btn sm" data-act="secret">Replace…</button></td>
+      <td><span class="chip info">Set</span></td><td><button class="btn sm" data-act="secret">Replace the secret…
+      </button></td>
       </tr></tbody></table>`;
   } else {
     body = agentsHtml();
   }
-  return `<section class="panel card" style="max-width:1000px" aria-label="Settings">
-    <div class="frow"><h1>Settings</h1><span class="muted">for ${esc(b.name)}</span><span class="spacer"></span>
-      <button class="btn sm" data-act="settings">Back to the board</button></div>
+  const band = titleBandHtml('Settings', `Choices for ${b.name} and for you, kept on this Mac`,
+    '<button class="btn sm main" data-act="settings">Back to the board</button>', 107);
+  return `${band}<section class="panel card" style="max-width:1000px" aria-label="Settings">
     <div class="setgrid"><nav class="snav">${tabs.map(([id, w]) => `<button data-act="stab" data-v="${id}"
       aria-current="${state.stab === id}">${w}</button>`).join('')}</nav><div class="panel" style="padding:0">${body}
     </div></div></section>`;
@@ -6422,14 +6751,14 @@ function welcomeHtml() {
     + ' nothing else.', w.git ? '' : '<button class="btn sm main" data-act="gitinit">Make it one…</button>');
   const claude = row(w.claude, w.claude ? 'Claude Code is installed' : 'Claude Code is not installed', w.claude
     ? 'version 2.1.330' : 'Install it, then check again: <code>curl -fsSL https://claude.ai/install.sh | bash</code>',
-    w.claude ? '' : '<button class="btn sm" data-act="copy">Copy</button>');
+    w.claude ? '' : '<button class="btn sm" data-act="copy">Copy the command</button>');
   const login = !w.claude ? '' : row(w.login, w.login ? 'Claude Code is logged in' : 'Claude Code is not logged in',
     w.login ? '' : 'Run <code>claude</code> in a terminal and log in. You can open the board now; runs need it.',
-    w.login ? '' : '<button class="btn sm" data-act="copy">Copy</button>');
+    w.login ? '' : '<button class="btn sm" data-act="copy">Copy the command</button>');
   const gh = !w.origin ? '' : row(w.gh || null, `${w.gh ? 'GitHub CLI signed in' : 'GitHub CLI is not signed in'}
     <span class="muted">· optional ${nm(101)}</span>`, w.gh ? `The issues of ${esc(w.origin)} load into the board.`
     : `Run <code>gh auth login</code> in a terminal. You can open the board now; the issues of ${esc(w.origin)} show
-    once you are signed in.`, w.gh ? '' : '<button class="btn sm" data-act="copy">Copy</button>');
+    once you are signed in.`, w.gh ? '' : '<button class="btn sm" data-act="copy">Copy the command</button>');
   const found = !w.origin ? '' : `<div class="lk"><span class="grow">GitHub issues of ${esc(w.origin)} <span
     class="muted">· from this folder's origin remote</span></span></div>`;
   return `<section class="panel card center" aria-label="Open a folder">
@@ -6585,7 +6914,7 @@ function achipHtml() {
   const c = state.chip;
   if (!c) return '';
   const acts = [];
-  if (c.undo) acts.push('<button class="btn sm" data-act="ak-undo">Undo</button>');
+  if (c.undo) acts.push('<button class="btn sm" data-act="ak-undo">Undo the view</button>');
   else if (c.ended) acts.push('<span class="muted" style="font-size:var(--fs-xs)">Undo ended: you changed the view</span>');
   if (c.kind === 'lens' && !c.snap) {
     acts.push(c.saved ? `<span class="chip good">${svg.ok}Saved as a snapshot</span>`
@@ -6593,7 +6922,7 @@ function achipHtml() {
   }
   if (c.kind === 'view') {
     acts.push('<button class="btn sm" data-act="save-view">Save as a view…</button>',
-      '<button class="btn sm main" data-act="ak-keep">Keep</button>');
+      '<button class="btn sm main" data-act="ak-keep">Keep the view</button>');
   }
   if (c.kind === 'lens') acts.push('<button class="btn sm ghost" data-act="ak-close">Close the lens</button>');
   if (c.kind === 'mark') acts.push('<button class="btn sm ghost" data-act="ak-close">Clear the marks</button>');
@@ -6720,7 +7049,8 @@ function agentCardHtml(id, a) {
   }
   if (a.secret) {
     kv.push(['Secrets', `<code>${a.secret[0]}</code> from the keychain item <code>${a.secret[1]}</code>
-      <span class="chip info">set</span> <button class="btn sm ghost" data-act="secret">Replace…</button>`]);
+      <span class="chip info">set</span> <button class="btn sm ghost" data-act="secret">Replace the secret…
+      </button>`]);
   }
   kv.push([a.kind === 'external' ? 'Seen' : 'Last used', esc(a.used)]);
   if (a.versions) {
@@ -6840,7 +7170,7 @@ function endpointHtml() {
         <dt>Last call</dt><dd>${esc(state.lastCall)}</dd>
         <dt>Token</dt><dd><code>${esc(tok)}</code></dd></dl>
       <div class="frow"><button class="btn sm" data-act="tok-show">${state.tokShow ? 'Hide' : 'Reveal'}</button>
-        <button class="btn sm" data-act="toast" data-v="Copied the token.">Copy</button>
+        <button class="btn sm" data-act="toast" data-v="Copied the token.">Copy the token</button>
         <button class="btn sm" data-act="tok-rotate">Rotate…</button></div>
       <div class="flag"><span class="grow">A snippet you paste puts this token in that client's own settings file,
         which Collide does not control. If that file leaks, rotate the token.</span></div>
@@ -6851,7 +7181,8 @@ function endpointHtml() {
       ${state.snip === 'url' ? '<p class="muted">For a client that cannot send headers: the token is the last part '
         + 'of the address.</p>' : ''}
       <pre class="snip">${esc(snipText(state.snip, tok))}</pre>
-      <div><button class="btn sm" data-act="toast" data-v="Copied, with the token in it.">Copy</button></div>
+      <div><button class="btn sm" data-act="toast" data-v="Copied, with the token in it.">Copy the snippet
+      </button></div>
       <h3>Clients seen</h3>
       <div style="overflow-x:auto"><table class="t"><tbody><tr><td><b>acme-mcp 0.4</b> <span class="chip warn">the
         name it gave; unverified</span></td><td>my-client</td><td>last seen today 09:30</td><td>41 calls this week</td>
@@ -6942,7 +7273,8 @@ function gMovedHtml(m) {
     <div class="flag bad" role="note"><span class="grow"><b>Branch <code>${esc(m.moved)}</code> moved while this run
       worked, and Collide did not move it.</b> It was at <code>${esc(m.was)}</code> at launch and is at
       <code>${esc(m.now)}</code> now. If you did not move it either, the run did. Check before you accept.</span></div>
-    <div class="gbtns"><div class="gb"><button class="btn">Accept…</button><small>Still yours. The flag stays on
+    <div class="gbtns"><div class="gb"><button class="btn">Accept the run…</button><small>Still yours. The flag stays
+      on
       the run's record.</small></div><div class="gb"><button class="btn">Send back…</button></div>
       <div class="gb"><button class="btn">Discard…</button></div></div></div>`;
 }
@@ -7048,7 +7380,7 @@ const SCN = {
   whole: 'Diff: the whole file', cnotes: 'Session notes window', pins: 'Pins in a session', dock: 'The Desk, docked',
   dockterm: 'The Desk as a terminal', peek: 'Peek at a task id', plansess: 'Plan…: the session',
   'plansess-q': 'Plan…: the Quality tab', 'plansess-term': 'Plan…: as a terminal', fold: 'Filters folded: Collide',
-  dfold: 'Task panel: folded, wide', needs: 'A task that needs you', queue: 'Queue: what waits on you',
+  dfold: 'Task drawer: folded, wide', needs: 'A task that needs you', queue: 'Queue: what waits on you',
   hubs: 'Bottlenecks', 'auto-setup': 'Autopilot: set up', 'auto-on': 'Autopilot: running', upnext: 'Up next',
   grouping: 'Group tasks', qkeep: 'Where answers are kept', 'ask-run': 'Ask: while it works',
   'ask-lens': 'Ask: a lens', 'ask-noread': 'Ask: no files read', 'ask-mark': 'Ask: marked tasks',
@@ -7061,7 +7393,7 @@ const SCN = {
   'g-launch': 'Launch: the guard mode', 'g-launch-board': 'Launch: this board asks everything',
   'g-launch-trust': 'Launch: author not trusted', 'g-launch-flags': 'Launch: your own Claude settings',
   'g-queue': 'Queue: a host and a call',
-  'g-panel': 'The run\'s panel', 'g-git': 'A git host', 'g-why': 'Why a call asks',
+  'g-panel': 'The task drawer, with a run', 'g-git': 'A git host', 'g-why': 'Why a call asks',
   'g-hosts': 'Tracks: allowed hosts', 'g-refuse': 'A refusal in the card', 'g-agents': 'Agents: the asking warning',
   'g-moved': 'Review: a run moved another branch',
   'sim-finish': 'ts-0178 goes to review', 'sim-diverge': 'A run\'s copy moves ts-0168',
@@ -7070,10 +7402,15 @@ const SCN = {
   'd-carries': 'View: Done with carries', 'd-carried': 'A carried task', 'd-fold': 'A folded task',
   'd-absorbed': 'The task it went into', 'd-super': 'View: Superseded', 'd-reopen': 'View: Reopened',
   'd-views': 'The view menu', 'd-save': 'Save over a view with a closure', 'd-save-pack': 'Save over a pack view',
-  'd-trail': 'Back through the panel', 'd-trail-long': 'A long path, folded',
+  'd-trail': 'Back through the drawer', 'd-trail-long': 'A long path, folded',
   's-auth': 'Queue: signed out of GitHub', 's-net': 'Queue: two sources could not be checked',
   's-gh-first': 'First run: GitHub CLI signed out', 's-gh-out': 'Empty board: GitHub origin, gh signed out',
-  's-gh-in': 'GitHub issues on the board'
+  's-gh-in': 'GitHub issues on the board',
+  's-cols-epic': 'Columns: by epic', 's-cols-label': 'Columns: by label (two labels on a task)',
+  's-cols-source': 'Columns: by source (two sources)',
+  's-unmapped': 'Project: a Status option not mapped', 's-unmapped-queue': 'Queue: a Status option not mapped',
+  's-untrusted': 'Project: untrusted tasks',
+  's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Field column'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -7099,7 +7436,10 @@ const NOTE_SCN = {
   93: ['d-carries', 'd-carried'], 94: ['d-fold', 'd-absorbed'], 95: ['d-super'], 96: ['d-reopen'], 97: ['d-views'],
   98: ['d-save', 'd-save-pack'],
   99: ['d-trail', 'd-trail-long'],
-  100: ['s-auth', 's-net'], 101: ['s-gh-first', 's-gh-out', 's-gh-in']
+  100: ['s-auth', 's-net'], 101: ['s-gh-first', 's-gh-out', 's-gh-in'],
+  102: ['s-cols-epic', 's-cols-label', 's-cols-source'], 103: ['s-net'], 104: ['g-panel'],
+  105: ['d-fold', 'd-super', 'd-waits'], 106: ['s-states-queue', 's-states-column'], 107: ['queue', 'settings'],
+  108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -7274,7 +7614,7 @@ function goBoard(id, viewId) {
 /* ---------- scenarios ---------- */
 function scenario(v) {
   const b = state.boards;
-  Object.assign(state, { dtrail: [], dtopen: false });
+  Object.assign(state, { dtrail: [], dtopen: false, specimen: null });
   switch (v) {
     case 'collide': state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide'); break;
     case 'epics': case 'epics-shut':
@@ -7527,6 +7867,24 @@ function scenario(v) {
       state.drawer = go[1];
       break;
     }
+    case 's-unmapped': case 's-unmapped-queue': case 's-untrusted': { // notes 108, 109
+      b.shop = projBoard(v === 's-untrusted' ? 'untrusted' : 'unmapped');
+      state.layout = 'board'; state.groupBy = 'auto'; goBoard('shop');
+      if (v === 's-unmapped-queue') state.surface = 'queue';
+      if (v === 's-untrusted') state.drawer = 'acme/projects/3/draft/7f2a';
+      break;
+    }
+    case 's-states-queue': goBoard('collide'); Object.assign(state, { surface: 'queue', specimen: 'queue' }); break;
+    case 's-states-column': // note 106
+      state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide'); state.specimen = 'column';
+      break;
+    case 's-cols-epic': case 's-cols-label': case 's-cols-source': { // note 102
+      state.layout = 'board';
+      if (v === 's-cols-source') goBoard('pantry', 'everything'); else goBoard('collide');
+      state.groupBy = v.slice(7);
+      if (v === 's-cols-label') state.drawer = board().tasks.find((t) => t.labels && t.labels.length > 1).id;
+      break;
+    }
     case 's-auth': case 's-net': case 's-gh-in': case 's-gh-out': {
       const stale = v === 's-auth' ? [STALE_AUTH] : v === 's-net' ? [STALE_NET, STALE_TRK] : [];
       b.shop = shopBoard({ gh: v === 's-gh-in' || v === 's-net', tasks: v === 's-gh-out' ? [] : SHOP_ISSUES,
@@ -7630,9 +7988,10 @@ document.addEventListener('click', (e) => {
     case 'board': goBoard(id); break;
     case 'view':
       Object.assign(state, { view: id, goal: null, menu: null, lens: null, chip: null, hl: null });
+      state.groupBy = board().views.find((x) => x.id === id).groupBy || 'auto'; // a saved view keeps its columns
       resetFilters();
       break;
-    case 'tab': state.surface = id; state.settings = false; break;
+    case 'tab': state.surface = id; state.settings = false; state.specimen = null; break;
     case 'layout': state.layout = v; break;
     case 'group': state.groupBy = v; break;
     case 'chip': { const s = state.filt[g]; s.has(v) ? s.delete(v) : s.add(v); break; }
@@ -7902,6 +8261,7 @@ document.addEventListener('click', (e) => {
     }
     case 'qkeep-set': Object.assign(state, { settings: true, stab: 'general', drawer: null }); break;
     case 'qopen': state.drawer = id; break;
+    case 'lstate-retry': toast('The mock reads nothing. In the app, Retry reads the list again.'); return;
     case 'auto-yes': startAutopilot(); break;
     case 'auto-pause':
       state.auto.paused = !state.auto.paused;
@@ -7940,6 +8300,10 @@ document.addEventListener('click', (e) => {
     case 'snap-open': openSnap(id); break;
     case 'g-run': case 'g-phase': case 'g-once': case 'g-deny': answerGuard(act, id); break;
     case 'sq-retry': case 'sq-dismiss': answerSourceCheck(act, id); break;
+    case 'um-dismiss':
+      board().unmapped.forEach((u) => { if (u.status === id) u.dismissed = true; });
+      toast('Dismissed. It shows again after a restart, while the option stays unmapped.');
+      break;
     case 'g-revoke': {
       const h = state.g.hosts[Number(v)];
       state.g.hosts.splice(Number(v), 1);
@@ -8134,8 +8498,10 @@ function saveViewModal() {
       writes it to <code>.collide/views/</code>.</p>`
     : `<p class="muted">The view is kept for you. Share with team writes it to <code>.collide/views/</code>, with this
       expression:</p>${pre(celOf())}`;
+  const cols = state.groupBy === 'auto' ? '' : `<p>The columns are kept with it: <code>layout.groupBy:
+    ${state.groupBy}</code>.${nm(102)}</p>`;
   modal(`<h2>Save as a view</h2><label for="vname">Name</label>
-    <input type="text" id="vname" value="${esc(name)}">${body}
+    <input type="text" id="vname" value="${esc(name)}">${body}${cols}
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
     <button class="btn main" data-act="save-yes">Save view</button></div>`);
 }
@@ -8145,7 +8511,8 @@ function saveView() {
   const snap = { stage: new Set(f.stage), cat: new Set(f.cat), src: new Set(f.src), text: f.text };
   const base = view();
   const id = 'mine-' + Date.now();
-  board().views.push({ id, name, mine: true, where: celOf().replace(/\n\s+/g, ' '), goal: base.goal,
+  board().views.push({ id, name, mine: true, groupBy: state.groupBy, goal: base.goal,
+    where: celOf().replace(/\n\s+/g, ' '),
     test: (t) => base.test(t) && (!snap.stage.size || snap.stage.has(t.epic))
       && (!snap.cat.size || snap.cat.has(catOf(t))) && (!snap.src.size || snap.src.has(t.src))
       && (!snap.text || (t.title + ' ' + t.id).toLowerCase().includes(snap.text.toLowerCase())) });
