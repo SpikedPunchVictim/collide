@@ -20,6 +20,16 @@ export class ApiError extends Error {
   }
 }
 
+/** A listing that has more pages than the caller allows: the list is cut, so it is not used. */
+export class TooManyPages extends ApiError {
+  readonly maxPages: number
+  constructor(maxPages: number) {
+    super('other', `the list has more than ${maxPages} pages`)
+    this.name = 'TooManyPages'
+    this.maxPages = maxPages
+  }
+}
+
 /** The rate-limit headers of the last answer, `epoch seconds` for the reset. A value GitHub did not send is absent. */
 export interface RateLimit {
   limit?: number
@@ -62,6 +72,8 @@ export interface ClientOptions {
   timeoutMs?: number
   /** For a test: the function that sends the request. Node's `fetch` by default. */
   fetch?: typeof fetch
+  /** For a test: the clock, in epoch milliseconds. */
+  now?: () => number
 }
 
 export interface Answer {
@@ -86,7 +98,7 @@ export interface ListAnswer {
 
 export interface ApiClient {
   /** One request. A 304 is an answer; any other status outside 200..299 throws an `ApiError`. */
-  get(path: string, options?: { etag?: string | null }): Promise<Answer>
+  get(path: string, options?: { etag?: string | null; refuseRedirects?: boolean }): Promise<Answer>
   /** A list, followed through `Link` to its last page. */
   getAll(path: string, options?: { etag?: string | null; maxPages?: number }): Promise<ListAnswer>
   /** The rate-limit headers of the latest answer. */
@@ -112,11 +124,21 @@ const nextOf = (link: string | null): string | null => {
   return null
 }
 
-export function createClient({ apiUrl, token, timeoutMs = 15_000, fetch: send = fetch }: ClientOptions): ApiClient {
+export function createClient({
+  apiUrl,
+  token,
+  timeoutMs = 15_000,
+  fetch: send = fetch,
+  now = Date.now,
+}: ClientOptions): ApiClient {
   let latest: RateLimit = {}
   const safe = (text: string): string => scrub(text, token)
 
-  const request = async (url: string, etag: string | null | undefined): Promise<Answer> => {
+  const request = async (url: string, etag: string | null | undefined, refuseRedirects = false): Promise<Answer> => {
+    // A used-up limit is not asked again before it lifts: the call fails as GitHub would have failed it.
+    if (latest.remaining === 0 && latest.resetAt !== undefined && latest.resetAt * 1000 > now()) {
+      throw new ApiError('rate_limit', "GitHub's rate limit is used up (no request was sent)", null, latest.resetAt)
+    }
     let target = url
     for (let hops = 0; ; hops += 1) {
       const headers: Record<string, string> = {
@@ -144,6 +166,9 @@ export function createClient({ apiUrl, token, timeoutMs = 15_000, fetch: send = 
         ...(resetAt === undefined ? {} : { resetAt }),
       }
       if (REDIRECTS.includes(response.status)) {
+        if (refuseRedirects) {
+          throw new ApiError('missing', `GitHub says the address moved (HTTP ${response.status})`, response.status)
+        }
         const location = response.headers.get('location')
         const next = location === null ? null : new URL(location, target)
         if (next === null || next.origin !== apiUrl) {
@@ -189,7 +214,7 @@ export function createClient({ apiUrl, token, timeoutMs = 15_000, fetch: send = 
   }
 
   return {
-    get: (path, options = {}) => request(`${apiUrl}${path}`, options.etag),
+    get: (path, options = {}) => request(`${apiUrl}${path}`, options.etag, options.refuseRedirects),
     async getAll(path, { etag, maxPages = 100 } = {}) {
       const first = await request(`${apiUrl}${path}`, etag)
       if (first.notModified) return { items: [], etag: first.etag, notModified: true }
@@ -199,7 +224,7 @@ export function createClient({ apiUrl, token, timeoutMs = 15_000, fetch: send = 
         if (!Array.isArray(page.body)) throw new ApiError('other', 'GitHub answered a list with something else')
         items.push(...page.body)
         if (page.next === null) break
-        if (count >= maxPages) throw new ApiError('other', `the list has more than ${maxPages} pages`)
+        if (count >= maxPages) throw new TooManyPages(maxPages)
         const next = new URL(page.next, apiUrl)
         if (next.origin !== apiUrl) {
           throw new ApiError('other', 'GitHub linked to another host; the token is not sent there')

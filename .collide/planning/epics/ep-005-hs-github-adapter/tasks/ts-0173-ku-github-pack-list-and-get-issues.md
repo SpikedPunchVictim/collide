@@ -1,7 +1,7 @@
 ---
 id: ts-0173-ku
 kind: task
-status: ready
+status: done
 title: "GitHub pack: list and get issues and pull requests"
 owners: []
 links:
@@ -89,4 +89,58 @@ Write these first.
 - Issue text is shown, never fed to an agent, in Stage 5: it reaches a run only from Stage 9 (0.9 trust rule), which is
   why the trust level is kept on every task.
 - Stage 5 items run one at a time, in link order. Nothing here runs a real `claude`. No dependency is added.
-- Owner decisions: none recorded yet. The recommendations stand until the owner answers at the split.
+
+### Built
+
+- `packs/github/src/issues.ts` (new): reads one entry of the issues endpoint (`readIssue`; an entry it cannot read is
+  an error), maps it to a task (`taskOf`: key, id, title, body, version, kind, labels, owners, `fields`, provenance,
+  status, launch reason), and the closed-window helpers (`windowStart`, `closedBefore`).
+- `packs/github/src/provider.ts`: `list` reads each repo of the effective set (open listing, then closed listing with
+  `since`), `get` reads one issue, both over the client of `ts-0172-xc`. `initialize` reads `closedDays` (a positive
+  whole number, else 30) and the board's `origin`.
+- `packs/github/src/api.ts`: a page limit (`TooManyPages`, 10 pages of 100 per listing), a rate-limit pre-check, and a
+  `get` that can refuse a redirect.
+- Tests: `packs/github/test/issues.test.ts` (mapping), additions to `provider-stdio.test.ts`, `provider.test.ts` and
+  `api.test.ts` (paging, window, cap, failures, `get`), fake API and fixtures extended. Daemon tests:
+  `host/tests/daemon_github_issues.rs` with the fake API `host/tests/common/fake_github.rs`, and `Rig::restart` in
+  `host/tests/common/plan_rig.rs`.
+- Seen red at runtime: the stdio and direct provider tests against the empty-list provider, the mapping tests against
+  the stub, and all six daemon tests with `list` made to return nothing. The `get` tests for 404, 410 and an unknown
+  repo were green before the change (the old `get` answered none), so they are not red-provable; the 301 test is red
+  without the redirect refusal, and the rate-limit tests are red without the pre-check.
+
+### Decisions for the owner
+
+The choices delegated on 2026-12-07 are taken as recommended:
+- The closed window is `closedDays` (default 30).
+- Launchable means the board's own `origin` repo.
+- An unreadable repo fails the whole `list`.
+- `fields.launchable` and `fields.launch_reason` are hand-made fields, not a new core field.
+
+Choices made while building, each easy to change:
+- Case. Repo names compare without case (the set, the origin, `get`). The task key and id keep the case GitHub
+  returns, read from the issue's `html_url` when it names the requested repo ignoring case. A repo named twice in
+  different case is read once.
+- The cap. A listing is at most 10 pages of 100; an eleventh page is the cap. The open-listing reason states the
+  limit and does not advise `closedDays`; the closed-listing reason says to lower `closedDays`. `source.stale` is sent
+  first (cause `other`, quiet for an origin-only board), then `list` fails, so the corpus keeps what it had.
+- Rate limit. After a response with zero remaining, a later call before the reset time fails at once with
+  `rate_limit` and sends no request. A 403 that is not a rate limit has cause `auth`, naming the Issues permission.
+- `get` refuses redirects: a 301 (transferred) answers none, as do 404 and 410. A closed issue outside the window is
+  still returned by `get`; only `list` applies the window.
+- A persistent failure does not repeat its stale notice; a recovery clears it.
+- A malformed issue fails the whole `list` (cause `other`), like an unreadable repo.
+- If an issue is in both listings, the closed one wins.
+
+Proposed plan text (`IMPLEMENTATION_PLAN.md` is not edited here), for 0.10, GitHub:
+"The GitHub pack lists each repo's open issues and pull requests and the issues closed in the last `closedDays` days
+(default 30), at most 1000 per listing; a listing over that, or any repo that cannot be read, fails the whole `list`
+after a `source.stale`, so the board keeps what it had. Repo names compare without case; the key keeps GitHub's case.
+`fields.launchable` is true only for an issue of the board's own origin repo."
+
+### Not done, by design
+
+- No core field for launchability; core reads neither `launchable` nor `launch_reason` (the Queue and UI items do).
+- No milestones as collections, no comments, no timeline, and no write to GitHub.
+- No incremental reading by ETag or `since` for open issues: every `list` is whole.
+- Issue text never reaches an agent in this item (Stage 9).

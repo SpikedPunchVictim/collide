@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { ApiError, checkApiUrl, createClient, scrub } from '../src/api.ts'
+import { ApiError, TooManyPages, checkApiUrl, createClient, scrub } from '../src/api.ts'
 import type { ApiClient } from '../src/api.ts'
 import { FAKE_TOKEN } from './support/fake-gh.ts'
 import { manyIssues, publicRepo, startFakeGithub } from './support/fake-github.ts'
@@ -176,4 +176,31 @@ test('apiUrl is api.github.com or a loopback address with a port, and nothing el
   ]) {
     expect(() => checkApiUrl(bad), bad).toThrow(/apiUrl/)
   }
+})
+
+test('after an answer that used up the limit, no request is sent until the reset time', async () => {
+  fake.remaining = 0
+  const clock = { now: 1893455000_000 }
+  const limited = createClient({ apiUrl: fake.url, token: FAKE_TOKEN, timeoutMs: 2000, now: () => clock.now })
+  await limited.get('/repos/acme/edge')
+  const sent = fake.requests.length
+  const error = await failure(limited.get('/repos/acme/edge'))
+  expect(error.cls).toBe('rate_limit')
+  expect(error.resetAt).toBe(1893456000)
+  expect(fake.requests).toHaveLength(sent)
+  clock.now = 1893456001_000
+  await limited.get('/repos/acme/edge')
+  expect(fake.requests).toHaveLength(sent + 1)
+})
+
+test('a list longer than maxPages fails as TooManyPages, and one of exactly maxPages is whole', async () => {
+  const { items } = await client.getAll('/repos/acme/edge/issues?per_page=2', { maxPages: 3 })
+  expect(items).toHaveLength(5)
+  const error = await client.getAll('/repos/acme/edge/issues?per_page=2', { maxPages: 2 }).then(
+    () => undefined,
+    (thrown: unknown) => thrown,
+  )
+  expect(error).toBeInstanceOf(TooManyPages)
+  expect((error as TooManyPages).cls).toBe('other')
+  expect((error as TooManyPages).message).toContain('more than 2 pages')
 })

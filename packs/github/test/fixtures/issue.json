@@ -7,6 +7,7 @@
   "state_reason": null,
   "locked": false,
   "user": { "login": "octocat", "id": 1, "type": "User" },
+  "author_association": "OWNER",
   "labels": [{ "id": 208045946, "name": "bug", "color": "f29513" }],
   "assignees": [{ "login": "octocat", "id": 1, "type": "User" }],
   "comments": 2,

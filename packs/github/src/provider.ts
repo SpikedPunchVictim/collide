@@ -8,19 +8,15 @@ import type {
   Notify,
   ProviderHandlers,
   StaleCauseOutput,
+  TaskInput,
 } from '@collide/pack-sdk'
-import { ApiError, checkApiUrl, createClient } from './api.ts'
+import { ApiError, TooManyPages, checkApiUrl, createClient } from './api.ts'
 import type { ApiClient } from './api.ts'
 import { GhError, readToken } from './gh.ts'
+import { STATUSES, closedBefore, readIssue, sameRepo, taskOf, windowStart } from './issues.ts'
 
 const REPO_PATTERN = '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
 const ID_PATTERN = `^${REPO_PATTERN}#[0-9]+$`
-
-const STATUSES = [
-  { name: 'open', category: 'ready' },
-  { name: 'closed', category: 'done' },
-  { name: 'not_planned', category: 'dropped' },
-] as const
 
 /** GitHub lets an item go from any state to any other: close as done, close as not planned, reopen. */
 const TRANSITIONS = [
@@ -88,7 +84,11 @@ const isRepoName = (name: string): boolean =>
  * none. `quiet` is true for the origin alone: a board that never asked for GitHub is not told that it is signed out.
  */
 export function effectiveRepos(board: BoardInfoOutput | null | undefined): { repos: string[]; quiet: boolean } {
-  const named = (board?.repos ?? []).filter(isRepoName)
+  const named: string[] = []
+  for (const repo of (board?.repos ?? []).filter(isRepoName)) {
+    // GitHub names are not case sensitive: a repo named twice is read once, as it was first spelled.
+    if (!named.some((seen) => sameRepo(seen, repo))) named.push(repo)
+  }
   if (named.length > 0) return { repos: named, quiet: false }
   const origin = board?.origin
   if (origin !== null && origin !== undefined && isRepoName(origin)) return { repos: [origin], quiet: true }
@@ -127,11 +127,48 @@ function staleOf(error: ApiError, repo: string): Stale {
   }
 }
 
+/** Issues one listing may hold: GitHub's own limit on how far a list can be followed is not what is meant here. */
+const MAX_PER_LISTING = 1000
+const PER_PAGE = 100
+const DEFAULT_CLOSED_DAYS = 30
+
+/** A listing that holds more than `MAX_PER_LISTING` issues. The list is cut, so it is not used. */
+class Capped extends Error {
+  readonly repo: string
+  readonly closed: boolean
+  constructor(repo: string, closed: boolean) {
+    super(`${repo} has more than ${MAX_PER_LISTING} ${closed ? 'closed' : 'open'} issues`)
+    this.repo = repo
+    this.closed = closed
+  }
+}
+
+/** The cause and words of a failure of `list` or `get`: a cap, or an API failure. */
+function failureOf(error: Capped | ApiError, repo: string, closedDays: number): Stale {
+  if (error instanceof Capped) {
+    return error.closed
+      ? {
+          cause: 'other',
+          reason: `${error.message} in the last ${closedDays} days, more than Collide reads: lower closedDays`,
+        }
+      : { cause: 'other', reason: `${error.message}, more than Collide reads (${MAX_PER_LISTING} for each repository)` }
+  }
+  // The token reads the repository (the check passed) but not its issues: that is a missing permission.
+  if (error.status === 403 && error.cls !== 'rate_limit') {
+    return { cause: 'auth', reason: `${needsIssues(repo)} (GitHub answered 403)` }
+  }
+  return staleOf(error, repo)
+}
+
+const ID = /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#([0-9]+)$/
+
 export interface GithubOptions {
   /** The environment `gh` runs in. The provider's own by default. */
   env?: NodeJS.ProcessEnv
   /** Per request, in milliseconds. */
   timeoutMs?: number
+  /** For a test: the clock, in epoch milliseconds. */
+  now?: () => number
 }
 
 /**
@@ -141,9 +178,12 @@ export interface GithubOptions {
  * cause and the quiet flag, and when `watch` starts. `list` answers with an error, so a source that cannot read
  * GitHub never answers an empty list that would clear the cached issues.
  */
-export function githubProvider({ env = process.env, timeoutMs }: GithubOptions = {}): ProviderHandlers {
+export function githubProvider({ env = process.env, timeoutMs, now = Date.now }: GithubOptions = {}): ProviderHandlers {
   let account: string | null = null
   let apiUrl = ''
+  let origin: string | null = null
+  let closedDays = DEFAULT_CLOSED_DAYS
+  let client: ApiClient | null = null
   let repos: string[] = []
   let quiet = false
   let initialized = false
@@ -189,10 +229,11 @@ export function githubProvider({ env = process.env, timeoutMs }: GithubOptions =
   /** Reads the token and checks each repository. The first failure is the source's. Null means all is well. */
   const check = async (): Promise<Stale | null> => {
     let api: ApiClient
+    client = null
     try {
       // The token lives in the client, in memory, and nowhere else.
       const token = await readToken({ account, env })
-      api = createClient({ apiUrl, token, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
+      api = createClient({ apiUrl, token, now, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
     } catch (error) {
       if (error instanceof GhError) return { cause: 'auth', reason: error.message }
       throw error
@@ -206,13 +247,60 @@ export function githubProvider({ env = process.env, timeoutMs }: GithubOptions =
         throw error
       }
     }
+    client = api
     return null
   }
 
+  // `told` is not cleared here: a failure that persists (a listing over the cap, say) passes the check each time.
   const recheck = async (): Promise<void> => {
     if (repos.length === 0) return
     stale = await check()
-    if (stale === null) told = null
+  }
+
+  /** Every issue of one listing, from GitHub, as the pack reads them. Over `MAX_PER_LISTING` it is a `Capped`. */
+  const listing = async (api: ApiClient, repo: string, query: string, closed: boolean) => {
+    try {
+      const { items } = await api.getAll(`/repos/${repo}/issues?${query}&per_page=${PER_PAGE}`, {
+        maxPages: MAX_PER_LISTING / PER_PAGE,
+      })
+      return items.map(readIssue)
+    } catch (error) {
+      if (error instanceof TooManyPages) throw new Capped(repo, closed)
+      throw error
+    }
+  }
+
+  /** The tasks of one repo: the open issues, and the closed ones of the window (the closed listing wins a tie). */
+  const readRepo = async (api: ApiClient, repo: string, since: string): Promise<TaskInput[]> => {
+    const open = await listing(api, repo, 'state=open&sort=updated&direction=desc', false)
+    const closed = await listing(api, repo, `state=closed&since=${encodeURIComponent(since)}`, true)
+    const byNumber = new Map<number, ReturnType<typeof readIssue>>()
+    for (const issue of open) byNumber.set(issue.number, issue)
+    for (const issue of closed) if (!closedBefore(issue, since)) byNumber.set(issue.number, issue)
+    return [...byNumber.values()].map((issue) => taskOf(issue, repo, origin))
+  }
+
+  /**
+   * Runs `read` against the client, once the source is known to be readable. A failure goes out as `source.stale`
+   * first (the host applies the notice before its own failed-call mark) and then fails the call; a success clears
+   * what was told, so the same failure later is told again.
+   */
+  const reading = async <T>(send: Notify, read: (api: ApiClient) => Promise<T>, repoOf: () => string): Promise<T> => {
+    // A failed check is tried again, so signing in again is enough: no restart.
+    if (stale !== null) await recheck()
+    if (stale === null && client !== null) {
+      try {
+        const answer = await read(client)
+        told = null
+        return answer
+      } catch (error) {
+        if (!(error instanceof ApiError) && !(error instanceof Capped)) throw error
+        stale = failureOf(error, repoOf(), closedDays)
+      }
+    }
+    if (stale === null) throw new Error('the GitHub source has no client: send initialize first')
+    tell(send, false)
+    throw new Error(stale.reason)
   }
 
   return {
@@ -220,6 +308,10 @@ export function githubProvider({ env = process.env, timeoutMs }: GithubOptions =
       const config = params.config
       account = typeof config.account === 'string' && config.account !== '' ? config.account : null
       apiUrl = checkApiUrl(typeof config.apiUrl === 'string' ? config.apiUrl : 'https://api.github.com')
+      const days = config.closedDays
+      closedDays = typeof days === 'number' && Number.isInteger(days) && days > 0 ? days : DEFAULT_CLOSED_DAYS
+      const boardOrigin = params.board?.origin
+      origin = typeof boardOrigin === 'string' && isRepoName(boardOrigin) ? boardOrigin : null
       const set = effectiveRepos(params.board)
       repos = set.repos
       quiet = set.quiet
@@ -231,17 +323,42 @@ export function githubProvider({ env = process.env, timeoutMs }: GithubOptions =
     },
     async list(_params, send): Promise<ListResultInput> {
       if (!initialized) throw new Error('the provider is not initialized: send initialize first')
-      // A failed check is tried again, so signing in again is enough: no restart.
-      if (stale !== null) await recheck()
-      if (stale !== null) {
-        tell(send, false)
-        throw new Error(stale.reason)
-      }
-      return { tasks: [] }
+      if (repos.length === 0) return { tasks: [] }
+      let inRepo = ''
+      const since = windowStart(now(), closedDays)
+      return reading(
+        send,
+        async (api) => {
+          const tasks: TaskInput[] = []
+          for (const repo of repos) {
+            inRepo = repo
+            tasks.push(...(await readRepo(api, repo, since)))
+          }
+          return { tasks }
+        },
+        () => inRepo,
+      )
     },
-    get(): GetResultInput {
+    async get(params, send): Promise<GetResultInput> {
       if (!initialized) throw new Error('the provider is not initialized: send initialize first')
-      return {}
+      const match = ID.exec(params.id)
+      const repo = match?.[1] === undefined ? undefined : repos.find((name) => sameRepo(name, match[1] ?? ''))
+      if (match === null || repo === undefined) return {}
+      return reading(
+        send,
+        async (api) => {
+          try {
+            const answer = await api.get(`/repos/${repo}/issues/${match[2]}`, { refuseRedirects: true })
+            return { task: taskOf(readIssue(answer.body), repo, origin) }
+          } catch (error) {
+            // Not found, deleted (410) and moved (301) are answers: there is no such issue here.
+            const gone = error instanceof ApiError && error.status !== null && [301, 404, 410].includes(error.status)
+            if (gone) return {}
+            throw error
+          }
+        },
+        () => repo,
+      )
     },
     apply() {
       throw new Error('the GitHub source cannot write yet: ts-0175-gz brings setStatus and comment')

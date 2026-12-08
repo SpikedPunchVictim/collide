@@ -24,6 +24,12 @@ export interface FakeRepo {
   issues: Array<Record<string, unknown>>
   /** What `GET /repos/<repo>/issues` answers instead of the list, as a status. */
   issuesStatus?: 403 | 404
+  /**
+   * What `GET /repos/<repo>/issues/<n>` answers for the number: 404 (unknown), 410 (deleted), or 301 (transferred, with
+   * a `Location` on this server that would answer 200 with an issue if it were followed). A number not here and not in
+   * `issues` is a 404.
+   */
+  answers?: Record<number, 301 | 404 | 410>
 }
 
 export interface RequestLog {
@@ -40,8 +46,12 @@ export interface FakeGithub {
   repos: Map<string, FakeRepo>
   /** The `X-OAuth-Scopes` value sent on every answer; null sends no such header (a fine-grained token). */
   scopes: string | null
-  /** Items per page of a list. */
+  /** Items per page of a list that does not say `per_page`. */
   pageSize: number
+  /** The most items one page holds, whatever `per_page` asks for (GitHub's is 100); a test lowers it to get pages. */
+  maxPerPage: number
+  /** The `X-RateLimit-Remaining` value sent on every answer. */
+  remaining: number
   /** Answer every request with this status, for a failure class. 403 with `rateLimited` is a rate limit. */
   failWith: { status: number; rateLimited?: boolean } | null
   /** Hold every answer for this many milliseconds (a timeout). */
@@ -61,6 +71,36 @@ export function manyIssues(count: number): Array<Record<string, unknown>> {
   })
 }
 
+/**
+ * An issue of `repo` (`owner/name`), numbered `number`, with its own address; `extra` replaces any field. It is open
+ * and was last updated on 2026-11-02 unless `extra` says otherwise.
+ */
+export function issueOf(repo: string, number: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...fixture('issue'),
+    id: number,
+    number,
+    title: `Issue ${number}`,
+    html_url: `https://github.com/${repo}/issues/${number}`,
+    url: `https://api.github.com/repos/${repo}/issues/${number}`,
+    ...extra,
+  }
+}
+
+/** A pull request of `repo`: what the issues list answers for one. */
+export function pullOf(repo: string, number: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...fixture('pull-in-issues'),
+    id: number,
+    number,
+    title: `Pull request ${number}`,
+    html_url: `https://github.com/${repo}/pull/${number}`,
+    url: `https://api.github.com/repos/${repo}/issues/${number}`,
+    pull_request: { url: `https://api.github.com/repos/${repo}/pulls/${number}` },
+    ...extra,
+  }
+}
+
 export const publicRepo = (issues: Array<Record<string, unknown>> = manyIssues(5)): FakeRepo => ({
   body: fixture('repo'),
   issues,
@@ -71,7 +111,24 @@ export const privateRepo = (issues: Array<Record<string, unknown>> = manyIssues(
   issues,
 })
 
-const REPO_PATH = /^\/repos\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(\/issues)?$/
+const REPO_PATH = /^\/repos\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:(\/issues)(?:\/([0-9]+))?)?$/
+const MOVED_PATH = /^\/repositories\/[0-9]+\/issues\/([0-9]+)$/
+
+/** The issues a list answers: `state` (open by default, or closed or all), `since` (by `updated_at`), and `sort`. */
+function selected(issues: Array<Record<string, unknown>>, query: URLSearchParams): Array<Record<string, unknown>> {
+  const state = query.get('state') ?? 'open'
+  const since = query.get('since')
+  const chosen = issues.filter(
+    (issue) =>
+      (state === 'all' || issue.state === state) &&
+      (since === null || String(issue.updated_at) >= since),
+  )
+  if (query.get('sort') === 'updated') {
+    const sign = query.get('direction') === 'asc' ? 1 : -1
+    chosen.sort((a, b) => sign * String(a.updated_at).localeCompare(String(b.updated_at)))
+  }
+  return chosen
+}
 
 export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Promise<FakeGithub> {
   const fake: FakeGithub = {
@@ -80,6 +137,8 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
     repos: new Map(Object.entries(repos)),
     scopes: 'repo',
     pageSize: 2,
+    maxPerPage: 100,
+    remaining: 4999,
     failWith: null,
     delayMs: 0,
     redirectTo: null,
@@ -98,7 +157,7 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       const headers: Record<string, string> = {
         'content-type': 'application/json; charset=utf-8',
         'x-ratelimit-limit': '5000',
-        'x-ratelimit-remaining': '4999',
+        'x-ratelimit-remaining': String(fake.remaining),
         'x-ratelimit-reset': '1893456000',
         'x-ratelimit-resource': 'core',
         ...extra,
@@ -114,8 +173,14 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
         const body = fixture(rateLimited ? 'error-rate-limit' : 'error-forbidden')
         return answer(status, body, rateLimited ? { 'x-ratelimit-remaining': '0' } : {})
       }
+      const moved = MOVED_PATH.exec(target.pathname)
+      if (moved !== null) return answer(200, { ...fixture('issue'), number: Number(moved[1]) })
       const match = REPO_PATH.exec(target.pathname)
-      const repo = match?.[1] === undefined ? undefined : fake.repos.get(match[1])
+      // GitHub names are not case sensitive: `Acme/Edge` is `acme/edge`.
+      const repo =
+        match?.[1] === undefined
+          ? undefined
+          : [...fake.repos].find(([name]) => name.toLowerCase() === match[1]?.toLowerCase())?.[1]
       if (match === null || repo === undefined) return answer(404, fixture('error-not-found'))
       if (match[2] === undefined) {
         if (fake.redirectTo !== null) {
@@ -127,10 +192,24 @@ export async function startFakeGithub(repos: Record<string, FakeRepo> = {}): Pro
       if (repo.issuesStatus !== undefined) {
         return answer(repo.issuesStatus, fixture(repo.issuesStatus === 404 ? 'error-not-found' : 'error-forbidden'))
       }
-      const perPage = Math.min(Number(target.searchParams.get('per_page') ?? fake.pageSize), 100)
+      if (match[3] !== undefined) {
+        const number = Number(match[3])
+        const said = repo.answers?.[number]
+        if (said === 301) {
+          response.writeHead(301, { location: `${base}/repositories/1/issues/${number}` })
+          return response.end()
+        }
+        const found = repo.issues.find((issue) => issue.number === number)
+        if (said !== undefined || found === undefined) {
+          return answer(said ?? 404, fixture(said === 410 ? 'error-gone' : 'error-not-found'))
+        }
+        return answer(200, found)
+      }
+      const perPage = Math.min(Number(target.searchParams.get('per_page') ?? fake.pageSize), fake.maxPerPage)
       const page = Number(target.searchParams.get('page') ?? 1)
-      const items = repo.issues.slice((page - 1) * perPage, page * perPage)
-      const last = Math.max(1, Math.ceil(repo.issues.length / perPage))
+      const chosen = selected(repo.issues, target.searchParams)
+      const items = chosen.slice((page - 1) * perPage, page * perPage)
+      const last = Math.max(1, Math.ceil(chosen.length / perPage))
       const link = (n: number, rel: string) => {
         const next = new URL(target)
         next.searchParams.set('page', String(n))

@@ -62,28 +62,46 @@ pub fn rig_with(bundle_name: &str, configure: impl FnOnce(&mut DaemonOptions) + 
     }
     let bundle = super::bundle(bundle_name);
     let built = bundle.0.clone();
-    let fixture = Fixture::with_options(move |options| {
-        let root = PathBuf::from(options.home.clone().expect("the fixture sets a home"));
-        options.shell = clean_shell(&root);
-        let cache = root.join("cache");
-        let sdk = ensure_sdk(&cache, &bundle_sdk(&built).unwrap()).unwrap();
-        let factory: LoadContextFactory = Arc::new(move |path| {
-            Ok(LoadContext::new(
-                cache.clone(),
-                sdk.clone(),
-                Environment {
-                    path: path.to_os_string(),
-                },
-                BuiltinPacks::new(built.clone()),
-            ))
-        });
-        options.load_context = Some(factory);
-        configure(options);
-    });
+    let fixture = Fixture::with_options(move |options| base_options(options, built, configure));
     Rig {
         fixture,
         _bundle: bundle,
     }
+}
+
+impl Rig {
+    /// Stops the daemon and starts another over the same checkout, home and bundle (a restart of the app): the rig's
+    /// own options are set again, then `configure` runs.
+    pub fn restart(self, configure: impl FnOnce(&mut DaemonOptions) + 'static) -> Rig {
+        let Rig { fixture, _bundle } = self;
+        let built = _bundle.0.clone();
+        let fixture = fixture.restart(move |options| base_options(options, built, configure));
+        Rig { fixture, _bundle }
+    }
+}
+
+/// The options every rig sets: the clean login shell, and a load context that runs the built bundle's packs.
+fn base_options(
+    options: &mut DaemonOptions,
+    built: PathBuf,
+    configure: impl FnOnce(&mut DaemonOptions),
+) {
+    let root = PathBuf::from(options.home.clone().expect("the fixture sets a home"));
+    options.shell = clean_shell(&root);
+    let cache = root.join("cache");
+    let sdk = ensure_sdk(&cache, &bundle_sdk(&built).unwrap()).unwrap();
+    let factory: LoadContextFactory = Arc::new(move |path| {
+        Ok(LoadContext::new(
+            cache.clone(),
+            sdk.clone(),
+            Environment {
+                path: path.to_os_string(),
+            },
+            BuiltinPacks::new(built.clone()),
+        ))
+    });
+    options.load_context = Some(factory);
+    configure(options);
 }
 
 pub fn rpc<R: DeserializeOwned>(

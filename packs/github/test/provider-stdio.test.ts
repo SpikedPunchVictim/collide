@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { FAKE_TOKEN, writeFakeGh } from './support/fake-gh.ts'
 import type { FakeGh } from './support/fake-gh.ts'
-import { privateRepo, publicRepo, startFakeGithub } from './support/fake-github.ts'
+import { issueOf, privateRepo, publicRepo, pullOf, startFakeGithub } from './support/fake-github.ts'
 import type { FakeGithub } from './support/fake-github.ts'
 
 const main = join(import.meta.dirname, '..', 'src', 'main.ts')
@@ -71,6 +71,14 @@ const initialize = (options: { board?: object | null; config?: object } = {}) =>
     board: options.board === undefined ? board(null) : options.board,
   })
 
+/** The tasks a `list` answered (the answer with `id`), empty when it answered an error. */
+const tasksOf = (messages: Message[], id: number): Array<Record<string, any>> =>
+  messages.find((message) => message.id === id)?.result?.tasks ?? []
+
+const DAY = 86_400_000
+/** A time `days` ago, as GitHub writes it. */
+const ago = (days: number): string => new Date(Date.now() - days * DAY).toISOString().replace(/\.\d{3}Z$/, 'Z')
+
 const watch = request(9, 'watch', { checkouts: [] })
 
 /** The `source.stale` notices in a run. */
@@ -117,14 +125,20 @@ test('a board that sends no board facts is the empty set', async () => {
   expect(gh.calls()).toEqual([])
 })
 
-test('list answers an empty list and get answers none, for a repo that passes', async () => {
+test('list answers the issues of a repo that passes, and get one of them, over the same fake API', async () => {
   const { messages } = await run([
     initialize({ board: board(null, ['acme/edge']) }),
     request(2, 'list'),
     request(3, 'get', { id: 'acme/edge#1' }),
   ])
-  expect(messages[1]).toEqual({ jsonrpc: '2.0', id: 2, result: { tasks: [] } })
-  expect(messages[2]).toEqual({ jsonrpc: '2.0', id: 3, result: {} })
+  expect(tasksOf(messages, 2).map((task) => task.key).sort()).toEqual([
+    'github:acme/edge#1',
+    'github:acme/edge#2',
+    'github:acme/edge#3',
+    'github:acme/edge#4',
+    'github:acme/edge#5',
+  ])
+  expect(messages.find((message) => message.id === 3)?.result.task).toMatchObject({ key: 'github:acme/edge#1' })
 })
 
 test('the effective set is the repos when there are some, and the origin only when there are none', async () => {
@@ -216,7 +230,7 @@ test('a new process after the person signs in again has no stale notice and answ
   gh.setMode('ok')
   const again = await run([initialize({ board: board(null, ['acme/edge']) }), watch, request(2, 'list')])
   expect(notices(again.messages)).toEqual([])
-  expect(again.messages.find((message) => message.id === 2)).toMatchObject({ result: { tasks: [] } })
+  expect(tasksOf(again.messages, 2)).toHaveLength(5)
 })
 
 test('a classic token with the repo scope passes on a private repo', async () => {
@@ -313,4 +327,218 @@ test('a token the fake gh would print in its error never appears in the provider
   const { messages } = await run([initialize({ board: board(null, ['acme/edge']) }), watch, request(2, 'list')])
   expect(JSON.stringify(messages)).not.toContain(FAKE_TOKEN)
   expect(notices(messages)[0]?.params.cause).toBe('auth')
+})
+
+const issuePaths = (repo: string): string[] =>
+  fake.requests.map((r) => r.path).filter((path) => path.startsWith(`/repos/${repo}/issues`))
+
+test('list reads open issues then closed ones, 100 to a page, and follows the pages', async () => {
+  fake.maxPerPage = 2
+  const { messages } = await run([initialize({ board: board('acme/edge') }), request(2, 'list')])
+  expect(tasksOf(messages, 2)).toHaveLength(5)
+  const [first, second, third, closed] = issuePaths('acme/edge')
+  expect(first).toBe('/repos/acme/edge/issues?state=open&sort=updated&direction=desc&per_page=100')
+  expect(second).toBe(`${first}&page=2`)
+  expect(third).toBe(`${first}&page=3`)
+  expect(closed).toMatch(/^\/repos\/acme\/edge\/issues\?state=closed&since=[0-9T%A-F-]+Z&per_page=100$/i)
+  expect(issuePaths('acme/edge')).toHaveLength(4)
+})
+
+test('the closed window is closedDays (30 by default): the fake filters by since, the pack by closed_at', async () => {
+  const issues = [
+    issueOf('acme/edge', 6, { updated_at: ago(1) }),
+    issueOf('acme/edge', 5, { state: 'closed', closed_at: ago(5), updated_at: ago(5) }),
+    // Closed long ago, then a comment made it recently updated: `since` lets it through, closed_at drops it.
+    issueOf('acme/edge', 4, { state: 'closed', closed_at: ago(40), updated_at: ago(2) }),
+    issueOf('acme/edge', 3, { state: 'closed', closed_at: ago(35), updated_at: ago(35) }),
+    issueOf('acme/edge', 2, { state: 'closed', state_reason: 'not_planned', closed_at: ago(20), updated_at: ago(20) }),
+  ]
+  fake.repos.set('acme/edge', publicRepo(issues))
+  const { messages } = await run([initialize({ board: board('acme/edge') }), request(2, 'list')])
+  const tasks = tasksOf(messages, 2)
+  expect(tasks.map((task) => [task.id, task.state.status])).toEqual([
+    ['acme/edge#6', 'open'],
+    ['acme/edge#5', 'closed'],
+    ['acme/edge#2', 'not_planned'],
+  ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))).reverse())
+  const since = /since=([^&]+)/.exec(issuePaths('acme/edge').find((path) => path.includes('state=closed')) ?? '')?.[1]
+  const sent = Date.parse(decodeURIComponent(since ?? ''))
+  expect(Math.abs(sent - (Date.now() - 30 * DAY))).toBeLessThan(60_000)
+})
+
+test('closedDays in the config moves the window', async () => {
+  const issues = [
+    issueOf('acme/edge', 2, { state: 'closed', closed_at: ago(10), updated_at: ago(10) }),
+    issueOf('acme/edge', 1, { state: 'closed', closed_at: ago(2), updated_at: ago(2) }),
+  ]
+  fake.repos.set('acme/edge', publicRepo(issues))
+  const { messages } = await run([
+    initialize({ board: board('acme/edge'), config: { closedDays: 3 } }),
+    request(2, 'list'),
+  ])
+  expect(tasksOf(messages, 2).map((task) => task.id)).toEqual(['acme/edge#1'])
+})
+
+test('a task carries provenance, fields, labels, owners and version; a pull request is read-only', async () => {
+  const raw = pullOf('acme/edge', 2, { author_association: 'MEMBER' })
+  fake.repos.set('acme/edge', publicRepo([raw, issueOf('acme/edge', 1)]))
+  const { messages } = await run([initialize({ board: board('acme/edge') }), request(2, 'list')])
+  const [pull, issue] = tasksOf(messages, 2)
+  expect(pull).toMatchObject({
+    kind: 'pull-request',
+    provenance: { author: 'octocat', association: 'MEMBER' },
+    fields: { launchable: false, launch_reason: 'A pull request is read-only here' },
+  })
+  expect(issue).toMatchObject({ kind: 'issue', fields: { repo: 'acme/edge', number: 1, launchable: true } })
+  expect(issue?.version).toMatch(/^\d{4}-\d\d-\d\dT/)
+})
+
+test('two repos are read, the board origin is launchable and the other repo says where to launch', async () => {
+  fake.repos.set('acme/mobile', publicRepo([issueOf('acme/mobile', 9)]))
+  const { messages } = await run([
+    initialize({ board: board('acme/edge', ['acme/edge', 'acme/mobile']) }),
+    request(2, 'list'),
+  ])
+  const mobile = tasksOf(messages, 2).find((task) => task.id === 'acme/mobile#9')
+  expect(mobile?.fields).toMatchObject({
+    launchable: false,
+    launch_reason: 'No board here for acme/mobile: launch from a board in that repository',
+  })
+  // Of the five in acme/edge, #3 is a pull request, which is never launchable.
+  expect(tasksOf(messages, 2).filter((task) => task.fields.launchable)).toHaveLength(4)
+})
+
+test('a repo named twice with different case is read once, and the origin matches without case', async () => {
+  const { messages } = await run([
+    initialize({ board: board('ACME/Edge', ['acme/edge', 'Acme/EDGE']) }),
+    request(2, 'list'),
+  ])
+  expect(tasksOf(messages, 2)).toHaveLength(5)
+  expect(issuePaths('acme/edge').filter((path) => path.includes('state=open'))).toHaveLength(1)
+  expect(tasksOf(messages, 2).every((task) => task.fields.launchable === (task.kind === 'issue'))).toBe(true)
+})
+
+test('a board with no origin on GitHub launches nothing, and says why', async () => {
+  const { messages } = await run([initialize({ board: board(null, ['acme/edge']) }), request(2, 'list')])
+  const issue = tasksOf(messages, 2).find((task) => task.kind === 'issue')
+  expect(issue?.fields).toMatchObject({ launchable: false })
+  expect(issue?.fields.launch_reason).toContain('no GitHub origin')
+})
+
+test('get answers the task of an id, the same one list gives', async () => {
+  const { messages } = await run([
+    initialize({ board: board('acme/edge') }),
+    request(2, 'list'),
+    request(3, 'get', { id: 'acme/edge#4' }),
+  ])
+  const listed = tasksOf(messages, 2).find((task) => task.id === 'acme/edge#4')
+  expect(messages.find((message) => message.id === 3)?.result.task).toEqual(listed)
+  expect(issuePaths('acme/edge').at(-1)).toBe('/repos/acme/edge/issues/4')
+})
+
+test('get of a closed issue outside the window still answers it', async () => {
+  const old = issueOf('acme/edge', 8, { state: 'closed', closed_at: ago(90), updated_at: ago(90) })
+  fake.repos.set('acme/edge', publicRepo([old]))
+  const { messages } = await run([initialize({ board: board('acme/edge') }), request(2, 'get', { id: 'acme/edge#8' })])
+  expect(messages.find((message) => message.id === 2)?.result.task).toMatchObject({
+    id: 'acme/edge#8',
+    state: { status: 'closed', category: 'done' },
+  })
+})
+
+test.each([
+  ['not found', 404],
+  ['gone', 410],
+  ['moved', 301],
+] as const)('get of an issue that is %s (%i) answers none, and a redirect is not followed', async (_name, status) => {
+  fake.repos.get('acme/edge')!.answers = { 3: status }
+  const { messages } = await run([initialize({ board: board('acme/edge') }), request(2, 'get', { id: 'acme/edge#3' })])
+  expect(messages.find((message) => message.id === 2)).toEqual({ jsonrpc: '2.0', id: 2, result: {} })
+  expect(notices(messages)).toEqual([])
+  expect(fake.requests.some((r) => r.path.startsWith('/repositories/'))).toBe(false)
+})
+
+test('get of a number the repo does not have answers none', async () => {
+  const { messages } = await run([initialize({ board: board('acme/edge') }), request(2, 'get', { id: 'acme/edge#99' })])
+  expect(messages.find((message) => message.id === 2)).toEqual({ jsonrpc: '2.0', id: 2, result: {} })
+})
+
+test('get of an id whose repo is not in the set answers none and asks GitHub nothing', async () => {
+  fake.repos.set('acme/mobile', publicRepo([issueOf('acme/mobile', 9)]))
+  const asked = request(2, 'get', { id: 'acme/mobile#9' })
+  const { messages } = await run([initialize({ board: board('acme/edge') }), asked])
+  expect(messages.find((message) => message.id === 2)).toEqual({ jsonrpc: '2.0', id: 2, result: {} })
+  expect(issuePaths('acme/mobile')).toEqual([])
+})
+
+test('get finds the repo without case, and the task keeps the case GitHub sent', async () => {
+  fake.repos.set('Acme/Edge', publicRepo([issueOf('Acme/Edge', 7)]))
+  fake.repos.delete('acme/edge')
+  const { messages } = await run([initialize({ board: board('acme/edge') }), request(2, 'get', { id: 'ACME/EDGE#7' })])
+  expect(messages.find((message) => message.id === 2)?.result.task).toMatchObject({
+    key: 'github:Acme/Edge#7',
+    fields: { launchable: true },
+  })
+})
+
+const manyOpen = (count: number) =>
+  Array.from({ length: count }, (_, index) => issueOf('acme/edge', count - index, { updated_at: ago(1) }))
+
+test('a repo of exactly 1000 open issues lists whole', async () => {
+  fake.repos.set('acme/edge', publicRepo(manyOpen(1000)))
+  const { messages } = await run([initialize({ board: board('acme/edge') }), request(2, 'list')])
+  expect(tasksOf(messages, 2)).toHaveLength(1000)
+  expect(notices(messages)).toEqual([])
+})
+
+test('over 1000 open issues the list fails with a quiet notice written first, and sends no short list', async () => {
+  fake.repos.set('acme/edge', publicRepo(manyOpen(1001)))
+  const { messages } = await run([initialize({ board: board('acme/edge') }), request(2, 'list')])
+  const notice = messages.findIndex((message) => message.method === 'source.stale')
+  const answer = messages.findIndex((message) => message.id === 2)
+  expect(answer).toBe(notice + 1)
+  expect(messages[notice]?.params).toMatchObject({ cause: 'other', quiet: true })
+  expect(messages[notice]?.params.reason).toContain('acme/edge')
+  expect(messages[notice]?.params.reason).toContain('1000')
+  expect(messages[answer]).toMatchObject({ error: { code: -32603 } })
+  expect(messages[answer]?.result).toBeUndefined()
+})
+
+test('over 1000 closed issues in the window says to lower closedDays, and a named repo is not quiet', async () => {
+  const closed = Array.from({ length: 1001 }, (_, index) =>
+    issueOf('acme/edge', 1001 - index, { state: 'closed', closed_at: ago(1), updated_at: ago(1) }),
+  )
+  fake.repos.set('acme/edge', publicRepo(closed))
+  const { messages } = await run([initialize({ board: board(null, ['acme/edge']) }), request(2, 'list')])
+  const [notice] = notices(messages)
+  expect(notice?.params).toMatchObject({ cause: 'other', reason: expect.stringContaining('closedDays') })
+  expect(notice?.params.quiet).toBeFalsy()
+  expect(messages.find((message) => message.id === 2)).toMatchObject({ error: { code: -32603 } })
+})
+
+test('a repo whose issues cannot be read fails the whole list, though the other repo is fine', async () => {
+  fake.repos.set('acme/mobile', { ...publicRepo([issueOf('acme/mobile', 9)]), issuesStatus: 404 })
+  const { messages } = await run([initialize({ board: board(null, ['acme/edge', 'acme/mobile']) }), request(2, 'list')])
+  expect(tasksOf(messages, 2)).toEqual([])
+  expect(messages.find((message) => message.id === 2)).toMatchObject({ error: { code: -32603 } })
+  const reason = expect.stringContaining('acme/mobile')
+  expect(notices(messages)[0]?.params).toMatchObject({ cause: 'missing', reason })
+})
+
+test('a 403 on the issues of one repo is cause auth and names the permission', async () => {
+  fake.repos.set('acme/mobile', { ...publicRepo([issueOf('acme/mobile', 9)]), issuesStatus: 403 })
+  const { messages } = await run([initialize({ board: board(null, ['acme/edge', 'acme/mobile']) }), request(2, 'list')])
+  expect(notices(messages)[0]?.params).toMatchObject({ cause: 'auth', reason: expect.stringContaining('Issues') })
+  expect(messages.find((message) => message.id === 2)).toMatchObject({ error: { code: -32603 } })
+})
+
+test('at zero requests left the list fails with rate_limit and the reset time, before it asks again', async () => {
+  fake.remaining = 0
+  const { messages } = await run([initialize({ board: board(null, ['acme/edge']) }), request(2, 'list')])
+  expect(notices(messages)[0]?.params).toMatchObject({
+    cause: 'rate_limit',
+    reason: expect.stringContaining('2030-01-01T00:00:00.000Z'),
+  })
+  expect(messages.find((message) => message.id === 2)).toMatchObject({ error: { code: -32603 } })
+  expect(issuePaths('acme/edge')).toEqual([])
 })
