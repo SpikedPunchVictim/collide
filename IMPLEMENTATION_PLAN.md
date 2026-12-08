@@ -6077,8 +6077,10 @@ which loads it three times today (about 650 ms in a debug build; `ts-0230-yq`).
 
 **Tests**: Recorded GraphQL fixtures (no network in CI); the scope check; version conflict on an item; draft items;
 category mapping; an unmapped Status option.
-**Status**: Not Started. Items from revision 13, not yet split into items. Epic `ep-006-wq`, items lettered `6c`
-(it extends the adapter of epic `ep-005-hs`; part L).
+**Status**: Not Started. Items from revision 13; split into `ts-0291-ej` to `ts-0302-kg` (2026-12-08), built one at a
+time in link order after `ts-0290-dy`. Tests use hand-written fakes, not recordings, as Stage 5 does; `ts-0302-kg` is
+the owner's check on a throwaway project and measures one poll. Epic `ep-006-wq`, items lettered `6c` (it extends the
+adapter of epic `ep-005-hs`; part L).
 
 ### Stage 6d: Task flow, and what Stage 6b left
 
