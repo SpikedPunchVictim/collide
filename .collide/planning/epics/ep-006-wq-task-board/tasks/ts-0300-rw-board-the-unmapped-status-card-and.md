@@ -11,7 +11,7 @@ links:
 ## Goal
 
 The app shows the unmapped-status check as a Queue card, and shows an unmapped status's column as its own, marked.
-BLOCKED until the owner has approved the mock note for it.
+The mock is approved: note 108 of `docs/mockups/board.html` (owner, 2026-12-08, mock round 16).
 
 What exists. `ts-0299-uk` gives the Queue item (`QueueKind::StatusCheck`). The app draws the Queue and the board's
 columns by status or by category (plan 0.10, "Board columns by status or category"). The mock
@@ -19,11 +19,10 @@ columns by status or by category (plan 0.10, "Board columns by status or categor
 checks, and shows no unmapped Status column and no status-check card (searched "unmapped", "Projects", "draft").
 
 What this adds (plan: Stage 6c last criterion; 0.10, "A status no one mapped").
-- First, a mock round: a scenario in `docs/mockups/board.html` with a Projects board that has a status `Review` the
-  mapping does not list: its column (title `Review`, a small "Not mapped" mark), its cards, and the Queue card with
-  the fix and where it sends the person (the board's `board.yaml`; how it opens is the owner's decision in the note).
-  The note is the owner's to approve before the app is built (the repo's mock-first rule). The builder of this item
-  draws the note and stops if it is not approved.
+- The mock: note 108, scenarios `s-unmapped` (the Field) and `s-unmapped-queue` (the Queue). Build to it, words
+  included: a `Review` column with a dashed head, a "Not mapped" chip and "not in board.yaml, counts as backlog"; a
+  Queue card "Status not mapped" with the `board.yaml` snippet, "Copy the snippet" and "Dismiss the card". A menu's
+  Done never writes `Review`; a person can still pick `Review` by name. Read the note's words in `NOTES`.
 - Then the app: the Queue card for the new kind, built from the existing source-check card parts and tokens; the
   column's mark for a status whose declaration is `unmapped` (the app reads it from the status list it already
   fetches; if the field is not in the app's types, `ts-0291-ej` regenerates them).
@@ -44,7 +43,6 @@ one). See each fail on today's app.
 
 ## Notes
 
-- Area: `app/src` (Queue, board columns, call types), `docs/mockups/board.html` (mock note first), the app's fake
+- Area: `app/src` (Queue, board columns, call types), `docs/mockups/board.html` (note 108, read only), the app's fake
   daemon fixtures.
-- Needs a mock note: yes (the split's Mock notes, A).
-- Owner decisions: the note's wording and where the card leads.
+- Mock note: 108, approved as drawn (owner, 2026-12-08).

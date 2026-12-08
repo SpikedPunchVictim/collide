@@ -11,7 +11,7 @@ links:
 ## Goal
 
 The app marks an untrusted task, so that a draft item (and any issue whose author is not trusted) shows as untrusted.
-BLOCKED until the owner has approved the mock note for it.
+The mock is approved: note 109 of `docs/mockups/board.html` (owner, 2026-12-08, mock round 16).
 
 What exists. Core counts a task with no association, or an unknown one, as untrusted, and only OWNER, MEMBER and
 COLLABORATOR as trusted (`core/src/domain.rs` `trust_of`; plan 0.9). `app/src/ui/call.ts` `trustedOf` applies the same
@@ -21,9 +21,10 @@ author is not trusted: every command asks"; scenario `g-launch-trust`) and the u
 card or in the drawer and no draft item.
 
 What this adds (plan: Stage 6c fifth criterion, "A draft item shows as untrusted"; 0.9).
-- First, a mock note in `docs/mockups/board.html`: a draft item on a Projects board, on a card and in the drawer, with
-  the mark and its words ("Untrusted: the author is not a collaborator" or the owner's), and the same mark on an issue
-  by an outside author. The owner approves it before the app is built.
+- The mock: note 109, scenario `s-untrusted`. Build to it, words included: a shield and "Untrusted" on the card
+  and in the drawer's header, and one line saying why ("A draft item in a project has no author on record." or
+  "Opened by someone outside acme/shop.", with the board's repo) and that the text reaches an agent only fenced as
+  untrusted and a run on it asks before every command. The drawer's header row wraps (the mock's `.dh .row`).
 - Then the app: one mark component, used on the card and in the drawer's header, fed by `trustedOf(task)`. The
   words say why in one line (a draft has no author association; an association other than the three trusted ones).
 - The existing launch-lock words are unchanged.
@@ -41,6 +42,6 @@ Write these first. See each fail on today's app.
 
 ## Notes
 
-- Area: `app/src/ui/call.ts` (`trustedOf`), the card and drawer components, `docs/mockups/board.html`.
-- Needs a mock note: yes (the split's Mock notes, B).
-- Owner decisions: the note's wording; whether Stage 5 issues get the mark too (the split recommends yes, one rule).
+- Area: `app/src/ui/call.ts` (`trustedOf`), the card and drawer components; `docs/mockups/board.html` (note 109, read
+  only).
+- Mock note: 109, approved as drawn (owner, 2026-12-08). Stage 5 issues get the mark too: one rule, as drawn.
