@@ -5,7 +5,7 @@ status: ready
 title: "Daemon: Projects end to end on a GraphQL fake"
 owners: []
 links:
-  - { type: blocked-by, to: ts-0312-ge }
+  - { type: blocked-by, to: ts-0313-vw }
 ---
 
 ## Goal
