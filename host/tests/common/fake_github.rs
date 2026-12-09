@@ -5,7 +5,11 @@
 //! of an issue that left a listing), with a 404, 410 or 301 on request. It takes the writes of the pack's `setStatus`
 //! and `comment` (ts-0175-gz: a PATCH of an issue's state and a POST of a comment), changes what it serves and gives
 //! the issue a newer `updated_at`, and it logs every request with its method and body, so that a test can tell that
-//! a request never came. Nothing here reaches past this machine's loopback.
+//! a request never came. It also answers GraphQL for one GitHub Project (ts-0312-ge, ts-0298-qa): `ProjectLookup`,
+//! `ProjectItems`, `ProjectItem`, `IssueItems` and the `SetStatus` mutation, from the hand-written shapes of the
+//! pack's own fake (`packs/github/test/support/fake-github.ts`, copied here, not shared). It keeps the items and
+//! the Status field, takes the mutation and logs it, lets a test change or remove an item behind the daemon's back,
+//! and can serve a classic token without the `project` scope. Nothing here reaches past this machine's loopback.
 
 use super::fake_gh::FAKE_TOKEN;
 use serde_json::{Value, json};
@@ -46,6 +50,20 @@ pub struct State {
     /// The one GitHub Project the fake serves over GraphQL, `acme/projects/3`; `None` answers no project
     /// (ts-0312-ge).
     pub project: Option<Project>,
+    /// The scopes the token has, as `X-OAuth-Scopes` says them on a GraphQL answer; `None` is `repo, project`. A
+    /// classic token without `project` or `read:project` gets `INSUFFICIENT_SCOPES` from `ProjectLookup`.
+    pub token_scopes: Option<String>,
+    /// Every `SetStatus` mutation that was applied to an item, oldest first.
+    pub project_writes: Vec<ProjectWrite>,
+}
+
+/// One `SetStatus` the fake applied: the ids the mutation carried.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectWrite {
+    pub project: String,
+    pub item: String,
+    pub field: String,
+    pub option: String,
 }
 
 /// The Project the fake serves: the options of its `Status` field as `(id, name)` and its items as the
@@ -56,8 +74,43 @@ pub struct Project {
     pub items: Vec<Value>,
 }
 
-/// The id the fake gives its Project.
+/// The id the fake gives its Project, and the id of its Status field.
 const PROJECT_ID: &str = "PVT_kwDOAcme01";
+const FIELD_ID: &str = "PVTSSF_status01";
+
+/// An item that holds a draft, numbered `n`: no association, so core counts it untrusted.
+pub fn draft_item(number: u32, status: Option<&str>, options: &[(String, String)]) -> Value {
+    let held = status.map(|name| {
+        let id = options
+            .iter()
+            .find(|(_, option)| option == name)
+            .map_or("opt_unknown", |(id, _)| id.as_str());
+        json!({ "name": name, "optionId": id })
+    });
+    json!({
+        "id": format!("PVTI_draft{number:04}"),
+        "updatedAt": "2026-11-05T09:00:00Z",
+        "fieldValueByName": held,
+        "content": {
+            "__typename": "DraftIssue",
+            "title": format!("Draft {number}"),
+            "body": null,
+            "creator": { "login": "octocat" },
+        },
+    })
+}
+
+/// Replaces in `target` what `change` names, an object inside an object by key, anything else whole.
+fn merge(target: &mut Value, change: &Value) {
+    match (target.as_object_mut(), change.as_object()) {
+        (Some(target), Some(change)) => {
+            for (key, value) in change {
+                merge(target.entry(key.clone()).or_insert(Value::Null), value);
+            }
+        }
+        _ => *target = change.clone(),
+    }
+}
 
 /// An item that holds the issue `acme/edge#number`, with the Status option `status` (`None`: no value).
 pub fn project_issue_item(
@@ -112,6 +165,62 @@ impl State {
             .iter()
             .filter(|request| request.method == method)
             .count()
+    }
+
+    /// How many `mutation` operations came over GraphQL, applied or not.
+    pub fn mutations_asked(&self) -> usize {
+        self.requests
+            .iter()
+            .filter(|request| request.path == "/graphql")
+            .filter(|request| {
+                request
+                    .body
+                    .as_ref()
+                    .and_then(|body| body["query"].as_str())
+                    .is_some_and(|query| query.trim_start().starts_with("mutation"))
+            })
+            .count()
+    }
+
+    /// The time of a write as a version: now, to the second, and later than the write before.
+    fn stamp(&mut self) -> String {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        self.last_write = now.max(self.last_write + 1);
+        iso(self.last_write)
+    }
+
+    /// Changes the item `id` as someone else would, behind the daemon's back: what `change` names replaces what the
+    /// item has (an object inside by key), and its `updatedAt` is a new version unless `change` gives one.
+    pub fn change_item(&mut self, id: &str, change: &Value) {
+        let stamped = self.stamp();
+        let project = self.project.as_mut().expect("the fake serves a project");
+        let item = project
+            .items
+            .iter_mut()
+            .find(|item| item["id"] == id)
+            .unwrap_or_else(|| panic!("the fake has no item {id}"));
+        item["updatedAt"] = json!(stamped);
+        merge(item, change);
+    }
+
+    /// Takes the item `id` out of the project, as a person does who removes it there.
+    pub fn remove_item(&mut self, id: &str) {
+        let project = self.project.as_mut().expect("the fake serves a project");
+        let before = project.items.len();
+        project.items.retain(|item| item["id"] != id);
+        assert!(project.items.len() < before, "the fake has no item {id}");
+    }
+
+    /// The Status option name of the item `id`, as the fake holds it now.
+    pub fn item_status(&self, id: &str) -> Option<String> {
+        let project = self.project.as_ref()?;
+        let item = project.items.iter().find(|item| item["id"] == id)?;
+        item["fieldValueByName"]["name"]
+            .as_str()
+            .map(str::to_string)
     }
 
     /// The requests that are not a GET, as `METHOD path`, oldest first.
@@ -296,7 +405,7 @@ fn serve(stream: TcpStream, state: &Mutex<State>, port: u16) {
         });
         match method.as_str() {
             "POST" if target.split('?').next() == Some("/graphql") => {
-                graphql(&state, authorized, body_sent.as_ref())
+                graphql(&mut state, authorized, body_sent.as_ref())
             }
             "PATCH" | "POST" => write(&mut state, &method, &target, authorized, body_sent),
             _ => {
@@ -324,64 +433,209 @@ fn serve(stream: TcpStream, state: &Mutex<State>, port: u16) {
     let _ = reader.read_to_end(&mut rest);
 }
 
-/// `POST /graphql`: `ProjectLookup` and `ProjectItems` of the fake's Project, the only operations it knows. Any
-/// other operation is a 500, so that a test sees a request it did not plan for.
-fn graphql(state: &State, authorized: bool, body: Option<&Value>) -> (u16, Vec<String>, String) {
-    let scopes = vec!["x-oauth-scopes: repo, project".to_string()];
+/// `POST /graphql`: `ProjectLookup`, `ProjectItems`, `ProjectItem`, `IssueItems` and the `SetStatus` mutation of the
+/// fake's Project, the only operations it knows. Any other operation is a 500, so that a test sees a request it did
+/// not plan for.
+fn graphql(
+    state: &mut State,
+    authorized: bool,
+    body: Option<&Value>,
+) -> (u16, Vec<String>, String) {
+    let scopes = state
+        .token_scopes
+        .clone()
+        .unwrap_or_else(|| "repo, project".to_string());
+    let headers = vec![format!("x-oauth-scopes: {scopes}")];
     if !authorized || state.reject_token {
         let said = json!({ "message": "Bad credentials" }).to_string();
         return (401, Vec::new(), said);
     }
     let query = body.and_then(|body| body["query"].as_str()).unwrap_or("");
     let variables = body.map_or(Value::Null, |body| body["variables"].clone());
-    let Some(project) = &state.project else {
+    if state.project.is_none() {
         let said = json!({ "message": "the fake serves no project" }).to_string();
         return (500, Vec::new(), said);
+    }
+    let answer = if query.contains("query ProjectLookup") {
+        lookup(state, &scopes, &variables)
+    } else if query.contains("query ProjectItems") {
+        items_page(state)
+    } else if query.contains("query ProjectItem(") {
+        one_item(state, &variables)
+    } else if query.contains("query IssueItems") {
+        issue_items(state, &variables)
+    } else if query.contains("mutation SetStatus") {
+        set_status(state, &variables)
+    } else {
+        let said =
+            json!({ "message": "the fake has no answer for this GraphQL operation" }).to_string();
+        return (500, Vec::new(), said);
     };
-    if query.contains("query ProjectLookup") {
-        let options: Vec<Value> = project
-            .options
-            .iter()
-            .map(|(id, name)| json!({ "id": id, "name": name }))
-            .collect();
-        let held = json!({
-            "id": PROJECT_ID,
-            "title": "Edge board",
-            "field": {
-                "__typename": "ProjectV2SingleSelectField",
-                "id": "PVTSSF_status01",
-                "name": variables["field"],
-                "options": options,
-            },
+    (200, headers, answer.to_string())
+}
+
+/// A token reads Projects with `project` or `read:project`.
+fn reads_projects(scopes: &str) -> bool {
+    scopes
+        .split(',')
+        .map(str::trim)
+        .any(|scope| scope == "project" || scope == "read:project")
+}
+
+/// `ProjectLookup`: the org side holds the project and the user side is null with a `NOT_FOUND` error, as GitHub
+/// answers a query that asks both. A classic token without a Projects scope gets `INSUFFICIENT_SCOPES`.
+fn lookup(state: &State, scopes: &str, variables: &Value) -> Value {
+    if !reads_projects(scopes) {
+        let message = "Your token has not been granted the required scopes to execute this query. The 'title' \
+                       field requires one of the following scopes: ['read:project'], but your token has only \
+                       been granted the: ['repo'] scopes.";
+        return json!({
+            "data": { "user": null, "organization": null },
+            "errors": [{ "type": "INSUFFICIENT_SCOPES", "message": message, "path": ["user"] }],
         });
-        let answer = json!({
-            "data": { "user": null, "organization": { "projectV2": held } },
+    }
+    let project = state.project.as_ref().expect("checked by the caller");
+    let options: Vec<Value> = project
+        .options
+        .iter()
+        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .collect();
+    let held = json!({
+        "id": PROJECT_ID,
+        "title": "Edge board",
+        "field": {
+            "__typename": "ProjectV2SingleSelectField",
+            "id": FIELD_ID,
+            "name": variables["field"],
+            "options": options,
+        },
+    });
+    json!({
+        "data": { "user": null, "organization": { "projectV2": held } },
+        "errors": [{
+            "type": "NOT_FOUND",
+            "message": "Could not resolve to a User with the login of 'acme'.",
+            "path": ["user"],
+        }],
+    })
+}
+
+/// `ProjectItems`: every item on one page, each with the project that holds it.
+fn items_page(state: &State) -> Value {
+    let project = state.project.as_ref().expect("checked by the caller");
+    let nodes: Vec<Value> = project
+        .items
+        .iter()
+        .map(|item| {
+            let mut node = item.clone();
+            node["project"] = json!({ "id": PROJECT_ID });
+            node
+        })
+        .collect();
+    let page = json!({ "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": nodes });
+    json!({ "data": { "node": { "items": page } } })
+}
+
+fn not_found_node(id: &Value) -> Value {
+    let message = format!(
+        "Could not resolve to a node with the global id '{}'.",
+        id.as_str().unwrap_or("")
+    );
+    json!({
+        "data": { "node": null },
+        "errors": [{ "type": "NOT_FOUND", "message": message, "path": ["node"] }],
+    })
+}
+
+/// `ProjectItem`: one item by its node id, with the project that holds it; null (and `NOT_FOUND`) for one that is
+/// not there.
+fn one_item(state: &State, variables: &Value) -> Value {
+    let project = state.project.as_ref().expect("checked by the caller");
+    match project
+        .items
+        .iter()
+        .find(|item| item["id"] == variables["item"])
+    {
+        Some(found) => {
+            let mut node = found.clone();
+            node["project"] = json!({ "id": PROJECT_ID });
+            json!({ "data": { "node": node } })
+        }
+        None => not_found_node(&variables["item"]),
+    }
+}
+
+/// `IssueItems`: an issue as the item that holds it has it, and each item of the project that holds it; null for an
+/// issue no item holds.
+fn issue_items(state: &State, variables: &Value) -> Value {
+    let project = state.project.as_ref().expect("checked by the caller");
+    let wanted = format!(
+        "{}/{}",
+        variables["owner"].as_str().unwrap_or(""),
+        variables["name"].as_str().unwrap_or("")
+    );
+    let mut content = Value::Null;
+    let mut held = Vec::new();
+    for item in &project.items {
+        let same = item["content"]["number"] == variables["number"]
+            && item["content"]["repository"]["nameWithOwner"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(&wanted));
+        if same {
+            content = item["content"].clone();
+            let mut head = item.clone();
+            head.as_object_mut()
+                .expect("an item is an object")
+                .remove("content");
+            head["project"] = json!({ "id": PROJECT_ID });
+            held.push(head);
+        }
+    }
+    if !content.is_null() {
+        content["projectItems"] = json!({ "nodes": held });
+    }
+    json!({ "data": { "repository": { "issueOrPullRequest": content } } })
+}
+
+/// `SetStatus`: the item then holds the option and has a new `updatedAt`; the write is logged. An id that is not
+/// there is a `NOT_FOUND` error with no data.
+fn set_status(state: &mut State, variables: &Value) -> Value {
+    let text = |name: &str| variables[name].as_str().unwrap_or("").to_string();
+    let stamped = state.stamp();
+    let project = state.project.as_mut().expect("checked by the caller");
+    let option = project
+        .options
+        .iter()
+        .find(|(id, _)| *id == text("option"))
+        .cloned();
+    let item = project
+        .items
+        .iter_mut()
+        .find(|item| item["id"] == variables["item"]);
+    let (Some((id, name)), Some(item)) = (option, item) else {
+        let message = format!(
+            "Could not resolve to a node with the global id '{}'.",
+            text("item")
+        );
+        return json!({
+            "data": null,
             "errors": [{
                 "type": "NOT_FOUND",
-                "message": "Could not resolve to a User with the login of 'acme'.",
-                "path": ["user"],
+                "message": message,
+                "path": ["updateProjectV2ItemFieldValue"],
             }],
         });
-        return (200, scopes, answer.to_string());
-    }
-    if query.contains("query ProjectItems") {
-        let nodes: Vec<Value> = project
-            .items
-            .iter()
-            .map(|item| {
-                let mut node = item.clone();
-                node["project"] = json!({ "id": PROJECT_ID });
-                node
-            })
-            .collect();
-        let page =
-            json!({ "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": nodes });
-        let answer = json!({ "data": { "node": { "items": page } } });
-        return (200, scopes, answer.to_string());
-    }
-    let said =
-        json!({ "message": "the fake has no answer for this GraphQL operation" }).to_string();
-    (500, Vec::new(), said)
+    };
+    item["fieldValueByName"] = json!({ "name": name, "optionId": id });
+    item["updatedAt"] = json!(stamped);
+    let changed = item["id"].clone();
+    state.project_writes.push(ProjectWrite {
+        project: text("project"),
+        item: text("item"),
+        field: text("field"),
+        option: text("option"),
+    });
+    json!({ "data": { "updateProjectV2ItemFieldValue": { "projectV2Item": { "id": changed } } } })
 }
 
 /// Gives the issue that `target` names (`/repos/<name>/issues/<n>`) a newer `updated_at`, and clears
