@@ -1,6 +1,7 @@
 // What the drawer's Changes part says (ts-0189-fg; 0.11, Task drawer, Changes; note 17 of the board mock), as plain
 // functions over what `task.changes` gave. Nothing here reads the owner or the page, so each rule is tested alone.
 import { runStateWords } from '../components/words.ts'
+import { countOf, countWords } from '../lib/format.ts'
 import type { TaskChangesResultOutput } from '../owner/generated.ts'
 
 export type Changes = TaskChangesResultOutput
@@ -39,16 +40,14 @@ export function whereWords(words: { readonly place: string; readonly how: string
   return line.endsWith('.') ? line : `${line}.`
 }
 
-const plural = (n: number, one: string, many: string) => (n === 1 ? `${n} ${one}` : `${n} ${many}`)
-
 /** "3 files, +42 −4": the files of a list and the lines they add and remove. A binary file has no counts. */
 export function filesWords(files: readonly ChangedFile[], more: number): string {
   const total = files.length + more
   if (total === 0) return 'No files'
   const added = files.reduce((sum, file) => sum + (file.additions ?? 0), 0)
   const removed = files.reduce((sum, file) => sum + (file.deletions ?? 0), 0)
-  const counts = `${plural(total, 'file', 'files')}, +${added} −${removed}`
-  return more === 0 ? counts : `${counts} in the ${files.length} listed`
+  const counts = `${countOf(total, 'file')}, +${countWords(added)} −${countWords(removed)}`
+  return more === 0 ? counts : `${counts} in the ${countWords(files.length)} listed`
 }
 
 /** A size in the largest unit that keeps it under 1024: `999 B`, `2.0 KB`, `4.3 MB`. */

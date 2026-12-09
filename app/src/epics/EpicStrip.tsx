@@ -11,6 +11,7 @@ import { Chevron } from '../drawer/DrawerView.tsx'
 import { DOT } from '../field/colours.ts'
 import type { FoldStore } from '../field/folds.ts'
 import { FIND_OVER } from '../filters/EpicBox.tsx'
+import { countWords } from '../lib/format.ts'
 import { type Filters, toggle } from '../filters/model.ts'
 import { readStripFolded, setStripFolded } from './fold.ts'
 import { BAR_ORDER, type EpicCard, findEpics, progressWords } from './model.ts'
@@ -76,7 +77,7 @@ export function EpicStrip(props: EpicStripProps) {
         >
           <Chevron folded={folded} />
           <span>Epics</span>
-          <span className="font-normal text-muted-foreground">{cards.length}</span>
+          <span className="font-normal text-muted-foreground">{countWords(cards.length)}</span>
           {folded && pickedCard !== undefined ? (
             <span className={cn('rounded-md border px-2 py-0.5 text-xs font-normal', LIT_PILL)}>
               {`${pickedCard.short} is lit`}
@@ -101,7 +102,7 @@ export function EpicStrip(props: EpicStripProps) {
                 className="w-60 max-w-full"
               />
               <span className="text-muted-foreground">
-                {find.trim() === '' ? 'Open work first' : `${listed.length} of ${cards.length}`}
+                {find.trim() === '' ? 'Open work first' : `${countWords(listed.length)} of ${countWords(cards.length)}`}
               </span>
             </div>
           ) : null}

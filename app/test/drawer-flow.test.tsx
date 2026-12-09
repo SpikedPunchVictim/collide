@@ -5,6 +5,7 @@ import { type DrawerInput, flowOf, partsOf } from '../src/drawer/model.ts'
 import { loadField } from '../src/field/load.ts'
 import type { FieldWorld } from './support/field-world.ts'
 import { flowWorld } from './support/worlds.ts'
+import { TODAY } from './support/today.ts'
 
 // What the drawer says of a task's own flow fields and links (ts-0281-um; notes 89 to 96 of the board mock), over the
 // `field-flow` world, read over the wire the daemon gives. The words of the card are in `field-model.test.ts`.
@@ -15,13 +16,14 @@ async function inputOf(world: FieldWorld, key: string): Promise<DrawerInput> {
   const data = await loadField(world.owner, 'b-alpha', null)
   const shown = data.tasks.find((each) => each.key === `plan:${key}`)!
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: `plan:${key}` })
-  return { shown, got, data, board: null }
+  return { shown, got, data, board: null, now: TODAY }
 }
 
 async function drawer(key: string, world: FieldWorld = flowWorld()): Promise<string> {
   const { shown, got, data } = await inputOf(world, key)
   return renderToString(
     <DrawerView
+      now={TODAY}
       shown={shown}
       got={got}
       problem={null}
@@ -102,7 +104,7 @@ describe('the reason a task moved', () => {
     const [note] = calloutsOf(await drawer('ts-9008-hh'))
     expect(note?.tone).toBe('info')
     expect(note?.text).toMatch(/^Reopened from Done:\s*The fix broke the build/)
-    expect(note?.text).toContain('By you, 2026-12-05.')
+    expect(note?.text).toContain('By you, Saturday.')
   })
 
   test('a reopened task with no reason has no callout', async () => {
@@ -112,7 +114,7 @@ describe('the reason a task moved', () => {
   test('a dropped task says it was dropped from where it was', async () => {
     const [note] = calloutsOf(await drawer('ts-9010-jj'))
     expect(note?.text).toMatch(/^Dropped from Ready:\s*folded into ts-9011-kk/)
-    expect(note?.text).toContain('By the agent of run r-3, 2026-12-06.')
+    expect(note?.text).toContain('By the agent of run r-3, Sunday.')
   })
 
   test('any other move says it moved', async () => {

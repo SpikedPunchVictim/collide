@@ -2,6 +2,7 @@
 // function here is pure: the page reads `config.get` and `config.pack_list` and these turn the answers into rows.
 // The wire has no display names, so Collide's own five keys carry the mock's words below; a pack's key is its own name.
 import type { SourceDecl } from '../field/types.ts'
+import { countOf } from '../lib/format.ts'
 import type { ConfigGetResultOutput, ConfigPackListResultOutput } from '../owner/generated.ts'
 
 export type Listing = ConfigGetResultOutput
@@ -178,7 +179,7 @@ export function packRows(packs: readonly Pack[], sources: readonly SourceDecl[])
 
 /** The words of a count of statuses, as the mock's chip says them. */
 export function statusesWord(count: number): string {
-  return count === 1 ? '1 status' : `${count} statuses`
+  return countOf(count, 'status', 'statuses')
 }
 
 export interface FileRow {

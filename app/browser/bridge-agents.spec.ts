@@ -129,12 +129,12 @@ test('Test this agent runs fake Claude, shows a green result, and the ask counts
   await expect(card(page, 'claude-haiku')).toContainText('Confined: asked to write a file and run true', {
     timeout: WITHIN,
   })
-  await expect(card(page, 'claude-haiku')).toContainText('Tested today')
+  await expect(card(page, 'claude-haiku')).toContainText('Tested Today')
   await expect(card(page, 'claude-haiku')).toContainText('1 ask this week')
   await expect(page.getByRole('button', { name: /Acknowledge/ })).toHaveCount(0)
 
   // The result is kept by the daemon: a page that is loaded again reads it back.
   await page.reload()
   await openAgents(page)
-  await expect(card(page, 'claude-haiku')).toContainText('Tested today')
+  await expect(card(page, 'claude-haiku')).toContainText('Tested Today')
 })

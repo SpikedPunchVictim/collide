@@ -14,6 +14,7 @@ import { untrustWhy } from '../field/trust.ts'
 import type { FieldData, Task } from '../field/types.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { ChangesPart } from './Changes.tsx'
+import { countOf } from '../lib/format.ts'
 import type { DiffTarget } from './changes.ts'
 import { type Bodies, type DecisionRow, decisionsOf, type Ref } from './decisions.ts'
 import type { ChangesRead } from './changes-feed.ts'
@@ -50,6 +51,8 @@ export interface DrawerViewProps {
   readonly problem: string | null
   readonly data: FieldData
   readonly board: BoardNote | null
+  /** The clock, in milliseconds, that the dates of the card are said against. */
+  readonly now: number
   /** The parts that are folded. */
   readonly shut: readonly string[]
   /** What the Changes part shows: the feed's state, or null before it has been asked (or when it is folded). */
@@ -74,7 +77,7 @@ export const HEADING =
 
 export function DrawerView(props: DrawerViewProps) {
   const { shown, got, problem, data, shut, onFlip, onClose } = props
-  const input: DrawerInput | null = got === null ? null : { shown, got, data, board: props.board }
+  const input: DrawerInput | null = got === null ? null : { shown, got, data, board: props.board, now: props.now }
   const { category, status } = (got?.task ?? shown).state
   const untrusted = untrustWhy(got?.task ?? shown)
   return (
@@ -274,7 +277,7 @@ function PartBody({ id, input, changes, bodies, onShowQueue, onOpenTask, onOpenF
     case 'decisions':
       return (
         <DecisionsPart
-          list={decisionsOf(got, data, bodies)}
+          list={decisionsOf(got, data, bodies, input.now)}
           onShowQueue={onShowQueue}
           onOpenTask={onOpenTask}
         />
@@ -309,7 +312,7 @@ function PartBody({ id, input, changes, bodies, onShowQueue, onOpenTask, onOpenF
     case 'part-of':
       return <PartOfChips input={input} />
     case 'checklist':
-      return <Checklist task={task} />
+      return <Checklist task={task} now={input.now} />
     case 'claims':
       return <Claims task={task} />
     case 'coverage':
@@ -378,7 +381,7 @@ function DecisionsPart({
       </ul>
       {list.hidden === 0 ? null : (
         <p className="text-xs text-muted-foreground">
-          {`${list.hidden} more answered decision${list.hidden === 1 ? ' is' : 's are'} not shown`}
+          {`${countOf(list.hidden, 'more answered decision')} ${list.hidden === 1 ? 'is' : 'are'} not shown`}
         </p>
       )}
     </div>
@@ -533,10 +536,10 @@ function TypedLinks({ rows, onOpenTask }: { rows: readonly LinkRow[]; onOpenTask
 }
 
 /** A checklist, read only: the boxes are shown and cannot be changed here. */
-function Checklist({ task }: { task: Task }) {
+function Checklist({ task, now }: { task: Task; now: number }) {
   return (
     <ul className="flex flex-col gap-1.5">
-      {checklistRows(task).map((row) => (
+      {checklistRows(task, now).map((row) => (
         <li key={row.id} className="flex items-baseline gap-2">
           <input type="checkbox" checked={row.checked} disabled readOnly aria-label={row.id} />
           <span className="font-mono text-xs">{row.id}</span>

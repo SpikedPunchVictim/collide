@@ -428,8 +428,8 @@ describe('the host card (ts-0254-dc)', () => {
 
 describe('the hosts you allowed (ts-0254-dc)', () => {
   const held = [
-    { host: 'pypi.org', role: 'collide/builder', since_ms: Date.UTC(2026, 11, 4, 9, 48) },
-    { host: 'static.crates.io', role: 'other/reviewer', since_ms: Date.UTC(2026, 11, 4, 10, 2) },
+    { host: 'pypi.org', role: 'collide/builder', since_ms: new Date(2026, 11, 4, 9, 48).getTime() },
+    { host: 'static.crates.io', role: 'other/reviewer', since_ms: new Date(2026, 11, 4, 10, 2).getTime() },
   ]
   const live = run('r-1', 'scratch:1', { state: { state: 'running' } })
   const holding = (over: Partial<LoopState> = {}) =>
@@ -443,7 +443,8 @@ describe('the hosts you allowed (ts-0254-dc)', () => {
     expect(html).toContain('collide/builder role')
     expect(html).toContain('other/reviewer role')
     expect(html).toContain('Since')
-    expect(html).toContain(new Date(held[0]!.since_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
+    expect(html).toContain('09:48')
+    expect(html).toContain('10:02')
     expect(html.match(/Revoke pypi\.org/g)).toHaveLength(1)
   })
 
@@ -800,24 +801,25 @@ describe('what the chips\' tooltips say', () => {
   })
 
   test('out of range with a smoke check that passed: the range and when it passed', () => {
-    const at = Date.UTC(2026, 10, 14, 9, 0, 0)
+    const at = new Date(2026, 10, 14, 9, 0).getTime()
     const chips = versionChips(
       claude({ in_use: '2.2.0', in_tested_range: false, smoke: { passed: true, at_ms: at } }),
-      NOW,
+      new Date(2026, 11, 1, 12, 0).getTime(),
     )!
     expect(chips.inUse.flag).toBe('Outside the tested range')
     expect(chips.inUse.tooltip).toBe(
       'This version is outside the range Collide has tested. Tested from 2.1.300 through 2.1.330. ' +
-        'The smoke check passed on 2026-11-14.',
+        'The smoke check passed 14 Nov.',
     )
   })
 
   test('out of range with a smoke check that failed: why', () => {
+    const at = new Date(2026, 10, 30, 10, 0).getTime()
     const chips = versionChips(
-      claude({ in_tested_range: false, smoke: { passed: false, at_ms: 0, reason: 'no result event' } }),
-      NOW,
+      claude({ in_tested_range: false, smoke: { passed: false, at_ms: at, reason: 'no result event' } }),
+      new Date(2026, 11, 1, 12, 0).getTime(),
     )!
-    expect(chips.inUse.tooltip).toContain('The smoke check failed on 1970-01-01: no result event.')
+    expect(chips.inUse.tooltip).toContain('The smoke check failed Yesterday: no result event.')
   })
 
   test('out of range with no smoke check yet: says it has not run', () => {

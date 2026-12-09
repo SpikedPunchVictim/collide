@@ -49,8 +49,10 @@ const answered = (text: string, chip: string | null): AskAction => ({
   at: 3_400,
 })
 
+/** Sunday 29 November 2026, at noon. */
+const NOW = new Date(2026, 10, 29, 12, 0).getTime()
 const box = (state: AskState, onOpenAgents: () => void = noop) =>
-  renderToString(<AskBox state={state} onAsk={noop} onCancel={noop} onOpenAgents={onOpenAgents} />)
+  renderToString(<AskBox state={state} onAsk={noop} onCancel={noop} onOpenAgents={onOpenAgents} now={NOW} />)
 /** An agent the box read as confined: the only one it says cannot write or run commands of. */
 const CONFINED = { agent: 'claude-haiku', confinement: 'confined', acknowledgedOn: null } as const
 
@@ -178,7 +180,7 @@ describe('the standing warning of an idle box (ts-0210-mz)', () => {
   test('a red agent that was acknowledged is warned of, with the date, and the claim of confinement is dropped', () => {
     const html = idle({ agent: 'mine', confinement: 'red', acknowledgedOn: '2026-11-28' })
     expect(html).toContain(
-      'mine is not confined: its own settings let it write and run commands. You acknowledged this at 2026-11-28.',
+      'mine is not confined: its own settings let it write and run commands. You acknowledged this Yesterday.',
     )
     expect(html).not.toContain(SENTENCE)
   })
@@ -218,7 +220,7 @@ describe('the standing warning of an idle box (ts-0210-mz)', () => {
     const withheld: AskAction = { type: 'ask/withheld', id: 'ask-1' }
     const known = { agent: 'claude-haiku', confinement: 'red', acknowledgedOn: '2026-11-28' } as const
     const during = go(START, withheld)
-    expect(box({ ...during, agent: AGENT_LABEL, standing: known })).toContain('You acknowledged this at 2026-11-28.')
+    expect(box({ ...during, agent: AGENT_LABEL, standing: known })).toContain('You acknowledged this Yesterday.')
     expect(box({ ...during, agent: AGENT_LABEL, standing: null })).toContain('You acknowledged this.')
     const other = { ...known, agent: 'other' }
     expect(box({ ...during, agent: AGENT_LABEL, standing: other })).toContain('You acknowledged this.')

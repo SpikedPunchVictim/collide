@@ -92,7 +92,7 @@ describe('the Field over the larder board', () => {
 
   test('counts twelve tasks in the heading and says "Showing 3 of 12" under a choice, never 13', async () => {
     const html = await page({ ...NO_FILTERS, labels: ['infra'] })
-    expect(html).toContain('Showing 3 of 12')
+    expect(html).toContain('Showing 3 of 12 tasks')
     expect(html).not.toContain('of 13')
   })
 

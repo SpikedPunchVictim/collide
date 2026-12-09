@@ -11,6 +11,7 @@ import { Chevron } from '../drawer/DrawerView.tsx'
 import { DOT } from '../field/colours.ts'
 import { type FoldStore } from '../field/folds.ts'
 import type { FieldData, ViewEntry } from '../field/types.ts'
+import { countWords } from '../lib/format.ts'
 import type { ViewInput } from '../owner/generated.ts'
 import type { ColumnsChoice } from '../ui/state.ts'
 import { readBarFolded, setBarFolded } from './fold.ts'
@@ -29,8 +30,10 @@ import {
   saveBoxOf,
   saveFromOf,
   saveOf,
+  showingWords,
   statusWords,
   summaryOf,
+  taskCountWords,
   toggle,
 } from './model.ts'
 
@@ -51,8 +54,6 @@ export interface FilterBarProps {
   /** Describe what to show (ts-0206-nf): the box the window gives, above the chips. The bar knows nothing of asks. */
   readonly describe?: ReactNode
 }
-
-const taskCount = (n: number) => `${n} task${n === 1 ? '' : 's'}`
 
 export function FilterBar(props: FilterBarProps) {
   const { boardId, data, entry, views, filters, columns, onFilters, onSave, store, describe } = props
@@ -93,8 +94,8 @@ export function FilterBar(props: FilterBarProps) {
 
   const lines = summaryOf(filters, data.collections)
   const words = filtering
-    ? `${lines.join(' · ')} · showing ${shown} of ${inView}`
-    : `No filters · ${taskCount(inView)}`
+    ? `${lines.join(' · ')} · showing ${countWords(shown)} of ${taskCountWords(inView)}`
+    : `No filters · ${taskCountWords(inView)}`
   const expression = celOf(filters)
   return (
     <section aria-label="Filters" className="rounded-lg border bg-card text-card-foreground">
@@ -190,7 +191,7 @@ export function FilterBar(props: FilterBarProps) {
               className="w-64"
             />
             {filtering ? (
-              <span className="text-sm text-muted-foreground">{`Showing ${shown} of ${inView}`}</span>
+              <span className="text-sm text-muted-foreground">{showingWords(shown, inView)}</span>
             ) : null}
             <span className="flex-1" />
             <Button variant="outline" size="sm" disabled={!filtering} onClick={() => onFilters(NO_FILTERS)}>
@@ -240,7 +241,7 @@ function Chip({ label, count, on, dot, onClick }: ChipProps) {
     <button
       type="button"
       aria-pressed={on}
-      aria-label={`${label}, ${taskCount(count)}`}
+      aria-label={`${label}, ${taskCountWords(count)}`}
       onClick={onClick}
       className={cn(
         'inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-sm',
@@ -250,7 +251,7 @@ function Chip({ label, count, on, dot, onClick }: ChipProps) {
     >
       {dot === undefined ? null : <span aria-hidden="true" className={cn('size-2 rounded-full', dot)} />}
       {label}
-      <span className="text-muted-foreground">{count}</span>
+      <span className="text-muted-foreground">{countWords(count)}</span>
     </button>
   )
 }

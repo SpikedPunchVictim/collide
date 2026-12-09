@@ -2,6 +2,7 @@
 // the board mock). The daemon does the walk: `ViewReport.steps` are its layers and `ViewReport.cycle` the tasks that
 // wait on each other. Nothing here walks a link to find an order. This module only names the goals to pick, turns the
 // steps' keys into tasks, and places the tasks and their lines, so each rule is tested with no page.
+import { countOf } from '../lib/format.ts'
 import type { ViewInput } from '../owner/generated.ts'
 import { sourceOf } from './model.ts'
 import type { FieldData, Task, ViewEntry, ViewReport } from './types.ts'
@@ -66,12 +67,10 @@ export function stepsOf(report: ViewReport | null, data: FieldData): Task[][] {
   return report.steps.map((step) => step.flatMap((key) => tasks.get(key) ?? [])).filter((step) => step.length > 0)
 }
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
-
 /** How many open tasks are walked in how many steps: "5 open tasks in 4 steps." */
 export function walkWords(steps: readonly (readonly Task[])[]): string {
   const tasks = steps.reduce((total, step) => total + step.length, 0)
-  return `${plural(tasks, 'open task', 'open tasks')} in ${plural(steps.length, 'step', 'steps')}.`
+  return `${countOf(tasks, 'open task')} in ${countOf(steps.length, 'step')}.`
 }
 
 export interface GraphNode {

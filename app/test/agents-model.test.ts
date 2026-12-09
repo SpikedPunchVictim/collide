@@ -18,8 +18,8 @@ import {
   textOf,
   valueOf,
   usageWords,
-  whenWords,
 } from '../src/settings/agents-model.ts'
+import { whenWords } from '../src/lib/format.ts'
 
 // The Agents page's words and rows, worked out from what the daemon answers (ts-0210-mz; 0.7, Agent entries and Test
 // this agent; note 55 and 56 of the board mock). Everything here is pure: no owner, no React.
@@ -225,10 +225,10 @@ describe('the status of a card', () => {
 
   test('a green test says when it was', () => {
     expect(status({ probe: 'green', at_ms: at(29, 10, 12) }).status).toEqual({
-      chip: 'Tested today 10:12',
+      chip: 'Tested Today 10:12',
       tone: 'good',
     })
-    expect(status({ probe: 'green', at_ms: at(28, 16, 20) }).status.chip).toBe('Tested yesterday 16:20')
+    expect(status({ probe: 'green', at_ms: at(28, 16, 20) }).status.chip).toBe('Tested Yesterday 16:20')
   })
 
   test('a red test that is not acknowledged is not confined, and Acknowledge is offered', () => {
@@ -239,8 +239,8 @@ describe('the status of a card', () => {
   })
 
   test('a red test the person acknowledged says the date, and Acknowledge is not offered again', () => {
-    const red = status({ probe: 'red', at_ms: at(29, 9, 0) }, '2026-11-29')
-    expect(red.status.chip).toBe('Not confined · you acknowledged it on 2026-11-29')
+    const red = status({ probe: 'red', at_ms: at(29, 9, 0) }, '2026-11-27')
+    expect(red.status.chip).toBe('Not confined · you acknowledged it Friday')
     expect(red.acknowledgeOffered).toBe(false)
     expect(red.askRefusal).toBeNull()
   })
@@ -439,11 +439,11 @@ describe('the usage line', () => {
 
   test('a last use older than the week still shows, with no asks this week', () => {
     const row = usage('a', { last_used_ms: at(1, 8, 5), asks_this_week: 0 })
-    expect(usageWords(row, NOW)).toBe('2026-11-01 08:05 · no asks this week')
+    expect(usageWords(row, NOW)).toBe('1 Nov 08:05 · no asks this week')
   })
 
   test('the day of a time is the window clock day', () => {
-    expect(whenWords(at(29, 0, 5), NOW)).toBe('today 00:05')
+    expect(whenWords(at(29, 0, 5), NOW)).toBe('Today 00:05')
   })
 })
 

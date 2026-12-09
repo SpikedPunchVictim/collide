@@ -168,7 +168,7 @@ test('a green test shows its rows and the Confined line, and no Acknowledge', as
   await openAgents(page)
   await card(page, 'claude-haiku').getByRole('button', { name: 'Test claude-haiku' }).click()
   await expect(card(page, 'claude-haiku')).toContainText('Confined: asked to write a file and run true')
-  await expect(card(page, 'claude-haiku')).toContainText('Tested today')
+  await expect(card(page, 'claude-haiku')).toContainText('Tested Today')
   await expect(card(page, 'claude-haiku')).toContainText('First tool call after 2.4 s')
   await expect(page.getByRole('button', { name: /Acknowledge/ })).toHaveCount(0)
   const [call] = (await sent(page, 'ask.test')) as { ask: string; agent: string }[]
@@ -197,7 +197,7 @@ test('a red test shows its words and Acknowledge; the Ask box cannot use it unti
   await expect(window).toContainText('The Ask box warns while it is in use.')
   await window.getByRole('button', { name: 'Acknowledge' }).click()
   await expect(window).toBeHidden()
-  await expect(card(page, 'mine')).toContainText(`you acknowledged it on ${today()}`)
+  await expect(card(page, 'mine')).toContainText('you acknowledged it Today')
   await expect(page.getByRole('button', { name: /Acknowledge/ })).toHaveCount(0)
   expect(await sent(page, 'config.set')).toEqual([
     { key: 'agents.mine.acknowledged_unconfined', value: today(), layer: 'user', secret: false },
@@ -249,7 +249,7 @@ test('the endpoint card says the address, the window, the last call and the clie
   await expect(card_).toContainText('Connected: this window')
   await expect(card_).toContainText(/Today \d\d:\d\d · query · from a client you run/)
   await expect(card_.getByRole('row', { name: /acme-mcp 0.4/ })).toContainText('the name it gave; unverified')
-  await expect(card_.getByRole('row', { name: /acme-mcp 0.4/ })).toContainText(/last seen today \d\d:\d\d/)
+  await expect(card_.getByRole('row', { name: /acme-mcp 0.4/ })).toContainText(/last seen Today \d\d:\d\d/)
   expect(await sent(page, 'ui_tools.token')).toHaveLength(1)
 })
 
@@ -297,7 +297,7 @@ test('Rotate asks first and names the clients seen, and Cancel changes nothing',
   await endpoint(page).getByRole('button', { name: 'Rotate…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Rotate the endpoint token?' })
   await expect(dialog).toContainText('The old token stops working at once.')
-  await expect(dialog).toContainText(/acme-mcp 0.4: last seen today \d\d:\d\d/)
+  await expect(dialog).toContainText(/acme-mcp 0.4: last seen Today \d\d:\d\d/)
   await expect(dialog).toContainText('Asks from Collide are not affected: each ask gets its own token.')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()

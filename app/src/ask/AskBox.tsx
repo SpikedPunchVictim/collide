@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { dayWords } from '../lib/format.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import type { AskState } from './model.ts'
 import { TryExamples } from './TryExamples.tsx'
@@ -31,16 +32,18 @@ export interface AskBoxProps {
   readonly onCancel: () => void
   /** Opens Settings on its Agents tab, where a red agent is acknowledged. */
   readonly onOpenAgents: () => void
+  /** The clock, in ms, that a day is told against. With none, the window's own. */
+  readonly now?: number
 }
 
 /**
  * The standing warning (ts-0210-mz; the mock's words). It shows while the ask agent's last test was red and the person
- * acknowledged it, and while a withheld ask runs. The date is shown when the box knows it: the daemon's answer to
+ * acknowledged it, and while a withheld ask runs. The day is shown when the box knows it: the daemon's answer to
  * `ask.start` does not carry one. The agent's id is plain text.
  */
-export const confinedWords = (agentId: string, acknowledgedOn: string | null = null) =>
+export const confinedWords = (agentId: string, acknowledgedOn: string | null, now: number) =>
   `${agentId} is not confined: its own settings let it write and run commands. ` +
-  `You acknowledged this${acknowledgedOn === null ? '' : ` at ${acknowledgedOn}`}.`
+  `You acknowledged this${acknowledgedOn === null ? '' : ` ${dayWords(acknowledgedOn, now)}`}.`
 
 /** An agent whose last test was red and that nobody acknowledged: `ask.start` refuses it. */
 export const unacknowledgedWords = (agentId: string) =>
@@ -73,19 +76,19 @@ interface Warning {
   readonly agents: boolean
 }
 
-function warningOf(state: AskState): Warning | null {
+function warningOf(state: AskState, now: number): Warning | null {
   const { standing } = state
   const run = state.runs.at(-1) ?? null
   if (state.phase === 'run' && run !== null && run.withheld) {
     const known = standing !== null && standing.agent === run.agentId ? standing.acknowledgedOn : null
-    return { words: confinedWords(run.agentId, known), agents: true }
+    return { words: confinedWords(run.agentId, known, now), agents: true }
   }
   if (standing === null || standing.confinement === 'confined' || standing.confinement === 'unchecked') return null
   if (standing.confinement === 'unknown') return { words: unknownWords(standing.agent), agents: false }
   const words =
     standing.acknowledgedOn === null
       ? unacknowledgedWords(standing.agent)
-      : confinedWords(standing.agent, standing.acknowledgedOn)
+      : confinedWords(standing.agent, standing.acknowledgedOn, now)
   return { words, agents: true }
 }
 
@@ -112,13 +115,13 @@ export function ConfinementWarning({ words, onOpenAgents }: { words: string; onO
 /** What the daemon cannot say for a failure after a change: the change is still on the Field. */
 export const KEPT_WORDS = 'The change it made before this keeps its chip and its Undo.'
 
-export function AskBox({ state, onAsk, onCancel, onOpenAgents }: AskBoxProps) {
+export function AskBox({ state, onAsk, onCancel, onOpenAgents, now = Date.now() }: AskBoxProps) {
   // A Describe ask's words and failure belong to the filter bar's box.
   const mine = state.kind === 'ask'
   const [typed, setTyped] = useState(mine ? state.request : '')
   const run = state.runs.at(-1) ?? null
   const running = state.phase === 'run'
-  const warning = warningOf(state)
+  const warning = warningOf(state, now)
   const failedRun = state.failedRun === null ? null : (state.runs.find((each) => each.id === state.failedRun) ?? null)
   const submit = (event: FormEvent) => {
     event.preventDefault()

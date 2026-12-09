@@ -2,6 +2,7 @@
 // well as in colour). The words of a run's state, a Queue kind and an answer are in `../components/words.ts`, and are
 // used as they are. Each function here is total over its type, so a new tag fails `pnpm typecheck` until it has words.
 import { durationWords } from '../components/words.ts'
+import { countOf, countWords as digits, dayWords } from '../lib/format.ts'
 import type { ToolKind } from '../components/types.ts'
 import type { AgentVersions, DiffFile, FollowUp, HeldHost, RunSummary } from './types.ts'
 
@@ -56,7 +57,7 @@ export function fileStatusWords(status: DiffFile['status']): string {
 /** A file's counts as words: a binary file has none. */
 export function countWords(file: DiffFile): string {
   if (file.additions == null || file.deletions == null) return 'binary file'
-  return `${file.additions} added, ${file.deletions} removed`
+  return `${digits(file.additions)} added, ${digits(file.deletions)} removed`
 }
 
 export interface Chip {
@@ -74,16 +75,14 @@ export interface VersionChips {
   readonly published: Chip | null
 }
 
-const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
-
-function smokeWords(agent: AgentVersions): string {
+function smokeWords(agent: AgentVersions, nowMs: number): string {
   const { smoke } = agent
   if (smoke == null) return agent.in_tested_range === false ? 'The smoke check has not run on this version yet.' : ''
-  if (smoke.passed) return `The smoke check passed on ${day(smoke.at_ms)}.`
-  return `The smoke check failed on ${day(smoke.at_ms)}${smoke.reason ? `: ${smoke.reason}` : ''}.`
+  if (smoke.passed) return `The smoke check passed ${dayWords(smoke.at_ms, nowMs)}.`
+  return `The smoke check failed ${dayWords(smoke.at_ms, nowMs)}${smoke.reason ? `: ${smoke.reason}` : ''}.`
 }
 
-function inUseChip(agent: AgentVersions): Chip {
+function inUseChip(agent: AgentVersions, nowMs: number): Chip {
   const outside = agent.in_tested_range === false
   const range = `Tested from ${agent.tested.from} through ${agent.tested.through}.`
   const why =
@@ -92,7 +91,7 @@ function inUseChip(agent: AgentVersions): Chip {
   return {
     name: `Claude version in use: ${agent.in_use ?? 'unknown'}`,
     text: agent.in_use ?? 'unknown',
-    tooltip: [lead, why, range, smokeWords(agent)].filter((part) => part).join(' '),
+    tooltip: [lead, why, range, smokeWords(agent, nowMs)].filter((part) => part).join(' '),
     flag: outside ? 'Outside the tested range' : null,
   }
 }
@@ -117,7 +116,7 @@ function publishedChip(agent: AgentVersions, nowMs: number): Chip | null {
 /** The two chips (0.3, Two version chips), or none when the daemon gave no entry for the agent. */
 export function versionChips(agent: AgentVersions | null, nowMs: number): VersionChips | null {
   if (agent === null) return null
-  return { inUse: inUseChip(agent), published: publishedChip(agent, nowMs) }
+  return { inUse: inUseChip(agent, nowMs), published: publishedChip(agent, nowMs) }
 }
 
 /** The notice after an answer that worked, in words. */
@@ -145,13 +144,15 @@ export const keepChangedWords = (id: string): string =>
 
 /** The question Accept asks when the run filed follow-ups that are not in the plan. `count` is above zero. */
 export const acceptQuestionWords = (count: number): string =>
-  `This run filed ${count} ${count === 1 ? 'follow-up that is' : 'follow-ups that are'} not in your plan.`
+  `This run filed ${countOf(count, 'follow-up')} that ${count === 1 ? 'is' : 'are'} not in your plan.`
 
 /** The diff lists a capped number of files, so plan items the branch adds may be among those left out. */
 export function unlistedPlanItemsWords(more: number): string | null {
   if (more <= 0) return null
-  const files = more === 1 ? 'file' : 'files'
-  return `The branch changes ${more} more ${files} than Collide lists; plan items among them are not shown.`
+  return (
+    `The branch changes ${countOf(more, 'more file')} than Collide lists; ` +
+    'plan items among them are not shown.'
+  )
 }
 
 /** What discarding does to the follow-ups, or null when the run has none to speak of. */
@@ -223,7 +224,3 @@ export const HELD_HOSTS_CAPTION =
 
 export const heldRoleWords = (held: HeldHost): string => `${held.role} role`
 
-/** When an allow was given: hours and minutes, in the person's own clock. */
-export function sinceWords(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}

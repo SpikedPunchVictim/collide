@@ -1,7 +1,7 @@
 ---
 id: ts-0305-xn
 kind: task
-status: ready
+status: done
 title: "App: one format for dates, times and counts"
 owners: []
 links:
@@ -95,3 +95,49 @@ Write first, and see them fail:
   drawn as numbers); the comma rule uses a fixed `en-US` grouping so that text is the same on every Mac (the note says
   "a comma").
 - The mock's other uses of a time ("as of 10:12" in the list states) come from this formatter in `ts-0309-ga`.
+
+### Built
+
+- `app/src/lib/format.ts`: `dayWords`, `clockWords`, `whenWords`, `datesIn`, `countWords` (fixed `en-US`) and
+  `countOf`. All pure; the clock is an argument. `datesIn` turns the ISO days inside free text (a flow line) into
+  `dayWords`; a stamp that does not parse comes back as it was.
+- Every place that drew a date, time or count now calls it: settings (agents, endpoint, status words), ask (chip, box,
+  snapshot form, query rows), loop (cards, words, queue), drawer (decisions, flow, checklist, changes, epic drawer),
+  filters (bar, epic box, headings), field (page, lens board, model, walk), epics, planning, frame and the reducer.
+  `now` is passed in: required on the drawer input and view, optional on the ask box; `Drawer.tsx` passes `Date.now()`.
+- Data stays ISO and millisecond stamps. A preposition is dropped before a date ("acknowledged it Yesterday",
+  "passed 14 Nov.").
+- `app/test/format.test.ts` (36 tests; 30 seen red against an old-behaviour stub). It holds the 1,204-task comma test
+  and a scan that forbids `toLocale*String`, `.getHours(` and `.getMinutes(` in `src` outside `lib/format.ts`.
+  Also new: the Yesterday test in `drawer-decisions.test.tsx` and the counts block in `filters-model.test.ts` (seen
+  red). `test/support/today.ts` holds the pinned day. Tests that matched old text were changed, none deleted.
+- `app/browser/support/day.ts` (`onDay`) pins the page clock. Browser specs: `fake-drawer` reads "Yesterday" for the
+  decision of the day before and for the move; `fake-ask` and `fake-planning` read the new words; `fake-filters` reads
+  "Showing N of M tasks". The drawer assertions were seen red with the day pinned wrong. `fake-agents`, `fake-diff` and
+  `bridge-agents` changed from "today" and "1203" to "Today" and "1,203".
+
+### Decisions for the owner
+
+- A future date prints as the day and short month. Pick kept.
+- Spelled-out numbers below ten in prose (trust prompt) are left as words. Pick kept.
+- Fixed `en-US` grouping gives the same comma on every Mac. Pick kept.
+- The brief's "Showing 1 of 12 tasks" has no browser world with 12 tasks (`field-filters` has 7, its second view 6).
+  The browser assertion reads "Showing 1 of 6 tasks"; 12 is asserted in `field-epic.test.tsx`. Recommend keeping.
+- Plan text, for the coordinator to put in 0.11 (Interface direction) from the sentence in Notes above.
+
+### Reviewer
+
+- Full gates rerun by the coordinator after the builder's last change (2026-12-09): typecheck and check green;
+  vitest and the pack tests green; Playwright 408 passed, 4 skipped, 1 failed. The failure was a 90 s timeout in
+  `fake-planning` ("the features are a row each..."); alone it passes in 2.8 s, and 5 repeats pass. The machine's
+  load average was 34, so it is load, not this change.
+- Red check: with `countWords` as `String(n)` and no Yesterday branch, `format.test.ts` fails (comma, Yesterday,
+  month and leap-day spans, day-and-time); restored, 135 pass.
+- `datesIn` rewrites ISO days only inside `by` stamps (wait and moved), never a task's own text.
+
+### Not done, by design
+
+- `agoWords`, durations, money and byte sizes keep their own words; the spelled-out numbers in `firstrun/trust.ts`.
+- Messages written for the agent (`ui/validate.ts`), the ISO day sent to the daemon (`dateOf` in
+  `agents-controller.ts`) and `resolved_by` stamps stay data.
+- No Rust changed, so nextest was not run.

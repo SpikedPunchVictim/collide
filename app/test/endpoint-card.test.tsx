@@ -72,9 +72,9 @@ describe('the clients seen', () => {
   test('each is named as it named itself, marked unverified, with when it was last seen', () => {
     const html = card(state({}, { clients }))
     expect(html).toContain('acme-mcp 0.4')
-    expect(html).toContain('last seen today 09:30')
+    expect(html).toContain('last seen Today 09:30')
     expect(html).toContain('other')
-    expect(html).toContain('last seen yesterday 16:20')
+    expect(html).toContain('last seen Yesterday 16:20')
     expect(html.match(/the name it gave; unverified/g)).toHaveLength(2)
   })
 
@@ -203,7 +203,7 @@ describe('the words of the Rotate prompt', () => {
         ],
         NOW,
       ),
-    ).toEqual(['acme-mcp 0.4: last seen today 09:30', 'other: last seen yesterday 16:20'])
+    ).toEqual(['acme-mcp 0.4: last seen Today 09:30', 'other: last seen Yesterday 16:20'])
   })
 
   test('are empty for none, so the prompt says none was seen', () => {

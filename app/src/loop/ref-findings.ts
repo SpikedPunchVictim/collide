@@ -1,6 +1,7 @@
 // The red line of a review card for the branches and tags a run changed that were not its own (ts-0263-rd; mock note
 // 77). Collide cannot tell the run's moves from the person's, so no sentence says the run did it: it says Collide did
 // not, and asks the person to check.
+import { countOf } from '../lib/format.ts'
 import type { RefFinding } from './types.ts'
 
 /** One piece of a finding's sentence: plain, the person's own name or id as code, or the bold lead. */
@@ -60,7 +61,7 @@ export function refFindingPieces(finding: RefFinding): readonly Piece[] {
       ]
     }
     case 'more':
-      return [plain(`${finding.count} more ${finding.count === 1 ? 'branch or tag' : 'branches and tags'} changed.`)]
+      return [plain(`${countOf(finding.count, 'more branch or tag', 'more branches and tags')} changed.`)]
     case 'not_checked':
       return [plain(`Collide could not check the other branches and tags: ${finding.reason}.`)]
   }

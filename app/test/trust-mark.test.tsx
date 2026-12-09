@@ -10,6 +10,7 @@ import type { FieldState } from '../src/field/useField.ts'
 import { NO_FILTERS } from '../src/filters/model.ts'
 import type { FieldWorld } from './support/field-world.ts'
 import { untrustedWorld } from './support/worlds.ts'
+import { TODAY } from './support/today.ts'
 
 // The mark of an untrusted task on a card and in the drawer (ts-0301-qy; note 109 of the board mock), over the
 // `untrusted` world, read over the wire the daemon gives. The words are in `trust-words.test.ts`.
@@ -50,6 +51,7 @@ async function drawer(world: FieldWorld, key: string): Promise<string> {
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: key })
   return renderToString(
     <DrawerView
+      now={TODAY}
       shown={shown}
       got={got}
       problem={null}

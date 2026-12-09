@@ -2,6 +2,7 @@
 // the strip lists, how they are ordered, what a card counts, and what the lit line says of a pick. Plain functions over
 // what `task.list` gave, so each rule is tested with no page. An epic is a collection a source lists (`plan:<epic id>`)
 // and each task names its collections; no status name is read here, only a task's category.
+import { countOf, countWords } from '../lib/format.ts'
 import { type Folds, isShut } from '../field/folds.ts'
 import { type Lane, cardIdOf, tailOf } from '../field/model.ts'
 import type { Category, Collection, FieldData, Task, ViewReport } from '../field/types.ts'
@@ -130,13 +131,11 @@ export function outsideView(data: FieldData, collection: string): number {
   return Math.max(0, all - tasksIn(data.tasks, collection).length)
 }
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
-
 /** The lit line over the board: how many cards are lit, sit in folded columns, and are outside the view. */
 export function boardWords(lit: BoardLit, outside: number): string {
-  const parts = [plural(lit.shown, 'card lit', 'cards lit')]
-  if (lit.folded > 0) parts.push(`${lit.folded} in folded columns`)
-  if (outside > 0) parts.push(`${outside} outside the view`)
+  const parts = [countOf(lit.shown, 'card lit', 'cards lit')]
+  if (lit.folded > 0) parts.push(`${countWords(lit.folded)} in folded columns`)
+  if (outside > 0) parts.push(`${countWords(outside)} outside the view`)
   return parts.join(' · ')
 }
 
@@ -146,15 +145,17 @@ export function walkWords(steps: readonly (readonly Task[])[], collection: strin
   const own = drawn.filter((task) => task.collections.includes(collection)).length
   if (own === 0) return 'Nothing open in it to draw'
   const others = drawn.length - own
-  const lit = plural(own, 'open task lit', 'open tasks lit')
-  return others > 0 ? `${lit} · ${others} of other epics they wait on` : lit
+  const lit = countOf(own, 'open task lit', 'open tasks lit')
+  return others > 0 ? `${lit} · ${countWords(others)} of other epics they wait on` : lit
 }
 
 /** The words of a card's second line: "2 of 5 done", then how many are open and under way, or that it is finished. */
 export function progressWords(card: EpicCard): { readonly done: string; readonly open: string } {
   const open =
-    card.open === 0 ? 'Finished' : `${card.open} open${card.busy > 0 ? `, ${card.busy} under way` : ''}`
-  return { done: `${card.done} of ${card.total} done`, open }
+    card.open === 0
+      ? 'Finished'
+      : `${countWords(card.open)} open${card.busy > 0 ? `, ${countWords(card.busy)} under way` : ''}`
+  return { done: `${countWords(card.done)} of ${countWords(card.total)} done`, open }
 }
 
 /** The categories a card's bar is drawn in, from the finished end to the waiting end. */

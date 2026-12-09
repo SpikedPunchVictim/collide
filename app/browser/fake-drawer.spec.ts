@@ -4,6 +4,7 @@
 // on the page is read by role and name, as a person reads it.
 import { type Locator, type Page } from '@playwright/test'
 import { ELSEWHERE, PWNED } from '../test/support/hostile.ts'
+import { onDay } from './support/day.ts'
 import { expect, test } from './support/fixtures.ts'
 
 const WORLD = 'field-drawer'
@@ -300,8 +301,12 @@ test('the hostile body shows as text in the drawer, and nothing leaves the page 
 })
 
 // The drawer of a task of the plan's flow (ts-0281-um; notes 89 to 96 of the board mock): the `field-flow` world.
-async function openFlowTask(openFake: (world: string) => Promise<Page>, title: string) {
-  const page = await openFake('field-flow')
+// The page stands on 6 Dec 2026, so the decision answered on the 5th is of yesterday.
+async function openFlowTask(
+  openFake: (world: string, watch?: (page: Page) => Promise<void>) => Promise<Page>,
+  title: string,
+) {
+  const page = await openFake('field-flow', onDay(2026, 12, 6))
   for (const name of [/^Done\s*8$/, /^Dropped\s*3$/]) {
     await page.getByRole('button', { name }).click()
   }
@@ -331,7 +336,7 @@ test('a reopened task shows where it came from, and who moved it', async ({ open
   const note = drawer.locator('[data-slot="callout"]')
   await expect(note).toHaveAttribute('data-tone', 'info')
   await expect(note).toContainText('Reopened from Done: The fix broke the build')
-  await expect(note).toContainText('By you, 2026-12-05.')
+  await expect(note).toContainText('By you, Yesterday.')
 })
 
 test('an id in the reason of a fold opens that task', async ({ openFake }) => {
@@ -388,6 +393,7 @@ test('the Decisions part lists the questions of a task, newest first, with the o
     'Nowhere',
   ])
   await expect(drawer.locator('[data-decision="qu-0011-bb"]')).toContainText('Chose Keep the old logo')
+  await expect(drawer.locator('[data-decision="qu-0011-bb"]')).toContainText('Yesterday')
   await expect(drawer.locator('[data-decision="qu-0009-dd"]')).toContainText('Chose Use the new logo (Recommended)')
   await expect(drawer.locator('[data-decision="qu-0010-cc"]')).toContainText('In your words: Only on the sign-in page,')
   await expect(drawer.locator('[data-decision="qu-0007-gg"]')).toContainText('Dropped')

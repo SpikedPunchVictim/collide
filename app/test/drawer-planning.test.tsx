@@ -4,6 +4,7 @@ import { DrawerView, type DrawerViewProps } from '../src/drawer/DrawerView.tsx'
 import { checklistRows, claimRows, coverageLines, linkRows, partsOf } from '../src/drawer/model.ts'
 import { loadField } from '../src/field/load.ts'
 import { planningWorld } from './support/planning-world.ts'
+import { TODAY } from './support/today.ts'
 
 // The planning parts of the drawer (ts-0195-ju): Links of every type both ways, a checklist, claims and coverage. The
 // same wire the daemon gives: `task.list` for the Field and `task.get` for the task.
@@ -15,13 +16,14 @@ async function read(key: string) {
   const data = await loadField(world.owner, 'b-alpha', null)
   const shown = data.tasks.find((each) => each.key === key)!
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: key })
-  return { world, data, shown, got, input: { shown, got, data, board: null } }
+  return { world, data, shown, got, input: { shown, got, data, board: null, now: TODAY } }
 }
 
 async function drawer(key: string, over: Partial<DrawerViewProps> = {}): Promise<string> {
   const { shown, got, data } = await read(key)
   return renderToString(
     <DrawerView
+      now={TODAY}
       shown={shown}
       got={got}
       problem={null}
@@ -96,15 +98,15 @@ describe('the links of a planning item, both ways', () => {
     const data = await loadField(world.owner, 'b-alpha', null)
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'plan:ts-0004-dd' })
     const shown = data.tasks.find((each) => each.key === 'plan:ts-0004-dd')!
-    expect(partsOf({ shown, got, data, board: null }).map((each) => each.id)).not.toContain('links')
+    expect(partsOf({ shown, got, data, board: null, now: TODAY }).map((each) => each.id)).not.toContain('links')
   })
 })
 
 describe('the checklist, the claims and the coverage', () => {
   test('a checklist is each item with its state, read only', async () => {
     const { got } = await read('plan:ts-0003-cc')
-    expect(checklistRows(got.task!)).toEqual([
-      { id: 'tests', state: 'done', checked: true, note: 'by ana, 2026-11-20 · ts-0001-aa' },
+    expect(checklistRows(got.task!, TODAY)).toEqual([
+      { id: 'tests', state: 'done', checked: true, note: 'by ana, 20 Nov · ts-0001-aa' },
       { id: 'review', state: 'suggested', checked: false, note: 'the diff touches the wire' },
       { id: 'docs', state: 'n/a', checked: false, note: 'no user text' },
       { id: 'owner', state: 'open', checked: false, note: '' },

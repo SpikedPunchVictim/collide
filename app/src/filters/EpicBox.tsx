@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import type { Collection } from '../field/types.ts'
+import { countWords } from '../lib/format.ts'
 import { type Filters, type Groups, epicWords, toggle } from './model.ts'
 
 /** Over this many epics the box has a find box. */
@@ -79,14 +80,14 @@ export function EpicBox({ epics, filters, collections, onFilters }: EpicBoxProps
                     {on ? <Tick /> : null}
                   </span>
                   <span className="min-w-0 flex-1 truncate">{each.title}</span>
-                  <span className="text-muted-foreground">{each.count}</span>
+                  <span className="text-muted-foreground">{countWords(each.count)}</span>
                 </button>
               )
             })}
           </div>
           <div className="flex items-center gap-2 border-t px-1 pt-1.5">
             <span className="flex-1 text-xs text-muted-foreground">
-              {chosen > 0 ? `${chosen} chosen` : 'None chosen: every epic shows'}
+              {chosen > 0 ? `${countWords(chosen)} chosen` : 'None chosen: every epic shows'}
             </span>
             <Button variant="ghost" size="sm" disabled={chosen === 0} onClick={clear}>
               Clear

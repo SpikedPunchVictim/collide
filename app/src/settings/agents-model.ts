@@ -3,6 +3,7 @@
 // usage and the versions, and these turn them into cards. The words are the mock's, with the folders named from the
 // entry's own `read` list. A card never says an agent is confined unless its last test was green, and never offers
 // Acknowledge for anything but a red result.
+import { countOf, dayWords, whenWords } from '../lib/format.ts'
 import type { AskUsageResultOutput } from '../owner/generated.ts'
 import { type Entry, type Layer, LAYER_WORD, type Problem } from './model.ts'
 
@@ -135,21 +136,6 @@ export interface AgentsInput {
 
 // ---- words ------------------------------------------------------------------------------------------------------
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** A time in the window's own day: `today 10:12`, `yesterday 16:20`, or the date and time. */
-export function whenWords(ms: number, now: number): string {
-  const then = new Date(ms)
-  const clock = `${pad(then.getHours())}:${pad(then.getMinutes())}`
-  const day = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-  const apart = Math.round((day(new Date(now)) - day(then)) / 86_400_000)
-  if (apart === 0) return `today ${clock}`
-  if (apart === 1) return `yesterday ${clock}`
-  return `${then.getFullYear()}-${pad(then.getMonth() + 1)}-${pad(then.getDate())} ${clock}`
-}
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-
 const joinWords = (items: readonly string[]) =>
   items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 
@@ -165,11 +151,11 @@ const dollars = (amount: number, places: number) => `$${amount.toFixed(places)}`
 export function usageWords(row: Usage, now: number): string {
   if (row.last_used_ms === undefined || row.last_used_ms === null) return 'Not used yet'
   const asks = row.asks_this_week
-  const parts = [capital(whenWords(row.last_used_ms, now))]
+  const parts = [whenWords(row.last_used_ms, now)]
   if (asks === 0) {
     parts.push('no asks this week')
   } else {
-    parts.push(asks === 1 ? '1 ask this week' : `${asks} asks this week`)
+    parts.push(`${countOf(asks, 'ask')} this week`)
     const spend = row.spend_usd
     if (spend === undefined || spend === null) parts.push('spend not reported')
     else parts.push(row.spend_quality === 'exact' ? dollars(spend, 2) : `at least ${dollars(spend, 2)}`)
@@ -362,7 +348,7 @@ const UNREADABLE = 'The record of its last test cannot be read, so it counts as 
 
 function testModel(test: TestState | undefined, now: number): TestModel | null {
   if (test === undefined) return null
-  const when = test.at_ms == null ? null : capital(whenWords(test.at_ms, now))
+  const when = test.at_ms == null ? null : whenWords(test.at_ms, now)
   if (test.unreadable === true) return { when, rows: [], notes: [UNREADABLE] }
   if (test.result == null) return null
   return { when, rows: resultRows(test.result), notes: [] }
@@ -386,7 +372,8 @@ function statusOf(kind: string, test: TestState | undefined, ack: string | null,
   if (kind === 'external') return { chip: 'A client you run', tone: 'neutral' }
   if (test === undefined) return { chip: 'Test state unknown', tone: 'neutral' }
   if (test?.probe === 'red') {
-    return { chip: ack === null ? 'Not confined' : `Not confined · you acknowledged it on ${ack}`, tone: 'bad' }
+    const chip = ack === null ? 'Not confined' : `Not confined · you acknowledged it ${dayWords(ack, now)}`
+    return { chip, tone: 'bad' }
   }
   if (test?.probe === 'green') {
     const when = test.at_ms == null ? '' : ` ${whenWords(test.at_ms, now)}`

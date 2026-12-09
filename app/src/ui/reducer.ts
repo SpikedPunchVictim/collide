@@ -9,6 +9,7 @@
 // A person's own change to the screen drops the snapshot too, so Undo never discards a person's edit: the chip stops
 // offering it (`canUndo`). An action that leaves the screen equal, or does not touch it (selecting a task, loading the
 // corpus), keeps the Undo.
+import { countOf, countWords } from '../lib/format.ts'
 import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { ActionError, ActionResult, AgentAction, UiAction, UserAction } from './actions.ts'
 import {
@@ -364,7 +365,7 @@ function describeFilter(filter: Filters | TracksFilter): string {
 
 const isFieldFilter = (filter: Filters | TracksFilter): filter is Filters => 'epics' in filter
 
-const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+const counted = countOf
 const nounOf = (surface: ViewSurface) => idKindOf(surface)
 
 function applyShowGroups(state: UiState, action: Extract<AgentAction, { type: 'agent/show_groups' }>): ActionResult {
@@ -389,7 +390,7 @@ function applyShowGroups(state: UiState, action: Extract<AgentAction, { type: 'a
   const tasks = counted(named.size, nounOf(surface.value))
   return change(state, action, 'show_groups', next, {
     // Note 50: dimmed or hidden is shown by the lens itself, so the statement leaves it out.
-    statement: `${counted(groups.value.length, 'group')}, ${tasks}; ${left.length} not grouped`,
+    statement: `${counted(groups.value.length, 'group')}, ${tasks}; ${countWords(left.length)} not grouped`,
     title: title.value,
     reason: null,
     lens,

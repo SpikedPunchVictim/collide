@@ -3,6 +3,7 @@
 // plays the daemon: it pushes the ask's stream and the agent's tool calls, and the page answers as the window does.
 // What is on the page is read by role and name. The same ask through a real daemon is `bridge-ask.spec.ts`.
 import { type Page } from '@playwright/test'
+import { onDay } from './support/day.ts'
 import { expect, test } from './support/fixtures.ts'
 
 const card = (page: Page, title: string) => page.locator('[data-card]', { hasText: title })
@@ -67,12 +68,12 @@ test('the box names the agent the settings pick, offers examples, and has no pic
 })
 
 test('an idle box warns, with the date, that its agent was acknowledged as not confined', async ({ openFake }) => {
-  const page = await openFake('field-ask-red')
+  const page = await openFake('field-ask-red', onDay(2026, 11, 29))
   await expect(card(page, 'Write the parser')).toBeVisible()
   await askButton(page).click()
   await expect(box(page)).toContainText(
     'claude-haiku is not confined: its own settings let it write and run commands. ' +
-      'You acknowledged this at 2026-11-28.',
+      'You acknowledged this Yesterday.',
   )
   await expect(box(page)).not.toContainText('it cannot write or run commands')
 })

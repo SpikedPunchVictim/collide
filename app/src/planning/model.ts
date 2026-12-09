@@ -3,6 +3,7 @@
 // alone. The plan's own kinds and its `implements` link are named here, as the CLI's text view names them
 // (`host/src/task_view.rs`); no status name is read, only a task's category and a proposal's six statuses, which core
 // derives a feature's state from (`core/src/feature.rs`, `derived_state`).
+import { countOf, countWords } from '../lib/format.ts'
 import { type EpicCard, boardOf, cardOf, distinct, progressWords, rankOf, tasksIn } from '../epics/model.ts'
 import { indexOf, openBlockers, shortIdOf, sourceOf, tailOf } from '../field/model.ts'
 import type { FieldData, Task } from '../field/types.ts'
@@ -18,8 +19,6 @@ const isOpen = (task: Task) => task.state.category !== 'done' && task.state.cate
 
 /** What a source reports of a task that names no kind is a plain task. */
 const isTask = (task: Task) => task.kind === undefined || task.kind === null || task.kind === 'task'
-
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 // ---- the epics -----------------------------------------------------------------------------------------------------
 
@@ -102,7 +101,7 @@ export function proposalsOf(data: FieldData): ProposalRow[] {
 
 /** "draft · 3 sections, 4 features". */
 export function proposalWords(row: ProposalRow): string {
-  const counts = [plural(row.sections, 'section', 'sections'), plural(row.features, 'feature', 'features')]
+  const counts = [countOf(row.sections, 'section'), countOf(row.features, 'feature')]
   return `${row.status} · ${counts.join(', ')}`
 }
 
@@ -148,7 +147,7 @@ function stateOf(status: string, tasks: readonly Task[]): string {
     case 'accepted': {
       if (tasks.length === 0) return 'accepted'
       const done = tasks.filter((task) => task.state.category === 'done').length
-      return done === tasks.length ? 'done' : `${done} of ${tasks.length} done`
+      return done === tasks.length ? 'done' : `${countWords(done)} of ${countWords(tasks.length)} done`
     }
     default:
       return 'unknown'

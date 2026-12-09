@@ -2,6 +2,7 @@
 // 0.11, the Field; notes 3 to 7 of the board mock). Nothing here reads the owner or the page, so each rule is tested
 // alone.
 import { epicsOf } from '../epics/model.ts'
+import { countOf, countWords } from '../lib/format.ts'
 import { foldedIntoOf, notCarriedOf, openCarriesOf, reopenedOf, supersededByOf, waitOf, WAIT_WORDS } from './flow.ts'
 import type { ColumnsChoice } from '../ui/state.ts'
 import { untrustWhy } from './trust.ts'
@@ -199,16 +200,19 @@ export function builtColumnsOf(data: FieldData, mode: 'epic' | 'label' | 'source
     for (const card of epicCards) {
       const tasks = held.get(`epic:${card.id}`) ?? []
       const done = tasks.filter((task) => !isOpen(task)).length
-      columns.push({ key: `epic:${card.id}`, label: card.title, sub: `${done} of ${tasks.length} done` })
+      const sub = `${countWords(done)} of ${countWords(tasks.length)} done`
+      columns.push({ key: `epic:${card.id}`, label: card.title, sub })
     }
   } else if (mode === 'label') {
     const names = [...held.keys()].filter((key) => key !== 'label:').sort((a, b) => a.localeCompare(b))
-    for (const key of names) columns.push({ key, label: key.slice('label:'.length), sub: `${open(key)} open` })
+    for (const key of names) {
+      columns.push({ key, label: key.slice('label:'.length), sub: `${countWords(open(key))} open` })
+    }
   } else {
     const used = data.inView.map((task) => sourceOf(task.key))
     const names = [...new Set([...data.sources.map((source) => source.name), ...used])]
     for (const name of names.filter((each) => held.has(`source:${each}`))) {
-      columns.push({ key: `source:${name}`, label: name, sub: `${open(`source:${name}`)} open` })
+      columns.push({ key: `source:${name}`, label: name, sub: `${countWords(open(`source:${name}`))} open` })
     }
   }
   if (mode === 'epic' && held.has('epic:')) columns.push({ key: 'epic:', label: none, sub: 'in no epic' })
@@ -300,12 +304,12 @@ export function copyWords(copy: DivergentCopy): string {
 export function divergenceWords(entry: Divergence): string {
   const [only] = entry.copies
   if (entry.copies.length === 1 && only !== undefined) return copyWords(only)
-  return `Differs in ${entry.copies.length} copies`
+  return `Differs in ${countOf(entry.copies.length, 'copy', 'copies')}`
 }
 
 /** The chip of an id that two tasks share (note 7). */
 export function collisionWords(collision: Collision): string {
-  return `Same id in ${collision.locations.length} copies`
+  return `Same id in ${countOf(collision.locations.length, 'copy', 'copies')}`
 }
 
 /** The tasks of the board by key, and by `source:alias`, which is how a link names a task by another of its names. */
@@ -378,8 +382,8 @@ function flowChips(task: Task, sources: readonly SourceDecl[]): Chip[] {
   }
   const left = notCarriedOf(task)
   if (left > 0) {
-    const title = `Its Not done heading lists ${left}, and no task carries them`
-    chips.push({ id: 'not-carried', text: `${left} not done, not carried`, title })
+    const title = `Its Not done heading lists ${countWords(left)}, and no task carries them`
+    chips.push({ id: 'not-carried', text: `${countWords(left)} not done, not carried`, title })
   }
   const reopened = reopenedOf(task)
   if (reopened !== null) {
@@ -498,8 +502,6 @@ export function lanesOf(
   return { mode, lanes: columns.map((column) => ({ column, cards: placed.get(column.key)! })), extra }
 }
 
-const plural = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`)
-
 /**
  * What a view says of itself, as short lines: nothing for a clean one. The mock has no words for this, so they follow
  * what `collide tasks --view` prints on standard error, in a person's terms.
@@ -516,7 +518,9 @@ export function reportLines(report: ViewReport | null): string[] {
   for (const each of unknown.slice(0, 3)) {
     lines.push(`${each.from} waits on ${each.to}, which is not a task, so it is not ready`)
   }
-  if (unknown.length > 3) lines.push(`${unknown.length - 3} more tasks wait on something that is not a task`)
+  if (unknown.length > 3) {
+    lines.push(`${countWords(unknown.length - 3)} more tasks wait on something that is not a task`)
+  }
   if (report.unmatched_include.length > 0) {
     lines.push(`No task matches what the view includes: ${report.unmatched_include.join(', ')}`)
   }
@@ -524,15 +528,14 @@ export function reportLines(report: ViewReport | null): string[] {
     lines.push(`The goal of the view, ${report.goal_unmatched}, matches no task`)
   }
   for (const [reason, count] of Object.entries(report.errors)) {
-    lines.push(`${plural(count, 'task', 'tasks')} could not be checked: ${reason}`)
+    lines.push(`${countOf(count, 'task')} could not be checked: ${reason}`)
   }
   if (report.over_task_budget > 0) {
-    const [count, it] =
-      report.over_task_budget === 1 ? ['1 task ran out', 'it'] : [`${report.over_task_budget} tasks ran out`, 'them']
-    lines.push(`${count} of steps while the view checked ${it}`)
+    const over = report.over_task_budget
+    lines.push(`${countOf(over, 'task')} ran out of steps while the view checked ${over === 1 ? 'it' : 'them'}`)
   }
   if (report.pass_budget_exhausted) {
-    const left = report.not_reached > 0 ? `: ${report.not_reached} not reached` : ''
+    const left = report.not_reached > 0 ? `: ${countWords(report.not_reached)} not reached` : ''
     lines.push(`The view stopped before it had checked every task${left}`)
   }
   return lines

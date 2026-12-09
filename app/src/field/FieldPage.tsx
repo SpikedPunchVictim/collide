@@ -47,6 +47,7 @@ import type { FieldData, ViewEntry } from './types.ts'
 import type { FieldState } from './useField.ts'
 import { ALL_TASKS } from './ViewPicker.tsx'
 import { goalTitle, goalsOf, stepsOf } from './walk.ts'
+import { countOf, countWords } from '../lib/format.ts'
 import type { Lens } from '../ui/index.ts'
 import type { ColumnsChoice } from '../ui/state.ts'
 
@@ -437,7 +438,7 @@ function Board(props: BoardProps) {
       <div className="flex flex-wrap items-baseline gap-3">
         <h1 className="text-xl font-semibold">{view === null ? ALL_TASKS : headingOf(view, filters)}</h1>
         <span className="text-muted-foreground">
-          {`${count} task${count === 1 ? '' : 's'}${extra > 0 ? ` · ${extra} shown twice` : ''}`}
+          {`${countOf(count, 'task')}${extra > 0 ? ` · ${countWords(extra)} shown twice` : ''}`}
         </span>
         {updatedAt === null ? null : <LiveStamp updatedAt={updatedAt} />}
         {lens === null ? <LayoutSwitch layout={layout} onChoose={choose} /> : null}
@@ -641,7 +642,7 @@ function ShutColumn({ lane, lit, onOpen }: { lane: Lane; lit: number; onOpen: ()
       <span className="flex rotate-180 items-center gap-2 font-semibold whitespace-nowrap [writing-mode:vertical-rl]">
         <span className={cn('size-2 rounded-full', columnDot(column))} />
         {column.label}
-        <span className="font-normal text-muted-foreground">{cards.length}</span>
+        <span className="font-normal text-muted-foreground">{countWords(cards.length)}</span>
         {lit === 0 ? null : <span className="font-semibold text-primary">{`${lit} lit`}</span>}
       </span>
     </button>
@@ -681,7 +682,7 @@ function OpenColumn({ lane, selected, flashed, lit, onSelect, onFold }: OpenColu
           </div>
           <div className="text-xs text-muted-foreground">{column.sub}</div>
         </div>
-        <span className="text-sm font-medium text-muted-foreground">{cards.length}</span>
+        <span className="text-sm font-medium text-muted-foreground">{countWords(cards.length)}</span>
         <Button variant="ghost" size="sm" title="Fold this column" aria-label={`Fold ${column.label}`} onClick={onFold}>
           –
         </Button>

@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react'
 import type { FieldState } from '../field/useField.ts'
 import type { SnapshotsState } from '../field/useSnapshots.ts'
+import { countOf, countWords } from '../lib/format.ts'
 import { type UiStore, canUndo } from '../ui/index.ts'
 import { AskChip } from './AskChip.tsx'
 import { shownChip } from './chip.ts'
@@ -21,7 +22,8 @@ export function AskChipSlot({ ui, ask, controller, field, snapshots }: AskChipSl
   const state = useSyncExternalStore(ui.subscribe, ui.get, ui.get)
   const chip = shownChip(state)
   if (chip === null) return null
-  const count = field.data === null ? null : `${field.data.tasks.length} of ${field.data.corpus.length} tasks`
+  const { data } = field
+  const count = data === null ? null : `${countWords(data.tasks.length)} of ${countOf(data.corpus.length, 'task')}`
   return (
     <AskChip
       chip={chip}

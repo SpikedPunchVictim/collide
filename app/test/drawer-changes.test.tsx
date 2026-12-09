@@ -5,6 +5,7 @@ import { partsOf } from '../src/drawer/model.ts'
 import { loadField } from '../src/field/load.ts'
 import { changesWorld } from './support/changes-world.ts'
 import { type FieldWorld, PLAN, drawerWorld } from './support/field-world.ts'
+import { TODAY } from './support/today.ts'
 
 // The Changes part of the drawer, drawn to text from a scripted world (ts-0189-fg; note 17): a live run, a finished
 // one, a commit made by hand and nothing at all, each as `task.changes` gives it. What a click does, and the diff
@@ -20,6 +21,7 @@ async function drawer(world: FieldWorld, key: string, over: Partial<DrawerViewPr
   const changes = await world.owner.rpc('task.changes', { board: 'b-alpha', task: key })
   return renderToString(
     <DrawerView
+      now={TODAY}
       shown={shown}
       got={got}
       problem={null}
@@ -76,7 +78,7 @@ describe('where Changes sits', () => {
     const data = await loadField(world.owner, 'b-alpha', null)
     const shown = data.tasks.find((each) => each.key === 'plan:ts-0002-bb')!
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'plan:ts-0002-bb' })
-    const parts = partsOf({ shown, got, data, board: null })
+    const parts = partsOf({ shown, got, data, board: null, now: TODAY })
     expect(parts.find((part) => part.id === 'changes')?.title).toBe('Changes')
   })
 
@@ -135,7 +137,7 @@ describe('a run that is live', () => {
   test('says the files it left out, and the folder it collapsed with its size', async () => {
     const words = text(await part())
     expect(words).toContain('3 more files are not listed.')
-    expect(words).toContain('node_modules: 1203 files, 4.3 MB, not listed')
+    expect(words).toContain('node_modules: 1,203 files, 4.3 MB, not listed')
   })
 
   test('each file is a button that opens its diff', async () => {

@@ -20,8 +20,8 @@ import {
   gitHostWords,
   heldRoleWords,
   reasonTypeWords,
-  sinceWords,
 } from './words.ts'
+import { clockWords } from '../lib/format.ts'
 
 /** What the host card calls: the three answers a host takes, each with the item's id. */
 export interface HostActions {
@@ -198,7 +198,7 @@ export function AllowedHosts({
                   <code className="font-mono">{held.host}</code>
                 </td>
                 <td className="py-1 pr-3">{heldRoleWords(held)}</td>
-                <td className="py-1 pr-3">{sinceWords(held.since_ms)}</td>
+                <td className="py-1 pr-3">{clockWords(held.since_ms)}</td>
                 <td className="py-1">
                   <Button
                     variant="outline"

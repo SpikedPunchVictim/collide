@@ -14,7 +14,9 @@ import {
   saveBoxOf,
   saveFromOf,
   saveOf,
+  showingWords,
   summaryOf,
+  taskCountWords,
   toggle,
 } from '../src/filters/model.ts'
 import { readBarFolded, setBarFolded } from '../src/filters/fold.ts'
@@ -570,5 +572,23 @@ describe('Save as a view keeps the columns (ts-0304-xv; note 102)', () => {
     expect(keptColumnsOf(repo({ groupBy: 'category' }), 'auto')).toBeNull()
     expect(keptColumnsOf(repo({ groupBy: 'category' }), 'epic')).toBe('epic')
     expect(keptColumnsOf(view('ready', { type: 'builtin' }), null)).toBeNull()
+  })
+})
+
+describe('the counts of the bar, said by the one rule for counts (ts-0305-xn)', () => {
+  test('a board of 1,204 tasks has a comma, and a view shows 12 of them', () => {
+    expect(showingWords(12, 1204)).toBe('Showing 12 of 1,204 tasks')
+    expect(taskCountWords(1204)).toBe('1,204 tasks')
+  })
+
+  test('one task has no s, and no tasks has one', () => {
+    expect(showingWords(0, 1)).toBe('Showing 0 of 1 task')
+    expect(taskCountWords(0)).toBe('0 tasks')
+  })
+
+  test('a count of epics and of named tasks has its word', () => {
+    expect(epicWords({ ...NO_FILTERS, epics: ['a', 'b'] }, [])).toBe('2 epics')
+    expect(model.idsWords({ ...NO_FILTERS, ids: ['x'] })).toBe('Only these 1 task')
+    expect(headingOf('All tasks', { ...NO_FILTERS, statuses: ['ready'] })).toMatch(/\+ 1 filter$/)
   })
 })

@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { countOf, countWords } from '../lib/format.ts'
 import { CardButton } from './CardButton.tsx'
 import { type LensBoard as Board, type LensColumn, lensStamp } from './lens.ts'
 import type { Card } from './model.ts'
@@ -62,7 +63,7 @@ export function LensBoard({ lens, board, selectedIds, selected, flashed, onSelec
                 <div className="font-semibold">Not grouped</div>
                 <div className="text-xs text-muted-foreground">The agent left these out</div>
               </div>
-              <span className="text-sm font-medium text-muted-foreground">{board.rest.cards.length}</span>
+              <span className="text-sm font-medium text-muted-foreground">{countWords(board.rest.cards.length)}</span>
             </div>
             {board.rest.cards.length === 0 ? (
               <p className="px-1 py-1.5 text-sm text-muted-foreground">Nothing here</p>
@@ -103,14 +104,12 @@ function GroupColumn({ group, chosen, onSelectGroup, children }: GroupColumnProp
             {group.reason}
           </div>
         </div>
-        <span className="text-sm font-medium text-muted-foreground">{group.cards.length}</span>
+        <span className="text-sm font-medium text-muted-foreground">{countWords(group.cards.length)}</span>
       </div>
       {children}
       {group.gone === 0 ? null : (
         <p className="px-1 text-xs text-muted-foreground">
-          {group.gone === 1
-            ? '1 task of this group is no longer on the board'
-            : `${group.gone} tasks of this group are no longer on the board`}
+          {`${countOf(group.gone, 'task')} of this group ${group.gone === 1 ? 'is' : 'are'} no longer on the board`}
         </p>
       )}
       <div className="flex items-center gap-2">
@@ -124,7 +123,9 @@ function GroupColumn({ group, chosen, onSelectGroup, children }: GroupColumnProp
         >
           {all ? 'Group selected' : 'Select group'}
         </Button>
-        {chosen === 0 ? null : <span className="text-xs text-muted-foreground">{`${chosen} selected`}</span>}
+        {chosen === 0 ? null : (
+          <span className="text-xs text-muted-foreground">{`${countWords(chosen)} selected`}</span>
+        )}
       </div>
     </section>
   )

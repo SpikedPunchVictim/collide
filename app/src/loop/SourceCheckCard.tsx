@@ -9,7 +9,7 @@ import { CopyButton } from '../firstrun/CopyButton.tsx'
 import { parts } from '../firstrun/model.ts'
 import type { SourceFacts } from './source-facts.ts'
 import type { QueueItem } from './types.ts'
-import { sinceWords } from './words.ts'
+import { clockWords, countOf } from '../lib/format.ts'
 
 /** What the card calls: the two answers a source check takes, each with the item's id. */
 export interface SourceCheckActions {
@@ -20,8 +20,8 @@ export interface SourceCheckActions {
 /** The tasks that stay, in words: with none known or none there, only that nothing is removed. */
 const keptWords = (kept: number | null): string => {
   if (kept === null || kept <= 0) return 'Nothing is removed.'
-  const [count, verb] = kept === 1 ? ['1 task', 'stays'] : [`${kept} tasks`, 'stay']
-  return `${count} from it ${verb} on the board as of the last check. Nothing is removed.`
+  const verb = kept === 1 ? 'stays' : 'stay'
+  return `${countOf(kept, 'task')} from it ${verb} on the board as of the last check. Nothing is removed.`
 }
 
 export function SourceCheckCard({
@@ -47,7 +47,7 @@ export function SourceCheckCard({
         <CardTitle>
           <Badge variant="warning">{QUEUE_KIND_WORDS.source_check}</Badge>
         </CardTitle>
-        <CardDescription>{`${pack === null ? '' : `${pack} · `}since ${sinceWords(item.since_ms)}`}</CardDescription>
+        <CardDescription>{`${pack === null ? '' : `${pack} · `}since ${clockWords(item.since_ms)}`}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-base">
         <p>

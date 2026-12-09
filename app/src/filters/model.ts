@@ -4,6 +4,7 @@
 // board is the view asked for, narrowed by this expression.
 import type { ViewInput } from '../owner/generated.ts'
 import { CATEGORIES, shownName, sourceOf } from '../field/model.ts'
+import { countOf, countWords } from '../lib/format.ts'
 import type { ColumnsChoice, GroupBy } from '../ui/state.ts'
 import type { Category, Collection, Task, ViewEntry } from '../field/types.ts'
 
@@ -51,7 +52,7 @@ export function filterCount(filters: Filters): number {
 export function headingOf(view: string, filters: Filters): string {
   const count = filterCount(filters)
   const name = shownName(view)
-  return count === 0 ? name : `${name} + ${count} filter${count === 1 ? '' : 's'}`
+  return count === 0 ? name : `${name} + ${countOf(count, 'filter')}`
 }
 
 /** A value in or out of a group, the others keeping their order. */
@@ -140,15 +141,22 @@ const titleOf = (id: string, collections: readonly Collection[]) =>
 export function epicWords(filters: Filters, collections: readonly Collection[]): string {
   if (filters.epics.length === 0) return 'Any'
   if (filters.epics.length === 1) return titleOf(filters.epics[0]!, collections)
-  return `${filters.epics.length} epics`
+  return countOf(filters.epics.length, 'epic')
 }
+
+/** A count of tasks: `1 task`, `1,204 tasks`. */
+export const taskCountWords = (n: number) => countOf(n, 'task')
+
+/** What the bar says of a choice: `Showing 12 of 1,204 tasks`, the tasks shown of those in the view. */
+export const showingWords = (shown: number, inView: number) =>
+  `Showing ${countWords(shown)} of ${taskCountWords(inView)}`
 
 /** What the status chip says: `Status: ready, in review`. */
 export const statusWords = (filters: Filters) => `Status: ${filters.statuses.join(', ')}`
 
 /** What the chip of named tasks says: `Only these 4 tasks`. */
 export const idsWords = (filters: Filters) =>
-  `Only these ${filters.ids.length} task${filters.ids.length === 1 ? '' : 's'}`
+  `Only these ${countOf(filters.ids.length, 'task')}`
 
 /** One line for each group in force, for the folded bar. */
 export function summaryOf(filters: Filters, collections: readonly Collection[]): string[] {

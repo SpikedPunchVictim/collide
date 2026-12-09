@@ -5,6 +5,7 @@
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { DOT, TEXT } from '../field/colours.ts'
+import { countOf, countWords } from '../lib/format.ts'
 import { fileStatusWords } from '../loop/words.ts'
 import {
   type ChangedFile,
@@ -146,12 +147,12 @@ function Files({ files, collapsed, more, onOpen }: FilesProps) {
       ))}
       {collapsed.map((folder) => (
         <p key={folder.path} className="px-1.5 text-xs text-muted-foreground">
-          {`${folder.path}: ${folder.files} files, ${sizeWords(folder.bytes)}, not listed`}
+          {`${folder.path}: ${countOf(folder.files, 'file')}, ${sizeWords(folder.bytes)}, not listed`}
         </p>
       ))}
       {more === 0 ? null : (
         <p className="px-1.5 text-xs text-muted-foreground">
-          {more === 1 ? '1 more file is not listed.' : `${more} more files are not listed.`}
+          {`${countOf(more, 'more file')} ${more === 1 ? 'is' : 'are'} not listed.`}
         </p>
       )}
     </div>
@@ -165,8 +166,8 @@ function Counts({ file }: { file: ChangedFile }) {
   }
   return (
     <span className="flex gap-1.5 font-mono text-xs">
-      <span className={TEXT.done}>{`+${file.additions}`}</span>
-      <span className="text-destructive">{`−${file.deletions}`}</span>
+      <span className={TEXT.done}>{`+${countWords(file.additions)}`}</span>
+      <span className="text-destructive">{`−${countWords(file.deletions)}`}</span>
     </span>
   )
 }

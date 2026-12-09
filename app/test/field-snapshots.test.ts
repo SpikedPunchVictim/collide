@@ -137,7 +137,7 @@ describe('the line of the menu', () => {
       groups: 2,
       tasks: 3,
     })
-    expect(line).toMatch(/^a lens · saved \d\d:\d\d(\s[AP]M)? · by claude-haiku \(haiku\)$/)
+    expect(line).toMatch(/^a lens · saved \d\d:\d\d · by claude-haiku \(haiku\)$/)
     expect(snapshotLine({ name: 'x', saved_at_ms: 0, source: { kind: 'external' }, groups: 1, tasks: 1 })).toContain(
       'by external client',
     )

@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { DiffLines } from '../drawer/DiffLines.tsx'
+import { countOf, countWords as digitsOf } from '../lib/format.ts'
 import { patchLines } from '../drawer/diff.ts'
 import { HostCard, type HostActions, WhyItAsks } from './HostCard.tsx'
 import { SourceCheckCard, type SourceCheckActions } from './SourceCheckCard.tsx'
@@ -94,7 +95,6 @@ function RefFindings({ findings }: { readonly findings: readonly RefFinding[] })
   )
 }
 
-const plural = (count: number, word: string) => (count === 1 ? word : `${word}s`)
 
 /** Where a follow-up is, in words: private, kept in the checkout and not committed, or on the branch. */
 function followUpWhere(followUp: FollowUp): string {
@@ -279,7 +279,7 @@ function FollowUps({
     <div className="flex flex-col gap-2">
       {followUps.length === 0 ? null : (
         <>
-          <h3 className="font-medium">{`Follow-ups (${followUps.length})`}</h3>
+          <h3 className="font-medium">{`Follow-ups (${digitsOf(followUps.length)})`}</h3>
           <ul aria-label="Follow-ups" className="flex flex-col gap-1">
             {followUps.map((each) => (
               <li
@@ -335,7 +335,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
   const copy =
     diff === null
       ? 'Collide could not count the changed files.'
-      : `They hold ${changed} changed ${plural(changed, 'file')}.`
+      : `They hold ${countOf(changed, 'changed file')}.`
   const sendBack = (event: FormEvent) => {
     event.preventDefault()
     void actions.reprompt(item.id, words).then(() => setWords(''))
@@ -380,11 +380,11 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
               ))}
             </ul>
             {diff.more > 0 ? (
-              <p className="text-muted-foreground">{`${diff.more} more ${plural(diff.more, 'file')} not listed.`}</p>
+              <p className="text-muted-foreground">{`${countOf(diff.more, 'more file')} not listed.`}</p>
             ) : null}
             {diff.collapsed.map((folder) => (
               <p key={folder.path} className="text-muted-foreground">
-                {`${folder.path} holds ${folder.files} files, which are not listed.`}
+                {`${folder.path} holds ${countOf(folder.files, 'file')}, which are not listed.`}
               </p>
             ))}
             {/* Under the changed files and above a picked file's patch, so a long patch never pushes it down. */}

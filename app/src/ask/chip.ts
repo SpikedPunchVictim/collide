@@ -3,6 +3,7 @@
 // writes. Plain functions over data, so each rule is tested with no page.
 import type { ViewEntry } from '../field/types.ts'
 import { type Save, celOf } from '../filters/model.ts'
+import { clockWords, countOf } from '../lib/format.ts'
 import type { ViewInput } from '../owner/generated.ts'
 import type { ActionSource, Chip, UiState } from '../ui/state.ts'
 import type { AskRun } from './model.ts'
@@ -24,8 +25,6 @@ export function chipWord(chip: Chip): string {
   return { set_view: 'View', show_groups: 'Lens', highlight: 'Marked', query: '', open: '' }[chip.tool]
 }
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
-
 /**
  * What the ask looked at, in the words of the chip's last line: the files it read and the searches it made, each said
  * only when there were some. An external client's reads are not visible.
@@ -33,8 +32,8 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 export function readsWords(run: AskRun | null): string {
   if (run === null) return 'its reads are not visible'
   const said = [
-    run.reads === 0 ? null : `${plural(run.reads, 'file', 'files')} read`,
-    run.searches === 0 ? null : plural(run.searches, 'search', 'searches'),
+    run.reads === 0 ? null : `${countOf(run.reads, 'file')} read`,
+    run.searches === 0 ? null : countOf(run.searches, 'search', 'searches'),
   ].filter((part) => part !== null)
   return said.length === 0 ? 'no files read' : said.join(', ')
 }
@@ -56,11 +55,10 @@ export const FLAG_WORDS: Readonly<Record<Flag, { readonly bold: string; readonly
   'not-visible': { bold: "This client's reads are not visible to Collide.", rest: '' },
 }
 
-/** The time of a change, as the chip says it: hours and minutes. */
+/** The time of a change, as the chip says it: hours and minutes on a 24-hour clock. */
 export function timeWords(at: string): string {
-  const time = new Date(at)
-  if (Number.isNaN(time.getTime())) return at
-  return time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const time = Date.parse(at)
+  return Number.isNaN(time) ? at : clockWords(time)
 }
 
 /** Who made a change or a lens: the agent and model, or an external client. */

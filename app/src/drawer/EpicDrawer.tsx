@@ -12,6 +12,7 @@ import { useKeptStore } from '../defaults/mode.ts'
 import { type FoldStore } from '../field/folds.ts'
 import type { LayoutKind } from '../field/layout.ts'
 import { shortIdOf } from '../field/model.ts'
+import { countOf, countWords } from '../lib/format.ts'
 import type { Collection, FieldData, Task } from '../field/types.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { DrawerShell } from './Drawer.tsx'
@@ -86,7 +87,6 @@ export interface EpicViewProps {
 
 const UP_NEXT_WORDS = 'Add to Up next comes in Stage 11, with groups and Autopilot. It is off until then.'
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 export function EpicView(props: EpicViewProps) {
   const { card, run, shut, onFlip, onLayout, onClose } = props
@@ -107,7 +107,7 @@ export function EpicView(props: EpicViewProps) {
             Epic
           </Badge>
           <span className="text-sm text-muted-foreground">
-            {run.open > 0 ? `${run.open} open of ${card.total}` : 'Finished'}
+            {run.open > 0 ? `${countWords(run.open)} open of ${countWords(card.total)}` : 'Finished'}
           </span>
           <span className="flex-1" />
           <span className="font-mono text-xs text-muted-foreground">{card.short}</span>
@@ -124,8 +124,8 @@ export function EpicView(props: EpicViewProps) {
         <PartSection id="epic-run" title="Run it" folded={shut.includes('epic-run')} onFlip={flip('epic-run')}>
           <p className="pb-2.5">
             {run.open > 0
-              ? `Adds its ${plural(run.open, 'open task', 'open tasks')}${
-                  outside > 0 ? `, and the ${outside} of other epics they wait on,` : ''
+              ? `Adds its ${countOf(run.open, 'open task')}${
+                  outside > 0 ? `, and the ${countWords(outside)} of other epics they wait on,` : ''
                 } to Up next as one group, in run order.`
               : 'Nothing is open in it.'}
           </p>
@@ -167,7 +167,7 @@ export function EpicView(props: EpicViewProps) {
             )}
             <div className="contents">
               <dt className="text-muted-foreground">Tasks</dt>
-              <dd>{card.total}</dd>
+              <dd>{countWords(card.total)}</dd>
             </div>
           </dl>
         </PartSection>
@@ -187,7 +187,9 @@ function Steps({ card, data, run, read, problem, onOpenTask }: EpicViewProps) {
       {run.steps.map((step, index) => (
         <div key={index} data-step={index + 1} className="flex flex-col gap-0.5 pb-2.5">
           <span className="text-xs text-muted-foreground">
-            {step.length > 1 ? `Step ${index + 1}, ${step.length} that can go side by side` : `Step ${index + 1}`}
+            {step.length > 1
+              ? `Step ${index + 1}, ${countWords(step.length)} that can go side by side`
+              : `Step ${index + 1}`}
           </span>
           {step.map((task) => (
             <TaskRow key={task.key} task={task} card={card} data={data} onOpen={onOpenTask} />
@@ -197,7 +199,7 @@ function Steps({ card, data, run, read, problem, onOpenTask }: EpicViewProps) {
       {run.finished.length === 0 ? null : (
         <details>
           <summary className="cursor-pointer text-sm text-muted-foreground">
-            {`${run.finished.length} done or dropped`}
+            {`${countWords(run.finished.length)} done or dropped`}
           </summary>
           {run.finished.map((task) => (
             <TaskRow key={task.key} task={task} card={card} data={data} onOpen={onOpenTask} />

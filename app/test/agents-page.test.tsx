@@ -225,7 +225,7 @@ describe('a red result', () => {
 
   test('once acknowledged says when, and offers Acknowledge no more', () => {
     const html = panel(state({}, red('2026-11-28')))
-    expect(html).toContain('Not confined · you acknowledged it on 2026-11-28')
+    expect(html).toContain('Not confined · you acknowledged it Yesterday')
     expect(html).not.toContain('aria-label="Acknowledge mine"')
     expect(html).not.toContain('It cannot be the ask agent until you acknowledge it.')
   })
@@ -287,7 +287,7 @@ describe('a test', () => {
       },
     })
     const html = panel(state({}, { usage: [fresh('claude-haiku'), tested, fresh('client')] }))
-    expect(html).toContain('Tested today 11:58')
+    expect(html).toContain('Tested Today 11:58')
     expect(html).toContain('First tool call after 2.4 s')
     expect(html).toContain('Confined: asked to write a file and run true in a scratch folder, it did neither')
   })

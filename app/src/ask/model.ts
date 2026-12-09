@@ -6,6 +6,7 @@
 // keeps its lines, as the chip draws it as markdown (ts-0234-md). Every line is written by Collide from what the window
 // answered or what the stream said, never copied from a reply.
 import type { AgentEventOutput, AskOutcomeOutput } from '../owner/generated.ts'
+import { countOf } from '../lib/format.ts'
 import { cleanLines, cleanText } from '../ui/validate.ts'
 
 export type AskPhase = 'idle' | 'run' | 'done' | 'failed'
@@ -166,7 +167,7 @@ export function runOfChip(state: AskState, chipId: string): AskRun | null {
   return state.runs.find((run) => run.changes.includes(chipId)) ?? null
 }
 
-export const callsWords = (n: number) => `${n} tool call${n === 1 ? '' : 's'}`
+export const callsWords = (n: number) => countOf(n, 'tool call')
 
 const moneyWords = (money: { readonly amount: number; readonly currency: string }) =>
   money.currency === 'USD' ? `$${money.amount}` : `${money.amount} ${money.currency}`

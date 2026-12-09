@@ -7,6 +7,7 @@ import { type DrawerInput, partsOf } from '../src/drawer/model.ts'
 import { loadField } from '../src/field/load.ts'
 import type { FieldWorld } from './support/field-world.ts'
 import { decisionBody, flowWorld, question } from './support/worlds.ts'
+import { TODAY } from './support/today.ts'
 
 // What the drawer lists as a task's decisions (ts-0282-ba; note 91 of the board mock), over the questions of the
 // `field-flow` world, read over the wire the daemon gives. The part is read only: it writes nothing.
@@ -17,16 +18,17 @@ async function inputOf(world: FieldWorld, key: string): Promise<DrawerInput> {
   const data = await loadField(world.owner, 'b-alpha', null)
   const shown = data.tasks.find((each) => each.key === `plan:${key}`)!
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: `plan:${key}` })
-  return { shown, got, data, board: null }
+  return { shown, got, data, board: null, now: TODAY }
 }
 
 /** The drawer as the page draws it: the answers are read as the page reads them, with `task.bodies`. */
 async function drawer(key: string, world: FieldWorld = flowWorld(), onShowQueue: (() => void) | null = noop) {
   const input = await inputOf(world, key)
-  const wanted = decisionsOf(input.got, input.data, null).bodyKeys
+  const wanted = decisionsOf(input.got, input.data, null, TODAY).bodyKeys
   const bodies = wanted.length === 0 ? null : await readDecisionBodies(world.owner, 'b-alpha', wanted)
   return renderToString(
     <DrawerView
+      now={TODAY}
       shown={input.shown}
       got={input.got}
       problem={null}
@@ -151,9 +153,22 @@ describe('an answered decision', () => {
   test('says "Chose" and the option, with its day, and is linked by informs', async () => {
     const row = words(rowsOf(await drawer('ts-9016-pp')).get('qu-0011-bb')!)
     expect(row).toContain('informs this task')
-    expect(row).toContain('2026-12-05')
+    expect(row).toContain('Saturday')
     expect(row).toContain('Chose Keep the old logo')
     expect(row).not.toContain('(Recommended)')
+  })
+
+  test('says Yesterday for a decision of the day before, and the weekday and day for older ones', async () => {
+    const world = flowWorld()
+    const dated = (id: string, day: string) =>
+      question(id, `Question ${id}`, 'resolved', {
+        fields: { options: ['Yes', 'No'], recommended: 'Yes', resolved_by: `human:${day}` },
+        links: [{ type: 'informs', to: 'ts-9014-nn' }],
+      })
+    world.listing = [...world.listing, dated('qu-0201-zz', '2026-12-07'), dated('qu-0202-zz', '2026-12-03')]
+    const rows = rowsOf(await drawer('ts-9014-nn', world))
+    expect(words(rows.get('qu-0201-zz')!)).toContain('· Yesterday')
+    expect(words(rows.get('qu-0202-zz')!)).toContain('· Thursday')
   })
 
   test('says "(Recommended)" when the option chosen was the recommended one', async () => {
@@ -178,6 +193,7 @@ describe('an answered decision', () => {
     const input = await inputOf(world, 'ts-9016-pp')
     const html = renderToString(
       <DrawerView
+        now={TODAY}
         shown={input.shown}
         got={input.got}
         problem={null}
@@ -245,7 +261,7 @@ describe('a question the board does not hold', () => {
       corpus: input.data.corpus.filter((each) => each.key !== gone),
       tasks: input.data.tasks.filter((each) => each.key !== gone),
     }
-    const row = decisionsOf(input.got, data, null).rows.find((each) => each.key === gone)!
+    const row = decisionsOf(input.got, data, null, TODAY).rows.find((each) => each.key === gone)!
     expect(row.title).toBe('Does the new logo go on the sign-in page?')
     expect(row.options).toEqual([])
     expect(row.state).toBe('open')

@@ -2,6 +2,7 @@
 // the window answers, and says who made a chip. It holds no React, so a test drives it over a fake owner; `useAsk.ts`
 // mounts it for the window.
 import type { OwnerClient, Unsubscribe } from '../owner/client.ts'
+import { countWords } from '../lib/format.ts'
 import type { AskLookup } from '../ui/call.ts'
 import type { AnsweredCall } from '../ui/serve.ts'
 import { cleanText } from '../ui/validate.ts'
@@ -118,7 +119,9 @@ function lineOf(call: AnsweredCall): string {
   if (call.chip !== null) return call.chip.statement
   if (name === 'query') {
     const found = JSON.parse(said) as { total: number; returned: number }
-    const rows = found.returned === found.total ? `${found.returned}` : `${found.returned} of ${found.total}`
+    const rows = found.returned === found.total
+      ? countWords(found.returned)
+      : `${countWords(found.returned)} of ${countWords(found.total)}`
     return `query tasks: ${rows} rows`
   }
   return `${name}: nothing changed`

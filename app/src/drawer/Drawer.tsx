@@ -138,7 +138,7 @@ export function Drawer({
   const { got, problem } = useTaskGet(owner, boardId, shown.key, stamp)
   const shut = readShut(kept)
   // The answers of the decisions are read with one call for the answered ones, and none for a task with no such one.
-  const wanted = got === null || shut.includes('decisions') ? [] : decisionsOf(got, data, null).bodyKeys
+  const wanted = got === null || shut.includes('decisions') ? [] : decisionsOf(got, data, null, Date.now()).bodyKeys
   const bodies = useDecisionBodies(owner, boardId, wanted, stamp)
   // Changes is read while its part is open, for a task the daemon names (a collided key has no changes to ask for).
   const changes = useChanges(owner, boardId, shown.key, got?.task != null && !shut.includes('changes'))
@@ -152,6 +152,7 @@ export function Drawer({
         problem={problem}
         data={data}
         board={board}
+        now={Date.now()}
         shut={shut}
         changes={changes}
         bodies={bodies}

@@ -4,6 +4,7 @@
 // `## Decision` text of its body, which the page reads with one `task.bodies`. Nothing here calls the owner or draws.
 import { sourceOf, tailOf } from '../field/model.ts'
 import type { FieldData, Task } from '../field/types.ts'
+import { dayWords } from '../lib/format.ts'
 import type { Got, GotLink } from './types.ts'
 
 /** The most ids one `task.bodies` takes (`TASK_BODIES_MAX` of the daemon). */
@@ -91,12 +92,12 @@ function optionsOf(task: Task | undefined): string[] {
   return Array.isArray(options) ? options.filter((each): each is string => typeof each === 'string') : []
 }
 
-/** How a question was settled: the day of `human:<day>`, else the item that settled it. */
-function settledOf(task: Task | undefined): string | null {
+/** How a question was settled: the day of `human:<day>` in day words, else the item that settled it. */
+function settledOf(task: Task | undefined, now: number): string | null {
   const by = text(task?.fields.resolved_by)
   if (by === null) return null
   const day = /^human:(\d{4}-\d{2}-\d{2})$/.exec(by)
-  return day === null ? `settled by ${by}` : day[1]!
+  return day === null ? `settled by ${by}` : dayWords(day[1]!, now)
 }
 
 function howOf(link: GotLink, task: Task | undefined): string {
@@ -118,7 +119,7 @@ function answerOf(row: DecisionRow, bodies: Bodies | null, key: string): Answer 
  * time, and a question has no date of its own), with the first `TASK_BODIES_MAX` answered ones read and the rest left
  * out. `bodies` is what the page read for `bodyKeys`, or null before it has.
  */
-export function decisionsOf(got: Got, data: FieldData, bodies: Bodies | null): DecisionList {
+export function decisionsOf(got: Got, data: FieldData, bodies: Bodies | null, now: number): DecisionList {
   const none = { rows: [], open: 0, hidden: 0, bodyKeys: [] }
   if (got.task === undefined || got.task === null) return none
   const held = new Map<string, Task>()
@@ -154,7 +155,7 @@ export function decisionsOf(got: Got, data: FieldData, bodies: Bodies | null): D
             ? [recommended, ...options.filter((each) => each !== recommended)]
             : options,
         recommended: recommended !== null && options.includes(recommended) ? recommended : null,
-        settled: state === 'answered' ? settledOf(task) : null,
+        settled: state === 'answered' ? settledOf(task, now) : null,
         answer: null,
         supersededBy: by === null ? null : refOf(by, link.key),
         replaces: replaced === undefined ? null : refOf(replaced, link.key),

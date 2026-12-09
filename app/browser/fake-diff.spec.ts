@@ -30,7 +30,7 @@ test('Changes lists each run and each commit with its files, the live run first 
   await expect(changes.locator('[data-run="r-12"]')).toContainText('Live, as the agent edits')
   await expect(changes.locator('[data-run="r-9"]')).toContainText('Run r-9 · Finished: done')
   await expect(changes.locator('[data-run="r-9"]')).not.toContainText('Live, as the agent edits')
-  await expect(changes.locator('[data-run="r-12"]')).toContainText('node_modules: 1203 files, 4.3 MB, not listed')
+  await expect(changes.locator('[data-run="r-12"]')).toContainText('node_modules: 1,203 files, 4.3 MB, not listed')
   await expect(changes.locator(`[data-commit="${COMMIT}"]`)).toContainText('Fix the typo that ts-0001-aa left')
   await expect(changes).not.toContainText('No changes yet.')
 })

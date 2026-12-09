@@ -66,7 +66,7 @@ test('a request becomes chips, the expression and the count, with the statement 
   // The expression is under Advanced, and the count is in the bar and on the chip.
   await bar.getByText('Advanced: this view as an expression').click()
   await expect(bar.locator('code')).toContainText('status in ["ready"]')
-  await expect(bar).toContainText(/Showing \d+ of \d+/)
+  await expect(bar).toContainText(/Showing \d+ of [\d,]+ tasks/)
   const chip = page.getByRole('region', { name: 'What the ask changed' })
   await expect(chip).toContainText('set_view: field filter status in ["ready"]')
   await expect(chip).toContainText(/\d+ of \d+ tasks/)

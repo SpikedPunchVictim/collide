@@ -113,7 +113,7 @@ describe('the filter bar', () => {
   test('says "Showing X of Y" only when a choice is made, over the view and not the board', async () => {
     expect(await page(filtersWorld())).not.toContain('Showing')
     const html = await page(filtersWorld(), { view: 'open-work', filters: { ...NO_FILTERS, categories: ['active'] } })
-    expect(html).toContain('Showing 1 of 6')
+    expect(html).toContain('Showing 1 of 6 tasks')
   })
 
   test('counts a view before the choices, so the chips of the view are what it holds', async () => {
@@ -165,7 +165,7 @@ describe('the folded bar', () => {
     setBarFolded(store, 'b-alpha', true)
     const filters = { ...NO_FILTERS, categories: ['ready' as const], epics: ['plan:ep-001-aa'] }
     const html = await page(filtersWorld(), { store, filters })
-    expect(html).toContain('Epic: The Field · Where it stands: Ready · showing 2 of 7')
+    expect(html).toContain('Epic: The Field · Where it stands: Ready · showing 2 of 7 tasks')
     expect(html).toContain('Clear filters')
   })
 

@@ -192,7 +192,7 @@ describe('the filter bar with the box', () => {
   test('shows the expression of a described view under Advanced, and the count', async () => {
     const html = await bar({ filters: { ...NO_FILTERS, statuses: ['ready'] } })
     expect(html).toContain('status in [&quot;ready&quot;]')
-    expect(html).toMatch(/Showing \d+ of \d+/)
+    expect(html).toMatch(/Showing \d+ of [\d,]+ tasks/)
   })
 })
 

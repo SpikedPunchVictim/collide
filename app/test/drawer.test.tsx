@@ -17,6 +17,7 @@ import {
   view,
 } from './support/field-world.ts'
 import { HOSTILE_BODY } from './support/hostile.ts'
+import { TODAY } from './support/today.ts'
 
 // The task drawer, drawn to text over the scripted worlds (ts-0184-hv). The same wire the daemon gives: `task.list`
 // for the Field and `task.get` for the task. What a click, a key and a drag do is in `browser/fake-drawer.spec.ts`.
@@ -35,6 +36,7 @@ async function drawer(world: FieldWorld, key: string, over: Partial<DrawerViewPr
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: key })
   return renderToString(
     <DrawerView
+      now={TODAY}
       shown={shown}
       got={got}
       problem={null}
@@ -242,6 +244,7 @@ describe('the drawer of a collided id', () => {
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: second.key })
     const html = renderToString(
       <DrawerView
+        now={TODAY}
         shown={second}
         got={got}
         problem={null}
@@ -368,6 +371,7 @@ describe('the drawer while it waits, and when it cannot read', () => {
     const shown = data.tasks.find((each) => each.key === 'plan:ts-0001-aa')!
     const html = renderToString(
       <DrawerView
+        now={TODAY}
         shown={shown}
         got={null}
         problem={null}
@@ -392,6 +396,7 @@ describe('the drawer while it waits, and when it cannot read', () => {
     const shown = data.tasks.find((each) => each.key === 'plan:ts-0001-aa')!
     const html = renderToString(
       <DrawerView
+        now={TODAY}
         shown={shown}
         got={null}
         problem="the daemon is gone"
@@ -479,7 +484,7 @@ describe('the parts as data', () => {
     world.listing = [task('scratch:2', 'Bare', 'backlog', 'backlog')]
     const data = await loadField(world.owner, 'b-alpha', null)
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'scratch:2' })
-    const parts = partsOf({ shown: data.tasks[0]!, got, data, board: null })
+    const parts = partsOf({ shown: data.tasks[0]!, got, data, board: null, now: TODAY })
     expect(parts.map((each) => each.id)).toEqual(['changes', 'details'])
   })
 })

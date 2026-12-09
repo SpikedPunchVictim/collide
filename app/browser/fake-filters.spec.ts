@@ -16,7 +16,7 @@ test('a chip narrows the board to what it names, and Clear filters brings the re
   await expect(chip(page, 'Ready, 3 tasks')).toHaveAttribute('aria-pressed', 'true')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await expect(card(page, 'Build the Field')).toHaveCount(0)
-  await expect(bar(page)).toContainText('Showing 3 of 7')
+  await expect(bar(page)).toContainText('Showing 3 of 7 tasks')
   await bar(page).getByRole('button', { name: 'Clear filters' }).click()
   await expect(card(page, 'Build the Field')).toBeVisible()
   await expect(chip(page, 'Ready, 3 tasks')).toHaveAttribute('aria-pressed', 'false')
@@ -34,7 +34,7 @@ test('the groups are and-ed, the choices of a group or-ed, and Labels and Comes 
   await chip(page, 'perf, 2 tasks').click()
   await expect(card(page, 'Write the parser')).toBeVisible()
   await expect(card(page, 'Build the Field')).toHaveCount(0)
-  await expect(bar(page)).toContainText('Showing 2 of 7')
+  await expect(bar(page)).toContainText('Showing 2 of 7 tasks')
   await bar(page).getByText('Advanced: this view as an expression').click()
   await expect(bar(page).locator('code')).toContainText('category in ["ready", "active"]')
   await expect(bar(page).locator('code')).toContainText('"perf" in labels')
@@ -50,7 +50,7 @@ test('a search finds a title or an id in any case, and keeps a quote in the text
   await expect(card(page, 'Build the Field')).toBeVisible()
   await expect(card(page, 'Write the parser')).toHaveCount(0)
   await search.fill('say "hi" \\ (x)')
-  await expect(bar(page)).toContainText('Showing 0 of 7')
+  await expect(bar(page)).toContainText('Showing 0 of 7 tasks')
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
@@ -74,7 +74,7 @@ test('the header folds the bar to a line of words, / opens it, and the fold is k
   await expect(header).toHaveAttribute('aria-expanded', 'true')
   await header.click()
   await expect(header).toHaveAttribute('aria-expanded', 'false')
-  await expect(header).toContainText('Where it stands: Active · showing 1 of 7')
+  await expect(header).toContainText('Where it stands: Active · showing 1 of 7 tasks')
   await expect(page.getByRole('searchbox', { name: 'Search tasks' })).toHaveCount(0)
   // The choice still narrows the board while the bar is folded.
   await expect(card(page, 'Write the parser')).toHaveCount(0)
@@ -98,7 +98,7 @@ test('the choices are the view\'s: another view starts with none, and the chips 
   await expect(chip(page, 'Ready, 3 tasks')).toHaveAttribute('aria-pressed', 'false')
   await expect(chip(page, 'Done, 0 tasks')).toBeVisible()
   await chip(page, 'Active, 1 task').click()
-  await expect(bar(page)).toContainText('Showing 1 of 6')
+  await expect(bar(page)).toContainText('Showing 1 of 6 tasks')
   // The counts stay what the view holds, as the choices are made.
   await expect(chip(page, 'Ready, 3 tasks')).toBeVisible()
 })
@@ -144,7 +144,7 @@ test('Save as a view keeps the choices as a view the person can pick, and the bo
 }) => {
   const page = await openFake('field-filters')
   await chip(page, 'Ready, 3 tasks').click()
-  await expect(bar(page)).toContainText('Showing 3 of 7')
+  await expect(bar(page)).toContainText('Showing 3 of 7 tasks')
   await bar(page).getByRole('button', { name: 'Save as a view…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Save as a view' })
   await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('My view')

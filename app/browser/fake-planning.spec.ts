@@ -3,10 +3,11 @@
 // or in the drawer writes. The page plays the scripted `planning` world (`test/support/planning-world.ts`); what is on
 // the page is read by role and name, as a person reads it.
 import { type Page } from '@playwright/test'
+import { onDay } from './support/day.ts'
 import { expect, test } from './support/fixtures.ts'
 
-async function open(openFake: (world: string) => Promise<Page>) {
-  const page = await openFake('planning')
+async function open(openFake: (world: string, watch?: (page: Page) => Promise<void>) => Promise<Page>) {
+  const page = await openFake('planning', onDay(2026, 11, 30))
   await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
   await page.keyboard.press('4')
   await expect(page.getByRole('heading', { name: 'Planning', level: 1 })).toBeVisible()
@@ -99,7 +100,7 @@ test('the drawer of a task has its checklist, in boxes that are off', async ({ o
   await page.locator('tr[data-feature="plan:pr-0001-aa#F3"]').getByRole('button', { name: '0003-cc' }).click()
   const drawer = drawerOf(page)
   await expect(drawer.getByRole('heading', { level: 2, name: 'Build the drawer' })).toBeVisible()
-  await expect(drawer.locator('[data-part="checklist"]')).toContainText('by ana, 2026-11-20')
+  await expect(drawer.locator('[data-part="checklist"]')).toContainText('by ana, 20 Nov')
   await expect(drawer.locator('[data-part="checklist"] input')).toHaveCount(4)
 })
 

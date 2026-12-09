@@ -4,6 +4,7 @@
 import { movedOf, notCarriedOf, waitOf, WAIT_WORDS } from '../field/flow.ts'
 import { CATEGORIES, capital, categoryOf, sourceOf, tailOf } from '../field/model.ts'
 import type { Category, FieldData, SourceDecl, Task } from '../field/types.ts'
+import { countOf, countWords, datesIn, dayWords } from '../lib/format.ts'
 import { decisionsOf, isDecisionLink } from './decisions.ts'
 import type { BoardNote, Got, GotLink } from './types.ts'
 
@@ -43,6 +44,8 @@ export interface DrawerInput {
   readonly got: Got
   readonly data: FieldData
   readonly board: BoardNote | null
+  /** The clock, in milliseconds, that the dates of the card are said against. */
+  readonly now: number
 }
 
 /** The task as `task.get` gave it, or as the board lists it when the daemon names no task for an ambiguous key. */
@@ -267,9 +270,10 @@ export interface ChecklistRow {
 }
 
 /** The checklist of a task, item by item, as it is written. Nothing here marks an item. */
-export function checklistRows(task: Task): ChecklistRow[] {
+export function checklistRows(task: Task, now: number): ChecklistRow[] {
   return (task.checklist?.items ?? []).map((item) => {
-    const who = [item.by, item.date].filter((each) => each !== undefined && each !== null && each !== '')
+    const date = item.date === undefined || item.date === null || item.date === '' ? null : dayWords(item.date, now)
+    const who = [item.by, date].filter((each) => each !== null && each !== undefined && each !== '')
     const marked = who.length === 0 ? '' : `by ${who.join(', ')}`
     const evidence = item.evidence ?? ''
     const reason = item.reason ?? ''
@@ -361,7 +365,7 @@ export function flowLinks(got: Got): FlowLinks[] {
     const inverse = types.find((type) => type.name === each.type)?.inverse
     const name = each.dir === 'out' ? each.type.replace(/-/g, ' ') : (inverse ?? `${each.type} (incoming)`)
     const open = links.filter(isOpenLink).length
-    const note = each.id === 'carries' ? `${open} of ${links.length} open` : null
+    const note = each.id === 'carries' ? `${countWords(open)} of ${countWords(links.length)} open` : null
     return [{ id: each.id, title: capital(name), note, links }]
   })
 }
@@ -412,7 +416,7 @@ export function flowOf(input: DrawerInput): FlowCallout[] {
       tone: wait.waiting === 'person' ? 'warning' : 'info',
       head: `${WAIT_WORDS[wait.waiting]}:`,
       body: [{ text: wait.clears }],
-      note: wait.by === null ? clears : `Set by ${wait.by}. ${clears}`,
+      note: wait.by === null ? clears : `Set by ${datesIn(wait.by, input.now)}. ${clears}`,
     })
   }
   const left = notCarriedOf(task)
@@ -420,7 +424,7 @@ export function flowOf(input: DrawerInput): FlowCallout[] {
     out.push({
       id: 'not-carried',
       tone: 'warning',
-      head: `Done, with ${left} ${left === 1 ? 'item' : 'items'} under Not done that no task carries.`,
+      head: `Done, with ${countOf(left, 'item')} under Not done that no task carries.`,
       body: NOT_CARRIED_WORDS,
       note: null,
     })
@@ -432,7 +436,8 @@ export function flowOf(input: DrawerInput): FlowCallout[] {
       moved.from === 'done' && task.state.category !== 'done'
         ? 'Reopened from Done'
         : `${task.state.category === 'dropped' ? 'Dropped' : 'Moved'} from ${from.word}`
-    const who = moved.by === null ? null : `By ${moved.by}${moved.at === null ? '' : `, ${moved.at}`}.`
+    const when = moved.at === null ? '' : `, ${dayWords(moved.at, input.now)}`
+    const who = moved.by === null ? null : `By ${datesIn(moved.by, input.now)}${when}.`
     out.push({
       id: 'moved',
       tone: 'info',
@@ -455,9 +460,10 @@ export function partsOf(input: DrawerInput): Part[] {
     parts.push({ id: 'description', title: 'Description' })
   }
   // The questions linked to the task. Their answers are not read here, only counted.
-  const decisions = decisionsOf(got, data, null)
+  const decisions = decisionsOf(got, data, null, input.now)
   if (decisions.rows.length > 0) {
-    parts.push({ id: 'decisions', title: 'Decisions', note: decisions.open > 0 ? `${decisions.open} open` : null })
+    const note = decisions.open > 0 ? `${countWords(decisions.open)} open` : null
+    parts.push({ id: 'decisions', title: 'Decisions', note })
   }
   // A collided key has no links to read: the daemon names no task for it.
   if (!isCollided(got) && blockingLinks(got, source) !== null) {
@@ -470,7 +476,7 @@ export function partsOf(input: DrawerInput): Part[] {
     parts.push({ id: 'part-of', title: 'Part of' })
   }
   // The planning parts are read only, and a task with none of them has none of these.
-  if (checklistRows(task).length > 0) {
+  if (checklistRows(task, input.now).length > 0) {
     parts.push({ id: 'checklist', title: `Checklist · ${task.checklist?.template ?? ''}` })
   }
   if (claimRows(task).length > 0) parts.push({ id: 'claims', title: 'Claims' })

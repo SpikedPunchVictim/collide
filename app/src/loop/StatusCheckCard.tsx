@@ -9,7 +9,7 @@ import { CopyButton } from '../firstrun/CopyButton.tsx'
 import { parts } from '../firstrun/model.ts'
 import type { SourceFacts } from './source-facts.ts'
 import type { QueueItem } from './types.ts'
-import { sinceWords } from './words.ts'
+import { clockWords, countOf } from '../lib/format.ts'
 
 /** What the card calls: the one answer a status check takes, with the item's id. */
 export interface StatusCheckActions {
@@ -27,9 +27,8 @@ export const mappingSnippet = (status: string, source = 'github'): string =>
 /** Where the status's tasks go, in words: with none known or none there, no count. */
 const goWords = (kept: number | null): string => {
   if (kept === null || kept <= 0) return 'Its tasks show in a column of its own and count as backlog.'
-  return kept === 1
-    ? 'Its 1 task shows in a column of its own and counts as backlog.'
-    : `Its ${kept} tasks show in a column of its own and count as backlog.`
+  const verbs = kept === 1 ? 'shows in a column of its own and counts' : 'show in a column of its own and count'
+  return `Its ${countOf(kept, 'task')} ${verbs} as backlog.`
 }
 
 export function StatusCheckCard({
@@ -54,7 +53,7 @@ export function StatusCheckCard({
         <CardTitle>
           <Badge variant="warning">{QUEUE_KIND_WORDS.status_check}</Badge>
         </CardTitle>
-        <CardDescription>{`${pack === null ? '' : `${pack} · `}since ${sinceWords(item.since_ms)}`}</CardDescription>
+        <CardDescription>{`${pack === null ? '' : `${pack} · `}since ${clockWords(item.since_ms)}`}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-base">
         <p>

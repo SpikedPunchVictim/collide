@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { snapshotNameProblem, suggestedSnapshotName } from '../field/snapshots.ts'
+import { countOf } from '../lib/format.ts'
 import type { Lens } from '../ui/state.ts'
 
 export interface SnapshotFormProps {
@@ -51,7 +52,7 @@ export function SnapshotForm({ lens, title, names, initial, onSave, onDone }: Sn
         }}
       />
       <p className="text-xs text-muted-foreground">
-        {`A snapshot keeps these ${count} group${count === 1 ? '' : 's'} and the agent's reasons as they are now. ` +
+        {`A snapshot keeps these ${countOf(count, 'group')} and the agent's reasons as they are now. ` +
           'It does not follow the tasks: a task that changes stays where the agent put it. It is yours only, kept ' +
           "in this board's data folder, and it is never a view. It lists in the view menu."}
       </p>

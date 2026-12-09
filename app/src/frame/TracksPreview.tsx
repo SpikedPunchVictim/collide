@@ -5,6 +5,7 @@ import { Callout } from '@/components/callout'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import { countWords } from '../lib/format.ts'
 
 type PhaseState = 'done' | 'run' | 'wait'
 
@@ -75,7 +76,7 @@ export function TracksPreview({ onOpenLoop }: { onOpenLoop: () => void }) {
       <Card aria-label="Runs, a preview" className="gap-2.5 px-4 py-3.5">
         <div className="flex flex-wrap items-baseline gap-3">
           <h1 className="text-xl font-semibold">Runs</h1>
-          <span className="text-muted-foreground">{`${running} running`}</span>
+          <span className="text-muted-foreground">{`${countWords(running)} running`}</span>
         </div>
         <ul className="flex flex-col gap-1.5">
           {RUNS.map((run) => (

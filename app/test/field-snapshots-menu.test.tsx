@@ -35,7 +35,7 @@ describe('Snapshots in the view menu', () => {
     const html = menu({ snapshots: entries })
     expect(html).toContain('Snapshots, yours')
     expect(html).toContain('Related code')
-    expect(html).toMatch(/a lens · saved \d\d:\d\d(\s[AP]M)? · by claude-haiku \(haiku\)/)
+    expect(html).toMatch(/a lens · saved \d\d:\d\d · by claude-haiku \(haiku\)/)
     expect(html).toContain('by external client')
     expect(html.indexOf('Related code')).toBeLessThan(html.indexOf('Theirs'))
   })
