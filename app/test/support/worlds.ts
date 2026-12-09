@@ -42,6 +42,7 @@ import {
   run,
   runRecord,
   sourceCheckItem,
+  statusCheckItem,
   turn,
 } from './loop-world.ts'
 import { planningWorld } from './planning-world.ts'
@@ -263,6 +264,47 @@ export function sourceCheckWorld(retryStaysStale = false): FieldWorld {
   world.answerResult = () => (retryStaysStale ? { item: world.items[0]!.id, outcome: 'queued' } : { outcome: 'done' })
   world.onAnswer = ({ answer }) => {
     if (answer.type === 'dismiss' || (answer.type === 'retry' && !retryStaysStale)) world.items = []
+  }
+  return world
+}
+
+/**
+ * A GitHub Project's Status field, as the pack declares it (ts-0294-uv): Todo, In progress and Done are in
+ * `board.yaml`, and `Review` is not, so the pack counts it as backlog and marks it `unmapped`.
+ */
+export const PROJECT_SOURCE: SourceDecl = {
+  ...GITHUB_SOURCE,
+  statuses: [
+    { name: 'Todo', category: 'backlog' },
+    { name: 'In progress', category: 'active' },
+    { name: 'Review', category: 'backlog', unmapped: true },
+    { name: 'Done', category: 'done' },
+  ],
+  category_status: { backlog: 'Todo', active: 'In progress', done: 'Done' },
+}
+
+/**
+ * A board whose GitHub Project has a Status option the mapping leaves out (ts-0300-rw; mock note 108): two tasks are
+ * in `Review`, and the Queue holds the card for the status. Dismiss answers it. The view `by-category` groups the
+ * same tasks by category.
+ */
+export function unmappedStatusWorld(): FieldWorld {
+  const world = new FieldWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  world.sources = [PROJECT_SOURCE]
+  world.listing = [
+    task('github:acme/shop#11', 'Draft the checkout copy', 'Todo', 'backlog'),
+    task('github:acme/shop#12', 'Wire the cart', 'In progress', 'active'),
+    task('github:acme/shop#13', 'Check the cart tests', 'Review', 'backlog'),
+    task('github:acme/shop#14', 'Polish the banner', 'Review', 'backlog'),
+    task('github:acme/shop#15', 'Ship the footer', 'Done', 'done'),
+  ]
+  world.views = [view('by-category', { type: 'repo' }, { layout: { groupBy: 'category' } })]
+  const keys = world.listing.map((each) => each.key)
+  world.held.set('by-category', { keys, report: report('by-category', keys.length) })
+  world.items = [statusCheckItem('b-alpha', 'github', 'Review', { since_ms: Date.now() - 60_000 })]
+  world.onAnswer = ({ answer }) => {
+    if (answer.type === 'dismiss') world.items = []
   }
   return world
 }
@@ -516,6 +558,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'host-asks': hostAsksWorld,
   'source-check': () => sourceCheckWorld(),
   'source-check-stale': () => sourceCheckWorld(true),
+  'unmapped-status': unmappedStatusWorld,
   'quiet-github': quietGithubWorld,
   'quiet-github-unnamed': quietGithubUnnamedWorld,
   'field-one-source': onePlanSource,

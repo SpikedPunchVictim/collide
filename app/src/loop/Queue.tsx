@@ -12,6 +12,7 @@ import { DiffLines } from '../drawer/DiffLines.tsx'
 import { patchLines } from '../drawer/diff.ts'
 import { HostCard, type HostActions, WhyItAsks } from './HostCard.tsx'
 import { SourceCheckCard, type SourceCheckActions } from './SourceCheckCard.tsx'
+import { StatusCheckCard, type StatusCheckActions } from './StatusCheckCard.tsx'
 import type { SourceFacts } from './source-facts.ts'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
 import type { DiffResult, FollowUp, QueueItem, RefFinding, RunRecord } from './types.ts'
@@ -28,7 +29,7 @@ import {
   unlistedPlanItemsWords,
 } from './words.ts'
 
-export interface QueueActions extends HostActions, SourceCheckActions {
+export interface QueueActions extends HostActions, SourceCheckActions, StatusCheckActions {
   readonly allowOnce: (item: string) => Promise<void>
   readonly deny: (item: string) => Promise<void>
   readonly accept: (item: string) => Promise<void>
@@ -142,8 +143,9 @@ function ConfirmationRow({
 
 export function Queue(props: QueueProps) {
   const { open } = props
-  const cards = props.others.filter((item) => item.kind === 'source_check')
-  const others = props.others.filter((item) => item.kind !== 'source_check')
+  const isCard = (item: QueueItem) => item.kind === 'source_check' || item.kind === 'status_check'
+  const cards = props.others.filter(isCard)
+  const others = props.others.filter((item) => !isCard(item))
   return (
     <section aria-labelledby="queue-heading" className="flex flex-col gap-3">
       <h2 id="queue-heading" className="text-lg font-semibold">
@@ -153,15 +155,18 @@ export function Queue(props: QueueProps) {
         <p className="text-sm text-muted-foreground">Nothing is waiting on you.</p>
       ) : null}
       {open === null ? null : <Item {...props} item={open} />}
-      {cards.map((item) => (
-        <SourceCheckCard
-          key={item.id}
-          item={item}
-          facts={props.sourceFacts[item.id]}
-          sending={props.sending}
-          actions={props.actions}
-        />
-      ))}
+      {cards.map((item) => {
+        const CheckCard = item.kind === 'status_check' ? StatusCheckCard : SourceCheckCard
+        return (
+          <CheckCard
+            key={item.id}
+            item={item}
+            facts={props.sourceFacts[item.id]}
+            sending={props.sending}
+            actions={props.actions}
+          />
+        )
+      })}
       {others.length === 0 ? null : (
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium text-muted-foreground">Also waiting</h3>

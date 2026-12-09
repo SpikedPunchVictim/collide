@@ -24,6 +24,8 @@ export interface Column {
   readonly category: Category
   /** The line under the label: what the category means, or that the status counts as one. */
   readonly sub: string
+  /** The status is one its source declared but board.yaml does not map: its tasks count as backlog (ts-0300-rw). */
+  readonly unmapped?: boolean
 }
 
 export interface Chip {
@@ -133,11 +135,14 @@ export function columnsOf(mode: GroupMode, tasks: readonly Task[], sources: read
   for (const status of used.flatMap((source) => source.statuses)) {
     if (columns.some((column) => column.key === status.name)) continue
     const meaning = categoryOf(status.category)
+    const counts = `counts as ${meaning.word.toLowerCase()}`
+    const own = status.name === status.category ? meaning.sub : counts
     columns.push({
       key: status.name,
       label: wordsOf(status.name),
       category: status.category,
-      sub: status.name === status.category ? meaning.sub : `counts as ${meaning.word.toLowerCase()}`,
+      sub: status.unmapped === true ? `not in board.yaml, ${counts}` : own,
+      ...(status.unmapped === true ? { unmapped: true } : {}),
     })
   }
   if (used.length === 0) return columns

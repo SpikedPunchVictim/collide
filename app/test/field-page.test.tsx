@@ -7,7 +7,7 @@ import { NO_FILTERS, type Filters } from '../src/filters/model.ts'
 import { ViewPicker, ViewPickerBody, viewSource } from '../src/field/ViewPicker.tsx'
 import type { FieldState } from '../src/field/useField.ts'
 import { FieldWorld, eightStatuses, mixedSources, onePlanSource } from './support/field-world.ts'
-import { flowWorld } from './support/worlds.ts'
+import { flowWorld, unmappedStatusWorld } from './support/worlds.ts'
 
 // The Field's page and the view picker, drawn to text over the scripted worlds (ts-0181-ft). What a click, a key and a
 // reload do is in `browser/fake-field.spec.ts`.
@@ -284,5 +284,38 @@ describe('the flow chips on a card (ts-0280-sf)', () => {
     const html = await flowHtml()
     const card = html.match(/<button[^>]*data-card="plan:ts-9014-nn\|"[^]*?<\/button>/)![0]
     expect(card).not.toContain('data-tone')
+  })
+})
+
+describe('the column of a status the source declared unmapped (ts-0300-rw; mock note 108)', () => {
+  /** The markup of the open column named `name`, from its section to the next. */
+  const sectionOf = (html: string, name: string) => {
+    const from = html.indexOf(`aria-label="${name}"`)
+    return html.slice(from, html.indexOf('</section>', from))
+  }
+
+  test('is drawn under the option\'s own name with the Not mapped chip and the sub line', async () => {
+    const html = sectionOf(await page(unmappedStatusWorld()), 'Review')
+    expect(html).toContain('>Not mapped<')
+    expect(html).toContain('not in board.yaml, counts as backlog')
+    expect(html).toContain('Check the cart tests')
+  })
+
+  test('the chip says in a title what the mark means', async () => {
+    const html = sectionOf(await page(unmappedStatusWorld()), 'Review')
+    expect(html).toContain('board.yaml does not list this Status option, so its cards count as backlog')
+  })
+
+  test('the head of the column is dashed, and no other column\'s is', async () => {
+    const html = await page(unmappedStatusWorld())
+    expect(sectionOf(html, 'Review')).toContain('border-dashed')
+    expect(sectionOf(html, 'Todo')).not.toContain('border-dashed')
+    expect(sectionOf(html, 'Todo')).not.toContain('Not mapped')
+  })
+
+  test('by category, no column says Not mapped and the cards carry their own status', async () => {
+    const html = await page(unmappedStatusWorld(), 'by-category')
+    expect(html).not.toContain('Not mapped')
+    expect(sectionOf(html, 'Backlog')).toContain('Review')
   })
 })

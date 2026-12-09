@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { AllowedHosts, HostCard } from '../src/loop/HostCard.tsx'
 import { SourceCheckCard } from '../src/loop/SourceCheckCard.tsx'
+import { StatusCheckCard, mappingSnippet } from '../src/loop/StatusCheckCard.tsx'
 import { LoopPage, type LoopActions } from '../src/loop/LoopPage.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
 import type { FollowUp, RefFinding, UserFlag } from '../src/loop/types.ts'
@@ -19,6 +20,7 @@ import {
   run,
   runRecord,
   sourceCheckItem,
+  statusCheckItem,
   turn,
 } from './support/loop-world.ts'
 
@@ -1296,5 +1298,103 @@ describe('the card of a source that could not be checked (ts-0289-fe; mock note 
   test('a run\'s own item does not change: the card is for this kind only', () => {
     const html = show(stateOf({ ...withBoard, items: [confirmationItem('c-1', 'plan:pr-1')] }))
     expect(html).not.toContain('Source unreachable')
+  })
+})
+
+describe('the card of a status the board does not map (ts-0300-rw; mock note 108)', () => {
+  const item = statusCheckItem('b-1', 'github', 'Review', { since_ms: NOW - 5_000 })
+  const facts = { [item.id]: { pack: 'collide/github', kept: 2 } }
+  const waiting = (items = [item], sourceFacts: LoopState['sourceFacts'] = facts) =>
+    stateOf({ ...withBoard, items, sourceFacts })
+  const calls: string[] = []
+  const cardOf = (over: Partial<Parameters<typeof StatusCheckCard>[0]> = {}) =>
+    StatusCheckCard({
+      item,
+      facts: facts[item.id],
+      sending: false,
+      actions: {
+        dismiss: async (id: string) => {
+          calls.push(`dismiss ${id}`)
+        },
+      },
+      ...over,
+    })
+
+  test('is a card of its own, headed Status not mapped with the pack, not a row of Also waiting', () => {
+    const html = show(waiting())
+    expect(html).toContain('aria-label="A project status the board does not map"')
+    expect(html).toContain('Status not mapped')
+    expect(html).toContain('collide/github')
+    expect(html).not.toContain('Also waiting')
+    expect(html).not.toContain('This page cannot answer this one yet.')
+  })
+
+  test('the title is the item\'s, and the words name the status as code and say the tasks count as backlog', () => {
+    const html = show(waiting())
+    expect(html).toContain('<b>Review is not mapped in github</b>')
+    expect(html).toContain('<code class="font-mono">Review</code>')
+    expect(html).toContain('Its 2 tasks show in a column of its own and count as backlog.')
+    expect(html).toContain('Add it under the category you want, in <code class="font-mono">board.yaml</code>.')
+  })
+
+  test('says one task in the singular, and with none or none known says only that they count as backlog', () => {
+    const one = show(waiting([item], { [item.id]: { pack: 'collide/github', kept: 1 } }))
+    expect(one).toContain('Its 1 task shows in a column of its own and counts as backlog.')
+    for (const kept of [0, null]) {
+      const html = show(waiting([item], { [item.id]: { pack: 'collide/github', kept } }))
+      expect(html).toContain('Its tasks show in a column of its own and count as backlog.')
+    }
+  })
+
+  test('shows the snippet to put in board.yaml, with the status in it, in a block', () => {
+    const html = show(waiting())
+    expect(html).toContain('status_mapping:\n  github:\n    categories:\n      review: [Review]')
+    expect(html).toMatch(/<pre[^>]*>status_mapping:/)
+  })
+
+  test('says a category write never writes the status, and a person can still pick it by name', () => {
+    expect(show(waiting())).toContain(
+      'A category op, such as Done from a menu, never writes Review. A person can still pick it by name.',
+    )
+  })
+
+  test('offers Dismiss the card, with what it does, and nothing else of its own', () => {
+    expect(buttonsOf(cardOf()).map((b) => b.name)).toEqual(['Dismiss the card'])
+    expect(show(waiting())).toContain('Hides it until a restart. The column stays marked.')
+  })
+
+  test('has a Copy the snippet button, which is not a Retry', () => {
+    const html = show(waiting())
+    expect(html).toContain('>Copy the snippet</button>')
+    expect(html).not.toContain('Retry')
+  })
+
+  test('Dismiss calls its action with the item\'s id, and is off while an answer is on its way', () => {
+    calls.length = 0
+    buttonsOf(cardOf())[0]!.click()
+    expect(calls).toEqual(['dismiss status-check:b-1:github:Review'])
+    expect(buttonsOf(cardOf({ sending: true })).map((b) => b.disabled)).toEqual([true])
+  })
+
+  test('with no facts at all the card still says what the item says, with no pack and no count', () => {
+    const html = show(waiting([item], {}))
+    expect(html).toContain('Status not mapped')
+    expect(html).toContain('<b>Review is not mapped in github</b>')
+    expect(html).not.toContain('collide/github')
+    expect(html).toContain('Its tasks show in a column of its own and count as backlog.')
+  })
+
+  test('a source check keeps its own card beside it, and each is told by its kind', () => {
+    const source = sourceCheckItem('b-1', 'github')
+    const html = show(waiting([source, item], { ...facts, [source.id]: { pack: 'collide/github', kept: 3 } }))
+    expect(html).toContain('aria-label="A source that could not be checked"')
+    expect(html).toContain('aria-label="A project status the board does not map"')
+  })
+
+  test('a status with a space or a mark in it is quoted in the snippet, so the YAML reads it back whole', () => {
+    expect(mappingSnippet('In progress')).toContain('review: [In progress]')
+    expect(mappingSnippet("Won't do")).toContain('review: ["Won\'t do"]')
+    expect(mappingSnippet('QA: second pass')).toContain('review: ["QA: second pass"]')
+    expect(mappingSnippet('A, B')).toContain('review: ["A, B"]')
   })
 })

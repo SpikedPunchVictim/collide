@@ -15,7 +15,7 @@ import {
   wordsOf,
 } from '../src/field/model.ts'
 import type { FieldData, Task } from '../src/field/types.ts'
-import { flowWorld } from './support/worlds.ts'
+import { PROJECT_SOURCE, flowWorld, unmappedStatusWorld } from './support/worlds.ts'
 import {
   FieldWorld,
   PLAN,
@@ -815,5 +815,52 @@ describe('the flow chips of a card (ts-0280-sf)', () => {
     }
     const cards = lanesOf(data).lanes.flatMap((lane) => lane.cards)
     expect(cards.map((card) => card.chips)).toEqual([[], []])
+  })
+})
+
+describe('a status the source declared unmapped (ts-0300-rw; mock note 108)', () => {
+  const column = (key: string) => columnsOf('status', [], [PROJECT_SOURCE]).find((each) => each.key === key)!
+
+  test('its column is the option\'s own, marked, and says it counts as backlog because board.yaml lacks it', () => {
+    expect(column('Review')).toMatchObject({
+      label: 'Review',
+      category: 'backlog',
+      unmapped: true,
+      sub: 'not in board.yaml, counts as backlog',
+    })
+  })
+
+  test('a status the mapping lists is not marked, and its sub line is the ordinary one', () => {
+    expect(column('Todo').unmapped).not.toBe(true)
+    expect(column('Todo').sub).toBe('counts as backlog')
+    expect(column('In progress').sub).toBe('counts as active')
+  })
+
+  test('the columns are in the order the source declared them, the unmapped one among them', () => {
+    expect(columnsOf('status', [], [PROJECT_SOURCE]).map((each) => each.key)).toEqual([
+      'Todo',
+      'In progress',
+      'Review',
+      'Done',
+    ])
+  })
+
+  test('by status, its cards sit in its column', async () => {
+    const data = await read(unmappedStatusWorld())
+    const { lanes } = lanesOf(data, 'status')
+    expect(titlesBy(lanes).Review).toEqual(['Check the cart tests', 'Polish the banner'])
+  })
+
+  test('by category, no column is marked and its cards count under Backlog, each with its own status', async () => {
+    const data = await read(unmappedStatusWorld())
+    const { mode, lanes } = lanesOf(data, 'category')
+    expect(mode).toBe('category')
+    expect(lanes.some((lane) => lane.column.unmapped === true)).toBe(false)
+    const backlog = lanes.find((lane) => lane.column.key === 'backlog')!
+    expect(backlog.cards.map((card) => [card.title, card.chips.find((chip) => chip.id === 'status')?.text])).toEqual([
+      ['Draft the checkout copy', 'Todo'],
+      ['Check the cart tests', 'Review'],
+      ['Polish the banner', 'Review'],
+    ])
   })
 })

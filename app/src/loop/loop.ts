@@ -35,6 +35,7 @@ import {
   NO_BOARD_WORDS,
   QUEUED_WORDS,
   SENT_BACK_WORDS,
+  STATUS_DISMISSED_WORDS,
   allowedForPhaseNotice,
   allowedForRunNotice,
   deniedHostNotice,
@@ -797,6 +798,7 @@ function sourceCheckNotice(answer: ItemAnswer, result: AnsweredResult, source: s
 }
 
 function noticeFor(answer: ItemAnswer, result: AnsweredResult, asked: QueueItem | undefined): string | null {
+  if (asked?.kind === 'status_check' && answer.type === 'dismiss') return STATUS_DISMISSED_WORDS
   if (asked?.kind === 'source_check' && asked.source != null) return sourceCheckNotice(answer, result, asked.source)
   switch (result.outcome) {
     case 'merged':

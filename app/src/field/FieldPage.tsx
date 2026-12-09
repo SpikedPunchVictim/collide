@@ -3,6 +3,7 @@
 // the sources' declared statuses (`model.ts`); a fold is kept per board and view (`folds.ts`).
 import { Callout } from '@/components/callout'
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card as Panel } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
@@ -642,6 +643,9 @@ interface OpenColumnProps {
   readonly onFold: () => void
 }
 
+/** What the Not mapped chip means (ts-0300-rw; mock note 108). */
+const NOT_MAPPED_TITLE = 'board.yaml does not list this Status option, so its cards count as backlog'
+
 function OpenColumn({ lane, selected, flashed, lit, onSelect, onFold }: OpenColumnProps) {
   const { column, cards } = lane
   return (
@@ -650,11 +654,16 @@ function OpenColumn({ lane, selected, flashed, lit, onSelect, onFold }: OpenColu
       aria-label={column.label}
       className="flex w-[280px] shrink-0 flex-col gap-2 rounded-lg border bg-muted p-2.5"
     >
-      <div className="flex items-start gap-2 px-1 pb-1">
+      <div className={cn('flex items-start gap-2 px-1 pb-1', column.unmapped === true && 'border-b border-dashed')}>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 font-semibold">
             <span className={cn('size-2 rounded-full', DOT[column.category])} />
             {column.label}
+            {column.unmapped === true ? (
+              <Badge variant="outline" title={NOT_MAPPED_TITLE}>
+                Not mapped
+              </Badge>
+            ) : null}
           </div>
           <div className="text-xs text-muted-foreground">{column.sub}</div>
         </div>

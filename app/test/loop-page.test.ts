@@ -22,6 +22,7 @@ import {
   run,
   runRecord,
   sourceCheckItem,
+  statusCheckItem,
   turn,
 } from './support/loop-world.ts'
 
@@ -1037,6 +1038,58 @@ describe('a source that could not be checked (ts-0289-fe)', () => {
     expect(loop.getState().notice).toBe(
       'Dismissed. It shows again if github is fresh and fails again, or after a restart.',
     )
+  })
+})
+
+describe('a status the board does not map (ts-0300-rw)', () => {
+  const ITEM = 'status-check:b-1:github:Review'
+  function unmapped(): World {
+    const world = oneBoard()
+    world.listedSources = [{ ...PLAN, name: 'github', pack: 'collide/github' }, PLAN]
+    world.listedKeys = ['github:acme/shop#1', 'github:acme/shop#2', 'github:acme/shop#3', 'plan:ts-0001-aa']
+    world.listedStatus.set('github:acme/shop#1', 'Review')
+    world.listedStatus.set('github:acme/shop#2', 'Review')
+    world.listedStatus.set('github:acme/shop#3', 'Todo')
+    world.items = [statusCheckItem('b-1', 'github', 'Review')]
+    return world
+  }
+
+  test('is in the Queue with no run, and the page reads its pack and how many tasks have the status', async () => {
+    const loop = await pageOf(unmapped())
+    expect(loop.getState().items.map((item) => [item.kind, item.run ?? null])).toEqual([['status_check', null]])
+    expect(loop.getState().sourceFacts[ITEM]).toEqual({ pack: 'collide/github', kept: 2 })
+  })
+
+  test('a status with a colon in it is found in the id, and counted', async () => {
+    const world = unmapped()
+    world.listedStatus.set('github:acme/shop#3', 'QA: second pass')
+    world.items = [statusCheckItem('b-1', 'github', 'QA: second pass')]
+    const loop = await pageOf(world)
+    expect(loop.getState().sourceFacts['status-check:b-1:github:QA: second pass']).toEqual({
+      pack: 'collide/github',
+      kept: 1,
+    })
+  })
+
+  test('a board that cannot list its tasks leaves the card with no facts, and the page working', async () => {
+    const world = unmapped()
+    world.refuseList = 'the listing is not ready'
+    const loop = await pageOf(world)
+    expect(loop.getState().items).toHaveLength(1)
+    expect(loop.getState().sourceFacts[ITEM]).toEqual({ pack: null, kept: null })
+    expect(loop.getState().problem).toBeNull()
+  })
+
+  test('Dismiss answers dismiss, and says the card comes back after a restart, the column staying marked', async () => {
+    const world = unmapped()
+    world.onAnswer = () => {
+      world.items = []
+    }
+    const loop = await pageOf(world)
+    await loop.dismiss(ITEM)
+    expect(world.callsTo('queue.answer')).toEqual([{ item: ITEM, answer: { type: 'dismiss' } }])
+    expect(loop.getState().notice).toBe('Dismissed. It shows again after a restart, while the option stays unmapped.')
+    expect(loop.getState().items).toEqual([])
   })
 })
 

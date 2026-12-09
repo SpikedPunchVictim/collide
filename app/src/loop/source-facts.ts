@@ -1,7 +1,9 @@
 // What the Queue's card of a source that could not be checked says beyond the item (ts-0289-fe; mock note 100): which
 // pack provides the source, and how many of the board's tasks are from it, which stay on the board as of the last
-// check. The item names the source and the board in its id; both facts are read from the board's own listing, so the
-// app names nothing of its own. A listing that cannot be read leaves both unknown, and the card says less.
+// check. The card of a status the board does not map reads the same two facts, and counts the source's tasks that have
+// the status (ts-0300-rw). The item names the source and the board in its id; both facts are read from the board's own
+// listing, so the app names nothing of its own. A listing that cannot be read leaves both unknown, and the card says
+// less.
 import type { OwnerClient } from '../owner/client.ts'
 import { sourceOf } from '../field/model.ts'
 import type { QueueItem } from './types.ts'
@@ -25,13 +27,24 @@ export function boardOfSourceCheck(item: QueueItem): string | null {
   return rest.endsWith(suffix) ? rest.slice(0, -suffix.length) : null
 }
 
-/** The facts of every source-check item in the Queue, by item id. A Queue with none reads nothing. */
+const STATUS_PREFIX = 'status-check:'
+
+/** The board of a status-check item: its id is `status-check:{board}:{source}:{status}`. */
+export function boardOfStatusCheck(item: QueueItem): string | null {
+  if (item.kind !== 'status_check' || item.source == null || item.status == null) return null
+  if (!item.id.startsWith(STATUS_PREFIX)) return null
+  const rest = item.id.slice(STATUS_PREFIX.length)
+  const suffix = `:${item.source}:${item.status}`
+  return rest.endsWith(suffix) ? rest.slice(0, -suffix.length) : null
+}
+
+/** The facts of every source-check and status-check item in the Queue, by item id. A Queue with none reads nothing. */
 export async function readSourceFacts(
   owner: OwnerClient,
   items: readonly QueueItem[],
 ): Promise<Readonly<Record<string, SourceFacts>>> {
   const cards = items.flatMap((item) => {
-    const board = boardOfSourceCheck(item)
+    const board = boardOfSourceCheck(item) ?? boardOfStatusCheck(item)
     return board === null ? [] : [{ item, board, source: item.source ?? '' }]
   })
   const boards = [...new Set(cards.map((card) => card.board))]
@@ -52,22 +65,24 @@ export async function readSourceFacts(
         ? NO_SOURCE_FACTS
         : {
             pack: listing.sources.find((each) => each.name === source)?.pack ?? null,
-            kept: listing.keys.filter((key) => sourceOf(key) === source).length,
+            kept: listing.tasks.filter(
+              (task) => sourceOf(task.key) === source && (item.kind !== 'status_check' || task.status === item.status),
+            ).length,
           }
   }
   return facts
 }
 
-/** The sources of a board and the keys of its tasks, every page. An epic is a collection, so it is not counted. */
+/** The sources of a board and its tasks (key and status), every page. An epic is a collection, so it is not counted. */
 async function listBoard(owner: OwnerClient, board: string) {
   const first = await owner.rpc('task.list', { board })
-  const keys = first.tasks.map((task) => task.key)
+  const tasks = first.tasks.map((task) => ({ key: task.key, status: task.state.status }))
   let cursor = first.next_cursor
   while (cursor !== undefined && cursor !== null) {
     const page = await owner.rpc('task.list', { board, cursor })
-    keys.push(...page.tasks.map((task) => task.key))
+    tasks.push(...page.tasks.map((task) => ({ key: task.key, status: task.state.status })))
     cursor = page.next_cursor
   }
   const collections = new Set(first.collections.map((collection) => collection.id))
-  return { sources: first.sources, keys: keys.filter((key) => !collections.has(key)) }
+  return { sources: first.sources, tasks: tasks.filter((task) => !collections.has(task.key)) }
 }

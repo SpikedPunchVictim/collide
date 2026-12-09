@@ -9,6 +9,8 @@ export interface CopyButtonProps {
   readonly write?: (text: string) => Promise<void>
   /** The button's accessible name, when "Copy" alone does not say what is copied (ts-0211-xg). */
   readonly label?: string
+  /** What the button says, when "Copy" alone does not: the verb and the noun of a snippet (ts-0300-rw). */
+  readonly words?: string
 }
 
 const clipboard = (text: string): Promise<void> => {
@@ -18,7 +20,7 @@ const clipboard = (text: string): Promise<void> => {
   return navigator.clipboard.writeText(text)
 }
 
-export function CopyButton({ text, write = clipboard, label }: CopyButtonProps) {
+export function CopyButton({ text, write = clipboard, label, words = 'Copy' }: CopyButtonProps) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const copy = async () => {
     try {
@@ -31,7 +33,7 @@ export function CopyButton({ text, write = clipboard, label }: CopyButtonProps) 
   return (
     <span className="flex items-center gap-2">
       <Button variant="outline" size="sm" aria-label={label} onClick={() => void copy()}>
-        {state === 'copied' ? 'Copied' : 'Copy'}
+        {state === 'copied' ? 'Copied' : words}
       </Button>
       {state === 'failed' ? (
         <span role="alert" className="text-xs text-destructive">

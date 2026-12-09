@@ -133,6 +133,9 @@ export const sourceStillStaleWords = (source: string) =>
   `${source} still could not be checked. The card stays, and so do its tasks.`
 export const sourceDismissedWords = (source: string) =>
   `Dismissed. It shows again if ${source} is fresh and fails again, or after a restart.`
+
+/** The notice of Dismiss on the card of a status the board does not map (ts-0300-rw; mock note 108). */
+export const STATUS_DISMISSED_WORDS = 'Dismissed. It shows again after a restart, while the option stays unmapped.'
 export const DISCARDED_WORDS = 'Discarded. The work and its copy of the project are deleted.'
 export const NO_BOARD_WORDS = 'Choose a repository first.'
 

@@ -151,6 +151,33 @@ export function sourceCheckItem(
   }
 }
 
+/**
+ * A Projects status the board does not map, as the daemon lists it (ts-0299-uk): no run, no task, the source and the
+ * status named, and the fix in `detail`. A person can only dismiss it.
+ */
+export function statusCheckItem(
+  board: string,
+  source: string,
+  status: string,
+  over: { title?: string; detail?: string; since_ms?: number } = {},
+): Item {
+  return {
+    id: `status-check:${board}:${source}:${status}`,
+    kind: 'status_check',
+    run: null,
+    phase: null,
+    task: null,
+    since_ms: over.since_ms ?? 2_000,
+    title: over.title ?? `${status} is not mapped in ${source}`,
+    untrusted_input: false,
+    show: [],
+    answers: ['dismiss'],
+    source,
+    status,
+    detail: over.detail ?? `Map \`${status}\` in \`status_mapping.github\` of \`board.yaml\`.`,
+  }
+}
+
 /** A person-only write the CLI asked for (ts-0128-bb): no run, and the title is Collide's own words. */
 export function confirmationItem(id: string, task: string, title = 'Confirm: accept proposal plan:pr-0003-km'): Item {
   return {
@@ -259,6 +286,8 @@ export class World {
    */
   listedSources: TaskListResultOutput['sources'] = []
   listedKeys: string[] = []
+  /** The status of a listed key, when it is not `ready` (the Queue's card of a status the board does not map). */
+  listedStatus = new Map<string, string>()
   /** Set to make this world's `task.list` fail with these words. */
   refuseList: string | null = null
   diffs = new Map<string, Diff>()
@@ -357,7 +386,11 @@ export class World {
         ...emptyListing(),
         sources: this.listedSources,
         sources_started: this.listedSources.length,
-        tasks: this.listedKeys.map((key) => taskOf(key, key)),
+        tasks: this.listedKeys.map((key) => {
+          const listed = taskOf(key, key)
+          const status = this.listedStatus.get(key)
+          return status === undefined ? listed : { ...listed, state: { ...listed.state, status } }
+        }),
       }
     })
     // A method of the world, as `task.get` is: a world that holds plan items answers `move` too.
