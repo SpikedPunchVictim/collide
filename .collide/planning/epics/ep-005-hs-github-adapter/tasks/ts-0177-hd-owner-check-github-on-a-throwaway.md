@@ -190,14 +190,14 @@ col trust --yes
    - Why: the poll lists with `since` and a stored ETag (`readRepo`/`poll` in `packs/github/src/watch.ts`).
 
 8. `setStatus` done, and a stale version.
-   - `col task github:<you>/<check-a>#2 done` exits 0. `gh issue view 2 --repo <you>/<check-a> --json state,stateReason`
-     says `CLOSED`, `COMPLETED`.
+   - `col task github:<you>/<check-a>#2 setStatus done` exits 0.
+     `gh issue view 2 --repo <you>/<check-a> --json state,stateReason` says `CLOSED`, `COMPLETED`.
    - Make the cache stay old: `col config set collide/github.pollSeconds 300` (the provider restarts and lists once).
    - The version the daemon has: `col task github:<you>/<check-a>#1 --json | jq -r .task.version`. It equals
      `gh api repos/<you>/<check-a>/issues/1 --jq .updated_at` (the issue's `updated_at` is the version: `taskOf` in
      `issues.ts`).
    - Edit on GitHub, then at once run the op: `gh issue edit 1 --repo <you>/<check-a> --body "changed on GitHub"`;
-     `col task github:<you>/<check-a>#1 done; echo "exit $?"`.
+     `col task github:<you>/<check-a>#1 setStatus done; echo "exit $?"`.
    - Look for: exit 4 (conflict) and no write: `gh issue view 1 --repo <you>/<check-a> --json state` says `OPEN`.
    - Why: the CLI sends the daemon's cached version (`host/src/task_daemon.rs`) and the pack reads the issue first and
      compares (`applyOp` in `packs/github/src/apply.ts`).
@@ -207,7 +207,8 @@ col trust --yes
    - `gl` shows `<pr>` with kind `pull-request` and launch reason `A pull request is read-only here`.
    - The `<check-b>` row says `No board here for <you>/<check-b>: launch from a board in that repository`.
    - A `<check-a>` issue row says `-` (it can be launched).
-   - `col task github:<you>/<check-a>#<pr> done; echo "exit $?"` is refused (exit 5), the pull request is unchanged.
+   - `col task github:<you>/<check-a>#<pr> setStatus done; echo "exit $?"` is refused (exit 5), the pull request is
+     unchanged.
    - `col tasks --view everything` lists the two plan items and the GitHub rows together.
    - Why: `launchReason` in `issues.ts`; the refusal is in `applyOp`.
 
