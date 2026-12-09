@@ -135,6 +135,7 @@ describe('Undo restores exactly the state a tool call replaced', () => {
     const edits: Array<[string, UiAction]> = [
       ['user/surface_shown', { type: 'user/surface_shown', surface: 'queue' }],
       ['user/filter_set', { type: 'user/filter_set', surface: 'field', filter: only({ text: 'x' }) }],
+      ['user/columns_set', { type: 'user/columns_set', groupBy: 'label' }],
     ]
 
     test.each(edits)('after %s, Undo leaves the edit in place and changes nothing', (_name, edit) => {
@@ -244,6 +245,49 @@ describe('query', () => {
   })
 })
 
+describe("a person's pick in the Columns menu (ts-0304-xv)", () => {
+  const pick = (groupBy: 'auto' | 'label' | 'epic'): UiAction => ({ type: 'user/columns_set', groupBy })
+
+  test('sets what the columns are: one of the five modes, or Auto', () => {
+    expect(applied(loaded(), pick('label')).screen.field.groupBy).toBe('label')
+    expect(applied(applied(loaded(), pick('label')), pick('auto')).screen.field.groupBy).toBe('auto')
+  })
+
+  test('leaves the filter, the sort and the rest of the screen as they were', () => {
+    const before = applied(loaded(), call('agent/set_view', setView))
+    const after = applied(before, pick('epic'))
+    expect(after.screen.field.filter).toEqual(before.screen.field.filter)
+    expect(after.screen.field.sort).toEqual(before.screen.field.sort)
+    expect(after.screen.surface).toBe(before.screen.surface)
+  })
+
+  test('a pick that is already the choice changes nothing and keeps the Undo', () => {
+    const changed = applied(applied(loaded(), pick('label')), call('agent/set_view', setView))
+    const again = applyAction(changed, pick('label'))
+    expect(again).toMatchObject({ ok: true, changed: false })
+    expect(again.state).toBe(changed)
+  })
+
+  test("an agent's set_view after a pick is undone back to the pick, not to Auto", () => {
+    const picked = applied(loaded(), pick('label'))
+    const asked = applied(picked, call('agent/set_view', { ...setView, group_by: 'epic' }))
+    expect(asked.screen.field.groupBy).toBe('epic')
+    expect(applied(asked, { type: 'user/undo' }).screen.field.groupBy).toBe('label')
+  })
+
+  test('an agent cannot set Auto: its group_by is the five modes', () => {
+    const before = loaded()
+    const result = applyAction(before, call('agent/set_view', { ...setView, group_by: 'auto' }))
+    expect(result).toMatchObject({ ok: false, error: { code: 'invalid_input' } })
+    expect(result.state).toBe(before)
+  })
+
+  test('is forgotten when the Field changes view', () => {
+    const picked = applied(applied(loaded(), { type: 'user/field_scoped', scope: 'b\nnull' }), pick('label'))
+    expect(applied(picked, { type: 'user/field_scoped', scope: 'b\nready' }).screen.field.groupBy).toBeNull()
+  })
+})
+
 describe('every action type has a reducer branch', () => {
   // `satisfies Record<ActionType, ...>` makes the compiler demand one sample per type in the union, so a new action
   // type fails `pnpm typecheck` here too. Running each shows that its branch exists.
@@ -253,6 +297,7 @@ describe('every action type has a reducer branch', () => {
     'user/task_toggled': { type: 'user/task_toggled', id: 'T-01' },
     'user/field_scoped': { type: 'user/field_scoped', scope: 'board\nview' },
     'user/filter_set': { type: 'user/filter_set', surface: 'field', filter: NO_FILTERS },
+    'user/columns_set': { type: 'user/columns_set', groupBy: 'label' },
     'user/lens_cleared': { type: 'user/lens_cleared', surface: 'field' },
     'user/highlight_cleared': { type: 'user/highlight_cleared', surface: 'field' },
     'user/ids_selected': { type: 'user/ids_selected', ids: ['T-01'] },

@@ -244,7 +244,8 @@ function answerQuery(store: UiStore, ctx: CallContext, call: ToolCall, input: un
 function saidOf(store: UiStore, changed: boolean): string {
   const chip = store.get().chips.at(-1)
   if (!changed || chip === undefined) return 'Done. The screen already showed this, so nothing changed.'
-  return `Done. ${chip.statement}. The person can undo it.`
+  const columns = chip.statement.includes('grouped by') ? ' The columns are also in the Columns menu.' : ''
+  return `Done. ${chip.statement}.${columns} The person can undo it.`
 }
 
 /**

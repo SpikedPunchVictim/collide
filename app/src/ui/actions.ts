@@ -3,6 +3,7 @@
 import type { Filters } from '../filters/model.ts'
 import type {
   ActionSource,
+  ColumnsChoice,
   Corpus,
   Lens,
   SurfaceId,
@@ -20,6 +21,8 @@ export type UserAction =
   | { readonly type: 'user/field_scoped'; readonly scope: string }
   | { readonly type: 'user/filter_set'; readonly surface: 'field'; readonly filter: Filters }
   | { readonly type: 'user/filter_set'; readonly surface: 'tracks'; readonly filter: TracksFilter }
+  /** The Columns menu: what the columns of the Field are, a mode or Auto. It is one edit, so one Undo step. */
+  | { readonly type: 'user/columns_set'; readonly groupBy: ColumnsChoice }
   | { readonly type: 'user/lens_cleared'; readonly surface: ViewSurface }
   | { readonly type: 'user/highlight_cleared'; readonly surface: ViewSurface }
   /** A group is selected as a whole (ts-0204-ea): its ids join the selection. It launches nothing. */

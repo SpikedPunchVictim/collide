@@ -67,6 +67,7 @@ export function applyAction(state: UiState, action: UiAction): ActionResult {
     case 'user/task_toggled':
     case 'user/field_scoped':
     case 'user/filter_set':
+    case 'user/columns_set':
     case 'user/lens_cleared':
     case 'user/highlight_cleared':
     case 'user/ids_selected':
@@ -122,6 +123,11 @@ function applyUser(state: UiState, action: UserAction): ActionResult {
       return action.surface === 'field'
         ? withState(state, setScreen(state, { ...state.screen, field: { ...state.screen.field, filter: action.filter } }))
         : withState(state, setScreen(state, { ...state.screen, tracks: { ...state.screen.tracks, filter: action.filter } }))
+    case 'user/columns_set':
+      return withState(
+        state,
+        setScreen(state, { ...state.screen, field: { ...state.screen.field, groupBy: action.groupBy } }),
+      )
     case 'user/lens_cleared':
       return withState(
         state,

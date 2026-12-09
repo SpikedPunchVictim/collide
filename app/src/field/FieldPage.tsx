@@ -21,6 +21,7 @@ import { headingOf } from '../filters/model.ts'
 import { actionForKey, hasModifier } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { CardButton } from './CardButton.tsx'
+import { ColumnsMenu } from './ColumnsMenu.tsx'
 import { MarkedContext, NOT_MARKED } from './marked.ts'
 import { columnDot } from './colours.ts'
 import { agoWords } from './live.ts'
@@ -47,6 +48,7 @@ import type { FieldState } from './useField.ts'
 import { ALL_TASKS } from './ViewPicker.tsx'
 import { goalTitle, goalsOf, stepsOf } from './walk.ts'
 import type { Lens } from '../ui/index.ts'
+import type { ColumnsChoice } from '../ui/state.ts'
 
 export interface FieldPageProps {
   /** The way to the daemon, which the drawer reads its task by. */
@@ -71,6 +73,7 @@ export interface FieldPageProps {
 const NO_LIT: ReadonlyMap<string, number> = new Map()
 const NO_IDS: ReadonlySet<string> = new Set()
 const noSelect = () => {}
+const noColumns = () => {}
 
 const ARROWS: Record<string, Direction> = {
   'card-down': 'down',
@@ -142,6 +145,8 @@ export function FieldPage({
       selectedIds={field.selectedIds ?? NO_IDS}
       onSelectGroup={field.selectIds ?? noSelect}
       groupBy={groupByOf(field)}
+      columns={(field.groupBy ?? null) as ColumnsChoice | null}
+      onColumns={field.setGroupBy}
       sort={sortOfField(field)}
       flashed={field.flashed}
       updatedAt={field.updatedAt}
@@ -191,6 +196,9 @@ interface BoardProps {
   readonly selectedIds: ReadonlySet<string>
   readonly onSelectGroup: (ids: readonly string[], on: boolean) => void
   readonly groupBy: string | null
+  /** What the person picked in the Columns menu, or null when they have not; the view says the rest. */
+  readonly columns: ColumnsChoice | null
+  readonly onColumns?: (choice: ColumnsChoice) => void
   readonly sort: CardSort | null
   readonly flashed: ReadonlySet<string>
   readonly updatedAt: number | null
@@ -204,7 +212,7 @@ function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
   const { describe, onShowQueue } = props
-  const { lens, selectedIds, onSelectGroup } = props
+  const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
   // The folds are read each time, so a change to them is seen with no state of their own to keep in step.
@@ -259,7 +267,7 @@ function Board(props: BoardProps) {
     setSelected(id)
     if (id !== null) setEpicOpen(false)
   }
-  const { lanes } = lanesOf(data, groupBy, sort)
+  const { lanes, extra } = lanesOf(data, groupBy, sort)
   const lensBoard = useMemo(() => (lens === null ? null : lensBoardOf(lens, data)), [lens, data])
   const lines = reportLines(data.report)
   const count = data.tasks.length
@@ -408,6 +416,7 @@ function Board(props: BoardProps) {
         filters={filters}
         onFilters={onFilters}
         onSave={onSave}
+        columns={columns}
         store={kept}
         describe={describe}
       />
@@ -427,9 +436,14 @@ function Board(props: BoardProps) {
       )}
       <div className="flex flex-wrap items-baseline gap-3">
         <h1 className="text-xl font-semibold">{view === null ? ALL_TASKS : headingOf(view, filters)}</h1>
-        <span className="text-muted-foreground">{`${count} task${count === 1 ? '' : 's'}`}</span>
+        <span className="text-muted-foreground">
+          {`${count} task${count === 1 ? '' : 's'}${extra > 0 ? ` · ${extra} shown twice` : ''}`}
+        </span>
         {updatedAt === null ? null : <LiveStamp updatedAt={updatedAt} />}
         {lens === null ? <LayoutSwitch layout={layout} onChoose={choose} /> : null}
+        {lens === null && layout === 'board' ? (
+          <ColumnsMenu data={data} groupBy={groupBy} onPick={onColumns ?? noColumns} />
+        ) : null}
       </div>
       {pickedEpic === null || lens !== null ? null : (
         <LitLine

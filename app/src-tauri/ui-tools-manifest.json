@@ -98,7 +98,7 @@
   },
   {
     "name": "set_view",
-    "description": "Set the filter, sort or grouping of the Field. The filter shows as chips. A person can undo it.",
+    "description": "Set the Field's filter, sort or columns (the Columns menu does the same). A person can undo it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -201,7 +201,7 @@
             "label",
             "source"
           ],
-          "description": "What the columns are."
+          "description": "What the columns are. The Columns menu has these and Auto, which only a person picks."
         }
       },
       "required": [

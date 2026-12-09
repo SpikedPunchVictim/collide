@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'vitest'
-import { FLAG_WORDS, byWords, chipWord, flagOf, readsWords, savedViewOf, shownChip } from '../src/ask/chip.ts'
+import {
+  FLAG_WORDS,
+  byWords,
+  chipWord,
+  flagOf,
+  keptColumnsOfChip,
+  readsWords,
+  savedViewOf,
+  shownChip,
+} from '../src/ask/chip.ts'
 import { type AskAction, askReducer, initialAsk } from '../src/ask/model.ts'
 import { sortOfField } from '../src/field/FieldPage.tsx'
 import type { FieldState } from '../src/field/useField.ts'
@@ -261,6 +270,26 @@ describe('Save as View', () => {
         layout: { default: 'board', groupBy: 'status', sort: { by: 'id', dir: 'asc' } },
       },
     })
+  })
+
+  test("keeps a mode the person picked in the Columns menu, and writes nothing for Auto (ts-0304-xv)", () => {
+    const store = window()
+    store.dispatch({ type: 'user/columns_set', groupBy: 'label' })
+    const picked = call(store, 'set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] } })
+    const saved = savedViewOf(picked, undefined, 'By label')
+    expect('view' in saved && saved.view.layout).toEqual({ groupBy: 'label' })
+    const second = window()
+    second.dispatch({ type: 'user/columns_set', groupBy: 'auto' })
+    const auto = call(second, 'set_view', { surface: 'field', title: 'y', filter: { status: ['ready'] } })
+    const unsaved = savedViewOf(auto, undefined, 'Auto')
+    expect('view' in unsaved && unsaved.view).not.toHaveProperty('layout')
+    const base = entry({ name: 'Mine', where: 'true', layout: { default: 'board', groupBy: 'status' } })
+    const over = savedViewOf(auto, base, 'Mine auto')
+    expect('view' in over && over.view.layout).toEqual({ default: 'board' })
+    // The dialog says the same line the view will have.
+    expect(keptColumnsOfChip(picked, undefined)).toBe('label')
+    expect(keptColumnsOfChip(auto, base)).toBeNull()
+    expect(keptColumnsOfChip({ ...picked, view: { ...picked.view!, groupBy: null } }, base)).toBe('status')
   })
 
   test('is refused with the words of why: no name, a built-in base, not a view, nothing to keep', () => {

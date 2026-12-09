@@ -3,6 +3,7 @@
 // alone.
 import { epicsOf } from '../epics/model.ts'
 import { foldedIntoOf, notCarriedOf, openCarriesOf, reopenedOf, supersededByOf, waitOf, WAIT_WORDS } from './flow.ts'
+import type { ColumnsChoice } from '../ui/state.ts'
 import { untrustWhy } from './trust.ts'
 import type {
   Category,
@@ -24,6 +25,15 @@ export type GroupMode = 'status' | 'category' | 'epic' | 'label' | 'source'
 
 /** Every mode, in the order a view is offered them. */
 export const GROUP_MODES: readonly GroupMode[] = ['status', 'category', 'epic', 'label', 'source']
+
+/** What the Columns menu calls each mode and says under it (note 102). The one place these words are written. */
+export const GROUP_WORDS: Record<GroupMode, { readonly word: string; readonly sub: string }> = {
+  status: { word: 'Status', sub: "the source's own states" },
+  category: { word: 'Stage of work', sub: 'Backlog to Done' },
+  epic: { word: 'Epic', sub: 'one column for each epic' },
+  label: { word: 'Label', sub: 'one column for each label' },
+  source: { word: 'Source', sub: 'one column for each place tasks come from' },
+}
 
 export interface Column {
   /** The status name or the category, which a card's own is compared with. */
@@ -136,7 +146,20 @@ export function groupMode(data: FieldData, groupBy?: string | null): GroupMode {
   if (groupBy === 'epic' || groupBy === 'label' || groupBy === 'source') {
     if (builtColumnsOf(data, groupBy).length > 1) return groupBy
   }
+  return autoMode(data)
+}
+
+/** What Auto draws: the source's own states when the shown tasks come from one source, else stage of work. */
+export function autoMode(data: FieldData): 'status' | 'category' {
   return new Set(data.tasks.map((task) => sourceOf(task.key))).size <= 1 ? 'status' : 'category'
+}
+
+/**
+ * What the Columns menu shows as chosen: the mode asked for when the view's tasks can fill it, else Auto. A mode that
+ * cannot be offered, a word that is no mode, and nothing at all are Auto (note 102).
+ */
+export function chosenColumns(data: FieldData, groupBy?: string | null): ColumnsChoice {
+  return (offeredModes(data) as readonly string[]).includes(groupBy ?? '') ? (groupBy as GroupMode) : 'auto'
 }
 
 /** The modes the view's tasks (before the filter bar) can fill with two or more columns. Status and category always. */

@@ -4,6 +4,7 @@
 // board is the view asked for, narrowed by this expression.
 import type { ViewInput } from '../owner/generated.ts'
 import { CATEGORIES, shownName, sourceOf } from '../field/model.ts'
+import type { ColumnsChoice, GroupBy } from '../ui/state.ts'
 import type { Category, Collection, Task, ViewEntry } from '../field/types.ts'
 
 /** What the person has chosen. A group with nothing in it is no choice; the groups are and-ed, the values or-ed. */
@@ -210,12 +211,20 @@ const filterOf = (filters: Filters, own: string | null | undefined): string => {
  * are its `filter`, which cuts what the rules pick. A built-in view has no rules to copy: the saved view is `over` its
  * name. `name`, `queue` and `description` are the base's own and are not copied.
  */
-export function saveOf(base: ViewEntry | undefined, filters: Filters, name: string): Save {
+export function saveOf(
+  base: ViewEntry | undefined,
+  filters: Filters,
+  name: string,
+  columns?: ColumnsChoice | null,
+): Save {
   const title = name.trim()
   if (title === '') return { why: 'Give the view a name.' }
   if (!isFiltering(filters)) return { why: 'Choose something to filter by first.' }
   const view = base?.view
-  if (base === undefined || view === undefined) return { view: { name: title, where: celOf(filters)! } }
+  if (base === undefined || view === undefined) {
+    const where = celOf(filters)!
+    return { view: { name: title, where, ...(isMode(columns) ? { layout: { groupBy: columns } } : {}) } }
+  }
   const saved: { -readonly [K in keyof ViewInput]: ViewInput[K] } = { name: title }
   if (base.source.type === 'builtin') saved.over = view.name
   else {
@@ -231,7 +240,26 @@ export function saveOf(base: ViewEntry | undefined, filters: Filters, name: stri
     if (view.profile != null) saved.profile = view.profile
   }
   saved.filter = filterOf(filters, base.source.type === 'builtin' ? null : view.filter)
+  if (columns === 'auto') {
+    // Auto is what a view with no `groupBy` draws, so the copy keeps the rest of its layout and drops the grouping.
+    const { groupBy: _dropped, ...rest } = saved.layout ?? {}
+    if (Object.keys(rest).length > 0) saved.layout = rest
+    else delete saved.layout
+  } else if (isMode(columns)) saved.layout = { ...saved.layout, groupBy: columns }
   return { view: saved }
+}
+
+const isMode = (columns: ColumnsChoice | null | undefined): columns is GroupBy =>
+  columns !== undefined && columns !== null && columns !== 'auto'
+
+/**
+ * The `layout.groupBy` the saved view will have, for the dialog to say: the mode picked, nothing for Auto, and with no
+ * pick the one the base view already has. A built-in view has none to keep.
+ */
+export function keptColumnsOf(base: ViewEntry | undefined, columns?: ColumnsChoice | null): string | null {
+  if (isMode(columns)) return columns
+  if (columns === 'auto' || base === undefined || base.source.type === 'builtin') return null
+  return base.view.layout?.groupBy ?? null
 }
 
 /** What the Save dialog says of the view it starts from: whose it is, and the text of the keys it will write. */

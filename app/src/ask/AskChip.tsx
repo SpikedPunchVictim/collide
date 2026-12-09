@@ -16,7 +16,7 @@ import type { ViewEntry } from '../field/types.ts'
 import { celOf, saveBoxOf } from '../filters/model.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import type { Chip } from '../ui/state.ts'
-import { FLAG_WORDS, byWords, chipWord, flagOf, readsWords, savedViewOf, timeWords } from './chip.ts'
+import { FLAG_WORDS, byWords, chipWord, flagOf, keptColumnsOfChip, readsWords, savedViewOf, timeWords } from './chip.ts'
 import type { AskRun } from './model.ts'
 import { SnapshotForm } from './SnapshotForm.tsx'
 
@@ -213,7 +213,7 @@ function layoutLines(chip: Chip): string[] {
   const view = chip.view
   if (view === undefined) return []
   return [
-    ...(view.groupBy === null ? [] : [`layout.groupBy: ${view.groupBy}`]),
+    ...(view.groupBy === null || view.groupBy === 'auto' ? [] : [`layout.groupBy: ${view.groupBy}`]),
     ...(view.sort === null ? [] : [`layout.sort: ${view.sort.by} ${view.sort.dir}`]),
   ]
 }
@@ -230,6 +230,7 @@ function SaveAsView({
   const [problem, setProblem] = useState<string | null>(null)
   const box = saveBoxOf(views, name)
   const replacing = box.kind === 'replace'
+  const columns = keptColumnsOfChip(chip, base)
   const save = async () => {
     const made = savedViewOf(chip, base, name)
     if ('why' in made) {
@@ -266,6 +267,11 @@ function SaveAsView({
             ? `${box.name} is already your view. Replace it with what this change made.`
             : 'The view is kept for you.'}
         </p>
+        {columns === null ? null : (
+          <p className="text-xs text-muted-foreground">
+            The columns are kept with it: <code>{`layout.groupBy: ${columns}`}</code>.
+          </p>
+        )}
         {box.kind === 'refused' ? <p className="text-sm text-destructive">{box.why}</p> : null}
         {problem === null ? null : (
           <p role="alert" className="text-sm text-destructive">

@@ -56,7 +56,8 @@ const query: Definition = {
 
 const setView: Definition = {
   name: 'set_view',
-  description: 'Set the filter, sort or grouping of the Field. The filter shows as chips. A person can undo it.',
+  description:
+    "Set the Field's filter, sort or columns (the Columns menu does the same). A person can undo it.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -73,7 +74,11 @@ const setView: Definition = {
         required: ['by', 'dir'],
         additionalProperties: false,
       },
-      group_by: { type: 'string', enum: [...GROUP_BYS], description: 'What the columns are.' },
+      group_by: {
+        type: 'string',
+        enum: [...GROUP_BYS],
+        description: 'What the columns are. The Columns menu has these and Auto, which only a person picks.',
+      },
     },
     required: ['surface', 'title'],
     additionalProperties: false,

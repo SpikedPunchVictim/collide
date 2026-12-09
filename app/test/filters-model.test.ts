@@ -10,6 +10,7 @@ import {
   groupsOf,
   headingOf,
   isFiltering,
+  keptColumnsOf,
   saveBoxOf,
   saveFromOf,
   saveOf,
@@ -517,5 +518,57 @@ describe('the fold of the bar', () => {
     }
     expect(readBarFolded(broken, 'b-alpha')).toBe(false)
     expect(() => setBarFolded(broken, 'b-alpha', true)).not.toThrow()
+  })
+})
+
+describe('Save as a view keeps the columns (ts-0304-xv; note 102)', () => {
+  const chips = on({ categories: ['active'] })
+  const CHOICES = 'category in ["active"]'
+  const repo = (layout?: Record<string, string>) => view('open', { type: 'repo' }, { where: 'true', layout })
+
+  test('writes `layout.groupBy` for a mode over the whole board', () => {
+    expect(saveOf(undefined, chips, 'By label', 'label')).toEqual({
+      view: { name: 'By label', where: CHOICES, layout: { groupBy: 'label' } },
+    })
+  })
+
+  test('writes nothing for Auto, or for no pick over the whole board', () => {
+    for (const choice of ['auto', null, undefined] as const) {
+      expect(saveOf(undefined, chips, 'x', choice)).toEqual({ view: { name: 'x', where: CHOICES } })
+    }
+  })
+
+  test("sets the mode over the copy of a view's layout and keeps the rest of the layout", () => {
+    const base = repo({ default: 'graph', groupBy: 'category' })
+    expect(saveOf(base, chips, 'x', 'epic')).toMatchObject({ view: { layout: { default: 'graph', groupBy: 'epic' } } })
+  })
+
+  test('a built-in view has no layout to copy, so the pick is the whole layout', () => {
+    expect(saveOf(view('ready', { type: 'builtin' }), chips, 'x', 'source')).toMatchObject({
+      view: { over: 'ready', layout: { groupBy: 'source' } },
+    })
+  })
+
+  test('Auto over a view that groups takes the grouping out of the copy and keeps the rest of its layout', () => {
+    const base = repo({ default: 'graph', groupBy: 'label' })
+    const saved = saveOf(base, chips, 'x', 'auto') as { view: { layout?: Record<string, string> } }
+    expect(saved.view.layout).toEqual({ default: 'graph' })
+    const alone = saveOf(repo({ groupBy: 'label' }), chips, 'x', 'auto') as { view: object }
+    expect(alone.view).not.toHaveProperty('layout')
+  })
+
+  test('no pick leaves the copied layout as it was', () => {
+    const saved = saveOf(repo({ groupBy: 'label' }), chips, 'x', null)
+    expect(saved).toMatchObject({ view: { layout: { groupBy: 'label' } } })
+  })
+
+  test('keptColumnsOf is the mode written, or null when nothing is', () => {
+    expect(keptColumnsOf(undefined, 'label')).toBe('label')
+    expect(keptColumnsOf(undefined, 'auto')).toBeNull()
+    expect(keptColumnsOf(undefined, null)).toBeNull()
+    expect(keptColumnsOf(repo({ groupBy: 'category' }), null)).toBe('category')
+    expect(keptColumnsOf(repo({ groupBy: 'category' }), 'auto')).toBeNull()
+    expect(keptColumnsOf(repo({ groupBy: 'category' }), 'epic')).toBe('epic')
+    expect(keptColumnsOf(view('ready', { type: 'builtin' }), null)).toBeNull()
   })
 })

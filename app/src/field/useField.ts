@@ -13,7 +13,7 @@ import type { FieldData, ViewEntry } from './types.ts'
 import { inlineView } from './walk.ts'
 import { NOT_MARKED } from './marked.ts'
 import { type UiStore, createUiStore } from '../ui/store.ts'
-import type { Lens } from '../ui/state.ts'
+import type { ColumnsChoice, Lens } from '../ui/state.ts'
 
 export interface FieldState {
   /** The views of the board, built-in first. Empty until they are read. */
@@ -35,6 +35,8 @@ export interface FieldState {
    * view's own `layout.groupBy`. Like the filters, it goes with the view.
    */
   readonly groupBy?: string | null
+  /** The Columns menu's pick: a mode or Auto, one Undo step. Left out, a pick does nothing. */
+  readonly setGroupBy?: (choice: ColumnsChoice) => void
   /** What an agent's `set_view` sorted the cards by, or null or left out when none did. */
   readonly sort?: CardSort | null
   /** The keys of the tasks an agent marked (`highlight`), or left out when none. They get a ring; none is hidden. */
@@ -109,7 +111,14 @@ export function useField(owner: OwnerClient, boardId: string | null, store?: UiS
   const [fed, setFed] = useState(0)
   const [read, setRead] = useState<Read | null>(null)
   const view = pick.boardId === boardId ? pick.view : null
-  const select = useCallback((next: string | null) => setPick({ boardId, view: next }), [boardId])
+  // Opening a view puts what the person chose on top of it (the columns, the filters) back to what the view says.
+  const select = useCallback(
+    (next: string | null) => {
+      setPick({ boardId, view: next })
+      ui.dispatch({ type: 'user/field_scoped', scope: fieldScopeOf(boardId, next) })
+    },
+    [boardId, ui],
+  )
   // The goal of the run order and graph, for a view with none of its own. It is the view's, so it goes with the view.
   const [chosen, setChosen] = useState<{ boardId: string | null; view: string | null; goal: string | null }>({
     boardId,
@@ -127,6 +136,14 @@ export function useField(owner: OwnerClient, boardId: string | null, store?: UiS
     (next: Filters) => {
       ui.dispatch({ type: 'user/field_scoped', scope })
       ui.dispatch({ type: 'user/filter_set', surface: 'field', filter: next })
+    },
+    [ui, scope],
+  )
+  // What the Columns menu picked is the view's too: a mode or Auto, over what the view's own layout says.
+  const setGroupBy = useCallback(
+    (next: ColumnsChoice) => {
+      ui.dispatch({ type: 'user/field_scoped', scope })
+      ui.dispatch({ type: 'user/columns_set', groupBy: next })
     },
     [ui, scope],
   )
@@ -240,6 +257,7 @@ export function useField(owner: OwnerClient, boardId: string | null, store?: UiS
     filters,
     setFilters,
     groupBy: here ? uiState.screen.field.groupBy : null,
+    setGroupBy,
     sort: here ? uiState.screen.field.sort : null,
     marked: markedOf,
     lens: here ? uiState.screen.lens.field : null,

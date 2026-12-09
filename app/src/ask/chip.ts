@@ -100,12 +100,23 @@ export function savedViewOf(chip: Chip, base: ViewEntry | undefined, name: strin
   if (why !== null) return { why }
   const { filter, sort, groupBy } = chip.view
   const where = celOf(filter, base?.view.where)
-  if (where === null && sort === null && groupBy === null) return { why: 'This change sets nothing a view could keep.' }
+  const nothing = groupBy === null || groupBy === 'auto'
+  if (where === null && sort === null && nothing) return { why: 'This change sets nothing a view could keep.' }
   const view = base?.view
   const saved: { -readonly [K in keyof ViewInput]: ViewInput[K] } = { name: title }
   if (where !== null) saved.where = where
   if ((view?.exclude?.length ?? 0) > 0) saved.exclude = view!.exclude
-  const layout = { ...view?.layout, ...(groupBy === null ? {} : { groupBy }), ...(sort === null ? {} : { sort }) }
+  // Auto is a view with no `groupBy`, so over a view that groups, the copy drops it and keeps the rest of the layout.
+  const { groupBy: own, ...rest } = view?.layout ?? {}
+  const kept = groupBy === 'auto' ? undefined : (groupBy ?? own)
+  const layout = { ...rest, ...(kept == null ? {} : { groupBy: kept }), ...(sort === null ? {} : { sort }) }
   if (Object.keys(layout).length > 0) saved.layout = layout
   return { view: saved }
+}
+
+/** The `layout.groupBy` the view saved from this chip will have, for the dialog to say, or null when it has none. */
+export function keptColumnsOfChip(chip: Chip, base: ViewEntry | undefined): string | null {
+  const groupBy = chip.view?.groupBy ?? null
+  if (groupBy === 'auto') return null
+  return groupBy ?? base?.view.layout?.groupBy ?? null
 }

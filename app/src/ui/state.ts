@@ -51,6 +51,12 @@ export interface Sort<Key extends string> {
 export const GROUP_BYS = ['status', 'category', 'epic', 'label', 'source'] as const
 export type GroupBy = (typeof GROUP_BYS)[number]
 
+/**
+ * What the person picked in the Columns menu (ts-0304-xv, note 102): one of the five modes, or Auto. Only the person
+ * can pick Auto; the agent's `group_by` stays the five modes.
+ */
+export type ColumnsChoice = GroupBy | 'auto'
+
 /** A clock window on Tracks: two times such as `09:15` (0.11). */
 export interface ClockWindow {
   readonly from: string
@@ -64,7 +70,7 @@ export interface ClockWindow {
 export interface FieldView {
   readonly filter: Filters
   readonly sort: Sort<FieldSortKey> | null
-  readonly groupBy: GroupBy | null
+  readonly groupBy: ColumnsChoice | null
 }
 
 export interface TracksView {

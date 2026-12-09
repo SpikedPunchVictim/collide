@@ -226,6 +226,20 @@ describe('the Save dialog', () => {
     expect(html).toContain('A later change to Run does not change it.')
   })
 
+  test('says the columns are kept with the view, by the line the file will have, when a mode is chosen', () => {
+    const html = renderToString(<SaveViewBody from={null} replacing={null} columns="label" />)
+    expect(html).toContain('The columns are kept with it: ')
+    expect(html).toContain('layout.groupBy: label')
+    const from = saveFromOf(view('open-work', { type: 'repo' }), filters)
+    const over = renderToString(<SaveViewBody from={from} replacing={null} columns="epic" />)
+    expect(over).toContain('layout.groupBy: epic')
+  })
+
+  test('has no line of the columns for Auto, or when none is kept', () => {
+    expect(renderToString(<SaveViewBody from={null} replacing={null} columns={null} />)).not.toContain('layout.groupBy')
+    expect(renderToString(<SaveViewBody from={null} replacing={null} />)).not.toContain('The columns are kept')
+  })
+
   test("over a view of the person's own says it is theirs", () => {
     expect(body(view('mine', { type: 'personal' }, { where: 'true' }))).toContain('It starts from your view mine.')
   })

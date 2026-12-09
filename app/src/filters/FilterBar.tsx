@@ -12,6 +12,7 @@ import { DOT } from '../field/colours.ts'
 import { type FoldStore } from '../field/folds.ts'
 import type { FieldData, ViewEntry } from '../field/types.ts'
 import type { ViewInput } from '../owner/generated.ts'
+import type { ColumnsChoice } from '../ui/state.ts'
 import { readBarFolded, setBarFolded } from './fold.ts'
 import { EpicBox } from './EpicBox.tsx'
 import { isSearchKey } from './keys.ts'
@@ -22,6 +23,7 @@ import {
   groupsOf,
   idsWords,
   isFiltering,
+  keptColumnsOf,
   type SaveFrom,
   defaultNameOf,
   saveBoxOf,
@@ -43,6 +45,8 @@ export interface FilterBarProps {
   readonly onFilters: (next: Filters) => void
   /** Writes a view of the person's own, replacing one of that name if `overwrite`. A refusal is the words it throws. */
   readonly onSave: (view: ViewInput, overwrite?: boolean) => Promise<void>
+  /** What the Columns menu says the columns are, which Save as a view keeps unless it is Auto (note 102). */
+  readonly columns?: ColumnsChoice | null
   readonly store: FoldStore | null
   /** Describe what to show (ts-0206-nf): the box the window gives, above the chips. The bar knows nothing of asks. */
   readonly describe?: ReactNode
@@ -51,7 +55,7 @@ export interface FilterBarProps {
 const taskCount = (n: number) => `${n} task${n === 1 ? '' : 's'}`
 
 export function FilterBar(props: FilterBarProps) {
-  const { boardId, data, entry, views, filters, onFilters, onSave, store, describe } = props
+  const { boardId, data, entry, views, filters, columns, onFilters, onSave, store, describe } = props
   const [folded, setFolded] = useState(() => readBarFolded(store, boardId))
   const search = useRef<HTMLInputElement>(null)
   const wantsFocus = useRef(false)
@@ -192,7 +196,7 @@ export function FilterBar(props: FilterBarProps) {
             <Button variant="outline" size="sm" disabled={!filtering} onClick={() => onFilters(NO_FILTERS)}>
               Clear filters
             </Button>
-            <SaveView entry={entry} views={views} filters={filters} onSave={onSave} />
+            <SaveView entry={entry} views={views} filters={filters} columns={columns} onSave={onSave} />
           </div>
           {data.filterProblem === null ? null : (
             <p role="alert" className="text-sm text-destructive">
@@ -289,14 +293,28 @@ const Keys = ({ text }: { readonly text: string }) => (
 export function SaveViewBody({
   from,
   replacing,
+  columns = null,
 }: {
   readonly from: SaveFrom | null
   readonly replacing: string | null
+  /** The `layout.groupBy` the saved view will have, or null when it has none (Auto). */
+  readonly columns?: string | null
 }): ReactNode {
   const kept = replacing === null ? 'The view is kept for you.' : `${replacing} is already your view.`
+  const columnsLine =
+    columns === null ? null : (
+      <p className="text-xs text-muted-foreground">
+        The columns are kept with it: <code>{`layout.groupBy: ${columns}`}</code>.
+      </p>
+    )
   if (from === null) {
     const line = replacing === null ? kept : `${kept} Replace it with what the board shows now.`
-    return <p className="text-xs text-muted-foreground">{line}</p>
+    return (
+      <>
+        <p className="text-xs text-muted-foreground">{line}</p>
+        {columnsLine}
+      </>
+    )
   }
   const start = from.builtin
     ? `It starts from ${from.whose} ${from.name}. Its rule is Collide's own, and it picks the tasks first; ` +
@@ -322,6 +340,7 @@ export function SaveViewBody({
       <p className="text-xs text-muted-foreground">
         {replacing === null ? `${kept} ${after}` : `${kept} Replace it with what the board shows now. ${after}`}
       </p>
+      {columnsLine}
     </div>
   )
 }
@@ -331,8 +350,9 @@ function SaveView({
   entry,
   views,
   filters,
+  columns,
   onSave,
-}: Pick<FilterBarProps, 'entry' | 'views' | 'filters' | 'onSave'>): ReactNode {
+}: Pick<FilterBarProps, 'entry' | 'views' | 'filters' | 'columns' | 'onSave'>): ReactNode {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('My view')
   const [problem, setProblem] = useState<string | null>(null)
@@ -340,7 +360,7 @@ function SaveView({
   const box = saveBoxOf(views, name)
   const replacing = box.kind === 'replace'
   const save = async () => {
-    const made = saveOf(entry, filters, name)
+    const made = saveOf(entry, filters, name, columns)
     if ('why' in made) {
       setProblem(made.why)
       return
@@ -372,7 +392,7 @@ function SaveView({
             Name
           </label>
           <Input id="view-name" value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
-          <SaveViewBody from={from} replacing={replacing ? box.name : null} />
+          <SaveViewBody from={from} replacing={replacing ? box.name : null} columns={keptColumnsOf(entry, columns)} />
           {box.kind === 'refused' ? <p className="text-sm text-destructive">{box.why}</p> : null}
           {problem === null ? null : (
             <p role="alert" className="text-sm text-destructive">

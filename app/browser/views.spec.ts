@@ -157,3 +157,26 @@ test('Save as a view lists what the board showed, and Share with team writes it 
   await expect(views.getByRole('button', { name: /^checks/ })).toHaveCount(1)
   await expect(views.getByRole('button', { name: /^checks/ })).toContainText('in this repo')
 })
+
+test('a view with layout.groupBy: label is accepted, listed back, and opens with the Columns menu on Label', async ({
+  startWorld,
+  openPage,
+}) => {
+  const world = await start(startWorld)
+  fill(world, LABELS)
+  const board = await openBoard(world)
+  await world.rpc('task.save_view', {
+    board,
+    view: { name: 'by-label', where: 'true', layout: { default: 'board', groupBy: 'label' } },
+    target: 'personal',
+  })
+  const answer = await world.rpc<{ views: { view: { name: string; layout?: { groupBy?: string } } }[] }>('task.views', {
+    board,
+  })
+  const kept = answer.views.find((each) => each.view.name === 'by-label')
+  expect(kept?.view.layout?.groupBy).toBe('label')
+
+  const page = await openPage(world)
+  await chooseView(page, 'by-label')
+  await expect(page.getByRole('button', { name: /^Columns: Label/ })).toBeVisible({ timeout: WITHIN })
+})
