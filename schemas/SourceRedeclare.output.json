@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`source.redeclare`: what the source would declare at `initialize` has changed, so the host starts its provider\nagain, which declares and lists again. It has no params. It is not a crash and does not count toward the limit.",
+  "title": "SourceRedeclare",
+  "type": "object"
+}

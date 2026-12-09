@@ -852,3 +852,85 @@ test('note with the item a write made keeps a repo pass from telling the old ite
   expect(told).toEqual([])
   watcher.stop()
 })
+
+// ts-0312-ge: a source that declared from what it could not read, or whose project gained an option, asks the host to
+// declare it again (`source.redeclare`), once for each difference.
+
+const redeclares = () => sent.filter((message) => message.method === 'source.redeclare')
+const REVIEW = { name: 'Review', optionId: 'opt_review' }
+/** The Edge project gains a `Review` option, which the board's mapping does not list. */
+const addReviewOption = () => {
+  const status = (edgeBoard().body.fields as { nodes: Array<{ name: string; options?: unknown[] }> }).nodes.find(
+    (field) => field.name === 'Status',
+  )
+  status?.options?.push({ id: 'opt_review', name: 'Review' })
+}
+/** A pack started with the fake as it is now, as a new process would be: what it declares. */
+const declaredBy = async () => {
+  const again = githubSource({ env: { PATH: `${gh.bin}:/usr/bin:/bin` }, now: () => Date.now(), packData: dataDir })
+  try {
+    const result = await again.handlers.initialize(
+      {
+        config: { apiUrl: fake.url, pollSeconds: POLL, reconcileSeconds: RECONCILE, projectsPollSeconds: PROJECTS },
+        root: folder,
+        board: { origin: null, repos: [EDGE], projects: [EDGE_BOARD] },
+      },
+      notify,
+    )
+    return result.statuses
+  } finally {
+    again.stop()
+  }
+}
+
+test('a pack started while GitHub fails asks to be declared again at the first pass that reads', async () => {
+  fake = await startFakeGithub({ [EDGE]: publicRepo(edgeIssues()) })
+  fake.scopes = 'repo, project'
+  fake.owners.set('acme', projectOwner('organization', { 3: projectOf() }))
+  addReviewOption()
+  fake.failWith = { status: 500 }
+  source = githubSource({ env: { PATH: `${gh.bin}:/usr/bin:/bin` }, now: () => Date.now(), packData: dataDir })
+  const config = { apiUrl: fake.url, pollSeconds: POLL, reconcileSeconds: RECONCILE, projectsPollSeconds: PROJECTS }
+  const board = { origin: null, repos: [EDGE], projects: [EDGE_BOARD] }
+  const first = await source.handlers.initialize({ config, root: folder, board }, notify)
+  expect(first.statuses.map((status) => status.name)).not.toContain('Review')
+  await expect(source.handlers.list({}, notify)).rejects.toThrow()
+  expect(redeclares()).toEqual([])
+
+  // GitHub answers again: the next list checks again, reads the project and finds what the first start could not.
+  fake.failWith = null
+  await source.handlers.list({}, notify)
+
+  expect(redeclares()).toEqual([{ method: 'source.redeclare', params: {} }])
+  // A new pack, started now, declares the option: in backlog, unmapped.
+  expect(await declaredBy()).toContainEqual({ name: 'Review', category: 'backlog', unmapped: true })
+  // The same pack lists and passes again: it has asked once.
+  await source.handlers.list({}, notify)
+  await source.handlers.watch?.({ checkouts: [] }, notify)
+  await projectPass(2)
+  expect(redeclares()).toHaveLength(1)
+})
+
+test('an option added to a project while the pack runs is one source.redeclare at the next pass', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  expect(redeclares()).toEqual([])
+  addReviewOption()
+  setItem('PVTI_item01', { updatedAt: LATER, fieldValueByName: REVIEW })
+
+  await projectPass()
+  expect(redeclares()).toEqual([{ method: 'source.redeclare', params: {} }])
+  await projectPass(2)
+  expect(redeclares()).toHaveLength(1)
+  expect(await declaredBy()).toContainEqual({ name: 'Review', category: 'backlog', unmapped: true })
+})
+
+test('a pass and a check that find nothing new send no source.redeclare', async () => {
+  await boot({ projects: true })
+  await startWatch()
+  const before = projectReads().length
+  await projectPass(3)
+  await source?.handlers.list({}, notify)
+  expect(projectReads().length - before).toBeGreaterThanOrEqual(3)
+  expect(redeclares()).toEqual([])
+})

@@ -33,9 +33,9 @@ use crate::presence::Presence;
 use crate::profile::Profile;
 use crate::provider::{
     ApplyParams, ApplyResult, BoardInfo, CollectionsChanged, GetParams, GetResult,
-    InitializeParams, InitializeResult, ListParams, ListResult, PreviewResult, SourceStale,
-    StaleCause, Task, TaskChanged, TaskCollision, TaskInvalid, TaskProvenance, TaskRemoved,
-    WatchParams, WatchResult,
+    InitializeParams, InitializeResult, ListParams, ListResult, PreviewResult, SourceRedeclare,
+    SourceStale, StaleCause, Task, TaskChanged, TaskCollision, TaskInvalid, TaskProvenance,
+    TaskRemoved, WatchParams, WatchResult,
 };
 use crate::report::ReportLine;
 use crate::section::{NearDuplicateGroup, SectionUse, Sections};
@@ -162,6 +162,7 @@ pub fn registry() -> Registry {
     registry.add::<Sections>();
     registry.add::<SessionStart>();
     registry.add::<ShimMessage>();
+    registry.add::<SourceRedeclare>();
     registry.add::<SourceStale>();
     registry.add::<StaleCause>();
     registry.add::<Span>();

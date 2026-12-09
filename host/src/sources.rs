@@ -470,6 +470,15 @@ impl Slot {
             started.provider.stop();
         }
     }
+
+    /// Stops the provider if it is the start `instance`: one that was already replaced is left alone.
+    fn stop_instance(&self, instance: u64) {
+        // The lock is held through the stop, so a start waits for the old provider to end.
+        let mut started = locked(&self.started);
+        if let Some(held) = started.take_if(|held| held.instance == instance) {
+            held.provider.stop();
+        }
+    }
 }
 
 /// What a [`Sources`] is made of.
@@ -769,6 +778,19 @@ impl Sources {
         };
         for slot in slots {
             slot.stop();
+        }
+    }
+
+    /// Stops the provider of the source `name` of `board` if it is still the start `instance`, so the next use starts a
+    /// new one, which declares again (`source.redeclare`). It is no crash, and a second ask for the same start does
+    /// nothing.
+    pub fn restart_source(&self, board: &str, name: &str, instance: u64) {
+        let slot = locked(&self.boards)
+            .get(board)
+            .and_then(|slots| slots.get(name))
+            .cloned();
+        if let Some(slot) = slot {
+            slot.stop_instance(instance);
         }
     }
 

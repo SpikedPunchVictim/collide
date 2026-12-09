@@ -173,6 +173,7 @@ fn kinds(events: &[ProviderEvent]) -> Vec<&'static str> {
             ProviderEvent::Invalid(_) => "invalid",
             ProviderEvent::Collision(_) => "collision",
             ProviderEvent::Stale(_) => "stale",
+            ProviderEvent::Redeclare(_) => "redeclare",
             ProviderEvent::Collections(_) => "collections",
             ProviderEvent::Unreadable { .. } => "unreadable",
         })

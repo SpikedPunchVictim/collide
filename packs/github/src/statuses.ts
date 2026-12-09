@@ -63,3 +63,6 @@ export function projectStatuses(mapping: Mapping | null | undefined, found: Proj
 /** A transition from each status to each other: GitHub lets an item go from any state to any other. */
 export const anyToAny = (names: string[]): Transition[] =>
   names.flatMap((from) => names.filter((to) => to !== from).map((to) => ({ from, to })))
+
+/** The names of the statuses a declaration holds. */
+export const namesOf = (statuses: StatusDecl[]): Set<string> => new Set(statuses.map((status) => status.name))

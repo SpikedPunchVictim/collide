@@ -34,7 +34,7 @@ import {
 import type { Made, ProjectItem } from './project-items.ts'
 import { lacksProjectScope, lookupProject, projectAccess, projectName, sameProject } from './projects.ts'
 import type { ProjectFound, ProjectRef } from './projects.ts'
-import { NO_STATUS, anyToAny, collidingOptions, projectStatuses } from './statuses.ts'
+import { NO_STATUS, anyToAny, collidingOptions, namesOf, projectStatuses } from './statuses.ts'
 import type { Mapping, StatusDecl } from './statuses.ts'
 import { createWatcher, realTimers } from './watch.ts'
 import type { Timers } from './watch.ts'
@@ -360,6 +360,35 @@ export function githubSource({
   let stale: Stale | null = null
   let told: Stale | null = null
   let notifier: Notify | null = null
+  // What `initialize` declared of the projects' options: the whole list as text, and its names (ts-0312-ge).
+  let declaredList = ''
+  let declaredNames = new Set<string>()
+
+  /** What the source would declare now: the options read, or the mapping's names when the options are not known. */
+  const wouldDeclare = (): StatusDecl[] => [
+    ...INITIALIZE_RESULT.statuses,
+    ...projectStatuses(mapping, stale === null ? found : null),
+  ]
+
+  const remember = (): void => {
+    const statuses = wouldDeclare()
+    declaredList = JSON.stringify(statuses)
+    declaredNames = namesOf(statuses)
+  }
+
+  /**
+   * Asks the host to start the source again when what it would declare differs from what it declared: the options it
+   * can read now are not the list it declared (it could not read them then), or an item `holds` an option that list
+   * lacks. Said once for each difference. A source that cannot read GitHub now says nothing.
+   */
+  const redeclareIfChanged = (send: Notify, holds: Array<string | null> = []): void => {
+    if (projects.length === 0 || stale !== null) return
+    const unseen = holds.filter((name): name is string => name !== null && !declaredNames.has(name))
+    if (JSON.stringify(wouldDeclare()) === declaredList && unseen.length === 0) return
+    remember()
+    for (const name of unseen) declaredNames.add(name)
+    send('source.redeclare', {})
+  }
 
   /**
    * Sends the stale notice once for each different failure. From `watch` it goes after the answer to `watch`, which
@@ -496,9 +525,10 @@ export function githubSource({
   }
 
   // `told` is not cleared here: a failure that persists (a listing over the cap, say) passes the check each time.
-  const recheck = async (): Promise<void> => {
+  const recheck = async (send: Notify): Promise<void> => {
     if (repos.length === 0 && projects.length === 0) return
     stale = await check()
+    redeclareIfChanged(send)
   }
 
   /** Every issue of one listing, from GitHub, as the pack reads them. Over `MAX_PER_LISTING` it is a `Capped`. */
@@ -546,6 +576,9 @@ export function githubSource({
     readProject: (api, project) => readProjectItems(api, project, statusField),
     overlay: (plain, items) => projectTasks(plain, items, origin, mapping),
     fail: failed,
+    projectsRead(items) {
+      if (notifier !== null) redeclareIfChanged(notifier, items.map((item) => item.status))
+    },
     recovered() {
       if (stale?.cause === 'rate_limit') {
         stale = null
@@ -565,7 +598,7 @@ export function githubSource({
     failure: (error: ApiError | Capped | ProjectCapped) => Stale,
   ): Promise<T> => {
     // A failed check is tried again, so signing in again is enough: no restart.
-    if (stale !== null) await recheck()
+    if (stale !== null) await recheck(send)
     if (stale === null && client !== null) {
       try {
         const answer = await read(client)
@@ -587,7 +620,7 @@ export function githubSource({
    * read.
    */
   const writing = async (send: Notify, params: ApplyParamsOutput): Promise<ApplyResultInput> => {
-    if (stale !== null) await recheck()
+    if (stale !== null) await recheck(send)
     if (stale === null && client !== null) {
       try {
         const env = {
@@ -641,6 +674,7 @@ export function githubSource({
       found = []
       if (repos.length > 0 || projects.length > 0) stale = await check()
       // A source that cannot read GitHub does not know the options: it declares what the mapping lists.
+      remember()
       return projects.length === 0 ? INITIALIZE_RESULT : projectsResult(params.board, stale === null ? found : null)
     },
     async list(_params, send): Promise<ListResultInput> {
@@ -670,6 +704,7 @@ export function githubSource({
       )
       // The watcher is seeded with what the tasks are made of, so that each pass can tell what differs.
       watcher.seed(answer.rest, answer.items)
+      redeclareIfChanged(send, answer.items.map((item) => item.status))
       return { tasks: answer.tasks }
     },
     async get(params, send): Promise<GetResultInput> {

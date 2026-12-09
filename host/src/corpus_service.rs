@@ -1024,11 +1024,12 @@ impl Inner {
         if let Some(provider) = source.supervised()
             && let Some(events) = provider.take_events()
         {
+            let instance = source.instance();
             let inner = self.clone();
             let name = name.to_string();
             let spawned = std::thread::Builder::new()
                 .name("collide-corpus-pump".to_string())
-                .spawn(move || inner.pump(&name, &provider, &events));
+                .spawn(move || inner.pump(&name, instance, &provider, &events));
             match spawned {
                 Ok(handle) => locked(&self.handles).push(handle),
                 Err(error) => self.log(&format!("a notification thread did not start: {error}")),
@@ -1388,12 +1389,13 @@ impl Inner {
     fn pump(
         self: &Arc<Self>,
         name: &str,
+        instance: u64,
         provider: &SupervisedProvider,
         events: &Receiver<ProviderEvent>,
     ) {
         loop {
             match events.recv_timeout(SLICE) {
-                Ok(event) => self.handle(name, event),
+                Ok(event) => self.handle(name, instance, event),
                 Err(RecvTimeoutError::Timeout) => {
                     if self.stopping() || provider.is_stopped() {
                         return;
@@ -1404,12 +1406,29 @@ impl Inner {
         }
     }
 
-    fn handle(&self, name: &str, event: ProviderEvent) {
+    fn handle(&self, name: &str, instance: u64, event: ProviderEvent) {
+        if matches!(event, ProviderEvent::Redeclare(_)) {
+            self.redeclare(name, instance);
+            return;
+        }
         let stale = matches!(event, ProviderEvent::Stale(_));
         self.handled(name, event);
         if stale {
             self.report_checks();
         }
+    }
+
+    /// `source.redeclare`: stops the provider that sent it, and wants a look at the source, which starts a new one and
+    /// so declares and lists again. Done outside the gate: stopping waits for the child to end. A start that was
+    /// already replaced is not stopped, so two of them in one start give one start. It is no crash.
+    fn redeclare(&self, name: &str, instance: u64) {
+        self.log(&format!(
+            "{name} asked to be declared again: its provider is started again"
+        ));
+        self.config
+            .sources
+            .restart_source(&self.board, name, instance);
+        locked(&self.state).wanted.insert(name.to_string());
     }
 
     fn handled(&self, name: &str, event: ProviderEvent) {
@@ -1447,6 +1466,8 @@ impl Inner {
             }
             ProviderEvent::Collections(change) => self.collections_changed(name, &change),
             ProviderEvent::Stale(stale) => apply_stale(&mut locked(&self.state), name, stale),
+            // Taken by `handle`, which is outside the gate.
+            ProviderEvent::Redeclare(_) => {}
             ProviderEvent::Unreadable { method, detail } => {
                 self.log(&format!(
                     "{name} sent {method} that is not readable: {detail}"

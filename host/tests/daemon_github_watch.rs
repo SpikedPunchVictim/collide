@@ -15,7 +15,7 @@ use collide_core::provider::{StaleCause, Task};
 use collide_host::daemon::DaemonOptions;
 use common::clean_shell_with_path;
 use common::fake_gh::{self, Gh};
-use common::fake_github::{FakeApi, days_ago, issue};
+use common::fake_github::{FakeApi, Project, days_ago, issue, project_issue_item};
 use common::plan_rig::{EPIC, Rig, keys, list_until, rig_with, task, trust};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -191,4 +191,68 @@ fn a_token_that_expires_marks_the_source_stale_and_removes_nothing_and_a_list_af
             })
         },
     );
+}
+
+// ---- A source that started stale declares again once it can read (ts-0312-ge) --------------------------------------
+
+/// A board that names the Project `acme/projects/3` and maps two of its options; `Review` it does not map.
+const PROJECT_BOARD_YAML: &str = "sources:\n  github:\n    projects:\n      - { owner: acme, number: 3 }\n\
+     status_mapping:\n  github:\n    categories:\n      active: [In Progress]\n      done: [Done]\n";
+
+/// The fake serves the Project with four options and one issue in `Review`, the option the board's mapping omits.
+fn serve_project_with_review(api: &FakeApi) {
+    let options: Vec<(String, String)> = [
+        ("opt_todo", "Todo"),
+        ("opt_doing", "In Progress"),
+        ("opt_done", "Done"),
+        ("opt_review", "Review"),
+    ]
+    .iter()
+    .map(|(id, name)| (id.to_string(), name.to_string()))
+    .collect();
+    let items = vec![project_issue_item(1, Some("Review"), &options)];
+    api.state().project = Some(Project { options, items });
+}
+
+#[test]
+fn a_source_that_started_stale_lists_a_task_in_an_option_the_mapping_omits_under_its_own_status_once_it_reads()
+ {
+    let api = FakeApi::start();
+    serve_project_with_review(&api);
+    // The token is refused from the first call: the pack's `initialize` cannot read the Project, so it declares only
+    // the statuses the board's mapping names.
+    api.state().reject_token = true;
+    let rig = rig_with("daemon-github-redeclare", with_fake_gh);
+    rig.write_user(
+        "config.yaml",
+        &format!(
+            "config:\n  collide/github:\n    apiUrl: {}\n    pollSeconds: 1\n    reconcileSeconds: 5\n",
+            api.url()
+        ),
+    );
+    rig.write(".collide/planning/epics/ep-001-aa-alpha/epic.md", EPIC);
+    rig.write(
+        ".collide/planning/epics/ep-001-aa-alpha/tasks/ts-0001-aa-work.md",
+        &task("ts-0001-aa"),
+    );
+    rig.write(".collide/board.yaml", PROJECT_BOARD_YAML);
+    rig.repo.git(&["remote", "add", "origin", ORIGIN]);
+    rig.commit();
+    let board = rig.board();
+    trust(&rig, &board);
+
+    list_until(&rig, &board, "the github source is stale", |list| {
+        github_stale(list).is_some_and(|stale| stale.cause.is_some())
+    });
+
+    // The token is back, with no restart of the daemon: the list is the retry.
+    api.state().reject_token = false;
+    let list = list_until(&rig, &board, "the task in Review is listed", |list| {
+        list.tasks
+            .iter()
+            .any(|task| task.key == "github:acme/edge#1")
+    });
+    assert_eq!(by_key(&list, "github:acme/edge#1").state.status, "Review");
+    assert!(list.invalid.is_empty(), "{:?}", list.invalid);
+    assert!(github_stale(&list).is_none(), "{:?}", github_stale(&list));
 }

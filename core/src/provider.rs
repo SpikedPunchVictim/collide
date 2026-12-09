@@ -23,6 +23,7 @@
 //! |---|---|
 //! | `task.collision` | [`TaskCollision`] |
 //! | `source.stale` | [`SourceStale`] |
+//! | `source.redeclare` | [`SourceRedeclare`] |
 //! | `task.changed` | [`TaskChanged`] |
 //! | `task.renamed` | [`Rename`](crate::change::Rename) |
 //! | `task.removed` | [`TaskRemoved`] |
@@ -435,6 +436,12 @@ pub struct SourceStale {
     pub quiet: bool,
 }
 
+/// `source.redeclare`: what the source would declare at `initialize` has changed, so the host starts its provider
+/// again, which declares and lists again. It has no params. It is not a crash and does not count toward the limit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SourceRedeclare {}
+
 /// Why a source is stale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -539,8 +546,9 @@ pub enum ProviderEvent {
     Invalid(TaskInvalid),
     Collision(TaskCollision),
     Stale(SourceStale),
+    Redeclare(SourceRedeclare),
     Collections(CollectionsChanged),
-    /// A notification of a method that is not one of the seven, or whose params do not read as that method's type. It
+    /// A notification of a method that is not one of the eight, or whose params do not read as that method's type. It
     /// is kept, with what was wrong, and never dropped.
     Unreadable {
         method: String,
@@ -559,6 +567,7 @@ impl ProviderEvent {
             "task.collision" => read(params, ProviderEvent::Collision),
             "collections.changed" => read(params, ProviderEvent::Collections),
             "source.stale" => read(params, ProviderEvent::Stale),
+            "source.redeclare" => read(params, ProviderEvent::Redeclare),
             _ => Err(format!("`{method}` is not a notification of protocol v0")),
         };
         read.unwrap_or_else(|detail| ProviderEvent::Unreadable {

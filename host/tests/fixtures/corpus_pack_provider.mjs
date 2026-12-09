@@ -25,6 +25,8 @@
 //   fail-list     when it exists, `list` answers a JSON-RPC error
 //   die-on-list   when it exists, `list` ends the process with no reply
 //   fail-get      when it exists, `get` answers a JSON-RPC error
+//   declare.json  when it exists at `initialize`, JSON that replaces keys of the answer, as the `declare` setting
+//                 does and over it: a test changes what the next start declares without changing the settings
 //
 // The pack setting `declare`, when it has a value, is JSON that replaces keys of `initialize`'s answer (`statuses`,
 // `fields`, `categoryStatus`), and a status it declares has the category it gives.
@@ -45,7 +47,10 @@ const log = (line) => appendFileSync(join(DATA, 'calls.log'), `${line}\n`)
 const CATEGORY = { todo: 'ready', doing: 'active', done: 'done' }
 // A test that wants another declaration gives the pack's `declare` setting: JSON for the keys of `initialize`'s answer
 // to replace (`statuses`, `fields`, `categoryStatus`). A status it declares has the category it gives.
-const declared = () => (init?.config?.declare ? JSON.parse(init.config.declare) : {})
+const declared = () => ({
+  ...(init?.config?.declare ? JSON.parse(init.config.declare) : {}),
+  ...(existsSync(join(DATA, 'declare.json')) ? JSON.parse(readFileSync(join(DATA, 'declare.json'), 'utf8')) : {}),
+})
 const categoryOf = (status) =>
   declared().statuses?.find((one) => one.name === status)?.category ?? CATEGORY[status] ?? 'backlog'
 const state = (status) => ({ status, category: categoryOf(status) })

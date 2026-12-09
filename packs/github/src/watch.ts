@@ -69,6 +69,8 @@ export interface WatchDeps {
   fail(error: unknown, repo: string, project: ProjectFound | null): void
   /** A pass went well: a stale mark that was only a rate limit is over. */
   recovered(): void
+  /** The items a project pass read, once applied: the source sees whether its statuses are still the declared. */
+  projectsRead?(items: ProjectItem[]): void
 }
 
 export interface Watcher {
@@ -382,6 +384,7 @@ export function createWatcher(deps: WatchDeps): Watcher {
       }
       if (mine !== generation || stopped) return schedule('projects', projectsMs)
       apply({ changed: [], removed: [], items: read, etags: new Map(), reconciled: false })
+      deps.projectsRead?.(read)
       schedule('projects', nextAfter(api, projectsMs))
     } catch (error) {
       if (mine !== generation || stopped) return schedule('projects', projectsMs)

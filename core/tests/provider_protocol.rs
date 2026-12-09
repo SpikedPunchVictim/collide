@@ -5,8 +5,9 @@ use collide_core::item::{Category, LinkTarget};
 use collide_core::observer::{ObserverAck, ObserverEvent};
 use collide_core::provider::{
     self, ApplyParams, ApplyResult, CollectionsChanged, GetParams, GetResult, InitializeParams,
-    InitializeResult, ListParams, ListResult, PreviewResult, ProviderEvent, SourceStale, Task,
-    TaskChanged, TaskCollision, TaskInvalid, TaskRemoved, WatchParams, WatchResult,
+    InitializeResult, ListParams, ListResult, PreviewResult, ProviderEvent, SourceRedeclare,
+    SourceStale, Task, TaskChanged, TaskCollision, TaskInvalid, TaskRemoved, WatchParams,
+    WatchResult,
 };
 use collide_core::schema;
 use serde::Serialize;
@@ -1058,6 +1059,7 @@ fn notifications() -> Vec<(&'static str, Value)> {
                 "checkout": "wt-1"
             }),
         ),
+        ("source.redeclare", json!({})),
     ]
 }
 
@@ -1068,6 +1070,7 @@ fn every_watch_notification_round_trips() {
         match name {
             "task.collision" => drop(round_trip::<TaskCollision>(doc)),
             "source.stale" => drop(round_trip::<SourceStale>(doc)),
+            "source.redeclare" => drop(round_trip::<SourceRedeclare>(doc)),
             "task.changed" => drop(round_trip::<TaskChanged>(doc)),
             "task.renamed" => drop(round_trip::<collide_core::change::Rename>(doc)),
             "task.removed" => drop(round_trip::<TaskRemoved>(doc)),
@@ -1085,6 +1088,7 @@ fn a_notification_with_an_unknown_key_is_refused() {
         match name.split(' ').next().unwrap() {
             "task.collision" => refused::<TaskCollision>(doc),
             "source.stale" => refused::<SourceStale>(doc),
+            "source.redeclare" => refused::<SourceRedeclare>(doc),
             "task.changed" => refused::<TaskChanged>(doc),
             "task.renamed" => refused::<collide_core::change::Rename>(doc),
             "task.removed" => refused::<TaskRemoved>(doc),
@@ -1103,6 +1107,7 @@ fn every_watch_notification_reads_into_the_event_of_its_method() {
         let read = match (method, &event) {
             ("task.collision", ProviderEvent::Collision(body)) => serde_json::to_value(body),
             ("source.stale", ProviderEvent::Stale(body)) => serde_json::to_value(body),
+            ("source.redeclare", ProviderEvent::Redeclare(body)) => serde_json::to_value(body),
             ("task.changed", ProviderEvent::Changed(body)) => serde_json::to_value(body),
             ("task.renamed", ProviderEvent::Renamed(body)) => serde_json::to_value(body),
             ("task.removed", ProviderEvent::Removed(body)) => serde_json::to_value(body),
@@ -1112,6 +1117,13 @@ fn every_watch_notification_reads_into_the_event_of_its_method() {
         };
         assert_eq!(read.unwrap(), doc, "{name}");
     }
+}
+
+#[test]
+fn source_redeclare_with_no_params_reads_into_its_event() {
+    // A provider that sends no `params` at all is read as an empty object by the client.
+    let event = ProviderEvent::from_notification("source.redeclare", json!({}));
+    assert_eq!(event, ProviderEvent::Redeclare(SourceRedeclare {}));
 }
 
 #[test]
@@ -1440,6 +1452,7 @@ fn the_registry_holds_every_protocol_root() {
         "ObserverEvent",
         "PreviewResult",
         "Rename",
+        "SourceRedeclare",
         "SourceStale",
         "Task",
         "TaskChanged",
@@ -1531,6 +1544,7 @@ fn every_apply_result_variant_and_notification_schema_refuses_unknown_keys() {
     for root in [
         "TaskCollision",
         "SourceStale",
+        "SourceRedeclare",
         "TaskChanged",
         "Rename",
         "TaskRemoved",

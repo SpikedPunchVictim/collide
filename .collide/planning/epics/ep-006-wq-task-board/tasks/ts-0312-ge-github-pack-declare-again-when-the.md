@@ -1,7 +1,7 @@
 ---
 id: ts-0312-ge
 kind: task
-status: ready
+status: done
 title: "GitHub pack: declare again when the statuses change"
 owners: []
 links:
@@ -64,3 +64,59 @@ three pack tests above; the daemon test. `host/tests/gh_guard.rs` stays green. S
 - Rust changes: run the full `cargo nextest run --workspace`.
 - Open choice for the builder (record under Decisions with what the tests showed): whether the host restarts at once
   or on the next use, as a digest change does today. Recommend the same as a digest change.
+
+### Built
+
+- Core: `source.redeclare` (no params, unknown params refused) reads into `ProviderEvent::Redeclare`, beside
+  `source.stale`; the schema registry has `SourceRedeclare`; `pnpm gen` wrote the SDK types and leaves no diff.
+  `ProviderNotifications` in the pack SDK has the new name.
+- Host: the pump of a source knows the start (`instance`) it reads. On `Redeclare` it stops only that start
+  (`Sources::restart_source` and `Slot::stop_instance`), then wakes the look of the source, so the next use starts a
+  new provider that declares and lists again. A redeclare from a start that was already replaced does nothing, so two
+  in one start give one new start. A stop is not a crash and does not count toward the crash limit. No second restart
+  mechanism: it is the digest-change path (stop, the next use starts).
+- GitHub pack: `source.redeclare` is sent once per difference, never while the source is stale. It is sent when a
+  recheck or a `list` finds that what the source would declare differs from what it last declared (a start that could
+  not read GitHub, then a pass or recheck that can), or when a pass or a `list` reads an item whose Status option is
+  not in the declared list. `watch.ts` has a `projectsRead` hook, called after a project pass is applied. The plan pack
+  and scratch send nothing and are unchanged.
+- Tests, each seen red at runtime before its code:
+  - core: `source_redeclare_with_no_params_reads_into_its_event` (and the exhaustive lists that name each event).
+  - host, on the fake provider script (`daemon_corpus.rs`):
+    `a_source_redeclare_stops_the_provider_and_starts_it_again_which_declares_and_lists_again`,
+    `a_source_redeclare_is_no_crash_so_the_source_can_ask_again_past_the_crash_limit`,
+    `a_source_that_sends_redeclare_twice_in_one_start_is_started_once`.
+  - pack, on the TS fake (`watch.test.ts`): 'a pack started while GitHub fails asks to be declared again at the first
+    pass that reads', 'an option added to a project while the pack runs is one source.redeclare at the next pass',
+    'a pass and a check that find nothing new send no source.redeclare'.
+  - daemon, end to end (`daemon_github_watch.rs`):
+    `a_source_that_started_stale_lists_a_task_in_an_option_the_mapping_omits_under_its_own_status_once_it_reads`.
+    The Rust fake (`host/tests/common/fake_github.rs`) gained one Project over GraphQL (`ProjectLookup`,
+    `ProjectItems`; any other operation is a 500). With the pack's send neutered, the test timed out waiting for the
+    task: it was an invalid entry. Restored, it passes.
+
+### Decisions for the owner
+
+- Plan text for 0.10, in the provider notifications: "`source.redeclare` (no params): what the source would declare
+  has changed; the host starts its provider again, which declares and lists again. It is not a crash."
+- Restart at once or on the next use. Built: as a digest change does. The provider is stopped when the event is read
+  and the source's look is woken, so the new start is made by the next use, which is at once for a source with a
+  watch. The tests showed the list after a redeclare comes from the new start with no daemon restart, and that a
+  second redeclare from the old start is ignored. Recommended: keep this; a restart inside the pump would be a second
+  mechanism and would race the stop of the provider that is still being read.
+- Only a source with `capabilities.watch` has a notification reader, so only it can send `source.redeclare`. The
+  GitHub pack has it. Recommended: say so in the plan sentence, or let every source be read; the first costs nothing.
+
+- Reviewer (2026-12-08): took the Decisions as recommended, the 0.10 sentence to say only a watching source sends
+  it. Re-ran the github pack's tests (341), `provider_protocol` (97) and the four changed host test files (148); then
+  `cargo build` and the whole `pnpm test` (381 browser specs), since the builder's last browser run came before its last
+  host edit: all pass. With the host's restart taken out of `redeclare`, the three host tests and the daemon test were
+  red; restored. Found: nothing bounds how often a source can ask, so a pack that asks on every start restarts without
+  end. Filed as `ts-0313-vw`, before `ts-0298-qa`.
+
+### Not done, by design
+
+- A source without a watch cannot send it (no pump reads its notifications).
+- An option added to a project and held by no item is seen at the next recheck of the start, not by a pass: a pass
+  can only see an option an item holds.
+- No change to the plan pack, scratch, the digest path or the crash limit. IMPLEMENTATION_PLAN.md is not edited.

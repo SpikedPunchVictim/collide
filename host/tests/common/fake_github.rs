@@ -43,6 +43,56 @@ pub struct State {
     /// Answer as GitHub does a classic token without the `repo` scope that asks for a private repository: 404 with the
     /// token's scopes in `X-OAuth-Scopes`, for the repository and for its issues (ts-0176-ds, ts-0290-dy).
     pub scope_missing: bool,
+    /// The one GitHub Project the fake serves over GraphQL, `acme/projects/3`; `None` answers no project
+    /// (ts-0312-ge).
+    pub project: Option<Project>,
+}
+
+/// The Project the fake serves: the options of its `Status` field as `(id, name)` and its items as the
+/// `nodes` of GitHub's `items` (see [`project_issue_item`]).
+#[derive(Clone, Debug)]
+pub struct Project {
+    pub options: Vec<(String, String)>,
+    pub items: Vec<Value>,
+}
+
+/// The id the fake gives its Project.
+const PROJECT_ID: &str = "PVT_kwDOAcme01";
+
+/// An item that holds the issue `acme/edge#number`, with the Status option `status` (`None`: no value).
+pub fn project_issue_item(
+    number: u32,
+    status: Option<&str>,
+    options: &[(String, String)],
+) -> Value {
+    let held = status.map(|name| {
+        let id = options
+            .iter()
+            .find(|(_, option)| option == name)
+            .map_or("opt_unknown", |(id, _)| id.as_str());
+        json!({ "name": name, "optionId": id })
+    });
+    json!({
+        "id": format!("PVTI_item{number:02}"),
+        "updatedAt": "2026-11-02T10:00:00Z",
+        "fieldValueByName": held,
+        "content": {
+            "__typename": "Issue",
+            "number": number,
+            "title": format!("Issue {number}"),
+            "body": "An issue",
+            "state": "OPEN",
+            "stateReason": null,
+            "updatedAt": "2026-11-02T10:00:00Z",
+            "closedAt": null,
+            "url": format!("https://github.com/acme/edge/issues/{number}"),
+            "author": { "login": "octocat" },
+            "authorAssociation": "MEMBER",
+            "labels": { "nodes": [] },
+            "assignees": { "nodes": [] },
+            "repository": { "nameWithOwner": "acme/edge" },
+        },
+    })
 }
 
 /// One request the fake took.
@@ -245,6 +295,9 @@ fn serve(stream: TcpStream, state: &Mutex<State>, port: u16) {
             body: body_sent.clone(),
         });
         match method.as_str() {
+            "POST" if target.split('?').next() == Some("/graphql") => {
+                graphql(&state, authorized, body_sent.as_ref())
+            }
             "PATCH" | "POST" => write(&mut state, &method, &target, authorized, body_sent),
             _ => {
                 let answered = answer(&state, &target, authorized, port);
@@ -269,6 +322,66 @@ fn serve(stream: TcpStream, state: &Mutex<State>, port: u16) {
     let _ = stream.shutdown(Shutdown::Both);
     let mut rest = Vec::new();
     let _ = reader.read_to_end(&mut rest);
+}
+
+/// `POST /graphql`: `ProjectLookup` and `ProjectItems` of the fake's Project, the only operations it knows. Any
+/// other operation is a 500, so that a test sees a request it did not plan for.
+fn graphql(state: &State, authorized: bool, body: Option<&Value>) -> (u16, Vec<String>, String) {
+    let scopes = vec!["x-oauth-scopes: repo, project".to_string()];
+    if !authorized || state.reject_token {
+        let said = json!({ "message": "Bad credentials" }).to_string();
+        return (401, Vec::new(), said);
+    }
+    let query = body.and_then(|body| body["query"].as_str()).unwrap_or("");
+    let variables = body.map_or(Value::Null, |body| body["variables"].clone());
+    let Some(project) = &state.project else {
+        let said = json!({ "message": "the fake serves no project" }).to_string();
+        return (500, Vec::new(), said);
+    };
+    if query.contains("query ProjectLookup") {
+        let options: Vec<Value> = project
+            .options
+            .iter()
+            .map(|(id, name)| json!({ "id": id, "name": name }))
+            .collect();
+        let held = json!({
+            "id": PROJECT_ID,
+            "title": "Edge board",
+            "field": {
+                "__typename": "ProjectV2SingleSelectField",
+                "id": "PVTSSF_status01",
+                "name": variables["field"],
+                "options": options,
+            },
+        });
+        let answer = json!({
+            "data": { "user": null, "organization": { "projectV2": held } },
+            "errors": [{
+                "type": "NOT_FOUND",
+                "message": "Could not resolve to a User with the login of 'acme'.",
+                "path": ["user"],
+            }],
+        });
+        return (200, scopes, answer.to_string());
+    }
+    if query.contains("query ProjectItems") {
+        let nodes: Vec<Value> = project
+            .items
+            .iter()
+            .map(|item| {
+                let mut node = item.clone();
+                node["project"] = json!({ "id": PROJECT_ID });
+                node
+            })
+            .collect();
+        let page =
+            json!({ "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": nodes });
+        let answer = json!({ "data": { "node": { "items": page } } });
+        return (200, scopes, answer.to_string());
+    }
+    let said =
+        json!({ "message": "the fake has no answer for this GraphQL operation" }).to_string();
+    (500, Vec::new(), said)
 }
 
 /// Gives the issue that `target` names (`/repos/<name>/issues/<n>`) a newer `updated_at`, and clears

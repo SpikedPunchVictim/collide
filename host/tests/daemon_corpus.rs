@@ -4061,6 +4061,147 @@ fn a_changed_item_keeps_the_collections_that_collections_changed_gave_it() {
     assert_eq!(rig.cache(&board).tasks[0].task.collections, ["epic-a"]);
 }
 
+// ---- a source that asks to be declared again (ts-0312-ge) ---------------------------------------------------------
+
+/// What the next start of the provider declares: `review` besides `todo` (see the fixture's `declare.json`).
+const WITH_REVIEW: &str = r#"{"statuses":[
+    {"name":"todo","category":"ready"},{"name":"review","category":"active"}]}"#;
+
+/// A rig whose providers are given up on at their first crash: a restart that counted as one would end the source.
+fn rig_with_no_crash_to_spare() -> Rig {
+    rig_with(|options| {
+        options.supervisor = SupervisorPolicy {
+            backoff: BackoffPolicy {
+                initial: Duration::ZERO,
+                max: Duration::ZERO,
+                max_crashes: 1,
+            },
+            ..SupervisorPolicy::default()
+        };
+    })
+}
+
+/// A settled board whose `files` source has task 1 in `todo` and task 2 in `review`, which the source does not declare,
+/// so task 2 is an invalid entry. Returns the board and the pid of the provider.
+fn board_with_a_task_in_an_undeclared_status(rig: &Rig) -> (String, u32) {
+    let board = rig.board_with(&[&FILES], "");
+    let root = rig.root();
+    rig.task(&root, "1.json", "1", "todo", "v1");
+    rig.task(&root, "2.json", "2", "review", "v1");
+    let list = rig.settled(&board);
+    assert_eq!(Rig::keys(&list), ["files:1"]);
+    assert!(list.invalid[0].reason.contains("`review` is not declared"));
+    rig.wait_watched(&board, &FILES);
+    let pid = rig.started(&board, &FILES)[0].parse().unwrap();
+    (board, pid)
+}
+
+#[test]
+fn a_source_redeclare_stops_the_provider_and_starts_it_again_which_declares_and_lists_again() {
+    let rig = rig_with_no_crash_to_spare();
+    let (board, first) = board_with_a_task_in_an_undeclared_status(&rig);
+    let told = rig.init(&board, &FILES);
+    // What the next start declares, and the provider's word that it would.
+    fs::write(rig.data(&board, &FILES).join("declare.json"), WITH_REVIEW).unwrap();
+    rig.notify(&board, &FILES, "source.redeclare", json!({}));
+
+    wait_until("the provider is started again", DEADLINE, || {
+        rig.started(&board, &FILES).len() == 2
+    });
+    let list = rig.list_until(&board, "the task is listed under its status", |list| {
+        Rig::keys(list) == ["files:1", "files:2"]
+    });
+
+    assert_eq!(list.tasks[1].state.status, "review");
+    assert!(list.invalid.is_empty(), "{:?}", list.invalid);
+    assert!(list.stale_sources.is_empty(), "{:?}", list.stale_sources);
+    assert_eq!(
+        rig.init(&board, &FILES),
+        told,
+        "it is started with the same params"
+    );
+    wait_until("the first provider ended", DEADLINE, || {
+        !common::pid_alive(first)
+    });
+    // It is a start of the same source, and the new provider is told to watch.
+    wait_until("the new provider is told to watch", DEADLINE, || {
+        rig.calls(&board, &FILES)
+            .iter()
+            .filter(|line| line.starts_with("watch "))
+            .count()
+            == 2
+    });
+}
+
+#[test]
+fn a_source_redeclare_is_no_crash_so_the_source_can_ask_again_past_the_crash_limit() {
+    let rig = rig_with_no_crash_to_spare();
+    let (board, _) = board_with_a_task_in_an_undeclared_status(&rig);
+
+    for starts in 2..=3 {
+        rig.notify(&board, &FILES, "source.redeclare", json!({}));
+        wait_until("the provider is started again", DEADLINE, || {
+            rig.started(&board, &FILES).len() == starts
+        });
+        wait_until("the new provider is told to watch", DEADLINE, || {
+            rig.calls(&board, &FILES)
+                .iter()
+                .filter(|line| line.starts_with("watch "))
+                .count()
+                == starts
+        });
+    }
+
+    let list = rig.list(&board, json!({}));
+    assert!(list.stale_sources.is_empty(), "{:?}", list.stale_sources);
+    let written = rig.set_status(&board, "files", "files:1", "todo", None);
+    assert!(matches!(written, ApplyResult::Ok { .. }), "still answers");
+}
+
+#[test]
+fn a_source_that_sends_redeclare_twice_in_one_start_is_started_once() {
+    let rig = rig_with_no_crash_to_spare();
+    let (board, _) = board_with_a_task_in_an_undeclared_status(&rig);
+    let provider = rig.data(&board, &FILES);
+    fs::write(provider.join("declare.json"), WITH_REVIEW).unwrap();
+    // Two lines in one write: the provider sends both back to back, before the first is answered by a start.
+    {
+        use std::io::Write;
+        let line = format!(
+            "{}\n",
+            json!({ "method": "source.redeclare", "params": {} })
+        );
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(provider.join("notify.jsonl"))
+            .unwrap();
+        file.write_all(format!("{line}{line}").as_bytes()).unwrap();
+    }
+
+    wait_until("the provider is started again", DEADLINE, || {
+        rig.started(&board, &FILES).len() == 2
+    });
+    rig.list_until(&board, "the task is listed under its status", |list| {
+        Rig::keys(list) == ["files:1", "files:2"]
+    });
+    wait_until("the new provider is told to watch", DEADLINE, || {
+        rig.calls(&board, &FILES)
+            .iter()
+            .filter(|line| line.starts_with("watch "))
+            .count()
+            == 2
+    });
+    // The looks that follow find the one new provider running and start no other.
+    // The second `source.redeclare` was read by the first provider's pump, and it found its start already replaced.
+    // Several looks later the new provider is still the only other one.
+    let until = std::time::Instant::now() + RECHECK * 4;
+    while std::time::Instant::now() < until {
+        assert_eq!(rig.started(&board, &FILES).len(), 2);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 // ---- what the Field needs from each source and copy (ts-0180-ad) --------------------------------------------------
 
 /// A source that declares eight statuses, two of them in `review`, and two fields, one with a `label`. The pack's

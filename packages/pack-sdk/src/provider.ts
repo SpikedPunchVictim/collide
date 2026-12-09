@@ -10,6 +10,7 @@ import type {
   ListParamsOutput,
   ListResultInput,
   PreviewResultInput,
+  SourceRedeclareOutput,
   SourceStaleOutput,
   TaskChangedOutput,
   TaskCollisionOutput,
@@ -25,10 +26,12 @@ type Awaitable<T> = T | Promise<T>
 /**
  * The `watch` notifications and their params (provider protocol v0). `collections.changed` is for a source that
  * declares `collections`: it says what its collections, or what a task is in, changed to with no change to the task.
+ * `source.redeclare` (no params) says what the source would declare has changed: the host starts it again.
  */
 export interface ProviderNotifications {
   'task.collision': TaskCollisionOutput
   'source.stale': SourceStaleOutput
+  'source.redeclare': SourceRedeclareOutput
   'task.changed': TaskChangedOutput
   'task.renamed': RenameOutput
   'task.removed': TaskRemovedOutput
