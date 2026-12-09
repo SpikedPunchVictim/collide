@@ -25,6 +25,7 @@
 //   fail-list     when it exists, `list` answers a JSON-RPC error
 //   die-on-list   when it exists, `list` ends the process with no reply
 //   fail-get      when it exists, `get` answers a JSON-RPC error
+//   redeclare-on-start  when it exists, each `initialize` is followed at once by a `source.redeclare` notification
 //   declare.json  when it exists at `initialize`, JSON that replaces keys of the answer, as the `declare` setting
 //                 does and over it: a test changes what the next start declares without changing the settings
 //
@@ -201,6 +202,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params = {} } = JSON.parse(line)
   const [result, error] = answer(method, params)
   say(error ? { jsonrpc: '2.0', id, error } : { jsonrpc: '2.0', id, result })
+  if (method === 'initialize' && existsSync(join(DATA, 'redeclare-on-start'))) {
+    say({ jsonrpc: '2.0', method: 'source.redeclare', params: {} })
+  }
 })
 
 // What a test appends to `notify.jsonl` after this process started is sent on, line by line.

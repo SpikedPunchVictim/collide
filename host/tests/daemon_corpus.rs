@@ -4202,6 +4202,99 @@ fn a_source_that_sends_redeclare_twice_in_one_start_is_started_once() {
     }
 }
 
+// ---- a bound on how often a source can ask to be declared again (ts-0313-vw) --------------------------------------
+
+/// A board whose `files` provider sends `source.redeclare` at once after every `initialize`, with a task to list.
+fn board_whose_provider_redeclares_at_every_start(rig: &Rig, src: &Src) -> String {
+    let board = rig.board_with(&[src], "");
+    let root = rig.root();
+    rig.task(&root, "1.json", "1", "todo", "v1");
+    let data = rig.data(&board, src);
+    fs::create_dir_all(&data).unwrap();
+    fs::write(data.join("redeclare-on-start"), "").unwrap();
+    board
+}
+
+/// Waits until the daemon has dropped an ask, and lets a few looks pass.
+fn wait_for_a_dropped_ask(rig: &Rig) {
+    wait_until("an ask is dropped", DEADLINE, || {
+        log_lines_with(rig, "asked to be declared again too often") > 0
+    });
+    let until = std::time::Instant::now() + RECHECK * 4;
+    while std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_source_that_redeclares_at_every_start_is_started_four_times_and_its_later_asks_are_dropped() {
+    let rig = rig_with_no_crash_to_spare();
+    let board = board_whose_provider_redeclares_at_every_start(&rig, &FILES);
+
+    rig.settled(&board);
+    wait_for_a_dropped_ask(&rig);
+
+    // The first start and three asks. The fourth start's own ask was dropped, so it keeps running.
+    assert_eq!(rig.started(&board, &FILES).len(), 4, "{}", rig.log.text());
+    assert_eq!(
+        log_lines_with(&rig, "asked to be declared again too often"),
+        1
+    );
+    let dropped = rig
+        .log
+        .text()
+        .lines()
+        .find(|line| line.contains("asked to be declared again too often"))
+        .unwrap()
+        .to_string();
+    assert!(dropped.contains("files"), "{dropped}");
+    let list = rig.list(&board, json!({}));
+    assert_eq!(Rig::keys(&list), ["files:1"]);
+    assert!(list.stale_sources.is_empty(), "{:?}", list.stale_sources);
+}
+
+#[test]
+fn a_settings_change_after_the_bound_is_reached_starts_the_provider_again_and_its_next_ask_is_honoured()
+ {
+    let rig = rig_with_no_crash_to_spare();
+    let quay = Src {
+        config: GREETING,
+        ..FILES
+    };
+    let board = board_whose_provider_redeclares_at_every_start(&rig, &quay);
+    rig.settled(&board);
+    wait_for_a_dropped_ask(&rig);
+    assert_eq!(rig.started(&board, &quay).len(), 4);
+    // The provider no longer asks by itself: the test says when.
+    fs::remove_file(rig.data(&board, &quay).join("redeclare-on-start")).unwrap();
+
+    let _: Value = rpc(
+        &rig,
+        "config.set",
+        &json!({ "key": "quay.greeting", "value": "bonjour", "layer": "user", "board": board }),
+    )
+    .unwrap();
+    wait_until(
+        "the provider is started with the new setting",
+        DEADLINE,
+        || rig.started(&board, &quay).len() == 5,
+    );
+    rig.list(&board, json!({}));
+    assert_eq!(rig.init(&board, &quay)["config"]["greeting"], "bonjour");
+    rig.wait_watched(&board, &quay);
+    rig.notify(&board, &quay, "source.redeclare", json!({}));
+
+    wait_until("the ask is honoured", DEADLINE, || {
+        rig.started(&board, &quay).len() == 6
+    });
+    assert_eq!(
+        log_lines_with(&rig, "asked to be declared again too often"),
+        1,
+        "{}",
+        rig.log.text()
+    );
+}
+
 // ---- what the Field needs from each source and copy (ts-0180-ad) --------------------------------------------------
 
 /// A source that declares eight statuses, two of them in `review`, and two fields, one with a `label`. The pack's

@@ -36,7 +36,7 @@ use crate::boards;
 use crate::config_get::BoardRef;
 use crate::corpus_store::CorpusCache;
 use crate::scratch;
-use crate::sources::{Source, SourceError, Sources};
+use crate::sources::{REDECLARE_LIMIT, REDECLARE_WINDOW, Redeclared, Source, SourceError, Sources};
 use crate::store::Store;
 use crate::supervisor::SupervisedProvider;
 use crate::write_guard::canonical;
@@ -1420,14 +1420,24 @@ impl Inner {
 
     /// `source.redeclare`: stops the provider that sent it, and wants a look at the source, which starts a new one and
     /// so declares and lists again. Done outside the gate: stopping waits for the child to end. A start that was
-    /// already replaced is not stopped, so two of them in one start give one start. It is no crash.
+    /// already replaced is not stopped, so two of them in one start give one start. It is no crash. A source that asks
+    /// more than `REDECLARE_LIMIT` times in `REDECLARE_WINDOW` has the extra asks logged and dropped (ts-0313-vw).
     fn redeclare(&self, name: &str, instance: u64) {
+        let asked = self
+            .config
+            .sources
+            .restart_source(&self.board, name, instance);
+        if asked == Redeclared::Dropped {
+            self.log(&format!(
+                "{name} asked to be declared again too often (more than {REDECLARE_LIMIT} times in {} minutes): \
+                 this ask is dropped, and its provider keeps running with what it declared",
+                REDECLARE_WINDOW.as_secs() / 60
+            ));
+            return;
+        }
         self.log(&format!(
             "{name} asked to be declared again: its provider is started again"
         ));
-        self.config
-            .sources
-            .restart_source(&self.board, name, instance);
         locked(&self.state).wanted.insert(name.to_string());
     }
 

@@ -46,13 +46,14 @@ use collide_core::provider::{
 };
 use collide_core::roles::{check_roles, read_roles};
 use serde_json::json;
-use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsStr;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 /// Why a source gave no answer. The daemon words each as an owner error.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -446,10 +447,50 @@ struct Started {
     problems: Vec<String>,
 }
 
+/// How many times a source may ask to be declared again (`source.redeclare`) in [`REDECLARE_WINDOW`]. A further ask
+/// is dropped. Constants, not settings (ts-0313-vw).
+pub const REDECLARE_LIMIT: usize = 3;
+/// See [`REDECLARE_LIMIT`].
+pub const REDECLARE_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+/// When a source's asks to be declared again were honoured, within the window. Kept by its slot, so it spans the
+/// source's starts and ends with the slot: a change of the settings or the board block makes another slot.
+#[derive(Default)]
+struct Redeclares(VecDeque<Instant>);
+
+impl Redeclares {
+    /// Counts an ask made at `now`, or says it is one too many. A dropped ask is not counted.
+    fn allow(&mut self, now: Instant) -> bool {
+        while let Some(oldest) = self.0.front() {
+            if now.saturating_duration_since(*oldest) < REDECLARE_WINDOW {
+                break;
+            }
+            self.0.pop_front();
+        }
+        if self.0.len() >= REDECLARE_LIMIT {
+            return false;
+        }
+        self.0.push_back(now);
+        true
+    }
+}
+
+/// What came of a source's ask to be declared again ([`Sources::restart_source`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Redeclared {
+    /// The provider was stopped: the next use starts a new one.
+    Restarted,
+    /// The start that asked was already replaced, so nothing was done.
+    Replaced,
+    /// The source asked too often: nothing was done and its provider keeps running.
+    Dropped,
+}
+
 /// One source of one board, and its provider once it has started.
 struct Slot {
     identity: Identity,
     started: Mutex<Option<Started>>,
+    redeclares: Mutex<Redeclares>,
 }
 
 impl Slot {
@@ -462,6 +503,7 @@ impl Slot {
                 digest: planned.digest.clone(),
             },
             started: Mutex::new(None),
+            redeclares: Mutex::new(Redeclares::default()),
         }
     }
 
@@ -471,13 +513,24 @@ impl Slot {
         }
     }
 
-    /// Stops the provider if it is the start `instance`: one that was already replaced is left alone.
-    fn stop_instance(&self, instance: u64) {
+    /// Stops the provider if it is the start `instance` and the source has not asked too often at `now`: one that was
+    /// already replaced is left alone, and it does not count.
+    fn redeclare(&self, instance: u64, now: Instant) -> Redeclared {
         // The lock is held through the stop, so a start waits for the old provider to end.
         let mut started = locked(&self.started);
-        if let Some(held) = started.take_if(|held| held.instance == instance) {
+        if started
+            .as_ref()
+            .is_none_or(|held| held.instance != instance)
+        {
+            return Redeclared::Replaced;
+        }
+        if !locked(&self.redeclares).allow(now) {
+            return Redeclared::Dropped;
+        }
+        if let Some(held) = started.take() {
             held.provider.stop();
         }
+        Redeclared::Restarted
     }
 }
 
@@ -783,15 +836,16 @@ impl Sources {
 
     /// Stops the provider of the source `name` of `board` if it is still the start `instance`, so the next use starts a
     /// new one, which declares again (`source.redeclare`). It is no crash, and a second ask for the same start does
-    /// nothing.
-    pub fn restart_source(&self, board: &str, name: &str, instance: u64) {
+    /// nothing. A source that asked more than [`REDECLARE_LIMIT`] times in [`REDECLARE_WINDOW`] (across its starts) is
+    /// not stopped for the ask: it is [`Redeclared::Dropped`].
+    pub fn restart_source(&self, board: &str, name: &str, instance: u64) -> Redeclared {
         let slot = locked(&self.boards)
             .get(board)
             .and_then(|slots| slots.get(name))
             .cloned();
-        if let Some(slot) = slot {
-            slot.stop_instance(instance);
-        }
+        slot.map_or(Redeclared::Replaced, |slot| {
+            slot.redeclare(instance, Instant::now())
+        })
     }
 
     /// Stops the providers of `board` and forgets its slots, so the next source asked for starts from the root the
@@ -866,5 +920,34 @@ fn line_failed(error: LineError) -> SourceError {
         LineError::NotFound(message) | LineError::Invalid(message) | LineError::Failed(message) => {
             SourceError::Failed(message)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_source_may_ask_three_times_in_ten_minutes_and_the_fourth_is_not_allowed() {
+        let start = Instant::now();
+        let mut asks = Redeclares::default();
+
+        let allowed: Vec<bool> = (0..5)
+            .map(|minute| asks.allow(start + Duration::from_secs(minute * 60)))
+            .collect();
+
+        assert_eq!(allowed, [true, true, true, false, false]);
+    }
+
+    #[test]
+    fn an_ask_is_allowed_again_when_the_oldest_honoured_ask_is_ten_minutes_old() {
+        let start = Instant::now();
+        let mut asks = Redeclares::default();
+        for _ in 0..3 {
+            assert!(asks.allow(start));
+        }
+
+        assert!(!asks.allow(start + REDECLARE_WINDOW - Duration::from_secs(1)));
+        assert!(asks.allow(start + REDECLARE_WINDOW));
     }
 }
