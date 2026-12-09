@@ -216,7 +216,7 @@ impl FileRuns {
         });
         let base = self.checkout_base(board_root, problems);
         let model = self.check_agent(None, params.budget_usd, problems);
-        // No code reads a task's author yet (Stage 6c brings the GitHub provider), so no author is untrusted here.
+        // A prompt run takes only a scratch task, which has no author; Stage 9a's launch passes a task's trust (0.9).
         let guard = match guard_mode::resolve(
             self.config.home.as_deref().map(Path::new),
             Some(&params.board),

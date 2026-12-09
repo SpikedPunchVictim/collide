@@ -43,13 +43,14 @@ export const CATEGORY_TONE: Record<Category, Tone> = {
 /**
  * The tone of a chip on a card: a status takes its category's, a difference is warning, a collision is a fault. A wait
  * on the person is warning, as the Queue has what needs them; a wait on another, a reopening, a fold and a supersede
- * are neutral. Work a done task carries is info, and work it leaves out is warning.
+ * are neutral. Work a done task carries is info, and work it leaves out is warning. An untrusted author is warning.
  */
 export function chipTone(chip: Chip): Tone {
   switch (chip.id) {
     case 'status':
       return CATEGORY_TONE[chip.category!]
     case 'divergence':
+    case 'untrusted':
       return 'warning'
     case 'collision':
       return 'error'

@@ -6,6 +6,7 @@
 // It is a pure function over the state and the rows the window holds, so a test needs no browser and no shell.
 import type { Filters } from '../filters/model.ts'
 import { sourceOf } from '../field/model.ts'
+import { trustedOf } from '../field/trust.ts'
 import type { Task } from '../field/types.ts'
 import type { UiToolsReplyParamsInput } from '../owner/generated.ts'
 import type { AgentAction } from './actions.ts'
@@ -123,15 +124,6 @@ export function matches(task: Task, filter: Filters): boolean {
 
 /** The link types that say a task waits on another (0.10, Views): `blocked-by` and `depends_on`. */
 const WAITS = ['blocked-by', 'depends_on']
-
-/** The author associations that make a task trusted: the same three as core's `trust_of` (0.9, Trust). */
-const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR']
-
-/** Whether a task came from someone trusted. A task with no provenance, or no association, is not. */
-function trustedOf(task: Task): boolean {
-  const association = task.provenance?.association
-  return association !== undefined && association !== null && TRUSTED_ASSOCIATIONS.includes(association)
-}
 
 /** One task as `query` gives it: every key but the body (0.11). */
 function rowOf(task: Task): Record<Exclude<QueryField, 'body'>, unknown> {

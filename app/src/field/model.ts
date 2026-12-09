@@ -2,6 +2,7 @@
 // 0.11, the Field; notes 3 to 7 of the board mock). Nothing here reads the owner or the page, so each rule is tested
 // alone.
 import { foldedIntoOf, notCarriedOf, openCarriesOf, reopenedOf, supersededByOf, waitOf, WAIT_WORDS } from './flow.ts'
+import { untrustWhy } from './trust.ts'
 import type {
   Category,
   Collision,
@@ -41,6 +42,7 @@ export interface Chip {
     | 'unblocks'
     | 'divergence'
     | 'collision'
+    | 'untrusted'
   readonly text: string
   /** The category a status chip is coloured by. */
   readonly category?: Category
@@ -312,6 +314,8 @@ export function cardOf(task: Task, data: FieldData, mode: GroupMode, index = ind
     chips.push({ id: 'divergence', text: divergenceWords(differs) })
   }
   if (collided !== undefined) chips.push({ id: 'collision', text: collisionWords(collided) })
+  const untrusted = untrustWhy(task)
+  if (untrusted !== null) chips.push({ id: 'untrusted', text: 'Untrusted', title: untrusted })
   return {
     id: cardIdOf(task),
     key: task.key,

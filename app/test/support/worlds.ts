@@ -309,6 +309,37 @@ export function unmappedStatusWorld(): FieldWorld {
   return world
 }
 
+/**
+ * A board with a draft item of a GitHub Project and three issues, beside a plan task (ts-0301-qy; mock note 109, scene
+ * `s-untrusted`). The draft has no association, one issue is by a COLLABORATOR, one by a CONTRIBUTOR and one has none.
+ * Each author has a login that no word of the mark may repeat, and the plan task has no provenance at all.
+ */
+export function untrustedWorld(): FieldWorld {
+  const world = new FieldWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  world.sources = [PLAN, PROJECT_SOURCE]
+  const by = (author: string, association?: string) => ({
+    provenance: { author, ...(association === undefined ? {} : { association }) },
+  })
+  world.listing = [
+    task('github:acme/projects/3/draft/7f2a', 'Rework the checkout copy', 'Todo', 'backlog', {
+      kind: 'draft',
+      ...by('drafter-dana'),
+    }),
+    task('github:acme/shop#21', 'Fix the cart total', 'In progress', 'active', {
+      kind: 'issue',
+      ...by('maint-casey', 'COLLABORATOR'),
+    }),
+    task('github:acme/shop#22', 'Cart total is wrong', 'Todo', 'backlog', {
+      kind: 'issue',
+      ...by('outsider-sam', 'CONTRIBUTOR'),
+    }),
+    task('github:acme/shop#23', 'Banner flickers', 'Todo', 'backlog', { kind: 'issue', ...by('newcomer-pat') }),
+    task('plan:ts-0001-aa', 'Write the plan', 'ready', 'ready'),
+  ]
+  return world
+}
+
 /** The plan pack's link types the task flow reads, with the name each gives the other end (`item.ts`). */
 const FLOW_LINK_TYPES: LinkType[] = [
   { name: 'blocked-by', dir: 'out', blocking: true, inverse: 'blocks' },
@@ -559,6 +590,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'source-check': () => sourceCheckWorld(),
   'source-check-stale': () => sourceCheckWorld(true),
   'unmapped-status': unmappedStatusWorld,
+  untrusted: untrustedWorld,
   'quiet-github': quietGithubWorld,
   'quiet-github-unnamed': quietGithubUnnamedWorld,
   'field-one-source': onePlanSource,

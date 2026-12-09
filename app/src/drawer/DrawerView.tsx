@@ -6,9 +6,11 @@ import type { ReactNode } from 'react'
 import { Callout } from '@/components/callout'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { UntrustedMark } from '@/components/untrusted-mark'
 import { cn } from '@/lib/utils'
 import { DOT, TEXT } from '../field/colours.ts'
 import { tailOf } from '../field/model.ts'
+import { untrustWhy } from '../field/trust.ts'
 import type { FieldData, Task } from '../field/types.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { ChangesPart } from './Changes.tsx'
@@ -74,6 +76,7 @@ export function DrawerView(props: DrawerViewProps) {
   const { shown, got, problem, data, shut, onFlip, onClose } = props
   const input: DrawerInput | null = got === null ? null : { shown, got, data, board: props.board }
   const { category, status } = (got?.task ?? shown).state
+  const untrusted = untrustWhy(got?.task ?? shown)
   return (
     <aside
       aria-label="Task drawer"
@@ -84,12 +87,13 @@ export function DrawerView(props: DrawerViewProps) {
     >
       <header className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-3">
         {props.crumbs}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline" className={cn('font-normal', TEXT[category])}>
             <span className={cn('size-2 rounded-full', DOT[category])} />
             {status}
           </Badge>
-          <span className="text-sm text-muted-foreground">{categoryWords(category)}</span>
+          <span className="text-sm whitespace-nowrap text-muted-foreground">{categoryWords(category)}</span>
+          {untrusted === null ? null : <UntrustedMark why={untrusted} />}
           <span className="flex-1" />
           <span className="font-mono text-xs text-muted-foreground">{tailOf(shown.key)}</span>
           <Button variant="ghost" size="sm" onClick={onClose}>
@@ -99,6 +103,11 @@ export function DrawerView(props: DrawerViewProps) {
         <h2 data-drawer-heading tabIndex={-1} className={HEADING}>
           {shown.title}
         </h2>
+        {untrusted === null ? null : (
+          <Callout tone="info" role="note" className="px-3 py-2 text-sm leading-snug break-words">
+            <b className="font-semibold">Untrusted.</b> {untrusted}
+          </Callout>
+        )}
         <p className="text-sm text-muted-foreground">{readOnlyLine(got?.task ?? shown, data)}</p>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">

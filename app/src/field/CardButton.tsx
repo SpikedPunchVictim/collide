@@ -2,6 +2,7 @@
 // The board's columns and the run order draw the same card, so a task is read the same in each.
 import { useContext } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { UntrustedMark } from '@/components/untrusted-mark'
 import { LIFT, cn } from '@/lib/utils'
 import { DOT, TEXT, chipTone } from './colours.ts'
 import { MarkedContext } from './marked.ts'
@@ -70,6 +71,7 @@ function chipClass(chip: Chip): string {
     case 'status':
       return TEXT[chip.category!]
     case 'divergence':
+    case 'untrusted':
       return 'border-warning/40 text-warning'
     case 'collision':
       return 'border-error/40 text-error'
@@ -91,6 +93,8 @@ function chipClass(chip: Chip): string {
 }
 
 function ChipView({ chip }: { chip: Chip }) {
+  // The mark is drawn by its own component, which the drawer's header draws too (note 109).
+  if (chip.id === 'untrusted') return <UntrustedMark why={chip.title ?? ''} />
   const needsPerson = chip.id === 'wait' && chip.person === true
   return (
     <Badge
