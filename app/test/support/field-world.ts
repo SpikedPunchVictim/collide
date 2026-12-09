@@ -857,6 +857,50 @@ export function filtersWorld(): FieldWorld {
   return world
 }
 
+/**
+ * A board for the columns by epic, label or source (ts-0303-hd; mock note 102, round 16): two sources, two epics, and
+ * labels. The epic of the drawer has a task under way and so comes first by rank, though its id is the later one. Two
+ * tasks have two labels, so each shows in two columns; two tasks have no epic and no label. The views name each mode in
+ * `layout.groupBy`; `one-epic` names `epic` but holds the tasks of one epic of one source, so it is drawn as Auto.
+ */
+export const COLUMNS_FIELD = 'plan:ep-001-aa'
+export const COLUMNS_DRAWER = 'plan:ep-002-bb'
+/** An epic the plan lists that no task of the board is part of. */
+export const COLUMNS_LATER = 'plan:ep-003-cc'
+
+export function columnsWorld(): FieldWorld {
+  const world = new FieldWorld()
+  world.sources = [PLAN, eight()]
+  world.collections = [
+    { id: COLUMNS_FIELD, title: 'The Field', groups: [] },
+    { id: COLUMNS_DRAWER, title: 'The drawer', groups: [] },
+    { id: COLUMNS_LATER, title: 'Later work', groups: [] },
+  ]
+  world.listing = [
+    task('plan:ts-0001-aa', 'Write the parser', 'ready', 'ready', { collections: [COLUMNS_FIELD], labels: ['perf'] }),
+    task('plan:ts-0002-bb', 'Design the board', 'ready', 'ready', {
+      collections: [COLUMNS_FIELD],
+      labels: ['perf', 'ux'],
+    }),
+    task('plan:ts-0003-cc', 'Build the Field', 'active', 'active', { collections: [COLUMNS_DRAWER], labels: ['ux'] }),
+    task('plan:ts-0005-ee', 'Plan the drawer', 'review', 'review', { collections: [COLUMNS_DRAWER] }),
+    task('plan:ts-0006-ff', 'Ship the shell', 'done', 'done', { collections: [COLUMNS_FIELD], labels: ['perf'] }),
+    task('eight:1', 'Think about it', 'idea', 'backlog'),
+    task('eight:5', 'Parse the old notes', 'queued', 'ready', { labels: ['ux', 'a11y'] }),
+  ]
+  const named = (name: string) => view(name, { type: 'repo' }, { layout: { groupBy: name.replace('by-', '') } })
+  world.views = [named('by-epic'), named('by-label'), named('by-source'), view('one-epic', { type: 'repo' }, {
+    layout: { groupBy: 'epic' },
+  })]
+  const everything = world.listing.map((each) => each.key)
+  for (const name of ['by-epic', 'by-label', 'by-source']) {
+    world.held.set(name, { keys: everything, report: report(name, everything.length) })
+  }
+  const one = ['plan:ts-0003-cc', 'plan:ts-0005-ee']
+  world.held.set('one-epic', { keys: one, report: report('one-epic', one.length) })
+  return world
+}
+
 /** Fifty epics, so the Epic box has more than it can show without a find box and a scroll. */
 export function manyEpicsWorld(): FieldWorld {
   const world = new FieldWorld()

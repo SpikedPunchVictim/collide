@@ -196,7 +196,10 @@
           "type": "string",
           "enum": [
             "status",
-            "category"
+            "category",
+            "epic",
+            "label",
+            "source"
           ],
           "description": "What the columns are."
         }

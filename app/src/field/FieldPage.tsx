@@ -22,7 +22,7 @@ import { actionForKey, hasModifier } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { CardButton } from './CardButton.tsx'
 import { MarkedContext, NOT_MARKED } from './marked.ts'
-import { DOT } from './colours.ts'
+import { columnDot } from './colours.ts'
 import { agoWords } from './live.ts'
 import { useKeptStore } from '../defaults/mode.ts'
 import { type FoldStore, isShut, readFolds, toggleFold } from './folds.ts'
@@ -337,9 +337,9 @@ function Board(props: BoardProps) {
       if (gone) setPicked(null)
       return
     }
-    document.querySelectorAll<HTMLElement>('[data-card]').forEach((card) => {
-      if (card.dataset.card === selected) card.focus()
-    })
+    // A card a second label draws twice has two of them: the first, which is the home when it is the first column.
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-card]')]
+    cards.find((card) => card.dataset.card === selected)?.focus()
     select(null)
   }
   // A click on a card picks the epic and opens it in the drawer; a second click ends the pick.
@@ -625,7 +625,7 @@ function ShutColumn({ lane, lit, onOpen }: { lane: Lane; lit: number; onOpen: ()
       className="flex w-[52px] shrink-0 cursor-pointer flex-col items-center rounded-lg border bg-muted px-1 py-2.5"
     >
       <span className="flex rotate-180 items-center gap-2 font-semibold whitespace-nowrap [writing-mode:vertical-rl]">
-        <span className={cn('size-2 rounded-full', DOT[column.category])} />
+        <span className={cn('size-2 rounded-full', columnDot(column))} />
         {column.label}
         <span className="font-normal text-muted-foreground">{cards.length}</span>
         {lit === 0 ? null : <span className="font-semibold text-primary">{`${lit} lit`}</span>}
@@ -657,7 +657,7 @@ function OpenColumn({ lane, selected, flashed, lit, onSelect, onFold }: OpenColu
       <div className={cn('flex items-start gap-2 px-1 pb-1', column.unmapped === true && 'border-b border-dashed')}>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 font-semibold">
-            <span className={cn('size-2 rounded-full', DOT[column.category])} />
+            <span className={cn('size-2 rounded-full', columnDot(column))} />
             {column.label}
             {column.unmapped === true ? (
               <Badge variant="outline" title={NOT_MAPPED_TITLE}>
@@ -677,7 +677,7 @@ function OpenColumn({ lane, selected, flashed, lit, onSelect, onFold }: OpenColu
       ) : (
         cards.map((card) => (
           <CardButton
-            key={card.id}
+            key={card.slot}
             card={card}
             selected={card.id === selected}
             flash={flashed.has(card.id)}

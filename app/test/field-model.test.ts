@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { foldKey, isShut, readFolds, toggleFold } from '../src/field/folds.ts'
+import { foldKey, isShut, memoryStore, readFolds, toggleFold } from '../src/field/folds.ts'
 import { loadField, loadViews } from '../src/field/load.ts'
 import {
   type Chip,
@@ -8,6 +8,7 @@ import {
   divergenceWords,
   groupMode,
   lanesOf,
+  offeredModes,
   reportLines,
   shortIdOf,
   stageOf,
@@ -18,8 +19,10 @@ import type { FieldData, Task } from '../src/field/types.ts'
 import { PROJECT_SOURCE, flowWorld, unmappedStatusWorld } from './support/worlds.ts'
 import {
   FieldWorld,
+  COLUMNS_FIELD,
   PLAN,
   SCRATCH,
+  columnsWorld,
   eight,
   eightStatuses,
   mixedSources,
@@ -97,30 +100,30 @@ describe('grouping', () => {
 
   test('tasks of one source are grouped by status', async () => {
     const data = await read(onePlanSource())
-    expect(groupMode(data.tasks)).toBe('status')
+    expect(groupMode(data)).toBe('status')
   })
 
   test('tasks of two sources are grouped by category', async () => {
     const data = await read(mixedSources(), 'both')
-    expect(groupMode(data.tasks)).toBe('category')
+    expect(groupMode(data)).toBe('category')
   })
 
   test('a view that lists one source of a mixed board is grouped by that source status', async () => {
     const data = await read(mixedSources(), 'only-eight')
-    expect(groupMode(data.tasks)).toBe('status')
+    expect(groupMode(data)).toBe('status')
   })
 
   test('a view layout groupBy overrides what the sources say', async () => {
     const data = await read(mixedSources(), 'only-eight')
-    expect(groupMode(data.tasks, 'category')).toBe('category')
+    expect(groupMode(data, 'category')).toBe('category')
     const plan = await read(onePlanSource())
-    expect(groupMode(plan.tasks, 'status')).toBe('status')
-    expect(groupMode(mixedSources().listing, 'status')).toBe('status')
+    expect(groupMode(plan, 'status')).toBe('status')
+    expect(groupMode(await read(mixedSources()), 'status')).toBe('status')
   })
 
   test('a groupBy the Field does not know is ignored', async () => {
     const data = await read(mixedSources(), 'both')
-    expect(groupMode(data.tasks, 'epic')).toBe('category')
+    expect(groupMode(data, 'stage')).toBe('category')
   })
 })
 
@@ -862,5 +865,237 @@ describe('a status the source declared unmapped (ts-0300-rw; mock note 108)', ()
       ['Check the cart tests', 'Review'],
       ['Polish the banner', 'Review'],
     ])
+  })
+})
+
+// Columns by epic, label or source (ts-0303-hd; mock note 102, round 16): built from the tasks of the view, so a
+// filter-bar choice empties a column and never removes one.
+describe('columns by epic, label or source', () => {
+  const FIELD_EPIC = 'epic:plan:ep-001-aa'
+  const DRAWER_EPIC = 'epic:plan:ep-002-bb'
+  const NO_EPIC = 'epic:'
+  const NO_LABEL = 'label:'
+  const lanes = (data: FieldData, groupBy: string) => lanesOf(data, groupBy).lanes
+  const keysOf = (data: FieldData, groupBy: string) => lanes(data, groupBy).map((lane) => lane.column.key)
+  const subs = (data: FieldData, groupBy: string) => lanes(data, groupBy).map((lane) => lane.column.sub)
+  const chipsOf = (data: FieldData, groupBy: string, column: string, title: string) =>
+    lanes(data, groupBy)
+      .find((lane) => lane.column.key === column)!
+      .cards.find((card) => card.title === title)!
+
+  test('epic columns come in the order of the epics strip, then No epic, named by the epic', async () => {
+    const data = await read(columnsWorld())
+    const found = lanes(data, 'epic')
+    expect(found.map((lane) => lane.column.key)).toEqual([DRAWER_EPIC, FIELD_EPIC, NO_EPIC])
+    expect(found.map((lane) => lane.column.label)).toEqual(['The drawer', 'The Field', 'No epic'])
+  })
+
+  test('an epic column says how many of its tasks are done, and No epic that it is in no epic', async () => {
+    const data = await read(columnsWorld())
+    expect(subs(data, 'epic')).toEqual(['0 of 2 done', '1 of 3 done', 'in no epic'])
+  })
+
+  test('a dropped task counts as done in an epic column', async () => {
+    const world = columnsWorld()
+    world.listing.push(task('plan:ts-0007-gg', 'Dropped idea', 'dropped', 'dropped', { collections: [COLUMNS_FIELD] }))
+    expect(subs(await read(world), 'epic')[1]).toBe('2 of 4 done')
+  })
+
+  test('an epic that no task of the view is part of is not drawn', async () => {
+    const data = await read(columnsWorld())
+    expect(keysOf(data, 'epic')).toContain(DRAWER_EPIC)
+    expect(keysOf(data, 'epic')).not.toContain('epic:plan:ep-003-cc')
+  })
+
+  test('label columns are sorted, then No label; each says how many of its tasks are open', async () => {
+    const data = await read(columnsWorld())
+    expect(lanes(data, 'label').map((lane) => lane.column.label)).toEqual(['a11y', 'perf', 'ux', 'No label'])
+    expect(keysOf(data, 'label')).toEqual(['label:a11y', 'label:perf', 'label:ux', NO_LABEL])
+    expect(subs(data, 'label')).toEqual(['1 open', '2 open', '3 open', 'carry no label'])
+  })
+
+  test('source columns are in the order the board declares its sources, by name, with their open count', async () => {
+    const data = await read(columnsWorld())
+    expect(lanes(data, 'source').map((lane) => lane.column.label)).toEqual(['plan', 'eight'])
+    expect(keysOf(data, 'source')).toEqual(['source:plan', 'source:eight'])
+    expect(subs(data, 'source')).toEqual(['4 open', '2 open'])
+  })
+
+  test('the columns of these modes have no stage, so none is folded to start with', async () => {
+    const data = await read(columnsWorld())
+    for (const mode of ['epic', 'label', 'source']) {
+      for (const lane of lanes(data, mode)) {
+        expect(lane.column.category).toBeUndefined()
+        expect(isShut(lane.column, readFolds(null, BOARD, null))).toBe(false)
+      }
+    }
+  })
+
+  test('the columns come from the tasks of the view, and the filter bar only empties them', async () => {
+    const world = columnsWorld()
+    const data = await loadField(world.owner, BOARD, null, null, '"a11y" in labels')
+    expect(data.tasks.map((each) => each.key)).toEqual(['eight:5'])
+    const shown = titlesBy(lanes(data, 'epic'))
+    expect(shown).toEqual({ [DRAWER_EPIC]: [], [FIELD_EPIC]: [], [NO_EPIC]: ['Parse the old notes'] })
+    expect(keysOf(data, 'label')).toEqual(['label:a11y', 'label:perf', 'label:ux', NO_LABEL])
+    expect(keysOf(data, 'source')).toEqual(['source:plan', 'source:eight'])
+  })
+
+  test('a status column with no task is still drawn', async () => {
+    const data = await read(columnsWorld(), 'one-epic')
+    const found = lanes(data, 'status')
+    expect(found.find((lane) => lane.column.key === 'done')?.cards).toEqual([])
+  })
+
+  test('a task with two labels has a card in the column of each, and keeps the order it was listed in', async () => {
+    const data = await read(columnsWorld())
+    expect(titlesBy(lanes(data, 'label'))).toEqual({
+      'label:a11y': ['Parse the old notes'],
+      'label:perf': ['Write the parser', 'Design the board', 'Ship the shell'],
+      'label:ux': ['Design the board', 'Build the Field', 'Parse the old notes'],
+      [NO_LABEL]: ['Plan the drawer', 'Think about it'],
+    })
+  })
+
+  test('the first label is the home: it says "Also: <the others>", and the copy "Also under <home>"', async () => {
+    const data = await read(columnsWorld())
+    const home = chipsOf(data, 'label', 'label:perf', 'Design the board')
+    const copy = chipsOf(data, 'label', 'label:ux', 'Design the board')
+    expect(home.chips.find((chip) => chip.id === 'also')?.text).toBe('Also: ux')
+    expect(home.copy).toBe(false)
+    expect(copy.chips.find((chip) => chip.id === 'also-under')?.text).toBe('Also under perf')
+    expect(copy.copy).toBe(true)
+    expect(copy.chips.some((chip) => chip.id === 'also')).toBe(false)
+  })
+
+  test('every copy has the id of the task and a place of its own', async () => {
+    const data = await read(columnsWorld())
+    const home = chipsOf(data, 'label', 'label:perf', 'Design the board')
+    const copy = chipsOf(data, 'label', 'label:ux', 'Design the board')
+    expect(copy.id).toBe(home.id)
+    expect(copy.slot).not.toBe(home.slot)
+  })
+
+  test('a task with three labels names the other two at its home', async () => {
+    const world = columnsWorld()
+    world.listing.push(task('plan:ts-0008-hh', 'Three labels', 'ready', 'ready', { labels: ['perf', 'ux', 'a11y'] }))
+    const home = chipsOf(await read(world), 'label', 'label:perf', 'Three labels')
+    expect(home.chips.find((chip) => chip.id === 'also')?.text).toBe('Also: ux, a11y')
+  })
+
+  test('a task with one label, or none, has neither chip', async () => {
+    const data = await read(columnsWorld())
+    for (const [column, title] of [['label:perf', 'Write the parser'], [NO_LABEL, 'Think about it']] as const) {
+      const ids = chipsOf(data, 'label', column, title).chips.map((chip) => chip.id)
+      expect(ids).not.toContain('also')
+      expect(ids).not.toContain('also-under')
+    }
+  })
+
+  test('a copy is made in label columns only', async () => {
+    const data = await read(columnsWorld())
+    for (const mode of ['epic', 'source', 'status', 'category']) {
+      const cards = lanes(data, mode).flatMap((lane) => lane.cards)
+      expect(cards).toHaveLength(data.tasks.length)
+      expect(cards.every((card) => !card.copy)).toBe(true)
+    }
+  })
+
+  test('lanesOf counts the cards that a second label draws again', async () => {
+    const data = await read(columnsWorld())
+    expect(lanesOf(data, 'label').extra).toBe(2)
+    expect(lanes(data, 'label').reduce((sum, lane) => sum + lane.cards.length, 0)).toBe(data.tasks.length + 2)
+  })
+
+  test('lanesOf counts no copies in any other mode', async () => {
+    const data = await read(columnsWorld())
+    for (const mode of ['status', 'category', 'epic', 'source']) expect(lanesOf(data, mode).extra).toBe(0)
+  })
+
+  test('the copies are counted over the cards shown: a filter that leaves one task leaves its one copy', async () => {
+    const data = await loadField(columnsWorld().owner, BOARD, null, null, '"a11y" in labels')
+    expect(lanesOf(data, 'label').extra).toBe(1)
+  })
+
+  test('in these modes a card says its own status, coloured by its stage', async () => {
+    const data = await read(columnsWorld())
+    for (const mode of ['epic', 'label', 'source']) {
+      expect(lanesOf(data, mode).mode).toBe(mode)
+      const card = lanes(data, mode)
+        .flatMap((each) => each.cards)
+        .find((each) => each.title === 'Build the Field')!
+      const status = card.chips.find((chip) => chip.id === 'status')
+      expect(status).toEqual({ id: 'status', text: 'active', category: 'active' })
+    }
+  })
+
+  test('a status column leaves out the status chip, as before', async () => {
+    const data = await read(columnsWorld(), 'one-epic')
+    const card = lanes(data, 'status').flatMap((lane) => lane.cards)[0]!
+    expect(card.chips.some((chip) => chip.id === 'status')).toBe(false)
+  })
+
+  test('a status column and a label of the same name keep their folds apart', async () => {
+    const world = columnsWorld()
+    world.listing.push(task('plan:ts-0009-ii', 'Labelled done', 'ready', 'ready', { labels: ['done'] }))
+    const data = await read(world)
+    const store = memoryStore()
+    const status = lanes(data, 'category').find((lane) => lane.column.key === 'done')!.column
+    const label = lanes(data, 'label').find((lane) => lane.column.label === 'done')!.column
+    toggleFold(store, BOARD, null, status)
+    expect(isShut(status, readFolds(store, BOARD, null))).toBe(false)
+    expect(isShut(label, readFolds(store, BOARD, null))).toBe(false)
+    toggleFold(store, BOARD, null, label)
+    expect(isShut(label, readFolds(store, BOARD, null))).toBe(true)
+    expect(isShut(status, readFolds(store, BOARD, null))).toBe(false)
+  })
+})
+
+describe('the modes a view can offer', () => {
+  test('a view of two epics, two sources and labels offers all five', async () => {
+    const data = await read(columnsWorld())
+    expect(offeredModes(data)).toEqual(['status', 'category', 'epic', 'label', 'source'])
+  })
+
+  test('a view of one epic and one source, with a labelled task and another, offers no epic or source', async () => {
+    const data = await read(columnsWorld(), 'one-epic')
+    expect(offeredModes(data)).toEqual(['status', 'category', 'label'])
+  })
+
+  test('a view of one epic, one source and no label offers only status and category', async () => {
+    const data = await read(columnsWorld(), 'one-epic')
+    const plain = { ...data, inView: data.inView.filter((each) => each.key === 'plan:ts-0005-ee') }
+    expect(offeredModes(plain)).toEqual(['status', 'category'])
+  })
+
+  test('the filter bar does not change what is offered', async () => {
+    const data = await loadField(columnsWorld().owner, BOARD, null, null, '"a11y" in labels')
+    expect(offeredModes(data)).toEqual(['status', 'category', 'epic', 'label', 'source'])
+  })
+
+  test('a mode that is offered is the one drawn', async () => {
+    const data = await read(columnsWorld())
+    expect(groupMode(data, 'epic')).toBe('epic')
+    expect(groupMode(data, 'label')).toBe('label')
+    expect(groupMode(data, 'source')).toBe('source')
+  })
+
+  test('a mode that is not offered is drawn as Auto, with no error', async () => {
+    const data = await read(columnsWorld(), 'one-epic')
+    expect(groupMode(data, 'epic')).toBe('status')
+    expect(groupMode(data, 'source')).toBe('status')
+    expect(lanesOf(data, 'epic').mode).toBe('status')
+  })
+
+  test('a label mode that is not offered is drawn as Auto, which is category for a view of two sources', async () => {
+    const data = await read(columnsWorld())
+    const keep = ['plan:ts-0005-ee', 'eight:1']
+    const unlabelled = { ...data, inView: data.inView.filter((each) => keep.includes(each.key)) }
+    expect(groupMode(unlabelled, 'label')).toBe('category')
+  })
+
+  test('status and category are always offered', async () => {
+    const data = await read(columnsWorld())
+    expect(offeredModes({ ...data, inView: [] })).toEqual(['status', 'category'])
   })
 })

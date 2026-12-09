@@ -11,6 +11,10 @@ export const DOT: Record<Category, string> = {
   dropped: 'bg-c-dropped',
 }
 
+/** The dot of a column: its stage's colour, and a plain one for an epic, label or source column, which has none. */
+export const columnDot = (column: { readonly category?: Category }) =>
+  column.category === undefined ? 'bg-muted-foreground' : DOT[column.category]
+
 export const TEXT: Record<Category, string> = {
   backlog: 'text-c-backlog',
   ready: 'text-c-ready',
@@ -65,6 +69,8 @@ export function chipTone(chip: Chip): Tone {
     case 'superseded':
     case 'waits':
     case 'unblocks':
+    case 'also':
+    case 'also-under':
       return 'neutral'
   }
 }

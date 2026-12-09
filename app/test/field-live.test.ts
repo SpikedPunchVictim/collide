@@ -12,7 +12,7 @@ import {
   isBoardEvent,
 } from '../src/field/live.ts'
 import { FakeClock } from './support/fake-clock.ts'
-import { EPIC_FIELD, type FieldWorld, onePlanSource, task, walkWorld } from './support/field-world.ts'
+import { EPIC_FIELD, type FieldWorld, columnsWorld, onePlanSource, task, walkWorld } from './support/field-world.ts'
 import type { ViewInput } from '../src/owner/generated.ts'
 
 // The Field's live updates (ts-0182-ad): which events are the board's, which cards flash, one read for a burst, and
@@ -121,6 +121,29 @@ describe('which cards flash', () => {
     const before = await read(world)
     world.edit(KEY, { version: 'v9' })
     expect(changedCards(before, await read(world)).size).toBe(0)
+  })
+
+  // A task with two labels has a card in each label's column (ts-0303-hd); the two differ in their chips, so a
+  // read that changes nothing must not take the one for the other.
+  test('none for a task with two labels when nothing changed, though its two cards differ', async () => {
+    const world = columnsWorld()
+    const before = await read(world)
+    world.edit('plan:ts-0002-bb', { version: 'v9' })
+    expect(changedCards(before, await read(world), 'label').size).toBe(0)
+  })
+
+  test('a task with two labels is flagged once, by the id its cards share, when its title changes', async () => {
+    const world = columnsWorld()
+    const before = await read(world)
+    world.edit('plan:ts-0002-bb', { title: 'Design the whole board' })
+    expect([...changedCards(before, await read(world), 'label')]).toEqual(['plan:ts-0002-bb|'])
+  })
+
+  test('the card that a new label gives a task is flagged, and the cards that stayed are not', async () => {
+    const world = columnsWorld()
+    const before = await read(world)
+    world.edit('plan:ts-0001-aa', { labels: ['perf', 'a11y'] })
+    expect([...changedCards(before, await read(world), 'label')]).toEqual(['plan:ts-0001-aa|'])
   })
 })
 

@@ -14,7 +14,11 @@ export interface Confinement {
 }
 
 export function askWorld(confinement: Confinement = { probe: 'not tested' }): FieldWorld {
-  const world = filtersWorld()
+  return withAsk(filtersWorld(), confinement)
+}
+
+/** A world that can be asked: the settings the box reads and the three methods an ask uses. */
+export function withAsk(world: FieldWorld, confinement: Confinement = { probe: 'not tested' }): FieldWorld {
   world.owner.handle('config.get', ({ key }) => {
     if (key === 'ask.agent') return { entries: [entry('ask.agent', 'claude-haiku')] }
     if (key === 'agents.claude-haiku') {

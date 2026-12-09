@@ -1,7 +1,7 @@
 ---
 id: ts-0303-hd
 kind: task
-status: ready
+status: done
 title: "Field: columns by epic, label or source"
 owners: []
 links: []
@@ -121,3 +121,62 @@ Write first, and see them fail:
   - Counts are over the tasks of the view, not the whole board. The note says columns are built from the view.
   - A view that names a mode it cannot offer is drawn as Auto without a message. The note is silent.
 - The note says "named as the board names it" for sources; `SourceDecl.name` is that name.
+
+### Built
+
+- `app/src/field/model.ts`: `GroupMode` and `GROUP_MODES` hold the five modes. `groupMode(data, groupBy)` uses epic,
+  label or source only when `builtColumnsOf` gives two or more columns, else Auto. `offeredModes(data)` filters
+  `GROUP_MODES` the same way. `builtColumnsOf`, `epicOf`, `labelsOf` and `keysOf` build the columns. `lanesOf` places
+  the cards, makes the label copies and counts `extra`. `Column.category` is now optional. `Card` gains `copy` and
+  `slot`. New chips `also` and `also-under`.
+- `app/src/field/CardButton.tsx`: `data-copy`, a dashed border for a copy, and the two chips.
+- `app/src/field/colours.ts`: `columnDot` (neutral dot when a column has no category) and the chip tones.
+- `app/src/field/FieldPage.tsx`: React key is `card.slot`; `closeDrawer` focuses the first match only.
+- `app/src/field/live.ts`: `changedCards` keys per `card.slot` and flags by `card.id`, so each copy is flagged.
+- `app/src/ui/state.ts`, `validate.ts`, `tools.ts`: `BUILT_GROUP_BYS` removed; `groupByOf` and the `set_view` enum use
+  the five values of `GROUP_BYS`. `app/src-tauri/ui-tools-manifest.json` regenerated with `pnpm gen:ui-tools`.
+- Tests, seen red at runtime with `groupMode` stubbed or `live.ts` keyed by id, then green:
+  - `app/test/field-model.test.ts`: the groupMode tests, `columns by epic, label or source` (21 of 108 failed) and
+    `the modes a view can offer`.
+  - `app/test/field-columns.test.tsx` (new, 10 page tests; 8 failed red).
+  - `app/test/field-live.test.ts`: 3 new tests (1 red with the stub, 3 red when keyed by id).
+  - `app/test/ui-tools-agent.test.ts` (3 red) and `app/test/ui-tools-manifest.test.ts` (1 red).
+  - `app/browser/fake-columns.spec.ts` (new, 6 tests; 5 red). The one-epic Auto test is a guard that passes either way.
+  - Guards that pass either way: no status chip in status mode, no copies outside label mode, a status column with no
+    task, fallback to Auto.
+  - Support: `columnsWorld()` in `app/test/support/field-world.ts`; `withAsk(world, confinement)` in
+    `app/test/support/ask-world.ts`; the `field-columns` world in `app/test/support/worlds.ts`.
+- Gates: `pnpm typecheck`, `pnpm check`, `pnpm build:packs` and `pnpm test` (vitest and 402 Playwright) all pass.
+
+### Decisions for the owner
+
+- Column keys are prefixed (`epic:<id>`, `label:<name>`, `source:<name>`; `epic:` and `label:` for the none column), so
+  a fold never clashes across modes. Alternative: bare names. Recommend prefixed.
+- Epic column label is the epic title; order is `epicsOf` (rank, then id). A task's epic is its first collection that
+  the strip lists. Alternative: epic id as label. Recommend title.
+- Columns and offered modes come from `inView` (before the filter bar), so a filter empties a column and shows
+  "Nothing here" without dropping it. Auto still reads `data.tasks`. Recommend as built.
+- `data-card` stays the card id, so selection works for both copies; `data-copy` marks the copy and `slot` is the
+  React key. Alternative: a unique `data-card` per copy. Recommend as built.
+- A dropped task counts as done in "N of M done". Alternative: not done. Recommend as built.
+- A column with no category gets a neutral dot (`bg-muted-foreground`), as no new colour may be added.
+- A mode that cannot be offered falls back to Auto with no message. Alternative: a note under the toolbar. Recommend
+  silent, as the item chose.
+- `field/model.ts` imports `epicsOf` from `epics/model.ts`, a circular import used only at call time. Alternative:
+  move `epicsOf` to a shared module. Recommend leaving it until a third user appears.
+- The `extra` count is over the cards shown (after the filter), not the view's tasks as the item said. Alternative:
+  count over `inView`. Recommend as built, because ts-0304-xv shows "N shown twice" for what is on screen.
+- "No epic" and "No label" columns are drawn only when the view holds such a task.
+- Proposed plan sentences: the three in this item's Notes (0.10 Status categories bullet, Stage 6a Field bullet, open
+  question 11 closes with ts-0303-hd), unchanged.
+
+- Reviewer (2026-12-09): took the Decisions as recommended. Checked the two against the mock: columns come from the
+  view's tasks before the filter bar (`builtColumns`), and "shown twice" counts the same filtered list as the view
+  row's task count (`viewbarHtml(tasks)` passes it to `copiesNote`), so the build is right and this item's "the
+  view's tasks" was not. Re-ran the Field and UI-tools tests (250) and the new Playwright spec (6). With one card per
+  task (copies cut), 7 were red; restored. The plan sentences wait for `ts-0304-xv`.
+
+### Not done, by design
+
+- The Columns menu and the "N shown twice" text: ts-0304-xv.
+- Core needs no change; nothing here reaches the daemon.

@@ -75,10 +75,10 @@ describe('the five tool definitions', () => {
     expect(subject?.enum).toEqual(['tasks'])
   })
 
-  test('offer only the groupings the Field draws, category among them', () => {
+  test('offer every grouping the Field draws, the epic, label and source among them', () => {
     const tool = TOOLS.find((each) => each.name === 'set_view')
     const groupBy = (tool?.inputSchema.properties as Record<string, { enum?: string[] }>).group_by
-    expect(groupBy?.enum).toEqual(['status', 'category'])
+    expect(groupBy?.enum).toEqual(['status', 'category', 'epic', 'label', 'source'])
   })
 
   test('declare only the keys the reducer takes, so no property is refused as unknown', () => {

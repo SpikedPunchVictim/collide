@@ -10,7 +10,6 @@ import {
   BUILT_SURFACES,
   BUILT_VIEW_SURFACES,
   FIELD_SORT_KEYS,
-  BUILT_GROUP_BYS,
   GROUP_BYS,
   QUERY_SUBJECTS,
   type ClockWindow,
@@ -373,14 +372,8 @@ export function queryOf(raw: unknown, corpus: Corpus): Parsed<Query> {
 }
 
 export function groupByOf(raw: unknown): Parsed<GroupBy> {
-  if (typeof raw === 'string' && (BUILT_GROUP_BYS as readonly string[]).includes(raw)) return pass(raw as GroupBy)
-  if (typeof raw === 'string' && (GROUP_BYS as readonly string[]).includes(raw)) {
-    return fail('invalid_input', `group_by "${raw}" is not drawn on the Field yet; supported: ${list(BUILT_GROUP_BYS)}`)
-  }
-  return fail(
-    'invalid_input',
-    `unknown group_by "${shown(raw)}"; supported: ${list(BUILT_GROUP_BYS)} (known: ${list(GROUP_BYS)})`,
-  )
+  if (typeof raw === 'string' && (GROUP_BYS as readonly string[]).includes(raw)) return pass(raw as GroupBy)
+  return fail('invalid_input', `unknown group_by "${shown(raw)}"; supported: ${list(GROUP_BYS)}`)
 }
 
 export function windowOf(raw: unknown): Parsed<ClockWindow> {

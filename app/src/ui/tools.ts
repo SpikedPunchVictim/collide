@@ -8,7 +8,7 @@
 // deletes (0.11). The text here is what an agent reads, so it is short and says what to do. Every line stays under 100
 // characters, so the generated JSON keeps to its width.
 import type { ToolManifestOutput } from '../owner/generated.ts'
-import { BUILT_GROUP_BYS, BUILT_SURFACES, BUILT_VIEW_SURFACES, FIELD_SORT_KEYS, type ToolName } from './state.ts'
+import { BUILT_SURFACES, BUILT_VIEW_SURFACES, FIELD_SORT_KEYS, GROUP_BYS, type ToolName } from './state.ts'
 import { QUERY_FIELDS } from './validate.ts'
 
 type Definition = ToolManifestOutput[number]
@@ -73,7 +73,7 @@ const setView: Definition = {
         required: ['by', 'dir'],
         additionalProperties: false,
       },
-      group_by: { type: 'string', enum: [...BUILT_GROUP_BYS], description: 'What the columns are.' },
+      group_by: { type: 'string', enum: [...GROUP_BYS], description: 'What the columns are.' },
     },
     required: ['surface', 'title'],
     additionalProperties: false,

@@ -24,6 +24,7 @@ export function CardButton({ card, selected, flash, lit = false, onSelect }: Car
     <button
       type="button"
       data-card={card.id}
+      data-copy={card.copy ? 'true' : undefined}
       data-flash={flash ? 'true' : undefined}
       data-lit={lit ? 'true' : undefined}
       data-marked={marked ? 'true' : undefined}
@@ -31,6 +32,8 @@ export function CardButton({ card, selected, flash, lit = false, onSelect }: Car
       onClick={() => onSelect(card.id)}
       className={cn(
         'flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5 text-left',
+        // The copy a second label draws is dashed and has no fill: the same card, a pointer to its home (note 102).
+        card.copy && 'border-dashed bg-transparent',
         LIFT,
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         // A card being worked on has the lit border (note 5).
@@ -88,6 +91,8 @@ function chipClass(chip: Chip): string {
     case 'folded':
     case 'superseded':
     case 'waits':
+    case 'also':
+    case 'also-under':
       return 'text-muted-foreground'
   }
 }

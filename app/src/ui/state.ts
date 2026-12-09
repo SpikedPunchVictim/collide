@@ -51,9 +51,6 @@ export interface Sort<Key extends string> {
 export const GROUP_BYS = ['status', 'category', 'epic', 'label', 'source'] as const
 export type GroupBy = (typeof GROUP_BYS)[number]
 
-/** The groupings the Field draws. The others are refused with these listed until the Field lays them out. */
-export const BUILT_GROUP_BYS = ['status', 'category'] as const satisfies readonly GroupBy[]
-
 /** A clock window on Tracks: two times such as `09:15` (0.11). */
 export interface ClockWindow {
   readonly from: string

@@ -50,17 +50,18 @@ export function isBoardEvent(event: ChannelEvent, sources: readonly string[] | n
 
 /**
  * The cards that a read changed: a card that is new, or in another column, or whose title, stage, status or chips
- * differ. A card that is gone is nothing to flash. Cards are named by their `id`, as the page does.
+ * differ. A card that is gone is nothing to flash. A card drawn twice (a second label) is told apart by its `slot`,
+ * and flashes by its `id`.
  */
 export function changedCards(before: FieldData, after: FieldData, groupBy?: string | null): ReadonlySet<string> {
   const seen = new Map<string, string>()
   for (const lane of lanesOf(before, groupBy).lanes) {
-    for (const card of lane.cards) seen.set(card.id, JSON.stringify([lane.column.key, card]))
+    for (const card of lane.cards) seen.set(card.slot, JSON.stringify([lane.column.key, card]))
   }
   const changed = new Set<string>()
   for (const lane of lanesOf(after, groupBy).lanes) {
     for (const card of lane.cards) {
-      if (seen.get(card.id) !== JSON.stringify([lane.column.key, card])) changed.add(card.id)
+      if (seen.get(card.slot) !== JSON.stringify([lane.column.key, card])) changed.add(card.id)
     }
   }
   return changed

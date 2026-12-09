@@ -168,6 +168,13 @@ describe('set_view on the Field', () => {
     expect(message).toMatch(/the filter is \d+ bytes as an expression and at most 1024 are read; name fewer ids/)
   })
 
+  test.each(['epic', 'label', 'source'])('takes group_by %s, which the Field now draws', (groupBy) => {
+    const store = window()
+    const reply = call(store, 'set_view', { surface: 'field', title: `By ${groupBy}`, group_by: groupBy })
+    expect(reply.isError).toBe(false)
+    expect(store.get().screen.field.groupBy).toBe(groupBy)
+  })
+
   test('takes group_by category', () => {
     const store = window()
     expect(call(store, 'set_view', { surface: 'field', title: 'By stage', group_by: 'category' }).isError).toBe(false)
@@ -418,11 +425,9 @@ describe('tool input errors', () => {
       'supported: id, title, epic, labels, status',
     )
     expect(refusal(store, 'set_view', set({ group_by: 'colour' }))).toContain(
-      'supported: status, category (known: status, category, epic, label, source)',
+      'unknown group_by "colour"; supported: status, category, epic, label, source',
     )
-    expect(refusal(store, 'set_view', set({ group_by: 'epic' }))).toContain(
-      'group_by "epic" is not drawn on the Field yet; supported: status, category',
-    )
+    expect(refusal(store, 'set_view', set({ group_by: 'stage' }))).toContain('unknown group_by "stage"')
     expect(refusal(store, 'set_view', set({ filter: { workflow: ['w'] } }))).toContain(
       'unknown filter key "workflow"; known: epic, status, label, source, text, ids',
     )

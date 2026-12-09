@@ -9,6 +9,7 @@ import {
   drawerWorld,
   trailWorld,
   eightStatuses,
+  columnsWorld,
   epicsStripWorld,
   filtersWorld,
   manyEpicsWorld,
@@ -31,7 +32,7 @@ import {
   trustBoardWorld,
 } from './first-run-world.ts'
 import { HOSTILE_BODY } from './hostile.ts'
-import { askRedWorld, askUnacknowledgedWorld, askWorld } from './ask-world.ts'
+import { askRedWorld, askUnacknowledgedWorld, askWorld, withAsk } from './ask-world.ts'
 import {
   World,
   board,
@@ -602,6 +603,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'field-trail': trailWorld,
   'field-walk': walkWorld,
   'field-filters': filtersWorld,
+  'field-columns': () => withAsk(columnsWorld()),
   'field-ask': () => askWorld(),
   'field-ask-red': askRedWorld,
   'field-ask-unacknowledged': askUnacknowledgedWorld,

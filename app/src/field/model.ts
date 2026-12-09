@@ -1,6 +1,7 @@
 // The Field's columns and cards, as plain functions over what `task.list` gave (ts-0181-ft; 0.10, statuses as data;
 // 0.11, the Field; notes 3 to 7 of the board mock). Nothing here reads the owner or the page, so each rule is tested
 // alone.
+import { epicsOf } from '../epics/model.ts'
 import { foldedIntoOf, notCarriedOf, openCarriesOf, reopenedOf, supersededByOf, waitOf, WAIT_WORDS } from './flow.ts'
 import { untrustWhy } from './trust.ts'
 import type {
@@ -15,15 +16,22 @@ import type {
   ViewReport,
 } from './types.ts'
 
-/** What a column is made from: the declared statuses of a source, or the six categories. */
-export type GroupMode = 'status' | 'category'
+/**
+ * What a column is made from: the declared statuses of a source, the six categories, or the epics, labels or sources
+ * of the tasks the view holds (ts-0303-hd).
+ */
+export type GroupMode = 'status' | 'category' | 'epic' | 'label' | 'source'
+
+/** Every mode, in the order a view is offered them. */
+export const GROUP_MODES: readonly GroupMode[] = ['status', 'category', 'epic', 'label', 'source']
 
 export interface Column {
   /** The status name or the category, which a card's own is compared with. */
   readonly key: string
   readonly label: string
-  readonly category: Category
-  /** The line under the label: what the category means, or that the status counts as one. */
+  /** The stage a status or category column counts as. An epic, label or source column has none. */
+  readonly category?: Category
+  /** The line under the label: what the category means, what the status counts as, or what the group holds. */
   readonly sub: string
   /** The status is one its source declared but board.yaml does not map: its tasks count as backlog (ts-0300-rw). */
   readonly unmapped?: boolean
@@ -32,6 +40,8 @@ export interface Column {
 export interface Chip {
   readonly id:
     | 'status'
+    | 'also'
+    | 'also-under'
     | 'wait'
     | 'carries'
     | 'not-carried'
@@ -64,6 +74,10 @@ export interface Card {
   readonly stage: string | null
   readonly category: Category
   readonly chips: readonly Chip[]
+  /** A second label draws the card again: this is that copy, not the one at the task's home. */
+  readonly copy: boolean
+  /** Where the card is drawn: the id, and the column too, since a copy shares the id of its home. */
+  readonly slot: string
 }
 
 export interface Lane {
@@ -113,20 +127,82 @@ export const tailOf = (key: string) => (key.includes(':') ? key.slice(key.indexO
 const isOpen = (task: Task) => task.state.category !== 'done' && task.state.category !== 'dropped'
 
 /**
- * How the shown tasks are grouped: by status when they come from one source, and by category otherwise (0.10, revision
- * 23). A view's `layout.groupBy` of `status` or `category` decides instead.
+ * How the shown tasks are grouped: by what a view's `layout.groupBy` or the agent asks for, when the view's tasks can
+ * fill two or more columns of it (`offeredModes`); else by status when the shown tasks come from one source, and by
+ * category otherwise (0.10, revision 23). A mode that cannot be offered is drawn as Auto, with no error.
  */
-export function groupMode(tasks: readonly Task[], groupBy?: string | null): GroupMode {
+export function groupMode(data: FieldData, groupBy?: string | null): GroupMode {
   if (groupBy === 'status' || groupBy === 'category') return groupBy
-  return new Set(tasks.map((task) => sourceOf(task.key))).size <= 1 ? 'status' : 'category'
+  if (groupBy === 'epic' || groupBy === 'label' || groupBy === 'source') {
+    if (builtColumnsOf(data, groupBy).length > 1) return groupBy
+  }
+  return new Set(data.tasks.map((task) => sourceOf(task.key))).size <= 1 ? 'status' : 'category'
+}
+
+/** The modes the view's tasks (before the filter bar) can fill with two or more columns. Status and category always. */
+export function offeredModes(data: FieldData): readonly GroupMode[] {
+  return GROUP_MODES.filter((mode) => mode === 'status' || mode === 'category' || builtColumnsOf(data, mode).length > 1)
+}
+
+/** The epic a task is drawn under: the first of its collections that the strip lists, and nothing when it has none. */
+const epicOf = (task: Task, epics: ReadonlySet<string>) => task.collections.find((id) => epics.has(id)) ?? ''
+
+const labelsOf = (task: Task) => [...new Set(task.labels)]
+
+/** The column keys a task is drawn in, for a mode that groups by what the task names. A label gives one for each. */
+function keysOf(task: Task, mode: 'epic' | 'label' | 'source', epics: ReadonlySet<string>): string[] {
+  if (mode === 'epic') return [`epic:${epicOf(task, epics)}`]
+  if (mode === 'source') return [`source:${sourceOf(task.key)}`]
+  const labels = labelsOf(task)
+  return labels.length > 0 ? labels.map((label) => `label:${label}`) : ['label:']
 }
 
 /**
- * The columns. By category they are the six, whatever is shown. By status they are the declared statuses of the
- * sources shown, in the order declared, then any status a task has that its source did not declare. With nothing shown
- * they are the first source's.
+ * The columns of an epic, label or source mode, from the tasks the view holds before the filter bar, so a filter
+ * empties a column and never takes it away. Epics come in the order of the epics strip, labels sorted, sources as the
+ * board declares them; then the tasks that are in none, as one more column.
  */
-export function columnsOf(mode: GroupMode, tasks: readonly Task[], sources: readonly SourceDecl[]): Column[] {
+export function builtColumnsOf(data: FieldData, mode: 'epic' | 'label' | 'source'): Column[] {
+  const epicCards = epicsOf(data)
+  const epics = new Set(epicCards.map((card) => card.id))
+  const held = new Map<string, Task[]>()
+  for (const task of data.inView) {
+    for (const key of keysOf(task, mode, epics)) held.set(key, [...(held.get(key) ?? []), task])
+  }
+  const open = (key: string) => (held.get(key) ?? []).filter(isOpen).length
+  const columns: Column[] = []
+  const none = { epic: 'No epic', label: 'No label', source: '' }[mode]
+  if (mode === 'epic') {
+    for (const card of epicCards) {
+      const tasks = held.get(`epic:${card.id}`) ?? []
+      const done = tasks.filter((task) => !isOpen(task)).length
+      columns.push({ key: `epic:${card.id}`, label: card.title, sub: `${done} of ${tasks.length} done` })
+    }
+  } else if (mode === 'label') {
+    const names = [...held.keys()].filter((key) => key !== 'label:').sort((a, b) => a.localeCompare(b))
+    for (const key of names) columns.push({ key, label: key.slice('label:'.length), sub: `${open(key)} open` })
+  } else {
+    const used = data.inView.map((task) => sourceOf(task.key))
+    const names = [...new Set([...data.sources.map((source) => source.name), ...used])]
+    for (const name of names.filter((each) => held.has(`source:${each}`))) {
+      columns.push({ key: `source:${name}`, label: name, sub: `${open(`source:${name}`)} open` })
+    }
+  }
+  if (mode === 'epic' && held.has('epic:')) columns.push({ key: 'epic:', label: none, sub: 'in no epic' })
+  if (mode === 'label' && held.has('label:')) columns.push({ key: 'label:', label: none, sub: 'carry no label' })
+  return columns
+}
+
+/**
+ * The columns of status and category mode. By category they are the six, whatever is shown. By status they are the
+ * declared statuses of the sources shown, in the order declared, then any status a task has that its source did not
+ * declare. With nothing shown they are the first source's.
+ */
+export function columnsOf(
+  mode: 'status' | 'category',
+  tasks: readonly Task[],
+  sources: readonly SourceDecl[],
+): Column[] {
   if (mode === 'category') {
     return CATEGORIES.map((each) => ({ key: each.id, label: each.word, category: each.id, sub: each.sub }))
   }
@@ -297,7 +373,7 @@ function flowChips(task: Task, sources: readonly SourceDecl[]): Chip[] {
 export function cardOf(task: Task, data: FieldData, mode: GroupMode, index = indexOf(everyTaskOf(data))): Card {
   const chips: Chip[] = []
   const { status, category } = task.state
-  if (mode === 'category') chips.push({ id: 'status', text: status, category })
+  if (mode !== 'status') chips.push({ id: 'status', text: status, category })
   chips.push(...flowChips(task, data.sources))
   const waits = openBlockers(task, data.sources, index)
   if (waits > 0) chips.push({ id: 'waits', text: `Waits on ${waits}` })
@@ -324,6 +400,8 @@ export function cardOf(task: Task, data: FieldData, mode: GroupMode, index = ind
     stage: stageOf(task),
     category,
     chips,
+    copy: false,
+    slot: cardIdOf(task),
   }
 }
 
@@ -356,23 +434,45 @@ export function sortedTasks(tasks: readonly Task[], sort: CardSort | null | unde
   return [...tasks].sort((a, b) => sign * value(a).localeCompare(value(b), undefined, { numeric: true }))
 }
 
-/** The columns with their cards: each task in the column of its status, or of its category. */
+/** The columns with their cards: each task in its status, category, epic or source column, or in each label's. */
 export function lanesOf(
   data: FieldData,
   groupBy?: string | null,
   sort?: CardSort | null,
-): { mode: GroupMode; lanes: Lane[] } {
-  const mode = groupMode(data.tasks, groupBy)
+): { mode: GroupMode; lanes: Lane[]; extra: number } {
+  const mode = groupMode(data, groupBy)
   const index = indexOf(everyTaskOf(data))
-  const cards = sortedTasks(data.tasks, sort).map((task): [string, Card] => [
-    mode === 'category' ? task.state.category : task.state.status,
-    cardOf(task, data, mode, index),
-  ])
-  const lanes = columnsOf(mode, data.tasks, data.sources).map((column) => ({
-    column,
-    cards: cards.filter(([key]) => key === column.key).map(([, card]) => card),
-  }))
-  return { mode, lanes }
+  const tasks = sortedTasks(data.tasks, sort)
+  if (mode === 'status' || mode === 'category') {
+    const cards = tasks.map((task): [string, Card] => [
+      mode === 'category' ? task.state.category : task.state.status,
+      cardOf(task, data, mode, index),
+    ])
+    const lanes = columnsOf(mode, data.tasks, data.sources).map((column) => ({
+      column,
+      cards: cards.filter(([key]) => key === column.key).map(([, card]) => card),
+    }))
+    return { mode, lanes, extra: 0 }
+  }
+  const epics = new Set(epicsOf(data).map((card) => card.id))
+  const columns = builtColumnsOf(data, mode)
+  const placed = new Map<string, Card[]>(columns.map((column) => [column.key, []]))
+  let extra = 0
+  for (const task of tasks) {
+    const card = cardOf(task, data, mode, index)
+    const keys = keysOf(task, mode, epics).filter((key) => placed.has(key))
+    const [home, ...others] = mode === 'label' ? labelsOf(task) : []
+    keys.forEach((key, at) => {
+      const copy = at > 0
+      const also = !copy && others.length > 0 ? { id: 'also' as const, text: `Also: ${others.join(', ')}` } : null
+      const under = copy ? { id: 'also-under' as const, text: `Also under ${home}` } : null
+      const [status, ...rest] = card.chips
+      const extras = [also, under].filter((chip) => chip !== null)
+      placed.get(key)!.push({ ...card, copy, slot: `${card.id}@${key}`, chips: [status!, ...extras, ...rest] })
+      if (copy) extra += 1
+    })
+  }
+  return { mode, lanes: columns.map((column) => ({ column, cards: placed.get(column.key)! })), extra }
 }
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`)

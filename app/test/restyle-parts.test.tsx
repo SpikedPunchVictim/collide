@@ -35,6 +35,8 @@ const cardOf = (category: Category, chips: readonly Chip[]): Card => ({
   stage: null,
   category,
   chips,
+  copy: false,
+  slot: 'k|',
 })
 
 const draw = (card: Card) =>
