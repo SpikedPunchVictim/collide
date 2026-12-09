@@ -129,7 +129,7 @@ use crate::clock::{Clock, ClockPair, Clocks, Reading, SystemClocks, civil_date, 
 use crate::config_get::{
     BoardRef, ConfigService, GetError, LoadContextFactory, SetError, system_load_context,
 };
-use crate::corpus_service::{Corpora, CorporaConfig};
+use crate::corpus_service::{Corpora, CorporaConfig, source_check_id, status_check_id};
 use crate::disk::{FloorSource, FreeSpace, SystemFreeSpace};
 use crate::event_hub::{Hub, Subscription};
 use crate::file_run::quick_run::RunDiffError;
@@ -213,7 +213,8 @@ use collide_core::owner::{
     TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
     TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
     TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
-    code, encode_line, parse_request, route, source_check_title,
+    code, encode_line, parse_request, route, source_check_title, status_check_detail,
+    status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -1619,24 +1620,19 @@ fn make_corpora(
         stopping: Arc::new(move || weak.upgrade().is_none_or(|shared| shared.stopping())),
         recheck,
         now_ms: Arc::new(move || clocks.read(Clock::Wall).nanos / 1_000_000),
-        checks_changed: Arc::new(move |board: &str, added: &[String], removed: &[String]| {
+        checks_changed: Arc::new(move |_board: &str, added: &[String], removed: &[String]| {
             let Some(shared) = told.upgrade() else {
                 return;
             };
             let _order = in_order.lock().unwrap_or_else(|e| e.into_inner());
-            let ids = |sources: &[String]| -> Vec<String> {
-                sources
-                    .iter()
-                    .map(|source| source_check_id(board, source))
-                    .collect()
-            };
             // The size is the Queue's as `queue.list` with no params gives it.
-            let count =
-                shared.file_runs.queue_items(None).len() + source_check_items(&shared, None).len();
+            let count = shared.file_runs.queue_items(None).len()
+                + source_check_items(&shared, None).len()
+                + status_check_items(&shared, None).len();
             shared.hub.publish_queue(QueueChanged {
                 count: u32::try_from(count).unwrap_or(u32::MAX),
-                added: ids(added),
-                removed: ids(removed),
+                added: added.to_vec(),
+                removed: removed.to_vec(),
             });
         }),
     })
@@ -3111,19 +3107,17 @@ fn queue_list(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         .filter(|item| params.kinds.is_empty() || params.kinds.contains(&item.kind))
         .collect();
     // The items of the sources that could not check belong to no run, so a list of one run's has none of them.
-    if params.run.is_none()
-        && (params.kinds.is_empty() || params.kinds.contains(&QueueKind::SourceCheck))
-    {
-        items.extend(source_check_items(shared, params.board.as_deref()));
+    if params.run.is_none() {
+        let wants = |kind| params.kinds.is_empty() || params.kinds.contains(&kind);
+        if wants(QueueKind::SourceCheck) {
+            items.extend(source_check_items(shared, params.board.as_deref()));
+        }
+        if wants(QueueKind::StatusCheck) {
+            items.extend(status_check_items(shared, params.board.as_deref()));
+        }
         items.sort_by_key(|item| item.since_ms);
     }
     Ok(serde_json::to_value(QueueListResult { items }).expect("a result is JSON"))
-}
-
-/// The id of the Queue item of a source that could not check: derived from the board and the source, so it is the
-/// same each time it is listed and for as long as the source stays so (ts-0171-ds).
-fn source_check_id(board: &str, source: &str) -> String {
-    format!("source-check:{board}:{source}")
 }
 
 /// The Queue items of the stale sources of `board`, or of every board the daemon serves a corpus for. Nothing is
@@ -3161,10 +3155,88 @@ fn source_check_items(shared: &Shared, board: Option<&str>) -> Vec<QueueItem> {
                 answers: vec![AnswerKind::Retry, AnswerKind::Dismiss],
                 source: Some(check.source),
                 detail: Some(check.reason),
+                status: None,
             });
         }
     }
     items
+}
+
+/// The Queue items of the statuses no one mapped, of `board` or of every board the daemon serves a corpus for
+/// (ts-0299-uk). Nothing is stored: a source that declares no unmapped status has none.
+fn status_check_items(shared: &Shared, board: Option<&str>) -> Vec<QueueItem> {
+    let Some(corpora) = shared.corpora.get() else {
+        return Vec::new();
+    };
+    let services = match board {
+        Some(board) => corpora
+            .get(board)
+            .map(|service| (board.to_string(), service))
+            .into_iter()
+            .collect(),
+        None => corpora.started(),
+    };
+    let mut items = Vec::new();
+    for (board, service) in services {
+        for check in service.status_checks() {
+            items.push(QueueItem {
+                id: status_check_id(&board, &check.source, &check.status),
+                kind: QueueKind::StatusCheck,
+                run: None,
+                phase: None,
+                task: None,
+                since_ms: check.since_ms,
+                title: status_check_title(&check.source, &check.status),
+                permission: None,
+                untrusted_input: false,
+                host: None,
+                cache: None,
+                reset_ms: None,
+                show: Vec::new(),
+                answers: vec![AnswerKind::Dismiss],
+                source: Some(check.source),
+                detail: Some(status_check_detail(&check.status)),
+                status: Some(check.status),
+            });
+        }
+    }
+    items
+}
+
+/// The answer to the Queue item of a status no one mapped, or `None` when the id is not one of a status's. Dismiss
+/// hides it until the source stops declaring the status unmapped; there is nothing else to answer, the fix is in
+/// `board.yaml`.
+fn status_check_answer(
+    shared: &Shared,
+    params: &QueueAnswerParams,
+) -> Option<Result<serde_json::Value, RpcError>> {
+    if !params.item.starts_with("status-check:") {
+        return None;
+    }
+    let corpora = shared.corpora.get()?;
+    let found = corpora.started().into_iter().find_map(|(board, service)| {
+        service
+            .status_checks()
+            .into_iter()
+            .find(|check| status_check_id(&board, &check.source, &check.status) == params.item)
+            .map(|check| (service, check))
+    });
+    let Some((service, check)) = found else {
+        return Some(Err(RpcError::new(
+            code::NOT_FOUND,
+            format!("the Queue has no item {:?}", params.item),
+        )));
+    };
+    Some(match params.answer {
+        QueueAnswer::Dismiss {} => {
+            service.dismiss_status_check(&check.source, &check.status);
+            Ok(serde_json::to_value(QueueAnswerResult::Done {}).expect("a result is JSON"))
+        }
+        _ => Err(RpcError::new(
+            code::INVALID_PARAMS,
+            "a status no one mapped takes Dismiss",
+        )),
+    })
 }
 
 /// The answer to the Queue item of a source that could not check (ts-0171-ds), or `None` when the id is not one of
@@ -3247,6 +3319,9 @@ fn queue_answer(
         ));
     }
     if let Some(answered) = source_check_answer(shared, &params) {
+        return answered;
+    }
+    if let Some(answered) = status_check_answer(shared, &params) {
         return answered;
     }
     if shared.guard.is_confirmation(&params.item) {

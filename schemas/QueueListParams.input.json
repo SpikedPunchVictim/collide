@@ -95,6 +95,11 @@
           "const": "source_check",
           "description": "A source that could not check (an expired sign-in, no network, a repository that moved): one item for each such\nsource of a board, derived from the corpus and gone when the source is fresh (0.2, A check that cannot finish).\nThe item's `source` names it and its `detail` is the reason the source gave.",
           "type": "string"
+        },
+        {
+          "const": "status_check",
+          "description": "A status that a source declared and `board.yaml` does not map: one item for each such status, derived from the\ncorpus and gone when the status is mapped or the option is removed from the source (0.10, \"A status no one\nmapped\"). The item's `source` and `status` name it and its `detail` is the fix.",
+          "type": "string"
         }
       ]
     }

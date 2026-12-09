@@ -301,6 +301,7 @@ impl WriteGuard {
             answers: vec![AnswerKind::Retry, AnswerKind::Dismiss],
             source: None,
             detail: None,
+            status: None,
         };
         self.config
             .queue
@@ -342,6 +343,7 @@ impl WriteGuard {
             answers: vec![AnswerKind::Accept, AnswerKind::Dismiss],
             source: None,
             detail: None,
+            status: None,
         };
         self.config
             .queue
@@ -528,6 +530,7 @@ impl WriteGuard {
             answers: vec![AnswerKind::Dismiss],
             source: None,
             detail: None,
+            status: None,
         });
     }
 }

@@ -58,6 +58,7 @@ export const QUEUE_KIND_WORDS: Record<QueueKind, string> = {
   confirmation: 'Needs your confirmation',
   network_host: 'Wants to reach a host',
   source_check: 'Source unreachable',
+  status_check: 'Status not mapped',
 }
 
 export const ANSWER_WORDS: Record<AnswerKind, string> = {

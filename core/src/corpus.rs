@@ -188,6 +188,13 @@ struct SourceState {
     listed: BTreeSet<Option<String>>,
 }
 
+/// A status that a source declared and the board's `status_mapping` does not list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmappedStatus {
+    pub source: String,
+    pub status: String,
+}
+
 /// A source's stale mark: what `source.stale` said, or that a call failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StaleMark {
@@ -490,6 +497,30 @@ impl Corpus {
         self.sources
             .get(source)
             .map_or(&[], |state| state.statuses.as_slice())
+    }
+
+    /// Each status a declared source marked `unmapped` (0.10, "A status no one mapped"): the source and the status
+    /// name, in source-name order and the order the source declared them, a name once for a source. A status of a
+    /// kind counts as well as one of the source's own.
+    pub fn unmapped_statuses(&self) -> Vec<UnmappedStatus> {
+        let mut found = Vec::new();
+        for (source, state) in &self.sources {
+            let mut names: Vec<&str> = Vec::new();
+            let declared = state
+                .statuses
+                .iter()
+                .chain(state.kinds.iter().flat_map(|kind| kind.statuses.iter()));
+            for decl in declared.filter(|decl| decl.unmapped) {
+                if !names.contains(&decl.name.as_str()) {
+                    names.push(&decl.name);
+                    found.push(UnmappedStatus {
+                        source: source.clone(),
+                        status: decl.name.clone(),
+                    });
+                }
+            }
+        }
+        found
     }
 
     fn source(&self, name: &str) -> Result<&SourceState, CorpusError> {

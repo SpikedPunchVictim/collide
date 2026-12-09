@@ -58,6 +58,10 @@ pub enum QueueKind {
     /// source of a board, derived from the corpus and gone when the source is fresh (0.2, A check that cannot finish).
     /// The item's `source` names it and its `detail` is the reason the source gave.
     SourceCheck,
+    /// A status that a source declared and `board.yaml` does not map: one item for each such status, derived from the
+    /// corpus and gone when the status is mapped or the option is removed from the source (0.10, "A status no one
+    /// mapped"). The item's `source` and `status` name it and its `detail` is the fix.
+    StatusCheck,
 }
 
 /// What an answer is, as a tag. A Queue item lists the kinds it takes in `answers`.
@@ -110,7 +114,8 @@ pub struct HostAsk {
 /// `reset_ms` is a usage limit's reset time on the wall clock. `show` is the phase's `show:` list. `answers` are the
 /// kinds of answer the item takes. `host` is set for a [`QueueKind::NetworkHost`] item, which also carries the request
 /// as it came in `permission`. `source` and `detail` are set only by a [`QueueKind::SourceCheck`] item: the source's
-/// name, and the reason it gave in plain text (it names the fix).
+/// name, and the reason it gave in plain text (it names the fix). A [`QueueKind::StatusCheck`] item sets them too, and
+/// `status`: the status name the source declared and `board.yaml` does not map; its `detail` is the fix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueueItem {
@@ -132,6 +137,8 @@ pub struct QueueItem {
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
     #[serde(default)]
     pub untrusted_input: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -153,6 +160,16 @@ pub fn source_check_title(cause: Option<StaleCause>, source: &str) -> String {
         Some(StaleCause::Missing) => format!("Locate the repository of {source}"),
         Some(StaleCause::Other) | None => format!("{source} could not be checked"),
     }
+}
+
+/// The title of a [`QueueKind::StatusCheck`] item. It names the status and the source and no task.
+pub fn status_check_title(source: &str, status: &str) -> String {
+    format!("{status} is not mapped in {source}")
+}
+
+/// The fix a [`QueueKind::StatusCheck`] item gives: where to map the status.
+pub fn status_check_detail(status: &str) -> String {
+    format!("Map `{status}` in `status_mapping.github` of `board.yaml`.")
 }
 
 /// `queue.list` params. With no `board` the items of every board, because a decision waits on the person and not on

@@ -4934,3 +4934,299 @@ fn a_source_that_cannot_start_sends_one_queue_changed_when_it_is_seen() {
     // count at the time of this notice is one or two, and never more than the Queue holds now.
     assert!((1..=rig.queue_size()).contains(&came[0].count), "{came:?}");
 }
+
+// ---- a status that no one mapped (ts-0299-uk) ---------------------------------------------------------------------
+
+/// A source that declares two statuses its board does not map, `Review` and `Parked`, besides `todo` and `done`.
+const OPTIONS: Src = Src {
+    pack: "octo",
+    source: "projects",
+    watch: true,
+    page: 100,
+    config: concat!(
+        "config:\n  declare:\n    type: string\n    default: '",
+        r#"{"statuses":[{"name":"todo","category":"ready"},"#,
+        r#"{"name":"Review","category":"backlog","unmapped":true},"#,
+        r#"{"name":"Parked","category":"backlog","unmapped":true},"#,
+        r#"{"name":"done","category":"done"}]}"#,
+        "'\n"
+    ),
+};
+
+/// What the next start of `OPTIONS` declares once `board.yaml` maps `Review` to `review`.
+const REVIEW_MAPPED: &str = r#"{"statuses":[{"name":"todo","category":"ready"},
+    {"name":"Review","category":"review"},{"name":"Parked","category":"backlog","unmapped":true},
+    {"name":"done","category":"done"}]}"#;
+
+/// What the next start declares once the project has no `Review` option.
+const REVIEW_REMOVED: &str = r#"{"statuses":[{"name":"todo","category":"ready"},
+    {"name":"Parked","category":"backlog","unmapped":true},{"name":"done","category":"done"}]}"#;
+
+/// The same as the first declaration, as a start with the mapping unchanged gives it.
+const BOTH_UNMAPPED: &str = r#"{"statuses":[{"name":"todo","category":"ready"},
+    {"name":"Review","category":"backlog","unmapped":true},
+    {"name":"Parked","category":"backlog","unmapped":true},{"name":"done","category":"done"}]}"#;
+
+impl Rig {
+    /// The Queue items of kind `status_check` of `board`.
+    fn status_checks(&self, board: &str) -> Vec<QueueItem> {
+        self.queue(json!({ "board": board, "kinds": ["status_check"] }))
+    }
+
+    /// The statuses of the items of kind `status_check` of `board`, in the Queue's order.
+    fn unmapped_named(&self, board: &str) -> Vec<String> {
+        self.status_checks(board)
+            .into_iter()
+            .map(|item| item.status.expect("a status check names its status"))
+            .collect()
+    }
+
+    /// A board of `OPTIONS` whose first listing has ended, with its provider told to watch.
+    fn board_with_unmapped_statuses(&self) -> String {
+        let board = self.board_with(&[&OPTIONS], "");
+        let root = self.root();
+        self.task(&root, "1.json", "1", "Review", "v1");
+        self.settled(&board);
+        self.wait_watched(&board, &OPTIONS);
+        board
+    }
+
+    /// The provider is told what to declare at its next start and asked to declare again, and the new provider has
+    /// been told to watch: its declaration is the corpus's now.
+    fn map_again(&self, board: &str, declare: &str, starts: usize) {
+        fs::write(self.data(board, &OPTIONS).join("declare.json"), declare).unwrap();
+        self.notify(board, &OPTIONS, "source.redeclare", json!({}));
+        wait_until(
+            "the provider is started again and watches",
+            DEADLINE,
+            || {
+                self.started(board, &OPTIONS).len() == starts
+                    && self
+                        .calls(board, &OPTIONS)
+                        .iter()
+                        .filter(|line| line.starts_with("watch "))
+                        .count()
+                        == starts
+            },
+        );
+    }
+}
+
+#[test]
+fn a_source_with_two_unmapped_statuses_gives_two_status_check_items_naming_each_and_the_fix() {
+    let rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+
+    let items = rig.status_checks(&board);
+
+    assert_eq!(items.len(), 2, "{items:?}");
+    assert_eq!(items[0].kind, QueueKind::StatusCheck);
+    assert_eq!(items[0].id, format!("status-check:{board}:projects:Review"));
+    assert_eq!(items[0].title, "Review is not mapped in projects");
+    assert_eq!(items[0].source.as_deref(), Some("projects"));
+    assert_eq!(items[0].status.as_deref(), Some("Review"));
+    assert_eq!(
+        items[0].detail.as_deref(),
+        Some("Map `Review` in `status_mapping.github` of `board.yaml`.")
+    );
+    assert_eq!(items[0].answers, [AnswerKind::Dismiss]);
+    assert_eq!(items[1].id, format!("status-check:{board}:projects:Parked"));
+    assert_eq!(items[1].status.as_deref(), Some("Parked"));
+    assert!(items.iter().all(|item| item.since_ms > 0), "{items:?}");
+}
+
+#[test]
+fn a_status_check_names_no_task_and_belongs_to_no_run() {
+    let rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+
+    let items = rig.status_checks(&board);
+
+    assert!(!items.is_empty());
+    for item in &items {
+        assert_eq!((item.run.as_deref(), item.phase.as_deref()), (None, None));
+        assert_eq!(item.task, None);
+        assert_eq!(item.show, Vec::<String>::new());
+        assert!(!item.title.contains("Task 1"), "{item:?}");
+        assert!(!item.detail.as_deref().unwrap().contains("Task 1"));
+    }
+    // The task of the unmapped status is listed, as before, and counts as backlog.
+    let list = rig.list(&board, json!({}));
+    assert_eq!(Rig::keys(&list), ["projects:1"]);
+    assert_eq!(
+        list.tasks[0].state.category,
+        collide_core::item::Category::Backlog
+    );
+}
+
+#[test]
+fn a_source_with_no_unmapped_status_gives_no_status_check() {
+    let rig = rig_that_does_not_look();
+    let board = rig.board_with_a_failing_list();
+
+    assert_eq!(rig.status_checks(&board), []);
+    assert_eq!(
+        rig.queue(json!({ "board": board, "kinds": ["status_check"] })),
+        []
+    );
+}
+
+#[test]
+fn the_kinds_filter_and_the_whole_queue_both_carry_the_status_checks() {
+    let rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+
+    let whole = rig.queue(json!({ "board": board }));
+    let everywhere = rig.queue(json!({}));
+    let only_source_checks = rig.queue(json!({ "board": board, "kinds": ["source_check"] }));
+    let both = rig.queue(json!({ "board": board, "kinds": ["source_check", "status_check"] }));
+    let only_a_run = rig.queue(json!({ "run": "R-1" }));
+
+    let ids = |items: &[QueueItem]| -> Vec<String> {
+        items
+            .iter()
+            .filter(|item| item.kind == QueueKind::StatusCheck)
+            .map(|item| item.id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&whole).len(), 2, "{whole:?}");
+    assert_eq!(ids(&everywhere), ids(&whole));
+    assert_eq!(ids(&both), ids(&whole));
+    assert_eq!(ids(&only_source_checks), Vec::<String>::new());
+    assert_eq!(ids(&only_a_run), Vec::<String>::new());
+}
+
+#[test]
+fn a_dismiss_hides_that_status_check_alone_and_answers_done() {
+    let rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+    let id = format!("status-check:{board}:projects:Review");
+
+    let answered = rig.answer(&id, QueueAnswer::Dismiss {}).unwrap();
+
+    assert_eq!(answered, QueueAnswerResult::Done {});
+    assert_eq!(rig.unmapped_named(&board), ["Parked"]);
+    let error = rig.answer(&id, QueueAnswer::Dismiss {}).unwrap_err();
+    assert_eq!(error.code, collide_core::owner::code::NOT_FOUND);
+}
+
+#[test]
+fn an_answer_that_is_not_dismiss_is_refused_and_the_status_check_stays() {
+    let rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+    let id = format!("status-check:{board}:projects:Review");
+
+    let error = rig.answer(&id, QueueAnswer::Retry {}).unwrap_err();
+
+    assert_eq!(error.code, collide_core::owner::code::INVALID_PARAMS);
+    assert_eq!(rig.unmapped_named(&board), ["Review", "Parked"]);
+}
+
+#[test]
+fn a_dismissed_status_check_stays_hidden_over_a_restart_of_the_pack_that_declares_the_same_statuses()
+ {
+    let rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+    rig.answer(
+        &format!("status-check:{board}:projects:Review"),
+        QueueAnswer::Dismiss {},
+    )
+    .unwrap();
+
+    rig.map_again(&board, BOTH_UNMAPPED, 2);
+
+    assert_eq!(rig.unmapped_named(&board), ["Parked"]);
+}
+
+#[test]
+fn a_status_check_comes_back_when_its_status_is_mapped_and_unmapped_again() {
+    let rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+    rig.answer(
+        &format!("status-check:{board}:projects:Review"),
+        QueueAnswer::Dismiss {},
+    )
+    .unwrap();
+    rig.map_again(&board, REVIEW_MAPPED, 2);
+    assert_eq!(rig.unmapped_named(&board), ["Parked"]);
+
+    rig.map_again(&board, BOTH_UNMAPPED, 3);
+
+    // It is new again, so it is listed after the one that has stayed.
+    assert_eq!(rig.unmapped_named(&board), ["Parked", "Review"]);
+}
+
+#[test]
+fn a_status_check_shows_again_after_the_daemon_restarts() {
+    let mut rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+    rig.answer(
+        &format!("status-check:{board}:projects:Review"),
+        QueueAnswer::Dismiss {},
+    )
+    .unwrap();
+
+    rig.restart();
+    rig.settled(&board);
+
+    wait_until("both items are listed again", DEADLINE, || {
+        rig.unmapped_named(&board) == ["Review", "Parked"]
+    });
+}
+
+#[test]
+fn mapping_a_status_takes_its_item_away_once_the_pack_declares_again_and_the_other_stays() {
+    let rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+    assert_eq!(rig.unmapped_named(&board), ["Review", "Parked"]);
+
+    rig.map_again(&board, REVIEW_MAPPED, 2);
+
+    assert_eq!(rig.unmapped_named(&board), ["Parked"]);
+    // Its task has the category the mapping gives it now.
+    let list = rig.list(&board, json!({}));
+    assert_eq!(list.tasks[0].state.status, "Review");
+    assert_eq!(
+        list.tasks[0].state.category,
+        collide_core::item::Category::Review
+    );
+}
+
+#[test]
+fn an_option_removed_from_the_project_takes_its_item_away() {
+    let rig = rig_with_no_crash_to_spare();
+    let board = rig.board_with_unmapped_statuses();
+
+    rig.map_again(&board, REVIEW_REMOVED, 2);
+
+    assert_eq!(rig.unmapped_named(&board), ["Parked"]);
+}
+
+#[test]
+fn a_status_check_sends_a_queue_changed_when_it_comes_and_when_it_goes_and_the_count_is_the_queues()
+{
+    let rig = rig_with_no_crash_to_spare();
+    let mut stream = rig.subscribed();
+    let board = rig.board_with_unmapped_statuses();
+    let review = format!("status-check:{board}:projects:Review");
+    let parked = format!("status-check:{board}:projects:Parked");
+
+    let came = Rig::notices_after(&mut stream, &review);
+    assert_eq!(came.len(), 1, "{came:?}");
+    assert!(came[0].added.contains(&review) && came[0].added.contains(&parked));
+    assert!(came[0].removed.is_empty());
+
+    rig.answer(&parked, QueueAnswer::Dismiss {}).unwrap();
+    let hidden = Rig::notices_after(&mut stream, &parked);
+    assert_eq!(hidden.len(), 1, "{hidden:?}");
+    assert_eq!(hidden[0].removed, std::slice::from_ref(&parked));
+    assert!(hidden[0].added.is_empty());
+    assert_eq!(hidden[0].count, rig.queue_size());
+
+    rig.map_again(&board, REVIEW_MAPPED, 2);
+    let gone = Rig::notices_after(&mut stream, &review);
+    assert_eq!(gone.len(), 1, "{gone:?}");
+    assert_eq!(gone[0].removed, std::slice::from_ref(&review));
+    assert!(gone[0].added.is_empty());
+    assert_eq!(gone[0].count, rig.queue_size());
+}

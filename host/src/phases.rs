@@ -3221,6 +3221,7 @@ pub fn permission_item(key: &PhaseKey, request: &PermissionRequest, since_ms: u6
         answers: vec![AnswerKind::Permission],
         source: None,
         detail: None,
+        status: None,
     }
 }
 

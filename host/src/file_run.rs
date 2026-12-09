@@ -1691,6 +1691,7 @@ impl FileRuns {
             answers: vec![AnswerKind::Dismiss],
             source: None,
             detail: None,
+            status: None,
         });
     }
 
@@ -1801,6 +1802,7 @@ impl FileRuns {
             answers: item.answers,
             source: None,
             detail: None,
+            status: None,
         });
     }
 
@@ -2040,6 +2042,7 @@ impl FileRuns {
                     answers: vec![AnswerKind::Resume, AnswerKind::Stop],
                     source: None,
                     detail: None,
+                    status: None,
                 });
                 self.log(&format!(
                     "run {run}: paused for a usage limit{}",
@@ -2089,6 +2092,7 @@ impl FileRuns {
                     answers: vec![AnswerKind::Stop],
                     source: None,
                     detail: None,
+                    status: None,
                 });
                 self.log(&format!("run {run}: paused, its phase used its budget"));
             }

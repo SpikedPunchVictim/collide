@@ -585,6 +585,7 @@ impl FileRuns {
             answers: vec![AnswerKind::Dismiss],
             source: None,
             detail: None,
+            status: None,
         });
     }
 }

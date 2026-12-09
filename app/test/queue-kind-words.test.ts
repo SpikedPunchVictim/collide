@@ -13,3 +13,15 @@ describe('the kind of a source that could not check', () => {
     expect(QUEUE_KIND_WORDS.source_check).not.toBe(QUEUE_KIND_WORDS.unverified)
   })
 })
+
+// The words of a Queue item's kind for a status no one mapped (ts-0299-uk). Its card is ts-0300-rw's.
+
+describe('the kind of a status no one mapped', () => {
+  test('is named', () => {
+    expect(QUEUE_KIND_WORDS.status_check).toBe('Status not mapped')
+  })
+
+  test('is not named as a source that could not check is', () => {
+    expect(QUEUE_KIND_WORDS.status_check).not.toBe(QUEUE_KIND_WORDS.source_check)
+  })
+})

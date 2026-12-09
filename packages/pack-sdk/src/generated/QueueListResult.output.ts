@@ -41,6 +41,7 @@ export type QueueKind =
   | 'confirmation'
   | 'network_host'
   | 'source_check'
+  | 'status_check'
 /**
  * What a tool call does, as the agent classifies it. Adapters classify by `kind` and input, never by a call's title
  * (S7, O12).
@@ -67,7 +68,8 @@ export interface QueueListResult {
  * `reset_ms` is a usage limit's reset time on the wall clock. `show` is the phase's `show:` list. `answers` are the
  * kinds of answer the item takes. `host` is set for a [`QueueKind::NetworkHost`] item, which also carries the request
  * as it came in `permission`. `source` and `detail` are set only by a [`QueueKind::SourceCheck`] item: the source's
- * name, and the reason it gave in plain text (it names the fix).
+ * name, and the reason it gave in plain text (it names the fix). A [`QueueKind::StatusCheck`] item sets them too, and
+ * `status`: the status name the source declared and `board.yaml` does not map; its `detail` is the fix.
  */
 export interface QueueItem {
   answers: AnswerKind[]
@@ -83,6 +85,7 @@ export interface QueueItem {
   show: string[]
   since_ms: number
   source?: string | null
+  status?: string | null
   task?: string | null
   title: string
   untrusted_input: boolean

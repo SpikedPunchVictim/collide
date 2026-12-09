@@ -84,7 +84,8 @@ fn without_body(task: Task) -> Task {
     Task { body: None, ..task }
 }
 
-/// What the daemon is told when the sources with a Queue item change: the board, those added and those removed.
+/// What the daemon is told when the checks with a Queue item change: the board, the ids of the items added and those
+/// removed (see [`source_check_id`] and [`status_check_id`]).
 pub type ChecksChanged = Arc<dyn Fn(&str, &[String], &[String]) + Send + Sync>;
 
 /// What the services of all boards are made of.
@@ -106,9 +107,9 @@ pub struct CorporaConfig {
     pub recheck: Duration,
     /// The wall clock in ms, for when a source was first seen unable to check ([`SourceCheck::since_ms`]).
     pub now_ms: Arc<dyn Fn() -> u64 + Send + Sync>,
-    /// Told of the sources of a board that came to have a Queue item and those that stopped having one, as the service
-    /// last reported them: the board, the sources added and the sources removed. Never called with a lock of the
-    /// service held, and never with both lists empty (ts-0171-ds).
+    /// Told of the checks of a board that came to have a Queue item and those that stopped having one, as the service
+    /// last reported them: the board, the ids of the items added and of those removed. Never called with a lock of the
+    /// service held, and never with both lists empty (ts-0171-ds, ts-0299-uk).
     pub checks_changed: ChecksChanged,
 }
 
@@ -243,6 +244,27 @@ pub struct SourceCheck {
     pub since_ms: u64,
 }
 
+/// The id of the Queue item of a source that could not check: derived from the board and the source, so it is the
+/// same each time it is listed and for as long as the source stays so (ts-0171-ds).
+pub fn source_check_id(board: &str, source: &str) -> String {
+    format!("source-check:{board}:{source}")
+}
+
+/// The id of the Queue item of a status no one mapped: derived from the board, the source and the status (ts-0299-uk).
+pub fn status_check_id(board: &str, source: &str, status: &str) -> String {
+    format!("status-check:{board}:{source}:{status}")
+}
+
+/// A status a source declared `unmapped` and the board's `status_mapping` does not map, as the Queue says it: one item
+/// while the source declares it (ts-0299-uk).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusCheck {
+    pub source: String,
+    pub status: String,
+    /// When this service first saw the source declare the status unmapped, in ms of the wall clock.
+    pub since_ms: u64,
+}
+
 /// A source's own `source.stale` notice: the mark it makes (with the provider's reason, cause and quiet flag) and what
 /// the source's run remembers of it. A mark made by a failed call stays until a list succeeds, so a notice that came
 /// before the failure is applied first, to be the first mark.
@@ -282,7 +304,11 @@ struct State {
     dismissed: BTreeSet<String>,
     /// When each source that cannot check was first seen so, until it is fresh.
     check_since: BTreeMap<String, u64>,
-    /// The sources with an item, as `checks_changed` was last told.
+    /// The statuses (source, status) whose item the person dismissed, until the source stops declaring them unmapped.
+    dismissed_statuses: BTreeSet<(String, String)>,
+    /// When each (source, status) was first seen unmapped.
+    status_since: BTreeMap<(String, String), u64>,
+    /// The ids of the items, as `checks_changed` was last told.
     reported: BTreeSet<String>,
 }
 
@@ -423,6 +449,20 @@ impl BoardCorpus {
         locked(&self.inner.state)
             .dismissed
             .insert(source.to_string());
+        self.inner.report_checks();
+    }
+
+    /// The statuses a source declares unmapped and the person has not dismissed, oldest first, in the order each
+    /// source declared them: what the Queue lists as status checks (ts-0299-uk).
+    pub fn status_checks(&self) -> Vec<StatusCheck> {
+        self.inner.status_checks()
+    }
+
+    /// Hides the item of `status` of `source` until the source stops declaring it unmapped.
+    pub fn dismiss_status_check(&self, source: &str, status: &str) {
+        locked(&self.inner.state)
+            .dismissed_statuses
+            .insert((source.to_string(), status.to_string()));
         self.inner.report_checks();
     }
 
@@ -1080,15 +1120,50 @@ impl Inner {
         checks
     }
 
-    /// Tells `checks_changed` of the sources that came to have an item or stopped having one since the last report,
+    /// The statuses declared unmapped that have no dismissed item (see [`BoardCorpus::status_checks`]).
+    fn status_checks(&self) -> Vec<StatusCheck> {
+        let now = (self.config.now_ms)();
+        let mut state = locked(&self.state);
+        let found: Vec<(String, String)> = state
+            .corpus
+            .unmapped_statuses()
+            .into_iter()
+            .map(|unmapped| (unmapped.source, unmapped.status))
+            .collect();
+        // A status that is mapped, or gone from the project, is forgotten: if it is unmapped again it is new.
+        state.dismissed_statuses.retain(|key| found.contains(key));
+        state.status_since.retain(|key, _| found.contains(key));
+        let mut checks = Vec::new();
+        for (source, status) in found {
+            let key = (source, status);
+            let since_ms = *state.status_since.entry(key.clone()).or_insert(now);
+            if !state.dismissed_statuses.contains(&key) {
+                let (source, status) = key;
+                checks.push(StatusCheck {
+                    source,
+                    status,
+                    since_ms,
+                });
+            }
+        }
+        checks
+    }
+
+    /// Tells `checks_changed` of the items that came or went since the last report,
     /// and nothing when the set is the same. Called wherever a mark, a failing start or a dismissal may have changed
     /// it, with no lock of the state held.
     fn report_checks(&self) {
         let _order = locked(&self.reporting);
+        let board = &self.board;
         let now: BTreeSet<String> = self
             .source_checks()
             .into_iter()
-            .map(|check| check.source)
+            .map(|check| source_check_id(board, &check.source))
+            .chain(
+                self.status_checks()
+                    .into_iter()
+                    .map(|check| status_check_id(board, &check.source, &check.status)),
+            )
             .collect();
         let (added, removed) = {
             let mut state = locked(&self.state);

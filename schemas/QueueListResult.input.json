@@ -180,7 +180,7 @@
     },
     "QueueItem": {
       "additionalProperties": false,
-      "description": "One decision waiting on the user. `title` is Collide's own words: task titles are not in it unless the setting\nallows (0.9, 0.11). `since_ms` is the wall clock when it began blocking work, and the list is ordered by it,\noldest first. `permission` is set for a [`QueueKind::Permission`] item and carries the agent's request as it came;\n`untrusted_input` says its arguments came from text Collide does not trust, and the UI flags them (0.9).\n`reset_ms` is a usage limit's reset time on the wall clock. `show` is the phase's `show:` list. `answers` are the\nkinds of answer the item takes. `host` is set for a [`QueueKind::NetworkHost`] item, which also carries the request\nas it came in `permission`. `source` and `detail` are set only by a [`QueueKind::SourceCheck`] item: the source's\nname, and the reason it gave in plain text (it names the fix).",
+      "description": "One decision waiting on the user. `title` is Collide's own words: task titles are not in it unless the setting\nallows (0.9, 0.11). `since_ms` is the wall clock when it began blocking work, and the list is ordered by it,\noldest first. `permission` is set for a [`QueueKind::Permission`] item and carries the agent's request as it came;\n`untrusted_input` says its arguments came from text Collide does not trust, and the UI flags them (0.9).\n`reset_ms` is a usage limit's reset time on the wall clock. `show` is the phase's `show:` list. `answers` are the\nkinds of answer the item takes. `host` is set for a [`QueueKind::NetworkHost`] item, which also carries the request\nas it came in `permission`. `source` and `detail` are set only by a [`QueueKind::SourceCheck`] item: the source's\nname, and the reason it gave in plain text (it names the fix). A [`QueueKind::StatusCheck`] item sets them too, and\n`status`: the status name the source declared and `board.yaml` does not map; its `detail` is the fix.",
       "properties": {
         "answers": {
           "default": [],
@@ -264,6 +264,12 @@
           "type": "integer"
         },
         "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
           "type": [
             "string",
             "null"
@@ -385,6 +391,11 @@
         {
           "const": "source_check",
           "description": "A source that could not check (an expired sign-in, no network, a repository that moved): one item for each such\nsource of a board, derived from the corpus and gone when the source is fresh (0.2, A check that cannot finish).\nThe item's `source` names it and its `detail` is the reason the source gave.",
+          "type": "string"
+        },
+        {
+          "const": "status_check",
+          "description": "A status that a source declared and `board.yaml` does not map: one item for each such status, derived from the\ncorpus and gone when the status is mapped or the option is removed from the source (0.10, \"A status no one\nmapped\"). The item's `source` and `status` name it and its `detail` is the fix.",
           "type": "string"
         }
       ]

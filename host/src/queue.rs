@@ -238,6 +238,7 @@ mod tests {
             answers: Vec::new(),
             source: None,
             detail: None,
+            status: None,
         }
     }
 

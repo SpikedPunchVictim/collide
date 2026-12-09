@@ -512,6 +512,7 @@ impl FileRuns {
             answers,
             source: None,
             detail: None,
+            status: None,
         });
     }
 
