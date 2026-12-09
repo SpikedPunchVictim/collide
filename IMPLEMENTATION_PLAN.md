@@ -7,7 +7,13 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 42.** Revision 42 checks Stage 5's items against the code before they are built, and makes the
+**Status: revision 43.** Revision 43 writes in Stage 6c as built (2026-12-09): the board's projects and status
+mapping reach the GitHub pack, which reads Projects items and drafts over GraphQL, polls them, writes their Status and
+declares an unmapped option, and a source may ask to be declared again, a bounded number of times (0.10). The board
+shows an unmapped status and an untrusted task (notes 108 and 109). The tests use hand-written fakes; the owner's live
+check, `ts-0302-kg`, remains. It also writes in note 102 as built: Field columns by epic, label or source, and the
+Columns menu (0.10; Stage 6a; open question 11).
+Revision 42 checks Stage 5's items against the code before they are built, and makes the
 hint for a signed-out `gh` quiet (owner, 2026-12-07).
 Revision 41 moves Stage 3f, Whole-process containment, to just before Stage 7 (owner,
 2026-12-07): nothing runs a run's code outside Claude's sandbox before Stage 7 builds the gates, so Stage 5 comes
@@ -2651,6 +2657,11 @@ anything else depends on it:
 | `github` (built-in pack) | global | Issues (REST); Projects v2 items and fields (GraphQL) | `setStatus`, `comment` | REST `since` + ETag; GraphQL at a measured interval; a periodic full reconcile |
 | `plan` (Orchard pack) | ref | parses task-file frontmatter in each checkout's `arch/` | `setStatus` (`plan set`), `create` (`plan new task`), via `./plan --root <checkout>/arch` run from the root of the line that owns the checkout; never commits | file watch on each checkout's `arch/` and HEAD, debounced, plus a 10 s recheck |
 
+The `github` adapter reads Projects with one GraphQL call (Stage 6c; `ts-0292-qb`): `graphql(query, variables)`
+returns `data` and the token's scopes; a GraphQL body with `errors` and no `data` is an error of class `auth`,
+`missing`, `rate_limit` or `other`; `data` with `errors` is returned for the caller to judge. That GitHub reports
+these failures in a 200 body, and in what words, is inferred until the owner's live run (`ts-0302-kg`).
+
 A third source is built in and needs no setup: **scratch tasks** (0.1). They live in Collide's store, one list per
 user per board, and are not ref-scoped. A prompt becomes a task, its first line the title. Their statuses are named
 for the categories (`ready`, `active`, `review`, `done`, `dropped`) and declared like any source's, so nothing
@@ -2674,7 +2685,10 @@ Why the plan adapter parses files itself:
   - `scope`, `idPattern` and `shortIdPattern`
   - `templateFields`: the name and regex of each field templates may use (0.5)
   - `statuses`, each with a category, and for each category the status a category write produces (plan:
-    `active → doing`, `review → in_review`; GitHub: from the status mapping in `board.yaml`)
+    `active → doing`, `review → in_review`; GitHub: `ready → open`, `done → closed`, `dropped → not_planned`, and in
+    a project the pack resolves a category op from the status mapping in `board.yaml`, Stage 6c). A provider may set
+    `unmapped: true` on a status its source has and the board's mapping does not list; that status's category is
+    `backlog`, and the key is left out when false (`ts-0291-ej`)
   - `fields`: id, type, filterable, and an optional label (revision 25; note 18). `FieldDecl` in
     `core/src/provider.rs` gains `label: Option<String>`. The drawer shows the label, or the id in words when there is
     none (`story_points` reads "Story points")
@@ -2687,6 +2701,9 @@ Why the plan adapter parses files itself:
     feature (revision 14). This is the source-level flag of note 18 (revision 25): a source whose `links` has no
     `LinkTypeDecl` (`core/src/item.rs`) with `blocking: true`, as scratch tasks, has no dependencies, and the drawer
     leaves out Waits on and Unblocks for its tasks
+- `initialize` also receives `board`, what the board says of itself; a pack that does not need it ignores it. It holds
+  `repos` and `origin` (Stage 5), and `projects` (`sources.github.projects`) and `status_mapping`
+  (`status_mapping.github`), both board-wide and each left out when the board has none (Stage 6c; `ts-0291-ej`).
 - `list({ checkout?, cursor? })` returns tasks, collections and `invalid[]`, each item it could not read as
   `{path, checkout, reason}`, the shape of `task.invalid` (owner, 2026-11-14). `get({ id, checkout? })` returns the
   task, or no task when no item has that id: a missing id is an answer, not an error (owner, 2026-11-14).
@@ -2711,6 +2728,10 @@ Why the plan adapter parses files itself:
   - `source.stale {reason, checkout?, cause?, quiet?}`, where `cause` is `auth | network | rate_limit | missing |
     other` and `quiet` says the app need not make a fuss (`ts-0168-tq`). It replaces what core holds of the source's
     staleness; a failed call adds a mark only when there is none, and a read that succeeds clears it.
+  - `source.redeclare` (no params): what the source would declare has changed. The host stops its provider, and the
+    next use starts it again, which declares and lists again; it is not a crash. Only a source with `watch` can send
+    it, since only its notifications are read. It is honoured at most 3 times in 10 minutes per source; further asks
+    are logged and dropped (`ts-0312-ge`, `ts-0313-vw`).
 - On start, core reconciles each source against its persisted cache and emits one change per item, with
   `cause: startup`.
 - A source that declares `scope: global` writes to its service, not a checkout: its writes take no line lock, are never
@@ -2733,7 +2754,10 @@ Why the plan adapter parses files itself:
 - Every task has a `version`. For plan, it is a hash of the task file's content.
 - For GitHub it is per item:
   - the issue's `updated_at` for issue operations;
-  - `ProjectV2Item.updatedAt` for Projects fields, because a field edit does not change the issue (inferred).
+  - `ProjectV2Item.updatedAt` for Projects fields, because a field edit does not change the issue (inferred);
+  - for an issue in a named project, both, joined as `<issue updated_at>|<item updatedAt>`: an issue write or
+    `comment` checks the issue half, a Status write the item half. A draft's is the item's `updatedAt` alone
+    (`ts-0295-yc`, `ts-0297-jv`).
 - GitHub has no conditional writes. A `conflict` is detected by re-reading before the write, so a short race window
   remains (stated, not hidden).
 
@@ -2779,19 +2803,40 @@ Why the plan adapter parses files itself:
   into core, the host, the shell or the app. Behavior reads the category: workflow ops, gates, "open", Up next and
   the reaper. The UI always shows the source's own status name, coloured by its category. Collide's own planning
   and scratch tasks declare theirs the same way.
-- **Board columns** (`layout.groupBy`) are `status` or `category`.
+- **Board columns** (`layout.groupBy`) are `status`, `category`, `epic`, `label` or `source` (note 102).
   - `status` gives one column per declared status, in the source's order, empty ones too. It is the default when
-    the view's tasks share one status list: one source and one kind.
+    the view's tasks come from one source.
   - `category` gives the six columns, each card showing its own status name. It is the default for a view that
-    mixes sources or kinds.
-  - A saved view can pick either.
+    mixes sources.
+  - `epic`, `label` and `source` give one column for each epic, label or source that the view's tasks hold before
+    the filter bar, so one with none is not drawn, and one the filter bar empties says "Nothing here". Epics come in
+    the epics strip's order, then "No epic"; labels sorted, then "No label"; sources as the board declares them. Each
+    card shows its own status, coloured by its category.
+  - Auto, with no `groupBy`, draws the default: `status` for the tasks of one source, `category` for more. A view
+    that names a mode which would give fewer than two columns is drawn as Auto.
+  - A task with two labels shows in each label's column. Its home is its first label, where it carries "Also: <the
+    others>"; each other copy is dashed and carries "Also under <home>". Every copy opens the one task, and the view
+    row says "N shown twice".
+  - The view row's Columns menu offers Auto, Status, Stage of work, Epic, Label and Source, each mode only if it would
+    give two columns or more, and says which it hid. Save as a view keeps the choice in `layout.groupBy`; Auto writes
+    none. Opening a view puts the columns back to its own choice, or Auto (`ts-0303-hd`, `ts-0304-xv`).
 - **A status no one mapped.** A Projects Status option missing from `board.yaml`'s status mapping shows under its
   own name, in a column of its own, and counts as `backlog`. A category op never writes it. The board's checks name
   it, with the fix: map it in `board.yaml`. A task whose status its source did not declare is listed with the
   source's invalid items, with the status named.
+  - A source that names projects declares the three statuses of a GitHub issue, then each Status option of each
+    project once, by name, in the first project's order, and `No status` for an item with no value (the name
+    inferred). A project whose option is named `open`, `closed` or `not_planned` makes the source stale (`other`). A
+    source that cannot read GitHub declares the three, `No status` and every status the mapping lists. A declaration
+    is made at `initialize`; when a later read finds it out of date (GitHub readable after a start that could not
+    read it, or an item in an option not declared), the pack sends `source.redeclare` (`ts-0294-uv`, `ts-0312-ge`).
+  - Each status a source declares `unmapped` is one Queue item of kind `status_check`, naming the source and the
+    status and saying to map it in `status_mapping.github` of `board.yaml`. It takes Dismiss only, is gone once the
+    pack declares the status mapped or does not declare it, and names no task (`ts-0299-uk`).
 - Orchard: `specified → backlog`, `ready`, `doing → active`, `in_review → review`, `done`, `dropped`.
 - GitHub: an issue's open/closed state (closed as not planned → `dropped`), or a Projects v2 Status field, mapped
-  in `board.yaml`.
+  in `board.yaml`. An issue in a named project is one task, not two: its status is its Status option in the first
+  named project that holds it (owner, 2026-12-08; `ts-0295-yc`).
 
 **Ref-scoped sources** (per-branch tasks, as in Orchard):
 - One task has one state per checkout: line roots, workspaces, and other `git worktree list` entries that pass the
@@ -4212,8 +4257,8 @@ Skeleton first, then test-first passes (owner, 2026-11-13).
     `pack.yaml`, `board.yaml`, `config.yaml` and views. That includes the point and event catalogues (0.4) and keys
     used only in Milestones C and D, so a manifest written today keeps validating. It also includes the keys that
     only GitHub Projects v2 needs, though Projects is built after the board (Stage 6c; owner, 2026-11-14): the
-    provider contract, the status mapping and the fields are frozen in full now, and Stage 6c adds code, not
-    contract.
+    status mapping and the fields are frozen in full now. The provider contract was not: Stage 6c added the board's
+    projects and mapping to `initialize`, `unmapped` on a status and `source.redeclare` (0.10; revision 43).
   - **Code outlines for Milestones A and B** (Stages 3–10):
     - Rust crates and modules, traits, types, state enums and function signatures;
     - the SDK's functions and types;
@@ -5657,8 +5702,8 @@ its fix items are `ts-0159-ra` to `ts-0164-pa`, and `ts-0159-ra` (the loop page 
 
 **Goal**: A global source with live updates and writes over Issues (REST), on the same protocol. It runs after the
 board (6a and 6b), which is built first on the plan source (owner, 2026-11-21: the UI first). Projects v2 comes after
-it, in Stage 6c (owner, 2026-11-14; R5 challenge 5). Stage 2 still freezes the provider contract in full, including the
-Projects keys.
+it, in Stage 6c (owner, 2026-11-14; R5 challenge 5). Stage 2 froze the Projects keys of `board.yaml`; Stage 6c added
+them to the provider contract (revision 43).
 
 - `github` adapter (TypeScript, built-in pack). `board.yaml` names the repos. The `gh` account is per user, in the
   user's settings (0.7), and is read with `gh auth token --user <name>`.
@@ -5734,8 +5779,9 @@ note; the look (colour, shading, spacing) is taken from the mock, not from this 
   in the app, with its key, and keys are bound from that list. The command palette (9d) lists the same names, and the
   in-app agent's tools (6b) use a name where they do the same thing.
 - **Field:** views; board, run-order and graph layouts (0.11; note 11); live updates from `watch`; divergence and
-  collision chips. Board columns come from the declared statuses, by status or by category (0.10, revision 23).
-  Stage 2's fixed category columns go.
+  collision chips. Board columns come from the declared statuses, by status or by category (0.10, revision 23), or
+  from the view's tasks, by epic, label or source, picked in the view row's Columns menu (0.10; note 102; `ts-0303-hd`,
+  `ts-0304-xv`). Stage 2's fixed category columns go.
   - A column's header is the status name, with its category in words beneath (note 3). Done and Dropped start
     folded, showing their count, and the fold is kept per view (note 4).
   - A card shows its title, then its short id and stage. A chip shows only when it says something (note 5): the
@@ -6056,15 +6102,36 @@ which loads it three times today (about 650 ms in a debug build; `ts-0230-yq`).
 ### Stage 6c: GitHub Projects v2
 
 **Goal**: Projects v2 items and fields join the GitHub source, after the board exists to show them (owner,
-2026-11-14; R5 challenge 5). Stage 5 built Issues over REST, and Stage 2 froze the Projects keys in the contract.
+2026-11-14; R5 challenge 5). Stage 5 built Issues over REST. Stage 2 froze the Projects keys of `board.yaml` in code
+(`sources.github.projects` and `status_mapping.github`, checked at load), but nothing gave them to a provider: they
+enter the provider contract here, in `initialize`'s `board` (0.10; `ts-0291-ej`).
 
-- Projects v2 items and fields over GraphQL. `board.yaml` names the projects.
-- Draft items are keyed `github:<owner>/projects/<n>/draft/<id>` and are untrusted (0.9).
-- `initialize` checks that the token has the `project` scope, and the error names `gh auth refresh -s project`.
+- Projects v2 items and fields over GraphQL (0.10, the `github` adapter). `board.yaml` names the projects.
+- Draft items are keyed `github:<owner>/projects/<n>/draft/<id>` and are untrusted (0.9). The id patterns take a draft
+  key when the board names projects, and `apply.ts` checks for a draft before the issue pattern: a draft takes a
+  Status write, and `comment` on it is refused ("a draft item has no comments") (`ts-0295-yc`, `ts-0297-jv`).
+- `initialize` checks that the token has the `project` scope, and the error names `gh auth refresh -s project`. With
+  Projects named, the check demands `project` of a classic token and reads its scopes from the GraphQL header, or
+  `GET /user` when it has none; a fine-grained token is judged by the lookup. A Projects-only board does not add the
+  origin. One failing project makes the whole source stale. The GraphQL shapes are inferred until the owner's live
+  run (`ts-0293-cb`).
 - `setStatus` through the Projects Status field, with categories mapped through `board.yaml`'s status mapping. A stale
-  version on a Projects item is detected before the write and returns `conflict` (0.10).
-- Measure what one Projects v2 poll costs on a real project, and pick the interval from it.
-- Any protocol change this forces goes back into 0.10 and the plan adapter.
+  version on a Projects item is detected before the write and returns `conflict` (0.10). In a project, a category op
+  writes the Status the board maps: the first status listed for that category in `board.yaml`, and a category with
+  none is refused, naming `board.yaml`. `open`, `closed` and `not_planned` still change the issue (`ts-0297-jv`,
+  `ts-0298-qa`).
+- Measure what one Projects v2 poll costs on a real project, and pick the interval from it. Until then the pack reads
+  each named project in full every `projectsPollSeconds`, a setting whose default, 30 s, is a placeholder
+  (`ts-0296-av`).
+- Any protocol change this forces goes back into 0.10 and the plan adapter. It forced three, all in 0.10:
+  `initialize`'s `board` carries `projects` and `status_mapping`, a declared status may be `unmapped`, and a source
+  may send `source.redeclare`.
+- **The board**, as mock round 16 draws it (`docs/mockups/board.html`; owner, 2026-12-08). An unmapped status's
+  column has a dashed head, a "Not mapped" chip and "not in board.yaml, counts as backlog"; its Queue card, "Status
+  not mapped", shows a `board.yaml` snippet to copy and takes Dismiss (note 108; `ts-0300-rw`). An untrusted task
+  carries a shield and "Untrusted" on its card and in the drawer's header, with one line saying why: a draft item has
+  no author on record, or the issue was opened by someone outside its repo. A task with no provenance, as a plan
+  task, shows none (note 109; `ts-0301-qy`).
 
 **Success Criteria**:
 - A Projects Status change made in Collide shows on github.com.
@@ -6075,12 +6142,17 @@ which loads it three times today (about 650 ms in a debug build; `ts-0230-yq`).
 - A Status option missing from `board.yaml`'s mapping shows under its own name, counts as `backlog`, is never written
   by a category op, and the board's checks name it with the fix (0.10, revision 23).
 
-**Tests**: Recorded GraphQL fixtures (no network in CI); the scope check; version conflict on an item; draft items;
-category mapping; an unmapped Status option.
-**Status**: Not Started. Items from revision 13; split into `ts-0291-ej` to `ts-0302-kg` (2026-12-08), built one at a
-time in link order after `ts-0290-dy`. Tests use hand-written fakes, not recordings, as Stage 5 does; `ts-0302-kg` is
-the owner's check on a throwaway project and measures one poll. Epic `ep-006-wq`, items lettered `6c` (it extends the
-adapter of epic `ep-005-hs`; part L).
+**Tests**: Hand-written fakes of the GitHub API, not recordings (no network in CI): the pack's TypeScript fake and
+fixtures, and the Rust `host/tests/common/fake_github.rs`, on which nine scenarios run the real daemon and the built-in
+pack. The fakes prove Collide's side; the owner's live check, `ts-0302-kg`, compares them with GitHub's real answers.
+The scope check; version conflict on an item; draft items; category mapping; an unmapped Status option; a redeclare
+and its bound.
+**Status**: Built (2026-12-09): `ts-0291-ej` to `ts-0301-qy`, `ts-0312-ge` and `ts-0313-vw` are done (revision 43).
+The owner's live check on a throwaway project, `ts-0302-kg`, remains, and the stage is Complete after it. The poll
+interval stays the placeholder (30 s) until that check measures it. Items from revision 13; split into `ts-0291-ej` to
+`ts-0302-kg` (2026-12-08), built one at a time in link order after `ts-0290-dy`, with `ts-0312-ge` and `ts-0313-vw`,
+filed in review, before `ts-0298-qa`. Epic `ep-006-wq`, items lettered `6c` (it extends the adapter of epic
+`ep-005-hs`; part L).
 
 ### Stage 6d: Task flow, and what Stage 6b left
 
@@ -7478,7 +7550,8 @@ what changed in time, resources and outcome, and nothing outside the experiment 
     revision 40): a view's `filter`, and `over` a built-in view (0.10, Views).
 11. **Field lanes by epic, label or source** (`ts-0202-ab`, 2026-11-28). The Field draws lanes by status and category
     only, and refuses the others with "not drawn on the Field yet"; the agent's manifest offers only those two.
-    Decided (owner, 2026-11-29): an item to draw the other three, after Stage 6d.
+    Decided (owner, 2026-11-29): an item to draw the other three, after Stage 6d. Built: `ts-0303-hd` and
+    `ts-0304-xv` (2026-12-09).
 
 Revision 36's questions, 12 to 37, come from S14, from a design review and an adversarial review of the draft, and
 from S15, which measured what it could on 2026-12-02 (`.collide/planning/spikes/sp-0012-oq-guardrail-questions/`).
@@ -8943,3 +9016,16 @@ for other agents, from S14 and S15.
   Queue item.
 - **Changed:** the first-run `gh` check is split out of `ts-0172-xc` into `ts-0289-fe`, so each fits one builder.
 - **Changed:** the status line at the top and Stage 5.
+
+**Revision 43, 2026-12-09.** Stage 6c and note 102 as built.
+- Stage 6c is built (`ts-0291-ej` to `ts-0301-qy`, `ts-0312-ge`, `ts-0313-vw`); the owner's live check `ts-0302-kg`
+  remains. The text now says what was built, from the items' own proposed sentences, checked against the code. Stage
+  2 froze the Projects keys of `board.yaml`, not the provider contract; Stage 6c adds them to it. The tests are
+  hand-written fakes, not recordings.
+- **Found while building:** a declaration made at `initialize` was held until the provider restarted, so a source
+  that started stale hid a task in an unmapped option as an invalid entry (`ts-0294-uv`): hence `source.redeclare`
+  (`ts-0312-ge`), and its bound (`ts-0313-vw`).
+- Note 102 is built (`ts-0303-hd`, `ts-0304-xv`): Field columns by epic, label or source, and the Columns menu.
+- **Changed:** the status line at the top, 0.10 (the `github` adapter, Protocol, Versions, Status categories, and
+  Auto's default, which counts sources only, as the app does), Stage 2's and Stage 5's frozen-contract sentences,
+  Stage 6a's Field bullet, Stage 6c and open question 11.
