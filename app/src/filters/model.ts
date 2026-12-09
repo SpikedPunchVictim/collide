@@ -206,11 +206,15 @@ export function saveBoxOf(views: readonly ViewEntry[], typed: string): SaveBox {
 const picks = (view: ViewEntry['view']) =>
   (view.where ?? '').trim() !== '' || (view.include?.length ?? 0) > 0 || view.closure != null || view.over != null
 
-/** The expression a base's own `filter` and the choices make together: the base's goes first, in brackets. */
-const filterOf = (filters: Filters, own: string | null | undefined): string => {
-  const terms = [celOf(filters)!]
-  if (own !== undefined && own !== null && own.trim() !== '') terms.unshift(`(${own})`)
-  return terms.join(AND)
+/**
+ * The expression a base's own `filter` and the choices make together: the base's goes first, in brackets. With no
+ * choice, the base's own as it is; with neither, null.
+ */
+const filterOf = (filters: Filters, own: string | null | undefined): string | null => {
+  const chosen = celOf(filters)
+  const base = own === undefined || own === null || own.trim() === '' ? null : own
+  if (chosen === null) return base
+  return base === null ? chosen : [`(${base})`, chosen].join(AND)
 }
 
 /**
@@ -227,10 +231,11 @@ export function saveOf(
 ): Save {
   const title = name.trim()
   if (title === '') return { why: 'Give the view a name.' }
-  if (!isFiltering(filters)) return { why: 'Choose something to filter by first.' }
+  if (!canSaveOf(base, filters, columns)) return { why: 'Choose something to filter by first.' }
   const view = base?.view
   if (base === undefined || view === undefined) {
-    const where = celOf(filters)!
+    // With no filter, the pick is all there is: every task, grouped as picked.
+    const where = celOf(filters) ?? 'true'
     return { view: { name: title, where, ...(isMode(columns) ? { layout: { groupBy: columns } } : {}) } }
   }
   const saved: { -readonly [K in keyof ViewInput]: ViewInput[K] } = { name: title }
@@ -247,7 +252,8 @@ export function saveOf(
     if (view.workflow != null) saved.workflow = view.workflow
     if (view.profile != null) saved.profile = view.profile
   }
-  saved.filter = filterOf(filters, base.source.type === 'builtin' ? null : view.filter)
+  const filter = filterOf(filters, base.source.type === 'builtin' ? null : view.filter)
+  if (filter !== null) saved.filter = filter
   if (columns === 'auto') {
     // Auto is what a view with no `groupBy` draws, so the copy keeps the rest of its layout and drops the grouping.
     const { groupBy: _dropped, ...rest } = saved.layout ?? {}
@@ -270,6 +276,18 @@ export function keptColumnsOf(base: ViewEntry | undefined, columns?: ColumnsChoi
   return base.view.layout?.groupBy ?? null
 }
 
+/**
+ * Whether Save as a view has something to save (ts-0314-ez): a choice in the filter bar, or a Columns pick that differs
+ * from the `layout.groupBy` the open view has of its own. A mode differs from the view's own mode and from Auto; Auto
+ * differs from a view that names a mode. No pick, or the view's own, is no change.
+ */
+export function canSaveOf(base: ViewEntry | undefined, filters: Filters, columns?: ColumnsChoice | null): boolean {
+  if (isFiltering(filters)) return true
+  if (columns === undefined || columns === null) return false
+  const own = base?.view.layout?.groupBy ?? null
+  return (columns === 'auto' ? null : columns) !== own
+}
+
 /** What the Save dialog says of the view it starts from: whose it is, and the text of the keys it will write. */
 export interface SaveFrom {
   /** The base view's name as shown (`shownName`): words only, never written to a file. */
@@ -279,8 +297,8 @@ export interface SaveFrom {
   readonly builtin: boolean
   /** The rules copied in, as the file writes them. */
   readonly rules: string
-  /** The `filter` line, as the file writes it. */
-  readonly filter: string
+  /** The `filter` line, as the file writes it, or null when there is none to write (a pick with no filter). */
+  readonly filter: string | null
 }
 
 /** A YAML string in single quotes, where a quote is doubled. */
@@ -314,22 +332,24 @@ export function saveFromOf(base: ViewEntry | undefined, filters: Filters): SaveF
     if ((view.exclude?.length ?? 0) > 0) lines.push(`exclude: [${view.exclude!.join(', ')}]`)
     if (view.closure != null) lines.push(`closure: { goal: ${view.closure.goal}, follow: ${view.closure.follow} }`)
   }
+  const filter = filterOf(filters, builtin ? null : view.filter)
   return {
     name: shownName(view.name),
     whose: whoseOf(base),
     builtin,
     rules: lines.join('\n'),
-    filter: `filter: ${yamlQuoted(filterOf(filters, builtin ? null : view.filter))}`,
+    filter: filter === null ? null : `filter: ${yamlQuoted(filter)}`,
   }
 }
 
 /**
  * The name the Save box starts with (note 98): the words searched for, else the base view's own name and "filtered",
- * else "My view" over the whole board. A pack's view is named by its title, as a saved name has no `/`.
+ * else "My view" over the whole board. A pack's view is named by its title, as a saved name has no `/`. A pick of the
+ * columns with no filter is "columns", not "filtered".
  */
 export function defaultNameOf(from: SaveFrom | null, filters: Filters): string {
   const text = filters.text.trim()
   if (text !== '') return `Search: ${text}`
   if (from === null) return 'My view'
-  return `${from.name}, filtered`
+  return `${from.name}, ${isFiltering(filters) ? 'filtered' : 'columns'}`
 }

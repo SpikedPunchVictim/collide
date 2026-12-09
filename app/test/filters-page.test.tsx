@@ -41,6 +41,8 @@ const IDLE: FieldState = {
 interface Over {
   view?: string | null
   filters?: Filters
+  /** What the Columns menu says, as `field.groupBy` holds it. */
+  groupBy?: string | null
   store?: ReturnType<typeof memoryStore>
 }
 
@@ -49,7 +51,7 @@ async function page(world: FieldWorld, over: Over = {}) {
   const filters = over.filters ?? NO_FILTERS
   const views = await loadViews(world.owner, 'b-alpha')
   const data = await loadField(world.owner, 'b-alpha', view, null, celOf(filters))
-  const field: FieldState = { ...IDLE, views, view, filters, data }
+  const field: FieldState = { ...IDLE, views, view, filters, data, groupBy: over.groupBy ?? null }
   return renderToString(<FieldPage owner={OWNER} boardId="b-alpha" field={field} store={over.store ?? memoryStore()} />)
 }
 
@@ -190,6 +192,31 @@ describe('Save as a view', () => {
       expect(html).not.toMatch(off)
       expect(html).not.toContain('Save is off')
     }
+  })
+})
+
+describe('Save as a view with a Columns pick and no filter (ts-0314-ez)', () => {
+  const off = /<button[^>]*disabled=""[^>]*>Save as a view…/
+
+  test('is on over the whole board, and over a view, when the pick is a mode', async () => {
+    expect(await page(filtersWorld(), { groupBy: 'label' })).not.toMatch(off)
+    expect(await page(filtersWorld(), { view: 'open-work', groupBy: 'epic' })).not.toMatch(off)
+  })
+
+  test('is on for Auto over a view that names a mode, and off for no pick or the view\'s own mode', async () => {
+    expect(await page(filtersWorld(), { view: 'mine', groupBy: 'auto' })).not.toMatch(off)
+    expect(await page(filtersWorld(), { view: 'mine' })).toMatch(off)
+    expect(await page(filtersWorld(), { view: 'mine', groupBy: 'category' })).toMatch(off)
+    expect(await page(filtersWorld(), { view: 'open-work', groupBy: 'auto' })).toMatch(off)
+  })
+
+  test('says the columns and the rules, and has no filter step, in the dialog', () => {
+    const entry = view('open-work', { type: 'repo' }, { where: 'true' })
+    const html = renderToString(<SaveViewBody from={saveFromOf(entry, NO_FILTERS)} replacing={null} columns="epic" />)
+    expect(html).toContain('where: &#x27;true&#x27;')
+    expect(html).toContain('layout.groupBy: epic')
+    expect(html).toContain('Its rules pick the tasks first.')
+    expect(html).not.toContain('Then your filter')
   })
 })
 

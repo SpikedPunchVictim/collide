@@ -265,3 +265,30 @@ test('Save as a view keeps the pick as layout.groupBy and says so, and Auto keep
   const plain = await page.evaluate(() => window.collideFake.callsTo('task.save_view').at(-1) as { view: object })
   expect(plain.view).not.toHaveProperty('layout')
 })
+
+test('a Columns pick alone turns Save as a view on, and the saved view opens with those columns', async ({
+  openFake,
+}) => {
+  const page = await openFake('field-columns')
+  const save = bar(page).getByRole('button', { name: 'Save as a view…' })
+  await expect(card(page, 'Write the parser')).toBeVisible()
+  await expect(save).toBeDisabled()
+  await pick(page, /^Label/)
+  await expect(save).toBeEnabled()
+  await save.click()
+  const dialog = page.getByRole('dialog', { name: 'Save as a view' })
+  await expect(dialog).toContainText('The columns are kept with it: layout.groupBy: label.')
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Only columns')
+  await dialog.getByRole('button', { name: 'Save view' }).click()
+  await expect(page.getByRole('heading', { name: 'Only columns' })).toBeVisible()
+  const saved = await page.evaluate(() => window.collideFake.callsTo('task.save_view').at(-1))
+  expect(saved).toMatchObject({ view: { name: 'Only columns', where: 'true', layout: { groupBy: 'label' } } })
+  expect((saved as { view: object }).view).not.toHaveProperty('filter')
+  await openView(page, 'by-source')
+  await expect.poll(() => columnNames(page)).toEqual(['plan', 'eight'])
+  await openView(page, 'Only columns')
+  await expect.poll(() => columnNames(page)).toEqual(['a11y', 'perf', 'ux', 'No label'])
+  await expect(columnsButton(page)).toHaveText('Columns: Label')
+  // Back on a view whose columns are the pick: nothing differs, so there is nothing to save.
+  await expect(save).toBeDisabled()
+})

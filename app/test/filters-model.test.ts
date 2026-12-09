@@ -3,6 +3,7 @@ import * as model from '../src/filters/model.ts'
 import {
   type Filters,
   NO_FILTERS,
+  canSaveOf,
   celOf,
   defaultNameOf,
   epicWords,
@@ -590,5 +591,102 @@ describe('the counts of the bar, said by the one rule for counts (ts-0305-xn)', 
     expect(epicWords({ ...NO_FILTERS, epics: ['a', 'b'] }, [])).toBe('2 epics')
     expect(model.idsWords({ ...NO_FILTERS, ids: ['x'] })).toBe('Only these 1 task')
     expect(headingOf('All tasks', { ...NO_FILTERS, statuses: ['ready'] })).toMatch(/\+ 1 filter$/)
+  })
+})
+
+describe('a Columns pick alone can be saved as a view (ts-0314-ez)', () => {
+  const chips = on({ categories: ['active'] })
+  const repo = (layout?: Record<string, string>) =>
+    view('open', { type: 'repo' }, { where: "status != 'done'", layout })
+  const builtin = view('ready', { type: 'builtin' })
+
+  test('Save is on for a filter alone, a pick alone and both, and off for neither', () => {
+    const base = repo({ groupBy: 'category' })
+    expect(canSaveOf(base, chips, null)).toBe(true)
+    expect(canSaveOf(base, NO_FILTERS, 'epic')).toBe(true)
+    expect(canSaveOf(base, chips, 'epic')).toBe(true)
+    expect(canSaveOf(base, NO_FILTERS, null)).toBe(false)
+    expect(canSaveOf(base, NO_FILTERS, undefined)).toBe(false)
+  })
+
+  test('a pick that is the view\'s own mode is no change, so it does not turn Save on', () => {
+    expect(canSaveOf(repo({ groupBy: 'category' }), NO_FILTERS, 'category')).toBe(false)
+    expect(canSaveOf(repo({ groupBy: 'category' }), NO_FILTERS, 'epic')).toBe(true)
+  })
+
+  test('Auto against a view that names a mode is a change, and against one that names none is not', () => {
+    expect(canSaveOf(repo({ groupBy: 'label' }), NO_FILTERS, 'auto')).toBe(true)
+    expect(canSaveOf(repo({ default: 'graph' }), NO_FILTERS, 'auto')).toBe(false)
+    expect(canSaveOf(repo(), NO_FILTERS, 'auto')).toBe(false)
+  })
+
+  test('a mode against a view that names none (Auto) is a change, over a view, a built-in and the whole board', () => {
+    expect(canSaveOf(repo(), NO_FILTERS, 'label')).toBe(true)
+    expect(canSaveOf(builtin, NO_FILTERS, 'label')).toBe(true)
+    expect(canSaveOf(undefined, NO_FILTERS, 'label')).toBe(true)
+    expect(canSaveOf(undefined, NO_FILTERS, 'auto')).toBe(false)
+  })
+
+  test('with no filter, a pick over the whole board saves as `where: true` with the layout', () => {
+    expect(saveOf(undefined, NO_FILTERS, 'By label', 'label')).toEqual({
+      view: { name: 'By label', where: 'true', layout: { groupBy: 'label' } },
+    })
+  })
+
+  test('with no filter, a pick over a built-in view saves as `over` it, with the layout and no filter', () => {
+    expect(saveOf(builtin, NO_FILTERS, 'x', 'epic')).toEqual({
+      view: { name: 'x', over: 'ready', layout: { groupBy: 'epic' } },
+    })
+  })
+
+  test("with no filter, a pick over a view of the person's own keeps its `where` and writes no filter", () => {
+    const base = view('mine', { type: 'personal' }, { where: "status != 'done'", layout: { default: 'graph' } })
+    expect(saveOf(base, NO_FILTERS, 'x', 'source')).toEqual({
+      view: { name: 'x', where: "status != 'done'", layout: { default: 'graph', groupBy: 'source' } },
+    })
+  })
+
+  test('with no filter, a pick over a view with a filter of its own keeps that filter as it was', () => {
+    const base = view('cut', { type: 'personal' }, { where: 'true', filter: 'key != "x"' })
+    expect(saveOf(base, NO_FILTERS, 'x', 'epic')).toEqual({
+      view: { name: 'x', where: 'true', filter: 'key != "x"', layout: { groupBy: 'epic' } },
+    })
+  })
+
+  test('with no filter, a pick over a base with no key that picks tasks writes `where: true`', () => {
+    expect(saveOf(view('bare', { type: 'repo' }), NO_FILTERS, 'x', 'epic')).toEqual({
+      view: { name: 'x', where: 'true', layout: { groupBy: 'epic' } },
+    })
+  })
+
+  test('with no filter, Auto over a view that groups saves the view without its grouping', () => {
+    const saved = saveOf(repo({ groupBy: 'label' }), NO_FILTERS, 'x', 'auto') as { view: object }
+    expect(saved.view).toEqual({ name: 'x', where: "status != 'done'" })
+  })
+
+  test('is still refused with no name, and with neither a filter nor a different pick', () => {
+    expect(saveOf(undefined, NO_FILTERS, '  ', 'label')).toEqual({ why: 'Give the view a name.' })
+    expect(saveOf(builtin, NO_FILTERS, 'x', null)).toEqual({ why: 'Choose something to filter by first.' })
+    expect(saveOf(repo({ groupBy: 'label' }), NO_FILTERS, 'x', 'label')).toEqual({
+      why: 'Choose something to filter by first.',
+    })
+  })
+
+  test('the dialog says the rules as before and has no filter step when there is no filter', () => {
+    const from = saveFromOf(repo(), NO_FILTERS)!
+    expect(from.rules).toBe("where: 'status != ''done'''")
+    expect(from.filter).toBeNull()
+    expect(saveFromOf(builtin, NO_FILTERS)!.rules).toBe('over: ready')
+    expect(saveFromOf(undefined, NO_FILTERS)).toBeNull()
+  })
+
+  test('the dialog keeps the filter step of a view that has a filter of its own', () => {
+    const base = view('cut', { type: 'personal' }, { where: 'true', filter: 'key != "x"' })
+    expect(saveFromOf(base, NO_FILTERS)!.filter).toBe(`filter: 'key != "x"'`)
+  })
+
+  test('the name starts as the view\'s own, and "My view" over the whole board, with no filter', () => {
+    expect(defaultNameOf(saveFromOf(undefined, NO_FILTERS), NO_FILTERS)).toBe('My view')
+    expect(defaultNameOf(saveFromOf(repo(), NO_FILTERS), NO_FILTERS)).toBe('open, columns')
   })
 })

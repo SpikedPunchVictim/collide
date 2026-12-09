@@ -23,6 +23,7 @@ import {
   celOf,
   groupsOf,
   idsWords,
+  canSaveOf,
   isFiltering,
   keptColumnsOf,
   type SaveFrom,
@@ -317,11 +318,10 @@ export function SaveViewBody({
       </>
     )
   }
+  const then = from.filter === null ? '.' : '; then your filter keeps the ones it matches.'
   const start = from.builtin
-    ? `It starts from ${from.whose} ${from.name}. Its rule is Collide's own, and it picks the tasks first; ` +
-      'then your filter keeps the ones it matches.'
-    : `It starts from ${from.whose} ${from.name}. Its rules pick the tasks first; then your filter keeps the ones ` +
-      'it matches.'
+    ? `It starts from ${from.whose} ${from.name}. Its rule is Collide's own, and it picks the tasks first${then}`
+    : `It starts from ${from.whose} ${from.name}. Its rules pick the tasks first${then}`
   const after = from.builtin
     ? `It follows Collide's own rule for ${from.name}.`
     : `A later change to ${from.name} does not change it.`
@@ -333,10 +333,12 @@ export function SaveViewBody({
           <b>Its rules</b>, copied in
           <Keys text={from.rules} />
         </li>
-        <li>
-          <b>Then your filter</b>
-          <Keys text={from.filter} />
-        </li>
+        {from.filter === null ? null : (
+          <li>
+            <b>Then your filter</b>
+            <Keys text={from.filter} />
+          </li>
+        )}
       </ol>
       <p className="text-xs text-muted-foreground">
         {replacing === null ? `${kept} ${after}` : `${kept} Replace it with what the board shows now. ${after}`}
@@ -384,7 +386,7 @@ function SaveView({
         }}
       >
         <PopoverTrigger asChild>
-          <Button variant="outline" size="sm" disabled={!isFiltering(filters)}>
+          <Button variant="outline" size="sm" disabled={!canSaveOf(entry, filters, columns)}>
             Save as a view…
           </Button>
         </PopoverTrigger>

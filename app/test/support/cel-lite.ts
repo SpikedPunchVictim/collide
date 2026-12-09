@@ -1,7 +1,8 @@
 // Just enough CEL for the fake owner to answer the filter bar (ts-0190-tz, ts-0202-ab): the terms `filters/model.ts`
-// `celOf` writes, and-ed on lines, with `||` inside brackets, and the review card's follow-ups term (ts-0240-fu). A
-// term it does not know is an error, so a test never passes by a filter the fake world ignored. The real daemon's CEL
-// is tested in `host/tests/daemon_corpus.rs` and the bridge specs.
+// `celOf` writes (and `true`, which a pick of columns with no filter saves as its `where`), and-ed on lines, with
+// `||` inside brackets, and the review card's follow-ups term (ts-0240-fu). A term it does not know is an error, so a
+// test never passes by a filter the fake world ignored. The real daemon's CEL is tested in
+// `host/tests/daemon_corpus.rs` and the bridge specs.
 import type { TaskOutput } from '../../src/owner/generated.ts'
 
 /** Splits on `sep` where it is outside a string and outside brackets. */
@@ -49,6 +50,7 @@ function unwrapped(term: string): string | null {
 const sourceOf = (key: string) => key.slice(0, key.indexOf(':'))
 
 function term(text: string, task: TaskOutput): boolean {
+  if (text === 'true') return true
   const inside = unwrapped(text)
   if (inside !== null) return splitTop(inside, ' || ').some((each) => term(each.trim(), task))
   let found = /^(category|status|source|key) in (\[.*\])$/.exec(text)
