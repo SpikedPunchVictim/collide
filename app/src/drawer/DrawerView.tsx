@@ -99,7 +99,7 @@ export function DrawerView(props: DrawerViewProps) {
           {untrusted === null ? null : <UntrustedMark why={untrusted} />}
           <span className="flex-1" />
           <span className="font-mono text-xs text-muted-foreground">{tailOf(shown.key)}</span>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" aria-label="Close the task drawer" onClick={onClose}>
             Close
           </Button>
         </div>

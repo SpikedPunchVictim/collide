@@ -37,7 +37,7 @@ export function AskButton({ state, onOpen, onClose, onAsk, onCancel, onOpenAgent
           ) : (
             <>
               <Spark />
-              Ask
+              Ask an agent
             </>
           )}
           {state.unread ? (

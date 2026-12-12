@@ -161,7 +161,7 @@ export function progressWords(card: EpicCard): { readonly done: string; readonly
 /** The categories a card's bar is drawn in, from the finished end to the waiting end. */
 export const BAR_ORDER: readonly Category[] = ['done', 'dropped', 'review', 'active', 'ready', 'backlog']
 
-/** What the epic's panel lists: the run order of its open tasks, and the tasks that are finished. */
+/** What the epic drawer lists: the run order of its open tasks, and the tasks that are finished. */
 export interface EpicRun {
   /** The steps of the closure: the epic's open tasks, and the open tasks of other epics that they wait on. */
   readonly steps: readonly (readonly Task[])[]

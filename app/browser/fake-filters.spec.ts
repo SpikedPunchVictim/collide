@@ -123,7 +123,7 @@ test('the Epic box lists fifty epics with a find box, takes a tick, says how man
   await page.keyboard.press('Escape')
   await expect(bar(page).getByRole('button', { name: 'Epic: 2 epics' })).toBeVisible()
   await bar(page).getByRole('button', { name: 'Epic: 2 epics' }).click()
-  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await page.getByRole('button', { name: 'Clear epics', exact: true }).click()
   await page.keyboard.press('Escape')
   await expect(bar(page).getByRole('button', { name: 'Epic: Any' })).toBeVisible()
   await expect(page.getByText('Task of epic 001')).toBeVisible()

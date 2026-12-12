@@ -42,7 +42,7 @@ const RECORDING = planOf([
 async function describe(page: Page) {
   const bar = page.getByRole('region', { name: 'Filters' })
   await bar.getByRole('textbox', { name: 'Describe what to show' }).fill('ready tasks, compared with the rest')
-  await bar.getByRole('button', { name: 'Show it' }).click()
+  await bar.getByRole('button', { name: 'Show the tasks' }).click()
   return bar
 }
 
@@ -81,7 +81,7 @@ test('a request becomes chips, the expression and the count, with the statement 
   await expect(page.getByRole('img', { name: 'The last ask failed' })).toHaveCount(0)
 
   // Keep: the chip goes and the filters stay.
-  await chip.getByRole('button', { name: 'Keep' }).click()
+  await chip.getByRole('button', { name: 'Keep the view' }).click()
   await expect(chip).toHaveCount(0)
   await expect(words.getByRole('button', { name: 'Status: ready. Remove this filter' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Design the board/ })).toHaveCount(0)
@@ -97,7 +97,7 @@ test('Undo takes the described view back, and the bar is as it was', async ({ st
   const bar = await describe(page)
   const chip = page.getByRole('region', { name: 'What the ask changed' })
   await expect(chip).toBeVisible({ timeout: WITHIN })
-  await chip.getByRole('button', { name: 'Undo' }).click()
+  await chip.getByRole('button', { name: 'Undo the view' }).click()
   await expect(chip).toHaveCount(0)
   await expect(bar.getByRole('group', { name: 'From your words' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible()

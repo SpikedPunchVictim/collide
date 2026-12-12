@@ -189,7 +189,7 @@ function PeekWindow({ book, sources, stack, at, pinned, onEnter, onLeave, onBack
         <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
           {stack.length > 1 ? (
             <Button variant="ghost" size="sm" onClick={onBack}>
-              Back
+              {`Back to ${stack[stack.length - 2]}`}
             </Button>
           ) : null}
           <span className="min-w-0 flex-1 font-mono text-xs break-all text-muted-foreground">{id}</span>

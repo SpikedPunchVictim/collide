@@ -20,7 +20,7 @@ async function ask(page: Page, request: string): Promise<string> {
   const before = await page.evaluate(() => window.collideFake.callsTo('ask.start').length)
   await askButton(page).click()
   await box(page).getByLabel('Ask', { exact: true }).fill(request)
-  await box(page).getByRole('button', { name: 'Ask', exact: true }).click()
+  await box(page).getByRole('button', { name: 'Ask the agent', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ask.start').length)).toBe(before + 1)
   return page.evaluate(() => (window.collideFake.callsTo('ask.start').at(-1) as { ask: string }).ask)
 }

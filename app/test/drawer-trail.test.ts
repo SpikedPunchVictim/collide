@@ -74,7 +74,7 @@ describe('going back', () => {
     expect(ids(step.trail)).toEqual(['a', 'b'])
   })
 
-  test('back from one panel alone goes nowhere', () => {
+  test('back from one drawer alone goes nowhere', () => {
     expect(back(NO_TRAIL)).toBeNull()
   })
 
@@ -97,7 +97,7 @@ describe('ending the path', () => {
 })
 
 describe('the crumbs drawn', () => {
-  test('one panel alone has none', () => {
+  test('one drawer alone has none', () => {
     expect(crumbsOf(NO_TRAIL)).toEqual([])
   })
 

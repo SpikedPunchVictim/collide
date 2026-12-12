@@ -1,7 +1,7 @@
 ---
 id: ts-0307-pf
 kind: task
-status: ready
+status: done
 title: "App: button words and the Task drawer, Field side"
 owners: []
 links:
@@ -96,3 +96,97 @@ Write first, and see them fail:
   work…"). The builder lists each word it chose, so the owner can change one. The mock's "Review and trust…" (in
   `app/src/firstrun/TrustWindow.tsx`, `ts-0308-rm`) is two verbs and no noun; the note says nothing of it.
 - Dependencies: none. It can run before or after `ts-0305-xn`; it touches different words.
+
+### Built
+
+Audit of the nine folders. A button named by data (a card, an epic card and what is in it, a path step, a file, an id,
+a proposal, a tab, a view or board choice, a filter chip such as "Backlog, 10 tasks", an epic checkbox) is not an app
+word and was left. Every other button was read in its file and, for the Field, with a probe in three states (the page,
+a task drawer open, an epic drawer open).
+
+| Button | File | Old words | New words |
+| --- | --- | --- | --- |
+| Ask trigger | `app/src/ask/AskButton.tsx` | Ask | Ask an agent ("Asking…" stays: a pending state) |
+| Ask submit | `app/src/ask/AskBox.tsx` | Ask | Ask the agent |
+| Agents button in the warning | `app/src/ask/AskBox.tsx` | Agents… | Open the agents… |
+| Examples trigger | `app/src/ask/TryExamples.tsx` | Try | Try an example |
+| Describe submit | `app/src/ask/DescribeBox.tsx` | Show it | Show the tasks |
+| Chip Undo | `app/src/ask/AskChip.tsx` | Undo | Undo the view |
+| Chip Keep | `app/src/ask/AskChip.tsx` | Keep | Keep the view |
+| Epic box, in the popover | `app/src/filters/EpicBox.tsx` | Clear | Clear epics |
+| Lit line | `app/src/epics/LitLine.tsx` | Clear | Clear the epic |
+| Snapshot delete confirm | `app/src/field/ViewPicker.tsx` | Keep it | Keep the snapshot |
+| Peek, back one step | `app/src/peek/Peek.tsx` | Back | Back to <id of the previous task> |
+| Planning tab, off | `app/src/planning/PlanningView.tsx` | Plan… | Plan the work… |
+| Task drawer Close | `drawer/DrawerView.tsx`, `drawer/GoneDrawer.tsx` | Close | Close; name Close the task drawer |
+| Epic drawer Close | `drawer/EpicDrawer.tsx`, `drawer/GoneDrawer.tsx` | Close | Close; name Close the epic drawer |
+
+Kept as they were, each already a verb and a noun, or an exception, or a one-word noun that names a choice or a folding
+heading (as `ts-0308-rm` allows for tab-like names): Cancel, Close (peek and the locate window), Retry; Open the epic,
+Clear the marks, Close the lens, Save snapshot…, Save as a view…, Save view, Replace <name>, Save snapshot, Clear
+filters, Open folder (in `frame/BoardMenu.tsx`), Yes, delete <name>, Delete (see Decisions); the layout choices
+Board and Graph, Settings, Filters; the drawer parts Unblocks, Changes, Description, Decisions.
+
+The Delete button of a snapshot row keeps its `aria-label` "Delete the snapshot <name>", which was already a verb and a
+noun and contains the visible word. Comments and names that called the drawer "the panel" now say "drawer"
+(`app/src/epics/model.ts`, `app/test/epics-page.test.tsx`, `app/test/drawer.test.tsx`, `app/test/drawer-trail.test.ts`,
+`app/browser/fake-epics.spec.ts`). The panel of the plan session and `AgentsPanel` keep their names. No `title` repeated
+an old word. No behaviour changed: the same `onClick` handlers, `keyWords` and shortcut titles.
+
+Tests.
+- New `app/test/button-words.test.tsx` (9 tests): the ask button, the ask box, the Describe box, the three chips, the
+  lit line and the snapshot row, each as a list of button names, and a check that no name is one word. Seen red (8 of 9
+  failed with "Undo", "Keep", "Clear", "Ask", "Try", "Show it" received) before the source changed.
+- New in `app/browser/fake-field.spec.ts`: "every button on the Field names a verb and a noun, with a task drawer
+  open and with an epic drawer open". Seen red (`["Ask","Try"]`) before the source changed.
+- Updated to the new names, and seen red first (29 unit tests failed): `describe-box.test.tsx`, `ask-ui.test.tsx`,
+  `ask-chip-lens.test.tsx`, `epics-page.test.tsx`, `planning-page.test.tsx`, and the specs `bridge-ask`,
+  `bridge-describe`, `drive`, `look`, `fake-ask`, `fake-columns`, `fake-describe`, `fake-epics`,
+  `fake-filters`, `fake-lens`, `fake-peek`, `fake-planning` and `support/real-flow.ts`.
+- `app/test/drawer.test.tsx`: the "Close the task drawer" and "Close the epic drawer" names and the visible "Close",
+  for the task drawer, the gone task and the gone epic. Seen red.
+- `app/browser/fake-drawer.spec.ts` and `fake-epics.spec.ts`: Close by its new name, with text "Close". The peek and
+  planning changes were made after a first green run, so they were checked by their own specs afterwards.
+
+Checks, all green: cargo build, clippy `-D warnings`, fmt; `pnpm build:packs` (also with `--out`); `pnpm test` (app
+2576 unit tests, 414 Playwright tests including the bridge and fake-owner specs, packs and packages); `pnpm typecheck`;
+`pnpm --filter @collide/app build`; `pnpm check`. The denylist grep over every file touched found nothing. Rust did not
+change, so nextest was not run.
+
+### Decisions for the owner
+
+- Peek "Back": the item's pick, "Back to <place>", is built with the short id of the previous task ("Back to
+  ts-0002-bb"). It has no verb of its own. Recommend keeping it, since it says where
+  the click goes. The other choice is "Go back", which names no place.
+- "Plan the work…" is the item's pick and is built. It is off until Stage 9d.
+- "Open folder" in `BoardMenu.tsx` is left: it is a verb and a noun already. The item's pick was "Open the folder"; the
+  same words are in `loop/Repository.tsx`, which is `ts-0308-rm`'s, so changing one alone would split them. Recommend
+  leaving both, or changing both there.
+- Delete on a snapshot row: the visible word is one word, the accessible name is the full one. Recommend keeping, as
+  every row needs its own name. The other choice is the visible text "Delete the snapshot" with no `aria-label`, which
+  gives every row the same name.
+- The textbox "Ask" in the ask box and the "Ask" heading stay: they are not buttons.
+- Proposed plan text is the item's own (0.11, Interface direction). Add to it the list above of kept one-word nouns
+  (Board, Graph, Settings, Filters, Unblocks, Changes, Description, Decisions), so the rule and its exceptions are in
+  one place.
+
+### Reviewer
+
+- Two words changed to the mock's, as this item's criteria say ("the words the note gives are used where the same
+  button exists"): the ask chip's Undo is "Undo the view" (the mock draws it on every chip), and the epic box's Clear
+  is "Clear epics". The builder had "Undo the change" and "Clear the epics". Source, unit tests and specs follow.
+- Kept: the snapshot row's visible "Delete" in the narrow view menu; its name is "Delete the snapshot <name>", so the
+  rule holds for the name. "Open folder" stays here and in `ts-0308-rm`'s `loop/Repository.tsx`: it is a verb and a
+  noun. "Back to <short id>" kept.
+- Coordinator reran after the change (2026-12-12): `describe-box`, `ask-ui`, `button-words`, `ask-chip-lens` (89
+  pass); Playwright `bridge-ask`, `bridge-describe`, `drive`, `fake-ask`, `fake-lens`, `fake-filters`, `fake-field`,
+  `fake-peek`, `fake-planning` (81 pass, including the Peek and Plan changes the builder made after its full run).
+
+### Not done, by design
+
+- No change to `IMPLEMENTATION_PLAN.md`, to the mock, or to the item's frontmatter and status.
+- The loop, settings, first run, defaults and `App.tsx` buttons are `ts-0308-rm`'s and were not touched.
+- No unit test for the peek window: `PeekWindow` is not exported, so its Back name is asserted in
+  `app/browser/fake-peek.spec.ts` only.
+- The planning tab's Plan button and the drawer Close of an epic are asserted in `planning-page.test.tsx`,
+  `drawer.test.tsx` and the specs, not in `button-words.test.tsx`.

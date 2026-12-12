@@ -111,7 +111,7 @@ export function EpicView(props: EpicViewProps) {
           </span>
           <span className="flex-1" />
           <span className="font-mono text-xs text-muted-foreground">{card.short}</span>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" aria-label="Close the epic drawer" onClick={onClose}>
             Close
           </Button>
         </div>

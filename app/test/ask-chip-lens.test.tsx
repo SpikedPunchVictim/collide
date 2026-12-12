@@ -103,13 +103,13 @@ describe('Close the lens', () => {
   test('is a button, in the style of the chip\'s other buttons', () => {
     const html = drawn(lensChip())
     expect(html).toMatch(/<button[^>]*>Close the lens<\/button>/)
-    expect(buttonClass(html, 'Close the lens')).toBe(buttonClass(html, 'Undo'))
+    expect(buttonClass(html, 'Close the lens')).toBe(buttonClass(html, 'Undo the view'))
   })
 
   test('and Clear the marks, which ends the same way, is drawn as the same button', () => {
     const { chip } = chipOf('highlight', { surface: 'field', ids: [larder(1)] })
     const html = drawn(chip)
-    expect(buttonClass(html, 'Clear the marks')).toBe(buttonClass(html, 'Undo'))
+    expect(buttonClass(html, 'Clear the marks')).toBe(buttonClass(html, 'Undo the view'))
   })
 })
 
@@ -117,7 +117,7 @@ describe('the chip of a view, once it is saved', () => {
   test('still offers Undo, beside the name it was saved as', () => {
     const { chip } = chipOf('set_view', { surface: 'field', title: 'x', filter: { epic: [LARDER_EPIC] } })
     const html = drawn(chip, { saved: 'Ready tasks' })
-    expect(html).toContain('>Undo<')
+    expect(html).toContain('>Undo the view<')
     expect(html).toContain('Saved as a view: Ready tasks')
     expect(html).not.toContain('Undo ended')
   })
@@ -128,9 +128,9 @@ describe('the chip of a lens', () => {
     const html = drawn(lensChip())
     expect(html).toContain('Save snapshot…')
     expect(html).toContain('Close the lens')
-    expect(html).toContain('>Undo<')
+    expect(html).toContain('>Undo the view<')
     expect(html).not.toContain('Save as a view')
-    expect(html).not.toContain('>Keep<')
+    expect(html).not.toContain('>Keep the view<')
     expect(html).not.toContain('Clear the marks')
   })
 
@@ -167,7 +167,7 @@ describe('the other chips', () => {
     const { chip } = chipOf('set_view', { surface: 'field', title: 'x', filter: { epic: [LARDER_EPIC] } })
     const html = drawn(chip)
     expect(html).toContain('Save as a view…')
-    expect(html).toContain('>Keep<')
+    expect(html).toContain('>Keep the view<')
     expect(html).not.toContain('Save snapshot')
     expect(html).not.toContain('Close the lens')
   })
@@ -178,7 +178,7 @@ describe('the other chips', () => {
     expect(html).toContain('Clear the marks')
     expect(html).not.toContain('Save snapshot')
     expect(html).not.toContain('Save as a view')
-    expect(html).not.toContain('>Keep<')
+    expect(html).not.toContain('>Keep the view<')
   })
 })
 
@@ -209,7 +209,7 @@ describe('the chip of a snapshot opened again', () => {
   test('offers Close the lens only: no Undo, no Undo ended, no second Save snapshot, no flag about reads', () => {
     const html = drawn(opened(), { undo: false })
     expect(html).toContain('Close the lens')
-    expect(html).not.toContain('>Undo<')
+    expect(html).not.toContain('>Undo the view<')
     expect(html).not.toContain('Undo ended')
     expect(html).not.toContain('Save snapshot')
     expect(html).not.toContain('role="note"')

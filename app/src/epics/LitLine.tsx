@@ -1,5 +1,6 @@
 // The line over the board, the run order and the graph while an epic is picked (ts-0216-ve; note 59 of the board mock):
-// which epic, how many of its cards are lit and where the others are, a way to open it in the drawer, and Clear.
+// which epic, how many of its cards are lit and where the others are, a way to open it in the drawer, and a way to
+// clear the pick.
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
@@ -28,7 +29,7 @@ export function LitLine({ title, words, drawerOpen, onOpen, onClear }: LitLinePr
         </Button>
       )}
       <Button variant="ghost" size="sm" onClick={onClear}>
-        Clear
+        Clear the epic
       </Button>
     </div>
   )

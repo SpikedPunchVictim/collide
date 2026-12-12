@@ -104,6 +104,7 @@ describe('the drawer of a plan task', () => {
     expect(header).toContain('being worked on')
     expect(header).toContain('ts-0003-cc')
     expect(header).toContain('>Close<')
+    expect(header).toContain('aria-label="Close the task drawer"')
     expect(header).toMatch(/<h2[^>]*>Build the Field<\/h2>/)
     expect(header.indexOf('being worked on')).toBeLessThan(header.indexOf('>Close<'))
     expect(header.indexOf('>Close<')).toBeLessThan(header.indexOf('<h2'))
@@ -514,7 +515,7 @@ describe('the path back at the top of the drawer (ts-0284-xk)', () => {
     )
   }
 
-  test('has no bar for one panel alone', () => {
+  test('has no bar for one drawer alone', () => {
     expect(bar([])).toBe('')
   })
 
@@ -614,11 +615,15 @@ describe('a target that left the board (ts-0284-xk)', () => {
     expect(html).toContain('This task is no longer on the board.')
     expect(html).toMatch(/<h2[^>]*data-drawer-heading[^>]*>ts-0002-bb<\/h2>/)
     expect(html.indexOf('data-crumbs')).toBeLessThan(html.indexOf('<h2'))
+    expect(html).toContain('aria-label="Close the task drawer"')
+    expect(html).toContain('>Close<')
   })
 
   test('says epic for an epic, in the epic drawer', () => {
     const html = renderToString(<GoneView kind="epic" short="ep-006-wq" onClose={noop} />)
     expect(html).toContain('aria-label="Epic drawer"')
     expect(html).toContain('This epic is no longer on the board.')
+    expect(html).toContain('aria-label="Close the epic drawer"')
+    expect(html).toContain('>Close<')
   })
 })

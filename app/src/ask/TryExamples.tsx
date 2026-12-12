@@ -21,7 +21,7 @@ export function TryExamples({ examples, onChoose }: TryExamplesProps) {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm">
-          Try
+          Try an example
         </Button>
       </PopoverTrigger>
       <PopoverContent aria-label="Examples to try" align="end" className="try-pop flex flex-col gap-0.5">

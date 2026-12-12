@@ -31,7 +31,12 @@ export function GoneView({ kind, short, onClose, crumbs }: GoneViewProps) {
         {crumbs}
         <div className="flex items-center gap-2">
           <span className="flex-1" />
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={kind === 'epic' ? 'Close the epic drawer' : 'Close the task drawer'}
+            onClick={onClose}
+          >
             Close
           </Button>
         </div>

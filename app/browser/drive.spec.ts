@@ -62,15 +62,15 @@ test('snapshots the page, clicks Ask, types a request, presses Enter, and waits 
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible({ timeout: WITHIN })
 
   const first = await snapshot(page)
-  const ask = first.find((node) => node.role === 'button' && node.name === 'Ask')
-  expect(ask, 'the Ask button is in the snapshot').toBeDefined()
+  const ask = first.find((node) => node.role === 'button' && node.name === 'Ask an agent')
+  expect(ask, 'the Ask an agent button is in the snapshot').toBeDefined()
   expect(ask?.ref).toMatch(/^e\d+$/)
   expect(ask?.box?.w).toBeGreaterThan(0)
   const design = first.find((node) => node.role === 'button' && /Design the board/.test(node.name ?? ''))
   expect(design, 'a task of the Field is in the snapshot').toBeDefined()
 
   // A ref is the same in the next snapshot.
-  const again = (await snapshot(page)).find((node) => node.role === 'button' && node.name === 'Ask')
+  const again = (await snapshot(page)).find((node) => node.role === 'button' && node.name === 'Ask an agent')
   expect(again?.ref).toBe(ask?.ref)
 
   await drive(page, 'click', { ref: ask!.ref })
@@ -95,7 +95,7 @@ test('snapshots the page, clicks Ask, types a request, presses Enter, and waits 
   // The box closes when the ask succeeds. A click on a button it still covers is refused, as a hand would be stopped.
   await drive(page, 'wait_for', { role: 'dialog', name: 'Ask an agent', gone: true, timeout_ms: 10_000 })
   // The chip's own button, by role and name, and the chip goes with the click.
-  await drive(page, 'click', { role: 'button', name: 'Undo' })
+  await drive(page, 'click', { role: 'button', name: 'Undo the view' })
   await drive(page, 'wait_for', { role: 'region', name: 'What the ask changed', gone: true, timeout_ms: 10_000 })
   await drive(page, 'wait_for', { role: 'button', name: design!.name, timeout_ms: 10_000 })
 })

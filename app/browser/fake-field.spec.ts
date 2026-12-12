@@ -124,3 +124,35 @@ test('the eight-status source gives its own columns in its own order, each sayin
   await expect(column(page, 'Qa')).toContainText('counts as in review')
   await expect(page.getByRole('button', { name: /^Done\s*1$/ })).toBeVisible()
 })
+
+/** Cancel, Close and Retry stay as they are, since the dialog or the failed step is the noun (note 103). */
+const EXEMPT = ['Cancel', 'Close', 'Retry']
+/** One word that is a noun and names a choice or a heading that folds: a layout, Settings, a part of a drawer. */
+const NOUNS = ['Board', 'Graph', 'Settings', 'Filters', 'Unblocks', 'Changes', 'Description', 'Decisions']
+
+/** The name of every button that an app word names. A card, an epic, a path step and a tab are named by data. */
+function buttonNames(page: Page) {
+  return page.evaluate(() => {
+    const named = '[data-card],[data-epic],[data-crumb],[data-open],[data-file],[data-id],[data-proposal],[role="tab"]'
+    return [...document.querySelectorAll<HTMLElement>('button, [role="button"], [role^="menuitem"], a[href]')]
+      .filter((el) => el.closest(named) === null)
+      .map((el) => (el.getAttribute('aria-label') ?? el.innerText).trim().replace(/\s+/g, ' '))
+  })
+}
+
+const oneWord = (names: readonly string[]) =>
+  [...new Set(names)].filter((name) => !name.includes(' ') && ![...EXEMPT, ...NOUNS].includes(name))
+
+test('every button on the Field names a verb and a noun, with a task drawer open and with an epic drawer open', async ({
+  openFake,
+}) => {
+  const page = await openFake('field-epics-strip')
+  await expect(page.getByRole('region', { name: 'Epics', exact: true })).toBeVisible()
+  expect(oneWord(await buttonNames(page))).toEqual([])
+  await page.locator('[data-card]').first().click()
+  await expect(page.getByRole('complementary', { name: 'Task drawer' })).toBeVisible()
+  expect(oneWord(await buttonNames(page))).toEqual([])
+  await page.locator('[data-epic="plan:ep-001-aa"]').getByRole('button', { pressed: undefined }).first().click()
+  await expect(page.getByRole('complementary', { name: 'Epic drawer' })).toBeVisible()
+  expect(oneWord(await buttonNames(page))).toEqual([])
+})

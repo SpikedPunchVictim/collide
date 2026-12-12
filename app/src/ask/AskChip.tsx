@@ -73,7 +73,7 @@ export function AskChip(props: AskChipProps) {
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {undo ? (
             <Button variant="outline" size="sm" onClick={onUndo}>
-              Undo
+              Undo the view
             </Button>
           ) : snapshot === undefined ? (
             <span className="text-xs text-muted-foreground">Undo ended: you changed the view</span>
@@ -90,7 +90,7 @@ export function AskChip(props: AskChipProps) {
           )}
           {chip.tool === 'set_view' ? (
             <Button size="sm" onClick={onKeep}>
-              Keep
+              Keep the view
             </Button>
           ) : null}
           {chip.tool === 'show_groups' ? (

@@ -18,7 +18,7 @@ import {
   walkWorld,
 } from './support/field-world.ts'
 
-// The epics strip, the lit line and the epic's panel drawn to text over the scripted worlds (ts-0216-ve). A click, a
+// The epics strip, the lit line and the epic drawer drawn to text over the scripted worlds (ts-0216-ve). A click, a
 // pick and a scroll are in `browser/fake-epics.spec.ts`: the pick is state of the page, so it is not drawn here.
 
 const noop = () => {}
@@ -207,7 +207,7 @@ describe('the lit line', () => {
     expect(html).toContain('role="status"')
     expect(html).toContain('The Field')
     expect(html).toContain('5 cards lit · 1 outside the view')
-    expect(html).toContain('>Clear<')
+    expect(html).toContain('>Clear the epic<')
   })
 
   test('has Open the epic only while the drawer is not showing it', () => {

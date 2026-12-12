@@ -113,10 +113,10 @@ test.describe('pnpm look', () => {
       }
 
       // An ask over fake Claude: it draws the lens and the chip that says what changed.
-      await page.getByRole('button', { name: 'Ask', exact: true }).click()
+      await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
       const box = page.getByRole('dialog', { name: 'Ask an agent' })
       await box.getByLabel('Ask', { exact: true }).fill('show me tasks that can be grouped')
-      await box.getByRole('button', { name: 'Ask', exact: true }).click()
+      await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()
       const chip = page.getByRole('region', { name: 'What the ask changed' })
       await expect(chip).toBeVisible({ timeout: WITHIN })
       await expect(chip).toContainText('Related code')

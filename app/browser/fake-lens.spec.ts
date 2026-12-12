@@ -29,7 +29,7 @@ async function ask(page: Page, request: string): Promise<string> {
   const before = await page.evaluate(() => window.collideFake.callsTo('ask.start').length)
   await askButton(page).click()
   await box(page).getByLabel('Ask', { exact: true }).fill(request)
-  await box(page).getByRole('button', { name: 'Ask', exact: true }).click()
+  await box(page).getByRole('button', { name: 'Ask the agent', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ask.start').length)).toBe(before + 1)
   return page.evaluate(() => (window.collideFake.callsTo('ask.start').at(-1) as { ask: string }).ask)
 }
@@ -135,7 +135,7 @@ test('Save snapshot keeps the groups under a name, and Undo of the lens removes 
   })
   expect(await page.evaluate(() => window.collideFake.callsTo('task.save_view'))).toEqual([])
 
-  await chip(page).getByRole('button', { name: 'Undo' }).click()
+  await chip(page).getByRole('button', { name: 'Undo the view' }).click()
   await expect(lens(page)).toHaveCount(0)
   await viewMenu(page).click()
   await expect(views(page)).toContainText('Snapshots, yours')
@@ -173,7 +173,7 @@ test('opening a snapshot draws its lens again, marked with its time, with no Und
   await expect(group(page, 'Shell')).toContainText('it draws the shell')
   await expect(chip(page)).toContainText('Snapshot “Same files”, saved at')
   await expect(chip(page)).toContainText('It does not follow the tasks')
-  await expect(chip(page).getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  await expect(chip(page).getByRole('button', { name: 'Undo the view' })).toHaveCount(0)
   await expect(chip(page).getByRole('button', { name: 'Save snapshot…' })).toHaveCount(0)
 
   await viewMenu(page).click()
@@ -188,7 +188,7 @@ test('the controls of the other chips: Keep for a view and Clear the marks for m
   const id = await ask(page, 'ready first')
   await callTool(page, id, 'set_view', { surface: 'field', title: 'Ready', filter: { status: ['ready'] } })
   await end(page, id)
-  await chip(page).getByRole('button', { name: 'Keep' }).click()
+  await chip(page).getByRole('button', { name: 'Keep the view' }).click()
   await expect(chip(page)).toHaveCount(0)
   await callTool(page, id, 'highlight', { surface: 'field', ids: ['plan:ts-0001-aa'], title: 'Start here' })
   await chip(page).getByRole('button', { name: 'Clear the marks' }).click()

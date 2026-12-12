@@ -106,7 +106,7 @@ export function ConfinementWarning({ words, onOpenAgents }: { words: string; onO
     >
       <b className="grow">{words}</b>
       <Button variant="outline" size="sm" onClick={onOpenAgents}>
-        Agents…
+        Open the agents…
       </Button>
     </Callout>
   )
@@ -149,7 +149,7 @@ export function AskBox({ state, onAsk, onCancel, onOpenAgents, now = Date.now() 
           onChange={(event) => setTyped(event.target.value)}
         />
         <Button type="submit" size="sm" disabled={running}>
-          Ask
+          Ask the agent
         </Button>
         {running ? null : <TryExamples examples={EXAMPLES} onChoose={askExample} />}
       </form>

@@ -51,8 +51,8 @@ describe('the Describe box', () => {
     const html = box(initialAsk())
     expect(html).toContain('>Describe what to show<')
     expect(html).toContain('placeholder="Describe what to show, in your words"')
-    expect(html).toContain('>Show it<')
-    expect(html).toContain('>Try<')
+    expect(html).toContain('>Show the tasks<')
+    expect(html).toContain('>Try an example<')
     expect(html).toContain('aria-expanded="false"')
     // The examples are in the popover, which draws nothing until Try is pressed (`browser/fake-describe.spec.ts`).
     for (const example of DESCRIBE_EXAMPLES) expect(html).not.toContain(example)
@@ -63,7 +63,7 @@ describe('the Describe box', () => {
     expect(html).toContain(`Asking ${AGENT_LABEL} to write this as a view…`)
     expect(html).toContain('>Cancel<')
     expect(html).toMatch(/<input[^>]*disabled/)
-    expect(html).not.toContain('>Try<')
+    expect(html).not.toContain('>Try an example<')
   })
 
   test('while an ask from the Ask box runs: takes no new request, and has no Cancel of its own', () => {
@@ -99,7 +99,7 @@ describe('the Describe box', () => {
   test('after an ask that set a view: no failure, and the examples are not offered again', () => {
     const html = box(go(start('describe'), answered('chip-1'), end))
     expect(html).not.toContain('That did not turn into a view')
-    expect(html).not.toContain('>Try<')
+    expect(html).not.toContain('>Try an example<')
   })
 })
 
@@ -235,8 +235,8 @@ describe('the chip a Describe ask leaves', () => {
     expect(html).toContain('A view cannot compare with the rest of the corpus. The nearest is the ready tasks.')
     expect(html).toContain('set_view: field filter status in [&quot;ready&quot;]')
     expect(html).toContain('12 of 12 tasks')
-    expect(html).toContain('>Keep<')
-    expect(html).toContain('>Undo<')
+    expect(html).toContain('>Keep the view<')
+    expect(html).toContain('>Undo the view<')
     expect(html).toContain('Save as a view…')
     expect(html).toContain(`“${WORDS}”`)
   })

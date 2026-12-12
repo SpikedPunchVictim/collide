@@ -107,7 +107,7 @@ test('the drawer of a task has its checklist, in boxes that are off', async ({ o
 test('nothing on the tab or in the drawer writes', async ({ openFake }) => {
   const page = await open(openFake)
   const planning = page.getByRole('region', { name: 'Planning' })
-  await expect(planning.getByRole('button', { name: 'Plan…' })).toBeDisabled()
+  await expect(planning.getByRole('button', { name: 'Plan the work…' })).toBeDisabled()
   await expect(planning.getByText('Planning sessions arrive in Stage 9d.')).toHaveCount(1)
   await expect(planning.getByRole('button', { name: /Sort|Merge/i })).toHaveCount(0)
   // Walk the tab and the drawer's planning parts: a proposal, a task with a checklist, a spike with claims.

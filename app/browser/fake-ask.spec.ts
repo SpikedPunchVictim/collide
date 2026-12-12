@@ -9,7 +9,7 @@ import { expect, test } from './support/fixtures.ts'
 const card = (page: Page, title: string) => page.locator('[data-card]', { hasText: title })
 const askButton = (page: Page) => page.getByRole('button', { name: /^(Ask|Asking…)/ }).first()
 const box = (page: Page) => page.getByRole('dialog', { name: 'Ask an agent' })
-const tryButton = (page: Page) => box(page).getByRole('button', { name: 'Try', exact: true })
+const tryButton = (page: Page) => box(page).getByRole('button', { name: 'Try an example', exact: true })
 const examples = (page: Page) => page.getByRole('dialog', { name: 'Examples to try' })
 const chip = (page: Page) => page.getByRole('region', { name: 'What the ask changed' })
 
@@ -20,7 +20,7 @@ const GROUPS = [{ name: 'Same file', ids: ['plan:ts-0001-aa', 'plan:ts-0002-bb']
 async function ask(page: Page, request: string): Promise<string> {
   await askButton(page).click()
   await box(page).getByLabel('Ask', { exact: true }).fill(request)
-  await box(page).getByRole('button', { name: 'Ask', exact: true }).click()
+  await box(page).getByRole('button', { name: 'Ask the agent', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ask.start').length)).toBe(1)
   return page.evaluate(() => (window.collideFake.callsTo('ask.start')[0] as { ask: string }).ask)
 }
@@ -78,7 +78,7 @@ test('an idle box warns, with the date, that its agent was acknowledged as not c
   await expect(box(page)).not.toContainText('it cannot write or run commands')
 })
 
-const agentsButton = (page: Page) => box(page).getByRole('button', { name: 'Agents…' })
+const agentsButton = (page: Page) => box(page).getByRole('button', { name: 'Open the agents…' })
 const settingsPage = (page: Page) => page.getByLabel('Settings', { exact: true })
 const settingsTab = (page: Page, name: string) => page.getByRole('tab', { name })
 
@@ -243,7 +243,7 @@ test('a change closes the box and leaves the chip, which says what changed, who 
   await expect(chip(page)).toContainText('layout.sort: title asc')
   await expect(card(page, 'Build the Field')).toHaveCount(0)
 
-  await chip(page).getByRole('button', { name: 'Undo' }).click()
+  await chip(page).getByRole('button', { name: 'Undo the view' }).click()
   await expect(chip(page)).toHaveCount(0)
   await expect(card(page, 'Build the Field')).toBeVisible()
 })
@@ -268,10 +268,10 @@ test('a change the person makes after it ends the Undo, and the chip stays', asy
   const id = await ask(page, 'only the ready tasks')
   await callTool(page, id, 'set_view', { surface: 'field', title: 'Ready', filter: { status: ['ready'] } })
   await end(page, id)
-  await expect(chip(page).getByRole('button', { name: 'Undo' })).toBeVisible()
+  await expect(chip(page).getByRole('button', { name: 'Undo the view' })).toBeVisible()
   await page.getByRole('searchbox', { name: 'Search tasks' }).fill('parser')
   await expect(chip(page)).toContainText('Undo ended: you changed the view')
-  await expect(chip(page).getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  await expect(chip(page).getByRole('button', { name: 'Undo the view' })).toHaveCount(0)
 })
 
 test('Save as a view asks for a name and saves the change as a view of the person, which then shows the Field', async ({
@@ -319,7 +319,7 @@ test('Undo stays after Save as a view, puts the screen back as it was, and the v
   await popover.getByRole('button', { name: 'Save view' }).click()
   await expect(chip(page)).toContainText('Saved as a view: Ready only')
   await expect(chip(page)).not.toContainText('Undo ended')
-  await chip(page).getByRole('button', { name: 'Undo' }).click()
+  await chip(page).getByRole('button', { name: 'Undo the view' }).click()
   await expect(chip(page)).toHaveCount(0)
   await expect(card(page, 'Build the Field')).toBeVisible()
   await page.getByRole('button', { name: 'All tasks' }).click()

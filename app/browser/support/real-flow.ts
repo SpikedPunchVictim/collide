@@ -118,10 +118,10 @@ export async function askOnPage(
   const known = new Set(askIds(world))
   const page = await boardPage(world, openPage)
   try {
-    await page.getByRole('button', { name: 'Ask', exact: true }).click()
+    await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
     const box = page.getByRole('dialog', { name: 'Ask an agent' })
     await box.getByLabel('Ask', { exact: true }).fill(request)
-    await box.getByRole('button', { name: 'Ask', exact: true }).click()
+    await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()
 
     const id = await waitFor(`an ask to end and leave its record (${within} ms)`, within, () =>
       askIds(world).find((each) => !known.has(each) && existsSync(join(asksFolder(world), each, 'record.json'))),

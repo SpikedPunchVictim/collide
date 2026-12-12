@@ -52,7 +52,7 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
           (Stage 9d).
         </p>
         <Button variant="outline" size="sm" disabled title="Planning sessions arrive in Stage 9d.">
-          Plan…
+          Plan the work…
         </Button>
         <span className="text-xs text-muted-foreground">Planning sessions arrive in Stage 9d.</span>
       </div>

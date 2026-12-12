@@ -90,7 +90,7 @@ export function EpicBox({ epics, filters, collections, onFilters }: EpicBoxProps
               {chosen > 0 ? `${countWords(chosen)} chosen` : 'None chosen: every epic shows'}
             </span>
             <Button variant="ghost" size="sm" disabled={chosen === 0} onClick={clear}>
-              Clear
+              Clear epics
             </Button>
           </div>
         </PopoverContent>

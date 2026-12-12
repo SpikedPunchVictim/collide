@@ -70,7 +70,7 @@ describe('the box', () => {
     const html = box(initialAsk())
     expect(html).toContain('aria-label="Ask an agent"')
     expect(html).toContain('placeholder="Ask for groups, marks or a view of this board"')
-    expect(html).toContain('>Try<')
+    expect(html).toContain('>Try an example<')
     // The examples are in the popover, which draws nothing until Try is pressed (`browser/fake-ask.spec.ts`).
     for (const example of EXAMPLES) expect(html).not.toContain(example.replace("'", '&#x27;'))
     expect(html).toContain('Describe what to show, on the Field, only writes filters.')
@@ -86,7 +86,7 @@ describe('the box', () => {
     expect(html).toContain('claude-haiku is working')
     expect(html).toContain('>Cancel<')
     expect(html).toMatch(/<input[^>]*disabled/)
-    expect(html).not.toContain('>Try<')
+    expect(html).not.toContain('>Try an example<')
   })
 
   test('after a failure: its text with the box open, the agent words marked unverified, and the examples again', () => {
@@ -101,7 +101,7 @@ describe('the box', () => {
     expect(html).toContain('the agent finished without changing the screen (1 tool call, none changed anything)')
     expect(html).toContain('The agent&#x27;s words, unverified')
     expect(html).toContain('There is nothing to show on the board for this.')
-    expect(html).toContain('>Try<')
+    expect(html).toContain('>Try an example<')
     expect(html).not.toContain('keeps its chip')
   })
 
@@ -246,10 +246,10 @@ describe('the button', () => {
     )
 
   test('says Ask, and Asking… with a live dot while an ask runs', () => {
-    expect(button(initialAsk())).toContain('>Ask<')
+    expect(button(initialAsk())).toContain('>Ask an agent<')
     const running = button(go(START))
     expect(running).toContain('Asking…')
-    expect(running).not.toContain('>Ask<')
+    expect(running).not.toContain('>Ask an agent<')
   })
 
   test('has a red dot when the last ask failed while the box was shut, and not otherwise', () => {
@@ -331,7 +331,7 @@ describe('the chip', () => {
     expect(html).toContain(chip.statement.replace(/"/g, '&quot;'))
     expect(html).toContain('12 of 12 tasks')
     expect(html).toContain('&quot;plan:ep-001-lr&quot; in collections')
-    expect(html).toContain('>Undo<')
+    expect(html).toContain('>Undo the view<')
   })
 
   test('puts the agent title and words after Collide statement, marked unverified, with who and cost', () => {
@@ -417,7 +417,7 @@ describe('the chip', () => {
   test('says Undo ended when a person changed the view, and the chip stays', () => {
     const { chip } = chipOf('set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] } })
     const html = drawn(chip, ranState().runs[0]!, { undo: false })
-    expect(html).not.toContain('>Undo<')
+    expect(html).not.toContain('>Undo the view<')
     expect(html).toContain('Undo ended: you changed the view')
   })
 
@@ -465,8 +465,8 @@ describe('the chip', () => {
   })
 })
 
-describe('the Agents… button beside the warning (ts-0286-mn)', () => {
-  const BUTTON = />Agents…<\/button>/
+describe('the button that opens the agents beside the warning (ts-0286-mn)', () => {
+  const BUTTON = />Open the agents…<\/button>/
   const withheld: AskAction = { type: 'ask/withheld', id: 'ask-1' }
   const idle = (standing: AskState['standing']) => box({ ...go({ type: 'ask/opened' }), agent: AGENT_LABEL, standing })
 
@@ -500,7 +500,9 @@ describe('the Agents… button beside the warning (ts-0286-mn)', () => {
 
   test('is a button inside the warning, which the box names for what it says', () => {
     const html = idle({ agent: 'mine', confinement: 'red', acknowledgedOn: null })
-    expect(html).toMatch(/<div[^>]*aria-label="Whether this agent is confined"[^>]*>.*<button[^>]*>Agents…<\/button>/)
+    expect(html).toMatch(
+      /<div[^>]*aria-label="Whether this agent is confined"[^>]*>.*<button[^>]*>Open the agents…<\/button>/,
+    )
   })
 
   type Clickable = ReactElement<{ children?: ReactNode; onClick?: () => void }>
@@ -515,7 +517,7 @@ describe('the Agents… button beside the warning (ts-0286-mn)', () => {
   test('calls onOpenAgents once when it is clicked', () => {
     let opened = 0
     const warning = ConfinementWarning({ words: 'mine is not confined.', onOpenAgents: () => (opened += 1) })
-    find(warning, 'Agents…')?.props.onClick?.()
+    find(warning, 'Open the agents…')?.props.onClick?.()
     expect(opened).toBe(1)
   })
 })

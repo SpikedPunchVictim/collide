@@ -37,7 +37,7 @@ describe('the head of the page', () => {
 
   test('has a Plan button that is off and says planning sessions arrive in Stage 9d', async () => {
     const html = await page()
-    const button = html.match(/<button[^>]*>Plan…<\/button>/)?.[0]
+    const button = html.match(/<button[^>]*>Plan the work…<\/button>/)?.[0]
     expect(button).toBeDefined()
     expect(button).toContain('disabled')
     expect(html).toContain('Planning sessions arrive in Stage 9d.')

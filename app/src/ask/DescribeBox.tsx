@@ -63,7 +63,7 @@ export function DescribeBox({ state, onDescribe, onCancel }: DescribeBoxProps) {
           className="min-w-56 flex-1"
         />
         <Button type="submit" size="sm" disabled={busy}>
-          Show it
+          Show the tasks
         </Button>
         {busy || mine ? null : <TryExamples examples={DESCRIBE_EXAMPLES} onChoose={describeExample} />}
       </form>

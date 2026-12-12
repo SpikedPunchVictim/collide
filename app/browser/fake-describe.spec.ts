@@ -6,7 +6,7 @@ import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 
 const bar = (page: Page) => page.getByRole('region', { name: 'Filters' })
-const tryButton = (page: Page) => bar(page).getByRole('button', { name: 'Try', exact: true })
+const tryButton = (page: Page) => bar(page).getByRole('button', { name: 'Try an example', exact: true })
 const examples = (page: Page) => page.getByRole('dialog', { name: 'Examples to try' })
 const asks = (page: Page) => page.evaluate(() => window.collideFake.callsTo('ask.start') as { request: string }[])
 

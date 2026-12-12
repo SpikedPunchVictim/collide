@@ -155,13 +155,15 @@ test('a pick lights exactly its cards and opens the epic in the drawer, and a se
 test('Clear ends the pick, and Close leaves the epic picked with a way to open it again', async ({ openFake }) => {
   const { page } = await open(openFake)
   await pick(page, 'ep-001-aa').click()
-  await epicDrawer(page).getByRole('button', { name: 'Close' }).click()
+  const close = epicDrawer(page).getByRole('button', { name: 'Close the epic drawer', exact: true })
+  await expect(close).toHaveText('Close')
+  await close.click()
   await expect(epicDrawer(page)).toHaveCount(0)
   await expect(lit(page)).toHaveCount(2)
   await litLine(page).getByRole('button', { name: 'Open the epic' }).click()
   await expect(epicDrawer(page)).toBeVisible()
   await expect(litLine(page).getByRole('button', { name: 'Open the epic' })).toHaveCount(0)
-  await litLine(page).getByRole('button', { name: 'Clear' }).click()
+  await litLine(page).getByRole('button', { name: 'Clear the epic', exact: true }).click()
   await expect(litLine(page)).toHaveCount(0)
   await expect(epicDrawer(page)).toHaveCount(0)
   await expect(lit(page)).toHaveCount(0)
@@ -315,7 +317,7 @@ test('choosing another goal in the goal bar picks that epic', async ({ openFake 
   await expect(lit(page)).toHaveCount(2)
 })
 
-test('See the run order and See the graph in the epic\'s panel change the layout, keeping the goal', async ({
+test('See the run order and See the graph in the epic drawer change the layout, keeping the goal', async ({
   openFake,
 }) => {
   const { page } = await open(openFake)

@@ -37,12 +37,12 @@ test('launches the configured agent, relays its tool calls and the end, and the 
   const page = await openPage(world)
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible({ timeout: WITHIN })
 
-  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
   const box = page.getByRole('dialog', { name: 'Ask an agent' })
   // The agent is the one the settings name, and it is named in the box.
   await expect(box).toContainText('claude-haiku')
   await box.getByLabel('Ask', { exact: true }).fill('show only the ready tasks')
-  await box.getByRole('button', { name: 'Ask', exact: true }).click()
+  await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()
 
   // The ask succeeded, so the box closes; the Field is narrowed and the chip says what changed and who did it.
   await expect(box).toHaveCount(0, { timeout: WITHIN })
@@ -58,7 +58,7 @@ test('launches the configured agent, relays its tool calls and the end, and the 
   await expect(page.getByRole('button', { name: /Design the board/ })).toHaveCount(0)
 
   // Undo takes the change back, and the chip goes with it.
-  await chip.getByRole('button', { name: 'Undo' }).click()
+  await chip.getByRole('button', { name: 'Undo the view' }).click()
   await expect(chip).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible()
 })
@@ -80,10 +80,10 @@ test('reports an agent that read but changed nothing, with its words and the box
   const page = await openPage(world)
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible({ timeout: WITHIN })
 
-  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
   const box = page.getByRole('dialog', { name: 'Ask an agent' })
   await box.getByLabel('Ask', { exact: true }).fill('show nothing in particular')
-  await box.getByRole('button', { name: 'Ask', exact: true }).click()
+  await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()
 
   const failure = box.getByRole('status')
   await expect(failure).toContainText(
@@ -110,9 +110,9 @@ test('reports an ask the agent failed, in the words of the daemon', async ({ sta
   const page = await openPage(world)
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible({ timeout: WITHIN })
 
-  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
   const box = page.getByRole('dialog', { name: 'Ask an agent' })
   await box.getByLabel('Ask', { exact: true }).fill('anything')
-  await box.getByRole('button', { name: 'Ask', exact: true }).click()
+  await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()
   await expect(box.getByRole('status')).toContainText('agent error:', { timeout: WITHIN })
 })

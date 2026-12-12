@@ -314,7 +314,7 @@ function SnapshotRows({
                 {`Yes, delete ${entry.name}`}
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setAsking(null)}>
-                Keep it
+                Keep the snapshot
               </Button>
             </div>
           )}
