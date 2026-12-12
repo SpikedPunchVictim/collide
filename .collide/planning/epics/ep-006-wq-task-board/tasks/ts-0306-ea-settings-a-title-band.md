@@ -1,7 +1,7 @@
 ---
 id: ts-0306-ea
 kind: task
-status: ready
+status: done
 title: "Settings: a title band"
 owners: []
 links:
@@ -82,3 +82,60 @@ Write first, and see them fail:
   these two"; the Loop page is replaced in Stage 9a.
 - Dependencies: none. It can be built at any point. It shares `SettingsPage.tsx` with `ts-0308-rm` (button words) and
   `ts-0310-dt` (list states in Settings), so build it before them, or rebase on their changes.
+
+### Built
+
+- `app/src/frame/TitleBand.tsx` (new): `TitleBand({ name, scope, action?, headingRef? })`. A `<header>` that runs the
+  page's width (`-mx-4 -mt-4` takes back the padding of the frame's `main`; `mb-1` is the mock's 4px), wraps, with
+  `gap-3`, `px-6 py-3`, `bg-band` and `border-b`: the numbers of `.tband` in `docs/mockups/board.html`. The name is
+  the `<h1>` (`text-xl`, weight 650, `tabIndex={-1}`, `ref={headingRef}`, no outline); the scope is a `text-sm
+  text-muted-foreground` span; the action comes after a `grow` spacer, and neither is drawn without an action. No
+  sticky, fixed or hide prop, and no such class.
+- `app/src/settings/SettingsPage.tsx`: the page returns the band and then the card. The card's first row (`<h1>`, the
+  "for <board>" span, Back) is gone. The band gets name "Settings", the page's heading ref, and the same Back button
+  with `onBack`. The "Open a board to see its settings." state draws the band too. The card keeps
+  `aria-label="Settings"`.
+- Tests. `app/test/title-band.test.tsx` (new): one level-1 heading with the name; name, scope, action in that order;
+  scope muted; no action and no spacer without an action; `headingRef` and `tabIndex` reach the `<h1>` (the band is
+  called as a function and its element tree read); no sticky, fixed or `top-0` class.
+  `app/test/settings-page.test.tsx` ("the title band of the page"): name in a `<header>` with the board in the scope;
+  one `<h1>`; no "for <board>" span; Back inside the band and drawn once; band with no board; the card's label.
+  `app/browser/fake-settings.spec.ts`: name, scope and Back in one row, in that order, one h1 on the page; Back in
+  the band returns to the board; after scrolling down the heading's top is above the viewport. The focus spec in
+  `fake-ask.spec.ts` and the Settings spec in `fake-shell.spec.ts` pass unchanged.
+- Red at runtime. Against the old page, four "title band of the page" tests failed (the band, no "for <board>" span,
+  Back in the band, the no-board band). With `TitleBand` stubbed to a bare sticky `<header><h1>`, four unit tests
+  failed (order of name, scope and action; muted scope; `headingRef`; sticky classes) and, in Chrome, the row spec
+  (no scope text) and the scroll spec (the heading stayed in view). "Back returns to the board" and "one heading"
+  pass before the change by design (today's behavior).
+- The app has no DOM library, so a click on Back is the spec's (`Back in the band returns to the board`,
+  `fake-shell.spec.ts`); the unit tests read the markup.
+
+### Decisions for the owner
+
+- The board's name is in the scope: "Choices for alpha and for you", as the mock's Settings page draws it. With no
+  board open it reads "Choices for this board and for you". Alternative: a muted chip after the name. Recommendation:
+  as built.
+- The mock's scope ends ", kept on this Mac"; the item's scope does not. Built without it, as the item says.
+  Alternative: add it. Recommendation: as built; the plan sentence for the Queue has no such tail either.
+- The scope starts with a capital, as the mock draws it, not as the lower-case phrase in the note.
+- Back stays an outline small button (today's look); the mock draws it with the `main` class. Not changed here:
+  button looks are not this item. Alternative: a filled primary button. Recommendation: decide with `ts-0308-rm`.
+- The Loop page takes no band now (as the item decided).
+- Plan text for the coordinator is in this item's Notes (0.11 and Stage 9a); no change to it.
+
+### Reviewer
+
+- Back to the board is now the main (primary) small button, as the mock draws it (`btn sm main` in its Settings
+  band; note 107, approved as drawn). The builder had kept today's outline button.
+- ", kept on this Mac" stays off the scope: board settings live in `board.yaml`, in the repository, so the words would
+  not be true of every row. The rest of the scope is the mock's.
+- Coordinator reran after the change (2026-12-12): `settings-page` and `title-band` (36 pass); `fake-settings`,
+  `fake-shell` and `fake-ask` in Playwright (52 pass); `pnpm check` and `pnpm typecheck` green. `bg-band` is an
+  existing token (`--color-band` in `app/src/index.css`).
+
+### Not done, by design
+
+- The Queue's band: the item for Stage 9a takes `TitleBand` as it is, with "Answer the oldest".
+- `LaterPage` and the Loop page's "Collide" heading keep their headings (note 107: "Only these two").
+- Button words (`ts-0308-rm`) and list states in Settings (`ts-0310-dt`) are theirs.

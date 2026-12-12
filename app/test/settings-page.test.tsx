@@ -194,3 +194,43 @@ describe('the tab the page opens on (ts-0286-mn)', () => {
     expect(text(page())).toContain('Reading…')
   })
 })
+
+describe('the title band of the page (ts-0306-ea)', () => {
+  const owner = { rpc: () => new Promise(() => {}) } as unknown as OwnerClient
+  const page = (props: { boardId: string | null; boardName: string | null; onBack?: () => void }) =>
+    renderToString(<SettingsPage owner={owner} sources={[]} onBack={noop} {...props} />)
+  const open = () => page({ boardId: 'b-alpha', boardName: 'alpha' })
+
+  test('names the page Settings in a band, with the board in its scope', () => {
+    const html = open()
+    expect(html).toMatch(/<header[^>]*>.*<h1[^>]*>Settings<\/h1>/)
+    expect(text(html)).toContain('Settings Choices for alpha and for you')
+  })
+
+  test('has one heading', () => {
+    expect(count(open(), '<h1')).toBe(1)
+  })
+
+  test('draws no "for <board>" line in the card', () => {
+    expect(open()).not.toContain('>for alpha<')
+  })
+
+  test('has Back to the board in the band, and not in the card', () => {
+    const html = open()
+    expect(html).toContain('<header')
+    expect(html.slice(0, html.indexOf('</header>'))).toContain('Back to the board')
+    expect(count(html, 'Back to the board')).toBe(1)
+  })
+
+  test('still draws the band when no board is open', () => {
+    const html = page({ boardId: null, boardName: null })
+    expect(html).toMatch(/<h1[^>]*>Settings<\/h1>/)
+    expect(text(html)).toContain('Choices for this board and for you')
+    expect(html).toContain('Back to the board')
+    expect(text(html)).toContain('Open a board to see its settings.')
+  })
+
+  test('keeps the Settings label on the card', () => {
+    expect(open()).toContain('aria-label="Settings"')
+  })
+})

@@ -37,6 +37,44 @@ test('General is one table with each key, its value in use, and its layer as a b
   expect(calledWith).toContain('config.get')
 })
 
+// ---- The title band (ts-0306-ea) -----------------------------------------------------------------------------------
+
+test('the title band holds the name, the scope and Back to the board, in one row', async ({ openFake }) => {
+  const page = await openFake('settings')
+  await openSettings(page)
+  const band = page.locator('header').filter({ has: page.getByRole('heading', { name: 'Settings' }) })
+  await expect(band.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible()
+  await expect(band).toContainText('Choices for alpha and for you')
+  const [heading, scope, back] = await Promise.all([
+    band.getByRole('heading').boundingBox(),
+    band.getByText('Choices for alpha and for you').boundingBox(),
+    band.getByRole('button', { name: 'Back to the board' }).boundingBox(),
+  ])
+  expect(Math.abs((heading?.y ?? 0) - (scope?.y ?? 99))).toBeLessThan(heading?.height ?? 0)
+  expect(Math.abs((heading?.y ?? 0) - (back?.y ?? 99))).toBeLessThan(heading?.height ?? 0)
+  expect(heading?.x).toBeLessThan(scope?.x ?? 0)
+  expect(scope?.x).toBeLessThan(back?.x ?? 0)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+})
+
+test('Back to the board in the band returns to the board', async ({ openFake }) => {
+  const page = await openFake('settings')
+  await openSettings(page)
+  await page.getByRole('button', { name: 'Back to the board' }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
+})
+
+test('the title band scrolls away with the page: it is not stuck', async ({ openFake }) => {
+  const page = await openFake('settings')
+  await page.setViewportSize({ width: 1100, height: 300 })
+  await openSettings(page)
+  const heading = page.getByRole('heading', { name: 'Settings' })
+  expect((await heading.boundingBox())?.y).toBeGreaterThanOrEqual(0)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100)
+  expect((await heading.boundingBox())?.y).toBeLessThan(0)
+})
+
 test('a value the repo overrode shows struck out beside the repo\'s', async ({ openFake }) => {
   const page = await openFake('settings')
   await openSettings(page)

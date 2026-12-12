@@ -1,5 +1,5 @@
-// The Settings page (ts-0193-gk; note 12 of the board mock): "Settings for <board>", Back to the board, and four
-// tabs. General is the table of every setting with its layer; Packs lists the board's packs and adds one; Secrets
+// The Settings page (ts-0193-gk; note 12 of the board mock): a title band (ts-0306-ea) with Back to the board, and
+// four tabs. General is the table of every setting with its layer; Packs lists the board's packs and adds one; Secrets
 // shows Set or Not set and sets one into the keychain; Agents (ts-0210-mz) has a card for each agent and writes each
 // field as it is set, through its own controller. The page reads `config.get` (with its
 // problems in the answer, so a bad value shows on its row) and `config.pack_list` each time it opens, and again after
@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { SourceDecl } from '../field/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
+import { TitleBand } from '../frame/TitleBand.tsx'
 import { AddPackWindow } from './AddPackWindow.tsx'
 import { AgentsTab } from './AgentsTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
@@ -91,52 +92,54 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack, initi
   }
 
   return (
-    <Card aria-label="Settings" className="mx-auto w-full max-w-5xl gap-0 p-0">
-      <div className="flex items-center gap-3 border-b px-4 py-3">
-        <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
-          Settings
-        </h1>
-        {boardName === null ? null : <span className="text-muted-foreground">{`for ${boardName}`}</span>}
-        <span className="grow" />
-        <Button variant="outline" size="sm" onClick={onBack}>
-          Back to the board
-        </Button>
-      </div>
-      {boardId === null ? (
-        <p className="p-4 text-muted-foreground">Open a board to see its settings.</p>
-      ) : (
-        <Tabs defaultValue={initialTab ?? 'general'} className="gap-0">
-          <TabsList variant="line" aria-label="Settings pages" className="px-4">
-            <TabsTrigger value="general">General</TabsTrigger>
-            <TabsTrigger value="packs">Packs</TabsTrigger>
-            <TabsTrigger value="secrets">Secrets</TabsTrigger>
-            <TabsTrigger value="agents">Agents</TabsTrigger>
-          </TabsList>
-          <TabsContent value="general">
-            <Reading what={listing}>{(value) => <GeneralTab listing={value} />}</Reading>
-          </TabsContent>
-          <TabsContent value="packs">
-            <Reading what={packs}>
-              {(value) => <PacksTab packs={value} sources={sources} onAdd={() => setAdding(true)} />}
-            </Reading>
-          </TabsContent>
-          <TabsContent value="secrets">
-            <Reading what={listing}>{(value) => <SecretsTab listing={value} onSet={setSecret} />}</Reading>
-          </TabsContent>
-          <TabsContent value="agents">
-            <AgentsTab owner={owner} boardId={boardId} onChanged={() => void load()} />
-          </TabsContent>
-        </Tabs>
-      )}
-      {secret === null ? null : (
-        <SecretWindow
-          name={secret.name}
-          onSave={(value) => saveSecret(secret, value)}
-          onClosed={() => setSecret(null)}
-        />
-      )}
-      {adding ? <AddPackWindow owner={owner} onAdded={() => void load()} onClosed={() => setAdding(false)} /> : null}
-    </Card>
+    <>
+      <TitleBand
+        name="Settings"
+        scope={boardName === null ? 'Choices for this board and for you' : `Choices for ${boardName} and for you`}
+        headingRef={heading}
+        action={
+          <Button size="sm" onClick={onBack}>
+            Back to the board
+          </Button>
+        }
+      />
+      <Card aria-label="Settings" className="mx-auto w-full max-w-5xl gap-0 p-0">
+        {boardId === null ? (
+          <p className="p-4 text-muted-foreground">Open a board to see its settings.</p>
+        ) : (
+          <Tabs defaultValue={initialTab ?? 'general'} className="gap-0">
+            <TabsList variant="line" aria-label="Settings pages" className="px-4">
+              <TabsTrigger value="general">General</TabsTrigger>
+              <TabsTrigger value="packs">Packs</TabsTrigger>
+              <TabsTrigger value="secrets">Secrets</TabsTrigger>
+              <TabsTrigger value="agents">Agents</TabsTrigger>
+            </TabsList>
+            <TabsContent value="general">
+              <Reading what={listing}>{(value) => <GeneralTab listing={value} />}</Reading>
+            </TabsContent>
+            <TabsContent value="packs">
+              <Reading what={packs}>
+                {(value) => <PacksTab packs={value} sources={sources} onAdd={() => setAdding(true)} />}
+              </Reading>
+            </TabsContent>
+            <TabsContent value="secrets">
+              <Reading what={listing}>{(value) => <SecretsTab listing={value} onSet={setSecret} />}</Reading>
+            </TabsContent>
+            <TabsContent value="agents">
+              <AgentsTab owner={owner} boardId={boardId} onChanged={() => void load()} />
+            </TabsContent>
+          </Tabs>
+        )}
+        {secret === null ? null : (
+          <SecretWindow
+            name={secret.name}
+            onSave={(value) => saveSecret(secret, value)}
+            onClosed={() => setSecret(null)}
+          />
+        )}
+        {adding ? <AddPackWindow owner={owner} onAdded={() => void load()} onClosed={() => setAdding(false)} /> : null}
+      </Card>
+    </>
   )
 }
 
