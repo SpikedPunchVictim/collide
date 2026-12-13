@@ -166,23 +166,23 @@ describe('clearing the stored state', () => {
 describe('the banner', () => {
   const html = renderToString(<DefaultsBanner onNormal={noop} onReset={noop} canReset />)
 
-  test('says what the item says, and offers Start normally and Reset…', () => {
+  test('says what the item says, and offers Start with my settings and Reset my settings…', () => {
     expect(text(html)).toContain(DEFAULTS_WORDS)
     expect(DEFAULTS_WORDS).toBe(
       'Started with defaults. Your settings, views and packs are set aside for this window.',
     )
-    expect(html).toMatch(/<button[^>]*>Start normally<\/button>/)
-    expect(html).toMatch(/<button[^>]*>Reset…<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Start with my settings<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Reset my settings…<\/button>/)
   })
 
-  test('has Reset… on while the boards are read, so the window it opens can name the board', () => {
-    expect(html).not.toMatch(/<button[^>]*\sdisabled=""[^>]*>Reset…<\/button>/)
+  test('has Reset my settings… on while the boards are read, so the window it opens can name the board', () => {
+    expect(html).not.toMatch(/<button[^>]*\sdisabled=""[^>]*>Reset my settings…<\/button>/)
   })
 
-  test('has Reset… off until the boards have been read, and Start normally still on', () => {
+  test('has Reset my settings… off until the boards have been read, and Start with my settings still on', () => {
     const waiting = renderToString(<DefaultsBanner onNormal={noop} onReset={noop} canReset={false} />)
-    expect(waiting).toMatch(/<button[^>]*\sdisabled=""[^>]*>Reset…<\/button>/)
-    expect(waiting).not.toMatch(/<button[^>]*\sdisabled=""[^>]*>Start normally<\/button>/)
+    expect(waiting).toMatch(/<button[^>]*\sdisabled=""[^>]*>Reset my settings…<\/button>/)
+    expect(waiting).not.toMatch(/<button[^>]*\sdisabled=""[^>]*>Start with my settings<\/button>/)
   })
 })
 
@@ -210,7 +210,7 @@ describe('the Reset window', () => {
 
   test('has Cancel and a button that moves them', () => {
     expect(html).toMatch(/<button[^>]*>Cancel<\/button>/)
-    expect(html).toMatch(/<button[^>]*>Move them aside<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Move the files aside<\/button>/)
   })
 
   test('with no board open says there is no board folder to move', () => {

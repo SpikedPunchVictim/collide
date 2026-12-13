@@ -43,14 +43,14 @@ test('Keep in the plan moves the item, the line says it is not committed, and Ac
   await expect(page.getByText('It is not committed.')).toHaveCount(2)
   await expect(keepButtons(page)).toHaveCount(0)
   expect(await callsTo(page, 'task.apply')).toEqual([move('plan:ts-0301-bb'), move('plan:ts-0303-dd')])
-  await page.getByRole('button', { name: 'Accept', exact: true }).click()
+  await page.getByRole('button', { name: 'Accept the run', exact: true }).click()
   await expect.poll(() => callsTo(page, 'queue.answer')).toEqual(accepted)
   await expect(page.getByText('This run filed')).toHaveCount(0)
 })
 
 test('Accept with a private follow-up asks, and Cancel makes no call', async ({ openFake }) => {
   const page = await openLoopPage(openFake)
-  await page.getByRole('button', { name: 'Accept', exact: true }).click()
+  await page.getByRole('button', { name: 'Accept the run', exact: true }).click()
   await expect(page.getByText('This run filed 2 follow-ups that are not in your plan.')).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByText('This run filed')).toHaveCount(0)
@@ -60,23 +60,23 @@ test('Accept with a private follow-up asks, and Cancel makes no call', async ({ 
 
 test('"Accept, leave them private" accepts and keeps nothing', async ({ openFake }) => {
   const page = await openLoopPage(openFake)
-  await page.getByRole('button', { name: 'Accept', exact: true }).click()
-  await page.getByRole('button', { name: 'Accept, leave them private' }).click()
+  await page.getByRole('button', { name: 'Accept the run', exact: true }).click()
+  await page.getByRole('button', { name: 'Accept the run, leave the follow-ups private' }).click()
   await expect.poll(() => callsTo(page, 'queue.answer')).toEqual(accepted)
   expect(await callsTo(page, 'task.apply')).toEqual([])
 })
 
 test('"Keep them and accept" keeps both, then accepts, and the calls carry the ids', async ({ openFake }) => {
   const page = await openLoopPage(openFake)
-  await page.getByRole('button', { name: 'Accept', exact: true }).click()
-  await page.getByRole('button', { name: 'Keep them and accept' }).click()
+  await page.getByRole('button', { name: 'Accept the run', exact: true }).click()
+  await page.getByRole('button', { name: 'Keep the follow-ups and accept the run' }).click()
   await expect.poll(() => callsTo(page, 'queue.answer')).toEqual(accepted)
   expect(await callsTo(page, 'task.apply')).toEqual([move('plan:ts-0301-bb'), move('plan:ts-0303-dd')])
 })
 
 test('Discard says the private follow-ups stay private and the branch\'s plan item goes', async ({ openFake }) => {
   const page = await openLoopPage(openFake)
-  await page.getByRole('button', { name: 'Discard' }).click()
+  await page.getByRole('button', { name: 'Discard the run' }).click()
   await expect(page.getByText('Follow-ups it filed stay private')).toBeVisible()
   await expect(page.getByText('Plan items on its branch are deleted with it.')).toBeVisible()
   expect(await callsTo(page, 'queue.answer')).toEqual([])

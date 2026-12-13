@@ -21,7 +21,7 @@ async function prompted(page: Page, world: World) {
   await page.getByRole('button', { name: 'Open folder' }).click()
   await expect(page.getByRole('combobox', { name: 'Repository' })).toBeVisible()
   await page.getByLabel('What should the agent do?').fill('Fetch the crate')
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await page.getByRole('button', { name: 'Start the run', exact: true }).click()
 }
 
 /** The hosts the daemon says the run holds, of the run the page shows (its id is in the Details). */
@@ -73,6 +73,6 @@ test('a git host is allowed for the phase, another for the run, and Revoke ends 
   expect(await heldOf(world, page)).toEqual([])
 
   // Deny ends the run's waiting; the run goes on to its review.
-  await page.getByRole('button', { name: 'Deny' }).click()
+  await page.getByRole('button', { name: 'Deny the host' }).click()
   await expect(page.getByText(/ready to review/i).first()).toBeVisible()
 })

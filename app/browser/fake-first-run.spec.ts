@@ -3,6 +3,7 @@
 // called is read back from the fake (`window.collideFake`). The clipboard is replaced in the page by a recorder, so
 // nothing is written to the system's. The real daemon's side is `first-run.spec.ts`.
 import { type Page } from '@playwright/test'
+import { countButtons, oneWordButtons } from './support/button-words.ts'
 import { expect, test } from './support/fixtures.ts'
 
 const INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash'
@@ -78,8 +79,8 @@ test('claude missing is named with its install command, and Copy puts it on the 
   await expect(row.locator('code')).toHaveText(INSTALL)
   await expect(check(page, 'claude_logged_in')).toHaveCount(0)
 
-  await row.getByRole('button', { name: 'Copy' }).click()
-  await expect(row.getByRole('button', { name: 'Copied' })).toBeVisible()
+  await row.getByRole('button', { name: 'Copy the command' }).click()
+  await expect(row.getByRole('button', { name: 'Copy the command' })).toHaveText('Copied')
   expect(await copied(page)).toEqual([INSTALL])
 
   await page.getByRole('button', { name: 'Open the board' }).click()
@@ -92,9 +93,9 @@ test('claude logged out is named with its own fix and Copy, and the board still 
   const row = check(page, 'claude_logged_in')
   await expect(row).toHaveAttribute('data-mark', 'no')
   await expect(row).toContainText('Claude Code is not logged in')
-  await row.getByRole('button', { name: 'Copy' }).click()
+  await row.getByRole('button', { name: 'Copy the command' }).click()
   expect(await copied(page)).toEqual(['claude'])
-  await expect(check(page, 'claude_installed').getByRole('button', { name: 'Copy' })).toHaveCount(0)
+  await expect(check(page, 'claude_installed').getByRole('button', { name: 'Copy the command' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Open the board' })).toBeEnabled()
 })
 
@@ -169,7 +170,7 @@ test('signed out, the gh row is optional with the fix and Copy, and the board st
   await expect(row).toContainText('GitHub CLI is not signed in')
   await expect(row).toContainText('optional')
   await expect(row.locator('code')).toHaveText('gh auth login')
-  await row.getByRole('button', { name: 'Copy' }).click()
+  await row.getByRole('button', { name: 'Copy the command' }).click()
   expect(await copied(page)).toEqual(['gh auth login'])
   await expect(page.getByRole('button', { name: 'Open the board' })).toBeEnabled()
   await page.getByRole('button', { name: 'Open the board' }).click()
@@ -370,4 +371,23 @@ test('a board that is trusted, or brings nothing that waits, shows no prompt', a
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(notTrusted(page)).toHaveCount(0)
   expect(await callsTo(page, 'board.trust_review')).toEqual([])
+})
+
+// ---- the words of the buttons (note 103) --------------------------------------------------------------------------
+
+test('the buttons of the first-run page and the trust window are a verb and a noun, or Cancel, Close or Retry', async ({
+  openFake,
+}) => {
+  const page = await openFake('first-run')
+  await look(page, '/work/plain')
+  await expect(check(page, 'git_repo')).toHaveAttribute('data-mark', 'no')
+  const body = page.getByRole('main')
+  expect(await countButtons(body)).toBeGreaterThan(2)
+  expect(await oneWordButtons(body)).toEqual([])
+
+  const trusted = await openFake('trust-board')
+  const window = trustWindow(trusted)
+  await expect(window).toBeVisible()
+  expect(await countButtons(window)).toBeGreaterThan(1)
+  expect(await oneWordButtons(window)).toEqual([])
 })

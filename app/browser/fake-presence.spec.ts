@@ -17,7 +17,7 @@ async function openLoopPage(openFake: (world: string) => Promise<Page>, world: s
 }
 
 const choice = (page: Page) => page.getByRole('checkbox', { name: "Don't wait for me" })
-const start = (page: Page) => page.getByRole('button', { name: 'Start', exact: true })
+const start = (page: Page) => page.getByRole('button', { name: 'Start the run', exact: true })
 const WORDS = 'Asks are refused and the run goes on.'
 
 test('the choice is off by default, says what it does, and the launch sends present', async ({ openFake }) => {

@@ -1,5 +1,6 @@
 // The Secrets tab of Settings (ts-0193-gk): each secret the board's packs ask for, with whether the keychain holds it.
-// It never shows a value: the daemon sends none. "Set…" and "Replace…" ask `onSet` to open the window that takes one.
+// It never shows a value: the daemon sends none. "Set the secret…" and "Replace the secret…" ask `onSet` to open
+// the window that takes one.
 import { Button } from '@/components/ui/button'
 import { type Listing, type SecretRow, secrets } from './model.ts'
 
@@ -39,7 +40,7 @@ export function SecretsTab({ listing, onSet }: SecretsTabProps) {
                   onClick={() => onSet(row)}
                   aria-label={`${row.set === true ? 'Replace' : 'Set'} ${row.name}`}
                 >
-                  {row.set === true ? 'Replace…' : 'Set…'}
+                  {row.set === true ? 'Replace the secret…' : 'Set the secret…'}
                 </Button>
               </td>
             </tr>

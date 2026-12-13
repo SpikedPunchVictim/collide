@@ -18,9 +18,9 @@ test('a run that moved main shows the red line, and Accept stays', async ({ open
   await expect(flag).toContainText('It was at 3f2a91c at launch and is at 8d04e7b now.')
   await expect(flag).toContainText('If you did not move it either, the run did. Check before you accept.')
   await expect(flag).not.toContainText('refs/heads/')
-  await expect(page.getByRole('button', { name: 'Accept', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Accept the run', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Send back' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Discard' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Discard the run' })).toBeVisible()
   await expect(page.getByText("Still yours. The flag stays on the run's record.")).toBeVisible()
 })
 

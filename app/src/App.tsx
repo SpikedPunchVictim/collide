@@ -122,7 +122,7 @@ function DefaultsMode({ owner, children }: { readonly owner: OwnerClient; readon
         </p>
         <div>
           <Button variant="outline" size="sm" onClick={() => reloadWith(hashForNormalStart(currentHash(), null))}>
-            Start normally
+            Start with my settings
           </Button>
         </div>
       </div>

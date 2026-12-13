@@ -17,7 +17,7 @@ async function openLoopPage(openFake: (world: string) => Promise<Page>, world: s
 }
 
 const field = (page: Page) => page.getByLabel('Stop at $')
-const start = (page: Page) => page.getByRole('button', { name: 'Start', exact: true })
+const start = (page: Page) => page.getByRole('button', { name: 'Start the run', exact: true })
 
 test('the field starts at 2.50, and a changed amount is what the run starts with', async ({ openFake }) => {
   const page = await openLoopPage(openFake, 'two-boards')
@@ -59,8 +59,8 @@ test('a finished run shows what it cost, from its record', async ({ openFake }) 
 test('a run that stopped at its budget says so, and its work is left to review or discard', async ({ openFake }) => {
   const page = await openLoopPage(openFake, 'run-budget-stop')
   await expect(page.getByText('Stopped at its budget of $2.50.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Accept' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Discard' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Accept the run' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Discard the run' })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Changed files' })).toBeVisible()
 })
 

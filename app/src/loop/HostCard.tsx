@@ -135,7 +135,7 @@ export function HostCard({
               aria-describedby={deny}
               onClick={() => void actions.denyHost(item.id)}
             >
-              Deny
+              Deny the host
             </Button>
             <small id={deny} className="text-muted-foreground">
               {DENY_HOST_WORDS}
@@ -207,7 +207,7 @@ export function AllowedHosts({
                     aria-label={`Revoke ${held.host}`}
                     onClick={() => void onRevoke(held.host)}
                   >
-                    Revoke
+                    Revoke the host
                   </Button>
                 </td>
               </tr>

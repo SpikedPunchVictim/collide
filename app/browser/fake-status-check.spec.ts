@@ -55,7 +55,7 @@ test('Copy the snippet puts the snippet on the clipboard', async ({ openFake }) 
   const page = await openLoopPage(openFake)
   await card(page).getByRole('button', { name: 'Copy the snippet' }).click()
   expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([SNIPPET])
-  await expect(card(page).getByRole('button', { name: 'Copied' })).toBeVisible()
+  await expect(card(page).getByRole('button', { name: 'Copy the snippet' })).toHaveText('Copied')
 })
 
 test('Dismiss the card removes it and says the column stays marked and the card returns after a restart', async ({

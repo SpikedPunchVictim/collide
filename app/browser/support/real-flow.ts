@@ -154,7 +154,7 @@ export async function snippetOnPage(page: Page, kind: SnippetKind): Promise<stri
     await page.getByRole('tab', { name: 'Agents' }).click()
     await expect(page.getByRole('heading', { name: AGENT })).toBeVisible({ timeout: WITHIN })
     await expect(card).toContainText('Connected: this window', { timeout: WITHIN })
-    await card.getByRole('button', { name: 'Reveal' }).click()
+    await card.getByRole('button', { name: 'Reveal the token' }).click()
   }
   await card.getByRole('button', { name: label, exact: true }).click()
   return (await card.getByLabel(`The ${label} snippet`).textContent()) ?? ''

@@ -31,7 +31,7 @@ test('a host request shows a card with the host, its words, and two buttons', as
   await expect(page.getByText('Claude is told no, and the run goes on.')).toBeVisible()
   await expect(page.getByText('It is not on the list for this board or its pack.')).toBeVisible()
   await expect(allowForRun(page)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Deny' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Deny the host' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Allow for this phase' })).toHaveCount(0)
 })
 
@@ -82,7 +82,7 @@ test('a git host has Allow for this phase and Deny, the warning, and no Allow fo
   await expect(card(page)).toBeVisible()
   await expect(page.getByText('A script in this run could push with your saved sign-in.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Allow for this phase' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Deny' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Deny the host' })).toBeVisible()
   await expect(allowForRun(page)).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Allow for this phase' }).click()
@@ -96,7 +96,7 @@ test('a git host has Allow for this phase and Deny, the warning, and no Allow fo
 test('Deny clears the card, holds nothing, and says the run goes on', async ({ openFake }) => {
   const page = await openLoopPage(openFake)
   await ask(page, HOST)
-  await page.getByRole('button', { name: 'Deny' }).click()
+  await page.getByRole('button', { name: 'Deny the host' }).click()
   await expect(card(page)).toHaveCount(0)
   await expect(listed(page)).toHaveCount(0)
   await expect(page.getByText('Denied. r-1 was told no, and goes on.')).toBeVisible()

@@ -88,7 +88,7 @@ test('with broken files, defaults mode opens the board with the built-in views a
   await page.keyboard.press('Escape')
 
   // Settings shows every key at Default, and no problem.
-  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   const rows = page.getByRole('row').filter({ has: page.getByRole('cell') })
   await expect(rows.first()).toBeVisible()
@@ -137,11 +137,11 @@ test('Reset moves the files into the set-aside folder, and the window starts nor
     models: readFileSync(join(userDir(world), 'models.yaml'), 'utf8'),
   }
 
-  await banner(page).getByRole('button', { name: 'Reset…' }).click()
+  await banner(page).getByRole('button', { name: 'Reset my settings…' }).click()
   const dialog = page.getByRole('dialog', { name: /^Reset/ })
   await expect(dialog.getByRole('list', { name: 'Reset moves' })).toContainText('config.yaml')
   const reloaded = page.waitForEvent('load')
-  await dialog.getByRole('button', { name: 'Move them aside' }).click()
+  await dialog.getByRole('button', { name: 'Move the files aside' }).click()
   await reloaded
 
   await expect(banner(page)).toHaveCount(0)
@@ -206,11 +206,11 @@ test('Start with defaults opens on the board last picked, and Reset moves that b
   const defaults = await openWithDefaults(world, async () => page)
   await expect(banner(defaults)).toBeVisible()
   await expect(boardButton(defaults)).toContainText('other')
-  await banner(defaults).getByRole('button', { name: 'Reset…' }).click()
+  await banner(defaults).getByRole('button', { name: 'Reset my settings…' }).click()
   const dialog = defaults.getByRole('dialog', { name: /^Reset/ })
   await expect(dialog.getByRole('list', { name: 'Reset moves' })).toContainText('The folder of this board, other')
   const reloaded = defaults.waitForEvent('load')
-  await dialog.getByRole('button', { name: 'Move them aside' }).click()
+  await dialog.getByRole('button', { name: 'Move the files aside' }).click()
   await reloaded
 
   const aside = join(userDir(world), 'set-aside', readdirSync(join(userDir(world), 'set-aside'))[0]!)
@@ -220,7 +220,7 @@ test('Start with defaults opens on the board last picked, and Reset moves that b
   expect(readFileSync(join(userDir(world), 'boards', board, 'views', 'first.yaml'), 'utf8')).toBe('name: first\n')
 })
 
-test('a board picked in defaults mode is not the board Start normally opens on', async ({ startWorld, openPage }) => {
+test('a board picked in defaults mode is not the board Start with my settings opens on', async ({ startWorld, openPage }) => {
   const { world, other } = await twoBoardWorld(startWorld)
   const page = await openPage(world)
   await expect(boardButton(page)).toContainText('repo')
@@ -233,7 +233,7 @@ test('a board picked in defaults mode is not the board Start normally opens on',
   await pick(defaults, /^repo/)
   await expect(boardButton(defaults)).toContainText('repo')
   const reloaded = defaults.waitForEvent('load')
-  await banner(defaults).getByRole('button', { name: 'Start normally' }).click()
+  await banner(defaults).getByRole('button', { name: 'Start with my settings' }).click()
   await reloaded
 
   await expect(banner(defaults)).toHaveCount(0)

@@ -92,7 +92,7 @@ export function SourceCheckCard({
               aria-describedby={dismissNote}
               onClick={() => void actions.dismiss(item.id)}
             >
-              Dismiss
+              Dismiss the card
             </Button>
             <small id={dismissNote} className="text-muted-foreground">
               Hides it until the source is fresh and fails again. A restart shows it again.

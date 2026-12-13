@@ -112,18 +112,20 @@ describe('the token', () => {
     const html = card(state())
     expect(html).toContain(`${TOKEN.slice(0, 3)}${'•'.repeat(18)}${TOKEN.slice(-4)}`)
     expect(html).not.toContain(TOKEN.slice(3, -4))
-    expect(html).toContain('Reveal')
-    expect(html).toContain('Rotate…')
+    expect(html).toContain('Reveal the token')
+    expect(html).toContain('Rotate the token…')
   })
 
   test('is whole after Reveal, which then offers Hide', () => {
     const html = card(state({ revealed: true }))
     expect(html).toContain(TOKEN)
-    expect(html).toContain('Hide')
+    expect(html).toContain('Hide the token')
   })
 
   test('has a Copy for the token and a Copy for the snippet', () => {
     const html = card(state())
+    expect(html).toContain('>Copy the token</button>')
+    expect(html).toContain('>Copy the snippet</button>')
     expect(html).toContain('aria-label="Copy the token"')
     expect(html).toContain('aria-label="Copy the snippet, with the token in it"')
   })

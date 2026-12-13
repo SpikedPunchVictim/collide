@@ -166,7 +166,7 @@ export function AgentCard(props: AgentCardProps) {
               aria-label={`Acknowledge ${card.id}`}
               onClick={() => onAcknowledge(card.id)}
             >
-              Acknowledge…
+              Acknowledge the warning…
             </Button>
           </div>
         </Callout>
@@ -200,7 +200,7 @@ export function AgentCard(props: AgentCardProps) {
         ) : null}
         {card.canRemove ? (
           <Button type="button" variant="outline" aria-label={`Remove ${card.id}`} onClick={() => onRemove(card.id)}>
-            Remove…
+            Remove the agent…
           </Button>
         ) : null}
       </div>

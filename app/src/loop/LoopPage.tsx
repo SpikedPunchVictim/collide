@@ -86,7 +86,7 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
                 {state.refusal}
               </p>
               <Button variant="outline" size="sm" onClick={() => actions.dismissRefusal()}>
-                Dismiss
+                Dismiss the message
               </Button>
             </Callout>
           )}

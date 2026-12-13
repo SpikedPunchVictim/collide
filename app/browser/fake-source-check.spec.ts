@@ -45,7 +45,7 @@ test('the card names the source, why, the command with Copy, and what stays', as
   await expect(card(page)).toContainText(
     'Hides it until the source is fresh and fails again. A restart shows it again.',
   )
-  await card(page).getByRole('button', { name: 'Copy' }).click()
+  await card(page).getByRole('button', { name: 'Copy the command' }).click()
   expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual(['gh auth login'])
 })
 
@@ -66,7 +66,7 @@ test('Retry that finds it still stale keeps the card and says so', async ({ open
 
 test('Dismiss hides the card and says it shows again when the source fails again', async ({ openFake }) => {
   const page = await openLoopPage(openFake, 'source-check')
-  await card(page).getByRole('button', { name: 'Dismiss' }).click()
+  await card(page).getByRole('button', { name: 'Dismiss the card' }).click()
   await expect(card(page)).toHaveCount(0)
   await expect(
     page.getByText('Dismissed. It shows again if github is fresh and fails again, or after a restart.'),

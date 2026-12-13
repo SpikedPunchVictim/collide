@@ -17,8 +17,8 @@ export interface DefaultsBannerProps {
   readonly onNormal: () => void
   readonly onReset: () => void
   /**
-   * Whether Reset… may be pressed. It is off until the first read of the boards has answered, so the window it opens
-   * names the board that is about to show and not "No board is open" (ts-0218-sc).
+   * Whether Reset my settings… may be pressed. It is off until the first read of the boards has answered, so the
+   * window it opens names the board that is about to show and not "No board is open" (ts-0218-sc).
    */
   readonly canReset: boolean
 }
@@ -33,10 +33,10 @@ export function DefaultsBanner({ onNormal, onReset, canReset }: DefaultsBannerPr
     >
       <span className="min-w-0 flex-1">{DEFAULTS_WORDS}</span>
       <Button variant="outline" size="sm" onClick={onNormal}>
-        Start normally
+        Start with my settings
       </Button>
       <Button variant="outline" size="sm" onClick={onReset} disabled={!canReset}>
-        Reset…
+        Reset my settings…
       </Button>
     </Callout>
   )
@@ -111,7 +111,7 @@ export function ResetWindow({ boardName, onConfirm, onClosed }: ResetWindowProps
                   .finally(() => setBusy(false))
               }}
             >
-              Move them aside
+              Move the files aside
             </Button>
           </div>
         </>
@@ -133,7 +133,7 @@ export function ResetNotice({ folder, onDismiss }: { readonly folder: string; re
         Nothing was deleted.
       </span>
       <Button variant="outline" size="sm" onClick={onDismiss}>
-        Dismiss
+        Dismiss the message
       </Button>
     </div>
   )

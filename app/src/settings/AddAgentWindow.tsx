@@ -107,7 +107,7 @@ export function AddAgentWindow({ onAdd, onClosed }: AddAgentWindowProps) {
             Cancel
           </Button>
           <Button type="submit" disabled={busy}>
-            Add agent
+            Add the agent
           </Button>
         </div>
       </form>

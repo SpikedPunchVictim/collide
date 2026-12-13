@@ -128,12 +128,12 @@ function ConfirmationRow({
       <span className="flex gap-2">
         {takes('accept') ? (
           <Button size="sm" disabled={sending} onClick={() => void actions.accept(item.id)}>
-            Accept
+            Accept the request
           </Button>
         ) : null}
         {takes('dismiss') ? (
           <Button variant="outline" size="sm" disabled={sending} onClick={() => void actions.dismiss(item.id)}>
-            Dismiss
+            Dismiss the card
           </Button>
         ) : null}
       </span>
@@ -183,7 +183,7 @@ export function Queue(props: QueueProps) {
                     </span>
                     {item.run == null ? null : (
                       <Button variant="outline" size="sm" onClick={() => void props.actions.openItem(item.id)}>
-                        Open
+                        Open the run
                       </Button>
                     )}
                   </>
@@ -248,10 +248,10 @@ function PermissionItem({ item, sending, actions }: QueueProps & { readonly item
         </div>
         <div className="flex flex-wrap gap-2">
           <Button disabled={sending} onClick={() => void actions.allowOnce(item.id)}>
-            Allow once
+            Allow the request once
           </Button>
           <Button variant="outline" disabled={sending} onClick={() => void actions.deny(item.id)}>
-            Deny
+            Deny the request
           </Button>
         </div>
       </CardContent>
@@ -411,14 +411,14 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
           {takes('accept') ? (
             <div className="flex flex-col gap-1">
               <Button disabled={sending} onClick={() => void actions.accept(item.id)}>
-                Accept
+                Accept the run
               </Button>
               {flagged ? <small className="text-muted-foreground">{FLAG_STAYS_WORDS}</small> : null}
             </div>
           ) : null}
           {takes('discard') && !confirmingDiscard ? (
             <Button variant="outline" disabled={sending} onClick={() => void actions.discard(item.id)}>
-              Discard
+              Discard the run
             </Button>
           ) : null}
         </div>
@@ -433,10 +433,10 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
             </p>
             <div className="flex flex-wrap gap-2">
               <Button disabled={sending} onClick={() => void actions.keepAndAccept(item.id)}>
-                Keep them and accept
+                Keep the follow-ups and accept the run
               </Button>
               <Button variant="outline" disabled={sending} onClick={() => void actions.acceptLeavingPrivate(item.id)}>
-                Accept, leave them private
+                Accept the run, leave the follow-ups private
               </Button>
               <Button variant="outline" onClick={() => actions.cancelAccept()}>
                 Cancel
@@ -460,7 +460,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
                 Yes, delete this work
               </Button>
               <Button variant="outline" onClick={() => actions.keep()}>
-                Keep it
+                Keep the work
               </Button>
             </div>
           </Callout>

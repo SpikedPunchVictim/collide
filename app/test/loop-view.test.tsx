@@ -71,7 +71,7 @@ describe('the page before there is a run', () => {
     const html = show(stateOf())
     expect(html).toContain('Choose a repository')
     expect(html).toContain('aria-label="Folder path"')
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Start<\/button>/)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Start the run<\/button>/)
   })
 
   test('with a repository the prompt box is named, and the boards are listed by their folders', () => {
@@ -216,8 +216,8 @@ describe('a permission request', () => {
 
   test('offers allow once and deny, and no always choice, though the agent listed one', () => {
     const html = show(asking())
-    expect(html).toMatch(/<button[^>]*>Allow once<\/button>/)
-    expect(html).toMatch(/<button[^>]*>Deny<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Allow the request once<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Deny the request<\/button>/)
     expect(html).not.toMatch(/always/i)
   })
 
@@ -336,7 +336,7 @@ describe('the host card (ts-0254-dc)', () => {
   })
 
   test('offers Allow for this run, as the first button, and Deny, and nothing else', () => {
-    expect(buttonsOf(cardOf()).map((b) => b.name)).toEqual(['Allow for this run', 'Deny'])
+    expect(buttonsOf(cardOf()).map((b) => b.name)).toEqual(['Allow for this run', 'Deny the host'])
   })
 
   test('says under each button what a yes covers and for how long', () => {
@@ -371,7 +371,7 @@ describe('the host card (ts-0254-dc)', () => {
 
   test('a git host offers Allow for this phase and Deny, with the warning, and no Allow for this run', () => {
     const item = hostItem('q-2', 'r-1', 'scratch:1', 'github.com', { git: true })
-    expect(buttonsOf(cardOf(item)).map((b) => b.name)).toEqual(['Allow for this phase', 'Deny'])
+    expect(buttonsOf(cardOf(item)).map((b) => b.name)).toEqual(['Allow for this phase', 'Deny the host'])
     const html = show(asking(item))
     expect(html).toContain('A script in this run could push with your saved sign-in.')
     expect(html).toContain('github.com serves git, so it has no Allow for this run: a yes covers this phase only.')
@@ -381,9 +381,9 @@ describe('the host card (ts-0254-dc)', () => {
 
   test('which hosts are git hosts is the daemon\'s: the item says so, whatever the name', () => {
     const item = hostItem('q-2', 'r-1', 'scratch:1', 'git.corp.example', { git: true })
-    expect(buttonsOf(cardOf(item)).map((b) => b.name)).toEqual(['Allow for this phase', 'Deny'])
+    expect(buttonsOf(cardOf(item)).map((b) => b.name)).toEqual(['Allow for this phase', 'Deny the host'])
     const plain = hostItem('q-3', 'r-1', 'scratch:1', 'github.com', { git: false })
-    expect(buttonsOf(cardOf(plain)).map((b) => b.name)).toEqual(['Allow for this run', 'Deny'])
+    expect(buttonsOf(cardOf(plain)).map((b) => b.name)).toEqual(['Allow for this run', 'Deny the host'])
   })
 
   test('a git host\'s phase button calls Allow for this phase', () => {
@@ -414,7 +414,7 @@ describe('the host card (ts-0254-dc)', () => {
       /<div [^>]*role="alert"[^>]*><strong>Collide refused that\.<\/strong> registry\.example\.test serves git/,
     )
     expect(html).toContain('Allow for this run')
-    expect(html).toContain('Deny')
+    expect(html).toContain('Deny the host')
     // It is in the card, and not also in the page's banner (which has a Dismiss button).
     expect(html.match(/Collide refused that\./g)).toHaveLength(1)
     expect(html).not.toContain('Dismiss')
@@ -539,9 +539,9 @@ describe('the review item', () => {
 
   test('has the three answers, each named', () => {
     const html = show(reviewing())
-    expect(html).toMatch(/<button[^>]*>Accept<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Accept the run<\/button>/)
     expect(html).toMatch(/<button[^>]*>Send back<\/button>/)
-    expect(html).toMatch(/<button[^>]*>Discard<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Discard the run<\/button>/)
     expect(html).toContain('aria-label="What should change?"')
   })
 
@@ -577,7 +577,7 @@ describe('the review item', () => {
     expect(html).toContain('2 changed files')
     expect(html).toContain('Your own checkout is not touched')
     expect(html).toMatch(/<button[^>]*>Yes, delete this work<\/button>/)
-    expect(html).toMatch(/<button[^>]*>Keep it<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Keep the work<\/button>/)
   })
 
   test('the question about discarding names the run it is about, not another run in the Queue', () => {
@@ -646,9 +646,9 @@ describe('the review item', () => {
 
     test('keeps Accept, Send back and Discard, and says the flag stays on the record', () => {
       const html = show(withFindings([moved]))
-      expect(html).toMatch(/<button[^>]*>Accept<\/button>/)
+      expect(html).toMatch(/<button[^>]*>Accept the run<\/button>/)
       expect(html).toMatch(/<button[^>]*>Send back<\/button>/)
-      expect(html).toMatch(/<button[^>]*>Discard<\/button>/)
+      expect(html).toMatch(/<button[^>]*>Discard the run<\/button>/)
       expect(html).toContain('Still yours. The flag stays on the run&#x27;s record.')
     })
 
@@ -685,7 +685,9 @@ describe('the review item', () => {
 
   test('a refusal has a button that dismisses it', () => {
     const html = show(reviewing({ refusal: 'Git could not read the branch.' }))
-    expect(html).toMatch(/role="alert"[^>]*>Git could not read the branch\.<\/p><button[^>]*>Dismiss<\/button>/)
+    expect(html).toMatch(
+      /role="alert"[^>]*>Git could not read the branch\.<\/p><button[^>]*>Dismiss the message<\/button>/,
+    )
   })
 
   test('with no confirmation asked the first discard button is plain', () => {
@@ -695,7 +697,7 @@ describe('the review item', () => {
   test('a refused answer shows its reason in an alert, and the item and its buttons stay', () => {
     const html = show(reviewing({ refusal: 'Your checkout is on `dev`. Switch to `main`, then accept again.' }))
     expect(html).toMatch(/role="alert"[^>]*>[^<]*Your checkout is on/)
-    expect(html).toMatch(/<button[^>]*>Accept<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Accept the run<\/button>/)
   })
 
   test('says what an answer did', () => {
@@ -705,7 +707,7 @@ describe('the review item', () => {
 
   test('buttons are off while an answer is on its way', () => {
     const html = show(reviewing({ sending: true }))
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Accept<\/button>/)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Accept the run<\/button>/)
   })
 
   test('another item of the Queue is listed, and one with a run can be opened', () => {
@@ -715,7 +717,7 @@ describe('the review item', () => {
       }),
     )
     expect(html).toContain('Also waiting')
-    expect(html).toMatch(/<button[^>]*>Open<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Open the run<\/button>/)
   })
 
   test('an item the page cannot answer says so and offers no answer', () => {
@@ -724,7 +726,7 @@ describe('the review item', () => {
     const html = show(reviewing({ items: [conflict] }))
     expect(html).toContain('A conflict')
     expect(html).toContain('This page cannot answer this one yet')
-    expect(html).not.toMatch(/<button[^>]*>Accept<\/button>/)
+    expect(html).not.toMatch(/<button[^>]*>Accept the run<\/button>/)
   })
 })
 
@@ -736,27 +738,27 @@ describe('a confirmation the CLI asked for', () => {
     expect(html).toContain('Also waiting')
     expect(html).toContain('Confirm: accept proposal plan:pr-0003-km')
     expect(html).toContain('Needs your confirmation')
-    expect(html).toMatch(/<button[^>]*>Accept<\/button>/)
-    expect(html).toMatch(/<button[^>]*>Dismiss<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Accept the request<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Dismiss the card<\/button>/)
     expect(html).not.toContain('This page cannot answer this one yet')
   })
 
   test('offers no Open, because it has no run', () => {
     const html = show(stateOf({ ...withBoard, items: [asked] }))
-    expect(html).not.toMatch(/<button[^>]*>Open<\/button>/)
+    expect(html).not.toMatch(/<button[^>]*>Open the run<\/button>/)
   })
 
   test('has its buttons off while an answer is on its way', () => {
     const html = show(stateOf({ ...withBoard, items: [asked], sending: true }))
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Accept<\/button>/)
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Dismiss<\/button>/)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Accept the request<\/button>/)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Dismiss the card<\/button>/)
   })
 
   test('offers only the answers its item takes', () => {
     const dismissOnly = { ...asked, answers: ['dismiss' as const] }
     const html = show(stateOf({ ...withBoard, items: [dismissOnly] }))
-    expect(html).toMatch(/<button[^>]*>Dismiss<\/button>/)
-    expect(html).not.toMatch(/<button[^>]*>Accept<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Dismiss the card<\/button>/)
+    expect(html).not.toMatch(/<button[^>]*>Accept the request<\/button>/)
   })
 })
 
@@ -1187,7 +1189,8 @@ describe('the follow-ups of a run on the review card (ts-0240-fu)', () => {
   test('the question names how many are not in the plan and has three answers', () => {
     const html = show(reviewing({ followUps: [privateOne, privateOne, keptOne], askingAccept: true }))
     expect(html).toContain('This run filed 2 follow-ups that are not in your plan.')
-    for (const name of ['Keep them and accept', 'Accept, leave them private', 'Cancel']) {
+    const answers = ['Keep the follow-ups and accept the run', 'Accept the run, leave the follow-ups private', 'Cancel']
+    for (const name of answers) {
       expect(html, name).toMatch(new RegExp(`<button[^>]*>${name}</button>`))
     }
   })
@@ -1249,10 +1252,10 @@ describe('the card of a source that could not be checked (ts-0289-fe; mock note 
   })
 
   test('a reason that quotes a command has a Copy button for it, and the app names no command of its own', () => {
-    expect(show(waiting())).toContain('>Copy</button>')
+    expect(show(waiting())).toContain('>Copy the command</button>')
     const plain = sourceCheckItem('b-1', 'github', { detail: 'GitHub could not be reached' })
     const html = show(waiting([plain], { [plain.id]: { pack: 'collide/github', kept: 3 } }))
-    expect(html).not.toContain('>Copy</button>')
+    expect(html).not.toContain('>Copy the command</button>')
     expect(html).not.toContain('gh auth')
   })
 
@@ -1279,7 +1282,7 @@ describe('the card of a source that could not be checked (ts-0289-fe; mock note 
   })
 
   test('offers Retry and Dismiss, each with what it does, and nothing else', () => {
-    expect(buttonsOf(cardOf()).map((b) => b.name)).toEqual(['Retry', 'Dismiss'])
+    expect(buttonsOf(cardOf()).map((b) => b.name)).toEqual(['Retry', 'Dismiss the card'])
     const html = show(waiting())
     expect(html).toContain('Checks github now. A good check clears this card.')
     expect(html).toContain('Hides it until the source is fresh and fails again. A restart shows it again.')

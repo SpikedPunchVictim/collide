@@ -93,11 +93,11 @@ export function EndpointCard({ state, now, onReveal, onChoose, onRotate }: Endpo
           <>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => onReveal(!state.revealed)}>
-                {state.revealed ? 'Hide' : 'Reveal'}
+                {state.revealed ? 'Hide the token' : 'Reveal the token'}
               </Button>
-              <CopyButton text={token} label="Copy the token" />
+              <CopyButton text={token} words="Copy the token" />
               <Button type="button" variant="outline" size="sm" onClick={() => setRotating(true)}>
-                Rotate…
+                Rotate the token…
               </Button>
             </div>
             <p className="rounded-md border p-3">{NOTE_WORDS}</p>
@@ -135,7 +135,7 @@ export function EndpointCard({ state, now, onReveal, onChoose, onRotate }: Endpo
       {rotating ? (
         <ConfirmWindow
           title="Rotate the endpoint token?"
-          confirm="Rotate"
+          confirm="Rotate the token"
           onConfirm={onRotate}
           onClosed={() => setRotating(false)}
         >
@@ -204,7 +204,11 @@ function Snippets(props: {
         {shown}
       </pre>
       <div>
-        <CopyButton text={snippet(state.snippet, url, token)} label="Copy the snippet, with the token in it" />
+        <CopyButton
+          text={snippet(state.snippet, url, token)}
+          words="Copy the snippet"
+          label="Copy the snippet, with the token in it"
+        />
       </div>
     </>
   )

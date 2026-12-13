@@ -56,7 +56,7 @@ test('without claude on the PATH the row says so, names the install command, and
   await expect(row).toHaveAttribute('data-mark', 'no')
   await expect(row).toContainText('Claude Code is not installed')
   await expect(row.locator('code')).toHaveText('curl -fsSL https://claude.ai/install.sh | bash')
-  await expect(row.getByRole('button', { name: 'Copy' })).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Copy the command' })).toBeVisible()
   await expect(check(page, 'claude_logged_in')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Open the board' }).click()

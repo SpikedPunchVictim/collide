@@ -90,7 +90,7 @@ test('each snippet, parsed out of the page, works against the endpoint; Rotate e
 }) => {
   const { world, page, card } = await ready(startWorld, openPage)
   await expect(card).toContainText('No client has called yet.')
-  await card.getByRole('button', { name: 'Reveal' }).click()
+  await card.getByRole('button', { name: 'Reveal the token' }).click()
   const before = await snippetsOf(card)
 
   const port = await world.uiToolsPort()
@@ -109,10 +109,10 @@ test('each snippet, parsed out of the page, works against the endpoint; Rotate e
   await expect(card).toContainText('Connected: this window')
 
   // Rotate asks first and names the clients seen.
-  await card.getByRole('button', { name: 'Rotate…' }).click()
+  await card.getByRole('button', { name: 'Rotate the token…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Rotate the endpoint token?' })
   for (const { kind } of SNIPPETS) await expect(dialog).toContainText(`snippet-${kind} 1.0`)
-  await dialog.getByRole('button', { name: 'Rotate' }).click()
+  await dialog.getByRole('button', { name: 'Rotate the token' }).click()
   await expect(card).toContainText('Rotated. The old token is refused from now on; the snippets show the new one.')
 
   // Every snippet shows the new token, and the new one is the one the shell holds now.

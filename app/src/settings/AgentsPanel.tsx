@@ -104,7 +104,7 @@ export function AgentsPanel(props: AgentsPanelProps) {
       {open?.window === 'acknowledge' ? (
         <ConfirmWindow
           title={`Use ${open.id} though it is not confined?`}
-          confirm="Acknowledge"
+          confirm="Acknowledge the warning"
           onConfirm={() => onAcknowledge(open.id)}
           onClosed={close}
         >
@@ -123,7 +123,7 @@ export function AgentsPanel(props: AgentsPanelProps) {
       {open?.window === 'remove' ? (
         <ConfirmWindow
           title={`Remove ${open.id}?`}
-          confirm="Remove"
+          confirm="Remove the agent"
           onConfirm={() => onRemove(open.id)}
           onClosed={close}
         >

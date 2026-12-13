@@ -33,7 +33,7 @@ async function openRepository(page: Page, world: World) {
 
 async function sendPrompt(page: Page, prompt = PROMPT) {
   await page.getByLabel('What should the agent do?').fill(prompt)
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await page.getByRole('button', { name: 'Start the run', exact: true }).click()
 }
 
 /** The page after a prompt, with the repository open. */
@@ -120,7 +120,7 @@ test('a prompt runs in a fresh worktree and ends in a review that accept merges'
   await changedFiles(page).getByRole('button', { name: /a\.txt/ }).click()
   await expect(page.getByText('+from the agent')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Accept', exact: true }).click()
+  await page.getByRole('button', { name: 'Accept the run', exact: true }).click()
   await expect(page.getByRole('status')).toHaveText('Accepted. The work is merged into your checkout.')
 
   expect(git(world.repo, 'log', '-n', '1', '--format=%s')).toBe('Add a.txt')
@@ -156,7 +156,7 @@ test('a re-prompt continues the same session and a second review follows', async
   expect(session).toBeTruthy()
   expect(valueOf(calls[1]!, '--resume')).toBe(session)
 
-  await page.getByRole('button', { name: 'Accept', exact: true }).click()
+  await page.getByRole('button', { name: 'Accept the run', exact: true }).click()
   await expect(page.getByRole('status')).toHaveText('Accepted. The work is merged into your checkout.')
   expect(git(world.repo, 'log', '--format=%s', 'main').split('\n').slice(0, 2)).toEqual(['Add b.txt', 'Add a.txt'])
   expect(workspaceFolders(world)).toEqual([])
@@ -169,7 +169,7 @@ test('discard removes the worktree and leaves the checkout as it was', async ({ 
 
   await prompted(page, world)
   await expect(changedFiles(page)).toContainText('a.txt')
-  await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  await page.getByRole('button', { name: 'Discard the run', exact: true }).click()
   // The first press asks, and nothing is deleted yet.
   await expect(page.getByRole('group', { name: 'Confirm discard' })).toContainText('Delete this work?')
   expect(workspaceFolders(world)).toHaveLength(1)
@@ -201,7 +201,7 @@ test('a permission request shows what the agent would use, and allowing it lets 
   await expect(page.getByText('Working', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /always/i })).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Allow once' }).click()
+  await page.getByRole('button', { name: 'Allow the request once' }).click()
   await expect(page.getByText(REVIEW).first()).toBeVisible()
   await expect(page.getByText('Wants to run a command')).toHaveCount(0)
 })
@@ -231,7 +231,7 @@ test('a page loaded again mid-run and at review shows the same run and the same 
   expect(await queueItems(world)).toEqual([waiting])
 
   // The reloaded page is live: it hears the run go on.
-  await page.getByRole('button', { name: 'Allow once' }).click()
+  await page.getByRole('button', { name: 'Allow the request once' }).click()
   await expect(page.getByText(REVIEW).first()).toBeVisible()
   const [review] = await queueItems(world)
   expect(review.kind).toBe('review')
@@ -244,5 +244,5 @@ test('a page loaded again mid-run and at review shows the same run and the same 
   expect(await page.getByText(REVIEW).first().textContent()).toBe(shown)
   expect(await runOnPage(page)).toBe(run)
   expect(await queueItems(world)).toEqual([review])
-  await expect(page.getByRole('button', { name: 'Accept', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Accept the run', exact: true })).toBeVisible()
 })

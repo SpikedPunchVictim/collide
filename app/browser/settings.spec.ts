@@ -146,7 +146,7 @@ test('Packs lists the board\'s packs, and a secret is set, then reported Set, an
   await expect(window).toBeHidden()
   await expect(row).toContainText('Set')
   await expect(row).not.toContainText('Not set')
-  await expect(row.getByRole('button')).toHaveText('Replace…')
+  await expect(row.getByRole('button')).toHaveText('Replace the secret…')
 
   // The daemon itself says Set, in an answer that holds no value.
   const read = await world.rpc<{ entries: { key: string; is_set?: boolean; value?: unknown }[] }>('config.get', {

@@ -17,7 +17,7 @@ async function openLoopPage(openFake: (world: string) => Promise<Page>, world: s
 }
 
 const choice = (page: Page) => page.getByLabel('Guard')
-const start = (page: Page) => page.getByRole('button', { name: 'Start', exact: true })
+const start = (page: Page) => page.getByRole('button', { name: 'Start the run', exact: true })
 const CONTAINED = 'Commands run inside the sandbox without asking; reaching a new host asks first.'
 
 test('a board with no value of its own is contained, from the default, and the launch names no mode', async ({

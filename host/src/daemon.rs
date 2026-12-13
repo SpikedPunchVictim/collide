@@ -2663,7 +2663,7 @@ fn refused_in_defaults(what: &str) -> RpcError {
         code::NOT_PERMITTED,
         format!(
             "this window started with defaults, so `{what}` is refused: your settings, views and packs are set aside \
-             for it. Start normally to change them"
+             for it. Start with my settings to change them"
         ),
     )
 }

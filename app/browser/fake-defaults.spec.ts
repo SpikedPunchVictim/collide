@@ -44,8 +44,8 @@ test('a window started with defaults tells the shell first, then shows the banne
   await expect(banner(page)).toContainText(
     'Started with defaults. Your settings, views and packs are set aside for this window.',
   )
-  await expect(banner(page).getByRole('button', { name: 'Start normally' })).toBeVisible()
-  await expect(banner(page).getByRole('button', { name: 'Reset…' })).toBeVisible()
+  await expect(banner(page).getByRole('button', { name: 'Start with my settings' })).toBeVisible()
+  await expect(banner(page).getByRole('button', { name: 'Reset my settings…' })).toBeVisible()
   await expect(column(page, 'Ready')).toBeVisible()
   const calls = await page.evaluate(() => window.collideFake.calls())
   expect(calls[0]).toBe('shell.set_defaults')
@@ -59,7 +59,7 @@ test('a window started normally has no banner and does not tell the shell', asyn
   expect(await page.evaluate(() => window.collideFake.callsTo('shell.set_defaults'))).toEqual([])
 })
 
-test('a stored fold and drawer width are ignored in defaults mode and are still there after Start normally', async ({
+test('a stored fold and drawer width are ignored in defaults mode and are still there after Start with my settings', async ({
   openFake,
 }) => {
   const page = await openFake(WORLD)
@@ -81,7 +81,7 @@ test('a stored fold and drawer width are ignored in defaults mode and are still 
   await expect(column(page, 'Ready')).toHaveCount(0)
   expect(await stored(page)).toEqual(kept)
 
-  await banner(page).getByRole('button', { name: 'Start normally' }).click()
+  await banner(page).getByRole('button', { name: 'Start with my settings' }).click()
   await expect(banner(page)).toHaveCount(0)
   await expect(column(page, 'Done')).toBeVisible()
   await expect(column(page, 'Ready')).toBeVisible()
@@ -92,11 +92,11 @@ test('a stored fold and drawer width are ignored in defaults mode and are still 
   expect(told).toEqual([])
 })
 
-test('Start normally reloads without the flag and keeps the other keys of the fragment', async ({ openFake }) => {
+test('Start with my settings reloads without the flag and keeps the other keys of the fragment', async ({ openFake }) => {
   const page = await openFake(`${WORLD}&defaults`)
   await expect(banner(page)).toBeVisible()
   const first = page.waitForEvent('load')
-  await banner(page).getByRole('button', { name: 'Start normally' }).click()
+  await banner(page).getByRole('button', { name: 'Start with my settings' }).click()
   await first
   await expect(banner(page)).toHaveCount(0)
   expect(page.url()).not.toContain('defaults')
@@ -105,7 +105,7 @@ test('Start normally reloads without the flag and keeps the other keys of the fr
 
 test('Reset lists what it moves and what it leaves, and Cancel moves nothing', async ({ openFake }) => {
   const page = await openFake(`${WORLD}&defaults`)
-  await banner(page).getByRole('button', { name: 'Reset…' }).click()
+  await banner(page).getByRole('button', { name: 'Reset my settings…' }).click()
   const dialog = page.getByRole('dialog', { name: /^Reset/ })
   await expect(dialog).toBeVisible()
   const moves = dialog.getByRole('list', { name: 'Reset moves' })
@@ -134,9 +134,9 @@ test('a confirmed Reset moves the files, clears the stored state, starts normall
   await startWithDefaults(page)
   await expect(banner(page)).toBeVisible()
 
-  await banner(page).getByRole('button', { name: 'Reset…' }).click()
+  await banner(page).getByRole('button', { name: 'Reset my settings…' }).click()
   const reloaded = page.waitForEvent('load')
-  await page.getByRole('dialog', { name: /^Reset/ }).getByRole('button', { name: 'Move them aside' }).click()
+  await page.getByRole('dialog', { name: /^Reset/ }).getByRole('button', { name: 'Move the files aside' }).click()
   await reloaded
 
   await expect(banner(page)).toHaveCount(0)
@@ -146,17 +146,17 @@ test('a confirmed Reset moves the files, clears the stored state, starts normall
   // The stored state is gone (Done starts folded again), and what is not the UI's is left.
   await expect(column(page, 'Done')).toHaveCount(0)
   expect(await stored(page)).toEqual({ theme: 'dark' })
-  await notice.getByRole('button', { name: 'Dismiss' }).click()
+  await notice.getByRole('button', { name: 'Dismiss the message' }).click()
   await expect(notice).toHaveCount(0)
   expect(page.url()).not.toContain('reset=')
 })
 
 test('Reset is off until the boards have been read, and then names the board that shows', async ({ openFake }) => {
   const page = await openFake(`${WORLD}&defaults&hold-boards`)
-  const reset = banner(page).getByRole('button', { name: 'Reset…' })
+  const reset = banner(page).getByRole('button', { name: 'Reset my settings…' })
   await expect(banner(page)).toBeVisible()
   await expect(reset).toBeDisabled()
-  await expect(banner(page).getByRole('button', { name: 'Start normally' })).toBeEnabled()
+  await expect(banner(page).getByRole('button', { name: 'Start with my settings' })).toBeEnabled()
 
   await page.evaluate(() => window.collideFake.releaseBoards())
   await expect(reset).toBeEnabled()

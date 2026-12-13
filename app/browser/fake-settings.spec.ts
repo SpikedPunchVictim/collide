@@ -1,7 +1,8 @@
 // The Settings page in Chrome over a fake owner (ts-0193-gk): no Tauri and no daemon. The page plays a scripted world
 // (`test/support/settings-world.ts`), and what the client called is read back from the fake (`window.collideFake`).
 // The secret in these tests is made up and easy to search for; it must be in no text of the page and in no answer.
-import { type Page } from '@playwright/test'
+import { type Locator, type Page } from '@playwright/test'
+import { countButtons, oneWordButtons } from './support/button-words.ts'
 import { expect, test } from './support/fixtures.ts'
 
 const SECRET = 'not-a-real-secret-0193'
@@ -182,10 +183,10 @@ test('Secrets shows Set or Not set and never a value', async ({ openFake }) => {
   const webhook = page.getByRole('row').filter({ hasText: 'webhook' })
   await expect(webhook).toContainText('notify asks for it')
   await expect(webhook).toContainText('Not set')
-  await expect(webhook.getByRole('button')).toHaveText('Set…')
+  await expect(webhook.getByRole('button')).toHaveText('Set the secret…')
   const key = page.getByRole('row').filter({ hasText: 'apiKey' })
   await expect(key).toContainText('Set')
-  await expect(key.getByRole('button')).toHaveText('Replace…')
+  await expect(key.getByRole('button')).toHaveText('Replace the secret…')
 })
 
 test('a secret is typed in a password box, sent once, and then it is nowhere', async ({ openFake }) => {
@@ -207,7 +208,7 @@ test('a secret is typed in a password box, sent once, and then it is nowhere', a
   const webhook = page.getByRole('row').filter({ hasText: 'webhook' })
   await expect(webhook).toContainText('Set')
   await expect(webhook).not.toContainText('Not set')
-  await expect(webhook.getByRole('button')).toHaveText('Replace…')
+  await expect(webhook.getByRole('button')).toHaveText('Replace the secret…')
   expect((await calls(page)).filter((method) => method === 'config.set')).toHaveLength(1)
   expect(await whatThePageHolds(page)).not.toContain(SECRET)
   // A window opened again starts empty.
@@ -229,4 +230,45 @@ test('a secret the daemon refuses shows its words, clears the box and is nowhere
   expect(await whatThePageHolds(page)).not.toContain(SECRET)
   await window.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('row').filter({ hasText: 'webhook' })).toContainText('Not set')
+})
+
+// ---- the words of the buttons (note 103) ----------------------------------------------------------------------------
+
+test('the buttons of the four tabs and the three windows are a verb and a noun, or Cancel, Close or Retry', async ({
+  openFake,
+}) => {
+  const page = await openFake('agents')
+  await openSettings(page)
+  const body = page.getByRole('main')
+  const seen: Record<string, number> = {}
+  // The two kinds of snippet on the endpoint card are named by one word each: the file format and the client (ts-0308).
+  const kindsOfSnippet = ['JSON', 'opencode']
+  const pass = async (part: string, scope: Locator) => {
+    seen[part] = await countButtons(scope)
+    expect((await oneWordButtons(scope)).filter((name) => !kindsOfSnippet.includes(name)), part).toEqual([])
+  }
+
+  await pass('General', body)
+  await page.getByRole('tab', { name: 'Packs' }).click()
+  await expect(page.getByRole('list', { name: 'Packs' })).toBeVisible()
+  await pass('Packs', body)
+  await page.getByRole('tab', { name: 'Secrets' }).click()
+  await expect(page.getByRole('button', { name: 'Set webhook' })).toBeVisible()
+  await pass('Secrets', body)
+  await page.getByRole('tab', { name: 'Agents' }).click()
+  await expect(page.getByRole('heading', { name: 'mine' })).toBeVisible()
+  await pass('Agents', body)
+
+  await page.getByRole('button', { name: 'Add an agent…' }).click()
+  await pass('Add an agent', page.getByRole('dialog', { name: 'Add an agent' }))
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('tab', { name: 'Packs' }).click()
+  await page.getByRole('button', { name: 'Add a pack…' }).click()
+  await pass('Add a pack', page.getByRole('dialog', { name: 'Add a pack' }))
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('tab', { name: 'Secrets' }).click()
+  await page.getByRole('button', { name: 'Set webhook' }).click()
+  await pass('Set a secret', page.getByRole('dialog', { name: 'Set webhook' }))
+
+  for (const [part, count] of Object.entries(seen)) expect(count, `${part} has buttons`).toBeGreaterThan(0)
 })
