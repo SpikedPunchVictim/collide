@@ -15,8 +15,9 @@ cold-cache Queue stalls, and parallelizing non-overlapping work.
 
 ## Success criteria
 
-- Every item `ts-0321-cf` through `ts-0325-ux` is `done`.
-- Worktree provisioning + initial incremental build drops from minutes to seconds on macOS APFS repos.
+- Every item `ts-0321-cf` through `ts-0325-ux` and `ts-0335-wx` is `done`.
+- Worktree provisioning + initial incremental build drops from minutes to seconds on APFS (macOS) and CoW-capable
+  Linux/Windows volumes.
 - Non-interactive review/adjudication/acceptance phases no longer pay the 29–34K user-config start weight by default.
 - Fast-fail deterministic checks and deterministic review briefs measurably reduce average task completion time.
 
