@@ -215,3 +215,180 @@ pub fn evaluate_acceptance(items: &[AcceptanceItem]) -> ReviewAction {
         ReviewAction::Ask(ReviewAskCause::UnmetAcceptance { item_ids: unmet })
     }
 }
+
+/// Summary of the diff under review, used for both deterministic review briefs and CEL `when:` scope routing
+/// (ts-0323-pj).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DiffScope {
+    pub base_commit: String,
+    pub head_commit: String,
+    pub lines_added: u64,
+    pub lines_removed: u64,
+    pub files: u64,
+    pub paths: Vec<String>,
+}
+
+impl DiffScope {
+    /// Total lines added plus removed.
+    pub fn lines_changed(&self) -> u64 {
+        self.lines_added.saturating_add(self.lines_removed)
+    }
+
+    /// True when at least one file changed and every changed path is documentation or planning text.
+    pub fn is_docs_only(&self) -> bool {
+        !self.paths.is_empty() && self.paths.iter().all(|p| is_doc_path(p))
+    }
+
+    /// True when at least one file changed and every changed path is a test file.
+    pub fn is_tests_only(&self) -> bool {
+        !self.paths.is_empty() && self.paths.iter().all(|p| is_test_path(p))
+    }
+
+    /// Encodes the diff scope for CEL `when:` evaluation (`diff.linesChanged`, `diff.files`, `diff.paths`,
+    /// `diff.docsOnly`, `diff.testsOnly`).
+    pub fn to_cel_value(&self) -> serde_json::Value {
+        serde_json::json!({
+            "base": self.base_commit,
+            "head": self.head_commit,
+            "linesAdded": self.lines_added,
+            "linesRemoved": self.lines_removed,
+            "linesChanged": self.lines_changed(),
+            "files": self.files,
+            "paths": self.paths,
+            "docsOnly": self.is_docs_only(),
+            "testsOnly": self.is_tests_only(),
+        })
+    }
+}
+
+fn is_doc_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.starts_with("docs/")
+        || lower.starts_with(".collide/planning/")
+        || lower.ends_with(".md")
+        || lower.ends_with(".mdx")
+        || lower.ends_with(".txt")
+        || lower.ends_with(".rst")
+}
+
+fn is_test_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.contains("/test/")
+        || lower.contains("/tests/")
+        || lower.contains("/__tests__/")
+        || lower.starts_with("test/")
+        || lower.starts_with("tests/")
+        || lower.contains(".test.")
+        || lower.contains(".spec.")
+        || lower.ends_with("_test.rs")
+        || lower.ends_with("_test.go")
+}
+
+/// Outcome of one deterministic fast-fail check (typecheck, lint, `collide-checks`, unit tests).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckSummary {
+    pub name: String,
+    pub command: String,
+    pub passed: bool,
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output_excerpt: String,
+}
+
+/// Fast-fail gate before fan-out LLM review (ts-0323-pj): if any deterministic check failed, short-circuits directly
+/// to [`ReviewAction::Fix`] without paying reviewer turns. Returns `None` when all checks passed.
+pub fn fast_fail_before_review(checks: &[CheckSummary]) -> Option<ReviewAction> {
+    if checks.iter().any(|c| !c.passed) {
+        Some(ReviewAction::Fix)
+    } else {
+        None
+    }
+}
+
+/// Inputs to [`build_review_brief`], producing one deterministic, identical brief for every fresh read-only reviewer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewBriefInput {
+    pub task_id: String,
+    pub task_title: String,
+    pub task_body: String,
+    pub round: u32,
+    pub diff: DiffScope,
+    pub checks: Vec<CheckSummary>,
+    pub dismissed_findings: Vec<ReviewFinding>,
+    pub owner_rulings: Vec<String>,
+}
+
+/// Renders a deterministic review brief in Markdown from task text, git diff range/scope, check results, prior
+/// dismissed findings, and owner rulings (no LLM turn required; preserves Rule 4 of
+/// `docs/REVIEW_STRATEGY_BEST_PRACTICES.md`).
+pub fn build_review_brief(input: &ReviewBriefInput) -> String {
+    let mut out = String::new();
+    out.push_str(&format!(
+        "# Review Brief — Round {}\n\n",
+        input.round.max(1)
+    ));
+    out.push_str(&format!(
+        "## Task\n- **ID**: `{}`\n- **Title**: {}\n\n",
+        input.task_id, input.task_title
+    ));
+    if !input.task_body.trim().is_empty() {
+        out.push_str(input.task_body.trim());
+        out.push_str("\n\n");
+    }
+
+    out.push_str("## Diff Scope\n");
+    out.push_str(&format!(
+        "- **Range**: `{}..{}`\n- **Stats**: {} file(s), +{} / -{} ({} lines changed)\n",
+        input.diff.base_commit,
+        input.diff.head_commit,
+        input.diff.files,
+        input.diff.lines_added,
+        input.diff.lines_removed,
+        input.diff.lines_changed()
+    ));
+    if !input.diff.paths.is_empty() {
+        out.push_str("- **Changed files**:\n");
+        for path in &input.diff.paths {
+            out.push_str(&format!("  - `{path}`\n"));
+        }
+    }
+    out.push('\n');
+
+    out.push_str("## Deterministic Checks\n");
+    if input.checks.is_empty() {
+        out.push_str("- None recorded.\n\n");
+    } else {
+        for check in &input.checks {
+            let status = if check.passed { "PASS" } else { "FAIL" };
+            out.push_str(&format!(
+                "- **[{}]** `{}` (`{}` · {}ms)\n",
+                status, check.name, check.command, check.duration_ms
+            ));
+            if !check.output_excerpt.trim().is_empty() {
+                out.push_str(&format!("  > {}\n", check.output_excerpt.trim()));
+            }
+        }
+        out.push('\n');
+    }
+
+    if !input.dismissed_findings.is_empty() {
+        out.push_str("## Prior Dismissed Findings (do not re-raise without new evidence)\n");
+        for finding in &input.dismissed_findings {
+            out.push_str(&format!(
+                "- `{}` ({}): {} — {}\n",
+                finding.id, finding.producer, finding.claim, finding.evidence
+            ));
+        }
+        out.push('\n');
+    }
+
+    if !input.owner_rulings.is_empty() {
+        out.push_str("## Owner Rulings\n");
+        for ruling in &input.owner_rulings {
+            out.push_str(&format!("- {ruling}\n"));
+        }
+        out.push('\n');
+    }
+
+    out
+}

@@ -1,7 +1,7 @@
 ---
 id: ts-0323-pj
 kind: task
-status: ready
+status: done
 title: "Workflows: deterministic review briefs, fast-fail checks and scope-based routing"
 owners: []
 links:
@@ -36,3 +36,19 @@ fast path.
 
 - Preserves every rule of `docs/REVIEW_STRATEGY_BEST_PRACTICES.md` (fresh read-only reviewers, identical brief,
   blocking test, acceptance check).
+
+### Built
+
+- `core/src/review_loop.rs`:
+  - `DiffScope`: pure diff metrics (`lines_added`, `lines_removed`, `lines_changed()`, `files`, `paths`,
+    `is_docs_only()`, `is_tests_only()`, `to_cel_value()`).
+  - `CheckSummary` & `fast_fail_before_review()`: short-circuits directly to `ReviewAction::Fix` when any
+    deterministic check fails, skipping LLM reviewer fan-out completely.
+  - `ReviewBriefInput` & `build_review_brief()`: deterministic Markdown brief builder incorporating task goal,
+    `base..head` diff range/files, check results, prior dismissed findings, and owner rulings (zero LLM calls;
+    identical brief for all reviewers).
+- `core/src/engine.rs`: added `eval_when_with_diff()` binding `diff` (`diff.linesChanged`, `diff.files`,
+  `diff.paths`, `diff.docsOnly`, `diff.testsOnly`) to workflow CEL `when:` expressions under the step-budgeted
+  evaluator.
+- `core/tests/workflow_engine.rs`: added 3 tests verifying diff-scope CEL routing, deterministic brief output, and
+  fast-fail gating (10/10 passing).

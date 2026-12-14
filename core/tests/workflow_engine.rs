@@ -14,15 +14,16 @@ use collide_core::domain::{
 };
 use collide_core::engine::{
     Advance, Engine, EngineError, FanoutJoin, PhaseEnded, ReadOnlyViolation, RunRequest,
-    WorkspaceSnapshot, check_read_only, eval_workflow_when,
+    WorkspaceSnapshot, check_read_only, eval_when_with_diff, eval_workflow_when,
 };
 use collide_core::item::Category;
 use collide_core::non_empty::NonEmpty;
 use collide_core::pack::{HookEntry, PackManifest};
 use collide_core::resolve::ImplementationRef;
 use collide_core::review_loop::{
-    AcceptanceItem, AcceptanceStatus, FindingDestination, FindingVerdict, ReviewAction,
-    ReviewAskCause, ReviewChainState, ReviewFinding, Severity, decide, evaluate_acceptance,
+    AcceptanceItem, AcceptanceStatus, CheckSummary, DiffScope, FindingDestination, FindingVerdict,
+    ReviewAction, ReviewAskCause, ReviewBriefInput, ReviewChainState, ReviewFinding, Severity,
+    build_review_brief, decide, evaluate_acceptance, fast_fail_before_review,
 };
 use collide_core::state::{PhaseState, RunState};
 use collide_core::testing::{FakeAdapter, FakeHookRunner, FakeProvider, fake_task};
@@ -596,4 +597,136 @@ fn review_decide_table_covers_all_seven_rows_and_acceptance_rules() {
         eval_workflow_when("1 + 2", &vars),
         Err(EngineError::Refused { .. })
     ));
+}
+
+#[test]
+fn diff_scope_cel_routing_distinguishes_docs_tests_and_core_changes() {
+    let vars = BTreeMap::new();
+    let docs_diff = DiffScope {
+        base_commit: "aaa1111".into(),
+        head_commit: "bbb2222".into(),
+        lines_added: 12,
+        lines_removed: 4,
+        files: 1,
+        paths: vec!["docs/guide.md".into()],
+    };
+    assert!(docs_diff.is_docs_only());
+    assert!(!docs_diff.is_tests_only());
+    assert!(
+        eval_when_with_diff("diff.docsOnly && diff.linesChanged <= 40", &vars, &docs_diff).unwrap()
+    );
+    assert!(
+        !eval_when_with_diff("diff.linesChanged > 100 || !diff.docsOnly", &vars, &docs_diff)
+            .unwrap()
+    );
+
+    let tests_diff = DiffScope {
+        base_commit: "aaa1111".into(),
+        head_commit: "ccc3333".into(),
+        lines_added: 25,
+        lines_removed: 5,
+        files: 2,
+        paths: vec!["app/test/runs-ui.test.tsx".into(), "core/tests/foo.rs".into()],
+    };
+    assert!(tests_diff.is_tests_only());
+    assert!(eval_when_with_diff("diff.testsOnly && diff.files <= 3", &vars, &tests_diff).unwrap());
+
+    let core_diff = DiffScope {
+        base_commit: "aaa1111".into(),
+        head_commit: "ddd4444".into(),
+        lines_added: 180,
+        lines_removed: 40,
+        files: 4,
+        paths: vec!["core/src/engine.rs".into(), "host/src/daemon.rs".into()],
+    };
+    assert!(!core_diff.is_docs_only());
+    assert!(!core_diff.is_tests_only());
+    assert!(
+        eval_when_with_diff(
+            "!diff.docsOnly && !diff.testsOnly && diff.linesChanged > 100",
+            &vars,
+            &core_diff
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn deterministic_review_brief_includes_diff_checks_dismissed_findings_and_rulings() {
+    let input = ReviewBriefInput {
+        task_id: "ts-0323-pj".into(),
+        task_title: "Deterministic review briefs".into(),
+        task_body: "## Success criteria\n- Fast fail works.".into(),
+        round: 2,
+        diff: DiffScope {
+            base_commit: "1111111".into(),
+            head_commit: "2222222".into(),
+            lines_added: 42,
+            lines_removed: 8,
+            files: 2,
+            paths: vec!["core/src/review_loop.rs".into(), "core/src/engine.rs".into()],
+        },
+        checks: vec![CheckSummary {
+            name: "collide-checks".into(),
+            command: "pnpm check".into(),
+            passed: true,
+            duration_ms: 410,
+            output_excerpt: "names: ok, deps: ok".into(),
+        }],
+        dismissed_findings: vec![ReviewFinding {
+            id: "f-1".into(),
+            claim: "Unnecessary clone".into(),
+            evidence: "Owned value required by API".into(),
+            severity: Severity::Low,
+            blocking: false,
+            producer: "reviewer-a".into(),
+            found_by: vec!["reviewer-a".into()],
+            verdict: FindingVerdict::Dismissed,
+            destination: FindingDestination::Dismissed,
+            reverses: None,
+            missed_in: None,
+        }],
+        owner_rulings: vec!["Keep core sans-IO".into()],
+    };
+
+    let brief_a = build_review_brief(&input);
+    let brief_b = build_review_brief(&input);
+    assert_eq!(brief_a, brief_b, "brief generation must be 100% deterministic");
+    assert!(brief_a.contains("# Review Brief — Round 2"));
+    assert!(brief_a.contains("`1111111..2222222`"));
+    assert!(brief_a.contains("2 file(s), +42 / -8 (50 lines changed)"));
+    assert!(brief_a.contains("[PASS]"));
+    assert!(brief_a.contains("Prior Dismissed Findings"));
+    assert!(brief_a.contains("`f-1`"));
+    assert!(brief_a.contains("Keep core sans-IO"));
+}
+
+#[test]
+fn fast_fail_checks_skip_reviewer_fanout_and_route_directly_to_fix() {
+    let failing = vec![
+        CheckSummary {
+            name: "typecheck".into(),
+            command: "pnpm typecheck".into(),
+            passed: true,
+            duration_ms: 600,
+            output_excerpt: String::new(),
+        },
+        CheckSummary {
+            name: "unit".into(),
+            command: "cargo test -p collide-core".into(),
+            passed: false,
+            duration_ms: 900,
+            output_excerpt: "assertion failed".into(),
+        },
+    ];
+    assert_eq!(fast_fail_before_review(&failing), Some(ReviewAction::Fix));
+
+    let passing = vec![CheckSummary {
+        name: "typecheck".into(),
+        command: "pnpm typecheck".into(),
+        passed: true,
+        duration_ms: 600,
+        output_excerpt: String::new(),
+    }];
+    assert_eq!(fast_fail_before_review(&passing), None);
 }

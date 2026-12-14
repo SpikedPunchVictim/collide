@@ -11,6 +11,7 @@ use crate::pack::{PackManifest, Role};
 use crate::ports::{HookRunError, HookRunner, ProviderError, TaskProvider};
 use crate::provider::{ApplyParams, ApplyResult};
 use crate::resolve::{ResolveError, ResolvedImplementations, resolve_implementations};
+use crate::review_loop::DiffScope;
 use crate::state::{PhaseState, RunState};
 use crate::view::MAX_CEL_SOURCE_BYTES;
 use crate::workflow::{ASK_HUMAN, Adoption, EndTarget, Phase, Target, Then, Workflow, WorkflowOp};
@@ -579,6 +580,18 @@ fn lookup_role<'a>(
         }
     }
     None
+}
+
+/// Evaluates a workflow `when:` CEL expression with `diff` scope variables (`diff.linesChanged`, `diff.files`,
+/// `diff.paths`, `diff.docsOnly`, `diff.testsOnly`) bound alongside `vars` (ts-0323-pj).
+pub fn eval_when_with_diff(
+    expr: &str,
+    vars: &BTreeMap<String, Value>,
+    diff: &DiffScope,
+) -> Result<bool, EngineError> {
+    let mut merged = vars.clone();
+    merged.insert("diff".to_string(), diff.to_cel_value());
+    eval_workflow_when(expr, &merged)
 }
 
 /// Evaluates a workflow `when:` CEL expression under the vendored `cel` step budget and `catch_unwind`.
