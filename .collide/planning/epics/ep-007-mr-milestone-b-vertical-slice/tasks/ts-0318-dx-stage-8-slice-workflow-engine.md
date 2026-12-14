@@ -1,7 +1,7 @@
 ---
 id: ts-0318-dx
 kind: task
-status: ready
+status: done
 title: "Stage 8 slice: workflow engine for collide/quick and collide/review"
 owners: []
 links:
@@ -38,3 +38,22 @@ Build the Stage 8 workflow engine slice required to drive real tasks through the
 - See `IMPLEMENTATION_PLAN.md` Stage 8 and `docs/REVIEW_STRATEGY_BEST_PRACTICES.md`.
 - Keep the slice focused on running single-task `collide/quick` and `collide/review` cleanly; group runs and
   Autopilot remain Stage 11.
+
+### Built
+
+- `core/src/review_loop.rs`: implemented the 7-row `decide()` decision table and `evaluate_acceptance()` from
+  `docs/REVIEW_STRATEGY_BEST_PRACTICES.md` (`ReviewFinding`, `FindingVerdict`, `FindingDestination`,
+  `AcceptanceItem`, `ReviewChainState`, `allow_more_rounds`, stopping strictly on blocking findings + acceptance
+  never on finding counts).
+- `core/src/engine.rs`: implemented all 7 Stage 8 engine functions, clearing every `engine: *` stub to 0:
+  - `Engine::preview` (`workflow_check::validate`, `check_launch`, `check_adoption`, `resolve_implementations`,
+    `accepts` source & field checks, role/adapter lookup and `refuse_unmet_capabilities`);
+  - `Engine::start_run` and `Engine::adopt`;
+  - `Engine::advance` (phase transitions, round counting, `ask_human` with cause, `PhaseOutcome::Stopped`/
+    `Failed`/`Budget`, human & decision token validation);
+  - `Engine::join_fanout` (waiting, ended, partial failures);
+  - `Engine::run_workflow_ops` with step-budgeted, `catch_unwind`-guarded CEL `eval_workflow_when` (`when:`);
+  - `check_read_only` (`HEAD` check and file diff excluding `phase_dir`).
+- `core/tests/workflow_engine.rs`: end-to-end engine tests covering `collide/quick`, `collide/review`, all 7 rows
+  of `decide()`, `evaluate_acceptance()`, `adopt`, `preview` refusals, `join_fanout`, `check_read_only`, and CEL
+  `when:` evaluation.

@@ -33,6 +33,7 @@ pub mod ready;
 pub mod replay;
 pub mod report;
 pub mod resolve;
+pub mod review_loop;
 pub mod roles;
 pub mod rules_block;
 pub mod run_hosts;

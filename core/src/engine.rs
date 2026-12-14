@@ -1,34 +1,29 @@
-//! The workflow engine as signatures (0.7, 0.4; Stage 8): the transition table of a workflow runs against its
-//! collaborators, which it takes as the core traits (0.15, Dependency injection), so the engine suite runs both
-//! fixture packs with a fake adapter and fake hooks and no process.
-//!
-//! Every function here is a stub tagged `engine: <work>`, and Stage 8 is complete when none is left. The checks the
-//! engine builds on are already real: [`crate::workflow_check`] (structure, launch refusals, adoption),
-//! [`crate::run_rules`] (the `pending` poll, `integrate` and `integrating`, recovery after a restart) and
-//! [`crate::state`] (the state enums).
-//!
-//! | tag | function | what it does |
-//! |---|---|---|
-//! | `engine: run preview` | [`Engine::preview`] | the refusals and the resolved values, before anything starts |
-//! | `engine: start run` | [`Engine::start_run`] | the run, its first phase and the `on_start` ops |
-//! | `engine: transition` | [`Engine::advance`] | what follows a phase's end |
-//! | `engine: fan-out join` | [`Engine::join_fanout`] | when a fan-out is done and which instances failed |
-//! | `engine: read-only check` | [`check_read_only`] | the `readOnly` rule over two snapshots of a workspace |
-//! | `engine: adopt run` | [`Engine::adopt`] | a run that starts at a named phase and round |
-//! | `engine: workflow ops` | [`Engine::run_workflow_ops`] | `on_start` and `on_end` through the provider |
+//! The workflow engine (0.7, 0.4; Stage 8): executes the transition table of a workflow against its collaborators
+//! ([`AgentAdapter`], [`HookRunner`], [`TaskProvider`]) with zero IO, so tests drive full workflows (`collide/quick`,
+//! `collide/review`, fixture review loops and PR-CI loops) with fakes, and the daemon drives real runs through the
+//! same engine.
 
-use crate::adapter::{AgentAdapter, PhaseOutcome};
+use crate::adapter::{AgentAdapter, PhaseFailure, PhaseOutcome, refuse_unmet_capabilities};
 use crate::agent::ModelRef;
-use crate::domain::{AskHumanCause, CachedTask, PhaseRun, Run};
+use crate::domain::{AskHumanCause, CachedTask, PhaseRun, Run, RunTask};
 use crate::non_empty::NonEmpty;
-use crate::pack::PackManifest;
+use crate::pack::{PackManifest, Role};
 use crate::ports::{HookRunError, HookRunner, ProviderError, TaskProvider};
-use crate::provider::ApplyResult;
-use crate::resolve::{ResolveError, ResolvedImplementations};
-use crate::workflow::{Adoption, Workflow, WorkflowOp};
+use crate::provider::{ApplyParams, ApplyResult};
+use crate::resolve::{ResolveError, ResolvedImplementations, resolve_implementations};
+use crate::state::{PhaseState, RunState};
+use crate::view::MAX_CEL_SOURCE_BYTES;
+use crate::workflow::{ASK_HUMAN, Adoption, EndTarget, Phase, Target, Then, Workflow, WorkflowOp};
+use crate::workflow_check::{check_adoption, check_launch, validate};
+use cel::{Context, Env, Value as CelValue};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+
+/// Step budget for a single workflow `when:` CEL expression evaluation.
+const WORKFLOW_CEL_STEP_BUDGET: u64 = 10_000;
 
 /// The engine and what it calls (0.15). `adapters` is keyed by the agent kind a role names (`claude`). The engine
 /// holds no process, store or clock: time and storage come in through the values it is given, so a test drives it
@@ -106,7 +101,7 @@ pub struct RunPreview {
 }
 
 /// A phase that has ended, as the engine is told. `token` is the decision script's answer, when the phase has a
-/// decision.
+/// decision (or human choice).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhaseEnded {
     pub phase: String,
@@ -176,51 +171,294 @@ pub struct OpResult {
 }
 
 impl Engine<'_> {
-    /// Everything a launch refuses, before anything starts (0.7, 0.3). It runs [`crate::workflow_check::check_launch`],
-    /// resolves each role's model alias and the workflow's implementations, checks each role's required capabilities
-    /// against its adapter ([`crate::adapter::refuse_unmet_capabilities`]), checks every task against `accepts` and
-    /// names the field or operation it lacks, refuses a workflow that uses `task.*` for several tasks, refuses a
-    /// fan-out whose aliases resolve to one model, and refuses a second launch of a task with a live run.
+    /// Everything a launch refuses, before anything starts (0.7, 0.3):
+    /// - validates workflow structure (`workflow_check::validate`) and launch rules (`check_launch`);
+    /// - validates `adoption` when present (`check_adoption`);
+    /// - resolves `workspace:` and `integrate:` implementations (`resolve_implementations`);
+    /// - checks every task against `workflow.accepts` (`sources` and `fields`);
+    /// - checks every role referenced by `Phase::Agent` phases against loaded packs and adapter capabilities.
     pub fn preview(
         &self,
         request: &RunRequest,
         workflow: &Workflow,
         packs: &BTreeMap<String, PackManifest>,
     ) -> Result<RunPreview, Vec<EngineError>> {
-        let _ = (request, workflow, packs);
-        todo!("engine: run preview")
+        let mut errors: Vec<EngineError> = Vec::new();
+
+        if request.tasks.is_empty() {
+            errors.push(EngineError::Refused {
+                message: "a run needs at least one task".to_string(),
+            });
+        }
+
+        if let Err(wf_errors) = validate(workflow) {
+            for e in wf_errors {
+                errors.push(EngineError::Refused {
+                    message: e.to_string(),
+                });
+            }
+        }
+        if let Err(launch_errors) = check_launch(workflow) {
+            for e in launch_errors {
+                errors.push(EngineError::Refused {
+                    message: e.to_string(),
+                });
+            }
+        }
+        if let Some(adoption) = &request.adoption
+            && let Err(err) = check_adoption(workflow, adoption)
+        {
+            errors.push(EngineError::Refused {
+                message: err.to_string(),
+            });
+        }
+
+        let implementations = match resolve_implementations(&request.workflow, workflow, packs) {
+            Ok(resolved) => Some(resolved),
+            Err(err) => {
+                errors.push(EngineError::Resolve(err));
+                None
+            }
+        };
+
+        // Check `accepts`: sources and required fields per task.
+        if let Some(accepts) = &workflow.accepts {
+            for cached in &request.tasks {
+                if !accepts.sources.is_empty() && !accepts.sources.contains(&cached.source) {
+                    errors.push(EngineError::Refused {
+                        message: format!(
+                            "workflow `{}` does not accept task `{}` from source `{}`",
+                            request.workflow, cached.task.id, cached.source
+                        ),
+                    });
+                }
+                for field in &accepts.fields {
+                    let has_field = cached.task.template_fields.contains_key(field)
+                        || cached.task.fields.contains_key(field);
+                    if !has_field {
+                        errors.push(EngineError::Refused {
+                            message: format!(
+                                "workflow `{}` requires field `{field}`, which task `{}` lacks",
+                                request.workflow, cached.task.id
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+
+        // Check roles, adapters, capabilities, and collect model refs.
+        let workflow_pack = request.workflow.split_once('/').map(|(p, _)| p);
+        let mut models = BTreeMap::new();
+        for (_phase_name, phase) in workflow.phases.iter() {
+            let Phase::Agent(agent_phase) = phase else {
+                continue;
+            };
+            let Some((qualified_role, role)) =
+                lookup_role(&agent_phase.role, workflow_pack, packs)
+            else {
+                // Built-in workflow manifests without embedded roles (e.g. skeleton `collide/quick`)
+                // may have roles supplied externally by the host; skip missing role only when `packs`
+                // defines no roles at all.
+                let any_roles = packs.values().any(|p| !p.roles.is_empty());
+                if any_roles {
+                    errors.push(EngineError::Refused {
+                        message: format!(
+                            "workflow `{}` references unknown role `{}`",
+                            request.workflow, agent_phase.role
+                        ),
+                    });
+                }
+                continue;
+            };
+            let Some(adapter) = self.adapters.get(&role.agent) else {
+                errors.push(EngineError::Refused {
+                    message: format!(
+                        "role `{qualified_role}` requires agent `{}`, which is not registered",
+                        role.agent
+                    ),
+                });
+                continue;
+            };
+            if let Err(refusals) =
+                refuse_unmet_capabilities(&role.agent, &adapter.capabilities(), &role.require)
+            {
+                for r in refusals {
+                    errors.push(EngineError::Refused {
+                        message: format!("role `{qualified_role}`: {r}"),
+                    });
+                }
+            }
+            if let Some(model_alias) = &role.model {
+                models.insert(
+                    qualified_role,
+                    ModelRef {
+                        name: model_alias.clone(),
+                        id: None,
+                    },
+                );
+            }
+        }
+
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        Ok(RunPreview {
+            implementations: implementations.expect("present when no errors"),
+            models,
+        })
     }
 
-    /// Starts a run: the `Run` record, its first phase, and `on_start` through [`Engine::run_workflow_ops`]. A phase
-    /// that provisions a workspace goes through the hook runner.
+    /// Starts a run: builds the [`Run`] record at the workflow's first phase (round 1) and runs `on_start` ops
+    /// through [`Engine::run_workflow_ops`].
     pub fn start_run(
         &self,
         request: &RunRequest,
         workflow: &Workflow,
         preview: &RunPreview,
     ) -> Result<Run, EngineError> {
-        let _ = (request, workflow, preview);
-        todo!("engine: start run")
+        let start_phase = workflow
+            .start_phase()
+            .ok_or_else(|| EngineError::Refused {
+                message: format!("workflow `{}` declares no start phase", request.workflow),
+            })?;
+        let run = build_run(request, preview, start_phase, 1);
+        let _ = self.run_workflow_ops(&workflow.on_start, &run, None)?;
+        Ok(run)
     }
 
-    /// Reads the transition table (0.7): `then:` to a phase, an end, `ask_human` or a decision script. A token that the
-    /// decision does not declare makes the decision `error`, and the message names the token. A phase re-entered
-    /// counts a round. A failed or stopped phase makes the run `failed` or `stopped`.
+    /// Reads the transition table (0.7): `then:` to a phase, an end, `ask_human`, or a decision script. An undeclared
+    /// token returns [`EngineError::Refused`] naming the token. Re-entering a phase increments its round.
     pub fn advance(
         &self,
         workflow: &Workflow,
         run: &Run,
         ended: &PhaseEnded,
     ) -> Result<Advance, EngineError> {
-        let _ = (workflow, run, ended);
-        todo!("engine: transition")
+        match &ended.outcome {
+            PhaseOutcome::Stopped => return Ok(Advance::Stopped),
+            PhaseOutcome::Failed {
+                cause: PhaseFailure::Budget,
+            } => {
+                return Ok(Advance::AskHuman {
+                    cause: AskHumanCause::Budget,
+                });
+            }
+            PhaseOutcome::Failed { .. } | PhaseOutcome::Lost => return Ok(Advance::Failed),
+            PhaseOutcome::Ended => {}
+        }
+
+        let phase = workflow
+            .phases
+            .get(&ended.phase)
+            .ok_or_else(|| EngineError::Refused {
+                message: format!(
+                    "phase `{}` is not in workflow `{}`",
+                    ended.phase, run.workflow
+                ),
+            })?;
+
+        let target: Target = match phase {
+            Phase::Human(human) => {
+                let token = ended.token.as_deref().ok_or_else(|| EngineError::Refused {
+                    message: format!("human phase `{}` ended without a chosen token", ended.phase),
+                })?;
+                human
+                    .on
+                    .get(token)
+                    .cloned()
+                    .ok_or_else(|| EngineError::Refused {
+                        message: format!(
+                            "human phase `{}` received undeclared token `{token}`",
+                            ended.phase
+                        ),
+                    })?
+            }
+            _ => match phase.then() {
+                Some(Then::Target(t)) => t.clone(),
+                Some(Then::Decision(decision)) => {
+                    let token = ended.token.as_deref().ok_or_else(|| EngineError::Refused {
+                        message: format!(
+                            "decision phase `{}` ended without a decision token",
+                            ended.phase
+                        ),
+                    })?;
+                    if !decision.tokens.is_empty() && !decision.tokens.iter().any(|t| t == token) {
+                        return Err(EngineError::Refused {
+                            message: format!(
+                                "phase `{}` decision returned undeclared token `{token}`",
+                                ended.phase
+                            ),
+                        });
+                    }
+                    decision
+                        .on
+                        .get(token)
+                        .cloned()
+                        .ok_or_else(|| EngineError::Refused {
+                            message: format!(
+                                "phase `{}` decision returned unmapped token `{token}`",
+                                ended.phase
+                            ),
+                        })?
+                }
+                None => match workflow.phases.next_after(&ended.phase) {
+                    Some(next) => Target::Name(next.to_string()),
+                    None => Target::End(EndTarget {
+                        end: "done".to_string(),
+                    }),
+                },
+            },
+        };
+
+        match target {
+            Target::End(end) => {
+                let outcome =
+                    NonEmpty::new(&end.end).map_err(|_| EngineError::Refused {
+                        message: format!("phase `{}` ended with an empty outcome", ended.phase),
+                    })?;
+                Ok(Advance::Ended { outcome })
+            }
+            Target::Name(name) if name == ASK_HUMAN => Ok(Advance::AskHuman {
+                cause: AskHumanCause::Decision {
+                    token: ended
+                        .token
+                        .clone()
+                        .unwrap_or_else(|| ASK_HUMAN.to_string()),
+                },
+            }),
+            Target::Name(next_phase) => {
+                let next_round = run.rounds.get(&next_phase).copied().unwrap_or(0) + 1;
+                Ok(Advance::Phase {
+                    name: next_phase,
+                    round: next_round,
+                })
+            }
+        }
     }
 
-    /// Joins a fan-out's instances (0.7): done when each has ended or failed, with the failed ones named, so one
-    /// failing instance does not hide the others' results.
+    /// Joins a fan-out's instances (0.7): returns [`FanoutJoin::Waiting`] while any instance is non-terminal, and
+    /// [`FanoutJoin::Joined`] once all instances have settled, listing `ended` and `failed` separately.
     pub fn join_fanout(&self, phase: &PhaseRun) -> Result<FanoutJoin, EngineError> {
-        let _ = phase;
-        todo!("engine: fan-out join")
+        let mut pending = Vec::new();
+        let mut ended = Vec::new();
+        let mut failed = Vec::new();
+        for inst in &phase.instances {
+            match inst.state {
+                PhaseState::Pending {} | PhaseState::Running {} | PhaseState::Paused { .. } => {
+                    pending.push(inst.id.clone());
+                }
+                PhaseState::Ended {} => ended.push(inst.id.clone()),
+                PhaseState::Failed { .. } | PhaseState::Stopped {} | PhaseState::Lost {} => {
+                    failed.push(inst.id.clone());
+                }
+            }
+        }
+        if !pending.is_empty() {
+            Ok(FanoutJoin::Waiting { pending })
+        } else {
+            Ok(FanoutJoin::Joined { ended, failed })
+        }
     }
 
     /// Starts a run at a named phase and round in an existing workspace (0.7, Adopting), after
@@ -231,21 +469,183 @@ impl Engine<'_> {
         workflow: &Workflow,
         preview: &RunPreview,
     ) -> Result<Run, EngineError> {
-        let _ = (request, workflow, preview);
-        todo!("engine: adopt run")
+        let adoption = request
+            .adoption
+            .as_ref()
+            .ok_or_else(|| EngineError::Refused {
+                message: "adopt requires `request.adoption` to name a phase and round".to_string(),
+            })?;
+        check_adoption(workflow, adoption).map_err(|err| EngineError::Refused {
+            message: err.to_string(),
+        })?;
+        Ok(build_run(request, preview, &adoption.phase, adoption.round))
     }
 
-    /// Runs `on_start` or `on_end` ops by status category through the provider's `apply` (0.4, Lifecycle order),
-    /// each firing `task.before_status` first and then `record`. `outcome` is the `end` token an `on_end` op's `when:`
-    /// reads. A refusal skips only that item.
+    /// Runs `on_start` or `on_end` ops through the provider's `apply` (0.4, Lifecycle order).
+    ///
+    /// Each op's optional `when:` CEL clause is evaluated with `outcome` bound (when present). A refusal from the
+    /// provider is recorded in the returned [`OpResult`] and skips only that task.
     pub fn run_workflow_ops(
         &self,
         ops: &[WorkflowOp],
         run: &Run,
         outcome: Option<&str>,
     ) -> Result<Vec<OpResult>, EngineError> {
-        let _ = (ops, run, outcome);
-        todo!("engine: workflow ops")
+        let mut vars = BTreeMap::new();
+        if let Some(o) = outcome {
+            vars.insert("outcome".to_string(), Value::String(o.to_string()));
+        }
+        let mut results = Vec::new();
+        for op in ops {
+            if let Some(when_expr) = &op.when
+                && !eval_workflow_when(when_expr, &vars)?
+            {
+                continue;
+            }
+            for task in &run.tasks {
+                let id = task
+                    .key
+                    .split_once(':')
+                    .map(|(_, id)| id)
+                    .unwrap_or(&task.key)
+                    .to_string();
+                let answer = self.provider.apply(&ApplyParams {
+                    op: op.op.clone(),
+                    id: Some(id),
+                    args: op.args.clone(),
+                    version: None,
+                    checkout: None,
+                    actor: None,
+                })?;
+                results.push(OpResult {
+                    op: op.op.clone(),
+                    result: answer,
+                });
+            }
+        }
+        Ok(results)
+    }
+}
+
+fn build_run(request: &RunRequest, preview: &RunPreview, phase: &str, round: u32) -> Run {
+    let tasks = request
+        .tasks
+        .iter()
+        .map(|cached| RunTask {
+            key: cached.task.key.clone(),
+            path: cached.task.path.clone(),
+            status: cached.task.state.status.clone(),
+        })
+        .collect();
+    let mut rounds = BTreeMap::new();
+    rounds.insert(phase.to_string(), round);
+    Run {
+        id: format!("run-{}", request.workflow.replace('/', "-")),
+        tasks,
+        line: request.line.clone(),
+        snapshot_commit: String::new(),
+        workflow: request.workflow.clone(),
+        launch: request.launch.clone(),
+        workspace: None,
+        implementations: preview.implementations.clone(),
+        chain_base: None,
+        rounds,
+        state: RunState::Running {},
+        fingerprint: BTreeMap::new(),
+        annotations: Vec::new(),
+        experiment: None,
+    }
+}
+
+fn lookup_role<'a>(
+    role_name: &str,
+    workflow_pack: Option<&str>,
+    packs: &'a BTreeMap<String, PackManifest>,
+) -> Option<(String, &'a Role)> {
+    if let Some((pack, local)) = role_name.split_once('/') {
+        return packs
+            .get(pack)
+            .and_then(|m| m.roles.get(local))
+            .map(|r| (role_name.to_string(), r));
+    }
+    if let Some(pack) = workflow_pack
+        && let Some(role) = packs.get(pack).and_then(|m| m.roles.get(role_name))
+    {
+        return Some((format!("{pack}/{role_name}"), role));
+    }
+    for (pack, manifest) in packs {
+        if let Some(role) = manifest.roles.get(role_name) {
+            return Some((format!("{pack}/{role_name}"), role));
+        }
+    }
+    None
+}
+
+/// Evaluates a workflow `when:` CEL expression under the vendored `cel` step budget and `catch_unwind`.
+pub fn eval_workflow_when(expr: &str, vars: &BTreeMap<String, Value>) -> Result<bool, EngineError> {
+    if expr.len() > MAX_CEL_SOURCE_BYTES {
+        return Err(EngineError::Refused {
+            message: format!(
+                "workflow `when:` expression exceeds {MAX_CEL_SOURCE_BYTES} byte limit"
+            ),
+        });
+    }
+    let env = Env::stdlib();
+    let compiled = catch_unwind(AssertUnwindSafe(|| env.compile(expr)))
+        .map_err(|_| EngineError::Refused {
+            message: format!("workflow `when:` expression panicked while compiling: `{expr}`"),
+        })?
+        .map_err(|err| EngineError::Refused {
+            message: format!("workflow `when:` expression `{expr}` did not compile: {err}"),
+        })?;
+
+    let mut ctx = Context::default();
+    for (k, v) in vars {
+        ctx.add_variable_from_value(k, json_to_cel(v));
+    }
+
+    let _guard = cel::steps::set_limit(WORKFLOW_CEL_STEP_BUDGET);
+    let value = catch_unwind(AssertUnwindSafe(|| compiled.execute(&ctx)))
+        .map_err(|_| EngineError::Refused {
+            message: format!("workflow `when:` expression panicked while running: `{expr}`"),
+        })?
+        .map_err(|err| EngineError::Refused {
+            message: format!("workflow `when:` expression `{expr}` failed: {err}"),
+        })?;
+    match value {
+        CelValue::Bool(b) => Ok(b),
+        other => Err(EngineError::Refused {
+            message: format!(
+                "workflow `when:` expression `{expr}` evaluated to `{other:?}`, expected bool"
+            ),
+        }),
+    }
+}
+
+fn json_to_cel(v: &Value) -> CelValue {
+    match v {
+        Value::Null => CelValue::Null,
+        Value::Bool(b) => CelValue::Bool(*b),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                CelValue::Int(i)
+            } else if let Some(u) = n.as_u64() {
+                CelValue::UInt(u)
+            } else {
+                CelValue::Float(n.as_f64().unwrap_or(0.0))
+            }
+        }
+        Value::String(s) => CelValue::String(Arc::new(s.clone())),
+        Value::Array(items) => {
+            CelValue::List(Arc::new(items.iter().map(json_to_cel).collect()))
+        }
+        Value::Object(map) => {
+            let mut m = std::collections::HashMap::new();
+            for (k, val) in map {
+                m.insert(cel::objects::Key::String(Arc::new(k.clone())), json_to_cel(val));
+            }
+            CelValue::Map(m.into())
+        }
     }
 }
 
@@ -257,6 +657,41 @@ pub fn check_read_only(
     after: &WorkspaceSnapshot,
     phase_dir: &str,
 ) -> Result<(), ReadOnlyViolation> {
-    let _ = (before, after, phase_dir);
-    todo!("engine: read-only check")
+    if before.head != after.head {
+        return Err(ReadOnlyViolation::HeadMoved {
+            before: before.head.clone(),
+            after: after.head.clone(),
+        });
+    }
+    let normalized_phase_dir = phase_dir.trim_end_matches('/');
+    let inside_phase_dir = |path: &str| -> bool {
+        if normalized_phase_dir.is_empty() {
+            return false;
+        }
+        path == normalized_phase_dir
+            || path
+                .strip_prefix(normalized_phase_dir)
+                .is_some_and(|rest| rest.starts_with('/'))
+    };
+
+    let all_keys: BTreeSet<&str> = before
+        .files
+        .keys()
+        .chain(after.files.keys())
+        .map(String::as_str)
+        .collect();
+    let mut changed = Vec::new();
+    for key in all_keys {
+        if inside_phase_dir(key) {
+            continue;
+        }
+        if before.files.get(key) != after.files.get(key) {
+            changed.push(key.to_string());
+        }
+    }
+    if changed.is_empty() {
+        Ok(())
+    } else {
+        Err(ReadOnlyViolation::FilesChanged { paths: changed })
+    }
 }

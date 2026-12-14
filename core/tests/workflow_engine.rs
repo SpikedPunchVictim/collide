@@ -1,0 +1,599 @@
+//! Stage 8 workflow engine tests (`ts-0318-dx`):
+//! - Built-in `collide/quick` and `collide/review` workflows from `packs/collide/pack.yaml`;
+//! - Full 7-row `review_loop::decide()` table and `evaluate_acceptance()` from
+//!   `docs/REVIEW_STRATEGY_BEST_PRACTICES.md`;
+//! - `Engine::preview` refusals (`accepts`, unknown implementation, missing adapter, unmet capability);
+//! - `Engine::join_fanout` (waiting, all ended, partial failure);
+//! - `check_read_only` (`HEAD` moved, files changed outside `phase_dir`, writes inside `phase_dir`);
+//! - `Engine::adopt` round continuation and undeclared decision/human tokens;
+//! - CEL `when:` evaluation on `on_end` ops (`outcome == "closed"`).
+
+use collide_core::adapter::{AgentAdapter, PhaseFailure, PhaseOutcome};
+use collide_core::domain::{
+    AskHumanCause, CachedTask, PhaseInstance, PhaseRun, Provenance, TrustLevel,
+};
+use collide_core::engine::{
+    Advance, Engine, EngineError, FanoutJoin, PhaseEnded, ReadOnlyViolation, RunRequest,
+    WorkspaceSnapshot, check_read_only, eval_workflow_when,
+};
+use collide_core::item::Category;
+use collide_core::non_empty::NonEmpty;
+use collide_core::pack::{HookEntry, PackManifest};
+use collide_core::resolve::ImplementationRef;
+use collide_core::review_loop::{
+    AcceptanceItem, AcceptanceStatus, FindingDestination, FindingVerdict, ReviewAction,
+    ReviewAskCause, ReviewChainState, ReviewFinding, Severity, decide, evaluate_acceptance,
+};
+use collide_core::state::{PhaseState, RunState};
+use collide_core::testing::{FakeAdapter, FakeHookRunner, FakeProvider, fake_task};
+use collide_core::workflow::{Adoption, PhaseKind, Workflow};
+use collide_core::yaml::load_yaml_file;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+fn repo_path(rel: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(rel)
+}
+
+fn load_collide_pack() -> BTreeMap<String, PackManifest> {
+    let mut manifest: PackManifest = load_yaml_file(&repo_path("packs/collide/pack.yaml")).unwrap();
+    // Register the `merge-local` integration entry so `resolve_implementations` resolves `collide/merge-local`.
+    manifest.integrations.insert(
+        "merge-local".to_string(),
+        HookEntry {
+            script: "hooks/merge-local.ts".to_string(),
+            timeout: None,
+            grace: None,
+            outputs: BTreeMap::new(),
+        },
+    );
+    BTreeMap::from([("collide".to_string(), manifest)])
+}
+
+fn sample_cached_task(id: &str) -> CachedTask {
+    CachedTask {
+        source: "fake".into(),
+        task: fake_task(id, "Implement feature", "todo", Category::Backlog),
+        category: Category::Ready,
+        provenance: Provenance {
+            author: Some("owner".into()),
+            trust: TrustLevel::Trusted,
+        },
+    }
+}
+
+#[test]
+fn collide_quick_runs_start_ops_ends_done_and_runs_end_ops() {
+    let packs = load_collide_pack();
+    let quick = packs["collide"].workflows["quick"].clone();
+    let provider = FakeProvider::new().with_task(fake_task(
+        "fake-0001",
+        "Quick task",
+        "todo",
+        Category::Backlog,
+    ));
+    let hooks = FakeHookRunner::new();
+    let adapter = FakeAdapter::new(Vec::new());
+    let engine = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider,
+    };
+
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("fake-0001")],
+        workflow: "collide/quick".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+    let preview = engine.preview(&req, &quick, &packs).unwrap();
+    assert_eq!(preview.implementations.workspace, ImplementationRef::Builtin);
+    assert_eq!(
+        preview.implementations.integrate,
+        Some(ImplementationRef::Pack {
+            pack: "collide".into(),
+            name: "merge-local".into()
+        })
+    );
+
+    let run = engine.start_run(&req, &quick, &preview).unwrap();
+    assert_eq!(run.state, RunState::Running {});
+    assert_eq!(run.rounds.get("build"), Some(&1));
+    assert_eq!(provider.applied().len(), 1);
+    assert_eq!(provider.applied()[0].op, "setStatus");
+
+    let next = engine
+        .advance(
+            &quick,
+            &run,
+            &PhaseEnded {
+                phase: "build".into(),
+                round: 1,
+                outcome: PhaseOutcome::Ended,
+                token: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        next,
+        Advance::Ended {
+            outcome: NonEmpty::new("done").unwrap()
+        }
+    );
+
+    let end_ops = engine
+        .run_workflow_ops(&quick.on_end, &run, Some("done"))
+        .unwrap();
+    assert_eq!(end_ops.len(), 1);
+    assert_eq!(provider.applied().len(), 2);
+}
+
+#[test]
+fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
+    let packs = load_collide_pack();
+    let review = packs["collide"].workflows["review"].clone();
+    let provider = FakeProvider::new().with_task(fake_task(
+        "fake-0002",
+        "Review task",
+        "todo",
+        Category::Backlog,
+    ));
+    let hooks = FakeHookRunner::new();
+    let adapter = FakeAdapter::new(Vec::new());
+    let engine = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider,
+    };
+
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("fake-0002")],
+        workflow: "collide/review".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+    let preview = engine.preview(&req, &review, &packs).unwrap();
+    let mut run = engine.start_run(&req, &review, &preview).unwrap();
+
+    // build -> review (round 1)
+    let step1 = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "build".into(),
+                round: 1,
+                outcome: PhaseOutcome::Ended,
+                token: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        step1,
+        Advance::Phase {
+            name: "review".into(),
+            round: 1
+        }
+    );
+    run.rounds.insert("review".into(), 1);
+
+    // review (round 1) with token "fix" -> fix (round 1)
+    let step2 = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "review".into(),
+                round: 1,
+                outcome: PhaseOutcome::Ended,
+                token: Some("fix".into()),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        step2,
+        Advance::Phase {
+            name: "fix".into(),
+            round: 1
+        }
+    );
+    run.rounds.insert("fix".into(), 1);
+
+    // fix -> review (round 2!)
+    let step3 = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "fix".into(),
+                round: 1,
+                outcome: PhaseOutcome::Ended,
+                token: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        step3,
+        Advance::Phase {
+            name: "review".into(),
+            round: 2
+        }
+    );
+    run.rounds.insert("review".into(), 2);
+
+    // Undeclared token is refused naming the token.
+    let bad = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "review".into(),
+                round: 2,
+                outcome: PhaseOutcome::Ended,
+                token: Some("bogus".into()),
+            },
+        )
+        .unwrap_err();
+    assert!(bad.to_string().contains("bogus"), "{bad}");
+
+    // Token "stop" -> AskHuman with cause Decision { token: "stop" }.
+    let asked = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "review".into(),
+                round: 2,
+                outcome: PhaseOutcome::Ended,
+                token: Some("stop".into()),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        asked,
+        Advance::AskHuman {
+            cause: AskHumanCause::Decision {
+                token: "stop".into()
+            }
+        }
+    );
+
+    // Budget failure -> AskHuman { cause: Budget }.
+    let budget = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "review".into(),
+                round: 2,
+                outcome: PhaseOutcome::Failed {
+                    cause: PhaseFailure::Budget,
+                },
+                token: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        budget,
+        Advance::AskHuman {
+            cause: AskHumanCause::Budget
+        }
+    );
+
+    // Token "close" -> Ended { outcome: "closed" }.
+    let closed = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "review".into(),
+                round: 2,
+                outcome: PhaseOutcome::Ended,
+                token: Some("close".into()),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        closed,
+        Advance::Ended {
+            outcome: NonEmpty::new("closed").unwrap()
+        }
+    );
+
+    // `on_end` has `when: 'outcome == "closed"'`: skipped for "aborted", runs for "closed".
+    let skipped = engine
+        .run_workflow_ops(&review.on_end, &run, Some("aborted"))
+        .unwrap();
+    assert!(skipped.is_empty());
+    let applied = engine
+        .run_workflow_ops(&review.on_end, &run, Some("closed"))
+        .unwrap();
+    assert_eq!(applied.len(), 1);
+}
+
+#[test]
+fn adopt_starts_at_named_phase_and_continues_round_numbering() {
+    let packs = load_collide_pack();
+    let review = packs["collide"].workflows["review"].clone();
+    let provider = FakeProvider::new();
+    let hooks = FakeHookRunner::new();
+    let adapter = FakeAdapter::new(Vec::new());
+    let engine = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider,
+    };
+
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("fake-0003")],
+        workflow: "collide/review".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: Some(Adoption {
+            phase: "review".into(),
+            round: 3,
+        }),
+    };
+    let preview = engine.preview(&req, &review, &packs).unwrap();
+    let run = engine.adopt(&req, &review, &preview).unwrap();
+    assert_eq!(run.rounds.get("review"), Some(&3));
+    // Re-entering `review` after `fix` goes to round 4.
+    let next = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "fix".into(),
+                round: 1,
+                outcome: PhaseOutcome::Ended,
+                token: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        next,
+        Advance::Phase {
+            name: "review".into(),
+            round: 4
+        }
+    );
+}
+
+#[test]
+fn preview_refuses_missing_accepts_field_and_unmet_capability() {
+    let workflow: Workflow = serde_json::from_value(json!({
+        "accepts": { "sources": ["plan"], "fields": ["epic"] },
+        "phases": {
+            "build": { "role": "demo/builder", "prompt": "build" }
+        }
+    }))
+    .unwrap();
+    let manifest: PackManifest = serde_json::from_value(json!({
+        "apiVersion": "collide/v0",
+        "name": "demo",
+        "roles": {
+            "builder": {
+                "agent": "claude",
+                "require": ["nonexistent_capability"]
+            }
+        }
+    }))
+    .unwrap();
+    let packs = BTreeMap::from([("demo".into(), manifest)]);
+    let provider = FakeProvider::new();
+    let hooks = FakeHookRunner::new();
+    let adapter = FakeAdapter::new(Vec::new());
+    let engine = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider,
+    };
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("fake-0004")],
+        workflow: "demo/w".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+    let errs = engine.preview(&req, &workflow, &packs).unwrap_err();
+    let joined: String = errs.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n");
+    assert!(joined.contains("source `fake`"), "{joined}");
+    assert!(joined.contains("field `epic`"), "{joined}");
+    assert!(joined.contains("nonexistent_capability"), "{joined}");
+}
+
+#[test]
+fn fanout_join_tracks_waiting_ended_and_partial_failure() {
+    let provider = FakeProvider::new();
+    let hooks = FakeHookRunner::new();
+    let engine = Engine {
+        adapters: BTreeMap::new(),
+        hooks: &hooks,
+        provider: &provider,
+    };
+    let mut phase = PhaseRun {
+        run: "r1".into(),
+        name: "review".into(),
+        kind: PhaseKind::Fanout,
+        round: 1,
+        role: Some("reviewer".into()),
+        instances: vec![
+            PhaseInstance {
+                id: "A".into(),
+                model: Some("sonnet".into()),
+                session_id: None,
+                state: PhaseState::Ended {},
+            },
+            PhaseInstance {
+                id: "B".into(),
+                model: Some("sonnet".into()),
+                session_id: None,
+                state: PhaseState::Running {},
+            },
+        ],
+        start_head: None,
+        end_head: None,
+        dir: "/tmp/p".into(),
+        sandboxes: vec![],
+        outputs: vec![],
+        final_reports: vec![],
+        gate_results: BTreeMap::new(),
+        labels: vec![],
+        ask_human: vec![],
+    };
+    assert_eq!(
+        engine.join_fanout(&phase).unwrap(),
+        FanoutJoin::Waiting {
+            pending: vec!["B".into()]
+        }
+    );
+    phase.instances[1].state = PhaseState::Failed { cause: None };
+    assert_eq!(
+        engine.join_fanout(&phase).unwrap(),
+        FanoutJoin::Joined {
+            ended: vec!["A".into()],
+            failed: vec!["B".into()]
+        }
+    );
+}
+
+#[test]
+fn read_only_check_allows_phase_dir_and_catches_head_and_file_edits() {
+    let before = WorkspaceSnapshot {
+        head: "abc123".into(),
+        files: BTreeMap::from([("src/lib.rs".into(), "h1".into())]),
+    };
+    let mut same_plus_phase_dir = before.clone();
+    same_plus_phase_dir
+        .files
+        .insert(".phase/findings.md".into(), "h2".into());
+    assert_eq!(check_read_only(&before, &same_plus_phase_dir, ".phase"), Ok(()));
+
+    let mut moved_head = before.clone();
+    moved_head.head = "def456".into();
+    assert_eq!(
+        check_read_only(&before, &moved_head, ".phase"),
+        Err(ReadOnlyViolation::HeadMoved {
+            before: "abc123".into(),
+            after: "def456".into()
+        })
+    );
+
+    let mut edited = before.clone();
+    edited.files.insert("src/lib.rs".into(), "h9".into());
+    edited.files.insert("new.txt".into(), "h3".into());
+    assert_eq!(
+        check_read_only(&before, &edited, ".phase"),
+        Err(ReadOnlyViolation::FilesChanged {
+            paths: vec!["new.txt".into(), "src/lib.rs".into()]
+        })
+    );
+}
+
+#[test]
+fn review_decide_table_covers_all_seven_rows_and_acceptance_rules() {
+    let finding = |id: &str, blocking: bool, dest: FindingDestination, rev: Option<&str>| ReviewFinding {
+        id: id.into(),
+        claim: "claim".into(),
+        evidence: "src/lib.rs:1".into(),
+        severity: Severity::Medium,
+        blocking,
+        producer: "src/main.rs:1".into(),
+        found_by: vec!["A".into()],
+        verdict: FindingVerdict::Accepted,
+        destination: dest,
+        reverses: rev.map(str::to_string),
+        missed_in: None,
+    };
+
+    let mut chain = ReviewChainState {
+        round: 1,
+        budget: 2,
+        clean_rounds_required: 1,
+        consecutive_clean_rounds: 0,
+        closing_fix_done: false,
+        closing_fix_changed_behavior: false,
+        closing_fix_reviewed: false,
+        last_round_findings: vec![],
+    };
+
+    // Row 1: reversal wins even with blocking findings.
+    chain.record_round(1, vec![finding("r1-A-1", true, FindingDestination::Fix, Some("r0-A-1"))]);
+    assert_eq!(
+        decide(&chain),
+        ReviewAction::Ask(ReviewAskCause::Reversal {
+            finding_ids: vec!["r1-A-1".into()]
+        })
+    );
+
+    // Row 3: blocking under budget -> Fix.
+    chain.record_round(1, vec![finding("r1-A-2", true, FindingDestination::Fix, None)]);
+    assert_eq!(decide(&chain), ReviewAction::Fix);
+
+    // Row 2: blocking at budget -> Ask(Budget); allow_more_rounds(2) resumes Fix.
+    chain.record_round(2, vec![finding("r2-A-1", true, FindingDestination::Fix, None)]);
+    assert_eq!(
+        decide(&chain),
+        ReviewAction::Ask(ReviewAskCause::Budget { round: 2, budget: 2 })
+    );
+    chain.allow_more_rounds(2);
+    assert_eq!(decide(&chain), ReviewAction::Fix);
+
+    // Row 4: non-blocking closing-fix (no blocking findings) -> ClosingFix once only.
+    chain.record_round(3, vec![finding("r3-A-1", false, FindingDestination::ClosingFix, None)]);
+    assert_eq!(decide(&chain), ReviewAction::ClosingFix);
+
+    // Row 5: closing fix that changed product behavior -> one more Review.
+    chain.record_closing_fix(true);
+    assert_eq!(decide(&chain), ReviewAction::Review);
+
+    // Row 6 & 7: round 4 has MORE non-blocking findings than earlier, zero blocking -> NO count guard, goes to Acceptance!
+    chain.record_round(
+        4,
+        vec![
+            finding("r4-A-1", false, FindingDestination::Carry, None),
+            finding("r4-A-2", false, FindingDestination::Carry, None),
+            finding("r4-B-1", false, FindingDestination::Carry, None),
+        ],
+    );
+    assert_eq!(decide(&chain), ReviewAction::Acceptance);
+
+    // Acceptance checks: empty -> MissingCriteria; unmet -> UnmetAcceptance; all met -> Done.
+    assert_eq!(evaluate_acceptance(&[]), ReviewAction::Ask(ReviewAskCause::MissingCriteria));
+    assert_eq!(
+        evaluate_acceptance(&[AcceptanceItem {
+            id: "c1".into(),
+            text: "works".into(),
+            status: AcceptanceStatus::Unmet,
+            evidence: "failed".into()
+        }]),
+        ReviewAction::Ask(ReviewAskCause::UnmetAcceptance {
+            item_ids: vec!["c1".into()]
+        })
+    );
+    assert_eq!(
+        evaluate_acceptance(&[AcceptanceItem {
+            id: "c1".into(),
+            text: "works".into(),
+            status: AcceptanceStatus::Met,
+            evidence: "tested".into()
+        }]),
+        ReviewAction::Done
+    );
+
+    // Workflow CEL helper sanity check.
+    let vars = BTreeMap::from([("outcome".into(), Value::String("closed".into()))]);
+    assert!(eval_workflow_when("outcome == \"closed\"", &vars).unwrap());
+    assert!(!eval_workflow_when("outcome == \"done\"", &vars).unwrap());
+    assert!(matches!(
+        eval_workflow_when("1 + 2", &vars),
+        Err(EngineError::Refused { .. })
+    ));
+}
