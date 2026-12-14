@@ -1,7 +1,7 @@
 ---
 id: ts-0317-qn
 kind: task
-status: ready
+status: done
 title: "Stage 7 slice: hook executor, report lines, workspace hooks and record"
 owners: []
 links:
@@ -37,3 +37,29 @@ hooks, per-invocation run/workspace state, and atomic `record` commits of touche
 
 - See `IMPLEMENTATION_PLAN.md` Stage 7 for full contracts and stub tags (`hooks: invocation`, `hooks: result file`,
   `cli: report`, `sdk: ctx.report`, `sdk: ctx.result`, `resolve: implementations`).
+
+### Built
+
+- `core/src/resolve.rs`: implemented `resolve_implementations` (defaulting missing `workspace:` to
+  `ImplementationRef::Builtin`, resolving `pack/name` against loaded manifests' `workspaces` and `integrations`),
+  clearing stub `resolve: implementations`.
+- `core/src/report.rs`: added `ReportCollector`, `ReportedSpan`, `ReportedMetric`, and `ReportSummary` with nested
+  span tracking, `unclosed` marking, duplicate open-id counting, and R5 primary-metric isolation (`primary_metric()`
+  ignores metrics from inherited descriptors).
+- `host/src/hooks.rs`: implemented `hook_command`, `read_result` (capped read into `effective_result`),
+  `HookExecutor::run` / `run_with_report` (spawning under `collide shim` + optional Stage 3f `ContainmentSpec`,
+  delivering `config` solely on stdin, timeout escalation `SIGTERM -> grace -> SIGKILL`, declared output schema
+  validation, and primary/inherited report collection), `HookStateStore` (key-by-key workspace merge + per-invocation
+  run history), and `run_point_chain` (refusal short-circuiting + `state.point` forwarding), clearing stubs
+  `hooks: invocation` and `hooks: result file`.
+- `host/src/report_cli.rs`, `host/src/commands.rs`, `host/src/bin/collide.rs`: implemented `collide report
+  span|metric|progress` with `<pid>-<counter>` span ids, `COLLIDE_REPORT_PARENT` nesting, and outside-Collide no-op,
+  clearing stub `cli: report`.
+- `host/src/record.rs`: implemented `LineLock` (`flock` on `<git-common-dir>/collide-line.lock`) and
+  `record_touched` (ref verification + exact touched-files commit via `commit_files`).
+- `packages/pack-sdk/src/context.ts`: implemented `createReport` (strips `COLLIDE_REPORT_OWN` from `process.env` so
+  spawned children cannot inherit the primary metric channel) and `createResultWriter` (atomic write to
+  `COLLIDE_RESULT`), clearing stubs `sdk: ctx.report` and `sdk: ctx.result`.
+- `host/tests/stage7_hooks_record_report.rs`, `core/tests/outlines.rs`, `host/tests/command_tree.rs`,
+  `packages/pack-sdk/test/{stubs,define-hook}.test.ts`: verified all Stage 7 tests and cleared all 6 Stage 7 stubs
+  to 0 in `pnpm check`.

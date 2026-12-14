@@ -10,6 +10,13 @@ fn main() -> ExitCode {
     if args.first().map(String::as_str) == Some("shim") {
         return ExitCode::from(u8::try_from(collide_host::shim::run(rest)).unwrap_or(1));
     }
+    // `collide report`: writes a line to $COLLIDE_REPORT and needs no daemon or token (Stage 7).
+    if args.first().map(String::as_str) == Some("report") {
+        return ExitCode::from(collide_host::report_cli::run(
+            rest,
+            &mut std::io::stderr().lock(),
+        ));
+    }
     // The guide is text that is compiled in: it reads nothing, starts no daemon and writes nothing.
     if args.first().map(String::as_str) == Some("guide") {
         if let Some(extra) = rest.first() {

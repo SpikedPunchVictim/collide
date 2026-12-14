@@ -142,6 +142,61 @@ pub fn resolve_implementations(
     workflow: &Workflow,
     packs: &BTreeMap<String, PackManifest>,
 ) -> Result<ResolvedImplementations, ResolveError> {
-    let _ = (workflow_name, workflow, packs);
-    todo!("resolve: implementations")
+    let workspace = match &workflow.workspace {
+        None => ImplementationRef::Builtin,
+        Some(spec) => {
+            let (pack, name) = parse_impl_ref(workflow_name, spec)?;
+            let declared = packs
+                .get(pack)
+                .is_some_and(|manifest| manifest.workspaces.contains_key(name));
+            if !declared {
+                return Err(ResolveError::UnknownImplementation {
+                    workflow: workflow_name.to_string(),
+                    name: spec.clone(),
+                });
+            }
+            ImplementationRef::Pack {
+                pack: pack.to_string(),
+                name: name.to_string(),
+            }
+        }
+    };
+    let integrate = match &workflow.integrate {
+        None => None,
+        Some(spec) => {
+            let (pack, name) = parse_impl_ref(workflow_name, spec)?;
+            let declared = packs
+                .get(pack)
+                .is_some_and(|manifest| manifest.integrations.contains_key(name));
+            if !declared {
+                return Err(ResolveError::UnknownImplementation {
+                    workflow: workflow_name.to_string(),
+                    name: spec.clone(),
+                });
+            }
+            Some(ImplementationRef::Pack {
+                pack: pack.to_string(),
+                name: name.to_string(),
+            })
+        }
+    };
+    Ok(ResolvedImplementations {
+        workspace,
+        integrate,
+    })
+}
+
+fn parse_impl_ref<'a>(
+    workflow_name: &str,
+    spec: &'a str,
+) -> Result<(&'a str, &'a str), ResolveError> {
+    match spec.split_once('/') {
+        Some((pack, name)) if !pack.is_empty() && !name.is_empty() && !name.contains('/') => {
+            Ok((pack, name))
+        }
+        _ => Err(ResolveError::UnknownImplementation {
+            workflow: workflow_name.to_string(),
+            name: spec.to_string(),
+        }),
+    }
 }

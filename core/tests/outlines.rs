@@ -111,11 +111,17 @@ fn the_model_alias_resolution_is_no_longer_a_stub() {
 }
 
 #[test]
-#[should_panic(expected = "resolve: implementations")]
-fn the_implementation_resolution_is_a_stub_that_names_its_tag() {
+fn implementation_resolution_defaults_to_builtin_workspace_and_resolves_pack_refs() {
     let workflow: Workflow = serde_json::from_value(json!({ "phases": {} })).unwrap();
     let packs: BTreeMap<String, PackManifest> = BTreeMap::new();
-    let _ = resolve_implementations("demo/loop", &workflow, &packs);
+    let resolved = resolve_implementations("demo/loop", &workflow, &packs).unwrap();
+    assert_eq!(resolved.workspace, ImplementationRef::Builtin);
+    assert_eq!(resolved.integrate, None);
+
+    let missing_ws: Workflow =
+        serde_json::from_value(json!({ "workspace": "demo/wt", "phases": {} })).unwrap();
+    let err = resolve_implementations("demo/loop", &missing_ws, &packs).unwrap_err();
+    assert!(err.to_string().contains("demo/wt"));
 }
 
 #[test]

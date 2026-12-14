@@ -194,15 +194,24 @@ test('a hook that never reads dataDir does not need COLLIDE_PACK_DATA', async ()
 
 // The context itself, built in this process from a sample input.
 
-const withEnv = (name: string, value: string | undefined, body: () => void) => {
+const withEnv = <T>(name: string, value: string | undefined, body: () => T): T => {
   const before = process.env[name]
   if (value === undefined) delete process.env[name]
   else process.env[name] = value
-  try {
-    body()
-  } finally {
+  const restore = () => {
     if (before === undefined) delete process.env[name]
     else process.env[name] = before
+  }
+  try {
+    const res = body()
+    if (res instanceof Promise) {
+      return res.finally(restore) as T
+    }
+    restore()
+    return res
+  } catch (error) {
+    restore()
+    throw error
   }
 }
 
@@ -228,16 +237,47 @@ test('an empty COLLIDE_PACK_DATA is as good as unset', () => {
   })
 })
 
-test('ctx.ok, ctx.fail and ctx.refuse still throw the stage 7 tag', () => {
-  const ctx = createHookContext(input)
-  expect(() => ctx.ok({ a: 1 })).toThrow('unimplemented: sdk: ctx.result')
-  expect(() => ctx.fail('no')).toThrow('unimplemented: sdk: ctx.result')
-  expect(() => ctx.refuse('no')).toThrow('unimplemented: sdk: ctx.result')
+test('ctx.ok, ctx.fail and ctx.refuse write COLLIDE_RESULT atomically and return the result', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'collide-ctx-result-'))
+  try {
+    const resultFile = join(dir, 'result.json')
+    await withEnv('COLLIDE_RESULT', resultFile, async () => {
+      const ctx = createHookContext(input)
+      expect(await ctx.ok({ a: 1 })).toEqual({ status: 'ok', outputs: { a: 1 } })
+      expect(JSON.parse(readFileSync(resultFile, 'utf8'))).toEqual({ status: 'ok', outputs: { a: 1 } })
+      expect(await ctx.fail('bad')).toEqual({ status: 'fail', message: 'bad' })
+      expect(JSON.parse(readFileSync(resultFile, 'utf8'))).toEqual({ status: 'fail', message: 'bad' })
+      expect(await ctx.refuse('nope')).toEqual({ status: 'refused', message: 'nope' })
+      expect(JSON.parse(readFileSync(resultFile, 'utf8'))).toEqual({ status: 'refused', message: 'nope' })
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
-test('ctx.report.span, metric and progress still throw the stage 7 tag', () => {
-  const ctx = createHookContext(input)
-  expect(() => ctx.report.metric('tests.passed', 1)).toThrow('unimplemented: sdk: ctx.report')
-  expect(() => ctx.report.progress(1, 2)).toThrow('unimplemented: sdk: ctx.report')
-  expect(() => ctx.report.span('build', () => 1)).toThrow('unimplemented: sdk: ctx.report')
+test('ctx.report writes spans, metrics and progress, nests via COLLIDE_REPORT_PARENT, and strips COLLIDE_REPORT_OWN', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'collide-ctx-report-'))
+  try {
+    const ownFile = join(dir, 'report-own.jsonl')
+    await withEnv('COLLIDE_REPORT_OWN', ownFile, async () => {
+      const ctx = createHookContext(input)
+      const val = await ctx.report.span('outer', async () => {
+        expect(process.env.COLLIDE_REPORT_OWN).toBeUndefined()
+        ctx.report.metric('tests.passed', 42, 'count')
+        ctx.report.progress(3, 10)
+        return ctx.report.span('inner', () => 99, { cache: 'hit' })
+      })
+      expect(val).toBe(99)
+      const lines = readFileSync(ownFile, 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l) as Record<string, unknown>)
+      expect(lines.map((l) => l.kind)).toEqual(['span.start', 'metric', 'progress', 'span.start', 'span.end', 'span.end'])
+      expect(lines[3]!.parent).toBe(lines[0]!.id)
+      expect(lines[4]!.status).toBe('ok')
+      expect(lines[5]!.status).toBe('ok')
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

@@ -19,7 +19,7 @@ const TREE: [&str; 13] = [
 /// runs it with an environment of its own; `pack` is built: `tests/pack_update.rs` and `tests/user_packs.rs`; `init`
 /// and `trust` are built: `tests/board_cli.rs` and `tests/board_process.rs`), with the
 /// tag and stage that fills each.
-const STUBBED: [(&str, &str, &str); 1] = [("report", "cli: report", "7")];
+const STUBBED: [(&str, &str, &str); 0] = [];
 
 /// Runs `collide` in a temp root that is also its `HOME` and its daemon root, so a stub that has since been built
 /// never reaches the real home or daemon.
@@ -130,13 +130,13 @@ fn a_stubbed_command_exits_6_with_one_line_naming_its_tag_and_stage() {
 }
 
 #[test]
-fn a_stubbed_command_with_arguments_still_names_its_tag_and_prints_no_backtrace() {
-    let output = collide(&["report", "span", "somewhere", "--json"]);
-    assert_eq!(output.status.code(), Some(6));
+fn report_is_built_and_prints_no_stub_message_or_backtrace() {
+    let output = collide(&["report", "metric", "tests.passed", "42"]);
+    assert_eq!(output.status.code(), Some(0));
     let stderr = text(output.stderr);
-    assert!(stderr.contains("(cli: report, Stage 7)"), "{stderr}");
+    assert!(stderr.contains("COLLIDE_REPORT"), "{stderr}");
+    assert!(!stderr.contains("not built yet"), "{stderr}");
     assert!(!stderr.contains("panicked"), "{stderr}");
-    assert!(!stderr.contains("RUST_BACKTRACE"), "{stderr}");
 }
 
 #[test]

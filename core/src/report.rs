@@ -277,3 +277,160 @@ impl ReportIntake {
         self.truncated
     }
 }
+
+/// One aggregated span collected from `span.start` and `span.end` report lines (Stage 7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReportedSpan {
+    pub id: String,
+    pub name: String,
+    pub parent: Option<String>,
+    pub start_t: String,
+    pub end_t: Option<String>,
+    pub status: Option<String>,
+    pub unclosed: bool,
+    pub attrs: BTreeMap<String, Value>,
+}
+
+/// One metric reported by a hook or its child process.
+///
+/// Only a line from the hook's own non-inherited report channel (`primary: true`) may carry a primary metric; a metric
+/// written by a child through an inherited descriptor is kept with `primary: false` (0.5, 0.14; R5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReportedMetric {
+    pub t: String,
+    pub name: String,
+    pub value: f64,
+    pub unit: Option<String>,
+    pub primary: bool,
+}
+
+/// Aggregated report output for one hook invocation.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReportSummary {
+    pub spans: Vec<ReportedSpan>,
+    pub metrics: Vec<ReportedMetric>,
+    pub progress: Vec<(String, u64, Option<u64>)>,
+    pub counts: ReportCounts,
+    pub duplicate_open_ids: u64,
+    pub truncated: bool,
+}
+
+impl ReportSummary {
+    /// The last primary metric named `name`, ignoring any line written through an inherited descriptor (R5).
+    pub fn primary_metric(&self, name: &str) -> Option<&ReportedMetric> {
+        self.metrics.iter().rev().find(|m| m.primary && m.name == name)
+    }
+}
+
+/// Stateful collector over one or both report files of a hook invocation (own primary channel + shared inherited
+/// channel), building nested spans, marking unclosed spans, and enforcing the R5 primary-metric rule.
+#[derive(Debug, Clone)]
+pub struct ReportCollector {
+    intake: ReportIntake,
+    open_spans: BTreeMap<String, usize>,
+    spans: Vec<ReportedSpan>,
+    metrics: Vec<ReportedMetric>,
+    progress: Vec<(String, u64, Option<u64>)>,
+    duplicate_open_ids: u64,
+}
+
+impl ReportCollector {
+    pub fn new(now: Duration) -> Self {
+        Self {
+            intake: ReportIntake::new(now),
+            open_spans: BTreeMap::new(),
+            spans: Vec::new(),
+            metrics: Vec::new(),
+            progress: Vec::new(),
+            duplicate_open_ids: 0,
+        }
+    }
+
+    /// Feeds one line (without newline) from either the hook's own channel (`primary = true`) or the inherited
+    /// `$COLLIDE_REPORT` channel (`primary = false`).
+    pub fn accept_line(&mut self, now: Duration, line: &[u8], primary: bool) -> Intake {
+        let intake = self.intake.accept(now, line);
+        if let Intake::Record(record) = &intake {
+            match record {
+                ReportLine::SpanStart {
+                    t,
+                    id,
+                    name,
+                    parent,
+                    attrs,
+                    ..
+                } => {
+                    if self.open_spans.contains_key(id) {
+                        self.duplicate_open_ids += 1;
+                    } else {
+                        let idx = self.spans.len();
+                        self.spans.push(ReportedSpan {
+                            id: id.clone(),
+                            name: name.clone(),
+                            parent: parent.clone(),
+                            start_t: t.clone(),
+                            end_t: None,
+                            status: None,
+                            unclosed: false,
+                            attrs: attrs.clone().unwrap_or_default(),
+                        });
+                        self.open_spans.insert(id.clone(), idx);
+                    }
+                }
+                ReportLine::SpanEnd {
+                    t,
+                    id,
+                    status,
+                    attrs,
+                    ..
+                } => {
+                    if let Some(idx) = self.open_spans.remove(id) {
+                        let span = &mut self.spans[idx];
+                        span.end_t = Some(t.clone());
+                        span.status = Some(status.clone());
+                        if let Some(extra) = attrs {
+                            for (k, v) in extra {
+                                span.attrs.insert(k.clone(), v.clone());
+                            }
+                        }
+                    }
+                }
+                ReportLine::Metric {
+                    t,
+                    name,
+                    value,
+                    unit,
+                    ..
+                } => {
+                    self.metrics.push(ReportedMetric {
+                        t: t.clone(),
+                        name: name.clone(),
+                        value: *value,
+                        unit: unit.clone(),
+                        primary,
+                    });
+                }
+                ReportLine::Progress { t, done, total, .. } => {
+                    self.progress.push((t.clone(), *done, *total));
+                }
+                ReportLine::Usage { .. } | ReportLine::Limited { .. } => {}
+            }
+        }
+        intake
+    }
+
+    /// Closes the report, marking any open span without a matching `span.end` as `unclosed`.
+    pub fn finish(mut self) -> ReportSummary {
+        for idx in self.open_spans.values().copied() {
+            self.spans[idx].unclosed = true;
+        }
+        ReportSummary {
+            spans: self.spans,
+            metrics: self.metrics,
+            progress: self.progress,
+            counts: self.intake.counts().clone(),
+            duplicate_open_ids: self.duplicate_open_ids,
+            truncated: self.intake.truncated(),
+        }
+    }
+}

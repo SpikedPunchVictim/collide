@@ -13,7 +13,7 @@
 //! |---|---|---|
 //! | `cli: run` | `collide run` | built: [`crate::run_cli`], one Claude phase on a task file, in a new worktree |
 //! | `cli: stop` | `collide stop` | built: [`crate::stop_cli`], the stop of 0.5 ([`crate::stop`]) through the daemon |
-//! | `cli: report` | `collide report` | report files for shell scripts (`span`, `metric`) |
+//! | `cli: report` | `collide report` | built: [`crate::report_cli`], report files for shell scripts (`span`, `metric`, `progress`) |
 //! | `cli: config` | `collide config` | built: `get`, `set`, `set --secret` ([`crate::config_set_cli`]) |
 //! | `cli: pack` | `collide pack` | built: `add`, `link`, `enable`, `disable`, `list`, `update` ([`crate::pack_cli`]) |
 //! | `cli: init` | `collide init` | built: [`crate::board_cli`], the board file of Share with team (0.11) |
@@ -85,11 +85,7 @@ pub const COMMANDS: [Command; 13] = [
     Command {
         name: "report",
         summary: "write a span or a metric to the report file of the hook that runs this",
-        build: Build::NotBuilt(Stub {
-            tag: "cli: report",
-            stage: "7",
-            handler: report,
-        }),
+        build: Build::Built,
     },
     Command {
         name: "config",
@@ -209,11 +205,9 @@ fn silence_panic_message_of(tag: &'static str) {
     }));
 }
 
-/// `collide report span|metric`: writes a line to the file named by the hook's report variable, and needs no socket or
-/// token (Stage 7).
+/// `collide report span|metric|progress`: delegates to [`crate::report_cli`].
 pub fn report(args: &[String]) -> u8 {
-    let _ = args;
-    todo!("cli: report")
+    crate::report_cli::run(args, &mut std::io::stderr().lock())
 }
 
 #[cfg(test)]
@@ -281,8 +275,8 @@ mod tests {
     #[test]
     fn the_built_commands_are_not_run_as_stubs() {
         for name in [
-            "run", "stop", "tasks", "task", "schema", "sections", "config", "pack", "init",
-            "trust", "board", "guide", "nonsense",
+            "run", "stop", "tasks", "task", "schema", "report", "sections", "config", "pack",
+            "init", "trust", "board", "guide", "nonsense",
         ] {
             assert_eq!(execute_stub(name, &[]), None, "{name}");
         }
