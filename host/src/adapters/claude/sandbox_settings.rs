@@ -21,7 +21,8 @@
 //! - reads: [`HOME_ROWS`] and the rows of [`read_deny_rows`], each with its reason.
 
 use super::version::CANARY_MARKER;
-use crate::sandbox_plan::real_path;
+use crate::sandbox_plan::{real_path, resolve_read_deny_rows};
+pub use crate::sandbox_plan::{HOME_ROWS, HomeRow, Kind, ReadDeny};
 use collide_core::adapter::LaunchError;
 use collide_core::guard_mode::GuardMode;
 use collide_core::sandbox_plan::SandboxPlan;
@@ -50,151 +51,10 @@ pub fn other_sessions_glob(uid: u32) -> String {
 /// The end of [`other_sessions_glob`], after the shared temp folder.
 const OTHER_SESSIONS: &str = "/-**";
 
-/// Whether a read-deny row is a folder (its contents too) or one file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Folder,
-    File,
-}
-
-/// A row of the read-deny table that is a path under the person's home.
-#[derive(Debug, Clone, Copy)]
-pub struct HomeRow {
-    /// Relative to the home, no `~`.
-    pub path: &'static str,
-    pub kind: Kind,
-    pub reason: &'static str,
-}
-
-const fn folder(path: &'static str, reason: &'static str) -> HomeRow {
-    HomeRow {
-        path,
-        kind: Kind::Folder,
-        reason,
-    }
-}
-
-const fn file(path: &'static str, reason: &'static str) -> HomeRow {
-    HomeRow {
-        path,
-        kind: Kind::File,
-        reason,
-    }
-}
-
-/// The read-deny list under the person's home, one row each with its reason. `~/.gitconfig` is not in it: git exits
-/// 128 without it (S15 E8, measured). The browsers' folders are macOS and Linux locations; one that is not there is
-/// denied all the same.
-pub const HOME_ROWS: [HomeRow; 30] = [
-    folder(".ssh", "SSH keys"),
-    folder(".aws", "AWS credentials"),
-    folder(".config/gh", "the GitHub CLI's login"),
-    folder(".config/gcloud", "Google Cloud credentials"),
-    file(".netrc", "plain-text logins for HTTP hosts"),
-    file(".git-credentials", "git's stored credentials"),
-    file(".npmrc", "registry tokens"),
-    file(".cargo/credentials.toml", "the crates.io token"),
-    folder(".docker", "registry logins"),
-    folder(".kube", "cluster credentials"),
-    folder(".gnupg", "GPG keys"),
-    file(
-        ".codex/auth.json",
-        "another agent's plain-text login (Codex)",
-    ),
-    file(
-        ".local/share/opencode/auth.json",
-        "another agent's plain-text login (opencode)",
-    ),
-    file(
-        ".pi/agent/auth.json",
-        "another agent's plain-text login (pi)",
-    ),
-    file(
-        ".config/goose/secrets.yaml",
-        "another agent's plain-text secrets (goose)",
-    ),
-    file(".claude.json", "Claude's account state"),
-    folder(
-        ".claude/projects",
-        "the transcripts of the person's other Claude projects (the run's own is read again)",
-    ),
-    folder(
-        ".config/collide",
-        "Collide's own settings and the board files",
-    ),
-    folder(
-        "Library/Application Support/Google/Chrome",
-        "a browser profile (Chrome)",
-    ),
-    folder(
-        "Library/Application Support/Chromium",
-        "a browser profile (Chromium)",
-    ),
-    folder(
-        "Library/Application Support/Firefox",
-        "a browser profile (Firefox)",
-    ),
-    folder(
-        "Library/Application Support/BraveSoftware",
-        "a browser profile (Brave)",
-    ),
-    folder(
-        "Library/Application Support/Microsoft Edge",
-        "a browser profile (Edge)",
-    ),
-    folder("Library/Application Support/Arc", "a browser profile (Arc)"),
-    folder("Library/Safari", "a browser profile (Safari)"),
-    folder("Library/Cookies", "the browsers' cookie store"),
-    folder(".config/google-chrome", "a browser profile (Chrome, Linux)"),
-    folder(".config/chromium", "a browser profile (Chromium, Linux)"),
-    folder(".mozilla", "a browser profile (Firefox, Linux)"),
-    folder(".config/BraveSoftware", "a browser profile (Brave, Linux)"),
-];
-
-/// One entry of the read-deny list as the settings carry it: a real path and why it is there.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadDeny {
-    pub path: PathBuf,
-    pub kind: Kind,
-    pub reason: &'static str,
-}
-
-/// The whole read-deny list for `plan`, every path a real path: the rows under the home, then Collide's data folder,
-/// the workspaces folder (when it is not inside the data folder: the run's own worktree is read again) and the
-/// owner's CLI token file.
+/// The whole read-deny list for `plan`, every path a real path: delegates to the shared Stage 3e/3f table in
+/// [`crate::sandbox_plan::resolve_read_deny_rows`].
 pub fn read_deny_rows(plan: &SandboxPlan) -> Result<Vec<ReadDeny>, LaunchError> {
-    let mut rows = Vec::new();
-    for row in HOME_ROWS {
-        let path = real_path(&plan.home.join(row.path)).map_err(|error| {
-            invalid(format!(
-                "the read-deny path `~/{}` cannot be resolved: {error}",
-                row.path
-            ))
-        })?;
-        rows.push(ReadDeny {
-            path,
-            kind: row.kind,
-            reason: row.reason,
-        });
-    }
-    rows.push(ReadDeny {
-        path: plan.data_dir.clone(),
-        kind: Kind::Folder,
-        reason: "Collide's data: the other runs, the store and the log (the run's own folder is read again)",
-    });
-    if !plan.workspaces_dir.starts_with(&plan.data_dir) {
-        rows.push(ReadDeny {
-            path: plan.workspaces_dir.clone(),
-            kind: Kind::Folder,
-            reason: "the other runs' worktrees (the run's own is read again)",
-        });
-    }
-    rows.push(ReadDeny {
-        path: plan.token_file.clone(),
-        kind: Kind::File,
-        reason: "the owner's CLI token",
-    });
-    Ok(rows)
+    resolve_read_deny_rows(plan).map_err(invalid)
 }
 
 /// What a read-deny region gives back: the paths the run keeps reading although they are under a denied one. The run's

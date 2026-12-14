@@ -16,10 +16,196 @@ use collide_core::guard_mode::GuardMode;
 use collide_core::resolve::is_safe_token;
 use collide_core::run_write_paths::{RUN_WRITE_PATHS_KEY, check_write_path, split_write_path};
 use collide_core::sandbox_plan::{SandboxPlan, ToolchainWrites};
+use collide_core::seatbelt::{ReadDenyKind, ReadDenyPath, SeatbeltConfig, SeatbeltNetwork};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+
+/// Whether a read-deny row is a folder (its contents too) or one file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Folder,
+    File,
+}
+
+/// A row of the read-deny table that is a path under the person's home.
+#[derive(Debug, Clone, Copy)]
+pub struct HomeRow {
+    /// Relative to the home, no `~`.
+    pub path: &'static str,
+    pub kind: Kind,
+    pub reason: &'static str,
+}
+
+const fn folder(path: &'static str, reason: &'static str) -> HomeRow {
+    HomeRow {
+        path,
+        kind: Kind::Folder,
+        reason,
+    }
+}
+
+const fn file(path: &'static str, reason: &'static str) -> HomeRow {
+    HomeRow {
+        path,
+        kind: Kind::File,
+        reason,
+    }
+}
+
+/// The read-deny list under the person's home, one row each with its reason, shared between Stage 3e (Claude's
+/// sandbox) and Stage 3f (Collide's whole-process Seatbelt profile). `~/.gitconfig` is not in it: git exits 128
+/// without it (S15 E8, measured).
+pub const HOME_ROWS: [HomeRow; 30] = [
+    folder(".ssh", "SSH keys"),
+    folder(".aws", "AWS credentials"),
+    folder(".config/gh", "the GitHub CLI's login"),
+    folder(".config/gcloud", "Google Cloud credentials"),
+    file(".netrc", "plain-text logins for HTTP hosts"),
+    file(".git-credentials", "git's stored credentials"),
+    file(".npmrc", "registry tokens"),
+    file(".cargo/credentials.toml", "the crates.io token"),
+    folder(".docker", "registry logins"),
+    folder(".kube", "cluster credentials"),
+    folder(".gnupg", "GPG keys"),
+    file(
+        ".codex/auth.json",
+        "another agent's plain-text login (Codex)",
+    ),
+    file(
+        ".local/share/opencode/auth.json",
+        "another agent's plain-text login (opencode)",
+    ),
+    file(
+        ".pi/agent/auth.json",
+        "another agent's plain-text login (pi)",
+    ),
+    file(
+        ".config/goose/secrets.yaml",
+        "another agent's plain-text secrets (goose)",
+    ),
+    file(".claude.json", "Claude's account state"),
+    folder(
+        ".claude/projects",
+        "the transcripts of the person's other Claude projects (the run's own is read again)",
+    ),
+    folder(
+        ".config/collide",
+        "Collide's own settings and the board files",
+    ),
+    folder(
+        "Library/Application Support/Google/Chrome",
+        "a browser profile (Chrome)",
+    ),
+    folder(
+        "Library/Application Support/Chromium",
+        "a browser profile (Chromium)",
+    ),
+    folder(
+        "Library/Application Support/Firefox",
+        "a browser profile (Firefox)",
+    ),
+    folder(
+        "Library/Application Support/BraveSoftware",
+        "a browser profile (Brave)",
+    ),
+    folder(
+        "Library/Application Support/Microsoft Edge",
+        "a browser profile (Edge)",
+    ),
+    folder("Library/Application Support/Arc", "a browser profile (Arc)"),
+    folder("Library/Safari", "a browser profile (Safari)"),
+    folder("Library/Cookies", "the browsers' cookie store"),
+    folder(".config/google-chrome", "a browser profile (Chrome, Linux)"),
+    folder(".config/chromium", "a browser profile (Chromium, Linux)"),
+    folder(".mozilla", "a browser profile (Firefox, Linux)"),
+    folder(".config/BraveSoftware", "a browser profile (Brave, Linux)"),
+];
+
+/// One entry of the read-deny list with its resolved real path and reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadDeny {
+    pub path: PathBuf,
+    pub kind: Kind,
+    pub reason: &'static str,
+}
+
+/// The whole read-deny list for `plan`, every path resolved to a real path: the rows under the home, then Collide's
+/// data folder, the workspaces folder (when outside `data_dir`), and the owner's CLI token file.
+pub fn resolve_read_deny_rows(plan: &SandboxPlan) -> Result<Vec<ReadDeny>, String> {
+    let mut rows = Vec::new();
+    for row in HOME_ROWS {
+        let path = real_path(&plan.home.join(row.path)).map_err(|error| {
+            format!(
+                "the read-deny path `~/{}` cannot be resolved: {error}",
+                row.path
+            )
+        })?;
+        rows.push(ReadDeny {
+            path,
+            kind: row.kind,
+            reason: row.reason,
+        });
+    }
+    rows.push(ReadDeny {
+        path: plan.data_dir.clone(),
+        kind: Kind::Folder,
+        reason: "Collide's data: the other runs, the store and the log (the run's own folder is read again)",
+    });
+    if !plan.workspaces_dir.starts_with(&plan.data_dir) {
+        rows.push(ReadDeny {
+            path: plan.workspaces_dir.clone(),
+            kind: Kind::Folder,
+            reason: "the other runs' worktrees (the run's own is read again)",
+        });
+    }
+    rows.push(ReadDeny {
+        path: plan.token_file.clone(),
+        kind: Kind::File,
+        reason: "the owner's CLI token",
+    });
+    Ok(rows)
+}
+
+/// Builds a [`SeatbeltConfig`] for Stage 3f whole-process containment from a resolved [`SandboxPlan`].
+pub fn build_seatbelt_config(
+    plan: SandboxPlan,
+    proxy_port: Option<u16>,
+    allow_loopback_bind: bool,
+) -> Result<SeatbeltConfig, String> {
+    let denies = resolve_read_deny_rows(&plan)?
+        .into_iter()
+        .map(|row| ReadDenyPath {
+            path: row.path,
+            kind: match row.kind {
+                Kind::Folder => ReadDenyKind::Folder,
+                Kind::File => ReadDenyKind::File,
+            },
+        })
+        .collect();
+    let mut read_allows = vec![
+        plan.worktree.clone(),
+        plan.run_dir.clone(),
+        plan.run_temp.clone(),
+        plan.daemon_socket.clone(),
+    ];
+    if let Some(toolchain) = &plan.toolchain {
+        read_allows.push(toolchain.cache.clone());
+    }
+    let network = SeatbeltNetwork {
+        proxy_port,
+        allow_loopback_bind,
+        unix_sockets: vec![plan.daemon_socket.clone()],
+    };
+    Ok(SeatbeltConfig {
+        plan,
+        read_denies: denies,
+        read_allows,
+        network,
+        extra_mach_services: Vec::new(),
+    })
+}
 
 /// What the plan is made from: the run's own paths and the daemon's, as the daemon has them (not yet resolved).
 pub struct PlanInputs<'a> {

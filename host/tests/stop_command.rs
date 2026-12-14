@@ -110,6 +110,7 @@ fn start_shim(root: &TempRoot, run: &str, script: &str) -> (ShimProc, PathBuf) {
         run_dir: dir.clone(),
         stdio: ChildStdio::Pipes,
         daemon: None,
+        containment: None,
     };
     fs::write(dir.join(files::SPEC), spec.to_json().to_string()).unwrap();
     (ShimProc::start(root, &dir), pidfile)

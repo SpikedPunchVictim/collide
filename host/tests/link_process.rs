@@ -45,6 +45,7 @@ fn spec(dir: &Path, script: &str, daemon: Option<DaemonStart>) -> ShimSpec {
         run_dir: dir.to_path_buf(),
         stdio: ChildStdio::Pipes,
         daemon,
+        containment: None,
     }
 }
 

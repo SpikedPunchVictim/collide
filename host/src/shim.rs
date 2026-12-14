@@ -77,10 +77,12 @@ use crate::atomic_write::write_atomically;
 use crate::auth::{self, StdFs, UnixPeer};
 use crate::clock::{Clock, Clocks, SystemClocks};
 use crate::daemon::{DaemonPaths, ROOT_ENV};
+use crate::egress_proxy::{EgressConfig, EgressDecision, EgressProxy};
 use crate::launch::{LAUNCHCTL_ENV, StartRequest, ensure_daemon, launchctl_from_env};
 use crate::shim_link::{FrameReader, Next, send};
 use crate::sysproc;
 use collide_core::journal::{Direction, JournalRecord, MAX_RECORD_BYTES, encode_record};
+use collide_core::seatbelt::bind_proxy_port;
 use collide_core::shim::{
     DaemonMessage, ExitEnd, ExitRecord, SHIM_PROTOCOL, ShimMessage, StopSignal, exit_record_bytes,
 };
@@ -175,6 +177,8 @@ pub mod files {
     /// The shim process's own pid and start time ([`super::ChildIdentity`] shaped), so a daemon that restarts finds the
     /// shim by pid and start time and can tell a shim that ended from one that is only quiet.
     pub const SHIM: &str = "shim.json";
+    /// Durable JSONL log of every egress decision made by the shim's Stage 3f proxy.
+    pub const EGRESS_LOG: &str = "egress.jsonl";
 }
 
 /// The caps and waits of a shim. [`Limits::default`] is what a running shim uses; a test passes small ones.
@@ -230,8 +234,30 @@ pub struct DaemonStart {
     pub env: BTreeMap<String, String>,
 }
 
+/// Egress proxy settings serialized under `containment.proxy` in `spec.json` (Stage 3f).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxySpec {
+    pub allowed_hosts: Vec<String>,
+    pub upstream_proxy: Option<String>,
+    /// Optional JSONL log file path; defaults to `<run_dir>/egress.jsonl`.
+    pub log_path: Option<PathBuf>,
+}
+
+/// Stage 3f whole-process containment attached to a shim (`spec.json` optional `containment` field).
+///
+/// Mutually exclusive with Stage 3e's Claude-owned sandbox (macOS Seatbelt cannot nest).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContainmentSpec {
+    /// Rendered SBPL profile (may contain [`collide_core::seatbelt::PROXY_PORT_PLACEHOLDER`], which the shim
+    /// substitutes once its loopback egress proxy binds).
+    pub profile: String,
+    /// Optional egress proxy hosted inside the shim for this child.
+    pub proxy: Option<ProxySpec>,
+}
+
 /// What the daemon tells a shim to start: the child's command, environment and directory, and where the shim writes.
-/// The environment is complete: the shim adds nothing and removes nothing.
+/// The environment is complete: the shim adds nothing and removes nothing (except proxy env vars when Stage 3f
+/// [`ContainmentSpec`] is attached).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShimSpec {
     pub program: PathBuf,
@@ -243,6 +269,8 @@ pub struct ShimSpec {
     pub stdio: ChildStdio,
     /// How to start the daemon when the child ends with none connected. `None` starts none.
     pub daemon: Option<DaemonStart>,
+    /// Optional Stage 3f whole-process containment (Seatbelt profile + per-run egress proxy).
+    pub containment: Option<ContainmentSpec>,
 }
 
 /// The optional key of `spec.json` that lists environment names the shim takes from its own environment into the
@@ -270,6 +298,20 @@ impl ShimSpec {
                 "daemon".to_string(),
                 json!({ "exe": daemon.exe, "env": daemon.env }),
             );
+        }
+        if let (Some(containment), Some(object)) = (&self.containment, spec.as_object_mut()) {
+            let mut c = json!({ "profile": containment.profile });
+            if let (Some(proxy), Some(c_obj)) = (&containment.proxy, c.as_object_mut()) {
+                let mut p = json!({ "allowed_hosts": proxy.allowed_hosts });
+                if let (Some(upstream), Some(p_obj)) = (&proxy.upstream_proxy, p.as_object_mut()) {
+                    p_obj.insert("upstream_proxy".to_string(), json!(upstream));
+                }
+                if let (Some(log_path), Some(p_obj)) = (&proxy.log_path, p.as_object_mut()) {
+                    p_obj.insert("log_path".to_string(), json!(log_path));
+                }
+                c_obj.insert("proxy".to_string(), p);
+            }
+            object.insert("containment".to_string(), c);
         }
         spec
     }
@@ -376,6 +418,67 @@ impl ShimSpec {
                 })
             }
         };
+        let containment = match value.get("containment") {
+            None | Some(Value::Null) => None,
+            Some(c) => {
+                let profile = c
+                    .get("profile")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        spec_error("`containment.profile` is missing or is not a string".into())
+                    })?
+                    .to_string();
+                let proxy = match c.get("proxy") {
+                    None | Some(Value::Null) => None,
+                    Some(p) => {
+                        let allowed_hosts = p
+                            .get("allowed_hosts")
+                            .and_then(Value::as_array)
+                            .ok_or_else(|| {
+                                spec_error(
+                                    "`containment.proxy.allowed_hosts` is missing or is not a list"
+                                        .into(),
+                                )
+                            })?
+                            .iter()
+                            .map(|h| {
+                                h.as_str().map(str::to_string).ok_or_else(|| {
+                                    spec_error(
+                                        "`containment.proxy.allowed_hosts` holds a non-string"
+                                            .into(),
+                                    )
+                                })
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let upstream_proxy = match p.get("upstream_proxy") {
+                            None | Some(Value::Null) => None,
+                            Some(v) => Some(
+                                v.as_str()
+                                    .ok_or_else(|| {
+                                        spec_error(
+                                            "`containment.proxy.upstream_proxy` is not a string"
+                                                .into(),
+                                        )
+                                    })?
+                                    .to_string(),
+                            ),
+                        };
+                        let log_path = match p.get("log_path") {
+                            None | Some(Value::Null) => None,
+                            Some(v) => Some(PathBuf::from(v.as_str().ok_or_else(|| {
+                                spec_error("`containment.proxy.log_path` is not a string".into())
+                            })?)),
+                        };
+                        Some(ProxySpec {
+                            allowed_hosts,
+                            upstream_proxy,
+                            log_path,
+                        })
+                    }
+                };
+                Some(ContainmentSpec { profile, proxy })
+            }
+        };
         Ok(ShimSpec {
             program: text("program")?.into(),
             args,
@@ -384,6 +487,7 @@ impl ShimSpec {
             run_dir: text("run_dir")?.into(),
             stdio,
             daemon,
+            containment,
         })
     }
 }
@@ -609,6 +713,65 @@ pub enum ChildIo {
 pub struct SpawnedChild {
     pub identity: ChildIdentity,
     pub io: ChildIo,
+}
+
+/// Applies Stage 3f whole-process containment to `spec`, returning the effective spec to spawn and any running
+/// per-run [`EgressProxy`] the shim must keep alive alongside the child.
+fn prepare_containment(spec: &ShimSpec) -> Result<(ShimSpec, Option<EgressProxy>), ShimError> {
+    let Some(containment) = &spec.containment else {
+        return Ok((spec.clone(), None));
+    };
+    let mut effective = spec.clone();
+    let mut profile = containment.profile.clone();
+    let proxy = if let Some(proxy_spec) = &containment.proxy {
+        let log_path = proxy_spec
+            .log_path
+            .clone()
+            .unwrap_or_else(|| spec.run_dir.join(files::EGRESS_LOG));
+        let started = EgressProxy::start(EgressConfig {
+            allowed_hosts: proxy_spec.allowed_hosts.clone(),
+            upstream_proxy: proxy_spec.upstream_proxy.clone(),
+            log_path: Some(log_path),
+            decider: None,
+            test_target_map: BTreeMap::new(),
+        })
+        .map_err(|source| ShimError::Spawn {
+            context: "starting the Stage 3f egress proxy".to_string(),
+            source,
+        })?;
+        profile = bind_proxy_port(&profile, started.port());
+        for (k, v) in started.proxy_env() {
+            effective.env.insert(k, v);
+        }
+        Some(started)
+    } else {
+        None
+    };
+
+    #[cfg(target_os = "macos")]
+    {
+        let mut wrapped_args = Vec::with_capacity(spec.args.len() + 4);
+        wrapped_args.push("-p".to_string());
+        wrapped_args.push(profile);
+        wrapped_args.push("--".to_string());
+        wrapped_args.push(spec.program.to_string_lossy().into_owned());
+        wrapped_args.extend(spec.args.iter().cloned());
+        effective.program = PathBuf::from("/usr/bin/sandbox-exec");
+        effective.args = wrapped_args;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = profile;
+        return Err(ShimError::Spawn {
+            context: "Stage 3f whole-process containment".to_string(),
+            source: io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Stage 3f Seatbelt containment is supported on macOS only",
+            ),
+        });
+    }
+
+    Ok((effective, proxy))
 }
 
 /// Starts the child with `pre_exec(setsid)`, stdin as [`ChildStdio`] says, stdout and stderr as pipes (or all three
@@ -1303,6 +1466,8 @@ pub struct Shim {
     pumps: Mutex<Vec<Pump>>,
     /// Set once [`reap`] has taken the child's exit, so a signal is not sent for a child that is gone.
     reaped: AtomicBool,
+    /// Optional Stage 3f per-run egress proxy kept alive for the lifetime of the child.
+    proxy: Option<EgressProxy>,
 }
 
 impl Shim {
@@ -1321,7 +1486,8 @@ impl Shim {
             stderr_log,
             on_line,
         } = sinks;
-        let spawned = spawn_child(spec)?;
+        let (effective_spec, proxy) = prepare_containment(spec)?;
+        let spawned = spawn_child(&effective_spec)?;
         let pid = spawned.identity.pid;
         let journal: SharedJournal = Arc::new(Mutex::new(JournalWriter::new(journal)));
         let ring = Arc::new(Mutex::new(PtyRing::new(PTY_RING_BYTES)));
@@ -1382,12 +1548,33 @@ impl Shim {
                 problems,
                 pumps: Mutex::new(pumps),
                 reaped: AtomicBool::new(false),
+                proxy,
             }),
             Err(error) => {
                 kill_and_reap(pid);
                 Err(error)
             }
         }
+    }
+
+    /// Loopback port of this shim's Stage 3f egress proxy, if containment started one.
+    pub fn proxy_port(&self) -> Option<u16> {
+        self.proxy.as_ref().map(EgressProxy::port)
+    }
+
+    /// Adds a host to this shim's live egress proxy allowlist.
+    pub fn allow_host(&self, host: &str) {
+        if let Some(proxy) = &self.proxy {
+            proxy.allow_host(host);
+        }
+    }
+
+    /// Snapshot of egress decisions recorded by this shim's proxy.
+    pub fn egress_decisions(&self) -> Vec<EgressDecision> {
+        self.proxy
+            .as_ref()
+            .map(EgressProxy::decisions)
+            .unwrap_or_default()
     }
 
     /// The child's pid and start time, as `child.json` holds them.
@@ -2125,6 +2312,7 @@ mod tests {
             run_dir: "/r".into(),
             stdio,
             daemon: None,
+            containment: None,
         }
     }
 

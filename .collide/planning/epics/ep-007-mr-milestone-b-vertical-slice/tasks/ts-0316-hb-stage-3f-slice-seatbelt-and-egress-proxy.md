@@ -1,7 +1,7 @@
 ---
 id: ts-0316-hb
 kind: task
-status: ready
+status: done
 title: "Stage 3f slice: Seatbelt profile and per-run egress proxy for hooks and gates"
 owners: []
 links: []
@@ -34,3 +34,25 @@ with host allowlist) so that Stage 7 hooks, gates, and workspace provisioning ru
 - Prerequisite for Stage 7 (`ts-0317-qn`). See `IMPLEMENTATION_PLAN.md` Stage 3f for profile rules and S14/S15
   findings.
 - After this lands, `ts-0333-np` evaluates whether Claude runs can also unify onto this sandbox.
+
+### Built
+
+- `core/src/sandbox_plan.rs`: added `SandboxKind` (`ClaudeOwned` vs `WholeProcess`, non-nesting) and shared
+  `git_protected_files()` / `git_protected_dirs()` helpers.
+- `core/src/seatbelt.rs`: pure sans-IO macOS Seatbelt (SBPL) profile generator (`render_profile`,
+  `bind_proxy_port`, `PROXY_PORT_PLACEHOLDER`, `BASE_MACH_SERVICES`) enforcing default-deny writes/network/IPC,
+  secret/CLI-token read denies with run-path exceptions, git-pointer write denies, and SBPL path escaping/injection
+  refusal.
+- `host/src/sandbox_plan.rs` & `host/src/adapters/claude/sandbox_settings.rs`: moved the shared `HOME_ROWS` /
+  `ReadDeny` table out of the Claude adapter into `host/src/sandbox_plan.rs` (re-exported for Stage 3e) and added
+  `build_seatbelt_config`.
+- `host/src/egress_proxy.rs`: synchronous per-run loopback HTTP/CONNECT egress proxy (`EgressProxy`, `EgressConfig`,
+  `EgressDecision`, `HostDecider`) enforcing host allowlist, IP-literal/loopback refusal, pre-dial TLS ClientHello
+  SNI verification, dynamic `allow_host`/`revoke_host`, upstream proxy chaining, non-blocking clean shutdown, and
+  durable `egress.jsonl` decision logging.
+- `host/src/shim.rs`: added optional `ContainmentSpec` + `ProxySpec` to `ShimSpec` (`spec.json` round-trip),
+  hosting `EgressProxy` inside the shim, injecting proxy env vars, binding `PROXY_PORT_PLACEHOLDER`, and launching
+  the child via `/usr/bin/sandbox-exec -p <profile> -- <program> <args...>` on macOS.
+- `host/tests/containment_3f.rs`: unit + live macOS Seatbelt and proxy escape-probe integration tests (all 13
+  escape probes denied with `EPERM`/`403`, durable `egress.jsonl` verified, worktree writes + `run_temp` + `git
+  commit` verified passing inside the same contained child).

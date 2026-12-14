@@ -37,6 +37,7 @@ impl InProcess {
             run_dir: dir.to_path_buf(),
             stdio: ChildStdio::Pipes,
             daemon: None,
+            containment: None,
         };
         let shim = Arc::new(Shim::start(&spec, Limits::default()).expect("the shim starts"));
         InProcess {

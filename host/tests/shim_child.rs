@@ -61,6 +61,7 @@ impl RunDir {
             run_dir: self.0.clone(),
             stdio: ChildStdio::Pipes,
             daemon: None,
+            containment: None,
         }
     }
 

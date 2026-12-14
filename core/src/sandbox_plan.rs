@@ -77,10 +77,42 @@ pub struct Writable {
     pub path: PathBuf,
 }
 
+/// Which OS sandbox holds a run's process (0.1, Same-user reality; Stage 3f).
+///
+/// macOS Seatbelt cannot nest (S15 E3, P6, measured), so a process runs under at most one sandbox:
+/// - [`SandboxKind::ClaudeOwned`]: Stage 3e — Claude Code's built-in Seatbelt sandbox wraps its Bash calls.
+/// - [`SandboxKind::WholeProcess`]: Stage 3f — Collide's `collide shim` wraps the entire process tree in a Seatbelt
+///   profile and routes outbound traffic through a per-run egress proxy. Used for hooks, gates, workspace
+///   provisioning, and non-Claude agents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxKind {
+    ClaudeOwned,
+    WholeProcess,
+}
+
 impl SandboxPlan {
     /// The worktree's own folder under the main checkout's `.git/worktrees`.
     pub fn linked_git_dir(&self) -> PathBuf {
         self.git_dir.join("worktrees").join(&self.worktree_name)
+    }
+
+    /// The git pointer and configuration files inside the worktree and `.git` that a contained process must never
+    /// overwrite, because repointing them (`core.fsmonitor`, `core.hooksPath`, `diff.external`, `.git` file) executes
+    /// code outside the sandbox on the next host git call (Stage 3e, Stage 3f).
+    pub fn git_protected_files(&self) -> Vec<PathBuf> {
+        let linked = self.linked_git_dir();
+        vec![
+            self.worktree.join(".git"),
+            linked.join("commondir"),
+            linked.join("gitdir"),
+            linked.join("config.worktree"),
+            self.git_dir.join("config"),
+        ]
+    }
+
+    /// The git directories under the main checkout's `.git` that must stay non-writable (`hooks`, `info`).
+    pub fn git_protected_dirs(&self) -> Vec<PathBuf> {
+        vec![self.git_dir.join("hooks"), self.git_dir.join("info")]
     }
 
     /// Every place the run may write, in the order the settings list them. The snapshot's `allowWrite` and the run's

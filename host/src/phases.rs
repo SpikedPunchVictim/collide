@@ -1122,6 +1122,7 @@ impl Phases {
             run_dir: entry.dir.clone(),
             stdio: spec.stdio,
             daemon: self.shared.daemon_start.clone(),
+            containment: None,
         };
         let path = entry.dir.join(shim_files::SPEC);
         let mut file = OpenOptions::new()

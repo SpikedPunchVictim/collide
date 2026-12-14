@@ -29,6 +29,7 @@ pub mod corpus_service;
 pub mod corpus_store;
 pub mod daemon;
 pub mod disk;
+pub mod egress_proxy;
 pub mod env_keep;
 pub mod event_hub;
 pub mod file_run;

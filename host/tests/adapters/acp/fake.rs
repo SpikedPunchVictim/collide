@@ -328,6 +328,7 @@ fn run(
         run_dir: run_dir.clone(),
         stdio: ChildStdio::Pipes,
         daemon: None,
+        containment: None,
     };
 
     let live = Arc::new(Mutex::new(Live {
