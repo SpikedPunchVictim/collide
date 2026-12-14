@@ -106,6 +106,7 @@ pub mod user_packs;
 pub mod views;
 pub mod working_copy;
 pub mod workspace;
+pub mod workspace_pool;
 pub mod write_guard;
 
 pub const NAME: &str = "collide-host";

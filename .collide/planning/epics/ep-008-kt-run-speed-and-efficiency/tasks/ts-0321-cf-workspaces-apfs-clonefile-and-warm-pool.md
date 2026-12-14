@@ -1,7 +1,7 @@
 ---
 id: ts-0321-cf
 kind: task
-status: ready
+status: done
 title: "Workspaces: APFS clonefile template worktree and warm standby pool"
 owners: []
 links:
@@ -34,3 +34,18 @@ one-way APFS `clonefile` copy-on-write for declared ignored build artifact direc
 - Builds on the `CloneTree` pattern already established in `host/src/toolchain_cache.rs`.
 - Keeps Collide's containment guarantees intact: templates are refreshed only from trusted base commits, never from
   agent-modified branches.
+
+### Built
+
+- `host/src/workspace_pool.rs` (exported in `host/src/lib.rs`):
+  - `validate_seed_path` & `SeedConfig`: validates declared relative build-artifact paths (refusing absolute paths,
+    `..` traversal, NUL bytes, and `.git`).
+  - `ensure_template`: creates/resets a trusted base-synced detached template worktree per board guarded by
+    `DiskGuard` (`Before::Cache`).
+  - `seed_artifacts`: one-way APFS `clonefile` seeding via `CloneTree` with ancestor/target symlink refusal
+    (`PoolError::SymlinkRefused`), disk-floor checks, and graceful non-APFS / cross-volume fallback
+    (`SeedOutcome::UnsupportedVolume`, never falling back to byte-by-byte copies).
+  - `WarmPool`: optional per-board standby pool (`refill`, `checkout` via `git worktree move` + `checkout -b`,
+    `available`, `prune_board`) keeping up to `max_slots` clean pre-seeded worktrees ready for instant launch.
+- `host/tests/workspace_pool.rs`: 5/5 integration tests passing (real APFS `clonefile` CoW isolation on macOS,
+  symlink & traversal refusal, non-APFS graceful fallback, `Before::Cache` disk-floor pause, warm-pool checkout/refill).
