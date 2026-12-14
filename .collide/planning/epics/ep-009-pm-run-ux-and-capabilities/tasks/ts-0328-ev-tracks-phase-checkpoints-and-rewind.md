@@ -1,7 +1,7 @@
 ---
 id: ts-0328-ev
 kind: task
-status: ready
+status: done
 title: "Tracks: phase checkpoints, per-phase diffs and one-click rewind"
 owners: []
 links:
@@ -31,3 +31,16 @@ click when a later fix round regresses good work.
 ## Notes
 
 - Leverages `start_head` / `end_head` and leftover-commit guarantees already present in Stage 8 and `quick_run.rs`.
+
+### Built
+
+- `host/src/rewind.rs` (exported in `host/src/lib.rs`):
+  - `rewind_worktree`: person-only rewind of a paused/finished run's worktree branch to a verified checkpoint commit,
+    refusing active runs (`RunState::Running`) and non-person actors (`ActorKind != Person`), and always preserving
+    the previous `HEAD` under `refs/collide/rewind/<run>/<ts>` before resetting.
+  - `phase_diff_stat`: computes per-phase `git diff --stat <start_head>..<end_head>` ranges.
+- `app/src/runs/PhaseCheckpoints.tsx` & `app/src/runs/TracksPage.tsx`: surfaces each phase's `start_head..end_head`
+  commit range, disables rewind while running, and offers a two-step confirmation dialog explaining safety-ref
+  preservation.
+- Verified with `collide-host` `rewind::tests` (1/1 real-git test), `app/test/phase-checkpoints.test.tsx` +
+  `runs-ui` + `style-scan`, `pnpm typecheck`, and `pnpm check`.

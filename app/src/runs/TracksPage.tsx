@@ -12,6 +12,7 @@ import { Chips } from '../loop/Chips.tsx'
 import { AllowedHosts } from '../loop/HostCard.tsx'
 import { PromptBox } from '../loop/PromptBox.tsx'
 import { RunCard } from '../loop/RunCard.tsx'
+import { PhaseCheckpoints } from './PhaseCheckpoints.tsx'
 import { shownFlags, shownGuard } from '../loop/guard.ts'
 import type { Loop } from '../loop/loop.ts'
 import type { LoopState } from '../loop/state.ts'
@@ -216,6 +217,7 @@ export function TracksPage({ state, actions, nowMs, onShowQueue, onShowField }: 
                     ) : null}
                   </div>
                   <RunCard run={state.run} followed={state.followed} record={state.record} />
+                  <PhaseCheckpoints run={state.run} />
                   <AllowedHosts
                     hosts={selectedLive ? (state.record?.held_hosts ?? []) : []}
                     sending={state.sending}

@@ -71,6 +71,7 @@ pub mod read_guard;
 pub mod record;
 pub mod ref_watch;
 pub mod report_cli;
+pub mod rewind;
 pub mod run_cli;
 pub mod run_diff;
 pub mod run_hosts;
