@@ -1,7 +1,7 @@
 ---
 id: ts-0327-bd
 kind: task
-status: ready
+status: done
 title: "Launch preview: task quality preflight and success-criteria check"
 owners: []
 links:
@@ -32,3 +32,14 @@ at `ACCEPTANCE → ASK`), broken links, or a drifted base ref.
 
 - Directly prevents wasted loops caused by rule 2 of `docs/REVIEW_STRATEGY_BEST_PRACTICES.md` (acceptance without
   criteria always goes to `ASK`).
+
+### Built
+
+- `app/src/runs/preflight.ts`: pure deterministic task preflight analyzer (`hasSuccessCriteria`, `runTaskPreflight`,
+  `draftSuccessCriteria`) checking missing/empty `## Success criteria` on review/acceptance workflows, open
+  `blocked-by` items, broken links, and detached `HEAD`.
+- `app/src/runs/LaunchDialog.tsx`: loads task body/links via `task.get` alongside `run.preview`, renders clear
+  Preflight advisories, provides one-click **Draft success criteria** with inline editable textarea, and requires
+  explicit acknowledgment before launching when advisories exist (blocking launch on detached `HEAD`).
+- `app/test/launch-preflight.test.tsx`: 4/4 Vitest unit tests passing alongside `runs-ui`, `style-scan`,
+  `pnpm typecheck`, and `pnpm check`.

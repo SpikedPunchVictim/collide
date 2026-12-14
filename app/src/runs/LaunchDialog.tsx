@@ -13,6 +13,13 @@ import type { LaunchTaskOutcome, LaunchTaskRequest } from '../loop/loop.ts'
 import type { GuardMode, Presence } from '../loop/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/client.ts'
 import type * as G from '../owner/generated.ts'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  type PreflightLink,
+  type PreflightWarning,
+  draftSuccessCriteria,
+  runTaskPreflight,
+} from './preflight.ts'
 
 export const WORKFLOW_OPTIONS = [
   { id: 'collide/quick', label: 'collide/quick — Build, then review' },
@@ -60,6 +67,10 @@ export function LaunchDialog({
   const [previewProblem, setPreviewProblem] = useState<string | null>(null)
   const [launchProblems, setLaunchProblems] = useState<readonly string[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const [taskBody, setTaskBody] = useState<string | null | undefined>(undefined)
+  const [taskLinks, setTaskLinks] = useState<readonly PreflightLink[]>([])
+  const [overrideAdvisories, setOverrideAdvisories] = useState(false)
+  const [draftedCriteria, setDraftedCriteria] = useState<string | null>(null)
 
   useEffect(() => {
     const element = dialog.current
@@ -103,6 +114,45 @@ export function LaunchDialog({
     }
   }, [owner, boardId, task.key, workflow, budgetUsd, guardMode, presence])
 
+  useEffect(() => {
+    let active = true
+    owner
+      .rpc('task.get', { board: boardId, id: task.key })
+      .then(
+        (got) => {
+          if (!active) return
+          setTaskBody(got.task?.body ?? null)
+          setTaskLinks(
+            (got.links ?? []).map((entry) => ({
+              type: entry.type,
+              to: entry.key,
+              targetCategory: entry.missing ? null : entry.category,
+            })),
+          )
+        },
+        () => {
+          if (!active) return
+          setTaskBody(undefined)
+        },
+      )
+    return () => {
+      active = false
+    }
+  }, [owner, boardId, task.key])
+
+  const preflightWarnings: readonly PreflightWarning[] =
+    taskBody === undefined
+      ? []
+      : runTaskPreflight({
+          workflow,
+          title: task.title,
+          body: draftedCriteria === null ? taskBody : `${taskBody ?? ''}\n\n${draftedCriteria}`,
+          links: taskLinks,
+          branch: preview?.line ?? null,
+        })
+  const hasBlockingPreflight = preflightWarnings.some((w) => w.severity === 'blocking')
+  const needsAdvisoryAck = preflightWarnings.length > 0 && !hasBlockingPreflight && !overrideAdvisories
+
   const shut = () => {
     const element = dialog.current
     if (element !== null && typeof element.close === 'function' && element.open) element.close()
@@ -116,7 +166,9 @@ export function LaunchDialog({
     preview !== null &&
     previewProblem === null &&
     refusedTasks.length === 0 &&
-    !('problem' in budget)
+    !('problem' in budget) &&
+    !hasBlockingPreflight &&
+    !needsAdvisoryAck
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -245,6 +297,57 @@ export function LaunchDialog({
             </dl>
           )}
         </section>
+
+        {preflightWarnings.length > 0 ? (
+          <Callout tone="warning" role="note" aria-label="Task preflight warnings" className="flex flex-col gap-2 p-3 text-xs">
+            <p className="font-semibold">Preflight advisories</p>
+            <ul className="flex flex-col gap-1">
+              {preflightWarnings.map((w) => (
+                <li key={w.code}>
+                  <strong>{w.title}:</strong> {w.detail}
+                </li>
+              ))}
+            </ul>
+            {preflightWarnings.some((w) => w.code === 'missing_criteria') && draftedCriteria === null ? (
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDraftedCriteria(draftSuccessCriteria(task.title, taskBody))}
+                >
+                  Draft success criteria
+                </Button>
+              </div>
+            ) : null}
+            {!hasBlockingPreflight ? (
+              <label className="flex items-center gap-2 pt-1">
+                <input
+                  type="checkbox"
+                  checked={overrideAdvisories}
+                  onChange={(e) => setOverrideAdvisories(e.target.checked)}
+                />
+                <span>Launch anyway (acknowledge advisories)</span>
+              </label>
+            ) : null}
+          </Callout>
+        ) : null}
+
+        {draftedCriteria !== null ? (
+          <div aria-label="Drafted success criteria" className="flex flex-col gap-1.5 rounded-md border p-2.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-medium">Drafted success criteria (editable)</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setDraftedCriteria(null)}>
+                Discard draft
+              </Button>
+            </div>
+            <Textarea
+              aria-label="Success criteria draft"
+              value={draftedCriteria}
+              onChange={(e) => setDraftedCriteria(e.target.value)}
+            />
+          </div>
+        ) : null}
 
         {launchProblems.length > 0 ? (
           <Callout tone="error" role="alert" className="p-2.5 text-xs">
