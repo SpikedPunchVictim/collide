@@ -1,7 +1,7 @@
 ---
 id: ts-0326-ak
 kind: task
-status: ready
+status: done
 title: "Review UI: inline diff comments compiled into structured re-prompt"
 owners: []
 links:
@@ -29,3 +29,16 @@ them together as a single structured `re-prompt`, replacing manual file/line des
 ## Notes
 
 - Fits directly into the Queue diff review surface built in `ts-0319-wy`.
+
+### Built
+
+- `app/src/loop/diff-comments.ts`: pure inline diff comment model (`DiffComment`, `addDiffComment`, `editDiffComment`,
+  `deleteDiffComment`), per-item draft persistence across tab switches (`readDraftComments`/`writeDraftComments`/
+  `clearDraftComments`), and `formatStructuredReprompt` compiling multi-file line-anchored comments + general notes
+  into a structured Markdown re-prompt payload.
+- `app/src/drawer/DiffLines.tsx` & `app/src/loop/Queue.tsx`: added hover/focus `+ Comment` line buttons on diff rows,
+  inline comment composer, compact pending comment list with Edit/Remove/Clear controls, draft clearing on submit
+  or discard, and comment count on the `Send back` submit button.
+- `app/test/diff-comments.test.tsx`: verified anchoring, editing, deletion, tab-switch draft preservation,
+  structured multi-file formatting, and Queue diff rendering (plus `style-scan`, `loop-view`, `pnpm typecheck`,
+  and `pnpm check`).

@@ -10,8 +10,18 @@ import { cn } from '@/lib/utils'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { DiffLines } from '../drawer/DiffLines.tsx'
 import { countOf, countWords as digitsOf } from '../lib/format.ts'
-import { patchLines } from '../drawer/diff.ts'
+import { type DiffLine, patchLines } from '../drawer/diff.ts'
 import { CacheBadge, ColdResumeToggle, type ColdResumeMode, formatColdReprompt } from './CacheCountdown.tsx'
+import {
+  type DiffComment,
+  addDiffComment,
+  clearDraftComments,
+  deleteDiffComment,
+  editDiffComment,
+  formatStructuredReprompt,
+  readDraftComments,
+  writeDraftComments,
+} from './diff-comments.ts'
 import { HostCard, type HostActions, WhyItAsks } from './HostCard.tsx'
 import { SourceCheckCard, type SourceCheckActions } from './SourceCheckCard.tsx'
 import { StatusCheckCard, type StatusCheckActions } from './StatusCheckCard.tsx'
@@ -328,9 +338,25 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
   const discardNote = discardFollowUpWords(followUps)
   const [words, setWords] = useState('')
   const [coldMode, setColdMode] = useState<ColdResumeMode>('fresh_handoff')
+  const [comments, setComments] = useState<readonly DiffComment[]>(() => readDraftComments(item.id))
+  const [composing, setComposing] = useState<{ line: DiffLine; index: number } | null>(null)
+  const [draftText, setDraftText] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingText, setEditingText] = useState('')
   const isCold = item.cache != null && item.cache.warm_secs_left === 0
   // Parsed once for a patch, not on each key typed in the box below.
   const patchRows = useMemo(() => (patch === null ? [] : patchLines(patch.text)), [patch])
+  const commentedIndices = useMemo(
+    () =>
+      new Set(
+        picked === null ? [] : comments.filter((c) => c.path === picked).map((c) => c.lineIndex),
+      ),
+    [comments, picked],
+  )
+  const updateComments = (next: readonly DiffComment[]) => {
+    setComments(next)
+    writeDraftComments(item.id, next)
+  }
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
   const cost = costWords(record)
   const findings = record?.ref_findings ?? []
@@ -342,9 +368,16 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
     diff === null
       ? 'Collide could not count the changed files.'
       : `They hold ${countOf(changed, 'changed file')}.`
+  const compiledWords = formatStructuredReprompt(comments, words)
   const sendBack = (event: FormEvent) => {
     event.preventDefault()
-    void actions.reprompt(item.id, formatColdReprompt(words, coldMode, isCold)).then(() => setWords(''))
+    if (compiledWords === '') return
+    void actions.reprompt(item.id, formatColdReprompt(compiledWords, coldMode, isCold)).then(() => {
+      setWords('')
+      clearDraftComments(item.id)
+      setComments([])
+      setComposing(null)
+    })
   }
   return (
     <Card>
@@ -399,10 +432,77 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
             {/* Under the changed files and above a picked file's patch, so a long patch never pushes it down. */}
             {flagged ? <RefFindings findings={findings} /> : null}
             {patch === null ? null : (
-              <div>
+              <div className="flex flex-col gap-2">
                 <div className="overflow-hidden rounded-md border">
-                  <DiffLines lines={patchRows} first={-1} view="changes" />
+                  <DiffLines
+                    lines={patchRows}
+                    first={-1}
+                    view="changes"
+                    commentedIndices={commentedIndices}
+                    onCommentLine={
+                      takes('reprompt') && picked !== null
+                        ? (line, index) => {
+                            setComposing({ line, index })
+                            setDraftText('')
+                          }
+                        : undefined
+                    }
+                  />
                 </div>
+                {composing !== null && picked !== null ? (
+                  <div
+                    role="group"
+                    aria-label="Add inline diff comment"
+                    className="flex flex-col gap-2 rounded-md border bg-muted/30 p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                      <span className="font-mono">
+                        {`${picked}:${composing.line.n ?? composing.index + 1}`}
+                      </span>
+                      <span className="truncate font-mono">{composing.line.text.trim()}</span>
+                    </div>
+                    <Textarea
+                      aria-label="Inline comment"
+                      placeholder="Leave a specific comment for this line…"
+                      value={draftText}
+                      onChange={(e) => setDraftText(e.target.value)}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setComposing(null)
+                          setDraftText('')
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={draftText.trim() === ''}
+                        onClick={() => {
+                          updateComments(
+                            addDiffComment(comments, {
+                              path: picked,
+                              line: composing.line.n,
+                              lineIndex: composing.index,
+                              lineKind: composing.line.kind,
+                              snippet: composing.line.text,
+                              body: draftText,
+                            }),
+                          )
+                          setComposing(null)
+                          setDraftText('')
+                        }}
+                      >
+                        Add comment
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
                 {patch.truncated ? <p className="text-muted-foreground">This patch was cut short.</p> : null}
               </div>
             )}
@@ -465,7 +565,15 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
             </p>
             {discardNote === null ? null : <p>{discardNote}</p>}
             <div className="flex flex-wrap gap-2">
-              <Button variant="destructive" disabled={sending} onClick={() => void actions.discard(item.id)}>
+              <Button
+                variant="destructive"
+                disabled={sending}
+                onClick={() => {
+                  clearDraftComments(item.id)
+                  setComments([])
+                  void actions.discard(item.id)
+                }}
+              >
                 Yes, delete this work
               </Button>
               <Button variant="outline" onClick={() => actions.keep()}>
@@ -477,9 +585,93 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
         {takes('reprompt') ? (
           <form onSubmit={sendBack} className="flex flex-col gap-2">
             {isCold ? <ColdResumeToggle mode={coldMode} onChange={setColdMode} /> : null}
+            {comments.length > 0 ? (
+              <div aria-label="Pending inline comments" className="flex flex-col gap-1.5 rounded-md border p-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">
+                    {`Inline comments (${comments.length}) — compiled into Send back`}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => updateComments([])}
+                  >
+                    Clear all
+                  </Button>
+                </div>
+                <ul className="flex flex-col gap-1.5">
+                  {comments.map((comment) => (
+                    <li key={comment.id} className="flex flex-col gap-1 rounded border bg-muted/20 p-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-muted-foreground">
+                          {`${comment.path}:${comment.line ?? comment.lineIndex + 1}`}
+                        </span>
+                        <div className="flex gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setEditingId(comment.id)
+                              setEditingText(comment.body)
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => updateComments(deleteDiffComment(comments, comment.id))}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      </div>
+                      {editingId === comment.id ? (
+                        <div className="flex flex-col gap-1.5">
+                          <Textarea
+                            aria-label="Edit inline comment"
+                            value={editingText}
+                            onChange={(e) => setEditingText(e.target.value)}
+                          />
+                          <div className="flex justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setEditingId(null)}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => {
+                                updateComments(editDiffComment(comments, comment.id, editingText))
+                                setEditingId(null)
+                              }}
+                            >
+                              Save
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-foreground">{comment.body}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <Textarea
               aria-label="What should change?"
-              placeholder="Say what to change. The agent carries on from where it stopped."
+              placeholder={
+                comments.length > 0
+                  ? 'Optional overall note to include with your inline comments.'
+                  : 'Say what to change. The agent carries on from where it stopped.'
+              }
               value={words}
               onChange={(e) => setWords(e.target.value)}
             />
@@ -487,9 +679,9 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
               <Button
                 type="submit"
                 variant="outline"
-                disabled={sending || words.trim() === '' || budgetProblem !== null}
+                disabled={sending || compiledWords === '' || budgetProblem !== null}
               >
-                Send back
+                {comments.length > 0 ? `Send back (${comments.length} comments)` : 'Send back'}
               </Button>
               {'usd' in budget ? (
                 <p className="text-muted-foreground">{`The send-back stops at ${dollarsWords(budget.usd)}.`}</p>

@@ -20,31 +20,70 @@ export interface DiffLinesProps {
   readonly first: number
   /** What the lines are: the patch's, or the whole file's. */
   readonly view: 'changes' | 'whole'
+  /** Optional line-click handler for inline review comments (ts-0326-ak). */
+  readonly onCommentLine?: (line: DiffLine, index: number) => void
+  /** Line indices that currently carry one or more inline comments. */
+  readonly commentedIndices?: ReadonlySet<number>
 }
 
-export function DiffLines({ lines, first, view }: DiffLinesProps) {
+export function DiffLines({ lines, first, view, onCommentLine, commentedIndices }: DiffLinesProps) {
   return (
     <div data-diff={view} className="min-w-0 py-1">
       {lines.map((line, at) => (
-        <Row key={at} line={line} first={at === first} />
+        <Row
+          key={at}
+          line={line}
+          index={at}
+          first={at === first}
+          hasComment={commentedIndices?.has(at) ?? false}
+          onCommentLine={onCommentLine}
+        />
       ))}
     </div>
   )
 }
 
-function Row({ line, first }: { line: DiffLine; first: boolean }) {
+function Row({
+  line,
+  index,
+  first,
+  hasComment,
+  onCommentLine,
+}: {
+  line: DiffLine
+  index: number
+  first: boolean
+  hasComment: boolean
+  onCommentLine?: (line: DiffLine, index: number) => void
+}) {
+  const commentable = onCommentLine !== undefined && line.kind !== 'meta'
   return (
     <div
       data-kind={line.kind}
       data-line={line.n ?? undefined}
       data-first-change={first ? '' : undefined}
-      className={cn('flex font-mono text-xs leading-5', ROW[line.kind])}
+      data-commented={hasComment ? '' : undefined}
+      className={cn(
+        'group flex font-mono text-xs leading-5',
+        ROW[line.kind],
+        hasComment && 'ring-1 ring-inset ring-ring/50',
+      )}
     >
       <span className="w-14 shrink-0 pr-2 text-right text-muted-foreground select-none">{line.n ?? ''}</span>
       <span aria-hidden="true" className="w-4 shrink-0 select-none">
         {MARK[line.kind]}
       </span>
       <span className="min-w-0 flex-1 pr-3 break-all whitespace-pre-wrap">{line.text}</span>
+      {commentable ? (
+        <button
+          type="button"
+          aria-label={`Comment on line ${line.n ?? index + 1}`}
+          onClick={() => onCommentLine(line, index)}
+          className="mr-1 shrink-0 rounded px-1.5 text-2xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-accent hover:text-foreground"
+        >
+          {hasComment ? 'Commented' : '+ Comment'}
+        </button>
+      ) : null}
     </div>
   )
 }
