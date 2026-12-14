@@ -127,8 +127,12 @@ describe('initialize declares the kinds', () => {
   })
 
   test('is still valid against the generated schema', async () => {
-    const schema = JSON.parse(readFileSync(join(REPO, 'schemas', 'InitializeResult.output.json'), 'utf8'))
-    const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema)
+    const bundle = JSON.parse(readFileSync(join(REPO, 'schemas', 'output.json'), 'utf8'))
+    const validate = new Ajv2020({ strict: false, allErrors: true }).compile({
+      $schema: bundle.$schema,
+      $defs: bundle.$defs,
+      $ref: '#/$defs/InitializeResult',
+    })
     expect(validate(await initialize()), JSON.stringify(validate.errors)).toBe(true)
   })
 

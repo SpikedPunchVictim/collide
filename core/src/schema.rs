@@ -47,17 +47,22 @@ use crate::state::{PhaseState, RunState, WorkspaceState};
 use crate::ui_tools;
 use crate::view::View;
 use crate::workflow::{Adoption, Workflow};
-use schemars::JsonSchema;
-use schemars::generate::SchemaSettings;
-use serde_json::Value;
+use schemars::generate::{SchemaGenerator, SchemaSettings};
+use schemars::{JsonSchema, Schema};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 /// JSON Schema files, by file name. Each type added gets two: `<Name>.input.json` for what a user writes
 /// (`Deserialize`, so defaulted fields are optional) and `<Name>.output.json` for what Collide emits
 /// (`Serialize`, so every field is present).
+///
+/// [`Registry::render`] emits one schema per type (used by in-memory contract tests and `collide schema`);
+/// [`Registry::render_bundles`] bundles all input types into `input.json` and all output types into `output.json`
+/// with shared `$defs` (written to `schemas/` by `pnpm gen`).
 #[derive(Debug, Default)]
 pub struct Registry {
     files: BTreeMap<String, Value>,
+    types: Vec<fn(&mut SchemaGenerator) -> (String, Schema)>,
 }
 
 impl Registry {
@@ -76,6 +81,7 @@ impl Registry {
             format!("{name}.output.json"),
             schema_for::<T>(SchemaSettings::draft2020_12().for_serialize()),
         );
+        self.types.push(add_to_bundle::<T>);
     }
 
     fn insert(&mut self, file: String, schema: Value) {
@@ -83,19 +89,87 @@ impl Registry {
         assert!(previous.is_none(), "{file} is already in the registry");
     }
 
-    /// The text of each schema file, by file name: pretty-printed JSON with a final newline. Names come out in
-    /// sorted order, and so do the keys inside each schema, so the text is the same on every run.
+    /// The text of each per-type schema file, by file name: pretty-printed JSON with a final newline. Names come out
+    /// in sorted order, and so do the keys inside each schema, so the text is the same on every run.
     pub fn render(&self) -> BTreeMap<String, String> {
-        let pretty = |schema: &Value| {
-            let mut text = serde_json::to_string_pretty(schema).expect("a schema is JSON");
-            text.push('\n');
-            text
-        };
         self.files
             .iter()
-            .map(|(file, schema)| (file.clone(), pretty(schema)))
+            .map(|(file, schema)| (file.clone(), pretty_json(schema)))
             .collect()
     }
+
+    /// The two bundled JSON Schema 2020-12 documents (`input.json` and `output.json`), with every registered root type
+    /// listed under `properties` and all definitions deduplicated under `$defs`.
+    pub fn render_bundles(&self) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            (
+                "input.json".to_string(),
+                pretty_json(&self.build_bundle(SchemaSettings::draft2020_12().for_deserialize())),
+            ),
+            (
+                "output.json".to_string(),
+                pretty_json(&self.build_bundle(SchemaSettings::draft2020_12().for_serialize())),
+            ),
+        ])
+    }
+
+    fn build_bundle(&self, settings: SchemaSettings) -> Value {
+        let mut generator = settings.into_generator();
+        let mut properties = BTreeMap::new();
+        for add in &self.types {
+            let (name, sub) = add(&mut generator);
+            let value = sub.to_value();
+            let expected_ref = format!("#/$defs/{name}");
+            let property = if let Some(reference) = value.get("$ref").and_then(Value::as_str) {
+                assert_eq!(
+                    reference, expected_ref,
+                    "registered root `{name}` collided with an earlier non-root definition (`{reference}`); \
+                     register `{name}` earlier or give the non-root type a distinct `schema_name`"
+                );
+                value
+            } else {
+                let previous = generator.definitions_mut().insert(name.clone(), value);
+                assert!(
+                    previous.is_none(),
+                    "inline registered root `{name}` collided with an existing definition"
+                );
+                json!({ "$ref": expected_ref })
+            };
+            properties.insert(name, property);
+        }
+
+        let mut root_map = Map::new();
+        if let Some(meta) = generator.settings().meta_schema.as_deref() {
+            root_map.insert("$schema".to_string(), Value::String(meta.to_string()));
+        }
+        root_map.insert("title".to_string(), Value::String("Schemas".to_string()));
+        root_map.insert("type".to_string(), Value::String("object".to_string()));
+        root_map.insert("additionalProperties".to_string(), Value::Bool(false));
+        root_map.insert(
+            "properties".to_string(),
+            Value::Object(properties.into_iter().collect()),
+        );
+        let defs = generator.take_definitions(true);
+        if !defs.is_empty() {
+            root_map.insert("$defs".to_string(), Value::Object(defs));
+        }
+
+        let mut root = Schema::from(root_map);
+        for transform in generator.transforms_mut() {
+            transform.transform(&mut root);
+        }
+        root.to_value()
+    }
+}
+
+fn add_to_bundle<T: JsonSchema>(generator: &mut SchemaGenerator) -> (String, Schema) {
+    (T::schema_name().into_owned(), generator.subschema_for::<T>())
+}
+
+fn pretty_json(schema: &Value) -> String {
+    let mut text = serde_json::to_string_pretty(schema).expect("a schema is JSON");
+    text.push('\n');
+    text
 }
 
 fn schema_for<T: JsonSchema>(settings: SchemaSettings) -> Value {

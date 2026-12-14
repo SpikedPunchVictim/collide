@@ -18,7 +18,7 @@ fn write_schemas(registry: &Registry, dir: &Path) {
             fs::remove_file(path).unwrap();
         }
     }
-    for (name, text) in registry.render() {
+    for (name, text) in registry.render_bundles() {
         fs::write(dir.join(name), text).unwrap();
     }
 }

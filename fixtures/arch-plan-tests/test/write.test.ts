@@ -780,8 +780,12 @@ describe('preview', () => {
 // A provider's result is checked against the input schemas: they leave out what core fills in (empty lists).
 describe('the generated schemas', () => {
   const validator = (name: string) => {
-    const schema = JSON.parse(readFileSync(join(REPO, 'schemas', `${name}.input.json`), 'utf8'))
-    return new Ajv2020({ strict: false, allErrors: true }).compile(schema)
+    const bundle = JSON.parse(readFileSync(join(REPO, 'schemas', 'input.json'), 'utf8'))
+    return new Ajv2020({ strict: false, allErrors: true }).compile({
+      $schema: bundle.$schema,
+      $defs: bundle.$defs,
+      $ref: `#/$defs/${name}`,
+    })
   }
 
   test('apply: ok, conflict and refused validate against ApplyResult', async () => {

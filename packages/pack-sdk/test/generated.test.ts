@@ -46,13 +46,11 @@ test('every generated file says it is generated', async () => {
 
 test('input and output types are generated separately', async () => {
   const files = await generate(pairs[1]!.schemas)
-  expect(Object.keys(files)).toEqual([
-    'Sample.input.ts',
-    'Sample.output.ts',
-    'Step.input.ts',
-    'Step.output.ts',
-    'index.ts',
-  ])
-  expect(files['Sample.input.ts']).toMatch(/labels\?: /)
-  expect(files['Sample.output.ts']).toMatch(/labels: /)
+  expect(Object.keys(files).sort()).toEqual(['index.ts', 'input.ts', 'output.ts'])
+  expect(files['input.ts']).toMatch(/labels\?: /)
+  expect(files['output.ts']).toMatch(/labels: /)
+  expect(files['index.ts']).toContain("export type { Sample as SampleInput } from './input.ts'")
+  expect(files['index.ts']).toContain("export type { Sample as SampleOutput } from './output.ts'")
+  expect(files['index.ts']).toContain("export type { Step as StepInput } from './input.ts'")
+  expect(files['index.ts']).toContain("export type { Step as StepOutput } from './output.ts'")
 })

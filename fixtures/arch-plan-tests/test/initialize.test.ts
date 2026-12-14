@@ -96,15 +96,23 @@ describe('initialize', () => {
   })
 
   test('validates against the generated InitializeResult schema', async () => {
-    const schema = JSON.parse(readFileSync(join(REPO, 'schemas', 'InitializeResult.output.json'), 'utf8'))
-    const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema)
+    const bundle = JSON.parse(readFileSync(join(REPO, 'schemas', 'output.json'), 'utf8'))
+    const validate = new Ajv2020({ strict: false, allErrors: true }).compile({
+      $schema: bundle.$schema,
+      $defs: bundle.$defs,
+      $ref: '#/$defs/InitializeResult',
+    })
     const result = await initialize()
     expect(validate(result), JSON.stringify(validate.errors)).toBe(true)
   })
 
   test('the schema check can fail: a result with an unknown category does not validate', async () => {
-    const schema = JSON.parse(readFileSync(join(REPO, 'schemas', 'InitializeResult.output.json'), 'utf8'))
-    const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema)
+    const bundle = JSON.parse(readFileSync(join(REPO, 'schemas', 'output.json'), 'utf8'))
+    const validate = new Ajv2020({ strict: false, allErrors: true }).compile({
+      $schema: bundle.$schema,
+      $defs: bundle.$defs,
+      $ref: '#/$defs/InitializeResult',
+    })
     const result = await initialize()
     expect(validate({ ...result, statuses: [{ name: 'doing', category: 'busy' }] })).toBe(false)
   })

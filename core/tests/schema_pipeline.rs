@@ -74,7 +74,7 @@ fn read_json_files(dir: &Path) -> BTreeMap<String, String> {
 }
 
 fn assert_in_sync(registry: &Registry, dir: &Path) {
-    let expected = registry.render();
+    let expected = registry.render_bundles();
     let actual = read_json_files(dir);
     let mut problems = Vec::new();
     for (name, text) in &expected {
@@ -160,6 +160,23 @@ fn every_fixture_object_sets_additional_properties_false() {
 #[test]
 fn every_real_object_sets_additional_properties_false() {
     assert_eq!(open_objects(&schema::registry()), Vec::<String>::new());
+}
+
+#[test]
+fn bundles_contain_every_root_and_have_no_open_objects() {
+    let bundles = schema::registry().render_bundles();
+    let names: Vec<&String> = bundles.keys().collect();
+    assert_eq!(names, ["input.json", "output.json"]);
+    let mut found = Vec::new();
+    for (name, text) in &bundles {
+        let value: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            value["$schema"],
+            "https://json-schema.org/draft/2020-12/schema"
+        );
+        collect_open_objects(&value, name, &mut found);
+    }
+    assert_eq!(found, Vec::<String>::new());
 }
 
 // `Wait {}`.

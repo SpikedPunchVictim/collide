@@ -19,7 +19,7 @@ interface Schema {
     { properties: Record<string, unknown>; required?: string[]; additionalProperties?: boolean }
   >
 }
-const schema = JSON.parse(read('schemas/ToolManifest.output.json')) as Schema
+const schema = JSON.parse(read('schemas/output.json')) as Schema
 
 /** What `ToolManifest`'s schema says of an entry, checked by hand: no validator is a dependency of the app. */
 function problemsOf(entry: unknown, def: string): string[] {
