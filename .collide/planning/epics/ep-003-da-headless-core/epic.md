@@ -19,6 +19,7 @@ links: []
 - Stage 3c: The thin loop, in the app (prompt, `collide/quick` run, review, accept). IMPLEMENTATION_PLAN.md, Stage 3c, Success Criteria. It runs after 3b.
 - Stage 3d: ACP engine, over a scripted fake ACP child. IMPLEMENTATION_PLAN.md, Stage 3d, Success Criteria. It follows 3c.
 - Stage 3e: Contained Claude runs. IMPLEMENTATION_PLAN.md, Stage 3e, Success Criteria. It follows the fix items `ts-0240-fu` to `ts-0242-dl` and comes before Stage 6d.
+- Stage 3f: Whole-process containment (Seatbelt + egress proxy for hooks, gates, and non-sandboxed agents). Moved immediately before Stage 7 (plan revision 41); its prioritized vertical slice is tracked as `ts-0316-hb` in `ep-007-mr`.
 
 ## Notes
 
