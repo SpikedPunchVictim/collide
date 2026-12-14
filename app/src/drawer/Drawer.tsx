@@ -49,6 +49,8 @@ export interface DrawerProps {
   readonly store?: FoldStore | null
   /** Shows the Queue tab, which a decision's "Answer in the Queue" asks for. With none, the part has no button. */
   readonly onShowQueue?: () => void
+  /** Opens the Launch preview dialog for a ready task (Stage 9a). */
+  readonly onLaunch?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
   readonly onOpenTask: (key: string) => void
   readonly onClose: () => void
   /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
@@ -128,6 +130,7 @@ export function Drawer({
   stamp,
   store,
   onShowQueue,
+  onLaunch,
   onOpenTask,
   onClose,
   crumbs,
@@ -157,6 +160,7 @@ export function Drawer({
         changes={changes}
         bodies={bodies}
         onShowQueue={onShowQueue}
+        onLaunch={onLaunch}
         onFlip={(part) => {
           toggleShut(kept, part)
           remember((count) => count + 1)

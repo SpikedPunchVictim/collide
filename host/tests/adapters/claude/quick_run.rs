@@ -14,9 +14,9 @@ use collide_core::item::Category;
 use collide_core::owner::{
     AnswerKind, BoardOpenParams, BoardOpenResult, CollapsedFolder, DiffFile, DiffStatus,
     QueueAnswer, QueueAnswerResult, QueueItem, QueueKind, RunDiffParams, RunDiffResult,
-    RunGetParams, RunGetResult, RunListParams, RunListResult, RunRecordParams, RunRecordResult,
-    RunStartParams, RunStartResult, RunStopParams, RunStopResult, TaskApplyParams, TaskApplyResult,
-    TaskGetParams, TaskGetResult, code,
+    RunGetParams, RunGetResult, RunListParams, RunListResult, RunPreviewResult, RunRecordParams,
+    RunRecordResult, RunStartParams, RunStartResult, RunStopParams, RunStopResult, TaskApplyParams,
+    TaskApplyResult, TaskGetParams, TaskGetResult, code,
 };
 use collide_core::provider::{ApplyParams, ApplyResult, Task};
 use collide_core::state::{PhaseState, RunState, WorkspaceState};
@@ -915,17 +915,20 @@ fn a_checkout_with_a_detached_head_is_refused_in_collides_words() {
 }
 
 #[test]
-fn another_workflow_is_refused_as_not_built_yet() {
+fn an_unknown_workflow_is_refused_in_collides_words() {
     let root = TempRoot::new();
     let (mut fx, board, key) = quick(&root, &[]);
     let problems = refusal(start(
         &mut fx,
-        &start_params(&board, &[&key], Some("collide/review")),
+        &start_params(&board, &[&key], Some("collide/nonexistent")),
     ));
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(problems[0].contains("collide/review"), "{}", problems[0]);
-    assert!(problems[0].contains("not built yet"), "{}", problems[0]);
-    assert!(problems[0].contains("Stage 8"), "{}", problems[0]);
+    assert!(
+        problems[0].contains("collide/nonexistent"),
+        "{}",
+        problems[0]
+    );
+    assert!(problems[0].contains("not known"), "{}", problems[0]);
     nothing_started(&mut fx, &board, &key);
 }
 
@@ -1036,4 +1039,104 @@ fn a_board_whose_root_is_a_linked_worktree_runs_from_the_branch_it_is_on() {
         git_out(&tree, &["rev-parse", "--abbrev-ref", "HEAD"]),
         format!("collide/{run}")
     );
+}
+
+// ---- Stage 9a: run.preview and collide/review launch --------------------------------------------------------------
+
+#[test]
+fn run_preview_resolves_workflow_phases_and_task_readiness() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+
+    let quick_preview: RunPreviewResult =
+        call(&mut fx, "run.preview", &start_params(&board, &[&key], None));
+    assert_eq!(quick_preview.workflow, "collide/quick");
+    assert_eq!(
+        quick_preview
+            .phases
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["build"]
+    );
+    assert_eq!(
+        quick_preview
+            .implementations
+            .get("workspace")
+            .map(String::as_str),
+        Some("builtin")
+    );
+    assert_eq!(
+        quick_preview
+            .implementations
+            .get("integrate")
+            .map(String::as_str),
+        Some("collide/merge-local")
+    );
+    assert_eq!(quick_preview.tasks.len(), 1);
+    assert!(quick_preview.tasks[0].accepted);
+    assert!(quick_preview.tasks[0].lacks.is_none());
+
+    let review_preview: RunPreviewResult = call(
+        &mut fx,
+        "run.preview",
+        &start_params(&board, &[&key], Some("collide/review")),
+    );
+    assert_eq!(review_preview.workflow, "collide/review");
+    assert_eq!(
+        review_preview
+            .phases
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["build", "review", "fix"]
+    );
+    assert!(review_preview.tasks[0].accepted);
+
+    // Non-ready task is reported as not accepted with a clear `lacks` reason.
+    apply(
+        &mut fx,
+        &board,
+        "setStatus",
+        Some(&key),
+        json!({"status": "done"}),
+    );
+    let not_ready: RunPreviewResult =
+        call(&mut fx, "run.preview", &start_params(&board, &[&key], None));
+    assert!(!not_ready.tasks[0].accepted);
+    assert!(
+        not_ready.tasks[0]
+            .lacks
+            .as_deref()
+            .unwrap_or("")
+            .contains("ready")
+    );
+
+    // Unknown workflow fails with CONFLICT.
+    let (err_code, err_msg) = rpc_error(
+        &mut fx,
+        "run.preview",
+        &start_params(&board, &[&key], Some("collide/nope")),
+    );
+    assert_eq!(err_code, code::CONFLICT);
+    assert!(err_msg.contains("collide/nope"), "{err_msg}");
+}
+
+#[test]
+fn collide_review_workflow_runs_and_records_its_workflow_name() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("reviewed.txt", "ok\n")]);
+    let run = match start(
+        &mut fx,
+        &start_params(&board, &[&key], Some("collide/review")),
+    ) {
+        RunStartResult::Started { run } => run,
+        RunStartResult::Refused { problems } => panic!("refused: {problems:?}"),
+    };
+    wait_item(&mut fx, &run, QueueKind::Review);
+    let got = run_get(&mut fx, &run);
+    assert_eq!(got.summary.workflow, "collide/review");
+    let listed = diff(&mut fx, &run, None);
+    let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["reviewed.txt"]);
 }

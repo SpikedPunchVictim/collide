@@ -47,6 +47,8 @@ export interface LoopState {
   /** What the daemon says a launch on `boardId` would get, or null before it has answered or when it could not. */
   readonly guard: GuardRead | null
   readonly run: RunSummary | null
+  /** Recent runs across the daemon, newest first (Stage 9a Tracks list). */
+  readonly runs: readonly RunSummary[]
   /** The record of the run on the card, or null when the daemon has none to give. */
   readonly record: RunRecord | null
   readonly items: readonly QueueItem[]
@@ -102,6 +104,7 @@ export function initialLoopState(): LoopState {
     presence: 'present',
     guard: null,
     run: null,
+    runs: [],
     record: null,
     items: [],
     sourceFacts: {},
@@ -131,6 +134,7 @@ export type LoopAction =
       sourceFacts: Readonly<Record<string, SourceFacts>>
       followed: Followed | null
       run: RunSummary | null
+      runs?: readonly RunSummary[]
       record: RunRecord | null
       diff: DiffResult | null
       diffProblem: string | null
@@ -298,6 +302,7 @@ function synced(state: LoopState, action: Extract<LoopAction, { type: 'synced' }
     hostRefusal: cardStays(base.hostRefusal, action.items) ? base.hostRefusal : null,
     followed: action.followed,
     run: action.run,
+    runs: action.runs ?? base.runs,
     record: action.record,
     diff: action.diff,
     diffProblem: action.diffProblem,

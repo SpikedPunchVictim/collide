@@ -410,6 +410,8 @@ pub struct FileRuns {
     claims: Mutex<()>,
     /// Held while accept merges into a checkout, so two accepts never meet in git's own lock.
     merging: Mutex<()>,
+    /// Reads and moves non-scratch board tasks (e.g. `plan:`, `github:`), wired by the daemon once sources are up.
+    task_ops: std::sync::OnceLock<Arc<dyn quick_run::BoardTaskOps>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -574,7 +576,13 @@ impl FileRuns {
             cache_waits: Mutex::new(HashMap::new()),
             claims: Mutex::new(()),
             merging: Mutex::new(()),
+            task_ops: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Installs the daemon's board-source bridge so `run.preview` and `run.start` can read and move non-scratch tasks.
+    pub fn set_task_ops(&self, ops: Arc<dyn quick_run::BoardTaskOps>) {
+        let _ = self.task_ops.set(ops);
     }
 
     /// The worktree of `run` and the git folder Collide recorded for it, when both are there. A worktree with no

@@ -142,6 +142,26 @@ export interface Loop {
   pickFile(path: string | null): Promise<void>
   /** Follows the run of another item of the Queue. */
   openItem(item: string): Promise<void>
+  /** Follows a specific run in the Tracks list (Stage 9a). */
+  selectRun(runId: string): Promise<void>
+  /** Stops a live run (Stage 9a). */
+  stopRun(runId: string): Promise<void>
+  /** Starts a workflow run for an existing board task (Stage 9a). */
+  launchTask(params: LaunchTaskRequest): Promise<LaunchTaskOutcome>
+}
+
+export interface LaunchTaskRequest {
+  readonly board: string
+  readonly task: string
+  readonly workflow: string
+  readonly budgetUsd?: number | null
+  readonly guardMode?: GuardMode | null
+  readonly presence?: Presence
+}
+
+export interface LaunchTaskOutcome {
+  readonly started: string | null
+  readonly problems: readonly string[]
 }
 
 /** What opening a folder did: it opened, or it did not and here is why. */
@@ -212,6 +232,9 @@ class LoopController implements Loop {
     this.dismissRefusal = this.dismissRefusal.bind(this)
     this.pickFile = this.pickFile.bind(this)
     this.openItem = this.openItem.bind(this)
+    this.selectRun = this.selectRun.bind(this)
+    this.stopRun = this.stopRun.bind(this)
+    this.launchTask = this.launchTask.bind(this)
   }
 
   getState(): LoopState {
@@ -300,8 +323,8 @@ class LoopController implements Loop {
       full ? this.owner.rpc('board.list').then((r) => r.boards) : undefined,
       full ? this.readVersions() : undefined,
       this.owner.rpc('queue.list', {}),
-      // The newest run of all, not of the followed task: a run of another task, or of none, must be seen too.
-      this.owner.rpc('run.list', { limit: 1 }),
+      // Recent runs across the daemon, newest first: the Tracks list shows them all and `runs[0]` is the newest.
+      this.owner.rpc('run.list', { limit: 50 }),
     ])
     const items = queue.items
     const sourceFacts = await readSourceFacts(this.owner, items)
@@ -328,6 +351,7 @@ class LoopController implements Loop {
       sourceFacts,
       followed: target?.followed ?? null,
       run: target?.run ?? null,
+      runs: listed.runs,
       record,
       diff,
       diffProblem,
@@ -762,6 +786,10 @@ class LoopController implements Loop {
   async openItem(item: string): Promise<void> {
     const run = this.state.items.find((i) => i.id === item)?.run
     if (run == null) return
+    await this.selectRun(run)
+  }
+
+  async selectRun(run: string): Promise<void> {
     const boards = this.state.boards
     try {
       const { summary } = await this.owner.rpc('run.get', { run })
@@ -773,6 +801,49 @@ class LoopController implements Loop {
       return
     }
     await this.reload(false)
+  }
+
+  async stopRun(run: string): Promise<void> {
+    if (this.state.sending) return
+    this.dispatch({ type: 'sending' })
+    try {
+      await this.owner.rpc('run.stop', { run })
+      this.dispatch({ type: 'answered', notice: `Stopped ${run}.`, sentBack: false })
+    } catch (failure) {
+      this.dispatch({ type: 'refused', message: toOwnerError(failure).message })
+    }
+    await this.reload(false)
+  }
+
+  async launchTask(request: LaunchTaskRequest): Promise<LaunchTaskOutcome> {
+    if (this.state.sending) return { started: null, problems: ['Another action is already in progress.'] }
+    this.dispatch({ type: 'sending' })
+    try {
+      const result = await this.owner.rpc('run.start', {
+        board: request.board,
+        tasks: [request.task],
+        workflow: request.workflow,
+        ...(request.budgetUsd != null ? { budget_usd: request.budgetUsd } : {}),
+        ...(request.guardMode != null ? { guard_mode: request.guardMode } : {}),
+        ...(request.presence != null ? { presence: request.presence } : {}),
+      })
+      if (result.outcome === 'refused') {
+        const messages = result.problems.map((p) => p.message)
+        this.dispatch({ type: 'refused', message: messages.join('\n') })
+        return { started: null, problems: messages }
+      }
+      this.chosen = result.run
+      this.dispatch({
+        type: 'run_started',
+        followed: { run: result.run, board: request.board, task: request.task, prompt: null },
+      })
+      await this.reload(false)
+      return { started: result.run, problems: [] }
+    } catch (failure) {
+      const message = toOwnerError(failure).message
+      this.dispatch({ type: 'refused', message })
+      return { started: null, problems: [message] }
+    }
   }
 }
 

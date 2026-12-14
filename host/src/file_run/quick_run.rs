@@ -42,8 +42,9 @@ use collide_core::change::{Actor, ActorKind};
 use collide_core::item::Category;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
-    AnswerKind, LaunchProblem, QueueItem, QueueKind, RunDiffResult, RunMode, RunStartParams,
-    RunTaskRef,
+    AnswerKind, LaunchProblem, PhaseKindWire, PreviewPhase, PreviewSetting, PreviewTask, QueueItem,
+    QueueKind, RunDiffResult, RunMode, RunPreviewParams, RunPreviewResult, RunStartParams,
+    RunTaskRef, SettingLayer,
 };
 use collide_core::ports::TaskProvider;
 use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause, GetParams, Task};
@@ -82,6 +83,29 @@ pub const QUICK: QuickSequence = QuickSequence {
     on_discarded: Category::Dropped,
 };
 
+/// The built-in review workflow name (`packs/collide/pack.yaml`).
+pub const REVIEW_WORKFLOW: &str = "collide/review";
+
+fn default_workflow() -> String {
+    QUICK.workflow.to_string()
+}
+
+/// Reads and moves tasks belonging to non-scratch board sources (`plan`, `github`, etc.) on behalf of [`FileRuns`].
+pub trait BoardTaskOps: Send + Sync {
+    /// Reads one task by `<source>:<id>` key on `board`.
+    fn read_task(&self, board: &str, key: &str) -> Result<Task, LaunchProblem>;
+
+    /// Moves `key` on `board` to the source's declared status for `category`, emitting the change event as `run`.
+    fn move_task(
+        &self,
+        phases: &crate::phases::Phases,
+        board: &str,
+        key: &str,
+        category: Category,
+        run: &str,
+    ) -> Result<(), String>;
+}
+
 /// The Review item's title for a run that is done.
 pub(super) const READY_TITLE: &str = "The agent finished and its changes are ready to review";
 
@@ -109,8 +133,11 @@ const LEFTOVER_BODY: &str = "The agent's phase ended with changes it had not com
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct QuickRun {
     pub(super) board: String,
-    /// `scratch:<n>`.
+    /// `<source>:<id>` (e.g. `scratch:1`, `plan:ts-0319-wy`).
     pub(super) task: String,
+    /// Workflow name (`collide/quick` or `collide/review`). Defaults to `collide/quick` for older persisted contexts.
+    #[serde(default = "default_workflow")]
+    pub(super) workflow: String,
     pub(super) base_branch: String,
     pub(super) base_commit: String,
     /// The run this one re-prompts, when it does: it took over that run's worktree and resumed its session.
@@ -171,6 +198,102 @@ impl FileRuns {
         result
     }
 
+    /// `run.preview` (Stage 9a): resolves the workflow, phases, implementations, checkout branch, guard mode, and
+    /// readiness of each named task without side effects.
+    pub fn preview_run(
+        &self,
+        params: &RunPreviewParams,
+        board_root: &str,
+    ) -> Result<RunPreviewResult, String> {
+        let workflow = params.workflow.as_deref().unwrap_or(QUICK.workflow);
+        let phases = workflow_phases(workflow).ok_or_else(|| {
+            format!(
+                "unknown workflow `{workflow}`; available workflows are {} and {REVIEW_WORKFLOW}",
+                QUICK.workflow
+            )
+        })?;
+        let mut checkout_problems = Vec::new();
+        let line = match self.checkout_base(board_root, &mut checkout_problems) {
+            Some((_, branch, _)) => branch,
+            None => {
+                let msg = checkout_problems
+                    .into_iter()
+                    .map(|p| p.message)
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                return Err(msg);
+            }
+        };
+        let mut implementations = BTreeMap::new();
+        implementations.insert("workspace".to_string(), "builtin".to_string());
+        implementations.insert("integrate".to_string(), "collide/merge-local".to_string());
+
+        let mut tasks = Vec::with_capacity(params.tasks.len());
+        for key in &params.tasks {
+            match self.task_now(&params.board, key) {
+                Ok(task) => {
+                    let accepted = task.state.category == Category::Ready;
+                    let lacks = if accepted {
+                        None
+                    } else {
+                        Some(format!(
+                            "status is `{}`; only a ready task can be started",
+                            task.state.status
+                        ))
+                    };
+                    tasks.push(PreviewTask {
+                        key: key.clone(),
+                        status: task.state.status,
+                        accepted,
+                        lacks,
+                    });
+                }
+                Err(problem) => tasks.push(PreviewTask {
+                    key: key.clone(),
+                    status: "missing".to_string(),
+                    accepted: false,
+                    lacks: Some(problem.message),
+                }),
+            }
+        }
+
+        let mut settings = Vec::new();
+        if let Ok(guard) = guard_mode::resolve(
+            self.config.home.as_deref().map(Path::new),
+            Some(&params.board),
+            params.guard_mode,
+            false,
+        ) {
+            let layer = match guard.source {
+                collide_core::guard_mode::GuardSource::Launch => SettingLayer::Profile,
+                collide_core::guard_mode::GuardSource::Board => SettingLayer::Repo,
+                collide_core::guard_mode::GuardSource::Default => SettingLayer::User,
+                collide_core::guard_mode::GuardSource::UntrustedAuthor => SettingLayer::Default,
+            };
+            settings.push(PreviewSetting {
+                key: "guard_mode".to_string(),
+                value: json!(guard.mode),
+                layer,
+            });
+        }
+
+        Ok(RunPreviewResult {
+            line,
+            workflow: workflow.to_string(),
+            phases,
+            implementations,
+            budget_usd: params.budget_usd,
+            launch: params.launch.clone(),
+            tasks,
+            profile: None,
+            settings,
+            user_hooks: Vec::new(),
+            model_endpoint_host: None,
+            badges: Vec::new(),
+            expected_duration_secs: None,
+        })
+    }
+
     fn check_quick(
         &self,
         params: &RunStartParams,
@@ -187,11 +310,10 @@ impl FileRuns {
                 problems.push(problem(format!("{what} is not built yet")));
             }
         }
-        if let Some(workflow) = params.workflow.as_deref()
-            && workflow != QUICK.workflow
-        {
+        let workflow = params.workflow.as_deref().unwrap_or(QUICK.workflow);
+        if workflow_phases(workflow).is_none() {
             problems.push(problem(format!(
-                "the workflow {workflow} is not built yet (Stage 8); only {} runs now",
+                "the workflow {workflow} is not known; available workflows are {} and {REVIEW_WORKFLOW}",
                 QUICK.workflow
             )));
         }
@@ -203,8 +325,7 @@ impl FileRuns {
             }
             _ => {
                 problems.push(problem(format!(
-                    "{} runs one task at a time; name one task",
-                    QUICK.workflow
+                    "{workflow} runs one task at a time; name one task"
                 )));
                 None
             }
@@ -216,7 +337,6 @@ impl FileRuns {
         });
         let base = self.checkout_base(board_root, problems);
         let model = self.check_agent(None, params.budget_usd, problems);
-        // A prompt run takes only a scratch task, which has no author; Stage 9a's launch passes a task's trust (0.9).
         let guard = match guard_mode::resolve(
             self.config.home.as_deref().map(Path::new),
             Some(&params.board),
@@ -230,16 +350,19 @@ impl FileRuns {
             }
         };
         let (task, (root, base_branch, base_commit)) = (task?, base?);
+        let task_key = key?;
+        let task_text = format_task_prompt(&task_key, &task, workflow);
         Some(Begin {
             repo: root,
             task_file: None,
             alias: None,
             budget_usd: params.budget_usd,
-            task_text: task.body.unwrap_or(task.title),
+            task_text,
             model,
             quick: Some(QuickRun {
                 board: params.board.clone(),
-                task: key?,
+                task: task_key,
+                workflow: workflow.to_string(),
                 base_branch,
                 base_commit,
                 follows: None,
@@ -302,24 +425,28 @@ impl FileRuns {
         Ok(task)
     }
 
-    /// The scratch task `key` of `board` as it is now, whatever its state.
+    /// The task `key` of `board` as it is now, whatever its state. Reads scratch tasks directly and delegates
+    /// non-scratch tasks (`plan:`, `github:`, etc.) to the daemon's board-source bridge.
     pub(super) fn task_now(&self, board: &str, key: &str) -> Result<Task, LaunchProblem> {
         let (source, id) = scratch::split_id(key);
-        if source != Some(scratch::SOURCE) {
-            return Err(task_problem(
-                key,
-                format!("{key} is not a scratch task, and only scratch tasks run so far"),
-            ));
+        if source == Some(scratch::SOURCE) {
+            let found = ScratchSource::new(self.config.store.clone(), board)
+                .get(&GetParams {
+                    id: id.to_string(),
+                    checkout: None,
+                })
+                .map_err(|error| task_problem(key, format!("reading {key}: {error}")))?;
+            return found
+                .task
+                .ok_or_else(|| task_problem(key, format!("the board has no task {key}")));
         }
-        let found = ScratchSource::new(self.config.store.clone(), board)
-            .get(&GetParams {
-                id: id.to_string(),
-                checkout: None,
-            })
-            .map_err(|error| task_problem(key, format!("reading {key}: {error}")))?;
-        found
-            .task
-            .ok_or_else(|| task_problem(key, format!("the board has no task {key}")))
+        if let Some(ops) = self.task_ops.get() {
+            return ops.read_task(board, key);
+        }
+        Err(task_problem(
+            key,
+            format!("{key} is not a scratch task, and no board source bridge is installed"),
+        ))
     }
 
     /// Once the run is recorded: links it to its board and task, and takes the task `active`. Under the claims lock,
@@ -345,7 +472,7 @@ impl FileRuns {
                 status: task.state.status,
             }],
             line: quick.base_branch.clone(),
-            workflow: QUICK.workflow.to_string(),
+            workflow: quick.workflow.clone(),
         };
         match self.config.store.set_run_launch(run, &launch) {
             Ok(true) => {}
@@ -364,7 +491,16 @@ impl FileRuns {
         category: Category,
         run: &str,
     ) -> Result<(), String> {
-        let (_, id) = scratch::split_id(&quick.task);
+        let (source, id) = scratch::split_id(&quick.task);
+        if source != Some(scratch::SOURCE) {
+            if let Some(ops) = self.task_ops.get() {
+                return ops.move_task(phases, &quick.board, &quick.task, category, run);
+            }
+            return Err(format!(
+                "{} is not a scratch task, and no board source bridge is installed",
+                quick.task
+            ));
+        }
         let applied = ScratchSource::new(self.config.store.clone(), &quick.board)
             .apply(&ApplyParams {
                 actor: None,
@@ -554,4 +690,52 @@ impl FileRuns {
             other => RunDiffError::NotFound(other.to_string()),
         })
     }
+}
+
+/// The phases of a built-in workflow, or `None` when the workflow name is unknown.
+fn workflow_phases(workflow: &str) -> Option<Vec<PreviewPhase>> {
+    match workflow {
+        "collide/quick" => Some(vec![PreviewPhase {
+            name: "build".to_string(),
+            kind: PhaseKindWire::Agent,
+        }]),
+        REVIEW_WORKFLOW => Some(vec![
+            PreviewPhase {
+                name: "build".to_string(),
+                kind: PhaseKindWire::Agent,
+            },
+            PreviewPhase {
+                name: "review".to_string(),
+                kind: PhaseKindWire::Agent,
+            },
+            PreviewPhase {
+                name: "fix".to_string(),
+                kind: PhaseKindWire::Agent,
+            },
+        ]),
+        _ => None,
+    }
+}
+
+/// Formats the agent's first turn for a task. Scratch tasks keep their raw body/title verbatim; board tasks
+/// (`plan:`, `github:`, etc.) include the `id:` header that `BUILDER_DEFINITION` expects.
+fn format_task_prompt(key: &str, task: &Task, workflow: &str) -> String {
+    let (source, id) = scratch::split_id(key);
+    let mut text = if source == Some(scratch::SOURCE) {
+        task.body.clone().unwrap_or_else(|| task.title.clone())
+    } else {
+        let mut out = format!("id: {id}\ntitle: {}\n", task.title);
+        if let Some(body) = task.body.as_deref().filter(|b| !b.trim().is_empty()) {
+            out.push('\n');
+            out.push_str(body);
+        }
+        out
+    };
+    if workflow == REVIEW_WORKFLOW {
+        text.push_str(
+            "\n\n---\nWorkflow: collide/review. Before finishing, inspect your full `git diff`, verify every \
+             success criterion and edge case, run all relevant tests and checks, and resolve any blocking issues.",
+        );
+    }
+    text
 }

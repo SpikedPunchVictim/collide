@@ -132,8 +132,9 @@ use crate::config_get::{
 use crate::corpus_service::{Corpora, CorporaConfig, source_check_id, status_check_id};
 use crate::disk::{FloorSource, FreeSpace, SystemFreeSpace};
 use crate::event_hub::{Hub, Subscription};
-use crate::file_run::quick_run::RunDiffError;
+use crate::file_run::quick_run::{BoardTaskOps, RunDiffError};
 use crate::file_run::{AnswerError, FileRunConfig, FileRuns};
+use crate::record::record_touched;
 use crate::first_run::{
     CHECK_TIMEOUT, ClaudeProbes, GhNotChecked, GhProbe, claude_checks, gh_check,
 };
@@ -203,9 +204,10 @@ use collide_core::owner::{
     MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
     QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
     Request, Response, Routed, RpcError, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams,
-    RunListParams, RunListResult, RunRecordParams, RunRecordResult, RunRevokeHostParams,
-    RunRevokeHostResult, RunScope, RunStartFileParams, RunStartParams, RunStartResult,
-    RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX,
+    RunListParams, RunListResult, RunPreviewParams, RunRecordParams, RunRecordResult,
+    RunRevokeHostParams, RunRevokeHostResult, RunScope, RunStartFileParams, RunStartParams,
+    RunStartResult, RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor,
+    TASK_BODIES_MAX,
     TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
     TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
     TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
@@ -230,7 +232,7 @@ use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -1280,6 +1282,9 @@ impl Daemon {
         });
         let corpora = make_corpora(&shared, workspaces_dir, corpus_recheck);
         let _ = shared.corpora.set(corpora);
+        shared
+            .file_runs
+            .set_task_ops(Arc::new(DaemonTaskOps(Arc::downgrade(&shared))));
 
         let capturing = shared.clone();
         spawn_named("collide-env-capture", move || {
@@ -2735,6 +2740,7 @@ fn call(
         Method::RunStop => run_stop(shared, session, params),
         Method::RunStartFile => run_start_file(shared, session, params),
         Method::RunStart => run_start(shared, session, params),
+        Method::RunPreview => run_preview(shared, params),
         Method::RunDiff => run_diff(shared, params),
         Method::RunRecord => run_record(shared, params),
         Method::RunGuard => run_guard(shared, params),
@@ -2869,6 +2875,135 @@ fn run_start(
         Err(problems) => RunStartResult::Refused { problems },
     };
     Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `run.preview` (Stage 9a): resolves the workflow, phases, implementations, checkout branch, guard mode, and task
+/// readiness without side effects.
+fn run_preview(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
+    let params: RunPreviewParams = read_params("run.preview", params)?;
+    let root = board_root(shared, &params.board)?;
+    let preview = shared
+        .file_runs
+        .preview_run(&params, &root)
+        .map_err(|message| RpcError::new(code::CONFLICT, message))?;
+    Ok(serde_json::to_value(preview).expect("a result is JSON"))
+}
+
+/// Bridges `FileRuns` to the daemon's non-scratch board task sources (`plan`, `github`, etc.) without creating an
+/// `Arc` cycle with [`Shared`].
+struct DaemonTaskOps(Weak<Shared>);
+
+impl BoardTaskOps for DaemonTaskOps {
+    fn read_task(
+        &self,
+        board: &str,
+        key: &str,
+    ) -> Result<collide_core::provider::Task, collide_core::owner::LaunchProblem> {
+        let task_problem = |message: String| collide_core::owner::LaunchProblem {
+            task: Some(key.to_string()),
+            message,
+        };
+        let Some(shared) = self.0.upgrade() else {
+            return Err(task_problem("the daemon is shutting down".to_string()));
+        };
+        let root = board_root(&shared, board).map_err(|e| task_problem(e.message))?;
+        let Some((source_name, id)) = key.split_once(':') else {
+            return Err(task_problem(format!(
+                "{key} must name a source as `<source>:<id>`"
+            )));
+        };
+        let source = source_of(&shared, board, &root, source_name)
+            .map_err(|e| task_problem(format!("reading {key}: {}", source_failed(e).message)))?;
+        let found = source
+            .get(&GetParams {
+                id: id.to_string(),
+                checkout: Some(root),
+            })
+            .map_err(|e| task_problem(format!("reading {key}: {}", source_failed(e).message)))?;
+        found
+            .task
+            .ok_or_else(|| task_problem(format!("the board has no task {key}")))
+    }
+
+    fn move_task(
+        &self,
+        phases: &Phases,
+        board: &str,
+        key: &str,
+        category: Category,
+        run: &str,
+    ) -> Result<(), String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let root = board_root(&shared, board).map_err(|e| e.message)?;
+        let Some((source_name, id)) = key.split_once(':') else {
+            return Err(format!("{key} must name a source as `<source>:<id>`"));
+        };
+        let source =
+            source_of(&shared, board, &root, source_name).map_err(|e| source_failed(e).message)?;
+        let declared = source.declared().map_err(|e| source_failed(e).message)?;
+        let status = declared
+            .statuses
+            .iter()
+            .find(|s| s.category == category)
+            .map(|s| s.name.clone())
+            .ok_or_else(|| {
+                format!("source `{source_name}` declares no status for category `{category:?}`")
+            })?;
+        let actor = Actor {
+            kind: ActorKind::Workflow,
+            run: Some(run.to_string()),
+            phase: None,
+        };
+        let params = told_who_asked(
+            &shared,
+            &actor,
+            &ApplyParams {
+                actor: None,
+                op: "setStatus".to_string(),
+                id: Some(id.to_string()),
+                args: BTreeMap::from([("status".to_string(), serde_json::json!(status))]),
+                version: None,
+                checkout: Some(root.clone()),
+            },
+        );
+        let applied = source
+            .apply(&params)
+            .map_err(|e| source_failed(e).message)?;
+        match applied {
+            ApplyResult::Ok { items, files, .. } => {
+                for effect in &items {
+                    let written = phases.append_event(
+                        actor.clone(),
+                        changed_event(source_name, effect, source.write_cause(), None),
+                    );
+                    if let Err(error) = written {
+                        shared.log.line(&format!(
+                            "run {run}: the change of {key} was written but its event was not: {error}"
+                        ));
+                    }
+                }
+                if category == Category::Done
+                    && source.writes_checkout()
+                    && !files.is_empty()
+                    && let Err(error) = record_touched(
+                        Path::new(&root),
+                        None,
+                        &files,
+                        &format!("Mark {key} done (run {run})"),
+                    )
+                {
+                    shared.log.line(&format!(
+                        "run {run}: {key} moved to done but was not committed: {error}"
+                    ));
+                }
+                Ok(())
+            }
+            ApplyResult::Refused { message } => Err(message),
+            ApplyResult::Conflict { .. } => Err(format!("{key} changed under the run")),
+        }
+    }
 }
 
 /// `run.diff` (ts-0078-ye): the files a prompt run's branch changed since the commit it started from, and with `path`

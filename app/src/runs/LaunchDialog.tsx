@@ -1,0 +1,268 @@
+// Launch preview dialog (Stage 9a; ts-0319-wy): lets the owner pick a workflow (`collide/quick` or `collide/review`),
+// budget and guard mode for a board task, inspects `run.preview` live (branch, phases, implementations, task
+// readiness), and starts the run via `run.start`.
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { Callout } from '@/components/callout'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { WINDOW } from '../frame/LocateWindow.tsx'
+import { parseBudget } from '../loop/budget.ts'
+import type { LaunchTaskOutcome, LaunchTaskRequest } from '../loop/loop.ts'
+import type { GuardMode, Presence } from '../loop/types.ts'
+import { type OwnerClient, toOwnerError } from '../owner/client.ts'
+import type * as G from '../owner/generated.ts'
+
+export const WORKFLOW_OPTIONS = [
+  { id: 'collide/quick', label: 'collide/quick — Build, then review' },
+  { id: 'collide/review', label: 'collide/review — Build, review, fix loop' },
+] as const
+
+export interface LaunchTaskTarget {
+  readonly key: string
+  readonly title: string
+  readonly status: string
+}
+
+export interface LaunchDialogProps {
+  readonly owner: OwnerClient
+  readonly boardId: string
+  readonly task: LaunchTaskTarget
+  readonly defaultBudget: string
+  readonly defaultGuardMode: GuardMode
+  readonly defaultPresence: Presence
+  readonly onLaunch: (request: LaunchTaskRequest) => Promise<LaunchTaskOutcome>
+  readonly onClosed: () => void
+}
+
+export function LaunchDialog({
+  owner,
+  boardId,
+  task,
+  defaultBudget,
+  defaultGuardMode,
+  defaultPresence,
+  onLaunch,
+  onClosed,
+}: LaunchDialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const workflowId = useId()
+  const budgetId = useId()
+  const guardId = useId()
+  const [workflow, setWorkflow] = useState<string>(WORKFLOW_OPTIONS[0].id)
+  const [budgetText, setBudgetText] = useState(defaultBudget)
+  const [guardMode, setGuardMode] = useState<GuardMode>(defaultGuardMode)
+  const [presence, setPresence] = useState<Presence>(defaultPresence)
+  const [preview, setPreview] = useState<G.RunPreviewResultOutput | null>(null)
+  const [loadingPreview, setLoadingPreview] = useState(true)
+  const [previewProblem, setPreviewProblem] = useState<string | null>(null)
+  const [launchProblems, setLaunchProblems] = useState<readonly string[]>([])
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    const element = dialog.current
+    if (element !== null && !element.open) {
+      if (typeof element.showModal === 'function') element.showModal()
+      else element.setAttribute('open', '')
+    }
+  }, [])
+
+  const budget = parseBudget(budgetText)
+  const budgetUsd = 'problem' in budget ? null : budget.usd
+
+  useEffect(() => {
+    let active = true
+    setLoadingPreview(true)
+    setPreviewProblem(null)
+    owner
+      .rpc('run.preview', {
+        board: boardId,
+        tasks: [task.key],
+        workflow,
+        ...(budgetUsd != null ? { budget_usd: budgetUsd } : {}),
+        guard_mode: guardMode,
+        presence,
+      })
+      .then(
+        (result) => {
+          if (!active) return
+          setPreview(result)
+          setLoadingPreview(false)
+        },
+        (failure: unknown) => {
+          if (!active) return
+          setPreview(null)
+          setPreviewProblem(toOwnerError(failure).message)
+          setLoadingPreview(false)
+        },
+      )
+    return () => {
+      active = false
+    }
+  }, [owner, boardId, task.key, workflow, budgetUsd, guardMode, presence])
+
+  const shut = () => {
+    const element = dialog.current
+    if (element !== null && typeof element.close === 'function' && element.open) element.close()
+    else onClosed()
+  }
+
+  const refusedTasks = preview?.tasks.filter((t) => !t.accepted) ?? []
+  const canStart =
+    !submitting &&
+    !loadingPreview &&
+    preview !== null &&
+    previewProblem === null &&
+    refusedTasks.length === 0 &&
+    !('problem' in budget)
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!canStart) return
+    setSubmitting(true)
+    setLaunchProblems([])
+    try {
+      const outcome = await onLaunch({
+        board: boardId,
+        task: task.key,
+        workflow,
+        budgetUsd,
+        guardMode,
+        presence,
+      })
+      if (outcome.started !== null) {
+        shut()
+      } else {
+        setLaunchProblems(outcome.problems)
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby={titleId} onClose={onClosed} className={WINDOW}>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 id={titleId} className="text-base font-semibold">
+              Launch run
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              <span className="font-mono">{task.key}</span> — {task.title}
+            </p>
+          </div>
+          <Badge variant="outline">{task.status}</Badge>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label htmlFor={workflowId} className="text-xs font-medium text-muted-foreground">
+            Workflow
+          </label>
+          <NativeSelect id={workflowId} value={workflow} onChange={(e) => setWorkflow(e.target.value)}>
+            {WORKFLOW_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor={budgetId} className="text-xs font-medium text-muted-foreground">
+              Stop at $
+            </label>
+            <Input
+              id={budgetId}
+              value={budgetText}
+              onChange={(e) => setBudgetText(e.target.value)}
+              placeholder="5"
+            />
+            {'problem' in budget ? <span className="text-xs text-destructive">{budget.problem}</span> : null}
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={guardId} className="text-xs font-medium text-muted-foreground">
+              Guard mode
+            </label>
+            <NativeSelect
+              id={guardId}
+              value={guardMode}
+              onChange={(e) => setGuardMode(e.target.value as GuardMode)}
+            >
+              <option value="contained">Contained (sandbox + ask)</option>
+              <option value="guarded">Guarded (ask on writes)</option>
+              <option value="open">Open (allow without asking)</option>
+            </NativeSelect>
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={presence === 'absent'}
+            onChange={(e) => setPresence(e.target.checked ? 'absent' : 'present')}
+          />
+          Don&apos;t wait for me (run unattended; pause only on hard blocks)
+        </label>
+
+        <section aria-label="Run preview" className="rounded-md border bg-muted/30 p-3 text-xs">
+          {loadingPreview ? (
+            <p role="status" className="text-muted-foreground">
+              Checking workflow preview…
+            </p>
+          ) : previewProblem !== null ? (
+            <p role="alert" className="text-destructive">
+              {previewProblem}
+            </p>
+          ) : preview === null ? null : (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+              <dt className="text-muted-foreground">Branch</dt>
+              <dd className="font-mono">{preview.line}</dd>
+              <dt className="text-muted-foreground">Phases</dt>
+              <dd className="flex flex-wrap gap-1">
+                {preview.phases.map((p) => (
+                  <Badge key={p.name} variant="secondary" className="text-2xs">
+                    {p.name}
+                  </Badge>
+                ))}
+              </dd>
+              <dt className="text-muted-foreground">Workspace</dt>
+              <dd className="font-mono">{preview.implementations.workspace ?? 'builtin'}</dd>
+              <dt className="text-muted-foreground">Integrate</dt>
+              <dd className="font-mono">{preview.implementations.integrate ?? 'none'}</dd>
+              <dt className="text-muted-foreground">Task check</dt>
+              <dd className="flex flex-col gap-1">
+                {preview.tasks.map((t) => (
+                  <span key={t.key} className={t.accepted ? 'text-foreground' : 'text-destructive'}>
+                    {t.accepted ? `Ready (${t.status})` : `Cannot start: ${t.lacks ?? t.status}`}
+                  </span>
+                ))}
+              </dd>
+            </dl>
+          )}
+        </section>
+
+        {launchProblems.length > 0 ? (
+          <Callout tone="error" role="alert" className="p-2.5 text-xs">
+            {launchProblems.map((msg, idx) => (
+              <p key={idx}>{msg}</p>
+            ))}
+          </Callout>
+        ) : null}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="outline" onClick={shut} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!canStart}>
+            {submitting ? 'Starting…' : 'Start run'}
+          </Button>
+        </div>
+      </form>
+    </dialog>
+  )
+}

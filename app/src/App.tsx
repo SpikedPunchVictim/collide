@@ -37,10 +37,14 @@ import { MissingBoard } from './frame/MissingBoard.tsx'
 import { RemoveBoardWindow } from './frame/RemoveBoardWindow.tsx'
 import { TABS, type TabId } from './frame/tabs.ts'
 import { LoopPage } from './loop/LoopPage.tsx'
+import { shownGuard } from './loop/guard.ts'
 import { ExternalLinks } from './markdown/ExternalLinks.tsx'
 import { useLoop } from './loop/useLoop.ts'
 import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.ts'
 import { Peek } from './peek/Peek.tsx'
+import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
+import { QueuePage } from './runs/QueuePage.tsx'
+import { TracksPage } from './runs/TracksPage.tsx'
 import { createUiStore } from './ui/store.ts'
 import { useUiTools } from './ui/useUiTools.ts'
 import { PlanningPage } from './planning/PlanningPage.tsx'
@@ -175,6 +179,9 @@ function Window({
   const [tab, setTab] = useState<TabId>('field')
   // "Answer in the Queue" of a decision in the drawer: the frame's own action, not a second way to switch tabs.
   const showQueue = () => setTab(tabOfAction('show-queue') ?? 'queue')
+  const showTracks = () => setTab(tabOfAction('show-tracks') ?? 'tracks')
+  const showField = () => setTab(tabOfAction('show-field') ?? 'field')
+  const [launching, setLaunching] = useState<LaunchTaskTarget | null>(null)
   // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
   const [settingsOpen, setSettingsOpen] = useState(false)
   // The tab something asked Settings to open on (the Ask box's Agents… button). Each request has its own number, so
@@ -373,6 +380,24 @@ function Window({
             onBack={back}
           />
         )}
+        queueCount={state.items.length}
+        tracks={
+          <TracksPage
+            state={state}
+            actions={loop}
+            nowMs={Date.now()}
+            onShowQueue={showQueue}
+            onShowField={showField}
+          />
+        }
+        queue={
+          <QueuePage
+            state={state}
+            actions={loop}
+            onShowTracks={showTracks}
+            onShowField={showField}
+          />
+        }
         planning={
           <PlanningPage
             owner={owner}
@@ -414,6 +439,7 @@ function Window({
               board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
               field={field}
               onShowQueue={showQueue}
+              onLaunchTask={(task) => setLaunching(task)}
               describe={
                 <DescribeBox
                   state={ask.state}
@@ -509,6 +535,25 @@ function Window({
           {...(pickFolder === null ? {} : { pick: pickFolder })}
           onLocate={(path) => loop.locateBoard(board.id, path)}
           onClosed={() => setLocating(false)}
+        />
+      ) : null}
+      {launching !== null && state.boardId !== null ? (
+        <LaunchDialog
+          owner={owner}
+          boardId={state.boardId}
+          task={launching}
+          defaultBudget={state.budget}
+          defaultGuardMode={shownGuard(state.guardChoice, state.guard, state.boardId).mode}
+          defaultPresence={state.presence}
+          onLaunch={async (request) => {
+            const outcome = await loop.launchTask(request)
+            if (outcome.started !== null) {
+              field.reload()
+              showTracks()
+            }
+            return outcome
+          }}
+          onClosed={() => setLaunching(null)}
         />
       ) : null}
     </Peek>

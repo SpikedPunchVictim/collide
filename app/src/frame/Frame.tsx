@@ -4,6 +4,7 @@
 // `App.tsx` holds the state, whether Settings is open too, so that opening a board can close it (ts-0241-so). The loop
 // page is not part of it: `onOpenLoop` asks `App` to show that page until Stage 9a replaces it.
 import { type ReactNode, useCallback, useEffect } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { BoardSummary } from '../loop/types.ts'
@@ -39,6 +40,12 @@ export interface FrameProps {
   readonly ask?: ReactNode
   /** The page of the Field tab. */
   readonly field: ReactNode
+  /** The page of the Tracks tab (Stage 9a). Falls back to `TracksPreview` when omitted. */
+  readonly tracks?: ReactNode
+  /** The page of the Queue tab (Stage 9a). Falls back to `LaterPage` when omitted. */
+  readonly queue?: ReactNode
+  /** Number of items waiting in Queue, shown as a badge on the Queue tab when > 0. */
+  readonly queueCount?: number
   /** The page of the Planning tab (`ts-0195-ju`). */
   readonly planning: ReactNode
   /** The Settings page (`ts-0193-gk`), given the way back to the board. */
@@ -94,11 +101,20 @@ export function Frame(props: FrameProps) {
               aria-keyshortcuts={keyOf(`show-${entry.id}`)}
               className={
                 'h-auto flex-none flex-col items-start justify-start gap-0 px-3 py-1.5 leading-tight ' +
-                (entry.id === 'queue' ? 'opacity-60 data-active:opacity-100' : '')
+                (entry.id === 'queue' && props.queue === undefined && (props.queueCount ?? 0) === 0
+                  ? 'opacity-60 data-active:opacity-100'
+                  : '')
               }
             >
               <span className="font-semibold">{entry.name}</span>
-              <small className="text-xs font-normal text-muted-foreground">{entry.subtitle}</small>
+              <small className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+                {entry.subtitle}
+                {entry.id === 'queue' && (props.queueCount ?? 0) > 0 ? (
+                  <Badge variant="destructive" className="h-4 px-1.5 text-2xs">
+                    {props.queueCount}
+                  </Badge>
+                ) : null}
+              </small>
             </TabsTrigger>
           ))}
         </TabsList>
@@ -120,7 +136,14 @@ export function Frame(props: FrameProps) {
           props.settings(() => onSettingsOpen(false))
         ) : (
           <TabsContent value={tab} className="flex flex-col gap-3">
-            <Page tab={tab} field={props.field} planning={props.planning} onOpenLoop={onOpenLoop} />
+            <Page
+              tab={tab}
+              field={props.field}
+              tracks={props.tracks}
+              queue={props.queue}
+              planning={props.planning}
+              onOpenLoop={onOpenLoop}
+            />
           </TabsContent>
         )}
       </main>
@@ -144,27 +167,31 @@ function useTabKeys(show: (tab: TabId) => void) {
 interface PageProps {
   readonly tab: TabId
   readonly field: ReactNode
+  readonly tracks?: ReactNode
+  readonly queue?: ReactNode
   readonly planning: ReactNode
   readonly onOpenLoop: () => void
 }
 
-function Page({ tab, field, planning, onOpenLoop }: PageProps) {
+function Page({ tab, field, tracks, queue, planning, onOpenLoop }: PageProps) {
   switch (tab) {
     case 'field':
       return field
     case 'tracks':
-      return <TracksPreview onOpenLoop={onOpenLoop} />
+      return tracks ?? <TracksPreview onOpenLoop={onOpenLoop} />
     case 'queue':
       return (
-        <LaterPage
-          title="Queue"
-          what="Every decision waiting on you, longest wait first."
-          arrives={
-            'It arrives in Stage 9a, with the run UI. ' +
-            'Until then, the Loop page shows a run and what it needs from you.'
-          }
-          onOpenLoop={onOpenLoop}
-        />
+        queue ?? (
+          <LaterPage
+            title="Queue"
+            what="Every decision waiting on you, longest wait first."
+            arrives={
+              'It arrives in Stage 9a, with the run UI. ' +
+              'Until then, the Loop page shows a run and what it needs from you.'
+            }
+            onOpenLoop={onOpenLoop}
+          />
+        )
       )
     case 'planning':
       return planning

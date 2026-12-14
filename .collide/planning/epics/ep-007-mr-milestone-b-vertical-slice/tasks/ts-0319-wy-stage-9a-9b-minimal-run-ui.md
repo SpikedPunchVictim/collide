@@ -1,7 +1,7 @@
 ---
 id: ts-0319-wy
 kind: task
-status: ready
+status: done
 title: "Stage 9a/9b minimal slice: launch, Tracks list, Queue review and accept from the board"
 owners: []
 links:
@@ -34,3 +34,18 @@ output in Tracks, answer Queue prompts/decisions, and review + accept/re-prompt/
 
 - Intentionally minimal: defers Tracks Timeline layout, menu bar widget, metrics/compare (9c), planning UI (9d), and
   Desk (9e) until after dogfooding (`ts-0320-zv`).
+
+### Built
+
+- Daemon (`host/src/daemon.rs`, `host/src/file_run.rs`, `host/src/file_run/quick_run.rs`): wired `Method::RunPreview`
+  (`run.preview` resolving workflow phases, implementations, branch, guard mode, and task readiness), extended
+  `run.start` to support both `collide/quick` and `collide/review` workflows and non-scratch board tasks (`plan:`,
+  `github:`, etc.) via `BoardTaskOps` (`Weak<Shared>` bridge), with status moves across `active -> review -> done`
+  and `record_touched` on `done`.
+- App (`app/src/loop/state.ts`, `app/src/loop/loop.ts`, `app/src/runs/{LaunchDialog,TracksPage,QueuePage}.tsx`,
+  `app/src/drawer/{Drawer,DrawerView}.tsx`, `app/src/field/FieldPage.tsx`, `app/src/frame/Frame.tsx`,
+  `app/src/App.tsx`): added `Launch…` button on ready tasks in the Task Drawer opening `LaunchDialog` backed by
+  `run.preview` + `run.start`, live `TracksPage` run list with phase/round badges, stop-run control and quick-prompt
+  drawer, live `QueuePage` with Queue count badge in `Frame` and full Accept / Re-prompt / Discard review flow.
+- Verified with `claude_adapter` `quick_run` integration tests (26/26), `app/test/runs-ui.test.tsx` + `frame` +
+  `drawer` + `loop-page` + `loop-view` + `style-scan` (463/463), `pnpm typecheck`, and `pnpm check`.

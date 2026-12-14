@@ -69,6 +69,8 @@ export interface FieldPageProps {
   readonly empty?: ReactNode
   /** A decision in the drawer asks to answer in the Queue: the frame shows that tab. */
   readonly onShowQueue?: () => void
+  /** Launch a ready task from the drawer (Stage 9a). */
+  readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
 }
 
 const NO_LIT: ReadonlyMap<string, number> = new Map()
@@ -93,6 +95,7 @@ export function FieldPage({
   describe,
   empty,
   onShowQueue,
+  onLaunchTask,
 }: FieldPageProps) {
   if (boardId === null) {
     return (
@@ -153,6 +156,7 @@ export function FieldPage({
       updatedAt={field.updatedAt}
       store={store}
       onShowQueue={onShowQueue}
+      onLaunchTask={onLaunchTask}
     />
     </MarkedContext.Provider>
   )
@@ -207,12 +211,13 @@ interface BoardProps {
   readonly notices?: ReactNode
   readonly describe?: ReactNode
   readonly onShowQueue?: () => void
+  readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
 }
 
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue } = props
+  const { describe, onShowQueue, onLaunchTask } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -527,6 +532,7 @@ function Board(props: BoardProps) {
             stamp={updatedAt}
             store={store}
             onShowQueue={onShowQueue}
+            onLaunch={onLaunchTask}
             onOpenTask={openTask}
             onClose={closeDrawer}
             crumbs={crumbs}
