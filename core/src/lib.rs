@@ -50,6 +50,7 @@ pub mod settings_registry;
 pub mod shim;
 pub mod short_id;
 pub mod span;
+pub mod stack_presets;
 pub mod stage;
 pub mod state;
 #[cfg(feature = "testing")]

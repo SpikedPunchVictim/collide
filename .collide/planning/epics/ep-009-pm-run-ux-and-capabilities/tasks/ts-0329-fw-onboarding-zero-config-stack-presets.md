@@ -1,7 +1,7 @@
 ---
 id: ts-0329-fw
 kind: task
-status: ready
+status: done
 title: "Onboarding: zero-config auto-detected stack presets"
 owners: []
 links:
@@ -31,3 +31,15 @@ on day one, by shipping small built-in auto-detected stack presets (Rust/Cargo, 
 
 - Keeps policy out of core: presets live as declarative data/built-in pack configurations resolved through the normal
   settings and pack layers.
+
+### Built
+
+- `core/src/stack_presets.rs` (exported in `core/src/lib.rs`): declarative built-in presets (`RustCargo`,
+  `NodePnpm`, `NodeNpm`, `PythonPytest`, `Go`), marker-based `detect_stack_presets()`, and polyglot
+  `merge_presets()` combining fast/full checks, registry host allowlists, and CoW artifact seed directories.
+- `host/src/stack_presets.rs` (exported in `host/src/lib.rs`): non-recursive `detect_repo_presets()` /
+  `merged_repo_presets()` verified directly against Collide's own polyglot Rust + pnpm repository.
+- `app/src/firstrun/StackPresetsBanner.tsx` & `app/test/stack-presets.test.tsx`: transparent preset summary banner
+  showing detected checks, hosts, CoW seed dirs, and built-in vs `board.yaml` override badges.
+- Verified with `collide-core` `stack_presets::tests` (2/2), `collide-host` `stack_presets::tests` (1/1),
+  `app/test/stack-presets.test.tsx` + `style-scan`, `pnpm typecheck`, and `pnpm check`.
