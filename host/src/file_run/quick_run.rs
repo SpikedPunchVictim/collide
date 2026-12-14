@@ -276,6 +276,11 @@ impl FileRuns {
                 layer,
             });
         }
+        settings.push(PreviewSetting {
+            key: "review_config_mode".to_string(),
+            value: json!("lean"),
+            layer: SettingLayer::Default,
+        });
 
         Ok(RunPreviewResult {
             line,

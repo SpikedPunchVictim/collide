@@ -29,12 +29,15 @@ pub struct ProfilePacks {
     pub off: Vec<String>,
 }
 
-/// `config: user | none`: which settings the agent tool reads (0.3, Context options).
+/// `config: user | none | lean`: which settings the agent tool reads (0.3, Context options; ts-0322-gm).
+/// `lean` isolates the phase from the user's `~/.claude` plugins/skills/MCP bundle (cutting ~30K tokens of fixed
+/// start weight) while keeping Collide's snapshot guardrails (`collide-guard`, sandbox, canary) active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RoleConfig {
     User,
     None,
+    Lean,
 }
 
 /// `repo_instructions: worktree | none`: whether the agent tool loads the repository's own instructions (`CLAUDE.md`,
@@ -60,6 +63,12 @@ pub struct RoleOptions {
     pub bash_output_max: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_output_max: Option<u64>,
+    /// User skills explicitly allowlisted when `config` is `lean` (ts-0322-gm).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_user_skills: Vec<String>,
+    /// User MCP servers explicitly allowlisted when `config` is `lean` (ts-0322-gm).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_user_mcp: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]

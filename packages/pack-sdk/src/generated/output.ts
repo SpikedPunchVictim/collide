@@ -317,9 +317,11 @@ export type FieldDiff =
  */
 export type Via = 'ui' | 'workflow' | 'share' | 'integrate' | 'run'
 /**
- * `config: user | none`: which settings the agent tool reads (0.3, Context options).
+ * `config: user | none | lean`: which settings the agent tool reads (0.3, Context options; ts-0322-gm).
+ * `lean` isolates the phase from the user's `~/.claude` plugins/skills/MCP bundle (cutting ~30K tokens of fixed
+ * start weight) while keeping Collide's snapshot guardrails (`collide-guard`, sandbox, canary) active.
  */
-export type RoleConfig = 'user' | 'none'
+export type RoleConfig = 'user' | 'none' | 'lean'
 /**
  * What an agent runs as. The variants carry plain comments, not doc comments, so the schema stays a bare enum.
  */
@@ -4025,6 +4027,14 @@ export interface ProfilePacks {
  * A role's context options (0.3), as a profile overrides them.
  */
 export interface RoleOptions {
+  /**
+   * User MCP servers explicitly allowlisted when `config` is `lean` (ts-0322-gm).
+   */
+  allow_user_mcp?: string[]
+  /**
+   * User skills explicitly allowlisted when `config` is `lean` (ts-0322-gm).
+   */
+  allow_user_skills?: string[]
   bash_output_max?: number | null
   compact_at?: number | null
   config?: RoleConfig | null
@@ -4091,6 +4101,14 @@ export interface Role {
    * Which names an adapter disallows is the adapter's.
    */
   allow_tools?: string[]
+  /**
+   * User MCP servers explicitly allowlisted when `config` is `lean` (ts-0322-gm).
+   */
+  allow_user_mcp?: string[]
+  /**
+   * User skills explicitly allowlisted when `config` is `lean` (ts-0322-gm).
+   */
+  allow_user_skills?: string[]
   bash_output_max?: number | null
   budget?: RunBudget | null
   /**

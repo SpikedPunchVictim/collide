@@ -1,7 +1,7 @@
 ---
 id: ts-0322-gm
 kind: task
-status: ready
+status: done
 title: "Claude runs: lean default config for non-interactive phases to cut 30K-token start weight"
 owners: []
 links:
@@ -32,3 +32,15 @@ person's full `~/.claude` plugin/skill/MCP bundle (measured at 29–34K tokens p
 ## Notes
 
 - Directly addresses the largest fixed per-phase token cost measured in `docs/research/tokens-and-context.md` §1.
+
+### Built
+
+- `core/src/profile.rs` & `core/src/pack.rs`: added `RoleConfig::Lean`, `allow_user_skills` / `allow_user_mcp`
+  allowlists on `Role` and `RoleOptions`, and `Role::effective_config()` (defaulting `readOnly` roles such as
+  reviewers/adjudicators/acceptance checks to `RoleConfig::Lean` while preserving explicit overrides).
+- `host/src/adapters/claude/{launch,ask,user_config}.rs`, `host/src/run_cli.rs`, `host/src/file_run/quick_run.rs`:
+  wired `effective_setting_sources(role)` (`""` under `lean`/`none`, `"user"` under `user`) while preserving
+  `--settings <snapshot>/settings.json`, `--strict-mcp-config`, and `SUBPROCESS_SCRUB_VAR`; skipped `~/.claude`
+  reads under `lean`; accepted `--config lean` in `collide run`; surfaced `review_config_mode` in `run.preview`.
+- Regenerated schemas & TS types (`pnpm gen`), verified `collide-core` & `collide-host` unit tests, `pnpm typecheck`,
+  and `pnpm check`.

@@ -264,7 +264,7 @@ pub fn remove_mcp_file(dir: &Path) -> io::Result<()> {
 /// `""` or `user` (0.3, Claude Code's launch line).
 fn setting_sources(config: RoleConfig) -> &'static str {
     match config {
-        RoleConfig::None => "",
+        RoleConfig::None | RoleConfig::Lean => "",
         RoleConfig::User => "user",
     }
 }

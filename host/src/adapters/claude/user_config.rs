@@ -221,7 +221,7 @@ fn load_settings(
     home: Option<&str>,
     config: Option<RoleConfig>,
 ) -> Result<Option<LoadedSettings>, UserConfigError> {
-    if config == Some(RoleConfig::None) {
+    if matches!(config, Some(RoleConfig::None | RoleConfig::Lean)) {
         return Ok(None);
     }
     let home = match home {

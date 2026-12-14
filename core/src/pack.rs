@@ -310,6 +310,25 @@ pub struct Role {
     /// Which names an adapter disallows is the adapter's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow_tools: Vec<String>,
+    /// User skills explicitly allowlisted when `config` is `lean` (ts-0322-gm).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_user_skills: Vec<String>,
+    /// User MCP servers explicitly allowlisted when `config` is `lean` (ts-0322-gm).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_user_mcp: Vec<String>,
+}
+
+impl Role {
+    /// Effective config mode for this role (ts-0322-gm): an explicit `config` wins; otherwise read-only phases
+    /// (reviewers, adjudicators, acceptance checks) default to `RoleConfig::Lean` to avoid loading the user's
+    /// ~30K-token `~/.claude` plugin/skill/MCP bundle, while read-write roles default to `RoleConfig::User`.
+    pub fn effective_config(&self) -> RoleConfig {
+        self.config.unwrap_or(if self.read_only {
+            RoleConfig::Lean
+        } else {
+            RoleConfig::User
+        })
+    }
 }
 
 /// One entry of `bindings:` (0.4): a handler attached to a named point. It names either a `gate` of this pack,
@@ -420,4 +439,42 @@ pub struct PackManifest {
     /// Named profiles, which cover only this pack's own settings and workflows (0.7, Profiles).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub profiles: BTreeMap<String, Profile>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_only_roles_default_to_lean_config_and_allow_explicit_overrides() {
+        let reviewer: Role = serde_json::from_value(serde_json::json!({
+            "agent": "claude",
+            "readOnly": true,
+            "allow_user_skills": ["rust-review"]
+        }))
+        .unwrap();
+        assert_eq!(reviewer.effective_config(), RoleConfig::Lean);
+        assert_eq!(reviewer.allow_user_skills, ["rust-review"]);
+
+        let builder: Role = serde_json::from_value(serde_json::json!({
+            "agent": "claude"
+        }))
+        .unwrap();
+        assert_eq!(builder.effective_config(), RoleConfig::User);
+
+        let lean_builder: Role = serde_json::from_value(serde_json::json!({
+            "agent": "claude",
+            "config": "lean"
+        }))
+        .unwrap();
+        assert_eq!(lean_builder.effective_config(), RoleConfig::Lean);
+
+        let user_reviewer: Role = serde_json::from_value(serde_json::json!({
+            "agent": "claude",
+            "readOnly": true,
+            "config": "user"
+        }))
+        .unwrap();
+        assert_eq!(user_reviewer.effective_config(), RoleConfig::User);
+    }
 }

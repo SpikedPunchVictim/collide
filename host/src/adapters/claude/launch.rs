@@ -146,7 +146,7 @@ pub fn launch_spec(request: &LaunchRequest) -> Result<LaunchSpec, LaunchError> {
         "--agent".into(),
         agent_name(&request.role_name)?,
         "--setting-sources".into(),
-        setting_sources(role.config).into(),
+        effective_setting_sources(role).into(),
         "--settings".into(),
         snapshot(SETTINGS_FILE)?,
         "--mcp-config".into(),
@@ -230,11 +230,14 @@ pub fn agent_name(role_name: &str) -> Result<String, LaunchError> {
     }
 }
 
-/// `user` or `""` (0.3, Context options). Both lines keep `--strict-mcp-config`, which is fixed.
-fn setting_sources(config: Option<RoleConfig>) -> &'static str {
-    match config {
-        Some(RoleConfig::None) => "",
-        Some(RoleConfig::User) | None => "user",
+/// Effective `--setting-sources` value for `role` (0.3, Context options; ts-0322-gm): `"user"` for `RoleConfig::User`,
+/// and `""` for `RoleConfig::None` or `RoleConfig::Lean` (including read-only roles when `config` is omitted).
+/// Both keep `--settings <snapshot>/settings.json` and `--strict-mcp-config`, so Collide's guard hooks, sandbox
+/// settings, and canary stay active.
+pub fn effective_setting_sources(role: &Role) -> &'static str {
+    match role.effective_config() {
+        RoleConfig::None | RoleConfig::Lean => "",
+        RoleConfig::User => "user",
     }
 }
 
@@ -346,5 +349,85 @@ mod tests {
     #[test]
     fn the_compact_window_floor_is_one_hundred_thousand_tokens() {
         assert_eq!(COMPACT_AT_FLOOR, 100_000);
+    }
+
+    #[test]
+    fn lean_and_read_only_roles_clear_setting_sources_while_keeping_snapshot_guardrails() {
+        let make_req = |role: Role| LaunchRequest {
+            role_name: "collide/reviewer".to_string(),
+            role,
+            phase_name: "review".to_string(),
+            phase: collide_core::workflow::AgentPhase {
+                role: "reviewer".to_string(),
+                prompt: collide_core::workflow::Prompt::Name("review".to_string()),
+                label: None,
+                gates: Vec::new(),
+                outputs: Vec::new(),
+                record: false,
+                sandbox: None,
+                on_cold: collide_core::workflow::OnCold::default(),
+                fanout: None,
+                then: None,
+            },
+            model: None,
+            budget_left_usd: None,
+            session: SessionStart::Assign {
+                uuid: "11111111-1111-4111-8111-111111111111".to_string(),
+            },
+            cwd: std::path::PathBuf::from("/tmp/worktree"),
+            snapshot_dir: std::path::PathBuf::from("/tmp/snapshot"),
+            prompt: "review the diff".to_string(),
+            sandbox: collide_core::sandbox_plan::SandboxPlan {
+                mode: collide_core::guard_mode::GuardMode::Contained,
+                worktree: std::path::PathBuf::from("/tmp/worktree"),
+                git_dir: std::path::PathBuf::from("/tmp/.git"),
+                worktree_name: "wt".to_string(),
+                run_temp: std::path::PathBuf::from("/tmp/run-temp"),
+                toolchain: None,
+                write_paths: Vec::new(),
+                hosts: Vec::new(),
+                guard_hook: std::path::PathBuf::from("/tmp/collide-guard"),
+                daemon_socket: std::path::PathBuf::from("/tmp/d.sock"),
+                home: std::path::PathBuf::from("/tmp/home"),
+                uid: 501,
+                data_dir: std::path::PathBuf::from("/tmp/data"),
+                workspaces_dir: std::path::PathBuf::from("/tmp/workspaces"),
+                run_dir: std::path::PathBuf::from("/tmp/data/runs/r1"),
+                token_file: std::path::PathBuf::from("/tmp/token"),
+                blank_env: Vec::new(),
+            },
+        };
+
+        let read_only_role: Role = serde_json::from_value(serde_json::json!({
+            "agent": "claude",
+            "readOnly": true
+        }))
+        .unwrap();
+        let spec = launch_spec(&make_req(read_only_role)).unwrap();
+        let idx = spec
+            .argv
+            .iter()
+            .position(|a| a == "--setting-sources")
+            .unwrap();
+        assert_eq!(spec.argv[idx + 1], "");
+        // Snapshot settings (guard hooks, sandbox, canary) and strict MCP config remain active.
+        assert!(spec.argv.contains(&"--settings".to_string()));
+        assert!(spec.argv.contains(&"/tmp/snapshot/settings.json".to_string()));
+        assert!(spec.argv.contains(&"--strict-mcp-config".to_string()));
+        assert_eq!(spec.env.get(SUBPROCESS_SCRUB_VAR).map(String::as_str), Some("1"));
+
+        let explicit_user: Role = serde_json::from_value(serde_json::json!({
+            "agent": "claude",
+            "readOnly": true,
+            "config": "user"
+        }))
+        .unwrap();
+        let user_spec = launch_spec(&make_req(explicit_user)).unwrap();
+        let user_idx = user_spec
+            .argv
+            .iter()
+            .position(|a| a == "--setting-sources")
+            .unwrap();
+        assert_eq!(user_spec.argv[user_idx + 1], "user");
     }
 }

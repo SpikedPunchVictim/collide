@@ -131,12 +131,17 @@ pub fn parse(args: &[String]) -> Result<RunArgs, String> {
                 alias = Some(value.clone());
             }
             "--config" => {
-                let value = rest.next().ok_or("--config needs `none` or `user`")?;
+                let value = rest
+                    .next()
+                    .ok_or("--config needs `none`, `lean` or `user`")?;
                 config = Some(match value.as_str() {
                     "none" => RoleConfig::None,
+                    "lean" => RoleConfig::Lean,
                     "user" => RoleConfig::User,
                     other => {
-                        return Err(format!("--config {other:?} is not `none` or `user`"));
+                        return Err(format!(
+                            "--config {other:?} is not `none`, `lean` or `user`"
+                        ));
                     }
                 });
             }

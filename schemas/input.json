@@ -9781,6 +9781,20 @@
           },
           "type": "array"
         },
+        "allow_user_mcp": {
+          "description": "User MCP servers explicitly allowlisted when `config` is `lean` (ts-0322-gm).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "allow_user_skills": {
+          "description": "User skills explicitly allowlisted when `config` is `lean` (ts-0322-gm).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "bash_output_max": {
           "format": "uint64",
           "minimum": 0,
@@ -9874,10 +9888,11 @@
       "type": "object"
     },
     "RoleConfig": {
-      "description": "`config: user | none`: which settings the agent tool reads (0.3, Context options).",
+      "description": "`config: user | none | lean`: which settings the agent tool reads (0.3, Context options; ts-0322-gm).\n`lean` isolates the phase from the user's `~/.claude` plugins/skills/MCP bundle (cutting ~30K tokens of fixed\nstart weight) while keeping Collide's snapshot guardrails (`collide-guard`, sandbox, canary) active.",
       "enum": [
         "user",
-        "none"
+        "none",
+        "lean"
       ],
       "type": "string"
     },
@@ -9885,6 +9900,20 @@
       "additionalProperties": false,
       "description": "A role's context options (0.3), as a profile overrides them.",
       "properties": {
+        "allow_user_mcp": {
+          "description": "User MCP servers explicitly allowlisted when `config` is `lean` (ts-0322-gm).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "allow_user_skills": {
+          "description": "User skills explicitly allowlisted when `config` is `lean` (ts-0322-gm).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "bash_output_max": {
           "format": "uint64",
           "minimum": 0,
