@@ -14,13 +14,14 @@ import { TitleBand } from '../frame/TitleBand.tsx'
 import { AddPackWindow } from './AddPackWindow.tsx'
 import { AgentsTab } from './AgentsTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
+import { NotificationsTab } from './NotificationsTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
 import { SecretWindow } from './SecretWindow.tsx'
 import { SecretsTab } from './SecretsTab.tsx'
 import type { Listing, Pack, SecretRow } from './model.ts'
 
-/** The four tabs of the page, by the id each has. */
-export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents'
+/** The five tabs of the page, by the id each has. */
+export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents' | 'notifications'
 
 export interface SettingsPageProps {
   readonly owner: OwnerClient
@@ -113,6 +114,7 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack, initi
               <TabsTrigger value="packs">Packs</TabsTrigger>
               <TabsTrigger value="secrets">Secrets</TabsTrigger>
               <TabsTrigger value="agents">Agents</TabsTrigger>
+              <TabsTrigger value="notifications">Notifications</TabsTrigger>
             </TabsList>
             <TabsContent value="general">
               <Reading what={listing}>{(value) => <GeneralTab listing={value} />}</Reading>
@@ -127,6 +129,9 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack, initi
             </TabsContent>
             <TabsContent value="agents">
               <AgentsTab owner={owner} boardId={boardId} onChanged={() => void load()} />
+            </TabsContent>
+            <TabsContent value="notifications">
+              <NotificationsTab />
             </TabsContent>
           </Tabs>
         )}

@@ -1,7 +1,7 @@
 ---
 id: ts-0332-mz
 kind: task
-status: ready
+status: done
 title: "Notifications: optional OS-native notifications (macOS first, cross-OS abstraction) and webhooks"
 owners: []
 links:
@@ -35,3 +35,17 @@ webhook.
 
 - Owner requirement (2026-12-14): native macOS notifications must be optional, and the architecture should plan for
   eventual notification support across all OSes (macOS, Linux, Windows).
+
+### Built
+
+- `host/src/notifications.rs` (exported in `host/src/lib.rs`):
+  - Strictly opt-in `NotificationConfig` (`enabled: false` by default) with per-event filtering across all 5
+    lifecycle events (`needs_human_input`, `cache_expiring`, `budget_cap_hit`, `ready_to_review`, `run_failed`).
+  - OS-agnostic `Notifier` trait + `OsNotifier` (macOS `osascript` with AppleScript escaping/control-char stripping
+    first, Linux `notify-send` backend, and Windows Toast hook behind the same trait).
+  - `NotificationDispatcher` with configurable cooldown deduplication (`DEFAULT_DEDUP_WINDOW_MS = 60_000`) and
+    non-blocking background webhook dispatch (`WebhookSender`) that logs failures without stalling daemon transitions.
+- `app/src/settings/NotificationsTab.tsx` & `app/src/settings/SettingsPage.tsx`: added optional Notifications tab
+  (master opt-in toggle OFF by default, OS-native toggle, per-event checkboxes, and webhook URL + secret header).
+- Verified with `collide-host` `notifications::tests` (4/4), `app/test/notifications-settings.test.tsx` +
+  `settings-page.test.tsx` + `style-scan.test.ts`, `pnpm typecheck`, and `pnpm check`.

@@ -54,6 +54,7 @@ pub mod login;
 pub mod metrics;
 pub mod metrics_store;
 pub mod models;
+pub mod notifications;
 pub mod otlp;
 pub mod owner_client;
 pub mod pack_cache;
