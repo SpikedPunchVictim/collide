@@ -11,6 +11,7 @@ import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { DiffLines } from '../drawer/DiffLines.tsx'
 import { countOf, countWords as digitsOf } from '../lib/format.ts'
 import { patchLines } from '../drawer/diff.ts'
+import { CacheBadge, ColdResumeToggle, type ColdResumeMode, formatColdReprompt } from './CacheCountdown.tsx'
 import { HostCard, type HostActions, WhyItAsks } from './HostCard.tsx'
 import { SourceCheckCard, type SourceCheckActions } from './SourceCheckCard.tsx'
 import { StatusCheckCard, type StatusCheckActions } from './StatusCheckCard.tsx'
@@ -225,7 +226,10 @@ function PermissionItem({ item, sending, actions }: QueueProps & { readonly item
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{REQUEST_WORDS[request.kind]}</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>{REQUEST_WORDS[request.kind]}</CardTitle>
+          <CacheBadge cache={item.cache} />
+        </div>
         <CardDescription>{item.title}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-base">
@@ -323,6 +327,8 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
   const privateCount = unkept(followUps)
   const discardNote = discardFollowUpWords(followUps)
   const [words, setWords] = useState('')
+  const [coldMode, setColdMode] = useState<ColdResumeMode>('fresh_handoff')
+  const isCold = item.cache != null && item.cache.warm_secs_left === 0
   // Parsed once for a patch, not on each key typed in the box below.
   const patchRows = useMemo(() => (patch === null ? [] : patchLines(patch.text)), [patch])
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
@@ -338,12 +344,15 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
       : `They hold ${countOf(changed, 'changed file')}.`
   const sendBack = (event: FormEvent) => {
     event.preventDefault()
-    void actions.reprompt(item.id, words).then(() => setWords(''))
+    void actions.reprompt(item.id, formatColdReprompt(words, coldMode, isCold)).then(() => setWords(''))
   }
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{item.title}</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>{item.title}</CardTitle>
+          <CacheBadge cache={item.cache} />
+        </div>
         <CardDescription>
           Look at what changed, then accept it, send it back with new words, or discard it.
         </CardDescription>
@@ -467,6 +476,7 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
         ) : null}
         {takes('reprompt') ? (
           <form onSubmit={sendBack} className="flex flex-col gap-2">
+            {isCold ? <ColdResumeToggle mode={coldMode} onChange={setColdMode} /> : null}
             <Textarea
               aria-label="What should change?"
               placeholder="Say what to change. The agent carries on from where it stopped."

@@ -632,7 +632,25 @@ impl FileRuns {
 
     /// The Queue items, those of `run` when it is given.
     pub fn queue_items(&self, run: Option<&str>) -> Vec<QueueItem> {
-        self.config.queue.list(run)
+        let now_ms = self.now_ms();
+        self.config
+            .queue
+            .list(run)
+            .into_iter()
+            .map(|mut item| {
+                if item.cache.is_none()
+                    && item.run.is_some()
+                    && crate::cache_handoff::tracks_cache_window(item.kind)
+                {
+                    item.cache = Some(crate::cache_handoff::cache_window_since(
+                        item.since_ms,
+                        now_ms,
+                        crate::cache_handoff::PROMPT_CACHE_TTL_SECS,
+                    ));
+                }
+                item
+            })
+            .collect()
     }
 
     fn log(&self, text: &str) {

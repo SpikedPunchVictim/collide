@@ -17,6 +17,7 @@ pub mod boards;
 pub mod bounded_run;
 pub mod builtin_packs;
 pub mod builtin_roles;
+pub mod cache_handoff;
 pub mod checkout;
 pub mod claude_versions;
 pub mod clock;
