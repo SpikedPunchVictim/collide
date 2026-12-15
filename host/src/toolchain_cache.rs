@@ -452,3 +452,245 @@ pub fn remove(data_dir: &Path, board: &str) -> Result<bool, String> {
         Err(error) => Err(format!("deleting {}: {error}", path.display())),
     }
 }
+
+/// Allocated disk usage and timestamp for one toolchain subfolder (`cargo`, `pnpm-store`, etc.; ts-0334-qs).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ToolchainEntryStats {
+    pub folder: String,
+    pub bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_ms: Option<u64>,
+}
+
+/// Disk-usage summary of one board's private toolchain cache (`<data>/toolchains/<board>/`; ts-0334-qs).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BoardCacheStats {
+    pub board: String,
+    pub dir: PathBuf,
+    pub total_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_modified_ms: Option<u64>,
+    pub entries: Vec<ToolchainEntryStats>,
+}
+
+fn dir_modified_ms(path: &Path) -> Option<u64> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime = meta.modified().ok()?;
+    let dur = mtime.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(dur.as_millis()).ok()
+}
+
+/// Measures allocated bytes and modification timestamps for `board`'s private toolchain cache (ts-0334-qs).
+pub fn inspect(data_dir: &Path, board: &str) -> Result<BoardCacheStats, String> {
+    let dir = cache_path(data_dir, board)?;
+    let mut entries = Vec::with_capacity(ROWS.len());
+    let mut total_bytes = 0u64;
+    let mut last_modified_ms: Option<u64> = None;
+
+    for row in ROWS {
+        let folder_path = dir.join(row.folder);
+        let (bytes, modified_ms) = if folder_path.exists() {
+            let bytes = crate::workspace::disk_use(&folder_path)
+                .map_err(|e| format!("measuring {}: {e}", folder_path.display()))?;
+            (bytes, dir_modified_ms(&folder_path))
+        } else {
+            (0, None)
+        };
+        total_bytes = total_bytes.saturating_add(bytes);
+        if let Some(ms) = modified_ms {
+            last_modified_ms = Some(last_modified_ms.map_or(ms, |prev| prev.max(ms)));
+        }
+        entries.push(ToolchainEntryStats {
+            folder: row.folder.to_string(),
+            bytes,
+            modified_ms,
+        });
+    }
+
+    Ok(BoardCacheStats {
+        board: board.to_string(),
+        dir,
+        total_bytes,
+        last_modified_ms,
+        entries,
+    })
+}
+
+/// Atomically refreshes `board`'s toolchain cache from the person's host caches (ts-0334-qs):
+/// refuses while a run on `board` is active, checks the disk floor, clones into `<board>.refreshing`, swaps it
+/// into place, and deletes the old copy.
+pub fn refresh(
+    data_dir: &Path,
+    board: &str,
+    board_has_live_run: bool,
+    person: &PersonCaches,
+    cloner: &dyn CloneTree,
+    guard: &DiskGuard,
+) -> Result<Cache, CacheError> {
+    if board_has_live_run {
+        return Err(CacheError::Failed(format!(
+            "cannot refresh toolchain cache for board `{board}` while a run is active"
+        )));
+    }
+    let failed = |what: String, error: io::Error| CacheError::Failed(format!("{what}: {error}"));
+    let planned = cache_path(data_dir, board).map_err(CacheError::Failed)?;
+    let dir = real_path(&planned)
+        .map_err(|error| CacheError::Failed(format!("resolving {}: {error}", planned.display())))?;
+    let parent = dir
+        .parent()
+        .ok_or_else(|| CacheError::Failed(format!("{} has no parent directory", dir.display())))?;
+    make_folder(parent).map_err(|error| failed(format!("making {}", parent.display()), error))?;
+    read_floor(parent, guard)?;
+
+    let staging = parent.join(format!("{board}.refreshing"));
+    let old = parent.join(format!("{board}.old"));
+    delete_folder(&staging).map_err(|e| failed(format!("cleaning {}", staging.display()), e))?;
+    delete_folder(&old).map_err(|e| failed(format!("cleaning {}", old.display()), e))?;
+    make_folder(&staging).map_err(|e| failed(format!("making {}", staging.display()), e))?;
+
+    let mut made = Vec::with_capacity(ROWS.len());
+    for row in ROWS {
+        match start_folder(&staging, &row, &person.source(row.source), cloner) {
+            Ok(start) => made.push((row.folder, start)),
+            Err(error) => {
+                let _ = delete_folder(&staging);
+                return Err(failed(
+                    format!("refreshing {}", staging.join(row.folder).display()),
+                    error,
+                ));
+            }
+        }
+    }
+
+    let had_existing = dir.exists();
+    if had_existing {
+        fs::rename(&dir, &old).map_err(|e| {
+            let _ = delete_folder(&staging);
+            failed(format!("moving old cache {}", dir.display()), e)
+        })?;
+    }
+    if let Err(error) = fs::rename(&staging, &dir) {
+        if had_existing {
+            let _ = fs::rename(&old, &dir);
+        }
+        let _ = delete_folder(&staging);
+        return Err(failed(format!("installing refreshed cache {}", dir.display()), error));
+    }
+    let _ = delete_folder(&old);
+
+    Ok(Cache { dir, made })
+}
+
+/// Clears `board`'s private toolchain cache (ts-0334-qs), refusing while a run on `board` is active.
+pub fn clear(data_dir: &Path, board: &str, board_has_live_run: bool) -> Result<bool, String> {
+    if board_has_live_run {
+        return Err(format!(
+            "cannot clear toolchain cache for board `{board}` while a run is active"
+        ));
+    }
+    remove(data_dir, board)
+}
+
+#[cfg(test)]
+mod hygiene_tests {
+    use super::*;
+    use crate::disk::{Floor, FreeSpace};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new() -> Self {
+            static N: AtomicU64 = AtomicU64::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "collide-cache-hygiene-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct FixedFree(u64);
+    impl FreeSpace for FixedFree {
+        fn free_bytes(&self, _path: &Path) -> io::Result<u64> {
+            Ok(self.0)
+        }
+    }
+
+    /// Test cloner that copies a single marker file so cross-platform tests verify swap semantics.
+    struct CopyMarkerClone;
+    impl CloneTree for CopyMarkerClone {
+        fn clone_tree(&self, from: &Path, to: &Path) -> io::Result<()> {
+            fs::create_dir_all(to)?;
+            if let Ok(text) = fs::read_to_string(from.join("marker.txt")) {
+                fs::write(to.join("marker.txt"), text)?;
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn inspect_atomic_refresh_active_run_refusal_and_clear() {
+        let tmp = TempDir::new();
+        let data_dir = tmp.0.join("data");
+        let home = tmp.0.join("home");
+        let cargo_reg = home.join(".cargo/registry");
+        fs::create_dir_all(&cargo_reg).unwrap();
+        fs::write(cargo_reg.join("marker.txt"), "v1-registry-data").unwrap();
+
+        let env = BTreeMap::new();
+        let person = PersonCaches {
+            home: &home,
+            env: &env,
+        };
+        let plenty = FixedFree(50 * 1024 * 1024 * 1024);
+        let low = FixedFree(1024);
+        let guard_ok = DiskGuard::new(&plenty, Floor::default());
+        let guard_low = DiskGuard::new(&low, Floor::default());
+
+        let initial = ensure(&data_dir, "b-1", &person, &CopyMarkerClone, &guard_ok).unwrap();
+        assert_eq!(
+            fs::read_to_string(initial.dir.join("cargo/registry/marker.txt")).unwrap(),
+            "v1-registry-data"
+        );
+
+        let stats = inspect(&data_dir, "b-1").unwrap();
+        assert_eq!(stats.entries.len(), ROWS.len());
+        assert!(stats.total_bytes > 0);
+        assert!(stats.last_modified_ms.is_some());
+
+        // Active run refuses refresh and clear.
+        assert!(matches!(
+            refresh(&data_dir, "b-1", true, &person, &CopyMarkerClone, &guard_ok),
+            Err(CacheError::Failed(msg)) if msg.contains("active")
+        ));
+        assert!(clear(&data_dir, "b-1", true).unwrap_err().contains("active"));
+
+        // Low disk refuses refresh before replacing the existing cache.
+        assert!(matches!(
+            refresh(&data_dir, "b-1", false, &person, &CopyMarkerClone, &guard_low),
+            Err(CacheError::Disk(_))
+        ));
+
+        // Update host cache and refresh atomically.
+        fs::write(cargo_reg.join("marker.txt"), "v2-fresh-registry").unwrap();
+        let refreshed =
+            refresh(&data_dir, "b-1", false, &person, &CopyMarkerClone, &guard_ok).unwrap();
+        assert_eq!(
+            fs::read_to_string(refreshed.dir.join("cargo/registry/marker.txt")).unwrap(),
+            "v2-fresh-registry"
+        );
+
+        // Clear removes the cache cleanly.
+        assert!(clear(&data_dir, "b-1", false).unwrap());
+        let after_clear = inspect(&data_dir, "b-1").unwrap();
+        assert_eq!(after_clear.total_bytes, 0);
+    }
+}

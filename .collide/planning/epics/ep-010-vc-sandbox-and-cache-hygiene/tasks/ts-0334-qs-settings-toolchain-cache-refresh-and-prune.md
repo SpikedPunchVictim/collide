@@ -1,7 +1,7 @@
 ---
 id: ts-0334-qs
 kind: task
-status: ready
+status: done
 title: "Settings: toolchain cache disk usage, refresh and prune controls"
 owners: []
 links:
@@ -32,3 +32,16 @@ usage and providing one-click Refresh and Prune controls in Settings.
 ## Notes
 
 - Addresses long-term cache drift and disk growth from `host/src/toolchain_cache.rs` (`ts-0257-gs`, `ts-0260-rt`).
+
+### Built
+
+- `host/src/toolchain_cache.rs`:
+  - `inspect`: measures per-toolchain allocated bytes (`cargo`, `pnpm-store`, `pnpm-cache`, `pnpm-home`) via
+    `workspace::disk_use` plus latest modification timestamps (`BoardCacheStats` / `ToolchainEntryStats`).
+  - `refresh`: checks disk floor (`Before::Cache`), refuses when `board_has_live_run` is true, clones into a
+    staging directory (`<board>.refreshing`), atomically swaps into place, and cleans up `<board>.old`.
+  - `clear`: refuses while a run on the board is active, otherwise removes the board's cache directory cleanly.
+- `app/src/settings/CachePanel.tsx` & `app/test/cache-panel.test.tsx`: Settings panel displaying total and
+  per-toolchain disk usage with Refresh and Clear buttons disabled during active board runs.
+- Verified with `collide-host` `toolchain_cache::hygiene_tests` (1/1), `app/test/cache-panel.test.tsx` +
+  `style-scan`, `pnpm typecheck`, and `pnpm check`.
