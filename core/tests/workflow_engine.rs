@@ -22,8 +22,9 @@ use collide_core::pack::{HookEntry, PackManifest};
 use collide_core::resolve::ImplementationRef;
 use collide_core::review_loop::{
     AcceptanceItem, AcceptanceStatus, CheckSummary, DiffScope, FindingDestination, FindingVerdict,
-    ReviewAction, ReviewAskCause, ReviewBriefInput, ReviewChainState, ReviewFinding, Severity,
-    build_review_brief, decide, evaluate_acceptance, fast_fail_before_review,
+    ReviewAction, ReviewAskCause, ReviewBriefInput, ReviewChainState, ReviewFinding,
+    ReviewRoundRecord, ReviewerParticipant, Severity, build_review_brief, decide,
+    evaluate_acceptance, fast_fail_before_review,
 };
 use collide_core::state::{PhaseState, RunState};
 use collide_core::testing::{FakeAdapter, FakeHookRunner, FakeProvider, fake_task};
@@ -729,4 +730,212 @@ fn fast_fail_checks_skip_reviewer_fanout_and_route_directly_to_fix() {
         output_excerpt: String::new(),
     }];
     assert_eq!(fast_fail_before_review(&passing), None);
+}
+
+struct ReadOnlyFakeAdapter(FakeAdapter);
+
+impl AgentAdapter for ReadOnlyFakeAdapter {
+    fn capabilities(&self) -> collide_core::agent::Capabilities {
+        self.0.capabilities()
+    }
+
+    fn launch(
+        &self,
+        request: &collide_core::adapter::LaunchRequest,
+    ) -> Result<collide_core::adapter::LaunchSpec, collide_core::adapter::LaunchError> {
+        if !request.role.read_only {
+            return Err(collide_core::adapter::LaunchError::Invalid {
+                message: "read-only adapter refuses mutating roles".into(),
+            });
+        }
+        self.0.launch(request)
+    }
+
+    fn session(
+        &self,
+        request: &collide_core::adapter::LaunchRequest,
+    ) -> Box<dyn collide_core::adapter::AgentSession + Send> {
+        self.0.session(request)
+    }
+
+    fn config_paths(&self) -> Vec<collide_core::adapter::ConfigPath> {
+        self.0.config_paths()
+    }
+
+    fn interactive_command(
+        &self,
+        session: &collide_core::adapter::SessionRef,
+    ) -> Option<collide_core::adapter::CommandSpec> {
+        self.0.interactive_command(session)
+    }
+
+    fn supports_mutating_roles(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn mixed_model_review_fanout_records_attribution_and_refuses_mutating_readonly_adapter() {
+    let workflow: Workflow = serde_json::from_value(json!({
+        "phases": {
+            "build": { "role": "collide/builder", "prompt": "build", "then": "review-a" },
+            "review-a": { "role": "collide/reviewer-a", "prompt": "review", "then": "review-b" },
+            "review-b": { "role": "collide/reviewer-b", "prompt": "review", "then": { "end": "done" } }
+        }
+    }))
+    .unwrap();
+    let mut manifest: PackManifest = serde_json::from_value(json!({
+        "apiVersion": "collide/v0",
+        "name": "collide",
+        "roles": {
+            "builder": {
+                "agent": "claude",
+                "model": "claude-sonnet-4-6",
+                "readOnly": false
+            },
+            "reviewer-a": {
+                "agent": "claude",
+                "model": "claude-sonnet-4-6",
+                "readOnly": true
+            },
+            "reviewer-b": {
+                "agent": "codex",
+                "model": "o3",
+                "readOnly": true
+            }
+        }
+    }))
+    .unwrap();
+    manifest.integrations.insert(
+        "merge-local".to_string(),
+        HookEntry {
+            script: "hooks/merge-local.ts".to_string(),
+            timeout: None,
+            grace: None,
+            outputs: BTreeMap::new(),
+        },
+    );
+    let mut packs = BTreeMap::from([("collide".into(), manifest)]);
+
+    let claude = FakeAdapter::new(Vec::new());
+    let codex = ReadOnlyFakeAdapter(FakeAdapter::new(Vec::new()));
+    let provider = FakeProvider::new();
+    let hooks = FakeHookRunner::new();
+    let engine = Engine {
+        adapters: BTreeMap::from([
+            ("claude".into(), &claude as &dyn AgentAdapter),
+            ("codex".into(), &codex as &dyn AgentAdapter),
+        ]),
+        hooks: &hooks,
+        provider: &provider,
+    };
+
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("ts-0330-hq")],
+        workflow: "collide/review".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+
+    let preview = engine
+        .preview(&req, &workflow, &packs)
+        .expect("mixed-model readOnly reviewer fan-out must pass preview");
+    assert_eq!(preview.models["collide/reviewer-a"].name, "claude-sonnet-4-6");
+    assert_eq!(preview.models["collide/reviewer-b"].name, "o3");
+
+    // Verify fan-out join across mixed-model reviewer instances.
+    let phase = PhaseRun {
+        run: "r-cross".into(),
+        name: "review".into(),
+        kind: PhaseKind::Fanout,
+        round: 1,
+        role: Some("reviewer".into()),
+        instances: vec![
+            PhaseInstance {
+                id: "A".into(),
+                model: Some("claude-sonnet-4-6".into()),
+                session_id: Some("sess-a".into()),
+                state: PhaseState::Ended {},
+            },
+            PhaseInstance {
+                id: "B".into(),
+                model: Some("o3".into()),
+                session_id: Some("sess-b".into()),
+                state: PhaseState::Ended {},
+            },
+        ],
+        start_head: None,
+        end_head: None,
+        dir: "/tmp/p-cross".into(),
+        sandboxes: vec![],
+        outputs: vec![],
+        final_reports: vec![],
+        gate_results: BTreeMap::new(),
+        labels: vec![],
+        ask_human: vec![],
+    };
+    assert_eq!(
+        engine.join_fanout(&phase).unwrap(),
+        FanoutJoin::Joined {
+            ended: vec!["A".into(), "B".into()],
+            failed: vec![],
+        }
+    );
+
+    let round = ReviewRoundRecord::from_fanout(
+        1,
+        vec![
+            ReviewerParticipant {
+                reviewer_id: "A".into(),
+                agent: "claude".into(),
+                model: "claude-sonnet-4-6".into(),
+            },
+            ReviewerParticipant {
+                reviewer_id: "B".into(),
+                agent: "codex".into(),
+                model: "o3".into(),
+            },
+        ],
+        vec![ReviewFinding {
+            id: "f-cross-1".into(),
+            claim: "Missing bounds check".into(),
+            evidence: "core/src/engine.rs:280".into(),
+            severity: Severity::High,
+            blocking: true,
+            producer: "B".into(),
+            found_by: vec!["B".into(), "A".into(), "B".into()],
+            verdict: FindingVerdict::Accepted,
+            destination: FindingDestination::Fix,
+            reverses: None,
+            missed_in: None,
+        }],
+    );
+    assert_eq!(round.reviewers.len(), 2);
+    assert_eq!(
+        round.findings[0].found_by,
+        vec![
+            "B:codex/o3".to_string(),
+            "A:claude/claude-sonnet-4-6".to_string()
+        ]
+    );
+
+    // Now assign the read-only `codex` adapter to the mutating `builder` role -> MUST be refused at preview!
+    packs
+        .get_mut("collide")
+        .unwrap()
+        .roles
+        .get_mut("builder")
+        .unwrap()
+        .agent = "codex".into();
+
+    let err = engine
+        .preview(&req, &workflow, &packs)
+        .expect_err("assigning read-only adapter to mutating builder role must be refused");
+    assert!(
+        err.iter()
+            .any(|e| e.to_string().contains("mutating") && e.to_string().contains("codex")),
+        "expected mutating role refusal mentioning `codex`, got: {err:?}"
+    );
 }

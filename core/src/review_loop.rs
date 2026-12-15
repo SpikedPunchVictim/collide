@@ -392,3 +392,67 @@ pub fn build_review_brief(input: &ReviewBriefInput) -> String {
 
     out
 }
+
+/// Attribution for one reviewer instance in a fan-out review round (ts-0330-hq).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewerParticipant {
+    /// Fan-out instance label (e.g. `"A"`, `"B"`).
+    pub reviewer_id: String,
+    /// Adapter / agent kind (e.g. `"claude"`, `"codex"`, `"gemini"`).
+    pub agent: String,
+    /// Concrete model identifier recorded for this reviewer (e.g. `"claude-sonnet-4-6"`, `"o3"`, `"gemini-2.5-pro"`).
+    pub model: String,
+}
+
+impl ReviewerParticipant {
+    /// Canonical attribution tag recorded in `found_by` (e.g. `"B:codex/o3"`).
+    pub fn attribution_label(&self) -> String {
+        format!("{}:{}/{}", self.reviewer_id, self.agent, self.model)
+    }
+}
+
+/// Structured round record capturing mixed-model reviewer participation and adjudicated findings with `found_by`
+/// model attribution (ts-0330-hq).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewRoundRecord {
+    pub round: u32,
+    pub reviewers: Vec<ReviewerParticipant>,
+    pub findings: Vec<ReviewFinding>,
+}
+
+impl ReviewRoundRecord {
+    /// Builds a round record from fan-out reviewer metadata and adjudicated findings, normalizing any `found_by`
+    /// entries that reference a `reviewer_id` (such as `"A"` or `"B"`) into canonical `reviewer_id:agent/model`
+    /// attribution tags while deduplicating in order.
+    pub fn from_fanout(
+        round: u32,
+        reviewers: Vec<ReviewerParticipant>,
+        findings: Vec<ReviewFinding>,
+    ) -> Self {
+        let lookup: std::collections::BTreeMap<&str, String> = reviewers
+            .iter()
+            .map(|r| (r.reviewer_id.as_str(), r.attribution_label()))
+            .collect();
+
+        let findings = findings
+            .into_iter()
+            .map(|mut finding| {
+                let mut normalized = Vec::with_capacity(finding.found_by.len());
+                for entry in finding.found_by {
+                    let attributed = lookup.get(entry.as_str()).cloned().unwrap_or(entry);
+                    if !normalized.contains(&attributed) {
+                        normalized.push(attributed);
+                    }
+                }
+                finding.found_by = normalized;
+                finding
+            })
+            .collect();
+
+        Self {
+            round,
+            reviewers,
+            findings,
+        }
+    }
+}

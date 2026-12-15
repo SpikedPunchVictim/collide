@@ -338,6 +338,15 @@ pub trait AgentAdapter {
     /// The command that opens a session interactively, for a take-over. `None` when the adapter's `take_over` is not
     /// `Yes`.
     fn interactive_command(&self, session: &SessionRef) -> Option<CommandSpec>;
+
+    /// Whether this adapter is permitted to run mutating (`readOnly: false`) roles.
+    ///
+    /// Defaults to `true`. Read-only-scoped reviewer adapters (ts-0330-hq) override this to `false` so
+    /// [`crate::engine::Engine::preview`] and [`AgentAdapter::launch`] cleanly refuse mutating builder/fixer roles
+    /// until full write-agent policy (Stage 3g) lands.
+    fn supports_mutating_roles(&self) -> bool {
+        true
+    }
 }
 
 /// A role that requires a capability the adapter could not promise (0.3). `capability` is the name as the role wrote

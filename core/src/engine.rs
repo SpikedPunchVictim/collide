@@ -281,6 +281,14 @@ impl Engine<'_> {
                 });
                 continue;
             };
+            if !role.read_only && !adapter.supports_mutating_roles() {
+                errors.push(EngineError::Refused {
+                    message: format!(
+                        "role `{qualified_role}` is mutating (`readOnly: false`), but agent `{}` is scoped strictly to read-only review roles",
+                        role.agent
+                    ),
+                });
+            }
             if let Err(refusals) =
                 refuse_unmet_capabilities(&role.agent, &adapter.capabilities(), &role.require)
             {
