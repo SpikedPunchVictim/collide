@@ -1,7 +1,7 @@
 ---
 id: ts-0331-jy
 kind: task
-status: ready
+status: done
 title: "Review loop: promote owner rulings and dismissed findings to repo instructions"
 owners: []
 links:
@@ -31,3 +31,14 @@ repeating the same mistakes or raising the same false positives.
 ## Notes
 
 - Complements `docs/REVIEW_STRATEGY_BEST_PRACTICES.md` rule 6 (owner rulings and `reverses` tracking).
+
+### Built
+
+- `host/src/promote_ruling.rs` (exported in `host/src/lib.rs`):
+  - `promote_to_instructions`: strictly person-only (`ActorKind::Person`) atomic writer appending concise rulings
+    under `## Review Rulings` in `CLAUDE.md` (or configured instruction file), deduplicating exact bullets,
+    refusing symlinks and path traversal, and optionally committing via `record_touched`.
+- `app/src/runs/PromoteRulingDialog.tsx` & `app/test/promote-ruling.test.tsx`: editable preview/confirmation dialog
+  for promoting dismissed findings and owner rulings to repo instructions.
+- Verified with `collide-host` `promote_ruling::tests` (1/1), `app/test/promote-ruling.test.tsx` + `style-scan`,
+  `pnpm typecheck`, and `pnpm check`.

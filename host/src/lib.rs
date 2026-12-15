@@ -64,6 +64,7 @@ pub mod pack_lock;
 pub mod pack_manage;
 pub mod pack_update;
 pub mod phases;
+pub mod promote_ruling;
 pub mod provider_client;
 pub mod provider_launch;
 pub mod queue;
