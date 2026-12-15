@@ -40,6 +40,7 @@ pub mod run_hosts;
 pub mod run_rules;
 pub mod run_write_paths;
 pub mod sandbox_plan;
+pub mod scheduler;
 pub mod schema;
 pub mod seatbelt;
 pub mod section;

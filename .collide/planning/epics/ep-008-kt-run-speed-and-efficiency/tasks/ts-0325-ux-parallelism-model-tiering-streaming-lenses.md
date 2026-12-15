@@ -1,7 +1,7 @@
 ---
 id: ts-0325-ux
 kind: task
-status: ready
+status: done
 title: "Autopilot & Up next: predicted file-overlap parallelism, model tiering and streaming lenses"
 owners: []
 links:
@@ -33,3 +33,17 @@ streaming ask-box lens groups progressively as they arrive.
 
 - Ties together Stage 11 `Up next` parallelism and the unmeasured progressive-lens item in `IMPLEMENTATION_PLAN.md`
   Deferred.
+
+### Built
+
+- `core/src/scheduler.rs` (exported in `core/src/lib.rs`):
+  - `touch_sets_overlap` & `schedule_next_wave`: schedules non-overlapping ready tasks concurrently up to
+    `max_concurrency`, serializing exact file overlaps, directory-prefix overlaps, open blockers, and empty/unknown
+    touch sets.
+  - `ModelTier` (`Fast`, `Balanced`, `Frontier`), `default_tier_for_role`, and `resolve_tiered_model`: standardizes
+    fast/balanced/frontier model tiering across triage/adjudication/acceptance/builder/reviewer roles.
+- `app/src/field/progressive-lens.ts` & `app/src/field/LensBoard.tsx`: progressive streaming lens reducer
+  (`startStreamingLens`, `appendStreamingGroup`, `finishStreamingLens`) and live `Streaming groups…` badge on
+  `LensBoard` so groups render as they arrive.
+- Verified with `collide-core` `scheduler::tests` (2/2), `app/test/progressive-lens.test.tsx` + `field-lens` +
+  `style-scan`, `pnpm typecheck`, and `pnpm check`.

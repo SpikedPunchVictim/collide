@@ -22,9 +22,20 @@ export interface LensBoardProps {
   readonly onSelect: (cardId: string) => void
   /** Selects the keys of a group, or takes them out of the selection. */
   readonly onSelectGroup: (ids: readonly string[], on: boolean) => void
+  /** True while additional lens groups are still streaming in (ts-0325-ux). */
+  readonly streaming?: boolean
 }
 
-export function LensBoard({ lens, board, selectedIds, selected, flashed, onSelect, onSelectGroup }: LensBoardProps) {
+export function LensBoard({
+  lens,
+  board,
+  selectedIds,
+  selected,
+  flashed,
+  onSelect,
+  onSelectGroup,
+  streaming = false,
+}: LensBoardProps) {
   const cards = (list: readonly Card[]) =>
     list.map((card) => (
       <CardButton
@@ -37,8 +48,13 @@ export function LensBoard({ lens, board, selectedIds, selected, flashed, onSelec
     ))
   return (
     <section aria-label="Lens" className="flex min-w-0 flex-1 flex-col gap-2">
-      <p role="status" aria-label="About this lens" className="text-sm text-muted-foreground">
-        {lensStamp(lens)}
+      <p role="status" aria-label="About this lens" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span>{lensStamp(lens)}</span>
+        {streaming ? (
+          <Badge variant="secondary" className="text-2xs">
+            Streaming groups…
+          </Badge>
+        ) : null}
       </p>
       <div aria-label="Columns" className="flex items-start gap-3 overflow-x-auto pb-2">
         {board.groups.map((group, position) => (
