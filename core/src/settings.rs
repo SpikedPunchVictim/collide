@@ -1,9 +1,9 @@
 //! Collide's settings files and the agent entries (0.7, Settings and Agent entries; 0.9; Stage 2, Contracts).
 //!
 //! [`ConfigFile`] is `.collide/config.yaml` (committed, in the trust hash) and, the same shape, the user's
-//! `~/.config/collide/config.yaml`. It holds Collide's own settings, `agents`, `ask`, `disk`, `claude` and `ui_tools`,
-//! and the pack settings (`config:`, pack name, then key, then value, as a profile writes them). The keys of `ask`,
-//! `disk`, `claude`, `ui_tools` and `run` are listed, with their ranges, defaults and flags, in
+//! `~/.config/collide/config.yaml`. It holds Collide's own settings, `agents`, `ask`, `disk`, `claude`, `ui_tools`,
+//! `run` and `power`, and the pack settings (`config:`, pack name, then key, then value, as a profile writes them). The keys of `ask`,
+//! `disk`, `claude`, `ui_tools`, `run` and `power` are listed, with their ranges, defaults and flags, in
 //! [`crate::settings_registry`].
 //!
 //! The checks are pure functions over a parsed file. Reading the layers (the schema defaults, the user's file, the
@@ -23,7 +23,9 @@ use crate::guard_mode::GUARD_MODE_KEY;
 use crate::profile::RoleConfig;
 use crate::run_hosts::{HostProblem, RUN_HOSTS_KEY, check_host};
 use crate::run_write_paths::{RUN_WRITE_PATHS_KEY, WritePathProblem, check_write_path};
-use crate::settings_registry::{ENV_KEEP_KEY, MIN_FLOOR_GIB, repo_file_keys};
+use crate::settings_registry::{
+    BATTERY_FLOOR_KEY, ENV_KEEP_KEY, MIN_FLOOR_GIB, STAY_AWAKE_KEY, repo_file_keys,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -253,6 +255,28 @@ impl UiToolsSettings {
     }
 }
 
+/// The smallest `power.battery_floor_pct`: under 10% the machine is left to sleep whatever a run needs (ts-0337-aw).
+pub const MIN_BATTERY_FLOOR_PCT: u8 = 10;
+
+/// `power:` (ts-0337-aw). `stay_awake` keeps the machine from idle sleep while one or more runs are live (off by
+/// default); `battery_floor_pct` is the battery charge under which that stops while on battery power, from 10 to 100,
+/// 10 when unset. Per-user keys: whether one machine stays awake is its owner's call, never a repo's.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PowerSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay_awake: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 10, max = 100))]
+    pub battery_floor_pct: Option<u8>,
+}
+
+impl PowerSettings {
+    fn is_empty(&self) -> bool {
+        *self == PowerSettings::default()
+    }
+}
+
 /// `run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is
 /// the default for every board, and in the user's file for one board it is that board's. It is text here and
 /// checked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:
@@ -298,6 +322,8 @@ pub struct ConfigFile {
     pub ui_tools: UiToolsSettings,
     #[serde(default, skip_serializing_if = "RunSettings::is_empty")]
     pub run: RunSettings,
+    #[serde(default, skip_serializing_if = "PowerSettings::is_empty")]
+    pub power: PowerSettings,
     /// Pack settings: pack name, then key, then value. A pack's schema checks each value (Stage 4a), and a key
     /// the pack marks `secret: true` is refused here ([`secrets_in_file`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -351,6 +377,12 @@ impl ConfigFile {
         if self.run.write_paths.is_some() {
             keys.push(RUN_WRITE_PATHS_KEY);
         }
+        if self.power.stay_awake.is_some() {
+            keys.push(STAY_AWAKE_KEY);
+        }
+        if self.power.battery_floor_pct.is_some() {
+            keys.push(BATTERY_FLOOR_KEY);
+        }
         keys
     }
 }
@@ -370,6 +402,8 @@ impl ConfigFile {
             ENV_KEEP_KEY => self.run.env_keep.as_ref().map(|value| json!(value)),
             RUN_HOSTS_KEY => self.run.hosts.as_ref().map(|value| json!(value)),
             RUN_WRITE_PATHS_KEY => self.run.write_paths.as_ref().map(|value| json!(value)),
+            STAY_AWAKE_KEY => self.power.stay_awake.map(|value| json!(value)),
+            BATTERY_FLOOR_KEY => self.power.battery_floor_pct.map(|value| json!(value)),
             _ => None,
         }
     }
@@ -642,6 +676,15 @@ pub fn check_config_file(file: &ConfigFile) -> Result<(), Vec<SettingsError>> {
             key: "disk.floor_gib",
             value,
             min: MIN_FLOOR_GIB,
+        });
+    }
+    if let Some(pct) = file.power.battery_floor_pct
+        && pct < MIN_BATTERY_FLOOR_PCT
+    {
+        errors.push(SettingsError::BelowMinimum {
+            key: BATTERY_FLOOR_KEY,
+            value: u64::from(pct),
+            min: u64::from(MIN_BATTERY_FLOOR_PCT),
         });
     }
     if let Some(port) = file.ui_tools.port

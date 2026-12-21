@@ -10,18 +10,25 @@
 //! A key is never `repo_only` together with another flag, and a `per_user` key is never `overridable`, as a pack's
 //! setting may not be (`repoOnly` with `overridable` or `secret` is refused at load). The tests hold the list.
 //!
-//! The keys are the ones [`crate::settings::ConfigFile`] can hold in `ask`, `disk`, `claude`, `ui_tools` and `run`. The
+//! The keys are the ones [`crate::settings::ConfigFile`] can hold in `ask`, `disk`, `claude`, `ui_tools`, `run` and
+//! `power`. The
 //! settings of later stages (the concurrency cap, the metrics level, retention, default aliases) are added by the
 //! stage that builds them. `agents.<id>.<field>` has rules of its own and is not here.
 
 use crate::guard_mode::{GUARD_MODE_KEY, GuardMode};
 use crate::run_hosts::RUN_HOSTS_KEY;
 use crate::run_write_paths::RUN_WRITE_PATHS_KEY;
-use crate::settings::{MAX_TIMEOUT_S, MIN_TIMEOUT_S, MIN_UI_TOOLS_PORT};
+use crate::settings::{MAX_TIMEOUT_S, MIN_BATTERY_FLOOR_PCT, MIN_TIMEOUT_S, MIN_UI_TOOLS_PORT};
 use serde_json::{Value, json};
 
 /// The key of the per-board keep list of the scrub (0.2, The base environment).
 pub const ENV_KEEP_KEY: &str = "run.env_keep";
+
+/// The key that keeps the machine awake while runs are live (ts-0337-aw).
+pub const STAY_AWAKE_KEY: &str = "power.stay_awake";
+
+/// The key of the battery charge under which the machine is no longer kept awake on battery power (ts-0337-aw).
+pub const BATTERY_FLOOR_KEY: &str = "power.battery_floor_pct";
 
 /// The smallest `disk.floor_gib`, in GiB.
 pub const MIN_FLOOR_GIB: u64 = 1;
@@ -209,6 +216,31 @@ pub const COLLIDE_SETTINGS: &[CollideSetting] = &[
         max: None,
         one_of: &[],
         default: None,
+        overridable: false,
+        repo_only: false,
+        per_user: true,
+    },
+    // Keep the machine from idle sleep while runs are live (ts-0337-aw). Off by default, and the user's only: whether
+    // one machine stays awake is its owner's call.
+    CollideSetting {
+        key: STAY_AWAKE_KEY,
+        value_type: ValueType::Boolean,
+        min: None,
+        max: None,
+        one_of: &[],
+        default: Some(SettingDefault::Boolean(false)),
+        overridable: false,
+        repo_only: false,
+        per_user: true,
+    },
+    // The battery charge under which staying awake stops while on battery power, with 3% of hysteresis (ts-0337-aw).
+    CollideSetting {
+        key: BATTERY_FLOOR_KEY,
+        value_type: ValueType::Integer,
+        min: Some(MIN_BATTERY_FLOOR_PCT as i64),
+        max: Some(100),
+        one_of: &[],
+        default: Some(SettingDefault::Integer(MIN_BATTERY_FLOOR_PCT as i64)),
         overridable: false,
         repo_only: false,
         per_user: true,

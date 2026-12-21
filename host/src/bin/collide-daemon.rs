@@ -84,6 +84,12 @@ fn main() -> ExitCode {
             options.cache_clone = collide_host::toolchain_cache::clone_for_root(
                 std::env::var(ROOT_ENV).ok().as_deref(),
             );
+            // Run-bound Stay Awake (ts-0337-aw) has a backend only when the daemon is not under an overridden root; it
+            // still holds nothing until the person turns `power.stay_awake` on.
+            options.stay_awake = collide_host::stay_awake::for_root(
+                std::env::var(ROOT_ENV).ok().as_deref(),
+                std::process::id(),
+            );
             let exe = std::env::current_exe().and_then(std::fs::canonicalize);
             // The shim is `collide shim`, the binary next to this one; a shim that finds no daemon starts this one,
             // with the same root and home, so it finds the same files.

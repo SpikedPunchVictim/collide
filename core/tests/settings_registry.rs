@@ -23,7 +23,7 @@ fn schema_file(name: &str) -> Value {
 }
 
 #[test]
-fn the_registry_holds_the_ten_keys_in_order() {
+fn the_registry_holds_the_twelve_keys_in_order() {
     let keys: Vec<&str> = COLLIDE_SETTINGS.iter().map(|s| s.key).collect();
     assert_eq!(
         keys,
@@ -37,7 +37,9 @@ fn the_registry_holds_the_ten_keys_in_order() {
             "run.guard_mode",
             "run.env_keep",
             "run.hosts",
-            "run.write_paths"
+            "run.write_paths",
+            "power.stay_awake",
+            "power.battery_floor_pct"
         ]
     );
 }
@@ -91,6 +93,20 @@ fn each_key_has_its_type_range_and_default() {
             ("run.env_keep", ValueType::StringList, None, None, None),
             ("run.hosts", ValueType::StringList, None, None, None),
             ("run.write_paths", ValueType::StringList, None, None, None),
+            (
+                "power.stay_awake",
+                ValueType::Boolean,
+                None,
+                None,
+                Some(SettingDefault::Boolean(false))
+            ),
+            (
+                "power.battery_floor_pct",
+                ValueType::Integer,
+                Some(10),
+                Some(100),
+                Some(SettingDefault::Integer(10))
+            ),
         ]
     );
 }
@@ -107,7 +123,9 @@ fn a_default_is_written_as_the_json_value_a_file_would_hold() {
         [
             ("disk.floor_gib", Some(json!(5))),
             ("claude.check_published", Some(json!(true))),
-            ("run.guard_mode", Some(json!("contained")))
+            ("run.guard_mode", Some(json!("contained"))),
+            ("power.stay_awake", Some(json!(false))),
+            ("power.battery_floor_pct", Some(json!(10)))
         ]
     );
 }
@@ -122,7 +140,7 @@ fn a_value_type_is_named_as_json_schema_names_it() {
         names,
         [
             "string", "integer", "number", "integer", "boolean", "integer", "string", "array",
-            "array", "array"
+            "array", "array", "boolean", "integer"
         ]
     );
 }
@@ -142,7 +160,9 @@ fn the_keys_of_each_flag_are_listed_so_a_change_is_deliberate() {
             "run.guard_mode",
             "run.env_keep",
             "run.hosts",
-            "run.write_paths"
+            "run.write_paths",
+            "power.stay_awake",
+            "power.battery_floor_pct"
         ]
     );
     assert_eq!(keys_where(|s| s.repo_only), Vec::<&str>::new());
@@ -248,7 +268,8 @@ fn a_file_that_sets_every_key_reports_exactly_the_registry_keys() {
           claude: { check_published: false }\n\
           ui_tools: { port: 40123 }\n\
           run: { guard_mode: ask_everything, env_keep: [AWS_PROFILE], hosts: [example.com],\n\
-                 write_paths: [/tmp/cdt-**] }\n",
+                 write_paths: [/tmp/cdt-**] }\n\
+          power: { stay_awake: true, battery_floor_pct: 20 }\n",
         "test.yaml",
     )
     .unwrap();
@@ -292,12 +313,14 @@ fn the_registry_ranges_are_in_the_generated_schema() {
 // The layers read the registry (ts-0098-nx).
 
 #[test]
-fn the_roots_of_collides_own_keys_are_agents_ask_disk_claude_ui_tools_and_run() {
+fn the_roots_of_collides_own_keys_are_agents_ask_disk_claude_ui_tools_run_and_power() {
     let mut roots = collide_roots();
     roots.sort_unstable();
     assert_eq!(
         roots,
-        ["agents", "ask", "claude", "disk", "run", "ui_tools"]
+        [
+            "agents", "ask", "claude", "disk", "power", "run", "ui_tools"
+        ]
     );
 }
 
@@ -316,7 +339,8 @@ fn a_file_that_sets_a_key_gives_its_value_and_one_that_does_not_gives_none() {
         b"ask: { agent: mine, timeout_s: 60, budget_usd: 1.5 }\ndisk: { floor_gib: 3 }\n\
           claude: { check_published: false }\nui_tools: { port: 40123 }\n\
           run: { guard_mode: contained, env_keep: [AWS_PROFILE, GH_HOST], hosts: [example.com],\n\
-                 write_paths: [/tmp/cdt-**] }\n",
+                 write_paths: [/tmp/cdt-**] }\n\
+          power: { stay_awake: true, battery_floor_pct: 20 }\n",
         "t.yaml",
     )
     .unwrap();
@@ -331,6 +355,8 @@ fn a_file_that_sets_a_key_gives_its_value_and_one_that_does_not_gives_none() {
         ("run.env_keep", json!(["AWS_PROFILE", "GH_HOST"])),
         ("run.hosts", json!(["example.com"])),
         ("run.write_paths", json!(["/tmp/cdt-**"])),
+        ("power.stay_awake", json!(true)),
+        ("power.battery_floor_pct", json!(20)),
     ];
     for (key, value) in expected {
         assert_eq!(all.collide_value(key), Some(value), "{key}");

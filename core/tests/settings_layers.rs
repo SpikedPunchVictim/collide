@@ -231,6 +231,8 @@ fn the_entries_list_collides_keys_first_in_registry_order_then_each_pack_by_key(
             "run.env_keep",
             "run.hosts",
             "run.write_paths",
+            "power.stay_awake",
+            "power.battery_floor_pct",
             "ferry.account",
             "ferry.depth",
             "ferry.greeting",

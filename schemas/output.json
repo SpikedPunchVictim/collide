@@ -3106,6 +3106,9 @@
         "disk": {
           "$ref": "#/$defs/DiskSettings"
         },
+        "power": {
+          "$ref": "#/$defs/PowerSettings"
+        },
         "run": {
           "$ref": "#/$defs/RunSettings"
         },
@@ -8143,6 +8146,28 @@
         "experiment.after_arm"
       ],
       "type": "string"
+    },
+    "PowerSettings": {
+      "additionalProperties": false,
+      "description": "`power:` (ts-0337-aw). `stay_awake` keeps the machine from idle sleep while one or more runs are live (off by\ndefault); `battery_floor_pct` is the battery charge under which that stops while on battery power, from 10 to 100,\n10 when unset. Per-user keys: whether one machine stays awake is its owner's call, never a repo's.",
+      "properties": {
+        "battery_floor_pct": {
+          "format": "uint8",
+          "maximum": 100,
+          "minimum": 10,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stay_awake": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "PreToolHook": {
       "description": "Whether the agent runs a hook before a tool, and what a hook that fails does: `fails_closed` refuses the call,\n`fails_open` lets it run, and `none` is an agent with no such hook.",

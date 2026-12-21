@@ -16,9 +16,10 @@ optional cross-OS notifications.
 
 ## Success criteria
 
-- Every item `ts-0326-ak` through `ts-0332-mz` is `done`.
+- Every item `ts-0326-ak` through `ts-0332-mz`, plus `ts-0337-aw`, is `done`.
 - Users can review diffs inline, rewind bad fix rounds, catch incomplete tasks before spending tokens, onboard a new
-  repo without authoring `pack.yaml`, opt in to OS notifications, and feed owner rulings back into repo instructions.
+  repo without authoring `pack.yaml`, opt in to OS notifications and run-bound Stay Awake, and feed owner rulings back
+  into repo instructions.
 
 ## Notes
 

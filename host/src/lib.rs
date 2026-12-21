@@ -94,6 +94,7 @@ pub mod shim_link;
 pub mod snapshots;
 pub mod sources;
 pub mod stack_presets;
+pub mod stay_awake;
 pub mod stop;
 pub mod stop_cli;
 pub mod store;

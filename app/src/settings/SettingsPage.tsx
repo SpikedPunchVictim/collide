@@ -1,7 +1,7 @@
 // The Settings page (ts-0193-gk; note 12 of the board mock): a title band (ts-0306-ea) with Back to the board, and
-// four tabs. General is the table of every setting with its layer; Packs lists the board's packs and adds one; Secrets
+// six tabs. General is the table of every setting with its layer; Packs lists the board's packs and adds one; Secrets
 // shows Set or Not set and sets one into the keychain; Agents (ts-0210-mz) has a card for each agent and writes each
-// field as it is set, through its own controller. The page reads `config.get` (with its
+// field as it is set, through its own controller; Notifications (ts-0332-mz) and Power (Stay awake, ts-0337-aw) follow. The page reads `config.get` (with its
 // problems in the answer, so a bad value shows on its row) and `config.pack_list` each time it opens, and again after
 // a change.
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
@@ -16,12 +16,13 @@ import { AgentsTab } from './AgentsTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
 import { NotificationsTab } from './NotificationsTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
+import { PowerTab } from './PowerTab.tsx'
 import { SecretWindow } from './SecretWindow.tsx'
 import { SecretsTab } from './SecretsTab.tsx'
 import type { Listing, Pack, SecretRow } from './model.ts'
 
-/** The five tabs of the page, by the id each has. */
-export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents' | 'notifications'
+/** The six tabs of the page, by the id each has. */
+export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents' | 'notifications' | 'power'
 
 export interface SettingsPageProps {
   readonly owner: OwnerClient
@@ -92,6 +93,17 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack, initi
     return null
   }
 
+  // One of the person's own settings (Stay awake, ts-0337-aw): the daemon's words when it refused, or null.
+  const saveSetting = async (key: string, value: unknown): Promise<string | null> => {
+    try {
+      await owner.rpc('config.set', { board: boardId, key, value, layer: 'user', secret: false })
+    } catch (failure) {
+      return toOwnerError(failure).message
+    }
+    void load()
+    return null
+  }
+
   return (
     <>
       <TitleBand
@@ -115,6 +127,7 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack, initi
               <TabsTrigger value="secrets">Secrets</TabsTrigger>
               <TabsTrigger value="agents">Agents</TabsTrigger>
               <TabsTrigger value="notifications">Notifications</TabsTrigger>
+              <TabsTrigger value="power">Power</TabsTrigger>
             </TabsList>
             <TabsContent value="general">
               <Reading what={listing}>{(value) => <GeneralTab listing={value} />}</Reading>
@@ -132,6 +145,9 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack, initi
             </TabsContent>
             <TabsContent value="notifications">
               <NotificationsTab />
+            </TabsContent>
+            <TabsContent value="power">
+              <Reading what={listing}>{(value) => <PowerTab listing={value} onSet={saveSetting} />}</Reading>
             </TabsContent>
           </Tabs>
         )}

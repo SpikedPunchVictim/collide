@@ -2786,6 +2786,7 @@ export interface ConfigFile {
     }
   }
   disk?: DiskSettings
+  power?: PowerSettings
   run?: RunSettings
   ui_tools?: UiToolsSettings
 }
@@ -2864,6 +2865,15 @@ export interface ClaudeSettings {
  */
 export interface DiskSettings {
   floor_gib?: number | null
+}
+/**
+ * `power:` (ts-0337-aw). `stay_awake` keeps the machine from idle sleep while one or more runs are live (off by
+ * default); `battery_floor_pct` is the battery charge under which that stops while on battery power, from 10 to 100,
+ * 10 when unset. Per-user keys: whether one machine stays awake is its owner's call, never a repo's.
+ */
+export interface PowerSettings {
+  battery_floor_pct?: number | null
+  stay_awake?: boolean | null
 }
 /**
  * `run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is

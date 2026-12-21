@@ -933,7 +933,7 @@ fn the_disk_and_claude_sections_are_in_the_generated_schema_and_closed() {
     assert_eq!(
         keys,
         BTreeSet::from([
-            "agents", "ask", "claude", "config", "disk", "run", "ui_tools"
+            "agents", "ask", "claude", "config", "disk", "power", "run", "ui_tools"
         ])
     );
     assert_eq!(
@@ -1002,7 +1002,7 @@ fn the_board_config_and_pointer_schemas_are_registered_with_agents_and_ask() {
     assert_eq!(
         keys,
         BTreeSet::from([
-            "agents", "ask", "claude", "config", "disk", "run", "ui_tools"
+            "agents", "ask", "claude", "config", "disk", "power", "run", "ui_tools"
         ])
     );
     let agent_keys: BTreeSet<&str> = config["$defs"]["AgentEntry"]["properties"]

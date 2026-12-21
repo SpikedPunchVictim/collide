@@ -53,6 +53,11 @@ const KNOWN: Readonly<Record<string, Known>> = {
     name: 'Check for new Claude Code versions',
     show: (value) => (value === true ? 'On, daily and at start' : value === false ? 'Off' : text(value)),
   },
+  'power.stay_awake': {
+    name: 'Keep the machine awake while runs are live',
+    show: (value) => (value === true ? 'On' : value === false ? 'Off' : text(value)),
+  },
+  'power.battery_floor_pct': { name: 'Battery floor for staying awake', show: (value) => `${text(value)}%` },
 }
 
 /** What a setting is called: the mock's name for one of Collide's own, else its key. */

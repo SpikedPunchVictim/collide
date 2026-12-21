@@ -134,7 +134,6 @@ use crate::disk::{FloorSource, FreeSpace, SystemFreeSpace};
 use crate::event_hub::{Hub, Subscription};
 use crate::file_run::quick_run::{BoardTaskOps, RunDiffError};
 use crate::file_run::{AnswerError, FileRunConfig, FileRuns};
-use crate::record::record_touched;
 use crate::first_run::{
     CHECK_TIMEOUT, ClaudeProbes, GhNotChecked, GhProbe, claude_checks, gh_check,
 };
@@ -152,6 +151,7 @@ use crate::phases::{
     read_identity,
 };
 use crate::queue::Queue;
+use crate::record::record_touched;
 use crate::run_diff::DiffError;
 use crate::run_store::{RunFilter, RunRow};
 use crate::run_summary::summarize;
@@ -169,6 +169,7 @@ use crate::snapshots::{
 use crate::sources::{
     PLANNING_SOURCE, Source, SourceError, Sources, SourcesConfig, changed_event, plan,
 };
+use crate::stay_awake::{self, BatteryProbe, StayAwake, StayAwakeState, WakeBackend};
 use crate::stop::{Cleanup, Processes, SystemProcesses};
 use crate::store::{Store, StoreError};
 use crate::supervisor::SupervisorPolicy;
@@ -675,6 +676,10 @@ pub struct DaemonOptions {
     /// [`NoClone`] (every folder starts empty), so no test's daemon clones what may be the person's caches; the
     /// daemon binary sets [`toolchain_cache::clone_for_root`].
     pub cache_clone: Arc<dyn CloneTree + Send + Sync>,
+    /// The wake backend and battery probe of run-bound Stay Awake (ts-0337-aw). `None`, the default, never holds the
+    /// machine awake, whatever `power.stay_awake` says, so no test's daemon starts `caffeinate`; the daemon binary sets
+    /// [`crate::stay_awake::for_root`].
+    pub stay_awake: Option<(Box<dyn WakeBackend>, Box<dyn BatteryProbe>)>,
 }
 
 /// Who is asking, as the daemon reads it when its options give no tree: the system's own answer, with the app known by
@@ -743,6 +748,7 @@ impl DaemonOptions {
             listener_check: ListenerCheck::system(),
             guard_exe: None,
             cache_clone: Arc::new(NoClone),
+            stay_awake: None,
         }
     }
 }
@@ -898,6 +904,8 @@ pub struct Daemon {
     accept: Option<JoinHandle<()>>,
     sampler: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<()>>,
+    /// Run-bound Stay Awake's thread (ts-0337-aw), when the options give it a backend.
+    awake: Option<JoinHandle<()>>,
 }
 
 impl Daemon {
@@ -947,6 +955,7 @@ impl Daemon {
             supervisor,
             guard_exe,
             cache_clone,
+            stay_awake,
         } = options;
         let log = Arc::new(DaemonLog {
             sink: Mutex::new(log),
@@ -1327,6 +1336,22 @@ impl Daemon {
             context: "could not start the queued writes' thread".to_string(),
             source,
         })?;
+        let awake = match stay_awake {
+            Some((backend, battery)) => {
+                let waking = shared.clone();
+                let awake_home = home.clone();
+                Some(
+                    spawn_named("collide-stay-awake", move || {
+                        stay_awake_loop(&waking, StayAwake::new(backend, battery), awake_home);
+                    })
+                    .map_err(|source| SocketError::Io {
+                        context: "could not start the stay-awake thread".to_string(),
+                        source,
+                    })?,
+                )
+            }
+            None => None,
+        };
         // Each stored board's corpus fills on its own thread, so nothing here waits for a provider.
         if let Some(corpora) = shared.corpora.get() {
             corpora.start_stored();
@@ -1336,6 +1361,7 @@ impl Daemon {
             accept: Some(accept),
             sampler: Some(sampler),
             writer: Some(writer),
+            awake,
         })
     }
 
@@ -1412,6 +1438,11 @@ impl Daemon {
         if let Some(writer) = self.writer.take() {
             self.shared.stop.store(true, Ordering::SeqCst);
             let _ = writer.join();
+        }
+        // Stay Awake releases what it holds when it sees the stop.
+        if let Some(awake) = self.awake.take() {
+            self.shared.stop.store(true, Ordering::SeqCst);
+            let _ = awake.join();
         }
     }
 }
@@ -1499,6 +1530,40 @@ fn sampler_loop(shared: &Shared, metrics: &Metrics, tick: Duration) {
         let ticked = sampler.tick(shared.clocks.as_ref());
         if let Some(sleep) = ticked.sleep {
             metrics.sleep_interval(sleep.length, &ticked.now);
+        }
+    }
+}
+
+/// Run-bound Stay Awake (ts-0337-aw): every [`stay_awake::TICK`], reads `power.*` from the user's file and the live
+/// phases, and reconciles; logs each change of state; releases everything when the daemon stops. It sleeps in slices
+/// so a stop is seen within one.
+fn stay_awake_loop(shared: &Shared, mut manager: StayAwake, home: Option<String>) {
+    let mut last: Option<StayAwakeState> = None;
+    loop {
+        let now_ms = shared.clocks.read(Clock::Continuous).nanos / 1_000_000;
+        let live = shared.phases.live();
+        let state = manager.reconcile(now_ms, live, stay_awake::read_settings(home.as_deref()));
+        let changed = match (&last, &state) {
+            (
+                Some(StayAwakeState::Holding { live_runs: a, .. }),
+                StayAwakeState::Holding { live_runs: b, .. },
+            ) => a != b,
+            (Some(before), now) => before != now,
+            (None, StayAwakeState::Disabled) => false,
+            (None, _) => true,
+        };
+        if changed {
+            shared.log.line(&state.to_string());
+        }
+        last = Some(state);
+        let mut waited = Duration::ZERO;
+        while waited < stay_awake::TICK {
+            if shared.stopping() {
+                manager.shutdown();
+                return;
+            }
+            std::thread::sleep(SAMPLER_SLICE);
+            waited += SAMPLER_SLICE;
         }
     }
 }
