@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { ListState } from '../components/list-state.tsx'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
+import type { Clock } from '../field/live.ts'
 import { DiffLines } from '../drawer/DiffLines.tsx'
 import { countOf, countWords as digitsOf } from '../lib/format.ts'
 import { type DiffLine, patchLines } from '../drawer/diff.ts'
@@ -82,7 +84,39 @@ export interface QueueProps {
   /** The record of the run on the card, whose cost the review shows. */
   readonly record: RunRecord | null
   readonly actions: QueueActions
+  /**
+   * Which of the four list states the Queue is in (ts-0309-ga; note 106). Left out, the Queue is read and shows its
+   * cards, or its empty words when it has none.
+   */
+  readonly listState?: QueueListState
+  /** The clock the loading delay runs on, and the delay; a test passes 0 to draw the bars at once. */
+  readonly clock?: Clock
+  readonly loadingDelayMs?: number
 }
+
+/**
+ * The Queue's state as a list: being read for the first time; read; not read (the rows of the last read stay, marked
+ * as of `asOf`); or denied, because the board's packs are not trusted yet.
+ */
+export type QueueListState =
+  | { readonly kind: 'read' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'error'; readonly reason: string; readonly asOf: number | null; readonly onRetry: () => void }
+  | { readonly kind: 'denied'; readonly onTrust: () => void }
+
+/** The Queue's words in each state, from the mock (`QUEUE_WORDS`, round 16). */
+export const QUEUE_WORDS = {
+  loading: 'Loading the queue',
+  empty: 'Nothing waits on you.',
+  hint: 'A question, a host or a source check shows here when a run or a source needs you.',
+  error: 'The Queue could not be read.',
+  deniedTitle: "This board's packs are not trusted yet",
+  deniedWhy: 'A pack runs code on this Mac, so Collide asks nothing of it until you trust it.',
+  deniedAction: 'Review and trust…',
+} as const
+
+/** The reason under the error when contact with the daemon was lost (a lost connection keeps the cards). */
+export const QUEUE_LOST_REASON = 'The daemon did not answer. Nothing was changed, and the last cards stay below.'
 
 /** The red line for a branch or tag the run changed: one sentence a finding, the names as text and as code. */
 function RefFindings({ findings }: { readonly findings: readonly RefFinding[] }) {
@@ -157,14 +191,50 @@ export function Queue(props: QueueProps) {
   const isCard = (item: QueueItem) => item.kind === 'source_check' || item.kind === 'status_check'
   const cards = props.others.filter(isCard)
   const others = props.others.filter((item) => !isCard(item))
+  const nothing = open === null && others.length === 0 && cards.length === 0
+  const state = props.listState ?? { kind: 'read' }
+  const rows = nothing ? null : <QueueRows {...props} cards={cards} rest={others} />
   return (
     <section aria-labelledby="queue-heading" className="flex flex-col gap-3">
       <h2 id="queue-heading" className="text-lg font-semibold">
         Needs you
       </h2>
-      {open === null && others.length === 0 && cards.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing is waiting on you.</p>
-      ) : null}
+      {state.kind === 'error' ? (
+        <ListState
+          kind="error"
+          title={QUEUE_WORDS.error}
+          reason={state.reason}
+          onRetry={state.onRetry}
+          asOf={rows === null ? null : state.asOf}
+        >
+          {rows}
+        </ListState>
+      ) : !nothing ? (
+        rows
+      ) : state.kind === 'loading' ? (
+        <ListState kind="loading" label={QUEUE_WORDS.loading} clock={props.clock} delayMs={props.loadingDelayMs} />
+      ) : state.kind === 'denied' ? (
+        <ListState
+          kind="denied"
+          title={QUEUE_WORDS.deniedTitle}
+          why={QUEUE_WORDS.deniedWhy}
+          action={QUEUE_WORDS.deniedAction}
+          onAction={state.onTrust}
+        />
+      ) : (
+        <ListState kind="empty" title={QUEUE_WORDS.empty} hint={QUEUE_WORDS.hint} />
+      )}
+    </section>
+  )
+}
+
+/** The cards the Queue holds: the followed run's item, the source and status checks, then the rest. */
+function QueueRows(
+  props: QueueProps & { readonly cards: readonly QueueItem[]; readonly rest: readonly QueueItem[] },
+) {
+  const { open, cards, rest: others } = props
+  return (
+    <div className="flex flex-col gap-3">
       {open === null ? null : <Item {...props} item={open} />}
       {cards.map((item) => {
         const CheckCard = item.kind === 'status_check' ? StatusCheckCard : SourceCheckCard
@@ -204,7 +274,7 @@ export function Queue(props: QueueProps) {
           </ul>
         </div>
       )}
-    </section>
+    </div>
   )
 }
 

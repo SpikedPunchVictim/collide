@@ -68,7 +68,7 @@ test('Dismiss the card removes it and says the column stays marked and the card 
     page.getByText('Dismissed. It shows again after a restart, while the option stays unmapped.'),
   ).toBeVisible()
   expect(await answers(page)).toEqual([{ item: 'status-check:b-alpha:github:Review', answer: { type: 'dismiss' } }])
-  await expect(page.getByText('Nothing is waiting on you.')).toBeVisible()
+  await expect(page.getByText('Nothing waits on you.')).toBeVisible()
 })
 
 test('the buttons are reached by keyboard in order, and Enter on Dismiss answers it', async ({ openFake }) => {

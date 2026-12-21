@@ -186,7 +186,7 @@ test('a GitHub origin with gh signed out: the empty board says so, and the Queue
   await expect(empty).not.toContainText('Stage 5')
   await page.keyboard.press('3')
   await page.getByRole('button', { name: 'Open the Loop page' }).click()
-  await expect(page.getByText('Nothing is waiting on you.')).toBeVisible()
+  await expect(page.getByText('Nothing waits on you.')).toBeVisible()
   await expect(page.getByText('Source unreachable')).toHaveCount(0)
 })
 

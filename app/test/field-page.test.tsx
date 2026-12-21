@@ -51,15 +51,49 @@ describe('the Field page', () => {
     expect(renderToString(<FieldPage owner={OWNER} boardId={null} field={field} />)).toContain('No board is open')
   })
 
-  test('says why the board could not be read', () => {
+  test('a first read that failed is the error alone, with its reason and Retry (ts-0309-ga)', () => {
     const field: FieldState = { ...IDLE, problem: 'no daemon' }
     const html = renderToString(<FieldPage owner={OWNER} boardId="b-alpha" field={field} />)
-    expect(html).toContain('The board could not be read: no daemon')
+    expect(html).toContain('role="alert"')
+    expect(html).toContain('The board could not be read.')
+    expect(html).toContain('no daemon')
+    expect(html).toMatch(/<button[^>]*>Retry<\/button>/)
+    expect(html).not.toContain('aria-label="Columns"')
   })
 
-  test('says it is reading while nothing has come', () => {
+  test('while nothing has come it draws nothing at first, and the loading bars once the delay is over', () => {
     const field: FieldState = IDLE
-    expect(renderToString(<FieldPage owner={OWNER} boardId="b-alpha" field={field} />)).toContain('Reading the board')
+    const quick = renderToString(<FieldPage owner={OWNER} boardId="b-alpha" field={field} />)
+    expect(quick).not.toContain('aria-busy')
+    const slow = renderToString(<FieldPage owner={OWNER} boardId="b-alpha" field={field} loadingDelayMs={0} />)
+    expect(slow).toContain('aria-busy="true"')
+    expect(slow).toContain('Loading the board')
+  })
+
+  test('a later read that failed keeps the board under the error line, as of the last read', async () => {
+    const at = new Date(2026, 11, 20, 10, 12).getTime()
+    const html = await page(onePlanSource(), null, { problem: 'the daemon is busy', updatedAt: at })
+    expect(html).toContain('The board could not be read.')
+    expect(html).toContain('the daemon is busy')
+    expect(html).toContain('As of 10:12')
+    expect(html).toContain('aria-label="Columns"')
+  })
+
+  test('a column whose one source did not answer keeps its cards, as of the last read, with Retry', async () => {
+    const world = onePlanSource()
+    world.staleSources = [{ source: 'plan', reason: 'timed out', cause: 'network' }]
+    const at = new Date(2026, 11, 20, 10, 12).getTime()
+    const html = await page(world, null, { updatedAt: at })
+    expect(html).toContain('plan did not answer.')
+    expect(html).toContain('Its tasks stay as of the last read.')
+    expect(html).toContain('could not be read')
+    expect(html).toContain('As of 10:12')
+  })
+
+  test('a quiet stale source is no error', async () => {
+    const world = onePlanSource()
+    world.staleSources = [{ source: 'plan', reason: 'signed out', cause: 'auth', quiet: true }]
+    expect(await page(world)).not.toContain('did not answer')
   })
 
   test('draws a column for each category of the plan, each with its words and its count', async () => {

@@ -345,6 +345,7 @@ class LoopController implements Loop {
     if (runId === newest) this.newestSeen = newest
     this.dispatch({
       type: 'synced',
+      at: Date.now(),
       ...(boards === undefined ? {} : { boards }),
       ...(versions === undefined ? {} : { versions }),
       items,

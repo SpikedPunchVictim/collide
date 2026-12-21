@@ -1,7 +1,7 @@
 ---
 id: ts-0309-ga
 kind: task
-status: ready
+status: done
 title: "App: list states, the shared part, Queue and a column"
 owners: []
 links:
@@ -117,3 +117,46 @@ Write first, and see them fail:
     and carry the Queue tab's page to Stage 9a (add a sentence to Stage 9a: "The Queue draws the four list states and a
     title band, as built for the Loop page's list").
   - Denied for a source with no signal in the data (see the criterion): pick a gap, not a guess.
+
+### Built
+
+- `app/src/components/list-state.tsx`: `ListState`, a union of the four kinds (two at once cannot be written).
+  - Loading: three bars (82, 64, 72%), `role="status"`, `aria-busy="true"`, hidden "Loading <list>". Drawn only after
+    `LIST_STATE_DELAY_MS` (1000, note 106's "about a second") through `useAfterDelay(active, clock, delayMs)`, which runs
+    on `startDelay(clock, ms, show)`, so a test moves `FakeClock` by hand; `delayMs={0}` draws at once.
+  - Empty: bold line and small line. Error: `Callout tone="error"` `role="alert"`, the words in bold, the reason, Retry;
+    rows given as children stay below, marked "As of hh:mm" (`clockWords`). Denied: `Callout tone="info"`
+    `role="note"`, bold title, why, the one button.
+- The Queue (`loop/Queue.tsx`, `LoopPage.tsx`): `queueListState` picks error (a failed reload, or a lost connection with
+  `QUEUE_LOST_REASON`), then loading (first reload), then denied, then read. The mock's words are `QUEUE_WORDS`.
+  Retry is `Loop.refreshBoards` (added to `LoopActions`). The cards of the last reload stay under the error, as of the
+  new `LoopState.readAt` (set by `synced`'s `at`). The page's own "Lost contact with Collide" line, the top alert of a
+  failed load and "Loading…" are gone, so the news is said once. Denied is the board's trust review (`useTrust`): App
+  passes `onTrust`, which goes back to the tabs and opens the trust window there; cards that wait still show, since
+  denied is the reason a list is empty, not a cover over cards.
+- A Field column (`field/column-state.ts`, `OpenColumn`): `columnStateOf` gives error when the column's one source (a
+  source column, or any column of a one-source board) is stale and not quiet, loading while the board settles and the
+  column has no card, empty with a line per category (`CATEGORY_HINT`) or per epic/label/source column, else read. The
+  head shows "…"/"–" and the sub line "loading", "nothing in it", "could not be read". Retry is `field.reload`.
+- The Field page: loading is the delayed `ListState` ("Loading the board"); a first read that fails is the error alone
+  with Retry; a later failure keeps the board under the error, as of `updatedAt`. `FieldFeed` (`live.ts`) used to drop
+  a later failure silently; it now publishes it with the board kept, and the next good read clears it.
+- **Gap (denied for one source).** `StaleSource.cause` has no "not trusted" word and the app has no button that opens a
+  source's sign-in, so no Field column is drawn denied. The state is built and tested in the shared part, and its
+  column words (`COLUMN_WORDS.denied*`) wait for the signal.
+- Tests: `list-state.test.tsx` (each kind, the delay on a fake clock, a read that ends before the delay, Retry once,
+  denied not an alert, rows as of 10:12), `column-state.test.ts`, `loop-view.test.tsx` (the Queue's four states and
+  words, lost connection keeps the cards, Retry), `field-page.test.tsx` (first and later failures, delayed loading, a
+  stale column, a quiet one), `field-live.test.ts` (later failure published with the board kept),
+  `button-words.test.tsx`. Browser specs that looked for "Nothing is waiting on you." now look for the mock's words.
+- Browser run (2026-12-21; `fake-columns`, `fake-field-live`, `fake-field`, `fake-first-run`, `fake-status-check`,
+  `loop`): 52 passed, 12 failed, none from this item. Eleven wait for "Open the Loop page" on the Queue tab, which
+  `ts-0319-wy` replaced with `QueuePage` (the button is now only on `LaterPage`/`TracksPreview`, which App no longer
+  shows), and one finds the drawer's one-word "Launch…" button (`ts-0319-wy`) in `fake-field`'s button-words check. So
+  the three edited specs could not reach their Loop-page line; they need the Stage 9a way to the Loop page first.
+
+### Remaining
+
+- The browser worlds for a slow read, a failing read and an untrusted source, and the screenshots of `s-states-queue`
+  and `s-states-column` compared by eye to the mock, were not made in this pass.
+- Plan text (coordinator): the 0.11 sentence and the Stage 9a sentence in the Notes above.

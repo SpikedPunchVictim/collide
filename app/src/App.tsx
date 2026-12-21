@@ -305,7 +305,20 @@ function Window({
             {`Back to ${from}`}
           </Button>
         </div>
-        <LoopPage state={state} actions={loop} nowMs={Date.now()} />
+        <LoopPage
+          state={state}
+          actions={loop}
+          nowMs={Date.now()}
+          // The trust window is the tabs' page, so Review and trust goes back to it and opens the window there.
+          onTrust={
+            trust.prompt === null
+              ? null
+              : () => {
+                  setOnLoopPage(false)
+                  trust.show()
+                }
+          }
+        />
       </>
     )
   }

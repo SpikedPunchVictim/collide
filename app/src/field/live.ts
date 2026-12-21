@@ -245,8 +245,9 @@ export class FieldFeed {
     try {
       next = await loadField(owner, boardId, view, walk?.() ?? null, filter ?? null)
     } catch (failure) {
-      // A board that was read stays as it was: the next event reads it again. Only a first read has no board to keep.
-      if (this.data === null) this.publish({ problem: words(failure) })
+      // A board that was read stays as it was, and the page shows the failure over it, as of the last read that worked
+      // (ts-0309-ga); the next event or a Retry reads it again.
+      this.publish({ problem: words(failure) })
       return
     }
     if (this.stopped) return

@@ -129,7 +129,7 @@ test('a prompt runs in a fresh worktree and ends in a review that accept merges'
   expect(branches(world)).toEqual([])
   expect(workspaceFolders(world)).toEqual([])
   expect(await taskCategory(world, item.task!)).toBe('done')
-  await expect(page.getByText('Nothing is waiting on you.')).toBeVisible()
+  await expect(page.getByText('Nothing waits on you.')).toBeVisible()
 })
 
 test('a re-prompt continues the same session and a second review follows', async ({ startWorld, openPage }) => {

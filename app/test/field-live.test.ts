@@ -399,7 +399,7 @@ describe('the feed', () => {
     feed.stop()
   })
 
-  test('a read that fails after a good one keeps the board, and the next event reads again', async () => {
+  test('a read that fails after a good one keeps the board, says why, and the next event reads again', async () => {
     const world = onePlanSource()
     const { feed, clock, reads, last } = await feedOf(world)
     const count = reads.length
@@ -407,8 +407,9 @@ describe('the feed', () => {
     world.announce('plan')
     clock.advance(LIVE_DEBOUNCE_MS)
     await feed.idle()
-    expect(reads).toHaveLength(count)
-    expect(last().problem).toBeNull()
+    // One more publish: the board stays, and the failure is said over it (ts-0309-ga).
+    expect(reads).toHaveLength(count + 1)
+    expect(last().problem).toContain('the daemon is busy')
     expect(last().data).not.toBeNull()
     world.refuseList = null
     world.edit(KEY, { title: 'Write the parser, again' })
@@ -416,6 +417,7 @@ describe('the feed', () => {
     clock.advance(LIVE_DEBOUNCE_MS)
     await feed.idle()
     expect(last().data?.tasks.find((each) => each.key === KEY)?.title).toBe('Write the parser, again')
+    expect(last().problem).toBeNull()
     feed.stop()
   })
 

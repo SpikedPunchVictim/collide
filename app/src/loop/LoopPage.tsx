@@ -8,7 +8,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { Chips } from './Chips.tsx'
 import { AllowedHosts } from './HostCard.tsx'
 import { PromptBox } from './PromptBox.tsx'
-import { Queue } from './Queue.tsx'
+import { QUEUE_LOST_REASON, Queue, type QueueListState } from './Queue.tsx'
+import type { Clock } from '../field/live.ts'
 import { Repository } from './Repository.tsx'
 import { RunCard } from './RunCard.tsx'
 import type { Loop } from './loop.ts'
@@ -46,6 +47,7 @@ export type LoopActions = Pick<
   | 'dismissRefusal'
   | 'pickFile'
   | 'openItem'
+  | 'refreshBoards'
 >
 
 export interface LoopPageProps {
@@ -53,12 +55,38 @@ export interface LoopPageProps {
   readonly actions: LoopActions
   /** The wall clock "now", passed in so a render is the same every time. */
   readonly nowMs: number
+  /**
+   * The board's packs are not trusted yet, and this opens their review (ts-0309-ga): the Queue's denied state. Null or
+   * left out when there is nothing to trust.
+   */
+  readonly onTrust?: (() => void) | null
+  /** The clock of the Queue's loading delay, and the delay; a test passes 0 to draw the bars at once. */
+  readonly clock?: Clock
+  readonly loadingDelayMs?: number
+}
+
+/**
+ * The Queue's list state (note 106): loading until the first reload, an error while a reload fails or contact is lost
+ * (the cards of the last reload stay, as of its time), denied while the board's packs wait for trust, else read.
+ */
+export function queueListState(
+  state: Pick<LoopState, 'loading' | 'problem' | 'connection' | 'readAt'>,
+  retry: () => void,
+  onTrust: (() => void) | null,
+): QueueListState {
+  if (state.problem !== null) return { kind: 'error', reason: state.problem, asOf: state.readAt, onRetry: retry }
+  if (state.connection === 'lost') {
+    return { kind: 'error', reason: QUEUE_LOST_REASON, asOf: state.readAt, onRetry: retry }
+  }
+  if (state.loading) return { kind: 'loading' }
+  if (onTrust !== null) return { kind: 'denied', onTrust }
+  return { kind: 'read' }
 }
 
 /** A run that has not reached an end: the daemon holds hosts for it, and drops them when it ends. */
 const runIsLive = (run: RunSummary): boolean => !['ended', 'failed', 'stopped'].includes(run.state.state)
 
-export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
+export function LoopPage({ state, actions, nowMs, onTrust = null, clock, loadingDelayMs }: LoopPageProps) {
   const chips = versionChips(state.versions, nowMs)
   const open = state.run === null ? null : (state.items.find((i) => i.run === state.run?.id) ?? null)
   const others = state.items.filter((i) => i !== open)
@@ -70,16 +98,6 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           {chips === null ? null : <Chips inUse={chips.inUse} published={chips.published} />}
         </header>
         <div className="flex flex-col gap-2 empty:hidden">
-          {state.connection === 'lost' ? (
-            <p role="status" className="rounded-md border p-3 text-sm">
-              Lost contact with Collide. This page may be behind, and it will catch up when contact comes back.
-            </p>
-          ) : null}
-          {state.problem === null ? null : (
-            <Callout tone="error" role="alert" className="p-3 text-sm">
-              {state.problem}
-            </Callout>
-          )}
           {state.refusal === null ? null : (
             <Callout tone="error" className="flex flex-wrap items-center justify-between gap-2 p-3">
               <p role="alert" className="text-sm">
@@ -96,7 +114,6 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
             </p>
           )}
         </div>
-        {state.loading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
         <Repository
           boards={state.boards}
           boardId={state.boardId}
@@ -142,6 +159,9 @@ export function LoopPage({ state, actions, nowMs }: LoopPageProps) {
           budget={parseBudget(state.budget)}
           record={state.record}
           actions={actions}
+          listState={queueListState(state, () => void actions.refreshBoards(), onTrust)}
+          clock={clock}
+          loadingDelayMs={loadingDelayMs}
         />
       </div>
     </TooltipProvider>

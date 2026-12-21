@@ -25,6 +25,7 @@ import { AskChip } from '../src/ask/AskChip.tsx'
 import { DescribeBox } from '../src/ask/DescribeBox.tsx'
 import { initialAsk } from '../src/ask/model.ts'
 import { LitLine } from '../src/epics/LitLine.tsx'
+import { ListState } from '../src/components/list-state.tsx'
 import { ViewPickerBody } from '../src/field/ViewPicker.tsx'
 import type { SnapshotEntry } from '../src/field/snapshots.ts'
 import { type UiStore, answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
@@ -188,6 +189,7 @@ describe('the buttons of the epics and the snapshots', () => {
 // that shows one word and is named by its row ("Revoke pypi.org") shows verb and noun too, and keeps its name.
 const none = async () => {}
 const actions: LoopActions = {
+  refreshBoards: none,
   chooseBoard: noop,
   openFolder: none,
   startRun: async () => true,
@@ -526,5 +528,19 @@ describe('the buttons of the defaults banner', () => {
   test('the notice of a reset has Dismiss the message', () => {
     const html = renderToString(<ResetNotice folder="/set/aside" onDismiss={noop} />)
     expect(shown(html)).toEqual(['Dismiss the message'])
+  })
+})
+
+
+// The four list states (ts-0309-ga): Retry is exempt, and the denied button is the mock's "Review and trust…".
+describe('the list states', () => {
+  test('the error and the denied buttons name a verb and a noun, or are exempt', () => {
+    const error = renderToString(<ListState kind="error" title="The Queue could not be read." reason="x" onRetry={noop} />)
+    const denied = renderToString(
+      <ListState kind="denied" title="Who acts" why="Why" action="Review and trust…" onAction={noop} />,
+    )
+    expect(buttons(error)).toEqual(['Retry'])
+    expect(buttons(denied)).toEqual(['Review and trust…'])
+    expect(oneWord(error + denied)).toEqual([])
   })
 })

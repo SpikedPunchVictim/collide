@@ -24,6 +24,9 @@ import { CardButton } from './CardButton.tsx'
 import { ColumnsMenu } from './ColumnsMenu.tsx'
 import { MarkedContext, NOT_MARKED } from './marked.ts'
 import { columnDot } from './colours.ts'
+import { COLUMN_SUB, COLUMN_WORDS, type ColumnListState, columnCount, columnStateOf } from './column-state.ts'
+import { ListState } from '../components/list-state.tsx'
+import type { Clock } from './live.ts'
 import { agoWords } from './live.ts'
 import { useKeptStore } from '../defaults/mode.ts'
 import { type FoldStore, isShut, readFolds, toggleFold } from './folds.ts'
@@ -71,12 +74,22 @@ export interface FieldPageProps {
   readonly onShowQueue?: () => void
   /** Launch a ready task from the drawer (Stage 9a). */
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
+  /** The clock of the loading delay, and the delay (ts-0309-ga); a test passes 0 to draw the bars at once. */
+  readonly clock?: Clock
+  readonly loadingDelayMs?: number
 }
+
+/** The Field's own read in words (note 106): its loading words, and its error's. */
+export const FIELD_WORDS = {
+  loading: 'Loading the board',
+  error: 'The board could not be read.',
+} as const
 
 const NO_LIT: ReadonlyMap<string, number> = new Map()
 const NO_IDS: ReadonlySet<string> = new Set()
 const noSelect = () => {}
 const noColumns = () => {}
+const noRetry = () => {}
 
 const ARROWS: Record<string, Direction> = {
   'card-down': 'down',
@@ -96,6 +109,8 @@ export function FieldPage({
   empty,
   onShowQueue,
   onLaunchTask,
+  clock,
+  loadingDelayMs,
 }: FieldPageProps) {
   if (boardId === null) {
     return (
@@ -105,18 +120,19 @@ export function FieldPage({
       </Panel>
     )
   }
-  if (field.problem !== null) {
+  // A first read that failed has no board to keep: the error alone, with Retry.
+  if (field.data === null && field.problem !== null) {
     return (
-      <p role="alert" aria-label="Field" className="text-destructive">
-        {`The board could not be read: ${field.problem}`}
-      </p>
+      <section aria-label="Field">
+        <ListState kind="error" title={FIELD_WORDS.error} reason={field.problem} onRetry={field.reload} />
+      </section>
     )
   }
   if (field.data === null) {
     return (
-      <p role="status" aria-label="Field" className="text-muted-foreground">
-        Reading the board…
-      </p>
+      <section aria-label="Field">
+        <ListState kind="loading" label={FIELD_WORDS.loading} clock={clock} delayMs={loadingDelayMs} />
+      </section>
     )
   }
   if (empty !== undefined && field.data.corpus.length === 0 && !field.data.settling) {
@@ -127,7 +143,7 @@ export function FieldPage({
       </section>
     )
   }
-  return (
+  const shown = (
     <MarkedContext.Provider value={field.marked ?? NOT_MARKED}>
     <Board
       key={boardId}
@@ -157,8 +173,16 @@ export function FieldPage({
       store={store}
       onShowQueue={onShowQueue}
       onLaunchTask={onLaunchTask}
+      onRetry={field.reload}
     />
     </MarkedContext.Provider>
+  )
+  // A later read that failed keeps the board, under the error line, as of the last read that worked.
+  if (field.problem === null) return shown
+  return (
+    <ListState kind="error" title={FIELD_WORDS.error} reason={field.problem} onRetry={field.reload} asOf={field.updatedAt}>
+      {shown}
+    </ListState>
   )
 }
 
@@ -196,6 +220,8 @@ interface BoardProps {
   readonly onFilters: FieldState['setFilters']
   readonly onSave: FieldState['saveView']
   readonly data: FieldData
+  /** Reads the board again: a column's Retry (ts-0309-ga). */
+  readonly onRetry?: () => void
   /** The lens an agent made, which is drawn in place of the columns, or null. */
   readonly lens: Lens | null
   readonly selectedIds: ReadonlySet<string>
@@ -217,7 +243,7 @@ interface BoardProps {
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue, onLaunchTask } = props
+  const { describe, onShowQueue, onLaunchTask, onRetry } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -478,6 +504,9 @@ function Board(props: BoardProps) {
         ) : layout === 'board' ? (
           <Columns
             lanes={lanes}
+            stateOf={(lane) => columnStateOf(lane, data)}
+            updatedAt={updatedAt}
+            onRetry={onRetry ?? noRetry}
             folds={folds}
             selected={selected}
             flashed={flashed}
@@ -568,6 +597,11 @@ function LiveStamp({ updatedAt }: { updatedAt: number }) {
 
 interface ColumnsProps {
   readonly lanes: readonly Lane[]
+  /** Which of the four list states each column is in (ts-0309-ga). */
+  readonly stateOf: (lane: Lane) => ColumnListState
+  /** When the board was last read, which a column that could not be read marks its cards with. */
+  readonly updatedAt: number | null
+  readonly onRetry: () => void
   readonly folds: ReturnType<typeof readFolds>
   readonly selected: string | null
   readonly flashed: ReadonlySet<string>
@@ -579,7 +613,19 @@ interface ColumnsProps {
   readonly onFlip: (column: Column) => void
 }
 
-function Columns({ lanes, folds, selected, flashed, lit, litShut, onSelect, onFlip }: ColumnsProps) {
+function Columns({
+  lanes,
+  stateOf,
+  updatedAt,
+  onRetry,
+  folds,
+  selected,
+  flashed,
+  lit,
+  litShut,
+  onSelect,
+  onFlip,
+}: ColumnsProps) {
   /** Arrow keys between cards, and Enter on one, are the Field's named actions (`../frame/actions.ts`). */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -622,6 +668,9 @@ function Columns({ lanes, folds, selected, flashed, lit, litShut, onSelect, onFl
           <OpenColumn
             key={lane.column.key}
             lane={lane}
+            state={stateOf(lane)}
+            updatedAt={updatedAt}
+            onRetry={onRetry}
             selected={selected}
             flashed={flashed}
             lit={lit}
@@ -657,6 +706,9 @@ function ShutColumn({ lane, lit, onOpen }: { lane: Lane; lit: number; onOpen: ()
 
 interface OpenColumnProps {
   readonly lane: Lane
+  readonly state: ColumnListState
+  readonly updatedAt: number | null
+  readonly onRetry: () => void
   readonly selected: string | null
   readonly flashed: ReadonlySet<string>
   readonly lit: ReadonlySet<string>
@@ -667,8 +719,20 @@ interface OpenColumnProps {
 /** What the Not mapped chip means (ts-0300-rw; mock note 108). */
 const NOT_MAPPED_TITLE = 'board.yaml does not list this Status option, so its cards count as backlog'
 
-function OpenColumn({ lane, selected, flashed, lit, onSelect, onFold }: OpenColumnProps) {
+function OpenColumn({ lane, state, updatedAt, onRetry, selected, flashed, lit, onSelect, onFold }: OpenColumnProps) {
   const { column, cards } = lane
+  const sub = state.kind === 'read' ? column.sub : COLUMN_SUB[state.kind]
+  const count = columnCount(state, cards.length) ?? countWords(cards.length)
+  const rows = cards.map((card) => (
+    <CardButton
+      key={card.slot}
+      card={card}
+      selected={card.id === selected}
+      flash={flashed.has(card.id)}
+      lit={lit.has(card.id)}
+      onSelect={onSelect}
+    />
+  ))
   return (
     <section
       data-column
@@ -686,26 +750,29 @@ function OpenColumn({ lane, selected, flashed, lit, onSelect, onFold }: OpenColu
               </Badge>
             ) : null}
           </div>
-          <div className="text-xs text-muted-foreground">{column.sub}</div>
+          <div className="text-xs text-muted-foreground">{sub}</div>
         </div>
-        <span className="text-sm font-medium text-muted-foreground">{countWords(cards.length)}</span>
+        <span className="text-sm font-medium text-muted-foreground">{count}</span>
         <Button variant="ghost" size="sm" title="Fold this column" aria-label={`Fold ${column.label}`} onClick={onFold}>
           –
         </Button>
       </div>
-      {cards.length === 0 ? (
-        <p className="px-1 py-1.5 text-sm text-muted-foreground">Nothing here</p>
+      {state.kind === 'read' ? (
+        rows
+      ) : state.kind === 'loading' ? (
+        <ListState kind="loading" label={COLUMN_WORDS.loading(column.label)} />
+      ) : state.kind === 'empty' ? (
+        <ListState kind="empty" title={COLUMN_WORDS.empty} hint={state.hint} />
       ) : (
-        cards.map((card) => (
-          <CardButton
-            key={card.slot}
-            card={card}
-            selected={card.id === selected}
-            flash={flashed.has(card.id)}
-            lit={lit.has(card.id)}
-            onSelect={onSelect}
-          />
-        ))
+        <ListState
+          kind="error"
+          title={COLUMN_WORDS.error(state.source)}
+          reason={COLUMN_WORDS.errorWhy}
+          onRetry={onRetry}
+          asOf={cards.length === 0 ? null : updatedAt}
+        >
+          {cards.length === 0 ? null : rows}
+        </ListState>
       )}
     </section>
   )

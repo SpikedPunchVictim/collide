@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { AllowedHosts, HostCard } from '../src/loop/HostCard.tsx'
 import { SourceCheckCard } from '../src/loop/SourceCheckCard.tsx'
 import { StatusCheckCard, mappingSnippet } from '../src/loop/StatusCheckCard.tsx'
-import { LoopPage, type LoopActions } from '../src/loop/LoopPage.tsx'
+import { LoopPage, type LoopActions, queueListState } from '../src/loop/LoopPage.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
 import type { FollowUp, RefFinding, UserFlag } from '../src/loop/types.ts'
 import { versionChips } from '../src/loop/words.ts'
@@ -29,7 +29,11 @@ import {
 
 const NOW = 10_000_000
 const none = async () => {}
+let retried = 0
 const actions: LoopActions = {
+  refreshBoards: async () => {
+    retried += 1
+  },
   chooseBoard: () => {},
   openFolder: none,
   startRun: async () => true,
@@ -62,6 +66,7 @@ function stateOf(over: Partial<LoopState> = {}): LoopState {
 }
 
 const show = (state: LoopState) => renderToString(<LoopPage state={state} actions={actions} nowMs={NOW} />)
+const count = (html: string, part: string) => html.split(part).length - 1
 
 const followed = { board: 'b-1', task: 'scratch:1', prompt: 'Fix the typo in the readme', run: 'r-1' }
 const withBoard = { boards: [board('b-1', '/work/repo')], boardId: 'b-1' }
@@ -82,8 +87,14 @@ describe('the page before there is a run', () => {
     expect(html).toContain('/work/two')
   })
 
-  test('while it loads it says so', () => {
-    expect(show(stateOf({ loading: true }))).toContain('Loading')
+  test('while it loads, the Queue draws its loading bars once the delay is over, and nothing before', () => {
+    const quick = show(stateOf({ loading: true }))
+    expect(quick).not.toContain('aria-busy')
+    const slow = renderToString(
+      <LoopPage state={stateOf({ loading: true })} actions={actions} nowMs={NOW} loadingDelayMs={0} />,
+    )
+    expect(slow).toMatch(/role="status" aria-busy="true"/)
+    expect(slow).toContain('Loading the queue')
   })
 
   test('a folder that could not be opened says why', () => {
@@ -91,15 +102,24 @@ describe('the page before there is a run', () => {
     expect(html).toContain('This folder is not a git repository.')
   })
 
-  test('a load that failed says so, in an alert', () => {
+  test("a load that failed is the Queue's error, in an alert, with its reason and Retry", () => {
     const html = show(stateOf({ problem: 'Could not reach Collide: the daemon is not running' }))
-    expect(html).toMatch(/role="alert"[^>]*>[^<]*Could not reach Collide: the daemon is not running/)
+    expect(html).toMatch(/role="alert"/)
+    expect(html).toContain('The Queue could not be read.')
+    expect(html).toContain('Could not reach Collide: the daemon is not running')
+    expect(html).toMatch(/<button[^>]*>Retry<\/button>/)
+    expect(count(html, 'role="alert"')).toBe(1)
   })
 
-  test('a stream that is down says the page may be behind', () => {
-    const html = show(stateOf({ connection: 'lost' }))
-    expect(html).toMatch(/role="status"[^>]*>[^<]*Lost contact with Collide/)
+  test('a stream that is down is the error state, and the cards of the last read stay, as of its time', () => {
+    const at = new Date(2026, 11, 20, 10, 12).getTime()
+    const html = show(stateOf({ connection: 'lost', readAt: at, items: [permissionItem('q-1', 'r-1', 'scratch:1')] }))
+    expect(html).toContain('The Queue could not be read.')
+    expect(html).toContain('The daemon did not answer. Nothing was changed, and the last cards stay below.')
+    expect(html).toContain('As of 10:12')
+    expect(html).not.toContain('Lost contact with Collide')
   })
+
 })
 
 describe('the run, named in words', () => {
@@ -1401,5 +1421,62 @@ describe('the card of a status the board does not map (ts-0300-rw; mock note 108
     expect(mappingSnippet("Won't do")).toContain('review: ["Won\'t do"]')
     expect(mappingSnippet('QA: second pass')).toContain('review: ["QA: second pass"]')
     expect(mappingSnippet('A, B')).toContain('review: ["A, B"]')
+  })
+})
+
+
+// The four list states of the Queue (ts-0309-ga; note 106; the mock's `s-states-queue`).
+describe('the Queue as a list', () => {
+  test('read and empty: the bold line and when it fills', () => {
+    const html = show(stateOf())
+    expect(html).toContain('<b class="font-semibold">Nothing waits on you.</b>')
+    expect(html).toContain('A question, a host or a source check shows here when a run or a source needs you.')
+    expect(html).not.toContain('Nothing is waiting on you.')
+  })
+
+  test('denied: a neutral note naming who must act, with Review and trust…, and never an alert', () => {
+    let trusted = 0
+    const html = renderToString(
+      <LoopPage state={stateOf()} actions={actions} nowMs={NOW} onTrust={() => (trusted += 1)} />,
+    )
+    expect(html).toContain('role="note"')
+    expect(html).toContain('data-tone="info"')
+    expect(html).toContain("This board&#x27;s packs are not trusted yet.")
+    expect(html).toContain('A pack runs code on this Mac, so Collide asks nothing of it until you trust it.')
+    expect(html).toContain('Review and trust…')
+    expect(html).not.toContain('role="alert"')
+    expect(trusted).toBe(0)
+  })
+
+  test('denied gives way to cards that wait: the list shows them', () => {
+    const html = renderToString(
+      <LoopPage
+        state={stateOf({ items: [permissionItem('q-1', 'r-1', 'scratch:1')] })}
+        actions={actions}
+        nowMs={NOW}
+        onTrust={() => {}}
+      />,
+    )
+    expect(html).not.toContain('not trusted yet')
+  })
+
+  test('the state is one of the four, error first, then loading, denied and read', () => {
+    const retry = () => {}
+    const trust = () => {}
+    const base = { loading: false, problem: null, connection: 'live' as const, readAt: 5 }
+    expect(queueListState({ ...base, problem: 'no' }, retry, trust)).toMatchObject({ kind: 'error', reason: 'no', asOf: 5 })
+    expect(queueListState({ ...base, connection: 'lost' }, retry, trust).kind).toBe('error')
+    expect(queueListState({ ...base, loading: true }, retry, trust).kind).toBe('loading')
+    expect(queueListState(base, retry, trust).kind).toBe('denied')
+    expect(queueListState(base, retry, null).kind).toBe('read')
+  })
+
+  test('Retry reads the Queue again', () => {
+    const state = queueListState({ loading: false, problem: 'x', connection: 'live', readAt: null }, () => {
+      void actions.refreshBoards()
+    }, null)
+    const before = retried
+    if (state.kind === 'error') state.onRetry()
+    expect(retried).toBe(before + 1)
   })
 })

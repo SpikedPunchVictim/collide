@@ -27,6 +27,8 @@ export interface LoopState {
   readonly problem: string | null
   /** Whether the daemon's event stream is up. While it is down the page may be behind. */
   readonly connection: 'live' | 'lost'
+  /** When the last reload that worked was, in ms since the epoch, or null before one has (ts-0309-ga). */
+  readonly readAt: number | null
   readonly boards: readonly BoardSummary[]
   /** The board a new prompt goes to. */
   readonly boardId: string | null
@@ -94,6 +96,7 @@ export function initialLoopState(): LoopState {
     loading: true,
     problem: null,
     connection: 'live',
+    readAt: null,
     boards: [],
     boardId: null,
     folderProblems: [],
@@ -128,6 +131,8 @@ export type LoopAction =
   /** One reload of what the daemon holds. `boards` and `versions` are left out by a reload that does not ask. */
   | {
       type: 'synced'
+      /** When the reload was, in ms since the epoch. Left out, the time of the last one stays. */
+      at?: number
       boards?: readonly BoardSummary[]
       versions?: AgentVersions | null
       items: readonly QueueItem[]
@@ -293,6 +298,7 @@ function synced(state: LoopState, action: Extract<LoopAction, { type: 'synced' }
     ...base,
     loading: false,
     problem: null,
+    readAt: action.at ?? base.readAt,
     boards,
     boardId,
     versions: action.versions === undefined ? base.versions : action.versions,
