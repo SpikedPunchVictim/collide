@@ -3,6 +3,7 @@
 // `board.init` would write (its dry run), says nothing is committed, and writes them on Write .collide/. The daemon
 // records the hash of what it wrote as trusted for this person, so their own commit of exactly these files asks them
 // nothing, and a teammate's clone asks.
+import { ListState } from '../components/list-state.tsx'
 import { Callout } from '@/components/callout'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -102,15 +103,9 @@ export function ShareWindow({ owner, boardId, onWritten, onClosed }: ShareWindow
     <Modal title="Share this board with your team?" onClosed={onClosed}>
       {(shut) => (
         <>
-          {plan.state === 'reading' ? (
-            <p role="status" className="text-muted-foreground">
-              Reading what would be written…
-            </p>
-          ) : null}
+          {plan.state === 'reading' ? <ListState kind="loading" label="Loading what would be written" /> : null}
           {plan.state === 'refused' ? (
-            <p role="alert" className="whitespace-pre-wrap text-destructive">
-              {plan.problem}
-            </p>
+            <ListState kind="error" title="Collide could not read what would be written." reason={plan.problem} />
           ) : null}
           {plan.state === 'ready' ? (
             <>

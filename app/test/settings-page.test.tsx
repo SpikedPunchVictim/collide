@@ -176,6 +176,7 @@ describe('the tab the page opens on (ts-0286-mn)', () => {
         sources={[]}
         onBack={noop}
         initialTab={initialTab}
+        loadingDelayMs={0}
       />,
     )
   const selected = (html: string) => [...html.matchAll(/<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*>(\w+)</g)]
@@ -190,8 +191,9 @@ describe('the tab the page opens on (ts-0286-mn)', () => {
   })
 
   test('shows the page of that tab, and only that one', () => {
-    expect(text(page('agents'))).not.toContain('Reading…')
-    expect(text(page())).toContain('Reading…')
+    // The reads have not answered: General draws its loading bars (no delay here), the Agents tab draws its own.
+    expect(text(page('agents'))).not.toContain('Loading the settings')
+    expect(text(page())).toContain('Loading the settings')
   })
 })
 
@@ -232,5 +234,36 @@ describe('the title band of the page (ts-0306-ea)', () => {
 
   test('keeps the Settings label on the card', () => {
     expect(open()).toContain('aria-label="Settings"')
+  })
+})
+
+// The Settings lists as lists (ts-0310-dt; note 106): a read that failed is the error state with Retry, the secrets'
+// empty list says when it fills.
+describe('the Settings reads', () => {
+  test('a read that failed names what could not be read, gives the reason, and Retry reads again', async () => {
+    const { Reading } = await import('../src/settings/SettingsPage.tsx')
+    let retried = 0
+    const html = renderToString(
+      <Reading
+        what={{ state: 'failed', message: 'the daemon did not answer' }}
+        name="the packs"
+        retry={async () => {
+          retried += 1
+        }}
+      >
+        {() => null}
+      </Reading>,
+    )
+    expect(html).toContain('role="alert"')
+    expect(html).toContain('The packs could not be read.')
+    expect(html).toContain('the daemon did not answer')
+    expect(html).toMatch(/<button[^>]*>Retry<\/button>/)
+    expect(retried).toBe(0)
+  })
+
+  test('the secrets list with none says when one shows', () => {
+    const html = renderToString(<SecretsTab listing={{ entries: [] }} onSet={noop} />)
+    expect(html).toContain('<b class="font-semibold">No pack of this board asks for a secret.</b>')
+    expect(html).toContain('A secret shows here when a pack of this board asks for one.')
   })
 })

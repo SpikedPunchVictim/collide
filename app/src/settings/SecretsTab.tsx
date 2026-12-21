@@ -2,6 +2,7 @@
 // It never shows a value: the daemon sends none. "Set the secret…" and "Replace the secret…" ask `onSet` to open
 // the window that takes one.
 import { Button } from '@/components/ui/button'
+import { ListState } from '../components/list-state.tsx'
 import { type Listing, type SecretRow, secrets } from './model.ts'
 
 export interface SecretsTabProps {
@@ -16,7 +17,13 @@ export function SecretsTab({ listing, onSet }: SecretsTabProps) {
       <p className="max-w-[80ch] text-muted-foreground">
         Secrets go into your Mac&apos;s keychain. Collide never shows them again; it shows only whether one is set.
       </p>
-      {rows.length === 0 ? <p className="text-muted-foreground">No pack of this board asks for a secret.</p> : null}
+      {rows.length === 0 ? (
+        <ListState
+          kind="empty"
+          title="No pack of this board asks for a secret."
+          hint="A secret shows here when a pack of this board asks for one."
+        />
+      ) : null}
       <table className="w-full text-left">
         <tbody>
           {rows.map((row) => (

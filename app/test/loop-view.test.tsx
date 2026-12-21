@@ -1203,7 +1203,8 @@ describe('the follow-ups of a run on the review card (ts-0240-fu)', () => {
 
   test('a follow-up that could not be read says so', () => {
     const html = show(reviewing({ followUpsProblem: 'the daemon is busy' }))
-    expect(html).toContain('Collide could not read the follow-ups: the daemon is busy')
+    expect(html).toContain('Collide could not read the follow-ups.')
+    expect(html).toContain('the daemon is busy')
   })
 
   test('the question names how many are not in the plan and has three answers', () => {

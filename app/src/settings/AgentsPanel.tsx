@@ -1,6 +1,7 @@
 // The Agents page, drawn (ts-0210-mz; 0.7, Agent entries and Test this agent): the page's words, the choice of the ask
 // agent, a card for each entry, and the windows that add, remove and acknowledge. It holds only which window is open;
 // `AgentsTab` gives it the controller's state and calls, and a test gives it fixed ones.
+import { ListState } from '../components/list-state.tsx'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -22,6 +23,10 @@ export interface AgentsPanelProps {
   readonly onAcknowledge: (id: string) => Promise<string | null>
   readonly onRemove: (id: string) => Promise<string | null>
   readonly onAdd: (agent: NewAgent) => Promise<string | null>
+  /** Reads the agents and their usage again: the Retry of a read that failed (ts-0310-dt). */
+  readonly onReload?: () => Promise<void>
+  /** How long the first read runs before its loading bars are drawn; a test passes 0. */
+  readonly loadingDelayMs?: number
 }
 
 type Open =
@@ -30,18 +35,21 @@ type Open =
   | { readonly window: 'remove'; readonly id: string }
 
 export function AgentsPanel(props: AgentsPanelProps) {
-  const { state, now, onTest, onPick, onSetField, onAcknowledge, onRemove, onAdd } = props
+  const { state, now, onTest, onPick, onSetField, onAcknowledge, onRemove, onAdd, onReload } = props
   const [open, setOpen] = useState<Open | null>(null)
   const { data } = state
   if (data === null) {
     if (state.phase === 'failed') {
       return (
-        <p role="alert" className="whitespace-pre-wrap text-destructive">
-          {state.error}
-        </p>
+        <ListState
+          kind="error"
+          title="The agents could not be read."
+          reason={state.error ?? ''}
+          onRetry={onReload === undefined ? undefined : () => void onReload()}
+        />
       )
     }
-    return <p className="text-muted-foreground">Reading the agents…</p>
+    return <ListState kind="loading" label="Loading the agents" delayMs={props.loadingDelayMs} />
   }
   const cards = agentCards({ ...data, now })
   const choices = askChoices(cards)
@@ -55,9 +63,12 @@ export function AgentsPanel(props: AgentsPanelProps) {
         every ask.
       </p>
       {state.usageError === null ? null : (
-        <p role="alert" className="whitespace-pre-wrap text-destructive">
-          {`Collide could not read the usage and the tests: ${state.usageError}`}
-        </p>
+        <ListState
+          kind="error"
+          title="Collide could not read the usage and the tests."
+          reason={state.usageError}
+          onRetry={onReload === undefined ? undefined : () => void onReload()}
+        />
       )}
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor="ask-agent">The Ask box uses</label>

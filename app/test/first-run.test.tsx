@@ -241,8 +241,10 @@ describe('the empty board', () => {
     expect(html).toContain(' · collide/plan')
   })
 
-  test('says its sources are being read when none is listed yet', () => {
-    expect(empty({ sources: [] })).toContain('Reading the sources…')
+  test('draws no line at once while no source is listed yet: the loading state waits about a second', () => {
+    const html = empty({ sources: [] })
+    expect(html).not.toContain('Reading the sources')
+    expect(html).toContain('Sources Collide found')
   })
 
   test('offers Add a pack, and no longer says GitHub arrives in Stage 5', () => {

@@ -4,6 +4,7 @@
 // It holds only whether the Rotate window is open; `EndpointTab` gives it the controller's state and calls, and a test
 // gives it fixed ones. A client's name and a tool's name are the client's own text and are drawn as text, marked
 // unverified.
+import { ListState } from '../components/list-state.tsx'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,10 @@ export interface EndpointCardProps {
   readonly onChoose: (kind: SnippetKind) => void
   /** Rotates the token. Gives the shell's words when it was refused, or null. */
   readonly onRotate: () => Promise<string | null>
+  /** Reads the status again: the Retry of a status read that failed (ts-0310-dt). */
+  readonly onRefresh?: () => Promise<void>
+  /** How long the first read runs before its loading bars are drawn; a test passes 0. */
+  readonly loadingDelayMs?: number
 }
 
 export const NOTE_WORDS =
@@ -30,7 +35,7 @@ export const NOTE_WORDS =
 
 const LABEL = 'text-muted-foreground'
 
-export function EndpointCard({ state, now, onReveal, onChoose, onRotate }: EndpointCardProps) {
+export function EndpointCard({ state, now, onReveal, onChoose, onRotate, onRefresh, loadingDelayMs }: EndpointCardProps) {
   const [rotating, setRotating] = useState(false)
   const { status, token, url } = state
   const clients = status?.clients ?? []
@@ -41,16 +46,21 @@ export function EndpointCard({ state, now, onReveal, onChoose, onRotate }: Endpo
         <p className="text-muted-foreground">
           Where an agent calls Collide&apos;s five tools. It listens on this Mac only, and every call needs a token.
         </p>
-        {state.phase === 'loading' ? <p className="text-muted-foreground">Reading the endpoint…</p> : null}
+        {state.phase === 'loading' ? (
+          <ListState kind="loading" label="Loading the endpoint" delayMs={loadingDelayMs} />
+        ) : null}
         {status?.problem == null ? null : (
           <p role="alert" className="whitespace-pre-wrap text-destructive">
             {status.problem}
           </p>
         )}
         {state.statusError === null ? null : (
-          <p role="alert" className="whitespace-pre-wrap text-destructive">
-            {`Collide could not read the endpoint's status: ${state.statusError}`}
-          </p>
+          <ListState
+            kind="error"
+            title="Collide could not read the endpoint's status."
+            reason={state.statusError}
+            onRetry={onRefresh === undefined ? undefined : () => void onRefresh()}
+          />
         )}
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
           {url === null ? null : (
@@ -112,7 +122,11 @@ export function EndpointCard({ state, now, onReveal, onChoose, onRotate }: Endpo
         )}
         <h3 className="text-base font-semibold">Clients seen</h3>
         {clients.length === 0 ? (
-          <p className="text-muted-foreground">No client has called yet.</p>
+          <ListState
+            kind="empty"
+            title="No client has called yet."
+            hint="A client shows here once it calls the endpoint with the token."
+          />
         ) : (
           <table className="w-full text-left">
             <caption className="sr-only">The clients that called the endpoint, by the name each gave</caption>

@@ -12,6 +12,7 @@ export function EndpointTab({ owner }: { readonly owner: OwnerClient }) {
       onReveal={controller.reveal}
       onChoose={controller.choose}
       onRotate={controller.rotate}
+      onRefresh={controller.refresh}
     />
   )
 }

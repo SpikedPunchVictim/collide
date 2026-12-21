@@ -1,7 +1,7 @@
 ---
 id: ts-0310-dt
 kind: task
-status: ready
+status: done
 title: "App: list states in Settings, Loop page and first run"
 owners: []
 links:
@@ -74,3 +74,43 @@ Write first, and see them fail:
   `App.tsx`.
 - Dependencies: blocked by `ts-0309-ga` (the part) and `ts-0305-xn` (the "as of" time), and best after `ts-0307-pf` and
   `ts-0308-rm` (button words). `ts-0311-nv` can run in either order with this one.
+
+### Built
+
+`ListState`'s error now takes `onRetry` as optional: a read that cannot be repeated from where it is drawn shows the
+error shape with no Retry (the item's rule). The audit, with the states each list can be in and the words chosen:
+
+| List | File | Before | States now (words) | Denied |
+| --- | --- | --- | --- | --- |
+| Settings reads (General, Packs, Secrets, Power) | `settings/SettingsPage.tsx` (`Reading`) | "Reading…", red line | loading "Loading the settings/packs/secrets"; error "The packs could not be read." + reason + Retry (reads again) | none: the person's own files |
+| Secrets | `settings/SecretsTab.tsx` | plain line | empty "No pack of this board asks for a secret." / "A secret shows here when a pack of this board asks for one." | none |
+| General | `settings/GeneralTab.tsx` | table | read only: the registry always gives rows | none |
+| Packs | `settings/PacksTab.tsx` | list | read (its loading and error are the page's `Reading`) | none |
+| Agents | `settings/AgentsPanel.tsx` | "Reading the agents…", red line | loading "Loading the agents"; error "The agents could not be read." + Retry (`controller.load`) | none |
+| Agents' usage | `AgentsPanel.tsx` | red line | error "Collide could not read the usage and the tests." + reason + Retry | none |
+| Endpoint | `settings/EndpointCard.tsx` | "Reading the endpoint…", red line | loading "Loading the endpoint"; error "Collide could not read the endpoint's status." + reason + Retry (`controller.refresh`) | none |
+| Endpoint clients | `EndpointCard.tsx` | plain line | empty "No client has called yet." / "A client shows here once it calls the endpoint with the token." | none |
+| Follow-ups | `loop/Queue.tsx` | grey line | error "Collide could not read the follow-ups." + reason, no Retry (the next reload reads them) | none |
+| Changed files | `loop/Queue.tsx` | plain line | empty "No files changed." / "The run ended without changing a file." | none |
+| Boards (first open) | `App.tsx` | "Reading the boards…" | loading "Loading the boards" | none |
+| Sources of an empty board | `firstrun/EmptyBoard.tsx` | "Reading the sources…" | loading "Loading the sources" | none |
+| Share's files | `firstrun/Share.tsx` | "Reading what would be written…", red line | loading "Loading what would be written"; error "Collide could not read what would be written." + reason (the window is opened again to retry) | none |
+
+Left as they are, with why: the repository list (`loop/Repository.tsx`) shows the boards the reload already read and a
+folder's refusals, which are answers to an Open, not a list read; the held hosts (`HostCard.tsx`) are hidden while
+there are none, by design (ts-0254-dc); the defaults banner lists the files the start found, never empty when drawn;
+the add-a-pack and add-an-agent windows show a refusal of the person's action, not a list read; the endpoint's
+rotate window repeats "No client has called yet." as a sentence of the question.
+
+Denied: none of these reads something a person may not read (the person's own settings, keychain names, agents and
+endpoint), so each has three states at most.
+
+Tests: `settings-page.test.tsx` (the `Reading` error with Retry, the secrets' empty state, General's delayed loading),
+`agents-page.test.tsx` (delayed loading, the error with and without Retry), `endpoint-card.test.tsx` (empty clients,
+status error with and without Retry, delayed loading), `first-run.test.tsx` (no line before the delay),
+`loop-view.test.tsx` (the follow-ups' error). No browser spec waited on the old "Reading…" words.
+
+### Remaining
+
+- The browser worlds with a read that fails and one that is empty (`fake-settings`, `fake-agents`, `fake-source-check`,
+  `fake-hosts`, `fake-first-run`) were not added in this pass.

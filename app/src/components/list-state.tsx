@@ -41,7 +41,8 @@ export type ListStateProps =
       /** Collide's own words, in bold: "The Queue could not be read." */
       readonly title: string
       readonly reason: string
-      readonly onRetry: () => void
+      /** Reads the list again. Left out where a read cannot be repeated from here: no Retry is drawn. */
+      readonly onRetry?: () => void
       /** When the rows below were read (ms since the epoch), or null when there are none. */
       readonly asOf?: number | null
       /** The rows already read, which stay. */
@@ -78,9 +79,11 @@ export function ListState(props: ListStateProps) {
               <br />
               {props.reason}
             </span>
-            <Button variant="outline" size="sm" onClick={props.onRetry}>
-              Retry
-            </Button>
+            {props.onRetry === undefined ? null : (
+              <Button variant="outline" size="sm" onClick={props.onRetry}>
+                Retry
+              </Button>
+            )}
           </Callout>
           {props.children === undefined || props.children === null ? null : (
             <div className="flex flex-col gap-2">

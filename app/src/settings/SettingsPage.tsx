@@ -7,6 +7,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { ListState } from '../components/list-state.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { SourceDecl } from '../field/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
@@ -37,6 +38,8 @@ export interface SettingsPageProps {
    * focus. The tabs are not controlled, so a new request is a new page: the caller changes its `key`.
    */
   readonly initialTab?: SettingsTabId
+  /** How long a read runs before its loading bars are drawn (ts-0310-dt); a test passes 0. */
+  readonly loadingDelayMs?: number
 }
 
 /** One read: still going, or what came, or the daemon's words for why not. */
@@ -56,7 +59,15 @@ async function read<T>(ask: () => Promise<T>): Promise<Read<T>> {
   }
 }
 
-export function SettingsPage({ owner, boardId, boardName, sources, onBack, initialTab }: SettingsPageProps) {
+export function SettingsPage({
+  owner,
+  boardId,
+  boardName,
+  sources,
+  onBack,
+  initialTab,
+  loadingDelayMs,
+}: SettingsPageProps) {
   const [listing, setListing] = useState<Read<Listing>>(LOADING)
   const [packs, setPacks] = useState<Read<readonly Pack[]>>(LOADING)
   const [secret, setSecret] = useState<SecretRow | null>(null)
@@ -130,15 +141,19 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack, initi
               <TabsTrigger value="power">Power</TabsTrigger>
             </TabsList>
             <TabsContent value="general">
-              <Reading what={listing}>{(value) => <GeneralTab listing={value} />}</Reading>
+              <Reading what={listing} name="the settings" retry={load} delayMs={loadingDelayMs}>
+                {(value) => <GeneralTab listing={value} />}
+              </Reading>
             </TabsContent>
             <TabsContent value="packs">
-              <Reading what={packs}>
+              <Reading what={packs} name="the packs" retry={load} delayMs={loadingDelayMs}>
                 {(value) => <PacksTab packs={value} sources={sources} onAdd={() => setAdding(true)} />}
               </Reading>
             </TabsContent>
             <TabsContent value="secrets">
-              <Reading what={listing}>{(value) => <SecretsTab listing={value} onSet={setSecret} />}</Reading>
+              <Reading what={listing} name="the secrets" retry={load} delayMs={loadingDelayMs}>
+                {(value) => <SecretsTab listing={value} onSet={setSecret} />}
+              </Reading>
             </TabsContent>
             <TabsContent value="agents">
               <AgentsTab owner={owner} boardId={boardId} onChanged={() => void load()} />
@@ -147,7 +162,9 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack, initi
               <NotificationsTab />
             </TabsContent>
             <TabsContent value="power">
-              <Reading what={listing}>{(value) => <PowerTab listing={value} onSet={saveSetting} />}</Reading>
+              <Reading what={listing} name="the settings" retry={load} delayMs={loadingDelayMs}>
+                {(value) => <PowerTab listing={value} onSet={saveSetting} />}
+              </Reading>
             </TabsContent>
           </Tabs>
         )}
@@ -164,14 +181,41 @@ export function SettingsPage({ owner, boardId, boardName, sources, onBack, initi
   )
 }
 
-/** A read's page when it has come, and its words while it is on the way or when it failed. */
-function Reading<T>({ what, children }: { what: Read<T>; children: (value: T) => ReactNode }) {
-  if (what.state === 'loading') return <p className="p-4 text-muted-foreground">Reading…</p>
+/**
+ * A read's page when it has come; while it is on the way, the loading state (after its delay); when it failed, the
+ * error state with the daemon's words and Retry (ts-0310-dt; note 106).
+ */
+export function Reading<T>({
+  what,
+  name,
+  retry,
+  delayMs,
+  children,
+}: {
+  what: Read<T>
+  /** What is read, as a sentence names it: "the packs". */
+  name: string
+  retry: () => Promise<void>
+  delayMs?: number
+  children: (value: T) => ReactNode
+}) {
+  if (what.state === 'loading') {
+    return (
+      <div className="p-4">
+        <ListState kind="loading" label={`Loading ${name}`} delayMs={delayMs} />
+      </div>
+    )
+  }
   if (what.state === 'failed') {
     return (
-      <p role="alert" className="whitespace-pre-wrap p-4 text-destructive">
-        {what.message}
-      </p>
+      <div className="p-4">
+        <ListState
+          kind="error"
+          title={`${name.charAt(0).toUpperCase()}${name.slice(1)} could not be read.`}
+          reason={what.message}
+          onRetry={() => void retry()}
+        />
+      </div>
     )
   }
   return children(what.value)

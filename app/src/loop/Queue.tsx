@@ -394,7 +394,7 @@ function FollowUps({
         </>
       )}
       {problem === null ? null : (
-        <p className="text-muted-foreground">{`Collide could not read the follow-ups: ${problem}`}</p>
+        <ListState kind="error" title="Collide could not read the follow-ups." reason={problem} />
       )}
       {unlisted === null ? null : <p className="text-muted-foreground">{unlisted}</p>}
     </div>
@@ -469,7 +469,9 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
         ) : (
           <div className="flex flex-col gap-2">
             <h3 className="font-medium">What changed</h3>
-            {diff.files.length === 0 ? <p className="text-muted-foreground">No files changed.</p> : null}
+            {diff.files.length === 0 ? (
+              <ListState kind="empty" title="No files changed." hint="The run ended without changing a file." />
+            ) : null}
             <ul aria-label="Changed files" className="flex flex-col gap-1">
               {diff.files.map((file) => (
                 <li key={file.path}>

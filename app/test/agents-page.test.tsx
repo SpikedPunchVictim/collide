@@ -143,8 +143,43 @@ describe('the page', () => {
 })
 
 describe('the states of the page', () => {
-  test('loading says so', () => {
-    expect(panel(state({ phase: 'loading', data: null }))).toContain('Reading')
+  test('loading draws nothing at first, and the bars once the delay is over (ts-0310-dt)', () => {
+    expect(panel(state({ phase: 'loading', data: null }))).not.toContain('aria-busy')
+    const slow = renderToString(
+      <AgentsPanel
+        state={state({ phase: 'loading', data: null })}
+        now={NOW}
+        onTest={noop}
+        onPick={noop}
+        onSetField={async () => true}
+        onAcknowledge={async () => null}
+        onRemove={async () => null}
+        onAdd={async () => null}
+        loadingDelayMs={0}
+      />,
+    )
+    expect(slow).toContain('aria-busy="true"')
+    expect(slow).toContain('Loading the agents')
+  })
+
+  test('a read that failed is the error state, with Retry when it can read again', () => {
+    const failed = state({ phase: 'failed', error: 'the settings cannot be read', data: null })
+    expect(panel(failed)).toContain('The agents could not be read.')
+    expect(panel(failed)).not.toContain('>Retry<')
+    const html = renderToString(
+      <AgentsPanel
+        state={failed}
+        now={NOW}
+        onTest={noop}
+        onPick={noop}
+        onSetField={async () => true}
+        onAcknowledge={async () => null}
+        onRemove={async () => null}
+        onAdd={async () => null}
+        onReload={async () => {}}
+      />,
+    )
+    expect(html).toMatch(/<button[^>]*>Retry<\/button>/)
   })
 
   test('a read that failed shows the daemon words', () => {

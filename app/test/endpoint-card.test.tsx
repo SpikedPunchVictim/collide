@@ -212,3 +212,32 @@ describe('the words of the Rotate prompt', () => {
     expect(rotateClients([], NOW)).toEqual([])
   })
 })
+
+// The endpoint's reads as lists (ts-0310-dt; note 106).
+describe('the endpoint as a list', () => {
+  test('no client yet is the empty state, with when one shows', () => {
+    const html = card(state())
+    expect(html).toContain('<b class="font-semibold">No client has called yet.</b>')
+    expect(html).toContain('A client shows here once it calls the endpoint with the token.')
+  })
+
+  test('a status read that failed keeps its words, in the error shape, with Retry when it can read again', () => {
+    const failed = state({ statusError: 'the shell did not answer' })
+    expect(card(failed)).toContain("Collide could not read the endpoint&#x27;s status.")
+    expect(card(failed)).toContain('the shell did not answer')
+    expect(card(failed)).not.toContain('>Retry<')
+    const html = renderToString(
+      <EndpointCard state={failed} now={NOW} onReveal={noop} onChoose={noop} onRotate={none} onRefresh={async () => {}} />,
+    )
+    expect(html).toMatch(/<button[^>]*>Retry<\/button>/)
+  })
+
+  test('loading draws its bars only once the delay is over', () => {
+    const loading = state({ phase: 'loading' })
+    expect(card(loading)).not.toContain('aria-busy')
+    const html = renderToString(
+      <EndpointCard state={loading} now={NOW} onReveal={noop} onChoose={noop} onRotate={none} loadingDelayMs={0} />,
+    )
+    expect(html).toContain('Loading the endpoint')
+  })
+})

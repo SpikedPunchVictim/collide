@@ -24,6 +24,7 @@ export function AgentsTab({ owner, boardId, onChanged }: AgentsTabProps) {
         onAcknowledge={controller.acknowledge}
         onRemove={controller.remove}
         onAdd={controller.add}
+        onReload={controller.load}
       />
       <EndpointTab owner={owner} />
     </div>

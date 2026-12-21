@@ -2,6 +2,7 @@
 // first one. Plan it first arrives with planning sessions (Stage 9d), so its button is there and off. Start with a task
 // makes a scratch task. The sources Collide found are the ones the board lists; Add a pack opens the window of the
 // Settings page. It is a function of its props.
+import { ListState } from '../components/list-state.tsx'
 import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -113,7 +114,7 @@ export function EmptyBoard({
         <section aria-label="Sources Collide found" className="flex flex-col gap-1 rounded-lg bg-muted p-3">
           <b>Sources Collide found</b>
           {sources.length === 0 ? (
-            <span className="text-sm text-muted-foreground">Reading the sources…</span>
+            <ListState kind="loading" label="Loading the sources" />
           ) : (
             <ul className="text-sm">
               {sources.map((source) => (

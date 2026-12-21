@@ -1,3 +1,4 @@
+import { ListState } from './components/list-state.tsx'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import type { SourceDecl } from './field/types.ts'
 import { Button } from '@/components/ui/button'
@@ -434,9 +435,9 @@ function Window({
               onMakeRepo={() => setMakingRepo(true)}
             />
           ) : state.loading ? (
-            <p role="status" aria-label="Field" className="text-muted-foreground">
-              Reading the boards…
-            </p>
+            <section aria-label="Field">
+              <ListState kind="loading" label="Loading the boards" />
+            </section>
           ) : board !== undefined && missing ? (
             <MissingBoard
               name={boardName(board)}
