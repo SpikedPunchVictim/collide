@@ -2,6 +2,7 @@
 // 11, the epic's open tasks in run order with the tasks of other epics they wait on, and Details for engineers. It
 // sits in the same box as a task (`DrawerShell`), folds its parts as a task's fold, and opening one of its tasks
 // leaves the epic picked. `EpicView` draws what was read and keeps nothing, so a test draws it from a scripted read.
+import { ListState } from '../components/list-state.tsx'
 import { type ReactNode, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -178,12 +179,14 @@ export function EpicView(props: EpicViewProps) {
 
 function Steps({ card, data, run, read, problem, onOpenTask }: EpicViewProps) {
   if (problem !== null) {
-    return <p role="alert" className="text-destructive">{`The run order could not be read: ${problem}`}</p>
+    return <ListState kind="error" title="The run order could not be read." reason={problem} />
   }
-  if (!read) return <p role="status" className="text-muted-foreground">Reading the run order…</p>
+  if (!read) return <ListState kind="loading" label="Loading the run order" />
   return (
     <>
-      {run.steps.length === 0 ? <p className="text-muted-foreground">No open tasks.</p> : null}
+      {run.steps.length === 0 ? (
+        <ListState kind="empty" title="No open tasks." hint="A step shows here when a task of this epic is open." />
+      ) : null}
       {run.steps.map((step, index) => (
         <div key={index} data-step={index + 1} className="flex flex-col gap-0.5 pb-2.5">
           <span className="text-xs text-muted-foreground">

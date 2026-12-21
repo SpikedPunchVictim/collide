@@ -4,6 +4,7 @@
 // modal `<dialog>`, as the link window is: it holds the focus, Escape and Close shut it, and the drawer's own Escape
 // sees it open and leaves the key to it. What it shows is read with `task.diff` when it opens and when the view is
 // switched.
+import { ListState } from '../components/list-state.tsx'
 import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { OwnerClient } from '../owner/client.ts'
@@ -124,13 +125,17 @@ function linesOf(result: TaskDiffResultOutput | null): DiffLine[] {
 function Notes({ now }: { now: Held | null }) {
   if (now === null) {
     return (
-      <p role="status" className="px-4 py-3 text-muted-foreground">
-        Reading the file…
-      </p>
+      <div className="px-4 py-3">
+        <ListState kind="loading" label="Loading the file" />
+      </div>
     )
   }
   if (now.result === null) {
-    return <p role="alert" className="px-4 py-3 text-destructive">{`The diff could not be read: ${now.problem}`}</p>
+    return (
+      <div className="px-4 py-3">
+        <ListState kind="error" title="The diff could not be read." reason={now.problem ?? ''} />
+      </div>
+    )
   }
   const { patch, whole, note } = now.result
   const cut =

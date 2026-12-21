@@ -3,6 +3,7 @@
 // it after a short wait, a click keeps it open, an id inside it opens in the same window with Back, and Escape or a
 // click away closes it. The window is not modal and has no dialog of its own, so it takes Escape itself, before the
 // drawer does, with a listener in the capture phase that the drawer's own never sees.
+import { ListState } from '../components/list-state.tsx'
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -200,9 +201,13 @@ function PeekWindow({ book, sources, stack, at, pinned, onEnter, onLeave, onBack
           ) : null}
         </header>
         {task === null ? (
-          <p role="status" className="px-3 py-2 text-muted-foreground">
-            {got === null ? 'No task has this id.' : 'Reading the task…'}
-          </p>
+          <div className="px-3 py-2">
+            {got === null ? (
+              <ListState kind="empty" title="No task has this id." hint="A task shows here once a source lists it." />
+            ) : (
+              <ListState kind="loading" label="Loading the task" />
+            )}
+          </div>
         ) : (
           <>
             <div className="flex shrink-0 flex-col gap-1 px-3 py-2">

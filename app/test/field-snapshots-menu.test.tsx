@@ -60,6 +60,7 @@ describe('Snapshots in the view menu', () => {
 
   test('says why the list could not be read, when it could not', () => {
     const html = menu({ snapshots: [], snapshotWhy: 'the daemon is busy' })
-    expect(html).toContain('Snapshots could not be read: the daemon is busy')
+    expect(html).toContain('Snapshots could not be read.')
+    expect(html).toContain('the daemon is busy')
   })
 })

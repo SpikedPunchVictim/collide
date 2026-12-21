@@ -1,6 +1,7 @@
 // The Planning tab (ts-0195-ju): what the board holds of the plan, read only. It reads the sections, keeps which
 // proposal Readiness shows and which task the drawer shows, and draws `PlanningView` beside the drawer. It sends no
 // method that writes: `task.sections` and the drawer's own reads are all it asks.
+import { ListState } from '../components/list-state.tsx'
 import { useState } from 'react'
 import { Drawer } from '../drawer/Drawer.tsx'
 import type { BoardNote } from '../drawer/types.ts'
@@ -28,14 +29,14 @@ export function PlanningPage({ owner, boardId, board = null, field, store, onSho
   const { data } = field
   if (boardId === null) return <p className="text-muted-foreground">No board is open.</p>
   if (data === null) {
-    return field.problem === null ? (
-      <p role="status" aria-label="Planning" className="text-muted-foreground">
-        Reading the plan…
-      </p>
-    ) : (
-      <p role="alert" aria-label="Planning" className="text-destructive">
-        {`The plan could not be read: ${field.problem}`}
-      </p>
+    return (
+      <section aria-label="Planning">
+        {field.problem === null ? (
+          <ListState kind="loading" label="Loading the plan" />
+        ) : (
+          <ListState kind="error" title="The plan could not be read." reason={field.problem} onRetry={field.reload} />
+        )}
+      </section>
     )
   }
   const every = data.corpus.length > 0 ? data.corpus : data.tasks

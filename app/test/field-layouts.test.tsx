@@ -138,6 +138,7 @@ describe('the goal bar', () => {
     world.collections = []
     for (const layout of ['run-order', 'graph'] as const) {
       expect(await page({ view: 'everything', layout, world })).toContain('Nothing open to put in order.')
+      expect(await page({ view: 'everything', layout, world })).toContain('A task shows here when it is open and the goal needs it.')
     }
   })
 })

@@ -321,9 +321,12 @@ describe('the epic in the drawer', () => {
   })
 
   test('says while the run order is on its way, and why when the daemon refused it', async () => {
-    expect(await draw(FIRST, { read: false })).toContain('Reading the run order…')
+    const reading = await draw(FIRST, { read: false })
+    expect(reading).not.toContain('Reading the run order')
+    expect(reading).not.toContain('No open tasks.')
     const refused = await draw(FIRST, { problem: 'no such goal' })
     expect(refused).toContain('role="alert"')
-    expect(refused).toContain('The run order could not be read: no such goal')
+    expect(refused).toContain('The run order could not be read.')
+    expect(refused).toContain('no such goal')
   })
 })

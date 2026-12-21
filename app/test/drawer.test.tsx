@@ -386,7 +386,7 @@ describe('the drawer while it waits, and when it cannot read', () => {
         onClose={noop}
       />,
     )
-    expect(html).toContain('Reading the task…')
+    expect(html).not.toContain('Reading the task')
     expect(html).toMatch(/<h2[^>]*>Write the parser<\/h2>/)
     expect(partsOfHtml(html)).toEqual([])
   })
@@ -411,7 +411,9 @@ describe('the drawer while it waits, and when it cannot read', () => {
         onClose={noop}
       />,
     )
-    expect(html).toMatch(/role="alert"[^>]*>The task could not be read: the daemon is gone</)
+    expect(html).toContain('role="alert"')
+    expect(html).toContain('The task could not be read.')
+    expect(html).toContain('the daemon is gone')
   })
 })
 

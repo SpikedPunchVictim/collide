@@ -188,7 +188,7 @@ describe('an answered decision', () => {
     expect(rowsOf(await drawer('ts-9016-pp')).get('qu-0011-bb')!).not.toContain('data-option')
   })
 
-  test('says it is reading the answer while the bodies are on their way', async () => {
+  test('draws no reading line while the bodies are on their way: the loading state waits (ts-0311-nv)', async () => {
     const world = flowWorld()
     const input = await inputOf(world, 'ts-9016-pp')
     const html = renderToString(
@@ -208,7 +208,9 @@ describe('an answered decision', () => {
         onClose={noop}
       />,
     )
-    expect(words(rowsOf(html).get('qu-0011-bb')!)).toContain('Reading the answer')
+    const row = words(rowsOf(html).get('qu-0011-bb')!)
+    expect(row).not.toContain('Reading the answer')
+    expect(row).not.toContain('No decision text is written.')
   })
 
   test('says so when a resolved question has no decision text', async () => {

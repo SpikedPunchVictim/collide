@@ -2,6 +2,7 @@
 // the header with the status, the category in words, the id and Close, then the title and the read-only line, then the
 // parts in order, each of which folds. It reads nothing and keeps nothing, so a test draws it from a scripted read.
 // Everything it shows from a task is text: the description goes through `Markdown`, and the rest is React text.
+import { ListState } from '../components/list-state.tsx'
 import type { ReactNode } from 'react'
 import { Callout } from '@/components/callout'
 import { Badge, badgeVariants } from '@/components/ui/badge'
@@ -125,13 +126,15 @@ export function DrawerView(props: DrawerViewProps) {
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {problem === null ? null : (
-          <p role="alert" className="px-4 py-3 text-destructive">{`The task could not be read: ${problem}`}</p>
+          <div className="px-4 py-3">
+            <ListState kind="error" title="The task could not be read." reason={problem} />
+          </div>
         )}
         {input === null ? (
           problem === null ? (
-            <p role="status" className="px-4 py-3 text-muted-foreground">
-              Reading the task…
-            </p>
+            <div className="px-4 py-3">
+              <ListState kind="loading" label="Loading the task" />
+            </div>
           ) : null
         ) : (
           <>
@@ -297,6 +300,7 @@ function PartBody({ id, input, changes, bodies, onShowQueue, onOpenTask, onOpenF
         <LinkRows
           links={blockingLinks(got, source)?.waits ?? []}
           empty="Nothing. It can start."
+          hint="A task shows here when this one is set to wait on it."
           onOpenTask={onOpenTask}
         />
       )
@@ -305,6 +309,7 @@ function PartBody({ id, input, changes, bodies, onShowQueue, onOpenTask, onOpenF
         <LinkRows
           links={blockingLinks(got, source)?.unblocks ?? []}
           empty="Nothing waits on it."
+          hint="A task shows here when it is set to wait on this one."
           onOpenTask={onOpenTask}
         />
       )
@@ -475,22 +480,37 @@ function AnswerLine({ answer }: { answer: NonNullable<DecisionRow['answer']> }) 
     case 'words':
       return <p className={line}>{`In your words: ${answer.text}`}</p>
     case 'reading':
-      return <p className="text-muted-foreground">Reading the answer…</p>
+      return <ListState kind="loading" label="Loading the answer" />
     case 'none':
-      return <p className="text-muted-foreground">No decision text is written.</p>
+      return (
+        <ListState
+          kind="empty"
+          title="No decision text is written."
+          hint="The answer shows here once the decision is written down."
+        />
+      )
   }
 }
 
 function LinkRows({
   links,
   empty,
+  hint,
   onOpenTask,
 }: {
   links: readonly GotLink[]
   empty: string
+  /** When a row fills the list, for its empty state (ts-0311-nv). Left out, the empty words show alone. */
+  hint?: string
   onOpenTask: (key: string) => void
 }) {
-  if (links.length === 0) return <span className="text-muted-foreground">{empty}</span>
+  if (links.length === 0) {
+    return hint === undefined ? (
+      <span className="text-muted-foreground">{empty}</span>
+    ) : (
+      <ListState kind="empty" title={empty} hint={hint} />
+    )
+  }
   return (
     <div className="flex flex-col gap-1.5">
       {links.map((link) =>
@@ -624,7 +644,11 @@ function Fields({ task, source }: { task: Task; source: FieldData['sources'][num
 const NOTE_WORDS = { shown: 'shown on the board', differs: 'differs from main', same: 'same as main' } as const
 
 function Copies({ rows }: { rows: readonly CopyRow[] }) {
-  if (rows.length === 0) return <span className="text-muted-foreground">No copy of it is listed.</span>
+  if (rows.length === 0) {
+    return (
+      <ListState kind="empty" title="No copy of it is listed." hint="A copy shows here when a worktree holds one." />
+    )
+  }
   return (
     <table className="w-full text-sm">
       <thead>

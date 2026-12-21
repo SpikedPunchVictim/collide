@@ -2,6 +2,7 @@
 // the board mock): each run with where it ran and its files, then the commits made by hand. A file is a button that
 // opens its diff (`DiffWindow`). It reads nothing: `changes` is what `useChanges` holds, so a test draws it from a
 // scripted read. A run's entry only names the run; the link to its place in Tracks waits for Stage 9b.
+import { ListState } from '../components/list-state.tsx'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { DOT, TEXT } from '../field/colours.ts'
@@ -33,18 +34,20 @@ export interface ChangesPartProps {
 
 export function ChangesPart({ changes, onOpenFile }: ChangesPartProps) {
   if (changes === null || (changes.changes === null && changes.problem === null)) {
-    return (
-      <p role="status" className="text-muted-foreground">
-        Reading the changes…
-      </p>
-    )
+    return <ListState kind="loading" label="Loading the changes" />
   }
   return (
     <div className="flex flex-col gap-3">
-      {changes.problem === null ? null : (
-        <p role="alert" className="text-destructive">{`The changes could not be read: ${changes.problem}`}</p>
+      {changes.problem === null ? (
+        changes.changes === null ? null : (
+          <Listed changes={changes.changes} onOpenFile={onOpenFile} />
+        )
+      ) : (
+        // The changes already read stay under the error; the next change the daemon reports reads them again.
+        <ListState kind="error" title="The changes could not be read." reason={changes.problem}>
+          {changes.changes === null ? null : <Listed changes={changes.changes} onOpenFile={onOpenFile} />}
+        </ListState>
       )}
-      {changes.changes === null ? null : <Listed changes={changes.changes} onOpenFile={onOpenFile} />}
     </div>
   )
 }

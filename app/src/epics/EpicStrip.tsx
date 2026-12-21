@@ -4,6 +4,7 @@
 // and the funnel on a card adds it to the filter bar's Epic box. The row keeps its place while a pick is made; it
 // moves only to keep the picked card in sight (`keepInSight`). Widths are a React `style` prop, so no style string is
 // made (the content security policy, `style-src 'self'`).
+import { ListState } from '../components/list-state.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { LIFT, cn } from '@/lib/utils'
@@ -107,7 +108,9 @@ export function EpicStrip(props: EpicStripProps) {
             </div>
           ) : null}
           <div ref={row} role="group" aria-label="Epic cards" className="flex gap-2.5 overflow-x-auto px-0.5 pb-2">
-            {listed.length === 0 ? <span className="text-muted-foreground">No epic matches.</span> : null}
+            {listed.length === 0 ? (
+              <ListState kind="empty" title="No epic matches." hint="An epic shows here when its title has the words." />
+            ) : null}
             {listed.map((card) => (
               <EpicCardView
                 key={card.id}

@@ -1,6 +1,7 @@
 // The view picker of the trail (ts-0181-ft; note 1; 0.11, the Field): the whole board first, then the board's views,
 // the built-in ones before the rest, each named. The views a pack brings are in groups of their own, the plan pack's
 // first (ts-0283-ej; note 97). Choosing one only changes which view the Field shows.
+import { ListState } from '../components/list-state.tsx'
 import { Fragment, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -321,9 +322,9 @@ function SnapshotRows({
         </div>
       ))}
       {snapshotWhy === null ? null : (
-        <p role="alert" className="px-2 pb-1 text-xs text-destructive">
-          {`Snapshots could not be read: ${snapshotWhy}`}
-        </p>
+        <div className="px-2 pb-1 text-xs">
+          <ListState kind="error" title="Snapshots could not be read." reason={snapshotWhy} />
+        </div>
       )}
       {snapshotProblems.map((words) => (
         <p key={words} className="px-2 pb-1 text-xs text-muted-foreground">

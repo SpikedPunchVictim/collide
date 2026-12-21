@@ -239,14 +239,15 @@ describe('a task with no change', () => {
 })
 
 describe('before and after a read', () => {
-  test('says it is reading before the first read of the changes', async () => {
+  test('draws no reading line before the first read of the changes: the loading state waits', async () => {
     const html = await drawer(changesWorld(), 'plan:ts-0001-aa', { changes: null })
-    expect(text(changesPart(html))).toContain('Reading the changes…')
+    expect(text(changesPart(html))).not.toContain('Reading the changes')
   })
 
   test('says why when the first read failed', async () => {
     const html = await drawer(changesWorld(), 'plan:ts-0001-aa', { changes: { changes: null, problem: 'git is busy' } })
-    expect(text(changesPart(html))).toContain('The changes could not be read: git is busy')
+    expect(text(changesPart(html))).toContain('The changes could not be read.')
+    expect(text(changesPart(html))).toContain('git is busy')
     expect(changesPart(html)).toContain('role="alert"')
   })
 
@@ -254,7 +255,8 @@ describe('before and after a read', () => {
     const world = changesWorld()
     const changes = await world.owner.rpc('task.changes', { board: 'b-alpha', task: 'plan:ts-0001-aa' })
     const html = await drawer(world, 'plan:ts-0001-aa', { changes: { changes, problem: 'git is busy' } })
-    expect(text(changesPart(html))).toContain('The changes could not be read: git is busy')
+    expect(text(changesPart(html))).toContain('The changes could not be read.')
+    expect(text(changesPart(html))).toContain('git is busy')
     expect(text(changesPart(html))).toContain('Run r-12 · Working')
   })
 })

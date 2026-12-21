@@ -3,6 +3,7 @@
 // what the daemon walked (`walk.ts`), under a goal bar that says what the walk is toward. The graph's lines are svg
 // attributes and classes, and a task's place is a React `style` prop, so none of it is a `<style>` or a style string
 // (the content security policy, `style-src 'self'`).
+import { ListState } from '../components/list-state.tsx'
 import { Callout } from '@/components/callout'
 import { useState } from 'react'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -104,11 +105,15 @@ export interface WalkViewProps {
 const RUN_WORDS = 'Only open tasks are walked; finished ones are left out.'
 const GRAPH_WORDS = 'A line runs from each blocker to what it holds up. Hover a task to light its lines.'
 
+/** The empty run order's words (ts-0311-nv; note 106): what is missing, and when it fills. */
+const NOTHING_OPEN = 'Nothing open to put in order.'
+const NOTHING_OPEN_HINT = 'A task shows here when it is open and the goal needs it.'
+
 /** The run order or the graph, under its goal bar, or the words for why there is none. */
 export function WalkView(props: WalkViewProps) {
   const { layout, data, steps, own, goals, problem, read } = props
   if (own === null && goals.length === 0) {
-    return <p className="text-muted-foreground">Nothing open to put in order.</p>
+    return <ListState kind="empty" title={NOTHING_OPEN} hint={NOTHING_OPEN_HINT} />
   }
   const words = `${walkWords(steps)} ${layout === 'graph' ? GRAPH_WORDS : RUN_WORDS}`
   const bar = <GoalBar own={own} goals={goals} goal={props.goal} onGoal={props.onGoal} words={read ? words : ''} />
@@ -116,7 +121,7 @@ export function WalkView(props: WalkViewProps) {
     return (
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         {bar}
-        <p role="status" className="text-destructive">{`The tasks could not be put in order: ${problem}`}</p>
+        <ListState kind="error" title="The tasks could not be put in order." reason={problem} />
       </div>
     )
   }
@@ -124,9 +129,7 @@ export function WalkView(props: WalkViewProps) {
     return (
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         {bar}
-        <p role="status" className="text-muted-foreground">
-          Putting the tasks in order…
-        </p>
+        <ListState kind="loading" label="Putting the tasks in order" />
       </div>
     )
   }
@@ -134,7 +137,7 @@ export function WalkView(props: WalkViewProps) {
     <div className="flex min-w-0 flex-1 flex-col gap-3">
       {bar}
       {steps.length === 0 ? (
-        <p className="text-muted-foreground">Nothing open to put in order.</p>
+        <ListState kind="empty" title={NOTHING_OPEN} hint={NOTHING_OPEN_HINT} />
       ) : layout === 'graph' ? (
         <Graph {...props} />
       ) : (

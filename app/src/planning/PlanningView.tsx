@@ -2,6 +2,7 @@
 // for each epic, the proposals, the features by section and the readiness of the proposal picked. It is read only:
 // nothing here writes, and the one button that would start a planning session is off until Stage 9d. It reads nothing
 // and keeps nothing, so a test draws it from a scripted read. Every word from a task is React text.
+import { ListState } from '../components/list-state.tsx'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -58,7 +59,7 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
       </div>
       <h2 className="text-base font-semibold">Epics</h2>
       {tiles.length === 0 ? (
-        <p className="text-muted-foreground">No epic yet.</p>
+        <ListState kind="empty" title="No epic yet." hint="An epic shows here once the plan has one." />
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2">
           {tiles.map((tile) => (
@@ -80,7 +81,7 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
       )}
       <h2 className="text-base font-semibold">Proposals</h2>
       {proposals.length === 0 ? (
-        <p className="text-muted-foreground">No proposal yet.</p>
+        <ListState kind="empty" title="No proposal yet." hint="A proposal shows here once one is written or shared." />
       ) : (
         <div className="flex flex-col gap-1.5">
           {proposals.map((row) => (
@@ -92,7 +93,7 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
       <FeatureTable rows={features} onOpenTask={onOpenTask} />
       <h2 className="text-base font-semibold">Readiness</h2>
       {proposal === undefined ? (
-        <p className="text-muted-foreground">No proposal yet.</p>
+        <ListState kind="empty" title="No proposal yet." hint="A proposal shows here once one is written or shared." />
       ) : (
         <div className="flex flex-col gap-1.5">
           <p className="text-muted-foreground">{`For ${proposal.title}. Advice only: nothing here is enforced.`}</p>
@@ -136,7 +137,9 @@ function ProposalButton({ row, on, onPick }: { row: ProposalRow; on: boolean; on
 }
 
 function FeatureTable({ rows, onOpenTask }: { rows: readonly FeatureRow[]; onOpenTask: (key: string) => void }) {
-  if (rows.length === 0) return <p className="text-muted-foreground">No feature yet.</p>
+  if (rows.length === 0) {
+    return <ListState kind="empty" title="No feature yet." hint="A feature shows here once the proposal lists one." />
+  }
   return (
     <table className="w-full text-sm">
       <thead>

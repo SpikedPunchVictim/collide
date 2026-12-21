@@ -2,6 +2,7 @@
 // each group the agent made, with its name and its reason under it, and "Not grouped" for the tasks it left out. The
 // name and the reason are the agent's words, so they are text, and the reason says whose it is. Selecting a group
 // selects its tasks and launches nothing.
+import { ListState } from '../components/list-state.tsx'
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -82,7 +83,7 @@ export function LensBoard({
               <span className="text-sm font-medium text-muted-foreground">{countWords(board.rest.cards.length)}</span>
             </div>
             {board.rest.cards.length === 0 ? (
-              <p className="px-1 py-1.5 text-sm text-muted-foreground">Nothing here</p>
+              <ListState kind="empty" title="Nothing here." hint="A task shows here when the agent leaves it out." />
             ) : (
               cards(board.rest.cards)
             )}

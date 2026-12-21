@@ -2,6 +2,7 @@
 // count of tasks, in a box that holds fifty as well as three. The choice is `Filters.epics`, kept with the other
 // choices, so the strip of `ts-0216-ve` sets the same one. An epic is a collection a source lists (`plan:<epic id>`),
 // shown by its title.
+import { ListState } from '../components/list-state.tsx'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -61,7 +62,9 @@ export function EpicBox({ epics, filters, collections, onFilters }: EpicBoxProps
             </>
           ) : null}
           <div role="group" aria-label="Epics" className="flex max-h-64 flex-col overflow-y-auto">
-            {listed.length === 0 ? <p className="px-2 py-1.5 text-muted-foreground">No epic matches.</p> : null}
+            {listed.length === 0 ? (
+              <ListState kind="empty" title="No epic matches." hint="An epic shows here when its title has the words." />
+            ) : null}
             {listed.map((each) => {
               const on = filters.epics.includes(each.id)
               return (

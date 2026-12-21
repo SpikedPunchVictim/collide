@@ -130,5 +130,7 @@ describe('readiness', () => {
       <PlanningView data={data} sections={null} picked={null} onPick={noop} onOpenTask={noop} />,
     )
     expect(under(html, 'Readiness')).toContain('No proposal yet.')
+    // The empty state says when it fills (ts-0311-nv; note 106).
+    expect(under(html, 'Readiness')).toContain('A proposal shows here once one is written or shared.')
   })
 })
