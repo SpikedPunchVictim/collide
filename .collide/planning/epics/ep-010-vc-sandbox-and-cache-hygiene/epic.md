@@ -18,6 +18,7 @@ refresh/prune controls for per-board private toolchain caches.
 - `ts-0333-np` concludes with a measured decision on whether Stage 3f can replace the dual-sandbox stack for Claude
   runs.
 - `ts-0334-qs` gives users clear per-board toolchain cache disk usage, refresh, and prune controls in Settings.
+- `ts-0336-rv` hardens `ReadOnlyReviewerAdapter` against untrusted `.git/config` and workspace plugin/config loading.
 - Schema consolidation (`ts-0315-kp`) is already complete in `ep-006-wq`.
 
 ## Notes

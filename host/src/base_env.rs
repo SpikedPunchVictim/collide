@@ -188,7 +188,8 @@ impl BaseEnvironment {
     /// 3. `extra` is added, so an agent entry's `secrets`, a role's `env` and the adapter's variables arrive whatever
     ///    their names;
     /// 4. the runtime mark is taken out and git's sign-in is turned off ([`GIT_SIGN_IN_OFF`]), last, so no layer gives
-    ///    either back.
+    ///    either back. A layer that sets git config entries of its own (a read-only reviewer's git hygiene,
+    ///    ts-0336-rv) keeps them: the sign-in entry is appended after them ([`turn_git_sign_in_off`]).
     ///
     /// `removed` is the names step 2 took out of the base, sorted, and never a value. It does not hold a name step 1
     /// removed, and a name in `extra` that is in it was removed from the base and given back by the layer.
@@ -217,11 +218,7 @@ impl BaseEnvironment {
         }
         env.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
         env.remove(RUNTIME_MARKER);
-        env.extend(
-            GIT_SIGN_IN_OFF
-                .iter()
-                .map(|(name, value)| (name.to_string(), value.to_string())),
-        );
+        turn_git_sign_in_off(&mut env, extra);
         // A `BTreeMap` is in byte order, so `removed` already is, and a lower-case name sorts after an upper-case one.
         ScrubbedEnv { env, removed }
     }
@@ -243,6 +240,45 @@ pub const GIT_SIGN_IN_OFF: [(&str, &str); 3] = [
     ("GIT_CONFIG_KEY_0", "credential.helper"),
     ("GIT_CONFIG_VALUE_0", ""),
 ];
+
+/// The most git config entries a layer may set through `GIT_CONFIG_COUNT` before [`turn_git_sign_in_off`] stops
+/// trusting the count and writes [`GIT_SIGN_IN_OFF`] over it.
+const LAYERED_GIT_CONFIG_MAX: usize = 256;
+
+/// Turns git's sign-in off in `env`, last (step 4 of [`BaseEnvironment::for_scrubbed_child`]).
+///
+/// When `extra` (the layers over the base) sets `GIT_CONFIG_COUNT=n` with every `GIT_CONFIG_KEY_i` and
+/// `GIT_CONFIG_VALUE_i` for `i < n`, those entries stay and `credential.helper` is entry `n`: git reads environment
+/// entries in order and the last one wins, so the sign-in is still off and the layer's own entries still apply (the
+/// read-only reviewer's git hygiene, ts-0336-rv). Otherwise, a count from the base or a count that does not add up,
+/// [`GIT_SIGN_IN_OFF`] is written as before.
+pub fn turn_git_sign_in_off(env: &mut BTreeMap<String, String>, extra: &BTreeMap<String, String>) {
+    let layered = extra
+        .get("GIT_CONFIG_COUNT")
+        .and_then(|count| count.parse::<usize>().ok())
+        .filter(|&count| {
+            count < LAYERED_GIT_CONFIG_MAX
+                && (0..count).all(|i| {
+                    extra.contains_key(&format!("GIT_CONFIG_KEY_{i}"))
+                        && extra.contains_key(&format!("GIT_CONFIG_VALUE_{i}"))
+                })
+        });
+    match layered {
+        Some(count) => {
+            env.insert(
+                format!("GIT_CONFIG_KEY_{count}"),
+                "credential.helper".to_string(),
+            );
+            env.insert(format!("GIT_CONFIG_VALUE_{count}"), String::new());
+            env.insert("GIT_CONFIG_COUNT".to_string(), (count + 1).to_string());
+        }
+        None => env.extend(
+            GIT_SIGN_IN_OFF
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string())),
+        ),
+    }
+}
 
 impl EnvSource {
     /// One line for the daemon's log: the shell, and the reason when the capture fell back.
@@ -546,5 +582,77 @@ mod tests {
     #[test]
     fn a_closing_marker_with_no_opening_one_is_not_an_environment() {
         assert!(parse_between(b"A=1\0:E", b"B:", b":E").is_none());
+    }
+
+    fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn with_no_layered_git_config_the_sign_in_triple_is_written() {
+        // A count from the base is the person's, not a layer's: the triple is written over it.
+        let mut env = map(&[
+            ("GIT_CONFIG_COUNT", "3"),
+            ("GIT_CONFIG_KEY_0", "core.pager"),
+        ]);
+        turn_git_sign_in_off(&mut env, &BTreeMap::new());
+        assert_eq!(env.get("GIT_CONFIG_COUNT").map(String::as_str), Some("1"));
+        assert_eq!(
+            env.get("GIT_CONFIG_KEY_0").map(String::as_str),
+            Some("credential.helper")
+        );
+        assert_eq!(env.get("GIT_CONFIG_VALUE_0").map(String::as_str), Some(""));
+    }
+
+    #[test]
+    fn a_layers_git_config_entries_stay_and_the_sign_in_entry_comes_last() {
+        let extra = map(&[
+            ("GIT_CONFIG_COUNT", "2"),
+            ("GIT_CONFIG_KEY_0", "core.hooksPath"),
+            ("GIT_CONFIG_VALUE_0", "/dev/null"),
+            ("GIT_CONFIG_KEY_1", "core.fsmonitor"),
+            ("GIT_CONFIG_VALUE_1", "false"),
+        ]);
+        let mut env = extra.clone();
+        turn_git_sign_in_off(&mut env, &extra);
+        assert_eq!(env.get("GIT_CONFIG_COUNT").map(String::as_str), Some("3"));
+        assert_eq!(
+            env.get("GIT_CONFIG_KEY_0").map(String::as_str),
+            Some("core.hooksPath")
+        );
+        assert_eq!(
+            env.get("GIT_CONFIG_KEY_2").map(String::as_str),
+            Some("credential.helper")
+        );
+        assert_eq!(env.get("GIT_CONFIG_VALUE_2").map(String::as_str), Some(""));
+    }
+
+    #[test]
+    fn a_layered_count_that_does_not_add_up_falls_back_to_the_triple() {
+        for extra in [
+            map(&[
+                ("GIT_CONFIG_COUNT", "2"),
+                ("GIT_CONFIG_KEY_0", "a.b"),
+                ("GIT_CONFIG_VALUE_0", ""),
+            ]),
+            map(&[("GIT_CONFIG_COUNT", "many")]),
+            map(&[("GIT_CONFIG_COUNT", "100000")]),
+        ] {
+            let mut env = extra.clone();
+            turn_git_sign_in_off(&mut env, &extra);
+            assert_eq!(
+                env.get("GIT_CONFIG_COUNT").map(String::as_str),
+                Some("1"),
+                "{extra:?}"
+            );
+            assert_eq!(
+                env.get("GIT_CONFIG_KEY_0").map(String::as_str),
+                Some("credential.helper"),
+                "{extra:?}"
+            );
+        }
     }
 }
