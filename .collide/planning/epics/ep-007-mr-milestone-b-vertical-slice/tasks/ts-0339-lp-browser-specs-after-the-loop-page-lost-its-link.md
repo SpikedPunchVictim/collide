@@ -1,7 +1,7 @@
 ---
 id: ts-0339-lp
 kind: task
-status: ready
+status: active
 title: "App: browser specs still go through the Loop page, which nothing links to"
 owners: []
 links:
@@ -30,3 +30,18 @@ and so CI, cannot pass.
 
 - Seen on 2026-12-22 in a browser run stopped part way: 8 specs had failed, 6 of them through the missing button by
   reading (`fake-budget`, `bridge-hosts`) and `fake-first-run`'s likely so. The later files were not reached.
+
+### Built (2026-12-22)
+
+- The specs drive Tracks and Queue through `app/browser/support/pages.ts`. Nothing the Loop page offers is missing
+  there: the prompt with its budget, guard and presence, the run and its allowed hosts are on Tracks, and the review,
+  follow-ups, host and check cards are on Queue. The folder field is in the board menu and on the first-run page.
+- **Two Queue states had been lost** and are back: while it is read, or cannot be read, it no longer says "Queue is
+  clear", and packs that wait for trust say so with a way to review them.
+- The `fake-field` failure was the drawer's "Launch…", which broke the verb-and-noun rule; it is "Launch the task…".
+
+### Remaining
+
+- **The owner's:** delete the Loop page, which nothing opens (`LoopPage.tsx`, `Repository.tsx`, `TracksPreview.tsx`,
+  the Queue's `LaterPage` fallback, their parts of `App.tsx` and `Frame.tsx`, and unit tests that render them), or link
+  to it again.

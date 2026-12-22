@@ -3,16 +3,15 @@
 // client called is read back from the fake (`window.collideFake`), as `fake-budget.spec.ts` does.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { chooseBoard, openQuickPrompt } from './support/pages.ts'
 
 function callsTo(page: Page, method: string): Promise<unknown[]> {
   return page.evaluate((name) => window.collideFake.callsTo(name), method)
 }
 
-async function openLoopPage(openFake: (world: string) => Promise<Page>, world: string) {
+async function openPrompt(openFake: (world: string) => Promise<Page>, world: string) {
   const page = await openFake(world)
-  await page.keyboard.press('3')
-  await page.getByRole('button', { name: 'Open the Loop page' }).click()
-  await expect(page.getByRole('combobox', { name: 'Repository' })).toBeVisible()
+  await openQuickPrompt(page)
   return page
 }
 
@@ -23,7 +22,7 @@ const CONTAINED = 'Commands run inside the sandbox without asking; reaching a ne
 test('a board with no value of its own is contained, from the default, and the launch names no mode', async ({
   openFake,
 }) => {
-  const page = await openLoopPage(openFake, 'guard-boards')
+  const page = await openPrompt(openFake, 'guard-boards')
   await expect(choice(page)).toHaveValue('contained')
   await expect(page.getByText(CONTAINED)).toBeVisible()
   await expect(page.getByText('Your default')).toBeVisible()
@@ -37,7 +36,7 @@ test('a board with no value of its own is contained, from the default, and the l
 test('choosing Ask everything says every command asks, says it is this launch, and is what the launch sends', async ({
   openFake,
 }) => {
-  const page = await openLoopPage(openFake, 'guard-boards')
+  const page = await openPrompt(openFake, 'guard-boards')
   await choice(page).selectOption('ask_everything')
   await expect(page.getByText('Every command and every edit asks first.')).toBeVisible()
   await expect(page.getByText('This launch')).toBeVisible()
@@ -56,11 +55,15 @@ test('choosing Ask everything says every command asks, says it is this launch, a
 })
 
 test("a board's own value is shown for that board, with its source", async ({ openFake }) => {
-  const page = await openLoopPage(openFake, 'guard-boards')
-  await page.getByRole('combobox', { name: 'Repository' }).selectOption('b-beta')
+  const page = await openPrompt(openFake, 'guard-boards')
+  await chooseBoard(page, /beta/)
+  await openQuickPrompt(page)
   await expect(choice(page)).toHaveValue('ask_everything')
-  await expect(page.getByText('This board')).toBeVisible()
-  await expect.poll(() => callsTo(page, 'run.guard')).toEqual([{ board: 'b-alpha' }, { board: 'b-beta' }])
+  await expect(page.getByText('This board', { exact: true })).toBeVisible()
+  // The board menu reads the boards again as it opens, and the guard of the board shown with them.
+  await expect
+    .poll(() => callsTo(page, 'run.guard'))
+    .toEqual([{ board: 'b-alpha' }, { board: 'b-alpha' }, { board: 'b-beta' }])
 })
 
 const HEADING = 'From your own Claude settings'
@@ -69,7 +72,7 @@ const flagLines = (page: Page) => page.getByRole('list', { name: HEADING }).getB
 test("the person's own Claude settings are listed under the mode, one line each, names as code", async ({
   openFake,
 }) => {
-  const page = await openLoopPage(openFake, 'guard-flags')
+  const page = await openPrompt(openFake, 'guard-flags')
   await expect(page.getByText(HEADING)).toBeVisible()
   await expect(flagLines(page)).toHaveText([
     'Your allow rule Bash(git:*): in Contained, it changes nothing.',
@@ -82,7 +85,7 @@ test("the person's own Claude settings are listed under the mode, one line each,
 })
 
 test('switching the mode asks again with it, and the lines are those of the new mode', async ({ openFake }) => {
-  const page = await openLoopPage(openFake, 'guard-flags')
+  const page = await openPrompt(openFake, 'guard-flags')
   await choice(page).selectOption('ask_everything')
   await expect(flagLines(page)).toHaveText([
     'Your allow rule Bash(git:*) lets those commands run unasked.',
@@ -99,8 +102,9 @@ test('switching the mode asks again with it, and the lines are those of the new 
 })
 
 test('a board whose settings flag nothing shows no block', async ({ openFake }) => {
-  const page = await openLoopPage(openFake, 'guard-flags')
+  const page = await openPrompt(openFake, 'guard-flags')
   await expect(page.getByText(HEADING)).toBeVisible()
-  await page.getByRole('combobox', { name: 'Repository' }).selectOption('b-beta')
+  await chooseBoard(page, /beta/)
+  await openQuickPrompt(page)
   await expect(page.getByText(HEADING)).toHaveCount(0)
 })

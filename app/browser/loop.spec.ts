@@ -3,9 +3,10 @@
 //
 // The page is driven by the roles and names it was built with. What happened to the repository is read with git, and
 // what the daemon holds with the owner's protocol through the bridge, never from the page. The window opens on the
-// frame's Field (ts-0179-ke), so each test first goes where a person goes: Queue, then "Open the Loop page".
+// frame's Field (ts-0179-ke), so each test goes where a person goes: a quick prompt on Tracks, then the Queue.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { openQuickPrompt, openRepository, showQueue, showTracks } from './support/pages.ts'
 import { adds, firstPhase, permissionPhase, resumedPhase } from './support/recordings.ts'
 import { type World, git } from './support/world.ts'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -15,43 +16,29 @@ import { dirname, join } from 'node:path'
 const NODE = [dirname(process.execPath)]
 const PROMPT = 'Rename the widget'
 const WORDS = 'Also add b.txt'
-const REVIEW = /ready to review/i
+const REVIEW = /changes are ready to review/i
 
 // ---- what a person does -------------------------------------------------------------------------------------------
 
-/** The loop page, reached through the frame: it is one button from Queue. */
-async function openLoopPage(page: Page) {
-  await page.getByRole('tab', { name: /^Queue/ }).click()
-  await page.getByRole('button', { name: 'Open the Loop page' }).click()
-}
-
-async function openRepository(page: Page, world: World) {
-  await page.getByLabel('Folder path').fill(world.repo)
-  await page.getByRole('button', { name: 'Open folder' }).click()
-  await expect(page.getByRole('combobox', { name: 'Repository' })).toBeVisible()
-}
-
-async function sendPrompt(page: Page, prompt = PROMPT) {
-  await page.getByLabel('What should the agent do?').fill(prompt)
-  await page.getByRole('button', { name: 'Start the run', exact: true }).click()
-}
-
-/** The page after a prompt, with the repository open. */
+/** The page with the repository open, a quick prompt sent from Tracks, and the Queue in view. */
 async function prompted(page: Page, world: World) {
-  await openLoopPage(page)
-  // The chip shows once the page's first load has finished. A folder opened before then can be lost to that load, which
-  // read the boards before it was opened (see Decisions in ts-0082-fp), so a person's first click is waited for here.
-  await expect(page.getByRole('button', { name: /Claude version in use/ })).toBeVisible()
   await openRepository(page, world)
-  await sendPrompt(page)
+  await openQuickPrompt(page)
+  await page.getByLabel('What should the agent do?').fill(PROMPT)
+  await page.getByRole('button', { name: 'Start the run', exact: true }).click()
+  await showQueue(page)
 }
 
 function changedFiles(page: Page) {
   return page.getByRole('list', { name: 'Changed files' })
 }
 
+/** The run Tracks shows, by the id in its Details. The Queue is in view again afterwards. */
 async function runOnPage(page: Page): Promise<string> {
-  return (await page.locator('details dd').first().textContent()) ?? ''
+  await showTracks(page)
+  const run = (await page.locator('details dd').first().textContent()) ?? ''
+  await showQueue(page)
+  return run
 }
 
 // ---- what the repository and the daemon say -----------------------------------------------------------------------
@@ -74,7 +61,9 @@ function workspaceFolders(world: World): string[] {
 }
 
 async function queueItems(world: World): Promise<{ id: string; kind: string; task?: string; run?: string }[]> {
-  return (await world.rpc('queue.list', {})).items
+  const { items } = await world.rpc('queue.list', {})
+  // The seconds left on an item's prompt cache count down between two reads of the same item.
+  return items.map(({ cache: _, ...item }: { cache?: unknown }) => item)
 }
 
 /** The category of the task the run was made for. */
@@ -129,7 +118,7 @@ test('a prompt runs in a fresh worktree and ends in a review that accept merges'
   expect(branches(world)).toEqual([])
   expect(workspaceFolders(world)).toEqual([])
   expect(await taskCategory(world, item.task!)).toBe('done')
-  await expect(page.getByText('Nothing waits on you.')).toBeVisible()
+  await expect(page.getByText('Queue is clear')).toBeVisible()
 })
 
 test('a re-prompt continues the same session and a second review follows', async ({ startWorld, openPage }) => {
@@ -198,9 +187,11 @@ test('a permission request shows what the agent would use, and allowing it lets 
   await expect(page.getByText('Wants to run a command')).toBeVisible()
   await expect(page.getByText('Tool: Bash')).toBeVisible()
   await expect(page.getByText('touch out.txt').first()).toBeVisible()
-  await expect(page.getByText('Working', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /always/i })).toHaveCount(0)
 
+  await showTracks(page)
+  await expect(page.getByText('Working', { exact: true }).first()).toBeVisible()
+  await showQueue(page)
   await page.getByRole('button', { name: 'Allow the request once' }).click()
   await expect(page.getByText(REVIEW).first()).toBeVisible()
   await expect(page.getByText('Wants to run a command')).toHaveCount(0)
@@ -224,7 +215,7 @@ test('a page loaded again mid-run and at review shows the same run and the same 
 
   // Mid-run: the agent waits for an answer.
   await page.reload()
-  await openLoopPage(page)
+  await showQueue(page)
   await expect(page.getByText('Wants to run a command')).toBeVisible()
   await expect(page.getByText('touch out.txt').first()).toBeVisible()
   expect(await runOnPage(page)).toBe(run)
@@ -239,7 +230,7 @@ test('a page loaded again mid-run and at review shows the same run and the same 
 
   // At review.
   await page.reload()
-  await openLoopPage(page)
+  await showQueue(page)
   await expect(page.getByText(REVIEW).first()).toBeVisible()
   expect(await page.getByText(REVIEW).first().textContent()).toBe(shown)
   expect(await runOnPage(page)).toBe(run)

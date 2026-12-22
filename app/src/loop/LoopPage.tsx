@@ -8,7 +8,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { Chips } from './Chips.tsx'
 import { AllowedHosts } from './HostCard.tsx'
 import { PromptBox } from './PromptBox.tsx'
-import { QUEUE_LOST_REASON, Queue, type QueueListState } from './Queue.tsx'
+import { Queue, queueListState } from './Queue.tsx'
 import type { Clock } from '../field/live.ts'
 import { Repository } from './Repository.tsx'
 import { RunCard } from './RunCard.tsx'
@@ -63,24 +63,6 @@ export interface LoopPageProps {
   /** The clock of the Queue's loading delay, and the delay; a test passes 0 to draw the bars at once. */
   readonly clock?: Clock
   readonly loadingDelayMs?: number
-}
-
-/**
- * The Queue's list state (note 106): loading until the first reload, an error while a reload fails or contact is lost
- * (the cards of the last reload stay, as of its time), denied while the board's packs wait for trust, else read.
- */
-export function queueListState(
-  state: Pick<LoopState, 'loading' | 'problem' | 'connection' | 'readAt'>,
-  retry: () => void,
-  onTrust: (() => void) | null,
-): QueueListState {
-  if (state.problem !== null) return { kind: 'error', reason: state.problem, asOf: state.readAt, onRetry: retry }
-  if (state.connection === 'lost') {
-    return { kind: 'error', reason: QUEUE_LOST_REASON, asOf: state.readAt, onRetry: retry }
-  }
-  if (state.loading) return { kind: 'loading' }
-  if (onTrust !== null) return { kind: 'denied', onTrust }
-  return { kind: 'read' }
 }
 
 /** A run that has not reached an end: the daemon holds hosts for it, and drops them when it ends. */

@@ -408,6 +408,7 @@ function Window({
           <QueuePage
             state={state}
             actions={loop}
+            onTrust={trust.prompt === null ? null : trust.show}
             onShowTracks={showTracks}
             onShowField={showField}
           />

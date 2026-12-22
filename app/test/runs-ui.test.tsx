@@ -221,15 +221,38 @@ describe('QueuePage', () => {
     pickFile: vi.fn(async () => {}),
     openItem: vi.fn(async () => {}),
     dismissRefusal: vi.fn(),
+    refreshBoards: vi.fn(async () => {}),
   }
 
   test('renders clear empty state when queue has no items', () => {
     const html = renderToString(
-      <QueuePage state={initialLoopState()} actions={noopActions} onShowTracks={() => {}} onShowField={() => {}} />,
+      <QueuePage
+        state={{ ...initialLoopState(), loading: false }}
+        actions={noopActions}
+        onShowTracks={() => {}}
+        onShowField={() => {}}
+      />,
     )
     expect(html).toContain('Queue is clear')
     expect(html).toContain('Open Field')
     expect(html).toContain('Open Tracks')
+  })
+
+  test('an empty queue is only called clear once it was read', () => {
+    const read: LoopState = { ...initialLoopState(), loading: false }
+    const show = (state: LoopState, onTrust: (() => void) | null = null) =>
+      renderToString(<QueuePage state={state} actions={noopActions} onTrust={onTrust} />)
+    for (const html of [
+      show({ ...read, loading: true }),
+      show({ ...read, connection: 'lost' }),
+      show({ ...read, problem: 'the daemon did not answer' }),
+      show(read, () => {}),
+    ]) {
+      expect(html).not.toContain('Queue is clear')
+      expect(html).not.toContain('Nothing waiting on you')
+    }
+    expect(show({ ...read, problem: 'the daemon did not answer' })).toContain('the daemon did not answer')
+    expect(show(read, () => {})).toContain('Review and trust')
   })
 
   test('renders waiting review item with accept, reprompt and discard actions', () => {
@@ -278,7 +301,7 @@ describe('LaunchDialog and DrawerView launch entry', () => {
     expect(html).toContain('Start run')
   })
 
-  test('DrawerView shows Launch… only on ready tasks when onLaunch is provided', async () => {
+  test('DrawerView shows Launch the task… only on ready tasks when onLaunch is provided', async () => {
     const readyTask = task('plan:ts-1', 'Ready task', 'ready', 'ready')
     const doneTask = task('plan:ts-2', 'Done task', 'done', 'done')
     const world = drawerWorld()
@@ -297,13 +320,13 @@ describe('LaunchDialog and DrawerView launch entry', () => {
       onClose: () => {},
     }
     const withLaunch = renderToString(<DrawerView {...base} shown={readyTask} onLaunch={() => {}} />)
-    expect(withLaunch).toContain('Launch…')
+    expect(withLaunch).toContain('Launch the task…')
 
     const onDone = renderToString(<DrawerView {...base} shown={doneTask} onLaunch={() => {}} />)
-    expect(onDone).not.toContain('Launch…')
+    expect(onDone).not.toContain('Launch the task…')
 
     const withoutHandler = renderToString(<DrawerView {...base} shown={readyTask} />)
-    expect(withoutHandler).not.toContain('Launch…')
+    expect(withoutHandler).not.toContain('Launch the task…')
   })
 
   test('Frame renders live tracks, queue and queueCount badge when provided', async () => {

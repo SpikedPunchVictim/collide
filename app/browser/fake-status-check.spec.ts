@@ -4,6 +4,7 @@
 // own rules are the host tests'.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { showQueue } from './support/pages.ts'
 
 /** Replaces the clipboard's write with a recorder, before the page loads. */
 async function recordClipboard(page: Page) {
@@ -23,10 +24,9 @@ async function recordClipboard(page: Page) {
 
 type OpenFake = (world: string, watch?: (page: Page) => void | Promise<void>) => Promise<Page>
 
-async function openLoopPage(openFake: OpenFake) {
+async function openQueue(openFake: OpenFake) {
   const page = await openFake('unmapped-status', recordClipboard)
-  await page.keyboard.press('3')
-  await page.getByRole('button', { name: 'Open the Loop page' }).click()
+  await showQueue(page)
   await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible()
   return page
 }
@@ -38,7 +38,7 @@ const SNIPPET = 'status_mapping:\n  github:\n    categories:\n      review: [Rev
 test('the card names the status, the fix, what happens to its tasks and what a category write does', async ({
   openFake,
 }) => {
-  const page = await openLoopPage(openFake)
+  const page = await openQueue(openFake)
   await expect(card(page)).toBeVisible()
   await expect(card(page)).toContainText('Status not mapped')
   await expect(card(page)).toContainText('collide/github')
@@ -52,7 +52,7 @@ test('the card names the status, the fix, what happens to its tasks and what a c
 })
 
 test('Copy the snippet puts the snippet on the clipboard', async ({ openFake }) => {
-  const page = await openLoopPage(openFake)
+  const page = await openQueue(openFake)
   await card(page).getByRole('button', { name: 'Copy the snippet' }).click()
   expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([SNIPPET])
   await expect(card(page).getByRole('button', { name: 'Copy the snippet' })).toHaveText('Copied')
@@ -61,18 +61,18 @@ test('Copy the snippet puts the snippet on the clipboard', async ({ openFake }) 
 test('Dismiss the card removes it and says the column stays marked and the card returns after a restart', async ({
   openFake,
 }) => {
-  const page = await openLoopPage(openFake)
+  const page = await openQueue(openFake)
   await card(page).getByRole('button', { name: 'Dismiss the card' }).click()
   await expect(card(page)).toHaveCount(0)
   await expect(
     page.getByText('Dismissed. It shows again after a restart, while the option stays unmapped.'),
   ).toBeVisible()
   expect(await answers(page)).toEqual([{ item: 'status-check:b-alpha:github:Review', answer: { type: 'dismiss' } }])
-  await expect(page.getByText('Nothing waits on you.')).toBeVisible()
+  await expect(page.getByText('Queue is clear')).toBeVisible()
 })
 
 test('the buttons are reached by keyboard in order, and Enter on Dismiss answers it', async ({ openFake }) => {
-  const page = await openLoopPage(openFake)
+  const page = await openQueue(openFake)
   const copy = card(page).getByRole('button', { name: 'Copy the snippet' })
   const dismiss = card(page).getByRole('button', { name: 'Dismiss the card' })
   await copy.focus()
@@ -84,7 +84,7 @@ test('the buttons are reached by keyboard in order, and Enter on Dismiss answers
 })
 
 test('a screen reader hears the card as a named group, and Dismiss with what it does', async ({ openFake }) => {
-  const page = await openLoopPage(openFake)
+  const page = await openQueue(openFake)
   await expect(card(page)).toHaveAttribute('role', 'group')
   await expect(card(page).getByRole('button', { name: 'Dismiss the card' })).toHaveAccessibleDescription(
     'Hides it until a restart. The column stays marked.',

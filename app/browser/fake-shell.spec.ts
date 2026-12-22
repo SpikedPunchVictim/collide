@@ -3,6 +3,7 @@
 // the page. The page is driven by the roles and names it was built with.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { openQuickPrompt } from './support/pages.ts'
 
 const TABS = [
   ['Field', 'the whole board'],
@@ -73,11 +74,10 @@ test('a key typed into a text box does not switch the tab', async ({ openFake })
   await expect(tab(page, 'Planning')).toHaveAttribute('aria-selected', 'true')
 })
 
-test('Queue and Comms say what arrives and in which stage', async ({ openFake }) => {
+test('an empty Queue says so, and Comms says what arrives and in which stage', async ({ openFake }) => {
   const page = await openFake('two-boards')
   await page.keyboard.press('3')
-  await expect(page.getByText('Every decision waiting on you, longest wait first.')).toBeVisible()
-  await expect(page.getByText(/It arrives in Stage 9a/)).toBeVisible()
+  await expect(page.getByText('Queue is clear')).toBeVisible()
   await page.keyboard.press('5')
   await expect(page.getByText(/Sessions with an agent that are not a task or a plan/)).toBeVisible()
   await expect(page.getByText(/It arrives in Stage 9b/)).toBeVisible()
@@ -91,19 +91,15 @@ test('Field shows the board, and Planning the plan', async ({ openFake }) => {
   await expect(page.getByRole('heading', { name: 'Planning', level: 1 })).toBeVisible()
 })
 
-test('Tracks shows the still preview and its banner, and calls nothing', async ({ openFake }) => {
+test('Tracks with no run says how to start one, and showing it calls nothing', async ({ openFake }) => {
   const page = await openFake('two-boards')
   // The first load is done once the board menu names a board and the Field has read it.
   await expect(boardButton(page, /alpha/)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
   const before = await calls(page)
   await page.keyboard.press('2')
-  await expect(page.getByText('A preview of Stage 9b.')).toBeVisible()
-  await expect(page.getByText(/these runs are made up/)).toBeVisible()
-  await expect(page.getByText('Run R-121')).toBeVisible()
-  await expect(page.getByText('Run R-119')).toBeVisible()
-  // A still preview: its rows and phases are not buttons, and showing it made no call.
-  await expect(page.getByRole('button', { name: /Run R-|Build/ })).toHaveCount(0)
+  await expect(page.getByText('No runs on this board yet')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New quick prompt' }).first()).toBeVisible()
   expect(await calls(page)).toEqual(before)
 })
 
@@ -229,31 +225,16 @@ test('a board chosen from the board menu while Settings is open shows that board
   await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
 })
 
-// ---- the loop page --------------------------------------------------------------------------------------------------
+// ---- the board of a prompt ------------------------------------------------------------------------------------------
 
-test('"Open the Loop page" shows the loop page, and its way back returns to the tab', async ({ openFake }) => {
-  const page = await openFake('two-boards')
-  for (const [key, name] of [
-    ['3', 'Queue'],
-    ['2', 'Tracks'],
-  ] as const) {
-    await page.keyboard.press(key)
-    await page.getByRole('button', { name: 'Open the Loop page' }).click()
-    await expect(page.getByRole('button', { name: /Claude version in use/ })).toBeVisible()
-    await expect(page.getByRole('combobox', { name: 'Repository' })).toBeVisible()
-    await expect(page.getByRole('tab')).toHaveCount(0)
-
-    await page.getByRole('button', { name: `Back to ${name}` }).click()
-    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByRole('button', { name: 'Open the Loop page' })).toBeVisible()
-  }
-})
-
-test('the board chosen in the menu is the board the loop page uses', async ({ openFake }) => {
+test('the board chosen in the menu is the board a quick prompt runs on', async ({ openFake }) => {
   const page = await openFake('two-boards')
   await openBoardMenu(page)
   await boardMenu(page).getByRole('button', { name: /beta/ }).click()
-  await page.keyboard.press('3')
-  await page.getByRole('button', { name: 'Open the Loop page' }).click()
-  await expect(page.getByRole('combobox', { name: 'Repository' })).toHaveValue('b-beta')
+  await openQuickPrompt(page)
+  await page.getByLabel('What should the agent do?').fill('Fix the typo')
+  await page.getByRole('button', { name: 'Start the run', exact: true }).click()
+  await expect
+    .poll(() => page.evaluate(() => window.collideFake.callsTo('run.start')))
+    .toEqual([expect.objectContaining({ board: 'b-beta' })])
 })

@@ -2,17 +2,17 @@
 // sentence of each finding, the name shown as written, and Accept, Send back and Discard kept.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { showQueue } from './support/pages.ts'
 
-async function openLoopPage(openFake: (world: string) => Promise<Page>) {
+async function openQueue(openFake: (world: string) => Promise<Page>) {
   const page = await openFake('run-moved-branch')
-  await page.keyboard.press('3')
-  await page.getByRole('button', { name: 'Open the Loop page' }).click()
+  await showQueue(page)
   await expect(page.getByRole('heading', { name: 'What changed' })).toBeVisible()
   return page
 }
 
 test('a run that moved main shows the red line, and Accept stays', async ({ openFake }) => {
-  const page = await openLoopPage(openFake)
+  const page = await openQueue(openFake)
   const flag = page.getByRole('note', { name: 'Branches the run changed' })
   await expect(flag).toContainText('Branch main moved while this run worked, and Collide did not move it.')
   await expect(flag).toContainText('It was at 3f2a91c at launch and is at 8d04e7b now.')
@@ -27,7 +27,7 @@ test('a run that moved main shows the red line, and Accept stays', async ({ open
 test('a tag name with markup in it is shown as written, and a deleted branch has its sentence', async ({
   openFake,
 }) => {
-  const page = await openLoopPage(openFake)
+  const page = await openQueue(openFake)
   const flag = page.getByRole('note', { name: 'Branches the run changed' })
   await expect(flag.locator('code', { hasText: 'v<i>2</i>' })).toBeVisible()
   await expect(flag.locator('i')).toHaveCount(0)

@@ -2,17 +2,17 @@
 // the diff window's lines, an added line marked as added, a long line wrapped so the page does not scroll sideways.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { showQueue } from './support/pages.ts'
 
-async function openLoopPage(openFake: (world: string) => Promise<Page>) {
+async function openQueue(openFake: (world: string) => Promise<Page>) {
   const page = await openFake('run-follow-ups')
-  await page.keyboard.press('3')
-  await page.getByRole('button', { name: 'Open the Loop page' }).click()
+  await showQueue(page)
   await expect(page.getByRole('heading', { name: 'What changed' })).toBeVisible()
   return page
 }
 
 test('a picked file shows its patch as lines, an added line marked as added', async ({ openFake }) => {
-  const page = await openLoopPage(openFake)
+  const page = await openQueue(openFake)
   await page.getByRole('button', { name: /^src\/a\.ts/ }).click()
   const lines = page.locator('[data-diff="changes"]')
   await expect(lines).toBeVisible()
@@ -27,7 +27,7 @@ test('a picked file shows its patch as lines, an added line marked as added', as
 })
 
 test('a line wider than the page wraps, and the page does not scroll sideways', async ({ openFake }) => {
-  const page = await openLoopPage(openFake)
+  const page = await openQueue(openFake)
   await page.getByRole('button', { name: /ts-0302-cc-document-the-flags\.md/ }).click()
   const added = page.locator('[data-diff="changes"] [data-kind="add"]').last()
   await expect(added).toContainText('wordwordword')

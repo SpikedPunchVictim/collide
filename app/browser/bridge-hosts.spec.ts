@@ -4,6 +4,7 @@
 // is read with the owner's protocol through the bridge, never from the page. Nothing launches a real agent.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { openQuickPrompt, openRepository, showQueue, showTracks } from './support/pages.ts'
 import { answerIs, asksHost, hostsPhase } from './support/recordings.ts'
 import { type World } from './support/world.ts'
 
@@ -14,14 +15,11 @@ const LAST = 'cdn.distinctive.example'
 const card = (page: Page) => page.getByText('Wants to reach a host', { exact: true })
 
 async function prompted(page: Page, world: World) {
-  await page.getByRole('tab', { name: /^Queue/ }).click()
-  await page.getByRole('button', { name: 'Open the Loop page' }).click()
-  await expect(page.getByRole('button', { name: /Claude version in use/ })).toBeVisible()
-  await page.getByLabel('Folder path').fill(world.repo)
-  await page.getByRole('button', { name: 'Open folder' }).click()
-  await expect(page.getByRole('combobox', { name: 'Repository' })).toBeVisible()
+  await openRepository(page, world)
+  await openQuickPrompt(page)
   await page.getByLabel('What should the agent do?').fill('Fetch the crate')
   await page.getByRole('button', { name: 'Start the run', exact: true }).click()
+  await showQueue(page)
 }
 
 /** The hosts the daemon says the run holds, of the run the page shows (its id is in the Details). */
@@ -60,19 +58,23 @@ test('a git host is allowed for the phase, another for the run, and Revoke ends 
   await expect(page.getByText(HOST, { exact: true }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Allow for this phase' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Allow for this run' }).click()
+  await showTracks(page)
   await expect(page.getByRole('heading', { name: 'Hosts you allowed' })).toBeVisible()
   await expect(page.getByRole('cell', { name: HOST, exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'collide/builder role', exact: true })).toBeVisible()
   expect(await heldOf(world, page)).toEqual([`${HOST} collide/builder`])
 
   // The third request waits as a card of its own while the run holds the second host. Revoke takes the host away.
+  await showQueue(page)
   await expect(page.getByText(LAST, { exact: true }).first()).toBeVisible()
+  await showTracks(page)
   await page.getByRole('button', { name: `Revoke ${HOST}` }).click()
   await expect(page.getByRole('heading', { name: 'Hosts you allowed' })).toHaveCount(0)
   await expect(page.getByText('stays reachable until the current phase ends.')).toBeVisible()
   expect(await heldOf(world, page)).toEqual([])
 
   // Deny ends the run's waiting; the run goes on to its review.
+  await showQueue(page)
   await page.getByRole('button', { name: 'Deny the host' }).click()
-  await expect(page.getByText(/ready to review/i).first()).toBeVisible()
+  await expect(page.getByText(/changes are ready to review/i).first()).toBeVisible()
 })

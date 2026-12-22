@@ -62,7 +62,7 @@ export interface DrawerViewProps {
   readonly bodies?: Bodies | null
   /** "Answer in the Queue" shows the Queue tab. With none given the part has no such button. */
   readonly onShowQueue?: () => void
-  /** "Launch…" opens the Run Preview dialog for a ready task (Stage 9a). */
+  /** "Launch the task…" opens the Run Preview dialog for a ready task (Stage 9a). */
   readonly onLaunch?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
   readonly onFlip: (part: PartId) => void
   /** A task named in a link opens in the drawer, by its key. */
@@ -107,7 +107,7 @@ export function DrawerView(props: DrawerViewProps) {
               size="sm"
               onClick={() => props.onLaunch!({ key: shown.key, title: shown.title, status })}
             >
-              Launch…
+              Launch the task…
             </Button>
           ) : null}
           <Button variant="ghost" size="sm" aria-label="Close the task drawer" onClick={onClose}>

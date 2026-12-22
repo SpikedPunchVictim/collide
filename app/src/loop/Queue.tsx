@@ -186,6 +186,24 @@ function ConfirmationRow({
   )
 }
 
+/**
+ * The Queue's list state (note 106): loading until the first reload, an error while a reload fails or contact is lost
+ * (the cards of the last reload stay, as of its time), denied while the board's packs wait for trust, else read.
+ */
+export function queueListState(
+  state: Pick<LoopState, 'loading' | 'problem' | 'connection' | 'readAt'>,
+  retry: () => void,
+  onTrust: (() => void) | null,
+): QueueListState {
+  if (state.problem !== null) return { kind: 'error', reason: state.problem, asOf: state.readAt, onRetry: retry }
+  if (state.connection === 'lost') {
+    return { kind: 'error', reason: QUEUE_LOST_REASON, asOf: state.readAt, onRetry: retry }
+  }
+  if (state.loading) return { kind: 'loading' }
+  if (onTrust !== null) return { kind: 'denied', onTrust }
+  return { kind: 'read' }
+}
+
 export function Queue(props: QueueProps) {
   const { open } = props
   const isCard = (item: QueueItem) => item.kind === 'source_check' || item.kind === 'status_check'
