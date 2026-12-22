@@ -61,6 +61,7 @@ mod scrub;
 mod session;
 mod settings_schema;
 mod snapshot;
+mod spike_3f;
 mod task_changes;
 mod tool_results;
 mod toolchain_cache;

@@ -1,7 +1,7 @@
 ---
 id: ts-0333-np
 kind: task
-status: ready
+status: done
 title: "Containment spike: evaluate unifying Claude runs under Stage 3f's Collide sandbox"
 owners: []
 links:
@@ -32,3 +32,17 @@ Claude's `Read`, `Edit`, `Write`, `WebFetch`, and MCP servers (not just Bash).
 
 - Directly tests the two-sandbox maintenance trade-off documented in `IMPLEMENTATION_PLAN.md` 0.1 ("What Stage 3e's
   sandbox does not hold").
+
+### Built
+
+- `.collide/planning/spikes/sp-0013-cu-claude-under-stage-3f/` (S16, 2026-12-22): `record.md` and how to rerun it.
+- `host/tests/adapters/claude/spike_3f.rs`: the opt-in harness, ignored in a normal run.
+- Result: Claude runs under Stage 3f once the profile allows `com.apple.SecurityServer`; every escape probe tried was
+  stopped across Bash, Read, Write, Edit, WebFetch and MCP; no measurable overhead. $0.024 spent.
+- Recommendation: keep Stages 3e and 3f separate for now. The keychain opens to the whole run, and transcripts and
+  Collide's real launch line are not shown to work yet.
+
+### Decision
+
+- The owner accepted the recommendation (2026-12-22): Stages 3e and 3f stay separate. `ts-0338-uc` holds the three
+  conditions for unifying.
