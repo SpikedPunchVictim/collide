@@ -1,0 +1,29 @@
+---
+id: ts-0340-sf
+kind: task
+status: ready
+title: "Host tests: a run in the accept tests now and then ends Stopped at its start"
+owners: []
+links: []
+---
+## Goal
+
+Find why the first few `accept::` tests of a run sometimes wait 30 s and fail with "the run stayed Stopped"
+(`host/tests/adapters/claude/quick_run.rs`, `wait_state`), and fix the cause, not the wait.
+
+## Success criteria
+
+- The reason the run stopped is known and in this item.
+- `cargo nextest run -p collide-host --test claude_adapter -E 'test(accept::)'` passes 10 times in a row on a loaded
+  machine.
+
+## Tests
+
+- The loop above.
+
+## Notes
+
+- Measured on 2026-12-22 at load 20 to 26: three runs of `b57a17d1` and three of the tree with the lint and stale-test
+  fixes, alternating. Both failed this way in two of three, one to five tests at a time, never the same set.
+- Also once under that load, and then not in five runs alone: `stop`'s
+  `a_stop_leaves_zero_processes_of_a_hostile_tree_found_by_the_marker_alone`.
