@@ -80,6 +80,8 @@ pub(super) struct Setup {
     pub(super) cache_clone: Option<Arc<dyn CloneTree + Send + Sync>>,
     /// Free space as a path-aware reader gives it, in place of `free`.
     pub(super) free_space: Option<Arc<dyn FreeSpace + Send + Sync>>,
+    /// How long a phase's shim has to answer its first request (the daemon's own, 30 s, when not set).
+    pub(super) start_wait: Option<Duration>,
 }
 
 pub(super) struct Fixture {
@@ -146,6 +148,9 @@ pub(super) fn daemon_options(
         unresponsive_after: Duration::from_millis(800),
         ..PhaseOptions::default()
     };
+    if let Some(wait) = setup.start_wait {
+        options.phases.start_wait = wait;
+    }
     options.processes = Arc::new(Guarded::under(paths.runs_dir.clone(), Vec::new()));
     options.home = Some(home.to_str().unwrap().to_string());
     options.git_env = vec![

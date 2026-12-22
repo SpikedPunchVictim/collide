@@ -4,6 +4,7 @@
 //! since the commit recorded at start. Each test has a daemon of its own under a temp root (`Fixture`): git reads no
 //! configuration, every command the test runs clears its environment, and nothing here reads the owner's files.
 
+use super::accept::at_any_time;
 use super::common::{TempRoot, wait_until};
 use super::fake::recording;
 use super::file_run::{Fixture, Setup, no_result_recording};
@@ -364,7 +365,7 @@ fn a_prompt_runs_in_a_fresh_worktree_on_its_own_branch_and_ends_in_a_review_item
 
     // One item, in Collide's words, with the three answers.
     let items = fx.queue(&run);
-    assert_eq!(items, std::slice::from_ref(&item));
+    assert_eq!(at_any_time(items), at_any_time(vec![item.clone()]));
     assert_eq!(item.task.as_deref(), Some(key.as_str()));
     assert_eq!(item.phase, None);
     assert_eq!(
@@ -1139,4 +1140,29 @@ fn collide_review_workflow_runs_and_records_its_workflow_name() {
     let listed = diff(&mut fx, &run, None);
     let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["reviewed.txt"]);
+}
+
+#[test]
+fn a_run_whose_agent_was_never_told_its_task_failed_at_its_start_and_was_not_stopped() {
+    let setup = Setup {
+        start_wait: Some(Duration::ZERO),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&recording("report"), setup));
+    let run = started(&mut fx, &board, &key);
+
+    let item = wait_item(&mut fx, &run, QueueKind::Review);
+    fx.wait_final(&run);
+    std::thread::sleep(Duration::from_millis(300)); // The phase's own end comes after the run's.
+
+    assert_eq!(run_get(&mut fx, &run).summary.state, RunState::Failed {});
+    assert_eq!(fx.queue(&run)[0].title, item.title);
+    let record = fx.record(&run).unwrap();
+    assert_eq!(record.failure.as_deref(), Some("start"));
+    assert!(
+        record
+            .failure_evidence
+            .unwrap()
+            .contains("sending the task")
+    );
 }

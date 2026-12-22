@@ -1874,6 +1874,13 @@ impl FileRuns {
             return;
         };
         let mut live = locked(&live);
+        // A start that failed has ended the run and said why; the stop of the phase it left is not the run's end.
+        if matches!(
+            live.ctx.run_state,
+            RunState::Ended { .. } | RunState::Failed {} | RunState::Stopped {}
+        ) {
+            return;
+        }
         if live.workspace.state() == WorkspaceState::InUse {
             self.end_workspace_phase(phases, &mut live);
         }

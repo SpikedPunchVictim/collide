@@ -67,6 +67,7 @@ fn fake_shell(root: &TempRoot) -> String {
 fn quick() -> PhaseOptions {
     PhaseOptions {
         reply_wait: Duration::from_millis(500),
+        start_wait: Duration::from_millis(500),
         unresponsive_after: Duration::from_millis(300),
         ..PhaseOptions::default()
     }

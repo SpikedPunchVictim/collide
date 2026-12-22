@@ -151,6 +151,10 @@ use std::time::{Duration, Instant};
 /// for a person who is waiting.
 pub const REPLY_WAIT: Duration = Duration::from_secs(5);
 
+/// How long the first request of a phase this daemon started may go unanswered. The shim starts the agent before it
+/// answers, and on a loaded machine that alone has taken longer than [`REPLY_WAIT`] allows for.
+pub const START_WAIT: Duration = Duration::from_secs(30);
+
 /// How long a stopped shim, or one that says nothing, goes before it is reported unresponsive. The plan sets none.
 pub const UNRESPONSIVE_AFTER: Duration = Duration::from_secs(5);
 
@@ -182,6 +186,8 @@ pub const CLOSE_WAIT: Duration = Duration::from_secs(5);
 pub struct PhaseOptions {
     /// How long a request waits for the shim's answer ([`REPLY_WAIT`]).
     pub reply_wait: Duration,
+    /// How long a request waits for a shim that has answered nothing since this daemon started it ([`START_WAIT`]).
+    pub start_wait: Duration,
     /// How long a stopped or silent shim goes before it is reported unresponsive ([`UNRESPONSIVE_AFTER`]).
     pub unresponsive_after: Duration,
     /// How long a shim not known to be running may have no socket ([`BIND_WAIT`]).
@@ -200,6 +206,7 @@ impl Default for PhaseOptions {
     fn default() -> Self {
         PhaseOptions {
             reply_wait: REPLY_WAIT,
+            start_wait: START_WAIT,
             unresponsive_after: UNRESPONSIVE_AFTER,
             bind_wait: BIND_WAIT,
             poll: Duration::from_millis(50),
@@ -536,6 +543,8 @@ struct EntryState {
     watching: bool,
     /// A stop of the run asked for this phase to end: its exit settles it `stopped` and not `ended` or `failed`.
     stop_requested: bool,
+    /// The shim was started by this daemon and has not answered a request yet.
+    starting: bool,
     /// Why the phase paused, while it is paused and the daemon that paused it is this one.
     pause: Option<Pause>,
 }
@@ -878,7 +887,7 @@ impl Phases {
     }
 
     /// Writes `data` to the phase's child through its shim and returns the journal's sequence for it. Waits for the
-    /// shim's answer for [`PhaseOptions::reply_wait`]; a shim that does not answer is reported unresponsive, and the
+    /// shim's answer for [`PhaseOptions::reply_wait`], or `start_wait` for its first one; a shim that does not answer is reported unresponsive, and the
     /// request is not withdrawn: it is carried out when the shim runs again.
     pub fn write(&self, key: &PhaseKey, data: &str) -> Result<u64, LinkError> {
         let entry = self
@@ -901,8 +910,11 @@ impl Phases {
                 return Err(LinkError::Io(error));
             }
         }
-        match answer.recv_timeout(self.shared.options.reply_wait) {
-            Ok(Reply::Wrote(seq)) => Ok(seq),
+        match answer.recv_timeout(self.patience(&entry)) {
+            Ok(Reply::Wrote(seq)) => {
+                locked(&entry.inner).starting = false;
+                Ok(seq)
+            }
             Ok(Reply::Failed(message)) => Err(LinkError::Shim(message)),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 self.mark_unresponsive(&entry);
@@ -923,11 +935,20 @@ impl Phases {
             .map_err(LinkError::Io)
     }
 
+    /// How long a request to the phase's shim may take: longer while the shim is still starting.
+    fn patience(&self, entry: &Entry) -> Duration {
+        if locked(&entry.inner).starting {
+            self.shared.options.start_wait
+        } else {
+            self.shared.options.reply_wait
+        }
+    }
+
     /// The phase's connection. A phase that has just started, or whose daemon has just restarted, has none until its
-    /// watcher has done the handshake, so this waits for it for up to [`PhaseOptions::reply_wait`] while the phase has
-    /// not ended. It never waits on a shim: only on the watcher's connect, which is a thread of its own.
+    /// watcher has done the handshake, so this waits for it for as long as a request may take
+    /// ([`Phases::patience`]) while the phase has not ended. It never waits on a shim: only on the watcher's connect, which is a thread of its own.
     fn link_of(&self, entry: &Arc<Entry>) -> Result<Arc<Link>, LinkError> {
-        let until = Instant::now() + self.shared.options.reply_wait;
+        let until = Instant::now() + self.patience(entry);
         loop {
             {
                 let state = locked(&entry.inner);
@@ -1003,7 +1024,7 @@ impl Phases {
             let entry = Arc::new(Entry {
                 key: key.clone(),
                 dir: dir.clone(),
-                inner: Mutex::new(EntryState::new(PhaseState::Pending {})),
+                inner: Mutex::new(EntryState::starting(PhaseState::Pending {})),
                 feed: feed.map(Mutex::new),
             });
             table.insert(key.clone(), entry.clone());
@@ -1184,7 +1205,7 @@ impl Phases {
             let entry = Arc::new(Entry {
                 key: key.clone(),
                 dir: old.dir.clone(),
-                inner: Mutex::new(EntryState::new(PhaseState::Paused { cause })),
+                inner: Mutex::new(EntryState::starting(PhaseState::Paused { cause })),
                 feed: Some(Mutex::new(feed)),
             });
             table.insert(key.clone(), entry.clone());
@@ -3284,7 +3305,16 @@ impl EntryState {
             acknowledged: false,
             watching: false,
             stop_requested: false,
+            starting: false,
             pause: None,
+        }
+    }
+
+    /// The state of a phase whose shim this daemon is about to start.
+    fn starting(state: PhaseState) -> EntryState {
+        EntryState {
+            starting: true,
+            ..EntryState::new(state)
         }
     }
 }

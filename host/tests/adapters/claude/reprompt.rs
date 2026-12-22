@@ -6,7 +6,8 @@
 //! every command the test runs clears its environment, and nothing here reads the owner's files.
 
 use super::accept::{
-    Reviewed, adds, commit_file, review_back_after_an_unknown_outcome, reviewed_in, step_events,
+    Reviewed, adds, at_any_time, commit_file, review_back_after_an_unknown_outcome, reviewed_in,
+    step_events,
 };
 use super::common::{TempRoot, wait_until};
 use super::discard::stopped_for_disk;
@@ -218,8 +219,8 @@ fn a_reprompt_resumes_the_session_and_sends_the_words_as_the_turn_in_a_new_run()
     // The old item is gone and the new one has the three answers.
     assert!(first.fx.queue(&first.run).is_empty());
     assert_eq!(
-        first.fx.queue(&second.run),
-        std::slice::from_ref(&second.item)
+        at_any_time(first.fx.queue(&second.run)),
+        at_any_time(vec![second.item.clone()])
     );
     assert_eq!(
         second.item.answers,
@@ -425,8 +426,8 @@ fn a_reprompt_that_cannot_start_puts_the_item_back_and_the_task_stays_in_review(
 
     assert!(message.contains("claude"), "{message}");
     assert_eq!(
-        first.fx.queue(&first.run),
-        std::slice::from_ref(&first.item)
+        at_any_time(first.fx.queue(&first.run)),
+        at_any_time(vec![first.item.clone()])
     );
     assert_eq!(first.category(), Category::Review);
     assert!(first.fx.workspace_dir(&first.run).is_dir());
@@ -523,8 +524,8 @@ fn a_reprompt_budget_that_is_not_above_zero_is_refused_and_the_item_stays() {
         );
     }
     assert_eq!(
-        first.fx.queue(&first.run),
-        std::slice::from_ref(&first.item)
+        at_any_time(first.fx.queue(&first.run)),
+        at_any_time(vec![first.item.clone()])
     );
     assert_eq!(runs_of(&mut first.fx, &first.board, &first.key).len(), 1);
     assert_eq!(launches(&first.fx).len(), 1);
@@ -573,7 +574,10 @@ fn a_run_whose_agent_never_started_has_no_session_to_resume_and_the_reprompt_is_
         matches!(&result, QueueAnswerResult::Refused { message } if message.contains("never started")),
         "{result:?}"
     );
-    assert_eq!(run.fx.queue(&run.run), std::slice::from_ref(&run.item));
+    assert_eq!(
+        at_any_time(run.fx.queue(&run.run)),
+        at_any_time(vec![run.item.clone()])
+    );
     assert_eq!(runs_of(&mut run.fx, &run.board, &run.key).len(), 1);
     assert!(run.fx.workspace_dir(&run.run).is_dir());
 }
@@ -590,8 +594,8 @@ fn words_that_say_nothing_are_refused_and_the_item_stays() {
         "{result:?}"
     );
     assert_eq!(
-        first.fx.queue(&first.run),
-        std::slice::from_ref(&first.item)
+        at_any_time(first.fx.queue(&first.run)),
+        at_any_time(vec![first.item.clone()])
     );
     assert_eq!(runs_of(&mut first.fx, &first.board, &first.key).len(), 1);
     assert_eq!(launches(&first.fx).len(), 1);
