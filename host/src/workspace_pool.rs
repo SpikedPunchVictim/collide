@@ -1,9 +1,9 @@
-//! APFS copy-on-write template worktree seeding and optional warm standby pool (ts-0321-cf).
+//! Copy-on-write template worktree seeding and optional warm standby pool (ts-0321-cf).
 //!
 //! Eliminates multi-minute cold `node_modules/` installs and `target/` compiles on new run worktrees by:
 //! 1. Maintaining a trusted base-synced template worktree per board (`<pool_root>/<board>/template/`).
 //! 2. Seeding declared ignored build-artifact directories strictly one-way from the template into a new run worktree
-//!    via APFS `clonefile(2)` ([`CloneTree`]). Non-APFS or cross-volume targets fall back gracefully without doing a
+//!    via a copy-on-write clone ([`CloneTree`]). Volumes without clones and cross-volume targets fall back gracefully without doing a
 //!    slow byte-by-byte copy, and symlinks are always refused.
 //! 3. Optionally maintaining a 1–2 slot warm standby pool of clean detached worktrees synced near the base commit so a
 //!    run launch can claim a pre-seeded worktree immediately via `git worktree move` and switch onto `collide/<run>`.
@@ -85,13 +85,13 @@ impl From<WorkspaceError> for PoolError {
 /// Outcome of seeding one declared artifact path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SeedOutcome {
-    /// Cloned via copy-on-write (`clonefile`).
+    /// Cloned via copy-on-write (`clonefile` on macOS, reflinks on Linux).
     Cloned,
     /// Template does not contain this directory yet; skipped.
     MissingInTemplate,
     /// Destination already exists; skipped without overwriting.
     AlreadyPresent,
-    /// Volume does not support copy-on-write clones (e.g. non-APFS or cross-volume); skipped without byte copy.
+    /// Volume does not support copy-on-write clones (e.g. non-APFS, ext4 or cross-volume); skipped without byte copy.
     UnsupportedVolume { reason: String },
 }
 
@@ -236,7 +236,7 @@ fn reject_symlinks_under(root: &Path, rel: &Path) -> Result<(), PoolError> {
     Ok(())
 }
 
-/// Returns true when a `clonefile` error indicates the filesystem or cross-volume setup cannot CoW-clone.
+/// Returns true when a clone error indicates the filesystem or cross-volume setup cannot CoW-clone.
 fn is_unsupported_clone_error(err: &io::Error) -> bool {
     matches!(
         err.raw_os_error(),

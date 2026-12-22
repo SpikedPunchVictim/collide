@@ -1,7 +1,7 @@
 ---
 id: ts-0335-wx
 kind: task
-status: ready
+status: active
 title: "Workspaces: cross-OS copy-on-write cloning (Linux FICLONE/OverlayFS and Windows ReFS)"
 owners: []
 links:
@@ -33,3 +33,20 @@ artifacts (`target/`, `node_modules/`) and board toolchain caches without slow b
 ## Notes
 
 - Pairs with cross-OS notifications (`ts-0332-mz`) and future Linux/Windows host containment backends.
+
+### Built (Linux, 2026-12-22)
+
+- `host/src/reflink.rs`: `SystemClone` on Linux walks the tree and reflinks each file with `FICLONE`. Links inside the
+  tree are made again and never followed, modes and file times are kept, and a refusal deletes the partial clone and
+  is `Unsupported`, which `seed_artifacts` reports as `UnsupportedVolume`. No bytes are copied.
+- `host/tests/clone_tree.rs`: the contract on a real volume, for macOS and Linux (`COLLIDE_COW_DIR`).
+- Measured in a privileged container (kernel 7.0.14, arm64) on loopback images: all pass on Btrfs and XFS, and a
+  64 MiB clone takes under 8 MiB; ext4 and tmpfs are refused with nothing left behind. bcachefs was not tried.
+
+### Remaining
+
+- **Windows.** `host` does not build there: 31 source files use `std::os::unix`. ReFS cloning waits for a Windows port
+  of `host`, and there is no Windows machine or CI to test it on.
+- **OverlayFS fallback** (optional in the criteria), not built: a mount must outlive the call and be undone at the
+  worktree's end, which `CloneTree` has no place for. On ext4 a folder starts empty, as before.
+- CI runs on macOS only, so nothing repeats the Linux checks.

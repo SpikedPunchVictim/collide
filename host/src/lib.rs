@@ -71,6 +71,8 @@ pub mod queue;
 pub mod read_guard;
 pub mod record;
 pub mod ref_watch;
+#[cfg(target_os = "linux")]
+mod reflink;
 pub mod report_cli;
 pub mod rewind;
 pub mod run_cli;

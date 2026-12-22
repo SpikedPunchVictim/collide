@@ -5,7 +5,7 @@
 //! `<data folder>/toolchains/<board>/`, made when the board's first run starts.
 //!
 //! **How it starts** (owner, 2026-12-02, on the measurement of `ts-0243-zv`): a clone of each of the person's caches
-//! the board's toolchains use, one `clonefile` call per folder ([`CloneTree`]). A volume without clones, or a cache
+//! the board's toolchains use, one [`CloneTree`] call per folder. A volume without clones, or a cache
 //! on another volume, refuses it, and that folder starts empty and fills from the registries. A cache the person
 //! does not have starts empty the same way. Nothing here copies a file: [`CloneTree`] has no copy to fall back to,
 //! since a plain copy of the caches is about 20 GB. The person's caches are never given to a run read-only either:
@@ -230,12 +230,12 @@ impl PersonCaches<'_> {
 /// Makes a copy-on-write clone of a folder. The only way a cache is filled from the person's: no implementation copies
 /// file by file, and a refusal leaves the folder to start empty.
 pub trait CloneTree {
-    /// Clones the folder `from` as the new folder `to`, which does not exist yet, in one call. Any error is a refusal.
+    /// Clones the folder `from` as the new folder `to`, which does not exist yet. Any error is a refusal.
     fn clone_tree(&self, from: &Path, to: &Path) -> io::Result<()>;
 }
 
-/// `clonefile(2)` on macOS (one call clones the whole tree). Elsewhere every call is refused, so the folder starts
-/// empty.
+/// `clonefile(2)` on macOS (one call clones the whole tree), and a reflink of each file on Linux (`reflink`).
+/// Elsewhere every call is refused, so the folder starts empty.
 pub struct SystemClone;
 
 impl CloneTree for SystemClone {
@@ -259,11 +259,16 @@ impl CloneTree for SystemClone {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    fn clone_tree(&self, from: &Path, to: &Path) -> io::Result<()> {
+        crate::reflink::clone_tree(from, to)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     fn clone_tree(&self, _from: &Path, _to: &Path) -> io::Result<()> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "this platform has no clonefile",
+            "this platform has no copy-on-write clone",
         ))
     }
 }
