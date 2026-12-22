@@ -50,7 +50,10 @@ impl fmt::Display for PromoteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PromoteError::NotPerson => {
-                write!(f, "only a person may promote rulings to repository instructions")
+                write!(
+                    f,
+                    "only a person may promote rulings to repository instructions"
+                )
             }
             PromoteError::EmptyRule => write!(f, "rule text must not be empty"),
             PromoteError::BadTargetPath { path, reason } => {
@@ -69,10 +72,7 @@ impl std::error::Error for PromoteError {}
 
 /// Formats one concise bullet line for a promoted ruling.
 pub fn format_rule_bullet(rule_text: &str, source_label: Option<&str>) -> String {
-    let clean: String = rule_text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let clean: String = rule_text.split_whitespace().collect::<Vec<_>>().join(" ");
     match source_label.map(str::trim).filter(|s| !s.is_empty()) {
         Some(src) => format!("- {clean} _(from {src})_"),
         None => format!("- {clean}"),
@@ -100,7 +100,10 @@ pub fn merge_rule_into_markdown(existing: &str, bullet: &str) -> (String, bool) 
             .find(|(_, line)| line.starts_with("## "))
             .map(|(i, _)| i)
             .unwrap_or(lines.len());
-        let mut out: Vec<String> = lines[..insert_at].iter().map(|s| (*s).to_string()).collect();
+        let mut out: Vec<String> = lines[..insert_at]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
         while out.last().is_some_and(|l| l.trim().is_empty()) {
             out.pop();
         }
@@ -115,11 +118,18 @@ pub fn merge_rule_into_markdown(existing: &str, bullet: &str) -> (String, bool) 
     }
 
     let trimmed = existing.trim_end_matches('\n');
-    (format!("{trimmed}\n\n{RULINGS_HEADING}\n\n{bullet}\n"), true)
+    (
+        format!("{trimmed}\n\n{RULINGS_HEADING}\n\n{bullet}\n"),
+        true,
+    )
 }
 
 fn validate_target_path(raw: &str) -> Result<PathBuf, PromoteError> {
-    let rel = if raw.trim().is_empty() { "CLAUDE.md" } else { raw.trim() };
+    let rel = if raw.trim().is_empty() {
+        "CLAUDE.md"
+    } else {
+        raw.trim()
+    };
     if rel.contains('\0') {
         return Err(PromoteError::BadTargetPath {
             path: rel.to_string(),
@@ -190,13 +200,12 @@ pub fn promote_to_instructions(req: &PromoteRequest) -> Result<PromoteResult, Pr
     let mut commit = None;
     if added {
         let parent = full.parent().unwrap_or(&req.repo_root);
-        let file_name = full
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| PromoteError::BadTargetPath {
+        let file_name = full.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+            PromoteError::BadTargetPath {
                 path: req.target_rel_path.clone(),
                 reason: "target filename must be valid UTF-8",
-            })?;
+            }
+        })?;
         fs::create_dir_all(parent).map_err(PromoteError::Io)?;
         write_atomically(parent, file_name, updated.as_bytes(), 0o644, |f| f)
             .map_err(|e| PromoteError::Io(io::Error::other(e.to_string())))?;

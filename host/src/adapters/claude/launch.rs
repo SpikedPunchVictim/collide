@@ -412,9 +412,15 @@ mod tests {
         assert_eq!(spec.argv[idx + 1], "");
         // Snapshot settings (guard hooks, sandbox, canary) and strict MCP config remain active.
         assert!(spec.argv.contains(&"--settings".to_string()));
-        assert!(spec.argv.contains(&"/tmp/snapshot/settings.json".to_string()));
+        assert!(
+            spec.argv
+                .contains(&"/tmp/snapshot/settings.json".to_string())
+        );
         assert!(spec.argv.contains(&"--strict-mcp-config".to_string()));
-        assert_eq!(spec.env.get(SUBPROCESS_SCRUB_VAR).map(String::as_str), Some("1"));
+        assert_eq!(
+            spec.env.get(SUBPROCESS_SCRUB_VAR).map(String::as_str),
+            Some("1")
+        );
 
         let explicit_user: Role = serde_json::from_value(serde_json::json!({
             "agent": "claude",

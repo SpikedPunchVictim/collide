@@ -87,10 +87,7 @@ pub fn python_pytest_preset() -> StackPreset {
         name: "Python (pytest)".to_string(),
         fast_check: "pytest -q -x".to_string(),
         full_check: "pytest".to_string(),
-        allowed_hosts: vec![
-            "pypi.org".to_string(),
-            "files.pythonhosted.org".to_string(),
-        ],
+        allowed_hosts: vec!["pypi.org".to_string(), "files.pythonhosted.org".to_string()],
         seed_artifact_paths: vec![".venv".to_string()],
     }
 }
@@ -102,10 +99,7 @@ pub fn go_preset() -> StackPreset {
         name: "Go".to_string(),
         fast_check: "go vet ./...".to_string(),
         full_check: "go test ./...".to_string(),
-        allowed_hosts: vec![
-            "proxy.golang.org".to_string(),
-            "sum.golang.org".to_string(),
-        ],
+        allowed_hosts: vec!["proxy.golang.org".to_string(), "sum.golang.org".to_string()],
         seed_artifact_paths: Vec::new(),
     }
 }
@@ -201,10 +195,7 @@ mod tests {
             merged.fast_checks,
             ["cargo check --workspace", "pnpm typecheck"]
         );
-        assert_eq!(
-            merged.seed_artifact_paths,
-            ["node_modules", "target"]
-        );
+        assert_eq!(merged.seed_artifact_paths, ["node_modules", "target"]);
         assert!(merged.allowed_hosts.contains(&"crates.io".to_string()));
         assert!(
             merged

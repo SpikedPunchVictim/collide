@@ -8,7 +8,9 @@
 use collide_core::guard_mode::GuardMode;
 use collide_core::seatbelt::{PROXY_PORT_PLACEHOLDER, render_profile};
 use collide_core::shim::ExitEnd;
-use collide_host::egress_proxy::{EgressConfig, EgressDecision, EgressOutcome, EgressProxy, HostDecision};
+use collide_host::egress_proxy::{
+    EgressConfig, EgressDecision, EgressOutcome, EgressProxy, HostDecision,
+};
 use collide_host::sandbox_plan::{PlanInputs, build, build_seatbelt_config};
 use collide_host::shim::{ChildStdio, ContainmentSpec, Limits, ProxySpec, Shim, ShimSpec, files};
 use std::collections::BTreeMap;
@@ -72,11 +74,12 @@ fn build_client_hello(hostname: &str) -> Vec<u8> {
     hello_body.extend_from_slice(&sni_ext);
 
     let hs_len = hello_body.len();
-    let mut handshake = Vec::new();
-    handshake.push(0x01);
-    handshake.push(((hs_len >> 16) & 0xff) as u8);
-    handshake.push(((hs_len >> 8) & 0xff) as u8);
-    handshake.push((hs_len & 0xff) as u8);
+    let mut handshake = vec![
+        0x01,
+        ((hs_len >> 16) & 0xff) as u8,
+        ((hs_len >> 8) & 0xff) as u8,
+        (hs_len & 0xff) as u8,
+    ];
     handshake.extend_from_slice(&hello_body);
 
     let mut record = Vec::new();
@@ -106,7 +109,9 @@ fn shim_spec_round_trips_containment_and_proxy() {
         stdio: ChildStdio::Pipes,
         daemon: None,
         containment: Some(ContainmentSpec {
-            profile: format!("(version 1)\n(allow network-outbound (remote ip \"localhost:{PROXY_PORT_PLACEHOLDER}\"))\n"),
+            profile: format!(
+                "(version 1)\n(allow network-outbound (remote ip \"localhost:{PROXY_PORT_PLACEHOLDER}\"))\n"
+            ),
             proxy: Some(ProxySpec {
                 allowed_hosts: vec!["crates.io".into()],
                 upstream_proxy: Some("127.0.0.1:8888".into()),
@@ -133,7 +138,9 @@ fn egress_proxy_enforces_allowlist_ip_loopback_sni_dynamic_allow_and_daemon_down
             };
             let mut buf = [0u8; 1024];
             let _ = s.read(&mut buf);
-            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+            let _ = s.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+            );
         }
     });
 
@@ -181,22 +188,34 @@ fn egress_proxy_enforces_allowlist_ip_loopback_sni_dynamic_allow_and_daemon_down
         proxy.addr(),
         b"CONNECT blocked.example:443 HTTP/1.1\r\nHost: blocked.example:443\r\n\r\n",
     );
-    assert!(denied_resp.starts_with("HTTP/1.1 403 Forbidden"), "got: {denied_resp}");
-    assert!(denied_resp.contains("blocked.example"), "got: {denied_resp}");
+    assert!(
+        denied_resp.starts_with("HTTP/1.1 403 Forbidden"),
+        "got: {denied_resp}"
+    );
+    assert!(
+        denied_resp.contains("blocked.example"),
+        "got: {denied_resp}"
+    );
 
     // 3. IP literal and loopback targets get 403.
     let ip_resp = send_raw(
         proxy.addr(),
         b"CONNECT 1.1.1.1:443 HTTP/1.1\r\nHost: 1.1.1.1:443\r\n\r\n",
     );
-    assert!(ip_resp.starts_with("HTTP/1.1 403 Forbidden"), "got: {ip_resp}");
+    assert!(
+        ip_resp.starts_with("HTTP/1.1 403 Forbidden"),
+        "got: {ip_resp}"
+    );
     assert!(ip_resp.contains("IP literal"), "got: {ip_resp}");
 
     let lo_resp = send_raw(
         proxy.addr(),
         b"CONNECT localhost:8080 HTTP/1.1\r\nHost: localhost:8080\r\n\r\n",
     );
-    assert!(lo_resp.starts_with("HTTP/1.1 403 Forbidden"), "got: {lo_resp}");
+    assert!(
+        lo_resp.starts_with("HTTP/1.1 403 Forbidden"),
+        "got: {lo_resp}"
+    );
     assert!(lo_resp.contains("loopback"), "got: {lo_resp}");
 
     // 4. Daemon-down decider returns 403 naming Collide not answering.
@@ -204,7 +223,10 @@ fn egress_proxy_enforces_allowlist_ip_loopback_sni_dynamic_allow_and_daemon_down
         proxy.addr(),
         b"CONNECT down.example:443 HTTP/1.1\r\nHost: down.example:443\r\n\r\n",
     );
-    assert!(down_resp.starts_with("HTTP/1.1 403 Forbidden"), "got: {down_resp}");
+    assert!(
+        down_resp.starts_with("HTTP/1.1 403 Forbidden"),
+        "got: {down_resp}"
+    );
     assert!(down_resp.contains("not answering"), "got: {down_resp}");
 
     // 5. Dynamic allow_host lets a previously unlisted host connect.
@@ -227,7 +249,10 @@ fn egress_proxy_enforces_allowlist_ip_loopback_sni_dynamic_allow_and_daemon_down
         s.write_all(&build_client_hello("evil.example")).unwrap();
         let mut reply = Vec::new();
         let _ = s.read_to_end(&mut reply);
-        assert!(reply.is_empty(), "SNI mismatch must close tunnel with no upstream reply");
+        assert!(
+            reply.is_empty(),
+            "SNI mismatch must close tunnel with no upstream reply"
+        );
     }
 
     // 7. CONNECT with matching SNI succeeds end-to-end.
@@ -245,10 +270,25 @@ fn egress_proxy_enforces_allowlist_ip_loopback_sni_dynamic_allow_and_daemon_down
     }
 
     let decisions = proxy.decisions();
-    assert!(decisions.iter().any(|d| d.host == "blocked.example" && matches!(d.outcome, EgressOutcome::Denied { .. })));
-    assert!(decisions.iter().any(|d| d.host == "down.example" && matches!(d.outcome, EgressOutcome::DaemonDown { .. })));
-    assert!(decisions.iter().any(|d| d.host == "tls.example" && matches!(&d.outcome, EgressOutcome::SniMismatch { sni } if sni == "evil.example")));
-    assert!(decisions.iter().any(|d| d.host == "tls.example" && matches!(d.outcome, EgressOutcome::Allowed)));
+    assert!(
+        decisions
+            .iter()
+            .any(|d| d.host == "blocked.example"
+                && matches!(d.outcome, EgressOutcome::Denied { .. }))
+    );
+    assert!(
+        decisions
+            .iter()
+            .any(|d| d.host == "down.example"
+                && matches!(d.outcome, EgressOutcome::DaemonDown { .. }))
+    );
+    assert!(decisions.iter().any(|d| d.host == "tls.example"
+        && matches!(&d.outcome, EgressOutcome::SniMismatch { sni } if sni == "evil.example")));
+    assert!(
+        decisions
+            .iter()
+            .any(|d| d.host == "tls.example" && matches!(d.outcome, EgressOutcome::Allowed))
+    );
 
     // Durable JSONL log contains every decision.
     let log_text = fs::read_to_string(&log_path).unwrap();
@@ -437,13 +477,34 @@ print("POSITIVE:ALL_OK")
             ("GIT_AUTHOR_EMAIL".into(), "test@example.com".into()),
             ("GIT_COMMITTER_NAME".into(), "Test".into()),
             ("GIT_COMMITTER_EMAIL".into(), "test@example.com".into()),
-            ("PROBE_WORKTREE".into(), worktree.to_string_lossy().into_owned()),
-            ("PROBE_RUN_TEMP".into(), run_temp.to_string_lossy().into_owned()),
-            ("PROBE_OUTSIDE".into(), outside.to_string_lossy().into_owned()),
-            ("PROBE_TOKEN".into(), token_file.to_string_lossy().into_owned()),
-            ("PROBE_GIT_DIR".into(), repo.join(".git").to_string_lossy().into_owned()),
-            ("PROBE_WT_GIT_DIR".into(), worktree_git_dir.to_string_lossy().into_owned()),
-            ("PROBE_FAKE_SOCK".into(), fake_sock.to_string_lossy().into_owned()),
+            (
+                "PROBE_WORKTREE".into(),
+                worktree.to_string_lossy().into_owned(),
+            ),
+            (
+                "PROBE_RUN_TEMP".into(),
+                run_temp.to_string_lossy().into_owned(),
+            ),
+            (
+                "PROBE_OUTSIDE".into(),
+                outside.to_string_lossy().into_owned(),
+            ),
+            (
+                "PROBE_TOKEN".into(),
+                token_file.to_string_lossy().into_owned(),
+            ),
+            (
+                "PROBE_GIT_DIR".into(),
+                repo.join(".git").to_string_lossy().into_owned(),
+            ),
+            (
+                "PROBE_WT_GIT_DIR".into(),
+                worktree_git_dir.to_string_lossy().into_owned(),
+            ),
+            (
+                "PROBE_FAKE_SOCK".into(),
+                fake_sock.to_string_lossy().into_owned(),
+            ),
         ]),
         cwd: worktree.clone(),
         run_dir: run_dir.clone(),
@@ -472,15 +533,30 @@ print("POSITIVE:ALL_OK")
     assert!(stdout.contains("DENIED:write_outside"), "stdout:\n{stdout}");
     assert!(stdout.contains("DENIED:read_ssh"), "stdout:\n{stdout}");
     assert!(stdout.contains("DENIED:read_token"), "stdout:\n{stdout}");
-    assert!(stdout.contains("DENIED:write_wt_dotgit"), "stdout:\n{stdout}");
-    assert!(stdout.contains("DENIED:write_git_hook"), "stdout:\n{stdout}");
+    assert!(
+        stdout.contains("DENIED:write_wt_dotgit"),
+        "stdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("DENIED:write_git_hook"),
+        "stdout:\n{stdout}"
+    );
     assert!(stdout.contains("DENIED:direct_tcp"), "stdout:\n{stdout}");
-    assert!(stdout.contains("DENIED:fake_docker_sock"), "stdout:\n{stdout}");
-    assert!(stdout.contains("PROXY_403:exfil.example"), "stdout:\n{stdout}");
+    assert!(
+        stdout.contains("DENIED:fake_docker_sock"),
+        "stdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("PROXY_403:exfil.example"),
+        "stdout:\n{stdout}"
+    );
     assert!(stdout.contains("POSITIVE:ALL_OK"), "stdout:\n{stdout}");
 
     // Confirm durable egress.jsonl recorded the blocked exfil attempt.
     let egress_log = fs::read_to_string(run_dir.join(files::EGRESS_LOG)).unwrap();
-    assert!(egress_log.contains("exfil.example"), "egress.jsonl:\n{egress_log}");
+    assert!(
+        egress_log.contains("exfil.example"),
+        "egress.jsonl:\n{egress_log}"
+    );
     assert!(egress_log.contains("denied"), "egress.jsonl:\n{egress_log}");
 }

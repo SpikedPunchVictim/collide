@@ -98,7 +98,10 @@ pub fn run(args: &[String], stderr: &mut dyn Write) -> u8 {
             exit::OK
         }
         other => {
-            let _ = writeln!(stderr, "collide report: unknown subcommand `{other}`\n{USAGE}");
+            let _ = writeln!(
+                stderr,
+                "collide report: unknown subcommand `{other}`\n{USAGE}"
+            );
             exit::USAGE
         }
     }
@@ -106,13 +109,19 @@ pub fn run(args: &[String], stderr: &mut dyn Write) -> u8 {
 
 fn run_span(args: &[String], stderr: &mut dyn Write) -> u8 {
     let Some(sep) = args.iter().position(|a| a == "--") else {
-        let _ = writeln!(stderr, "collide report span: missing `-- <command>`\n{USAGE}");
+        let _ = writeln!(
+            stderr,
+            "collide report span: missing `-- <command>`\n{USAGE}"
+        );
         return exit::USAGE;
     };
     let head = &args[..sep];
     let cmd_args = &args[sep + 1..];
     if head.is_empty() || cmd_args.is_empty() {
-        let _ = writeln!(stderr, "collide report span: needs <name> and <command>\n{USAGE}");
+        let _ = writeln!(
+            stderr,
+            "collide report span: needs <name> and <command>\n{USAGE}"
+        );
         return exit::USAGE;
     }
     let name = &head[0];
@@ -125,13 +134,20 @@ fn run_span(args: &[String], stderr: &mut dyn Write) -> u8 {
                 return exit::USAGE;
             };
             let Some((k, v)) = pair.split_once('=') else {
-                let _ = writeln!(stderr, "collide report span: --attr `{pair}` must be key=value");
+                let _ = writeln!(
+                    stderr,
+                    "collide report span: --attr `{pair}` must be key=value"
+                );
                 return exit::USAGE;
             };
             attrs.insert(k.to_string(), Value::String(v.to_string()));
             i += 2;
         } else {
-            let _ = writeln!(stderr, "collide report span: unexpected argument `{}`", head[i]);
+            let _ = writeln!(
+                stderr,
+                "collide report span: unexpected argument `{}`",
+                head[i]
+            );
             return exit::USAGE;
         }
     }
@@ -184,7 +200,11 @@ fn run_span(args: &[String], stderr: &mut dyn Write) -> u8 {
                 });
                 let _ = append_line(Path::new(path), &end);
             }
-            let _ = writeln!(stderr, "collide report span: could not run `{}`: {error}", cmd_args[0]);
+            let _ = writeln!(
+                stderr,
+                "collide report span: could not run `{}`: {error}",
+                cmd_args[0]
+            );
             return exit::FAILED;
         }
     };
@@ -210,12 +230,19 @@ fn run_span(args: &[String], stderr: &mut dyn Write) -> u8 {
 
 fn run_metric(args: &[String], stderr: &mut dyn Write) -> u8 {
     if args.len() < 2 {
-        let _ = writeln!(stderr, "collide report metric: needs <name> <value>\n{USAGE}");
+        let _ = writeln!(
+            stderr,
+            "collide report metric: needs <name> <value>\n{USAGE}"
+        );
         return exit::USAGE;
     }
     let name = &args[0];
     let Ok(value) = args[1].parse::<f64>() else {
-        let _ = writeln!(stderr, "collide report metric: `{}` is not a number", args[1]);
+        let _ = writeln!(
+            stderr,
+            "collide report metric: `{}` is not a number",
+            args[1]
+        );
         return exit::USAGE;
     };
     let mut unit: Option<String> = None;
@@ -229,7 +256,11 @@ fn run_metric(args: &[String], stderr: &mut dyn Write) -> u8 {
             unit = Some(u.clone());
             i += 2;
         } else {
-            let _ = writeln!(stderr, "collide report metric: unexpected argument `{}`", args[i]);
+            let _ = writeln!(
+                stderr,
+                "collide report metric: unexpected argument `{}`",
+                args[i]
+            );
             return exit::USAGE;
         }
     }
@@ -260,11 +291,18 @@ fn run_metric(args: &[String], stderr: &mut dyn Write) -> u8 {
 
 fn run_progress(args: &[String], stderr: &mut dyn Write) -> u8 {
     if args.is_empty() || args.len() > 2 {
-        let _ = writeln!(stderr, "collide report progress: needs <done> [total]\n{USAGE}");
+        let _ = writeln!(
+            stderr,
+            "collide report progress: needs <done> [total]\n{USAGE}"
+        );
         return exit::USAGE;
     }
     let Ok(done) = args[0].parse::<u64>() else {
-        let _ = writeln!(stderr, "collide report progress: `{}` is not a count", args[0]);
+        let _ = writeln!(
+            stderr,
+            "collide report progress: `{}` is not a count",
+            args[0]
+        );
         return exit::USAGE;
     };
     let total = if let Some(raw) = args.get(1) {

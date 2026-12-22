@@ -255,8 +255,7 @@ impl Engine<'_> {
             let Phase::Agent(agent_phase) = phase else {
                 continue;
             };
-            let Some((qualified_role, role)) =
-                lookup_role(&agent_phase.role, workflow_pack, packs)
+            let Some((qualified_role, role)) = lookup_role(&agent_phase.role, workflow_pack, packs)
             else {
                 // Built-in workflow manifests without embedded roles (e.g. skeleton `collide/quick`)
                 // may have roles supplied externally by the host; skip missing role only when `packs`
@@ -326,11 +325,9 @@ impl Engine<'_> {
         workflow: &Workflow,
         preview: &RunPreview,
     ) -> Result<Run, EngineError> {
-        let start_phase = workflow
-            .start_phase()
-            .ok_or_else(|| EngineError::Refused {
-                message: format!("workflow `{}` declares no start phase", request.workflow),
-            })?;
+        let start_phase = workflow.start_phase().ok_or_else(|| EngineError::Refused {
+            message: format!("workflow `{}` declares no start phase", request.workflow),
+        })?;
         let run = build_run(request, preview, start_phase, 1);
         let _ = self.run_workflow_ops(&workflow.on_start, &run, None)?;
         Ok(run)
@@ -422,18 +419,14 @@ impl Engine<'_> {
 
         match target {
             Target::End(end) => {
-                let outcome =
-                    NonEmpty::new(&end.end).map_err(|_| EngineError::Refused {
-                        message: format!("phase `{}` ended with an empty outcome", ended.phase),
-                    })?;
+                let outcome = NonEmpty::new(&end.end).map_err(|_| EngineError::Refused {
+                    message: format!("phase `{}` ended with an empty outcome", ended.phase),
+                })?;
                 Ok(Advance::Ended { outcome })
             }
             Target::Name(name) if name == ASK_HUMAN => Ok(Advance::AskHuman {
                 cause: AskHumanCause::Decision {
-                    token: ended
-                        .token
-                        .clone()
-                        .unwrap_or_else(|| ASK_HUMAN.to_string()),
+                    token: ended.token.clone().unwrap_or_else(|| ASK_HUMAN.to_string()),
                 },
             }),
             Target::Name(next_phase) => {
@@ -625,7 +618,7 @@ pub fn eval_workflow_when(expr: &str, vars: &BTreeMap<String, Value>) -> Result<
         ctx.add_variable_from_value(k, json_to_cel(v));
     }
 
-    let _guard = cel::steps::set_limit(WORKFLOW_CEL_STEP_BUDGET);
+    cel::steps::set_limit(WORKFLOW_CEL_STEP_BUDGET);
     let value = catch_unwind(AssertUnwindSafe(|| compiled.execute(&ctx)))
         .map_err(|_| EngineError::Refused {
             message: format!("workflow `when:` expression panicked while running: `{expr}`"),
@@ -657,13 +650,14 @@ fn json_to_cel(v: &Value) -> CelValue {
             }
         }
         Value::String(s) => CelValue::String(Arc::new(s.clone())),
-        Value::Array(items) => {
-            CelValue::List(Arc::new(items.iter().map(json_to_cel).collect()))
-        }
+        Value::Array(items) => CelValue::List(Arc::new(items.iter().map(json_to_cel).collect())),
         Value::Object(map) => {
             let mut m = std::collections::HashMap::new();
             for (k, val) in map {
-                m.insert(cel::objects::Key::String(Arc::new(k.clone())), json_to_cel(val));
+                m.insert(
+                    cel::objects::Key::String(Arc::new(k.clone())),
+                    json_to_cel(val),
+                );
             }
             CelValue::Map(m.into())
         }

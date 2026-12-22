@@ -123,7 +123,11 @@ pub fn build_cold_handoff_note(input: &HandoffInput) -> String {
         }
         out.push('\n');
     }
-    if let Some(question) = input.open_question.as_deref().filter(|q| !q.trim().is_empty()) {
+    if let Some(question) = input
+        .open_question
+        .as_deref()
+        .filter(|q| !q.trim().is_empty())
+    {
         out.push_str(&format!("## Waiting Question\n{}\n\n", question.trim()));
     }
     out.push_str(&format!(
@@ -165,10 +169,12 @@ mod tests {
             task_title: "Cache countdown and handoff".into(),
             task_goal: "Show TTL countdown and avoid cold transcript rewrite.".into(),
             branch: "collide/run-42".into(),
-            diff_summary: "2 files changed: host/src/cache_handoff.rs, app/src/loop/Queue.tsx".into(),
+            diff_summary: "2 files changed: host/src/cache_handoff.rs, app/src/loop/Queue.tsx"
+                .into(),
             prior_outcomes: vec!["build: passed unit tests".into()],
             open_question: Some("Should cold resume default to fresh session?".into()),
-            owner_answer: "Yes, default to fresh session with an option to resume transcript.".into(),
+            owner_answer: "Yes, default to fresh session with an option to resume transcript."
+                .into(),
         };
         let a = build_cold_handoff_note(&input);
         let b = build_cold_handoff_note(&input);

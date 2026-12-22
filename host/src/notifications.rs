@@ -232,7 +232,10 @@ impl NotificationDispatcher {
     }
 
     pub fn config(&self) -> NotificationConfig {
-        self.config.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.config
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Evaluates opt-in gating, filtering, and dedup, then delivers to enabled channels without blocking on webhooks.
@@ -271,7 +274,10 @@ impl NotificationDispatcher {
                 .name("collide-webhook".to_string())
                 .spawn(move || {
                     if let Err(err) = sender.post_json(&wh_cfg, &ev) {
-                        log(&format!("webhook notification to {} failed: {err}", wh_cfg.url));
+                        log(&format!(
+                            "webhook notification to {} failed: {err}",
+                            wh_cfg.url
+                        ));
                     }
                 });
         }
@@ -316,7 +322,11 @@ mod tests {
     }
 
     impl WebhookSender for FailingWebhook {
-        fn post_json(&self, webhook: &WebhookConfig, event: &NotificationEvent) -> Result<(), String> {
+        fn post_json(
+            &self,
+            webhook: &WebhookConfig,
+            event: &NotificationEvent,
+        ) -> Result<(), String> {
             if let Some(tx) = self.tx.lock().unwrap().take() {
                 let _ = tx.send(format!("{}:{}", webhook.url, event.dedup_key));
             }
@@ -354,16 +364,22 @@ mod tests {
 
     #[test]
     fn filters_events_and_deduplicates_within_cooldown_window() {
-        let mut cfg = NotificationConfig::default();
-        cfg.enabled = true;
-        cfg.events = BTreeSet::from([NotificationEventKind::ReadyToReview]);
+        let cfg = NotificationConfig {
+            enabled: true,
+            events: BTreeSet::from([NotificationEventKind::ReadyToReview]),
+            ..Default::default()
+        };
         let mock = Arc::new(MockNotifier::new());
         let dispatcher = NotificationDispatcher::new(cfg, mock.clone(), None, Arc::new(|_| {}))
             .with_dedup_window_ms(30_000);
 
         // Unselected event is filtered.
         assert_eq!(
-            dispatcher.dispatch(sample_event(NotificationEventKind::RunFailed, "run-1:fail", 1_000)),
+            dispatcher.dispatch(sample_event(
+                NotificationEventKind::RunFailed,
+                "run-1:fail",
+                1_000
+            )),
             DispatchOutcome::Filtered
         );
         assert_eq!(mock.count(), 0);

@@ -1,6 +1,8 @@
 //! Filesystem top-level marker scanner feeding [`collide_core::stack_presets`] (ts-0329-fw).
 
-use collide_core::stack_presets::{MergedStackConfig, StackPreset, detect_stack_presets, merge_presets};
+use collide_core::stack_presets::{
+    MergedStackConfig, StackPreset, detect_stack_presets, merge_presets,
+};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -36,6 +38,10 @@ mod tests {
         let kinds: Vec<StackKind> = merged.presets.iter().map(|p| p.kind).collect();
         assert_eq!(kinds, [StackKind::RustCargo, StackKind::NodePnpm]);
         assert!(merged.seed_artifact_paths.contains(&"target".to_string()));
-        assert!(merged.seed_artifact_paths.contains(&"node_modules".to_string()));
+        assert!(
+            merged
+                .seed_artifact_paths
+                .contains(&"node_modules".to_string())
+        );
     }
 }

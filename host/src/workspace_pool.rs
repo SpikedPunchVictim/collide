@@ -427,10 +427,13 @@ impl WarmPool {
                 return Err(err);
             }
             let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
-            slots.entry(board_id.to_string()).or_default().push_back(WarmSlot {
-                path: slot_path,
-                base_commit: base_commit.to_string(),
-            });
+            slots
+                .entry(board_id.to_string())
+                .or_default()
+                .push_back(WarmSlot {
+                    path: slot_path,
+                    base_commit: base_commit.to_string(),
+                });
             created += 1;
         }
         Ok(created)

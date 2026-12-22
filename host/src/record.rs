@@ -58,6 +58,7 @@ impl LineLock {
         let lock_path = common.join("collide-line.lock");
         let file = OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .open(&lock_path)
@@ -104,7 +105,11 @@ fn current_branch(dir: &Path) -> Result<Option<String>, RecordError> {
         .map_err(|e| RecordError::Failed(format!("could not run `git`: {e}")))?;
     if out.status.success() {
         let branch = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        Ok(if branch.is_empty() { None } else { Some(branch) })
+        Ok(if branch.is_empty() {
+            None
+        } else {
+            Some(branch)
+        })
     } else {
         Ok(None)
     }

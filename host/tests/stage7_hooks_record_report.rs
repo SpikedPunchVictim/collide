@@ -11,7 +11,9 @@
 //!   and serializing concurrent calls via the per-line `flock`.
 
 use collide_core::duration::Duration as CoreDuration;
-use collide_core::hook::{HOOK_PROTOCOL, HookInput, HookKind, HookState, HookStatus, HookWorkspace, WorkspaceKind};
+use collide_core::hook::{
+    HOOK_PROTOCOL, HookInput, HookKind, HookState, HookStatus, HookWorkspace, WorkspaceKind,
+};
 use collide_core::pack::{HookEntry, SchemaObject};
 use collide_core::ports::{HookRequest, HookRunner};
 use collide_core::report::ReportCollector;
@@ -88,7 +90,8 @@ fn base_input(worktree: Option<&Path>) -> HookInput {
 }
 
 #[test]
-fn hook_executor_passes_config_only_on_stdin_validates_outputs_and_collects_primary_vs_inherited_reports() {
+fn hook_executor_passes_config_only_on_stdin_validates_outputs_and_collects_primary_vs_inherited_reports()
+ {
     let dir = TempDir::new("exec");
     let wt = dir.path().join("wt");
     fs::create_dir_all(&wt).unwrap();
@@ -156,11 +159,7 @@ with open(os.environ["COLLIDE_RESULT"], "w") as f:
 #[test]
 fn hook_executor_timeout_kills_process_tree_and_returns_error_with_no_outputs() {
     let dir = TempDir::new("timeout");
-    let script = write_exec(
-        dir.path(),
-        "hang.sh",
-        "#!/bin/sh\nsleep 30\n",
-    );
+    let script = write_exec(dir.path(), "hang.sh", "#!/bin/sh\nsleep 30\n");
     let exec = HookExecutor::new(dir.path().join("runs")).with_line_root(dir.path());
     let req = HookRequest {
         kind: HookKind::Gate,
@@ -222,8 +221,11 @@ with open(os.environ["COLLIDE_RESULT"], "w") as f:
         },
         input: base_input(None),
     };
-    let (results, point_state) =
-        run_point_chain(&exec, &[make_req(&first), make_req(&second), make_req(&third)]).unwrap();
+    let (results, point_state) = run_point_chain(
+        &exec,
+        &[make_req(&first), make_req(&second), make_req(&third)],
+    )
+    .unwrap();
     assert_eq!(results.len(), 2);
     assert_eq!(results[0].status, HookStatus::Ok);
     assert_eq!(results[1].status, HookStatus::Refused);
@@ -263,7 +265,10 @@ fn collide_report_cli_nests_spans_via_collide_report_parent_and_records_metrics(
     assert_eq!(summary.spans[0].parent, None);
     assert!(!summary.spans[0].unclosed);
     assert_eq!(summary.spans[1].name, "inner");
-    assert_eq!(summary.spans[1].parent.as_deref(), Some(summary.spans[0].id.as_str()));
+    assert_eq!(
+        summary.spans[1].parent.as_deref(),
+        Some(summary.spans[0].id.as_str())
+    );
     assert_eq!(summary.spans[1].attrs["k"], Value::String("v".into()));
     assert!(!summary.spans[1].unclosed);
     assert_eq!(summary.metrics.len(), 1);
@@ -320,8 +325,10 @@ fn record_commits_only_touched_files_refuses_wrong_ref_and_serializes_concurrent
     fs::write(repo.join("b.txt"), "b\n").unwrap();
     let repo_a = Arc::new(repo.to_path_buf());
     let repo_b = Arc::clone(&repo_a);
-    let t1 = thread::spawn(move || record_touched(&repo_a, Some("main"), &["a.txt".into()], "rec a"));
-    let t2 = thread::spawn(move || record_touched(&repo_b, Some("main"), &["b.txt".into()], "rec b"));
+    let t1 =
+        thread::spawn(move || record_touched(&repo_a, Some("main"), &["a.txt".into()], "rec a"));
+    let t2 =
+        thread::spawn(move || record_touched(&repo_b, Some("main"), &["b.txt".into()], "rec b"));
     let r1 = t1.join().unwrap();
     let r2 = t2.join().unwrap();
     assert!(r1.is_ok(), "r1 failed: {r1:?}");

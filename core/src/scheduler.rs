@@ -203,10 +203,19 @@ mod tests {
 
     #[test]
     fn resolves_standardized_model_tiers_for_roles() {
-        assert_eq!(default_tier_for_role("collide/adjudicator"), ModelTier::Fast);
+        assert_eq!(
+            default_tier_for_role("collide/adjudicator"),
+            ModelTier::Fast
+        );
         assert_eq!(default_tier_for_role("collide/acceptance"), ModelTier::Fast);
-        assert_eq!(default_tier_for_role("collide/builder"), ModelTier::Balanced);
-        assert_eq!(default_tier_for_role("collide/reviewer"), ModelTier::Frontier);
+        assert_eq!(
+            default_tier_for_role("collide/builder"),
+            ModelTier::Balanced
+        );
+        assert_eq!(
+            default_tier_for_role("collide/reviewer"),
+            ModelTier::Frontier
+        );
 
         let user_models = BTreeMap::from([
             (

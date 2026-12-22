@@ -52,6 +52,9 @@ use schemars::{JsonSchema, Schema};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
+/// Makes one registered type's name and schema with a shared generator.
+type TypeSchema = fn(&mut SchemaGenerator) -> (String, Schema);
+
 /// JSON Schema files, by file name. Each type added gets two: `<Name>.input.json` for what a user writes
 /// (`Deserialize`, so defaulted fields are optional) and `<Name>.output.json` for what Collide emits
 /// (`Serialize`, so every field is present).
@@ -62,7 +65,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Default)]
 pub struct Registry {
     files: BTreeMap<String, Value>,
-    types: Vec<fn(&mut SchemaGenerator) -> (String, Schema)>,
+    types: Vec<TypeSchema>,
 }
 
 impl Registry {
@@ -163,7 +166,10 @@ impl Registry {
 }
 
 fn add_to_bundle<T: JsonSchema>(generator: &mut SchemaGenerator) -> (String, Schema) {
-    (T::schema_name().into_owned(), generator.subschema_for::<T>())
+    (
+        T::schema_name().into_owned(),
+        generator.subschema_for::<T>(),
+    )
 }
 
 fn pretty_json(schema: &Value) -> String {

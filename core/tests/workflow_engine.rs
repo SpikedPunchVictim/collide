@@ -92,7 +92,10 @@ fn collide_quick_runs_start_ops_ends_done_and_runs_end_ops() {
         adoption: None,
     };
     let preview = engine.preview(&req, &quick, &packs).unwrap();
-    assert_eq!(preview.implementations.workspace, ImplementationRef::Builtin);
+    assert_eq!(
+        preview.implementations.workspace,
+        ImplementationRef::Builtin
+    );
     assert_eq!(
         preview.implementations.integrate,
         Some(ImplementationRef::Pack {
@@ -405,7 +408,11 @@ fn preview_refuses_missing_accepts_field_and_unmet_capability() {
         adoption: None,
     };
     let errs = engine.preview(&req, &workflow, &packs).unwrap_err();
-    let joined: String = errs.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n");
+    let joined: String = errs
+        .iter()
+        .map(|e| e.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(joined.contains("source `fake`"), "{joined}");
     assert!(joined.contains("field `epic`"), "{joined}");
     assert!(joined.contains("nonexistent_capability"), "{joined}");
@@ -476,7 +483,10 @@ fn read_only_check_allows_phase_dir_and_catches_head_and_file_edits() {
     same_plus_phase_dir
         .files
         .insert(".phase/findings.md".into(), "h2".into());
-    assert_eq!(check_read_only(&before, &same_plus_phase_dir, ".phase"), Ok(()));
+    assert_eq!(
+        check_read_only(&before, &same_plus_phase_dir, ".phase"),
+        Ok(())
+    );
 
     let mut moved_head = before.clone();
     moved_head.head = "def456".into();
@@ -501,19 +511,20 @@ fn read_only_check_allows_phase_dir_and_catches_head_and_file_edits() {
 
 #[test]
 fn review_decide_table_covers_all_seven_rows_and_acceptance_rules() {
-    let finding = |id: &str, blocking: bool, dest: FindingDestination, rev: Option<&str>| ReviewFinding {
-        id: id.into(),
-        claim: "claim".into(),
-        evidence: "src/lib.rs:1".into(),
-        severity: Severity::Medium,
-        blocking,
-        producer: "src/main.rs:1".into(),
-        found_by: vec!["A".into()],
-        verdict: FindingVerdict::Accepted,
-        destination: dest,
-        reverses: rev.map(str::to_string),
-        missed_in: None,
-    };
+    let finding =
+        |id: &str, blocking: bool, dest: FindingDestination, rev: Option<&str>| ReviewFinding {
+            id: id.into(),
+            claim: "claim".into(),
+            evidence: "src/lib.rs:1".into(),
+            severity: Severity::Medium,
+            blocking,
+            producer: "src/main.rs:1".into(),
+            found_by: vec!["A".into()],
+            verdict: FindingVerdict::Accepted,
+            destination: dest,
+            reverses: rev.map(str::to_string),
+            missed_in: None,
+        };
 
     let mut chain = ReviewChainState {
         round: 1,
@@ -527,7 +538,15 @@ fn review_decide_table_covers_all_seven_rows_and_acceptance_rules() {
     };
 
     // Row 1: reversal wins even with blocking findings.
-    chain.record_round(1, vec![finding("r1-A-1", true, FindingDestination::Fix, Some("r0-A-1"))]);
+    chain.record_round(
+        1,
+        vec![finding(
+            "r1-A-1",
+            true,
+            FindingDestination::Fix,
+            Some("r0-A-1"),
+        )],
+    );
     assert_eq!(
         decide(&chain),
         ReviewAction::Ask(ReviewAskCause::Reversal {
@@ -536,20 +555,37 @@ fn review_decide_table_covers_all_seven_rows_and_acceptance_rules() {
     );
 
     // Row 3: blocking under budget -> Fix.
-    chain.record_round(1, vec![finding("r1-A-2", true, FindingDestination::Fix, None)]);
+    chain.record_round(
+        1,
+        vec![finding("r1-A-2", true, FindingDestination::Fix, None)],
+    );
     assert_eq!(decide(&chain), ReviewAction::Fix);
 
     // Row 2: blocking at budget -> Ask(Budget); allow_more_rounds(2) resumes Fix.
-    chain.record_round(2, vec![finding("r2-A-1", true, FindingDestination::Fix, None)]);
+    chain.record_round(
+        2,
+        vec![finding("r2-A-1", true, FindingDestination::Fix, None)],
+    );
     assert_eq!(
         decide(&chain),
-        ReviewAction::Ask(ReviewAskCause::Budget { round: 2, budget: 2 })
+        ReviewAction::Ask(ReviewAskCause::Budget {
+            round: 2,
+            budget: 2
+        })
     );
     chain.allow_more_rounds(2);
     assert_eq!(decide(&chain), ReviewAction::Fix);
 
     // Row 4: non-blocking closing-fix (no blocking findings) -> ClosingFix once only.
-    chain.record_round(3, vec![finding("r3-A-1", false, FindingDestination::ClosingFix, None)]);
+    chain.record_round(
+        3,
+        vec![finding(
+            "r3-A-1",
+            false,
+            FindingDestination::ClosingFix,
+            None,
+        )],
+    );
     assert_eq!(decide(&chain), ReviewAction::ClosingFix);
 
     // Row 5: closing fix that changed product behavior -> one more Review.
@@ -568,7 +604,10 @@ fn review_decide_table_covers_all_seven_rows_and_acceptance_rules() {
     assert_eq!(decide(&chain), ReviewAction::Acceptance);
 
     // Acceptance checks: empty -> MissingCriteria; unmet -> UnmetAcceptance; all met -> Done.
-    assert_eq!(evaluate_acceptance(&[]), ReviewAction::Ask(ReviewAskCause::MissingCriteria));
+    assert_eq!(
+        evaluate_acceptance(&[]),
+        ReviewAction::Ask(ReviewAskCause::MissingCriteria)
+    );
     assert_eq!(
         evaluate_acceptance(&[AcceptanceItem {
             id: "c1".into(),
@@ -614,11 +653,20 @@ fn diff_scope_cel_routing_distinguishes_docs_tests_and_core_changes() {
     assert!(docs_diff.is_docs_only());
     assert!(!docs_diff.is_tests_only());
     assert!(
-        eval_when_with_diff("diff.docsOnly && diff.linesChanged <= 40", &vars, &docs_diff).unwrap()
+        eval_when_with_diff(
+            "diff.docsOnly && diff.linesChanged <= 40",
+            &vars,
+            &docs_diff
+        )
+        .unwrap()
     );
     assert!(
-        !eval_when_with_diff("diff.linesChanged > 100 || !diff.docsOnly", &vars, &docs_diff)
-            .unwrap()
+        !eval_when_with_diff(
+            "diff.linesChanged > 100 || !diff.docsOnly",
+            &vars,
+            &docs_diff
+        )
+        .unwrap()
     );
 
     let tests_diff = DiffScope {
@@ -627,7 +675,10 @@ fn diff_scope_cel_routing_distinguishes_docs_tests_and_core_changes() {
         lines_added: 25,
         lines_removed: 5,
         files: 2,
-        paths: vec!["app/test/runs-ui.test.tsx".into(), "core/tests/foo.rs".into()],
+        paths: vec![
+            "app/test/runs-ui.test.tsx".into(),
+            "core/tests/foo.rs".into(),
+        ],
     };
     assert!(tests_diff.is_tests_only());
     assert!(eval_when_with_diff("diff.testsOnly && diff.files <= 3", &vars, &tests_diff).unwrap());
@@ -665,7 +716,10 @@ fn deterministic_review_brief_includes_diff_checks_dismissed_findings_and_ruling
             lines_added: 42,
             lines_removed: 8,
             files: 2,
-            paths: vec!["core/src/review_loop.rs".into(), "core/src/engine.rs".into()],
+            paths: vec![
+                "core/src/review_loop.rs".into(),
+                "core/src/engine.rs".into(),
+            ],
         },
         checks: vec![CheckSummary {
             name: "collide-checks".into(),
@@ -692,7 +746,10 @@ fn deterministic_review_brief_includes_diff_checks_dismissed_findings_and_ruling
 
     let brief_a = build_review_brief(&input);
     let brief_b = build_review_brief(&input);
-    assert_eq!(brief_a, brief_b, "brief generation must be 100% deterministic");
+    assert_eq!(
+        brief_a, brief_b,
+        "brief generation must be 100% deterministic"
+    );
     assert!(brief_a.contains("# Review Brief — Round 2"));
     assert!(brief_a.contains("`1111111..2222222`"));
     assert!(brief_a.contains("2 file(s), +42 / -8 (50 lines changed)"));
@@ -842,7 +899,10 @@ fn mixed_model_review_fanout_records_attribution_and_refuses_mutating_readonly_a
     let preview = engine
         .preview(&req, &workflow, &packs)
         .expect("mixed-model readOnly reviewer fan-out must pass preview");
-    assert_eq!(preview.models["collide/reviewer-a"].name, "claude-sonnet-4-6");
+    assert_eq!(
+        preview.models["collide/reviewer-a"].name,
+        "claude-sonnet-4-6"
+    );
     assert_eq!(preview.models["collide/reviewer-b"].name, "o3");
 
     // Verify fan-out join across mixed-model reviewer instances.

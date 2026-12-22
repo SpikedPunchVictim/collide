@@ -284,7 +284,10 @@ fn hook_command_in(
         .and_then(|e| e.to_str())
         .unwrap_or("");
     let argv = if matches!(ext, "js" | "mjs" | "cjs" | "ts") {
-        vec!["node".to_string(), script_path.to_string_lossy().into_owned()]
+        vec![
+            "node".to_string(),
+            script_path.to_string_lossy().into_owned(),
+        ]
     } else {
         vec![script_path.to_string_lossy().into_owned()]
     };
@@ -304,7 +307,13 @@ fn hook_command_in(
         | HookKind::Sync
         | HookKind::Point => line_root
             .map(Path::to_path_buf)
-            .or_else(|| request.input.workspace.as_ref().map(|w| PathBuf::from(&w.path)))
+            .or_else(|| {
+                request
+                    .input
+                    .workspace
+                    .as_ref()
+                    .map(|w| PathBuf::from(&w.path))
+            })
             .unwrap_or_else(|| run_dir.to_path_buf()),
     };
 
@@ -368,7 +377,10 @@ pub fn read_result(kind: HookKind, exit_zero: bool, result_path: &Path) -> HookR
     if let Err(error) = limited.read_to_end(&mut buf) {
         return HookResult {
             status: HookStatus::Error,
-            message: format!("could not read result file `{}`: {error}", result_path.display()),
+            message: format!(
+                "could not read result file `{}`: {error}",
+                result_path.display()
+            ),
             outputs: BTreeMap::new(),
             retry_after: None,
         };
@@ -489,7 +501,10 @@ impl HookStateStore {
 
     /// Appends one invocation's outputs to run state under `key` (e.g. `pack/hook`).
     pub fn record_run(&mut self, key: impl Into<String>, outputs: BTreeMap<String, Value>) {
-        self.run_history.entry(key.into()).or_default().push(outputs);
+        self.run_history
+            .entry(key.into())
+            .or_default()
+            .push(outputs);
     }
 
     /// Latest outputs recorded for `key`, if any.
@@ -507,8 +522,12 @@ impl HookStateStore {
         self.run_history
             .iter()
             .filter_map(|(k, list)| {
-                list.last()
-                    .map(|latest| (k.clone(), Value::Object(latest.clone().into_iter().collect())))
+                list.last().map(|latest| {
+                    (
+                        k.clone(),
+                        Value::Object(latest.clone().into_iter().collect()),
+                    )
+                })
             })
             .collect()
     }
@@ -595,6 +614,9 @@ mod tests {
             BTreeMap::from([("passed".into(), Value::from(12))]),
         );
         assert_eq!(store.all_run("demo/gate").len(), 2);
-        assert_eq!(store.latest_run("demo/gate").unwrap()["passed"], Value::from(12));
+        assert_eq!(
+            store.latest_run("demo/gate").unwrap()["passed"],
+            Value::from(12)
+        );
     }
 }

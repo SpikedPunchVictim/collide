@@ -318,7 +318,10 @@ pub struct ReportSummary {
 impl ReportSummary {
     /// The last primary metric named `name`, ignoring any line written through an inherited descriptor (R5).
     pub fn primary_metric(&self, name: &str) -> Option<&ReportedMetric> {
-        self.metrics.iter().rev().find(|m| m.primary && m.name == name)
+        self.metrics
+            .iter()
+            .rev()
+            .find(|m| m.primary && m.name == name)
     }
 }
 

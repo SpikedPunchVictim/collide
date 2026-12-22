@@ -21,8 +21,8 @@
 //! - reads: [`HOME_ROWS`] and the rows of [`read_deny_rows`], each with its reason.
 
 use super::version::CANARY_MARKER;
-use crate::sandbox_plan::{real_path, resolve_read_deny_rows};
 pub use crate::sandbox_plan::{HOME_ROWS, HomeRow, Kind, ReadDeny};
+use crate::sandbox_plan::{real_path, resolve_read_deny_rows};
 use collide_core::adapter::LaunchError;
 use collide_core::guard_mode::GuardMode;
 use collide_core::sandbox_plan::SandboxPlan;

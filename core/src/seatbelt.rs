@@ -81,13 +81,19 @@ impl fmt::Display for SeatbeltError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SeatbeltError::UnsafePath { context, path } => {
-                write!(f, "seatbelt {context} path {path:?} contains unsafe characters")
+                write!(
+                    f,
+                    "seatbelt {context} path {path:?} contains unsafe characters"
+                )
             }
             SeatbeltError::RelativePath { context, path } => {
                 write!(f, "seatbelt {context} path {path:?} must be absolute")
             }
             SeatbeltError::UnsafeService { service } => {
-                write!(f, "seatbelt mach service {service:?} contains unsafe characters")
+                write!(
+                    f,
+                    "seatbelt mach service {service:?} contains unsafe characters"
+                )
             }
         }
     }
@@ -138,7 +144,9 @@ pub fn render_profile(config: &SeatbeltConfig) -> Result<String, SeatbeltError> 
 
     // Reads: allow by default, deny secret/data/workspace/token paths, reopen explicit run allows,
     // and always re-deny the owner's CLI token last.
-    out.push_str("; File reads: allow default, deny secrets and other runs, keep run's own paths\n");
+    out.push_str(
+        "; File reads: allow default, deny secrets and other runs, keep run's own paths\n",
+    );
     out.push_str("(allow file-read*)\n");
     if !config.read_denies.is_empty() {
         out.push_str("(deny file-read*\n");
@@ -391,7 +399,9 @@ mod tests {
         assert!(text.contains("(literal \"/private/tmp/repo/.git/worktrees/wt-1/commondir\")"));
         assert!(text.contains("(subpath \"/private/tmp/repo/.git/hooks\")"));
         assert!(text.contains("(allow network-outbound (remote ip \"localhost:43210\"))"));
-        assert!(text.contains("(allow network-outbound (literal \"/private/tmp/data/daemon.sock\"))"));
+        assert!(
+            text.contains("(allow network-outbound (literal \"/private/tmp/data/daemon.sock\"))")
+        );
         assert!(text.contains("(deny user-preference-write)"));
         assert!(text.contains("(deny appleevent-send)"));
     }

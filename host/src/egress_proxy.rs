@@ -61,7 +61,7 @@ pub enum HostDecision {
 pub type HostDecider = Arc<dyn Fn(&str, u16) -> HostDecision + Send + Sync>;
 
 /// Static and runtime configuration for an [`EgressProxy`].
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct EgressConfig {
     /// Allowed hostnames (lowercased; exact match).
     pub allowed_hosts: Vec<String>,
@@ -74,18 +74,6 @@ pub struct EgressConfig {
     /// Test-only: map specific allowed hostnames to a local `SocketAddr` so integration tests can verify end-to-end
     /// CONNECT/SNI/HTTP proxying against local fake servers without public internet access.
     pub test_target_map: BTreeMap<String, SocketAddr>,
-}
-
-impl Default for EgressConfig {
-    fn default() -> Self {
-        Self {
-            allowed_hosts: Vec::new(),
-            upstream_proxy: None,
-            log_path: None,
-            decider: None,
-            test_target_map: BTreeMap::new(),
-        }
-    }
 }
 
 struct SharedState {
@@ -188,12 +176,17 @@ impl SharedState {
         let addr = (lower.as_str(), port)
             .to_socket_addrs()?
             .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::AddrNotAvailable, "no resolved address"))?;
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::AddrNotAvailable, "no resolved address")
+            })?;
         // Also prevent DNS rebinding to loopback or unspecified addresses.
         if addr.ip().is_loopback() || addr.ip().is_unspecified() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                format!("'{lower}' resolved to loopback/unspecified address {}", addr.ip()),
+                format!(
+                    "'{lower}' resolved to loopback/unspecified address {}",
+                    addr.ip()
+                ),
             ));
         }
         TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
@@ -720,11 +713,12 @@ mod tests {
         hello_body.extend_from_slice(&sni_ext);
 
         let hs_len = hello_body.len();
-        let mut handshake = Vec::new();
-        handshake.push(0x01); // ClientHello
-        handshake.push(((hs_len >> 16) & 0xff) as u8);
-        handshake.push(((hs_len >> 8) & 0xff) as u8);
-        handshake.push((hs_len & 0xff) as u8);
+        let mut handshake = vec![
+            0x01, // ClientHello
+            ((hs_len >> 16) & 0xff) as u8,
+            ((hs_len >> 8) & 0xff) as u8,
+            (hs_len & 0xff) as u8,
+        ];
         handshake.extend_from_slice(&hello_body);
 
         let mut record = Vec::new();

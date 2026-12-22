@@ -574,7 +574,10 @@ pub fn refresh(
             let _ = fs::rename(&old, &dir);
         }
         let _ = delete_folder(&staging);
-        return Err(failed(format!("installing refreshed cache {}", dir.display()), error));
+        return Err(failed(
+            format!("installing refreshed cache {}", dir.display()),
+            error,
+        ));
     }
     let _ = delete_folder(&old);
 
@@ -671,18 +674,36 @@ mod hygiene_tests {
             refresh(&data_dir, "b-1", true, &person, &CopyMarkerClone, &guard_ok),
             Err(CacheError::Failed(msg)) if msg.contains("active")
         ));
-        assert!(clear(&data_dir, "b-1", true).unwrap_err().contains("active"));
+        assert!(
+            clear(&data_dir, "b-1", true)
+                .unwrap_err()
+                .contains("active")
+        );
 
         // Low disk refuses refresh before replacing the existing cache.
         assert!(matches!(
-            refresh(&data_dir, "b-1", false, &person, &CopyMarkerClone, &guard_low),
+            refresh(
+                &data_dir,
+                "b-1",
+                false,
+                &person,
+                &CopyMarkerClone,
+                &guard_low
+            ),
             Err(CacheError::Disk(_))
         ));
 
         // Update host cache and refresh atomically.
         fs::write(cargo_reg.join("marker.txt"), "v2-fresh-registry").unwrap();
-        let refreshed =
-            refresh(&data_dir, "b-1", false, &person, &CopyMarkerClone, &guard_ok).unwrap();
+        let refreshed = refresh(
+            &data_dir,
+            "b-1",
+            false,
+            &person,
+            &CopyMarkerClone,
+            &guard_ok,
+        )
+        .unwrap();
         assert_eq!(
             fs::read_to_string(refreshed.dir.join("cargo/registry/marker.txt")).unwrap(),
             "v2-fresh-registry"

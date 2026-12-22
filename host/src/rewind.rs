@@ -50,7 +50,10 @@ impl fmt::Display for RewindError {
                 write!(f, "only a person may rewind a run's worktree")
             }
             RewindError::RunActive => {
-                write!(f, "cannot rewind while the run is actively executing; stop or wait for pause first")
+                write!(
+                    f,
+                    "cannot rewind while the run is actively executing; stop or wait for pause first"
+                )
             }
             RewindError::InvalidInput(msg) => f.write_str(msg),
             RewindError::GitFailed(msg) => f.write_str(msg),
@@ -79,10 +82,7 @@ pub fn rewind_worktree(
     }
     if req.target_commit.is_empty()
         || req.target_commit.starts_with('-')
-        || !req
-            .target_commit
-            .chars()
-            .all(|c| c.is_ascii_hexdigit())
+        || !req.target_commit.chars().all(|c| c.is_ascii_hexdigit())
     {
         return Err(RewindError::InvalidInput(format!(
             "target commit `{}` must be a hexadecimal git commit hash",
@@ -94,7 +94,11 @@ pub fn rewind_worktree(
     let verified_target = git
         .text(
             &req.worktree,
-            &["rev-parse", "--verify", &format!("{}^{{commit}}", req.target_commit)],
+            &[
+                "rev-parse",
+                "--verify",
+                &format!("{}^{{commit}}", req.target_commit),
+            ],
         )
         .map_err(|e| RewindError::InvalidInput(format!("unknown checkpoint commit: {e}")))?;
 
@@ -109,7 +113,9 @@ pub fn rewind_worktree(
     let safety_ref = format!("refs/collide/rewind/{}/{}", req.run_id, ts);
 
     git.run(&req.worktree, &["update-ref", &safety_ref, &previous_head])
-        .map_err(|e| RewindError::GitFailed(format!("could not write safety ref `{safety_ref}`: {e}")))?;
+        .map_err(|e| {
+            RewindError::GitFailed(format!("could not write safety ref `{safety_ref}`: {e}"))
+        })?;
 
     git.run(&req.worktree, &["reset", "--hard", &verified_target])
         .map_err(|e| RewindError::GitFailed(format!("could not reset worktree: {e}")))?;
@@ -129,7 +135,9 @@ pub fn phase_diff_stat(
     git_env: &[(String, String)],
 ) -> Result<String, RewindError> {
     if start_head.starts_with('-') || end_head.starts_with('-') {
-        return Err(RewindError::InvalidInput("commit hashes must not start with `-`".to_string()));
+        return Err(RewindError::InvalidInput(
+            "commit hashes must not start with `-`".to_string(),
+        ));
     }
     let git = Git::with_env(git_env.to_vec());
     let range = format!("{start_head}..{end_head}");
@@ -179,14 +187,25 @@ mod tests {
 
     fn git_out(dir: &Path, args: &[&str]) -> String {
         let out = Command::new("git")
-            .args(["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
+            .args([
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
             .args(args)
             .current_dir(dir)
             .env_clear()
             .envs(clean_env())
             .output()
             .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     }
 
