@@ -1,8 +1,7 @@
 // The window's frame (Stage 6a; ts-0179-ke): the top bar with the trail (the board menu, then a place for the view
 // picker) and the Settings button, the five tabs with their subtitles and keys, and the page of the tab, or the
 // Settings page the button opens. It is a function of its props, so a test renders it for any state with no browser;
-// `App.tsx` holds the state, whether Settings is open too, so that opening a board can close it (ts-0241-so). The loop
-// page is not part of it: `onOpenLoop` asks `App` to show that page until Stage 9a replaces it.
+// `App.tsx` holds the state, whether Settings is open too, so that opening a board can close it (ts-0241-so).
 import { type ReactNode, useCallback, useEffect } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -10,7 +9,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { BoardSummary } from '../loop/types.ts'
 import { BoardMenu } from './BoardMenu.tsx'
 import { LaterPage } from './LaterPage.tsx'
-import { TracksPreview } from './TracksPreview.tsx'
 import { actionForKey, keyOf, tabOfAction } from './actions.ts'
 import { TABS, type TabId, isTab, isTyping } from './tabs.ts'
 
@@ -33,17 +31,16 @@ export interface FrameProps {
   readonly onMenuOpen?: () => void
   /** Asks to remove the board in use from Collide (`ts-0222-gx`): the board menu offers it. */
   readonly onRemoveBoard?: () => void
-  readonly onOpenLoop: () => void
   /** The view picker, in its place in the trail after the board menu (`ts-0181-ft`). Nothing shows until given. */
   readonly viewPicker?: ReactNode
   /** The Ask button, in the top bar before Settings (`ts-0203-xn`). Nothing shows until given. */
   readonly ask?: ReactNode
   /** The page of the Field tab. */
   readonly field: ReactNode
-  /** The page of the Tracks tab (Stage 9a). Falls back to `TracksPreview` when omitted. */
-  readonly tracks?: ReactNode
-  /** The page of the Queue tab (Stage 9a). Falls back to `LaterPage` when omitted. */
-  readonly queue?: ReactNode
+  /** The page of the Tracks tab (Stage 9a). */
+  readonly tracks: ReactNode
+  /** The page of the Queue tab (Stage 9a). */
+  readonly queue: ReactNode
   /** Number of items waiting in Queue, shown as a badge on the Queue tab when > 0. */
   readonly queueCount?: number
   /** The page of the Planning tab (`ts-0195-ju`). */
@@ -53,7 +50,7 @@ export interface FrameProps {
 }
 
 export function Frame(props: FrameProps) {
-  const { tab, onTab, onOpenLoop, settingsOpen, onSettingsOpen } = props
+  const { tab, onTab, settingsOpen, onSettingsOpen } = props
   // Showing a tab, by a click or a key, also leaves Settings, as the mock does.
   const show = useCallback(
     (next: TabId) => {
@@ -142,7 +139,6 @@ export function Frame(props: FrameProps) {
               tracks={props.tracks}
               queue={props.queue}
               planning={props.planning}
-              onOpenLoop={onOpenLoop}
             />
           </TabsContent>
         )}
@@ -167,32 +163,19 @@ function useTabKeys(show: (tab: TabId) => void) {
 interface PageProps {
   readonly tab: TabId
   readonly field: ReactNode
-  readonly tracks?: ReactNode
-  readonly queue?: ReactNode
+  readonly tracks: ReactNode
+  readonly queue: ReactNode
   readonly planning: ReactNode
-  readonly onOpenLoop: () => void
 }
 
-function Page({ tab, field, tracks, queue, planning, onOpenLoop }: PageProps) {
+function Page({ tab, field, tracks, queue, planning }: PageProps) {
   switch (tab) {
     case 'field':
       return field
     case 'tracks':
-      return tracks ?? <TracksPreview onOpenLoop={onOpenLoop} />
+      return tracks
     case 'queue':
-      return (
-        queue ?? (
-          <LaterPage
-            title="Queue"
-            what="Every decision waiting on you, longest wait first."
-            arrives={
-              'It arrives in Stage 9a, with the run UI. ' +
-              'Until then, the Loop page shows a run and what it needs from you.'
-            }
-            onOpenLoop={onOpenLoop}
-          />
-        )
-      )
+      return queue
     case 'planning':
       return planning
     case 'comms':

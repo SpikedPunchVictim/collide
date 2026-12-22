@@ -1,4 +1,4 @@
-// The shapes the thin-loop page holds, named from the generated protocol types, as `components/types.ts` does.
+// The shapes Tracks and Queue hold, named from the generated protocol types, as `components/types.ts` does.
 import type { QueueItem, RunSummary } from '../components/types.ts'
 import type {
   BoardListResultOutput,

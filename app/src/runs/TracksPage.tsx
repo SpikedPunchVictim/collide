@@ -98,7 +98,7 @@ export function TracksPage({ state, actions, nowMs, onShowQueue, onShowField }: 
           <Callout tone="error" role="alert" className="flex items-center justify-between gap-3 p-3 text-sm">
             <span className="whitespace-pre-wrap">{state.refusal}</span>
             <Button variant="ghost" size="sm" onClick={actions.dismissRefusal}>
-              Dismiss
+              Dismiss the message
             </Button>
           </Callout>
         )}

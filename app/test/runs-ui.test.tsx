@@ -255,6 +255,20 @@ describe('QueuePage', () => {
     expect(show(read, () => {})).toContain('Review and trust')
   })
 
+  test("a review of a run that is not the one followed is listed, not opened: its changes were not read", () => {
+    const working = sampleRun({ id: 'r-new' })
+    const state: LoopState = {
+      ...initialLoopState(),
+      loading: false,
+      run: working,
+      followed: { run: working.id, board: 'b-1', task: 'plan:ts-0319-wy', prompt: null },
+      items: [sampleReviewItem('r-old')],
+    }
+    const html = renderToString(<QueuePage state={state} actions={noopActions} />)
+    expect(html).toContain('Open the run')
+    expect(html).not.toContain('Accept the run')
+  })
+
   test('renders waiting review item with accept, reprompt and discard actions', () => {
     const run = sampleRun({ state: { state: 'ended', outcome: 'done' } })
     const state: LoopState = {
@@ -340,7 +354,6 @@ describe('LaunchDialog and DrawerView launch entry', () => {
       folderProblems: [],
       onChooseBoard: () => {},
       onOpenFolder: async () => {},
-      onOpenLoop: () => {},
       field: <p>field</p>,
       planning: <p>planning</p>,
       settings: () => <p>settings</p>,

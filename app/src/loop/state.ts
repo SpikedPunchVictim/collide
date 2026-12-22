@@ -1,6 +1,6 @@
-// The thin-loop page's state and its reducer (ts-0081-wm). Stage 9a replaces the page, so the reducer sits beside it
-// and the board UI's (`../ui/`) stays as it is. The reducer is plain functions over plain data, so its tests need no
-// browser (0.15). What the page does that calls the owner is in `loop.ts`, which dispatches these actions.
+// The state Tracks and Queue share, and its reducer (ts-0081-wm). It sits beside the calls that feed it, and the board
+// UI's (`../ui/`) is its own. The reducer is plain functions over plain data, so its tests need no browser (0.15). What
+// calls the owner is in `loop.ts`, which dispatches these actions.
 import type {
   AgentVersions,
   BoardSummary,

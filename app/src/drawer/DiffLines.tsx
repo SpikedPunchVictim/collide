@@ -1,5 +1,5 @@
 // A diff drawn as lines (ts-0189-fg; ts-0242-dl): each line numbered, an added or removed line marked and colored, a
-// file or hunk line set apart. The diff window and the Loop page's review card both draw their lines with it, so a
+// file or hunk line set apart. The diff window and the Queue's review card both draw their lines with it, so a
 // patch looks the same in each. A long line wraps, so neither scrolls sideways.
 import { cn } from '@/lib/utils'
 import type { DiffLine } from './diff.ts'

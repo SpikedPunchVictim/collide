@@ -1,4 +1,4 @@
-// What the thin-loop page does (ts-0081-wm): it calls the owner and dispatches the reducer's actions (`state.ts`). It
+// What Tracks and Queue do (ts-0081-wm): it calls the owner and dispatches the reducer's actions (`state.ts`). It
 // is plain code over an `OwnerClient`, so a test drives it with a `FakeOwner` and no browser, and the React page
 // (`useLoop.ts`) only reads its state and calls its methods.
 //

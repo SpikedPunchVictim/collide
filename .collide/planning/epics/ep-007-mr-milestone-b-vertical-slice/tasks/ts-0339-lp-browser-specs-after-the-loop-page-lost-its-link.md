@@ -1,7 +1,7 @@
 ---
 id: ts-0339-lp
 kind: task
-status: active
+status: done
 title: "App: browser specs still go through the Loop page, which nothing links to"
 owners: []
 links:
@@ -40,8 +40,9 @@ and so CI, cannot pass.
   clear", and packs that wait for trust say so with a way to review them.
 - The `fake-field` failure was the drawer's "Launch…", which broke the verb-and-noun rule; it is "Launch the task…".
 
-### Remaining
-
-- **The owner's:** delete the Loop page, which nothing opens (`LoopPage.tsx`, `Repository.tsx`, `TracksPreview.tsx`,
-  the Queue's `LaterPage` fallback, their parts of `App.tsx` and `Frame.tsx`, and unit tests that render them), or link
-  to it again.
+- **The Loop page is deleted** (the owner's choice, 2026-12-22): `LoopPage.tsx`, `Repository.tsx`, `TracksPreview.tsx`
+  and the frame's fallbacks. The unit tests of the parts that live on render Tracks and Queue
+  (`app/test/support/run-pages.tsx`).
+- **A fault that move found:** the Queue opened the first item of any run, while the changes shown are the followed
+  run's. An older review could offer Accept with none of its changes shown. Only the followed run's item opens now; the
+  others have "Open the run".

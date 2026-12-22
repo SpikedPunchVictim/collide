@@ -112,7 +112,7 @@ export function missingBoardWorld(): World {
 
 /**
  * A task whose body is hostile, with a run, and an agent's permission request whose reason is the same text
- * (ts-0183-ee). The loop page shows both, which are the two places that show task or agent text before the drawer.
+ * (ts-0183-ee). Tracks and Queue show them, which are the two places that show task or agent text before the drawer.
  */
 export function hostileText(): World {
   const world = new FieldWorld()

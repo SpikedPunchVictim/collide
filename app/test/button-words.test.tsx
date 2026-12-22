@@ -10,7 +10,7 @@ import { ShareBanner, ShareWindow } from '../src/firstrun/Share.tsx'
 import { TrustBanner, TrustWindow } from '../src/firstrun/TrustWindow.tsx'
 import { broughtBy } from '../src/firstrun/trust.ts'
 import { HostCard } from '../src/loop/HostCard.tsx'
-import { type LoopActions, LoopPage } from '../src/loop/LoopPage.tsx'
+import { RunPages, type RunActions } from './support/run-pages.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
 import type { FollowUp } from '../src/loop/types.ts'
 import { SourceCheckCard } from '../src/loop/SourceCheckCard.tsx'
@@ -185,13 +185,13 @@ describe('the buttons of the epics and the snapshots', () => {
   })
 })
 
-// The Queue, the host cards and the Loop page (ts-0308-rm; the second half of note 103 of the board mock). A button
+// The Queue, the host cards and Tracks (ts-0308-rm; the second half of note 103 of the board mock). A button
 // that shows one word and is named by its row ("Revoke pypi.org") shows verb and noun too, and keeps its name.
 const none = async () => {}
-const actions: LoopActions = {
+const actions: RunActions = {
   refreshBoards: none,
-  chooseBoard: noop,
-  openFolder: none,
+  selectRun: none,
+  stopRun: none,
   startRun: async () => true,
   allowOnce: none,
   deny: none,
@@ -219,7 +219,7 @@ const actions: LoopActions = {
 const NOW = 10_000_000
 const loopOf = (over: Partial<LoopState> = {}) =>
   renderToString(
-    <LoopPage state={{ ...initialLoopState(), loading: false, ...over }} actions={actions} nowMs={NOW} />,
+    <RunPages state={{ ...initialLoopState(), loading: false, ...over }} actions={actions} nowMs={NOW} />,
   )
 const withBoard = { boards: [board('b-1', '/work/repo')], boardId: 'b-1' }
 const followed = { board: 'b-1', task: 'scratch:1', prompt: 'Fix the typo in the readme', run: 'r-1' }
@@ -244,10 +244,10 @@ const reviewing = (over: Partial<LoopState> = {}) =>
     ...over,
   })
 
-describe('the buttons of the Loop page', () => {
-  test('the prompt box has Start the run, and the repository box Open folder', () => {
+describe('the buttons of Tracks and Queue', () => {
+  test('the prompt box has Start the run, and Tracks New quick prompt', () => {
     const html = loopOf(withBoard)
-    expect(buttons(html)).toEqual(['Open folder', 'Start the run'])
+    expect([...new Set(buttons(html))]).toEqual(['Start the run', 'New quick prompt'])
   })
 
   test('a confirmation has Accept the request and Dismiss the card', () => {

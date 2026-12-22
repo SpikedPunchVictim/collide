@@ -10,7 +10,7 @@ import { CATEGORY_TONE, chipTone } from '../src/field/colours.ts'
 import { CardButton } from '../src/field/CardButton.tsx'
 import { CATEGORIES, type Card, type Chip } from '../src/field/model.ts'
 import type { Category } from '../src/field/types.ts'
-import { LoopPage, type LoopActions } from '../src/loop/LoopPage.tsx'
+import { RunPages, type RunActions } from './support/run-pages.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
 import { INDEX_CSS, schemeVars, type Vars } from './support/scheme.ts'
 import { board, hostItem, run } from './support/loop-world.ts'
@@ -110,7 +110,7 @@ describe('hub chips are grey (note 86)', () => {
 
 describe('the Queue (note 85)', () => {
   const none = async () => {}
-  const actions = new Proxy({}, { get: () => none }) as unknown as LoopActions
+  const actions = new Proxy({}, { get: () => none }) as unknown as RunActions
   const state: LoopState = {
     ...initialLoopState(),
     loading: false,
@@ -123,7 +123,7 @@ describe('the Queue (note 85)', () => {
       hostItem('q-2', 'r-1', 'scratch:1', 'other.example.test'),
     ],
   }
-  const html = renderToString(<LoopPage state={state} actions={actions} nowMs={10_000_000} />)
+  const html = renderToString(<RunPages state={state} actions={actions} nowMs={10_000_000} />)
   const queue = html.slice(html.indexOf('id="queue-heading"'))
   // A tint is a tone at part strength (`bg-warning/10`) or one of the tint roles. A solid button fill is not a tint.
   const TINT =

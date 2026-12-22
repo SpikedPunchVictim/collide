@@ -1,4 +1,4 @@
-// The thin-loop page's own words (0.11, "Who it is for": plain words before ids and terms of art, a state in words as
+// The words of Tracks and Queue (0.11, "Who it is for": plain words before ids and terms of art, a state in words as
 // well as in colour). The words of a run's state, a Queue kind and an answer are in `../components/words.ts`, and are
 // used as they are. Each function here is total over its type, so a new tag fails `pnpm typecheck` until it has words.
 import { durationWords } from '../components/words.ts'

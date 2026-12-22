@@ -37,7 +37,6 @@ import { LocateWindow } from './frame/LocateWindow.tsx'
 import { MissingBoard } from './frame/MissingBoard.tsx'
 import { RemoveBoardWindow } from './frame/RemoveBoardWindow.tsx'
 import { TABS, type TabId } from './frame/tabs.ts'
-import { LoopPage } from './loop/LoopPage.tsx'
 import { shownGuard } from './loop/guard.ts'
 import { ExternalLinks } from './markdown/ExternalLinks.tsx'
 import { useLoop } from './loop/useLoop.ts'
@@ -52,9 +51,9 @@ import { PlanningPage } from './planning/PlanningPage.tsx'
 import { AddPackWindow } from './settings/AddPackWindow.tsx'
 import { SettingsPage, type SettingsTabId } from './settings/SettingsPage.tsx'
 
-// The window is the board's frame (Stage 6a): the top bar and the five tabs. The thin loop's page (Stage 3c) stays
-// reachable from Queue and Tracks, with a way back, until Stage 9a replaces it. One loop serves both, so the board
-// chosen in the frame's menu is the board the loop page prompts, and nothing about a run resets when the page changes.
+// The window is the board's frame (Stage 6a): the top bar and the five tabs. One loop serves Tracks and Queue, so the
+// board chosen in the frame's menu is the board a quick prompt runs on, and nothing about a run resets when the tab
+// changes.
 const shellOwner = createTauriOwner()
 const NO_SOURCES: readonly SourceDecl[] = []
 
@@ -196,7 +195,6 @@ function Window({
     setSettingsRequest((now) => ({ tab: 'agents', n: (now?.n ?? 0) + 1 }))
     setSettingsOpen(true)
   }
-  const [onLoopPage, setOnLoopPage] = useState(false)
   const [locating, setLocating] = useState(false)
   const [removing, setRemoving] = useState(false)
   const pickFolder = shell ? async () => (await owner.rpc('shell.pick_folder')).path : null
@@ -223,7 +221,6 @@ function Window({
     lookAtFolder(owner, path, {
       begin: (folder) => {
         setTab('field')
-        setOnLoopPage(false)
         setFirst({ folder, checks: null, problem: null, busy: false })
       },
       checked: (folder, checks) => setFirst((now) => (now?.folder === folder ? { ...now, checks } : now)),
@@ -297,32 +294,6 @@ function Window({
       />
     </div>
   )
-  if (onLoopPage) {
-    const from = TABS.find((entry) => entry.id === tab)?.name ?? 'the tabs'
-    return (
-      <>
-        <div className="mx-auto max-w-3xl px-4 pt-4">
-          <Button variant="ghost" size="sm" onClick={() => setOnLoopPage(false)}>
-            {`Back to ${from}`}
-          </Button>
-        </div>
-        <LoopPage
-          state={state}
-          actions={loop}
-          nowMs={Date.now()}
-          // The trust window is the tabs' page, so Review and trust goes back to it and opens the window there.
-          onTrust={
-            trust.prompt === null
-              ? null
-              : () => {
-                  setOnLoopPage(false)
-                  trust.show()
-                }
-          }
-        />
-      </>
-    )
-  }
   return (
     <Peek
       owner={owner}
@@ -348,7 +319,6 @@ function Window({
         pickFolder={pickFolder}
         onMenuOpen={loop.refreshBoards}
         onRemoveBoard={board === undefined ? undefined : () => setRemoving(true)}
-        onOpenLoop={() => setOnLoopPage(true)}
         ask={
           board === undefined || missing ? null : (
             <AskButton

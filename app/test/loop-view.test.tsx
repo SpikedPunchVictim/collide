@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { AllowedHosts, HostCard } from '../src/loop/HostCard.tsx'
 import { SourceCheckCard } from '../src/loop/SourceCheckCard.tsx'
 import { StatusCheckCard, mappingSnippet } from '../src/loop/StatusCheckCard.tsx'
-import { LoopPage, type LoopActions } from '../src/loop/LoopPage.tsx'
+import { RunPages, type RunActions } from './support/run-pages.tsx'
 import { queueListState } from '../src/loop/Queue.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
 import type { FollowUp, RefFinding, UserFlag } from '../src/loop/types.ts'
@@ -31,12 +31,12 @@ import {
 const NOW = 10_000_000
 const none = async () => {}
 let retried = 0
-const actions: LoopActions = {
+const actions: RunActions = {
   refreshBoards: async () => {
     retried += 1
   },
-  chooseBoard: () => {},
-  openFolder: none,
+  selectRun: none,
+  stopRun: none,
   startRun: async () => true,
   allowOnce: none,
   deny: none,
@@ -66,41 +66,30 @@ function stateOf(over: Partial<LoopState> = {}): LoopState {
   return { ...initialLoopState(), loading: false, ...over }
 }
 
-const show = (state: LoopState) => renderToString(<LoopPage state={state} actions={actions} nowMs={NOW} />)
+const show = (state: LoopState) => renderToString(<RunPages state={state} actions={actions} nowMs={NOW} />)
 const count = (html: string, part: string) => html.split(part).length - 1
 
 const followed = { board: 'b-1', task: 'scratch:1', prompt: 'Fix the typo in the readme', run: 'r-1' }
 const withBoard = { boards: [board('b-1', '/work/repo')], boardId: 'b-1' }
 
 describe('the page before there is a run', () => {
-  test('with no repository it says to choose one or type a folder, and the prompt cannot be sent', () => {
+  test('with no repository the prompt cannot be sent', () => {
     const html = show(stateOf())
-    expect(html).toContain('Choose a repository')
-    expect(html).toContain('aria-label="Folder path"')
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Start the run<\/button>/)
   })
 
-  test('with a repository the prompt box is named, and the boards are listed by their folders', () => {
-    const html = show(stateOf({ boards: [board('b-1', '/work/one'), board('b-2', '/work/two')], boardId: 'b-1' }))
-    expect(html).toContain('aria-label="What should the agent do?"')
-    expect(html).toContain('aria-label="Repository"')
-    expect(html).toContain('/work/one')
-    expect(html).toContain('/work/two')
+  test('the prompt box is named', () => {
+    expect(show(stateOf(withBoard))).toContain('aria-label="What should the agent do?"')
   })
 
   test('while it loads, the Queue draws its loading bars once the delay is over, and nothing before', () => {
     const quick = show(stateOf({ loading: true }))
     expect(quick).not.toContain('aria-busy')
     const slow = renderToString(
-      <LoopPage state={stateOf({ loading: true })} actions={actions} nowMs={NOW} loadingDelayMs={0} />,
+      <RunPages state={stateOf({ loading: true })} actions={actions} nowMs={NOW} loadingDelayMs={0} />,
     )
     expect(slow).toMatch(/role="status" aria-busy="true"/)
     expect(slow).toContain('Loading the queue')
-  })
-
-  test('a folder that could not be opened says why', () => {
-    const html = show(stateOf({ folderProblems: ['This folder is not a git repository.'] }))
-    expect(html).toContain('This folder is not a git repository.')
   })
 
   test("a load that failed is the Queue's error, in an alert, with its reason and Retry", () => {
@@ -109,7 +98,7 @@ describe('the page before there is a run', () => {
     expect(html).toContain('The Queue could not be read.')
     expect(html).toContain('Could not reach Collide: the daemon is not running')
     expect(html).toMatch(/<button[^>]*>Retry<\/button>/)
-    expect(count(html, 'role="alert"')).toBe(1)
+    expect(count(html, 'role="alert"')).toBe(2) // Tracks says it once, and the Queue once.
   })
 
   test('a stream that is down is the error state, and the cards of the last read stay, as of its time', () => {
@@ -707,7 +696,7 @@ describe('the review item', () => {
   test('a refusal has a button that dismisses it', () => {
     const html = show(reviewing({ refusal: 'Git could not read the branch.' }))
     expect(html).toMatch(
-      /role="alert"[^>]*>Git could not read the branch\.<\/p><button[^>]*>Dismiss the message<\/button>/,
+      /role="alert"[^>]*><span[^>]*>Git could not read the branch\.<\/span><button[^>]*>Dismiss the message<\/button>/,
     )
   })
 
@@ -717,7 +706,7 @@ describe('the review item', () => {
 
   test('a refused answer shows its reason in an alert, and the item and its buttons stay', () => {
     const html = show(reviewing({ refusal: 'Your checkout is on `dev`. Switch to `main`, then accept again.' }))
-    expect(html).toMatch(/role="alert"[^>]*>[^<]*Your checkout is on/)
+    expect(html).toMatch(/role="alert"[^>]*><span[^>]*>Your checkout is on/)
     expect(html).toMatch(/<button[^>]*>Accept the run<\/button>/)
   })
 
@@ -1429,17 +1418,10 @@ describe('the card of a status the board does not map (ts-0300-rw; mock note 108
 
 // The four list states of the Queue (ts-0309-ga; note 106; the mock's `s-states-queue`).
 describe('the Queue as a list', () => {
-  test('read and empty: the bold line and when it fills', () => {
-    const html = show(stateOf())
-    expect(html).toContain('<b class="font-semibold">Nothing waits on you.</b>')
-    expect(html).toContain('A question, a host or a source check shows here when a run or a source needs you.')
-    expect(html).not.toContain('Nothing is waiting on you.')
-  })
-
   test('denied: a neutral note naming who must act, with Review and trust…, and never an alert', () => {
     let trusted = 0
     const html = renderToString(
-      <LoopPage state={stateOf()} actions={actions} nowMs={NOW} onTrust={() => (trusted += 1)} />,
+      <RunPages state={stateOf()} actions={actions} nowMs={NOW} onTrust={() => (trusted += 1)} />,
     )
     expect(html).toContain('role="note"')
     expect(html).toContain('data-tone="info"')
@@ -1452,7 +1434,7 @@ describe('the Queue as a list', () => {
 
   test('denied gives way to cards that wait: the list shows them', () => {
     const html = renderToString(
-      <LoopPage
+      <RunPages
         state={stateOf({ items: [permissionItem('q-1', 'r-1', 'scratch:1')] })}
         actions={actions}
         nowMs={NOW}

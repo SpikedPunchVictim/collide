@@ -2,7 +2,6 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { BoardMenuBody } from '../src/frame/BoardMenu.tsx'
 import { Frame, type FrameProps } from '../src/frame/Frame.tsx'
-import { TracksPreview } from '../src/frame/TracksPreview.tsx'
 import { actionForKey, tabOfAction } from '../src/frame/actions.ts'
 import { TABS, type TabId, isTyping } from '../src/frame/tabs.ts'
 import { missingBoard } from './support/loop-world.ts'
@@ -25,8 +24,9 @@ async function frameProps(over: Partial<FrameProps> = {}): Promise<FrameProps> {
     folderProblems: [],
     onChooseBoard: noop,
     onOpenFolder: async () => {},
-    onOpenLoop: noop,
     field: <p>the field page</p>,
+    tracks: <p>the tracks page</p>,
+    queue: <p>the queue page</p>,
     planning: <p>the planning page</p>,
     settings: () => <p>the settings page</p>,
     ...over,
@@ -196,6 +196,12 @@ describe('the board menu lists', () => {
     expect(html).toContain('aria-label="Folder path"')
   })
 
+  test('a folder that could not be opened says why', async () => {
+    expect(await body({ problems: ['This folder is not a git repository.'] })).toContain(
+      'This folder is not a git repository.',
+    )
+  })
+
   test('why a folder was not opened', async () => {
     const html = await body({ problems: ['This folder is not a git repository.'] })
     expect(html).toContain('This folder is not a git repository.')
@@ -223,49 +229,16 @@ describe('the board menu lists', () => {
 describe('what each tab shows', () => {
   const shown = async (tab: TabId) => show({ tab })
 
-  test('Field and Planning show the pages they are given', async () => {
+  test('Field, Tracks, Queue and Planning show the pages they are given', async () => {
     expect(await shown('field')).toContain('the field page')
+    expect(await shown('tracks')).toContain('the tracks page')
+    expect(await shown('queue')).toContain('the queue page')
     expect(await shown('planning')).toContain('the planning page')
-  })
-
-  test('Queue says what arrives, in which stage, and offers the Loop page', async () => {
-    const html = await shown('queue')
-    expect(html).toContain('Every decision waiting on you, longest wait first.')
-    expect(html).toContain('It arrives in Stage 9a')
-    expect(html).toContain('Open the Loop page')
   })
 
   test('Comms says what arrives and in which stage', async () => {
     const html = await shown('comms')
     expect(html).toContain('Sessions with an agent that are not a task or a plan.')
     expect(html).toContain('It arrives in Stage 9b')
-  })
-
-  test('Tracks shows the preview', async () => {
-    const html = await shown('tracks')
-    expect(html).toContain('A preview of Stage 9b.')
-    expect(html).toContain('Open the Loop page')
-  })
-})
-
-describe('the Tracks preview', () => {
-  const html = renderToString(<TracksPreview onOpenLoop={noop} />)
-
-  test('says it is a preview and that its runs are made up', () => {
-    expect(html).toContain('A preview of Stage 9b.')
-    expect(html).toContain('these runs are made up')
-  })
-
-  test('shows the made-up runs as rows of phases, each with its state in words', () => {
-    expect(html).toContain('Run R-121')
-    expect(html).toContain('Run R-119')
-    expect(html).toContain('Build · 17 m so far')
-    expect(html).toContain('Review · next')
-    expect(html).toContain('Plan · 4 m')
-  })
-
-  test('has no control but the one that opens the Loop page', () => {
-    expect(html.match(/<button/g)).toHaveLength(1)
-    expect(html).toContain('Open the Loop page')
   })
 })

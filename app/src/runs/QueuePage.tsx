@@ -16,13 +16,14 @@ export interface QueuePageProps {
   readonly onTrust?: (() => void) | null
   readonly onShowTracks?: () => void
   readonly onShowField?: () => void
+  /** The delay before the loading bars show; a test passes 0 to draw them at once. */
+  readonly loadingDelayMs?: number
 }
 
-export function QueuePage({ state, actions, onTrust = null, onShowTracks, onShowField }: QueuePageProps) {
-  const followedRun = state.followed?.run ?? null
-  const fromFollowed =
-    followedRun === null ? null : (state.items.find((item) => item.run === followedRun) ?? null)
-  const open = fromFollowed ?? state.items.find((item) => item.run != null) ?? null
+export function QueuePage({ state, actions, onTrust = null, onShowTracks, onShowField, loadingDelayMs }: QueuePageProps) {
+  // The changes, the follow-ups and the cost read are the followed run's, so only its item opens here. Any other is
+  // listed with "Open the run", which follows it first.
+  const open = state.run === null ? null : (state.items.find((item) => item.run === state.run?.id) ?? null)
   const others = state.items.filter((item) => item.id !== open?.id)
   const listState = queueListState(state, () => void actions.refreshBoards(), onTrust)
   const clear = state.items.length === 0 && listState.kind === 'read'
@@ -48,7 +49,7 @@ export function QueuePage({ state, actions, onTrust = null, onShowTracks, onShow
           <Callout tone="error" role="alert" className="flex items-center justify-between gap-3 p-3 text-sm">
             <span className="whitespace-pre-wrap">{state.refusal}</span>
             <Button variant="ghost" size="sm" onClick={actions.dismissRefusal}>
-              Dismiss
+              Dismiss the message
             </Button>
           </Callout>
         )}
@@ -99,6 +100,7 @@ export function QueuePage({ state, actions, onTrust = null, onShowTracks, onShow
             record={state.record}
             actions={actions}
             listState={listState}
+            loadingDelayMs={loadingDelayMs}
           />
         )}
       </section>

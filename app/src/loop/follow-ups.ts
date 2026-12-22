@@ -1,5 +1,5 @@
 // What a run left for the person (ts-0240-fu; 0.10, Follow-ups): the items its agent filed, which are in the board's
-// private root and in no branch and no diff, and the plan items its branch adds. The Loop page's review card lists them
+// private root and in no branch and no diff, and the plan items its branch adds. The Queue's review card lists them
 // and keeps a private one in the plan. This reads them through the daemon as any caller does, with no new method: the
 // plan provider's own reading gives the title and the body, and says whether an item is private.
 import { type OwnerClient, toOwnerError } from '../owner/client.ts'
