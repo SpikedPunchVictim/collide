@@ -95,6 +95,14 @@ pub(super) fn reviewed_in((mut fx, board, key): (Fixture, String, String)) -> Re
     }
 }
 
+/// `items` without the seconds left on their prompt cache, which count down between two reads of the same item.
+pub(super) fn at_any_time(mut items: Vec<QueueItem>) -> Vec<QueueItem> {
+    for cache in items.iter_mut().filter_map(|item| item.cache.as_mut()) {
+        cache.warm_secs_left = 0;
+    }
+    items
+}
+
 impl Reviewed {
     pub(super) fn accept(&mut self) -> QueueAnswerResult {
         answer(&mut self.fx, &self.item, QueueAnswer::Accept {})
@@ -105,8 +113,8 @@ impl Reviewed {
         match self.accept() {
             QueueAnswerResult::Refused { message } => {
                 assert_eq!(
-                    self.fx.queue(&self.run),
-                    std::slice::from_ref(&self.item),
+                    at_any_time(self.fx.queue(&self.run)),
+                    at_any_time(vec![self.item.clone()]),
                     "{message}"
                 );
                 assert!(self.fx.workspace_dir(&self.run).is_dir(), "{message}");

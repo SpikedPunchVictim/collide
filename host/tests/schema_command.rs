@@ -275,7 +275,7 @@ fn schema_lists_the_board_config_agents_ask_and_pointer_keys() {
     assert_eq!(
         keys(&types, "ConfigFile"),
         [
-            "agents", "ask", "claude", "config", "disk", "run", "ui_tools"
+            "agents", "ask", "claude", "config", "disk", "power", "run", "ui_tools"
         ]
     );
     assert_eq!(

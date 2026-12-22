@@ -97,7 +97,9 @@ fn with_no_key_every_setting_of_collides_own_is_listed_with_its_layer() {
          run.guard_mode = \"contained\"  (default)\n\
          run.env_keep = <not set>  (default)\n\
          run.hosts = <not set>  (default)\n\
-         run.write_paths = <not set>  (default)\n"
+         run.write_paths = <not set>  (default)\n\
+         power.stay_awake = false  (default)\n\
+         power.battery_floor_pct = 10  (default)\n"
     );
 }
 

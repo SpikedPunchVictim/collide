@@ -6,8 +6,8 @@
 //! nothing here reads the owner's files.
 
 use super::accept::{
-    Reviewed, actor, adds, commit_file, review_back_after_an_unknown_outcome, reviewed, status,
-    step_events,
+    Reviewed, actor, adds, at_any_time, commit_file, review_back_after_an_unknown_outcome,
+    reviewed, status, step_events,
 };
 use super::common::TempRoot;
 use super::file_run::{FakeFree, Fixture, Setup};
@@ -375,7 +375,10 @@ fn a_removal_that_fails_is_a_refusal_with_the_item_back_and_nothing_else_changed
         panic!("the discard should be refused, and gave {result:?}");
     };
     assert!(!message.is_empty());
-    assert_eq!(run.fx.queue(&run.run), std::slice::from_ref(&run.item));
+    assert_eq!(
+        at_any_time(run.fx.queue(&run.run)),
+        at_any_time(vec![run.item.clone()])
+    );
     assert_eq!(run.category(), Category::Review);
     assert!(
         matches!(
@@ -490,7 +493,7 @@ fn a_discard_a_kill_cut_short_has_its_review_item_back_at_the_next_start_and_not
         (&back.id, &back.answers, &back.task),
         (&run.item.id, &run.item.answers, &run.item.task)
     );
-    assert_eq!(run.fx.queue(&run.run), [back]);
+    assert_eq!(at_any_time(run.fx.queue(&run.run)), at_any_time(vec![back]));
     assert_eq!(run.kept_by_git(), before, "the start deleted nothing");
     assert_eq!(run.category(), Category::Review);
     assert!(matches!(
@@ -570,7 +573,10 @@ fn a_discard_that_failed_is_left_alone_at_the_next_start() {
     run.fx.stop_daemon();
     run.fx.start_daemon();
 
-    assert_eq!(run.fx.queue(&run.run), std::slice::from_ref(&run.item));
+    assert_eq!(
+        at_any_time(run.fx.queue(&run.run)),
+        at_any_time(vec![run.item.clone()])
+    );
     assert_eq!((run.discard_steps(), run.fx.events().len()), before);
     unlock(&locked);
 }
@@ -632,7 +638,10 @@ impl Reviewed {
         let QueueAnswerResult::Refused { message } = self.discard() else {
             panic!("the discard should be refused");
         };
-        assert_eq!(self.fx.queue(&self.run), std::slice::from_ref(&self.item));
+        assert_eq!(
+            at_any_time(self.fx.queue(&self.run)),
+            at_any_time(vec![self.item.clone()])
+        );
         assert!(
             self.discard_steps().is_empty(),
             "{:?}",

@@ -186,6 +186,8 @@ fn with_no_key_every_setting_is_listed_one_to_a_line_in_order() {
             "run.env_keep",
             "run.hosts",
             "run.write_paths",
+            "power.stay_awake",
+            "power.battery_floor_pct",
             "collide/plan.layout",
             "collide/plan.roles",
             "collide/github.account",

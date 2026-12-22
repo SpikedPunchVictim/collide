@@ -43,35 +43,6 @@ fn every_stub_of_the_repository_is_registered_under_a_stage() {
     assert!(report.problems.is_empty(), "{}", report.problems.join("\n"));
 }
 
-/// The tags of the `core` outlines (ts-0019-vm) and the stage that fills each one. A tag is not complete until its
-/// stage has replaced every stub that carries it, so each must count at least one stub today.
-const CORE_OUTLINE_TAGS: [(&str, &str); 8] = [
-    ("resolve: implementations", "7"),
-    ("engine: run preview", "8"),
-    ("engine: start run", "8"),
-    ("engine: transition", "8"),
-    ("engine: fan-out join", "8"),
-    ("engine: read-only check", "8"),
-    ("engine: adopt run", "8"),
-    ("engine: workflow ops", "8"),
-];
-
-#[test]
-fn every_core_outline_tag_names_its_stage_and_counts_at_least_one_stub() {
-    let report = stubs::check(&repo()).unwrap();
-    for (tag, stage) in CORE_OUTLINE_TAGS {
-        assert_eq!(
-            report.stages.get(tag).map(String::as_str),
-            Some(stage),
-            "tag \"{tag}\" is not registered under stage {stage}"
-        );
-        assert!(
-            report.counts[tag] >= 1,
-            "tag \"{tag}\" is registered but no stub carries it"
-        );
-    }
-}
-
 /// The tags of the `host` outlines (ts-0040-kd) and the stage that fills each
 /// one: the daemon and the shim are Stage 3a, the OTLP receiver is Stage 9b.
 /// Each must count at least one stub today. A tag whose item has replaced its last stub moves to [`FILLED_TAGS`].
@@ -101,7 +72,7 @@ fn every_host_outline_tag_names_its_stage_and_counts_at_least_one_stub() {
 /// The tags whose item has replaced every stub, with the stage they belong to and the item that filled them. Each
 /// stays in `stub-tags.json` and counts zero: that is how CI shows a stage complete (0.15), and a stub that comes back
 /// under a filled tag fails here.
-const FILLED_TAGS: [(&str, &str, &str); 49] = [
+const FILLED_TAGS: [(&str, &str, &str); 60] = [
     ("clock: system readings", "3a", "ts-0051-wh"),
     ("clock: timer", "3a", "ts-0051-wh"),
     ("clock: sleep gap", "3a", "ts-0051-wh"),
@@ -151,6 +122,17 @@ const FILLED_TAGS: [(&str, &str, &str); 49] = [
     ("sdk: defineHook", "4b", "ts-0109-qj"),
     ("ui_tools: endpoint token store", "6b", "ts-0199-xz"),
     ("shell: ask token", "6b", "ts-0201-us"),
+    ("hooks: invocation", "7", "ts-0317-qn"),
+    ("hooks: result file", "7", "ts-0317-qn"),
+    ("cli: report", "7", "ts-0317-qn"),
+    ("resolve: implementations", "7", "ts-0317-qn"),
+    ("engine: run preview", "8", "ts-0318-dx"),
+    ("engine: start run", "8", "ts-0318-dx"),
+    ("engine: transition", "8", "ts-0318-dx"),
+    ("engine: fan-out join", "8", "ts-0318-dx"),
+    ("engine: read-only check", "8", "ts-0318-dx"),
+    ("engine: adopt run", "8", "ts-0318-dx"),
+    ("engine: workflow ops", "8", "ts-0318-dx"),
 ];
 
 #[test]
@@ -170,18 +152,15 @@ fn every_filled_tag_stays_registered_under_its_stage_and_counts_no_stub() {
     }
 }
 
-/// The tags of the rest of the `host` outlines (ts-0041-xf) and the stage that fills each one: the hook executor and
-/// `collide report` Stage 7, observers Stage 12, the resource sources Stage 13. (The provider supervisor's tags were
-/// Stage 4b; they are in [`FILLED_TAGS`].) Each must count at least one stub today.
-const HOST_ADAPTER_EXECUTOR_TAGS: [(&str, &str); 8] = [
-    ("hooks: invocation", "7"),
-    ("hooks: result file", "7"),
+/// The tags of the rest of the `host` outlines (ts-0041-xf) and the stage that fills each one: observers
+/// Stage 12, the resource sources Stage 13. (The provider supervisor's tags were Stage 4b, and the hook executor's and
+/// `collide report`'s Stage 7; they are in [`FILLED_TAGS`].) Each must count at least one stub today.
+const HOST_ADAPTER_EXECUTOR_TAGS: [(&str, &str); 5] = [
     ("supervisor: observers", "12"),
     ("sampler: process tree", "13"),
     ("sampler: network", "13"),
     ("sampler: gpu", "13"),
     ("sampler: containers", "13"),
-    ("cli: report", "7"),
 ];
 
 #[test]
