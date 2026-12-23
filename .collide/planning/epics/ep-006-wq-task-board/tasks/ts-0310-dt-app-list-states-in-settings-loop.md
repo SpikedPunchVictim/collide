@@ -110,7 +110,4 @@ Tests: `settings-page.test.tsx` (the `Reading` error with Retry, the secrets' em
 status error with and without Retry, delayed loading), `first-run.test.tsx` (no line before the delay),
 `loop-view.test.tsx` (the follow-ups' error). No browser spec waited on the old "Reading…" words.
 
-### Remaining
-
-- The browser worlds with a read that fails and one that is empty (`fake-settings`, `fake-agents`, `fake-source-check`,
-  `fake-hosts`, `fake-first-run`) were not added in this pass.
+- The browser cases of a failed read and an empty list: `app/browser/fake-list-states.spec.ts` (2026-12-23).

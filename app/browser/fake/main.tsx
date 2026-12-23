@@ -7,6 +7,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from '../../src/App.tsx'
+import { OwnerError } from '../../src/owner/index.ts'
 import '../../src/index.css'
 import { FieldWorld } from '../../test/support/field-world.ts'
 import { FirstRunWorld } from '../../test/support/first-run-world.ts'
@@ -49,6 +50,8 @@ declare global {
       releaseBoards(): void
       /** The run's sandbox asks for a host: a card for it, unless the run holds the host for the role (ts-0254-dc). */
       hostAsk(run: string, host: string): void
+      /** Makes every call to `method` fail with these words, or answer again with null (ts-0311-nv). */
+      fail(method: string, words: string | null): void
     }
   }
 }
@@ -78,6 +81,16 @@ world.owner.handle('config.reset', () => ({
   folder: '/fake/.config/collide/set-aside/2026-11-26-101507',
   moved: ['config.yaml', 'packs.yaml', 'packs.lock'],
 }))
+// The methods that fail, each with its words. `fail=<method>` on the fragment fails it from the page's first read.
+const failing = new Map<string, string>()
+const failsFirst = new URLSearchParams(window.location.hash.slice(1)).get('fail')
+if (failsFirst !== null) failing.set(failsFirst, 'the daemon said no')
+const answer = world.owner.rpc.bind(world.owner)
+world.owner.rpc = async (method, ...args) => {
+  const words = failing.get(method)
+  if (words !== undefined) throw new OwnerError(-32000, words)
+  return answer(method, ...args)
+}
 // `hold-boards` on the fragment keeps the first read of the boards waiting, so a test sees the window first.
 let releaseBoards = () => {}
 if (new URLSearchParams(window.location.hash.slice(1)).has('hold-boards')) {
@@ -86,6 +99,10 @@ if (new URLSearchParams(window.location.hash.slice(1)).has('hold-boards')) {
   })
 }
 window.collideFake = {
+  fail: (method, words) => {
+    if (words === null) failing.delete(method)
+    else failing.set(method, words)
+  },
   calls: () => world.owner.calls.map((call) => call.method),
   views: () =>
     world.owner.calls

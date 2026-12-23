@@ -118,7 +118,4 @@ already a note of its own in the drawer's header.
 Tests: the drawer, decisions, changes, epics page, snapshots menu, field layouts and planning tests now check the new
 words, the reason kept, and that no reading line shows before the delay. No browser spec waited on the old words.
 
-### Remaining
-
-- The browser worlds with a read that fails and one that is empty (`fake-drawer`, `fake-diff`, `changes`,
-  `fake-epics`, `fake-planning`, `fake-peek`, `fake-parts`) were not added in this pass.
+- The browser cases of a failed read and an empty list: `app/browser/fake-list-states.spec.ts` (2026-12-23).

@@ -157,6 +157,7 @@ Write first, and see them fail:
 
 ### Remaining
 
-- The browser worlds for a slow read, a failing read and an untrusted source, and the screenshots of `s-states-queue`
+- A failing read of the board and of the Queue: `app/browser/fake-list-states.spec.ts` (2026-12-23).
+- The browser worlds for a slow read and an untrusted source, and the screenshots of `s-states-queue`
   and `s-states-column` compared by eye to the mock, were not made in this pass.
 - Plan text (coordinator): the 0.11 sentence and the Stage 9a sentence in the Notes above.
