@@ -24,7 +24,7 @@ const draw = (patch: string, first = -1) =>
 /** Each row's attributes and text: the kind, the line number it shows, its mark, and the line. */
 function rows(html: string) {
   return [...html.matchAll(/<div data-kind="(\w+)"([^>]*)>(.*?)<\/div>/g)].map((each) => {
-    const spans = [...each[3]!.matchAll(/<span[^>]*>(.*?)<\/span>/g)].map((span) => span[1]!)
+    const spans = [...each[3]!.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((span) => span[1]!)
     return { kind: each[1]!, attrs: each[2]!, number: spans[0], mark: spans[1], text: spans[2] }
   })
 }
@@ -51,8 +51,8 @@ describe('a patch drawn as lines', () => {
 
   test('colors an added line as done and a removed line as an error, from the tokens', () => {
     const html = draw(PATCH)
-    expect(html).toMatch(/data-kind="add"[^>]*class="[^"]*bg-c-done\/10/)
-    expect(html).toMatch(/data-kind="del"[^>]*class="[^"]*bg-destructive\/10/)
+    expect(html).toMatch(/data-kind="add"[^>]*class="[^"]*bg-c-done\/20/)
+    expect(html).toMatch(/data-kind="del"[^>]*class="[^"]*bg-destructive\/20/)
     expect(html).toMatch(/data-kind="hunk"[^>]*class="[^"]*bg-muted/)
   })
 

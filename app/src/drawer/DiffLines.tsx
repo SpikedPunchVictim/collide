@@ -7,9 +7,18 @@ import type { DiffLine } from './diff.ts'
 const ROW: Record<DiffLine['kind'], string> = {
   meta: 'text-muted-foreground',
   hunk: 'bg-muted text-muted-foreground',
-  add: 'bg-c-done/10',
-  del: 'bg-destructive/10',
+  add: 'bg-c-done/20',
+  del: 'bg-destructive/20',
   ctx: '',
+}
+
+/** The line number and the mark, stronger than the row, with a solid edge: added and removed differ at a glance. */
+const GUTTER: Record<DiffLine['kind'], string> = {
+  meta: 'border-transparent text-muted-foreground',
+  hunk: 'border-transparent text-muted-foreground',
+  add: 'border-c-done bg-c-done/35 font-semibold',
+  del: 'border-destructive bg-destructive/35 font-semibold',
+  ctx: 'border-transparent text-muted-foreground',
 }
 
 const MARK: Record<DiffLine['kind'], string> = { meta: ' ', hunk: ' ', add: '+', del: '−', ctx: ' ' }
@@ -69,11 +78,13 @@ function Row({
         hasComment && 'ring-1 ring-inset ring-ring/50',
       )}
     >
-      <span className="w-14 shrink-0 pr-2 text-right text-muted-foreground select-none">{line.n ?? ''}</span>
-      <span aria-hidden="true" className="w-4 shrink-0 select-none">
-        {MARK[line.kind]}
+      <span className={cn('flex shrink-0 border-l-4 select-none', GUTTER[line.kind])}>
+        <span className="w-14 pr-2 text-right">{line.n ?? ''}</span>
+        <span aria-hidden="true" className="w-4">
+          {MARK[line.kind]}
+        </span>
       </span>
-      <span className="min-w-0 flex-1 pr-3 break-all whitespace-pre-wrap">{line.text}</span>
+      <span className="min-w-0 flex-1 pr-3 pl-1 break-all whitespace-pre-wrap">{line.text}</span>
       {commentable ? (
         <button
           type="button"
