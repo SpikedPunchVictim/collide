@@ -26,17 +26,16 @@ pub fn entry(index: u64, stamped: &StampedEvent) -> OutputEntry {
     let mut event = stamped.event.clone();
     let cut_bytes = match &mut event {
         AgentEvent::Message { text } | AgentEvent::FinalReport { text, .. } => cut(text),
-        AgentEvent::ToolCall { input, .. } => match input {
-            Some(value) => {
-                let mut json = value.to_string();
-                let cut_bytes = cut(&mut json);
-                if cut_bytes.is_some() {
-                    *value = json.into();
-                }
-                cut_bytes
+        AgentEvent::ToolCall {
+            input: Some(value), ..
+        } => {
+            let mut json = value.to_string();
+            let cut_bytes = cut(&mut json);
+            if cut_bytes.is_some() {
+                *value = json.into();
             }
-            None => None,
-        },
+            cut_bytes
+        }
         _ => None,
     };
     OutputEntry {
