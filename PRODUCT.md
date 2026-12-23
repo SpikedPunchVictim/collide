@@ -31,9 +31,9 @@ the tasks, the runs and what waits, over every project. It is not a set of built
 
 ## Capabilities and Constraints
 
-- Pages: Overview (runs of every project), Field (a project's tasks), Tracks (runs in detail), Queue (what needs the
+- Pages: Overview (runs of every project), Tasks (one project's work), Tracks (runs in detail), Queue (what needs the
   person), Planning, Comms, and Settings. The Desk is an agent the person can talk to from anywhere.
-- Terms in use: board, Field, Track, run, phase, workflow, Queue, Desk, follow-up, epic. They are the product's own.
+- Terms in use: board, Tasks, Track, run, phase, workflow, Queue, Desk, follow-up, epic. They are the product's own.
 - A person's approval of a permission, a review or a spend is theirs alone. No design may answer for them.
 - Agents and models come from any vendor. Nothing on screen may assume one.
 - `docs/mockups/board.html` is where a design is agreed before it is built. Its data is made up, and its pink Mock

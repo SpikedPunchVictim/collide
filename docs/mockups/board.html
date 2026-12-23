@@ -7,7 +7,7 @@
 <!--
   Design mock of Stage 6a, the board (IMPLEMENTATION_PLAN.md, Stage 6a). One file, no build, no dependencies.
   Open it in a browser. The "Mock" button (bottom left) switches scenarios and shows the numbered design notes.
-  The look is the approachable pass of mockups A (Field) and C (Tracks): warm neutrals, Inter, colour for state only.
+  The look is the approachable pass of mockups A (Tasks) and C (Tracks): warm neutrals, Inter, colour for state only.
   Demo data: Collide's own planning items (statuses as of 2026-11-21, a few changed for the demo), and a made-up
   "pantry" board. Items ts-0179 to ts-0185 and fx-0001 are demo items, not filed.
   Round 2 (2026-11-22) adds, from the owner's notes: Comms, a Tracks preview with Optimize, a Graph layout beside
@@ -655,7 +655,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   border:1px solid color-mix(in srgb,var(--primary) 35%,var(--border));background:var(--primary-soft);
   font-size:var(--fs-sm);margin-bottom:12px}
 .unext{display:flex;flex-direction:column;gap:10px;max-width:980px}
-/* Round 17: the Field's pills, each with a panel that floats under it (note 111). */
+/* Round 17: the Tasks page's pills, each with a panel that floats under it (note 111). */
 .pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border:1px solid var(--input);border-radius:999px;
   background:var(--card);font-size:var(--fs-sm);font-weight:600;cursor:pointer;white-space:nowrap}
 .pill:hover{background:var(--secondary)}
@@ -3277,7 +3277,7 @@ const TASKS = [
 ];
 
 const DEMO_6A = [
-  ['ts-0179-fd', "Field: board columns from each source's own statuses", ['ts-0178-fw']],
+  ['ts-0179-fd', "Tasks: board columns from each source's own statuses", ['ts-0178-fw']],
   ['ts-0180-fb', 'Filter bar: chips that write CEL, and saving a view', ['ts-0179-fd']],
   ['ts-0181-dr', "Task drawer: the body, links both ways, and each copy's state", ['ts-0179-fd', 'fx-0001-hb']],
   ['ts-0182-st', "Settings: each key's value and the layer it came from", ['ts-0178-fw']],
@@ -3323,7 +3323,7 @@ const DEMO_6D = [
   { id: 'ts-0188-wx', status: 'review', title: 'GitHub pack: a token that cannot list private forks',
     waiting: 'external', clears: 'GitHub support says whether a fine-grained token can list private forks',
     waitBy: 'you, 2026-12-04', body: 'A demo item. Its review waits on someone outside the project.' },
-  { id: 'ts-0189-nd', status: 'done', title: 'Field: a folded column stays folded in each view',
+  { id: 'ts-0189-nd', status: 'done', title: 'Tasks: a folded column stays folded in each view',
     body: '## Built\n\nThe fold is kept per board and view, on this Mac.\n\n### Not done\n\n'
       + '- The fold is not kept when the board opens on another Mac.\n'
       + '- A column whose status a source renames loses its fold.' },
@@ -3761,7 +3761,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 // Round 5: every question a run asked about a task, with its answer (note 44). Made up for the mock.
 const QA = {
   'ts-0178-fw': [
-    { at: 'Today 09:31', run: 'R-121', phase: 'Plan', kind: 'The agent asked', q: 'Should the Field\'s layout '
+    { at: 'Today 09:31', run: 'R-121', phase: 'Plan', kind: 'The agent asked', q: 'Should the Tasks page\'s layout '
       + 'choice live in the board\'s file or in your own settings?', a: 'The board\'s file, so a teammate\'s clone '
       + 'opens the same layout.', by: 'You', when: 'Today 09:33' },
     { at: 'Today 09:52', run: 'R-121', phase: 'Build', kind: 'The agent asked', q: 'Two tests in `board_view.rs` '
@@ -3790,7 +3790,7 @@ const UP_NEXT = [
   { kind: 'task', tasks: ['ts-0178-fw'], by: 'you' },
   { kind: 'task', tasks: ['fx-0001-hb'], by: 'autopilot' },
   { kind: 'group', name: 'Columns and filters', tasks: ['ts-0179-fd', 'ts-0180-fb'], mode: 'together', by: 'agent',
-    why: 'Both change the Field\'s header and its filter state. One branch saves a merge between them.' },
+    why: 'Both change the Tasks page\'s header and its filter state. One branch saves a merge between them.' },
   { kind: 'group', name: 'Drawer and settings', tasks: ['ts-0181-dr', 'ts-0182-st'], mode: 'tested', by: 'agent',
     proposed: true, why: 'Separate code, one shared UI test suite of about 6 minutes.' },
   { kind: 'task', tasks: ['ts-0183-ns'], by: 'autopilot' },
@@ -3819,7 +3819,7 @@ const ASKS = [
           + 'ts-0175 both touch its ETag cache.' },
       { name: 'Settings', ids: ['ts-0169-mn', 'ts-0182-st'],
         reason: 'Both change core/src/settings.rs: one adds a per-user key, the other reads the layer of each key.' },
-      { name: 'The Field', ids: ['ts-0179-fd', 'ts-0180-fb', 'ts-0181-dr'],
+      { name: 'The Tasks page', ids: ['ts-0179-fd', 'ts-0180-fb', 'ts-0181-dr'],
         reason: 'All three edit app/src/components/field/: the columns, the filter bar and the drawer.' },
     ] },
   { q: 'what should I work on next?', re: /next/, kind: 'lens', tool: 'show_groups', title: 'What to work on next',
@@ -3925,7 +3925,7 @@ const TOKENS = ['ct_5e0a9b7c41d2e8f6a3b1c93f9a', 'ct_9c2d7e1f04b6a8c3d5e7a71bd',
 const EP_URL = 'http://127.0.0.1:47613/mcp';
 const LAST_CALL = 'Today 09:30 · query · from my-client';
 const state = {
-  boards: freshBoards(), board: 'collide', view: 'all', surface: 'field', layout: 'board', groupBy: 'auto',
+  boards: freshBoards(), board: 'collide', view: 'all', surface: 'tasks', layout: 'board', groupBy: 'auto',
   filt: { stage: new Set(), cat: new Set(), src: new Set(), text: '', deps: false },
   pill: null, pillPin: false, pillJust: false, dk: { msgs: [], draft: '', plan: null, prev: null, n: 0 },
   drawer: null, settings: false, stab: 'general', menu: null, open: new Set(), shut: new Set(), goal: null,
@@ -3971,7 +3971,7 @@ const NOTES = [
   ['Board, line and view live in the top-left trail', 'One menu lists every open board with its default line '
     + '(plan 0.11); a second picks the view. Switching stops nothing.',
     'Alternative: a left sidebar of boards and views, always visible. It costs about 220 px of width.', 'kept'],
-  ['Tabs keep their subtitles; Comms is a fifth tab', 'Field and Planning work in 6a. Queue shows what arrives in '
+  ['Tabs keep their subtitles; Comms is a fifth tab', 'Tasks and Planning work in 6a. Queue shows what arrives in '
     + 'Stage 9; Tracks shows a preview of its design. Comms (key 5) holds sessions with an agent that are not a task '
     + 'or a plan.', 'Alternative: hide Tracks and Queue until Stage 9.', 'changed'],
   ['Column headers: the status name, with its category in words beneath', 'With the tracker\'s eight statuses the '
@@ -4161,7 +4161,7 @@ const NOTES = [
     + 'the ask goes on; the button says it is still asking. It is not a chat: each ask starts fresh. Recommendation: '
     + 'as drawn.', 'Alternative: a wide input always open in the top bar. One click less; it takes the room the tabs '
     + 'need, and on a phone it does not fit.', 'new', 7],
-  ['A lens: the agent\'s groups on the Field', 'When the agent groups tasks, the Field draws each group as a column: '
+  ['A lens: the agent\'s groups on the Tasks page', 'When the agent groups tasks, the Tasks page draws each group as a column: '
     + 'its name, then the agent\'s reason under it, marked as the agent\'s. What it left out sits in a dimmed Not '
     + 'grouped column. A lens does not follow the tasks: a card stays where the agent put it and shows its state now. '
     + 'A group can go to Up next as one entry (Stage 11). Recommendation: as drawn.', 'Alternative: keep the status '
@@ -4170,7 +4170,7 @@ const NOTES = [
   ['The chip: what changed, and who said so', 'Above what an ask changed, a chip. Its first line is Collide\'s own, '
     + 'from the call: "4 groups, 12 tasks; 7 not grouped", or the expression a view became. Under it, the agent\'s '
     + 'title and words, marked unverified. Then who and when: the agent and model, the time, how long, the cost, the '
-    + 'files read. Undo puts the Field back, for the last change only; a change of yours ends it. Save snapshot keeps '
+    + 'files read. Undo puts the Tasks page back, for the last change only; a change of yours ends it. Save snapshot keeps '
     + 'a lens; Save as a view keeps a view. Recommendation: the chip sits on the page it changed, and the Ask box '
     + 'closes when the ask succeeds.', 'Alternative: the chip stays in the Ask box, as the plan reads now. One place '
     + 'for everything; the box covers the lens it explains.', 'new', 7],
@@ -4480,7 +4480,7 @@ const NOTES = [
     'Alternative: a GitHub tile on the empty board with a Sign in button that runs nothing and only shows the '
     + 'command. More visible; it nags a person who never meant to use GitHub, and a button that does not sign you '
     + 'in is a promise it cannot keep.', 'changed', 15],
-  ['Field columns by epic, label or source', 'The view row gains a "Columns" menu button, beside the filters. It lists '
+  ['Columns by epic, label or source', 'The view row gains a "Columns" menu button, beside the filters. It lists '
     + '"Auto" as what it resolves to (Auto: Status, or Auto: Stage of work when the view has more than one source), '
     + 'then Status, Stage of work, Epic, Label and Source. A mode shows in the list only if it would give two '
     + 'columns or more; the menu says which ones it hid. Save as a view keeps the choice in layout.groupBy and says '
@@ -4535,7 +4535,7 @@ const NOTES = [
     + 'not flash. Empty: one bold line saying what is missing, and a small line saying when it fills. Error: a red '
     + 'line with Collide\'s own words and the reason, and a Retry button; rows already read stay, marked as of the '
     + 'last read. Denied: a neutral info line that names who must act (trust the pack, sign in) with the one button '
-    + 'that does it; it is not red, since nothing broke. Drawn for the Queue and for one Field column. The rule '
+    + 'that does it; it is not red, since nothing broke. Drawn for the Queue and for one column of Tasks. The rule '
     + 'holds for the Tracks, the drawer\'s lists, the Settings lists and every other list; the app item gives each '
     + 'its own words.',
     'Alternative: one generic "Nothing to show" state for all four. Less to write and to test; a person cannot '
@@ -4548,7 +4548,7 @@ const NOTES = [
     'Alternative: keep the page headings as they are. Nothing to build; each page keeps its own look, and the main '
     + 'action stays wherever the page puts it.', 'kept', 16],
   ['A project Status option the board does not map', 'A GitHub Project has a Status option, Review, that the '
-    + 'board\'s status_mapping.github.categories does not list. The Field, by status, shows it as a column of its '
+    + 'board\'s status_mapping.github.categories does not list. The Tasks page, by status, shows it as a column of its '
     + 'own under its own name. The column has a dashed head, a "Not mapped" chip, and the sub line "not in '
     + 'board.yaml, counts as backlog". Its cards sit in it, and by stage of work they count under Backlog, each '
     + 'with its own status name. The Queue gets one card for the check: "Status not mapped", the name of the option, '
@@ -4579,7 +4579,7 @@ const NOTES = [
     + 'the next one that waits. A bar that breathes means an agent is working. Accepting closes the two rings of the logo.',
     'Alternative: keep Overview, Tracks and Queue as three pages. Each stays simple; the same run is then shown three ways, '
     + 'and the counts can disagree.', 'proposed', 18],
-  ['The Field\'s pills', 'The tasks come first. Filters, Epics and Ask the Desk are pills in the board\'s own '
+  ['The Tasks page\'s pills', 'The tasks come first. Filters, Epics and Ask the Desk are pills in the board\'s own '
     + 'row. Pointing at one opens its panel under it, over the board, and leaving closes it. A click keeps it open '
     + 'until Escape or a click elsewhere. Filters in use stay in the row as chips, each removed with one press.',
     'Alternative: the filters and the epics stacked over the board (notes 38 and 58). Always in sight; the first '
@@ -4630,7 +4630,7 @@ function popHtml() {
 }
 function tabsHtml() {
   // Round 18: what runs and what waits is the Overview's, for every project, so the tabs are a project's own pages.
-  const tabs = [['field', 'Field', 'the whole board'], ['planning', 'Planning', 'what to build next'],
+  const tabs = [['tasks', 'Tasks', 'the whole board'], ['planning', 'Planning', 'what to build next'],
     ['comms', 'Comms', 'sessions with an agent']];
   return tabs.map(([id, name, sub], i) => `<button class="tab" data-act="tab" data-id="${id}"
     aria-pressed="${state.surface === id && !state.settings}" title="${name}: ${sub} (key ${i + 1})">${name}</button>`)
@@ -4643,8 +4643,8 @@ function topRightHtml() {
     aria-label="Switch light and dark">${svg.moon}</button>`;
 }
 
-/* ---------- the Field ---------- */
-function fieldHtml() {
+/* ---------- the Tasks page ---------- */
+function tasksHtml() {
   const b = board();
   const inView = visibleTasks().filter(view().test);
   const banners = [];
@@ -4671,7 +4671,7 @@ function fieldHtml() {
     filters: filtersHtml(inView, tasks), epics: strip, desk: deskPillHtml(tasks) })}</div>` + achipHtml() + lit + body;
 }
 
-/* ---------- the Field's pills (round 17; note 111) ---------- */
+/* ---------- the Tasks page's pills (round 17; note 111) ---------- */
 const PILLS = { filters: ['Filters', 'Filters'], epics: ['Epics', 'Epics'], desk: ['Ask the Desk', ''] };
 function pillsHtml(panels) {
   const f = state.filt;
@@ -4696,7 +4696,7 @@ function setPill(id, pin = false) {
   state.pillJust = false;
 }
 document.addEventListener('pointermove', (e) => {
-  if (e.pointerType !== 'mouse' || state.pillPin || !['field', 'overview'].includes(state.surface) || state.settings) return;
+  if (e.pointerType !== 'mouse' || state.pillPin || !['tasks', 'overview'].includes(state.surface) || state.settings) return;
   const over = e.target.closest?.('.pillat')?.dataset.pill || null;
   // The gap between a pill and its panel counts as inside.
   const at = state.pill && $(`.pillat[data-pill="${state.pill}"]`), r = at && at.getBoundingClientRect();
@@ -5677,8 +5677,8 @@ function planningHtml() {
       ${mine.length} done${next ? ` · next: ${esc(next.title)}` : ''}</span></div>`;
   }).join('');
   const feats = [
-    ['Field', 'Columns from each source\'s statuses', 'Board UI first', 'in a task', 'ts-0179-fd', false],
-    ['Field', 'Saved views', 'Board UI first', 'in a task', 'ts-0180-fb', false],
+    ['Tasks', 'Columns from each source\'s statuses', 'Board UI first', 'in a task', 'ts-0179-fd', false],
+    ['Tasks', 'Saved views', 'Board UI first', 'in a task', 'ts-0180-fb', false],
     ['Drawer', 'Each copy\'s state', 'Board UI first', 'in a task', 'ts-0181-dr', false],
     ['Settings', 'Settings page', 'Board UI first', 'in a task', 'ts-0182-st', false],
     ['Settings', 'Settings view', 'GitHub source', 'no task yet', '', true],
@@ -7604,7 +7604,7 @@ function askPopHtml() {
     ${ag.red && ag.ack ? `<div class="flag bad">${esc(state.askAgent)} is not confined: its own settings let it write
       and run commands. You acknowledged this at ${esc(ag.ack)}.</div>` : ''}
     ${lines}${foot}${run ? '' : tries}
-    <p>Describe what to show, on the Field, only writes filters.${nm(54)}</p></div>`;
+    <p>Describe what to show, on the Tasks page, only writes filters.${nm(54)}</p></div>`;
 }
 function stopAsk() { askTimers.forEach(clearTimeout); askTimers = []; }
 function bigAsk(q, instant = false) {
@@ -7635,7 +7635,7 @@ function applyAsk(spec, q) {
   const prev = { filt: { ...f, stage: new Set(f.stage), cat: new Set(f.cat), src: new Set(f.src) },
     groupBy: state.groupBy, layout: state.layout, lens: state.lens, hl: state.hl,
     chip: state.chip ? { ...state.chip, undo: false } : null };
-  Object.assign(state, { settings: false, surface: 'field', drawer: null });
+  Object.assign(state, { settings: false, surface: 'tasks', drawer: null });
   const inView = visibleTasks().filter(view().test);
   const c = { q, kind: spec.kind, title: spec.title, words: spec.words, by: agentWord(state.askAgent, agentNow()),
     at: clock(), secs: spec.secs, cost: spec.cost, reads: spec.reads, prev, undo: true };
@@ -7675,7 +7675,7 @@ function undoAsk() {
   const p = state.chip && state.chip.prev;
   if (!p) return;
   Object.assign(state, { filt: p.filt, groupBy: p.groupBy, layout: p.layout, lens: p.lens, hl: p.hl, chip: p.chip });
-  toast('Undone: the Field is as it was before the ask.');
+  toast('Undone: the Tasks page is as it was before the ask.');
 }
 function achipHtml() {
   const c = state.chip;
@@ -7764,7 +7764,7 @@ function saveSnap() {
 }
 function openSnap(id) {
   const s = state.snaps.find((x) => x.id === id);
-  Object.assign(state, { lens: clone(s.lens), hl: null, layout: 'board', surface: 'field', settings: false,
+  Object.assign(state, { lens: clone(s.lens), hl: null, layout: 'board', surface: 'tasks', settings: false,
     drawer: null, menu: null, chip: { ...clone(s.chip), undo: false, snap: { name: s.name, at: s.at } } });
 }
 
@@ -8183,10 +8183,10 @@ const SCN = {
   's-cols-source': 'Columns: by source (two sources)',
   's-unmapped': 'Project: a Status option not mapped', 's-unmapped-queue': 'Queue: a Status option not mapped',
   's-untrusted': 'Project: untrusted tasks',
-  's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Field column',
+  's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Tasks column',
   ov: 'Overview: a permission', 'ov-open': 'Overview: a question', 'ov-review': 'Overview: a run to review',
   'ov-stuck': 'Overview: may be stuck', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read',
-  pills: 'The Field: pills closed', 'pill-filters': 'The Field: filters', 'pill-epics': 'The Field: epics', 'pill-desk': 'The Field: ask the Desk'
+  pills: 'Tasks: pills closed', 'pill-filters': 'Tasks: filters', 'pill-epics': 'Tasks: epics', 'pill-desk': 'Tasks: ask the Desk'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -8254,7 +8254,7 @@ function render() {
   else if (state.settings) html = settingsHtml();
   else if (state.surface === 'overview') html = overviewHtml();
   else if (board().missing) html = missingHtml();
-  else if (state.surface === 'field') html = fieldHtml();
+  else if (state.surface === 'tasks') html = tasksHtml();
   else if (state.surface === 'planning') html = planningHtml();
   else if (state.surface === 'tracks') html = tracksHtml();
   else if (state.surface === 'comms') html = commsHtml();
@@ -8392,7 +8392,7 @@ function goBoard(id, viewId) {
   state.view = viewId || state.boards[id].views[0].id;
   state.screen = 'board';
   state.settings = false;
-  state.surface = 'field';
+  state.surface = 'tasks';
   state.drawer = null;
   state.goal = null;
   resetFilters();
@@ -8768,7 +8768,7 @@ document.addEventListener('click', (e) => {
     state.menu = null;
     if (!el) { render(); return; }
   }
-  if (state.pill && ['field', 'overview'].includes(state.surface)) {
+  if (state.pill && ['tasks', 'overview'].includes(state.surface)) {
     if (e.target.closest('.fpanel')) state.pillPin = true;
     else if (!e.target.closest('.pillat')) { setPill(null); if (!el) return; }
   }
@@ -8985,7 +8985,7 @@ document.addEventListener('click', (e) => {
     case 'discuss':
       Object.assign(state, { dock: 'open', dockSess: 'desk', dview: 'chat' });
       state.ddraft = `${state.ddraft ? `${state.ddraft} ` : ''}${id} `;
-      if (state.surface === 'comms') state.surface = 'field';
+      if (state.surface === 'comms') state.surface = 'tasks';
       render();
       { const m = $('#dmsg'); if (m) { m.focus(); m.setSelectionRange(m.value.length, m.value.length); } }
       return;
@@ -9341,7 +9341,7 @@ document.addEventListener('keydown', (e) => {
     $('[data-act=dsend]').click(); return;
   }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-  const tab = { 0: 'overview', 1: 'field', 2: 'planning', 3: 'comms' }[e.key];
+  const tab = { 0: 'overview', 1: 'tasks', 2: 'planning', 3: 'comms' }[e.key];
   if (tab && state.screen === 'board') { state.surface = tab; state.settings = false; render(); }
   if (e.key === 'n' && state.surface === 'overview' && !state.settings && state.screen === 'board') {
     const waits = ovOrder(), to = waits[(waits.findIndex((r) => r.id === state.nowSel) + 1) % waits.length];
@@ -9353,7 +9353,7 @@ document.addEventListener('keydown', (e) => {
     if (to) { nowPick(to); $(`.ovr[data-id="${to}"]`)?.focus(); }
   }
   if (e.key === '/') {
-    if (state.surface === 'field') setPill('filters', true);
+    if (state.surface === 'tasks') setPill('filters', true);
     const f = $('#ftext');
     if (f) { e.preventDefault(); f.focus(); }
   }
@@ -9536,7 +9536,7 @@ function addScratch() {
   flash(b.tasks[b.tasks.length - 1].id);
 }
 
-setInterval(() => { if (state.screen === 'board' && state.surface === 'field' && !state.settings) {
+setInterval(() => { if (state.screen === 'board' && state.surface === 'tasks' && !state.settings) {
   // A live tick leaves an open peek alone: in the app it re-reads the task it shows.
   const live = document.querySelector('.live');
   // Nor does it take your place in a box you type in, an edge you drag, or a menu you have open.
