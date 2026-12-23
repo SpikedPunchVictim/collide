@@ -34,3 +34,5 @@ The Desk is the agent behind every place a person can talk to Collide (owner, 20
 
 - IMPLEMENTATION_PLAN.md: 0.11 (the Desk; the ask box), Stage 9e. The board tools are Stage 6b's (`app/src/ask/`).
 - Discuss (`ts-0462-ap`) puts a line in the Desk's input from a run or a follow-up; use the same way in.
+- Drawn in `docs/mockups/board.html`, the Field (note 111): both pills in the board's own row at the left, one panel
+  open at a time. Asked for by the owner on 2026-12-23, who has yet to agree to the drawing.

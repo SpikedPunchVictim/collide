@@ -44,3 +44,5 @@ filter bar that folds under its own header (`ts-0216-ve`).
 - IMPLEMENTATION_PLAN.md: 0.11, the Field; Stage 6a, "Epics" (revision 30). Change both when this is built.
 - Reuse `app/src/filters/` and `app/src/epics/EpicStrip.tsx`. `app/src/field/folds.ts` shows how a fold is remembered.
 - Show the owner a picture of the pill and the panel, closed and open, before the specs are moved.
+- Drawn in `docs/mockups/board.html`, the Field (note 111): both pills in the board's own row at the left, one panel
+  open at a time. Asked for by the owner on 2026-12-23, who has yet to agree to the drawing.
