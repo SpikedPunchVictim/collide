@@ -41,3 +41,12 @@ test('hostile output is text, and the log pages back', async ({ openFake }) => {
   expect(requests.filter((url) => url.startsWith(ELSEWHERE))).toEqual([])
   expect(dialogs).toEqual([])
 })
+
+test('the pane stays at the newest line while the agent writes fast', async ({ openFake }) => {
+  const page = await openFake('live-output')
+  await showTracks(page)
+  const output = page.getByRole('list', { name: 'Agent output' })
+  await expect(output.getByRole('listitem').last()).toContainText('line 599')
+  expect(await output.evaluate((list) => list.scrollHeight - list.scrollTop - list.clientHeight)).toBeLessThan(8)
+  await expect(page.getByRole('button', { name: 'Jump to the newest output' })).toHaveCount(0)
+})

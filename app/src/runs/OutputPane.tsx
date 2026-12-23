@@ -1,6 +1,6 @@
 // The output pane of a run (0.11, Agent output): one phase's stream, opened at its newest page, followed as it grows
 // and paged back on request. All of it is untrusted text and is drawn as text: no markup, no links, no terminal codes.
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { Callout } from '@/components/callout'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -103,7 +103,8 @@ function PhaseOutput({ owner, run, phase }: { owner: OwnerClient; run: string; p
     if (behind && following && !busy && problem === null) void load({ from: last + 1 })
   }, [behind, following, busy, problem, last, load])
 
-  useEffect(() => {
+  // Before the paint: a scroll event between new lines and the scroll to them would read as the reader scrolling up.
+  useLayoutEffect(() => {
     if (following && list.current !== null) list.current.scrollTop = list.current.scrollHeight
   }, [following, last])
 

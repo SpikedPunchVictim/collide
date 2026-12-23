@@ -1,6 +1,7 @@
 // The scripted worlds the frame's tests and the fake-owner page share (ts-0179-ke). A world is a `World` of
 // `loop-world.ts`: a `FakeOwner` over plain data. The page names one in its address (`#world=two-boards`), and a vitest
 // test calls the same function, so a test in Node and a spec in Chrome see the same daemon.
+import type { OutputEntry } from '../../src/components/types.ts'
 import { changesWorld, peekWorld } from './changes-world.ts'
 import {
   FieldWorld,
@@ -137,6 +138,22 @@ export function hostileText(): World {
       ...(index === 449 ? { cut_bytes: 10_000_000 } : {}),
     })),
   )
+  return world
+}
+
+/** A run whose agent writes 600 lines in about three seconds, each sent as it is written (ts-0402-zz). */
+export function liveOutput(): World {
+  const world = new FieldWorld()
+  world.seed('b-alpha', 'scratch:1', 'A chatty task', run('r-1', 'scratch:1'))
+  const log: OutputEntry[] = []
+  world.outputs.set('r-1', log)
+  const timer = setInterval(() => {
+    const index = log.length
+    const entry: OutputEntry = { index, wall_ms: index, event: { type: 'message', text: `line ${index}\nand more` } }
+    log.push(entry)
+    world.owner.push({ method: 'run.output', params: { run: 'r-1', phase: 'agent', entry } })
+    if (log.length === 600) clearInterval(timer)
+  }, 5)
   return world
 }
 
@@ -599,6 +616,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'trust-board-hosts': trustBoardHostsWorld,
   'missing-board': missingBoardWorld,
   'hostile-text': hostileText,
+  'live-output': liveOutput,
   'github-hostile': githubHostileWorld,
   'run-cost': () => budgetWorld(),
   'run-budget-stop': () => budgetWorld(true),
