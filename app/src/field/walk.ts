@@ -159,16 +159,43 @@ export function graphOf(steps: readonly (readonly Task[])[], cycle: readonly str
   return { nodes, edges, width: left * 2 + (steps.length - 1) * W + nw, height: top + rows * H + 6 }
 }
 
-/** What a hover or focus on a task lights: the lines into and out of it, and the tasks at their ends. */
-export function lightOf(graph: Graph, key: string | null): { hot: Set<string>; near: Set<string> } {
-  const hot = new Set<string>()
-  const near = new Set<string>(key === null ? [] : [key])
-  if (key === null) return { hot, near }
-  for (const edge of graph.edges) {
-    if (edge.from !== key && edge.to !== key) continue
-    hot.add(edgeId(edge))
-    near.add(edge.from)
-    near.add(edge.to)
+/** What a hover or focus on a task lights: its whole chain, each member and line with how many steps it is from it. */
+export interface Chain {
+  /** The task, all it waits on and all that waits on it, by key. */
+  readonly near: ReadonlyMap<string, number>
+  /** The lines along the chain, by `edgeId`, each as far as its farther end. */
+  readonly hot: ReadonlyMap<string, number>
+}
+
+/** The chain of a task. Empty for no task, and for one the graph does not show. */
+export function chainOf(graph: Graph, key: string | null): Chain {
+  const near = new Map<string, number>()
+  const hot = new Map<string, number>()
+  if (key === null || !graph.nodes.some((node) => node.task.key === key)) return { near, hot }
+  near.set(key, 0)
+  // Once along the lines backwards, to what it waits on, and once forwards, to what waits on it.
+  for (const [near_end, far_end] of [
+    ['to', 'from'],
+    ['from', 'to'],
+  ] as const) {
+    const beside = new Map<string, GraphEdge[]>()
+    for (const edge of graph.edges) {
+      const list = beside.get(edge[near_end])
+      if (list === undefined) beside.set(edge[near_end], [edge])
+      else list.push(edge)
+    }
+    // Breadth first, so a task is met first by its shortest way; a task met once is not walked again.
+    const distance = new Map([[key, 0]])
+    for (const [at, steps] of distance) {
+      for (const edge of beside.get(at) ?? []) {
+        if (!distance.has(edge[far_end])) distance.set(edge[far_end], steps + 1)
+      }
+    }
+    for (const [each, steps] of distance) near.set(each, Math.min(steps, near.get(each) ?? steps))
+    for (const edge of graph.edges) {
+      const [from, to] = [distance.get(edge.from), distance.get(edge.to)]
+      if (from !== undefined && to !== undefined) hot.set(edgeId(edge), Math.max(from, to))
+    }
   }
-  return { hot, near }
+  return { near, hot }
 }

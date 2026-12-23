@@ -5,7 +5,7 @@
 // (the content security policy, `style-src 'self'`).
 import { ListState } from '../components/list-state.tsx'
 import { Callout } from '@/components/callout'
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { NativeSelect } from '@/components/ui/native-select'
 import { LIFT, cn } from '@/lib/utils'
 import { CardButton } from './CardButton.tsx'
@@ -13,7 +13,7 @@ import { DOT } from './colours.ts'
 import { LAYOUTS, type LayoutKind } from './layout.ts'
 import { cardIdOf, cardOf, shortIdOf } from './model.ts'
 import type { FieldData, Task } from './types.ts'
-import { GEOMETRY, type Goal, edgeId, graphOf, lightOf, walkWords } from './walk.ts'
+import { GEOMETRY, type Goal, chainOf, edgeId, graphOf, walkWords } from './walk.ts'
 
 /** The switch between the layouts. The one shown is pressed. */
 export function LayoutSwitch({ layout, onChoose }: { layout: LayoutKind; onChoose: (layout: LayoutKind) => void }) {
@@ -103,7 +103,7 @@ export interface WalkViewProps {
 }
 
 const RUN_WORDS = 'Only open tasks are walked; finished ones are left out.'
-const GRAPH_WORDS = 'A line runs from each blocker to what it holds up. Hover a task to light its lines.'
+const GRAPH_WORDS = 'A line runs from each blocker to what it holds up. Hover a task to light its chain.'
 
 /** The empty run order's words (ts-0311-nv; note 106): what is missing, and when it fills. */
 const NOTHING_OPEN = 'Nothing open to put in order.'
@@ -147,18 +147,67 @@ export function WalkView(props: WalkViewProps) {
   )
 }
 
-/** A line, and a line that is lit: the colour and width are classes of the stylesheet, so no style string is made. */
+/** The fade between lit, dimmed and plain (ts-0495-gm). Reduced motion turns it off with every other transition. */
+const FADE = 'duration-(--dur-normal) ease-(--ease-in-out)'
+
+/** A line, and a line that is lit or dimmed: the colour and width are classes, so no style string is made. */
 const LINE = cn(
-  'fill-none stroke-input stroke-[1.6]',
-  'data-[hot=true]:stroke-primary data-[hot=true]:stroke-[2.4]',
+  'fill-none stroke-input stroke-[1.6] transition-[opacity,stroke,stroke-width]',
+  FADE,
+  'data-[hot=true]:stroke-primary data-[hot=true]:stroke-[2.4] data-[dim=true]:opacity-35 data-away:transition-none',
 )
+
+/** The soft light around a lit line: a wide faint stroke, on a layer of its own that swells and eases. */
+const GLOW = cn('fill-none stroke-primary stroke-[8] opacity-0 transition-opacity', FADE)
 
 /** A task of the graph, which sits where `style` puts it. */
 const NODE = cn(
   'absolute flex cursor-pointer flex-col justify-center gap-0.5 rounded-lg border bg-card px-2.5 text-left',
   LIFT,
+  'transition-[opacity,border-color,box-shadow]',
+  'data-[dim=true]:opacity-40 data-[near=true]:border-primary data-away:transition-none',
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
 )
+
+/** How long the light stays after the pointer or the focus is off every task, so it can cross to the next. */
+const LINGER_MS = 200
+
+/**
+ * Marks the tasks and lines that are out of sight, which then change with no fade. A fade starting on each of 500 tasks
+ * at once makes a long frame (ts-0495-gm), and nobody sees the ones out of sight.
+ */
+function useFadeInSight(graph: ReturnType<typeof graphOf>) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (ref.current === null) return
+    const seen = new IntersectionObserver(
+      (entries) => entries.forEach((each) => each.target.toggleAttribute('data-away', !each.isIntersecting)),
+      { rootMargin: '100px' },
+    )
+    ref.current.querySelectorAll('button, path[data-from]').forEach((each) => seen.observe(each))
+    return () => seen.disconnect()
+  }, [graph])
+  return ref
+}
+
+/** How clear a lit task or line is: itself and its direct neighbours fully, each step further a little fainter. */
+const strength = (steps: number) => Math.max(0.6, 1 - Math.max(0, steps - 1) * 0.12)
+
+/** The task whose chain is lit, and what changes it. */
+function useLitTask() {
+  const [lit, setLit] = useState<string | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const set = (key: string | null) => {
+    clearTimeout(timer.current)
+    setLit(key)
+  }
+  const clearSoon = () => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setLit(null), LINGER_MS)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return { lit, light: set, clear: () => set(null), clearSoon }
+}
 
 const startWords = (index: number) => (index === 0 ? 'can start now' : `after step ${index}`)
 
@@ -194,10 +243,12 @@ function RunOrder({ data, steps, selected, lit, onSelect }: WalkViewProps) {
 }
 
 function Graph({ data, steps, cycle, selected, lit: picked, onSelect }: WalkViewProps) {
-  const graph = graphOf(steps, cycle)
-  // The task that has the pointer or the focus: its lines are lit and the tasks not at their ends are dimmed.
-  const [lit, setLit] = useState<string | null>(null)
-  const { hot, near } = lightOf(graph, lit)
+  const graph = useMemo(() => graphOf(steps, cycle), [steps, cycle])
+  // The task that has the pointer or the focus: its chain is lit and the rest is dimmed.
+  const { lit, light, clear, clearSoon } = useLitTask()
+  const { hot, near } = useMemo(() => chainOf(graph, lit), [graph, lit])
+  const lighting = near.size > 0
+  const inSight = useFadeInSight(graph)
   const { left, W, nw, nh } = GEOMETRY
   const knotted = steps.flat().filter((task) => cycle.includes(task.key))
   const names = knotted.map((task) => task.title).join(', ')
@@ -208,24 +259,48 @@ function Graph({ data, steps, cycle, selected, lit: picked, onSelect }: WalkView
           {`These tasks wait on each other, so no line is drawn among them: ${names}.`}
         </Callout>
       )}
-      <div aria-label="Graph" className="overflow-x-auto rounded-lg border bg-muted">
-        <div className="relative" style={{ width: graph.width, height: graph.height }}>
+      <div aria-label="Graph" className="overflow-x-auto rounded-lg border bg-muted" onMouseLeave={clear}>
+        <div ref={inSight} className="relative" style={{ width: graph.width, height: graph.height }}>
+          <svg
+            width={graph.width}
+            height={graph.height}
+            aria-hidden="true"
+            data-glow
+            className="pointer-events-none absolute inset-0 animate-[graph-glow_4s_ease-in-out_infinite_alternate] motion-reduce:animate-none"
+          >
+            {graph.edges.map((edge) => {
+              const steps = hot.get(edgeId(edge))
+              return (
+                <path
+                  key={edgeId(edge)}
+                  d={edge.d}
+                  className={GLOW}
+                  style={steps === undefined ? undefined : { opacity: 0.25 * strength(steps) }}
+                />
+              )
+            })}
+          </svg>
           <svg
             width={graph.width}
             height={graph.height}
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
           >
-            {graph.edges.map((edge) => (
-              <path
-                key={edgeId(edge)}
-                data-from={edge.from}
-                data-to={edge.to}
-                data-hot={hot.has(edgeId(edge)) ? 'true' : undefined}
-                d={edge.d}
-                className={LINE}
-              />
-            ))}
+            {graph.edges.map((edge) => {
+              const steps = hot.get(edgeId(edge))
+              return (
+                <path
+                  key={edgeId(edge)}
+                  data-from={edge.from}
+                  data-to={edge.to}
+                  data-hot={steps === undefined ? undefined : 'true'}
+                  data-dim={lighting && steps === undefined ? 'true' : undefined}
+                  style={steps === undefined ? undefined : { opacity: strength(steps) }}
+                  d={edge.d}
+                  className={LINE}
+                />
+              )
+            })}
           </svg>
           {steps.map((_, index) => (
             <span
@@ -238,25 +313,31 @@ function Graph({ data, steps, cycle, selected, lit: picked, onSelect }: WalkView
           ))}
           {graph.nodes.map((node) => {
             const id = cardIdOf(node.task)
-            const dim = lit !== null && !near.has(node.task.key)
+            const distance = near.get(node.task.key)
             return (
               <button
                 key={id}
                 type="button"
                 data-card={id}
-                data-dim={dim ? 'true' : undefined}
+                data-dim={lighting && distance === undefined ? 'true' : undefined}
+                data-near={distance !== undefined && distance <= 1 ? 'true' : undefined}
                 data-lit={picked.has(id) ? 'true' : undefined}
                 aria-current={id === selected}
                 title={node.task.title}
                 onClick={() => onSelect(id)}
-                onMouseEnter={() => setLit(node.task.key)}
-                onMouseLeave={() => setLit(null)}
-                onFocus={() => setLit(node.task.key)}
-                onBlur={() => setLit(null)}
-                style={{ left: node.x, top: node.y, width: nw, height: nh }}
+                onMouseEnter={() => light(node.task.key)}
+                onMouseLeave={clearSoon}
+                onFocus={() => light(node.task.key)}
+                onBlur={clearSoon}
+                style={{
+                  left: node.x,
+                  top: node.y,
+                  width: nw,
+                  height: nh,
+                  opacity: distance === undefined ? undefined : strength(distance),
+                }}
                 className={cn(
                   NODE,
-                  'data-[dim=true]:opacity-45',
                   'data-[lit=true]:border-primary/60 data-[lit=true]:bg-primary/10',
                   node.task.state.category === 'active' && 'border-c-active ring-1 ring-c-active',
                   id === selected && 'outline-2 outline-offset-1 outline-ring',

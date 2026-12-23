@@ -277,6 +277,13 @@
   }
 }
 
+/* The glow of the graph's lit chain swells and eases (ts-0495-gm). With reduced motion it does not. */
+@keyframes graph-glow {
+  from {
+    opacity: 0.35;
+  }
+}
+
 /* A card that changed flashes once and settles (the board mock's `flash`). With reduced motion it only lights. */
 @keyframes field-flash {
   0% {

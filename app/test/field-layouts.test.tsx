@@ -124,7 +124,7 @@ describe('the goal bar', () => {
   test('says how the lines read, in the graph', async () => {
     const html = await page({ view: 'everything', layout: 'graph', goal: EPIC_FIELD })
     expect(html).toContain('5 open tasks in 4 steps.')
-    expect(html).toContain('A line runs from each blocker to what it holds up. Hover a task to light its lines.')
+    expect(html).toContain('A line runs from each blocker to what it holds up. Hover a task to light its chain.')
   })
 
   test('says why a walk failed, and draws no steps', async () => {

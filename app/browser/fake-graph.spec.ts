@@ -123,16 +123,16 @@ test('the run order numbers its steps, and a card opens its task in the drawer',
   await expect(task(page, 'Build the Field')).toHaveAttribute('aria-current', 'true')
 })
 
-test('a hover lights the lines of a task and dims the rest, and leaving puts them back', async ({ openFake }) => {
+test('a hover lights the chain of a task and dims the rest, and leaving puts them back', async ({ openFake }) => {
   const { page, refused } = await open(openFake, 'to-the-wire')
   await layout(page, 'Graph').click()
   await expect(page.locator('svg path[data-from]')).toHaveCount(5)
   await expect(page.locator('[data-hot="true"]')).toHaveCount(0)
 
   await task(page, 'Build the Field').hover()
-  await expect(page.locator('path[data-hot="true"]')).toHaveCount(3)
-  // Only the task with no line to it is dimmed: the tasks at the ends of the lit lines are not.
-  await expect(page.locator('[data-dim="true"]')).toHaveCount(1)
+  await expect(page.locator('path[data-hot="true"]')).toHaveCount(4)
+  // Only the task with no line to it is dimmed: the tasks of the chain are not.
+  await expect(page.locator('[data-card][data-dim="true"]')).toHaveCount(1)
   await expect(task(page, 'Draw the tabs')).toHaveAttribute('data-dim', 'true')
 
   await page.mouse.move(0, 0)
@@ -145,13 +145,72 @@ test('the focus lights the lines as a hover does, and a click opens the task', a
   const { page } = await open(openFake, 'to-the-wire')
   await layout(page, 'Graph').click()
   await task(page, 'Write the parser').focus()
-  await expect(page.locator('path[data-hot="true"]')).toHaveCount(2)
-  await expect(page.locator('[data-dim="true"]')).toHaveCount(2)
+  await expect(page.locator('path[data-hot="true"]')).toHaveCount(4)
+  await expect(page.locator('[data-card][data-dim="true"]')).toHaveCount(1)
   await task(page, 'Write the parser').blur()
   await expect(page.locator('[data-hot="true"]')).toHaveCount(0)
 
   await task(page, 'Review the wire').click()
   await expect(page.getByRole('complementary', { name: 'Task drawer' })).toContainText('Review the wire')
+})
+
+/** Writes down, at each frame from now, how many tasks are dimmed. */
+async function sampleDimmed(page: Page) {
+  await page.evaluate(() => {
+    const seen: number[] = []
+    Object.assign(window, { dimmed: seen })
+    const sample = () => {
+      seen.push(document.querySelectorAll('[data-card][data-dim="true"]').length)
+      requestAnimationFrame(sample)
+    }
+    sample()
+  })
+}
+
+const dimmed = (page: Page) => page.evaluate(() => (window as unknown as { dimmed: number[] }).dimmed)
+
+test('from one task over a gap to the next, the whole graph is never at full brightness', async ({ openFake }) => {
+  const { page } = await open(openFake, 'to-the-wire')
+  await layout(page, 'Graph').click()
+  // Wide enough that both tasks are in sight: the pointer leaving the graph would clear the light at once.
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await task(page, 'Build the Field').hover()
+  await expect(page.locator('[data-card][data-dim="true"]')).toHaveCount(1)
+  await sampleDimmed(page)
+
+  const from = (await task(page, 'Build the Field').boundingBox())!
+  const to = (await task(page, 'Write the parser').boundingBox())!
+  const [x1, x2, y] = [from.x + from.width / 2, to.x + to.width / 2, from.y + from.height / 2]
+  // Held in the gap for less than the 200 ms the light lingers.
+  await page.mouse.move(from.x - 10, y)
+  await page.waitForTimeout(60)
+  await page.mouse.move(x2, to.y + to.height / 2, { steps: Math.ceil(Math.abs(x2 - x1) / 20) })
+  await page.waitForTimeout(400)
+  expect((await dimmed(page)).length).toBeGreaterThan(5)
+  expect(Math.min(...(await dimmed(page)))).toBeGreaterThan(0)
+
+  // Off every task for longer, still on the graph: the light is cleared.
+  await page.mouse.move(to.x + to.width + 10, to.y + to.height / 2)
+  await expect(page.locator('[data-dim="true"]')).toHaveCount(0)
+})
+
+test('leaving the graph clears the light', async ({ openFake }) => {
+  const { page } = await open(openFake, 'to-the-wire')
+  await layout(page, 'Graph').click()
+  await task(page, 'Build the Field').hover()
+  await expect(page.locator('[data-card][data-dim="true"]')).toHaveCount(1)
+  await page.getByRole('heading', { name: 'to-the-wire' }).hover()
+  await expect(page.locator('[data-dim="true"]')).toHaveCount(0)
+})
+
+test('with reduced motion the light changes at once and the glow holds still', async ({ openFake }) => {
+  const { page } = await open(openFake, 'to-the-wire')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await layout(page, 'Graph').click()
+  await task(page, 'Build the Field').hover()
+  await expect(task(page, 'Draw the tabs')).toHaveCSS('opacity', '0.4')
+  await expect(task(page, 'Draw the tabs')).toHaveCSS('transition-duration', /^(1e-05s)(, 1e-05s)*$/)
+  await expect(page.locator('svg[data-glow]')).toHaveCSS('animation-name', 'none')
 })
 
 test('a cycle is named above the graph, with no line among its tasks', async ({ openFake }) => {

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { loadField } from '../src/field/load.ts'
-import { GEOMETRY, goalsOf, graphOf, lightOf, stepsOf, walkWords } from '../src/field/walk.ts'
+import { GEOMETRY, goalsOf, chainOf, graphOf, stepsOf, walkWords } from '../src/field/walk.ts'
+import type { Graph } from '../src/field/walk.ts'
+import type { Task } from '../src/field/types.ts'
 import {
   EPIC_DONE,
   EPIC_FIELD,
@@ -247,32 +249,44 @@ describe('the graph', () => {
 })
 
 describe('what a hover lights', () => {
-  async function lit(key: string | null) {
+  const byShort = (map: ReadonlyMap<string, number>) =>
+    Object.fromEntries([...map].map(([key, steps]) => [key.replaceAll('plan:ts-', ''), steps]))
+
+  // A diamond with a tail (a, b → c → d → e), one more task that only shares a blocker (a → f), and one with no line.
+  const made = (pairs: readonly string[], keys: readonly string[]): Graph => ({
+    nodes: keys.map((key) => ({ task: { key } as Task, step: 0, x: 0, y: 0 })),
+    edges: pairs.map((pair) => ({ from: pair[0]!, to: pair[1]!, d: '' })),
+    width: 0,
+    height: 0,
+  })
+  const graph = made(['ac', 'bc', 'cd', 'de', 'af'], ['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+
+  test('lights all the task waits on and all that waits on it, each with its distance', () => {
+    const { near, hot } = chainOf(graph, 'c')
+    expect(Object.fromEntries(near)).toEqual({ c: 0, a: 1, b: 1, d: 1, e: 2 })
+    expect(Object.fromEntries(hot)).toEqual({ 'a>c': 1, 'b>c': 1, 'c>d': 1, 'd>e': 2 })
+  })
+
+  test('ends on a cycle, with the shortest distance', () => {
+    const { near, hot } = chainOf(made(['ab', 'bc', 'ca'], ['a', 'b', 'c']), 'a')
+    expect(Object.fromEntries(near)).toEqual({ a: 0, b: 1, c: 1 })
+    expect(hot.size).toBe(3)
+  })
+
+  test('keeps a task with no line only to itself', () => {
+    const { near, hot } = chainOf(graph, 'g')
+    expect(Object.fromEntries(near)).toEqual({ g: 0 })
+    expect(hot.size).toBe(0)
+  })
+
+  test('lights nothing for no task, or one that is not shown', () => {
+    expect(chainOf(graph, null).near.size).toBe(0)
+    expect(chainOf(graph, 'z').near.size).toBe(0)
+  })
+
+  test('follows the chain of a walk past the direct neighbours', async () => {
     const { data } = await read(EPIC_FIELD)
-    const graph = graphOf(stepsOf(data.walked, data), [])
-    return lightOf(graph, key)
-  }
-
-  test('lights the lines into and out of the task, and keeps the task and its neighbours clear', async () => {
-    const { hot, near } = await lit('plan:ts-0003-cc')
-    expect([...hot].map((each) => each.replaceAll('plan:ts-', '')).sort()).toEqual([
-      '0001-aa>0003-cc',
-      '0002-bb>0003-cc',
-      '0003-cc>0004-dd',
-    ])
-    expect([...near].map(SHORT).sort()).toEqual(['0001-aa', '0002-bb', '0003-cc', '0004-dd'])
-  })
-
-  test('lights nothing for no task', async () => {
-    const { hot, near } = await lit(null)
-    expect(hot.size).toBe(0)
-    expect(near.size).toBe(0)
-  })
-
-  test('keeps a task with no line only to itself', async () => {
-    const { data } = await read(EPIC_LATER)
-    const { hot, near } = lightOf(graphOf(stepsOf(data.walked, data), []), 'plan:ts-0005-ee')
-    expect(hot.size).toBe(0)
-    expect([...near]).toEqual(['plan:ts-0005-ee'])
+    const { near } = chainOf(graphOf(stepsOf(data.walked, data), []), 'plan:ts-0004-dd')
+    expect(byShort(near)).toMatchObject({ '0004-dd': 0, '0003-cc': 1, '0001-aa': 2, '0002-bb': 2 })
   })
 })
