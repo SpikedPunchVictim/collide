@@ -1,7 +1,7 @@
 ---
 id: ts-0495-gm
 kind: task
-status: ready
+status: done
 title: "Ease the graph's highlight from one task to the next"
 owners: []
 links: []
