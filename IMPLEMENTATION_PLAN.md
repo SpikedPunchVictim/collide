@@ -7077,6 +7077,7 @@ provisional until `ts-0320-zv` has measured.
 - `ts-0506-ev`: Keep an Events page the Desk posts to (after `ts-0461-sr`).
 - `ts-0531-qa`: Answer a request in the Queue's list.
 - `ts-0532-rf`: Filter Tracks by running or finished.
+- `ts-0533-fl`: List a review's changed files compactly.
 
 ## Stage 10: Orchard loop end-to-end
 

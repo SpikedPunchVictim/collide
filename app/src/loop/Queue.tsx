@@ -490,7 +490,11 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
             {diff.files.length === 0 ? (
               <ListState kind="empty" title="No files changed." hint="The run ended without changing a file." />
             ) : null}
-            <ul aria-label="Changed files" className="flex flex-col gap-1">
+            {/* Its own scroll, so a run that changed hundreds of files leaves the patch and the answers within reach. */}
+            <ul
+              aria-label="Changed files"
+              className="max-h-[40vh] divide-y overflow-y-auto rounded-md border empty:hidden"
+            >
               {diff.files.map((file) => (
                 <li key={file.path}>
                   <button
@@ -498,13 +502,13 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
                     aria-pressed={picked === file.path}
                     onClick={() => void actions.pickFile(picked === file.path ? null : file.path)}
                     className={cn(
-                      'flex w-full flex-wrap justify-between gap-2 rounded-md border px-3 py-2 text-left',
-                      'hover:bg-muted',
-                      picked === file.path && 'bg-muted ring-1 ring-ring',
+                      'flex w-full cursor-pointer items-baseline justify-between gap-3 px-2.5 py-1 text-left text-xs',
+                      'hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                      picked === file.path && 'bg-primary/10',
                     )}
                   >
-                    <span className="font-medium">{file.path}</span>
-                    <span className="text-muted-foreground">
+                    <span className="min-w-0 font-medium break-all">{file.path}</span>
+                    <span className="shrink-0 text-muted-foreground tabular-nums">
                       {`${fileStatusWords(file.status)}, ${countWords(file)}`}
                     </span>
                   </button>

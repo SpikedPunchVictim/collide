@@ -285,6 +285,19 @@ export function movedBranchWorld(): World {
   return world
 }
 
+/** A run that waits for review with 200 changed files (ts-0533-fl). */
+export function manyFilesWorld(): World {
+  const world = movedBranchWorld()
+  const files = Array.from({ length: 200 }, (_, n) => ({
+    path: `src/part-${n}/a-file-with-a-fairly-long-name.ts`,
+    status: 'modified' as const,
+    additions: 65,
+    deletions: 6,
+  }))
+  world.diffs.set('r-1', { ...diff(), files })
+  return world
+}
+
 /** One board and a run of it that is working, which can ask for hosts (`window.collideFake.hostAsk`; ts-0254-dc). */
 export function hostAsksWorld(): World {
   const world = new FieldWorld()
@@ -633,6 +646,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-budget-stop': () => budgetWorld(true),
   'run-follow-ups': followUpsWorld,
   'run-moved-branch': movedBranchWorld,
+  'run-many-files': manyFilesWorld,
   'host-asks': hostAsksWorld,
   'source-check': () => sourceCheckWorld(),
   'source-check-stale': () => sourceCheckWorld(true),
