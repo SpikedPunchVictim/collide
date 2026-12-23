@@ -7,6 +7,7 @@ owners: []
 links:
   - { type: blocked-by, to: ts-0458-qm }
   - { type: blocked-by, to: ts-0408-gp }
+  - { type: blocked-by, to: ts-0545-ch }
 ---
 
 ## Goal
@@ -32,3 +33,4 @@ Build the Desk's session and pane (0.11; revision 24).
   to its dock, and `ts-0456-yu` settles resuming an accepted run's own session, which Discuss needs and this does not.
 - The daemon must know the Desk as a caller of its own: today it takes any terminal for the person, who may answer a
   permission request (`queue_answer`, `host/src/daemon.rs`; found by `ts-0503-cp`). Test that the Desk may not.
+- Its chat is the shared one, `ts-0545-ch`. Do not build another.

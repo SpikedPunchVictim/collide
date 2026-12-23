@@ -7,6 +7,7 @@ owners: []
 links:
   - { type: blocked-by, to: ts-0459-nj }
   - { type: blocked-by, to: ts-0494-tf }
+  - { type: blocked-by, to: ts-0545-ch }
 ---
 
 ## Goal
@@ -37,3 +38,4 @@ tasks.
 - Discuss (`ts-0462-ap`) puts a line in the Desk's input from a run or a follow-up; use the same way in.
 - Drawn in `docs/mockups/board.html`, the Tasks page (note 111): pills in the board's own row at the left, one panel
   open at a time. Asked for by the owner on 2026-12-23, who has yet to agree to the drawing.
+- Its chat is the shared one, `ts-0545-ch`. Do not build another.

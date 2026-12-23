@@ -15,7 +15,8 @@ The owner moved some items to the front on 2026-12-23. After the Tracks items (`
 last dogfood tasks come, in this order:
 
 1. The Overview: `ts-0531-qa`, `ts-0540-ov`, `ts-0542-wv`, `ts-0543-rt`.
-2. The Desk: `ts-0361-yk`, `ts-0503-cp`, `ts-0408-gp`, `ts-0458-qm`, `ts-0459-nj`, `ts-0461-sr`.
+2. The Desk: `ts-0361-yk`, `ts-0503-cp`, `ts-0408-gp`, `ts-0458-qm`, `ts-0545-ch` (the
+   shared chat), `ts-0459-nj`, `ts-0461-sr`.
 3. Planning as a conversation: `ts-0409-wr`, `ts-0407-vs`, `ts-0411-kt`, `ts-0433-fz`, `ts-0434-fh`, `ts-0544-pc`.
 4. Events, pills, and workflows made for a request: `ts-0506-ev`, `ts-0467-ym`, `ts-0494-tf`, `ts-0498-hb`,
    `ts-0499-dk`, `ts-0504-sg`, `ts-0505-rw`.

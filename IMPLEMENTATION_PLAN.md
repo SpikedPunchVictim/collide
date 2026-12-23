@@ -6819,7 +6819,8 @@ last write wins (revision 29).
 - `ts-0408-gp`: Run a terminal through the shim, with replay.
 - `ts-0409-wr`: Start an interactive session in a fresh worktree (after `ts-0408-gp`, `ts-0361-yk`).
 - `ts-0410-tx`: Take over a running phase in a terminal (after `ts-0409-wr`).
-- `ts-0411-kt`: List sessions in Comms, and chat with one (after `ts-0407-vs`, `ts-0409-wr`).
+- `ts-0545-ch`: Build one chat for every page, with arrows between your messages (waits for nothing).
+- `ts-0411-kt`: List sessions in Comms, and chat with one (after `ts-0407-vs`, `ts-0409-wr`, `ts-0545-ch`).
 - `ts-0412-vj`: Keep notes and pins beside a session, in a dock on every page (after `ts-0411-kt`).
 - `ts-0413-sd`: Receive telemetry from interactive sessions.
 - `ts-0414-tn`: Warn when an interactive session passes its budget (after `ts-0410-tx`, `ts-0413-sd`).
@@ -7062,7 +7063,8 @@ provisional until `ts-0320-zv` has measured.
 - `ts-0456-yu`: S12: resume a session from another folder (owner's OK) (after `ts-0320-zv`).
 - `ts-0457-up`: S13: carry a session's queue across compaction (owner's OK) (after `ts-0320-zv`).
 - `ts-0458-qm`: Tell the Desk from the CLI and from a run's agent.
-- `ts-0459-nj`: Keep one Desk session per board, on every page (after `ts-0458-qm`, `ts-0408-gp`).
+- `ts-0459-nj`: Keep one Desk session per board, on every page (after `ts-0458-qm`, `ts-0408-gp`,
+  `ts-0545-ch`).
 - `ts-0460-db`: Flag files the Desk changed in the main checkout (after `ts-0459-nj`).
 - `ts-0461-sr`: Start runs from the Desk, and confirm what it asks (after `ts-0459-nj`).
 - `ts-0462-ap`: Discuss a run or a task with the Desk (after `ts-0459-nj`, `ts-0388-ex`).
@@ -7071,7 +7073,8 @@ provisional until `ts-0320-zv` has measured.
   `ts-0457-up`).
 - `ts-0465-ed`: Show the Desk's spend, and walk through it (owner) (after `ts-0460-db`, `ts-0461-sr`, `ts-0462-ap`,
   `ts-0464-bs`, `ts-0414-tn`).
-- `ts-0498-hb`: Open the Desk from anywhere, knowing what is on screen (after `ts-0459-nj`, `ts-0494-tf`).
+- `ts-0498-hb`: Open the Desk from anywhere, knowing what is on screen (after `ts-0459-nj`,
+  `ts-0494-tf`, `ts-0545-ch`).
 - `ts-0503-cp`: Give every action of the app a command.
 - `ts-0499-dk`: Turn a request into a workflow made for it (after `ts-0498-hb`, `ts-0361-yk`, `ts-0461-sr`, `ts-0467-ym`,
   `ts-0503-cp`).
