@@ -120,13 +120,20 @@ export function hostileText(): World {
   const item = permissionItem('q-1', 'r-1', 'scratch:1')
   item.permission!.reason = HOSTILE_BODY
   world.items = [item]
-  // 450 entries, so the pane opens short of the start: the first is hostile, and the last is a result that was cut.
+  // 450 entries, so the pane opens short of the start. The last is hostile and was cut, the one before is a long line
+  // with no space in it, and 100 to 109 are the agent tool's own bookkeeping.
   world.outputs.set(
     'r-1',
     Array.from({ length: 450 }, (_, index) => ({
       index,
       wall_ms: index,
-      event: { type: 'message' as const, text: index === 449 ? HOSTILE_OUTPUT : `line ${index}` },
+      event:
+        index >= 100 && index < 110
+          ? { type: 'other' as const, raw_type: 'system/thinking_tokens' }
+          : {
+              type: 'message' as const,
+              text: index === 449 ? HOSTILE_OUTPUT : index === 448 ? 'x'.repeat(4000) : `line ${index}`,
+            },
       ...(index === 449 ? { cut_bytes: 10_000_000 } : {}),
     })),
   )

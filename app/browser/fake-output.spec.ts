@@ -22,13 +22,19 @@ test('hostile output is text, and the log pages back', async ({ openFake }) => {
   await expect(newest).toContainText('\\u202etxt.exe')
   await expect(newest).toContainText('10000000 more bytes not shown')
   await expect(output.locator('a, img, script')).toHaveCount(0)
+  // The long line wraps in its column, and the page is no wider than the window.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
 
   await expect(output.getByRole('listitem')).toHaveCount(200)
   const older = page.getByRole('button', { name: 'Load older output' })
   await older.click()
-  await expect(output.getByRole('listitem')).toHaveCount(400)
+  await expect(output.getByRole('listitem')).toHaveCount(391)
+  await expect(output.getByText('system/thinking_tokens').first()).toBeHidden()
+  await output.getByText('10 status lines').click()
+  await expect(output.getByText('system/thinking_tokens')).toHaveCount(10)
+  await expect(output.getByText('system/thinking_tokens').first()).toBeVisible()
   await older.click()
-  await expect(output.getByRole('listitem')).toHaveCount(450)
+  await expect(output.getByRole('listitem')).toHaveCount(441)
   await expect(older).toHaveCount(0)
 
   expect(await page.evaluate((name) => (window as unknown as Record<string, unknown>)[name], PWNED)).toBeUndefined()

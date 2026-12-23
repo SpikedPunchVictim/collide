@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'vitest'
 import type { OutputEntry } from '../src/components/types.ts'
-import { MAX_SHOWN, type OutputAction, atEnd, emptyOutput, hasOlder, reduceOutput, shownText } from '../src/runs/output.ts'
+import {
+  MAX_SHOWN,
+  type OutputAction,
+  atEnd,
+  emptyOutput,
+  grouped,
+  hasOlder,
+  isBookkeeping,
+  reduceOutput,
+  shownText,
+} from '../src/runs/output.ts'
 
 // The output pane's window of a log (ts-0402-zz): pages in both directions, and live notices joined to them.
 
@@ -58,4 +68,22 @@ describe('live joins', () => {
 
 test('control and direction characters are written out, and nothing else changes', () => {
   expect(shownText('\u001b[31mred\u001b[0m\r\u202e\tok\n<b>')).toBe('\\u001b[31mred\\u001b[0m\\u000d\\u202e\tok\n<b>')
+})
+
+describe('bookkeeping', () => {
+  const hook = (more: object) =>
+    ({ type: 'hook_call', name: 'n', event: 'PreToolUse', outcome: 'success', ...more }) as OutputEntry['event']
+  const other: OutputEntry['event'] = { type: 'other', raw_type: 'system/thinking_tokens' }
+
+  test('a hook that let a call through is bookkeeping, and one that failed or refused is not', () => {
+    expect([hook({}), hook({ decision: 'allow' })].map(isBookkeeping)).toEqual([true, true])
+    expect([hook({ outcome: 'error' }), hook({ decision: 'deny' })].map(isBookkeeping)).toEqual([false, false])
+  })
+
+  test('each unbroken run of it is one group, and no entry is lost', () => {
+    const entries = [entry(0), { ...entry(1), event: other }, { ...entry(2), event: other }, entry(3), entry(4)]
+    const groups = grouped(entries)
+    expect(groups.map((group) => group.entries.length)).toEqual([1, 2, 1, 1])
+    expect(groups.flatMap((group) => group.entries)).toEqual(entries)
+  })
 })

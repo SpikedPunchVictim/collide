@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { OutputEntry, RunSummary } from '../components/types.ts'
 import { CONNECTION_EVENT, type OwnerClient, toOwnerError } from '../owner/index.ts'
-import { atEnd, emptyOutput, hasOlder, reduceOutput, shownText } from './output.ts'
+import { atEnd, emptyOutput, grouped, hasOlder, reduceOutput, shownText } from './output.ts'
 
 export function OutputPane({ owner, run }: { readonly owner: OwnerClient; readonly run: RunSummary }) {
   const names = [...new Set(run.phases.map((phase) => phase.name))]
@@ -138,7 +138,24 @@ function PhaseOutput({ owner, run, phase }: { owner: OwnerClient; run: string; p
           setFollowing(at.scrollHeight - at.scrollTop - at.clientHeight < 8)
         }}
       >
-        {state.entries?.map((entry) => <Entry key={entry.index} entry={entry} />)}
+        {grouped(state.entries ?? []).map(({ quiet, entries }) => (
+          <li key={entries[0]!.index} className="whitespace-pre-wrap wrap-anywhere">
+            {quiet ? (
+              <details className="text-muted-foreground">
+                <summary>
+                  {entries.length} status {entries.length === 1 ? 'line' : 'lines'}
+                </summary>
+                {entries.map((entry) => (
+                  <div key={entry.index}>
+                    <Entry entry={entry} />
+                  </div>
+                ))}
+              </details>
+            ) : (
+              <Entry entry={entries[0]!} />
+            )}
+          </li>
+        ))}
       </ol>
       {following ? null : (
         <Button
@@ -161,13 +178,13 @@ function PhaseOutput({ owner, run, phase }: { owner: OwnerClient; run: string; p
 function Entry({ entry }: { readonly entry: OutputEntry }) {
   const { label, text } = described(entry.event)
   return (
-    <li className="whitespace-pre-wrap break-words">
+    <>
       <span className="text-muted-foreground">{shownText(label)}</span>
       {text === '' ? null : ` ${shownText(text)}`}
       {entry.cut_bytes == null ? null : (
         <span className="text-muted-foreground">{` … ${entry.cut_bytes} more bytes not shown`}</span>
       )}
-    </li>
+    </>
   )
 }
 

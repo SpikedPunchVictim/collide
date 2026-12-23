@@ -193,7 +193,7 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
               })}
             </div>
 
-            <div className="flex flex-col gap-3">
+            <div className="flex min-w-0 flex-col gap-3">
               {state.run === null || state.followed === null ? (
                 <Card>
                   <CardContent className="p-6 text-sm text-muted-foreground">

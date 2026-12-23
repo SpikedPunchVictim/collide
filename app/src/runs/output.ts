@@ -63,3 +63,32 @@ export function shownText(text: string): string {
     (mark) => `\\u${mark.codePointAt(0)!.toString(16).padStart(4, '0')}`,
   )
 }
+
+/** Whether an event is the tool's own bookkeeping, and not something the agent said, did or was refused. */
+export function isBookkeeping(event: OutputEntry['event']): boolean {
+  switch (event.type) {
+    case 'other':
+    case 'session_bound':
+    case 'tool_result_size':
+    case 'usage':
+      return true
+    case 'hook_call':
+      return event.outcome === 'success' && (event.decision ?? 'allow') === 'allow'
+    default:
+      return false
+  }
+}
+
+/** The entries in order, each unbroken run of bookkeeping as one group. */
+export function grouped(
+  entries: readonly OutputEntry[],
+): { readonly quiet: boolean; readonly entries: readonly OutputEntry[] }[] {
+  const groups: { quiet: boolean; entries: OutputEntry[] }[] = []
+  for (const entry of entries) {
+    const quiet = isBookkeeping(entry.event)
+    const last = groups.at(-1)
+    if (quiet && last?.quiet) last.entries.push(entry)
+    else groups.push({ quiet, entries: [entry] })
+  }
+  return groups
+}
