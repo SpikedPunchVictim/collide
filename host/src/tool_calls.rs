@@ -189,7 +189,9 @@ fn commands(line: &str) -> Vec<Vec<Word>> {
             if c == open {
                 quote = None;
             } else if let Some(word) = &mut word {
-                word.text.push(c);
+                // In double quotes a backslash keeps the next character from ending them.
+                let escaped = (c == '\\' && open == '"').then(|| chars.next()).flatten();
+                word.text.push(escaped.unwrap_or(c));
             }
             continue;
         }

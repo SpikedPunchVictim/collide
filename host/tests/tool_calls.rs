@@ -214,6 +214,10 @@ fn a_command_keeps_no_value() {
         ("psql postgres://u:SECRET@h/db", Some("psql")),
         ("echo 'SECRET' | wc -l", Some("echo")),
         ("A=`printf SECRET x` ls", None),
+        (
+            r#"git commit -m "say \"hi\" --hunter2 now""#,
+            Some("git commit -m"),
+        ),
         ("$TOOL run", None),
         ("", None),
     ] {
