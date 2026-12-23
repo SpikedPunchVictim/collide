@@ -37,6 +37,7 @@ mod launch;
 mod launchd_run;
 mod limits;
 mod metrics;
+mod next_phase;
 mod pause;
 mod phase_hosts;
 mod plan_run;

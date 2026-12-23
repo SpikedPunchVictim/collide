@@ -53,6 +53,7 @@
 mod accept;
 pub mod collide_path;
 mod discard;
+mod next_phase;
 pub mod quick_run;
 mod ref_check;
 mod reprompt;
@@ -223,8 +224,12 @@ struct RunContext {
     /// The workflow's phase the run is at, and its round: `1` until the workflow comes back to it.
     #[serde(default = "first_phase")]
     phase: String,
-    #[serde(default = "first_round")]
-    round: u32,
+    /// The round of each phase the run has entered.
+    #[serde(default)]
+    rounds: BTreeMap<String, u32>,
+    /// `phase` was chosen when the one before it ended, and has not started: a daemon that finds it so starts it.
+    #[serde(default)]
+    phase_due: bool,
     model: Option<ModelRef>,
     /// The session's id, which the first attempt assigns and every later one resumes.
     session_id: String,
@@ -311,10 +316,6 @@ fn first_phase() -> String {
     PHASE_NAME.to_string()
 }
 
-fn first_round() -> u32 {
-    1
-}
-
 /// The name a round of a phase is kept under: its folder, its records and its events. The first round has the phase's
 /// own name, and a later one adds its number, so no round writes over another.
 fn phase_id(phase: &str, round: u32) -> String {
@@ -326,7 +327,10 @@ fn phase_id(phase: &str, round: u32) -> String {
 
 impl RunContext {
     fn phase_id(&self) -> String {
-        phase_id(&self.phase, self.round)
+        phase_id(
+            &self.phase,
+            self.rounds.get(&self.phase).copied().unwrap_or(1),
+        )
     }
 
     /// The workspace's name: the run's own id unless the run took over another run's worktree.
@@ -354,7 +358,8 @@ impl RunContext {
             budget_usd,
             task_text,
             phase: prior.phase.clone(),
-            round: 1,
+            rounds: BTreeMap::from([(prior.phase.clone(), 1)]),
+            phase_due: false,
             model: prior.model.clone(),
             session_id: prior.session_id.clone(),
             on_cold: prior.on_cold,
@@ -808,6 +813,12 @@ impl FileRuns {
             self.counter.fetch_add(1, Ordering::SeqCst)
         );
         let workspace_path = self.config.workspaces_dir.join(&run);
+        let phase = begin
+            .quick
+            .as_ref()
+            .and_then(QuickRun::start_phase)
+            .unwrap_or(PHASE_NAME)
+            .to_string();
         let ctx = match (&begin.follows, &begin.quick) {
             (Some(prior), Some(quick)) => RunContext::continuing(
                 prior,
@@ -824,13 +835,9 @@ impl FileRuns {
                 alias: begin.alias,
                 budget_usd: begin.budget_usd,
                 task_text: begin.task_text,
-                phase: begin
-                    .quick
-                    .as_ref()
-                    .and_then(QuickRun::start_phase)
-                    .unwrap_or(PHASE_NAME)
-                    .to_string(),
-                round: 1,
+                rounds: BTreeMap::from([(phase.clone(), 1)]),
+                phase,
+                phase_due: false,
                 model: begin.model,
                 session_id,
                 on_cold: *locked(&self.on_cold),
@@ -1865,7 +1872,8 @@ impl FileRuns {
         let budget_left = if resume {
             ctx.budget_left()
         } else {
-            ctx.budget_usd
+            // What the run's earlier phases cost is spent, whichever phase is starting.
+            ctx.budget_usd.map(|budget| budget - ctx.replaced_spent_usd)
         };
         let floor = (self.config.floor)(ctx.quick.as_ref().map(|quick| quick.board.as_str()));
         let guard = DiskGuard::new(self.config.free_space.as_ref(), floor);
@@ -2118,12 +2126,16 @@ impl FileRuns {
     /// The daemon's end hook ([`crate::phases::PhaseEndHook`]) for a file-task run's phase: the workspace goes idle and
     /// the run ends as its phase did, and what the run was waiting for is dropped (its timer, its Queue items). A phase
     /// of another kind of run is none of this.
-    pub fn on_phase_end(&self, phases: &Phases, end: &PhaseEnd) {
+    pub fn on_phase_end(self: &Arc<Self>, phases: &Phases, end: &PhaseEnd) {
         let run = &end.key.run;
         let Some(live) = self.live_of(run) else {
             return;
         };
         let mut live = locked(&live);
+        // The end of a phase the run is past, which a restart may report again.
+        if end.key.phase != live.ctx.phase_id() {
+            return;
+        }
         // A start that failed has ended the run and said why; the stop of the phase it left is not the run's end.
         if matches!(
             live.ctx.run_state,
@@ -2150,6 +2162,9 @@ impl FileRuns {
         if matches!(&record, Ok(Some(record)) if record.failure.as_deref() == Some(SETTINGS_IGNORED_FAILURE))
         {
             self.push_agent_setup(run, Some(&end.key.phase), CANARY_FAILURE);
+        }
+        if self.go_to_next_phase(phases, &mut live, &end.state) {
+            return;
         }
         let to = match end.state {
             PhaseState::Ended {} => RunState::Ended {
@@ -2469,6 +2484,7 @@ impl FileRuns {
                 self.arm_timer(phases, &run, reset_ms, Duration::ZERO);
             }
         }
+        self.recover_due_phases(phases);
         self.recover_cache_waits(phases);
         self.recover_accepts(phases);
         self.recover_discards(phases);
@@ -2691,7 +2707,7 @@ impl FileRuns {
         }
     }
 
-    /// Stops a run that paused for disk, or waits for its board's toolchain cache, before it had a phase: there is
+    /// Stops a run that is between two phases, paused for disk, or waits for its board's toolchain cache: there is
     /// nothing to signal, so the run is recorded `stopped` and its Queue items are dropped. A run that waited for the
     /// cache stops waiting; the clone goes on and is kept for the next run. `false` for any other run, which
     /// [`Phases::stop_run`] stops. The worktree is left as it was (`provisioning` means none was made; `ready` can be
@@ -2700,11 +2716,27 @@ impl FileRuns {
         let Some(live) = self.live_of(run) else {
             return false;
         };
-        let mut live = locked(&live);
-        let unstarted = |cause| live.ctx.run_state == RunState::Paused { cause };
-        if !unstarted(PauseCause::Disk) && !unstarted(PauseCause::Cache) {
+        // A phase that is starting holds the run's lock for as long as its agent takes to answer. It can be signalled.
+        if phases.run_phases(run).iter().any(|(_, state)| {
+            matches!(
+                state,
+                PhaseState::Pending {} | PhaseState::Running {} | PhaseState::Paused { .. }
+            )
+        }) {
             return false;
         }
+        let mut live = locked(&live);
+        let has_started =
+            PhaseKey::new(run, &live.ctx.phase_id()).is_ok_and(|key| phases.state(&key).is_some());
+        if has_started {
+            return false;
+        }
+        let unstarted = |cause| live.ctx.run_state == RunState::Paused { cause };
+        let between_phases = next_phase::is_due(&live);
+        if !unstarted(PauseCause::Disk) && !unstarted(PauseCause::Cache) && !between_phases {
+            return false;
+        }
+        live.ctx.phase_due = false;
         for runs in locked(&self.cache_waits).values_mut() {
             runs.retain(|waiting| waiting != run);
         }
@@ -2765,7 +2797,7 @@ impl FileRuns {
             },
             QueueAnswer::Stop {} => {
                 let run = item.run.clone().unwrap_or_default();
-                if !phases.has_run(&run) && self.stop_unstarted(phases, &run) {
+                if self.stop_unstarted(phases, &run) {
                     Ok(())
                 } else {
                     phases

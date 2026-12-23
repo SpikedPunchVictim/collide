@@ -6542,8 +6542,8 @@ with `tasks[]` of length 1 and 2; round counting; terminal states and `outcome`;
 The review loop: the decide table, row by row, and each `ask` cause with its options (revision 35).
 Planning: engine tables for instances; the budget stop; point order; derived-point expansion; gate binding
 with `when:`; the run-diff points against the fake provider.
-**Status**: In Progress. The engine is built as a library (`ts-0318-dx`); the daemon still runs a fixed one-phase
-sequence for both built-in workflows, so `collide/review` does no separate review yet. The whole of the rest is split
+**Status**: In Progress. The engine is built as a library (`ts-0318-dx`); the daemon runs a board task's
+phases with it (`ts-0361-yk`), as long as each is one builder agent, so `collide/review` does no separate review yet. The whole of the rest is split
 into items (2026-12-23), epic `ep-012-ez`. The order is provisional until `ts-0320-zv` has measured.
 
 **Items**:
@@ -6806,6 +6806,7 @@ last write wins (revision 29).
 - `ts-0404-rf`: Draw the tool-call time breakdown (after `ts-0403-bm`).
 - `ts-0508-vt`: Show what a tool call returned (after `ts-0403-bm`).
 - `ts-0523-cl`: Name a combined command by more than its first part.
+- `ts-0530-sh`: Let an agent read the files it made in its own temporary folder.
 - `ts-0405-fy`: Draw live runs as phase tracks.
 - `ts-0406-nd`: Show a run's allowed hosts and its refusals on Tracks (after `ts-0346-bt`).
 - `ts-0486-hk`: Allow hosts for every run in Settings.

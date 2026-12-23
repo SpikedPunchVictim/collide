@@ -1,13 +1,14 @@
-//! A prompt run of `collide/quick`, up to review (`run.start`, `run.diff`; ts-0078-ye; Stage 3c "From Stage 8").
-//! **Stage 8's engine replaces this sequence**, and Stage 9a's launch replaces its start: it is the thinnest run the
-//! window's prompt box needs, written as a sequence and not as an engine, and [`QUICK`] is held to what
-//! `packs/collide/pack.yaml` declares as `quick` by a test.
+//! The start and the end of a board task's run (`run.start`, `run.diff`; ts-0078-ye). Its phases are those of the
+//! workflow it was started with, read from the board's packs and kept with the run; what follows each is the
+//! engine's to say (the `next_phase` module). The task's moves are still written here, in [`QUICK`], and a test holds
+//! them to what `packs/collide/pack.yaml` declares; ts-0372-qr reads them from the workflow.
 //!
 //! It is a file-task run ([`super`]) with a board and a scratch task. It shares the file run's worktree, phase, pause
 //! and answer code, and adds:
 //!
-//! - **The start.** `run.start` takes one scratch key and the workflow `collide/quick` or none. It is refused, in
-//!   Collide's words, for another workflow (not built yet), for a checkout whose `HEAD` is detached, and for a task
+//! - **The start.** `run.start` takes one task and a workflow, `collide/quick` when none is named. It is refused, in
+//!   Collide's words, for a workflow the board does not have or that starts with a phase the daemon cannot run
+//!   yet, for a checkout whose `HEAD` is detached, and for a task
 //!   that is not `ready`. The base branch and its commit are read once and recorded in the run's context
 //!   (`QuickRun`); the worktree is made from that commit, never from the symbolic `HEAD`, so a checkout that moves
 //!   on changes nothing. The worktree is on `collide/<run>`.
@@ -57,11 +58,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-/// What the sequence does, as `packs/collide/pack.yaml` declares `quick`.
+/// The workflow a run has when none is named, and where a run moves its task.
 pub struct QuickSequence {
     pub workflow: &'static str,
-    pub phase: &'static str,
-    pub role: &'static str,
     /// The category the task moves to when the run starts.
     pub on_start: Category,
     /// The category the task moves to when the run ends done (and, here, however it ends: the review is where the
@@ -76,8 +75,6 @@ pub struct QuickSequence {
 
 pub const QUICK: QuickSequence = QuickSequence {
     workflow: "collide/quick",
-    phase: super::PHASE_NAME,
-    role: BUILDER_ROLE_NAME,
     on_start: Category::Active,
     on_end: Category::Review,
     on_merged: Category::Done,
@@ -683,7 +680,7 @@ impl FileRuns {
 
     /// Commits what the worktree holds that is not committed, as one commit of Collide's own (the workspace does it:
     /// [`crate::workspace::BuiltinWorkspace::commit_leftovers`]). Nothing is made when there is nothing to commit.
-    fn commit_leftovers(&self, workspace: &BuiltinWorkspace) -> Result<(), String> {
+    pub(super) fn commit_leftovers(&self, workspace: &BuiltinWorkspace) -> Result<(), String> {
         workspace
             .commit_leftovers(LEFTOVER_COMMIT, LEFTOVER_BODY)
             .map(drop)
@@ -738,25 +735,41 @@ fn not_startable(name: &str, workflow: &Workflow) -> Option<String> {
     if let Some((phase, _)) = workflow
         .phases
         .iter()
-        .find(|(phase, _)| crate::phases::PhaseKey::new("run", phase).is_err())
+        .find(|(phase, _)| !can_name_a_folder(phase))
     {
         return Some(format!(
-            "{name} has a phase named `{phase}`, and a phase's name is letters, digits, `.`, `_` and `-`"
+            "{name} has a phase named `{phase}`, and a phase's name is short, made of letters, digits, `.`, `_` and \
+             `-`, and does not end in a dot and a number, which is how its later rounds are named"
         ));
     }
     let start = workflow.start_phase()?;
-    match workflow.phases.get(start) {
-        Some(Phase::Agent(agent)) if agent.fanout.is_none() => {
+    cannot_run(start, workflow.phases.get(start)?)
+        .map(|reason| format!("{name} cannot start: {reason}"))
+}
+
+/// Whether every round of the phase can have a folder of its own ([`super::phase_id`]).
+fn can_name_a_folder(phase: &str) -> bool {
+    let is_a_round = phase
+        .rsplit_once('.')
+        .is_some_and(|(_, end)| !end.is_empty() && end.bytes().all(|b| b.is_ascii_digit()));
+    let last = super::phase_id(phase, super::next_phase::MAX_ROUNDS);
+    !is_a_round && crate::phases::PhaseKey::new("run", &last).is_ok()
+}
+
+/// Why the daemon cannot run the phase `name` yet, or `None` when it can: it runs one agent, as the built-in builder.
+pub(super) fn cannot_run(name: &str, phase: &Phase) -> Option<String> {
+    match phase {
+        Phase::Agent(agent) if agent.fanout.is_none() => {
             let builder = BUILDER_ROLE_NAME.rsplit('/').next();
             (agent.role != BUILDER_ROLE_NAME && Some(agent.role.as_str()) != builder).then(|| {
                 format!(
-                    "{name} starts with the role `{}`, and only `{BUILDER_ROLE_NAME}` can run yet",
+                    "`{name}` has the role `{}`, and only `{BUILDER_ROLE_NAME}` can run yet",
                     agent.role
                 )
             })
         }
         _ => Some(format!(
-            "{name} starts with `{start}`, which is not a phase of one agent; no other kind can run yet"
+            "`{name}` is not a phase of one agent, and no other kind can run yet"
         )),
     }
 }

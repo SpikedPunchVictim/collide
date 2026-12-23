@@ -9,9 +9,9 @@ name: collide
 # table to that shape.
 #
 # `collide/quick`: one agent phase in a worktree, then review. The task goes `active` at the start and `review` at
-# the end, by category. The last phase ends the run `done`, and accept, re-prompt and discard are the review's. Until
-# Stage 8's engine reads this table, the daemon runs the same sequence hard-coded (`host/src/file_run/quick_run.rs`),
-# and a test holds the two to each other.
+# the end, by category. The last phase ends the run `done`, and accept, re-prompt and discard are the review's. The
+# daemon reads the phases from this table; the two status moves are still written in it too, and a test holds them to
+# each other (`host/tests/quick_sequence.rs`).
 workflows:
   quick:
     integrate: collide/merge-local

@@ -6400,10 +6400,8 @@ fn run_stop(
             "the daemon is shutting down",
         ));
     }
-    // A run that paused for disk before it had a phase has nothing to signal.
-    if !shared.phases.has_run(&params.run)
-        && shared.file_runs.stop_unstarted(&shared.phases, &params.run)
-    {
+    // A run whose phase has not started has nothing to signal.
+    if shared.file_runs.stop_unstarted(&shared.phases, &params.run) {
         let result = RunStopResult {
             state: collide_core::state::RunState::Stopped {},
             signalled: 0,

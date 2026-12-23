@@ -1124,7 +1124,7 @@ fn run_preview_resolves_workflow_phases_and_task_readiness() {
 }
 
 /// Commits the board's own pack `mine`, whose `workflows:` is `workflows`.
-fn own_pack(fx: &Fixture, workflows: &str) {
+pub(super) fn own_pack(fx: &Fixture, workflows: &str) {
     let pack = fx.repo.join(".collide/packs/mine");
     std::fs::create_dir_all(&pack).unwrap();
     std::fs::write(
@@ -1141,7 +1141,7 @@ fn own_pack(fx: &Fixture, workflows: &str) {
     git_out(&fx.repo, &["commit", "-q", "-m", "a pack"]);
 }
 
-fn trust_the_line(fx: &mut Fixture, board: &str) {
+pub(super) fn trust_the_line(fx: &mut Fixture, board: &str) {
     let line = git_out(&fx.repo, &["symbolic-ref", "--short", "HEAD"])
         .trim()
         .to_string();
@@ -1214,16 +1214,19 @@ fn a_workflow_with_a_phase_name_no_folder_can_hold_is_refused_before_the_task_mo
     let (mut fx, board, key) = quick(&root, &[]);
     own_pack(
         &fx,
-        "  odd:\n    phases:\n      \"code review\": { role: collide/builder, prompt: look }\n",
+        "  odd:\n    phases:\n      \"code review\": { role: collide/builder, prompt: look }\n  \
+         clash:\n    phases:\n      fix: { role: collide/builder, prompt: fix }\n      \
+         fix.2: { role: collide/builder, prompt: fix }\n",
     );
     trust_the_line(&mut fx, &board);
 
-    let refused = refusal(start(
-        &mut fx,
-        &start_params(&board, &[&key], Some("mine/odd")),
-    ));
-
-    assert!(refused[0].contains("code review"), "{refused:?}");
+    for (workflow, phase) in [("mine/odd", "code review"), ("mine/clash", "fix.2")] {
+        let refused = refusal(start(
+            &mut fx,
+            &start_params(&board, &[&key], Some(workflow)),
+        ));
+        assert!(refused[0].contains(phase), "{refused:?}");
+    }
 }
 
 #[test]

@@ -94,7 +94,7 @@ pub(super) struct Fixture {
     pub(super) client: OwnerClient,
     pub(super) repo: PathBuf,
     pub(super) task: PathBuf,
-    shell: PathBuf,
+    pub(super) shell: PathBuf,
     home: PathBuf,
 }
 

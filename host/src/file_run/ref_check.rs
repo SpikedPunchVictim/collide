@@ -52,7 +52,8 @@ impl super::FileRuns {
             self.log(&format!("run {run}: {}", finding_log(finding)));
             self.record_ref_decision(phases, &run, &live.ctx.phase_id(), finding);
         }
-        live.ctx.ref_findings = findings;
+        // A run of several phases is compared at the end of each.
+        live.ctx.ref_findings.extend(findings);
     }
 
     /// Writes the finding as a decision of the harness. It holds names only: no command, and the rule is not the ref's

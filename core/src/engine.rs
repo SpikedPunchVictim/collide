@@ -333,110 +333,14 @@ impl Engine<'_> {
         Ok(run)
     }
 
-    /// Reads the transition table (0.7): `then:` to a phase, an end, `ask_human`, or a decision script. An undeclared
-    /// token returns [`EngineError::Refused`] naming the token. Re-entering a phase increments its round.
+    /// [`advance`], for a [`Run`] the engine holds.
     pub fn advance(
         &self,
         workflow: &Workflow,
         run: &Run,
         ended: &PhaseEnded,
     ) -> Result<Advance, EngineError> {
-        match &ended.outcome {
-            PhaseOutcome::Stopped => return Ok(Advance::Stopped),
-            PhaseOutcome::Failed {
-                cause: PhaseFailure::Budget,
-            } => {
-                return Ok(Advance::AskHuman {
-                    cause: AskHumanCause::Budget,
-                });
-            }
-            PhaseOutcome::Failed { .. } | PhaseOutcome::Lost => return Ok(Advance::Failed),
-            PhaseOutcome::Ended => {}
-        }
-
-        let phase = workflow
-            .phases
-            .get(&ended.phase)
-            .ok_or_else(|| EngineError::Refused {
-                message: format!(
-                    "phase `{}` is not in workflow `{}`",
-                    ended.phase, run.workflow
-                ),
-            })?;
-
-        let target: Target = match phase {
-            Phase::Human(human) => {
-                let token = ended.token.as_deref().ok_or_else(|| EngineError::Refused {
-                    message: format!("human phase `{}` ended without a chosen token", ended.phase),
-                })?;
-                human
-                    .on
-                    .get(token)
-                    .cloned()
-                    .ok_or_else(|| EngineError::Refused {
-                        message: format!(
-                            "human phase `{}` received undeclared token `{token}`",
-                            ended.phase
-                        ),
-                    })?
-            }
-            _ => match phase.then() {
-                Some(Then::Target(t)) => t.clone(),
-                Some(Then::Decision(decision)) => {
-                    let token = ended.token.as_deref().ok_or_else(|| EngineError::Refused {
-                        message: format!(
-                            "decision phase `{}` ended without a decision token",
-                            ended.phase
-                        ),
-                    })?;
-                    if !decision.tokens.is_empty() && !decision.tokens.iter().any(|t| t == token) {
-                        return Err(EngineError::Refused {
-                            message: format!(
-                                "phase `{}` decision returned undeclared token `{token}`",
-                                ended.phase
-                            ),
-                        });
-                    }
-                    decision
-                        .on
-                        .get(token)
-                        .cloned()
-                        .ok_or_else(|| EngineError::Refused {
-                            message: format!(
-                                "phase `{}` decision returned unmapped token `{token}`",
-                                ended.phase
-                            ),
-                        })?
-                }
-                None => match workflow.phases.next_after(&ended.phase) {
-                    Some(next) => Target::Name(next.to_string()),
-                    None => Target::End(EndTarget {
-                        end: "done".to_string(),
-                    }),
-                },
-            },
-        };
-
-        match target {
-            Target::End(end) => {
-                let outcome = NonEmpty::new(&end.end).map_err(|_| EngineError::Refused {
-                    message: format!("phase `{}` ended with an empty outcome", ended.phase),
-                })?;
-                Ok(Advance::Ended { outcome })
-            }
-            Target::Name(name) if name == ASK_HUMAN => Ok(Advance::AskHuman {
-                cause: AskHumanCause::Decision {
-                    token: ended.token.clone().unwrap_or_else(|| ASK_HUMAN.to_string()),
-                },
-            }),
-            Target::Name(next_phase) => {
-                let next_round = run.rounds.get(&next_phase).copied().unwrap_or(0) + 1;
-                Ok(Advance::Phase {
-                    name: next_phase,
-                    round: next_round,
-                })
-            }
-        }
+        advance(workflow, &run.workflow, &run.rounds, ended)
     }
 
     /// Joins a fan-out's instances (0.7): returns [`FanoutJoin::Waiting`] while any instance is non-terminal, and
@@ -581,6 +485,109 @@ fn lookup_role<'a>(
         }
     }
     None
+}
+
+/// Reads the transition table (0.7): `then:` to a phase, an end, `ask_human`, or a decision script. An undeclared
+/// token returns [`EngineError::Refused`] naming the token. Re-entering a phase increments its round.
+pub fn advance(
+    workflow: &Workflow,
+    name: &str,
+    rounds: &BTreeMap<String, u32>,
+    ended: &PhaseEnded,
+) -> Result<Advance, EngineError> {
+    match &ended.outcome {
+        PhaseOutcome::Stopped => return Ok(Advance::Stopped),
+        PhaseOutcome::Failed {
+            cause: PhaseFailure::Budget,
+        } => {
+            return Ok(Advance::AskHuman {
+                cause: AskHumanCause::Budget,
+            });
+        }
+        PhaseOutcome::Failed { .. } | PhaseOutcome::Lost => return Ok(Advance::Failed),
+        PhaseOutcome::Ended => {}
+    }
+
+    let phase = workflow
+        .phases
+        .get(&ended.phase)
+        .ok_or_else(|| EngineError::Refused {
+            message: format!("phase `{}` is not in workflow `{}`", ended.phase, name),
+        })?;
+
+    let target: Target = match phase {
+        Phase::Human(human) => {
+            let token = ended.token.as_deref().ok_or_else(|| EngineError::Refused {
+                message: format!("human phase `{}` ended without a chosen token", ended.phase),
+            })?;
+            human
+                .on
+                .get(token)
+                .cloned()
+                .ok_or_else(|| EngineError::Refused {
+                    message: format!(
+                        "human phase `{}` received undeclared token `{token}`",
+                        ended.phase
+                    ),
+                })?
+        }
+        _ => match phase.then() {
+            Some(Then::Target(t)) => t.clone(),
+            Some(Then::Decision(decision)) => {
+                let token = ended.token.as_deref().ok_or_else(|| EngineError::Refused {
+                    message: format!(
+                        "decision phase `{}` ended without a decision token",
+                        ended.phase
+                    ),
+                })?;
+                if !decision.tokens.is_empty() && !decision.tokens.iter().any(|t| t == token) {
+                    return Err(EngineError::Refused {
+                        message: format!(
+                            "phase `{}` decision returned undeclared token `{token}`",
+                            ended.phase
+                        ),
+                    });
+                }
+                decision
+                    .on
+                    .get(token)
+                    .cloned()
+                    .ok_or_else(|| EngineError::Refused {
+                        message: format!(
+                            "phase `{}` decision returned unmapped token `{token}`",
+                            ended.phase
+                        ),
+                    })?
+            }
+            None => match workflow.phases.next_after(&ended.phase) {
+                Some(next) => Target::Name(next.to_string()),
+                None => Target::End(EndTarget {
+                    end: "done".to_string(),
+                }),
+            },
+        },
+    };
+
+    match target {
+        Target::End(end) => {
+            let outcome = NonEmpty::new(&end.end).map_err(|_| EngineError::Refused {
+                message: format!("phase `{}` ended with an empty outcome", ended.phase),
+            })?;
+            Ok(Advance::Ended { outcome })
+        }
+        Target::Name(name) if name == ASK_HUMAN => Ok(Advance::AskHuman {
+            cause: AskHumanCause::Decision {
+                token: ended.token.clone().unwrap_or_else(|| ASK_HUMAN.to_string()),
+            },
+        }),
+        Target::Name(next_phase) => {
+            let next_round = rounds.get(&next_phase).copied().unwrap_or(0) + 1;
+            Ok(Advance::Phase {
+                name: next_phase,
+                round: next_round,
+            })
+        }
+    }
 }
 
 /// Evaluates a workflow `when:` CEL expression with `diff` scope variables (`diff.linesChanged`, `diff.files`,

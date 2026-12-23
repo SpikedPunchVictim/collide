@@ -19,7 +19,7 @@ use collide_core::state::PhaseState;
 use std::collections::BTreeMap;
 
 /// The USD cost of the phase's model calls, counted as `run.record` counts them. `None` with no figure.
-fn spend_of(phase: &str, spans: &[Span], usage: &[UsageRow]) -> Option<f64> {
+pub(crate) fn spend_of(phase: &str, spans: &[Span], usage: &[UsageRow]) -> Option<f64> {
     let own: Vec<UsageRow> = usage
         .iter()
         .filter(|row| row.phase == phase)

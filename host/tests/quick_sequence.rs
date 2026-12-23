@@ -1,30 +1,16 @@
-//! The hard-coded sequence of a prompt run is what `packs/collide/pack.yaml` declares as `quick` (ts-0078-ye; Stage 3c,
-//! "From Stage 8"): the same phase, the same role and the same status moves. Stage 8 replaces the sequence with the
-//! engine reading the table, and this test goes with it.
+//! The task moves the host makes for a run are those `packs/collide/pack.yaml` declares for `quick`. The host reads them
+//! from the workflow once ts-0372-qr is built, and this test goes with it.
 
 mod common;
 
 use collide_core::item::Category;
 use collide_core::pack::PackManifest;
-use collide_core::workflow::Phase;
 use collide_core::yaml::load_yaml_file;
 use collide_host::file_run::quick_run::QUICK;
 use serde_json::json;
 
 fn manifest() -> PackManifest {
     load_yaml_file(&common::repo_root().join("packs/collide/pack.yaml")).unwrap()
-}
-
-#[test]
-fn the_sequence_runs_the_phase_and_the_role_the_quick_workflow_declares() {
-    let manifest = manifest();
-    let quick = &manifest.workflows["quick"];
-    let phases: Vec<&str> = quick.phases.iter().map(|(name, _)| name).collect();
-    assert_eq!(phases, [QUICK.phase]);
-    let Some(Phase::Agent(agent)) = quick.phases.get(QUICK.phase) else {
-        panic!("the phase is an agent phase");
-    };
-    assert_eq!(format!("collide/{}", agent.role), QUICK.role);
 }
 
 #[test]
