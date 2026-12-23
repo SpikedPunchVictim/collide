@@ -105,6 +105,28 @@ fn several_tasks_are_started_with_one_command() {
 }
 
 #[test]
+fn a_task_is_named_without_its_source_too() {
+    let root = TempRoot::new();
+    let (mut fx, board, first) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    let second = create(&mut fx, &board, "Another");
+    let bare = |key: &str| key.split_once(':').unwrap().1.to_string();
+    let said = collide(
+        &fx,
+        None,
+        &["start", &bare(&first), &bare(&second), "--json"],
+    );
+    assert_eq!(said.code, exit::OK, "{}", said.err);
+    let runs = said.json();
+    assert_eq!(
+        [&runs[0]["task"], &runs[1]["task"]],
+        [&json!(first), &json!(second)]
+    );
+    for run in runs.as_array().unwrap() {
+        wait_ended(&mut fx, run["run"].as_str().unwrap());
+    }
+}
+
+#[test]
 fn a_task_that_is_not_there_starts_none_of_them() {
     let root = TempRoot::new();
     let (fx, _, key) = quick(&root, &[]);

@@ -23,13 +23,15 @@ use crate::daemon::DaemonPaths;
 use crate::launch::ensure_running_from_cli;
 use crate::owner_client::{ClientError, OwnerClient};
 use crate::run_cli::{final_code, is_final, state_words};
+use crate::task_cli::ambiguous_message;
 use crate::task_cli::exit;
 use collide_core::agent::AgentEvent;
 use collide_core::owner::{
     QueueItem, QueueListParams, QueueListResult, RunDiffParams, RunDiffResult, RunGetParams,
     RunGetResult, RunListParams, RunListResult, RunOutputParams, RunOutputResult, RunScope,
-    RunStartResult, RunSummary, TaskGetResult,
+    RunStartResult, RunSummary, TaskListResult,
 };
+use collide_core::short_id::{Lookup, resolve};
 use collide_core::state::RunState;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -46,6 +48,8 @@ usage: collide runs [--live | --finished] [--json]
 
 /// How often `wait` asks for the run.
 const POLL: Duration = Duration::from_millis(500);
+/// How long `start` waits for the board's first listing.
+const SETTLE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq)]
 enum Asked {
@@ -373,6 +377,48 @@ fn wait(session: &mut Session, run: &str, timeout: Option<Duration>) -> Result<u
     Ok(code)
 }
 
+/// The key of the one task `id` names: a key (`plan:ts-0012-ua`), a full id or a short form, as `collide task` takes them.
+fn key_of(session: &mut Session, board: &str, id: &str) -> Result<String, Failed> {
+    let started = Instant::now();
+    let listed: TaskListResult = loop {
+        let listed: TaskListResult = session.call("task.list", &json!({"board": board}))?;
+        // Before the first listing is done the answer is what the last run cached, or less.
+        if !listed.refreshing {
+            break listed;
+        }
+        if started.elapsed() >= SETTLE {
+            return Err((
+                exit::FAILED,
+                "the board's first listing did not finish; nothing was started".to_string(),
+            ));
+        }
+        std::thread::sleep(POLL);
+    };
+    if id.contains(':') {
+        return listed
+            .tasks
+            .iter()
+            .find(|task| task.key == id)
+            .map(|task| task.key.clone())
+            .ok_or_else(|| no_task(id));
+    }
+    match resolve(&listed.tasks, id) {
+        Lookup::One(task) => Ok(task.key.clone()),
+        Lookup::Many(matches) => Err((
+            exit::ID,
+            format!("{}; nothing was started", ambiguous_message(id, &matches)),
+        )),
+        Lookup::None | Lookup::Malformed => Err(no_task(id)),
+    }
+}
+
+fn no_task(id: &str) -> Failed {
+    (
+        exit::ID,
+        format!("no task `{id}` on this board; nothing was started"),
+    )
+}
+
 /// Starts a run for each of `tasks`. Every id is looked up before any run starts.
 fn start(
     session: &mut Session,
@@ -382,22 +428,7 @@ fn start(
 ) -> Result<(), Failed> {
     let mut keys = Vec::new();
     for id in tasks {
-        let got: TaskGetResult = session.call("task.get", &json!({"board": board, "id": id}))?;
-        match got.task {
-            Some(task) => keys.push(task.key),
-            None if got.ambiguous.is_empty() => {
-                return Err((
-                    exit::ID,
-                    format!("no task `{id}` on this board; nothing was started"),
-                ));
-            }
-            None => {
-                return Err((
-                    exit::ID,
-                    format!("`{id}` names several tasks; nothing was started"),
-                ));
-            }
-        }
+        keys.push(key_of(session, board, id)?);
     }
     let mut runs = Vec::new();
     let mut refused = None;
