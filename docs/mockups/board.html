@@ -640,7 +640,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   background:color-mix(in srgb,var(--waiting) 10%,transparent)}
 .chip.hub{color:var(--foreground);font-weight:500}
 .chip .ic{width:13px;height:13px}
-.tc.needs{border-left:3px solid var(--waiting)}
+.tc.needs{border-color:var(--waiting);}
 .qn{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:4px;
   border-radius:999px;font-size:var(--fs-2xs);font-weight:700;background:var(--waiting);color:var(--on-fill)}
 .qa{display:flex;flex-direction:column;gap:10px}
@@ -871,56 +871,94 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .qlist{display:flex;flex-direction:column;gap:10px}
 /* A narrow window: settings' column shrinks to fit, and a wide table or snippet scrolls inside it */
 .setgrid > *{min-width:0}
-/* Round 17: the Overview (note 110). Runs in a section for each project; a run opens in place. */
-.ov{display:flex;flex-direction:column;gap:16px;max-width:1180px;margin-inline:auto;width:100%}
+/* Round 18: the Overview (note 110). Runs by project at the left; the one you pick, with its decision, at the right. */
+.top{min-height:52px;padding-block:6px;flex-wrap:nowrap}
+.tab{padding:7px 12px}
 .ovsep{width:1px;height:20px;background:var(--border);margin-inline:6px;flex:none}
-.ovp{padding:6px 16px;min-width:0}
-.ovph{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;color:inherit;font:inherit;
-  text-align:left;padding:10px 0;cursor:pointer;flex-wrap:wrap}
-.ovph b{font-size:var(--fs-lg,1.05rem)}
-.ovph .m,.ovr .m,.ovx .m{color:var(--muted-foreground);font-size:var(--fs-sm)}
+.btn:focus-visible,.crumbbtn:focus-visible,.tab:focus-visible,.pill:focus-visible,.tlink:focus-visible,.rn:focus-visible,
+.lk:focus-visible,.sg:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+::placeholder{color:var(--muted-foreground);opacity:1}
+.rn,.tlink,.adv > summary{min-height:24px}
+.content:has(> .now){overflow:hidden;padding-bottom:0}
+.now{flex:1;min-height:0;display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr);gap:20px}
+.nowl{overflow:auto;min-height:0;padding:0 4px 32px 0}
+.nowp{min-height:0;display:flex;flex-direction:column;border:1px solid var(--border);border-bottom:0;
+  border-radius:var(--radius) var(--radius) 0 0;background:var(--card)}
+.nowb{flex:1;min-height:0;overflow:auto;padding:16px 20px 32px;display:flex;flex-direction:column;gap:20px}
+.nowh{padding:14px 20px 12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:6px}
+.nowh h2{margin:0;font-size:var(--fs-lg);line-height:1.3;text-wrap:balance}
+.nowh h2:focus{outline:none}
+.nowm{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;color:var(--muted-foreground);font-size:var(--fs-sm);
+  font-variant-numeric:tabular-nums}
+.nowf{border-top:1px solid var(--border);padding:12px 20px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;
+  background:var(--card)}
+.nowf .why{flex:1 1 200px;font-size:var(--fs-sm);color:var(--waiting)}
+.ovph{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:inherit;font:inherit;
+  text-align:left;padding:14px 8px 6px;cursor:pointer;min-height:40px}
+.nowl > section:first-child .ovph{padding-top:2px}
+.ovph b{font-size:var(--fs-base)}
+.ovph .m,.ovr .m{color:var(--muted-foreground);font-size:var(--fs-sm);font-weight:400}
+.ovph .tw{transition:transform .16s cubic-bezier(.2,.8,.2,1);display:inline-flex}
+.ovph[aria-expanded="false"] .tw{transform:rotate(-90deg)}
 .ovph:focus-visible,.ovr:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
-.ovw{border-top:1px solid var(--border)}
-.ovr{display:grid;grid-template-columns:20px minmax(0,1fr) 150px 170px 120px;gap:4px 14px;align-items:center;width:100%;
-  border:0;background:transparent;color:inherit;font:inherit;text-align:left;padding:12px 4px;cursor:pointer}
+.ovr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;width:100%;border:0;background:transparent;
+  color:inherit;font:inherit;text-align:left;padding:10px 10px 11px;cursor:pointer;border-radius:var(--radius-sm);
+  transition:background-color .18s cubic-bezier(.2,.8,.2,1)}
 .ovr:hover{background:var(--secondary)}
-.ovr .t{font-weight:600;overflow-wrap:anywhere}
-.ovr .n{text-align:right;font-variant-numeric:tabular-nums;font-size:var(--fs-sm)}
-.ovr .tw,.ovph .tw{transition:transform .16s ease-out}
-.ovr[aria-expanded="true"] .tw,.ovph[aria-expanded="true"] .tw{transform:rotate(180deg)}
-.ovs{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);font-weight:600}
-.ovs.run{color:var(--working)}.ovs.ask,.ovs.quiet{color:var(--waiting)}.ovs.review{color:var(--primary)}
+.ovr[aria-current="true"]{background:var(--primary-soft)}
+.ovr .t{font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden}
+.ovr .w{grid-column:1 / -1}
+.ovr .l{grid-column:1 / -1;display:flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
+.ovr .ovb{width:84px;flex:none}
+.ovs{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);font-weight:600;white-space:nowrap;
+  align-self:start;transition:color .2s}
+.ovs.run{color:var(--working)}.ovs.ask,.ovs.quiet,.ovs.review{color:var(--waiting)}
 .ovs.done{color:var(--done)}.ovs.bad{color:var(--failed)}
-.ovb{display:flex;gap:3px;margin-bottom:4px}
-.ovb i{height:6px;flex:1;border-radius:3px;background:var(--border)}
+.ovb{display:flex;gap:3px}
+.ovb i{height:5px;flex:1;border-radius:3px;background:var(--border);transition:background-color .3s}
 .ovb i.done{background:var(--done)}.ovb i.run{background:var(--working)}.ovb i.ask{background:var(--waiting)}
 .ovb i.bad{background:var(--failed)}
-.ovx{padding:2px 4px 16px 38px;display:flex;flex-direction:column;gap:12px}
-.ovx.just{animation:ovin .18s ease-out}
-@keyframes ovin{from{opacity:0;transform:translateY(-4px)}}
-.ovtabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.ovn{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:10px 12px;
-  border:1px solid var(--border);border-radius:var(--radius-sm)}
-.ovn .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.ovn code{overflow-wrap:anywhere}
-.ovn .chip{display:inline-flex;margin-right:4px}
-.ovwf{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
-.ovwf>div{border:1px solid var(--border);border-top:3px solid var(--border);border-radius:var(--radius-sm);
-  padding:8px 12px;min-width:150px;flex:1}
-.ovwf>.done{border-top-color:var(--done)}.ovwf>.run{border-top-color:var(--working)}
-.ovwf>.held{border-top-color:var(--waiting)}.ovwf>.bad{border-top-color:var(--failed)}
+.nowd{border-radius:var(--radius-sm);padding:14px 16px;display:flex;flex-direction:column;gap:10px;
+  background:color-mix(in srgb,var(--waiting) var(--tint-mix),var(--card));
+  border:1px solid color-mix(in srgb,var(--waiting) 45%,var(--card))}
+.nowd.sent{background:var(--secondary);border-color:var(--border)}
+.nowd h3,.nows h3{margin:0;font-size:var(--fs-base)}
+.nowd p,.nows p{margin:0;max-width:72ch}
+.nowd dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:var(--fs-sm)}
+.nowd dt{color:var(--muted-foreground)}.nowd dd{margin:0;overflow-wrap:anywhere}
+.nowd .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start;margin:0}
+.nowq{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.nowq input{flex:1 1 200px;min-width:0;border:1px solid var(--input);border-radius:var(--radius-xs);padding:6px 10px;
+  background:var(--card);color:inherit;font:inherit;min-height:32px;box-sizing:border-box}
+.nows{display:flex;flex-direction:column;gap:8px}
+.nows > ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column}
+.nows > ul > li{padding:8px 0;border-top:1px solid var(--border);max-width:none}
+.nows > ul > li:first-child{border-top:0;padding-top:2px}
+.nows li .m,.nowe .m{color:var(--muted-foreground);font-size:var(--fs-sm)}
+.nowt{display:flex;gap:4px;margin-bottom:-13px;margin-top:4px}
+.nowt button{border:0;background:transparent;color:var(--muted-foreground);font:inherit;font-size:var(--fs-sm);
+  font-weight:600;padding:8px 10px;cursor:pointer;border-bottom:2px solid transparent;transition:color .15s,border-color .15s}
+.nowt button:hover{color:var(--foreground)}
+.nowt button[aria-pressed="true"]{color:var(--primary);border-color:var(--primary)}
+.nowt button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.nowv{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:4px 10px;align-items:baseline}
+.nowv .dot{align-self:center}
+.nowfl .file[aria-expanded="true"]{background:var(--secondary)}
+.nowfl .diff{margin:4px 0 8px}
 .ovl{display:grid;grid-template-columns:70px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:var(--fs-sm)}
 .ovl span.l{position:relative;height:14px;background:var(--secondary);border-radius:3px;display:block;overflow:hidden}
 .ovl span.l i{position:absolute;top:0;bottom:0;border-radius:2px;background:var(--working);min-width:3px}
-.ovf{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-top:1px solid var(--border);
-  font-size:var(--fs-sm)}
-.ovf code{overflow-wrap:anywhere}
-.ovev{display:grid;grid-template-columns:90px minmax(0,1fr) auto;gap:4px 14px;padding:10px 0;align-items:center;
-  border-top:1px solid var(--border)}
-.ovev .m{color:var(--muted-foreground);font-size:var(--fs-sm)}
-@media (max-width:900px){.ovr{grid-template-columns:20px minmax(0,1fr) auto}.ovr>.pr{grid-column:2 / -1}
-  .ovr>.n{grid-column:2 / -1;text-align:left}.ovx{padding-left:4px}}
-@media (max-width:700px){.ovn,.ovev{grid-template-columns:minmax(0,1fr)}.ovn .acts{justify-content:flex-start}}
+.nowe{padding:8px 10px;display:grid;gap:2px}
+.nowback{display:none}
+.nowp.just .nowb,.nowp.just .nowh{animation:nowin .2s cubic-bezier(.2,.8,.2,1)}
+@keyframes nowin{from{opacity:.35;transform:translateX(8px)}}
+@media (max-width:1000px){.brand > span:last-child:not(.logo){display:none}}
+@media (max-width:900px){.now{grid-template-columns:minmax(0,1fr)}.nowback{display:inline-flex}
+  .now:not(.one) .nowp,.now.one .nowl{display:none}.top{gap:8px}.tab{padding-inline:8px}}
+@media (max-width:900px){.crumbbtn{white-space:nowrap}.crumbbtn small{display:none}}
+@media (max-width:620px){.top{flex-wrap:wrap}}
+@media (prefers-reduced-motion:reduce){.nowp.just .nowb,.nowp.just .nowh{animation:none}}
 </style>
 </head>
 <body>
@@ -3372,7 +3410,7 @@ const CHANGES = {
     ['host/tests/adapters/claude/event_stream.rs', 1, 0], ['packages/pack-sdk/src/generated/ (4 files)', 20, 0],
     ['schemas/ (4 files)', 28, 0], ['.collide/planning/…/ts-0178-fw-loop-page-a-file-runs-card.md', 49, 0]]) },
   'ts-0160-th': { from: 'commits', where: 'Your checkout, line main', how: '2 commits that name ts-0160: d5c9526 '
-    + 'and a4df977. No run built it.', files: fl([
+    + 'and a4df977, by run R-119.', files: fl([
     ['app/src/loop/LoopPage.tsx', 13, 3], ['app/src/loop/Queue.tsx', 15, 4], ['app/src/loop/loop.ts', 30, 7],
     ['app/src/loop/state.ts', 14, 3], ['app/src/loop/types.ts', 2, 0], ['app/test/loop-page.test.ts', 111, 0],
     ['app/test/loop-view.test.tsx', 26, 0], ['core/src/owner/queue.rs', 19, 5],
@@ -3836,8 +3874,9 @@ const state = {
   // Round 8: the picked epic, the strip folded per view, its find box, and rows in place of one row (notes 58 to 61).
   epic: null, eshut: new Set(), efind: '', egrid: false,
   mfind: '', // round 9: the Epic box's find words
-  // Round 17: the Overview's open runs, each one's tab, folded projects, only what waits, answered, a board not read.
-  ovOpen: new Set(), ovTab: {}, ovShut: new Set(), ovOnly: false, ovSent: new Set(), ovBad: false,
+  // Round 18: the Overview's picked run, its tab and open file, the answer held for a moment, runs started here.
+  nowSel: null, nowOne: false, nowJust: false, nowTab: {}, nowFile: null, nowHeld: null, nowNew: [], nowDraft: '',
+  ovShut: new Set(), ovOnly: false, ovSent: new Map(), ovBad: false,
   g: clone(GUARD), gl: null, // round 11: each run's guard, and the launch form's choice
 };
 const board = () => state.boards[state.board];
@@ -4458,14 +4497,13 @@ const NOTES = [
     + 'an issue by an outside author, beside trusted cards.',
     'Alternative: the mark in the drawer only. Cards stay quiet, and a board with many outside issues is not '
     + 'covered in marks. A person picks a task to run from the card, and learns it is untrusted only once it is '
-    + 'open or at the launch.', 'kept', 16],  ['The Overview', 'One page for every open project, a section for each. A run is one row: its status, what it does '
-    + 'now, its progress, time, spend and branch, with a badge that counts what waits on you. It opens in place, on '
-    + 'Needs you when something waits, with Workflow, Track and Changes beside it. A run that needs you comes first in '
-    + 'its section, a folded section keeps its badge, and Only what needs you hides the rest. A run that has gone '
-    + 'quiet says so, and one ready for review stays until it is reviewed. Recent events are last. Its button '
-    + 'sits left of the project picker, not among the pages, since those show one project. Its key is 0.',
-    'Alternative: what waits on you at the top, across projects, above the runs (the first drawing). One place to '
-    + 'answer; the runs start lower. Owner, 2026-12-23: runs by project.', 'changed', 17],
+    + 'open or at the launch.', 'kept', 16],  ['The Overview, with Tracks and the Queue in it', 'One page for what runs and what needs you, in every open project. At '
+    + 'the left the runs, in a section for each project. At the right the run you pick: its decision first, then what it did, '
+    + 'its changes, its workflow, its time and its limits. A finished run shows what you asked for, what to look at first, the '
+    + 'checks, the cost and the diff, with Accept at the foot. An answer can be taken back for a moment, and the next thing that '
+    + 'waits is one press away, the longest wait first. A run that has gone quiet is counted apart. J and K move between runs.',
+    'Alternative: keep Overview, Tracks and Queue as three pages. Each stays simple; the same run is then shown three ways, '
+    + 'and the counts can disagree.', 'proposed', 18],
   ['The Field\'s pills', 'The tasks come first. Filters, Epics and Ask the Desk are pills in the board\'s own '
     + 'row. Pointing at one opens its panel under it, over the board, and leaving closes it. A click keeps it open '
     + 'until Escape or a click elsewhere. Filters in use stay in the row as chips, each removed with one press.',
@@ -4489,7 +4527,7 @@ function crumbHtml() {
     aria-expanded="${state.menu === 'view'}" title="The saved view of this board">${esc(view().name)}${svg.down}
     </button>`;
   const ovBtn = `<button class="btn ghost sm ovbtn" data-act="tab" data-id="overview"
-    aria-pressed="${state.surface === 'overview' && !state.settings}" title="Overview: every open project (key 0)">${
+    aria-pressed="${['overview', 'tracks', 'queue'].includes(state.surface) && !state.settings}" title="Overview: what runs and what needs you, in every open project (key 0)">${
     svg.grid}Overview${ovBadge(ovWaits())}</button><span class="ovsep" aria-hidden="true"></span>`;
   return ovBtn + boardBtn + viewBtn + nm(1) + popHtml();
 }
@@ -4516,21 +4554,18 @@ function popHtml() {
   return '';
 }
 function tabsHtml() {
-  const tabs = [['field', 'Field', 'the whole board'], ['tracks', 'Tracks', "what's running now"],
-    ['queue', 'Queue', 'what needs you'], ['planning', 'Planning', 'what to build next'],
+  // Round 18: what runs and what waits is the Overview's, for every project, so the tabs are a project's own pages.
+  const tabs = [['field', 'Field', 'the whole board'], ['planning', 'Planning', 'what to build next'],
     ['comms', 'Comms', 'sessions with an agent']];
-  const asks = asksOnBoard() + staleCards().length + unmappedCards().length;
-  return tabs.map(([id, name, sub], i) => `<button class="tab ${id === 'queue' && !asks ? 'later' : ''}"
-    data-act="tab" data-id="${id}" aria-pressed="${state.surface === id && !state.settings}"
-    title="${name}: ${sub} (key ${i + 1})"><span>${name}${id === 'queue' && asks ? `<span class="qn"
-    aria-label="${asks} waiting on you">${asks}</span>` : ''}</span><small>${sub}</small></button>`).join('') + nm(2);
+  return tabs.map(([id, name, sub], i) => `<button class="tab" data-act="tab" data-id="${id}"
+    aria-pressed="${state.surface === id && !state.settings}" title="${name}: ${sub} (key ${i + 1})">${name}</button>`)
+    .join('') + nm(2);
 }
 function topRightHtml() {
-  return askBtnHtml()
-    + `<button class="btn ghost sm" data-act="dock" aria-pressed="${!!state.dock}" title="The Desk, docked at the
-    foot of every page">${svg.chat}Desk</button><button class="btn ghost sm" data-act="settings"
-    aria-pressed="${state.settings}">${svg.gear}Settings
-    </button><button class="btn ghost sm" data-act="theme" aria-label="Switch light and dark">${svg.moon}</button>`;
+  // Old notes still show the first Ask, which only the Mock panel opens now.
+  return (state.menu === 'ask' ? askBtnHtml() : '') + `<button class="btn ghost sm" data-act="settings" aria-pressed="${state.settings}" aria-label="Settings"
+    title="Settings">${svg.gear}</button><button class="btn ghost sm" data-act="theme" title="Light or dark"
+    aria-label="Switch light and dark">${svg.moon}</button>`;
 }
 
 /* ---------- the Field ---------- */
@@ -4586,7 +4621,7 @@ function setPill(id, pin = false) {
   state.pillJust = false;
 }
 document.addEventListener('pointermove', (e) => {
-  if (e.pointerType !== 'mouse' || state.pillPin || state.surface !== 'field' || state.settings) return;
+  if (e.pointerType !== 'mouse' || state.pillPin || !['field', 'overview'].includes(state.surface) || state.settings) return;
   const over = e.target.closest?.('.pillat')?.dataset.pill || null;
   // The gap between a pill and its panel counts as inside.
   const at = state.pill && $(`.pillat[data-pill="${state.pill}"]`), r = at && at.getBoundingClientRect();
@@ -4596,7 +4631,7 @@ document.addEventListener('pointermove', (e) => {
   if (pillTimer && pillNext === want) return;
   clearTimeout(pillTimer);
   pillNext = want;
-  pillTimer = setTimeout(() => setPill(want), want ? 120 : 200);
+  pillTimer = setTimeout(() => setPill(want), 200);
 });
 function filterChipsHtml() {
   const f = state.filt;
@@ -4617,11 +4652,11 @@ function deskPillHtml(tasks) {
     <ol><li>Build ${countOf(d.n, 'open task')}, in dependency order · Claude Haiku</li>
     <li>Review each one, at most 2 rounds · Gemini Pro</li><li>Open one PR for the feature · the Desk</li></ol>
     <p class="muted">Stops at $10.00. Reaches outside this Mac: push a branch and open a PR on GitHub.</p>${
-    d.plan === 'on' ? '<button class="btn sm" data-act="tab" data-id="tracks">Open in Tracks</button>'
+    d.plan === 'on' ? '<button class="btn sm" data-act="now-run" data-id="R-126">See it in Overview</button>'
       : `<button class="btn sm main" data-act="dk-start">Start the plan</button>
       <button class="btn sm" data-act="dk-drop">Drop the plan</button>`}</div>` : '';
-  return `<p class="muted" style="font-size:var(--fs-sm)">It sees this view: ${esc(view().name)}, ${
-    countOf(tasks.length, 'task')}.</p>${msgs}${plan}${d.prev
+  return `<p class="muted" style="font-size:var(--fs-sm)">It sees this page: ${tasks ? `${esc(view().name)}, ${
+    countOf(tasks.length, 'task')}` : `every run of ${OV_BOARDS.length} projects`}.</p>${msgs}${plan}${d.prev
     ? '<button class="btn sm" data-act="dk-undo">Undo the focus</button>' : ''}
     <div class="dkask"><label class="sr" for="dkq">Ask the Desk</label><input id="dkq" type="text" autocomplete="off"
       placeholder="Ask for anything" value="${esc(d.draft)}"><button class="btn sm main" data-act="dk-send">Send
@@ -5309,6 +5344,16 @@ function linkRow(t) {
     <span class="grow">${esc(t.title)}</span><span class="muted" style="font-size:var(--fs-xs)">${esc(shortId(t.id))} ·
     ${esc(t.status)}</span></button>`;
 }
+// The one thing to do next with a task: start a run, see the run it has, or review what that run made.
+function ovStepHtml(t, c) {
+  const r = state.board === 'collide' && ovRuns().find((x) => x.tid && t.id.startsWith(x.tid));
+  if (r) {
+    return `<button class="btn sm main" data-act="now-run" data-id="${r.id}">${r.taskOnly ? 'Answer the question'
+      : ovNeeds(r).some((x) => x.kind === 'Review') ? 'Review this run' : 'See the run'}</button>`;
+  }
+  return c === 'ready' || c === 'backlog' ? `<button class="btn sm main" data-act="start-run" data-id="${t.id}">Start a
+    run…</button>` : '';
+}
 function drawerHtml(t) {
   const b = board();
   const c = catOf(t);
@@ -5347,7 +5392,7 @@ function drawerHtml(t) {
     <div class="row muted" style="font-size:var(--fs-sm)">Read only. ${t.src === 'plan'
       ? 'Edit the file, or ask an agent; the board follows it.' : `Change it in ${esc(src.name)}.`}
       <span class="spacer"></span><button class="btn sm" data-act="discuss" data-id="${t.id}">Discuss with the Desk
-      </button></div>
+      </button>${ovStepHtml(t, c)}</div>
     </div>
     <div class="db">${flowTopHtml(t)}${gAsksHtml(t)}${openQs(t).length ? qaHtml(t) : ''}
       <section class="ds"><h3>Description</h3><div class="md">${mdHtml(t.body || '')}</div></section>
@@ -5389,8 +5434,8 @@ function changesHtml(t, ch) {
     <div class="files">${ch.files.map((f, i) => `<button class="file" data-act="diff" data-id="${t.id}" data-v="${i}"
       title="Open the diff"><span class="grow mono">${esc(f.path)}</span><span class="add">+${f.add}</span>
       <span class="del">−${f.del}</span></button>`).join('')}</div>
-    ${ch.run ? `<div style="margin-top:8px"><button class="btn sm" data-act="track" data-v="${ch.run}">See the run in
-      Tracks</button></div>` : ''}</section>`;
+    ${ch.run ? `<div style="margin-top:8px"><button class="btn sm" data-act="now-run" data-id="${ch.run.replace('r', 'R-')}">See the
+      run</button></div>` : ''}</section>`;
 }
 function fieldsHtml(t, src) {
   const label = (id) => cap(id.replace(/[_-]/g, ' '));
@@ -5485,7 +5530,7 @@ function decisionsHtml(t) {
       ? ' <span class="muted">(Recommended)</span>' : ''}` : `In your words: ${esc(d.choice)}`;
     const body = d.choice ? `<div class="ans">${said}</div>` : `<div class="dopts">${opts.map((o) => `<span
       class="chip">${esc(o)}${o === d.recommended ? ' (Recommended)' : ''}</span>`).join('')}<button class="btn sm"
-      data-act="tab" data-id="queue">Answer in the Queue</button></div>`;
+      data-act="tab" data-id="overview">Answer it in Overview</button></div>`;
     const tail = d.supersededBy ? `<div ${XS}>Superseded by <span class="mono">${esc(d.supersededBy)}</span></div>`
       : d.supersedes ? `<div ${XS}>Replaces <span class="mono">${esc(d.supersedes)}</span></div>` : '';
     return `<div class="qi dec${d.choice ? '' : ' open'}${d.supersededBy ? ' sup' : ''}"><div ${XS}><span
@@ -6641,48 +6686,79 @@ function titleBandHtml(name, scope, action, n) {
   return `<header class="tband"><h1>${esc(name)}${nm(n)}</h1><span class="scope">${esc(scope)}</span>
     <span class="spacer"></span>${action}</header>`;
 }
-// Round 17 (note 110): every open board on one page. Sample data; the app reads the same runs and requests.
+// Round 18 (note 110): every open project's runs, and the one you pick with all it takes to decide. Sample data.
 const ovP = (name, state, mins, cost, agent) => ({ name, state, mins, cost, agent });
+const chFiles = (id) => CHANGES[id].files.map((f) => ({ ...f }));
 const OV_RUNS = [
-  { id: 'R-121', board: 'collide', line: 'main', track: 'r121', task: "Let the board keep the Field's layout",
-    s: 'ask', word: 'Waits for you', now: 'Two tests expect the old column order', time: '20 m', cost: '$1.12',
+  { id: 'R-119', board: 'collide', line: 'main', branch: 'collide/r-119', tid: 'ts-0160-th', track: 'r119', s: 'review',
+    word: 'Needs your review', now: 'Finished yesterday. All checks passed', time: '44 m', cost: '$2.31', cap: '$2.50',
+    phases: [ovP('Plan', 'done', 4, '$0.22', 'Claude Sonnet'), ovP('Build', 'done', 31, '$1.64', 'Claude Sonnet'),
+      ovP('Agent review', 'done', 9, '$0.45', 'Gemini Pro')], loop: 'A failed review goes back to Build, at most 3 times.',
+    needs: [{ id: 'n3', kind: 'Review', mins: 1080, at: 'since yesterday' }],
+    checks: [['Rust tests', '6,214 passed'], ['App tests', '2,664 passed'], ['Lint and formatting', 'passed']],
+    asked: [['A refused discard says why, on the page', 'The refusal shows under the button, and stays until dismissed.',
+      'app/test/loop-page.test.ts'],
+    ['The Review item leaves only when the discard has happened', 'The item is closed after the worktree is gone.',
+      'host/tests/adapters/claude/discard.rs'],
+    ['A discard cut off by a restart can be tried again', 'It carries on from where it stopped.',
+      'host/tests/adapters/claude/discard.rs']],
+    why: ['Kept the branch until the worktree is removed, so a failed discard loses nothing.',
+      'You said to move the flaky timing test out of the default run. It is out, and its Built section says so.'],
+    look: [['Branch main moved while it worked', 'Someone committed twice to main. The work still merges cleanly.'],
+      ['It changed a shared file', 'host/src/workspace.rs is used by every run.']],
+    lanes: { Model: [[0, 14], [44, 12]], Read: [[14, 10]], Edit: [[24, 8], [56, 6]], Bash: [[32, 12], [62, 38]] },
+    reach: 'Commands ran fenced in. It reached no site you had not allowed.' },
+  { id: 'R-121', board: 'collide', line: 'main', branch: 'collide/r-121', tid: 'ts-0178-fw', track: 'r121', s: 'ask',
+    word: 'Needs your answer', now: 'Two tests expect the old column order', time: '20 m', cost: '$1.12', cap: '$2.50',
     phases: [ovP('Plan', 'done', 3, '$0.14', 'Claude Sonnet'), ovP('Build', 'ask', 17, '$0.98', 'Claude Sonnet'),
-      ovP('Review', '', 0, '', 'Gemini Pro')], loop: 'Review sends it back to Build, at most 3 times.',
-    needs: [{ id: 'n1', kind: 'Question', at: '9 min', what: 'Two tests expect the old column order. Update them, or keep '
-      + 'the old order behind a setting? The agent recommends <b>updating the two tests</b>.',
-      acts: ['Take the recommendation', 'Keep the old order'] },
-    { id: 'n2', kind: 'Note', at: '12 min', what: 'It filed a follow-up: <b>Remember the graph\'s zoom</b>.',
-      acts: ['Keep the follow-up', 'Leave it private'] }],
+      ovP('Agent review', '', 0, '', 'Gemini Pro')], loop: 'A failed review goes back to Build, at most 3 times.',
+    needs: [{ id: 'n1', kind: 'Question', mins: 9, at: '9 min', q: 'Two tests expect the old column order. Update them, '
+      + 'or keep the old order behind a setting?', acts: ['Update the two tests', 'Keep the old order behind a setting'],
+      why: 'Nothing else reads the old order, and a setting would have to be kept for good.' }],
+    note: 'It filed a follow-up: Remember the graph\'s zoom. You choose whether to keep it when you review the run.',
+    did: [['10:02', 'Asked you about the two tests, and stopped.'],
+      ['09:58', 'Ran the host tests: 212 passed, 2 failed in board_view.rs.'],
+      ['09:41', 'Gave each file run\'s card its task\'s file, so the card can name it.'],
+      ['09:23', 'Planned: record the file with the run, pass it on, show it on the card.']],
     lanes: { Model: [[0, 9], [22, 11], [48, 8], [70, 6]], Read: [[9, 6], [34, 3]], Edit: [[33, 3], [56, 5]],
       Bash: [[15, 7], [37, 11], [61, 9], [76, 14]] },
-    files: [['app/src/field/Layouts.tsx', 41, 6], ['core/src/board_view.rs', 65, 12], ['app/test/layouts.test.tsx', 38, 0]] },
-  { id: 'R-124', board: 'collide', line: 'main', task: 'Show a source that went away', s: 'run', word: 'Working',
-    now: 'Reading host/src/sources.rs', time: '31 m', cost: '$1.90',
+    reach: 'Commands run fenced in. You allowed pypi.org for this run, at 09:48.' },
+  { id: 'qu-0017', board: 'collide', line: '', tid: 'ts-0186', taskOnly: true, s: 'ask', word: 'Needs your answer',
+    now: 'Does signing out of GitHub delete the token?', phases: [],
+    needs: [{ id: 'n5', kind: 'Question', mins: 45, at: '45 min', q: 'Does Sign out of GitHub delete the token from the '
+      + 'keychain, or only stop using it?', acts: ['Delete it', 'Keep it and stop using it'],
+      why: 'People expect signing out to remove it, and signing in again is quick.' }] },
+  { id: 'R-124', board: 'collide', line: 'main', branch: 'collide/r-124', tid: 'ts-0187-wa', s: 'run', word: 'Working',
+    now: 'Running the retry test on recorded replies', time: '31 m', cost: '$1.90', cap: '$2.50',
     phases: [ovP('Plan', 'done', 4, '$0.20', 'Claude Sonnet'), ovP('Build', 'done', 19, '$1.31', 'Claude Sonnet'),
-      ovP('Review, round 2', 'run', 8, '$0.39', 'Gemini Pro')], loop: 'Review sends it back to Build, at most 3 times.',
-    needs: [], lanes: { Model: [[0, 12], [30, 10], [64, 9], [86, 6]], Read: [[12, 5], [73, 13], [92, 8]],
-      Edit: [[40, 6]], Bash: [[17, 13], [46, 18]] },
-    files: [['host/src/sources.rs', 88, 14], ['host/tests/sources.rs', 120, 0]] },
-  { id: 'R-118', board: 'collide', line: 'release/2', task: 'Backport the crash fix', s: 'review',
-    word: 'Ready for review', now: 'Finished 4 min ago. All checks passed', time: '14 m', cost: '$0.71',
-    phases: [ovP('Build', 'done', 14, '$0.71', 'Claude Sonnet')], loop: '',
-    needs: [{ id: 'n3', kind: 'Review', at: '4 min', what: '6 files, 84 added, 12 removed. All checks passed.',
-      acts: ['Open the review'] }],
-    lanes: { Model: [[0, 14], [44, 12]], Read: [[14, 10]], Edit: [[24, 8], [56, 6]], Bash: [[32, 12], [62, 38]] },
-    files: [['host/src/phases.rs', 52, 12], ['host/tests/phases.rs', 32, 0]] },
-  { id: 'R-31', board: 'pantry', line: 'main', task: 'Import recipes from a photo', s: 'ask', word: 'Waits for you',
-    now: 'Wants to run npm run db:migrate', time: '24 m', cost: '$0.74',
+      ovP('Agent review, round 2', 'run', 8, '$0.39', 'Gemini Pro')], loop: 'A failed review goes back to Build, at most 3 times.',
+    needs: [], did: [['10:09', 'Started the retry test on the recorded replies.'],
+      ['10:03', 'Second review began: the first asked for a test of the wait itself.'],
+      ['09:52', 'Added the wait after a rate limit, read from the reply.']],
+    files: [{ path: 'packs/github/src/client.ts', add: 88, del: 14 }, { path: 'packs/github/test/wait.test.ts', add: 120, del: 0 }],
+    lanes: { Model: [[0, 12], [30, 10], [64, 9], [86, 6]], Read: [[12, 5], [73, 13], [92, 8]],
+      Edit: [[40, 6]], Bash: [[17, 13], [46, 18]] }, reach: 'Commands run fenced in. No site was asked for.' },
+  { id: 'R-31', board: 'pantry', line: 'main', branch: 'collide/r-31', task: 'Import recipes from a photo', s: 'ask',
+    word: 'Needs permission', now: 'Wants to run npm run db:migrate', time: '24 m', cost: '$0.74', cap: '$3.00',
     phases: [ovP('Plan', 'done', 2, '$0.08', 'Claude Haiku'), ovP('Build', 'ask', 22, '$0.66', 'Claude Sonnet'),
       ovP('Try it', '', 0, '', 'Claude Haiku'), ovP('Publish', '', 0, '', 'Claude Haiku')], loop: '',
-    needs: [{ id: 'n4', kind: 'Permission', at: '18 min', what: 'Wants to run <code>npm run db:migrate</code>',
-      acts: ['Allow once', 'Deny'] }],
+    needs: [{ id: 'n4', kind: 'Permission', mins: 18, at: '18 min', cmd: 'npm run db:migrate',
+      why: 'It writes to a database outside the run\'s own folder.',
+      doing: 'Adding the photos table, so an import has somewhere to keep its picture.',
+      scope: 'This command, one time. The next one asks again.', acts: ['Allow once', 'Deny'] }],
+    did: [['09:55', 'Asked to run the migration, and stopped.'], ['09:47', 'Wrote the migration for the photos table.'],
+      ['09:34', 'Read the picture with the model and matched its lines to ingredients.']],
+    files: [{ path: 'src/import/photo.ts', add: 140, del: 0 }, { path: 'db/012_photos.sql', add: 18, del: 0 }],
     lanes: { Model: [[0, 8], [18, 6]], Read: [[8, 5]], Edit: [[13, 5]], Bash: [[24, 3]] },
-    files: [['src/import/photo.ts', 140, 0], ['db/012_photos.sql', 18, 0]] },
-  { id: 'R-32', board: 'pantry', line: 'main', task: 'Speed up the search box', s: 'quiet', word: 'Quiet for 6 min',
-    now: 'Last seen running npm test', time: '11 m', cost: '$0.35',
-    phases: [ovP('Build', 'run', 11, '$0.35', 'Claude Sonnet')], loop: '', needs: [],
+    reach: 'Commands run fenced in: only the run\'s own folder may change.' },
+  { id: 'R-32', board: 'pantry', line: 'main', branch: 'collide/r-32', task: 'Speed up the search box', s: 'quiet',
+    word: 'May be stuck', now: 'Quiet for 6 min, in npm test', time: '11 m', cost: '$0.35', cap: '$3.00',
+    phases: [ovP('Build', 'run', 11, '$0.35', 'Claude Sonnet')], loop: '',
+    needs: [{ id: 'n6', kind: 'Stuck', mins: 6, at: '6 min', acts: ['Keep waiting', 'Stop the run'] }],
+    did: [['10:07', 'Started npm test. It has printed nothing since.'], ['10:01', 'Searches as you type, after a short rest.']],
+    files: [{ path: 'src/search.ts', add: 22, del: 31 }],
     lanes: { Model: [[0, 10]], Read: [[10, 8]], Edit: [[18, 7]], Bash: [[25, 75]] },
-    files: [['src/search.ts', 22, 31]] },
+    reach: 'Commands run fenced in. No site was asked for.' },
 ];
 const OV_BOARDS = ['collide', 'pantry', 'harbor'];
 const OV_EVENTS = [
@@ -6693,84 +6769,235 @@ const OV_EVENTS = [
   { at: '09:12', board: 'collide', by: 'R-117, Measure', title: 'Startup is 22% faster',
     text: '1.8 s before, 1.4 s after, median of 10.', link: '' },
 ];
-const ovNeeds = (r) => r.needs.filter((x) => !state.ovSent.has(x.id));
-const ovWaits = () => OV_RUNS.reduce((n, r) => n + ovNeeds(r).length, 0);
-const ovBadge = (n) => (n ? `<span class="qn" aria-label="${n} pending">${n}</span>` : '');
-function ovStatus(r) { // once answered, a run that waited goes on
-  return r.s === 'ask' && !ovNeeds(r).length ? ['run', 'Working', 'Goes on with your answer'] : [r.s, r.word, r.now];
+const NOW_HOLD = 6000; // an answer can be taken back for this long
+const NOW_HUNK = { 'host/src/file_run/discard.rs': `@@ -61,9 +61,14 @@ pub fn discard(&self, run: &str) -> Result<(), DiscardError> {
+     let row = self.store.run(run)?;
+-    self.queue.close_review(run)?;
+-    self.workspaces.remove(&row.workspace)?;
++    // The item is the person's only way back to a discard that failed, so it goes last.
++    if let Err(error) = self.workspaces.remove(&row.workspace) {
++        self.queue.note_refusal(run, &error)?;
++        return Err(DiscardError::Workspace(error));
++    }
++    self.queue.close_review(run)?;
+     Ok(())
+ }` };
+// A run started here is on the page at once.
+const nowStarted = (id, board, task, tid, cap, names) => ({ id, board, line: 'main', branch: `collide/${id.toLowerCase()}`,
+  task, tid, s: 'run', word: 'Working', now: 'Starting: its copy of the project is being made', time: '0 m', cost: '$0.00',
+  cap, phases: names.map((n, i) => ovP(n, i ? '' : 'run', 0, '', n === 'Agent review' ? 'Gemini Pro' : 'Claude Sonnet')),
+  loop: '', needs: [], did: [], files: [], lanes: null });
+const ovRuns = () => state.nowNew.concat(OV_RUNS);
+const ovRun = (id) => ovRuns().find((r) => r.id === id);
+const ovTask = (r) => (r.tid ? state.boards.collide.tasks.find((t) => t.id.startsWith(r.tid)) : null);
+const ovName = (r) => r.task || (ovTask(r) ? ovTask(r).title : r.id);
+const ovFiles = (r) => r.files || (r.tid && CHANGES[r.tid] ? chFiles(r.tid) : []);
+const ovOf = (r, stuck) => r.needs.filter((x) => !state.ovSent.has(x.id) && (x.kind === 'Stuck') === !!stuck);
+const ovNeeds = (r) => ovOf(r, false);
+const ovWaits = () => ovRuns().reduce((n, r) => n + ovNeeds(r).length, 0);
+const ovStuck = () => ovRuns().reduce((n, r) => n + ovOf(r, true).length, 0);
+const ovBadge = (n) => (n ? `<span class="qn" aria-label="${n} need you">${n}</span>` : '');
+const ovSaid = (r) => r.needs.map((x) => state.ovSent.get(x.id)).find(Boolean);
+function ovStatus(r) { // once answered, a run goes on, or is over
+  const said = ovSaid(r);
+  if (!said) return [r.s, r.word, r.now];
+  if (said === 'Accept the run') return ['done', 'Accepted', `Merged into ${r.line}`];
+  if (said === 'Discard the run') return ['bad', 'Discarded', 'Its branch is kept for 7 days'];
+  if (said === 'Stop the run') return ['bad', 'Stopped', 'By you'];
+  if (r.taskOnly) return ['done', 'Answered', said];
+  return ['run', 'Working', said === 'Deny' ? 'Goes on without it' : said === 'Send it back' ? 'Back in Build with your note'
+    : said === 'Allow once' ? 'Running npm run db:migrate' : said === 'Keep waiting' ? 'Still in npm test' : 'Goes on with your answer'];
 }
-function ovTabHtml(r, tab, went) {
-  if (tab === 'needs') {
-    return ovNeeds(r).map((x) => `<div class="ovn" role="group" aria-label="${esc(x.kind)}"><div><span class="chip ${
-      x.kind === 'Review' || x.kind === 'Note' ? 'info' : 'ask'}">${esc(x.kind)}</span> ${x.what}<div class="m">${
-      x.kind === 'Note' ? 'sent' : 'waiting'} ${esc(x.at)}${x.kind === 'Note' ? ' ago' : ''}</div></div><div
-      class="acts">${x.acts.map((w, i) => `<button class="btn sm ${i ? '' : 'main'}" data-act="ov-answer"
-      data-id="${x.id}" data-v="${esc(w)}">${esc(w)}</button>`).join('')}</div></div>`).join('')
-      || '<p class="muted" style="margin:0">Nothing waits on you in this run.</p>';
-  }
-  if (tab === 'flow') {
-    return `<div class="ovwf">${r.phases.map((p) => { const st = p.state === 'ask' && went ? 'run' : p.state;
-      return `<div class="${st === 'ask' ? 'held' : st}"><b>${esc(p.name)}</b><div class="m">${{ done: 'Done', run: 'Working', ask: 'Waits for you',
-        bad: 'Failed' }[st] || 'Not started'}</div><div class="m">${esc(p.agent)}${p.mins ? ` · ${p.mins} m · ${p.cost}`
-        : ''}</div></div>`; }).join('')}</div>${r.loop ? `<div class="m">${esc(r.loop)}</div>` : ''}`;
-  }
-  if (tab === 'track') {
-    return `<div class="ovl" role="img" aria-label="What the agent spent its time on, from start to now">${
-      Object.entries(r.lanes).map(([k, bars]) => `<span class="m">${k}</span><span class="l">${bars.map(([a, w]) =>
-        `<i style="left:${a}%;width:${w}%"></i>`).join('')}</span>`).join('')}</div>
-      <div class="frow"><span class="m">Start</span><span class="spacer"></span><span class="m">Now, ${r.time}</span></div>`;
-  }
-  return `<div>${r.files.map(([f, a, d]) => `<div class="ovf"><code>${esc(f)}</code><span class="m">${a} added, ${d}
-    removed</span></div>`).join('')}</div>`;
+const ovPhase = (r, p) => (p.state === 'ask' && !ovNeeds(r).length ? 'run' : p.state);
+// The order is the one the page opened with: an answered run stays where it is, under the pointer.
+const ovRank = (r) => (r.s === 'ask' || r.s === 'review' ? 0 : r.s === 'quiet' ? 1 : 2);
+function ovSections() {
+  return OV_BOARDS.map((name) => ({ name, runs: ovRuns().filter((r) => r.board === name)
+    .filter((r) => !state.ovOnly || ovNeeds(r).length || ovOf(r, true).length || (state.nowSel === r.id && ovSaid(r)))
+    .sort((a, b) => ovRank(a) - ovRank(b)) }));
 }
-function ovRunHtml(r) {
-  const [s, word, now] = ovStatus(r), n = ovNeeds(r).length, open = state.ovOpen.has(r.id);
-  const went = r.s === 'ask' && !n, done = r.phases.filter((p) => p.state === 'done').length;
-  const tab = state.ovTab[r.id] || (n ? 'needs' : 'flow');
-  const tabs = [['needs', 'Needs you', n], ['flow', 'Workflow'], ['track', 'Track'], ['files', 'Changes']];
-  const more = [['Open in Tracks', 'ov-run']].concat(r.s === 'review' ? [] : [['Message the agent', 'ov-more'],
-    ['Pause the run', 'ov-more'], ['Stop the run…', 'ov-more']]);
-  return `<div class="ovw"><button class="ovr" data-act="ov-toggle" data-id="${r.id}" aria-expanded="${open}">
-    <span class="tw">${svg.down}</span><span><span class="t">${esc(r.task)}</span> ${ovBadge(n)}<br><span class="m">${
-    esc(now)}</span></span><span class="ovs ${s}"><span class="dot"></span>${esc(word)}</span><span class="pr"><span
-    class="ovb" aria-hidden="true">${r.phases.map((p) => `<i class="${p.state === 'ask' && went ? 'run' : p.state}"></i>`)
-    .join('')}</span><span class="m">${done} of ${r.phases.length} phase${r.phases.length === 1 ? '' : 's'} done</span>
-    </span><span class="n">${r.time} · ${r.cost}<br><span class="m">${esc(r.line)}</span></span></button>${open
-    ? `<div class="ovx${state.ovJust === r.id ? ' just' : ''}"><div class="ovtabs">${tabs.map(([id, w, c]) => `<button class="btn sm" data-act="ov-tab"
-      data-id="${r.id}" data-v="${id}" aria-pressed="${tab === id}">${w}${ovBadge(c)}</button>`).join('')}<span
-      class="spacer"></span>${more.map(([w, act]) => `<button class="btn ghost sm" data-act="${act}" data-id="${r.id}"
-      data-v="${esc(w)}">${esc(w)}</button>`).join('')}</div>${ovTabHtml(r, tab, went)}</div>` : ''}</div>`;
+function ovNext(not) { // the longest wait first, whichever project it is in
+  return ovRuns().filter((r) => r.id !== not && (ovNeeds(r).length || ovOf(r, true).length))
+    .sort((a, b) => ovRank(a) - ovRank(b) || b.needs[0].mins - a.needs[0].mins)[0];
+}
+function nowPick(id, one = true) {
+  Object.assign(state, { nowJust: id !== state.nowSel, nowSel: id, nowOne: one, nowFile: null, nowDraft: '',
+    surface: 'overview', settings: false, menu: null });
+  render();
+  state.nowJust = false;
+}
+let nowTimer = null;
+function nowAnswer(id, word) {
+  const run = ovRuns().find((r) => r.needs.some((x) => x.id === id)), t = ovTask(run);
+  state.ovSent.set(id, word);
+  state.nowHeld = { id, word, run: run.id, was: t && t.status };
+  if (id === 'n1') state.qa['ts-0178-fw'][1].a = word;
+  if (t && word === 'Accept the run') t.status = 'done';
+  clearTimeout(nowTimer);
+  nowTimer = setTimeout(() => { state.nowHeld = null; $('.nowundo')?.remove(); }, NOW_HOLD);
+  render();
+  ($('[data-act="now-next"]') || $('#nowt'))?.focus();
+}
+function nowUndo() {
+  const h = state.nowHeld;
+  if (!h) return;
+  clearTimeout(nowTimer);
+  state.ovSent.delete(h.id);
+  if (h.id === 'n1') state.qa['ts-0178-fw'][1].a = null;
+  const t = ovTask(ovRun(h.run));
+  if (t && h.was) t.status = h.was;
+  state.nowHeld = null;
+  nowPick(h.run);
+  $('#nowt')?.focus();
+}
+const NOW_SAID = { 'Accept the run': (r) => `Accepted. Its work goes into ${r.line}, and the task is done.`,
+  'Discard the run': () => 'Discarded. Nothing was merged. Its branch is kept for 7 days.',
+  'Send it back': () => 'Sent back. It goes on in Build, with your note.', 'Allow once': (r) => `Allowed once. ${r.id} goes on.`,
+  Deny: (r) => `Denied. ${r.id} was told no, and goes on without it.`, 'Stop the run': (r) => `${r.id} is stopped. What it `
+    + 'changed is kept on its branch.', 'Keep waiting': () => 'You will hear again if it is still quiet in 10 minutes.' };
+function nowSentHtml(r, said) {
+  const next = ovNext(r.id), held = state.nowHeld && state.nowHeld.run === r.id;
+  return `<section class="nowd sent" role="status"><h3>${esc(NOW_SAID[said] ? NOW_SAID[said](r)
+    : `Answered: ${said}.`)}</h3><div class="acts">${next ? `<button class="btn sm main" data-act="now-next"
+      data-id="${next.id}">Next: ${esc(ovName(next).slice(0, 44))}${ovName(next).length > 44 ? '…' : ''}</button>`
+      : '<span>Nothing else needs you.</span>'}${held ? '<button class="btn sm nowundo" data-act="now-undo">Undo</button>'
+      : ''}</div></section>`;
+}
+function nowAskHtml(r, x) {
+  const acts = x.acts ? x.acts.map((w, i) => `<button class="btn sm ${x.kind === 'Question' && !i ? 'main' : ''}"
+    data-act="ov-answer" data-id="${x.id}" data-v="${esc(w)}">${esc(w)}${x.kind === 'Question' && !i ? ' (recommended)' : ''}
+    </button>`).join('') : '';
+  if (x.kind === 'Question') {
+    return `<section class="nowd" aria-label="A question for you"><h3>${esc(x.q)}</h3><p>The agent recommends
+      <b>${esc(x.acts[0])}</b>. ${esc(x.why)}</p><div class="acts">${acts}</div><div class="nowq"><label class="sr"
+      for="nowq">Another answer</label><input id="nowq" autocomplete="off" placeholder="Or say something else"
+      value="${esc(state.nowDraft)}"><button class="btn sm" data-act="now-say" data-id="${x.id}">Send the answer</button></div>
+      </section>`;
+  }
+  if (x.kind === 'Permission') {
+    return `<section class="nowd" aria-label="A permission for you"><h3>May it run <code>${esc(x.cmd)}</code>?</h3>
+      <dl><dt>Why it asks</dt><dd>${esc(x.why)}</dd><dt>What for</dt><dd>${esc(x.doing)}</dd><dt>A yes covers</dt>
+      <dd>${esc(x.scope)}</dd></dl><div class="acts">${acts}</div></section>`;
+  }
+  return `<section class="nowd" aria-label="This run may be stuck"><h3>It may be stuck</h3><p>It started <code>npm
+    test</code> 6 minutes ago, and nothing has been printed since. The same tests took 40 seconds before.</p>
+    <div class="acts"><button class="btn sm" data-act="ov-more" data-id="${r.id}" data-v="Message the agent">Message the
+    agent</button>${acts}</div></section>`;
+}
+function nowFilesHtml(r) {
+  const files = ovFiles(r), add = files.reduce((n, f) => n + f.add, 0), del = files.reduce((n, f) => n + f.del, 0);
+  if (!files.length) return '<section class="nows"><h3>Changes</h3><p class="muted">Nothing has changed yet.</p></section>';
+  return `<section class="nows nowfl"><h3>${files.length} files changed <span class="add">+${add}</span> <span class="del">−${
+    del}</span></h3><div class="files">${files.map((f, i) => { const open = state.nowFile === i;
+      const text = open && (NOW_HUNK[f.path] || (r.tid === 'ts-0178-fw' && f.diff && diffOf(f.path)));
+      return `<button class="file" data-act="now-file" data-v="${i}" aria-expanded="${open}"><span class="grow mono">${
+        esc(f.path)}</span><span class="add">+${f.add}</span><span class="del">−${f.del}</span></button>${open ? (text
+        ? `<pre class="diff" tabindex="0" aria-label="Changes in ${esc(f.path)}">${text.split('\n').map((l) => `<span class="${
+          l.startsWith('@@') ? 'h' : l[0] === '+' ? 'a' : l[0] === '-' ? 'd' : ''}">${esc(l) || ' '}</span>`).join('')}</pre>`
+        : '<p class="muted" style="padding:6px 0">The mock has no text for this file. In the app its changes open here.</p>')
+        : ''}`; }).join('')}</div></section>`;
+}
+function nowReviewHtml(r) {
+  const list = (rows) => `<ul>${rows.join('')}</ul>`;
+  return `<section class="nows"><h3>Look here first</h3>${list(r.look.map(([a, b]) => `<li><b>${esc(a)}.</b> ${esc(b)}</li>`))}
+    </section><section class="nows"><h3>What you asked for</h3>${list(r.asked.map(([a, b, f]) => `<li><b>${esc(a)}</b><br>${
+      esc(b)} <button class="lk" style="display:inline;width:auto;padding:0" data-act="now-proof" data-v="${esc(f)}"><code>${
+      esc(f)}</code></button></li>`))}<p class="muted" style="font-size:var(--fs-sm)">The answers are the agent's words.
+    Each names the test that shows it.</p></section>
+    <section class="nows"><h3>What it decided</h3>${list(r.why.map((w) => `<li>${esc(w)}</li>`))}</section>
+    <section class="nows"><h3>Checks</h3>${list(r.checks.map(([a, b]) => `<li class="nowv"><span class="dot"
+      style="color:var(--done)"></span><span>${esc(a)}</span><span class="m">${esc(b)}</span></li>`))}</section>${nowFilesHtml(r)}`;
+}
+function nowFlowHtml(r) {
+  const w = { done: 'Done', run: 'Working', ask: 'Needs you', bad: 'Failed' };
+  const c = { done: 'done', run: 'working', ask: 'waiting', bad: 'failed' };
+  return `<section class="nows"><h3>Workflow</h3><ul>${r.phases.map((p) => { const st = ovPhase(r, p);
+    return `<li class="nowv"><span class="dot" style="color:var(--${c[st] || 'border'})"></span><span><b>${esc(p.name)}</b>
+      <span class="m">${esc(p.agent)}</span></span><span class="m">${w[st] || 'Not started'}${p.mins ? ` · ${p.mins} m · ${
+      p.cost}` : ''}</span></li>`; }).join('')}</ul>${r.loop ? `<p class="muted">${esc(r.loop)}</p>` : ''}</section>`;
+}
+function nowTimeHtml(r) {
+  return `<section class="nows"><h3>Where the time went</h3>${r.lanes ? `<div class="ovl" role="img" aria-label="What the
+    agent spent its time on, from start to now">${Object.entries(r.lanes).map(([k, bars]) => `<span>${k}</span><span
+    class="l">${bars.map(([a, w]) => `<i style="left:${a}%;width:${w}%"></i>`).join('')}</span>`).join('')}</div>` : ''}
+    ${r.track ? `<div><button class="btn sm" data-act="track" data-v="${r.track}">Show every tool call</button></div>` : ''}
+    </section><section class="nows"><h3>What it may reach</h3><p>${esc(r.reach || 'Commands run fenced in.')}</p></section>`;
+}
+function nowPaneHtml(r) {
+  const [s, word, now] = ovStatus(r), said = ovSaid(r), ask = r.needs.find((x) => !state.ovSent.has(x.id));
+  const review = r.s === 'review', t = ovTask(r), tab = state.nowTab[r.id] || 'story';
+  const tabs = [['story', review ? 'Review' : 'What it did'], ...(review ? [] : [['files', 'Changes']]), ['flow', 'Workflow'],
+    ['time', 'Time and limits']];
+  const over = review || s === 'done' || s === 'bad';
+  const body = tab === 'files' ? nowFilesHtml(r) : tab === 'flow' ? nowFlowHtml(r) : tab === 'time' ? nowTimeHtml(r)
+    : review ? nowReviewHtml(r) : `<section class="nows"><h3>What it did</h3><ul>${(r.did || []).map(([at, w]) =>
+      `<li><span class="m">${esc(at)}</span> ${esc(w)}</li>`).join('') || `<li class="m">${esc(now)}</li>`}</ul>
+      <p class="muted" style="font-size:var(--fs-sm)">The agent's words, newest first.</p>${r.note ? `<p>${esc(r.note)}</p>`
+      : ''}</section>`;
+  const files = ovFiles(r);
+  return `<article class="nowp${state.nowJust ? ' just' : ''}" aria-label="${esc(ovName(r))}"><header class="nowh">
+    <div class="frow" style="gap:8px;flex-wrap:nowrap;align-items:flex-start"><button class="btn ghost sm nowback"
+      data-act="now-back">Back to the runs</button><h2 id="nowt" tabindex="-1" style="flex:1">${esc(ovName(r))}</h2><span
+      class="ovs ${s}"><span class="dot"></span>${esc(word)}</span></div>
+    <div class="nowm"><span>${esc(r.board)}${r.line ? ` · ${esc(r.line)}` : ''}</span><span class="mono">${esc(r.id)}</span>${
+      r.time ? `<span>${r.time} · ${r.cost} of ${r.cap}</span>` : ''}${review ? `<span>${files.length} files · all checks
+      passed</span>` : ''}${t ? `<button class="btn ghost sm" data-act="now-task" data-id="${t.id}">Open the task</button>`
+      : ''}${over || r.taskOnly ? '' : `<span class="spacer"></span>${['Message the agent', 'Pause the run', 'Stop the run…'].map((w) =>
+      `<button class="btn ghost sm" data-act="ov-more" data-id="${r.id}" data-v="${w}">${w}</button>`).join('')}`}</div>
+    ${r.taskOnly ? '' : `<div class="nowt" role="group" aria-label="Parts of this run">${tabs.map(([id, w]) => `<button data-act="now-tab" data-id="${r.id}"
+      data-v="${id}" aria-pressed="${tab === id}">${w}</button>`).join('')}</div>`}</header>
+    <div class="nowb" data-keep="now:${r.id}:${tab}">${said ? nowSentHtml(r, said) : ask && !review ? nowAskHtml(r, ask) : ''}${
+      r.taskOnly ? '<p class="muted">A task raised this, and no run is waiting on it.</p>' : body}</div>
+    ${review && !said ? `<footer class="nowf"><button class="btn main" data-act="ov-answer" data-id="n3" data-v="Accept the run">
+      Accept the run</button><button class="btn" data-act="now-back-note">Send it back…</button><button class="btn"
+      data-act="ov-answer" data-id="n3" data-v="Discard the run">Discard the run</button><span class="why">${r.look.length}
+      things to look at first</span>${state.nowBack ? `<div class="nowq" style="flex-basis:100%"><label class="sr" for="nown">What
+      to change</label><input id="nown" autocomplete="off" placeholder="What should it change?"><button class="btn sm main"
+      data-act="now-return" data-id="n3">Send the note</button></div>` : ''}</footer>` : ''}</article>`;
+}
+function ovRowHtml(r) {
+  const [s, word, now] = ovStatus(r), done = r.phases.filter((p) => p.state === 'done').length;
+  const x = r.needs.find((n) => !state.ovSent.has(n.id));
+  return `<button class="ovr" data-act="now-pick" data-id="${r.id}" aria-current="${state.nowSel === r.id}">
+    <span class="t">${esc(ovName(r))}</span><span class="ovs ${s}"><span class="dot"></span>${esc(word)}</span>
+    <span class="m w">${esc(now)}${x && x.kind !== 'Stuck' ? ` · ${esc(x.at)}` : ''}</span>${r.phases.length ? `<span class="m l"><span
+      class="ovb" aria-hidden="true">${r.phases.map((p) => `<i class="${ovPhase(r, p)}"></i>`).join('')}</span><span>${done}
+      of ${r.phases.length}</span><span>${r.time} · ${r.cost}</span><span>${esc(r.line)}</span></span>` : ''}</button>`;
 }
 function overviewHtml() {
-  const waits = ovWaits();
-  const at = OV_RUNS.filter((r) => r.s !== 'review').length;
-  const rank = (r) => (ovNeeds(r).length ? 0 : r.s === 'quiet' ? 1 : 2);
-  const parts = OV_BOARDS.map((name) => {
-    const all = OV_RUNS.filter((r) => r.board === name), n = all.reduce((a, r) => a + ovNeeds(r).length, 0);
-    const runs = all.filter((r) => !state.ovOnly || ovNeeds(r).length).sort((a, b) => rank(a) - rank(b));
+  const waits = ovWaits(), stuck = ovStuck(), secs = ovSections(), shown = secs.flatMap((x) => x.runs);
+  if (!shown.some((r) => r.id === state.nowSel)) state.nowSel = (ovNext() || shown[0] || {}).id || null;
+  const at = ovRuns().filter((r) => ['run', 'quiet'].includes(ovStatus(r)[0])).length;
+  const list = secs.map(({ name, runs }) => {
+    const all = ovRuns().filter((r) => r.board === name), n = all.reduce((a, r) => a + ovNeeds(r).length, 0);
     const bad = state.ovBad && name === 'harbor', shut = state.ovShut.has(name), b = state.boards[name];
     if (state.ovOnly && !runs.length) return '';
     const ready = b ? b.tasks.filter((t) => catOf(t) === 'ready').length : 0;
-    const body = bad ? `<div class="flag bad" role="alert" style="margin-bottom:10px"><span class="grow"><b>harbor could
-        not be read.</b> Its folder did not answer. The other projects are up to date.</span><button class="btn sm"
-        data-act="ov-retry">Retry</button></div>`
-      : runs.map(ovRunHtml).join('') || `<div class="ovw frow" style="padding:10px 4px"><span class="muted">Nothing is
-        running. ${ready} task${ready === 1 ? ' is' : 's are'} ready.</span><button class="btn sm" data-act="ov-board"
-        data-id="${name}">Open the board</button></div>`;
-    return `<section class="card ovp" aria-label="${esc(name)}"><button class="ovph" data-act="ov-fold" data-id="${name}"
+    const body = bad ? `<div class="flag bad" role="alert"><span class="grow"><b>harbor could not be read.</b> Its folder
+        did not answer. The other projects are up to date.</span><button class="btn sm" data-act="ov-retry">Try harbor
+        again</button></div>`
+      : runs.map(ovRowHtml).join('');
+    if (!bad && !all.length) {
+      return `<section><button class="ovph" data-act="ov-board" data-id="${name}" title="Open its board"><b>${esc(name)}</b>
+        <span class="m">idle · ${ready} ready</span></button></section>`;
+    }
+    return `<section aria-label="${esc(name)}"><button class="ovph" data-act="ov-fold" data-id="${name}"
       aria-expanded="${!shut}"><span class="tw">${svg.down}</span><b>${esc(name)}</b>${ovBadge(n)}<span class="m">${
-      bad ? 'not read' : `${all.length} run${all.length === 1 ? '' : 's'}`}</span></button>${shut ? '' : body}</section>`;
+      bad ? 'not read' : `${all.filter((r) => !r.taskOnly).length} runs`}</span></button>${shut ? '' : body}</section>`;
   }).join('');
-  const only = `<button class="btn sm" data-act="ov-only" aria-pressed="${state.ovOnly}">Only what needs you${
-    ovBadge(waits)}</button>`;
-  const events = OV_EVENTS.map((e) => `<div class="ovev"><span class="m">${esc(e.at)}<br>${esc(e.board)}</span><span><b>${
-    esc(e.title)}</b><br>${esc(e.text)} <span class="m">${esc(e.by)}</span></span>${e.link ? `<button class="btn sm"
-    data-act="ov-link">${esc(e.link)}</button>` : '<span></span>'}</div>`).join('');
-  return `${titleBandHtml('Overview', `${OV_BOARDS.length} open projects · ${at} agents at work · $4.82 today`, only,
-    110)}<div class="ov">${parts || `<section class="card ovp"><div class="lstate"><b>Nothing waits on you.</b><small>A
-    permission, a question or a finished run shows here.</small></div></section>`}
-    ${state.ovOnly ? '' : `<section class="card ovp" aria-label="Recent events"><div class="ovph" style="cursor:default"><b>Recent
-      events</b></div>${events}</section>`}</div>`;
+  const shutEv = state.ovShut.has('events');
+  const events = `<section aria-label="Recent events"><button class="ovph" data-act="ov-fold" data-id="events"
+    aria-expanded="${!shutEv}"><span class="tw">${svg.down}</span><b>Recent events</b></button>${shutEv ? ''
+    : OV_EVENTS.map((e) => `<div class="nowe"><b>${esc(e.title)}</b><span>${esc(e.text)}</span><span class="m">${esc(e.at)} · ${
+      esc(e.board)} · ${esc(e.by)}${e.link ? ` · <button class="lk" style="display:inline;width:auto;padding:0;color:var(--primary)"
+      data-act="ov-link">${esc(e.link)}</button>` : ''}</span></div>`).join('')}</section>`;
+  const r = ovRun(state.nowSel);
+  const action = `${stuck ? `<span class="chip warn">${stuck} may be stuck</span>` : ''}<button class="btn sm" data-act="ov-only"
+    aria-pressed="${state.ovOnly}">Only what needs you${ovBadge(waits)}</button>${pillsHtml({ desk: deskPillHtml(null) })}`;
+  return `${titleBandHtml('Overview', `${waits ? `${waits} need you` : 'Nothing needs you'} · ${at} working · $4.82 today`,
+    action, 110)}<div class="now${state.nowOne ? ' one' : ''}"><div class="nowl" data-keep="nowl">${list}${state.ovOnly ? ''
+    : events}</div>${r ? nowPaneHtml(r) : `<article class="nowp"><div class="nowb"><div class="lstate"><b>Nothing needs
+    you.</b><small>A permission, a question or a finished run shows here.</small></div></div></article>`}</div>`;
 }
 function queueHtml() {
   const rows = board().tasks.flatMap((t) => openQs(t).map((q) => ({ t, q })));
@@ -7644,15 +7871,21 @@ function asksWarnHtml(a) {
     with it are not held to Collide's asking.${a.asks === 'unknown' ? ` <span class="muted">Collide does not know yet
     whether this agent asks.</span>` : ''}</span>${nm(72)}</div>`;
 }
-function launchModal(src, flags = false) {
+function launchModal(src, flags = false, task = 'ts-0178-fw') {
   const trust = src === 'trust';
   const mode = src === 'board' || trust ? 'ask' : 'contained';
-  state.gl = { mode, src, flags };
-  const t = byId('ts-0178-fw');
+  state.gl = { mode, src, flags, task };
+  const t = byId(task), waits = t.blockedBy.map(byId).filter((x) => x && isOpen(x));
   modal(`<h2>Launch a run${nm(70)}</h2>
     <p>${trust ? '<code>gh:142</code>, an issue opened by someone you have not trusted'
-      : `<code>${esc(shortId(t.id))}</code> ${esc(t.title)}`}. It runs through <code>collide/quick</code>, in its own
-      copy of the project.</p>
+      : `<code>${esc(shortId(t.id))}</code> ${esc(t.title)}`}. </p>
+    ${waits.length ? `<div class="flag" role="note"><span class="grow"><b>It waits on ${countOf(waits.length, 'open task')}:</b>
+      ${waits.map((x) => esc(x.title)).join('; ')}. You can start it anyway.</span></div>` : ''}
+    <dl class="kv"><dt><label for="lwf">Workflow</label></dt><dd><select id="lwf"><option>Quick: build, then your review</option>
+      <option>Review: build, agent review, fix</option></select></dd><dt><label for="lag">Who builds</label></dt><dd><select
+      id="lag"><option>Claude Sonnet</option><option>Claude Haiku</option><option>Claude Opus</option></select></dd>
+      <dt><label for="lcap">Stops at</label></dt><dd><select id="lcap"><option>$2.50</option><option>$5.00</option>
+      <option>$10.00</option></select></dd><dt>Works on</dt><dd>its own copy of <b>${esc(board().line)}</b></dd></dl>
     <div class="frow"><b id="glab">How much this run asks you</b></div>
     <div class="seg" id="gseg" role="group" aria-labelledby="glab">${['contained', 'ask'].map((k) => `<button
       data-act="g-mode" data-v="${k}" aria-pressed="${mode === k}" ${trust ? 'disabled' : ''}>${GMODE[k][0]}</button>`)
@@ -7662,7 +7895,7 @@ function launchModal(src, flags = false) {
     <div class="frow"><label><input type="checkbox" id="gaway"> Don't wait for me</label>${nm(75)}</div>
     <p class="muted">Asks are refused and the run goes on.</p>
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
-    <button class="btn main" data-act="g-launch-go">Launch</button></div>`);
+    <button class="btn main" data-act="g-launch-go">Start the run</button></div>`);
 }
 function pickGuardMode(k) {
   if (state.gl.mode === k && state.gl.src === 'launch') return;
@@ -7736,7 +7969,8 @@ const SCN = {
   's-unmapped': 'Project: a Status option not mapped', 's-unmapped-queue': 'Queue: a Status option not mapped',
   's-untrusted': 'Project: untrusted tasks',
   's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Field column',
-  ov: 'Overview', 'ov-open': 'Overview: a run open', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read',
+  ov: 'Overview: a permission', 'ov-open': 'Overview: a question', 'ov-review': 'Overview: a run to review',
+  'ov-stuck': 'Overview: may be stuck', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read',
   pills: 'The Field: pills closed', 'pill-filters': 'The Field: filters', 'pill-epics': 'The Field: epics', 'pill-desk': 'The Field: ask the Desk'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
@@ -7767,7 +8001,7 @@ const NOTE_SCN = {
   102: ['s-cols-epic', 's-cols-label', 's-cols-source'], 103: ['s-net'], 104: ['g-panel'],
   105: ['d-fold', 'd-super', 'd-waits'], 106: ['s-states-queue', 's-states-column'], 107: ['queue', 'settings'],
   108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted'],
-  110: ['ov', 'ov-open', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-epics', 'pill-desk']
+  110: ['ov', 'ov-open', 'ov-review', 'ov-stuck', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-epics', 'pill-desk']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -8075,11 +8309,13 @@ function scenario(v) {
       Object.assign(state, { layout: 'board', drawer: 'ts-0178-fw', dshut: new Set() });
       break;
     case 'queue': goBoard('collide'); state.surface = 'queue'; break;
-    case 'ov': case 'ov-open': case 'ov-quiet': case 'ov-bad':
+    case 'ov': case 'ov-open': case 'ov-quiet': case 'ov-bad': case 'ov-review': case 'ov-stuck':
       goBoard('collide');
-      Object.assign(state, { surface: 'overview', ovBad: v === 'ov-bad', ovOnly: false, ovTab: {}, ovShut: new Set(),
-        ovOpen: new Set(v === 'ov-open' ? ['R-121'] : []),
-        ovSent: new Set(v === 'ov-quiet' ? OV_RUNS.flatMap((r) => r.needs.map((x) => x.id)) : []) });
+      Object.assign(state, { surface: 'overview', ovBad: v === 'ov-bad', ovOnly: false, nowTab: {}, ovShut: new Set(),
+        nowNew: [], nowHeld: null, nowBack: false, nowFile: null, nowOne: v === 'ov-open' || v === 'ov-review',
+        nowSel: { ov: 'R-31', 'ov-open': 'R-121', 'ov-review': 'R-119', 'ov-stuck': 'R-32', 'ov-quiet': 'R-124' }[v] || null,
+        ovSent: new Map(v === 'ov-quiet' ? [['n1', 'Update the two tests'], ['n3', 'Accept the run'], ['n4', 'Allow once'],
+          ['n5', 'Delete it'], ['n6', 'Keep waiting']] : []) });
       break;
     case 'hubs': goBoard('collide', 'hubs'); state.layout = 'board'; break;
     case 'auto-setup':
@@ -8266,6 +8502,7 @@ function scenario(v) {
       stopAsk();
       const notes = state.notes;
       state.boards = freshBoards();
+      Object.assign(state, { nowNew: [], nowSel: null, nowHeld: null, nowBack: false, ovSent: new Map(), ovOnly: false });
       Object.assign(state, { layout: 'board', groupBy: 'auto', open: new Set(), shut: new Set(), notes,
         comms: JSON.parse(JSON.stringify(COMMS)), comm: 'flaky', cview: 'convo', track: 'r121', ttab: 'table',
         minSecs: 0, toolType: 'all', cq: '', tphase: null, optCtx: null, optSel: new Set(), optCap: false,
@@ -8306,7 +8543,7 @@ document.addEventListener('click', (e) => {
     state.menu = null;
     if (!el) { render(); return; }
   }
-  if (state.pill && state.surface === 'field') {
+  if (state.pill && ['field', 'overview'].includes(state.surface)) {
     if (e.target.closest('.fpanel')) state.pillPin = true;
     else if (!e.target.closest('.pillat')) { setPill(null); if (!el) return; }
   }
@@ -8353,7 +8590,10 @@ document.addEventListener('click', (e) => {
     }
     case 'dk-send': deskSay(state.dk.draft); render(); $('#dkq')?.focus(); return;
     case 'dk-try': deskSay(v); break;
-    case 'dk-start': state.dk.plan = 'on'; state.dk.msgs.push(['', 'Started. I will tell you when the PR is open.']); break;
+    case 'dk-start':
+      state.nowNew = [nowStarted('R-126', 'collide', `${EPICS[[...state.filt.stage][0]]?.short || 'The plan'}: ${
+        countOf(state.dk.n, 'task')}, then one PR`, null, '$10.00', ['Build', 'Agent review', 'Open one PR']), ...state.nowNew];
+      state.dk.plan = 'on'; state.dk.msgs.push(['', 'Started. I will tell you when the PR is open.']); break;
     case 'dk-drop': state.dk.plan = null; break;
     case 'dk-undo': state.filt = state.dk.prev; Object.assign(state.dk, { prev: null, plan: null }); break;
     case 'open': state.drawer = id; break;
@@ -8621,31 +8861,34 @@ document.addEventListener('click', (e) => {
     }
     case 'qkeep-set': Object.assign(state, { settings: true, stab: 'general', drawer: null }); break;
     case 'qopen': state.drawer = id; break;
-    case 'ov-answer':
-      state.ovSent.add(id);
-      toast(`${v}: sent. It left this page and that project's Queue.`);
-      break;
-    case 'ov-toggle':
-      state.ovOpen.has(id) ? state.ovOpen.delete(id) : state.ovOpen.add(id);
-      state.ovJust = id; // the opening moves once, not at each draw
-      render();
-      state.ovJust = null;
-      return;
-    case 'ov-tab': state.ovTab[id] = v; break;
+    case 'ov-answer': nowAnswer(id, v); state.nowBack = false; return;
+    case 'now-say': {
+      const text = $('#nowq').value.trim();
+      if (!text) { toast('Write an answer first, or pick one of the two.'); return; }
+      nowAnswer(id, text); return;
+    }
+    case 'now-back-note': state.nowBack = !state.nowBack; render(); $('#nown')?.focus(); return;
+    case 'now-return':
+      if (!$('#nown').value.trim()) { toast('Say what it should change.'); return; }
+      state.nowBack = false; nowAnswer(id, 'Send it back'); return;
+    case 'now-undo': nowUndo(); return;
+    case 'now-next': case 'now-pick': {
+      nowPick(id); $(act === 'now-next' || innerWidth <= 900 ? '#nowt' : `.ovr[data-id="${id}"]`)?.focus(); return;
+    }
+    case 'now-back': state.nowOne = false; render(); $(`.ovr[data-id="${state.nowSel}"]`)?.focus(); return;
+    case 'now-tab': state.nowTab[id] = v; break;
+    case 'now-file': state.nowFile = state.nowFile === Number(v) ? null : Number(v); break;
+    case 'now-proof': {
+      const i = ovFiles(ovRun(state.nowSel)).findIndex((f) => f.path === v);
+      state.nowFile = i; render(); $(`[data-act="now-file"][data-v="${i}"]`)?.focus(); return;
+    }
+    case 'now-task': goBoard('collide'); Object.assign(state, { surface: 'field', drawer: id }); break;
+    case 'now-run': state.drawer = null; nowPick(id); $('#nowt')?.focus(); return;
+    case 'start-run': launchModal('default', false, id); return;
     case 'ov-fold': state.ovShut.has(id) ? state.ovShut.delete(id) : state.ovShut.add(id); break;
     case 'ov-only': state.ovOnly = !state.ovOnly; break;
     case 'ov-more': toast(`${v}: the mock has no agent to tell. In the app this acts on ${id}.`); return;
     case 'ov-board': goBoard(id); break;
-    case 'ov-run': {
-      const r = OV_RUNS.find((x) => x.id === id);
-      if (r.track) {
-        goBoard('collide');
-        Object.assign(state, { surface: 'tracks', track: r.track, tphase: null });
-        break;
-      }
-      toast(`In the app this opens ${id} in Tracks of ${r.board}. The mock has no sample for it.`);
-      return;
-    }
     case 'ov-retry': state.ovBad = false; toast('harbor was read again.'); break;
     case 'ov-link': toast('In the app this opens the link the event carries.'); return;
     case 'lstate-retry': toast('The mock reads nothing. In the app, Retry reads the list again.'); return;
@@ -8701,6 +8944,18 @@ document.addEventListener('click', (e) => {
     case 'g-launch-go': {
       const { mode, src } = state.gl;
       const away = $('#gaway')?.checked ? ' Not waiting for you: asks are refused.' : '';
+      const lt = byId(state.gl.task), start = state.gl.task !== 'ts-0178-fw';
+      if (start) {
+        const flow = $('#lwf').selectedIndex ? ['Build', 'Agent review', 'Fix'] : ['Build'];
+        const nr = nowStarted('R-125', state.board, lt.title, lt.id, $('#lcap').value, flow);
+        nr.phases[0].agent = $('#lag').value;
+        state.nowNew = [nr, ...state.nowNew.filter((r) => r.id !== 'R-125')];
+        lt.status = 'active';
+        closeModal();
+        render();
+        toast('Started R-125. Its card is in Active, and the run is in Overview.');
+        return;
+      }
       closeModal();
       toast((src === 'trust' ? 'Launched R-125. Ask everything: the task\'s author is not trusted.'
         : `Launched R-125 as ${GMODE[mode][0]}. Mode taken from: ${GSRC[src]}.`) + away);
@@ -8836,7 +9091,7 @@ document.addEventListener('keydown', (e) => {
     else if (state.menu) { const m = state.menu; state.menu = null; render(); $(`[data-menu="${m}"]`)?.focus(); }
     else if (state.drawer) { state.drawer = null; state.dtrail = []; render(); }
     else if (state.settings) { state.settings = false; render(); }
-    else if (state.pill && state.surface === 'field') {
+    else if (state.pill) {
       const was = state.pill; setPill(null); $(`.pill[data-v="${was}"]`)?.focus();
     }
     return;
@@ -8851,8 +9106,13 @@ document.addEventListener('keydown', (e) => {
     $('[data-act=dsend]').click(); return;
   }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-  const tab = { 0: 'overview', 1: 'field', 2: 'tracks', 3: 'queue', 4: 'planning', 5: 'comms' }[e.key];
+  const tab = { 0: 'overview', 1: 'field', 2: 'planning', 3: 'comms' }[e.key];
   if (tab && state.screen === 'board') { state.surface = tab; state.settings = false; render(); }
+  if (/^[jk]$/.test(e.key) && state.surface === 'overview' && !state.settings && state.screen === 'board') {
+    const ids = [...document.querySelectorAll('.ovr')].map((x) => x.dataset.id);
+    const to = ids[ids.indexOf(state.nowSel) + (e.key === 'j' ? 1 : -1)];
+    if (to) { nowPick(to); $(`.ovr[data-id="${to}"]`)?.focus(); }
+  }
   if (e.key === '/') {
     if (state.surface === 'field') setPill('filters', true);
     const f = $('#ftext');
