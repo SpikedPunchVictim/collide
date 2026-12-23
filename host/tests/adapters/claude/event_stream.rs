@@ -34,6 +34,7 @@ fn until_queue_changed(stream: &mut Stream) -> (QueueChanged, Vec<Event>) {
         match stream.next(WAIT) {
             Next::Notice(Notice::QueueChanged(changed)) => return (changed, events),
             Next::Notice(Notice::DaemonEvent(event)) => events.push(*event),
+            Next::Notice(Notice::RunOutput(_)) => {}
             Next::Notice(other) => panic!("{other:?}"),
             Next::Quiet | Next::Closed => panic!("no queue.changed came"),
         }
