@@ -1,7 +1,7 @@
 ---
 id: ts-0388-ex
 kind: task
-status: ready
+status: done
 title: "Start a fresh session from a handoff note when the cache is cold"
 owners: []
 links: []
