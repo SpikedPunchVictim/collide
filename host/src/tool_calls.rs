@@ -104,20 +104,41 @@ pub fn answer(params: &RunCallsParams, rows: Vec<ToolCallRow>, phases: &[Span]) 
 /// The most a kept subcommand may hold, in characters (0.13, Privacy).
 const SUBCOMMAND_CHARS: usize = 32;
 
-/// A command line as 0.13's privacy rule keeps it: the executable's basename, its flag names, and the first positional
-/// when it is a lowercase safe token, such as a subcommand. Only the first command of the line is read, after any
-/// leading `cd` and variable assignments. No value is kept: a quoted word is never kept after the executable, a long
-/// flag loses what follows `=`, and a short flag longer than three letters may carry a value, so it is dropped. `None`
-/// when no executable can be named.
+/// Words that go before a command in the shell's own grammar, and are none themselves.
+const LEADS: [&str; 10] = [
+    "do", "then", "else", "elif", "if", "while", "until", "!", "{", "time",
+];
+/// Words whose command holds nothing that runs: what follows them is a name, a list or a test.
+const NOT_RUN: [&str; 9] = [
+    "cd", "for", "select", "function", "done", "fi", "}", "[", "[[",
+];
+
+/// A command line as 0.13's privacy rule keeps it: of each command, in order, the executable's basename, its flag
+/// names, and the first positional when it is a lowercase safe token, such as a subcommand. The commands are joined
+/// with `; ` whatever joined them, and one that repeats is kept once. No value is kept: a quoted word is never kept
+/// after the executable, a long flag loses what follows `=`, and a short flag longer than three letters may carry a
+/// value, so it is dropped. A command whose executable cannot be named is left out; `None` when none can.
 pub fn reduce_command(line: &str) -> Option<String> {
-    let mut commands = commands(line).into_iter();
-    let mut words = commands.next()?;
-    while words.first().is_some_and(|word| word.text == "cd") {
-        words = commands.next()?;
+    let mut kept: Vec<String> = Vec::new();
+    for words in commands(line) {
+        let mut words = words
+            .into_iter()
+            .skip_while(|word| is_assignment(&word.text) || LEADS.contains(&word.text.as_str()))
+            .peekable();
+        match words.peek().map(|word| word.text.as_str()) {
+            // The patterns of a `case` read as commands, so nothing from it on is named.
+            Some("case") => break,
+            Some(word) if NOT_RUN.contains(&word) => continue,
+            _ => {}
+        }
+        if let Some(command) = reduce_one(words).filter(|command| !kept.contains(command)) {
+            kept.push(command);
+        }
     }
-    let mut words = words
-        .into_iter()
-        .skip_while(|word| is_assignment(&word.text));
+    (!kept.is_empty()).then(|| kept.join("; "))
+}
+
+fn reduce_one(mut words: impl Iterator<Item = Word>) -> Option<String> {
     let executable = words.next()?.text;
     let executable = executable.rsplit('/').next()?;
     let plain = |c: char| c.is_ascii_alphanumeric() || "._+-".contains(c);
@@ -170,58 +191,184 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
+#[derive(Default)]
 struct Word {
     text: String,
     /// Some of it was quoted or escaped.
     quoted: bool,
 }
 
-/// The line's commands, each as its words: split at the shell's `;`, `&`, `|`, brackets, redirections, backticks and
-/// newlines that no quote holds. Not a shell parser; it only has to keep a quoted value in one word.
+/// The line's commands, each as its words. Not a shell parser: it has to keep a quoted value in one word, and never
+/// to take for a command a word that is none. So what follows a redirection, a closing bracket or a closing backtick
+/// is dropped up to the next `;`, `&`, `|` or newline, and the text of a heredoc, a comment, an array, arithmetic and
+/// a `[[ ]]` test is not read.
 fn commands(line: &str) -> Vec<Vec<Word>> {
-    let mut commands = Vec::new();
-    let mut words = Vec::new();
-    let mut word: Option<Word> = None;
-    let mut quote = None;
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        if let Some(open) = quote {
-            if c == open {
-                quote = None;
-            } else if let Some(word) = &mut word {
-                // In double quotes a backslash keeps the next character from ending them.
-                let escaped = (c == '\\' && open == '"').then(|| chars.next()).flatten();
-                word.text.push(escaped.unwrap_or(c));
-            }
-            continue;
-        }
-        let separates = ";&|()<>`\n".contains(c);
-        if separates || c.is_whitespace() {
-            words.extend(word.take());
-            if separates && !words.is_empty() {
-                commands.push(std::mem::take(&mut words));
-            }
-            continue;
-        }
-        let word = word.get_or_insert_with(|| Word {
-            text: String::new(),
-            quoted: false,
-        });
+    let mut read = Reader::default();
+    let chars: Vec<char> = line.chars().collect();
+    let at = |i: usize| chars.get(i).copied();
+    let mut heredocs: Vec<String> = Vec::new();
+    let mut in_backticks = false;
+    let mut i = 0;
+    while let Some(c) = at(i) {
+        i += 1;
         match c {
             '\'' | '"' => {
-                quote = Some(c);
-                word.quoted = true;
+                // `$'…'` takes a backslash as double quotes do.
+                let escapes = c == '"' || read.word_text().ends_with('$');
+                read.quoted();
+                while let Some(inner) = at(i) {
+                    i += 1;
+                    if inner == c {
+                        break;
+                    }
+                    if inner == '\\' && escapes {
+                        read.push(at(i));
+                        i += 1;
+                    } else {
+                        read.push(Some(inner));
+                    }
+                }
             }
+            '\\' if at(i) == Some('\n') => i += 1,
             '\\' => {
-                word.quoted = true;
-                word.text.extend(chars.next());
+                read.quoted();
+                read.push(at(i));
+                i += 1;
             }
-            _ => word.text.push(c),
+            '#' if read.word.is_none() => {
+                while at(i).is_some_and(|c| c != '\n') {
+                    i += 1;
+                }
+            }
+            '\n' => {
+                read.end_command();
+                for end in heredocs.drain(..) {
+                    while i < chars.len() {
+                        let text: String = chars[i..].iter().take_while(|c| **c != '\n').collect();
+                        i += text.chars().count() + 1;
+                        if text.trim_start_matches('\t') == end {
+                            break;
+                        }
+                    }
+                }
+            }
+            c if c.is_whitespace() => read.end_word(),
+            _ if read.in_test => {
+                read.push(Some(c));
+                if read.word_text() == "]]" {
+                    read.end_word();
+                }
+            }
+            '<' if at(i) == Some('<') && at(i + 1) != Some('<') => {
+                read.drop_rest();
+                i += 1;
+                while at(i).is_some_and(|c| c == '-' || c == ' ') {
+                    i += 1;
+                }
+                let mut end = String::new();
+                while let Some(c) = at(i).filter(|c| !c.is_whitespace() && !";&|()<>".contains(*c))
+                {
+                    if !"'\"\\".contains(c) {
+                        end.push(c);
+                    }
+                    i += 1;
+                }
+                heredocs.push(end);
+            }
+            '<' | '>' => {
+                read.drop_rest();
+                // `>&2` and `>|file`: no end of the command.
+                if at(i).is_some_and(|c| c == '&' || c == '|') {
+                    i += 1;
+                }
+            }
+            '(' if at(i) == Some('(') => {
+                read.drop_rest();
+                while i < chars.len() && !(chars[i] == ')' && at(i + 1) == Some(')')) {
+                    i += 1;
+                }
+                i += 2;
+            }
+            '(' if read.word_text().ends_with('=') => {
+                read.drop_rest();
+                while at(i).is_some_and(|c| c != ')') {
+                    i += 1;
+                }
+                i += 1;
+            }
+            '`' if in_backticks => {
+                in_backticks = false;
+                read.end_command();
+                read.drop_rest();
+            }
+            '`' => {
+                in_backticks = true;
+                read.end_command();
+            }
+            ')' => {
+                read.end_command();
+                read.drop_rest();
+            }
+            ';' | '&' | '|' | '(' => read.end_command(),
+            _ => read.push(Some(c)),
         }
     }
-    words.extend(word);
-    if !words.is_empty() {
-        commands.push(words);
+    read.end_command();
+    read.commands
+}
+
+/// The commands read so far, the one being read and its last word.
+#[derive(Default)]
+struct Reader {
+    commands: Vec<Vec<Word>>,
+    words: Vec<Word>,
+    word: Option<Word>,
+    /// The words up to the next end of a command are no part of one.
+    dropping: bool,
+    /// Between `[[` and `]]`, where `&&`, `<` and brackets belong to the test.
+    in_test: bool,
+}
+
+impl Reader {
+    fn word(&mut self) -> &mut Word {
+        self.word.get_or_insert_with(Word::default)
     }
-    commands
+
+    fn word_text(&self) -> &str {
+        self.word.as_ref().map_or("", |word| &word.text)
+    }
+
+    fn quoted(&mut self) {
+        self.word().quoted = true;
+    }
+
+    fn push(&mut self, c: Option<char>) {
+        self.word().text.extend(c);
+    }
+
+    fn end_word(&mut self) {
+        let Some(word) = self.word.take() else {
+            return;
+        };
+        if !word.quoted && (word.text == "[[" || word.text == "]]") {
+            self.in_test = word.text == "[[";
+        }
+        if !self.dropping {
+            self.words.push(word);
+        }
+    }
+
+    fn drop_rest(&mut self) {
+        self.end_word();
+        self.dropping = true;
+    }
+
+    fn end_command(&mut self) {
+        self.end_word();
+        self.dropping = false;
+        self.in_test = false;
+        if !self.words.is_empty() {
+            self.commands.push(std::mem::take(&mut self.words));
+        }
+    }
 }

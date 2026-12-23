@@ -40,10 +40,11 @@ export function callCel(phase: string | null, filters: CallFilters): string | nu
 
 export const toolName = (call: Call): string => call.tool ?? 'unnamed tool'
 
-/** The table's row of a call: its tool, and for Bash the command's executable too. */
+/** The table's row of a call: its tool, and for Bash each executable of the line too, since only the line is timed. */
 export function rowName(call: Call): string {
-  const executable = call.tool === 'Bash' ? call.command?.split(' ')[0] : undefined
-  return executable === undefined ? toolName(call) : `Bash · ${executable}`
+  if (call.tool !== 'Bash' || call.command == null) return toolName(call)
+  const executables = new Set(call.command.split('; ').map((command) => command.split(' ')[0]))
+  return `Bash · ${[...executables].join(', ')}`
 }
 
 export interface BreakdownRow {

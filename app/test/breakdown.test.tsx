@@ -95,3 +95,10 @@ test('the rows split Bash by executable, take the longest first, and their share
   expect(rows[2]!.medianMs).toBe(300)
   expect(rows.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(1)
 })
+
+test('a line of several commands has a row that names each executable once, and its bar tells the whole line', () => {
+  const line = { ...CALLS[1]!, command: 'sed -i; pnpm typecheck; grep -E; pnpm test' }
+  expect(breakdownRows([line]).map((row) => row.name)).toEqual(['Bash · sed, pnpm, grep'])
+  const all = { calls: [line], phases: [], summed_ms: 0, wall_ms: 0, untimed: 0 }
+  expect(timeline(all, [line]).rows[0]!.bars[0]!.words[0]).toBe('Bash: sed -i; pnpm typecheck; grep -E; pnpm test')
+})

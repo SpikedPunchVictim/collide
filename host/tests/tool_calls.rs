@@ -212,8 +212,8 @@ fn a_command_keeps_no_value() {
             Some("curl --header"),
         ),
         ("psql postgres://u:SECRET@h/db", Some("psql")),
-        ("echo 'SECRET' | wc -l", Some("echo")),
-        ("A=`printf SECRET x` ls", None),
+        ("echo 'SECRET' | wc -l", Some("echo; wc -l")),
+        ("A=`printf SECRET x` ls", Some("printf")),
         (
             r#"git commit -m "say \"hi\" --hunter2 now""#,
             Some("git commit -m"),
@@ -222,6 +222,55 @@ fn a_command_keeps_no_value() {
         ("", None),
     ] {
         assert_eq!(reduce_command(line).as_deref(), kept, "{line}");
+    }
+}
+
+#[test]
+fn a_line_of_several_commands_names_each_in_order() {
+    for (line, kept) in [
+        (
+            "sed -i '' 's/a/b/' x.ts; pnpm typecheck 2>&1 | grep -E \"^ |error\"; cd ..; pnpm test",
+            "sed -i; pnpm typecheck; grep -E; pnpm test",
+        ),
+        ("cargo test -p a && cargo test -p b", "cargo test -p"),
+        ("(cd app && npx vitest run) || exit 1", "npx vitest; exit"),
+        (
+            "for f in secret other; do wc -l $f; done > out.txt",
+            "wc -l",
+        ),
+        ("if ! grep -q 'x' y; then make all; fi", "grep -q; make all"),
+        ("cargo build \\\n  --release", "cargo build --release"),
+        ("diff <(sort a) <(sort b)", "diff; sort a; sort b"),
+    ] {
+        assert_eq!(reduce_command(line).as_deref(), Some(kept), "{line}");
+    }
+}
+
+#[test]
+fn a_word_that_is_no_command_is_not_named_as_one() {
+    for (line, kept) in [
+        ("cat > hunter2 && ls", "cat; ls"),
+        ("ls 2>&1 >| hunter2 hunter2", "ls"),
+        (
+            "cat <<'EOF' > f\nhunter2 x\n\"open\nEOF\npnpm test",
+            "cat; pnpm test",
+        ),
+        (
+            "cat <<-A <<B; ls\nhunter2\n\tA\nhunter2\nB\npwd",
+            "cat; ls; pwd",
+        ),
+        ("cat <<< hunter2 hunter2; ls", "cat; ls"),
+        ("# hunter2 x\nls # it's hunter2\npwd", "ls; pwd"),
+        ("echo $(date) hunter2; ls", "echo; date; ls"),
+        ("echo `date` hunter2; ls", "echo; date; ls"),
+        ("KEYS=(hunter2 hunter2) ls; pwd", "pwd"),
+        ("echo $((hunter2 << 2)) hunter2; ls", "echo; ls"),
+        ("[[ a == b || hunter2 < c ]] && ls", "ls"),
+        ("if [[ -n $a && hunter2 < c ]]; then ls; fi", "ls"),
+        ("ls; case $x in hunter2) pwd;; hunter3) pwd;; esac", "ls"),
+        (r"echo $'it\'s' hunter2; ls", "echo; ls"),
+    ] {
+        assert_eq!(reduce_command(line).as_deref(), Some(kept), "{line}");
     }
 }
 
