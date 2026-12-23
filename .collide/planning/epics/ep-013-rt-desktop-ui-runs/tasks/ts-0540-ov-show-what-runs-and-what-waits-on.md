@@ -15,13 +15,17 @@ With several boards open, a person has to go to each one to see what its agents 
 
 ## Success criteria
 
-- The page has one group per open board, with its code line: its runs that are not over, each with its task, phase, time
-  and spend, and the count of its tasks by where they stand. A board with nothing running says so in one line.
-- What waits for the person comes first, across all boards, oldest first. Each line names its board. Answering uses the
-  Queue's own controls (`ts-0531-qa`), with nothing answered by a second path.
-- Recent events across all boards show once the Events page exists (`ts-0506-ev`), and nothing stands in for them before.
-- A line opens its run, request or event on its own board.
-- It is live. A board that cannot be read says why, and the others still show.
+- A section for each open project holds its runs that are not over or wait for review. It folds. A project with nothing
+  running says so in one line, and one that cannot be read says why while the others still show.
+- A run is one row: its task, status, what it does now, progress through its phases, time, spend and branch, and a badge
+  that counts what waits on the person. The badges also show on the section's head, folded or not.
+- A run opens in place, with tabs: Needs you, Workflow, Track and Changes. It opens on Needs you when something waits.
+  Answering uses the Queue's own controls (`ts-0531-qa`), with no second path. Pause, Stop, a message to the agent and
+  Open in Tracks are there too.
+- The runs that need the person come first in each section, and "Only what needs you" hides the rest.
+- A run that has said nothing for a while is marked as quiet.
+- Recent events show last once the Events page exists (`ts-0506-ev`), and nothing stands in for them before.
+- It is live, and an update moves neither the focus, the scroll nor an open run.
 - It shows what the daemon holds. It has no fixed kinds of work, so a new workflow needs no change here.
 
 ## Tests
@@ -32,4 +36,4 @@ With several boards open, a person has to go to each one to see what its agents 
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b. `run.list` and `queue.list` already take no board for every board.
-- Show the owner a picture before it is built.
+- Drawn in `docs/mockups/board.html`, Overview (note 110). Owner, 2026-12-23: runs by project, not what waits on top.
