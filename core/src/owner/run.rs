@@ -510,6 +510,33 @@ pub enum RunRevokeHostResult {
     Refused { message: String },
 }
 
+/// `run.rewind` params: put a paused run's branch back at one of its phase checkpoints (ts-0399-wn). Only a person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunRewindParams {
+    pub run: String,
+    /// A phase's `end_head`, in full.
+    pub commit: String,
+}
+
+/// What a rewind kept. `safety_ref` names the branch as it was, uncommitted work included, and `restore` is the command
+/// that puts it back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunRewound {
+    pub commit: String,
+    pub safety_ref: String,
+    pub restore: String,
+}
+
+/// `run.rewind` result. `refused` says why nothing was rewound, or what failed, in Collide's words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RunRewindResult {
+    Rewound { rewound: RunRewound },
+    Refused { message: String },
+}
+
 /// `run.record` params (`collide run`, ts-0069-bn).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -676,6 +703,9 @@ pub struct RunRecordResult {
     pub held_hosts: Vec<HeldHostRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ref_findings: Vec<RefFinding>,
+    /// The run's last rewind, absent when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewound: Option<RunRewound>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
     /// The same warnings as the run's summary.

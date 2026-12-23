@@ -67,6 +67,10 @@ pub const ACTIONS: &[(&str, By)] = &[
         "run.revoke_host",
         By::Person("the person takes back what they allowed, in the Queue"),
     ),
+    (
+        "run.rewind",
+        By::Person("a person rewinds a run in the app, in Tracks"),
+    ),
     ("run.diff", By::Command("runs")),
     ("run.output", By::Command("runs")),
     ("run.calls", By::Call),

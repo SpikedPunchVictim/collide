@@ -57,6 +57,7 @@ mod next_phase;
 pub mod quick_run;
 mod ref_check;
 mod reprompt;
+mod rewinding;
 
 use crate::adapters::claude::instructions::write_skills_plugin;
 use crate::adapters::claude::launch::SETTINGS_FILE;
@@ -249,6 +250,9 @@ struct RunContext {
     /// What each later attempt did with the session, and why.
     #[serde(default)]
     sessions: Vec<String>,
+    /// The last rewind of the run's branch.
+    #[serde(default)]
+    rewound: Option<collide_core::owner::RunRewound>,
     /// The attempt that is starting assigns `session_id` and does not resume it.
     #[serde(skip)]
     fresh_session: bool,
@@ -367,6 +371,7 @@ impl RunContext {
             replaced_spent_usd: 0.0,
             goal: prior.goal().to_string(),
             sessions: Vec::new(),
+            rewound: None,
             fresh_session: false,
             attempt: prior.attempt + 1,
             spent_usd: 0.0,
@@ -845,6 +850,7 @@ impl FileRuns {
                 replaced_spent_usd: 0.0,
                 goal: String::new(),
                 sessions: Vec::new(),
+                rewound: None,
                 fresh_session: false,
                 attempt: 0,
                 spent_usd: 0.0,

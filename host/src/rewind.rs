@@ -1,8 +1,9 @@
-//! Phase checkpoint rewind and per-phase diff inspection (ts-0328-ev).
+//! Phase checkpoint rewind and per-phase diff inspection (ts-0328-ev, ts-0399-wn).
 //!
-//! Lets the person rewind a paused or finished run's worktree branch back to any recorded phase checkpoint
+//! Lets the person rewind a paused run's worktree branch back to any recorded phase checkpoint
 //! (`end_head`), saving the overwritten head to a safety ref `refs/collide/rewind/<run>/<ts>` so no work is ever
-//! irrecoverably lost. Strictly person-only and refused while a phase is actively executing.
+//! irrecoverably lost: uncommitted work is first committed on top of that head, which the safety ref then names.
+//! Strictly person-only and refused unless the run is paused.
 
 use crate::workspace::Git;
 use collide_core::change::ActorKind;
@@ -17,6 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct RewindRequest {
     pub run_id: String,
     pub worktree: PathBuf,
+    /// The run's own branch, which the worktree must have checked out.
+    pub branch: String,
     pub target_commit: String,
     pub current_state: RunState,
     pub actor: ActorKind,
@@ -29,14 +32,16 @@ pub struct RewindResult {
     pub target_commit: String,
     /// Git ref preserving `previous_head` before the reset.
     pub safety_ref: String,
+    /// The safety ref holds one commit more than `previous_head`: the uncommitted work.
+    pub snapshot: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RewindError {
     /// Only a person may rewind a run's worktree.
     NotPerson,
-    /// Cannot rewind while the run is actively executing.
-    RunActive,
+    /// Only a paused run can be rewound.
+    NotPaused,
     /// Run id or commit sha failed validation.
     InvalidInput(String),
     /// Git failed to verify or reset the worktree.
@@ -49,11 +54,8 @@ impl fmt::Display for RewindError {
             RewindError::NotPerson => {
                 write!(f, "only a person may rewind a run's worktree")
             }
-            RewindError::RunActive => {
-                write!(
-                    f,
-                    "cannot rewind while the run is actively executing; stop or wait for pause first"
-                )
+            RewindError::NotPaused => {
+                write!(f, "a run can be rewound only while it is paused")
             }
             RewindError::InvalidInput(msg) => f.write_str(msg),
             RewindError::GitFailed(msg) => f.write_str(msg),
@@ -63,6 +65,52 @@ impl fmt::Display for RewindError {
 
 impl std::error::Error for RewindError {}
 
+/// Commits the worktree's uncommitted and untracked files on top of `head`, through an index of its own so the
+/// worktree's is not touched. `None` when there are none.
+fn snapshot_uncommitted(
+    worktree: &Path,
+    git_env: &[(String, String)],
+    head: &str,
+    ts: u128,
+) -> Result<Option<String>, RewindError> {
+    let index =
+        std::env::temp_dir().join(format!("collide-rewind-index-{}-{ts}", std::process::id()));
+    let mut env = git_env.to_vec();
+    env.push((
+        "GIT_INDEX_FILE".into(),
+        index.to_string_lossy().into_owned(),
+    ));
+    for who in ["AUTHOR", "COMMITTER"] {
+        env.push((format!("GIT_{who}_NAME"), "Collide".into()));
+        env.push((format!("GIT_{who}_EMAIL"), "collide@localhost".into()));
+    }
+    let git = Git::with_env(env);
+    let taken = (|| {
+        git.run(worktree, &["read-tree", head])?;
+        git.run(worktree, &["add", "-A"])?;
+        let tree = git.text(worktree, &["write-tree"])?;
+        if tree == git.text(worktree, &["rev-parse", &format!("{head}^{{tree}}")])? {
+            return Ok(None);
+        }
+        git.text(
+            worktree,
+            &[
+                "commit-tree",
+                &tree,
+                "-p",
+                head,
+                "-m",
+                "Uncommitted work before a rewind",
+            ],
+        )
+        .map(Some)
+    })();
+    let _ = std::fs::remove_file(&index);
+    taken.map_err(|e: crate::workspace::WorkspaceError| {
+        RewindError::GitFailed(format!("could not keep the uncommitted work: {e}"))
+    })
+}
+
 /// Rewinds `req.worktree` to `req.target_commit`, saving the previous `HEAD` under `refs/collide/rewind/<run>/<ts>`.
 pub fn rewind_worktree(
     req: &RewindRequest,
@@ -71,8 +119,8 @@ pub fn rewind_worktree(
     if req.actor != ActorKind::Person {
         return Err(RewindError::NotPerson);
     }
-    if matches!(req.current_state, RunState::Running {}) {
-        return Err(RewindError::RunActive);
+    if !matches!(req.current_state, RunState::Paused { .. }) {
+        return Err(RewindError::NotPaused);
     }
     if !is_safe_token(&req.run_id) {
         return Err(RewindError::InvalidInput(format!(
@@ -106,24 +154,42 @@ pub fn rewind_worktree(
         .text(&req.worktree, &["rev-parse", "--verify", "HEAD"])
         .map_err(|e| RewindError::GitFailed(format!("could not read current HEAD: {e}")))?;
 
+    // A reset moves whatever is checked out, so it has to be the run's own branch.
+    let checked_out = git
+        .text(&req.worktree, &["symbolic-ref", "HEAD"])
+        .map_err(|e| RewindError::GitFailed(format!("could not read the branch: {e}")))?;
+    if checked_out != format!("refs/heads/{}", req.branch) {
+        return Err(RewindError::GitFailed(format!(
+            "the worktree has `{checked_out}` checked out, not the run's branch `{}`",
+            req.branch
+        )));
+    }
+
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let safety_ref = format!("refs/collide/rewind/{}/{}", req.run_id, ts);
 
-    git.run(&req.worktree, &["update-ref", &safety_ref, &previous_head])
+    let snapshot = snapshot_uncommitted(&req.worktree, git_env, &previous_head, ts)?;
+    let kept = snapshot.as_deref().unwrap_or(&previous_head);
+
+    git.run(&req.worktree, &["update-ref", &safety_ref, kept])
         .map_err(|e| {
             RewindError::GitFailed(format!("could not write safety ref `{safety_ref}`: {e}"))
         })?;
 
     git.run(&req.worktree, &["reset", "--hard", &verified_target])
         .map_err(|e| RewindError::GitFailed(format!("could not reset worktree: {e}")))?;
+    // Files made since the checkpoint go too; the snapshot has them. Ignored folders (dependencies, builds) stay.
+    git.run(&req.worktree, &["clean", "-fd"])
+        .map_err(|e| RewindError::GitFailed(format!("could not remove new files: {e}")))?;
 
     Ok(RewindResult {
         previous_head,
         target_commit: verified_target,
         safety_ref,
+        snapshot: snapshot.is_some(),
     })
 }
 
@@ -148,7 +214,7 @@ pub fn phase_diff_stat(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use collide_core::non_empty::NonEmpty;
+    use collide_core::state::PauseCause;
     use std::fs;
     use std::process::Command;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -232,9 +298,10 @@ mod tests {
             &RewindRequest {
                 run_id: "run-1".into(),
                 worktree: repo.0.clone(),
+                branch: "collide/run-1".into(),
                 target_commit: c1.clone(),
-                current_state: RunState::Ended {
-                    outcome: NonEmpty::new("done").unwrap(),
+                current_state: RunState::Paused {
+                    cause: PauseCause::AskHuman,
                 },
                 actor: ActorKind::Agent,
             },
@@ -248,6 +315,7 @@ mod tests {
             &RewindRequest {
                 run_id: "run-1".into(),
                 worktree: repo.0.clone(),
+                branch: "collide/run-1".into(),
                 target_commit: c1.clone(),
                 current_state: RunState::Running {},
                 actor: ActorKind::Person,
@@ -255,16 +323,17 @@ mod tests {
             &clean_env(),
         )
         .unwrap_err();
-        assert_eq!(err, RewindError::RunActive);
+        assert_eq!(err, RewindError::NotPaused);
 
-        // Person rewind on ended run succeeds and preserves c2 in a safety ref.
+        // Person rewind on a paused run succeeds and preserves c2 in a safety ref.
         let res = rewind_worktree(
             &RewindRequest {
                 run_id: "run-1".into(),
                 worktree: repo.0.clone(),
+                branch: "collide/run-1".into(),
                 target_commit: c1.clone(),
-                current_state: RunState::Ended {
-                    outcome: NonEmpty::new("done").unwrap(),
+                current_state: RunState::Paused {
+                    cause: PauseCause::AskHuman,
                 },
                 actor: ActorKind::Person,
             },

@@ -166,6 +166,7 @@ describe('TracksPage', () => {
     selectRun: vi.fn(async () => {}),
     stopRun: vi.fn(async () => {}),
     revokeHost: vi.fn(async () => {}),
+    rewind: vi.fn(async () => {}),
     dismissRefusal: vi.fn(),
   }
 
@@ -208,6 +209,7 @@ describe('QueuePage', () => {
     allowHostForPhase: vi.fn(async () => {}),
     denyHost: vi.fn(async () => {}),
     revokeHost: vi.fn(async () => {}),
+    rewind: vi.fn(async () => {}),
     accept: vi.fn(async () => {}),
     acceptLeavingPrivate: vi.fn(async () => {}),
     keepAndAccept: vi.fn(async () => {}),

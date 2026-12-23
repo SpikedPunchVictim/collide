@@ -494,6 +494,11 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({ "outcome": "refused", "message": "The run holds no allow for registry.example.com." }),
         ),
         (
+            Method::RunRewind,
+            json!({ "run": "R-118", "commit": "0f3c9a1" }),
+            json!({ "outcome": "refused", "message": "a run can be rewound only while it is paused" }),
+        ),
+        (
             Method::RunDiff,
             json!({ "run": "R-118" }),
             json!({

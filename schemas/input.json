@@ -10995,6 +10995,17 @@
             "null"
           ]
         },
+        "rewound": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunRewound"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The run's last rewind, absent when it has none."
+        },
         "run": {
           "type": "string"
         },
@@ -11094,6 +11105,84 @@
           "type": "object"
         }
       ]
+    },
+    "RunRewindParams": {
+      "additionalProperties": false,
+      "description": "`run.rewind` params: put a paused run's branch back at one of its phase checkpoints (ts-0399-wn). Only a person.",
+      "properties": {
+        "commit": {
+          "description": "A phase's `end_head`, in full.",
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "commit"
+      ],
+      "type": "object"
+    },
+    "RunRewindResult": {
+      "description": "`run.rewind` result. `refused` says why nothing was rewound, or what failed, in Collide's words.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "outcome": {
+              "const": "rewound",
+              "type": "string"
+            },
+            "rewound": {
+              "$ref": "#/$defs/RunRewound"
+            }
+          },
+          "required": [
+            "outcome",
+            "rewound"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "outcome": {
+              "const": "refused",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "message"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RunRewound": {
+      "additionalProperties": false,
+      "description": "What a rewind kept. `safety_ref` names the branch as it was, uncommitted work included, and `restore` is the command\nthat puts it back.",
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "restore": {
+          "type": "string"
+        },
+        "safety_ref": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commit",
+        "safety_ref",
+        "restore"
+      ],
+      "type": "object"
     },
     "RunScope": {
       "description": "Which runs `run.list` returns.",
@@ -12660,7 +12749,8 @@
         "source_op",
         "after_integrate_hook",
         "remote_write",
-        "discard"
+        "discard",
+        "rewind"
       ],
       "type": "string"
     },
@@ -16271,6 +16361,12 @@
     },
     "RunRevokeHostResult": {
       "$ref": "#/$defs/RunRevokeHostResult"
+    },
+    "RunRewindParams": {
+      "$ref": "#/$defs/RunRewindParams"
+    },
+    "RunRewindResult": {
+      "$ref": "#/$defs/RunRewindResult"
     },
     "RunStartFileParams": {
       "$ref": "#/$defs/RunStartFileParams"

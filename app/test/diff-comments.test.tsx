@@ -86,6 +86,7 @@ describe('diff-comments model and structured re-prompt formatting', () => {
       allowHostForPhase: vi.fn(async () => {}),
       denyHost: vi.fn(async () => {}),
       revokeHost: vi.fn(async () => {}),
+      rewind: vi.fn(async () => {}),
       accept: vi.fn(async () => {}),
       acceptLeavingPrivate: vi.fn(async () => {}),
       keepAndAccept: vi.fn(async () => {}),

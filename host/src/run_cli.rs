@@ -1450,6 +1450,7 @@ mod tests {
             decisions: Vec::new(),
             held_hosts: Vec::new(),
             ref_findings: Vec::new(),
+            rewound: None,
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
         }

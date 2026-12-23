@@ -455,6 +455,7 @@ fn step_kind(kind: StepKind) -> &'static str {
         StepKind::AfterIntegrateHook => "after_integrate_hook",
         StepKind::RemoteWrite => "remote_write",
         StepKind::Discard => "discard",
+        StepKind::Rewind => "rewind",
     }
 }
 
@@ -466,6 +467,7 @@ fn a_step_kind_is_one_of_the_side_effect_steps_of_the_plan_and_a_discard() {
         StepKind::AfterIntegrateHook,
         StepKind::RemoteWrite,
         StepKind::Discard,
+        StepKind::Rewind,
     ] {
         assert_eq!(serde_json::to_value(kind).unwrap(), json!(step_kind(kind)));
     }
