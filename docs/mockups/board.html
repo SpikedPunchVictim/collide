@@ -294,9 +294,9 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .crumbs ol{display:flex;align-items:center;gap:2px;list-style:none;margin:0;padding:0;min-width:0;overflow:hidden}
 .crumbs li{min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden}
 .crumbs li.sep{flex:none;color:var(--muted-foreground)}
-.crumb{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;
+.crumbs .crumb{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;
   background:none;padding:2px 4px;border-radius:4px;color:var(--primary);font:inherit;cursor:pointer}
-.crumb:hover{text-decoration:underline}
+.crumbs .crumb:hover{text-decoration:underline}
 .crumbs .here{text-overflow:ellipsis;padding:2px 4px;color:var(--muted-foreground)}
 .db{padding:0 0 40px;display:flex;flex-direction:column}
 .ds h3{font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground);
@@ -844,6 +844,7 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .setgrid > *{min-width:0}
 /* Round 17: the Overview (note 110). Runs in a section for each project; a run opens in place. */
 .ov{display:flex;flex-direction:column;gap:16px;max-width:1180px;margin-inline:auto;width:100%}
+.ovsep{width:1px;height:20px;background:var(--border);margin-inline:6px;flex:none}
 .ovp{padding:6px 16px;min-width:0}
 .ovph{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;color:inherit;font:inherit;
   text-align:left;padding:10px 0;cursor:pointer;flex-wrap:wrap}
@@ -2613,6 +2614,7 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const shortId = (id) => id.split('-').slice(0, 2).join('-');
 const nm = (n) => `<span class="nm" title="Design note ${n}: see the Mock panel">${n}</span>`;
 const svg = {
+  grid: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>',
   shield: '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.2 7.7 8 9 4.8-1.3 8-4.5 8-9V6z"/></svg>',
   close: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
   back: '<svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
@@ -4430,7 +4432,8 @@ const NOTES = [
     + 'now, its progress, time, spend and branch, with a badge that counts what waits on you. It opens in place, on '
     + 'Needs you when something waits, with Workflow, Track and Changes beside it. A run that needs you comes first in '
     + 'its section, a folded section keeps its badge, and Only what needs you hides the rest. A run that has gone '
-    + 'quiet says so, and one ready for review stays until it is reviewed. Recent events are last. Its key is 0.',
+    + 'quiet says so, and one ready for review stays until it is reviewed. Recent events are last. Its button '
+    + 'sits left of the project picker, not among the pages, since those show one project. Its key is 0.',
     'Alternative: what waits on you at the top, across projects, above the runs (the first drawing). One place to '
     + 'answer; the runs start lower. Owner, 2026-12-23: runs by project.', 'changed', 17],
 ];
@@ -4450,7 +4453,10 @@ function crumbHtml() {
   const viewBtn = b.missing ? '' : `<span class="sep">/</span><button class="crumbbtn" data-act="menu" data-menu="view"
     aria-expanded="${state.menu === 'view'}" title="The saved view of this board">${esc(view().name)}${svg.down}
     </button>`;
-  return boardBtn + viewBtn + nm(1) + popHtml();
+  const ovBtn = `<button class="btn ghost sm ovbtn" data-act="tab" data-id="overview"
+    aria-pressed="${state.surface === 'overview' && !state.settings}" title="Overview: every open project (key 0)">${
+    svg.grid}Overview${ovBadge(ovWaits())}</button><span class="ovsep" aria-hidden="true"></span>`;
+  return ovBtn + boardBtn + viewBtn + nm(1) + popHtml();
 }
 function popHtml() {
   if (state.menu === 'board') {
@@ -4475,15 +4481,14 @@ function popHtml() {
   return '';
 }
 function tabsHtml() {
-  const tabs = [['overview', 'Overview', 'every open board'], ['field', 'Field', 'the whole board'], ['tracks', 'Tracks', "what's running now"],
+  const tabs = [['field', 'Field', 'the whole board'], ['tracks', 'Tracks', "what's running now"],
     ['queue', 'Queue', 'what needs you'], ['planning', 'Planning', 'what to build next'],
     ['comms', 'Comms', 'sessions with an agent']];
   const asks = asksOnBoard() + staleCards().length + unmappedCards().length;
   return tabs.map(([id, name, sub], i) => `<button class="tab ${id === 'queue' && !asks ? 'later' : ''}"
     data-act="tab" data-id="${id}" aria-pressed="${state.surface === id && !state.settings}"
-    title="${name}: ${sub} (key ${i})"><span>${name}${id === 'queue' && asks ? `<span class="qn"
-    aria-label="${asks} waiting on you">${asks}</span>` : id === 'overview' && ovWaits() ? `<span class="qn"
-    aria-label="${ovWaits()} waiting on you, on every board">${ovWaits()}</span>` : ''}</span><small>${sub}</small></button>`).join('') + nm(2);
+    title="${name}: ${sub} (key ${i + 1})"><span>${name}${id === 'queue' && asks ? `<span class="qn"
+    aria-label="${asks} waiting on you">${asks}</span>` : ''}</span><small>${sub}</small></button>`).join('') + nm(2);
 }
 function topRightHtml() {
   return askBtnHtml()
