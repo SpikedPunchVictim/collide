@@ -144,6 +144,17 @@ pub struct QueuedWrite {
     pub checkout: PathBuf,
     /// Who asked, so the event of the write names them when it is applied.
     pub actor: Actor,
+    /// The commit that is one step with this write (0.4): `None` for a write a person records later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<LineCommit>,
+}
+
+/// How the files a write touched are committed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LineCommit {
+    pub message: String,
+    /// The branch the checkout must be on, else the write is not made.
+    pub line: String,
 }
 
 /// How a stored write ended when it was applied.

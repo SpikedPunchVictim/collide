@@ -18,7 +18,7 @@ use collide_core::pack::{HookEntry, SchemaObject};
 use collide_core::ports::{HookRequest, HookRunner};
 use collide_core::report::ReportCollector;
 use collide_host::hooks::{HookExecutor, run_point_chain};
-use collide_host::record::{RecordError, record_touched};
+use collide_host::record::{LineLock, RecordError, record_touched};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -320,6 +320,18 @@ fn record_commits_only_touched_files_refuses_wrong_ref_and_serializes_concurrent
     let status = git(&["status", "--porcelain", "-uall"]);
     assert!(status.contains("arch/draft.md"), "status: {status}");
 
+    // A second call waits for the holder of the line lock.
+    fs::write(repo.join("held.txt"), "held\n").unwrap();
+    let held = LineLock::acquire(repo).unwrap();
+    let path = repo.to_path_buf();
+    let waiter = thread::spawn(move || {
+        record_touched(&path, Some("main"), &["held.txt".into()], "rec held")
+    });
+    thread::sleep(Duration::from_millis(300));
+    assert!(!waiter.is_finished(), "it did not wait for the lock");
+    drop(held);
+    waiter.join().unwrap().unwrap();
+
     // Two concurrent record calls on the same line root serialize cleanly via flock.
     fs::write(repo.join("a.txt"), "a\n").unwrap();
     fs::write(repo.join("b.txt"), "b\n").unwrap();
@@ -333,4 +345,23 @@ fn record_commits_only_touched_files_refuses_wrong_ref_and_serializes_concurrent
     let r2 = t2.join().unwrap();
     assert!(r1.is_ok(), "r1 failed: {r1:?}");
     assert!(r2.is_ok(), "r2 failed: {r2:?}");
+
+    // A root in the middle of a rebase is refused, with what it is in the middle of.
+    git(&["switch", "-q", "-c", "topic"]);
+    fs::write(repo.join("held.txt"), "theirs\n").unwrap();
+    git(&["commit", "-qm", "topic", "held.txt"]);
+    git(&["switch", "-q", "main"]);
+    fs::write(repo.join("held.txt"), "ours\n").unwrap();
+    git(&["commit", "-qm", "main", "held.txt"]);
+    git(&["switch", "-q", "topic"]);
+    let rebase = Command::new("git")
+        .current_dir(repo)
+        .args(["rebase", "main"])
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .output()
+        .unwrap();
+    assert!(!rebase.status.success(), "the rebase should stop");
+    let err = record_touched(repo, Some("topic"), &["task.md".into()], "record task").unwrap_err();
+    assert_eq!(err, RecordError::Busy { what: "a rebase" });
 }

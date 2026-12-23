@@ -2,11 +2,14 @@
 //!
 //! - Serializes concurrent `record` calls on one line root using an exclusive `flock` on
 //!   `<git-common-dir>/collide-line.lock`.
+//! - Refuses while the line root is in the middle of a rebase, merge, cherry-pick, revert or bisect. It does not
+//!   wait: a caller that must (the daemon) keeps the write and its commit in the Queue (0.4, Root busy).
 //! - Refuses when the line root is detached or off `expected_ref` (if specified), so a commit never lands on the wrong
 //!   branch.
 //! - Commits only the exact touched files via [`crate::commit::commit_files`], leaving unrelated working-tree edits
 //!   and staged changes intact.
 
+use crate::checkout::root_busy;
 use crate::commit::commit_files;
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -17,6 +20,8 @@ use std::process::Command;
 /// Errors returned by [`record_touched`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordError {
+    /// The line root is in the middle of `what` (`a rebase`, `a merge`, ...).
+    Busy { what: &'static str },
     /// The line root is not on the expected branch/ref.
     WrongRef {
         expected: String,
@@ -29,6 +34,10 @@ pub enum RecordError {
 impl std::fmt::Display for RecordError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            RecordError::Busy { what } => write!(
+                f,
+                "cannot record: {what} is in progress in the line root; finish or abort it, then record again"
+            ),
             RecordError::WrongRef { expected, actual } => match actual {
                 Some(branch) => write!(
                     f,
@@ -115,7 +124,19 @@ fn current_branch(dir: &Path) -> Result<Option<String>, RecordError> {
     }
 }
 
-/// Acquires the line lock on `line_root`, checks that `line_root` is on `expected_ref` (if `Some`), and commits
+/// Refuses when `line_root` is not on the branch `expected`, or is on none.
+pub fn check_ref(line_root: &Path, expected: &str) -> Result<(), RecordError> {
+    let actual = current_branch(line_root)?;
+    if actual.as_deref() == Some(expected) {
+        return Ok(());
+    }
+    Err(RecordError::WrongRef {
+        expected: expected.to_string(),
+        actual,
+    })
+}
+
+/// Acquires the line lock on `line_root`, checks that `line_root` is not busy and is on `expected_ref` (if `Some`), and commits
 /// exactly `touched_files` with `message`, returning the short commit hash.
 pub fn record_touched(
     line_root: &Path,
@@ -124,14 +145,14 @@ pub fn record_touched(
     message: &str,
 ) -> Result<String, RecordError> {
     let _lock = LineLock::acquire(line_root)?;
+    // Busy comes first: a rebase or a bisect also detaches `HEAD`.
+    if let Some(what) =
+        root_busy(&[], line_root).map_err(|error| RecordError::Failed(error.to_string()))?
+    {
+        return Err(RecordError::Busy { what });
+    }
     if let Some(expected) = expected_ref {
-        let actual = current_branch(line_root)?;
-        if actual.as_deref() != Some(expected) {
-            return Err(RecordError::WrongRef {
-                expected: expected.to_string(),
-                actual,
-            });
-        }
+        check_ref(line_root, expected)?;
     }
     commit_files(line_root, touched_files, message).map_err(RecordError::Failed)
 }

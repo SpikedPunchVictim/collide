@@ -151,7 +151,7 @@ use crate::phases::{
     read_identity,
 };
 use crate::queue::Queue;
-use crate::record::record_touched;
+use crate::record::{check_ref, record_touched};
 use crate::run_diff::DiffError;
 use crate::run_store::{RunFilter, RunRow};
 use crate::run_summary::summarize;
@@ -182,7 +182,7 @@ use crate::views::{
 };
 use crate::workspace::Git;
 use crate::write_guard::{
-    self, Applied, Fate, LivePhases, QueuedWrite, WriteGuard, WriteGuardConfig,
+    self, Applied, Fate, LineCommit, LivePhases, QueuedWrite, WriteGuard, WriteGuardConfig,
 };
 use collide_core::adapter::StampedEvent;
 use collide_core::agent_layers::{AgentView, external_ask_agent_text};
@@ -1637,6 +1637,11 @@ fn apply_queued(shared: &Shared, write: QueuedWrite) -> Applied {
         Ok(source) => source,
         Err(error) => return Applied::Problem(source_failed(error).message),
     };
+    if let Some(commit) = &write.commit
+        && let Err(error) = check_ref(&write.checkout, &commit.line)
+    {
+        return Applied::Problem(error.to_string());
+    }
     match apply_and_record(
         shared,
         &write.board,
@@ -1644,9 +1649,65 @@ fn apply_queued(shared: &Shared, write: QueuedWrite) -> Applied {
         &source,
         &write.apply,
     ) {
-        Ok(result) => settled(&result),
+        Ok(result) => {
+            if let Some(commit) = &write.commit {
+                commit_write(shared, &write.checkout, &result, commit);
+            }
+            settled(&result)
+        }
         Err(error) => Applied::Problem(source_failed(error).message),
     }
+}
+
+/// Commits exactly the files an `ok` write reported. A failure is logged and the files are left written: the write
+/// is made, so there is nothing to ask for again.
+fn commit_write(shared: &Shared, checkout: &Path, result: &ApplyResult, commit: &LineCommit) {
+    if let ApplyResult::Ok { files, .. } = result
+        && !files.is_empty()
+        && let Err(error) = record_touched(checkout, Some(&commit.line), files, &commit.message)
+    {
+        shared
+            .log
+            .line(&format!("`{}` was not committed: {error}", commit.message));
+    }
+}
+
+/// A workflow's write to a line root that records itself (0.4): the write and its commit are one step under the line
+/// lock. A busy root keeps both in the Queue; a root off its line is not written.
+fn write_and_commit(
+    shared: &Shared,
+    board: &str,
+    actor: Actor,
+    source: &Source,
+    apply: &ApplyParams,
+    commit: LineCommit,
+) -> Result<(), String> {
+    let checkout = write_guard::canonical(Path::new(apply.checkout.as_deref().unwrap_or_default()));
+    shared.guard.hold(&checkout, || {
+        drain_checkout(shared, &checkout);
+        if let Some(reason) = shared.guard.blocked(&checkout)? {
+            let write = QueuedWrite {
+                board: board.to_string(),
+                source: source.name().to_string(),
+                apply: apply.clone(),
+                checkout: checkout.clone(),
+                actor,
+                commit: Some(commit),
+            };
+            shared.guard.enqueue(&write, &reason)?;
+            return Err(format!(
+                "{reason}; the write and its commit wait in the Queue"
+            ));
+        }
+        check_ref(&checkout, &commit.line).map_err(|error| error.to_string())?;
+        let result = apply_and_record(shared, board, actor, source, apply)
+            .map_err(|error| source_failed(error).message)?;
+        commit_write(shared, &checkout, &result, &commit);
+        match settled(&result) {
+            Applied::Done => Ok(()),
+            Applied::Problem(message) => Err(message),
+        }
+    })
 }
 
 /// How a stored write ended, from the source's answer to it, in Collide's words.
@@ -3034,6 +3095,7 @@ impl BoardTaskOps for DaemonTaskOps {
         key: &str,
         category: Category,
         run: &str,
+        line: &str,
     ) -> Result<(), String> {
         let Some(shared) = self.0.upgrade() else {
             return Err("the daemon is shutting down".to_string());
@@ -3069,23 +3131,27 @@ impl BoardTaskOps for DaemonTaskOps {
             run: Some(run.to_string()),
             phase: None,
         };
-        let params = told_who_asked(
-            &shared,
-            &actor,
-            &ApplyParams {
-                actor: None,
-                op: "setStatus".to_string(),
-                id: Some(id.to_string()),
-                args: BTreeMap::from([("status".to_string(), serde_json::json!(status))]),
-                version: Some(version),
-                checkout: Some(root.clone()),
-            },
-        );
+        let apply = ApplyParams {
+            actor: None,
+            op: "setStatus".to_string(),
+            id: Some(id.to_string()),
+            args: BTreeMap::from([("status".to_string(), serde_json::json!(status))]),
+            version: Some(version),
+            checkout: Some(root.clone()),
+        };
+        if category == Category::Done && source.writes_checkout() {
+            let commit = LineCommit {
+                message: format!("Mark {key} done (run {run})"),
+                line: line.to_string(),
+            };
+            return write_and_commit(&shared, board, actor, &source, &apply, commit);
+        }
+        let params = told_who_asked(&shared, &actor, &apply);
         let applied = source
             .apply(&params)
             .map_err(|e| source_failed(e).message)?;
         match applied {
-            ApplyResult::Ok { items, files, .. } => {
+            ApplyResult::Ok { items, .. } => {
                 for effect in &items {
                     let written = phases.append_event(
                         actor.clone(),
@@ -3096,20 +3162,6 @@ impl BoardTaskOps for DaemonTaskOps {
                             "run {run}: the change of {key} was written but its event was not: {error}"
                         ));
                     }
-                }
-                if category == Category::Done
-                    && source.writes_checkout()
-                    && !files.is_empty()
-                    && let Err(error) = record_touched(
-                        Path::new(&root),
-                        None,
-                        &files,
-                        &format!("Mark {key} done (run {run})"),
-                    )
-                {
-                    shared.log.line(&format!(
-                        "run {run}: {key} moved to done but was not committed: {error}"
-                    ));
                 }
                 Ok(())
             }
@@ -5733,6 +5785,7 @@ fn judged_write(
         Verdict::Refuse(error) => return Err(error),
         Verdict::Confirm(asked) => {
             let write = QueuedWrite {
+                commit: None,
                 board: board.to_string(),
                 source: source.name().to_string(),
                 apply: apply.clone(),
@@ -6299,6 +6352,7 @@ fn write(
             Err(message) => Err(RpcError::new(code::INTERNAL_ERROR, message)),
             Ok(Some(reason)) => {
                 let write = QueuedWrite {
+                    commit: None,
                     board: board.to_string(),
                     source: source.name().to_string(),
                     apply: apply.clone(),
