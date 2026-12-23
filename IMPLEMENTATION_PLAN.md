@@ -7086,6 +7086,7 @@ provisional until `ts-0320-zv` has measured.
 - `ts-0505-rw`: Save a workflow that worked, and use it again (after `ts-0499-dk`).
 - `ts-0506-ev`: Keep an Events page the Desk posts to (after `ts-0461-sr`).
 - `ts-0531-qa`: Answer a request in the Queue's list.
+- `ts-0551-gc`: Show no Queue card when an accepted run's own folder is gone.
 - `ts-0532-rf`: Filter Tracks by running or finished.
 - `ts-0533-fl`: List a review's changed files compactly.
 - `ts-0534-dm`: Choose light or dark.
