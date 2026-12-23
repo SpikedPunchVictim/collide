@@ -38,3 +38,5 @@ Queue shows the run's review and says nothing of what it asked.
 - IMPLEMENTATION_PLAN.md: 0.10, 0.11 (the Queue; Take recommendation) and Stage 9a. `ts-0390-zc` builds a follow-up's
   other answers; where an answer is one of those and is not built yet, it is named and left.
 - `app/src/drawer/decisions.ts` already reads a question's options and `recommended`. `ts-0491-fd` adds text to items.
+- `ts-0393-nn` is the other half: a decision that holds a live run, which needs the workflow engine. This item is the
+  questions a run files, and waits for nothing. Whichever is built second uses the first one's card.
