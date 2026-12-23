@@ -6,7 +6,7 @@ title: "Go over every page's design"
 owners: []
 links:
   - { type: blocked-by, to: ts-0494-tf }
-  - { type: blocked-by, to: ts-0540-ov }
+  - { type: blocked-by, to: ts-0543-rt }
 ---
 
 ## Goal

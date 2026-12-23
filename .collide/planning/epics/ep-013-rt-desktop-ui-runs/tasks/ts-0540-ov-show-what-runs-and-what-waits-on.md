@@ -2,7 +2,7 @@
 id: ts-0540-ov
 kind: task
 status: ready
-title: "Show what runs and what waits, on every open board"
+title: "See every project's runs on one Overview page, and decide there"
 owners: []
 links:
   - { type: blocked-by, to: ts-0531-qa }
@@ -10,31 +10,34 @@ links:
 
 ## Goal
 
-With several boards open, a person has to go to each one to see what its agents are doing and what waits for them (owner,
-2026-12-23). An Overview page shows every open board at once.
+One page shows what runs and what waits on every open board, and is where a person judges a run (owner, 2026-12-23). It
+takes the place of the Tracks and Queue tabs, which `ts-0543-rt` removes once this page does their work.
 
 ## Success criteria
 
-- Its button sits left of the project picker, with the count of what waits, and not among one project's pages.
-- A section for each open project holds its runs that are not over or wait for review. It folds. A project with nothing
-  running says so in one line, and one that cannot be read says why while the others still show.
-- A run is one row: its task, status, what it does now, progress through its phases, time, spend and branch, and a badge
-  that counts what waits on the person. The badges also show on the section's head, folded or not.
-- A run opens in place, with tabs: Needs you, Workflow, Track and Changes. It opens on Needs you when something waits.
-  Answering uses the Queue's own controls (`ts-0531-qa`), with no second path. Pause, Stop, a message to the agent and
-  Open in Tracks are there too.
-- The runs that need the person come first in each section, and "Only what needs you" hides the rest.
-- A run that has said nothing for a while is marked as quiet.
-- Recent events show last once the Events page exists (`ts-0506-ev`), and nothing stands in for them before.
-- It is live, and an update moves neither the focus, the scroll nor an open run.
-- It shows what the daemon holds. It has no fixed kinds of work, so a new workflow needs no change here.
+- Its button sits left of the project picker with one count of what waits for the person, the same count everywhere. Key
+  0 opens it.
+- Runs are on the left, in a section for each open project that folds. A run's row has its title on a line of its own,
+  then its status, "Build, phase 2 of 3", time and spend, and a badge with what waits. Runs that need the person come
+  first. A quiet run is marked, and counted apart.
+- The run picked is on the right, its decision first: what to look at, what was asked for, the checks, the cost, the
+  changed files and the diff, then Accept, Send back and Discard. A request shows its Allow and Deny (`ts-0531-qa`).
+  Every answer uses the Queue's own code, with no second path.
+- What waits and belongs to no run (a question, a pack to trust, a write that could not be made) is listed in its
+  project's section and opens on the right in the same way. Nothing the Queue shows today is lost.
+- "Open the task" slides the task's panel over the page. It follows the run picked, and Escape closes it.
+- A project with nothing running says so in a line. One that cannot be read says why, and the others still show.
+- An update moves neither the focus, the scroll nor the run picked. An answer goes on to what has waited longest.
+- It has no fixed kinds of work: a new workflow needs no change here.
 
 ## Tests
 
-- Two boards with a running, a waiting and a failed run; an empty board; one that cannot be read; going to a run on the
-  other board; a request answered from here leaves the page and that board's Queue.
+- Two boards with a running, a waiting, a quiet and a failed run; an empty board; one that cannot be read.
+- A run accepted, sent back and discarded from here; a request answered; an item with no run answered.
+- The task's panel over the page, with another run picked and with Escape. Widths 1280, 1000 and 800.
 
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b. `run.list` and `queue.list` already take no board for every board.
-- Drawn in `docs/mockups/board.html`, Overview (note 110). Owner, 2026-12-23: runs by project, not what waits on top.
+- Drawn in `docs/mockups/board.html`, Overview. The mock's undo of an answer needs a held answer in the daemon, so it is
+  not part of this item. Recent events join the page with `ts-0506-ev`.
