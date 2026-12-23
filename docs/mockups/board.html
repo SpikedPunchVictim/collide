@@ -842,6 +842,35 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .qlist{display:flex;flex-direction:column;gap:10px}
 /* A narrow window: settings' column shrinks to fit, and a wide table or snippet scrolls inside it */
 .setgrid > *{min-width:0}
+/* Round 17: the Overview (note 110). What waits first, then what runs, with events beside them. */
+.ov{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.ovmain{display:flex;flex-direction:column;gap:16px;min-width:0}
+.ovc{padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.ovc>h2{font-size:var(--fs-lg,1.05rem);font-weight:650;margin:0;display:flex;align-items:center;gap:6px}
+.ovrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 0;
+  border-top:1px solid var(--border)}
+.ovrow .t{font-weight:600;overflow-wrap:anywhere}
+.ovrow .m{color:var(--muted-foreground);font-size:var(--fs-sm)}
+.ovrow .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ovrow code{overflow-wrap:anywhere}
+.ovhead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:6px}
+.ovhead .m{color:var(--muted-foreground);font-size:var(--fs-sm)}
+.ovrun{display:grid;grid-template-columns:minmax(0,1fr) 190px 116px;gap:4px 14px;align-items:center;width:100%;
+  text-align:left;border:0;border-top:1px solid var(--border);background:transparent;color:inherit;font:inherit;
+  padding:10px 4px;cursor:pointer}
+.ovrun:hover{background:var(--secondary)}
+.ovrun:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.ovrun .t{font-weight:600;overflow-wrap:anywhere}
+.ovrun .m{color:var(--muted-foreground);font-size:var(--fs-sm);overflow-wrap:anywhere}
+.ovrun .n{text-align:right;font-variant-numeric:tabular-nums;font-size:var(--fs-sm)}
+.ovph{display:flex;gap:3px}
+.ovph i{height:6px;flex:1;border-radius:3px;background:var(--border)}
+.ovph i.done{background:var(--done)}.ovph i.run{background:var(--working)}.ovph i.ask{background:var(--waiting)}
+.ovev{border-top:1px solid var(--border);padding:10px 0;display:flex;flex-direction:column;gap:3px}
+.ovev .m{color:var(--muted-foreground);font-size:var(--fs-xs)}
+@media (max-width:1100px){.ov{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:700px){.ovrow,.ovrun{grid-template-columns:minmax(0,1fr)}.ovrow .acts{justify-content:flex-start}
+  .ovrun .n{text-align:left}}
 </style>
 </head>
 <body>
@@ -3755,6 +3784,7 @@ const state = {
   // Round 8: the picked epic, the strip folded per view, its find box, and rows in place of one row (notes 58 to 61).
   epic: null, eshut: new Set(), efind: '', egrid: false,
   mfind: '', // round 9: the Epic box's find words
+  ov: null, ovBad: false, // round 17: the Overview's waiting rows (null: the sample's), and a board not read
   g: clone(GUARD), gl: null, // round 11: each run's guard, and the launch form's choice
 };
 const board = () => state.boards[state.board];
@@ -4375,7 +4405,13 @@ const NOTES = [
     + 'an issue by an outside author, beside trusted cards.',
     'Alternative: the mark in the drawer only. Cards stay quiet, and a board with many outside issues is not '
     + 'covered in marks. A person picks a task to run from the card, and learns it is untrusted only once it is '
-    + 'open or at the launch.', 'kept', 16],
+    + 'open or at the launch.', 'kept', 16],  ['The Overview', 'One page for every open board and branch. What waits on you is first, oldest first, and a '
+    + 'permission or a question is answered there with the Queue\'s own buttons. Then what runs, a group for each '
+    + 'board and branch, with the phase, the time and the spend; a row opens the run in Tracks. Beside them, the '
+    + 'events that the Desk and workflow steps post. It would be the first page when more than one board is open. Its '
+    + 'key is 0, so the other pages keep theirs.',
+    'Alternative: no page, and the counts of each board in the board menu. Less to build; you go to each board to '
+    + 'see what its agents do.', 'new', 17],
 ];
 
 /* ---------- top bar ---------- */
@@ -4418,14 +4454,15 @@ function popHtml() {
   return '';
 }
 function tabsHtml() {
-  const tabs = [['field', 'Field', 'the whole board'], ['tracks', 'Tracks', "what's running now"],
+  const tabs = [['overview', 'Overview', 'every open board'], ['field', 'Field', 'the whole board'], ['tracks', 'Tracks', "what's running now"],
     ['queue', 'Queue', 'what needs you'], ['planning', 'Planning', 'what to build next'],
     ['comms', 'Comms', 'sessions with an agent']];
   const asks = asksOnBoard() + staleCards().length + unmappedCards().length;
   return tabs.map(([id, name, sub], i) => `<button class="tab ${id === 'queue' && !asks ? 'later' : ''}"
     data-act="tab" data-id="${id}" aria-pressed="${state.surface === id && !state.settings}"
-    title="${name}: ${sub} (key ${i + 1})"><span>${name}${id === 'queue' && asks ? `<span class="qn"
-    aria-label="${asks} waiting on you">${asks}</span>` : ''}</span><small>${sub}</small></button>`).join('') + nm(2);
+    title="${name}: ${sub} (key ${i})"><span>${name}${id === 'queue' && asks ? `<span class="qn"
+    aria-label="${asks} waiting on you">${asks}</span>` : id === 'overview' && ovNeeds().length ? `<span class="qn"
+    aria-label="${ovNeeds().length} waiting on you, on every board">${ovNeeds().length}</span>` : ''}</span><small>${sub}</small></button>`).join('') + nm(2);
 }
 function topRightHtml() {
   return askBtnHtml()
@@ -6447,6 +6484,81 @@ function titleBandHtml(name, scope, action, n) {
   return `<header class="tband"><h1>${esc(name)}${nm(n)}</h1><span class="scope">${esc(scope)}</span>
     <span class="spacer"></span>${action}</header>`;
 }
+// Round 17 (note 110): every open board on one page. Sample data; the app reads the same runs and requests.
+const OV_NEEDS = [
+  { id: 'o1', board: 'pantry', line: 'main', run: 'R-31', kind: 'Permission', at: '18 min',
+    title: 'Import recipes from a photo', what: 'Wants to run <code>npm run db:migrate</code>',
+    acts: [['Allow once', 1], ['Deny', 0]] },
+  { id: 'o2', board: 'collide', line: 'main', run: 'R-121', kind: 'Question', at: '9 min',
+    title: "Let the board keep the Field's layout", what: 'Two tests expect the old column order. The agent recommends '
+      + '<b>updating the two tests</b>.', acts: [['Take the recommendation', 1], ['Answer it myself…', 2]] },
+  { id: 'o3', board: 'collide', line: 'release/2', run: 'R-118', kind: 'Review', at: '4 min',
+    title: 'Backport the crash fix', what: 'Finished. 6 files, 84 added, 12 removed. All checks passed.',
+    acts: [['Open the review', 2]] },
+];
+const OV_RUNS = [
+  { board: 'collide', line: 'main', runs: [
+    { id: 'R-121', track: 'r121', task: "Let the board keep the Field's layout", phases: ['done', 'ask', ''],
+      now: 'Build · waits for your answer', time: '20 m', cost: '$1.12', agent: 'Claude Sonnet' },
+    { id: 'R-124', task: 'Show a source that went away', phases: ['done', 'done', 'run'],
+      now: 'Review, round 2 · reading host/src/sources.rs', time: '31 m', cost: '$1.90', agent: 'Gemini Pro' }] },
+  { board: 'collide', line: 'release/2', runs: [
+    { id: 'R-125', task: 'Update the release notes', phases: ['run'], now: 'Write · editing CHANGELOG.md',
+      time: '2 m', cost: '$0.08', agent: 'Claude Haiku' }] },
+  { board: 'pantry', line: 'main', runs: [
+    { id: 'R-31', task: 'Import recipes from a photo', phases: ['done', 'ask', '', ''],
+      now: 'Build · waits for a permission', time: '24 m', cost: '$0.74', agent: 'Claude Sonnet' }] },
+  { board: 'harbor', line: 'main', runs: [] },
+];
+const OV_EVENTS = [
+  { at: '10:06', board: 'collide', by: 'The Desk', title: 'PR opened: Sources that go away',
+    text: 'Three tasks, 14 files. Checks are running.', link: 'Open the PR' },
+  { at: '09:41', board: 'pantry', by: 'R-30, Publish', title: 'Preview site is up',
+    text: 'Built from <code>main</code>. It stays up for a day.', link: 'Open the preview' },
+  { at: '09:12', board: 'collide', by: 'R-117, Measure', title: 'Startup is 22% faster',
+    text: '1.8 s before, 1.4 s after, median of 10.', link: '' },
+  { at: 'Yesterday', board: 'harbor', by: 'The Desk', title: 'Dependencies checked',
+    text: 'Nothing needs an update.', link: '' },
+];
+const ovNeeds = () => state.ov || OV_NEEDS;
+function overviewHtml() {
+  const needs = ovNeeds(), bad = state.ovBad ? 'harbor' : '';
+  const n = OV_RUNS.reduce((a, g) => a + g.runs.length, 0);
+  const boards = new Set(OV_RUNS.map((g) => g.board)).size;
+  const where = (x) => `<b>${esc(x.board)}</b> · ${esc(x.line)}`;
+  const rows = needs.map((x) => `<div class="ovrow" role="group" aria-label="${esc(x.kind)}: ${esc(x.title)}"><div>
+    <div class="frow"><span class="chip ${x.kind === 'Review' ? 'info' : 'ask'}">${esc(x.kind)}</span><span
+      class="t">${esc(x.title)}</span></div><div>${x.what}</div><div class="m">${where(x)} · ${esc(x.run)} · waiting
+      ${esc(x.at)}</div></div><div class="acts">${x.acts.map(([w, k], i) => `<button class="btn sm ${i ? '' : 'main'}"
+      data-act="${k === 2 ? 'ov-open' : 'ov-answer'}" data-id="${x.id}" data-v="${esc(w)}">${esc(w)}</button>`).join('')}
+    </div></div>`).join('');
+  const groups = OV_RUNS.map((g) => {
+    const b = state.boards[g.board];
+    const ready = b ? b.tasks.filter((t) => catOf(t) === 'ready').length : 0;
+    const head = `<div class="ovhead"><button class="btn ghost sm" data-act="ov-board" data-id="${g.board}"><b>${
+      esc(g.board)}</b></button><span class="m">${esc(g.line)} · ${g.runs.length} running · ${ready} ready to
+      start</span></div>`;
+    if (g.board === bad) return `<div>${head}<div class="flag bad" role="alert"><span class="grow"><b>harbor could not be
+      read.</b> Its folder did not answer. The other boards are up to date.</span><button class="btn sm"
+      data-act="ov-retry">Retry</button></div></div>`;
+    return `<div>${head}${g.runs.map((r) => `<button class="ovrun" data-act="ov-run" data-id="${r.track || ''}"
+      data-v="${g.board}"><span><span class="t">${esc(r.task)}</span><br><span class="m">${esc(r.now)}</span></span>
+      <span><span class="ovph" aria-hidden="true">${r.phases.map((c) => `<i class="${c}"></i>`).join('')}</span><span
+      class="m">phase ${r.phases.filter((c) => c === 'done').length + 1} of ${r.phases.length} · ${esc(r.agent)}</span>
+      </span><span class="n">${r.time}<br><span class="m">${r.cost}</span></span></button>`).join('')
+      || '<p class="muted" style="margin:4px 0 0">Nothing is running.</p>'}</div>`;
+  }).join('');
+  const events = OV_EVENTS.map((e) => `<div class="ovev"><div class="m">${esc(e.at)} · <b>${esc(e.board)}</b> ·
+    ${esc(e.by)}</div><b>${esc(e.title)}</b><div>${e.text}</div>${e.link ? `<div><button class="btn sm"
+    data-act="ov-link">${esc(e.link)}</button></div>` : ''}</div>`).join('');
+  return `${titleBandHtml('Overview', `${boards} open boards · ${n} agents at work · ${needs.length} waiting on you`,
+    '', 110)}<div class="ov"><div class="ovmain">
+    <section class="card ovc" aria-label="Needs you"><h2>Needs you${needs.length ? ` <span class="qn">${needs.length}
+      </span>` : ''}</h2>${rows || `<div class="lstate"><b>Nothing waits on you.</b><small>A permission, a question or a
+      finished run on any open board shows here.</small></div>`}</section>
+    <section class="card ovc" aria-label="Running now"><h2>Running now</h2>${groups}</section></div>
+    <section class="card ovc" aria-label="Recent events"><h2>Recent events</h2>${events}</section></div>`;
+}
 function queueHtml() {
   const rows = board().tasks.flatMap((t) => openQs(t).map((q) => ({ t, q })));
   const cut = (s) => (s.length > 96 ? `${s.slice(0, 95)}…` : s).replace(/`/g, '');
@@ -7410,7 +7522,8 @@ const SCN = {
   's-cols-source': 'Columns: by source (two sources)',
   's-unmapped': 'Project: a Status option not mapped', 's-unmapped-queue': 'Queue: a Status option not mapped',
   's-untrusted': 'Project: untrusted tasks',
-  's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Field column'
+  's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Field column',
+  ov: 'Overview', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -7439,7 +7552,8 @@ const NOTE_SCN = {
   100: ['s-auth', 's-net'], 101: ['s-gh-first', 's-gh-out', 's-gh-in'],
   102: ['s-cols-epic', 's-cols-label', 's-cols-source'], 103: ['s-net'], 104: ['g-panel'],
   105: ['d-fold', 'd-super', 'd-waits'], 106: ['s-states-queue', 's-states-column'], 107: ['queue', 'settings'],
-  108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted']
+  108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted'],
+  110: ['ov', 'ov-quiet', 'ov-bad']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -7474,6 +7588,7 @@ function render() {
   let html;
   if (state.screen === 'welcome') html = welcomeHtml();
   else if (state.settings) html = settingsHtml();
+  else if (state.surface === 'overview') html = overviewHtml();
   else if (board().missing) html = missingHtml();
   else if (state.surface === 'field') html = fieldHtml();
   else if (state.surface === 'planning') html = planningHtml();
@@ -7737,6 +7852,10 @@ function scenario(v) {
       Object.assign(state, { layout: 'board', drawer: 'ts-0178-fw', dshut: new Set() });
       break;
     case 'queue': goBoard('collide'); state.surface = 'queue'; break;
+    case 'ov': case 'ov-quiet': case 'ov-bad':
+      goBoard('collide');
+      Object.assign(state, { surface: 'overview', ov: v === 'ov-quiet' ? [] : null, ovBad: v === 'ov-bad' });
+      break;
     case 'hubs': goBoard('collide', 'hubs'); state.layout = 'board'; break;
     case 'auto-setup':
       goBoard('collide', 's6');
@@ -8261,6 +8380,23 @@ document.addEventListener('click', (e) => {
     }
     case 'qkeep-set': Object.assign(state, { settings: true, stab: 'general', drawer: null }); break;
     case 'qopen': state.drawer = id; break;
+    case 'ov-answer':
+      state.ov = ovNeeds().filter((x) => x.id !== id);
+      toast(`${v}: sent. It left this page and that board's Queue.`);
+      break;
+    case 'ov-open': {
+      const x = ovNeeds().find((y) => y.id === id);
+      if (x.board === 'collide' && x.kind === 'Question') { goBoard('collide'); state.surface = 'queue'; break; }
+      toast(`In the app this opens ${x.run} in the Queue of ${x.board}. The mock has no sample for it.`);
+      return;
+    }
+    case 'ov-board': goBoard(id); break;
+    case 'ov-run':
+      if (id) { goBoard('collide'); Object.assign(state, { surface: 'tracks', track: id, tphase: null }); break; }
+      toast(`In the app this opens the run in Tracks of ${v}. The mock has no sample for it.`);
+      return;
+    case 'ov-retry': state.ovBad = false; toast('harbor was read again.'); break;
+    case 'ov-link': toast('In the app this opens the link the event carries.'); return;
     case 'lstate-retry': toast('The mock reads nothing. In the app, Retry reads the list again.'); return;
     case 'auto-yes': startAutopilot(); break;
     case 'auto-pause':
@@ -8459,7 +8595,7 @@ document.addEventListener('keydown', (e) => {
     $('[data-act=dsend]').click(); return;
   }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-  const tab = { 1: 'field', 2: 'tracks', 3: 'queue', 4: 'planning', 5: 'comms' }[e.key];
+  const tab = { 0: 'overview', 1: 'field', 2: 'tracks', 3: 'queue', 4: 'planning', 5: 'comms' }[e.key];
   if (tab && state.screen === 'board') { state.surface = tab; state.settings = false; render(); }
   if (e.key === '/') {
     if (state.ffold.has(state.board) && state.surface === 'field') { state.ffold.delete(state.board); render(); }
