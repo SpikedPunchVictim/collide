@@ -465,6 +465,9 @@ pub fn record_text(record: &RunRecordResult) -> String {
                 .join(", ")
         ));
     }
+    for session in &record.sessions {
+        text.push_str(&format!("session: {}\n", printable(session)));
+    }
     if let Some(failure) = &record.failure {
         text.push_str(&format!("failure: {failure}\n"));
         if let Some(evidence) = &record.failure_evidence {
@@ -1440,6 +1443,7 @@ mod tests {
             presence: Default::default(),
             env_removed: Vec::new(),
             env_blanked: Vec::new(),
+            sessions: Vec::new(),
             allowed_hosts: Vec::new(),
             allowed_hosts_problems: Vec::new(),
             tool_calls: 0,

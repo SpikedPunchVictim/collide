@@ -73,6 +73,9 @@ use crate::agent_feed::{AgentFeed, SETTINGS_IGNORED_FAILURE, failure_text};
 use crate::atomic_write::write_atomically;
 use crate::base_env::BaseEnvironment;
 use crate::builtin_roles::{BUILDER_DEFINITION, BUILDER_ROLE_NAME, builder_role};
+use crate::cache_handoff::{
+    HandoffInput, PROMPT_CACHE_TTL_SECS, build_cold_handoff_note, starts_fresh,
+};
 use crate::claude_versions::{ClaudeVersions, Gate};
 use crate::clock::{Clock, Clocks};
 use crate::disk::{Before, DiskError, DiskGuard, DiskPause, FloorSource, FreeSpace};
@@ -93,6 +96,7 @@ use crate::shim::{ChildStdio, ShimSpec, files as shim_files};
 use crate::store::Store;
 use crate::toolchain_cache::{self, CacheError, CloneTree, PersonCaches};
 use crate::ui_tools::random_token;
+use crate::workspace::Git;
 use crate::workspace::{BuiltinWorkspace, WorkspaceError, WorkspaceSpec};
 use crate::write_guard::LivePhases;
 use collide_core::adapter::{
@@ -219,6 +223,25 @@ struct RunContext {
     model: Option<ModelRef>,
     /// The session's id, which the first attempt assigns and every later one resumes.
     session_id: String,
+    /// The phase's `on_cold:`.
+    #[serde(default)]
+    on_cold: OnCold,
+    /// The wall clock, in ms, when the session last paused or ended: its last prompt-cache write. `None` for a run from
+    /// before it was kept, which is resumed.
+    #[serde(default)]
+    cache_written_ms: Option<u64>,
+    /// What the sessions that a fresh one replaced had cost, which the new session's own count does not hold.
+    #[serde(default)]
+    replaced_spent_usd: f64,
+    /// What the run was first asked, kept across re-prompts for the handoff note. Empty when it is `task_text`.
+    #[serde(default)]
+    goal: String,
+    /// What each later attempt did with the session, and why.
+    #[serde(default)]
+    sessions: Vec<String>,
+    /// The attempt that is starting assigns `session_id` and does not resume it.
+    #[serde(skip)]
+    fresh_session: bool,
     /// How many attempts the phase has had after the first: `0` until it is resumed.
     attempt: u32,
     /// What the session had cost when the phase last paused, in US dollars. The tool counts a session's cost across
@@ -306,6 +329,12 @@ impl RunContext {
             task_text,
             model: prior.model.clone(),
             session_id: prior.session_id.clone(),
+            on_cold: prior.on_cold,
+            cache_written_ms: prior.cache_written_ms,
+            replaced_spent_usd: 0.0,
+            goal: prior.goal().to_string(),
+            sessions: Vec::new(),
+            fresh_session: false,
             attempt: prior.attempt + 1,
             spent_usd: 0.0,
             run_state: RunState::Running {},
@@ -348,7 +377,7 @@ impl RunContext {
 
     /// The first attempt assigns the session's id and every later one resumes it.
     fn session_start(&self) -> SessionStart {
-        if self.attempt == 0 {
+        if self.attempt == 0 || self.fresh_session {
             SessionStart::Assign {
                 uuid: self.session_id.clone(),
             }
@@ -356,6 +385,14 @@ impl RunContext {
             SessionStart::Resume {
                 id: self.session_id.clone(),
             }
+        }
+    }
+
+    fn goal(&self) -> &str {
+        if self.goal.is_empty() {
+            &self.task_text
+        } else {
+            &self.goal
         }
     }
 
@@ -389,6 +426,7 @@ pub enum AnswerError {
 
 /// The file-task runs of a daemon: their pauses, their resumes and the Queue items the pauses made.
 pub struct FileRuns {
+    on_cold: Mutex<OnCold>,
     config: FileRunConfig,
     live: Mutex<HashMap<String, Arc<Mutex<Live>>>>,
     /// A cancel flag for each run that has a timer waiting for its limit's reset.
@@ -565,6 +603,7 @@ impl FileRuns {
             Err(error) => (config.log)(&format!("the runs' contexts could not be read: {error}")),
         }
         FileRuns {
+            on_cold: Mutex::default(),
             config,
             live: Mutex::new(live),
             timers: Mutex::new(HashMap::new()),
@@ -581,6 +620,12 @@ impl FileRuns {
     }
 
     /// Installs the daemon's board-source bridge so `run.preview` and `run.start` can read and move non-scratch tasks.
+    /// The `on_cold:` of the phase the next runs start. The built-in builder's is `resume`, and nothing but a test sets
+    /// another until the engine launches a board's workflow (Stage 9a).
+    pub fn set_on_cold(&self, on_cold: OnCold) {
+        *locked(&self.on_cold) = on_cold;
+    }
+
     pub fn set_task_ops(&self, ops: Arc<dyn quick_run::BoardTaskOps>) {
         let _ = self.task_ops.set(ops);
     }
@@ -753,6 +798,12 @@ impl FileRuns {
                 task_text: begin.task_text,
                 model: begin.model,
                 session_id,
+                on_cold: *locked(&self.on_cold),
+                cache_written_ms: None,
+                replaced_spent_usd: 0.0,
+                goal: String::new(),
+                sessions: Vec::new(),
+                fresh_session: false,
                 attempt: 0,
                 spent_usd: 0.0,
                 run_state: RunState::Running {},
@@ -1535,7 +1586,7 @@ impl FileRuns {
                 outputs: Vec::new(),
                 record: false,
                 sandbox: None,
-                on_cold: OnCold::default(),
+                on_cold: ctx.on_cold,
                 fanout: None,
                 then: None,
             },
@@ -1603,10 +1654,145 @@ impl FileRuns {
         })
     }
 
+    /// What a later attempt does with the session: `None` to resume it, or the first turn of a new one, which the context
+    /// then names. A new one is for `on_cold: fresh` with the prompt cache expired. Either way the run keeps why.
+    fn choose_session(
+        &self,
+        run: &str,
+        ctx: &mut RunContext,
+        first_turn: &str,
+    ) -> Result<Option<String>, Halt> {
+        let now_ms = self.now_ms();
+        let idle = ctx.cache_written_ms.map_or_else(
+            || "when the cache was last written is not known".to_string(),
+            |written| {
+                format!(
+                    "the cache was last written {} min before, and lasts {} min",
+                    now_ms.saturating_sub(written) / 60_000,
+                    PROMPT_CACHE_TTL_SECS / 60
+                )
+            },
+        );
+        if !starts_fresh(ctx.on_cold, ctx.cache_written_ms, now_ms) {
+            let policy = match ctx.on_cold {
+                OnCold::Resume => "resume",
+                OnCold::Fresh => "fresh",
+            };
+            ctx.sessions.push(format!(
+                "attempt {}: resumed session {} (on_cold: {policy}; {idle})",
+                ctx.attempt + 1,
+                ctx.session_id
+            ));
+            return Ok(None);
+        }
+        let note = self.handoff_note(run, ctx, first_turn);
+        let session =
+            new_uuid().map_err(|error| problem(format!("making a session id: {error}")))?;
+        ctx.sessions.push(format!(
+            "attempt {}: started fresh session {session} from a handoff note, in place of {} (on_cold: fresh; {idle})",
+            ctx.attempt + 1,
+            ctx.session_id
+        ));
+        ctx.session_id = session;
+        ctx.replaced_spent_usd = ctx.spent_usd;
+        ctx.fresh_session = true;
+        Ok(Some(note))
+    }
+
+    /// The note that stands in for the transcript, from the run's record and its worktree. No model call.
+    fn handoff_note(&self, run: &str, ctx: &RunContext, first_turn: &str) -> String {
+        let git = Git::with_env(self.config.git_env.clone());
+        let worktree = Path::new(&ctx.workspace_path);
+        let base = ctx.base().unwrap_or("HEAD");
+        let diff_summary = [vec!["diff", "--stat", base], vec!["status", "--short"]]
+            .iter()
+            .map(|args| {
+                git.text(worktree, args).unwrap_or_else(|error| {
+                    self.log(&format!(
+                        "run {run}: the handoff note's git read failed: {error}"
+                    ));
+                    format!("`git {}` could not be read.", args.join(" "))
+                })
+            })
+            .filter(|text| !text.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        // A re-prompt's new run has no phase yet: what happened is in the record of the run it follows.
+        let has_phase = matches!(self.config.store.phase_record(run, PHASE_NAME), Ok(Some(_)));
+        let followed = ctx
+            .quick
+            .as_ref()
+            .and_then(|quick| quick.follows.as_deref());
+        let last = match followed {
+            Some(prior) if !has_phase => prior,
+            _ => run,
+        };
+        let mut prior_outcomes = Vec::new();
+        if let Ok(Some(record)) = self.config.store.phase_record(last, PHASE_NAME) {
+            if let Some(failure) = record.failure {
+                prior_outcomes.push(format!("The last session failed: {failure}"));
+            }
+            if let Some(report) = record.report {
+                prior_outcomes.push(format!("The last reply:\n{report}"));
+            }
+        }
+        let goal = ctx.goal();
+        build_cold_handoff_note(&HandoffInput {
+            task_key: ctx
+                .quick
+                .as_ref()
+                .map(|quick| quick.task.clone())
+                .or_else(|| ctx.task_file.clone())
+                .unwrap_or_else(|| run.to_string()),
+            task_title: goal.lines().next().unwrap_or_default().to_string(),
+            task_goal: goal.to_string(),
+            branch: ctx.branch.clone(),
+            diff_summary,
+            prior_outcomes,
+            open_question: None,
+            owner_answer: first_turn.to_string(),
+        })
+    }
+
+    /// Starts an attempt. A later one (`ctx.attempt` above `0`) resumes the session or, for `on_cold: fresh` with the
+    /// cache expired, replaces it ([`FileRuns::choose_session`]). An attempt that does not start leaves the context's
+    /// session as it was, so a later one never resumes a session that was never made.
+    #[allow(clippy::too_many_arguments)]
+    fn start_attempt(
+        &self,
+        phases: &Phases,
+        run: &str,
+        workspace: &BuiltinWorkspace,
+        ctx: &mut RunContext,
+        base: &BaseEnvironment,
+        first_turn: &str,
+        resume: bool,
+    ) -> Result<(), Halt> {
+        let before = (
+            ctx.session_id.clone(),
+            ctx.replaced_spent_usd,
+            ctx.sessions.len(),
+        );
+        let note = if ctx.attempt > 0 {
+            self.choose_session(run, ctx, first_turn)?
+        } else {
+            None
+        };
+        let first_turn = note.as_deref().unwrap_or(first_turn);
+        let started = self.run_attempt(phases, run, workspace, ctx, base, first_turn, resume);
+        ctx.fresh_session = false;
+        if started.is_err() {
+            ctx.session_id = before.0;
+            ctx.replaced_spent_usd = before.1;
+            ctx.sessions.truncate(before.2);
+        }
+        started
+    }
+
     /// Starts the phase's agent: the first attempt (`resume` false) or a later one, which resumes the session.
     /// `first_turn` is what the session is told first.
     #[allow(clippy::too_many_arguments)]
-    fn start_attempt(
+    fn run_attempt(
         &self,
         phases: &Phases,
         run: &str,
@@ -1619,6 +1805,7 @@ impl FileRuns {
         let location = workspace
             .location()
             .ok_or_else(|| problem("the worktree has no location"))?;
+        // A re-prompt is a new run with a new cap: only a later attempt of the same run has spent some of it.
         let budget_left = if resume {
             ctx.budget_left()
         } else {
@@ -1881,6 +2068,11 @@ impl FileRuns {
         ) {
             return;
         }
+        // A run stopped while paused wrote nothing since its pause.
+        if !matches!(live.ctx.run_state, RunState::Paused { .. }) {
+            live.ctx.cache_written_ms = Some(self.now_ms());
+            self.save(&live.ctx);
+        }
         if live.workspace.state() == WorkspaceState::InUse {
             self.end_workspace_phase(phases, &mut live);
         }
@@ -1992,6 +2184,13 @@ impl FileRuns {
     }
 
     /// The names of the person's Claude settings `env` that the phase's snapshot wrote blank at its last start, for a
+    /// What each later attempt of `run` did with its agent's session, and why.
+    pub fn sessions_of(&self, run: &str) -> Vec<String> {
+        self.live_of(run)
+            .map(|live| locked(&live).ctx.sessions.clone())
+            .unwrap_or_default()
+    }
+
     /// run the daemon holds a context of. Empty when it blanked none.
     pub fn env_blanked_of(&self, run: &str) -> Vec<String> {
         self.live_of(run)
@@ -2043,8 +2242,9 @@ impl FileRuns {
         self.remove_run_token(run);
         let mut live = locked(&live);
         if let Some(spent) = paused.pause.spent_usd {
-            live.ctx.spent_usd = spent;
+            live.ctx.spent_usd = live.ctx.replaced_spent_usd + spent;
         }
+        live.ctx.cache_written_ms = Some(self.now_ms());
         let cause = paused.pause.cause;
         self.record_run_state(phases, &mut live, RunState::Paused { cause });
         self.sync(&mut live);

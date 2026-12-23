@@ -16,9 +16,11 @@ use collide_core::agent::PermissionReply;
 use collide_core::events::EventBody;
 use collide_core::owner::{
     QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueItem, QueueKind, QueueListParams,
-    QueueListResult, RunStartFileParams, RunStartResult, RunStopParams, RunStopResult,
+    QueueListResult, RunRecordParams, RunRecordResult, RunStartFileParams, RunStartResult,
+    RunStopParams, RunStopResult,
 };
 use collide_core::state::{PauseCause, PhaseState, RunState};
+use collide_core::workflow::OnCold;
 use collide_host::base_env::CaptureOptions;
 use collide_host::clock::{Clock, Clocks, Reading, SystemClocks};
 use collide_host::daemon::{Daemon, DaemonOptions, DaemonPaths};
@@ -1299,4 +1301,109 @@ fn a_run_agent_may_not_answer_the_queue_or_start_a_run_but_a_person_may_answer()
     );
     assert_eq!(result, QueueAnswerResult::Done {});
     assert_eq!(rig.wait_final(&run), PhaseState::Ended {});
+}
+
+// ---- on_cold -----------------------------------------------------------------------------------------------------
+
+/// A rig whose phase has `on_cold`, paused for a usage limit hours before its reset, so only a person's Resume acts.
+fn paused_with(on_cold: OnCold) -> (Rig, String) {
+    let mut rig = Rig::new(
+        &recording("limit"),
+        &recording("report"),
+        Settings {
+            wall_base_secs: RESET_SECS - 3 * 3600,
+            ..Settings::default()
+        },
+    );
+    rig.daemon.as_ref().unwrap().set_on_cold(on_cold);
+    let run = rig.started(Some(1.0));
+    paused_for_limit(&mut rig, &run);
+    (rig, run)
+}
+
+fn answer_resume(rig: &mut Rig, run: &str) {
+    let item = paused_for_limit(rig, run);
+    let answered: QueueAnswerResult = rig.call(
+        "queue.answer",
+        &QueueAnswerParams {
+            item: item.id,
+            answer: QueueAnswer::Resume {},
+        },
+    );
+    assert_eq!(answered, QueueAnswerResult::Done {});
+}
+
+fn budget_of(launch: &[String]) -> f64 {
+    value_after(launch, "--max-budget-usd").parse().unwrap()
+}
+
+fn record(rig: &mut Rig, run: &str) -> RunRecordResult {
+    rig.call(
+        "run.record",
+        &RunRecordParams {
+            run: run.to_string(),
+        },
+    )
+}
+
+#[test]
+fn a_fresh_phase_resumed_after_the_cache_expired_starts_a_new_session_from_the_note() {
+    let (mut rig, run) = paused_with(OnCold::Fresh);
+    let worktree = record(&mut rig, &run).workspace;
+    rig.clocks.jump(HOUR + Duration::from_secs(100));
+    // The new session has no `--resume`, so the fake plays the limit again.
+    answer_resume(&mut rig, &run);
+    paused_for_limit(&mut rig, &run);
+    // The second pause is a moment old: the new session is resumed.
+    answer_resume(&mut rig, &run);
+    assert_eq!(rig.wait_final(&run), PhaseState::Ended {});
+
+    let launches = rig.launches();
+    assert_eq!(launches.len(), 3);
+    let first = value_after(&launches[0], "--session-id");
+    let second = value_after(&launches[1], "--session-id");
+    assert_ne!(first, second);
+    assert!(!launches[1].contains(&"--resume".to_string()));
+    assert_eq!(value_after(&launches[2], "--resume"), second);
+    // Both sessions' spend comes off the run's budget: each limit recording had spent 0.0041.
+    assert!((budget_of(&launches[1]) - (1.0 - 0.0041)).abs() < 1e-9);
+    assert!((budget_of(&launches[2]) - (1.0 - 0.0082)).abs() < 1e-9);
+
+    let journal = DaemonPaths::under(rig.root.path())
+        .runs_dir
+        .join(&run)
+        .join(PHASE_NAME)
+        .join("attempt-2")
+        .join("journal");
+    let journal = String::from_utf8_lossy(&fs::read(journal).unwrap()).into_owned();
+    assert!(
+        journal.contains("Cold-Resume Handoff"),
+        "no note: {journal}"
+    );
+    assert!(journal.contains("Add a line to README."));
+
+    let after = record(&mut rig, &run);
+    assert_eq!(after.workspace, worktree);
+    assert_eq!(after.sessions.len(), 2, "{:?}", after.sessions);
+    assert!(after.sessions[0].contains("started fresh session"));
+    assert!(after.sessions[1].contains("resumed session"));
+}
+
+#[test]
+fn a_session_is_resumed_within_the_cache_time_and_with_on_cold_resume() {
+    for (on_cold, idle) in [
+        (OnCold::Fresh, HOUR - Duration::from_secs(100)),
+        (OnCold::Resume, HOUR + Duration::from_secs(100)),
+    ] {
+        let (mut rig, run) = paused_with(on_cold);
+        rig.clocks.jump(idle);
+        answer_resume(&mut rig, &run);
+        assert_eq!(rig.wait_final(&run), PhaseState::Ended {});
+
+        let launches = rig.launches();
+        let session = value_after(&launches[0], "--session-id");
+        assert_eq!(value_after(&launches[1], "--resume"), session);
+        let sessions = record(&mut rig, &run).sessions;
+        assert!(sessions[0].contains("resumed session"), "{sessions:?}");
+    }
 }
