@@ -162,7 +162,8 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
           </Card>
         ) : (
           <div className="flex flex-col gap-4">
-            <div aria-label="Run list" className="flex flex-col gap-2">
+            {/* Its own scroll, so a long list keeps the picked run's detail in sight. */}
+            <div aria-label="Run list" className="flex max-h-[40vh] flex-col gap-2 overflow-y-auto p-0.5">
               {state.runs.map((run) => {
                 const isSelected = run.id === selectedId
                 const task = taskOf(run.tasks[0]?.key)

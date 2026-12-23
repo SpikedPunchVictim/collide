@@ -142,6 +142,14 @@ export function hostileText(): World {
   return world
 }
 
+/** A live run over 23 older ones, more than a window's height of them (ts-0405-fy). */
+export function manyRuns(): World {
+  const world = callsWorld()
+  const phases = world.runs.get('r-1')!.phases
+  for (let n = 2; n <= 24; n += 1) world.seed('b-alpha', `scratch:${n}`, `Task ${n}`, run(`r-${n}`, `scratch:${n}`, { phases }))
+  return world
+}
+
 /** A run whose agent writes 600 lines in about three seconds, each sent as it is written (ts-0402-zz). */
 export function liveOutput(): World {
   const world = new FieldWorld()
@@ -618,6 +626,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'missing-board': missingBoardWorld,
   'hostile-text': hostileText,
   'live-output': liveOutput,
+  'many-runs': manyRuns,
   'run-calls': callsWorld,
   'github-hostile': githubHostileWorld,
   'run-cost': () => budgetWorld(),
