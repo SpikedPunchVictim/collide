@@ -515,8 +515,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .work{font-size:var(--fs-sm);color:var(--muted-foreground)}
 .work summary{cursor:pointer}
 .work ul{margin:6px 0 0;padding-left:1.2em;font-family:var(--font-mono);font-size:var(--fs-xs)}
-.result{border-left:3px solid var(--done);padding:4px 0 4px 12px;display:flex;flex-direction:column;gap:6px}
-.result.going{border-left-color:var(--working)}
+.result{display:flex;flex-direction:column;gap:6px}
 .result .acts{display:flex;gap:6px;flex-wrap:wrap}
 .composer{border-top:1px solid var(--border);padding:12px 16px;display:flex;gap:8px;align-items:flex-end}
 .composer textarea{flex:1;border:1px solid var(--input);border-radius:var(--radius-sm);padding:8px 10px;
@@ -547,7 +546,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .nwin .md{height:min(56vh,520px);overflow:auto;border:1px solid var(--border);border-radius:var(--radius-xs);
   padding:9px 13px;max-width:none}
 .pins{display:flex;flex-direction:column;gap:8px}
-.pin{border:1px solid var(--border);border-left:3px solid var(--primary);border-radius:var(--radius-xs);
+.pin{border:1px solid var(--border);border-radius:var(--radius-xs);
   padding:6px 9px;display:flex;flex-direction:column;gap:4px;font-size:var(--fs-sm)}
 .pin .md{max-height:4.9em;overflow:hidden}
 .pin .acts{display:flex;gap:2px;flex-wrap:wrap}
@@ -570,14 +569,6 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   font-weight:600;max-width:240px}
 .dockline{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm);
   color:var(--muted-foreground)}
-.dockb{flex:1;min-height:0;overflow:auto;
-  padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))}
-.dockb .turns{padding:0;gap:12px}
-.dockb .term{min-height:100%}
-.dockc{display:flex;gap:8px;align-items:flex-end;border-top:1px solid var(--border);
-  padding:8px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))}
-.dockc textarea{flex:1;border:1px solid var(--input);border-radius:var(--radius-sm);padding:6px 10px;height:38px;
-  resize:none;background:var(--card)}
 /* Round 4: a task id peeks; a planning session beside its proposal. */
 .idref{color:var(--primary);border-bottom:1px dotted currentColor;cursor:pointer;border-radius:2px}
 .idref:hover,.idref:focus-visible{background:var(--primary-soft);outline:none}
@@ -604,8 +595,8 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .ppanel .fid{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--muted-foreground);min-width:2.2em}
 .ppanel .isnew{background:color-mix(in srgb,var(--primary) 9%,transparent);border-radius:var(--radius-xs);
   padding:3px 6px;margin:0 -6px}
-@media (max-width:1100px){.comms{grid-template-columns:230px minmax(0,1fr)}.comms .sidecard{grid-column:1 / -1}}
-@media (max-width:700px){.comms{grid-template-columns:1fr}.runrow{grid-template-columns:1fr}
+@media (max-width:1100px){.comms .sidecard{grid-column:1 / -1}}
+@media (max-width:700px){.runrow{grid-template-columns:1fr}
   .nwin{grid-template-columns:1fr}}
 @media (max-width:900px){.drawer{position:fixed;inset:0 0 0 auto;width:min(460px,100%);z-index:35;
   box-shadow:var(--shadow-lg)}.tabs{margin-inline:0;order:3;width:100%;overflow-x:auto}}
@@ -672,13 +663,8 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .fpanel .erow,.fpanel .erow.grid{flex-direction:column;flex-wrap:nowrap;overflow:visible;max-height:none}
 .fpanel .ec{flex:none;width:100%}
 .fpanel .ftext{width:100%;min-width:0;box-sizing:border-box}
-.dkmsg{padding:8px 10px;border-radius:var(--radius-sm);background:var(--secondary);font-size:var(--fs-sm)}
-.dkmsg.me{background:var(--primary-soft);margin-left:28px}
 .dkplan{border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;font-size:var(--fs-sm)}
 .dkplan ol{margin:6px 0 10px;padding-left:18px;display:flex;flex-direction:column;gap:4px}
-.dkask{display:flex;gap:6px}
-.dkask input{flex:1;min-width:0;border:1px solid var(--input);border-radius:var(--radius-xs);padding:6px 8px;
-  background:var(--card);color:inherit;font:inherit}
 @media (max-width:900px){.pillat{position:static}}
 @media (prefers-reduced-motion:reduce){.fpanel.just{animation:none}}
 /* Round 8: the epics strip, a picked epic's cards, and the epic in the panel (notes 58 to 61). */
@@ -970,9 +956,6 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .plask{font-weight:600}
 .plchat{overflow:hidden}
 .plchat .convh h2,.plhead h2{font-size:var(--fs-lg);font-weight:600;margin:0}
-.plchat .result{border-left:0;padding-left:0}
-.plchat .turns{gap:22px}
-.plchat .wrote{display:none} /* the plan beside the chat shows it */
 .pldoc{display:flex;flex-direction:column;overflow:hidden}
 .plbody{flex:1;min-height:0;overflow:auto;padding:14px 18px 24px;display:flex;flex-direction:column;gap:22px}
 .plhead{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}
@@ -986,7 +969,7 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .plbody li .m,.plall li .m{display:block;color:var(--muted-foreground);font-size:var(--fs-sm)}
 .pltask{font-size:var(--fs-sm);white-space:nowrap}
 .plnewtag{font-size:var(--fs-xs);color:var(--primary);font-weight:600}
-.plfresh{animation:plin .5s cubic-bezier(.16,1,.3,1)}
+.plfresh{animation:plin .4s cubic-bezier(.16,1,.3,1) backwards;animation-delay:calc(min(var(--i,0),6)*70ms)}
 @keyframes plin{from{opacity:0;transform:translateY(6px)}}
 .plopts{display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .plopts .btn{white-space:normal;text-align:left;justify-content:flex-start;height:auto;padding-block:8px}
@@ -1015,12 +998,69 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .pln.split{flex:none;grid-template-columns:minmax(0,1fr);grid-template-rows:auto}
 .pln.split > .card{height:max(420px,calc(100dvh - 230px))}}
 @media (prefers-reduced-motion:reduce){.plfresh{animation:none}}
+/* The chat (round 23): one part for Comms, Planning, the dock and Ask the Desk */
+.chat{flex:1;min-height:0;display:flex;flex-direction:column}
+.chatb{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px}
+.chatb:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.chat .turns{padding:0;gap:12px;max-width:760px;margin-inline:auto}
+.chat .turn{gap:14px;min-width:0}
+.mine{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.reply{display:flex;flex-direction:column;gap:6px;position:relative;padding-bottom:30px;min-width:0}
+.reply .md{max-width:68ch;overflow-wrap:anywhere}
+.going{display:flex;gap:8px;align-items:center;color:var(--muted-foreground);font-size:var(--fs-sm)}
+.going .livedot{animation:pulse 1.6s ease-in-out infinite}
+.racts{position:absolute;left:-10px;bottom:0;display:flex;flex-wrap:wrap;align-items:center;opacity:0;transition:opacity .15s}
+.turn:hover .racts,.racts:focus-within,.turn:last-child .racts{opacity:1}
+@media (hover:none){.racts{opacity:1}}
+.chat .composer{align-items:stretch;padding:12px max(16px,calc((100% - 760px)/2))}
+.reply:not(:has(.racts)){padding-bottom:12px}
+.chat .composer textarea{min-width:0;resize:none;font:inherit;color:inherit}
+.cside{display:flex;flex-direction:column;justify-content:space-between;gap:6px;flex:none}
+.cside > .btn{justify-content:center;margin-top:auto}
+.hop{display:flex;align-items:center;justify-content:space-between}
+.hop .btn{padding-inline:6px;min-width:28px;position:relative}
+.hop .btn[aria-disabled="true"]{opacity:.4;cursor:default}
+.hopn{font-size:var(--fs-xs);color:var(--muted-foreground);font-variant-numeric:tabular-nums;min-width:42px;text-align:center}
+.hop i{display:none;position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--primary)}
+.hop .fresh i{display:block}
+.chatf{margin:0;padding:10px 16px;border-top:1px solid var(--border);font-size:var(--fs-sm)}
+.you.in,.reply.in{animation:chatin .26s cubic-bezier(.16,1,.3,1)}
+.you.hit{animation:chathit 1.1s cubic-bezier(.16,1,.3,1)}
+@keyframes chatin{from{opacity:0;transform:translateY(8px)}}
+@keyframes chathit{0%,35%{box-shadow:0 0 0 2px var(--primary)}100%{box-shadow:0 0 0 2px transparent}}
+.dock .composer{padding-block:8px}.dock .chatb{padding-block:10px}
+.dock .cside{flex-direction:row;align-items:center}.dock .cside > .btn{margin:0}
+.fpanel .chat{max-height:min(60vh,520px)}
+.fpanel .chatb,.fpanel .composer{padding-inline:2px}
+.fpanel .chatb{display:flex;flex-direction:column;gap:12px;align-items:flex-start;padding-top:2px}
+.fpanel .chatb > .turns{width:100%}
+.dktry{display:flex;flex-wrap:wrap;gap:6px}.dktry .btn{white-space:normal;text-align:left;height:auto}
+.dkplan{align-self:stretch}
+.cnotes{display:flex;flex-direction:column;gap:22px;overflow:auto;padding:2px 4px 16px}
+.cnotes h3{font-size:var(--fs-base);font-weight:600;margin:0 0 6px;display:flex;align-items:center}
+.cnotes p{margin:0;font-size:var(--fs-sm)}
+.cnotes textarea{width:100%;border:1px solid var(--input);border-radius:var(--radius-xs);padding:7px 9px;background:var(--card);resize:vertical;color:inherit;font:inherit}
+.comms .slist{padding:0}.comms .slist h4{text-transform:none;letter-spacing:0}
+.plrail .ftext{width:100%}
+.plrail > .btn{justify-content:center}
+.plrail > .btn.ghost{justify-content:flex-start}
+.convh h2{font-size:var(--fs-lg);font-weight:600;margin:0}
+.pln.just > .card,.pln.just > .plall,.pln.just > .plnew{animation:chatin .24s cubic-bezier(.16,1,.3,1)}
+.plpart > .pltask{order:1}
+.plpart > .btn{opacity:0;transition:opacity .15s}
+.plpart:hover > .btn,.plpart > .btn:focus-visible{opacity:1}
+@media (hover:none){.plpart > .btn{opacity:1}}
+.pled input:placeholder-shown + .btn{display:none}
+.plopts .btn{transition:transform .12s}.plopts .btn:active{transform:scale(.985)}
+.pldone{color:var(--done);display:inline-block;vertical-align:-2px}
+.pldone.in{animation:pldone .5s cubic-bezier(.16,1,.3,1)}
+@keyframes pldone{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@media (max-width:1100px){.comms .plrail{grid-column:1 / -1}.comms .plrail .ftext{width:150px}.comms .plrail .slist{flex-direction:row}.comms .plrail h4{display:none}.comms .srow{width:180px}}
 .comms > *,.comms .turn > *{min-width:0}
 .you code,.result code{overflow-wrap:anywhere;white-space:normal}
 .convo > :not(.convh,.composer){flex:1;min-height:0;overflow:auto}
-@media (max-width:1100px){.comms{flex:none;grid-template-rows:max(420px,calc(100dvh - 150px)) auto}.comms > .card{min-height:0;overflow:auto}
+@media (max-width:1100px){.comms{flex:none;grid-template-columns:minmax(0,1fr);grid-template-rows:auto max(420px,calc(100dvh - 190px)) auto}
   .comms > .convo{overflow:hidden;align-self:stretch}}
-@media (max-width:700px){.comms{grid-template-rows:auto max(420px,calc(100dvh - 150px)) auto}}
 @media (min-width:1101px){
 .content:has(> .comms){overflow:hidden;padding-bottom:16px}
 .comms{flex:1;align-items:stretch;grid-template-rows:minmax(0,1fr)}
@@ -3979,7 +4019,7 @@ const state = {
   track: 'r121', ttab: 'table', minSecs: 0, toolType: 'all',
   // Round 3: a phase of the run (null: the whole run), Optimize's picks, the diff view, and the dock.
   tphase: null, optCtx: null, optSel: new Set(), optCap: false, optTime: false, diffView: 'changes',
-  dock: false, dockSess: 'desk', dview: 'chat', ddraft: '',
+  dock: false, dockSess: 'desk', dview: 'chat', ddraft: '', cdraft: '',
   // Round 4: the planning session open on the Planning page, its panel's tab, its view, and its draft.
   psess: null, pview: 'chat', pdraft: '', plans: freshPlans(), pl: { sel: 'new', edit: '', gaps: false, agent: 'Claude Opus' },
   // Round 5: folded filters per board, shut panel parts, the panel's width, questions, autopilot, Up next.
@@ -4139,6 +4179,9 @@ const NOTES = [
     + 'a small window: its state, title, what it waits on and its body, which scrolls. A click keeps it open; an id '
     + 'inside it opens in the same window, with Back. Esc or a click away closes it. Recommendation: hover, and '
     + 'click to keep.', 'Alternative: click only, no hover. Calmer, one more click each time.', 'new', 4],
+  ['One chat everywhere', 'Comms, Planning, the dock and Ask the Desk draw the same chat. The arrows beside the box hop between '
+    + 'your own messages; Option with an arrow key does the same. While you read back, a new reply does not move the '
+    + 'page: a dot on the down arrow says it is there.'],
   ['Planning is a conversation', 'Planning opens on one question: what do you want to build? An agent talks it through, and '
     + 'the plan fills in beside the chat: its parts, what it needs you to answer, what was decided and what is not proven. '
     + 'You answer, edit and accept there. Your plans in progress stay on the left. What we\'re building lists each part '
@@ -4765,7 +4808,8 @@ const DESK_TRY = ['Focus on one feature', 'Schedule these: Haiku builds, Gemini 
   'Show the whole board'];
 function deskPillHtml(tasks) {
   const d = state.dk;
-  const msgs = d.msgs.map(([who, t]) => `<div class="dkmsg ${who}">${esc(t)}</div>`).join('');
+  const turns = [];
+  d.msgs.forEach((m) => { if (m[0] === 'me') turns.push({ you: m[1] }); else if (turns.length && !turns.at(-1).result) turns.at(-1).result = m[1]; else turns.push({ result: m[1] }); });
   const plan = d.plan ? `<div class="dkplan"><b>${d.plan === 'on' ? 'Started' : 'The plan'}</b>
     <ol><li>Build ${countOf(d.n, 'open task')}, in dependency order · Claude Haiku</li>
     <li>Review each one, at most 2 rounds · Gemini Pro</li><li>Open one PR for the feature · the Desk</li></ol>
@@ -4773,15 +4817,10 @@ function deskPillHtml(tasks) {
     d.plan === 'on' ? '<button class="btn sm" data-act="now-run" data-id="R-126">See it in Overview</button>'
       : `<button class="btn sm main" data-act="dk-start">Start the plan</button>
       <button class="btn sm" data-act="dk-drop">Drop the plan</button>`}</div>` : '';
-  return `<p class="muted" style="font-size:var(--fs-sm)">It can see this page: ${tasks ? `${esc(view().name)}, ${
-    countOf(tasks.length, 'task')}` : `every run of ${OV_BOARDS.length} projects`}.</p>${msgs}${plan}${d.prev
-    ? '<button class="btn sm" data-act="dk-undo">Undo the focus</button>' : ''}
-    <div class="dkask"><label class="sr" for="dkq">Ask the Desk</label><input id="dkq" type="text" autocomplete="off"
-      placeholder="Ask for anything" value="${esc(d.draft)}"><button class="btn sm main" data-act="dk-send">Send
-      it</button></div>
-    ${plan ? '' : `<div class="fgroup"><span class="lbl">Try</span>${DESK_TRY.map((q) => `<button
-      class="btn ghost sm" style="white-space:normal;text-align:left" data-act="dk-try" data-v="${esc(q)}">${
-      esc(q)}</button>`).join('')}</div>`}`;
+  const tries = plan ? '' : `<div class="dktry">${DESK_TRY.map((q) => `<button class="btn sm" data-act="dk-try" data-v="${esc(q)}">${esc(q)}</button>`).join('')}</div>`;
+  return chatHtml({ key: 'desk', turns, input: 'dkq', send: 'dk-send', draft: d.draft, say: 'Ask the Desk', hint: 'Ask for anything',
+    empty: `<p class="muted">It can see this page: ${tasks ? `${esc(view().name)}, ${countOf(tasks.length, 'task')}` : `every run of ${OV_BOARDS.length} projects`}.</p>`,
+    extra: `${plan}${d.prev ? '<button class="btn sm" data-act="dk-undo">Undo the focus</button>' : ''}${tries}` });
 }
 // Canned answers: the mock has no agent. The real Desk takes any request.
 function deskSay(q) {
@@ -4789,6 +4828,7 @@ function deskSay(q) {
   if (!q) return;
   const d = state.dk, open = () => applyFilters(visibleTasks().filter(view().test)).filter((t) => catOf(t) !== 'done');
   d.msgs.push(['me', q]);
+  chatSent('desk');
   d.draft = '';
   if (/whole board|everything/i.test(q)) {
     resetFilters(); Object.assign(d, { prev: null, plan: null });
@@ -5755,15 +5795,15 @@ function plRowHtml(x) {
   return `<button class="ovr" data-act="pl-sel" data-v="${x.id}" ${state.pl.sel === x.id ? 'aria-current="true"' : ''}>
     <span class="t">${esc(x.title)}</span><span class="w muted">${x.busy ? '<span><span class="livedot"></span> Working</span>'
       : n ? `<span class="plask">Asks you ${countOf(n, 'question')}</span>` : `<span>${x.state === 'accepted' ? 'Accepted' : 'Draft'}</span>`}
-      <span>${!x.feats.length ? 'nothing planned yet' : gaps ? `${gaps} of ${x.feats.length} parts have no task` : 'every part has a task'}</span>
+      <span>${!x.feats.length ? 'nothing planned yet' : gaps ? countOf(gaps, 'missing task') : 'every part has a task'}</span>
     </span></button>`;
 }
 function plNewHtml() {
   const has = plansHere().length;
   return `<section class="plnew" aria-label="Plan something new"><h2>What do you want to build?</h2>
-    <p class="muted">Say it as you would to a colleague. An agent reads your code and your board, talks it through with you, and
-      writes the plan beside the chat. Nothing runs until you accept it.</p>
-    <div class="plbox"><label class="sr" for="pmsg">What do you want to build?</label><textarea id="pmsg" rows="4"
+    <p class="muted">An agent reads your code, talks it through with you, and writes the plan as you go. Nothing is built until you
+      say so.</p>
+    <div class="plbox"><label class="sr" for="pmsg">What do you want to build?</label><textarea id="pmsg" rows="4" data-send="pl-send"
       placeholder="A rough idea is enough">${esc(state.pdraft)}</textarea>
       <div class="frow"><label class="muted" for="plagent">Plan with</label><select id="plagent" class="plagent">${
         ['Claude Opus', 'Gemini Pro', 'GPT-5'].map((a) => `<option ${state.pl.agent === a ? 'selected' : ''}>${a}</option>`).join('')}</select>
@@ -5778,75 +5818,79 @@ function plChatHtml(x) {
       ${x.id === 'cm' ? `<span class="spacer"></span><span class="seg" role="group" aria-label="Show"><button data-act="pview"
         data-v="chat" aria-pressed="${!term}">Chat</button><button data-act="pview" data-v="term"
         aria-pressed="${term}">Terminal</button></span>` : ''}</div>
-    <div class="turns" ${term ? '' : 'aria-live="polite"'}>${term ? termHtml(s) : x.turns || x.id === 'cm' ? plTurns(x).map(planTurnHtml).join('')
-      : `<p class="muted">This plan was written in an earlier session. Ask anything, and it carries on from the plan as it
-      is now.</p>`}</div>
-    ${term ? '' : `<div class="composer"><label class="sr" for="pmsg">Message about this plan</label><textarea id="pmsg" rows="2"
-      placeholder="Change anything, ask why, or add an idea">${esc(state.pdraft)}</textarea><button class="btn main" data-act="pl-send">Send
-      it</button></div>`}</section>`;
+    ${chatHtml({ key: `plan-${x.id}`, turns: x.turns || x.id === 'cm' ? plTurns(x) : [], input: 'pmsg', send: 'pl-send', draft: state.pdraft,
+      acts: () => '<button class="btn ghost sm" data-act="copy">Copy the reply</button>', term: term && s, say: `Chat about ${x.title}`,
+      hint: 'Change anything, ask why, or add an idea',
+      empty: '<p class="muted">You wrote this plan in an earlier session. Ask anything, and the agent carries on from the plan as it is.</p>' })}</section>`;
 }
-function plTaskHtml(f) {
+function plTaskHtml(f, loud) {
   const t = f.task && findItem(f.task);
   return f.task ? `${idLinks(esc(f.task))}${t && t.status ? ` <span class="muted">${esc(t.status)}</span>` : ''}`
-    : '<span class="plgap">No task yet</span>';
+    : `<span class="${loud ? 'plgap' : 'muted'}">No task yet</span>`;
 }
 function plDocHtml(x) {
   const secs = [...new Set(x.feats.map((f) => f.sec))], open = plAsks(x), gaps = plGaps(x).length, ed = state.pl.edit;
-  const row = (f) => (ed === f.id ? `<li class="pled"><label class="sr" for="pledit">Part of the plan</label><input id="pledit"
+  const arr = (o) => (justNow(o) ? 'plfresh' : '');
+  const row = (f, k) => (ed === f.id ? `<li class="pled"><label class="sr" for="pledit">Part of the plan</label><input id="pledit"
       type="text" value="${esc(f.t)}"><button class="btn sm main" data-act="pl-save" data-v="${f.id}">Save the
       change</button><button class="btn ghost sm" data-act="pl-edit" data-v="">Cancel the change</button></li>`
-    : `<li class="${f.fresh ? 'plfresh' : ''}"><span class="grow">${esc(f.t)}${f.fresh ? ' <span class="plnewtag">new</span>' : ''}${f.same
+    : `<li class="plpart ${arr(f)}" style="--i:${k}"><span class="grow">${esc(f.t)}${f.fresh ? ' <span class="plnewtag">new</span>' : ''}${f.same
       ? `<span class="m">May be the same as ${esc(f.same)}</span>` : ''}</span><span class="pltask">${plTaskHtml(f)}</span><button
-      class="btn ghost sm" data-act="pl-edit" data-v="${f.id}" aria-label="Edit: ${esc(f.t)}">Edit</button></li>`);
+      class="btn ghost sm" data-act="pl-edit" data-v="${f.id}" aria-label="Edit: ${esc(f.t)}">Edit it</button></li>`);
   const qs = x.qs.map((q, i) => (q.a ? '' : `<div class="nowd"><h3>${esc(q.q)}</h3><p class="muted">${esc(q.why)}</p>
-    <div class="plopts">${q.opts.map((o, j) => `<button class="btn ${j === q.rec ? 'main' : ''}" data-act="pl-answer" data-v="${i}.${j}">${esc(o)}${
+    <div class="plopts" role="group" aria-label="Answers">${q.opts.map((o, j) => `<button class="btn ${j === q.rec ? 'main' : ''}" data-act="pl-answer" data-v="${i}.${j}">${esc(o)}${
       j === q.rec ? ' <span class="plrec">recommended</span>' : ''}</button>`).join('')}</div>
-    <p class="muted" style="font-size:var(--fs-sm)">Or answer in your own words in the chat.</p></div>`)).join('');
+    <p class="muted">Or answer in the chat, in your own words.</p></div>`)).join('');
   const list = (h, note, items) => (items.length ? `<section><h3>${h}</h3>${note ? `<p class="muted">${note}</p>` : ''}<ul>${items.join('')}</ul></section>` : '');
-  const left = [open ? `answer ${countOf(open, 'question')}` : '', gaps ? `${countOf(gaps, 'part')} ${gaps === 1 ? 'has' : 'have'} no task` : ''].filter(Boolean);
+  const left = [open ? countOf(open, 'question') : '', gaps ? countOf(gaps, 'missing task') : ''].filter(Boolean);
   return `<section class="card pldoc" aria-label="The plan: ${esc(x.title)}"><div class="plbody">
     <div class="plhead"><h2>The plan</h2><span class="muted">${x.state === 'accepted' ? 'Accepted' : 'Draft'} · ${x.where
-      ? esc(x.where) : 'only you can see it until you share it'}</span></div>${qs}
-    ${x.feats.length ? secs.map((sec) => `<section><h3>${esc(sec)}</h3><ul>${x.feats.filter((f) => f.sec === sec).map(row).join('')}</ul></section>`).join('')
+      ? esc(x.where) : 'only you can see it'}</span></div>${qs}
+    ${x.feats.length ? secs.map((sec) => `<section><h3>${esc(sec)}</h3><ul>${x.feats.map((f, k) => (f.sec === sec ? row(f, k) : '')).join('')}</ul></section>`).join('')
       : `<p class="muted">${x.busy ? 'The agent is reading your code and your board. The parts of the plan show here as it writes them.'
         : 'Parts of the plan show here as you talk.'}</p>`}
     ${x.feats.length ? `<div class="pled"><label class="sr" for="pladd">Add a part</label><input id="pladd" type="text" placeholder="Add a part yourself"><button
       class="btn sm" data-act="pl-add">Add the part</button></div>` : ''}
-    ${list('Decided', '', x.decs.map((d) => `<li><span class="grow">${esc(d.t)}<span class="m">Instead of: ${esc(d.over)}</span></span></li>`))}
-    ${list('Not proven yet', 'The plan leans on these. Check one before you build on it.', x.asm.map((a, i) => `<li><span class="grow">${esc(a)}</span><button
+    ${list('Decided', '', x.decs.map((d) => `<li class="${arr(d)}"><span class="grow">${esc(d.t)}<span class="m">Instead of: ${esc(d.over)}</span></span></li>`))}
+    ${list('Not proven yet', 'The plan depends on these being true.', x.asm.map((a, i) => `<li><span class="grow">${esc(a)}</span><button
       class="btn ghost sm" data-act="pl-ask" data-v="How can we check this cheaply: ${esc(a)}?">Ask how to check it</button></li>`))}
-    ${list('Left out of this plan', '', x.later.map((l, i) => `<li><span class="grow">${esc(l.t)}</span>${l.task ? idLinks(esc(l.task)) : `<button class="btn ghost sm"
+    ${list('Ideas for later', '', x.later.map((l, i) => `<li><span class="grow">${esc(l.t)}</span>${l.task ? idLinks(esc(l.task)) : `<button class="btn ghost sm"
       data-act="pl-keep" data-v="${i}">Keep as a task</button><button class="btn ghost sm" data-act="pl-dropidea" data-v="${i}">Drop the idea</button>`}</li>`))}
     </div>
-    <div class="nowf plfoot">${x.state === 'accepted' ? `<span class="grow">${gaps ? `Accepted. ${countOf(gaps, 'part')} still ${gaps === 1 ? 'has' : 'have'} no task.`
-        : 'Accepted. Every part has a task.'}</span>` : `<span class="grow">${!x.feats.length ? 'Nothing to accept yet' : left.length
-        ? `Before you accept: ${left.join(', ')}` : 'Ready to accept'}</span>`}
-      ${gaps && !x.busy ? `<button class="btn sm" data-act="pl-tasks">Make ${gaps === 1 ? 'the missing task' : `the ${gaps} missing tasks`}</button>` : ''}
+    <div class="nowf plfoot">${x.state === 'accepted' ? `<span class="grow">${gaps ? `${countOf(gaps, 'missing task')}`
+        : `<span class="pldone ${justNow(x) ? 'in' : ''}">${svg.ok}</span> Accepted. Its tasks wait for you to start them`}</span>` : `<span class="grow">${!x.feats.length ? 'Nothing to accept yet' : left.length
+        ? `Left to do: ${left.join(', ')}` : 'Ready to accept'}</span>`}
+      ${gaps && !x.busy ? `<button class="btn sm" data-act="pl-tasks">Make the ${gaps === 1 ? 'task' : 'tasks'}</button>` : ''}
       ${x.state === 'accepted' ? '<button class="btn sm main" data-act="pl-board">See the tasks</button>' : `<button class="btn sm main" data-act="pl-accept"
         ${open || !x.feats.length || x.busy ? 'disabled' : ''}>Accept the plan</button>`}</div></section>`;
 }
 function plAllHtml() {
   const all = plansHere(), n = all.reduce((k, x) => k + plGaps(x).length, 0), only = state.pl.gaps;
-  return `<section class="plall" aria-label="What we're building"><div class="plhead"><h2>What we're building</h2><span class="muted">What each plan
-      promises, and the task that builds it</span></div>
+  return `<section class="plall" aria-label="What we're building"><div class="plhead"><h2>What we're building</h2><span class="muted">Every part of every plan, and its task</span></div>
     ${n ? `<div><button class="btn sm" data-act="pl-gaps" aria-pressed="${only}">${only ? 'Show every part' : `Show only the ${n} with no task`}</button></div>` : ''}
     ${all.map((x) => { const fs = only ? plGaps(x) : x.feats; return fs.length ? `<section><h3><button class="tlink" data-act="pl-sel" data-v="${x.id}">${esc(x.title)}</button></h3>
       <ul>${fs.map((f) => `<li><span class="grow">${esc(f.t)}<span class="m">${esc(f.sec)}${f.same ? ` · may be the same as ${esc(f.same)}` : ''}</span></span>
-      <span class="pltask">${plTaskHtml(f)}</span></li>`).join('')}</ul></section>` : ''; }).join('')}</section>`;
+      <span class="pltask">${plTaskHtml(f, true)}</span></li>`).join('')}</ul></section>` : ''; }).join('')}</section>`;
 }
+let plLift = null; // the box a new idea was typed in: its message flies from there
 function planningHtml() {
   // The old page is still drawn here: keep where the person was, and put it back after the new one is in.
   const doc = $('.plbody')?.scrollTop || 0, was = document.activeElement?.id, same = $('.pln')?.dataset.sel === state.pl.sel;
   queueMicrotask(() => {
-    const d = $('.plbody'), t = $('.plchat .turns');
+    const d = $('.plbody');
     if (d && same) d.scrollTop = doc;
-    if (t) t.scrollTop = t.scrollHeight;
+    const you = plLift && $('.plchat .you');
+    if (you && !nowStill()) {
+      const r = you.getBoundingClientRect();
+      you.animate([{ transform: `translate(${plLift.left - r.left}px,${plLift.top - r.top}px)` }, { transform: 'none' }], { duration: 420, easing: EASE });
+    }
+    if ($('.plchat')) plLift = null;
     if (same && (was === 'pmsg' || was === 'pladd')) $(`#${was}`)?.focus({ preventScroll: true });
   });
   const x = planSel(), all = state.pl.sel === 'all', ps = plansHere();
-  return `<div class="pln ${x ? 'split' : ''}" data-sel="${state.pl.sel}">
+  return `<div class="pln ${x ? 'split' : ''} ${justNow(state.pl) ? 'just' : ''}" data-sel="${state.pl.sel}">
     <nav class="plrail" aria-label="Plans"><h1>Planning ${nm(35)}</h1>
-      <button class="btn sm ${x || all ? 'main' : ''}" data-act="pl-sel" data-v="new" ${!x && !all ? 'aria-current="true"' : ''}>Plan something new</button>
+      <button class="btn sm" data-act="pl-sel" data-v="new" ${!x && !all ? 'aria-current="true"' : ''}>Plan something new</button>
       <div class="plrows">${ps.map(plRowHtml).join('')}</div>
       ${ps.length ? `<button class="btn ghost sm" data-act="pl-sel" data-v="all" ${all ? 'aria-current="true"' : ''}>What we're building</button>` : ''}</nav>
     ${x ? plChatHtml(x) + plDocHtml(x) : all ? plAllHtml() : plNewHtml()}</div>`;
@@ -5855,9 +5899,9 @@ function planningHtml() {
 function plWork(x, you, done, wait = 1300) {
   const t = { ...tl(clock(), you, 0, [['Read', 3]], null, 0), calls: [] };
   if (x.id === 'cm') plTurns(x); else x.turns ||= [];
-  x.turns.push(t); x.busy = true; x.feats.forEach((f) => { f.fresh = false; });
+  t.just = 'you'; x.turns.push(t); x.busy = true; chatSent(`plan-${x.id}`); x.feats.forEach((f) => { f.fresh = false; });
   setTimeout(() => {
-    Object.assign(t, { secs: 38, cost: 0.12, tools: [['Read', 6], ['Bash', 2]], calls: ['Read the board', 'Read the code it touches'], result: done() });
+    Object.assign(t, { secs: 38, cost: 0.12, tools: [['Read', 6], ['Bash', 2]], calls: ['Read the board', 'Read the code it touches'], result: done(), just: 'reply' });
     x.spent += 0.12; x.busy = false; render();
   }, wait);
 }
@@ -5870,7 +5914,7 @@ function plSay(text) {
     if (x.busy) { toast('The agent is still working on your last message.'); state.pdraft = text; return; }
     const q = x.qs.find((k) => !k.a);
     plWork(x, text, () => {
-      if (q && !/\?$/.test(text)) { q.a = text; x.decs.push({ t: text, over: q.opts.join(', or ') }); return 'Noted as your answer, and it is under Decided.'; }
+      if (q && !/\?$/.test(text)) { q.a = text; x.decs.push({ t: text, over: q.opts.join(', or '), just: 1 }); return 'Noted as your answer, and it is under Decided.'; }
       return 'This mockup has no agent, so nothing changed. In the app the answer comes here, and the plan changes beside it.';
     });
     return;
@@ -5879,9 +5923,10 @@ function plSay(text) {
   x = { id: `n${plansHere().length}`, title: c ? c.title : words.length > 44 ? `${words.slice(0, 42).replace(/\s\S*$/, '')}…` : words, live: true, state: 'draft',
     agent: state.pl.agent, spent: 0, turns: [], feats: [], qs: [], decs: [], asm: [], later: [] };
   plansHere().unshift(x); state.pl.sel = x.id;
+  plLift = $('.plbox')?.getBoundingClientRect() || null;
   plWork(x, text, () => {
     if (c) {
-      x.feats = c.feats.map(([sec, t], i) => plF(`F${i + 1}`, sec, t, null, { fresh: true }));
+      x.feats = c.feats.map(([sec, t], i) => plF(`F${i + 1}`, sec, t, null, { fresh: true, just: 1 }));
       x.qs = c.qs.map((q) => ({ ...q })); x.asm = [...c.asm]; x.later = c.later.map((t) => ({ t }));
       return c.say;
     }
@@ -5892,7 +5937,7 @@ function plSay(text) {
 }
 function plAct(act, v) {
   const x = planSel(), p = state.pl;
-  if (act === 'pl-sel') Object.assign(p, { sel: v, edit: '' }), Object.assign(state, { pdraft: '', pview: 'chat' });
+  if (act === 'pl-sel') Object.assign(p, { sel: v, edit: '', just: 1 }), Object.assign(state, { pdraft: '', pview: 'chat' });
   else if (act === 'pl-try') plSay(PLAN_TRY[v].ask);
   else if (act === 'pl-send') plSay($('#pmsg').value);
   else if (act === 'pl-gaps') p.gaps = !p.gaps;
@@ -5900,20 +5945,20 @@ function plAct(act, v) {
   else if (act === 'pl-save') { const t = $('#pledit').value.trim(); if (t) x.feats.find((f) => f.id === v).t = t; p.edit = ''; }
   else if (act === 'pl-add') {
     const t = $('#pladd').value.trim();
-    if (t) x.feats.push(plF(`F${x.feats.length + 1}`, x.feats.at(-1).sec, t, null, { fresh: true }));
+    if (t) x.feats.push(plF(`F${x.feats.length + 1}`, x.feats.at(-1).sec, t, null, { fresh: true, just: 1 }));
   } else if (act === 'pl-ask') state.pdraft = v;
   else if (act === 'pl-answer') {
     if (x.busy) { toast('The agent is still working. Answer when it is done.'); return; }
     const [i, j] = v.split('.').map(Number), q = x.qs[i];
-    q.a = q.opts[j]; x.decs.push({ t: q.a, over: q.opts.filter((_, k) => k !== j).join(', or ') });
+    q.a = q.opts[j]; x.decs.push({ t: q.a, over: q.opts.filter((_, k) => k !== j).join(', or '), just: 1 });
     plWork(x, `${q.q} ${q.a}.`, () => (x.feats.length ? 'Thanks. It is under Decided, and nothing else in the plan had to change.' : 'Thanks, it is under Decided.'));
   } else if (act === 'pl-tasks') plWork(x, 'Make a task for each part that has none.', () => {
-    const g = plGaps(x); g.forEach((f) => { f.task = fileTask(f.t, `## Goal\n\n${f.t}.\n\nFrom the plan "${x.title}".`); });
+    const g = plGaps(x); g.forEach((f) => { f.just = 1; f.task = fileTask(f.t, `## Goal\n\n${f.t}.\n\nFrom the plan "${x.title}".`); });
     return `Done. ${countOf(g.length, 'task')} ${g.length === 1 ? 'is' : 'are'} in Backlog, linked to this plan.`;
   });
   else if (act === 'pl-keep') { const l = x.later[v]; l.task = fileTask(l.t, `## Goal\n\n${l.t}.\n\nLeft out of the plan "${x.title}".`); toast(`Kept as ${l.task}, in Backlog.`); }
   else if (act === 'pl-dropidea') x.later.splice(v, 1);
-  else if (act === 'pl-accept') { x.state = 'accepted'; x.live = false; toast('Plan accepted. Its tasks are yours to start.'); }
+  else if (act === 'pl-accept') { Object.assign(x, { state: 'accepted', live: false, just: 1 }); }
   else if (act === 'pl-board') { state.surface = 'tasks'; }
   render();
   if (act === 'pl-edit' && v) $('#pledit')?.select();
@@ -6334,6 +6379,89 @@ const curSess = () => state.comms.find((x) => x.id === state.comm) || state.comm
 const dockSess = () => state.comms.find((x) => x.id === state.dockSess) || state.comms[0];
 const dayOf = (s) => (s.day === 'Earlier' ? s.date : s.day);
 // The terminal view: Claude Code itself, through the shim's terminal. Drawn here from the turns.
+/* ---------- the chat: one part, wherever a person talks with an agent (round 23) ---------- */
+// Comms, Planning, the dock and Ask the Desk all draw this. A page adds only what is its own: `acts` under a reply.
+svg.hopUp = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+svg.hopDown = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg>';
+const CHATS = {}; // by chat: where the person is reading, and which of their messages they hopped to
+const spell = (n) => (n < 60 ? `${n} s` : `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ''}`);
+const justNow = (o) => { const j = o.just; delete o.just; return j; };
+function chatTurnHtml(t, i, c) {
+  const j = justNow(t), steps = (t.tools || []).reduce((n, [, k]) => n + k, 0);
+  const list = t.calls && t.calls.length ? t.calls : (t.tools || []).map(([n, k]) => `${k} ${n}`);
+  const did = [t.secs ? `Worked ${spell(t.secs)}` : '', steps ? countOf(steps, 'step') : '', t.cost ? `$${t.cost.toFixed(2)}` : ''].filter(Boolean).join(' · ');
+  const work = !did ? '' : list.length ? `<details class="work"><summary>${did}</summary><ul>${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`
+    : `<div class="work">${did}</div>`;
+  return `<div class="turn">${t.you ? `<div class="mine" data-mine>${t.at ? `<span class="stamp"><span class="sr">You, </span>${t.at}</span>` : ''}
+      <div class="you ${j === 'you' ? 'in' : ''}">${mdInline(esc(t.you))}</div></div>` : ''}
+    ${t.result ? `<div class="reply ${j === 'reply' ? 'in' : ''}">${work}<div class="md">${mdInline(esc(t.result))}</div>${c.wrote ? wroteHtml(t) : ''}${
+      c.acts ? `<div class="racts">${c.acts(t, i)}</div>` : ''}</div>`
+      : `<div class="going"><span class="livedot"></span> Working${steps ? ` · ${countOf(steps, 'step')} so far` : ''}</div>`}</div>`;
+}
+// c: key, turns, input, send, draft, say (the label), hint (the placeholder); and maybe acts, wrote, extra, empty, term.
+function chatHtml(c) {
+  if (c.term) return `<div class="chat"><div class="chatb">${termHtml(c.term)}</div><p class="chatf muted">This is the agent's own terminal. Type in it directly.</p></div>`;
+  const mine = c.turns.filter((t) => t.you).length;
+  return `<div class="chat" data-chat="${c.key}"><div class="chatb" tabindex="0" role="log" aria-label="${esc(c.say)}"><div class="turns">${
+      c.turns.map((t, i) => chatTurnHtml(t, i, c)).join('') || (c.empty || '')}</div>${c.extra || ''}</div>
+    <div class="composer"><label class="sr" for="${c.input}">${esc(c.say)}</label><textarea id="${c.input}" rows="2" data-send="${c.send}"
+      placeholder="${esc(c.hint)}">${esc(c.draft || '')}</textarea><div class="cside">${mine ? `<div class="hop" role="group" aria-label="Your messages"><button
+        class="btn ghost sm" data-act="hop" data-v="-1" aria-label="Go to your previous message" title="Your previous message (Option ↑)">${svg.hopUp}</button><span
+        class="hopn"></span><button class="btn ghost sm" data-act="hop" data-v="1" aria-label="Go to your next message"
+        title="Your next message (Option ↓)">${svg.hopDown}<i></i></button></div>` : ''}
+      <button class="btn sm ${(c.draft || '').trim() ? 'main' : ''}" data-act="${c.send}">Send it</button></div></div></div>`;
+}
+const chatOf = (el) => { const box = el.closest('.chat'), b = box && box.querySelector('.chatb'); return b && { box, b, k: CHATS[box.dataset.chat] ||= { at: null } }; };
+const chatMine = (b) => [...b.querySelectorAll('[data-mine]')].map((m) => Math.max(0, m.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12));
+const chatEnd = (b) => b.scrollHeight - b.clientHeight - b.scrollTop < 6;
+function chatWhere({ b, k }) { // the message in view: `up` and `down` are where the arrows go
+  const tops = chatMine(b), n = tops.length, end = chatEnd(b);
+  if (k.at !== null && k.at < n) return { tops, n, end, now: k.at + 1, up: k.at - 1, down: k.at + 1 };
+  const above = end ? n : tops.filter((y) => y < b.scrollTop - 4).length;
+  return { tops, n, end, now: Math.max(1, above), up: above - 1, down: end ? n + 1 : above };
+}
+function chatMark(c) {
+  const hop = c.box.querySelector('.hop');
+  if (!hop) return;
+  const w = chatWhere(c), [u, d] = hop.querySelectorAll('button');
+  if (w.end) c.k.fresh = false;
+  hop.querySelector('.hopn').textContent = `${w.now} of ${w.n}`;
+  u.setAttribute('aria-disabled', String(w.up < 0));
+  d.setAttribute('aria-disabled', String(w.down > w.n || (w.down === w.n && w.end)));
+  d.classList.toggle('fresh', !!c.k.fresh);
+  d.title = c.k.fresh ? 'A new reply is below' : 'Your next message (Option ↓)';
+}
+function chatHop(c, by) {
+  const w = chatWhere(c), to = by < 0 ? w.up : w.down;
+  if (to < 0 || to > w.n || (to === w.n && w.end)) return;
+  c.k.at = to < w.n ? to : null;
+  c.b.scrollTo({ top: to < w.n ? w.tops[to] : c.b.scrollHeight, behavior: nowStill() ? 'auto' : 'smooth' });
+  const m = to < w.n && c.b.querySelectorAll('[data-mine]')[to].querySelector('.you');
+  c.b.querySelectorAll('.hit').forEach((x) => x.classList.remove('hit'));
+  if (m) { m.classList.remove('in'); void m.offsetWidth; m.classList.add('hit'); }
+  chatMark(c);
+}
+// A redraw keeps a reader's place. Only someone already at the end follows the talk down.
+function chatsKeep() {
+  document.querySelectorAll('.chat[data-chat]').forEach((x) => { const c = chatOf(x); Object.assign(c.k, { top: c.b.scrollTop, end: chatEnd(c.b), tall: c.b.scrollHeight, seen: true }); });
+}
+function chatsPlace() {
+  for (const k of Object.values(CHATS)) if (!k.seen) Object.assign(k, { at: null, top: undefined, fresh: false });
+  document.querySelectorAll('.chat[data-chat]').forEach((x) => {
+    const c = chatOf(x), k = c.k;
+    if (k.toEnd || k.top === undefined || (k.end && k.at === null)) c.b.scrollTop = c.b.scrollHeight;
+    else { c.b.scrollTop = k.top; if (c.b.scrollHeight > k.tall + 8) k.fresh = true; }
+    if (k.toEnd) k.at = null;
+    k.toEnd = false;
+    chatMark(c);
+  });
+  for (const k of Object.values(CHATS)) k.seen = false;
+}
+const chatSent = (key) => { (CHATS[key] ||= { at: null }).toEnd = true; };
+document.addEventListener('scroll', (e) => { if (e.target.classList?.contains('chatb') && e.target.closest('[data-chat]')) chatMark(chatOf(e.target)); }, true);
+for (const ev of ['wheel', 'touchmove', 'pointerdown']) document.addEventListener(ev, (e) => { // their own scrolling takes over
+  const b = e.target.closest?.('.chatb'); if (b && b.closest('[data-chat]')) chatOf(b).k.at = null; }, { passive: true, capture: true });
+
 function termHtml(s) {
   const model = s.agent.replace('Claude Code · ', '');
   const out = [`<span class="d">╭─ Claude Code · ${esc(model)} · ${esc(s.where)}</span>`,
@@ -6355,12 +6483,12 @@ function termHtml(s) {
   return `<pre class="term">${out.join('\n')}</pre>`;
 }
 function pinHtml(p, j) {
-  return `<div class="pin"><div class="stamp">From the result of ${p.at} · pinned ${p.pinnedAt}</div>
+  return `<div class="pin"><div class="stamp">From the reply at ${p.at} · pinned ${p.pinnedAt}</div>
     <div class="md">${mdHtml(p.text)}</div><div class="acts"><button class="btn ghost sm" data-act="pin-open"
-    data-v="${j}">Open</button><button class="btn ghost sm" data-act="copy">Copy the result</button><button
+    data-v="${j}">Open it</button><button class="btn ghost sm" data-act="copy">Copy the reply</button><button
     class="btn ghost sm"
-    data-act="pin-task" data-v="${j}">File as a task…</button><button class="btn ghost sm" data-act="unpin"
-    data-v="${j}">Unpin the result</button></div></div>`;
+    data-act="pin-task" data-v="${j}">Make a task…</button><button class="btn ghost sm" data-act="unpin"
+    data-v="${j}">Unpin the reply</button></div></div>`;
 }
 function commsHtml() {
   const list = state.comms;
@@ -6379,83 +6507,45 @@ function commsHtml() {
     return mine.length ? `<h4>${d}</h4>${mine.map(row).join('')}` : '';
   }).join('');
   const spent = s.turns.reduce((a, t) => a + t.cost, 0);
-  const work = (t) => {
-    if (!t.tools.length) return '<div class="work">Answered without tools</div>';
-    const items = t.calls.length ? t.calls.map((c) => `<li>${esc(c)}</li>`).join('')
-      : '<li>Each step is kept in the session\'s transcript.</li>';
-    return `<details class="work"><summary>Worked ${fmt(t.secs)} · ${t.tools.map(([n, c]) => `${c} ${n}`).join(', ')}
-      </summary><ul>${items}</ul></details>`;
-  };
-  const turnHtml = (t, i) => {
-    const going = !t.result, pin = pins.some((p) => p.turn === i);
-    return `<div class="turn"><div class="stamp" style="align-self:flex-end">You · ${esc(dayOf(s))} ${t.at}</div>
-      <div class="you">${mdInline(esc(t.you))}</div>${going ? '' : work(t)}
-      ${going ? `<div class="result going"><div class="stamp"><span class="livedot"></span> Working · ${t.tools.map(
-        ([n, c]) => `${c} ${n}`).join(', ') || 'thinking'} so far</div></div>`
-        : `<div class="result"><div class="stamp">Result · ${addTime(t.at, t.secs)} · took ${fmt(t.secs)} ·
-          $${t.cost.toFixed(2)}${pin ? ' · <span class="chip info">Pinned</span>' : ''}</div><div class="md">${
-          mdInline(esc(t.result))}</div>${wroteHtml(t)}<div class="acts"><button class="btn ghost sm"
-          data-act="copy">Copy the result</button>
-          <button class="btn ghost sm" data-act="${pin ? 'unpin-turn' : 'pin'}" data-v="${i}">${pin ? 'Unpin the result'
-          : 'Pin the result'}</button>${i === 1 && s.id === 'flaky' ? nm(31) : ''}<button class="btn ghost sm"
-          data-act="file-turn" data-v="${i}">File as a task…</button></div></div>`}</div>`;
-  };
+  const acts = (t, i) => { const pin = pins.some((p) => p.turn === i); return `<button class="btn ghost sm" data-act="copy">Copy the reply</button><button
+    class="btn ghost sm" data-act="${pin ? 'unpin-turn' : 'pin'}" data-v="${i}" aria-pressed="${pin}">${pin ? 'Unpin the reply' : 'Pin the reply'}</button>${
+    i === 1 && s.id === 'flaky' ? nm(31) : ''}<button class="btn ghost sm" data-act="file-turn" data-v="${i}">Make a task…</button>`; };
   const io = `<div style="overflow-x:auto;padding:12px 16px"><table class="t"><thead><tr><th>When</th><th>You asked</th>
     <th>It came back with</th><th>Took</th><th>Cost</th></tr></thead><tbody>${s.turns.map((t) => `<tr>
     <td class="mono" style="white-space:nowrap">${t.at}</td><td>${mdInline(esc(t.you))}</td><td>${t.result
       ? mdInline(esc(t.result)) : '<span class="muted">working…</span>'}</td><td style="white-space:nowrap">${t.result
       ? fmt(t.secs) : '—'}</td><td>$${t.cost.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>`;
-  const views = [['convo', 'Conversation'], ['io', 'Inputs and results'], ['term', 'Terminal']];
-  const body = state.cview === 'io' ? io : state.cview === 'term'
-    ? `<div style="padding:12px 16px">${termHtml(s)}</div>`
-    : `<div class="turns" data-keep="turns-${s.id}">${s.turns.map(turnHtml).join('')}</div>`;
+  const views = [['convo', 'Chat'], ['io', 'Inputs and results'], ['term', 'Terminal']];
+  const body = state.cview === 'io' ? io : chatHtml({ key: `comms-${s.id}`, turns: s.turns, acts, wrote: true, input: 'cmsg', send: 'send', draft: state.cdraft,
+    term: state.cview === 'term' && s, say: `Chat with ${s.title}`, hint: s.live ? `Message ${s.title}` : `This session ended at ${s.last}. A message starts it again` });
   const from = s.from ? `<dt>Opened from</dt><dd>${esc(s.from.what)} on <button class="tlink" data-act="${s.from.tphase
     ? 'phase' : 'track'}" data-v="${s.from.run}" data-id="${esc(s.from.tphase || '')}">${esc(s.from.runLabel)},
     ${esc(s.from.scope)}</button>${s.from.task ? ` · task <button class="tlink" data-act="open"
     data-id="${s.from.task}">${esc(shortId(s.from.task))}</button>` : ''}${nm(28)}</dd>` : '';
-  return `<div class="banner"><span class="grow"><b>Comms is not in the plan yet.</b> The sessions are made up. Desk,
-    top right, docks a session at the foot of every other page. ${nm(19)}</span></div>
-    <div class="comms">
-      <section class="card" aria-label="Sessions"><div class="slist">
-        <button class="btn main sm" data-act="newsess" style="justify-content:center">+ New session</button>
-        <label class="sr" for="cq">Find a session</label><input id="cq" class="ftext" style="width:100%"
-          type="search" placeholder="Find a session" value="${esc(state.cq || '')}" autocomplete="off">
-        ${pinned.map(row).join('')}${groups}</div></section>
+  return `<div class="comms">
+      <nav class="plrail" aria-label="Sessions"><h1>Comms ${nm(19)}</h1><button class="btn sm" data-act="newsess">Start a session</button>
+        <label class="sr" for="cq">Find a session</label><input id="cq" class="ftext" type="search" placeholder="Find a session"
+          value="${esc(state.cq || '')}" autocomplete="off"><div class="slist">${pinned.map(row).join('')}${groups
+          || (pinned.length ? '' : '<p class="muted">No session has that in its name.</p>')}</div></nav>
       <section class="card convo" aria-label="${esc(s.title)}">
-        <div class="convh"><h1>${esc(s.title)}</h1>${s.live ? '<span class="chip info"><span class="livedot"></span>'
-          + 'live</span>' : '<span class="chip">ended</span>'}<span class="stamp">Started ${esc(dayOf(s))} ${s.start}
-          · ${s.live ? 'active now' : `ended ${s.last}`}</span>
+        <div class="convh"><h2>${esc(s.title)}</h2><span class="stamp">${s.live ? `Live since ${esc(dayOf(s))} ${s.start}` : `Ended ${s.last}`} · $${spent.toFixed(2)}</span>
           <span class="spacer"></span><span class="seg" role="group" aria-label="Show">${views.map(([v, w]) => `<button
-          data-act="cview" data-v="${v}" aria-pressed="${state.cview === v}">${w}</button>`).join('')}</span>${nm(22)}
-          ${nm(33)}</div>
+          data-act="cview" data-v="${v}" aria-pressed="${state.cview === v}">${w}</button>`).join('')}</span>${nm(22)}${nm(33)}</div>
         ${body}
-        ${state.cview === 'term' ? `<div class="composer stamp">Type in the terminal itself: it is Claude Code,
-          through the shim's terminal. Conversation shows the same session as a chat.</div>`
-          : `<div class="composer"><label class="sr" for="cmsg">Message</label><textarea id="cmsg"
-          placeholder="${s.live ? `Message ${esc(s.title)}` : `This session ended at ${s.last}. Sending resumes it.`}"
-          ></textarea><button class="btn main" data-act="send">Send the message</button></div>`}
       </section>
-      <section class="card sidecard side" aria-label="Notes and details">
-        <div><h3>What this session is for ${nm(21)}</h3><textarea id="cpurpose" rows="3">${esc(s.purpose)}</textarea>
-        </div>
-        <div><h3>Pinned${pins.length ? ` · ${pins.length}` : ''}${nm(31)}</h3>${pins.length ? `<div class="pins">${
-          pins.map(pinHtml).join('')}</div>` : `<p class="muted" style="margin:0;font-size:var(--fs-sm)">Pin a result to keep
-          it here, however long the session grows.</p>`}</div>
-        <div><h3>Notes<span class="spacer"></span><button class="btn ghost sm" data-act="notes-open">Open notes
-          </button>${nm(30)}</h3><div class="npv md" data-act="notes-open" title="Open notes">${s.notes
-          ? mdHtml(s.notes) : '<p class="muted">No notes yet. Open notes to write some, in Markdown.</p>'}</div>
+      <aside class="cnotes" aria-label="Kept from this session">
+        <div><h3><label for="cpurpose">What it is for</label> ${nm(21)}</h3><textarea id="cpurpose" rows="3">${esc(s.purpose)}</textarea></div>
+        <div><h3>Pinned replies ${nm(31)}</h3>${pins.length ? `<div class="pins">${pins.map(pinHtml).join('')}</div>`
+          : '<p class="muted">Pin a reply to keep it here, however long the chat grows.</p>'}</div>
+        <div><h3>Notes<span class="spacer"></span><button class="btn ghost sm" data-act="notes-open">Open the notes</button>${nm(30)}</h3><div
+          class="npv md" data-act="notes-open" title="Open the notes">${s.notes ? mdHtml(s.notes) : '<p class="muted">Write down anything worth keeping.</p>'}</div>
           <div class="stamp" id="csaved">Saved on this Mac at ${state.saved}. Only you see them.</div></div>
-        <div><h3>Session</h3><dl class="kv">${from}${s.proposal ? `<dt>Plans</dt><dd>${idLinks(esc(s.proposal))}
-          · <button class="tlink" data-act="psess-open">Open on Planning</button></dd>` : ''}
-          <dt>Started</dt><dd>${esc(dayOf(s))} ${s.start}</dd>
-          <dt>Last active</dt><dd>${s.live ? 'now' : s.last}</dd><dt>Messages</dt><dd>${s.turns.length}</dd>
-          <dt>Agent</dt><dd>${esc(s.agent)}</dd><dt>Runs in</dt><dd>${esc(s.where)}</dd>
-          <dt>Spent</dt><dd>$${spent.toFixed(2)}</dd></dl>
-          <details class="eng"><summary>Details for engineers</summary><dl class="kv"><dt>Session id</dt>
-            <dd class="mono">${esc(s.sid)}</dd><dt>In a terminal</dt><dd class="mono">claude --resume ${esc(s.sid)}
-            </dd></dl></details></div>
+        <details class="eng"><summary>About this session</summary><dl class="kv">${from}${s.proposal ? `<dt>Plan</dt><dd>${idLinks(esc(s.proposal))}
+          · <button class="tlink" data-act="psess-open">Open on Planning</button></dd>` : ''}<dt>Agent</dt><dd>${esc(s.agent)}</dd><dt>Works in</dt>
+          <dd>${esc(s.where)}</dd><dt>Session id</dt><dd class="mono">${esc(s.sid)}</dd><dt>In a terminal</dt><dd class="mono">claude --resume
+          ${esc(s.sid)}</dd></dl></details>
         ${s.live && !s.pinned ? '<div><button class="btn sm" data-act="endsess">End this session…</button></div>' : ''}
-      </section>
+      </aside>
     </div>`;
 }
 function newSessionModal() {
@@ -6497,7 +6587,7 @@ function pinModal(j) {
   modal(`<h2>Pinned from ${esc(s.title)}</h2><p class="muted">The result of ${p.at}, pinned at ${p.pinnedAt}. A pin is
     a copy: it stays when the conversation is compacted.</p><div class="result"><div class="md">${mdHtml(p.text)}</div>
     </div><div class="acts"><button class="btn" data-act="unpin" data-v="${j}">Unpin the result</button>
-      <button class="btn" data-act="copy">Copy the result</button><button class="btn main"
+      <button class="btn" data-act="copy">Copy the reply</button><button class="btn main"
       data-act="modal-close">Close</button>
     </div>`, 'wide');
 }
@@ -6528,18 +6618,8 @@ function dockHtml() {
     <button class="btn ghost sm" data-act="dock-min">${min ? 'Show' : 'Hide'}</button>
     <button class="btn ghost sm" data-act="dock-close" aria-label="Close the dock">${svg.close}</button></div>`;
   if (min) return head;
-  const shown = s.turns.slice(-3);
-  const turn = (t) => `<div class="turn"><div class="stamp" style="align-self:flex-end">You · ${t.at}</div>
-    <div class="you">${mdInline(esc(t.you))}</div>${t.result ? `<div class="result"><div class="stamp">${addTime(t.at,
-    t.secs)} · took ${fmt(t.secs)}</div><div class="md">${mdInline(esc(t.result))}</div></div>`
-    : '<div class="result going"><div class="stamp"><span class="livedot"></span> Working…</div></div>'}</div>`;
-  const body = state.dview === 'term' ? termHtml(s) : `<div class="turns">${s.turns.length > shown.length
-    ? `<div class="stamp">${s.turns.length - shown.length} earlier in Comms.</div>` : ''}${shown.map(turn).join('')}
-    </div>`;
-  return `${head}<div class="dockb">${body}</div>${state.dview === 'term' ? '' : `<div class="dockc"><label class="sr"
-    for="dmsg">Message</label><textarea id="dmsg" placeholder="Message ${esc(s.title)}${s.pinned
-    ? '. It reads the board and runs, and edits no code' : ''}">${esc(state.ddraft)}</textarea>
-    <button class="btn main sm" data-act="dsend">Send the message</button></div>`}`;
+  return `${head}${chatHtml({ key: `dock-${s.id}`, turns: s.turns, input: 'dmsg', send: 'dsend', draft: state.ddraft, term: state.dview === 'term' && s,
+    say: `Chat with ${s.title}`, hint: s.pinned ? 'Ask about the board or a run. It edits no code' : `Message ${s.title}` })}`;
 }
 
 /* ---------- a task id peeks (round 4) ---------- */
@@ -6699,6 +6779,14 @@ const PLAN_SESSION = {
       { k: 'feature', id: 'F4', title: 'Discuss puts ids in the Desk\'s input', section: 'Desk' },
       { k: 'task', id: 'ts-0191-dk' }, { k: 'question', id: 'qu-0012-sp' },
       { k: 'assumption', id: 'A1', title: 'Claude Code keeps --disallowedTools in an interactive session' }] },
+    { ...tl('10:25', 'Why one session, and not one for each project?', 22, [['Read', 2]], 'Because what you ask the Desk is '
+      + 'mostly about what to do next, and that crosses projects. One session remembers what you said on the last page. With '
+      + 'one for each project you would repeat yourself. The cost is that a long talk grows faster, so the plan keeps a way '
+      + 'to start it fresh.', 0.08), wrote: [] },
+    { ...tl('10:28', 'Fine. What would you build first?', 35, [['Read', 1], ['Bash', 1]], 'The session itself, ts-0191-dk, '
+      + 'then pins, ts-0190-pn. The session carries the most risk: everything else in this plan sits on it, and the one thing '
+      + 'I could not prove is about it. Pins are small and useful on their own. Notes and Discuss can wait until you have used '
+      + 'the Desk for a day, because that will change what you want from them.', 0.09), wrote: [] },
     { ...tl('10:31', 'Run a red-team pass on the draft.', 0, [['Agent', 1]], null, 0.2) },
   ],
 };
@@ -6710,16 +6798,6 @@ function wroteHtml(t) {
     WROTE[w.k][0]} ${WROTE[w.k][1](w)}</span>`).join('')}${nm(35)}</div>`;
 }
 const planSess = () => state.comms.find((x) => x.id === state.psess);
-function planTurnHtml(t) {
-  const going = !t.result;
-  return `<div class="turn"><div class="stamp" style="align-self:flex-end">You · ${t.at}</div>
-    <div class="you">${mdInline(esc(t.you))}</div>
-    ${going ? `<div class="result going"><div class="stamp"><span class="livedot"></span> Working · ${t.tools.map(
-      ([n, c]) => `${c} ${n}`).join(', ')} so far</div></div>` : `<details class="work"><summary>Worked ${fmt(t.secs)}
-      · ${t.tools.map(([n, c]) => `${c} ${n}`).join(', ')}</summary><ul>${t.calls.map((c) => `<li>${esc(c)}</li>`)
-      .join('')}</ul></details><div class="result"><div class="stamp">Result · ${addTime(t.at, t.secs)} ·
-      $${t.cost.toFixed(2)}</div><div class="md">${mdInline(esc(t.result))}</div>${wroteHtml(t)}</div>`}</div>`;
-}
 function startPlanSession() {
   if (!state.comms.some((x) => x.id === PLAN_SESSION.id)) state.comms.push(JSON.parse(JSON.stringify(PLAN_SESSION)));
   Object.assign(state, { psess: PLAN_SESSION.id, pview: 'chat' });
@@ -8387,6 +8465,7 @@ function render() {
   else if (state.surface === 'tracks') html = tracksHtml();
   else if (state.surface === 'comms') html = commsHtml();
   else html = state.surface === 'queue' ? queueHtml() : laterHtml(state.surface);
+  chatsKeep();
   const kept = [...document.querySelectorAll('[data-keep]')].map((x) => [x.dataset.keep, x.scrollLeft, x.scrollTop]);
   $('#content').innerHTML = html;
   const ep = state.drawer && state.drawer.startsWith('epic:') ? state.drawer.slice(5) : null;
@@ -8405,8 +8484,6 @@ function render() {
   }
   drawerWas = !d.hidden;
   d.style.flexBasis = `${state.dw}px`;
-  const talk = $('.turns'); // a conversation opens at its newest message
-  if (talk && !kept.some(([k]) => k === talk.dataset.keep)) talk.scrollTop = talk.scrollHeight;
   for (const [k, x, y] of kept) { // round 9: a pick leaves the epic row where it was (note 61)
     const back = $(`[data-keep="${k}"]`);
     if (back) Object.assign(back, { scrollLeft: x, scrollTop: y });
@@ -8417,10 +8494,9 @@ function render() {
   if (docked) {
     dk.className = `dock ${state.dock === 'min' ? 'min' : ''}`;
     dk.innerHTML = dockHtml();
-    const db = dk.querySelector('.dockb');
-    if (db) db.scrollTop = db.scrollHeight;
   }
   document.body.style.setProperty('--dockb', `${docked ? dk.offsetHeight : 0}px`);
+  chatsPlace();
   $('#tip').hidden = true;
   const ap = $('.apop');
   if (ap) { // under its button, inside the window
@@ -8861,7 +8937,7 @@ function scenario(v) {
       Object.assign(state, { layout: 'board', groupBy: 'auto', open: new Set(), shut: new Set(), notes,
         comms: JSON.parse(JSON.stringify(COMMS)), comm: 'flaky', cview: 'convo', track: 'r121', ttab: 'table',
         minSecs: 0, toolType: 'all', cq: '', tphase: null, optCtx: null, optSel: new Set(), optCap: false,
-        optTime: false, diffView: 'changes', dock: false, dockSess: 'desk', dview: 'chat', ddraft: '',
+        optTime: false, diffView: 'changes', dock: false, dockSess: 'desk', dview: 'chat', ddraft: '', cdraft: '',
         psess: null, pview: 'chat', pdraft: '', plans: freshPlans(), pl: { sel: 'new', edit: '', gaps: false, agent: 'Claude Opus' }, ffold: new Set(), dshut: new Set(), dw: 460,
         dtrail: [], dtopen: false,
         qa: clone(QA), qkeep: 'task', qdraft: {}, auto: clone(AUTO), unext: clone(UP_NEXT), overlap: false,
@@ -8943,6 +9019,7 @@ document.addEventListener('click', (e) => {
       $(shut ? `.pill[data-v="${v}"]` : { desk: '#dkq', filters: '#ftext' }[v] || '.fpanel button')?.focus();
       return;
     }
+    case 'hop': chatHop(chatOf(el), Number(v)); return;
     case 'dk-send': deskSay(state.dk.draft); render(); $('#dkq')?.focus(); return;
     case 'dk-try': deskSay(v); break;
     case 'dk-start':
@@ -9080,7 +9157,7 @@ document.addEventListener('click', (e) => {
       optSession(v, id === 'bake');
       toast('Opened a Comms session that says where it came from, what you saw, and the research.');
       break;
-    case 'comm': state.comm = v; break;
+    case 'comm': state.cdraft = ''; state.comm = v; break;
     case 'cview': state.cview = v; break;
     case 'notes-open': notesModal(); return;
     case 'pin': {
@@ -9109,7 +9186,7 @@ document.addEventListener('click', (e) => {
       s.live = true; s.last = clock();
       s.turns.push(tl(clock(), text, 3, [['query', 1]], 'The mock does not run an agent. In the app the answer '
         + 'arrives here, and Comms shows the same conversation.', 0));
-      state.ddraft = '';
+      state.ddraft = ''; chatSent(`dock-${s.id}`);
       break;
     }
     case 'discuss':
@@ -9141,6 +9218,7 @@ document.addEventListener('click', (e) => {
       if (!text) return;
       const s = state.comms.find((x) => x.id === state.comm) || state.comms[0];
       s.live = true; s.last = clock();
+      state.cdraft = ''; chatSent(`comms-${s.id}`);
       s.turns.push(tl(clock(), text, 4, [], 'The mock does not run an agent. In the app the answer arrives here, '
         + 'with the work folded above it.', 0));
       break;
@@ -9396,6 +9474,8 @@ document.addEventListener('input', (e) => {
   }
   if (id.startsWith('qans-')) { state.qdraft[`${state.drawer}:${id.slice(5)}`] = e.target.value; return; }
   if (id === 'dmsg') { state.ddraft = e.target.value; return; }
+  if (e.target.dataset.send) e.target.closest('.composer,.plbox')?.querySelector(`[data-act=${e.target.dataset.send}]`)?.classList.toggle('main', !!e.target.value.trim() || id === 'pmsg' && !planSel());
+  if (id === 'cmsg') { state.cdraft = e.target.value; return; }
   if (id === 'dkq') { state.dk.draft = e.target.value; return; }
   if (id === 'pmsg') { state.pdraft = e.target.value; return; }
   if (id === 'plagent') { state.pl.agent = e.target.value; return; }
@@ -9448,9 +9528,10 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Enter' && document.activeElement.id === 'askq') { runAsk(document.activeElement.value); return; }
-  const plk = { pmsg: 'pl-send', pladd: 'pl-add', pledit: 'pl-save' }[document.activeElement.id];
+  const plk = document.activeElement.dataset.send || { pladd: 'pl-add', pledit: 'pl-save' }[document.activeElement.id];
+  const inChat = e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && document.activeElement.closest('.chat[data-chat]');
+  if (inChat && !document.activeElement.value) { e.preventDefault(); chatHop(chatOf(inChat), e.key === 'ArrowUp' ? -1 : 1); return; }
   if (plk && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $(`[data-act=${plk}]`).click(); return; }
-  if (e.key === 'Enter' && document.activeElement.id === 'dkq') { $('[data-act=dk-send]').click(); return; }
   if (e.key === 'Enter' && document.activeElement.id === 'akq') { bigAsk(document.activeElement.value); return; }
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && document.activeElement.id === 'cmsg') {
     $('[data-act=send]').click(); return;
@@ -9621,7 +9702,7 @@ function diffModal(id, i) {
 function fileTurnModal(i) {
   const s = state.comms.find((x) => x.id === state.comm), t = s.turns[i];
   const title = t.you.replace(/`/g, '').split(/[.?!:]/)[0].slice(0, 70);
-  modal(`<h2>File as a task</h2><label for="ftitle">Title</label><input type="text" id="ftitle"
+  modal(`<h2>Make a task</h2><label for="ftitle">Title</label><input type="text" id="ftitle"
     value="${esc(title)}"><p class="muted">The task goes to Backlog in Collide planning. Its body holds this result
     and a link back to the session:</p><div class="result"><div class="md">${mdInline(esc(t.result))}</div></div>
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
