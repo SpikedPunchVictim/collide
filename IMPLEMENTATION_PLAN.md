@@ -6697,6 +6697,8 @@ CI, like the contract test); one Playwright smoke run of the scenarios above.
 - `ts-0389-zu`: Accept a run in the full order, with its points and gates (after `ts-0374-fm`, `ts-0368-qu`,
   `ts-0351-ky`).
 - `ts-0390-zc`: Answer a run's follow-ups with Keep, Fold, Carry or Dismiss (after `ts-0383-ud`).
+- `ts-0491-fd`: Make a run's follow-ups carry their details.
+- `ts-0492-rg`: Show a run's extra changes and findings in its review (after `ts-0491-fd`).
 - `ts-0391-ep`: Show a run's question first on its task (after `ts-0367-jn`).
 - `ts-0392-wd`: Keep a run's questions where the board says (after `ts-0391-ep`).
 - `ts-0393-nn`: Answer decisions, human phases and unverified gates from the Queue (after `ts-0363-by`, `ts-0367-jn`).
