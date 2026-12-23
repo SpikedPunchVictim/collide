@@ -1,7 +1,7 @@
 ---
 id: ts-0402-zz
 kind: task
-status: ready
+status: done
 title: "Show an agent's output live, and page back through it"
 owners: []
 links: []
