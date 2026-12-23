@@ -115,6 +115,7 @@ pub enum StepKind {
     AfterIntegrateHook,
     RemoteWrite,
     Discard,
+    Rewind,
 }
 
 /// What happened. Each variant is one event name, and `event` is the tag. Unknown keys are refused.

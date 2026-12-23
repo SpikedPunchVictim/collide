@@ -727,7 +727,7 @@ export type ReportLine =
  * branch's last commit in the step's events (ts-0080-tq).
  */
 export type StepKind =
-  'integrate' | 'source_op' | 'after_integrate_hook' | 'remote_write' | 'discard'
+  'integrate' | 'source_op' | 'after_integrate_hook' | 'remote_write' | 'discard' | 'rewind'
 /**
  * How a side-effect step ended. A merge that finds its change already at the target is `succeeded` (0.2).
  */
@@ -1127,6 +1127,18 @@ export type RunRevokeHostResult =
       outcome: 'refused'
     }
 /**
+ * `run.rewind` result. `refused` says why nothing was rewound, or what failed, in Collide's words.
+ */
+export type RunRewindResult =
+  | {
+      outcome: 'rewound'
+      rewound: RunRewound
+    }
+  | {
+      message: string
+      outcome: 'refused'
+    }
+/**
  * `run.start` result: started, or refused with every problem (a task the workflow does not accept, a live run on
  * the task, an alias with no mapping).
  */
@@ -1483,6 +1495,8 @@ export interface Schemas {
   RunRecordResult?: RunRecordResult
   RunRevokeHostParams?: RunRevokeHostParams
   RunRevokeHostResult?: RunRevokeHostResult
+  RunRewindParams?: RunRewindParams
+  RunRewindResult?: RunRewindResult
   RunStartFileParams?: RunStartFileParams
   RunStartParams?: RunStartParams
   RunStartResult?: RunStartResult
@@ -4931,6 +4945,10 @@ export interface RunRecordResult {
   presence: 'present' | 'absent'
   ref_findings?: RefFinding[]
   report?: string | null
+  /**
+   * The run's last rewind, absent when it has none.
+   */
+  rewound?: RunRewound | null
   run: string
   sessions?: string[]
   state: RunState
@@ -4988,6 +5006,15 @@ export interface HeldHostRecord {
   since_ms: number
 }
 /**
+ * What a rewind kept. `safety_ref` names the branch as it was, uncommitted work included, and `restore` is the command
+ * that puts it back.
+ */
+export interface RunRewound {
+  commit: string
+  restore: string
+  safety_ref: string
+}
+/**
  * `run.revoke_host` params: end the allow for one host that a person gave for this run (ts-0253-et). The page's Revoke
  * and the Undo of the allow call it.
  */
@@ -4996,6 +5023,16 @@ export interface RunRevokeHostParams {
    * The host as the allow had it.
    */
   host: string
+  run: string
+}
+/**
+ * `run.rewind` params: put a paused run's branch back at one of its phase checkpoints (ts-0399-wn). Only a person.
+ */
+export interface RunRewindParams {
+  /**
+   * A phase's `end_head`, in full.
+   */
+  commit: string
   run: string
 }
 /**

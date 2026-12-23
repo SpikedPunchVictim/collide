@@ -44,6 +44,7 @@ const actions: RunActions = {
   allowHostForPhase: none,
   denyHost: none,
   revokeHost: none,
+  rewind: none,
   accept: none,
   acceptLeavingPrivate: none,
   keepAndAccept: none,

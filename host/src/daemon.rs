@@ -208,16 +208,16 @@ use collide_core::owner::{
     Request, Response, Routed, RpcError, RunCallsParams, RunDiffParams, RunGetParams, RunGetResult,
     RunGuardParams, RunListParams, RunListResult, RunOutputNotice, RunOutputParams,
     RunPreviewParams, RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult,
-    RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
-    RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult,
-    TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult,
-    TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams,
-    TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult,
-    TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult,
-    TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams,
-    TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport,
-    ViewTarget, WriteQueued, code, encode_line, parse_request, route, source_check_title,
-    status_check_detail, status_check_title,
+    RunRewindParams, RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams,
+    RunStopResult, RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
+    TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
+    TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult,
+    TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams,
+    TaskReidResult, TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams,
+    TaskSaveViewResult, TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult,
+    TaskSnapshotsParams, TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef,
+    ViewReport, ViewTarget, WriteQueued, code, encode_line, parse_request, route,
+    source_check_title, status_check_detail, status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -2836,6 +2836,7 @@ fn call(
         Method::QueueList => queue_list(shared, params),
         Method::QueueAnswer => queue_answer(shared, session, params),
         Method::RunRevokeHost => run_revoke_host(shared, session, params),
+        Method::RunRewind => run_rewind(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
         Method::ConfigPackUpdate => config_pack_update(shared, session, params),
@@ -3187,6 +3188,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         env_blanked: shared.file_runs.env_blanked_of(&run),
         sessions: shared.file_runs.sessions_of(&run),
         ref_findings: shared.file_runs.ref_findings_of(&run),
+        rewound: shared.file_runs.rewound_of(&run),
         allowed_hosts: hosts.hosts,
         allowed_hosts_problems: hosts.problems,
         tool_calls: shared
@@ -3635,6 +3637,32 @@ fn queue_answer(
         Err(AnswerError::NotFound(message)) => Err(RpcError::new(code::NOT_FOUND, message)),
         Err(AnswerError::Invalid(message)) => Err(RpcError::new(code::INVALID_PARAMS, message)),
     }
+}
+
+/// `run.rewind` (ts-0399-wn). Only a person may: a run's agent is refused. A run that is not paused, and a commit that
+/// is no checkpoint of it, are `refused` with a message.
+fn run_rewind(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: RunRewindParams = read_params("run.rewind", params)?;
+    if let Caller::RunAgent { run } = session.caller() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("the agent of run {run} may not rewind a run"),
+        ));
+    }
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    let result = shared
+        .file_runs
+        .rewind(&shared.phases, &params.run, &params.commit);
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
 /// `run.revoke_host` (ts-0253-et): ends a held allow of one host in a run. Only a person may: a run's agent is refused,

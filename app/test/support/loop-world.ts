@@ -470,6 +470,16 @@ export class World {
       return held.length === 0 ? found : { ...found, held_hosts: held }
     })
     owner.handle('run.revoke_host', ({ run: id, host }) => this.revokeHost(id, host))
+    owner.handle('run.rewind', ({ run: id, commit }) => {
+      const found = this.records.get(id)
+      if (found === undefined || this.runs.get(id)?.state.state !== 'paused') {
+        return { outcome: 'refused', message: 'a run can be rewound only while it is paused' }
+      }
+      const safety_ref = `refs/collide/rewind/${id}/1`
+      const rewound = { commit, safety_ref, restore: `git -C '/tmp/work/${id}' reset --hard ${safety_ref}` }
+      this.records.set(id, { ...found, rewound })
+      return { outcome: 'rewound', rewound }
+    })
     owner.handle('run.diff', ({ run: id, path }) => {
       const found = this.diffs.get(id)
       if (found === undefined) throw new Error(`no diff for ${id}`)

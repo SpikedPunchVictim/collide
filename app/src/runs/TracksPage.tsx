@@ -33,6 +33,7 @@ export type TracksActions = Pick<
   | 'selectRun'
   | 'stopRun'
   | 'revokeHost'
+  | 'rewind'
   | 'dismissRefusal'
 >
 
@@ -250,7 +251,12 @@ export function TracksPage({
                     ) : null}
                   </div>
                   <RunCard run={state.run} followed={state.followed} record={state.record} />
-                  <PhaseCheckpoints run={state.run} />
+                  <PhaseCheckpoints
+                    key={state.run.id}
+                    run={state.run}
+                    rewound={state.record?.rewound ?? null}
+                    onRewind={(commit) => actions.rewind(state.run!.id, commit)}
+                  />
                   {owner === undefined ? null : (
                     <>
                       {openPhase === null ? null : (

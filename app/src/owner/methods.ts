@@ -57,6 +57,7 @@ export const OWNER_METHODS = {
   'run.record': call<G.RunRecordParamsInput, G.RunRecordResultOutput>(),
   'run.stop': call<G.RunStopParamsInput, G.RunStopResultOutput>(),
   'run.revoke_host': call<G.RunRevokeHostParamsInput, G.RunRevokeHostResultOutput>(),
+  'run.rewind': call<G.RunRewindParamsInput, G.RunRewindResultOutput>(),
   'run.diff': call<G.RunDiffParamsInput, G.RunDiffResultOutput>(),
   'run.output': call<G.RunOutputParamsInput, G.RunOutputResultOutput>(),
   'run.calls': call<G.RunCallsParamsInput, G.RunCallsResultOutput>(),

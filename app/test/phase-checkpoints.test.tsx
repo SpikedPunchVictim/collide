@@ -42,23 +42,26 @@ describe('PhaseCheckpoints', () => {
     expect(shortSha(null)).toBe('—')
   })
 
-  test('renders per-phase commit ranges and disables rewind while run is active', () => {
-    const runningHtml = renderToString(
-      <PhaseCheckpoints run={runWithCheckpoints({ state: 'running' })} onRewind={async () => {}} />,
-    )
-    expect(runningHtml).toContain('Phase checkpoints')
-    expect(runningHtml).toContain('1111111..2222222')
-    expect(runningHtml).toContain('2222222..3333333')
-    expect(runningHtml).toContain('fix · r2')
-    expect(runningHtml).toContain('disabled=""')
+  test('offers rewind only while the run is paused', () => {
+    const html = (state: RunSummary['state']) =>
+      renderToString(<PhaseCheckpoints run={runWithCheckpoints(state)} onRewind={async () => {}} />)
+    const running = html({ state: 'running' })
+    expect(running).toContain('Phase checkpoints')
+    expect(running).toContain('1111111..2222222')
+    expect(running).toContain('2222222..3333333')
+    expect(running).toContain('fix · r2')
+    expect(running).not.toContain('Rewind here')
+    expect(html({ state: 'ended', outcome: 'done' })).not.toContain('Rewind here')
+    expect(html({ state: 'paused', cause: 'ask_human' })).toContain('Rewind here')
+  })
 
-    const endedHtml = renderToString(
+  test('says how to get back after a rewind', () => {
+    const html = renderToString(
       <PhaseCheckpoints
-        run={runWithCheckpoints({ state: 'ended', outcome: 'done' })}
-        onRewind={async () => {}}
+        run={runWithCheckpoints({ state: 'paused', cause: 'ask_human' })}
+        rewound={{ commit: '2222222bbbbbbb', restore: 'git reset --hard refs/collide/rewind/r/1' }}
       />,
     )
-    expect(endedHtml).toContain('Rewind here')
-    expect(endedHtml).not.toContain('disabled=""')
+    expect(html).toContain('git reset --hard refs/collide/rewind/r/1')
   })
 })

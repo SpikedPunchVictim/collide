@@ -307,6 +307,34 @@ export function hostAsksWorld(): World {
   return world
 }
 
+/** One board and a run of it paused in its second phase, with the first phase's checkpoint (ts-0399-wn). */
+export function rewindWorld(): World {
+  const world = new FieldWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  const phase = (name: string, over: { start_head: string; end_head?: string }) => ({
+    name,
+    kind: 'agent' as const,
+    round: 1,
+    instances: [],
+    gate_results: {},
+    ...over,
+  })
+  world.seed(
+    'b-alpha',
+    'scratch:1',
+    'Fetch the crate',
+    run('r-1', 'scratch:1', {
+      state: { state: 'paused', cause: 'usage_limit' },
+      phases: [
+        phase('plan', { start_head: '1'.repeat(40), end_head: '2'.repeat(40) }),
+        phase('build', { start_head: '2'.repeat(40) }),
+      ],
+    }),
+  )
+  world.records.set('r-1', runRecord('r-1'))
+  return world
+}
+
 /**
  * A board whose github source could not be checked (ts-0289-fe): three of its tasks are listed, and the Queue holds
  * the card of the source. Retry or Dismiss answers it; Retry goes fresh unless `retryStaysStale` is set.
@@ -648,6 +676,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-moved-branch': movedBranchWorld,
   'run-many-files': manyFilesWorld,
   'host-asks': hostAsksWorld,
+  'run-rewind': rewindWorld,
   'source-check': () => sourceCheckWorld(),
   'source-check-stale': () => sourceCheckWorld(true),
   'unmapped-status': unmappedStatusWorld,

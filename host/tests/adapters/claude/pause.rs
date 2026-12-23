@@ -770,6 +770,91 @@ fn value_after<'a>(argv: &'a [String], flag: &str) -> &'a str {
 }
 
 #[test]
+fn a_paused_run_is_rewound_to_a_checkpoint_and_the_safety_ref_keeps_what_was_there() {
+    use collide_core::owner::{RunRewindParams, RunRewindResult};
+    let mut rig = Rig::new(
+        &recording("limit"),
+        &recording("report"),
+        Settings::default(),
+    );
+    let run = rig.started(None);
+    paused_for_limit(&mut rig, &run);
+    let record: RunRecordResult = rig.call("run.record", &RunRecordParams { run: run.clone() });
+    let tree = PathBuf::from(record.workspace.expect("a paused run has its worktree"));
+    let checkpoint = git_text(&tree, &["rev-parse", "HEAD"]);
+    fs::write(tree.join("README"), "committed\n").unwrap();
+    git(&tree, &["commit", "-qam", "the agent's work"]);
+    let head = git_text(&tree, &["rev-parse", "HEAD"]);
+    fs::write(tree.join("loose.txt"), "uncommitted\n").unwrap();
+
+    let refused: RunRewindResult = rig.call(
+        "run.rewind",
+        &RunRewindParams {
+            run: run.clone(),
+            commit: head.clone(),
+        },
+    );
+    assert!(
+        matches!(&refused, RunRewindResult::Refused { message } if message.contains("checkpoint")),
+        "{refused:?}"
+    );
+
+    let params = RunRewindParams {
+        run: run.clone(),
+        commit: checkpoint.clone(),
+    };
+    let RunRewindResult::Rewound { rewound } = rig.call("run.rewind", &params) else {
+        panic!("the paused run was not rewound");
+    };
+
+    assert_eq!(git_text(&tree, &["rev-parse", "HEAD"]), checkpoint);
+    assert!(!tree.join("loose.txt").exists());
+    let kept = |path: &str| git_text(&tree, &["show", &format!("{}:{path}", rewound.safety_ref)]);
+    assert_eq!(kept("loose.txt"), "uncommitted");
+    assert_eq!(
+        git_text(&tree, &["rev-parse", &format!("{}~1", rewound.safety_ref)]),
+        head
+    );
+    let record: RunRecordResult = rig.call("run.record", &RunRecordParams { run: run.clone() });
+    assert_eq!(record.rewound, Some(rewound.clone()));
+
+    // The command the page shows puts both back.
+    let back = Command::new("sh")
+        .args(["-c", &rewound.restore])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(back.success());
+    assert_eq!(git_text(&tree, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        fs::read_to_string(tree.join("loose.txt")).unwrap(),
+        "uncommitted\n"
+    );
+
+    rig.stop(&run);
+    let after: RunRewindResult = rig.call("run.rewind", &params);
+    assert!(
+        matches!(after, RunRewindResult::Refused { .. }),
+        "{after:?}"
+    );
+}
+
+fn git_text(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+#[test]
 fn a_limit_pauses_the_phase_and_resumes_it_by_session_id_at_the_wall_clock_reset() {
     let mut rig = Rig::new(
         &recording("limit"),

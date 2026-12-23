@@ -118,6 +118,8 @@ export interface Loop {
   denyHost(item: string): Promise<void>
   /** Ends the allow of a host the person gave for the run on the card. The phase running keeps it; the next asks. */
   revokeHost(host: string): Promise<void>
+  /** Puts a paused run's branch back at a phase checkpoint. A refusal is said on the page. */
+  rewind(runId: string, commit: string): Promise<void>
   accept(item: string): Promise<void>
   /** Accepts the run and leaves its private follow-ups private: an answer of the question Accept asked. */
   acceptLeavingPrivate(item: string): Promise<void>
@@ -219,6 +221,7 @@ class LoopController implements Loop {
     this.allowHostForPhase = this.allowHostForPhase.bind(this)
     this.denyHost = this.denyHost.bind(this)
     this.revokeHost = this.revokeHost.bind(this)
+    this.rewind = this.rewind.bind(this)
     this.accept = this.accept.bind(this)
     this.acceptLeavingPrivate = this.acceptLeavingPrivate.bind(this)
     this.keepAndAccept = this.keepAndAccept.bind(this)
@@ -645,6 +648,22 @@ class LoopController implements Loop {
         this.dispatch({ type: 'host_refused', item: null, message: result.message })
       } else {
         this.dispatch({ type: 'answered', notice: revokedNotice(host), sentBack: false })
+      }
+    } catch (failure) {
+      this.dispatch({ type: 'refused', message: toOwnerError(failure).message })
+    }
+    await this.reload(false)
+  }
+
+  async rewind(run: string, commit: string): Promise<void> {
+    if (this.state.sending) return
+    this.dispatch({ type: 'sending' })
+    try {
+      const result = await this.owner.rpc('run.rewind', { run, commit })
+      if (result.outcome === 'refused') {
+        this.dispatch({ type: 'refused', message: result.message })
+      } else {
+        this.dispatch({ type: 'answered', notice: `Rewound ${run}.`, sentBack: false })
       }
     } catch (failure) {
       this.dispatch({ type: 'refused', message: toOwnerError(failure).message })

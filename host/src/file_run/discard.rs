@@ -121,7 +121,7 @@ impl FileRuns {
     /// delete something else. The folder must be, once every link in its path is resolved, `workspaces/<name>` and
     /// nothing above or beside it; a link as the folder itself is refused without being followed. A folder that is
     /// not there has nothing to delete.
-    fn check_folder(&self, live: &Live) -> Result<(), String> {
+    pub(super) fn check_folder(&self, live: &Live) -> Result<(), String> {
         let recorded = Path::new(&live.ctx.workspace_path);
         let refuse = |why: String| {
             Err(format!(

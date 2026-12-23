@@ -3739,6 +3739,20 @@ fn a_run_agent_may_not_save_a_view_and_nothing_is_written() {
 }
 
 #[test]
+fn a_run_agent_may_not_rewind_a_run() {
+    use collide_core::owner::code::NOT_PERMITTED;
+    let rig = rig();
+
+    let replies = as_a_run_agent(
+        &rig,
+        "run-1",
+        &[("run.rewind", json!({ "run": "run-1", "commit": "abc123" }))],
+    );
+
+    assert_eq!(replies, [json!(NOT_PERMITTED)], "{replies:?}");
+}
+
+#[test]
 fn a_run_agent_may_not_locate_a_board_and_the_board_stays_where_it_is() {
     use collide_core::owner::code::NOT_PERMITTED;
     let rig = rig();
