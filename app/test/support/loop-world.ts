@@ -1,6 +1,7 @@
 // A scripted daemon for the thin-loop page's tests (ts-0081-wm): a `FakeOwner` whose handlers read and change one plain
 // `World`, so a test says what the daemon holds, pushes the event that tells the page, and reads what the page does.
 // There is no daemon, no socket and no timer here.
+import type { Call } from '../../src/runs/breakdown.ts'
 import type { OutputEntry } from '../../src/components/types.ts'
 import type {
   BoardListResultOutput,
@@ -297,6 +298,8 @@ export class World {
   records = new Map<string, RunRecord>()
   /** Each run's output, one log for all its phases, served by `run.output` in pages of 200. */
   readonly outputs = new Map<string, OutputEntry[]>()
+  /** Each run's tool calls, cut by `run.calls` as the daemon cuts them. */
+  readonly calls = new Map<string, Call[]>()
   /** What `queue.answer` says. A test may change it. */
   answerResult: (params: QueueAnswerParamsInput) => QueueAnswerResultOutput = () => ({ outcome: 'done' })
   /** What changes in the world when an answer is taken. */
@@ -434,6 +437,19 @@ export class World {
       const end = Math.min(before ?? all.length, all.length)
       const entries = before == null ? all.slice(from ?? 0, (from ?? 0) + 200) : all.slice(Math.max(0, end - 200), end)
       return { entries }
+    })
+    owner.handle('run.calls', ({ run: id, phase, tool, min_duration_ms: min, from_ms: from, to_ms: to }) => {
+      const calls = (this.calls.get(id) ?? []).filter(
+        (call) =>
+          (phase == null || call.phase === phase) &&
+          (tool == null || call.tool === tool) &&
+          (min == null || (call.duration_ms ?? -1) >= min) &&
+          (to == null || call.started_ms <= to) &&
+          (from == null || (call.ended_ms ?? call.started_ms) >= from),
+      )
+      // chisle: whole calls and no union of overlaps; the daemon's own tests cover the cut to the window.
+      const sum = calls.reduce((total, call) => total + (call.counted_ms ?? 0), 0)
+      return { calls, summed_ms: sum, wall_ms: sum, untimed: 0, phases: [] }
     })
     owner.handle('run.guard', async ({ board: id, guard_mode: asked }) => {
       await this.guardGate?.(asked ?? null)

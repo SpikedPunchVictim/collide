@@ -12,6 +12,7 @@ import { Chips } from '../loop/Chips.tsx'
 import { AllowedHosts } from '../loop/HostCard.tsx'
 import { PromptBox } from '../loop/PromptBox.tsx'
 import { RunCard } from '../loop/RunCard.tsx'
+import { Breakdown, type CallRef } from './Breakdown.tsx'
 import { OutputPane } from './OutputPane.tsx'
 import { PhaseCheckpoints } from './PhaseCheckpoints.tsx'
 import { shownFlags, shownGuard } from '../loop/guard.ts'
@@ -54,11 +55,15 @@ function phaseBadgeText(run: RunSummary): string | null {
 
 export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowField }: TracksPageProps) {
   const [promptOpen, setPromptOpen] = useState(false)
+  /** The one phase whose time is shown, of which run; with none, the whole run's. */
+  const [picked, setPicked] = useState<{ run: string; phase: string } | null>(null)
+  const [focus, setFocus] = useState<(CallRef & { run: string }) | null>(null)
   const chips = versionChips(state.versions, nowMs)
   const selectedId = state.run?.id ?? state.followed?.run ?? null
   const waitingForSelected =
     selectedId === null ? [] : state.items.filter((item) => item.run === selectedId)
   const selectedLive = state.run !== null && runIsLive(state.run)
+  const phase = picked !== null && picked.run === state.run?.id ? picked.phase : null
 
   return (
     <TooltipProvider>
@@ -159,36 +164,63 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
                 const phaseText = phaseBadgeText(run)
                 const pendingCount = state.items.filter((i) => i.run === run.id).length
                 return (
-                  <button
+                  <div
                     key={run.id}
-                    type="button"
-                    aria-current={isSelected ? 'true' : undefined}
-                    onClick={() => void actions.selectRun(run.id)}
                     className={cn(
-                      'flex flex-col gap-1.5 rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent/50',
+                      'rounded-lg border bg-card transition-colors',
                       isSelected && 'border-ring ring-1 ring-ring',
                     )}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-mono text-xs font-medium">{taskKey}</span>
-                      <Badge variant={runIsLive(run) ? 'default' : 'secondary'} className="text-2xs">
-                        {runStateWords(run.state)}
-                      </Badge>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      <span>{run.workflow}</span>
-                      {phaseText === null ? null : (
-                        <Badge variant="outline" className="text-2xs">
-                          {phaseText}
+                    <button
+                      type="button"
+                      aria-current={isSelected ? 'true' : undefined}
+                      onClick={() => {
+                        setPicked(null)
+                        void actions.selectRun(run.id)
+                      }}
+                      className="flex w-full flex-col gap-1.5 rounded-lg p-3 text-left hover:bg-accent/50"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-xs font-medium">{taskKey}</span>
+                        <Badge variant={runIsLive(run) ? 'default' : 'secondary'} className="text-2xs">
+                          {runStateWords(run.state)}
                         </Badge>
-                      )}
-                      {pendingCount > 0 ? (
-                        <Badge variant="destructive" className="text-2xs">
-                          {`${pendingCount} waiting`}
-                        </Badge>
-                      ) : null}
-                    </div>
-                  </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <span>{run.workflow}</span>
+                        {phaseText === null ? null : (
+                          <Badge variant="outline" className="text-2xs">
+                            {phaseText}
+                          </Badge>
+                        )}
+                        {pendingCount > 0 ? (
+                          <Badge variant="destructive" className="text-2xs">
+                            {`${pendingCount} waiting`}
+                          </Badge>
+                        ) : null}
+                      </div>
+                    </button>
+                    {run.phases.length === 0 ? null : (
+                      <div className="flex flex-wrap gap-1 px-3 pb-2">
+                        {[...new Set(run.phases.map((each) => each.name))].map((name) => (
+                          <Button
+                            key={name}
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Time of phase ${name}`}
+                            aria-pressed={isSelected && phase === name}
+                            className={cn(isSelected && phase === name && 'bg-accent')}
+                            onClick={() => {
+                              setPicked({ run: run.id, phase: name })
+                              void actions.selectRun(run.id)
+                            }}
+                          >
+                            {name}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )
               })}
             </div>
@@ -221,7 +253,23 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
                   </div>
                   <RunCard run={state.run} followed={state.followed} record={state.record} />
                   <PhaseCheckpoints run={state.run} />
-                  {owner === undefined ? null : <OutputPane key={state.run.id} owner={owner} run={state.run} />}
+                  {owner === undefined ? null : (
+                    <>
+                      <Breakdown
+                        key={`${state.run.id}/${phase ?? ''}`}
+                        owner={owner}
+                        run={state.run.id}
+                        phase={phase}
+                        onOpenCall={(call) => setFocus({ ...call, run: state.run!.id })}
+                      />
+                      <OutputPane
+                        key={state.run.id}
+                        owner={owner}
+                        run={state.run}
+                        focus={focus?.run === state.run.id ? focus : null}
+                      />
+                    </>
+                  )}
                   <AllowedHosts
                     hosts={selectedLive ? (state.record?.held_hosts ?? []) : []}
                     sending={state.sending}

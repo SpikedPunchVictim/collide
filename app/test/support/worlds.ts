@@ -2,6 +2,7 @@
 // `loop-world.ts`: a `FakeOwner` over plain data. The page names one in its address (`#world=two-boards`), and a vitest
 // test calls the same function, so a test in Node and a spec in Chrome see the same daemon.
 import type { OutputEntry } from '../../src/components/types.ts'
+import { callsWorld } from './calls-world.ts'
 import { changesWorld, peekWorld } from './changes-world.ts'
 import {
   FieldWorld,
@@ -617,6 +618,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'missing-board': missingBoardWorld,
   'hostile-text': hostileText,
   'live-output': liveOutput,
+  'run-calls': callsWorld,
   'github-hostile': githubHostileWorld,
   'run-cost': () => budgetWorld(),
   'run-budget-stop': () => budgetWorld(true),

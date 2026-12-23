@@ -5,12 +5,28 @@ import { Callout } from '@/components/callout'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { OutputEntry, RunSummary } from '../components/types.ts'
+import type { CallRef } from './Breakdown.tsx'
 import { CONNECTION_EVENT, type OwnerClient, toOwnerError } from '../owner/index.ts'
 import { atEnd, emptyOutput, grouped, hasOlder, reduceOutput, shownText } from './output.ts'
 
-export function OutputPane({ owner, run }: { readonly owner: OwnerClient; readonly run: RunSummary }) {
+/** The most entries one `run.output` page holds. */
+const PAGE = 200
+
+export function OutputPane({
+  owner,
+  run,
+  focus = null,
+}: {
+  readonly owner: OwnerClient
+  readonly run: RunSummary
+  /** A tool call to show, from the time breakdown. A new object asks again. */
+  readonly focus?: CallRef | null
+}) {
   const names = [...new Set(run.phases.map((phase) => phase.name))]
   const [chosen, setChosen] = useState<string | null>(null)
+  useEffect(() => {
+    if (focus !== null) setChosen(focus.phase)
+  }, [focus])
   const phase = chosen !== null && names.includes(chosen) ? chosen : names.at(-1)
   if (phase === undefined) return null
   return (
@@ -34,13 +50,32 @@ export function OutputPane({ owner, run }: { readonly owner: OwnerClient; readon
         ) : null}
       </CardHeader>
       <CardContent>
-        <PhaseOutput key={`${run.id}/${phase}`} owner={owner} run={run.id} phase={phase} />
+        <PhaseOutput
+          key={`${run.id}/${phase}`}
+          owner={owner}
+          run={run.id}
+          phase={phase}
+          callId={focus?.phase === phase ? focus.callId : null}
+          focus={focus}
+        />
       </CardContent>
     </Card>
   )
 }
 
-function PhaseOutput({ owner, run, phase }: { owner: OwnerClient; run: string; phase: string }) {
+function PhaseOutput({
+  owner,
+  run,
+  phase,
+  callId,
+  focus,
+}: {
+  owner: OwnerClient
+  run: string
+  phase: string
+  callId: string | null
+  focus: CallRef | null
+}) {
   const [state, dispatch] = useReducer(reduceOutput, emptyOutput)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -48,6 +83,10 @@ function PhaseOutput({ owner, run, phase }: { owner: OwnerClient; run: string; p
   const [following, setFollowing] = useState(true)
   const list = useRef<HTMLOListElement>(null)
   const loading = useRef(false)
+  /** A call was asked for, so the newest page is not what to open at. */
+  const asked = useRef(callId !== null)
+  /** The call still to be scrolled to. */
+  const sought = useRef<string | null>(null)
 
   const load = useCallback(
     async (page: { from?: number; before?: number }) => {
@@ -89,13 +128,53 @@ function PhaseOutput({ owner, run, phase }: { owner: OwnerClient; run: string; p
         if (gone) return unsubscribe()
         stop = unsubscribe
         // Read after the subscription, so no entry falls between the two.
-        void newest()
+        if (!asked.current) void newest()
       })
     return () => {
       gone = true
       stop?.()
     }
   }, [owner, run, phase, newest])
+
+  // `run.output` pages by place, not by call, so the log is read from its start until the call is found.
+  useEffect(() => {
+    if (callId === null) return
+    let gone = false
+    asked.current = true
+    setFollowing(false)
+    void (async () => {
+      let from = 0
+      for (;;) {
+        const { entries } = await owner.rpc('run.output', { run, phase, from })
+        if (gone) return
+        const found = entries.find((entry) => entry.event.type === 'tool_call' && entry.event.id === callId)
+        if (found !== undefined) {
+          const page = await owner.rpc('run.output', { run, phase, from: Math.max(0, found.index - 20) })
+          if (gone) return
+          sought.current = callId
+          dispatch({ type: 'open', entries: page.entries, more: page.entries.length >= PAGE })
+          setProblem(null)
+          return
+        }
+        if (entries.length < PAGE) return setProblem('This call is not in the output of its phase.')
+        from = entries.at(-1)!.index + 1
+      }
+    })().catch((failure) => {
+      if (!gone) setProblem(toOwnerError(failure).message)
+    })
+    return () => {
+      gone = true
+    }
+  }, [owner, run, phase, callId, focus])
+
+  useEffect(() => {
+    if (sought.current === null) return
+    const row = list.current?.querySelector<HTMLElement>(`[data-call="${CSS.escape(sought.current)}"]`)
+    if (row == null) return
+    sought.current = null
+    row.scrollIntoView({ block: 'center' })
+    row.focus({ preventScroll: true })
+  }, [state.entries])
 
   // A window short of the log's end, with its reader at the end, loads what is missing.
   const behind = state.entries !== null && !atEnd(state)
@@ -140,7 +219,12 @@ function PhaseOutput({ owner, run, phase }: { owner: OwnerClient; run: string; p
         }}
       >
         {grouped(state.entries ?? []).map(({ quiet, entries }) => (
-          <li key={entries[0]!.index} className="whitespace-pre-wrap wrap-anywhere">
+          <li
+            key={entries[0]!.index}
+            data-call={entries[0]!.event.type === 'tool_call' ? entries[0]!.event.id : undefined}
+            tabIndex={entries[0]!.event.type === 'tool_call' ? -1 : undefined}
+            className="whitespace-pre-wrap wrap-anywhere focus:bg-accent"
+          >
             {quiet ? (
               <details className="text-muted-foreground">
                 <summary>

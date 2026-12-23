@@ -60,6 +60,14 @@ export function clockWords(ms: number): string {
 }
 
 /** A moment as the day words and the time: `Yesterday 15:02`, `1 Dec 14:05`. */
+export const secondWords = (ms: number): string => `${clockWords(ms)}:${pad(new Date(ms).getSeconds())}`
+
+/** A time as a `datetime-local` field holds it, in the machine's zone. */
+export function fieldTime(ms: number): string {
+  const local = new Date(ms)
+  return `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}T${secondWords(ms)}`
+}
+
 export const whenWords = (ms: number, now: number): string => `${dayWords(ms, now)} ${clockWords(ms)}`
 
 /** A text with each ISO day in it written as day words: `you, 2026-12-04` is `you, Friday`. */

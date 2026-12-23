@@ -14,6 +14,8 @@ export interface OutputState {
 
 export type OutputAction =
   | { type: 'reset' }
+  /** A window opened in the middle of the log, in place of what is held. `more` says entries follow it. */
+  | { type: 'open'; entries: readonly OutputEntry[]; more: boolean }
   /** A page, newer or older than the window, or the first one. */
   | { type: 'page'; entries: readonly OutputEntry[] }
   /** One entry of a `run.output` notice. */
@@ -28,6 +30,10 @@ export const hasOlder = (state: OutputState): boolean => (state.entries?.[0]?.in
 
 export function reduceOutput(state: OutputState, action: OutputAction): OutputState {
   if (action.type === 'reset') return emptyOutput
+  if (action.type === 'open') {
+    const end = action.entries.at(-1)?.index ?? -1
+    return { entries: action.entries, total: end + (action.more ? 2 : 1) }
+  }
   if (action.type === 'live') return joinLive(state, action.entry)
   const held = state.entries ?? []
   const first = held[0]?.index ?? Infinity
