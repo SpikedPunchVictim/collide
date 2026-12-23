@@ -655,6 +655,33 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   border:1px solid color-mix(in srgb,var(--primary) 35%,var(--border));background:var(--primary-soft);
   font-size:var(--fs-sm);margin-bottom:12px}
 .unext{display:flex;flex-direction:column;gap:10px;max-width:980px}
+/* Round 17: the Field's two pills and the panel each opens at the board's left (note 111). */
+.fwrap{display:flex;gap:16px;align-items:flex-start;position:relative;min-width:0}
+.fmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border:1px solid var(--input);border-radius:999px;
+  background:var(--card);font-size:var(--fs-sm);font-weight:600;cursor:pointer;white-space:nowrap}
+.pill:hover{background:var(--secondary)}
+.pill[aria-expanded="true"]{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
+.pillrow{position:sticky;top:-16px;z-index:5;background:var(--background);padding:8px 0;margin:-8px 0}
+.fpanel{flex:0 0 340px;box-sizing:border-box;position:sticky;top:0;max-height:calc(100vh - 150px);overflow:auto;
+  border:1px solid var(--border);border-radius:var(--radius);background:var(--card);box-shadow:var(--shadow);
+  padding:12px;display:flex;flex-direction:column;gap:10px}
+.fpanel.just{animation:fpin .2s ease-out}
+@keyframes fpin{from{opacity:0;transform:translateX(-14px)}}
+.fpanel > header{justify-content:space-between;display:flex;align-items:center;gap:8px;font-weight:650}
+.fpanel .estrip{margin:0}
+.fpanel .erow,.fpanel .erow.grid{flex-direction:column;flex-wrap:nowrap;overflow:visible;max-height:none}
+.fpanel .ec{flex:none;width:100%}
+.fpanel .ftext{width:100%;min-width:0;box-sizing:border-box}
+.dkmsg{padding:8px 10px;border-radius:var(--radius-sm);background:var(--secondary);font-size:var(--fs-sm)}
+.dkmsg.me{background:var(--primary-soft);margin-left:28px}
+.dkplan{border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;font-size:var(--fs-sm)}
+.dkplan ol{margin:6px 0 10px;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.dkask{display:flex;gap:6px}
+.dkask input{flex:1;min-width:0;border:1px solid var(--input);border-radius:var(--radius-xs);padding:6px 8px;
+  background:var(--card);color:inherit;font:inherit}
+@media (max-width:1000px){.fpanel{position:absolute;left:0;top:0;z-index:8;width:min(340px,100%)}}
+@media (prefers-reduced-motion:reduce){.fpanel.just{animation:none}}
 /* Round 8: the epics strip, a picked epic's cards, and the epic in the panel (notes 58 to 61). */
 .estrip{flex:none;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card);
   margin-bottom:12px;overflow:hidden}
@@ -3786,6 +3813,7 @@ const LAST_CALL = 'Today 09:30 · query · from my-client';
 const state = {
   boards: freshBoards(), board: 'collide', view: 'all', surface: 'field', layout: 'board', groupBy: 'auto',
   filt: { stage: new Set(), cat: new Set(), src: new Set(), text: '', deps: false },
+  pill: null, pillJust: false, dk: { msgs: [], draft: '', plan: null, prev: null, n: 0 },
   drawer: null, settings: false, stab: 'general', menu: null, open: new Set(), shut: new Set(), goal: null,
   notes: false, mock: false, flash: new Set(), screen: 'board', updated: Date.now(),
   welcome: { folder: '~/projects/my-app', git: true, claude: true, login: true },
@@ -4436,6 +4464,11 @@ const NOTES = [
     + 'sits left of the project picker, not among the pages, since those show one project. Its key is 0.',
     'Alternative: what waits on you at the top, across projects, above the runs (the first drawing). One place to '
     + 'answer; the runs start lower. Owner, 2026-12-23: runs by project.', 'changed', 17],
+  ['The Field\'s pills', 'The tasks come first. Filters and epics, and Ask the Desk, are two pills in the board\'s own '
+    + 'row. Each opens a panel at the left that the board narrows beside, or that lies over it in a narrow window. One '
+    + 'is open at a time, and Escape closes it. Filters in use stay in the row as chips, each removed with one press.',
+    'Alternative: the filters and the epics stacked over the board (notes 38 and 58). Always in sight; the first '
+    + 'task starts far down the page.', 'changed', 17],
 ];
 
 /* ---------- top bar ---------- */
@@ -4522,8 +4555,80 @@ function fieldHtml() {
   const lit = state.lens || state.layout === 'next' ? '' : elitHtml(tasks);
   const body = state.layout === 'next' ? upNextHtml() : state.layout === 'board' ? (state.lens ? lensHtml(inView)
     : boardHtml(tasks)) : state.layout === 'graph' ? graphHtml() : runOrderHtml();
-  return banners.join('') + autoStripHtml() + filtersHtml(inView, tasks) + strip + viewbarHtml(tasks) + achipHtml()
-    + lit + body;
+  const panel = state.pill === 'filters' ? fpanelHtml('Filters and epics', filtersHtml(inView, tasks) + strip)
+    : state.pill === 'desk' ? fpanelHtml('Ask the Desk', deskPillHtml(tasks)) : '';
+  return banners.join('') + autoStripHtml() + `<div class="pillrow">${viewbarHtml(tasks)}</div><div class="fwrap">${
+    panel}<div class="fmain">${achipHtml()}${lit}${body}</div></div>`;
+}
+
+/* ---------- the Field's pills (round 17; note 111) ---------- */
+function pillsHtml() {
+  const f = state.filt;
+  const n = f.stage.size + f.cat.size + f.src.size + (f.text ? 1 : 0) + (f.deps ? 1 : 0);
+  const pill = (id, word, icon, extra = '') => `<button class="pill" data-act="pill" data-v="${id}"
+    aria-expanded="${state.pill === id}">${icon}${word}${extra}</button>`;
+  return pill('filters', 'Filters and epics', secIcon('Filters'), n ? `<span class="chip info">${n}</span>` : '')
+    + pill('desk', 'Ask the Desk', svg.spark);
+}
+function filterChipsHtml() {
+  const f = state.filt;
+  const off = (word, attrs) => `<button class="chipbtn" aria-pressed="true" ${attrs} title="Remove this filter">${
+    esc(word)} ×</button>`;
+  return [...[...f.stage].map((e) => off(EPICS[e].short, `data-act="chip" data-g="stage" data-v="${e}"`)),
+    ...[...f.cat].map((c) => off(CATS[c].word, `data-act="chip" data-g="cat" data-v="${c}"`)),
+    ...[...f.src].map((x) => off(SOURCES[x].name, `data-act="chip" data-g="src" data-v="${esc(x)}"`)),
+    ...(f.text ? [off(`"${f.text}"`, 'data-act="text-off"')] : []),
+    ...(f.deps ? [off('Has dependencies', 'data-act="deps-off"')] : [])].join('');
+}
+const fpanelHtml = (name, inner) => `<aside class="fpanel${state.pillJust ? ' just' : ''}" aria-label="${name}"
+  data-keep="fpanel:${state.pill}"><header><span class="grow">${name}</span><button class="btn ghost sm"
+  data-act="pill" data-v="${state.pill}">Close the panel</button></header>${inner}</aside>`;
+const DESK_TRY = ['Focus on one feature', 'Schedule these: Haiku builds, Gemini reviews, then open a PR',
+  'Show the whole board'];
+function deskPillHtml(tasks) {
+  const d = state.dk;
+  const msgs = d.msgs.map(([who, t]) => `<div class="dkmsg ${who}">${esc(t)}</div>`).join('');
+  const plan = d.plan ? `<div class="dkplan"><b>${d.plan === 'on' ? 'Started' : 'The plan'}</b>
+    <ol><li>Build ${countOf(d.n, 'open task')}, in dependency order · Claude Haiku</li>
+    <li>Review each one, at most 2 rounds · Gemini Pro</li><li>Open one PR for the feature · the Desk</li></ol>
+    <p class="muted">Stops at $10.00. Reaches outside this Mac: push a branch and open a PR on GitHub.</p>${
+    d.plan === 'on' ? '<button class="btn sm" data-act="tab" data-id="tracks">Open in Tracks</button>'
+      : `<button class="btn sm main" data-act="dk-start">Start the plan</button>
+      <button class="btn sm" data-act="dk-drop">Drop the plan</button>`}</div>` : '';
+  return `<p class="muted" style="font-size:var(--fs-sm)">It sees this view: ${esc(view().name)}, ${
+    countOf(tasks.length, 'task')}.</p>${msgs}${plan}${d.prev
+    ? '<button class="btn sm" data-act="dk-undo">Undo the focus</button>' : ''}
+    <div class="dkask"><label class="sr" for="dkq">Ask the Desk</label><input id="dkq" type="text" autocomplete="off"
+      placeholder="Ask for anything" value="${esc(d.draft)}"><button class="btn sm main" data-act="dk-send">Send
+      it</button></div>
+    ${plan ? '' : `<div class="fgroup"><span class="lbl">Try</span>${DESK_TRY.map((q) => `<button
+      class="btn ghost sm" style="white-space:normal;text-align:left" data-act="dk-try" data-v="${esc(q)}">${
+      esc(q)}</button>`).join('')}</div>`}`;
+}
+// Canned answers: the mock has no agent. The real Desk takes any request.
+function deskSay(q) {
+  q = q.trim();
+  if (!q) return;
+  const d = state.dk, open = () => applyFilters(visibleTasks().filter(view().test)).filter((t) => catOf(t) !== 'done');
+  d.msgs.push(['me', q]);
+  d.draft = '';
+  if (/whole board|everything/i.test(q)) {
+    resetFilters(); Object.assign(d, { prev: null, plan: null });
+    d.msgs.push(['', 'The whole board is back.']);
+  } else if (/schedule|run|build/i.test(q)) {
+    Object.assign(d, { plan: 'draft', n: open().length });
+    d.msgs.push(['', 'Here is the plan for the tasks on the board. Nothing starts until you press Start.']);
+  } else if (/focus|only|feature/i.test(q)) {
+    const eps = [...new Set(visibleTasks().filter(view().test).map((t) => t.epic).filter((e) => e && EPICS[e]))];
+    const ep = eps.sort((a, b) => epicRank(a) - epicRank(b))[0];
+    if (!ep) d.msgs.push(['', 'No tasks here belong to a feature yet.']);
+    else {
+      d.prev = d.prev || { ...state.filt, stage: new Set(state.filt.stage), cat: new Set(state.filt.cat),
+        src: new Set(state.filt.src) };
+      resetFilters(); state.filt.stage.add(ep); d.plan = null;
+      d.msgs.push(['', `The board shows only ${EPICS[ep].name}. What would you like to do with these tasks?`]);
+    }
+  } else d.msgs.push(['', 'This mockup only answers the examples below. The real Desk takes any request.']);
 }
 
 // Round 16 (note 102): the column modes a view can offer. A mode is offered only if it would give two columns or more.
@@ -4717,10 +4822,11 @@ function runAsk(q) {
 function viewbarHtml(tasks) {
   const mode = groupMode(tasks);
   const ago = Math.max(0, Math.round((Date.now() - state.updated) / 1000));
-  return `<div class="viewbar"><h1>${esc(view().name)}</h1>
+  return `<div class="viewbar">${pillsHtml()}${nm(111)}<h1>${esc(view().name)}</h1>
     <span class="muted">${countOf(tasks.length, 'task')}${mode === 'label' ? copiesNote(tasks) : ''}</span>
     <span class="live" title="The board follows the files as they change"><span class="dot"></span>Live ·
       updated ${ago < 5 ? 'just now' : ago + ' s ago'}${nm(14)}</span>
+    ${filterChipsHtml()}
     ${view().sort ? '<span class="muted" style="font-size:var(--fs-sm)">Most held up first</span>' : ''}
     <span class="spacer"></span><span class="popat"><button class="btn sm${state.auto.on ? ' main' : ''}"
       data-act="menu" data-menu="auto" aria-haspopup="dialog" aria-expanded="${state.menu === 'auto'}"
@@ -7605,7 +7711,8 @@ const SCN = {
   's-unmapped': 'Project: a Status option not mapped', 's-unmapped-queue': 'Queue: a Status option not mapped',
   's-untrusted': 'Project: untrusted tasks',
   's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Field column',
-  ov: 'Overview', 'ov-open': 'Overview: a run open', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read'
+  ov: 'Overview', 'ov-open': 'Overview: a run open', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read',
+  pills: 'The Field: pills closed', 'pill-filters': 'The Field: filters and epics', 'pill-desk': 'The Field: ask the Desk'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -7635,7 +7742,7 @@ const NOTE_SCN = {
   102: ['s-cols-epic', 's-cols-label', 's-cols-source'], 103: ['s-net'], 104: ['g-panel'],
   105: ['d-fold', 'd-super', 'd-waits'], 106: ['s-states-queue', 's-states-column'], 107: ['queue', 'settings'],
   108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted'],
-  110: ['ov', 'ov-open', 'ov-quiet', 'ov-bad']
+  110: ['ov', 'ov-open', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-desk']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -7811,7 +7918,9 @@ function goBoard(id, viewId) {
 /* ---------- scenarios ---------- */
 function scenario(v) {
   const b = state.boards;
-  Object.assign(state, { dtrail: [], dtopen: false, specimen: null });
+  Object.assign(state, { dtrail: [], dtopen: false, specimen: null,
+    pill: /^(epics|filters|fold$|ask$|pill-filters)/.test(v) ? 'filters' : v === 'pill-desk' ? 'desk' : null,
+    dk: { msgs: [], draft: '', plan: null, prev: null, n: 0 } });
   switch (v) {
     case 'collide': state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide'); break;
     case 'epics': case 'epics-shut':
@@ -7923,6 +8032,11 @@ function scenario(v) {
       if (ref) showPeek(ref, true);
       return;
     }
+    case 'pills': case 'pill-filters': goBoard('collide'); state.layout = 'board'; break;
+    case 'pill-desk':
+      goBoard('collide'); state.layout = 'board';
+      deskSay(DESK_TRY[0]); deskSay(DESK_TRY[1]);
+      break;
     case 'fold': goBoard('collide', 'all'); state.layout = 'board'; state.ffold.add('collide'); break;
     case 'dfold':
       goBoard('collide', 's6');
@@ -8199,6 +8313,20 @@ document.addEventListener('click', (e) => {
     case 'group': state.groupBy = v; break;
     case 'chip': { const s = state.filt[g]; s.has(v) ? s.delete(v) : s.add(v); break; }
     case 'clear': resetFilters(); break;
+    case 'text-off': state.filt.text = ''; break;
+    case 'pill': {
+      state.pill = state.pill === v ? null : v;
+      state.pillJust = !!state.pill;
+      render();
+      state.pillJust = false;
+      (state.pill ? $(v === 'desk' ? '#dkq' : '#ftext') : $(`.pill[data-v="${v}"]`))?.focus();
+      return;
+    }
+    case 'dk-send': deskSay(state.dk.draft); render(); $('#dkq')?.focus(); return;
+    case 'dk-try': deskSay(v); break;
+    case 'dk-start': state.dk.plan = 'on'; state.dk.msgs.push(['', 'Started. I will tell you when the PR is open.']); break;
+    case 'dk-drop': state.dk.plan = null; break;
+    case 'dk-undo': state.filt = state.dk.prev; Object.assign(state.dk, { prev: null, plan: null }); break;
     case 'open': state.drawer = id; break;
     case 'close': state.drawer = null; break;
     case 'crumb': crumbBack(Number(v)); break;
@@ -8635,6 +8763,7 @@ document.addEventListener('input', (e) => {
   }
   if (id.startsWith('qans-')) { state.qdraft[`${state.drawer}:${id.slice(5)}`] = e.target.value; return; }
   if (id === 'dmsg') { state.ddraft = e.target.value; return; }
+  if (id === 'dkq') { state.dk.draft = e.target.value; return; }
   if (id !== 'ftext' && id !== 'cq' && id !== 'efind' && id !== 'mfind') return;
   if (id === 'ftext') state.filt.text = e.target.value;
   else if (id === 'efind') state.efind = e.target.value;
@@ -8678,9 +8807,13 @@ document.addEventListener('keydown', (e) => {
     else if (state.menu) { const m = state.menu; state.menu = null; render(); $(`[data-menu="${m}"]`)?.focus(); }
     else if (state.drawer) { state.drawer = null; state.dtrail = []; render(); }
     else if (state.settings) { state.settings = false; render(); }
+    else if (state.pill && state.surface === 'field') {
+      const was = state.pill; state.pill = null; render(); $(`.pill[data-v="${was}"]`)?.focus();
+    }
     return;
   }
   if (e.key === 'Enter' && document.activeElement.id === 'askq') { runAsk(document.activeElement.value); return; }
+  if (e.key === 'Enter' && document.activeElement.id === 'dkq') { $('[data-act=dk-send]').click(); return; }
   if (e.key === 'Enter' && document.activeElement.id === 'akq') { bigAsk(document.activeElement.value); return; }
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && document.activeElement.id === 'cmsg') {
     $('[data-act=send]').click(); return;
@@ -8692,7 +8825,7 @@ document.addEventListener('keydown', (e) => {
   const tab = { 0: 'overview', 1: 'field', 2: 'tracks', 3: 'queue', 4: 'planning', 5: 'comms' }[e.key];
   if (tab && state.screen === 'board') { state.surface = tab; state.settings = false; render(); }
   if (e.key === '/') {
-    if (state.ffold.has(state.board) && state.surface === 'field') { state.ffold.delete(state.board); render(); }
+    if (state.surface === 'field') { state.pill = 'filters'; state.ffold.delete(state.board); render(); }
     const f = $('#ftext');
     if (f) { e.preventDefault(); f.focus(); }
   }
