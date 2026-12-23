@@ -220,6 +220,11 @@ struct RunContext {
     alias: Option<String>,
     budget_usd: Option<f64>,
     task_text: String,
+    /// The workflow's phase the run is at, and its round: `1` until the workflow comes back to it.
+    #[serde(default = "first_phase")]
+    phase: String,
+    #[serde(default = "first_round")]
+    round: u32,
     model: Option<ModelRef>,
     /// The session's id, which the first attempt assigns and every later one resumes.
     session_id: String,
@@ -302,7 +307,28 @@ struct RunContext {
     ref_findings: Vec<RefFinding>,
 }
 
+fn first_phase() -> String {
+    PHASE_NAME.to_string()
+}
+
+fn first_round() -> u32 {
+    1
+}
+
+/// The name a round of a phase is kept under: its folder, its records and its events. The first round has the phase's
+/// own name, and a later one adds its number, so no round writes over another.
+fn phase_id(phase: &str, round: u32) -> String {
+    match round {
+        0 | 1 => phase.to_string(),
+        later => format!("{phase}.{later}"),
+    }
+}
+
 impl RunContext {
+    fn phase_id(&self) -> String {
+        phase_id(&self.phase, self.round)
+    }
+
     /// The workspace's name: the run's own id unless the run took over another run's worktree.
     fn workspace_name(&self) -> &str {
         self.workspace_name.as_deref().unwrap_or(&self.run)
@@ -327,6 +353,8 @@ impl RunContext {
             alias: prior.alias.clone(),
             budget_usd,
             task_text,
+            phase: prior.phase.clone(),
+            round: 1,
             model: prior.model.clone(),
             session_id: prior.session_id.clone(),
             on_cold: prior.on_cold,
@@ -796,6 +824,13 @@ impl FileRuns {
                 alias: begin.alias,
                 budget_usd: begin.budget_usd,
                 task_text: begin.task_text,
+                phase: begin
+                    .quick
+                    .as_ref()
+                    .and_then(QuickRun::start_phase)
+                    .unwrap_or(PHASE_NAME)
+                    .to_string(),
+                round: 1,
                 model: begin.model,
                 session_id,
                 on_cold: *locked(&self.on_cold),
@@ -1031,7 +1066,7 @@ impl FileRuns {
                 .live
                 .started(run, Path::new(&location.path), false);
         }
-        self.record_head(run, workspace, Head::Start);
+        self.record_head(run, &ctx.phase_id(), workspace, Head::Start);
         // A workspace that is `idle` (a worktree a re-prompt takes over) goes in use from there.
         self.record_workspace(
             phases,
@@ -1049,24 +1084,42 @@ impl FileRuns {
 
     /// Keeps the commit the worktree is at as the phase's start head or its end head ([`Store::set_phase_start_head`]).
     /// A head that cannot be read or kept is logged and the run goes on: its changes then read "no changes recorded".
-    fn record_head(&self, run: &str, workspace: &BuiltinWorkspace, which: Head) {
+    fn record_head(&self, run: &str, phase: &str, workspace: &BuiltinWorkspace, which: Head) {
         if matches!(which, Head::End) {
             self.note_git_file(run, workspace);
         }
         let kept = || -> Result<(), String> {
             let head = workspace.head().map_err(|error| error.to_string())?;
             match which {
-                Head::Start => self
-                    .config
-                    .store
-                    .set_phase_start_head(run, PHASE_NAME, &head),
-                Head::End => self.config.store.set_phase_end_head(run, PHASE_NAME, &head),
+                Head::Start => self.config.store.set_phase_start_head(run, phase, &head),
+                Head::End => self.config.store.set_phase_end_head(run, phase, &head),
             }
             .map(drop)
             .map_err(|error| error.to_string())
         };
         if let Err(message) = kept() {
             self.log(&format!("run {run}: a phase head was not kept: {message}"));
+        }
+    }
+
+    /// The phase of `run` that started last, by the heads the store keeps in order: the built-in's one phase for a run
+    /// that has none.
+    fn last_phase(&self, run: &str) -> String {
+        let heads = self.config.store.phase_heads(run).unwrap_or_else(|error| {
+            self.log(&format!("run {run}: its phases were not read: {error}"));
+            Vec::new()
+        });
+        heads
+            .into_iter()
+            .last()
+            .map_or_else(first_phase, |heads| heads.phase)
+    }
+
+    /// The phase `run` is at, or the last one it had when the daemon holds no context of it.
+    pub fn phase_of(&self, run: &str) -> String {
+        match self.live_of(run) {
+            Some(live) => locked(&live).ctx.phase_id(),
+            None => self.last_phase(run),
         }
     }
 
@@ -1112,7 +1165,7 @@ impl FileRuns {
             workspace_path,
             git_dir,
             base,
-            PHASE_NAME,
+            &ctx.phase_id(),
         )
         .map_err(problem)?;
         let Some(mut warning) = found else {
@@ -1434,7 +1487,7 @@ impl FileRuns {
     /// work, and the task is not left `active`. Any other run is `failed`. `reason` is kept on the run's record as
     /// the failure `cache` with the words as its evidence, so `run.record`, the review and `collide run` say it.
     fn fail_after_answer(&self, phases: &Phases, live: &mut Live, reason: &str) {
-        self.record_cache_failure(&live.ctx.run, reason);
+        self.record_cache_failure(&live.ctx.run, &live.ctx.phase_id(), reason);
         if live.ctx.quick.is_none() {
             self.fail(phases, live);
             return;
@@ -1452,9 +1505,9 @@ impl FileRuns {
 
     /// Keeps why a run's start failed after the wait for its cache, in the record `run.record` reads: the failure is
     /// `start` (the cause need not be the cache) and the evidence is the reason in words.
-    fn record_cache_failure(&self, run: &str, reason: &str) {
+    fn record_cache_failure(&self, run: &str, phase: &str, reason: &str) {
         let store = &self.config.store;
-        let mut record = match store.phase_record(run, PHASE_NAME) {
+        let mut record = match store.phase_record(run, phase) {
             Ok(found) => found.unwrap_or_default(),
             Err(error) => {
                 self.log(&format!("run {run}: its record was not read: {error}"));
@@ -1463,7 +1516,7 @@ impl FileRuns {
         };
         record.failure = Some("start".to_string());
         record.failure_evidence = collide_core::adapter::evidence_tail(reason);
-        if let Err(error) = store.set_phase_record(run, PHASE_NAME, &record) {
+        if let Err(error) = store.set_phase_record(run, phase, &record) {
             self.log(&format!(
                 "run {run}: its cache failure was not recorded: {error}"
             ));
@@ -1577,7 +1630,7 @@ impl FileRuns {
         let request = LaunchRequest {
             role_name: BUILDER_ROLE_NAME.to_string(),
             role: ctx.role(),
-            phase_name: PHASE_NAME.to_string(),
+            phase_name: ctx.phase_id(),
             phase: AgentPhase {
                 role: BUILDER_ROLE_NAME.to_string(),
                 prompt: Prompt::Name("task".to_string()),
@@ -1718,7 +1771,10 @@ impl FileRuns {
             .collect::<Vec<_>>()
             .join("\n");
         // A re-prompt's new run has no phase yet: what happened is in the record of the run it follows.
-        let has_phase = matches!(self.config.store.phase_record(run, PHASE_NAME), Ok(Some(_)));
+        let has_phase = matches!(
+            self.config.store.phase_record(run, &ctx.phase_id()),
+            Ok(Some(_))
+        );
         let followed = ctx
             .quick
             .as_ref()
@@ -1728,7 +1784,7 @@ impl FileRuns {
             _ => run,
         };
         let mut prior_outcomes = Vec::new();
-        if let Ok(Some(record)) = self.config.store.phase_record(last, PHASE_NAME) {
+        if let Ok(Some(record)) = self.config.store.phase_record(last, &self.last_phase(last)) {
             if let Some(failure) = record.failure {
                 prior_outcomes.push(format!("The last session failed: {failure}"));
             }
@@ -1840,13 +1896,13 @@ impl FileRuns {
             Path::new(&location.git_dir),
         )?;
         self.write_run_token(&run_dir)?;
-        let key = PhaseKey::new(run, PHASE_NAME)
+        let key = PhaseKey::new(run, &ctx.phase_id())
             .map_err(|error| problem(format!("the phase's name: {error}")))?;
         self.record_agent_version(run, version);
         self.record_fingerprint(run, user, &env);
         let adapter = ClaudeAdapter;
-        let feed =
-            AgentFeed::new(adapter.session(&request), &run_dir.join(PHASE_NAME)).close_after_turn();
+        let feed = AgentFeed::new(adapter.session(&request), &run_dir.join(ctx.phase_id()))
+            .close_after_turn();
         let spec = PhaseSpec {
             program,
             args: launch.argv,
@@ -1994,7 +2050,7 @@ impl FileRuns {
         self.record_run_state(phases, live, pause.run_state());
         self.config.metrics.wait_started(
             &run,
-            PHASE_NAME,
+            &live.ctx.phase_id(),
             WaitKind::Disk,
             Some(&disk_item_id(&run)),
         );
@@ -2025,7 +2081,12 @@ impl FileRuns {
         if live.workspace.state() == WorkspaceState::InUse {
             self.end_workspace_phase(phases, live);
         }
-        self.record_head(&live.ctx.run, &live.workspace, Head::End);
+        self.record_head(
+            &live.ctx.run,
+            &live.ctx.phase_id(),
+            &live.workspace,
+            Head::End,
+        );
         self.record_run_state(phases, live, RunState::Failed {});
         self.config.store.delete_run_context(&live.ctx.run).ok();
     }
@@ -2035,7 +2096,9 @@ impl FileRuns {
         match live.workspace.end_phase() {
             Ok(bytes) => {
                 self.log(&format!("run {run}: its worktree uses {bytes} bytes"));
-                self.config.metrics.workspace_bytes(run, PHASE_NAME, bytes);
+                self.config
+                    .metrics
+                    .workspace_bytes(run, &live.ctx.phase_id(), bytes);
             }
             Err(error) => self.log(&format!(
                 "run {run}: its worktree was not measured: {error}"
@@ -2098,7 +2161,7 @@ impl FileRuns {
         // A prompt run goes on to its review before it shows as final, so a client that sees it final finds the item.
         // A prompt run keeps its end head once its leftovers are committed, in `finish_quick`, so the span holds them.
         if live.ctx.quick.is_none() {
-            self.record_head(run, &live.workspace, Head::End);
+            self.record_head(run, &live.ctx.phase_id(), &live.workspace, Head::End);
         }
         let to = self.finish_quick(phases, &mut live, to);
         self.record_run_state(phases, &mut live, to);
@@ -2336,9 +2399,10 @@ impl FileRuns {
         // and goes to its review, where its work is re-prompted or discarded. The item stays for the person to answer
         // if the stop fails.
         let budget_ran_out = cause == PauseCause::AskHuman && live.ctx.quick.is_some();
+        let phase = live.ctx.phase_id();
         drop(live);
         if budget_ran_out {
-            self.record_budget_failure(run);
+            self.record_budget_failure(run, &phase);
             if let Err(error) = phases.stop_run(run, None) {
                 self.log(&format!("run {run}: not stopped after its budget: {error}"));
             }
@@ -2347,9 +2411,9 @@ impl FileRuns {
 
     /// Keeps `budget` as the phase's failure, as a phase that failed on its budget has it, so the run's record says why
     /// it stopped. A pause is not a failure and records none, and a run that stops after its budget is not a pause.
-    fn record_budget_failure(&self, run: &str) {
+    fn record_budget_failure(&self, run: &str, phase: &str) {
         let store = &self.config.store;
-        let mut record = match store.phase_record(run, PHASE_NAME) {
+        let mut record = match store.phase_record(run, phase) {
             Ok(found) => found.unwrap_or_default(),
             Err(error) => {
                 self.log(&format!(
@@ -2359,7 +2423,7 @@ impl FileRuns {
             }
         };
         record.failure = Some(failure_text(&PhaseFailure::Budget));
-        if let Err(error) = store.set_phase_record(run, PHASE_NAME, &record) {
+        if let Err(error) = store.set_phase_record(run, phase, &record) {
             self.log(&format!(
                 "run {run}: its budget stop was not recorded: {error}"
             ));

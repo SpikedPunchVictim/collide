@@ -1177,8 +1177,17 @@ fn a_workflow_of_the_boards_own_pack_is_previewed_and_run_once_its_line_is_trust
     let RunStartResult::Started { run } = start(&mut fx, &params) else {
         panic!("the run starts");
     };
-    wait_item(&mut fx, &run, QueueKind::Review);
-    assert_eq!(run_get(&mut fx, &run).summary.workflow, "mine/careful");
+    let review = wait_item(&mut fx, &run, QueueKind::Review);
+    let got = run_get(&mut fx, &run);
+    assert_eq!(got.summary.workflow, "mine/careful");
+    let phases: Vec<&str> = got.summary.phases.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(phases, ["make"]);
+    // Accept compares the branch with where the phase ended, so it has to find the phase by its own name.
+    let answered = answer(&mut fx, &review, QueueAnswer::Accept {});
+    assert!(
+        matches!(answered, QueueAnswerResult::Merged { .. }),
+        "{answered:?}"
+    );
 }
 
 #[test]
@@ -1197,6 +1206,24 @@ fn a_workflow_that_starts_with_what_the_daemon_cannot_run_yet_is_refused_by_name
     ));
 
     assert!(refused[0].contains("tester"), "{refused:?}");
+}
+
+#[test]
+fn a_workflow_with_a_phase_name_no_folder_can_hold_is_refused_before_the_task_moves() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    own_pack(
+        &fx,
+        "  odd:\n    phases:\n      \"code review\": { role: collide/builder, prompt: look }\n",
+    );
+    trust_the_line(&mut fx, &board);
+
+    let refused = refusal(start(
+        &mut fx,
+        &start_params(&board, &[&key], Some("mine/odd")),
+    ));
+
+    assert!(refused[0].contains("code review"), "{refused:?}");
 }
 
 #[test]

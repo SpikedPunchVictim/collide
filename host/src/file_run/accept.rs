@@ -42,7 +42,7 @@
 //! Dismiss after fixing the checkout, which puts the review item back.
 
 use super::quick_run::{QUICK, QuickRun, READY_TITLE};
-use super::{FileRuns, Live, PHASE_NAME, locked};
+use super::{FileRuns, Live, locked};
 use crate::checkout::root_busy;
 use crate::phases::Phases;
 use crate::workspace::{Git, MergeCheck, WorkspaceError};
@@ -193,7 +193,7 @@ impl FileRuns {
                 )
             })?
             .into_iter()
-            .find(|heads| heads.phase == PHASE_NAME)
+            .last()
             .and_then(|heads| heads.end_head);
         let Some(ended_at) = ended_at else {
             return Err(format!(

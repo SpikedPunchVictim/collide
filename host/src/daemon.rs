@@ -3163,7 +3163,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         .map_err(|e| unreadable("usage", e))?;
     let record = shared
         .store
-        .phase_record(&run, crate::file_run::PHASE_NAME)
+        .phase_record(&run, &shared.file_runs.phase_of(&run))
         .map_err(|e| unreadable("phase record", e))?
         .unwrap_or_default();
     let guard = shared.file_runs.guard_of(&run);

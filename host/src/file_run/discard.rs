@@ -341,7 +341,7 @@ impl FileRuns {
                     self.log(&format!("run {run}: the outcome was not recorded: {error}"));
                 }
             }
-            let title = self.review_title(&run, &live.ctx.run_state);
+            let title = self.review_title(&run, &live.ctx.phase_id(), &live.ctx.run_state);
             let done = matches!(live.ctx.run_state, RunState::Ended { .. });
             self.push_review(&run, &quick.task, done, &title);
         }

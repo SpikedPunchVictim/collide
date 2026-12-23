@@ -156,6 +156,13 @@ pub(super) struct QuickRun {
     pub(super) followed_by: Option<String>,
 }
 
+impl QuickRun {
+    /// The phase the run's workflow starts with. `None` for a run from before its workflow was kept.
+    pub(super) fn start_phase(&self) -> Option<&str> {
+        self.table.as_ref()?.start_phase()
+    }
+}
+
 /// Why [`FileRuns::diff`] gave no diff.
 #[derive(Debug, PartialEq, Eq)]
 pub enum RunDiffError {
@@ -570,6 +577,7 @@ impl FileRuns {
             return to;
         };
         let run = live.ctx.run.clone();
+        let phase = live.ctx.phase_id();
         let committed = match live.workspace.location() {
             Some(_) => self.commit_leftovers(&live.workspace),
             None => Ok(()),
@@ -578,7 +586,7 @@ impl FileRuns {
             self.log(&format!("run {run}: {message}"));
         }
         // Before the Review item, so a client that finds the item finds the span.
-        self.record_head(&run, &live.workspace, super::Head::End);
+        self.record_head(&run, &phase, &live.workspace, super::Head::End);
         let (to, title) = match (to, committed) {
             (RunState::Ended { .. }, Ok(())) => (
                 RunState::Ended {
@@ -591,8 +599,8 @@ impl FileRuns {
                 "Collide could not commit what the agent left; re-prompt the agent or discard its work"
                     .to_string(),
             ),
-            (RunState::Stopped {}, _) => (RunState::Stopped {}, self.stopped_title(&run)),
-            (other, _) => (other, failed_title(self.failure_of(&run))),
+            (RunState::Stopped {}, _) => (RunState::Stopped {}, self.stopped_title(&run, &phase)),
+            (other, _) => (other, failed_title(self.failure_of(&run, &phase))),
         };
         if let Err(message) = self.move_task(phases, &quick, QUICK.on_end, &run) {
             self.log(&format!(
@@ -610,25 +618,25 @@ impl FileRuns {
     }
 
     /// The Review item's title for a run in `state`, as `finish_quick` words it when the run ends.
-    pub(super) fn review_title(&self, run: &str, state: &RunState) -> String {
+    pub(super) fn review_title(&self, run: &str, phase: &str, state: &RunState) -> String {
         match state {
             RunState::Ended { .. } => READY_TITLE.to_string(),
-            RunState::Stopped {} => self.stopped_title(run),
-            _ => failed_title(self.failure_of(run)),
+            RunState::Stopped {} => self.stopped_title(run, phase),
+            _ => failed_title(self.failure_of(run, phase)),
         }
     }
 
     /// The title of a stopped run's Review item: its budget, when its phase stopped on that, else a plain stop.
-    fn stopped_title(&self, run: &str) -> String {
-        match self.failure_of(run).as_deref() {
+    fn stopped_title(&self, run: &str, phase: &str) -> String {
+        match self.failure_of(run, phase).as_deref() {
             Some("budget") => BUDGET_TITLE.to_string(),
             _ => STOPPED_TITLE.to_string(),
         }
     }
 
     /// The cause the run's phase failed with, as the store has it.
-    fn failure_of(&self, run: &str) -> Option<String> {
-        match self.config.store.phase_record(run, super::PHASE_NAME) {
+    fn failure_of(&self, run: &str, phase: &str) -> Option<String> {
+        match self.config.store.phase_record(run, phase) {
             Ok(record) => record?.failure,
             Err(error) => {
                 self.log(&format!(
@@ -727,6 +735,15 @@ fn preview_phases(workflow: &Workflow) -> Vec<PreviewPhase> {
 
 /// Why the daemon cannot start `workflow` yet, or `None` when it can: it runs one agent, as the built-in builder.
 fn not_startable(name: &str, workflow: &Workflow) -> Option<String> {
+    if let Some((phase, _)) = workflow
+        .phases
+        .iter()
+        .find(|(phase, _)| crate::phases::PhaseKey::new("run", phase).is_err())
+    {
+        return Some(format!(
+            "{name} has a phase named `{phase}`, and a phase's name is letters, digits, `.`, `_` and `-`"
+        ));
+    }
     let start = workflow.start_phase()?;
     match workflow.phases.get(start) {
         Some(Phase::Agent(agent)) if agent.fanout.is_none() => {

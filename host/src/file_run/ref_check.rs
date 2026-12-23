@@ -12,7 +12,7 @@
 //!   says how the rule names the ref), so the run's record has it beside the other answers.
 //! - **A run that moved nothing else** has no finding, no decision, and no call beyond the two reads.
 
-use super::{Live, PHASE_NAME, RunContext};
+use super::{Live, RunContext};
 use crate::phases::Phases;
 use crate::ref_watch::{LIMITS, RefsRead, carry_own_move, compare, decision_rule};
 use crate::workspace::BuiltinWorkspace;
@@ -50,23 +50,23 @@ impl super::FileRuns {
         });
         for finding in &findings {
             self.log(&format!("run {run}: {}", finding_log(finding)));
-            self.record_ref_decision(phases, &run, finding);
+            self.record_ref_decision(phases, &run, &live.ctx.phase_id(), finding);
         }
         live.ctx.ref_findings = findings;
     }
 
     /// Writes the finding as a decision of the harness. It holds names only: no command, and the rule is not the ref's
     /// exact name.
-    fn record_ref_decision(&self, phases: &Phases, run: &str, finding: &RefFinding) {
+    fn record_ref_decision(&self, phases: &Phases, run: &str, phase: &str, finding: &RefFinding) {
         let written = phases.append_event(
             Actor {
                 kind: ActorKind::Workflow,
                 run: Some(run.to_string()),
-                phase: Some(PHASE_NAME.to_string()),
+                phase: Some(phase.to_string()),
             },
             EventBody::GuardDecision {
                 run: run.to_string(),
-                phase: PHASE_NAME.to_string(),
+                phase: phase.to_string(),
                 tool_call_id: String::new(),
                 layer: GuardLayer::Harness,
                 verdict: GuardVerdict::Deny,
