@@ -27,3 +27,4 @@ Give Plan… its charter and `collide guide plan` (notes 36 and 37).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9d: Planning in the app, and the agent on Tracks.
+- Moved up to follow the Desk (owner, 2026-12-23): both need the same live chat.

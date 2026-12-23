@@ -26,3 +26,4 @@ Build the Comms tab: its list by day, Chat, Inputs and results, and Terminal (0.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b: Tracks, output, take-over and the menu bar.
+- Moved up with `ts-0433-fz`, which waits for it (owner, 2026-12-23).

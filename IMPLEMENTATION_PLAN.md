@@ -7004,6 +7004,8 @@ provisional until `ts-0320-zv` has measured.
 - `ts-0432-ew`: Run a spike as a workflow in a private proposal (after `ts-0384-pb`, `ts-0393-nn`, `ts-0320-zv`).
 - `ts-0433-fz`: Plan in a session beside its proposal (after `ts-0409-wr`, `ts-0411-kt`, `ts-0320-zv`).
 - `ts-0434-fh`: Teach the planning agent Collide, and where an idea goes (after `ts-0433-fz`).
+- `ts-0544-pc`: Open Planning on the conversation, with every plan beside it (after `ts-0433-fz`). These three, and the
+  items they wait for, come right after the Desk (owner, 2026-12-23).
 - `ts-0435-hk`: Run task hooks and checklists on writes from the app (after `ts-0373-fa`, `ts-0395-kk`, `ts-0320-zv`).
 - `ts-0436-wa`: Sort features into sections, with Undo (after `ts-0434-fh`).
 - `ts-0437-ay`: Show how ready a plan is (after `ts-0433-fz`).

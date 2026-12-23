@@ -14,8 +14,14 @@ links:
 
 Build Plan… from the Planning view, an epic or a task (0.11; note 35).
 
+The page around it is `ts-0544-pc`. The look is drawn in `docs/mockups/board.html`, Planning.
+
 ## Success criteria
 
+- Planning starts a session from the person's own words, with the agent they pick.
+- A question in the plan is answered beside the chat, or in the chat in the person's own words. Either way it is
+  recorded as a decision, with what was passed on.
+- The person may edit a part of the plan while the session is open, and the agent sees the edit in its next turn.
 - Plan… on an epic makes a `draft` proposal in its private folder and opens a session on it, with the session on the
   left and the proposal on the right.
 - An agent's write shows in the proposal within the watch debounce, and the reply lists it.
@@ -30,3 +36,4 @@ Build Plan… from the Planning view, an epic or a task (0.11; note 35).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9d: Planning in the app, and the agent on Tracks.
+- Moved up to follow the Desk (owner, 2026-12-23): both need the same live chat.
