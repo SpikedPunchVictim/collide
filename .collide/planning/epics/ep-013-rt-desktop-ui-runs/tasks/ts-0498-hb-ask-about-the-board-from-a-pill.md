@@ -16,7 +16,7 @@ The Desk is the agent behind every place a person can talk to Collide (owner, 20
 
 ## Success criteria
 
-- The Desk opens from a pill on the Field, beside "Filters and epics", and from Tracks, the Queue, a task's drawer and
+- The Desk opens from a pill on the Field, beside "Filters" and "Epics", and from Tracks, the Queue, a task's drawer and
   the plan. It is the same session and conversation everywhere.
 - With each message it can read what is on screen: the page, the view and its tasks, the task or run that is open. The
   person sees what is shared, and can leave it out.
@@ -34,5 +34,5 @@ The Desk is the agent behind every place a person can talk to Collide (owner, 20
 
 - IMPLEMENTATION_PLAN.md: 0.11 (the Desk; the ask box), Stage 9e. The board tools are Stage 6b's (`app/src/ask/`).
 - Discuss (`ts-0462-ap`) puts a line in the Desk's input from a run or a follow-up; use the same way in.
-- Drawn in `docs/mockups/board.html`, the Field (note 111): both pills in the board's own row at the left, one panel
-  open at a time. Asked for by the owner on 2026-12-23, who has yet to agree to the drawing.
+- Drawn in `docs/mockups/board.html`, the Field (note 111): pills in the board's own row at the left, one panel open
+  at a time. Asked for by the owner on 2026-12-23, who has yet to agree to the drawing.
