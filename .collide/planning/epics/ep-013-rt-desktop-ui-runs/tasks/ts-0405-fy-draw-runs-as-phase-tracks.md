@@ -1,7 +1,7 @@
 ---
 id: ts-0405-fy
 kind: task
-status: ready
+status: done
 title: "Draw live runs as phase tracks"
 owners: []
 links: []
