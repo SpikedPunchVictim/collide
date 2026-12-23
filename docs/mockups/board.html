@@ -655,21 +655,23 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   border:1px solid color-mix(in srgb,var(--primary) 35%,var(--border));background:var(--primary-soft);
   font-size:var(--fs-sm);margin-bottom:12px}
 .unext{display:flex;flex-direction:column;gap:10px;max-width:980px}
-/* Round 17: the Field's two pills and the panel each opens at the board's left (note 111). */
-.fwrap{display:flex;gap:16px;align-items:flex-start;position:relative;min-width:0}
-.fmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+/* Round 17: the Field's pills, each with a panel that floats under it (note 111). */
 .pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border:1px solid var(--input);border-radius:999px;
   background:var(--card);font-size:var(--fs-sm);font-weight:600;cursor:pointer;white-space:nowrap}
 .pill:hover{background:var(--secondary)}
 .pill[aria-expanded="true"]{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
 .pillrow{position:sticky;top:-16px;z-index:5;background:var(--background);padding:8px 0;margin:-8px 0}
-.fpanel{flex:0 0 340px;box-sizing:border-box;position:sticky;top:0;max-height:calc(100vh - 150px);overflow:auto;
-  border:1px solid var(--border);border-radius:var(--radius);background:var(--card);box-shadow:var(--shadow);
-  padding:12px;display:flex;flex-direction:column;gap:10px}
-.fpanel.just{animation:fpin .2s ease-out}
-@keyframes fpin{from{opacity:0;transform:translateX(-14px)}}
+.pillat{position:relative;display:inline-flex}
+.fpanel{position:absolute;top:calc(100% + 8px);left:0;z-index:30;box-sizing:border-box;width:400px;
+  max-width:calc(100vw - 32px);max-height:calc(100vh - 190px);overflow:auto;border:1px solid var(--border);
+  border-radius:var(--radius);background:var(--popover);box-shadow:0 14px 40px rgb(0 0 0 / .32);padding:12px;display:flex;
+  flex-direction:column;gap:10px}
+.fpanel.just{animation:fpin .16s ease-out}
+@keyframes fpin{from{opacity:0;transform:translateY(-6px)}}
 .fpanel > header{justify-content:space-between;display:flex;align-items:center;gap:8px;font-weight:650}
-.fpanel .estrip{margin:0}
+.fpanel .estrip,.fpanel .fbar{margin:0;border:0;box-shadow:none;background:none;overflow:visible}
+.fpanel .estrip > h3,.fpanel .fbar > h3{display:none}
+.fpanel .estrip > .dsb,.fpanel .fbar > .dsb{display:flex;flex-direction:column;gap:10px;padding:0;border-top:0}
 .fpanel .erow,.fpanel .erow.grid{flex-direction:column;flex-wrap:nowrap;overflow:visible;max-height:none}
 .fpanel .ec{flex:none;width:100%}
 .fpanel .ftext{width:100%;min-width:0;box-sizing:border-box}
@@ -680,7 +682,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .dkask{display:flex;gap:6px}
 .dkask input{flex:1;min-width:0;border:1px solid var(--input);border-radius:var(--radius-xs);padding:6px 8px;
   background:var(--card);color:inherit;font:inherit}
-@media (max-width:1000px){.fpanel{position:absolute;left:0;top:0;z-index:8;width:min(340px,100%)}}
+@media (max-width:760px){.pillat{position:static}}
 @media (prefers-reduced-motion:reduce){.fpanel.just{animation:none}}
 /* Round 8: the epics strip, a picked epic's cards, and the epic in the panel (notes 58 to 61). */
 .estrip{flex:none;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card);
@@ -3813,7 +3815,7 @@ const LAST_CALL = 'Today 09:30 · query · from my-client';
 const state = {
   boards: freshBoards(), board: 'collide', view: 'all', surface: 'field', layout: 'board', groupBy: 'auto',
   filt: { stage: new Set(), cat: new Set(), src: new Set(), text: '', deps: false },
-  pill: null, pillJust: false, dk: { msgs: [], draft: '', plan: null, prev: null, n: 0 },
+  pill: null, pillPin: false, pillJust: false, dk: { msgs: [], draft: '', plan: null, prev: null, n: 0 },
   drawer: null, settings: false, stab: 'general', menu: null, open: new Set(), shut: new Set(), goal: null,
   notes: false, mock: false, flash: new Set(), screen: 'board', updated: Date.now(),
   welcome: { folder: '~/projects/my-app', git: true, claude: true, login: true },
@@ -4464,9 +4466,9 @@ const NOTES = [
     + 'sits left of the project picker, not among the pages, since those show one project. Its key is 0.',
     'Alternative: what waits on you at the top, across projects, above the runs (the first drawing). One place to '
     + 'answer; the runs start lower. Owner, 2026-12-23: runs by project.', 'changed', 17],
-  ['The Field\'s pills', 'The tasks come first. Filters and epics, and Ask the Desk, are two pills in the board\'s own '
-    + 'row. Each opens a panel at the left that the board narrows beside, or that lies over it in a narrow window. One '
-    + 'is open at a time, and Escape closes it. Filters in use stay in the row as chips, each removed with one press.',
+  ['The Field\'s pills', 'The tasks come first. Filters, Epics and Ask the Desk are pills in the board\'s own '
+    + 'row. Pointing at one opens its panel under it, over the board, and leaving closes it. A click keeps it open '
+    + 'until Escape or a click elsewhere. Filters in use stay in the row as chips, each removed with one press.',
     'Alternative: the filters and the epics stacked over the board (notes 38 and 58). Always in sight; the first '
     + 'task starts far down the page.', 'changed', 17],
 ];
@@ -4555,21 +4557,47 @@ function fieldHtml() {
   const lit = state.lens || state.layout === 'next' ? '' : elitHtml(tasks);
   const body = state.layout === 'next' ? upNextHtml() : state.layout === 'board' ? (state.lens ? lensHtml(inView)
     : boardHtml(tasks)) : state.layout === 'graph' ? graphHtml() : runOrderHtml();
-  const panel = state.pill === 'filters' ? fpanelHtml('Filters and epics', filtersHtml(inView, tasks) + strip)
-    : state.pill === 'desk' ? fpanelHtml('Ask the Desk', deskPillHtml(tasks)) : '';
-  return banners.join('') + autoStripHtml() + `<div class="pillrow">${viewbarHtml(tasks)}</div><div class="fwrap">${
-    panel}<div class="fmain">${achipHtml()}${lit}${body}</div></div>`;
+  return banners.join('') + autoStripHtml() + `<div class="pillrow">${viewbarHtml(tasks, {
+    filters: filtersHtml(inView, tasks), epics: strip, desk: deskPillHtml(tasks) })}</div>` + achipHtml() + lit + body;
 }
 
 /* ---------- the Field's pills (round 17; note 111) ---------- */
-function pillsHtml() {
+const PILLS = { filters: ['Filters', 'Filters'], epics: ['Epics', 'Epics'], desk: ['Ask the Desk', ''] };
+function pillsHtml(panels) {
   const f = state.filt;
-  const n = f.stage.size + f.cat.size + f.src.size + (f.text ? 1 : 0) + (f.deps ? 1 : 0);
-  const pill = (id, word, icon, extra = '') => `<button class="pill" data-act="pill" data-v="${id}"
-    aria-expanded="${state.pill === id}">${icon}${word}${extra}</button>`;
-  return pill('filters', 'Filters and epics', secIcon('Filters'), n ? `<span class="chip info">${n}</span>` : '')
-    + pill('desk', 'Ask the Desk', svg.spark);
+  const n = { filters: f.cat.size + f.src.size + (f.text ? 1 : 0) + (f.deps ? 1 : 0), epics: f.stage.size };
+  return Object.entries(PILLS).filter(([id]) => panels[id]).map(([id, [word, icon]]) => {
+    const open = state.pill === id;
+    return `<span class="pillat" data-pill="${id}"><button class="pill" data-act="pill" data-v="${id}"
+      aria-haspopup="dialog" aria-expanded="${open}">${icon ? secIcon(icon) : svg.spark}${word}${
+      n[id] ? `<span class="chip info">${n[id]}</span>` : ''}</button>${open ? `<div class="fpanel${
+      state.pillJust ? ' just' : ''}" role="dialog" aria-label="${word}" data-keep="fpanel:${id}">${
+      panels[id]}</div>` : ''}</span>`;
+  }).join('');
 }
+// Pointing at a pill opens its panel, and leaving both closes it after a moment. A click, there or in the panel, keeps
+// it open until Escape or a click elsewhere, so a slip of the pointer never takes away what is being typed.
+let pillTimer = null, pillNext;
+function setPill(id, pin = false) {
+  clearTimeout(pillTimer); pillTimer = null; pillNext = undefined;
+  state.pillJust = !!id && id !== state.pill;
+  Object.assign(state, { pill: id, pillPin: !!id && pin });
+  render();
+  state.pillJust = false;
+}
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || state.pillPin || state.surface !== 'field' || state.settings) return;
+  const over = e.target.closest?.('.pillat')?.dataset.pill || null;
+  // The gap between a pill and its panel counts as inside.
+  const at = state.pill && $(`.pillat[data-pill="${state.pill}"]`), r = at && at.getBoundingClientRect();
+  const gap = r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom + 10;
+  const want = over || (gap ? state.pill : null);
+  if (want === state.pill) { clearTimeout(pillTimer); pillTimer = null; pillNext = undefined; return; }
+  if (pillTimer && pillNext === want) return;
+  clearTimeout(pillTimer);
+  pillNext = want;
+  pillTimer = setTimeout(() => setPill(want), want ? 120 : 200);
+});
 function filterChipsHtml() {
   const f = state.filt;
   const off = (word, attrs) => `<button class="chipbtn" aria-pressed="true" ${attrs} title="Remove this filter">${
@@ -4580,9 +4608,6 @@ function filterChipsHtml() {
     ...(f.text ? [off(`"${f.text}"`, 'data-act="text-off"')] : []),
     ...(f.deps ? [off('Has dependencies', 'data-act="deps-off"')] : [])].join('');
 }
-const fpanelHtml = (name, inner) => `<aside class="fpanel${state.pillJust ? ' just' : ''}" aria-label="${name}"
-  data-keep="fpanel:${state.pill}"><header><span class="grow">${name}</span><button class="btn ghost sm"
-  data-act="pill" data-v="${state.pill}">Close the panel</button></header>${inner}</aside>`;
 const DESK_TRY = ['Focus on one feature', 'Schedule these: Haiku builds, Gemini reviews, then open a PR',
   'Show the whole board'];
 function deskPillHtml(tasks) {
@@ -4674,7 +4699,7 @@ function filtersHtml(inView, shown) {
   const chip = (g, v, label, n) => `<button class="chipbtn" data-act="chip" data-g="${g}" data-v="${esc(v)}"
     aria-pressed="${f[g].has(v)}">${label} <span class="n">${n}</span></button>`;
   const srcs = [...new Set(inView.map((t) => t.src))];
-  const groups = [epicBoxHtml(inView)];
+  const groups = [];
   groups.push(`<div class="fgroup"><span class="lbl">Where it stands</span>${CAT_ORDER.map((c) => chip('cat', c,
     `<span class="dot cat-${c}"></span>${CATS[c].word}`, inView.filter((t) => catOf(t) === c).length)).join('')}
     </div>`);
@@ -4819,10 +4844,10 @@ function runAsk(q) {
   }, 900);
 }
 
-function viewbarHtml(tasks) {
+function viewbarHtml(tasks, panels) {
   const mode = groupMode(tasks);
   const ago = Math.max(0, Math.round((Date.now() - state.updated) / 1000));
-  return `<div class="viewbar">${pillsHtml()}${nm(111)}<h1>${esc(view().name)}</h1>
+  return `<div class="viewbar">${pillsHtml(panels)}${nm(111)}<h1>${esc(view().name)}</h1>
     <span class="muted">${countOf(tasks.length, 'task')}${mode === 'label' ? copiesNote(tasks) : ''}</span>
     <span class="live" title="The board follows the files as they change"><span class="dot"></span>Live ·
       updated ${ago < 5 ? 'just now' : ago + ' s ago'}${nm(14)}</span>
@@ -5009,7 +5034,7 @@ function epicsHtml(tasks) {
     ? `<span class="chip info">${esc(EPICS[state.epic].short)} is lit</span>` : '';
   return `<section class="ds estrip${shut ? ' shut' : ''}" aria-label="Epics"><h3><button class="dsh" data-act="estrip"
     aria-expanded="${!shut}">${secIcon('Epics')}<span class="dt">Epics <span class="muted" style="font-weight:400">${
-    all.length}</span>${picked}</span>${CHEV}</button>${nm(58)}${nm(63)}</h3><div class="dsb">${find}
+    all.length}</span>${picked}</span>${CHEV}</button>${nm(58)}${nm(63)}</h3><div class="dsb"><div class="frow">${epicBoxHtml(tasks)}</div>${find}
     <div class="erow ${state.egrid ? 'grid' : ''}" data-keep="erow:${state.board}:${state.view}">${
       shown.map(ecardHtml).join('')
       || '<span class="muted">No epic matches.</span>'}</div></div></section>`;
@@ -7712,7 +7737,7 @@ const SCN = {
   's-untrusted': 'Project: untrusted tasks',
   's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Field column',
   ov: 'Overview', 'ov-open': 'Overview: a run open', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read',
-  pills: 'The Field: pills closed', 'pill-filters': 'The Field: filters and epics', 'pill-desk': 'The Field: ask the Desk'
+  pills: 'The Field: pills closed', 'pill-filters': 'The Field: filters', 'pill-epics': 'The Field: epics', 'pill-desk': 'The Field: ask the Desk'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -7742,7 +7767,7 @@ const NOTE_SCN = {
   102: ['s-cols-epic', 's-cols-label', 's-cols-source'], 103: ['s-net'], 104: ['g-panel'],
   105: ['d-fold', 'd-super', 'd-waits'], 106: ['s-states-queue', 's-states-column'], 107: ['queue', 'settings'],
   108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted'],
-  110: ['ov', 'ov-open', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-desk']
+  110: ['ov', 'ov-open', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-epics', 'pill-desk']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -7919,8 +7944,10 @@ function goBoard(id, viewId) {
 function scenario(v) {
   const b = state.boards;
   Object.assign(state, { dtrail: [], dtopen: false, specimen: null,
-    pill: /^(epics|filters|fold$|ask$|pill-filters)/.test(v) ? 'filters' : v === 'pill-desk' ? 'desk' : null,
+    pillPin: true, pill: /^(epics|filters-shut|pill-epics)/.test(v) ? 'epics' : /^(fold|ask|pill-filters)$/.test(v)
+      ? 'filters' : v === 'pill-desk' ? 'desk' : null,
     dk: { msgs: [], draft: '', plan: null, prev: null, n: 0 } });
+  state.pillPin = !!state.pill;
   switch (v) {
     case 'collide': state.layout = 'board'; state.groupBy = 'auto'; goBoard('collide'); break;
     case 'epics': case 'epics-shut':
@@ -8032,7 +8059,7 @@ function scenario(v) {
       if (ref) showPeek(ref, true);
       return;
     }
-    case 'pills': case 'pill-filters': goBoard('collide'); state.layout = 'board'; break;
+    case 'pills': case 'pill-filters': case 'pill-epics': goBoard('collide'); state.layout = 'board'; break;
     case 'pill-desk':
       goBoard('collide'); state.layout = 'board';
       deskSay(DESK_TRY[0]); deskSay(DESK_TRY[1]);
@@ -8279,6 +8306,10 @@ document.addEventListener('click', (e) => {
     state.menu = null;
     if (!el) { render(); return; }
   }
+  if (state.pill && state.surface === 'field') {
+    if (e.target.closest('.fpanel')) state.pillPin = true;
+    else if (!e.target.closest('.pillat')) { setPill(null); if (!el) return; }
+  }
   if (!el) return;
   const { act, id, v, g } = el.dataset;
   const b = board();
@@ -8315,11 +8346,9 @@ document.addEventListener('click', (e) => {
     case 'clear': resetFilters(); break;
     case 'text-off': state.filt.text = ''; break;
     case 'pill': {
-      state.pill = state.pill === v ? null : v;
-      state.pillJust = !!state.pill;
-      render();
-      state.pillJust = false;
-      (state.pill ? $(v === 'desk' ? '#dkq' : '#ftext') : $(`.pill[data-v="${v}"]`))?.focus();
+      const shut = state.pill === v && state.pillPin;
+      setPill(shut ? null : v, true);
+      $(shut ? `.pill[data-v="${v}"]` : { desk: '#dkq', filters: '#ftext' }[v] || '.fpanel button')?.focus();
       return;
     }
     case 'dk-send': deskSay(state.dk.draft); render(); $('#dkq')?.focus(); return;
@@ -8808,7 +8837,7 @@ document.addEventListener('keydown', (e) => {
     else if (state.drawer) { state.drawer = null; state.dtrail = []; render(); }
     else if (state.settings) { state.settings = false; render(); }
     else if (state.pill && state.surface === 'field') {
-      const was = state.pill; state.pill = null; render(); $(`.pill[data-v="${was}"]`)?.focus();
+      const was = state.pill; setPill(null); $(`.pill[data-v="${was}"]`)?.focus();
     }
     return;
   }
@@ -8825,7 +8854,7 @@ document.addEventListener('keydown', (e) => {
   const tab = { 0: 'overview', 1: 'field', 2: 'tracks', 3: 'queue', 4: 'planning', 5: 'comms' }[e.key];
   if (tab && state.screen === 'board') { state.surface = tab; state.settings = false; render(); }
   if (e.key === '/') {
-    if (state.surface === 'field') { state.pill = 'filters'; state.ffold.delete(state.board); render(); }
+    if (state.surface === 'field') setPill('filters', true);
     const f = $('#ftext');
     if (f) { e.preventDefault(); f.focus(); }
   }
