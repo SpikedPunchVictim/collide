@@ -24,7 +24,7 @@ knows nothing of workflows or of kinds of event.
 - `collide event post` adds one, with `--json`; `collide event list` reads them. Collide sets the time and who posted
   it, and neither can be given by the caller.
 - The Desk's instructions tell it to post what a person would want to find later, and not each step.
-- A step of a workflow the Desk wrote can post while the Desk is idle. Its event names the run, and the page says so.
+- A step of a workflow the Desk wrote can post while the Desk is idle (owner agreed, 2026-12-23). Its event names the run, and the page says so.
   Any other run's agent is refused.
 - An event is what an agent said. When Collide itself did the thing (`ts-0504-sg`), the event links to that record and is
   marked as confirmed; otherwise it is not.
