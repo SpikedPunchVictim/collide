@@ -4,8 +4,7 @@ kind: task
 status: ready
 title: "Draw live runs as phase tracks"
 owners: []
-links:
-  - { type: blocked-by, to: ts-0361-yk }
+links: []
 ---
 
 ## Goal
@@ -25,5 +24,8 @@ Replace the plain run list with phase tracks and their meters (0.11).
 - Reducer tests over fake streams, a fan-out and a second round among them.
 
 ## Notes
+
+- No longer after `ts-0361-yk` (owner, 2026-12-23, who wants Tracks sooner). Until the engine runs in the daemon, a run
+  has its setup and one build phase: draw those, and test several phases and rounds with made-up runs.
 
 - IMPLEMENTATION_PLAN.md, Stage 9b: Tracks, output, take-over and the menu bar.

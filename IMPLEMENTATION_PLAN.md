@@ -6801,11 +6801,13 @@ last write wins (revision 29).
 - `ts-0402-zz`: Show an agent's output live, and page back through it.
 - `ts-0403-bm`: Read a run's tool calls with their times (after `ts-0402-zz`).
 - `ts-0404-rf`: Draw the tool-call time breakdown (after `ts-0403-bm`).
-- `ts-0405-fy`: Draw live runs as phase tracks (after `ts-0361-yk`).
+- `ts-0405-fy`: Draw live runs as phase tracks.
 - `ts-0406-nd`: Show a run's allowed hosts and its refusals on Tracks (after `ts-0346-bt`).
 - `ts-0486-hk`: Allow hosts for every run in Settings.
 - `ts-0493-wz`: Open the window larger (done).
 - `ts-0494-tf`: Put the Field's filters and epics in a side panel, so tasks come first.
+- `ts-0495-gm`: Ease the graph's highlight from one task to the next.
+- `ts-0496-pj`: Ease the changes between pages, panels and cards (after `ts-0495-gm`).
 - `ts-0407-vs`: Mark sessions that finished since you looked (after `ts-0402-zz`).
 - `ts-0408-gp`: Run a terminal through the shim, with replay.
 - `ts-0409-wr`: Start an interactive session in a fresh worktree (after `ts-0408-gp`, `ts-0361-yk`).

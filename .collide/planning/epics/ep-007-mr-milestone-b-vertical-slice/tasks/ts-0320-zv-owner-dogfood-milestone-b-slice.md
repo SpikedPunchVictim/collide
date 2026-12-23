@@ -52,12 +52,14 @@ Small enough for one run each, and useful whatever the dogfood finds. In this or
 one:
 
 - `ts-0388-ex`: Start a fresh session from a handoff note when the cache is cold.
-- `ts-0399-wn`: Connect rewind to a run's checkpoints.
-- `ts-0398-tb`: Connect ruling promotion and the stack presets banner.
-- `ts-0358-tu`: Finish `record`: the busy root, the wait and the exact files.
 - `ts-0402-zz`: Show an agent's output live, and page back through it.
 - `ts-0403-bm`: Read a run's tool calls with their times.
+- `ts-0404-rf`: Draw the tool-call time breakdown.
+- `ts-0405-fy`: Draw live runs as phase tracks.
+- `ts-0495-gm`: Ease the graph's highlight from one task to the next.
+- `ts-0399-wn`: Connect rewind to a run's checkpoints.
+- `ts-0358-tu`: Finish `record`: the busy root, the wait and the exact files.
 - `ts-0350-aq`: Load the rest of `pack.yaml`, with namespaced names.
 - `ts-0356-kf`: Build a hook's and a phase's environment from validated templates.
-- `ts-0404-rf`: Draw the tool-call time breakdown.
-- `ts-0415-he`: Put Collide in the menu bar, with notifications.
+
+The owner moved Tracks to the front on 2026-12-23. `ts-0398-tb` and `ts-0415-he` left the ten and stay in the queue.
