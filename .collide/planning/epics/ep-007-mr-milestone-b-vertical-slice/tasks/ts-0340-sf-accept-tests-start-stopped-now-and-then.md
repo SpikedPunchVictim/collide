@@ -40,8 +40,4 @@ Find why the first few `accept::` tests of a run sometimes wait 30 s and fail wi
   without the second fix. The `accept::` loop passed 10 of 10 at load 15 to 23.
 - The re-prompt tests compared the seconds left on a prompt cache, as the accept tests had; they no longer do.
 
-### Remaining
-
-- `pause::a_child_that_ends_its_turn_on_interrupt_ends_stopped_with_no_signal_sent` takes any orphan process that
-  another program starts during the test for one of the run's. It failed in two of two runs beside other suites and
-  passed five of five alone.
+- The `pause` test that took any program's orphan for the run's now checks only processes known to be the run's.
