@@ -18,6 +18,11 @@ board or for every board. Only `collide config set` and a text editor reach it, 
 - Settings lists the hosts of `run.hosts`, each with where it applies (this board or every board), and adds and removes
   them. A name that is not a host, and a host that serves git, are refused with the reason.
 - The list says that runs reach these hosts without asking, and that a change holds from the next phase on.
+- Below the list, "Sites runs have asked for" (owner, 2026-12-23): each host that a run on this board asked for and that
+  is not on the list, with when it was last asked, by which task, and what the person answered. One press adds it, with
+  no typing. Hosts that were denied are there too, so a person can change their mind.
+- The asked-for hosts come from the decisions already recorded, so they include runs from before this was built. A host
+  that serves git is shown with the reason it cannot be added.
 - The list is kept when Collide is closed and opened again.
 - A host's card in the Queue still allows for the run or the phase only (0.11, "No key means always allow"), and links
   to this list.
@@ -25,7 +30,9 @@ board or for every board. Only `collide config set` and a text editor reach it, 
 ## Tests
 
 - View tests: hosts of both files, an empty list, an add, a remove and a refusal.
-- A browser case that adds a host, reloads, and finds it.
+- A browser case that adds an asked-for host with one press, reloads, and finds it.
+- View tests: an asked-for host that was allowed, one denied, one already on the list (not shown) and a git host.
+- Host: the asked-for hosts of a board are read from its runs' events, each once, with its latest answer.
 - Host: a run started after `config.set` of `run.hosts` holds the host on its record.
 
 ## Notes
