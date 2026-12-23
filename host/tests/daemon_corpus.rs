@@ -3739,6 +3739,34 @@ fn a_run_agent_may_not_save_a_view_and_nothing_is_written() {
 }
 
 #[test]
+fn a_run_agent_may_not_open_or_type_in_a_terminal() {
+    use collide_core::owner::code::NOT_PERMITTED;
+    let rig = rig();
+
+    let replies = as_a_run_agent(
+        &rig,
+        "run-1",
+        &[
+            (
+                "run.take_over",
+                json!({ "run": "run-2", "phase": "build", "cols": 80, "rows": 24 }),
+            ),
+            (
+                "run.terminal_input",
+                json!({ "terminal": "t1", "data": "eA==" }),
+            ),
+            (
+                "run.terminal_resize",
+                json!({ "terminal": "t1", "cols": 80, "rows": 24 }),
+            ),
+            ("run.detach", json!({ "terminal": "t1" })),
+        ],
+    );
+
+    assert_eq!(replies, vec![json!(NOT_PERMITTED); 4], "{replies:?}");
+}
+
+#[test]
 fn a_run_agent_may_not_rewind_a_run() {
     use collide_core::owner::code::NOT_PERMITTED;
     let rig = rig();

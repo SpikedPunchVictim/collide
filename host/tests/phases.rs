@@ -11,12 +11,18 @@
 
 mod common;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use collide_core::events::EventBody;
+use collide_core::owner::{
+    Ack, RunDetachParams, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams, code,
+};
 use collide_core::shim::ExitEnd;
 use collide_core::state::PhaseState;
 use collide_host::adapters::claude::env_strip;
 use collide_host::base_env::{CaptureOptions, EnvSource};
 use collide_host::daemon::{Daemon, DaemonOptions, DaemonPaths};
+use collide_host::owner_client::{ClientError, Incoming, OwnerClient};
 use collide_host::phases::{
     Health, LinkError, PhaseEnd, PhaseKey, PhaseOptions, PhaseSpec, Phases,
 };
@@ -1136,4 +1142,192 @@ fn a_stop_signals_an_agent_started_with_the_environment_a_marked_daemon_captured
     assert_eq!(given["COLLIDE_RUN"], k.run.as_str(), "{given}");
     assert_eq!(given["COLLIDE_DAEMON_ROOT"], root_dir.as_str(), "{given}");
     assert_eq!(given["HOME"], root_dir.as_str(), "{given}");
+}
+
+// ---- a terminal, seen by a client of the daemon (ts-0408-gp) ------------------------------------------------------
+
+/// Answers each line it reads with `<line>`, and `size` with the terminal's size.
+const TERMINAL_ECHO: &str = r#"
+import os, tty
+tty.setraw(0)
+os.write(1, b"ready;")
+line = b""
+while True:
+    byte = os.read(0, 1)
+    if byte != b"\n":
+        line += byte
+        continue
+    if line == b"size":
+        size = os.get_terminal_size()
+        os.write(1, b"%dx%d;" % (size.columns, size.lines))
+    else:
+        os.write(1, b"<" + line + b">;")
+    line = b""
+"#;
+
+/// A client connection with one open view, and what the view has shown.
+struct Screen {
+    client: OwnerClient,
+    terminal: String,
+    shown: String,
+}
+
+fn text_of(data: &str) -> String {
+    String::from_utf8(BASE64.decode(data).unwrap()).unwrap()
+}
+
+impl Screen {
+    fn open(paths: &DaemonPaths, key: &PhaseKey) -> Screen {
+        let mut client = OwnerClient::connect(paths, "terminal-test").unwrap();
+        let opened: RunTakeOverResult = client
+            .call("run.take_over", &take_over(key), Some(ANSWER))
+            .expect("the terminal opens");
+        Screen {
+            client,
+            terminal: opened.terminal,
+            shown: text_of(&opened.replay),
+        }
+    }
+
+    fn say(&mut self, line: &str) {
+        let params = RunTerminalInputParams {
+            terminal: self.terminal.clone(),
+            data: BASE64.encode(format!("{line}\n")),
+        };
+        let _: Ack = self
+            .client
+            .call("run.terminal_input", &params, Some(ANSWER))
+            .unwrap();
+    }
+
+    fn until(&mut self, text: &str) {
+        self.client
+            .set_read_wait(Some(Duration::from_millis(200)))
+            .unwrap();
+        let limit = Instant::now() + ANSWER;
+        while !self.shown.ends_with(text) {
+            assert!(Instant::now() < limit, "{:?} has no {text}", self.shown);
+            if let Incoming::Notice(notice) = self.client.next_notice().unwrap() {
+                assert_eq!(notice.method, "run.terminal_output");
+                assert_eq!(notice.params["terminal"], self.terminal.as_str());
+                self.shown
+                    .push_str(&text_of(notice.params["data"].as_str().unwrap()));
+            }
+        }
+    }
+}
+
+const ANSWER: Duration = Duration::from_secs(20);
+
+fn take_over(key: &PhaseKey) -> RunTakeOverParams {
+    RunTakeOverParams {
+        run: key.run.clone(),
+        phase: key.phase.clone(),
+        cols: 90,
+        rows: 30,
+    }
+}
+
+fn terminal_phase(root: &TempRoot, daemon: &Daemon, cleanup: &mut Cleanup) -> PhaseKey {
+    let phases = daemon.phases();
+    let k = key("term", "p1");
+    let mut spec = python(TERMINAL_ECHO, root.path());
+    spec.stdio = ChildStdio::Pty { rows: 24, cols: 80 };
+    phases.start_phase(&k, &spec).expect("the phase starts");
+    cleanup.track(&phases, daemon.paths(), &k);
+    wait_state(&phases, &k, "running", running);
+    k
+}
+
+#[test]
+fn a_terminal_goes_on_over_a_client_that_leaves_and_a_daemon_that_restarts() {
+    let root = TempRoot::new();
+    let (daemon, _log) = start(&root);
+    let mut cleanup = Cleanup::new();
+    let k = terminal_phase(&root, &daemon, &mut cleanup);
+
+    let mut first = Screen::open(daemon.paths(), &k);
+    first.until("ready;");
+    first.say("size");
+    first.until("90x30;");
+    // The app quits: its connection ends with the view open.
+    drop(first);
+    let mut second = Screen::open(daemon.paths(), &k);
+    second.say("two");
+    second.until("<two>;");
+    assert_eq!(second.shown, "ready;90x30;<two>;");
+    drop(second);
+
+    drop(daemon);
+    let (daemon, _log) = start(&root);
+    wait_state(&daemon.phases(), &k, "running again", running);
+    let mut third = Screen::open(daemon.paths(), &k);
+    third.say("three");
+    third.until("<three>;");
+    assert_eq!(third.shown, "ready;90x30;<two>;<three>;");
+}
+
+#[test]
+fn what_one_client_types_shows_in_the_others_view_and_only_the_opener_may_use_a_view() {
+    let root = TempRoot::new();
+    let (daemon, _log) = start(&root);
+    let mut cleanup = Cleanup::new();
+    let k = terminal_phase(&root, &daemon, &mut cleanup);
+    let mut one = Screen::open(daemon.paths(), &k);
+    let mut two = Screen::open(daemon.paths(), &k);
+
+    one.say("hello");
+    one.until("<hello>;");
+    two.until("<hello>;");
+
+    let stolen = RunTerminalInputParams {
+        terminal: one.terminal.clone(),
+        data: BASE64.encode("x\n"),
+    };
+    let refused = two
+        .client
+        .call::<_, Ack>("run.terminal_input", &stolen, Some(ANSWER));
+    assert!(
+        matches!(&refused, Err(ClientError::Rpc(error)) if error.code == code::NOT_FOUND),
+        "{refused:?}"
+    );
+
+    // A view that was closed takes nothing more; the other goes on.
+    let closed = RunDetachParams {
+        terminal: one.terminal.clone(),
+    };
+    let _: Ack = one
+        .client
+        .call("run.detach", &closed, Some(ANSWER))
+        .unwrap();
+    let after = one
+        .client
+        .call::<_, Ack>("run.terminal_input", &stolen, Some(ANSWER));
+    assert!(after.is_err(), "{after:?}");
+    two.say("still");
+    two.until("<still>;");
+}
+
+#[test]
+fn a_phase_with_no_terminal_is_refused_with_the_reason() {
+    let root = TempRoot::new();
+    let (daemon, _log) = start(&root);
+    let mut cleanup = Cleanup::new();
+    let k = key("plain", "p1");
+    let phases = daemon.phases();
+    phases
+        .start_phase(&k, &python(WAIT_STDIN, root.path()))
+        .unwrap();
+    cleanup.track(&phases, daemon.paths(), &k);
+    wait_state(&phases, &k, "running", running);
+    let mut client = OwnerClient::connect(daemon.paths(), "terminal-test").unwrap();
+
+    let refused =
+        client.call::<_, RunTakeOverResult>("run.take_over", &take_over(&k), Some(ANSWER));
+
+    assert!(
+        matches!(&refused, Err(ClientError::Rpc(error))
+            if error.code == code::CONFLICT && error.message.contains("no terminal")),
+        "{refused:?}"
+    );
 }

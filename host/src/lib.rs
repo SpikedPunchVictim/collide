@@ -111,6 +111,7 @@ pub mod task_changes;
 pub mod task_cli;
 pub mod task_daemon;
 pub mod task_view;
+pub mod terminals;
 pub mod tool_calls;
 pub mod toolchain_cache;
 pub mod trust;

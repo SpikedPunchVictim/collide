@@ -13,6 +13,7 @@ use collide_core::owner::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -60,6 +61,8 @@ pub struct OwnerClient {
     next_id: i64,
     /// The start of a notice that a wait that ran out left ([`OwnerClient::next_notice`]).
     partial: String,
+    /// Notices that came while a call waited for its answer, for [`OwnerClient::next_notice`].
+    waiting: VecDeque<Notification>,
     /// Who the daemon took this connection for, as `initialize` answered.
     actor: Actor,
 }
@@ -103,6 +106,7 @@ impl OwnerClient {
             reader: BufReader::new(reader),
             next_id: 1,
             partial: String::new(),
+            waiting: VecDeque::new(),
             actor: Actor {
                 kind: ActorKind::Person,
                 run: None,
@@ -164,6 +168,9 @@ impl OwnerClient {
             context: "reading a notice from the daemon".to_string(),
             source,
         };
+        if let Some(notice) = self.waiting.pop_front() {
+            return Ok(Incoming::Notice(notice));
+        }
         match (&mut self.reader)
             .take(MAX_MESSAGE_BYTES as u64 + 1)
             .read_line(&mut self.partial)
@@ -220,17 +227,25 @@ impl OwnerClient {
         self.writer
             .write_all(encode_line(&request).as_bytes())
             .map_err(io_error("sending the request"))?;
-        let mut line = String::new();
-        // One more byte than the limit, so a line over it is seen.
-        let read = (&mut self.reader)
-            .take(MAX_MESSAGE_BYTES as u64 + 1)
-            .read_line(&mut line)
-            .map_err(io_error("waiting for the daemon's answer"))?;
-        if read == 0 {
-            return Err(ClientError::Protocol(
-                "the daemon closed the connection without answering".to_string(),
-            ));
-        }
+        let line = loop {
+            // The first half of a notice may be there already ([`OwnerClient::next_notice`]).
+            let mut line = std::mem::take(&mut self.partial);
+            // One more byte than the limit, so a line over it is seen.
+            let read = (&mut self.reader)
+                .take(MAX_MESSAGE_BYTES as u64 + 1)
+                .read_line(&mut line)
+                .map_err(io_error("waiting for the daemon's answer"))?;
+            if read == 0 {
+                return Err(ClientError::Protocol(
+                    "the daemon closed the connection without answering".to_string(),
+                ));
+            }
+            // A notice that came before the answer is kept for whoever reads the notices.
+            match serde_json::from_str::<Notification>(&line) {
+                Ok(notice) => self.waiting.push_back(notice),
+                Err(_) => break line,
+            }
+        };
         match serde_json::from_str::<Response>(&line)
             .map_err(|e| ClientError::Protocol(e.to_string()))?
         {

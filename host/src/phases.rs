@@ -867,6 +867,13 @@ impl Phases {
         self.entry(key).and_then(|e| locked(&e.inner).exit.clone())
     }
 
+    /// The socket of the phase's shim.
+    pub fn socket(&self, key: &PhaseKey) -> PathBuf {
+        self.phase_dir(key)
+            .join(shim_files::SOCKET_DIR)
+            .join(shim_files::SOCKET)
+    }
+
     /// The folder of a phase: its spec, journal, exit record and the shim's socket.
     pub fn phase_dir(&self, key: &PhaseKey) -> PathBuf {
         self.shared.runs_dir.join(&key.run).join(&key.phase)

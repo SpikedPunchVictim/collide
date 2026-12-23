@@ -174,6 +174,7 @@ use crate::stop::{Cleanup, Processes, SystemProcesses};
 use crate::store::{Store, StoreError};
 use crate::supervisor::SupervisorPolicy;
 use crate::task_changes;
+use crate::terminals::{Opened, TerminalError, Terminals};
 use crate::toolchain_cache::{self, CloneTree, NoClone};
 use crate::views::{
     BeforeParse, Loaded, Lookup, SaveError, ViewCache, builtin_candidates, check_view_name,
@@ -205,19 +206,21 @@ use collide_core::owner::{
     DaemonSubscribeResult, EnvCapture, FirstRunCheck, HeldHostRecord, MAX_MESSAGE_BYTES, Method,
     MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
     QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
-    Request, Response, Routed, RpcError, RunCallsParams, RunDiffParams, RunGetParams, RunGetResult,
-    RunGuardParams, RunListParams, RunListResult, RunOutputNotice, RunOutputParams,
-    RunPreviewParams, RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult,
-    RunRewindParams, RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams,
-    RunStopResult, RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
-    TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
-    TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult,
-    TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams,
-    TaskReidResult, TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams,
-    TaskSaveViewResult, TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult,
-    TaskSnapshotsParams, TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef,
-    ViewReport, ViewTarget, WriteQueued, code, encode_line, parse_request, route,
-    source_check_title, status_check_detail, status_check_title,
+    Request, Response, Routed, RpcError, RunCallsParams, RunDetachParams, RunDiffParams,
+    RunGetParams, RunGetResult, RunGuardParams, RunListParams, RunListResult, RunOutputNotice,
+    RunOutputParams, RunPreviewParams, RunRecordParams, RunRecordResult, RunRevokeHostParams,
+    RunRevokeHostResult, RunRewindParams, RunScope, RunStartFileParams, RunStartParams,
+    RunStartResult, RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
+    RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX,
+    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
+    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
+    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
+    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
+    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
+    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
+    code, encode_line, parse_request, route, source_check_title, status_check_detail,
+    status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -820,6 +823,8 @@ struct Shared {
     views: ViewCache,
     /// The asks that are running (ts-0201-us), by id, each tied to the connection that started it.
     asks: Arc<AskRegistry>,
+    /// The views of agents' terminals that clients have open.
+    terminals: Arc<Terminals>,
     /// The keychain, which an ask's `secrets` resolve from at launch.
     secrets: Arc<dyn SecretStore>,
     /// [`DaemonOptions::listener_check`], lent to an ACP ask.
@@ -1300,6 +1305,7 @@ impl Daemon {
             guard,
             views: ViewCache::new(view_before_parse),
             asks: Arc::new(AskRegistry::default()),
+            terminals: Arc::new(Terminals::default()),
             secrets: ask_secrets,
             listener_check,
         });
@@ -2067,6 +2073,8 @@ fn serve_connection(shared: &Shared, mut stream: UnixStream) {
     shared.hub.remove(conn.id);
     // The connection rule (0.2): an ask lives as long as the connection that started it.
     shared.asks.cancel_connection(conn.id);
+    // A view of a terminal lives as long too. The session goes on in its shim.
+    shared.terminals.close_connection(conn.id);
 }
 
 /// The first request: it must be `initialize`, with the token and then the version right. Anything else is answered
@@ -2223,8 +2231,8 @@ fn converse(shared: &Shared, lines: &mut LineReader, conn: &Arc<Conn>, session: 
             }
             Ok(Line::Closed | Line::Stopping | Line::TimedOut) | Err(_) => return,
         };
-        let (response, pump, ask) = match parse_request(&line) {
-            Err(response) => (response, None, None),
+        let (response, After { pump, ask, view }) = match parse_request(&line) {
+            Err(response) => (response, After::default()),
             Ok(request) => answer(shared, conn, session, request),
         };
         if conn.send(&response).is_err() {
@@ -2242,7 +2250,19 @@ fn converse(shared: &Shared, lines: &mut LineReader, conn: &Arc<Conn>, session: 
                 .log
                 .line(&format!("an ask's thread was not started: {error}"));
         }
+        // And a terminal's output, which goes on from the replay in the answer.
+        if let Some(view) = view {
+            follow_terminal(shared, conn, view);
+        }
     }
+}
+
+/// What a request starts once its answer is written.
+#[derive(Default)]
+struct After {
+    pump: Option<Pump>,
+    ask: Option<PendingAsk>,
+    view: Option<Opened>,
 }
 
 fn answer(
@@ -2250,28 +2270,27 @@ fn answer(
     conn: &Arc<Conn>,
     session: &Session,
     request: Request,
-) -> (Response, Option<Pump>, Option<PendingAsk>) {
+) -> (Response, After) {
     let id = request.id.clone();
-    let mut pump = None;
-    let mut ask = None;
+    let mut after = After::default();
     // `ask.start` and `ask.cancel` are not in the owner protocol's method list ([`collide_core::ask`]).
     let result = match AskMethod::from_name(&request.method) {
         Some(AskMethod::Start) => {
             ask_start(shared, conn, session, &request.params).map(|(value, pending)| {
-                ask = Some(pending);
+                after.ask = Some(pending);
                 value
             })
         }
         Some(AskMethod::Cancel) => ask_cancel(shared, session, &request.params),
         Some(AskMethod::Test) => ask_test(shared, conn, session, &request.params),
         Some(AskMethod::Usage) => ask_usage(shared, session, &request.params),
-        None => route_owner(shared, conn, session, &request, &mut pump),
+        None => route_owner(shared, conn, session, &request, &mut after),
     };
     let response = match result {
         Ok(value) => Response::success(id, value),
         Err(error) => Response::failure(Some(id), error),
     };
-    (response, pump, ask)
+    (response, after)
 }
 
 fn route_owner(
@@ -2279,17 +2298,164 @@ fn route_owner(
     conn: &Conn,
     session: &Session,
     request: &Request,
-    pump: &mut Option<Pump>,
+    after: &mut After,
 ) -> Result<serde_json::Value, RpcError> {
     match route(true, request) {
         Err(error) => Err(error),
         Ok(Routed::Initialize(_)) => unreachable!("route(true, ..) refuses a second initialize"),
         Ok(Routed::Call(Method::DaemonSubscribe)) => subscribe(shared, conn.id, &request.params)
             .map(|(value, started)| {
-                *pump = Some(started);
+                after.pump = Some(started);
                 value
             }),
+        Ok(Routed::Call(Method::RunTakeOver)) => {
+            run_take_over(shared, conn.id, session, &request.params).map(|(value, opened)| {
+                after.view = Some(opened);
+                value
+            })
+        }
+        Ok(Routed::Call(Method::RunTerminalInput)) => {
+            refuse_run_agent(session, "type in a terminal")?;
+            let params: RunTerminalInputParams =
+                read_params("run.terminal_input", &request.params)?;
+            told(
+                shared
+                    .terminals
+                    .input(conn.id, &params.terminal, &params.data),
+            )
+        }
+        Ok(Routed::Call(Method::RunTerminalResize)) => {
+            refuse_run_agent(session, "resize a terminal")?;
+            let params: RunTerminalResizeParams =
+                read_params("run.terminal_resize", &request.params)?;
+            check_size(params.cols, params.rows)?;
+            told(
+                shared
+                    .terminals
+                    .resize(conn.id, &params.terminal, params.cols, params.rows),
+            )
+        }
+        Ok(Routed::Call(Method::RunDetach)) => {
+            refuse_run_agent(session, "close a terminal's view")?;
+            let params: RunDetachParams = read_params("run.detach", &request.params)?;
+            told(shared.terminals.detach(conn.id, &params.terminal))
+        }
         Ok(Routed::Call(method)) => call(shared, session, method, &request.params),
+    }
+}
+
+/// `run.take_over`: opens a view, on this connection, of a session that already runs in a terminal (ts-0408-gp). A
+/// phase that runs headless is refused: continuing one by hand is ts-0410-tx.
+fn run_take_over(
+    shared: &Shared,
+    connection: u64,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<(serde_json::Value, Opened), RpcError> {
+    let params: RunTakeOverParams = read_params("run.take_over", params)?;
+    refuse_run_agent(session, "open a terminal")?;
+    if session.defaults() {
+        return Err(refused_in_defaults("run.take_over"));
+    }
+    check_size(params.cols, params.rows)?;
+    let key = PhaseKey::new(&params.run, &params.phase)
+        .map_err(|error| RpcError::new(code::INVALID_PARAMS, error.to_string()))?;
+    let named = format!("phase {} of run {}", params.phase, params.run);
+    match shared.phases.state(&key) {
+        None => {
+            return Err(RpcError::new(
+                code::NOT_FOUND,
+                format!("the daemon has no {named}"),
+            ));
+        }
+        Some(PhaseState::Running {}) => {}
+        Some(_) => {
+            return Err(RpcError::new(
+                code::CONFLICT,
+                format!("{named} is not running, so it has no terminal to open"),
+            ));
+        }
+    }
+    let opened = shared
+        .terminals
+        .open(
+            connection,
+            &shared.phases.socket(&key),
+            params.cols,
+            params.rows,
+        )
+        .map_err(|error| match error {
+            TerminalError::Refused(why) => RpcError::new(code::CONFLICT, format!("{named}: {why}")),
+            other => terminal_failed(other),
+        })?;
+    let result = RunTakeOverResult {
+        terminal: opened.terminal.clone(),
+        session_id: session_id_of(shared, &params.run, &params.phase),
+        replay: opened.replay.clone(),
+    };
+    Ok((
+        serde_json::to_value(result).expect("a result is JSON"),
+        opened,
+    ))
+}
+
+/// The agent session of the phase's last round, empty while none is bound.
+fn session_id_of(shared: &Shared, run: &str, phase: &str) -> String {
+    let row = shared.store.run(run).ok().flatten();
+    row.and_then(|row| summary_of(shared, &row).ok())
+        .and_then(|(summary, _)| {
+            let of_phase = summary.phases.into_iter().rfind(|p| p.name == phase)?;
+            of_phase.instances.into_iter().find_map(|i| i.session_id)
+        })
+        .unwrap_or_default()
+}
+
+fn check_size(cols: u16, rows: u16) -> Result<(), RpcError> {
+    if cols == 0 || rows == 0 {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            "a terminal has at least one column and one row",
+        ));
+    }
+    Ok(())
+}
+
+fn told(result: Result<(), TerminalError>) -> Result<serde_json::Value, RpcError> {
+    result
+        .map(|()| serde_json::to_value(Ack {}).expect("an Ack is JSON"))
+        .map_err(terminal_failed)
+}
+
+fn terminal_failed(error: TerminalError) -> RpcError {
+    match error {
+        TerminalError::Refused(why) => RpcError::new(code::CONFLICT, why),
+        TerminalError::NotOpen(terminal) => RpcError::new(
+            code::NOT_FOUND,
+            format!("this connection has no terminal {terminal:?} open"),
+        ),
+        TerminalError::NotBase64 => {
+            RpcError::new(code::INVALID_PARAMS, "what was typed is not base64")
+        }
+        TerminalError::Gone(why) => {
+            RpcError::new(code::UNAVAILABLE, format!("the terminal is gone: {why}"))
+        }
+    }
+}
+
+/// Starts the thread that writes a terminal's output to the connection that opened its view.
+fn follow_terminal(shared: &Shared, conn: &Arc<Conn>, opened: Opened) {
+    let (terminals, writing) = (shared.terminals.clone(), conn.clone());
+    let name = opened.terminal.clone();
+    let started = spawn_named("collide-terminal", move || {
+        terminals.follow(opened, |closed, output| {
+            writing.send_notice(closed, &Notice::RunTerminalOutput(output))
+        });
+    });
+    if let Err(e) = started {
+        shared
+            .log
+            .line(&format!("could not start a terminal's thread: {e}"));
+        let _ = shared.terminals.detach(conn.id, &name);
     }
 }
 
