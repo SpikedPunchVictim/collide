@@ -11,11 +11,28 @@
 //!   number of its spans (at least one).
 //! - **The text of a task's status is not read.** The status is carried as it was given.
 
-use crate::metrics_store::{Span, SpanKind};
+use crate::metrics_store::{Span, SpanKind, UsageRow};
+use crate::run_record::recorded_calls;
 use crate::run_store::{PhaseHeads, RunRow};
 use collide_core::owner::{InstanceSummary, PhaseKindWire, PhaseSummary, RunSummary};
 use collide_core::state::PhaseState;
 use std::collections::BTreeMap;
+
+/// The USD cost of the phase's model calls, counted as `run.record` counts them. `None` with no figure.
+fn spend_of(phase: &str, spans: &[Span], usage: &[UsageRow]) -> Option<f64> {
+    let own: Vec<UsageRow> = usage
+        .iter()
+        .filter(|row| row.phase == phase)
+        .cloned()
+        .collect();
+    // The clock only times a call, and no time is read here.
+    recorded_calls(spans, &own, 0)
+        .into_iter()
+        .filter_map(|call| call.cost)
+        .filter(|cost| cost.currency == "USD")
+        .map(|cost| cost.amount)
+        .reduce(|a, b| a + b)
+}
 
 /// The summary of the run, and how often each of its phases was entered. `heads` are the commits its phases started
 /// and ended at; a phase with none (a run from before they were kept) shows none.
@@ -24,6 +41,7 @@ pub fn summarize(
     phases: &[(String, PhaseState)],
     spans: &[Span],
     heads: &[PhaseHeads],
+    usage: &[UsageRow],
     workspace: Option<String>,
 ) -> (RunSummary, BTreeMap<String, u32>) {
     let mut rounds = BTreeMap::new();
@@ -53,6 +71,7 @@ pub fn summarize(
                 take_over: None,
                 start_head: own_heads.map(|heads| heads.start_head.clone()),
                 end_head: own_heads.and_then(|heads| heads.end_head.clone()),
+                spend_usd: spend_of(name, spans, usage),
             }
         })
         .collect();
@@ -67,6 +86,8 @@ pub fn summarize(
         ended_ms: row.ended_ms,
         workspace,
         task_file: row.task_file.clone(),
+        budget_usd: None,
+        progress: None,
         phases: summaries,
         warnings: Vec::new(),
     };
@@ -80,6 +101,7 @@ fn wall_ms(ms: i64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use collide_core::agent::{Money, Usage, UsageQuality, UsageScope};
     use collide_core::owner::RunTaskRef;
     use collide_core::state::RunState;
 
@@ -130,7 +152,7 @@ mod tests {
             end_head: Some("bbb".to_string()),
         }];
 
-        let (summary, _) = summarize(&row(), &phases, &[], &heads, None);
+        let (summary, _) = summarize(&row(), &phases, &[], &heads, &[], None);
 
         let of = |name: &str| summary.phases.iter().find(|p| p.name == name).unwrap();
         assert_eq!(of("work").start_head.as_deref(), Some("aaa"));
@@ -145,8 +167,14 @@ mod tests {
     fn the_row_gives_the_run_and_a_phase_gives_one_agent_instance_with_its_spans_times() {
         let phases = [("work".to_string(), PhaseState::Ended {})];
         let spans = [phase_span("work", 1100, Some(1900))];
-        let (summary, rounds) =
-            summarize(&row(), &phases, &spans, &[], Some("/w/run-1".to_string()));
+        let (summary, rounds) = summarize(
+            &row(),
+            &phases,
+            &spans,
+            &[],
+            &[],
+            Some("/w/run-1".to_string()),
+        );
         assert_eq!(summary.id, "run-1");
         assert_eq!(summary.workspace.as_deref(), Some("/w/run-1"));
         assert_eq!((summary.line.as_str(), summary.tasks.len()), ("main", 1));
@@ -165,7 +193,7 @@ mod tests {
             phase_span("work", 1100, Some(1200)),
             phase_span("work", 1300, None),
         ];
-        let (summary, rounds) = summarize(&row(), &phases, &spans, &[], None);
+        let (summary, rounds) = summarize(&row(), &phases, &spans, &[], &[], None);
         let phase = &summary.phases[0];
         assert_eq!(
             (phase.round, phase.started_ms, phase.ended_ms),
@@ -175,9 +203,44 @@ mod tests {
     }
 
     #[test]
+    fn a_phase_carries_what_its_own_calls_cost_in_usd() {
+        let phases = [
+            ("work".to_string(), PhaseState::Ended {}),
+            ("next".to_string(), PhaseState::Pending {}),
+        ];
+        let turn = |turn: i64, amount: f64| UsageRow {
+            phase: "work".to_string(),
+            turn: Some(turn),
+            usage: Usage {
+                scope: UsageScope::Turn,
+                quality: UsageQuality::Exact,
+                input: None,
+                output: None,
+                cache_read: None,
+                cache_write: None,
+                cache_write_1h: None,
+                cache_write_5m: None,
+                thought: None,
+                context_used: None,
+                context_size: None,
+                cost: Some(Money {
+                    amount,
+                    currency: "USD".to_string(),
+                }),
+                model_time_ms: None,
+            },
+        };
+        let usage = [turn(1, 0.25), turn(2, 0.5)];
+        let (summary, _) = summarize(&row(), &phases, &[], &[], &usage, None);
+        let of = |name: &str| summary.phases.iter().find(|p| p.name == name).unwrap();
+        assert_eq!(of("work").spend_usd, Some(0.75));
+        assert_eq!(of("next").spend_usd, None);
+    }
+
+    #[test]
     fn a_phase_with_no_span_has_no_times_and_is_round_one() {
         let phases = [("work".to_string(), PhaseState::Pending {})];
-        let (summary, _) = summarize(&row(), &phases, &[], &[], None);
+        let (summary, _) = summarize(&row(), &phases, &[], &[], &[], None);
         let phase = &summary.phases[0];
         assert_eq!(
             (phase.round, phase.started_ms, phase.ended_ms),
@@ -195,14 +258,14 @@ mod tests {
             phase_span("b", 1100, Some(1200)),
             phase_span("a", 1300, Some(1400)),
         ];
-        let (summary, _) = summarize(&row(), &phases, &spans, &[], None);
+        let (summary, _) = summarize(&row(), &phases, &spans, &[], &[], None);
         let names: Vec<&str> = summary.phases.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["b", "a"]);
     }
 
     #[test]
     fn a_run_with_no_phases_has_none() {
-        let (summary, rounds) = summarize(&row(), &[], &[], &[], None);
+        let (summary, rounds) = summarize(&row(), &[], &[], &[], &[], None);
         assert!(summary.phases.is_empty() && rounds.is_empty());
     }
 }

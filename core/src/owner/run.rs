@@ -315,7 +315,7 @@ pub struct InstanceSummary {
 }
 
 /// One phase of a run, for a track's segment: its instances' states, its real times and its gate verdicts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhaseSummary {
     pub name: String,
@@ -336,6 +336,18 @@ pub struct PhaseSummary {
     pub start_head: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_head: Option<String>,
+    /// What the phase's model calls have cost in USD, as far as the agent has said. Absent with no figure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend_usd: Option<f64>,
+}
+
+/// The count a hook's `progress` report lines have reached (0.5, Reporting), of a total when it gave one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StepProgress {
+    pub done: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
 }
 
 /// What a run warning is about.
@@ -357,7 +369,7 @@ pub struct RunWarning {
 
 /// A run for a track and for a list: the domain record's wire form (the record is plain Rust). Times are on the wall
 /// clock; the spans and metrics of a run are Stage 9c's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunSummary {
     pub id: String,
@@ -375,6 +387,12 @@ pub struct RunSummary {
     /// every other run, and for a file run an older daemon recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_file: Option<String>,
+    /// The run's spend cap in USD, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_usd: Option<f64>,
+    /// How far the step the run is on has come, setup included, from its `progress` report lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<StepProgress>,
     pub phases: Vec<PhaseSummary>,
     /// What the run did that the person should look at, oldest first. Empty for most runs.
     #[serde(default)]
@@ -408,7 +426,7 @@ pub struct RunListParams {
 }
 
 /// `run.list` result, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunListResult {
     pub runs: Vec<RunSummary>,

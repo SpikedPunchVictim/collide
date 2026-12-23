@@ -3242,8 +3242,13 @@ fn summary_of(
         &shared.phases.run_phases(&row.run),
         &spans,
         &heads,
+        &shared
+            .store
+            .usage_rows(&row.run, None)
+            .map_err(store_failed)?,
         workspace,
     );
+    summary.budget_usd = shared.file_runs.budget_of(&row.run);
     summary.warnings = shared.store.run_warnings(&row.run).map_err(store_failed)?;
     Ok((summary, rounds))
 }

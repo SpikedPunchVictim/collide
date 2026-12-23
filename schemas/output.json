@@ -8056,6 +8056,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "spend_usd": {
+          "description": "What the phase's model calls have cost in USD, as far as the agent has said. Absent with no figure.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "start_head": {
           "description": "The commit the phase started at, and the one it ended at (`task.changes` reads a task's changes from them).\nA phase of a run from before they were kept, and one that is active, has no `end_head`.",
           "type": [
@@ -11557,6 +11565,14 @@
       "additionalProperties": false,
       "description": "A run for a track and for a list: the domain record's wire form (the record is plain Rust). Times are on the wall\nclock; the spans and metrics of a run are Stage 9c's.",
       "properties": {
+        "budget_usd": {
+          "description": "The run's spend cap in USD, when it has one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "ended_ms": {
           "format": "uint64",
           "minimum": 0,
@@ -11576,6 +11592,17 @@
             "$ref": "#/$defs/PhaseSummary"
           },
           "type": "array"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StepProgress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far the step the run is on has come, setup included, from its `progress` report lines."
         },
         "started_ms": {
           "format": "uint64",
@@ -12722,6 +12749,29 @@
         "discard"
       ],
       "type": "string"
+    },
+    "StepProgress": {
+      "additionalProperties": false,
+      "description": "The count a hook's `progress` report lines have reached (0.5, Reporting), of a total when it gave one.",
+      "properties": {
+        "done": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "done"
+      ],
+      "type": "object"
     },
     "StepResult": {
       "description": "How a side-effect step ended. A merge that finds its change already at the target is `succeeded` (0.2).",

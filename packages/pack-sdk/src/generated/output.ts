@@ -4638,10 +4638,18 @@ export interface RunGetResult {
  * clock; the spans and metrics of a run are Stage 9c's.
  */
 export interface RunSummary {
+  /**
+   * The run's spend cap in USD, when it has one.
+   */
+  budget_usd?: number | null
   ended_ms?: number | null
   id: string
   line: string
   phases: PhaseSummary[]
+  /**
+   * How far the step the run is on has come, setup included, from its `progress` report lines.
+   */
+  progress?: StepProgress | null
   started_ms: number
   state: RunState
   /**
@@ -4674,6 +4682,10 @@ export interface PhaseSummary {
   name: string
   round: number
   /**
+   * What the phase's model calls have cost in USD, as far as the agent has said. Absent with no figure.
+   */
+  spend_usd?: number | null
+  /**
    * The commit the phase started at, and the one it ended at (`task.changes` reads a task's changes from them).
    * A phase of a run from before they were kept, and one that is active, has no `end_head`.
    */
@@ -4692,6 +4704,13 @@ export interface InstanceSummary {
    */
   session_id?: string | null
   state: PhaseState
+}
+/**
+ * The count a hook's `progress` report lines have reached (0.5, Reporting), of a total when it gave one.
+ */
+export interface StepProgress {
+  done: number
+  total?: number | null
 }
 /**
  * One task of a run, with its status when the run started.
