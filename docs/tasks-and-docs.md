@@ -7,8 +7,9 @@ the worked example, because Collide is built with Collide: its build tasks are m
 The guide states the rules the plan states, and cites the plan by section or stage name (never by line). Where the
 plan is silent, the guide says so. Read it once, then use it as a reference.
 
-**What is built.** Nothing in the `collide task` CLI exists yet. It arrives with Stage 2's planning slice. Until then
-you edit item files by hand, in the same format. Everything marked "planned" below is not built.
+**What is built.** `collide tasks` and `collide task` are built, and go through the daemon. You can also edit item files
+by hand, in the same format. `collide task --help` is the reference for the syntax; where this guide differs, the help
+is right.
 
 ## 1. Overview
 
@@ -270,9 +271,9 @@ as current practice, not a rule.
 
 By hand, change only the `status` line, and commit the file on its own so a diff shows one change.
 
-### 2.10 The CLI (arrives with the planning slice, Stage 2; until then, edit the files by hand)
+### 2.10 The CLI
 
-None of these commands exists yet. They are the planned surface from Stage 2's "Planning slice":
+The commands, as Stage 2's "Planning slice" planned them:
 
 | Command | What it does |
 |---|---|
@@ -289,8 +290,7 @@ Writing behavior (0.10; Stage 2):
 - Writes take a per-root `flock` and are written by temp file, `fsync` and rename, so a reader never sees half a file.
 - `create` writes into the epic's `tasks/` folder and takes the next number for the kind across every ref.
 
-The plan does not fix the argument syntax of each op. Check `collide task <id> <op> --help` once the CLI exists, and
-update this section when the slice's CLI items land.
+The plan does not fix the argument syntax of each op: `collide task --help` lists it.
 
 ### 2.11 Later
 

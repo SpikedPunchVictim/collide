@@ -85,6 +85,4 @@ git configuration, reviewer config/cache roots, and (where supported) the review
 
 - The owner's real-CLI check of the neutral `cwd` for Codex and Gemini (the opt-in test above). If a CLI cannot read
   the worktree from there, `with_neutral_cwd(false)` keeps the git hygiene and XDG roots.
-- The `sandbox-exec` checks (`seatbelt_denies_a_real_git_dir_write_under_the_reviewer_profile`, and Stage 3f's
-  existing `containment_3f`) cannot run inside the agent's own sandbox (`sandbox_apply: Operation not permitted`);
-  run them from a normal shell.
+- Done 2026-12-22: the `sandbox-exec` checks pass from a normal shell, in the full test run.

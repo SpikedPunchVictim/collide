@@ -2,7 +2,7 @@
 id: ep-010-vc
 alias: hygiene
 kind: epic
-status: ready
+status: active
 title: "Containment unification and toolchain cache hygiene"
 owners: []
 links: []

@@ -1,0 +1,30 @@
+---
+id: ts-0346-bt
+kind: task
+status: ready
+title: "Record each egress decision, also those made while the daemon is down"
+owners: []
+links:
+  - { type: blocked-by, to: ts-0344-cc }
+---
+
+## Goal
+
+Put every `EgressDecision` of a run in its record, with those a shim made while the daemon was not running.
+
+## Success criteria
+
+- With the daemon stopped, an allowed host still connects, and an unknown one gets a 403 that says Collide is not
+  answering.
+- On its return the daemon reads the shim's `egress.jsonl` once and records each decision, with no duplicate after a
+  second restart.
+- `run.record` lists the decisions, and holds no URL path, header or body.
+
+## Tests
+
+- A daemon killed and restarted around a contained child; reading the log twice; a torn last line.
+
+## Notes
+
+- IMPLEMENTATION_PLAN.md, Stage 3f: Whole-process containment.
+- The file exists (`ts-0316-hb`); no reader does.

@@ -1,0 +1,32 @@
+---
+id: ts-0433-fz
+kind: task
+status: ready
+title: "Plan in a session beside its proposal"
+owners: []
+links:
+  - { type: blocked-by, to: ts-0409-wr }
+  - { type: blocked-by, to: ts-0411-kt }
+  - { type: blocked-by, to: ts-0320-zv }
+---
+
+## Goal
+
+Build Plan… from the Planning view, an epic or a task (0.11; note 35).
+
+## Success criteria
+
+- Plan… on an epic makes a `draft` proposal in its private folder and opens a session on it, with the session on the
+  left and the proposal on the right.
+- An agent's write shows in the proposal within the watch debounce, and the reply lists it.
+- The CLI refuses `accepted` and `resolve` to the run's agent. The drawer refuses to accept a proposal while a
+  question in it is open.
+- Nothing appears in `git status` until Share.
+
+## Tests
+
+- The fake adapter scripting the CLI calls; the refusals; one browser spec.
+
+## Notes
+
+- IMPLEMENTATION_PLAN.md, Stage 9d: Planning in the app, and the agent on Tracks.

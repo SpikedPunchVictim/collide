@@ -2,7 +2,7 @@
 id: ep-005-hs
 alias: stage-5
 kind: epic
-status: ready
+status: active
 title: "Stage 5: GitHub adapter"
 owners: []
 links: []

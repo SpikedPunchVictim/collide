@@ -2,7 +2,7 @@
 id: ep-007-mr
 alias: milestone-b-slice
 kind: epic
-status: ready
+status: active
 title: "Milestone B vertical slice: 3f → 7 → 8 → minimal 9a/9b on Collide's own tasks"
 owners: []
 links: []

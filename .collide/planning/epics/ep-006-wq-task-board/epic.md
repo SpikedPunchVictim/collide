@@ -2,7 +2,7 @@
 id: ep-006-wq
 alias: stage-6
 kind: epic
-status: ready
+status: active
 title: "Stage 6: Task board (read-only desktop)"
 owners: []
 links: []

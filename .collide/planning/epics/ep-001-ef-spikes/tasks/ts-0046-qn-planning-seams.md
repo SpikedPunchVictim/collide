@@ -5,7 +5,8 @@ kind: task
 status: ready
 title: "S10: planning seams"
 owners: []
-links: []
+links:
+  - { type: blocked-by, to: ts-0466-nq }
 ---
 
 ## Goal
@@ -32,7 +33,6 @@ Check the planning seams that the group-runs stage builds on (owner, 2026-11-13;
 
 - IMPLEMENTATION_PLAN.md, Stage 1: Spikes (S10 planning seams; Status) and Stage 11: Group runs, integration,
   write-back (the planning spikes run after S10).
-- Not ready to start yet, although its status is `ready`: it runs when the group-runs stage (Stage 11) starts, and
-  no item for that stage exists to link to. When the epics for Stages 7–11 are made, give this item a `blocked-by`
-  link to the one that must be done before Stage 11 starts. Until then `collide tasks --ready` lists it; skip it.
-- Closing this item closes the epic `ep-001-ef` (owner, 2026-11-14: an epic's status follows its items).
+- Waits for `ts-0466-nq`, the first item of Stage 11 (linked 2026-12-23). `ts-0481-ya` builds on its findings.
+- The epic `ep-001-ef` closes with this item, `ts-0456-yu` (S12) and `ts-0457-up` (S13) (owner, 2026-11-14: an epic's
+  status follows its items).

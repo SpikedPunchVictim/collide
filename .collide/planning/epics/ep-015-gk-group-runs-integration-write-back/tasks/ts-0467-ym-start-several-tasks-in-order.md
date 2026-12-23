@@ -1,0 +1,30 @@
+---
+id: ts-0467-ym
+kind: task
+status: ready
+title: "Start several tasks in dependency order under a cap"
+owners: []
+links:
+  - { type: blocked-by, to: ts-0466-nq }
+  - { type: blocked-by, to: ts-0372-qr }
+---
+
+## Goal
+
+Run a group as one run per task (0.4).
+
+## Success criteria
+
+- Three tasks with dependencies run under a cap of 2, and the dependent starts only once its dependency's `merged
+  {commit}` is an ancestor of the line's ref. An open PR does not count.
+- Only `ready` tasks start. A cycle is an error that names it.
+- Re-prompting one run reuses no other run's workspace name.
+- The group goes on after a daemon restart.
+
+## Tests
+
+- Order, readiness, cycle and restart with fakes.
+
+## Notes
+
+- IMPLEMENTATION_PLAN.md, Stage 11: Group runs, integration, write-back.

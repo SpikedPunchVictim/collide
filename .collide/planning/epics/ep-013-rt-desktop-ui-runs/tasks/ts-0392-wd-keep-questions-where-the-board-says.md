@@ -1,0 +1,28 @@
+---
+id: ts-0392-wd
+kind: task
+status: ready
+title: "Keep a run's questions where the board says"
+owners: []
+links:
+  - { type: blocked-by, to: ts-0391-ep }
+---
+
+## Goal
+
+Build `questions.keep` with its values `notes`, `items`, `local` and `none` (0.7, 0.8).
+
+## Success criteria
+
+- At each value an `ask_human`, a `human` phase and a follow-up question end up in the task's notes (a comment on a
+  fake GitHub issue), as linked `qu-` items with their answers, in the store, or nowhere once the run ends.
+- A source with no operation for the value keeps them `local`, and Settings says so.
+- A pack with `questions: ask` raises one Queue item per board, and the answer goes to the user's file.
+
+## Tests
+
+- One test per value and source; an unanswered question at the run's end.
+
+## Notes
+
+- IMPLEMENTATION_PLAN.md, Stage 9a: Launch, Queue and accept.

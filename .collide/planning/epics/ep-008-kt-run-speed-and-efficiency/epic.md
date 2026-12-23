@@ -2,7 +2,7 @@
 id: ep-008-kt
 alias: run-speed
 kind: epic
-status: ready
+status: active
 title: "Run speed and token efficiency"
 owners: []
 links: []

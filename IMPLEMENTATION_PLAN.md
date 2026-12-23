@@ -7,7 +7,10 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 43.** Revision 43 writes in Stage 6c as built (2026-12-09): the board's projects and status
+**Status: revision 44.** Revision 44 splits the rest of Stages 3f, 3g, 7, 8, 9a to 9e, 10 and 11 into items
+(2026-12-23), listed under each stage. It records what the code showed: the engine, the hook executor and the
+whole-process containment are built as libraries that the daemon does not call yet. No design changes.
+Revision 43 writes in Stage 6c as built (2026-12-09): the board's projects and status
 mapping reach the GitHub pack, which reads Projects items and drafts over GraphQL, polls them, writes their Status and
 declares an unmapped option, and a source may ask to be declared again, a bounded number of times (0.10). The board
 shows an unmapped status and an untrusted task (notes 108 and 109). The tests use hand-written fakes; the owner's live
@@ -3451,6 +3454,12 @@ Details:
   - the output is untrusted (0.9): markdown without HTML, links shown but never followed on their own, ANSI
     stripped, long results cut with their size shown. The list is virtualized and paged from the daemon's log;
   - the raw JSONL and the terminal stay behind a toggle.
+- **The four states of a list** (note 106; built by `ts-0309-ga` to `ts-0311-nv`). Every list has four states, and they
+  never merge. Loading is grey bars shaped like rows, drawn only if the read takes longer than about a second. Empty is
+  one bold line saying what is missing and a small line saying when it fills. Error is a red line with Collide's own
+  words and the reason, and Retry where the list can be read again from there; rows already read stay, marked as of the
+  last read. Denied is a neutral info line that names who must act, with the one button that does it; it is not red,
+  since nothing broke.
 - **Tool-call time breakdown** (owner, 2026-11-13; part K), for a track or a phase:
   - a table: model time, each tool by name (MCP tools grouped by server), hooks, permission waits and Queue waits,
     and an "unattributed" row, with calls, total, share, an "of wall" share, median, maximum and errors. Bash
@@ -5336,8 +5345,20 @@ S14 Q3's first profile let a public connect through and a test that looked only 
   - The profile denies mach lookups by default, and Chrome needs some (open question 30); the gates' Playwright run
     is measured before the profile's mach list is written.
 
-**Status**: Not Started. Revision 36; not yet split into items. Split just before Stage 7 (revision 41); the draft
-split of 2026-12-07 is not filed. Epic `ep-003-da`, items lettered `3f`.
+**Status**: In Progress. The slice for hooks and gates is built (`ts-0316-hb`); Claude runs stay on Stage 3e
+(`ts-0333-np`, `ts-0338-uc`). The whole of the rest is split into items (2026-12-23), epic `ep-003-da`. The order is
+provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0342-dg`: Measure git, curl, python and node through the run's proxy.
+- `ts-0343-vc`: Measure the gates, the caches and IPC under the whole-process profile.
+- `ts-0344-cc`: Build one containment spec for every command the daemon runs for a run (after `ts-0343-vc`).
+- `ts-0345-kv`: Ask the person about an unknown host the shim's proxy sees (after `ts-0344-cc`).
+- `ts-0346-bt`: Record each egress decision, also those made while the daemon is down (after `ts-0344-cc`).
+- `ts-0347-ms`: Stop a run that retries before its first model answer (after `ts-0346-bt`).
+- `ts-0348-ey`: Complete the escape suite of the whole-process profile (after `ts-0344-cc`).
+- `ts-0349-dz`: Hold an agent that never asks to the profile, and tell each run its rules (after `ts-0344-cc`,
+  `ts-0345-kv`).
 
 ### Stage 3g: The policy engine for other agents
 
@@ -5374,7 +5395,15 @@ agent's config (open question 26). Claude needs none of it: Stage 3e's hook and 
 
 **Tests**: The renderers per agent; the host-side match over Stage 3e's corpus; the policy's trust and protected-file
 cases; the path cases; the parser's corpus if it is built.
-**Status**: Not Started. Revision 36; not yet split into items. Epic `ep-003-da`, items lettered `3g`.
+**Status**: Not Started. The whole of the rest is split into items (2026-12-23), epic `ep-003-da`. The order is
+provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0451-xe`: Write the never-list into each other agent's own config (after `ts-0349-dz`).
+- `ts-0452-gb`: Match the never-list against the commands other agents send (after `ts-0451-xe`).
+- `ts-0453-ss`: Let a board add its own denies (after `ts-0452-gb`).
+- `ts-0454-br`: Check the paths an agent asks Collide to use (after `ts-0451-xe`).
+- `ts-0455-wg`: Measure whether a shell parser would save asks (after `ts-0452-gb`).
 
 ## Stage 4: Pack loading, settings, plan adapter, corpus and views
 
@@ -5739,7 +5768,7 @@ them to the provider contract (revision 43).
 **Tests**: Recorded GitHub fixtures (no network in CI); scope check; per-item version conflict tests; reconcile
 removal; PR items; category mapping; mixed-source view test; the no-setup source from `origin`; the hostile issue
 body.
-**Status**: Not Started. Split into `ts-0168-tq` to `ts-0177-hd` (revision 24 scope, 2026-11-21), in epic `ep-005-hs`,
+**Status**: Complete except `ts-0177-hd`, the owner's check on a throwaway repository. Split into `ts-0168-tq` to `ts-0177-hd` (revision 24 scope, 2026-11-21), in epic `ep-005-hs`,
 built one at a time in link order (part L). Checked against the code and revision 41 on 2026-12-07 (revision 42): the
 items now name what was built since, Stage 3e's containment, and the first-run `gh` check split out of `ts-0172-xc`
 into `ts-0289-fe`, built after it. It runs after Stage 6d (revision 35). Nothing in it runs a real `claude`,
@@ -6322,7 +6351,23 @@ Collide's profile and proxy from their first run (revision 41).
 - YAML hazards.
 - Injection: a positive-control hook that shells out on task text must trip the test; the real executor must not.
 - Hook under a shim: the daemon killed mid-hook; the inherited-descriptor report line.
-**Status**: Not Started. Items from revision 13, not yet split into items.
+**Status**: In Progress. The library parts are built (`ts-0317-qn`); the daemon does not call the hook executor yet.
+The whole of the rest is split into items (2026-12-23), epic `ep-011-hw`. The order is provisional until `ts-0320-zv`
+has measured.
+
+**Items**:
+- `ts-0350-aq`: Load the rest of `pack.yaml`, with namespaced names.
+- `ts-0351-ky`: Fire the four lifecycle points from the daemon (after `ts-0344-cc`, `ts-0350-aq`).
+- `ts-0352-xx`: Keep hook state in the store, and let `doctor` check it (after `ts-0351-ky`).
+- `ts-0353-vr`: Let a pack create, resume and remove a run's workspace (after `ts-0351-ky`, `ts-0352-xx`).
+- `ts-0354-dn`: Give workspaces their kinds and states, `discard` and a reaper (after `ts-0353-vr`).
+- `ts-0355-vk`: End every process a hook started, however the hook ends (after `ts-0351-ky`).
+- `ts-0356-kf`: Build a hook's and a phase's environment from validated templates (after `ts-0350-aq`).
+- `ts-0357-rk`: Store the spans, progress and metrics hooks and gates report (after `ts-0351-ky`).
+- `ts-0358-tu`: Finish `record`: the busy root, the wait and the exact files.
+- `ts-0359-pv`: Prepare a new worktree with the repo's own tools (after `ts-0351-ky`).
+- `ts-0360-dv`: Run the `dev worktree` fixture pack through the daemon (after `ts-0353-vr`, `ts-0354-dn`,
+  `ts-0355-vk`, `ts-0358-tu`).
 
 ## Stage 8: Workflow engine (driven by fakes)
 
@@ -6495,7 +6540,38 @@ with `tasks[]` of length 1 and 2; round counting; terminal states and `outcome`;
 The review loop: the decide table, row by row, and each `ask` cause with its options (revision 35).
 Planning: engine tables for instances; the budget stop; point order; derived-point expansion; gate binding
 with `when:`; the run-diff points against the fake provider.
-**Status**: Not Started. Items from revision 13, not yet split into items.
+**Status**: In Progress. The engine is built as a library (`ts-0318-dx`); the daemon still runs a fixed one-phase
+sequence for both built-in workflows, so `collide/review` does no separate review yet. The whole of the rest is split
+into items (2026-12-23), epic `ep-012-ez`. The order is provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0361-yk`: Drive a run with the workflow engine instead of a fixed sequence.
+- `ts-0362-mp`: Write the pack files of `collide/review` (after `ts-0361-yk`, `ts-0350-aq`).
+- `ts-0363-by`: Make `collide/review` review: rounds, fixes and acceptance (after `ts-0362-mp`, `ts-0365-ce`,
+  `ts-0367-jn`).
+- `ts-0364-sb`: Run a fan-out's instances side by side, with sandboxes (after `ts-0361-yk`, `ts-0354-dn`).
+- `ts-0365-ce`: Run `script` phases and decision scripts (after `ts-0361-yk`, `ts-0344-cc`).
+- `ts-0366-zr`: Run `wait` phases that poll and time out (after `ts-0365-ce`).
+- `ts-0367-jn`: Hold a run at `human` phases, `ask_human` and unverified gates (after `ts-0361-yk`).
+- `ts-0368-qu`: Run gates, and check read-only and protected files at a phase's end (after `ts-0365-ce`).
+- `ts-0369-dh`: Never repeat a side effect after a crash (after `ts-0361-yk`).
+- `ts-0370-hy`: Hold a run as `integrating` while its merge is pending (after `ts-0369-dh`).
+- `ts-0371-an`: Land a task whose work is merged outside Collide (after `ts-0370-hy`).
+- `ts-0372-qr`: Run `on_start` and `on_end` through the source, and check `accepts` (after `ts-0361-yk`,
+  `ts-0358-tu`).
+- `ts-0373-fa`: Fire the task points with the full change (after `ts-0372-qr`, `ts-0351-ky`).
+- `ts-0374-fm`: Fire the points for task files a run changed (after `ts-0373-fa`).
+- `ts-0375-zw`: Build prompts from templates, artifacts and linked items (after `ts-0362-mp`).
+- `ts-0376-wj`: Resolve a run's profile (after `ts-0372-qr`).
+- `ts-0377-qt`: Stop a run at its total budget (after `ts-0367-jn`).
+- `ts-0378-hc`: Start an agent where its workflow says (after `ts-0372-qr`).
+- `ts-0379-wt`: Attach the worktrees an agent makes to its run (after `ts-0378-hc`, `ts-0354-dn`).
+- `ts-0380-tk`: Reuse and release adopted worktrees (after `ts-0379-wt`).
+- `ts-0381-mj`: Catch up after Collide was closed or the Mac slept (after `ts-0372-qr`, `ts-0354-dn`).
+- `ts-0382-rg`: Adopt a run at a named phase and round (after `ts-0363-by`).
+- `ts-0383-ud`: Test the task flow with a fake Claude (after `ts-0372-qr`).
+- `ts-0384-pb`: Pass both fixture packs end to end through the daemon (after `ts-0363-by`, `ts-0364-sb`, `ts-0366-zr`,
+  `ts-0368-qu`, `ts-0370-hy`).
 
 ## Stage 9: Desktop UI: runs
 
@@ -6549,6 +6625,7 @@ is reviewed and accepted. This replaces 3c's hard-coded sequence and accept path
   pack's `ask` raises its Queue item once per board at the pack's first load.
 - **Reattach after the app restarts.** The app finds the daemon's runs and shows them as they were.
 - **Queue:**
+  - The Queue page draws the four list states (0.11), as built.
   - permission requests, `ask_human` with its cause, `human` phases, each with its `show:` list; `unverified`
     results; failures;
   - Stage 3e's host card moved from the Loop page: the host a run's sandbox asks about, Allow for this run on `r`
@@ -6608,7 +6685,31 @@ Collide's facts, a path outside the worktree flagged, and the history counts; th
 accept order, including the run-diff and `done` gates before `integrate`; the merge-tree conflict check; the four
 answers and a decision's options through the fake adapter; the prompt-to-accept path with real Claude (opt-in in
 CI, like the contract test); one Playwright smoke run of the scenarios above.
-**Status**: Not Started. Items from revision 13, not yet split into items (Stage 3c's code is the starting point).
+**Status**: In Progress. The minimal slice is built (`ts-0319-wy`). The whole of the rest is split into items
+(2026-12-23), epic `ep-013-rt`. The order is provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0385-hn`: Say in the run preview what will run and what is refused (after `ts-0361-yk`).
+- `ts-0386-cm`: Pick a profile, launch values and the working copy in the preview (after `ts-0385-hn`, `ts-0375-zw`,
+  `ts-0376-wj`).
+- `ts-0387-wu`: Finish the drawer's operation forms, create and Record (after `ts-0358-tu`).
+- `ts-0388-ex`: Start a fresh session from a handoff note when the cache is cold.
+- `ts-0389-zu`: Accept a run in the full order, with its points and gates (after `ts-0374-fm`, `ts-0368-qu`,
+  `ts-0351-ky`).
+- `ts-0390-zc`: Answer a run's follow-ups with Keep, Fold, Carry or Dismiss (after `ts-0383-ud`).
+- `ts-0391-ep`: Show a run's question first on its task (after `ts-0367-jn`).
+- `ts-0392-wd`: Keep a run's questions where the board says (after `ts-0391-ep`).
+- `ts-0393-nn`: Answer decisions, human phases and unverified gates from the Queue (after `ts-0363-by`, `ts-0367-jn`).
+- `ts-0394-we`: Show usage limits, cache time and blocked prompts in the Queue (after `ts-0388-ex`).
+- `ts-0395-kk`: Show write conflicts, waiting writes and acknowledgements in the Queue (after `ts-0389-zu`,
+  `ts-0358-tu`).
+- `ts-0396-da`: Work through the Queue by keyboard (after `ts-0393-nn`).
+- `ts-0397-yv`: Explain a Queue item with `i`, with no model call (after `ts-0393-nn`).
+- `ts-0398-tb`: Connect ruling promotion and the stack presets banner.
+- `ts-0399-wn`: Connect rewind to a run's checkpoints.
+- `ts-0400-tc`: Port the launch and review scenarios to browser specs (after `ts-0386-cm`, `ts-0389-zu`, `ts-0390-zc`,
+  `ts-0393-nn`, `ts-0396-da`).
+- `ts-0401-cj`: Walk through launch, Queue and accept with real Claude (owner) (after `ts-0400-tc`).
 
 ### Stage 9b: Tracks, output, take-over and the menu bar
 
@@ -6691,7 +6792,28 @@ wall-clock against summed time with parallel calls; a call that starts before th
 in-window time in the total; the notification text builder; the daemon restart back-off; take-over and New session with
 real Claude (opt-in in CI, like the contract test). The seen-turn rule: window in front, on screen, once a turn,
 last write wins (revision 29).
-**Status**: Not Started. Items from revision 13, not yet split into items.
+**Status**: In Progress. The minimal Tracks list is built (`ts-0319-wy`). The whole of the rest is split into items
+(2026-12-23), epic `ep-013-rt`. The order is provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0402-zz`: Show an agent's output live, and page back through it.
+- `ts-0403-bm`: Read a run's tool calls with their times (after `ts-0402-zz`).
+- `ts-0404-rf`: Draw the tool-call time breakdown (after `ts-0403-bm`).
+- `ts-0405-fy`: Draw live runs as phase tracks (after `ts-0361-yk`).
+- `ts-0406-nd`: Show a run's allowed hosts and its refusals on Tracks (after `ts-0346-bt`).
+- `ts-0407-vs`: Mark sessions that finished since you looked (after `ts-0402-zz`).
+- `ts-0408-gp`: Run a terminal through the shim, with replay.
+- `ts-0409-wr`: Start an interactive session in a fresh worktree (after `ts-0408-gp`, `ts-0361-yk`).
+- `ts-0410-tx`: Take over a running phase in a terminal (after `ts-0409-wr`).
+- `ts-0411-kt`: List sessions in Comms, and chat with one (after `ts-0407-vs`, `ts-0409-wr`).
+- `ts-0412-vj`: Keep notes and pins beside a session, in a dock on every page (after `ts-0411-kt`).
+- `ts-0413-sd`: Receive telemetry from interactive sessions.
+- `ts-0414-tn`: Warn when an interactive session passes its budget (after `ts-0410-tx`, `ts-0413-sd`).
+- `ts-0415-he`: Put Collide in the menu bar, with notifications.
+- `ts-0416-hp`: Restart a daemon that stopped answering, and say what changed (after `ts-0415-he`, `ts-0381-mj`).
+- `ts-0417-gj`: Choose which lines Tracks and the Queue show (after `ts-0405-fy`).
+- `ts-0418-yz`: Walk through Tracks, take-over and the menu bar (owner) (after `ts-0404-rf`, `ts-0406-nd`,
+  `ts-0410-tx`, `ts-0412-vj`, `ts-0414-tn`, `ts-0416-hp`, `ts-0417-gj`).
 
 ### Stage 9c: Metrics, import, compare and export
 
@@ -6732,7 +6854,20 @@ last write wins (revision 29).
 
 **Tests**: Critical-path fixtures; export round-trip; detector fixtures; the transcript import with repeated usage
 rows.
-**Status**: Not Started. Items from revision 13, not yet split into items.
+**Status**: Not Started. The whole of the rest is split into items (2026-12-23), epic `ep-013-rt`. The order is
+provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0442-er`: Show what each phase cost in tokens, time and memory (after `ts-0403-bm`, `ts-0320-zv`).
+- `ts-0443-yp`: Find where a phase's context was wasted (after `ts-0442-er`).
+- `ts-0444-gq`: Draw a run's waterfall and critical path (after `ts-0442-er`, `ts-0357-rk`).
+- `ts-0445-gd`: Compare two finished runs, and annotate them (after `ts-0443-yp`, `ts-0444-gq`).
+- `ts-0446-jf`: Export runs as JSONL and CSV (after `ts-0442-er`).
+- `ts-0447-mw`: Import a repo's past Claude sessions as a baseline (after `ts-0443-yp`).
+- `ts-0448-az`: Ask an agent how to save time on a step (after `ts-0404-rf`, `ts-0320-zv`).
+- `ts-0449-mg`: Schedule or discuss an Optimize answer (after `ts-0448-az`, `ts-0411-kt`).
+- `ts-0450-yt`: Walk through metrics on a real run (owner) (after `ts-0445-gd`, `ts-0446-jf`, `ts-0447-mw`,
+  `ts-0449-mg`, `ts-0401-cj`).
 
 ### Stage 9d: Planning in the app, and the agent on Tracks
 
@@ -6845,7 +6980,24 @@ calls; the person-only ops refused from a run; the Queue lane reducer; `protecte
 on a planning file's `status` and `by:` lines; point timeouts and failures outside a run. Features: Sort's reducer
 cases, chips and Undo over the twelve-feature fixture; the merge. Quality checks: the red-team pass and its
 pre-mortem mode with the fake adapter; the Readiness lines; the meter's warning.
-**Status**: Not Started. Items from revision 13, not yet split into items.
+**Status**: Not Started. The whole of the rest is split into items (2026-12-23), epic `ep-013-rt`. The order is
+provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0429-af`: Teach the in-app agent to query and arrange Tracks (after `ts-0403-bm`, `ts-0405-fy`, `ts-0320-zv`).
+- `ts-0430-hu`: Check the Tracks tools with a real agent (owner's cap) (after `ts-0429-af`).
+- `ts-0431-nc`: Open anything from a command palette, and read the daemon's log (after `ts-0320-zv`).
+- `ts-0432-ew`: Run a spike as a workflow in a private proposal (after `ts-0384-pb`, `ts-0393-nn`, `ts-0320-zv`).
+- `ts-0433-fz`: Plan in a session beside its proposal (after `ts-0409-wr`, `ts-0411-kt`, `ts-0320-zv`).
+- `ts-0434-fh`: Teach the planning agent Collide, and where an idea goes (after `ts-0433-fz`).
+- `ts-0435-hk`: Run task hooks and checklists on writes from the app (after `ts-0373-fa`, `ts-0395-kk`, `ts-0320-zv`).
+- `ts-0436-wa`: Sort features into sections, with Undo (after `ts-0434-fh`).
+- `ts-0437-ay`: Show how ready a plan is (after `ts-0433-fz`).
+- `ts-0438-cz`: Red-team a plan, within a budget (after `ts-0437-ay`, `ts-0414-tn`).
+- `ts-0439-bv`: Start and conclude a spike from the app (after `ts-0432-ew`, `ts-0433-fz`).
+- `ts-0440-bq`: Continue a run as another kind of work (after `ts-0439-bv`, `ts-0388-ex`).
+- `ts-0441-mt`: Walk through planning with real Claude (owner) (after `ts-0430-hu`, `ts-0431-nc`, `ts-0435-hk`,
+  `ts-0436-wa`, `ts-0438-cz`, `ts-0440-bq`).
 
 ### Stage 9e: The Desk
 
@@ -6884,7 +7036,22 @@ owner, 2026-11-18; revision 24).
 **Tests**: Caller classification over fake process trees; the launch line; the turn-end check; Discuss's line builder;
 the Queue confirmation for a Desk actor; reattach after a restart with the fake adapter. Session queues: the queue
 store, the caller's session from fake process trees, the chips and the Comms counts in Vitest.
-**Status**: Not Started. Revision 24; not yet split into items. S12 and S13 (Stage 1) run before it.
+**Status**: Not Started. The whole of the rest is split into items (2026-12-23), epic `ep-013-rt`. The order is
+provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0456-yu`: S12: resume a session from another folder (owner's OK) (after `ts-0320-zv`).
+- `ts-0457-up`: S13: carry a session's queue across compaction (owner's OK) (after `ts-0320-zv`).
+- `ts-0458-qm`: Tell the Desk from the CLI and from a run's agent (after `ts-0320-zv`).
+- `ts-0459-nj`: Keep one Desk session per board, on every page (after `ts-0458-qm`, `ts-0412-vj`, `ts-0456-yu`).
+- `ts-0460-db`: Flag files the Desk changed in the main checkout (after `ts-0459-nj`).
+- `ts-0461-sr`: Start runs from the Desk, and confirm what it asks (after `ts-0459-nj`, `ts-0389-zu`).
+- `ts-0462-ap`: Discuss a run or a task with the Desk (after `ts-0459-nj`, `ts-0388-ex`).
+- `ts-0463-jg`: Keep a queue for each interactive session (after `ts-0458-qm`, `ts-0409-wr`).
+- `ts-0464-bs`: Show a session's queue beside it, and after a compaction (after `ts-0463-jg`, `ts-0411-kt`,
+  `ts-0457-up`).
+- `ts-0465-ed`: Show the Desk's spend, and walk through it (owner) (after `ts-0460-db`, `ts-0461-sr`, `ts-0462-ap`,
+  `ts-0464-bs`, `ts-0414-tn`).
 
 ## Stage 10: Orchard loop end-to-end
 
@@ -6923,7 +7090,20 @@ store, the caller's session from fake process trees, the chips and the Comms cou
 
 **Tests**: The pack's own `pack test` with fakes passes in CI. The real run's timings and `ask_human` causes are
 recorded in a spike folder under `.collide/planning/spikes/`.
-**Status**: Not Started. Items from revision 13, not yet split into items.
+**Status**: Not Started. The whole of the rest is split into items (2026-12-23), epic `ep-014-qj`. The order is
+provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0419-na`: Commit the Orchard pack in the Orchard repo (owner) (after `ts-0360-dv`, `ts-0384-pb`, `ts-0320-zv`).
+- `ts-0420-pq`: Run each role from the pack's snapshot (after `ts-0419-na`).
+- `ts-0421-nw`: Start a task and brief its builder and reviewers (after `ts-0420-pq`).
+- `ts-0422-jz`: Review round one with two models and a mutation sandbox (after `ts-0421-nw`, `ts-0364-sb`).
+- `ts-0423-eg`: Adjudicate a round, write its record and the fix brief (after `ts-0422-jz`).
+- `ts-0424-ef`: Decide the next step, check the evidence and hand off (after `ts-0423-eg`).
+- `ts-0425-pe`: Light Collide's runs on the prototype board (after `ts-0421-nw`).
+- `ts-0426-qd`: Adopt a review chain started by hand (after `ts-0423-eg`, `ts-0382-rg`).
+- `ts-0427-xy`: Test the whole pack with fakes (after `ts-0424-ef`, `ts-0425-pe`, `ts-0426-qd`).
+- `ts-0428-ys`: Take one real Orchard task to `in_review` (owner) (after `ts-0427-xy`, `ts-0418-yz`, `ts-0121-xp`).
 
 ## Milestone C: Integration and ecosystem
 
@@ -7076,7 +7256,32 @@ group to preview path; the merge-tree conflict check; both integrate implementat
 untrusted-author gate. Autopilot's fill order, caps and person-only switch; the `autoLand` load checks and land rule;
 the halving on a fake `groupTest`.
 Planning: the merge cases, one per row of the merge table; verify verdicts; `wait` on linked questions.
-**Status**: Not Started. Items from revision 13, not yet split into items.
+**Status**: Not Started. The whole of the rest is split into items (2026-12-23), epic `ep-015-gk`. The order is
+provisional until `ts-0320-zv` has measured.
+
+**Items**:
+- `ts-0466-nq`: Outline Milestone C against the real loop (after `ts-0428-ys`).
+- `ts-0467-ym`: Start several tasks in dependency order under a cap (after `ts-0466-nq`, `ts-0372-qr`).
+- `ts-0468-xa`: Launch a group from a selection, a view or a lens (after `ts-0467-ym`, `ts-0385-hn`).
+- `ts-0469-gy`: Keep an Up next list in the daemon (after `ts-0467-ym`).
+- `ts-0470-sg`: Show Up next on the board (after `ts-0469-gy`, `ts-0468-xa`).
+- `ts-0471-hx`: Tell an agent about its group, and run a group as one (after `ts-0469-gy`).
+- `ts-0472-vp`: Test a group together, and find the task that breaks it (after `ts-0471-hx`).
+- `ts-0473-yj`: Fill Up next by itself, within caps (Autopilot) (after `ts-0470-sg`, `ts-0471-hx`).
+- `ts-0474-sh`: Set up Autopilot from the board (after `ts-0473-yj`).
+- `ts-0475-sp`: Land a fully checked run without a person's review (after `ts-0473-yj`, `ts-0363-by`).
+- `ts-0476-rx`: Keep workspaces in step with their line (after `ts-0467-ym`, `ts-0353-vr`).
+- `ts-0477-hs`: Accept through the pack's local merge (after `ts-0466-nq`, `ts-0389-zu`).
+- `ts-0478-ur`: Accept a run as a pull request (after `ts-0466-nq`, `ts-0370-hy`).
+- `ts-0479-jm`: Confirm tasks from untrusted authors before they run (after `ts-0468-xa`).
+- `ts-0480-sx`: Hold Up next when something changed while Collide was closed (after `ts-0469-gy`, `ts-0381-mj`).
+- `ts-0481-ya`: Run a spike as a panel, a specialist team or adversaries (after `ts-0046-qn`, `ts-0432-ew`,
+  `ts-0364-sb`).
+- `ts-0482-gv`: Verify a spike's numbers by running them again (after `ts-0481-ya`).
+- `ts-0483-zm`: Run Orchard's session workflow on a small group (owner) (after `ts-0470-sg`, `ts-0477-hs`,
+  `ts-0380-tk`, `ts-0371-an`).
+- `ts-0484-nb`: Walk through group runs and Autopilot (owner) (after `ts-0472-vp`, `ts-0474-sh`, `ts-0475-sp`,
+  `ts-0476-rx`, `ts-0478-ur`, `ts-0479-jm`, `ts-0480-sx`, `ts-0482-gv`, `ts-0483-zm`).
 
 ## Stage 12: Second pack, composition, observers, grouped chains
 
