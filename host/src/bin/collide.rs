@@ -1,6 +1,8 @@
 use collide_host::commands;
+use collide_host::daemon::{DaemonPaths, ROOT_ENV};
 use collide_host::task_cli::{self, HELP, USAGE, exit};
 use collide_host::task_daemon;
+use std::io::Write;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -96,14 +98,17 @@ fn main() -> ExitCode {
         }
         Some("help" | "--help" | "-h") => {
             println!(
-                "{}\n\n{USAGE}\n{}\n\n{HELP}\n\n{}\n\n{}\n{}\n{}\n{}",
+                "{}\n\n{USAGE}\n{}\n\n{HELP}\n\n{}\n\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 commands::tree_text(),
                 collide_host::run_cli::USAGE,
                 collide_host::run_cli::HELP,
                 collide_host::config_cli::USAGE,
                 collide_host::config_set_cli::USAGE,
                 collide_host::pack_cli::USAGE,
-                collide_host::board_cli::USAGE
+                collide_host::board_cli::USAGE,
+                collide_host::runs_cli::USAGE,
+                collide_host::view_cli::USAGE,
+                collide_host::call_cli::USAGE
             );
             return ExitCode::SUCCESS;
         }
@@ -126,6 +131,43 @@ fn main() -> ExitCode {
                 )),
                 Err(error) => {
                     eprintln!("collide config: cannot read the working directory: {error}");
+                    ExitCode::from(exit::FAILED)
+                }
+            };
+        }
+        Some(word @ ("runs" | "start" | "queue" | "view" | "call")) => {
+            let paths = match DaemonPaths::from_env(
+                std::env::var(ROOT_ENV).ok().as_deref(),
+                std::env::var("HOME").ok().as_deref(),
+            ) {
+                Ok(paths) => paths,
+                Err(message) => {
+                    eprintln!("collide {word}: {message}");
+                    return ExitCode::from(exit::FAILED);
+                }
+            };
+            let (out, err) = (&mut std::io::stdout().lock(), &mut std::io::stderr().lock());
+            if word == "view" {
+                let env = |name: &str| std::env::var(name).ok();
+                return ExitCode::from(collide_host::view_cli::run_with(
+                    &paths, rest, &env, out, err,
+                ));
+            }
+            if word == "call" {
+                let input = &mut std::io::stdin().lock();
+                return ExitCode::from(collide_host::call_cli::run_with(
+                    &paths, rest, input, out, err,
+                ));
+            }
+            return match std::env::current_dir() {
+                Ok(cwd) => ExitCode::from(collide_host::runs_cli::run_with(
+                    &paths, word, rest, &cwd, out, err,
+                )),
+                Err(error) => {
+                    let _ = writeln!(
+                        err,
+                        "collide {word}: cannot read the working directory: {error}"
+                    );
                     ExitCode::from(exit::FAILED)
                 }
             };

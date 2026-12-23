@@ -44,6 +44,8 @@ pub mod exit {
     /// `collide task <id> <op>`: the op is a person's alone (accept, defer, reject, resolve, reopen), so nothing was
     /// written and a confirmation waits in the app (`crate::task_daemon`).
     pub const CONFIRMATION: u8 = 12;
+    /// `collide runs <run> wait --timeout`: the time ran out and the run is still going (`crate::runs_cli`).
+    pub const TIMED_OUT: u8 = 13;
 }
 
 pub const USAGE: &str = "\

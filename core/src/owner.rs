@@ -620,7 +620,7 @@ methods! {
         "0.11, Task drawer, Changes: one file's patch, or the whole file after the changes",
         TaskDiffParams, TaskDiffResult;
     RunStart, "run.start", Run,
-        "collide run, and Launch",
+        "collide start, collide run, and Launch",
         RunStartParams, RunStartResult;
     RunStartFile, "run.start_file", Run,
         "collide run, for one task file with the built-in builder role in a new worktree (Stage 3b)",
@@ -632,7 +632,7 @@ methods! {
         "0.3 and 0.9, Launch: the run's guard mode, its source and, for an untrusted author, why",
         RunGuardParams, RunGuardResult;
     RunList, "run.list", Run,
-        "0.11, Tracks, and an app that reattaches after a restart",
+        "collide runs, 0.11, Tracks, and an app that reattaches after a restart",
         RunListParams, RunListResult;
     RunGet, "run.get", Run,
         "0.11, one run with what it pinned at launch",
@@ -674,7 +674,7 @@ methods! {
         "0.11, End take-over: the phase's gates then run as usual",
         RunEndTakeOverParams, Ack;
     QueueList, "queue.list", Queue,
-        "0.11, Queue: every decision waiting on the user",
+        "collide queue, 0.11, Queue: every decision waiting on the user",
         QueueListParams, QueueListResult;
     QueueContext, "queue.context", Queue,
         "0.11, Queue: Why is this asked?",

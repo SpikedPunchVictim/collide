@@ -1,7 +1,7 @@
 ---
 id: ts-0503-cp
 kind: task
-status: ready
+status: done
 title: "Give every action of the app a command"
 owners: []
 links: []
@@ -30,3 +30,18 @@ ways nobody planned (owner, 2026-12-23).
 
 - IMPLEMENTATION_PLAN.md: 0.2 (callers, person-only operations), 0.11. Runs cannot be read back by the CLI today:
   `collide run` starts, resumes and stops (read in the code, 2026-12-23).
+
+### Built
+
+- `host/src/app_actions.rs`: one row for each method of `app/src/owner/methods.ts`, with its command or why it has none.
+  A test reads that file, so an action added to the app with no row fails.
+- `collide runs` (list, `show`, `output`, `diff`, `wait`), `collide start <task>...` (a run for each), `collide queue`,
+  `collide view` (the window's own tools) and `collide call <method> <json>` for every other action.
+- `collide view` takes its token from `COLLIDE_UI_TOKEN` and never opens the keychain. A run's agent is refused.
+- The answers only a person gives have no command, and `collide call` refuses them from any caller.
+
+### Remaining
+
+- The daemon takes a terminal for the person, so an agent outside a run could answer the Queue over the socket. The Desk
+  must be a caller of its own that the daemon refuses: `ts-0459-nj`.
+- `collide call` and `collide view` always print JSON; they take no `--json`.

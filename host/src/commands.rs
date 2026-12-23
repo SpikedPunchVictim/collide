@@ -56,7 +56,7 @@ pub struct Command {
 }
 
 /// The tree, in the order `collide --help` lists it.
-pub const COMMANDS: [Command; 13] = [
+pub const COMMANDS: [Command; 18] = [
     Command {
         name: "run",
         summary: "start one agent phase on a task, in a new worktree, and record it",
@@ -65,6 +65,31 @@ pub const COMMANDS: [Command; 13] = [
     Command {
         name: "stop",
         summary: "stop a run: its processes, in order, then a report of the survivors",
+        build: Build::Built,
+    },
+    Command {
+        name: "runs",
+        summary: "list the runs, or read one: `show`, `output`, `diff`, `wait` (until it ends or needs a person)",
+        build: Build::Built,
+    },
+    Command {
+        name: "start",
+        summary: "start a run for each of one or more tasks of the board",
+        build: Build::Built,
+    },
+    Command {
+        name: "queue",
+        summary: "list what waits for a person, who answers in the app",
+        build: Build::Built,
+    },
+    Command {
+        name: "view",
+        summary: "read or change what the window shows, with the token of its Agents page (`--list` names the tools)",
+        build: Build::Built,
+    },
+    Command {
+        name: "call",
+        summary: "do any other action of the app, as `<method> <json>` (`--list` names them)",
         build: Build::Built,
     },
     Command {
@@ -266,8 +291,8 @@ mod tests {
         assert_eq!(
             names,
             [
-                "run", "stop", "tasks", "task", "schema", "report", "config", "pack", "init",
-                "trust", "board", "sections", "guide"
+                "run", "stop", "runs", "start", "queue", "view", "call", "tasks", "task", "schema",
+                "report", "config", "pack", "init", "trust", "board", "sections", "guide"
             ]
         );
     }
@@ -276,7 +301,8 @@ mod tests {
     fn the_built_commands_are_not_run_as_stubs() {
         for name in [
             "run", "stop", "tasks", "task", "schema", "report", "sections", "config", "pack",
-            "init", "trust", "board", "guide", "nonsense",
+            "init", "trust", "board", "guide", "runs", "start", "queue", "view", "call",
+            "nonsense",
         ] {
             assert_eq!(execute_stub(name, &[]), None, "{name}");
         }

@@ -11,7 +11,9 @@ use crate::commands;
 use crate::task_cli::{Command as Parsed, exit};
 
 /// The commands the guide lists, in order. Each is looked up in [`crate::commands::COMMANDS`].
-pub const LISTED_COMMANDS: [&str; 3] = ["run", "tasks", "task"];
+pub const LISTED_COMMANDS: [&str; 8] = [
+    "run", "tasks", "task", "runs", "start", "queue", "view", "call",
+];
 
 /// One form of `collide task`: the line the guide prints, words after `collide task` that the parser reads as that
 /// form, and what the form is.
@@ -113,10 +115,12 @@ pub fn text() -> String {
          \x20 {queued} a write is queued, because its checkout is busy (a rebase, a merge, a live run). It is not\n\
          \x20    applied yet. Do not repeat it.\n\
          \x20 {confirm} a person-only op: nothing was written. A confirmation waits for the person in the app.\n\
+         \x20 {waiting} `collide runs <run> wait`: the run waits for a person. Tell them; you cannot answer it.\n\
          Any other code beyond 0 is a failure: `collide --help` lists them.\n",
         view = exit::VIEW_FAILED,
         queued = exit::QUEUED,
         confirm = exit::CONFIRMATION,
+        waiting = exit::WAITING,
     ));
     let ops: Vec<&str> = PERSON_ONLY_OPS.iter().map(|op| op.name()).collect();
     text.push_str(&format!(
@@ -126,7 +130,7 @@ pub fn text() -> String {
          \n\
          In a Collide run, an item you create is private to the person, who decides whether to keep it. A task\n\
          with no goal and a question with no question text are refused. Also,\n\
-         `collide run` and `collide task <id> fold` are refused: a run's agent does not start runs, and does not\n\
+         `collide run`, `collide start` and `collide task <id> fold` are refused: a run's agent does not start runs, and does not\n\
          fold an item into another. `collide task <id> move` (Keep) is refused to it too. Say what you think the\n\
          person should do with an item you file: add suggest=keep, suggest=fold:<id> (the task it belongs in),\n\
          suggest=carry or suggest=dismiss. It is only a suggestion.\n\
@@ -159,8 +163,13 @@ mod tests {
     }
 
     #[test]
-    fn the_guide_lists_the_three_commands_the_plan_names() {
-        assert_eq!(LISTED_COMMANDS, ["run", "tasks", "task"]);
+    fn the_guide_lists_the_commands_an_agent_puts_together() {
+        assert_eq!(
+            LISTED_COMMANDS,
+            [
+                "run", "tasks", "task", "runs", "start", "queue", "view", "call"
+            ]
+        );
     }
 
     #[test]
@@ -233,7 +242,9 @@ mod tests {
      {
         let text = text();
         assert!(
-            text.contains("`collide run` and `collide task <id> fold` are refused"),
+            text.contains(
+                "`collide run`, `collide start` and `collide task <id> fold` are refused"
+            ),
             "{text}"
         );
         assert!(!PERSON_ONLY_OPS.iter().any(|op| op.name() == "fold"));

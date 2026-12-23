@@ -9,9 +9,9 @@ use std::process::{Command, Output};
 mod common;
 use common::{TempRoot, repo_root};
 
-const TREE: [&str; 13] = [
-    "run", "stop", "tasks", "task", "schema", "report", "config", "pack", "init", "trust", "board",
-    "sections", "guide",
+const TREE: [&str; 18] = [
+    "run", "stop", "runs", "start", "queue", "view", "call", "tasks", "task", "schema", "report",
+    "config", "pack", "init", "trust", "board", "sections", "guide",
 ];
 
 /// The commands whose handler is a tagged stub (`stop` is built: `tests/stop_command.rs`; `run` is built:
@@ -193,8 +193,9 @@ fn the_tags_and_stages_the_binary_prints_are_the_ones_the_registry_holds() {
 }
 
 /// The commands the owner's JSON-RPC does not carry: `schema` reads the compiled contract, `report` is the
-/// hook's own channel to its run and `guide` prints a text that is compiled in.
-const NOT_OWNER_METHODS: [&str; 3] = ["schema", "report", "guide"];
+/// hook's own channel to its run and `guide` prints a text that is compiled in. `call` carries whichever method it is
+/// given, and `view` speaks to the window's tools endpoint.
+const NOT_OWNER_METHODS: [&str; 5] = ["schema", "report", "guide", "call", "view"];
 
 #[test]
 fn every_command_the_daemon_does_work_for_is_served_by_an_owner_method() {

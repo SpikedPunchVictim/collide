@@ -1,0 +1,588 @@
+//! `collide runs`, `collide start` and `collide queue` (ts-0503-cp): what the window shows of runs and of what waits for
+//! a person, and starting tasks of the board, for a person in a terminal and for an agent.
+//!
+//! ```text
+//! collide runs [--live | --finished] [--json]
+//! collide runs <run> [show | output | diff [<path>] | wait [--timeout <secs>]] [--json]
+//! collide start <task>... [--workflow <pack/name>] [--budget <usd>] [--away] [--json]
+//! collide queue [<run>] [--json]
+//! ```
+//!
+//! `--json` prints the daemon's own answer, whose shape is in `schemas/`. A run's agent may read all of this and start
+//! nothing: the daemon refuses it. Nothing here answers the Queue.
+//!
+//! **`wait`** ends with the run's own exit code: 0 it ended, 7 it failed, 8 it was stopped, 9 it waits for a person, and
+//! 13 the time ran out with the run still going.
+//!
+//! **`start`** starts one run for each task, in the order given, and stops at the first the daemon refuses: the runs it
+//! started by then go on, and are printed.
+
+use crate::call_cli::exit_of;
+use crate::config_cli::open_board;
+use crate::daemon::DaemonPaths;
+use crate::launch::ensure_running_from_cli;
+use crate::owner_client::{ClientError, OwnerClient};
+use crate::run_cli::{final_code, is_final, state_words};
+use crate::task_cli::exit;
+use collide_core::agent::AgentEvent;
+use collide_core::owner::{
+    QueueItem, QueueListParams, QueueListResult, RunDiffParams, RunDiffResult, RunGetParams,
+    RunGetResult, RunListParams, RunListResult, RunOutputParams, RunOutputResult, RunScope,
+    RunStartResult, RunSummary, TaskGetResult,
+};
+use collide_core::state::RunState;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+pub const USAGE: &str = "\
+usage: collide runs [--live | --finished] [--json]
+       collide runs <run> [show | output | diff [<path>] | wait [--timeout <secs>]] [--json]
+       collide start <task>... [--workflow <pack/name>] [--budget <usd>] [--away] [--json]
+       collide queue [<run>] [--json]";
+
+/// How often `wait` asks for the run.
+const POLL: Duration = Duration::from_millis(500);
+
+#[derive(Debug, Clone, PartialEq)]
+enum Asked {
+    List(RunScope),
+    Show(String),
+    Output(String),
+    Diff(String, Option<String>),
+    Wait(String, Option<Duration>),
+    Start(Vec<String>, Value),
+    Queue(Option<String>),
+}
+
+/// Takes `flag` out of `words`; true when it was there.
+fn take(words: &mut Vec<String>, flag: &str) -> bool {
+    let before = words.len();
+    words.retain(|word| word != flag);
+    words.len() != before
+}
+
+/// Takes `flag` and the word after it out of `words`.
+fn take_value(words: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
+    let Some(at) = words.iter().position(|word| word == flag) else {
+        return Ok(None);
+    };
+    if at + 1 >= words.len() {
+        return Err(format!("{flag} needs a value"));
+    }
+    words.remove(at);
+    Ok(Some(words.remove(at)))
+}
+
+/// Reads the arguments after `word`. The error is the message to print with the usage.
+fn parse(word: &str, args: &[String]) -> Result<(Asked, bool), String> {
+    let mut words = args.to_vec();
+    let as_json = take(&mut words, "--json");
+    let asked = match word {
+        "start" => parse_start(&mut words)?,
+        "queue" => match &words[..] {
+            [] => Asked::Queue(None),
+            [run] => Asked::Queue(Some(run.clone())),
+            _ => return Err("name one run, or none".to_string()),
+        },
+        _ => parse_runs(&mut words)?,
+    };
+    match words.iter().find(|word| word.starts_with("--")) {
+        Some(option) => Err(format!("unknown option `{option}`")),
+        None => Ok((asked, as_json)),
+    }
+}
+
+fn parse_start(words: &mut Vec<String>) -> Result<Asked, String> {
+    let mut options = json!({});
+    if let Some(workflow) = take_value(words, "--workflow")? {
+        options["workflow"] = json!(workflow);
+    }
+    if let Some(budget) = take_value(words, "--budget")? {
+        let usd: f64 = budget
+            .parse()
+            .map_err(|_| format!("--budget {budget:?} is not a number of dollars"))?;
+        options["budget_usd"] = json!(usd);
+    }
+    if take(words, "--away") {
+        options["presence"] = json!("absent");
+    }
+    if words.is_empty() {
+        return Err("name the tasks to start".to_string());
+    }
+    Ok(Asked::Start(words.clone(), options))
+}
+
+fn parse_runs(words: &mut Vec<String>) -> Result<Asked, String> {
+    let live = take(words, "--live");
+    let finished = take(words, "--finished");
+    let timeout = take_value(words, "--timeout")?
+        .map(|secs| {
+            secs.parse()
+                .map(Duration::from_secs)
+                .map_err(|_| format!("--timeout {secs:?} is not a whole number of seconds"))
+        })
+        .transpose()?;
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let asked = match (&words[..], live, finished) {
+        ([], true, true) => return Err("--live and --finished do not go together".to_string()),
+        ([], true, false) => Asked::List(RunScope::Live),
+        ([], false, true) => Asked::List(RunScope::Finished),
+        ([], false, false) => Asked::List(RunScope::All),
+        (_, true, _) | (_, _, true) => return Err("--live and --finished are for the list".into()),
+        ([run] | [run, "show"], ..) => Asked::Show(run.to_string()),
+        ([run, "output"], ..) => Asked::Output(run.to_string()),
+        ([run, "diff"], ..) => Asked::Diff(run.to_string(), None),
+        ([run, "diff", path], ..) => Asked::Diff(run.to_string(), Some(path.to_string())),
+        ([run, "wait"], ..) => Asked::Wait(run.to_string(), timeout),
+        _ => return Err(format!("cannot read `{}`", words.join(" "))),
+    };
+    if timeout.is_some() && !matches!(asked, Asked::Wait(..)) {
+        return Err("--timeout is for `wait`".to_string());
+    }
+    Ok(asked)
+}
+
+/// A connection, where the output goes, and whether it is JSON.
+struct Session<'a> {
+    client: OwnerClient,
+    out: &'a mut dyn Write,
+    as_json: bool,
+}
+
+/// What went wrong: the exit code and the message.
+type Failed = (u8, String);
+
+impl Session<'_> {
+    fn call<P: Serialize, R: DeserializeOwned>(
+        &mut self,
+        method: &str,
+        params: &P,
+    ) -> Result<R, Failed> {
+        self.client.call(method, params, None).map_err(failed)
+    }
+
+    /// Prints `answer` as JSON, or `text` of it.
+    fn print<T: Serialize>(&mut self, answer: &T, text: impl FnOnce(&T) -> String) {
+        let text = if self.as_json {
+            format!(
+                "{}\n",
+                serde_json::to_value(answer).expect("an answer is JSON")
+            )
+        } else {
+            text(answer)
+        };
+        let _ = self.out.write_all(text.as_bytes());
+    }
+
+    fn get(&mut self, run: &str) -> Result<RunGetResult, Failed> {
+        self.call(
+            "run.get",
+            &RunGetParams {
+                run: run.to_string(),
+            },
+        )
+    }
+
+    fn queue(
+        &mut self,
+        board: Option<String>,
+        run: Option<String>,
+    ) -> Result<QueueListResult, Failed> {
+        self.call(
+            "queue.list",
+            &QueueListParams {
+                board,
+                run,
+                kinds: Vec::new(),
+            },
+        )
+    }
+}
+
+fn failed(error: ClientError) -> Failed {
+    (exit_of(&error), error.to_string())
+}
+
+/// `text` on one line, with nothing a terminal would act on: what an agent wrote is not Collide's.
+fn one_line(text: &str) -> String {
+    let line: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect();
+    line.trim_end().to_string()
+}
+
+fn run_line(run: &RunSummary) -> String {
+    let tasks: Vec<&str> = run.tasks.iter().map(|task| task.key.as_str()).collect();
+    format!(
+        "{}  {}  {}  {}\n",
+        run.id,
+        state_words(&run.state),
+        run.workflow,
+        tasks.join(" ")
+    )
+}
+
+fn run_text(run: &RunGetResult) -> String {
+    let mut text = run_line(&run.summary);
+    for phase in &run.summary.phases {
+        let state = match (phase.started_ms, phase.ended_ms) {
+            (_, Some(_)) => "over",
+            (Some(_), None) => "going",
+            (None, None) => "not started",
+        };
+        let spend = phase
+            .spend_usd
+            .map(|usd| format!("  ${usd:.4}"))
+            .unwrap_or_default();
+        text.push_str(&format!(
+            "  {} (round {}): {state}{spend}\n",
+            phase.name, phase.round
+        ));
+    }
+    text
+}
+
+fn event_line(phase: &str, event: &AgentEvent) -> Option<String> {
+    let text = match event {
+        AgentEvent::Message { text } => one_line(text),
+        AgentEvent::ToolCall { tool, input, .. } => {
+            let input = input.as_ref().map(Value::to_string).unwrap_or_default();
+            one_line(&format!("[{}] {input}", tool.as_deref().unwrap_or("tool")))
+        }
+        AgentEvent::FinalReport { text, .. } => format!("report: {}", one_line(text)),
+        _ => return None,
+    };
+    Some(format!("{phase}: {text}\n"))
+}
+
+fn diff_text(diff: &RunDiffResult) -> String {
+    if let Some(patch) = &diff.patch {
+        let patch = serde_json::to_value(patch).expect("a patch is JSON");
+        return patch["text"]
+            .as_str()
+            .map_or_else(|| format!("{patch:#}\n"), str::to_string);
+    }
+    let mut text = String::new();
+    for file in &diff.files {
+        let count = |n: Option<u32>| n.map_or("-".to_string(), |n| n.to_string());
+        text.push_str(&format!(
+            "+{} -{}  {}\n",
+            count(file.additions),
+            count(file.deletions),
+            file.path
+        ));
+    }
+    if diff.more > 0 {
+        text.push_str(&format!("and {} more files\n", diff.more));
+    }
+    text
+}
+
+fn queue_text(items: &[QueueItem]) -> String {
+    if items.is_empty() {
+        return "nothing waits for a person\n".to_string();
+    }
+    items
+        .iter()
+        .map(|item| {
+            format!(
+                "{}  {}  {}\n",
+                item.id,
+                item.run.as_deref().unwrap_or("-"),
+                one_line(&item.title)
+            )
+        })
+        .collect()
+}
+
+/// Every entry of every phase of `run`, a page at a time.
+fn output(session: &mut Session, run: &str) -> Result<(), Failed> {
+    let phases = session.get(run)?.summary.phases;
+    let mut all = Vec::new();
+    for phase in phases.iter().filter(|phase| phase.started_ms.is_some()) {
+        let mut from = Some(0);
+        while from.is_some() {
+            let page: RunOutputResult = session.call(
+                "run.output",
+                &RunOutputParams {
+                    run: run.to_string(),
+                    phase: phase.name.clone(),
+                    instance: None,
+                    from,
+                    before: None,
+                    limit: None,
+                },
+            )?;
+            // A page with nothing in it ends the walk whatever it says is next.
+            from = page.next.filter(|_| !page.entries.is_empty());
+            all.extend(
+                page.entries
+                    .into_iter()
+                    .map(|entry| (phase.name.clone(), entry)),
+            );
+        }
+    }
+    let answer: Vec<Value> = all
+        .iter()
+        .map(|(phase, entry)| json!({"phase": phase, "entry": entry}))
+        .collect();
+    session.print(&answer, |_| {
+        all.iter()
+            .filter_map(|(phase, entry)| event_line(phase, &entry.event))
+            .collect()
+    });
+    Ok(())
+}
+
+/// Waits until `run` is over or needs a person.
+fn wait(session: &mut Session, run: &str, timeout: Option<Duration>) -> Result<u8, Failed> {
+    let started = Instant::now();
+    let code = loop {
+        let state = session.get(run)?.summary.state;
+        if is_final(&state) {
+            break final_code(&state);
+        }
+        // A pause that ends by itself (the board's cache is being made) has no item, so the Queue says who is needed.
+        let waits = !session.queue(None, Some(run.to_string()))?.items.is_empty();
+        if waits && !matches!(state, RunState::Integrating {}) {
+            break exit::WAITING;
+        }
+        if timeout.is_some_and(|limit| started.elapsed() >= limit) {
+            break exit::TIMED_OUT;
+        }
+        std::thread::sleep(POLL);
+    };
+    let (got, items) = (
+        session.get(run)?,
+        session.queue(None, Some(run.to_string()))?.items,
+    );
+    session.print(&json!({"run": got.summary, "queue": items}), |_| {
+        let waiting = if items.is_empty() {
+            String::new()
+        } else {
+            queue_text(&items)
+        };
+        format!("{}{waiting}", run_line(&got.summary))
+    });
+    Ok(code)
+}
+
+/// Starts a run for each of `tasks`. Every id is looked up before any run starts.
+fn start(
+    session: &mut Session,
+    board: &str,
+    tasks: &[String],
+    options: &Value,
+) -> Result<(), Failed> {
+    let mut keys = Vec::new();
+    for id in tasks {
+        let got: TaskGetResult = session.call("task.get", &json!({"board": board, "id": id}))?;
+        match got.task {
+            Some(task) => keys.push(task.key),
+            None if got.ambiguous.is_empty() => {
+                return Err((
+                    exit::ID,
+                    format!("no task `{id}` on this board; nothing was started"),
+                ));
+            }
+            None => {
+                return Err((
+                    exit::ID,
+                    format!("`{id}` names several tasks; nothing was started"),
+                ));
+            }
+        }
+    }
+    let mut runs = Vec::new();
+    let mut refused = None;
+    for key in keys {
+        let mut params = options.clone();
+        params["board"] = json!(board);
+        params["tasks"] = json!([key]);
+        match session.call("run.start", &params) {
+            Ok(RunStartResult::Started { run }) => runs.push(json!({"task": key, "run": run})),
+            Ok(RunStartResult::Refused { problems }) => {
+                let why: Vec<String> = problems
+                    .into_iter()
+                    .map(|problem| problem.message)
+                    .collect();
+                refused = Some((
+                    exit::REFUSED,
+                    format!("{key} was not started: {}", why.join("; ")),
+                ));
+                break;
+            }
+            Err(error) => {
+                refused = Some(error);
+                break;
+            }
+        }
+    }
+    session.print(&runs, |runs| {
+        let word = |value: &Value| value.as_str().unwrap_or_default().to_string();
+        runs.iter()
+            .map(|run| format!("{}  {}\n", word(&run["run"]), word(&run["task"])))
+            .collect()
+    });
+    refused.map_or(Ok(()), Err)
+}
+
+fn answer(session: &mut Session, board: Option<String>, asked: Asked) -> Result<u8, Failed> {
+    match asked {
+        Asked::List(scope) => {
+            let params = RunListParams {
+                board,
+                scope,
+                task: None,
+                limit: None,
+                cursor: None,
+            };
+            let listed: RunListResult = session.call("run.list", &params)?;
+            session.print(&listed, |listed| listed.runs.iter().map(run_line).collect());
+        }
+        Asked::Show(run) => {
+            let got = session.get(&run)?;
+            session.print(&got, run_text);
+        }
+        Asked::Output(run) => output(session, &run)?,
+        Asked::Diff(run, path) => {
+            let diff: RunDiffResult = session.call("run.diff", &RunDiffParams { run, path })?;
+            session.print(&diff, diff_text);
+        }
+        Asked::Wait(run, timeout) => return wait(session, &run, timeout),
+        Asked::Start(tasks, options) => {
+            let board = board.ok_or((
+                exit::FAILED,
+                "this folder is not in a git checkout, and a board is a checkout".to_string(),
+            ))?;
+            start(session, &board, &tasks, &options)?;
+        }
+        Asked::Queue(run) => {
+            let board = board.filter(|_| run.is_none());
+            let listed = session.queue(board, run)?;
+            session.print(&listed, |listed| queue_text(&listed.items));
+        }
+    }
+    Ok(exit::OK)
+}
+
+/// Runs `collide <word>` against the daemon at `paths`, from the folder `cwd`. Outside a checkout the lists are of
+/// every board.
+pub fn run_with(
+    paths: &DaemonPaths,
+    word: &str,
+    args: &[String],
+    cwd: &Path,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let (asked, as_json) = match parse(word, args) {
+        Ok(parsed) => parsed,
+        Err(message) => {
+            let _ = writeln!(err, "collide {word}: {message}\n{USAGE}");
+            return exit::USAGE;
+        }
+    };
+    if let Err(message) = ensure_running_from_cli(paths) {
+        let _ = writeln!(
+            err,
+            "collide {word}: the daemon is not running and did not start: {message}"
+        );
+        return exit::FAILED;
+    }
+    let mut ask = || -> Result<u8, Failed> {
+        let mut client = OwnerClient::connect(paths, &format!("collide {word}")).map_err(failed)?;
+        let board = match asked {
+            Asked::List(_) | Asked::Start(..) | Asked::Queue(None) => {
+                open_board(&mut client, cwd).map_err(failed)?
+            }
+            _ => None,
+        };
+        answer(
+            &mut Session {
+                client,
+                out,
+                as_json,
+            },
+            board,
+            asked.clone(),
+        )
+    };
+    match ask() {
+        Ok(code) => code,
+        Err((code, message)) => {
+            let _ = writeln!(err, "collide {word}: {message}");
+            code
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(word: &str, words: &[&str]) -> Result<(Asked, bool), String> {
+        parse(
+            word,
+            &words.iter().map(|w| w.to_string()).collect::<Vec<_>>(),
+        )
+    }
+
+    #[test]
+    fn the_forms_are_read() {
+        let run = || "r".to_string();
+        assert_eq!(read("runs", &[]), Ok((Asked::List(RunScope::All), false)));
+        assert_eq!(
+            read("runs", &["--live", "--json"]),
+            Ok((Asked::List(RunScope::Live), true))
+        );
+        assert_eq!(read("runs", &["r"]), Ok((Asked::Show(run()), false)));
+        assert_eq!(
+            read("runs", &["r", "diff", "a.rs"]),
+            Ok((Asked::Diff(run(), Some("a.rs".into())), false))
+        );
+        assert_eq!(
+            read("runs", &["r", "wait", "--timeout", "5"]),
+            Ok((Asked::Wait(run(), Some(Duration::from_secs(5))), false))
+        );
+        assert_eq!(
+            read("start", &["1", "2", "--budget", "2.5", "--away"]),
+            Ok((
+                Asked::Start(
+                    vec!["1".into(), "2".into()],
+                    json!({"budget_usd": 2.5, "presence": "absent"})
+                ),
+                false
+            ))
+        );
+    }
+
+    #[test]
+    fn a_wrong_line_is_refused() {
+        for (word, words) in [
+            ("runs", &["--live", "--finished"][..]),
+            ("runs", &["r", "--live"]),
+            ("runs", &["r", "jump"]),
+            ("runs", &["r", "output", "--timeout", "5"]),
+            ("runs", &["r", "wait", "--timeout"]),
+            ("runs", &["r", "wait", "--timeout", "soon"]),
+            ("start", &[]),
+            ("start", &["1", "--budget", "lots"]),
+            ("start", &["1", "--force"]),
+            ("queue", &["a", "b"]),
+        ] {
+            assert!(read(word, words).is_err(), "{word} {words:?}");
+        }
+    }
+
+    #[test]
+    fn what_an_agent_wrote_cannot_reach_the_terminal_as_a_control_code() {
+        assert_eq!(one_line("a\u{1b}[2Jb\nc"), "a [2Jb c");
+    }
+}

@@ -30,3 +30,5 @@ Build the Desk's session and pane (0.11; revision 24).
 - IMPLEMENTATION_PLAN.md, Stage 9e: The Desk.
 - Moved up to follow Tracks (owner, 2026-12-23): it waits only for what it runs on. `ts-0412-vj` later adds notes and pins
   to its dock, and `ts-0456-yu` settles resuming an accepted run's own session, which Discuss needs and this does not.
+- The daemon must know the Desk as a caller of its own: today it takes any terminal for the person, who may answer a
+  permission request (`queue_answer`, `host/src/daemon.rs`; found by `ts-0503-cp`). Test that the Desk may not.

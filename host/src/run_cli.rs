@@ -303,7 +303,7 @@ pub fn toplevel(dir: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(text.trim_end_matches('\n')).ok()
 }
 
-fn is_final(state: &RunState) -> bool {
+pub(crate) fn is_final(state: &RunState) -> bool {
     matches!(
         state,
         RunState::Ended { .. } | RunState::Failed {} | RunState::Stopped {}
@@ -311,7 +311,7 @@ fn is_final(state: &RunState) -> bool {
 }
 
 /// The exit code of a run that is over.
-fn final_code(state: &RunState) -> u8 {
+pub(crate) fn final_code(state: &RunState) -> u8 {
     match state {
         RunState::Ended { .. } => exit::OK,
         RunState::Stopped {} => exit::RUN_STOPPED,
@@ -319,7 +319,7 @@ fn final_code(state: &RunState) -> u8 {
     }
 }
 
-fn state_words(state: &RunState) -> String {
+pub(crate) fn state_words(state: &RunState) -> String {
     match state {
         RunState::Running {} => "running".to_string(),
         RunState::Paused { cause } => format!(
