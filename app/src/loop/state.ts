@@ -72,6 +72,12 @@ export interface LoopState {
    * through reloads and a change of run, until the person dismisses them or sends another answer.
    */
   readonly refusal: string | null
+  /** The item the refusal is about: its card shows the words while it waits, and the page's banner after that. */
+  readonly refusalItem: string | null
+  /** The item whose answer is on its way. */
+  readonly answering: string | null
+  /** The item whose run is being opened, until its cards are read. */
+  readonly opening: string | null
   /**
    * The daemon's refusal of a host answer or a Revoke (ts-0254-dc), shown in the card it came from (`item` is its id)
    * or, for a Revoke, under the hosts the run holds (`item` is null). It clears when the person acts again, when the
@@ -80,6 +86,8 @@ export interface LoopState {
   readonly hostRefusal: { readonly item: string | null; readonly message: string } | null
   /** What the last answer did, in words. */
   readonly notice: string | null
+  /** The items that stood before the one the notice is about, so the notice takes its place. Null: the page's banner. */
+  readonly noticeAfter: readonly string[] | null
   /**
    * A re-prompt went through. Its notice outlives the run change to the new run, until that run needs the person or
    * ends. `from` is the run that was sent back.
@@ -119,8 +127,12 @@ export function initialLoopState(): LoopState {
     patch: null,
     sending: false,
     refusal: null,
+    refusalItem: null,
+    answering: null,
+    opening: null,
     hostRefusal: null,
     notice: null,
+    noticeAfter: null,
     sentBack: null,
     confirmingDiscard: false,
     askingAccept: false,
@@ -159,11 +171,13 @@ export type LoopAction =
    * give one. It is dropped if the window moved on to another board or another mode.
    */
   | { type: 'guard_read'; board: string; asked: GuardMode | null; facts: GuardFacts | null }
-  | { type: 'sending' }
+  | { type: 'sending'; item?: string }
+  | { type: 'opening'; item: string }
+  | { type: 'opened' }
   | { type: 'run_started'; followed: Followed }
-  | { type: 'refused'; message: string }
+  | { type: 'refused'; message: string; item?: string }
   | { type: 'host_refused'; item: string | null; message: string }
-  | { type: 'answered'; notice: string | null; sentBack: boolean }
+  | { type: 'answered'; notice: string | null; sentBack: boolean; after?: readonly string[] }
   | { type: 'file_picked'; path: string | null }
   | { type: 'patch_loaded'; patch: FilePatch }
   | { type: 'discard_asked' }
@@ -210,8 +224,11 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
         ...state,
         sending: true,
         refusal: null,
+        refusalItem: null,
+        answering: action.item ?? null,
         hostRefusal: null,
         notice: null,
+        noticeAfter: null,
         sentBack: null,
         problem: null,
         confirmingDiscard: false,
@@ -220,15 +237,31 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
     case 'run_started':
       return { ...afterRunChange(state), followed: action.followed, sending: false }
     case 'refused':
-      return { ...state, sending: false, refusal: action.message }
+      return {
+        ...state,
+        sending: false,
+        answering: null,
+        opening: null,
+        refusal: action.message,
+        refusalItem: action.item ?? null,
+      }
+    case 'opening':
+      // Trying the same card again drops its own words; words about another card stay.
+      return state.refusalItem === action.item
+        ? { ...state, opening: action.item, refusal: null, refusalItem: null }
+        : { ...state, opening: action.item }
+    case 'opened':
+      return { ...state, opening: null }
     case 'host_refused':
-      return { ...state, sending: false, hostRefusal: { item: action.item, message: action.message } }
+      return { ...state, sending: false, answering: null, hostRefusal: { item: action.item, message: action.message } }
     case 'answered':
       return {
         ...state,
         sending: false,
+        answering: null,
         hostRefusal: null,
         notice: action.notice,
+        noticeAfter: action.after ?? null,
         sentBack: action.sentBack ? { from: state.run?.id ?? null } : null,
       }
     case 'file_picked':
@@ -244,7 +277,7 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
     case 'accept_cancelled':
       return { ...state, askingAccept: false }
     case 'refusal_dismissed':
-      return { ...state, refusal: null }
+      return { ...state, refusal: null, refusalItem: null }
   }
 }
 

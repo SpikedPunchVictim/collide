@@ -29,6 +29,8 @@ import { readSourceFacts } from './source-facts.ts'
 import { type FollowUpRead, NO_FOLLOW_UPS, keepInPlan, readFollowUps, unkept } from './follow-ups.ts'
 import {
   ACCEPTED_WORDS,
+  ALLOWED_ONCE_WORDS,
+  DENIED_WORDS,
   DISCARDED_WORDS,
   DISMISSED_WORDS,
   INTEGRATING_WORDS,
@@ -764,7 +766,7 @@ class LoopController implements Loop {
 
   private async answer(item: string, answer: ItemAnswer): Promise<void> {
     if (this.state.sending) return
-    this.dispatch({ type: 'sending' })
+    this.dispatch({ type: 'sending', item })
     await this.deliver(item, answer)
   }
 
@@ -772,21 +774,26 @@ class LoopController implements Loop {
   private async deliver(item: string, answer: ItemAnswer): Promise<void> {
     // The item is read before the answer takes it out of the Queue: a host answer's notice names its host and phase.
     const asked = this.state.items.find((i) => i.id === item)
+    const answeredWhereListed = asked?.kind === 'permission' || asked?.kind === 'network_host'
+    const before = answeredWhereListed
+      ? this.state.items.slice(0, this.state.items.indexOf(asked)).map((i) => i.id)
+      : undefined
     try {
       const result = await this.owner.rpc('queue.answer', { item, answer })
       if (result.outcome === 'refused') {
         // A host answer's refusal sits in its card; every other refusal is shown in the page's banner.
         if (answer.type === 'host') this.dispatch({ type: 'host_refused', item, message: result.message })
-        else this.dispatch({ type: 'refused', message: result.message })
+        else this.dispatch({ type: 'refused', message: result.message, item })
       } else
         this.dispatch({
           type: 'answered',
           notice: noticeFor(answer, result, asked),
           sentBack: answer.type === 'reprompt' && result.outcome === 'done',
+          after: before,
         })
     } catch (failure) {
       // A failed call may have taken effect, and the shell's message says so; the reload below shows what is true.
-      this.dispatch({ type: 'refused', message: toOwnerError(failure).message })
+      this.dispatch({ type: 'refused', message: toOwnerError(failure).message, item })
     }
     await this.reload(false)
   }
@@ -805,11 +812,17 @@ class LoopController implements Loop {
 
   async openItem(item: string): Promise<void> {
     const run = this.state.items.find((i) => i.id === item)?.run
-    if (run == null) return
-    await this.selectRun(run)
+    if (run == null || this.state.opening !== null) return
+    this.dispatch({ type: 'opening', item })
+    if (await this.follow(run, item)) this.dispatch({ type: 'opened' })
   }
 
   async selectRun(run: string): Promise<void> {
+    await this.follow(run)
+  }
+
+  /** Follows a run and reads its cards: false when it could not, and then the words say why, at `item` if given. */
+  private async follow(run: string, item?: string): Promise<boolean> {
     const boards = this.state.boards
     try {
       const { summary } = await this.owner.rpc('run.get', { run })
@@ -817,10 +830,11 @@ class LoopController implements Loop {
       this.chosen = run
       this.dispatch({ type: 'run_started', followed: { ...found, run } })
     } catch (failure) {
-      this.dispatch({ type: 'refused', message: toOwnerError(failure).message })
-      return
+      this.dispatch({ type: 'refused', message: toOwnerError(failure).message, item })
+      return false
     }
     await this.reload(false)
+    return true
   }
 
   async stopRun(run: string): Promise<void> {
@@ -902,6 +916,7 @@ function noticeFor(answer: ItemAnswer, result: AnsweredResult, asked: QueueItem 
       return `${DISCARDED_WORDS} ${result.note}`
     case 'done':
       if (answer.type === 'host') return hostNotice(answer, asked)
+      if (answer.type === 'permission') return answer.reply.type === 'allow' ? ALLOWED_ONCE_WORDS : DENIED_WORDS
       return answer.type === 'accept'
         ? 'Accepted.'
         : answer.type === 'reprompt'

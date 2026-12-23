@@ -2,7 +2,7 @@
 // a host the run wants (`HostCard.tsx`), a run that is ready to review, and a confirmation the CLI asked for (a
 // person-only write, 0.10). An item of another kind is listed and not answered here (Stage 9a).
 import { Callout } from '@/components/callout'
-import { type FormEvent, useMemo, useState } from 'react'
+import { type FormEvent, Fragment, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
@@ -57,6 +57,7 @@ export interface QueueActions extends HostActions, SourceCheckActions, StatusChe
   readonly keep: () => void
   readonly pickFile: (path: string | null) => Promise<void>
   readonly openItem: (item: string) => Promise<void>
+  readonly dismissRefusal: () => void
 }
 
 export interface QueueProps {
@@ -74,6 +75,13 @@ export interface QueueProps {
   readonly picked: string | null
   readonly patch: { readonly text: string; readonly truncated: boolean } | null
   readonly sending: boolean
+  /** The item whose answer is on its way, and the one whose run is being opened. */
+  readonly answering?: LoopState['answering']
+  readonly opening?: LoopState['opening']
+  /** Why an answer to a card, or opening its run, failed: the card says so. */
+  readonly refusal?: { readonly item: string; readonly message: string } | null
+  /** What the last answer did, shown where its card stood: after the last of these items that still waits. */
+  readonly answered?: { readonly notice: string; readonly after: readonly string[] } | null
   /** The daemon's refusal of a host answer, which the card it came from shows (ts-0254-dc). */
   readonly hostRefusal: LoopState['hostRefusal']
   /** What the board says of each source card, by item id (ts-0289-fe). */
@@ -209,7 +217,7 @@ export function Queue(props: QueueProps) {
   const isCard = (item: QueueItem) => item.kind === 'source_check' || item.kind === 'status_check'
   const cards = props.others.filter(isCard)
   const others = props.others.filter((item) => !isCard(item))
-  const nothing = open === null && others.length === 0 && cards.length === 0
+  const nothing = open === null && others.length === 0 && cards.length === 0 && props.answered == null
   const state = props.listState ?? { kind: 'read' }
   const rows = nothing ? null : <QueueRows {...props} cards={cards} rest={others} />
   return (
@@ -251,6 +259,15 @@ function QueueRows(
   props: QueueProps & { readonly cards: readonly QueueItem[]; readonly rest: readonly QueueItem[] },
 ) {
   const { open, cards, rest: others } = props
+  const taken = props.answered ?? null
+  const note =
+    taken === null ? null : (
+      <Callout tone="info" role="status" className="p-3 text-sm">
+        {taken.notice}
+      </Callout>
+    )
+  // The notice stands where the answered card stood, or first when nothing listed was before it.
+  const noteAfter = taken === null ? null : others.findLast((item) => taken.after.includes(item.id))?.id
   return (
     <div className="flex flex-col gap-3">
       {open === null ? null : <Item {...props} item={open} />}
@@ -266,28 +283,35 @@ function QueueRows(
           />
         )
       })}
+      {noteAfter == null ? note : null}
       {others.length === 0 ? null : (
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium text-muted-foreground">Also waiting</h3>
           <ul className="flex flex-col gap-2">
             {others.map((item) => (
-              <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border p-3 text-base">
-                {item.kind === 'confirmation' ? (
-                  <ConfirmationRow item={item} sending={props.sending} actions={props.actions} />
+              <Fragment key={item.id}>
+                {answersInList(item) ? (
+                  <li>
+                    <Item {...props} item={item} listed />
+                  </li>
                 ) : (
-                  <>
-                    <span>
-                      <span className="block font-medium">{item.title}</span>
-                      <span className="block text-muted-foreground">{QUEUE_KIND_WORDS[item.kind]}</span>
-                    </span>
-                    {item.run == null ? null : (
-                      <Button variant="outline" size="sm" onClick={() => void props.actions.openItem(item.id)}>
-                        Open the run
-                      </Button>
+                  <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-base">
+                    {item.kind === 'confirmation' ? (
+                      <ConfirmationRow item={item} sending={props.sending} actions={props.actions} />
+                    ) : (
+                      <>
+                        <span>
+                          <span className="block font-medium">{item.title}</span>
+                          <span className="block text-muted-foreground">{QUEUE_KIND_WORDS[item.kind]}</span>
+                        </span>
+                        {item.run == null ? null : <OpenRun {...props} item={item} />}
+                      </>
                     )}
-                  </>
+                    <CardRefusal {...props} item={item} />
+                  </li>
                 )}
-              </li>
+                {noteAfter === item.id ? <li>{note}</li> : null}
+              </Fragment>
             ))}
           </ul>
         </div>
@@ -296,7 +320,63 @@ function QueueRows(
   )
 }
 
-function Item(props: QueueProps & { readonly item: QueueItem }) {
+/** Whether the list shows the whole card, with its answers: what an agent waits for is answered where it is seen. */
+export function answersInList(item: QueueItem): boolean {
+  return (
+    (item.kind === 'permission' && item.permission != null && item.answers.includes('permission')) ||
+    (item.kind === 'network_host' && item.host != null && item.answers.includes('host'))
+  )
+}
+
+function OpenRun({ item, opening, actions }: QueueProps & { readonly item: QueueItem }) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={opening != null}
+      aria-busy={opening === item.id}
+      onClick={() => void actions.openItem(item.id)}
+    >
+      {opening === item.id ? 'Opening the run…' : 'Open the run'}
+    </Button>
+  )
+}
+
+/** Why the last thing pressed on this card failed. */
+function CardRefusal({ item, refusal, actions }: QueueProps & { readonly item: QueueItem }) {
+  if (refusal?.item !== item.id) return null
+  return (
+    <Callout tone="error" role="alert" className="flex w-full items-center justify-between gap-3 p-3 text-sm">
+      <span className="whitespace-pre-wrap">{refusal.message}</span>
+      <Button variant="ghost" size="sm" onClick={actions.dismissRefusal}>
+        Dismiss the message
+      </Button>
+    </Callout>
+  )
+}
+
+/** Under a card's answers: that one is on its way, or why it was not taken; and, in the list, the way to its run. */
+function CardFoot(props: QueueProps & { readonly item: QueueItem; readonly listed?: boolean }) {
+  const { item, answering, listed = false } = props
+  return (
+    <>
+      {answering === item.id ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Sending your answer…
+        </p>
+      ) : null}
+      <CardRefusal {...props} />
+      {listed && item.run != null ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <OpenRun {...props} />
+          <span>{item.task == null ? item.run : `${item.task} · ${item.run}`}</span>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function Item(props: QueueProps & { readonly item: QueueItem; readonly listed?: boolean }) {
   const { item } = props
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
   if (item.kind === 'permission' && item.permission != null && takes('permission')) {
@@ -305,7 +385,12 @@ function Item(props: QueueProps & { readonly item: QueueItem }) {
   if (item.kind === 'review') return <ReviewItem {...props} />
   if (item.kind === 'network_host' && item.host != null && takes('host')) {
     const refusal = props.hostRefusal?.item === item.id ? props.hostRefusal.message : null
-    return <HostCard item={item} sending={props.sending} actions={props.actions} refusal={refusal} />
+    return (
+      <div className="flex flex-col gap-2">
+        <HostCard item={item} sending={props.sending} actions={props.actions} refusal={refusal} />
+        <CardFoot {...props} />
+      </div>
+    )
   }
   return (
     <Card>
@@ -318,7 +403,8 @@ function Item(props: QueueProps & { readonly item: QueueItem }) {
   )
 }
 
-function PermissionItem({ item, sending, actions }: QueueProps & { readonly item: QueueItem }) {
+function PermissionItem(props: QueueProps & { readonly item: QueueItem; readonly listed?: boolean }) {
+  const { item, sending, actions } = props
   const request = item.permission!
   const input = request.input
   return (
@@ -356,6 +442,7 @@ function PermissionItem({ item, sending, actions }: QueueProps & { readonly item
             Deny the request
           </Button>
         </div>
+        <CardFoot {...props} />
       </CardContent>
     </Card>
   )

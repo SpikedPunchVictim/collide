@@ -307,6 +307,23 @@ export function hostAsksWorld(): World {
   return world
 }
 
+/** Two runs that each wait for a permission: the newer one is followed, so the older one is in the list (ts-0531-qa). */
+export function twoAsksWorld(): World {
+  const world = new TasksWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  const paused = { state: 'paused', cause: 'ask_human' } as const
+  world.seed('b-alpha', 'scratch:1', 'Fetch the crate', run('r-1', 'scratch:1', { state: paused, started_ms: 1_000 }))
+  world.seed('b-alpha', 'scratch:2', 'Fix the typo', run('r-2', 'scratch:2', { state: paused, started_ms: 9_000 }))
+  world.items = [
+    permissionItem('q-2', 'r-2', 'scratch:2', { command: 'pnpm test' }),
+    permissionItem('q-1', 'r-1', 'scratch:1', { command: 'cargo fetch --locked' }),
+  ]
+  world.onAnswer = ({ item }) => {
+    world.items = world.items.filter((each) => each.id !== item)
+  }
+  return world
+}
+
 /** A running run whose one phase is open in a terminal that echoes what is typed (ts-0408-gp). */
 export function terminalWorld(): World {
   const world = new TasksWorld()
@@ -713,6 +730,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-moved-branch': movedBranchWorld,
   'run-many-files': manyFilesWorld,
   'host-asks': hostAsksWorld,
+  'two-asks': twoAsksWorld,
   'run-rewind': rewindWorld,
   'run-terminal': terminalWorld,
   'source-check': () => sourceCheckWorld(),

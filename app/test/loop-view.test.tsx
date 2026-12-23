@@ -731,6 +731,47 @@ describe('the review item', () => {
     expect(html).toMatch(/<button[^>]*>Open the run<\/button>/)
   })
 
+  test('a request of another run is answered in the list, with what it would use in full', () => {
+    const asked = permissionItem('q-p', 'r-2', 'scratch:2', { command: 'cargo test --workspace' })
+    const items = [reviewItem('q-review', 'r-1', 'scratch:1'), asked]
+    const html = show(reviewing({ items }))
+    expect(html).toContain('cargo test --workspace')
+    expect(html).toContain('scratch:2 · r-2')
+    expect(html).toMatch(/<button[^>]*>Allow the request once<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Deny the request<\/button>/)
+    expect(html).toMatch(/<button[^>]*>Open the run<\/button>/)
+    expect(show(reviewing({ items, sending: true, answering: 'q-p' }))).toContain('Sending your answer…')
+  })
+
+  test('words about a listed card are said at the card, and in the banner once it has left', () => {
+    const asked = permissionItem('q-p', 'r-2', 'scratch:2')
+    const words = { refusal: 'The agent is gone.', refusalItem: 'q-p' }
+    const queue = (state: LoopState) => show(state).split('aria-label="Queue"')[1]!
+    const at = queue(reviewing({ items: [reviewItem('q-review', 'r-1', 'scratch:1'), asked], ...words }))
+    expect(count(at, 'The agent is gone.')).toBe(1)
+    expect(at.indexOf('The agent is gone.')).toBeGreaterThan(at.indexOf('Deny the request'))
+    const left = queue(reviewing(words))
+    expect(count(left, 'The agent is gone.')).toBe(1)
+    expect(left.indexOf('The agent is gone.')).toBeLessThan(left.indexOf('Accept the run'))
+  })
+
+  test('what an answer did stands where its card stood', () => {
+    const items = [reviewItem('q-1', 'r-2', 'scratch:2'), reviewItem('q-2', 'r-3', 'scratch:3')]
+    const html = show(stateOf({ ...withBoard, items, notice: 'Allowed once.', noticeAfter: ['q-1'] }))
+    const parts = html.split('aria-label="Queue"')[1]!.split('Allowed once.')
+    expect(parts).toHaveLength(2)
+    expect(count(parts[0]!, 'Open the run')).toBe(1)
+    expect(count(parts[1]!, 'Open the run')).toBe(1)
+  })
+
+  test('opening a run is said at once, and an emptied page is not a clear Queue', () => {
+    const items = [reviewItem('q-1', 'r-2', 'scratch:2')]
+    expect(show(stateOf({ ...withBoard, items, opening: 'q-1' }))).toMatch(/<button[^>]*disabled[^>]*>Opening the run…/)
+    const html = show(stateOf({ ...withBoard, items: [], opening: 'q-1' }))
+    expect(html).toContain('Opening the run…')
+    expect(html).not.toContain('Queue is clear')
+  })
+
   test('an item the page cannot answer says so and offers no answer', () => {
     const resumable = reviewItem('q-c', 'r-1', 'scratch:1', ['resume'])
     const conflict = { ...resumable, kind: 'conflict' as const, title: 'A conflict' }
