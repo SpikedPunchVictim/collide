@@ -1,7 +1,7 @@
 ---
 id: ts-0491-fd
 kind: task
-status: ready
+status: done
 title: "Make a run's follow-ups carry their details"
 owners: []
 links: []
@@ -31,3 +31,17 @@ what the agent knew was only in its last reply.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md: 0.10, Follow-ups, and Stage 9a. The builder's words are in `host/src/builtin_roles.rs`.
+
+### Built (2026-12-23)
+
+- The plan pack's `create` takes `goal`, `criteria`, `tests` and `notes` for a task or an epic, and `question` for a
+  question (`packs/plan/src/create.ts`). Text that holds a `#` or `##` heading, an open code block, a control character
+  or over 8,000 characters is refused.
+- The daemon refuses a run agent's task or epic with no goal and a question with no question text, and says what to add
+  (`missing_text`, `host/src/follow_ups.rs`). A plan of another source, whose `create` has no such argument, is not
+  held to it.
+- The builder's words, `collide guide` and `collide --help` show how. The review already showed the Goal's first line.
+
+### Remaining
+
+- Nothing.

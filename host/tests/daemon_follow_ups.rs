@@ -185,8 +185,19 @@ impl World {
         )
     }
 
-    /// A `create` on the plan source through `task.apply`, with the args `with` names.
-    fn create(&self, with: Value) -> Result<TaskApplyResult, RpcError> {
+    /// A `create` on the plan source through `task.apply`, with the args `with` names and text for the section an
+    /// agent's item must fill.
+    fn create(&self, mut with: Value) -> Result<TaskApplyResult, RpcError> {
+        let section = match with["kind"].as_str() {
+            Some("question") => "question",
+            Some("proposal") => return self.create_as_sent(with),
+            _ => "goal",
+        };
+        with[section] = json!("Seen on the way");
+        self.create_as_sent(with)
+    }
+
+    fn create_as_sent(&self, with: Value) -> Result<TaskApplyResult, RpcError> {
         self.apply(ApplyParams {
             actor: None,
             op: "create".to_string(),
@@ -284,7 +295,7 @@ fn task_create_from_a_runs_agent_is_shaped_the_same_way() {
             epic: Some("ep-001-aa".to_string()),
             seed: Some(1),
             root: Some("shared".to_string()),
-            args: BTreeMap::new(),
+            args: BTreeMap::from([("question".to_string(), json!("Which one?"))]),
             checkout: None,
         },
     )
@@ -555,7 +566,7 @@ fn a_connection_with_a_runs_token_is_that_runs_agent_though_its_tree_says_the_cl
                 actor: None,
                 op: "create".to_string(),
                 id: None,
-                args: args(json!({"kind": "task", "epic": "ep-001-aa", "title": "From a token", "seed": 1})),
+                args: args(json!({"kind": "task", "epic": "ep-001-aa", "title": "From a token", "goal": "Seen", "seed": 1})),
                 version: None,
                 checkout: None,
             },
@@ -627,7 +638,10 @@ fn create_as_a_runs_process(world: &World, words: &[&str]) -> std::process::Outp
 #[test]
 fn collide_task_create_in_a_run_files_the_item_as_the_runs_agent() {
     let world = world();
-    let output = create_as_a_runs_process(&world, &["Found on the way", "epic=ep-001-aa"]);
+    let output = create_as_a_runs_process(
+        &world,
+        &["Found on the way", "goal=The list is cut", "epic=ep-001-aa"],
+    );
 
     let (stdout, stderr) = (
         String::from_utf8_lossy(&output.stdout),
@@ -643,7 +657,31 @@ fn collide_task_create_in_a_run_files_the_item_as_the_runs_agent() {
     );
     let text = std::fs::read_to_string(made[0].path()).unwrap();
     assert!(text.contains(&format!("run: \"{RUN}\"")), "{text}");
+    assert!(text.contains("## Goal\n\nThe list is cut\n"), "{text}");
     assert_eq!(status(&world), "", "nothing in the repository");
+}
+
+#[test]
+fn collide_task_create_with_no_goal_in_a_run_files_nothing_and_says_what_to_add() {
+    let world = world();
+    let output = create_as_a_runs_process(&world, &["Found on the way", "epic=ep-001-aa"]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_ne!(output.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("goal="), "{stderr}");
+    assert!(!world.private_root().join("epics").exists());
+}
+
+#[test]
+fn a_persons_create_with_a_title_alone_is_made() {
+    let world = world();
+    world.ask_as(None);
+
+    let (task, _) = made(world.create_as_sent(json!({
+        "kind": "task", "epic": "ep-001-aa", "title": "Only a title",
+    })));
+
+    assert_eq!(task.title, "Only a title");
 }
 
 #[test]
@@ -655,6 +693,7 @@ fn collide_task_create_with_suggest_in_a_run_writes_it_as_sent() {
             "Fold me",
             "kind=task",
             "epic=ep-001-aa",
+            "goal=Seen on the way",
             "suggest=fold:ts-0194-fo",
         ],
     );
@@ -678,7 +717,13 @@ fn collide_task_create_with_a_bad_suggest_in_a_run_files_nothing_and_names_the_f
     let world = world();
     let output = create_as_a_runs_process(
         &world,
-        &["Bad", "kind=task", "epic=ep-001-aa", "suggest=maybe"],
+        &[
+            "Bad",
+            "goal=Seen",
+            "kind=task",
+            "epic=ep-001-aa",
+            "suggest=maybe",
+        ],
     );
 
     let stderr = String::from_utf8_lossy(&output.stderr);

@@ -25,17 +25,20 @@ pub struct Form {
 /// The forms of `collide task` the guide names, in order.
 pub const TASK_FORMS: [Form; 6] = [
     Form {
-        usage: "collide task create <title> [epic=<epic>] [kind=<kind>] [suggest=<keep|fold:<id>|carry|dismiss>]",
-        example: &["create", "A title", "epic=ep-2", "suggest=keep"],
+        usage: "collide task create <title> goal=<text> [criteria=<text>] [kind=<kind>] [suggest=<keep|fold:<id>|carry|dismiss>]",
+        example: &["create", "A title", "goal=Why", "epic=ep-2", "suggest=keep"],
         is_read_as: |parsed| matches!(parsed, Parsed::Create(_)),
-        meaning: "makes an item of the plan, in a file. This is how you file a follow-up.",
+        meaning: "makes an item of the plan, in a file. This is how you file a follow-up.\n      \
+                  In goal say what you saw, where (file and line) and why it matters; in criteria, how to tell it is done.\n      \
+                  tests=<text>, notes=<text> and epic=<epic> are optional.",
     },
     Form {
-        usage: "collide task create <title> kind=question options=<json list of labels> recommended=<label>",
+        usage: "collide task create <title> kind=question question=<text> options=<json list of labels> recommended=<label>",
         example: &[
             "create",
             "Which store?",
             "kind=question",
+            "question=Why it matters",
             r#"options=["A","B"]"#,
             "recommended=A",
         ],
@@ -121,7 +124,8 @@ pub fn text() -> String {
          `collide task <id> <op>` with one of them writes nothing and exits {}. The person answers in the app.\n\
          Say so in your reply, and go on; do not retry it.\n\
          \n\
-         In a Collide run, an item you create is private to the person, who decides whether to keep it, and\n\
+         In a Collide run, an item you create is private to the person, who decides whether to keep it. A task\n\
+         with no goal and a question with no question text are refused. Also,\n\
          `collide run` and `collide task <id> fold` are refused: a run's agent does not start runs, and does not\n\
          fold an item into another. `collide task <id> move` (Keep) is refused to it too. Say what you think the\n\
          person should do with an item you file: add suggest=keep, suggest=fold:<id> (the task it belongs in),\n\

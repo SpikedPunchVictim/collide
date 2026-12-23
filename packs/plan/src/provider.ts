@@ -11,7 +11,7 @@ import type {
 import { snapshotOf } from './changes.ts'
 import type { Snapshot } from './changes.ts'
 import { isMainCheckout, resolveCheckout } from './checkout.ts'
-import { ROOT_NAMES, RUN_MAX, TITLE_MAX } from './create.ts'
+import { ROOT_NAMES, RUN_MAX, SECTION_ARGS, TEXT_MAX, TITLE_MAX } from './create.ts'
 import { FOLD } from './fold.ts'
 import { MOVE } from './move.ts'
 import { ADD_FEATURE, FEATURE_PATTERN, MOVE_FEATURE } from './feature-ops.ts'
@@ -243,6 +243,12 @@ const OPS: NonNullable<InitializeResultInput['ops']> = [
           pattern: SUGGEST_PATTERN,
           description: 'What the agent suggests the person does with it: keep, fold:<id>, carry or dismiss.',
         },
+        ...Object.fromEntries(
+          Object.entries(SECTION_ARGS).map(([name, heading]) => [
+            name,
+            { type: 'string', maxLength: TEXT_MAX, description: `The text of the item's ${heading} section.` },
+          ]),
+        ),
       },
       required: ['title'],
       ...noExtraArgs,

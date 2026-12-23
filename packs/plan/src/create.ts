@@ -8,6 +8,8 @@ import type { CreatableKind, IdHooks } from './ids.ts'
 import { DEFAULT_LAYOUT, spikeDirOf } from './layout.ts'
 import type { Layout } from './layout.ts'
 import { ID_PATTERN, optionsProblem, QUESTION, RAISED_BY, readItem, stateOf, suggestProblem } from './item.ts'
+import { closesFence, openingFence } from './features.ts'
+import type { Fence } from './features.ts'
 import { CONTROL, onlyKeys, refused } from './op-util.ts'
 import { readItemFile } from './read-file.ts'
 import { pathOf, readEpicFiles, toTask } from './scan.ts'
@@ -60,6 +62,49 @@ export function generatorFor(args: Record<string, unknown>, hooks: IdHooks): () 
   return (hooks.generator ?? seededGenerator)(seed)
 }
 
+/** The longest text a create writes in one section. */
+export const TEXT_MAX = 8000
+
+/** The arguments of a create that are the text of a section, with the section's heading. */
+export const SECTION_ARGS = {
+  goal: 'Goal',
+  criteria: 'Success criteria',
+  tests: 'Tests',
+  notes: 'Notes',
+  question: 'Question',
+} as const
+type SectionArg = keyof typeof SECTION_ARGS
+
+/** The sections of a new item that a create can fill, by kind. A kind left out has none. */
+const SECTIONS_OF: Partial<Record<string, readonly SectionArg[]>> = {
+  task: ['goal', 'criteria', 'tests', 'notes'],
+  epic: ['goal', 'criteria', 'tests', 'notes'],
+  question: ['question'],
+}
+
+/** A control character other than a line break and a tab. */
+const TEXT_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
+
+/**
+ * The problem with `text` as the text of one section, or null. It may not start another section: no `#` or `##`
+ * heading, in a fenced block no `##` line either (not every reader of a body skips a block), and no block left open,
+ * which would take the sections after it.
+ */
+function sectionProblem(text: unknown): string | null {
+  if (typeof text !== 'string' || text.length > TEXT_MAX || TEXT_CONTROL.test(text)) {
+    return `must be text of at most ${TEXT_MAX} characters, with no control character but line breaks and tabs`
+  }
+  let fence: Fence | null = null
+  for (const line of text.split('\n')) {
+    if (/^\s*##(\s|$)/.test(line) || (fence === null && /^\s*#(\s|$)/.test(line))) {
+      return 'must not hold a # or ## heading: use ### or plain text'
+    }
+    if (fence === null) fence = openingFence(line)
+    else if (closesFence(line, fence)) fence = null
+  }
+  return fence === null ? null : 'has a code block that is not closed'
+}
+
 /** The problem with `create`'s arguments, or null. Runs before the lock is taken. */
 export function checkCreate(args: Record<string, unknown>): string | null {
   const { kind, epic, title } = args
@@ -86,20 +131,35 @@ export function checkCreate(args: Record<string, unknown>): string | null {
   }
   const asked = (['options', 'recommended'] as const).find((name) => args[name] !== undefined)
   if (asked !== undefined && (kind ?? 'task') !== QUESTION) return `${asked} is for a question: leave it out`
-  const keys = ['kind', 'epic', 'title', 'seed', 'root', 'raisedBy', 'run', 'options', 'recommended', 'suggest']
+  for (const name of Object.keys(SECTION_ARGS) as SectionArg[]) {
+    if (args[name] === undefined) continue
+    if (!SECTIONS_OF[(kind as string | undefined) ?? 'task']?.includes(name)) return `${name} is no section of this kind: leave it out`
+    const wrong = sectionProblem(args[name])
+    if (wrong !== null) return `${name} ${wrong}`
+  }
+  const own = ['kind', 'epic', 'title', 'seed', 'root', 'raisedBy', 'run', 'options', 'recommended', 'suggest']
+  const keys = [...own, ...Object.keys(SECTION_ARGS)]
   const problem = optionsProblem(args.options, args.recommended) ?? suggestProblem(args.suggest)
   return problem ?? checkSeed(args) ?? onlyKeys(args, keys)
 }
 
 const DRAFT_BODY = '## Features\n\n## Decision\n'
-const TASK_BODY = '## Goal\n\n## Success criteria\n\n## Tests\n\n## Notes\n'
-const QUESTION_BODY = '## Question\n\n## Decision\n'
+
+/** The body of an item of `kind`: each section's heading, with the text its argument gives. */
+function sectionsOf(kind: CreatableKind, args: Record<string, unknown>): string {
+  return (SECTIONS_OF[kind] ?? [])
+    .map((name) => {
+      const text = String(args[name] ?? '').replace(/^\s*\n|\s+$/g, '')
+      return `## ${SECTION_ARGS[name]}\n${text === '' ? '' : `\n${text}\n`}`
+    })
+    .join('\n')
+}
 
 /**
  * A new item: a task or an epic starts `ready`, with the parts a task has; a proposal starts as a `draft`, with the two
  * parts 0.10 names; a spike starts `planned`, with its title as the one heading; a question starts `open`, with the
  * question and, for later, its decision. A `run` is written as a `run:` line right after `status:`, where the provider
- * puts every field of its own, and a `raisedBy` as the item's one `raised-by` link. A question's `options` and
+ * puts every field of its own, a section's argument as its text, and a `raisedBy` as the item's one `raised-by` link. A question's `options` and
  * `recommended` are written as fields there too, and so is any kind's `suggest`.
  */
 const fileOf = (id: string, kind: CreatableKind, title: string, args: Record<string, unknown>): string => {
@@ -114,7 +174,9 @@ const fileOf = (id: string, kind: CreatableKind, title: string, args: Record<str
   const fields = `${first}title: ${JSON.stringify(title)}\nowners: []\n${links}`
   const head = `---\n${fields}\n---\n\n`
   if (kind === 'spike') return `${head}# ${title}\n`
-  return head + { task: TASK_BODY, epic: TASK_BODY, proposal: DRAFT_BODY, question: QUESTION_BODY }[kind]
+  if (kind === 'proposal') return head + DRAFT_BODY
+  const sections = sectionsOf(kind, args)
+  return head + (kind === 'question' ? `${sections}\n## Decision\n` : sections)
 }
 
 const exists = async (path: string): Promise<boolean> => {

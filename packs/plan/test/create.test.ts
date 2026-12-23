@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { drawSuffix, idsInPaths, nextNumber, seededGenerator, SUFFIX_LETTERS, takenIds } from '../src/ids.ts'
@@ -338,5 +338,51 @@ describe('the same number made on two branches', () => {
     expect((listed.result?.tasks as Array<{ id: string }>).map((task) => task.id)).toEqual(expect.arrayContaining([a, b]))
     // The next create counts both.
     expect(await created(second, { epic: EPIC, title: 'After the merge', seed: 1 })).toMatch(/^ts-0002-/)
+  })
+})
+
+describe('the text of the sections', () => {
+  const text = (root: string, id: string): string => {
+    const folder = join(root, EPICS, 'ep-001-aa-alpha')
+    const found = ['tasks', 'questions'].flatMap((sub) => {
+      const at = join(folder, sub)
+      return existsSync(at) ? readdirSync(at).filter((name) => name.startsWith(id)).map((name) => join(at, name)) : []
+    })
+    return readFileSync(found[0]!, 'utf8')
+  }
+
+  test('a task has the text it is given under each heading, and an empty heading for the rest', async () => {
+    const root = repoWith()
+    const id = await created(root, { epic: EPIC, title: 'A', goal: 'Seen in `a.ts:3`.\n\n```sh\n# a comment\n```\n', notes: 'N' })
+    expect(text(root, id)).toContain(
+      '\n---\n\n## Goal\n\nSeen in `a.ts:3`.\n\n```sh\n# a comment\n```\n\n## Success criteria\n\n## Tests\n\n## Notes\n\nN\n',
+    )
+  })
+
+  test('a question has its text before the empty decision', async () => {
+    const root = repoWith()
+    const id = await created(root, { epic: EPIC, kind: 'question', title: 'Q', question: 'Which store?' })
+    expect(text(root, id)).toContain('\n---\n\n## Question\n\nWhich store?\n\n## Decision\n')
+  })
+
+  test('text that reads as front matter stays in the body', async () => {
+    const root = repoWith()
+    const { result } = await create(root, { epic: EPIC, title: 'A', goal: '---\nstatus: done\n---' })
+    expect(result?.task.state.status).toBe('ready')
+  })
+
+  test.each([
+    ['a heading', { goal: 'x\n## Notes\ny' }],
+    ['a heading in a code block', { goal: '```\n## Notes\n```' }],
+    ['a title', { goal: '# x' }],
+    ['a code block left open', { goal: '```\nx' }],
+    ['a control character', { goal: 'x\u001b[31m' }],
+    ['text over the limit', { goal: 'x'.repeat(8001) }],
+    ['a section its kind has not', { question: 'x' }],
+  ])('%s is refused and nothing is written', async (_, args) => {
+    const root = repoWith()
+    const { result } = await create(root, { epic: EPIC, title: 'A', ...args })
+    expect(result?.outcome).toBe('refused')
+    expect(existsSync(join(root, EPICS, 'ep-001-aa-alpha/tasks'))).toBe(false)
   })
 })

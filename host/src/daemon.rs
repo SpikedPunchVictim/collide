@@ -137,7 +137,7 @@ use crate::file_run::{AnswerError, FileRunConfig, FileRuns};
 use crate::first_run::{
     CHECK_TIMEOUT, ClaudeProbes, GhNotChecked, GhProbe, claude_checks, gh_check,
 };
-use crate::follow_ups::{RunTask, shape_create};
+use crate::follow_ups::{RunTask, missing_text, shape_create};
 use crate::github_origin::{github_to_read, origin_of};
 use crate::launch::{Launchctl, boot_out_recorded_job};
 use crate::listeners::ListenerCheck;
@@ -5680,7 +5680,7 @@ fn judged_write(
     source: &Source,
     mut apply: ApplyParams,
 ) -> Result<TaskApplyResult, RpcError> {
-    shape_run_agent_create(shared, session, source, &mut apply);
+    shape_run_agent_create(shared, session, source, &mut apply)?;
     let (mut result, mut queued, mut confirmation) = (None, None, None);
     match judge_write(shared, session, board, root, source, &apply) {
         Verdict::Allow => match write(shared, session.actor(), board, root, source, &apply)? {
@@ -5718,21 +5718,41 @@ fn judged_write(
 /// a run is made private, from the main checkout, in the epic of the run's task, with `raised-by` to that task and the
 /// run id in `run` ([`shape_create`]). The run's task is the first task the run's launch recorded, when it is an item
 /// of the planning source. A run that has none, or whose task is not found, gets only the run id. Nothing else is
-/// shaped: a person's create goes where it asks.
+/// shaped: a person's create goes where it asks. An item that does not say what it is about is refused
+/// ([`missing_text`]).
 fn shape_run_agent_create(
     shared: &Shared,
     session: &Session,
     source: &Source,
     apply: &mut ApplyParams,
-) {
+) -> Result<(), RpcError> {
     let Caller::RunAgent { run } = session.caller() else {
-        return;
+        return Ok(());
     };
     if apply.op != "create" || source.name() != PLANNING_SOURCE {
-        return;
+        return Ok(());
+    }
+    let declared = declared_create(source);
+    let declares = |name: &str| {
+        declared
+            .as_ref()
+            .and_then(|op| op.args.as_ref()?.get("properties")?.get(name))
+            .is_some()
+    };
+    if let Some(message) = missing_text(apply, declares) {
+        return Err(RpcError::new(code::INVALID_PARAMS, message));
     }
     let task = run_task_of(shared, source, run);
     shape_create(apply, run, task.as_ref());
+    Ok(())
+}
+
+/// What `source` declares of its `create`, or `None` when it has none or cannot be asked.
+fn declared_create(source: &Source) -> Option<collide_core::item::OpDecl> {
+    let init = source.declared().ok()?;
+    crate::task_args::declared_ops(&init, None)
+        .into_iter()
+        .find(|op| op.name == "create")
 }
 
 /// The planning-source task the run `run` works on, with its epic, or `None`.
@@ -5784,11 +5804,7 @@ fn task_create(
         }
     }
     let source = source_of(shared, &params.board, &root, PLANNING_SOURCE).map_err(source_failed)?;
-    let declared = source.declared().ok().and_then(|init| {
-        crate::task_args::declared_ops(&init, None)
-            .into_iter()
-            .find(|op| op.name == "create")
-    });
+    let declared = declared_create(&source);
     crate::task_args::admit_create_args(declared.as_ref(), &mut args, params.args).map_err(
         |refused| {
             RpcError::new(code::INVALID_PARAMS, refused.message)

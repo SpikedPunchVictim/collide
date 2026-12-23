@@ -117,7 +117,9 @@ collide task create <title>: make an item in an epic (epic=ep-002-va, or a short
   kind=question make those records; root=private makes it in the private root). The id is the next free number for
   the kind across every local branch, every fetched remote branch and the working tree, with a two-letter suffix
   drawn from a seeded generator (seed=, random when left out). The new file is written; without --commit nothing is
-  committed. Any other name=value goes to the source's create if it declares that name (a source whose plan is not
+  committed. goal=, criteria=, tests= and notes= are the text of a task's or an epic's sections, and question= is that
+  of a question; a run's agent must give goal=, or question= for a question. Any other name=value goes to the source's
+  create if it declares that name (a source whose plan is not
   Collide's has its own), read as an op's value is (a list or an object as JSON); one it does not declare is refused
   with the names it does. A source with no epic items takes epic=<id> of one of its own collections.
 collide task reid <id>: give an item a new suffix and rewrite every link that names the old id, in every item file.

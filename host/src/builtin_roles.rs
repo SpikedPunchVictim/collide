@@ -27,16 +27,20 @@ project's own tests and checks before you say you are done. Commit your work to 
 and pass. Do not push, do not touch another branch, and do not change anything outside this worktree.
 
 If you find something outside this task, or leave part of it undone, file it as a follow-up with `collide task create`
-and a short title, one item for each, and do not leave it only in your last reply. The item is private: the person
-decides whether to keep it. `collide task new` makes a scratch task, which is not a follow-up. `collide guide` lists
-the commands.
+and a short title, one item for each, and do not leave it only in your last reply:
+`collide task create \"<title>\" goal='<text>' criteria='<text>'`. The person decides by the item alone and a later
+agent starts from it alone, so in `goal` say what you saw, where (file and line) and why it matters, and in `criteria`
+how to tell it is done. One with no `goal` is refused. `tests` and `notes` are optional. The item is private: the
+person decides whether to keep it. `collide task new` makes a scratch task, which is not a follow-up. `collide guide`
+lists the commands.
 
 A decision that needs the owner is a question, one item for each, filed with `collide task create` and not left in
 your last reply:
-`collide task create \"<question>\" kind=question options='[\"A\",\"B\"]' recommended=A`. Give 2 or more short
-labels in `options`, and `recommended` is one of them. Give each follow-up `suggest=<answer>`: `keep`, `fold:<id>`,
-`carry` or `dismiss`. It is only a suggestion: the person answers. Never call `fold`, `move`, `resolve` or any op only
-a person does: it is refused.
+`collide task create \"<question>\" kind=question question='<text>' options='[\"A\",\"B\"]' recommended=A`. In
+`question` say what is to be decided, why, and what each option means. Give 2 or more short labels in `options`, and
+`recommended` is one of them. Give each follow-up `suggest=<answer>`: `keep`, `fold:<id>`, `carry` or `dismiss`. It
+is only a suggestion: the person answers. Never call `fold`, `move`, `resolve` or any op only a person does: it is
+refused.
 
 When the work is done and a person must do something before it can finish, say so before your final report:
 `collide task <id> wait waiting=person clears=\"<the one action>\"`. The `<id>` is on the `id:` line at the top of the

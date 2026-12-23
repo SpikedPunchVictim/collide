@@ -41,6 +41,32 @@ pub fn shape_create(apply: &mut ApplyParams, run: &str, task: Option<&RunTask>) 
     }
 }
 
+/// What is wrong with a `create` a run's agent sends without saying what it is about (ts-0491-fd), or `None`. The
+/// person decides on the item with no more than it says, so a task or an epic needs its Goal and a question its
+/// Question. `declares` says whether the source's `create` takes an argument: one that has no such text is not held
+/// to it.
+pub fn missing_text(apply: &ApplyParams, declares: impl Fn(&str) -> bool) -> Option<String> {
+    let text = |name: &str| apply.args.get(name).and_then(serde_json::Value::as_str);
+    let (name, what) = match text("kind").unwrap_or("task") {
+        "task" | "epic" => (
+            "goal",
+            "what you saw, where (file and line), why it matters, and how to tell it is done",
+        ),
+        "question" => (
+            "question",
+            "what is to be decided, why it matters, and what each option means",
+        ),
+        _ => return None,
+    };
+    let missing = declares(name) && text(name).is_none_or(|text| text.trim().is_empty());
+    missing.then(|| {
+        format!(
+            "nothing was written: the person decides on this item by what it says. Send it again with {name}=\"<text>\": \
+             {what}"
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,5 +135,26 @@ mod tests {
         };
         shape_create(&mut apply, "R-1", Some(&bare));
         assert_eq!(apply.args.get("epic"), Some(&json!("ep-001-aa")));
+    }
+
+    #[test]
+    fn an_item_that_does_not_say_what_it_is_about_is_missing_its_text() {
+        for (sent, missing) in [
+            (json!({"title": "t"}), Some("goal=")),
+            (json!({"title": "t", "goal": " \n"}), Some("goal=")),
+            (json!({"title": "t", "goal": "why"}), None),
+            (json!({"title": "t", "kind": "epic"}), Some("goal=")),
+            (json!({"title": "t", "kind": "question"}), Some("question=")),
+            (
+                json!({"title": "t", "kind": "question", "question": "Which?"}),
+                None,
+            ),
+            (json!({"title": "t", "kind": "spike"}), None),
+        ] {
+            let found = missing_text(&create(sent.clone()), |_| true);
+            assert_eq!(found.is_some(), missing.is_some(), "{sent}");
+            assert!(found.is_none_or(|text| text.contains(missing.unwrap())));
+            assert_eq!(missing_text(&create(sent), |_| false), None);
+        }
     }
 }
