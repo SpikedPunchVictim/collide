@@ -2,7 +2,7 @@
 id: ts-0203-xn
 kind: task
 status: done
-title: "App: the ask box and the chip on the Field"
+title: "App: the ask box and the chip on the Tasks page"
 owners: []
 links:
   - { type: blocked-by, to: ts-0202-ab }
@@ -10,15 +10,15 @@ links:
 
 ## Goal
 
-The owner can ask from the top bar and see the change on the Field: the ask box shows one line per call, the chip
+The owner can ask from the top bar and see the change on the Tasks page: the ask box shows one line per call, the chip
 says what changed, Undo takes it back, and a failure says why. This is the first time an ask draws on the screen,
 over fake streams and through the bridge with fake Claude.
 
 What exists.
-- The top bar (`ts-0179-ke`), the Field (`ts-0181-ft`), the filter bar and Save as a view (`ts-0190-tz`), the
+- The top bar (`ts-0179-ke`), the Tasks page (`ts-0181-ft`), the filter bar and Save as a view (`ts-0190-tz`), the
   layouts (`ts-0187-hb`), the CSP and markdown (`ts-0183-ee`).
 - `ask.start` and `ask.cancel` in `app/src/owner/methods.ts`; the daemon's ask path and the shell's notices
-  (`ts-0201-us`); the tools and the reducer on the Field (`ts-0202-ab`).
+  (`ts-0201-us`); the tools and the reducer on the Tasks page (`ts-0202-ab`).
 - `app/src/components/LensBanner.tsx` (`ts-0042-vn`).
 - The mock: `askBtnHtml`, `askPopHtml`, `bigAsk`, `applyAsk`, `achipHtml`, `cancelAsk`, `endAsk`, `undoAsk`;
   notes 47, 49, 50, 52 and 53.
@@ -48,9 +48,9 @@ What this adds.
   dot shows when the box was closed.
 - The flag shows for a `show_groups` ask with no read, and not after a Read, a Grep, a Glob, an ACP `read` or an
   ACP `search`; an external change says its reads are not visible.
-- Save as View writes a personal view whose `where`, `layout.groupBy` and `layout.sort` reopen the same Field.
+- Save as View writes a personal view whose `where`, `layout.groupBy` and `layout.sort` reopen the same Tasks page.
 - In a browser, through the bridge and a real daemon on a temp root, one ask over fake Claude draws a chip on the
-  Field, and Undo removes it.
+  Tasks page, and Undo removes it.
 - `pnpm test` passes.
 
 ## Tests
@@ -59,7 +59,7 @@ Write these first.
 - `app/test/`: the box, the lines, the chip, Undo, the failure texts, the red dot, the flag cases, Save as View.
 - `app/browser/`: one ask over fake Claude through the bridge; the chip; Undo.
 - The S6 ports: `agent.test.ts` "ask state" (two tests) and "Save as view keeps the view the change made";
-  `agent-ui.test.tsx` "agent chips" (a Field sort in place of S6's Tracks sort, and Save as view asks for a name);
+  `agent-ui.test.tsx` "agent chips" (a Tasks sort in place of S6's Tracks sort, and Save as view asks for a name);
   `mcp.test.ts` "launches the configured agent, relays its tool calls and the end, and the change is credited to
   it" (the browser test) and "reports an agent that read but changed nothing, and a failure".
 
@@ -76,7 +76,7 @@ Write these first.
 - **Owner's choice, recommendation taken (2026-11-24): which agent the box uses.** Recommend `ask.agent` from Settings,
   named in the box, with no picker here, as the mock draws it; the Agents page's "The Ask box uses" (`pickAskAgent`,
   `ts-0210-mz`) sets it. Alternative: a picker in the box too; a second place to choose.
-- Area: `app/src/components/` (a new `ask/` folder, the top bar, the Field), `app/src/ui/`, `app/test/`,
+- Area: `app/src/components/` (a new `ask/` folder, the top bar, the Tasks page), `app/src/ui/`, `app/test/`,
   `app/browser/`.
 - Dependencies: none new.
 - The test rule: no test touches the real home, real launchd, a real daemon, the keychain or the network. Each test
@@ -120,9 +120,9 @@ The app (`app/src/ask/`, new):
   agent's words are text in every place (title, reason, closing words, a failure's text).
 - `app/src/ui/serve.ts`: `ToolsView.answered` and `AnsweredCall`. `ui/state.ts`: `Chip.view`. `ui/reducer.ts`:
   `applySetView` records the view the change made.
-- `App.tsx` (hook-up), `frame/Frame.tsx` (`ask` prop, before Settings), `field/FieldPage.tsx` (`sortOfField`: the
-  agent's sort, else the selected view's `layout.sort`, so a saved view reopens the same Field; `MarkedContext`),
-  `field/marked.ts`, `field/CardButton.tsx` (ring and `data-marked`), `field/useField.ts` (`marked`).
+- `App.tsx` (hook-up), `frame/Frame.tsx` (`ask` prop, before Settings), `field/TasksPage.tsx` (`sortOfField`: the
+  agent's sort, else the selected view's `layout.sort`, so a saved view reopens the same Tasks page; `MarkedContext`),
+  `field/marked.ts`, `field/CardButton.tsx` (ring and `data-marked`), `field/useTasks.ts` (`marked`).
 
 Tests, by name of file (all written first):
 - `app/test/ask-model.test.ts` (30): lines, reads, closing words, failure texts, red dot, cost words. Red at runtime

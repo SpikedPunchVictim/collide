@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { loadField } from '../src/field/load.ts'
+import { loadTasks } from '../src/tasks/load.ts'
 import {
   defaultProposal,
   featureRowsOf,
@@ -17,7 +17,7 @@ import { planningWorld } from './support/planning-world.ts'
 
 async function read() {
   const world = planningWorld()
-  const data = await loadField(world.owner, 'b-alpha', null)
+  const data = await loadTasks(world.owner, 'b-alpha', null)
   const sections = await world.owner.rpc('task.sections', { board: 'b-alpha' })
   return { world, data, sections }
 }
@@ -54,7 +54,7 @@ describe('the epic tiles', () => {
   test('have no next task for an epic that has no ready task', async () => {
     const { world } = await read()
     world.listing = world.listing.filter((each) => each.key !== 'plan:ts-0007-gg')
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const second = tilesOf(data)[1]!
     expect(second.next).toBeNull()
     expect(tileWords(second)).toBe('2 of 3 done')
@@ -85,7 +85,7 @@ describe('the proposals', () => {
   test('say where a branch-only proposal is when its checkout is on no branch', async () => {
     const { world } = await read()
     world.branchOnly = [{ key: 'plan:pr-0003-cc', checkout: '/work/alpha-plan' }]
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     expect(proposalsOf(data)[2]!.only).toBe('only in alpha-plan')
   })
 
@@ -174,7 +174,7 @@ describe('the features by section', () => {
   test('leave out the features of a proposal that is dropped, as the daemon does', async () => {
     const { world, sections } = await read()
     world.edit('plan:pr-0002-bb', { state: { status: 'rejected', category: 'dropped' } })
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const rows = featureRowsOf(data, sections)
     expect(rows).toHaveLength(5)
     expect(rows.some((row) => key(row.proposal) === 'GitHub source')).toBe(false)

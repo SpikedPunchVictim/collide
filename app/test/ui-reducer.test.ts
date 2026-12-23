@@ -49,9 +49,9 @@ function applied(state: UiState, action: UiAction): UiState {
   return result.state
 }
 
-const setView = { surface: 'field', title: 'Open tasks', filter: { status: ['open'] }, sort: { by: 'id', dir: 'asc' } }
+const setView = { surface: 'tasks', title: 'Open tasks', filter: { status: ['open'] }, sort: { by: 'id', dir: 'asc' } }
 const showGroups = {
-  surface: 'field',
+  surface: 'tasks',
   title: 'By area',
   groups: [
     { name: 'Core', ids: ['T-01', 'T-02'], reason: 'both touch the engine' },
@@ -59,7 +59,7 @@ const showGroups = {
   ],
   rest: 'dim',
 }
-const highlight = { surface: 'field', ids: ['T-02', 'T-04'], note: 'slowest builds' }
+const highlight = { surface: 'tasks', ids: ['T-02', 'T-04'], note: 'slowest builds' }
 
 describe('driving the reducer without a browser', () => {
   test('a user action changes the screen', () => {
@@ -69,8 +69,8 @@ describe('driving the reducer without a browser', () => {
 
   test('an agent tool call changes the screen and leaves a chip', () => {
     const next = applied(loaded(), call('agent/set_view', setView))
-    expect(next.screen.field.filter).toEqual(only({ statuses: ['open'] }))
-    expect(next.screen.field.sort).toEqual({ by: 'id', dir: 'asc' })
+    expect(next.screen.tasks.filter).toEqual(only({ statuses: ['open'] }))
+    expect(next.screen.tasks.sort).toEqual({ by: 'id', dir: 'asc' })
     expect(next.chips).toHaveLength(1)
     expect(next.chips[0]).toMatchObject({ tool: 'set_view', source: agent, at, undone: false })
   })
@@ -87,7 +87,7 @@ describe('Undo restores exactly the state a tool call replaced', () => {
     ['set_view', call('agent/set_view', setView)],
     ['show_groups', call('agent/show_groups', showGroups)],
     ['highlight', call('agent/highlight', highlight)],
-    ['open', call('agent/open', { surface: 'field', id: 'T-02' })],
+    ['open', call('agent/open', { surface: 'tasks', id: 'T-02' })],
   ]
 
   test.each(cases)('after %s, Undo restores the screen as it was', (_name, action) => {
@@ -110,10 +110,10 @@ describe('Undo restores exactly the state a tool call replaced', () => {
 
   test('Undo undoes the last change only', () => {
     const first = applied(loaded(), call('agent/set_view', setView))
-    const second = applied(first, call('agent/highlight', { surface: 'field', ids: ['T-01'] }))
+    const second = applied(first, call('agent/highlight', { surface: 'tasks', ids: ['T-01'] }))
     const undone = applied(second, { type: 'user/undo' })
     expect(undone.screen).toEqual(first.screen)
-    expect(undone.screen.field.filter).toEqual(only({ statuses: ['open'] }))
+    expect(undone.screen.tasks.filter).toEqual(only({ statuses: ['open'] }))
     expect(applied(undone, { type: 'user/undo' }).screen).toEqual(first.screen)
   })
 
@@ -128,13 +128,13 @@ describe('Undo restores exactly the state a tool call replaced', () => {
     const again = applyAction(first, call('agent/set_view', setView))
     expect(again).toMatchObject({ ok: true, changed: false })
     expect(again.state).toBe(first)
-    expect(applied(again.state, { type: 'user/undo' }).screen.field.filter).toEqual(NO_FILTERS)
+    expect(applied(again.state, { type: 'user/undo' }).screen.tasks.filter).toEqual(NO_FILTERS)
   })
 
   describe("a person's own edit of the view ends the Undo of an agent change", () => {
     const edits: Array<[string, UiAction]> = [
       ['user/surface_shown', { type: 'user/surface_shown', surface: 'queue' }],
-      ['user/filter_set', { type: 'user/filter_set', surface: 'field', filter: only({ text: 'x' }) }],
+      ['user/filter_set', { type: 'user/filter_set', surface: 'tasks', filter: only({ text: 'x' }) }],
       ['user/columns_set', { type: 'user/columns_set', groupBy: 'label' }],
     ]
 
@@ -149,12 +149,12 @@ describe('Undo restores exactly the state a tool call replaced', () => {
 
     test('after user/lens_cleared, Undo leaves the edit in place and changes nothing', () => {
       const changed = applied(loaded(), call('agent/show_groups', showGroups))
-      const edited = applied(changed, { type: 'user/lens_cleared', surface: 'field' })
-      expect(edited.screen.lens.field).toBeNull()
+      const edited = applied(changed, { type: 'user/lens_cleared', surface: 'tasks' })
+      expect(edited.screen.lens.tasks).toBeNull()
       const result = applyAction(edited, { type: 'user/undo' })
       expect(result).toMatchObject({ ok: true, changed: false })
       expect(result.state).toBe(edited)
-      expect(result.state.screen.lens.field).toBeNull()
+      expect(result.state.screen.lens.tasks).toBeNull()
     })
 
     test('a screen edit drops the snapshot', () => {
@@ -176,34 +176,34 @@ describe('Undo restores exactly the state a tool call replaced', () => {
       const noop = applyAction(changed, { type: 'user/surface_shown', surface: changed.screen.surface })
       expect(noop).toMatchObject({ ok: true, changed: false })
       expect(canUndo(noop.state, changed.chips[0]?.id ?? '')).toBe(true)
-      expect(applied(noop.state, { type: 'user/undo' }).screen.field.filter).toEqual(NO_FILTERS)
+      expect(applied(noop.state, { type: 'user/undo' }).screen.tasks.filter).toEqual(NO_FILTERS)
     })
 
     test('a no-op filter_set and lens_cleared keep the Undo', () => {
       const changed = applied(loaded(), call('agent/set_view', setView))
       const sameFilter = applyAction(changed, {
         type: 'user/filter_set',
-        surface: 'field',
+        surface: 'tasks',
         filter: only({ statuses: ['open'] }),
       })
       expect(sameFilter).toMatchObject({ ok: true, changed: false })
-      const noLens = applyAction(sameFilter.state, { type: 'user/lens_cleared', surface: 'field' })
+      const noLens = applyAction(sameFilter.state, { type: 'user/lens_cleared', surface: 'tasks' })
       expect(noLens).toMatchObject({ ok: true, changed: false })
-      expect(applied(noLens.state, { type: 'user/undo' }).screen.field.filter).toEqual(NO_FILTERS)
+      expect(applied(noLens.state, { type: 'user/undo' }).screen.tasks.filter).toEqual(NO_FILTERS)
     })
 
     test('selecting a task keeps the Undo', () => {
       const changed = applied(loaded(), call('agent/set_view', setView))
       const selected = applied(changed, { type: 'user/task_toggled', id: 'T-01' })
       expect(canUndo(selected, changed.chips[0]?.id ?? '')).toBe(true)
-      expect(applied(selected, { type: 'user/undo' }).screen.field.filter).toEqual(NO_FILTERS)
+      expect(applied(selected, { type: 'user/undo' }).screen.tasks.filter).toEqual(NO_FILTERS)
     })
 
     test('loading the corpus keeps the Undo', () => {
       const changed = applied(loaded(), call('agent/set_view', setView))
       const reloaded = applied(changed, { type: 'user/corpus_loaded', corpus })
       expect(canUndo(reloaded, changed.chips[0]?.id ?? '')).toBe(true)
-      expect(applied(reloaded, { type: 'user/undo' }).screen.field.filter).toEqual(NO_FILTERS)
+      expect(applied(reloaded, { type: 'user/undo' }).screen.tasks.filter).toEqual(NO_FILTERS)
     })
 
     test('a new agent change after the expiry is undoable again', () => {
@@ -249,15 +249,15 @@ describe("a person's pick in the Columns menu (ts-0304-xv)", () => {
   const pick = (groupBy: 'auto' | 'label' | 'epic'): UiAction => ({ type: 'user/columns_set', groupBy })
 
   test('sets what the columns are: one of the five modes, or Auto', () => {
-    expect(applied(loaded(), pick('label')).screen.field.groupBy).toBe('label')
-    expect(applied(applied(loaded(), pick('label')), pick('auto')).screen.field.groupBy).toBe('auto')
+    expect(applied(loaded(), pick('label')).screen.tasks.groupBy).toBe('label')
+    expect(applied(applied(loaded(), pick('label')), pick('auto')).screen.tasks.groupBy).toBe('auto')
   })
 
   test('leaves the filter, the sort and the rest of the screen as they were', () => {
     const before = applied(loaded(), call('agent/set_view', setView))
     const after = applied(before, pick('epic'))
-    expect(after.screen.field.filter).toEqual(before.screen.field.filter)
-    expect(after.screen.field.sort).toEqual(before.screen.field.sort)
+    expect(after.screen.tasks.filter).toEqual(before.screen.tasks.filter)
+    expect(after.screen.tasks.sort).toEqual(before.screen.tasks.sort)
     expect(after.screen.surface).toBe(before.screen.surface)
   })
 
@@ -271,8 +271,8 @@ describe("a person's pick in the Columns menu (ts-0304-xv)", () => {
   test("an agent's set_view after a pick is undone back to the pick, not to Auto", () => {
     const picked = applied(loaded(), pick('label'))
     const asked = applied(picked, call('agent/set_view', { ...setView, group_by: 'epic' }))
-    expect(asked.screen.field.groupBy).toBe('epic')
-    expect(applied(asked, { type: 'user/undo' }).screen.field.groupBy).toBe('label')
+    expect(asked.screen.tasks.groupBy).toBe('epic')
+    expect(applied(asked, { type: 'user/undo' }).screen.tasks.groupBy).toBe('label')
   })
 
   test('an agent cannot set Auto: its group_by is the five modes', () => {
@@ -282,9 +282,9 @@ describe("a person's pick in the Columns menu (ts-0304-xv)", () => {
     expect(result.state).toBe(before)
   })
 
-  test('is forgotten when the Field changes view', () => {
-    const picked = applied(applied(loaded(), { type: 'user/field_scoped', scope: 'b\nnull' }), pick('label'))
-    expect(applied(picked, { type: 'user/field_scoped', scope: 'b\nready' }).screen.field.groupBy).toBeNull()
+  test('is forgotten when the Tasks page changes view', () => {
+    const picked = applied(applied(loaded(), { type: 'user/tasks_scoped', scope: 'b\nnull' }), pick('label'))
+    expect(applied(picked, { type: 'user/tasks_scoped', scope: 'b\nready' }).screen.tasks.groupBy).toBeNull()
   })
 })
 
@@ -295,11 +295,11 @@ describe('every action type has a reducer branch', () => {
     'user/corpus_loaded': { type: 'user/corpus_loaded', corpus },
     'user/surface_shown': { type: 'user/surface_shown', surface: 'queue' },
     'user/task_toggled': { type: 'user/task_toggled', id: 'T-01' },
-    'user/field_scoped': { type: 'user/field_scoped', scope: 'board\nview' },
-    'user/filter_set': { type: 'user/filter_set', surface: 'field', filter: NO_FILTERS },
+    'user/tasks_scoped': { type: 'user/tasks_scoped', scope: 'board\nview' },
+    'user/filter_set': { type: 'user/filter_set', surface: 'tasks', filter: NO_FILTERS },
     'user/columns_set': { type: 'user/columns_set', groupBy: 'label' },
-    'user/lens_cleared': { type: 'user/lens_cleared', surface: 'field' },
-    'user/highlight_cleared': { type: 'user/highlight_cleared', surface: 'field' },
+    'user/lens_cleared': { type: 'user/lens_cleared', surface: 'tasks' },
+    'user/highlight_cleared': { type: 'user/highlight_cleared', surface: 'tasks' },
     'user/ids_selected': { type: 'user/ids_selected', ids: ['T-01'] },
     'user/ids_deselected': { type: 'user/ids_deselected', ids: ['T-01'] },
     'user/chip_dismissed': { type: 'user/chip_dismissed' },
@@ -336,22 +336,22 @@ describe('a rejected payload leaves the state unchanged', () => {
       'an unknown surface',
       call('agent/set_view', { ...setView, surface: 'x' }),
       'invalid_input',
-      'unknown surface "x" for set_view; supported: field',
+      'unknown surface "x" for set_view; supported: tasks',
     ],
     [
       'a surface a tool does not take',
       call('agent/show_groups', { ...showGroups, surface: 'queue' }),
       'invalid_input',
-      'supported: field',
+      'supported: tasks',
     ],
     ['an unknown key', call('agent/highlight', { ...highlight, path: '/etc' }), 'invalid_input', 'unknown key "path"'],
     ['input that is not an object', call('agent/open', 'tracks'), 'invalid_input', 'object'],
-    ['an invented task id', call('agent/highlight', { surface: 'field', ids: ['T-01', 'T-20'] }), 'unknown_id', 'unknown task id T-20; nothing was shown. Call query for real ids.'],
+    ['an invented task id', call('agent/highlight', { surface: 'tasks', ids: ['T-01', 'T-20'] }), 'unknown_id', 'unknown task id T-20; nothing was shown. Call query for real ids.'],
     [
       'Tracks, which is not built yet',
       call('agent/highlight', { surface: 'tracks', ids: ['R-1'] }),
       'invalid_input',
-      'surface "tracks" is not built yet for highlight; supported: field',
+      'surface "tracks" is not built yet for highlight; supported: tasks',
     ],
     ['an invented id in a filter', call('agent/set_view', { ...setView, filter: { ids: ['T-20'] } }), 'unknown_id', 'T-20'],
     ['an id in two groups', call('agent/show_groups', { ...showGroups, groups: [{ name: 'A', ids: ['T-01'], reason: 'r' }, { name: 'B', ids: ['T-01'], reason: 'r' }] }), 'duplicate_id', 'T-01'],
@@ -360,7 +360,7 @@ describe('a rejected payload leaves the state unchanged', () => {
     ['a group with no ids', call('agent/show_groups', { ...showGroups, groups: [{ name: 'A', ids: [], reason: 'r' }] }), 'invalid_input', 'at least one id'],
     ['a group with an empty reason', call('agent/show_groups', { ...showGroups, groups: [{ name: 'A', ids: ['T-01'], reason: ' ' }] }), 'invalid_input', 'reason'],
     ['a rest that is not dim or hide', call('agent/show_groups', { ...showGroups, rest: 'delete' }), 'invalid_input', 'dim, hide'],
-    ['a Field sort key Tracks has', call('agent/set_view', { ...setView, sort: { by: 'spend', dir: 'asc' } }), 'invalid_input', 'id, title, epic, labels, status'],
+    ['a Tasks sort key Tracks has', call('agent/set_view', { ...setView, sort: { by: 'spend', dir: 'asc' } }), 'invalid_input', 'id, title, epic, labels, status'],
     ['a sort direction that is not asc or desc', call('agent/set_view', { ...setView, sort: { by: 'id', dir: 'up' } }), 'invalid_input', 'asc, desc'],
     [
       'an unknown group_by',
@@ -368,11 +368,11 @@ describe('a rejected payload leaves the state unchanged', () => {
       'invalid_input',
       'status, category, epic, label, source',
     ],
-    ['a window on the Field', call('agent/set_view', { ...setView, window: { from: '09:15', to: '10:00' } }), 'invalid_input', 'window'],
+    ['a window on the Tasks page', call('agent/set_view', { ...setView, window: { from: '09:15', to: '10:00' } }), 'invalid_input', 'window'],
     ['a filter key the surface lacks', call('agent/set_view', { ...setView, filter: { workflow: ['w'] } }), 'invalid_input', 'unknown filter key "workflow"; known: epic, status, label, source, text, ids'],
-    ['a set_view that sets nothing', call('agent/set_view', { surface: 'field', title: 't' }), 'invalid_input', 'filter, sort, group_by or window'],
-    ['a set_view with no title', call('agent/set_view', { surface: 'field', filter: {} }), 'invalid_input', 'title'],
-    ['more than 500 ids', call('agent/highlight', { surface: 'field', ids: Array.from({ length: 501 }, () => 'T-01') }), 'invalid_input', '500'],
+    ['a set_view that sets nothing', call('agent/set_view', { surface: 'tasks', title: 't' }), 'invalid_input', 'filter, sort, group_by or window'],
+    ['a set_view with no title', call('agent/set_view', { surface: 'tasks', filter: {} }), 'invalid_input', 'title'],
+    ['more than 500 ids', call('agent/highlight', { surface: 'tasks', ids: Array.from({ length: 501 }, () => 'T-01') }), 'invalid_input', '500'],
   ]
 
   test.each(rejected)('%s', (_name, action, code, text) => {
@@ -388,12 +388,12 @@ describe('a rejected payload leaves the state unchanged', () => {
   test('a rejected call keeps the Undo of the change before it', () => {
     const before = loaded()
     const changed = applied(before, call('agent/set_view', setView))
-    const afterBad = applyAction(changed, call('agent/highlight', { surface: 'field', ids: ['nope'] })).state
+    const afterBad = applyAction(changed, call('agent/highlight', { surface: 'tasks', ids: ['nope'] })).state
     expect(applied(afterBad, { type: 'user/undo' }).screen).toEqual(before.screen)
   })
 
   test('before the corpus is loaded, every id is unknown', () => {
-    const result = applyAction(initialState(), call('agent/highlight', { surface: 'field', ids: ['T-01'] }))
+    const result = applyAction(initialState(), call('agent/highlight', { surface: 'tasks', ids: ['T-01'] }))
     expect(result.ok).toBe(false)
   })
 })
@@ -402,7 +402,7 @@ describe('the agent words are text, and Collide words say what changed', () => {
   test('a title is cut at 80 characters, a note at 400, and control characters are removed', () => {
     const next = applied(
       loaded(),
-      call('agent/highlight', { surface: 'field', ids: ['T-01'], title: `x\u0007${'t'.repeat(200)}`, note: 'n'.repeat(500) }),
+      call('agent/highlight', { surface: 'tasks', ids: ['T-01'], title: `x\u0007${'t'.repeat(200)}`, note: 'n'.repeat(500) }),
     )
     const chip = next.chips[0]
     expect(chip?.title).toBe('x' + 't'.repeat(79))
@@ -421,8 +421,8 @@ describe('the agent words are text, and Collide words say what changed', () => {
 
   test('a lens keeps its groups as given, with the ids left out as not grouped', () => {
     const next = applied(loaded(), call('agent/show_groups', showGroups))
-    expect(next.screen.lens.field?.groups.map((group) => group.name)).toEqual(['Core', 'UI'])
-    expect(next.screen.lens.field?.rest).toBe('dim')
+    expect(next.screen.lens.tasks?.groups.map((group) => group.name)).toEqual(['Core', 'UI'])
+    expect(next.screen.lens.tasks?.rest).toBe('dim')
     expect(next.screen.lens.tracks).toBeNull()
   })
 })
@@ -435,15 +435,15 @@ describe('user actions', () => {
   })
 
   test('a user filter replaces that surface filter, and a user action leaves no snapshot', () => {
-    const next = applied(loaded(), { type: 'user/filter_set', surface: 'field', filter: only({ labels: ['ui'] }) })
-    expect(next.screen.field.filter).toEqual(only({ labels: ['ui'] }))
+    const next = applied(loaded(), { type: 'user/filter_set', surface: 'tasks', filter: only({ labels: ['ui'] }) })
+    expect(next.screen.tasks.filter).toEqual(only({ labels: ['ui'] }))
     expect(next.undo).toBeNull()
     expect(next.chips).toEqual([])
   })
 
   test('clearing a lens removes the lens of that surface only', () => {
     const lensed = applied(loaded(), call('agent/show_groups', showGroups))
-    expect(applied(lensed, { type: 'user/lens_cleared', surface: 'field' }).screen.lens.field).toBeNull()
+    expect(applied(lensed, { type: 'user/lens_cleared', surface: 'tasks' }).screen.lens.tasks).toBeNull()
   })
 
   test('a person may touch a surface with a bad id without throwing', () => {

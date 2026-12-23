@@ -3,13 +3,13 @@
 // is no Tauri, no bridge and no daemon. `#shell=1` makes the page act as the shell's, with the folder picker
 // (ts-0191-nv). `window.collideFake` is the test's one view into the fake: the methods called, in order, as the client
 // sent them, the views `task.list` was asked for (ts-0187-hb), the links the shell was asked to open (ts-0183-ee), and
-// (ts-0182-ad) the way to change a Field world and announce it.
+// (ts-0182-ad) the way to change a Tasks world and announce it.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from '../../src/App.tsx'
 import { OwnerError } from '../../src/owner/index.ts'
 import '../../src/index.css'
-import { FieldWorld } from '../../test/support/field-world.ts'
+import { TasksWorld } from '../../test/support/tasks-world.ts'
 import { FirstRunWorld } from '../../test/support/first-run-world.ts'
 import { AgentsWorld } from '../../test/support/settings-world.ts'
 import { WORLDS } from '../../test/support/worlds.ts'
@@ -20,17 +20,17 @@ declare global {
       calls(): string[]
       /** The `view` each `task.list` was asked for, in order: undefined for the whole board (ts-0187-hb). */
       views(): unknown[]
-      /** Changes a listed task of a Field world, as an edit in a checkout would (nothing is announced). */
+      /** Changes a listed task of a Tasks world, as an edit in a checkout would (nothing is announced). */
       edit(key: string, over: Record<string, unknown>): void
       /** Changes the rules of a view the board lists, as an edit of its file would (nothing is announced). */
       editView(name: string, over: Record<string, unknown>): void
-      /** The daemon's event that a task of `source` changed (a Field world). */
+      /** The daemon's event that a task of `source` changed (a Tasks world). */
       announce(source: string, key?: string, event?: 'task.changed' | 'task.removed'): void
-      /** Takes a task from the listing of a Field world, as deleting its file would (nothing is announced). */
+      /** Takes a task from the listing of a Tasks world, as deleting its file would (nothing is announced). */
       remove(key: string): void
-      /** Sets what `task.changes` answers for a task of a Field world (nothing is announced) (ts-0189-fg). */
+      /** Sets what `task.changes` answers for a task of a Tasks world (nothing is announced) (ts-0189-fg). */
       setChanges(key: string, changes: unknown): void
-      /** The daemon's event for a run of a Field world: `run.transition`, or `phase.transition` (ts-0189-fg). */
+      /** The daemon's event for a run of a Tasks world: `run.transition`, or `phase.transition` (ts-0189-fg). */
       announceRun(run: string, event?: 'run.transition' | 'phase.transition'): void
       /** The shell's notice that the daemon's event stream ended (`lost`) or came back (`back`). */
       connection(state: 'lost' | 'back'): void
@@ -62,8 +62,8 @@ if (make === undefined) {
   throw new Error(`no fake world named "${name}"; the worlds are ${Object.keys(WORLDS).join(', ')}`)
 }
 const world = make()
-function fieldWorld(): FieldWorld {
-  if (!(world instanceof FieldWorld)) throw new Error(`the world "${name}" is not a Field world`)
+function tasksWorld(): TasksWorld {
+  if (!(world instanceof TasksWorld)) throw new Error(`the world "${name}" is not a Tasks world`)
   return world
 }
 // The shell's own method is answered here, as the shell answers it, and the call is kept for the test to read.
@@ -108,12 +108,12 @@ window.collideFake = {
     world.owner.calls
       .filter((call) => call.method === 'task.list')
       .map((call) => (call.params as { view?: unknown } | undefined)?.view),
-  edit: (key, over) => fieldWorld().edit(key, over),
-  editView: (name, over) => fieldWorld().editView(name, over),
-  announce: (source, key, event) => fieldWorld().announce(source, key, event),
-  remove: (key) => fieldWorld().remove(key),
-  setChanges: (key, changes) => fieldWorld().changes.set(key, changes as never),
-  announceRun: (run, event) => fieldWorld().announceRun(run, event),
+  edit: (key, over) => tasksWorld().edit(key, over),
+  editView: (name, over) => tasksWorld().editView(name, over),
+  announce: (source, key, event) => tasksWorld().announce(source, key, event),
+  remove: (key) => tasksWorld().remove(key),
+  setChanges: (key, changes) => tasksWorld().changes.set(key, changes as never),
+  announceRun: (run, event) => tasksWorld().announceRun(run, event),
   connection: (state) => world.owner.push({ method: 'shell.connection', params: { state } }),
   opened: () => [...opened],
   pickNext: (path) => {

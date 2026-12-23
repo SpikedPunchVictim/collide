@@ -50,7 +50,7 @@ import {
   readableFolders,
 } from './support/real-ask.ts'
 import {
-  FIELD_REQUEST,
+  TASKS_REQUEST,
   TRACKS_REQUEST,
   type AskRun,
   askOnPage,
@@ -68,7 +68,7 @@ const ASK_WITHIN = 240_000
 
 /** The two example asks of the owner (plan 0.11), by the name the check prints. */
 const ASKS = [
-  ['Field', FIELD_REQUEST],
+  ['Tasks', TASKS_REQUEST],
   ['Tracks', TRACKS_REQUEST],
 ] as const
 
@@ -175,7 +175,7 @@ function runChild(
 test.describe('real agent', () => {
   test.skip(skipReason(process.env) !== null, skipReason(process.env) ?? '')
 
-  test('the Field request, three times through the real ask, groups the intended sets on two of three', async ({
+  test('the Tasks request, three times through the real ask, groups the intended sets on two of three', async ({
     startWorld,
     openPage,
   }) => {
@@ -190,7 +190,7 @@ test.describe('real agent', () => {
     const wrong: string[] = []
     for (const number of [1, 2, 3]) {
       const name = `contract ${number}`
-      const { run, figures, trouble } = await ask(world, openPage, name, FIELD_REQUEST)
+      const { run, figures, trouble } = await ask(world, openPage, name, TASKS_REQUEST)
       const verdict =
         run === null ? { pass: false, problems: [trouble ?? 'no ask'] } : judgeRun(run.record, flagShown(run))
       verdicts.push(verdict)
@@ -300,7 +300,7 @@ test.describe('real agent', () => {
         if (figures.inputTokens === null) wrong.push(`${name}: the agent reported no input tokens`)
       }
     }
-    for (const label of ['Field', 'Tracks']) {
+    for (const label of ['Tasks', 'Tracks']) {
       const [none, user] = [tokens.get(`none ${label}`), tokens.get(`user ${label}`)]
       const more = none != null && user != null ? `${user - none >= 0 ? '+' : ''}${user - none}` : 'not known'
       const said = `none ${none ?? '?'}, user ${user ?? '?'}, user minus none ${more}`

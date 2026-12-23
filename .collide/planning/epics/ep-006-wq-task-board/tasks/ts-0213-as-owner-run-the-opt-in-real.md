@@ -73,14 +73,14 @@ COLLIDE_REAL_AGENT=1 COLLIDE_REAL_LEDGER=<scratch>/ledger.tsv \
 | Contract run 3 | pass | 17.1 s | $0.0066 | 93,519 |
 | Claude snippet, `claude -p` | pass: `query` called once | 2.9 s | $0.0015 | 13,223 |
 | `opencode mcp list` | pass: "collide connected" | 1.2 s | $0 | none |
-| Strict line, `config: none`, Field | pass | 23.0 s | $0.0036 | 52,235 |
+| Strict line, `config: none`, Tasks | pass | 23.0 s | $0.0036 | 52,235 |
 | Strict line, `config: none`, Tracks | pass | 17.8 s | $0.0018 | 47,923 |
-| Strict line, `config: user`, Field | pass | 23.7 s | $0.0033 | 52,025 |
+| Strict line, `config: user`, Tasks | pass | 23.7 s | $0.0033 | 52,025 |
 | Strict line, `config: user`, Tracks | pass | 10.3 s | $0.0012 | 45,551 |
 
 - The contract test passed three of three. The planted marker reached no answer, and each ask ran the pinned line.
   The groups of a passing run are not printed; a failing run would print them.
-- The strict line: `config: user` came to 210 fewer input tokens than `config: none` for the Field ask and 2,372
+- The strict line: `config: user` came to 210 fewer input tokens than `config: none` for the Tasks page ask and 2,372
   fewer for Tracks, beside S6's 28K to 107K. The difference between the two configs is small next to the spread of
-  one request across runs (49,781 to 103,025 for the Field request), so `config: none` costs nothing measurable here.
+  one request across runs (49,781 to 103,025 for the Tasks request), so `config: none` costs nothing measurable here.
 - Total spend $0.0303 of the $1.00 cap (the ledger). Time about 8 minutes in all, within 45.

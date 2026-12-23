@@ -121,7 +121,7 @@ No Rust changed, so no `pnpm gen` and no host test. Everything is in the app.
 
 - Committing a kept item: Share's `record`, as the item's Notes say.
 - The plan text for Stage 9a's "Follow-ups on review" is the owner's, at the next plan revision.
-- Follow-ups on the Queue's own cards and the Field: not part of this item.
+- Follow-ups on the Queue's own cards and the Tasks page: not part of this item.
 
 Coordinator's review fixes: Accept on a review that is not the card's asks about that run's own follow-ups, and a
 capped diff says plan items may be missing (both under Decisions). Gates: Rust, typecheck, build, checks and the app

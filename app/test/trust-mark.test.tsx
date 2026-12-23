@@ -1,14 +1,14 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { DrawerView } from '../src/drawer/DrawerView.tsx'
-import { cardOf } from '../src/field/model.ts'
-import { FieldPage } from '../src/field/FieldPage.tsx'
-import { loadField, loadViews } from '../src/field/load.ts'
-import { memoryStore } from '../src/field/folds.ts'
-import { untrustWhy } from '../src/field/trust.ts'
-import type { FieldState } from '../src/field/useField.ts'
+import { cardOf } from '../src/tasks/model.ts'
+import { TasksPage } from '../src/tasks/TasksPage.tsx'
+import { loadTasks, loadViews } from '../src/tasks/load.ts'
+import { memoryStore } from '../src/tasks/folds.ts'
+import { untrustWhy } from '../src/tasks/trust.ts'
+import type { TasksState } from '../src/tasks/useTasks.ts'
 import { NO_FILTERS } from '../src/filters/model.ts'
-import type { FieldWorld } from './support/field-world.ts'
+import type { TasksWorld } from './support/tasks-world.ts'
 import { untrustedWorld } from './support/worlds.ts'
 import { TODAY } from './support/today.ts'
 
@@ -17,10 +17,10 @@ import { TODAY } from './support/today.ts'
 
 const noop = () => {}
 const DRAFT = 'github:acme/projects/3/draft/7f2a'
-const WORDS = (key: string, data: Awaited<ReturnType<typeof loadField>>) =>
+const WORDS = (key: string, data: Awaited<ReturnType<typeof loadTasks>>) =>
   untrustWhy(data.tasks.find((each) => each.key === key)!)!
 
-const IDLE: FieldState = {
+const IDLE: TasksState = {
   views: [],
   view: null,
   select: noop,
@@ -40,13 +40,13 @@ const IDLE: FieldState = {
   updatedAt: null,
 }
 
-async function cardsOf(world: FieldWorld) {
-  const data = await loadField(world.owner, 'b-alpha', null)
+async function cardsOf(world: TasksWorld) {
+  const data = await loadTasks(world.owner, 'b-alpha', null)
   return new Map(data.tasks.map((each) => [each.key, cardOf(each, data, 'status')]))
 }
 
-async function drawer(world: FieldWorld, key: string): Promise<string> {
-  const data = await loadField(world.owner, 'b-alpha', null)
+async function drawer(world: TasksWorld, key: string): Promise<string> {
+  const data = await loadTasks(world.owner, 'b-alpha', null)
   const shown = data.tasks.find((each) => each.key === key)!
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: key })
   return renderToString(
@@ -87,7 +87,7 @@ describe('the card of an untrusted task', () => {
 
   test('says Untrusted, and its title is the words of the mark', async () => {
     const world = untrustedWorld()
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const chip = cardOf(data.tasks.find((each) => each.key === DRAFT)!, data, 'status').chips.find(
       (each) => each.id === 'untrusted',
     )
@@ -97,10 +97,10 @@ describe('the card of an untrusted task', () => {
 
   test('is drawn with the mark on the page, three times for the three untrusted tasks', async () => {
     const world = untrustedWorld()
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const views = await loadViews(world.owner, 'b-alpha')
-    const field: FieldState = { ...IDLE, views, data }
-    const html = renderToString(<FieldPage owner={world.owner} boardId="b-alpha" field={field} store={memoryStore()} />)
+    const tasksPage: TasksState = { ...IDLE, views, data }
+    const html = renderToString(<TasksPage owner={world.owner} boardId="b-alpha" tasksPage={tasksPage} store={memoryStore()} />)
     expect(marks(html)).toBe(3)
   })
 })
@@ -109,7 +109,7 @@ describe('the drawer of an untrusted task', () => {
   test('has the mark in its header and the line that says why under the title', async () => {
     const world = untrustedWorld()
     const html = await drawer(world, DRAFT)
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     expect(marks(html)).toBe(1)
     expect(textOf(html)).toContain(`Untrusted. ${WORDS(DRAFT, data)}`)
     expect(html.indexOf('data-untrusted-mark')).toBeLessThan(html.indexOf('<h2'))

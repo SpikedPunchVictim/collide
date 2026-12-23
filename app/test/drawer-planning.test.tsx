@@ -2,18 +2,18 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { DrawerView, type DrawerViewProps } from '../src/drawer/DrawerView.tsx'
 import { checklistRows, claimRows, coverageLines, linkRows, partsOf } from '../src/drawer/model.ts'
-import { loadField } from '../src/field/load.ts'
+import { loadTasks } from '../src/tasks/load.ts'
 import { planningWorld } from './support/planning-world.ts'
 import { TODAY } from './support/today.ts'
 
 // The planning parts of the drawer (ts-0195-ju): Links of every type both ways, a checklist, claims and coverage. The
-// same wire the daemon gives: `task.list` for the Field and `task.get` for the task.
+// same wire the daemon gives: `task.list` for the Tasks page and `task.get` for the task.
 
 const noop = () => {}
 
 async function read(key: string) {
   const world = planningWorld()
-  const data = await loadField(world.owner, 'b-alpha', null)
+  const data = await loadTasks(world.owner, 'b-alpha', null)
   const shown = data.tasks.find((each) => each.key === key)!
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: key })
   return { world, data, shown, got, input: { shown, got, data, board: null, now: TODAY } }
@@ -95,7 +95,7 @@ describe('the links of a planning item, both ways', () => {
     expect(partsOf(input).map((each) => each.id)).toContain('links')
     const { world } = await read('plan:ts-0004-dd')
     world.edit('plan:pr-0001-aa', { links: [{ type: 'part-of', to: 'ep-001-aa' }] })
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'plan:ts-0004-dd' })
     const shown = data.tasks.find((each) => each.key === 'plan:ts-0004-dd')!
     expect(partsOf({ shown, got, data, board: null, now: TODAY }).map((each) => each.id)).not.toContain('links')

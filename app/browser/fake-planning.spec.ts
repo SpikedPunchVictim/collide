@@ -8,7 +8,7 @@ import { expect, test } from './support/fixtures.ts'
 
 async function open(openFake: (world: string, watch?: (page: Page) => Promise<void>) => Promise<Page>) {
   const page = await openFake('planning', onDay(2026, 11, 30))
-  await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
   await page.keyboard.press('4')
   await expect(page.getByRole('heading', { name: 'Planning', level: 1 })).toBeVisible()
   return page
@@ -25,7 +25,7 @@ const READS = new Set([
   'queue.list',
   'run.list',
   'run.guard',
-  // The Field's, the tab's and the drawer's.
+  // The Tasks page's, the tab's and the drawer's.
   'task.list',
   'task.get',
   'task.views',

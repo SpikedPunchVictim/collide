@@ -1,7 +1,7 @@
 // How wide the drawer is (0.11, Task drawer; note 8 of the board mock): between 360 px and 70% of the window, 460 px
 // until the person sets it, and kept across tasks in the webview's storage. The functions take the store, so a test
 // needs no browser, and a store that fails is a drawer of the default width.
-import type { FoldStore } from '../field/folds.ts'
+import type { FoldStore } from '../tasks/folds.ts'
 
 export const MIN_WIDTH = 360
 export const DEFAULT_WIDTH = 460

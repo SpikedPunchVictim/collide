@@ -40,7 +40,7 @@ async function served(over: Partial<ToolsView> = {}): Promise<Setup> {
   return { owner, store, stop, send }
 }
 
-const SET_VIEW = { surface: 'field', title: 'Larder', filter: { epic: [LARDER_EPIC] } }
+const SET_VIEW = { surface: 'tasks', title: 'Larder', filter: { epic: [LARDER_EPIC] } }
 
 describe('the window answers a tools/call', () => {
   test('a valid call is applied to the live state, and the reply is the MCP result with Collide text', async () => {
@@ -49,11 +49,11 @@ describe('the window answers a tools/call', () => {
     expect(reply).toEqual({
       requestId: 'req-1',
       content: [
-        { type: 'text', text: expect.stringMatching(/^Done\. set_view: field filter .* The person can undo it\.$/) },
+        { type: 'text', text: expect.stringMatching(/^Done\. set_view: tasks filter .* The person can undo it\.$/) },
       ],
       isError: false,
     })
-    expect(store.get().screen.field.filter.epics).toEqual([LARDER_EPIC])
+    expect(store.get().screen.tasks.filter.epics).toEqual([LARDER_EPIC])
     expect(store.get().chips).toHaveLength(1)
   })
 
@@ -62,7 +62,7 @@ describe('the window answers a tools/call', () => {
     send('ask-1', 'set_view', SET_VIEW)
     const before = store.get()
     const reply = send('ask-1', 'show_groups', {
-      surface: 'field',
+      surface: 'tasks',
       title: 't',
       groups: [{ name: 'a', ids: ['plan:ts-9999-zz'], reason: 'r' }],
     }) as { isError: boolean; content: Array<{ text: string }> }
@@ -71,14 +71,14 @@ describe('the window answers a tools/call', () => {
       'Error: unknown task id plan:ts-9999-zz; nothing was shown. Call query for real ids.',
     )
     const surface = send('ask-1', 'set_view', { ...SET_VIEW, surface: 'settings' }) as typeof reply
-    expect(surface.content[0]?.text).toContain('unknown surface "settings" for set_view; supported: field')
+    expect(surface.content[0]?.text).toContain('unknown surface "settings" for set_view; supported: tasks')
     expect(store.get()).toBe(before)
   })
 
   test('a call for Tracks is refused with the supported surfaces', async () => {
     const { send } = await served()
     const reply = send('ask-1', 'set_view', { ...SET_VIEW, surface: 'tracks' }) as { content: Array<{ text: string }> }
-    expect(reply.content[0]?.text).toContain('surface "tracks" is not built yet for set_view; supported: field')
+    expect(reply.content[0]?.text).toContain('surface "tracks" is not built yet for set_view; supported: tasks')
   })
 
   test('a query reads the tasks the window holds and changes no state', async () => {
@@ -94,9 +94,9 @@ describe('the window answers a tools/call', () => {
 
   test('the source of a change is the ask that made it, or `external` for a client of the token', async () => {
     const { store, send } = await served()
-    send('ask-1', 'highlight', { surface: 'field', ids: [larder(1)] })
-    send('external', 'highlight', { surface: 'field', ids: [larder(2)] })
-    send('ask-9', 'highlight', { surface: 'field', ids: [larder(3)] })
+    send('ask-1', 'highlight', { surface: 'tasks', ids: [larder(1)] })
+    send('external', 'highlight', { surface: 'tasks', ids: [larder(2)] })
+    send('ask-9', 'highlight', { surface: 'tasks', ids: [larder(3)] })
     expect(store.get().chips.map((chip) => chip.source)).toEqual([
       { kind: 'agent', agent: 'claude', model: 'haiku' },
       { kind: 'external' },
@@ -104,7 +104,7 @@ describe('the window answers a tools/call', () => {
     ])
   })
 
-  test('the Field is the view of the board and view shown: a filter does not carry over to another view', async () => {
+  test('the Tasks page is the view of the board and view shown: a filter does not carry over to another view', async () => {
     const owner = new FakeOwner().handle('ui_tools.reply', () => ({}))
     const store = createUiStore()
     let scope = 'b-larder\nnull'
@@ -120,11 +120,11 @@ describe('the window answers a tools/call', () => {
         },
       })
     push('set_view', SET_VIEW, 'a')
-    expect(store.get().screen.field.filter.epics).toEqual([LARDER_EPIC])
+    expect(store.get().screen.tasks.filter.epics).toEqual([LARDER_EPIC])
     scope = 'b-larder\nready'
-    push('highlight', { surface: 'field', ids: [larder(1)] }, 'b')
-    expect(store.get().screen.field.filter.epics).toEqual([])
-    expect(store.get().screen.highlight.field?.ids).toEqual([larder(1)])
+    push('highlight', { surface: 'tasks', ids: [larder(1)] }, 'b')
+    expect(store.get().screen.tasks.filter.epics).toEqual([])
+    expect(store.get().screen.highlight.tasks?.ids).toEqual([larder(1)])
   })
 
   test('a request past its deadline is not answered, and its call is not applied', async () => {

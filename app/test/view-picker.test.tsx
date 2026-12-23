@@ -1,8 +1,8 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
-import { ViewPickerBody, ruleOf } from '../src/field/ViewPicker.tsx'
-import type { ViewEntry } from '../src/field/types.ts'
-import { view } from './support/field-world.ts'
+import { ViewPickerBody, ruleOf } from '../src/tasks/ViewPicker.tsx'
+import type { ViewEntry } from '../src/tasks/types.ts'
+import { view } from './support/tasks-world.ts'
 
 // The view menu's groups (ts-0283-ej; Stage 6d, note 97 of the board mock), drawn to text: the board's own views, then
 // the plan pack's under a heading of their own, then any other pack's. What the rule shows on hover and focus, and what

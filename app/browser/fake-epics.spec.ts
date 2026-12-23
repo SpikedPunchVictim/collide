@@ -1,7 +1,7 @@
 // The epics strip in Chrome over a fake owner (ts-0216-ve): one row of fifty cards in every layout, open work
 // first, the find box, the fold kept across a reload, a pick that lights its cards and leaves the row where it was,
 // the lit line, the epic in the drawer, run order and graph following the pick, and the funnel with the Epic box.
-// The page plays the 50-epic world (`test/support/field-world.ts`, `epicsStripWorld`) under the built content
+// The page plays the 50-epic world (`test/support/tasks-world.ts`, `epicsStripWorld`) under the built content
 // security policy.
 import { type Locator, type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
@@ -11,7 +11,7 @@ type Open = (world: string, watch: (page: Page) => void) => Promise<Page>
 /** Opens the world. The page watches for what the content security policy refuses. */
 async function open(openFake: Open) {
   const refused: string[] = []
-  const page = await openFake('field-epics-strip', (made) =>
+  const page = await openFake('tasks-epics-strip', (made) =>
     made.on('console', (message) => {
       if (/Content Security Policy/i.test(message.text())) refused.push(message.text())
     }),

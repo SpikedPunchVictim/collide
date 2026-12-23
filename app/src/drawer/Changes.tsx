@@ -5,7 +5,7 @@
 import { ListState } from '../components/list-state.tsx'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
-import { DOT, TEXT } from '../field/colours.ts'
+import { DOT, TEXT } from '../tasks/colours.ts'
 import { countOf, countWords } from '../lib/format.ts'
 import { fileStatusWords } from '../loop/words.ts'
 import {

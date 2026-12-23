@@ -9,10 +9,10 @@ import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { UntrustedMark } from '@/components/untrusted-mark'
 import { cn } from '@/lib/utils'
-import { DOT, TEXT } from '../field/colours.ts'
-import { tailOf } from '../field/model.ts'
-import { untrustWhy } from '../field/trust.ts'
-import type { FieldData, Task } from '../field/types.ts'
+import { DOT, TEXT } from '../tasks/colours.ts'
+import { tailOf } from '../tasks/model.ts'
+import { untrustWhy } from '../tasks/trust.ts'
+import type { TasksData, Task } from '../tasks/types.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { ChangesPart } from './Changes.tsx'
 import { countOf } from '../lib/format.ts'
@@ -50,7 +50,7 @@ export interface DrawerViewProps {
   readonly got: Got | null
   /** The words of a read that failed. */
   readonly problem: string | null
-  readonly data: FieldData
+  readonly data: TasksData
   readonly board: BoardNote | null
   /** The clock, in milliseconds, that the dates of the card are said against. */
   readonly now: number
@@ -623,7 +623,7 @@ function PartOfChips({ input }: { input: DrawerInput }) {
   )
 }
 
-function Fields({ task, source }: { task: Task; source: FieldData['sources'][number] }) {
+function Fields({ task, source }: { task: Task; source: TasksData['sources'][number] }) {
   return (
     <>
       <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-3 gap-y-1.5">

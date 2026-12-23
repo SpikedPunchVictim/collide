@@ -1,6 +1,6 @@
 // Light, dark, or as the system is (ts-0534-dm). The scheme is the `dark` class on the root; `index.css` has the colours.
 // The choice is the person's and the machine's, not the repo's, so it is kept with the window's other state.
-import type { FoldStore } from '../field/folds.ts'
+import type { FoldStore } from '../tasks/folds.ts'
 
 export const APPEARANCE_KEY = 'collide.appearance'
 

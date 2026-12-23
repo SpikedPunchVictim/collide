@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { sortedTasks } from '../src/field/model.ts'
+import { sortedTasks } from '../src/tasks/model.ts'
 import { NO_FILTERS, celOf, filterCount, isFiltering, summaryOf } from '../src/filters/model.ts'
 import { createUiStore } from '../src/ui/index.ts'
-import { task } from './support/field-world.ts'
+import { task } from './support/tasks-world.ts'
 
-// The parts of the filter bar and the Field that an agent's `set_view` writes (ts-0202-ab): a status and the named
-// tasks as choices with a CEL term each, a sort of the cards, and the Field's scope in the UI state.
+// The parts of the filter bar and the Tasks page that an agent's `set_view` writes (ts-0202-ab): a status and the named
+// tasks as choices with a CEL term each, a sort of the cards, and the Tasks page's scope in the UI state.
 
 describe('the status and the named tasks, as choices of the bar', () => {
   test('write their CEL terms, after the epic and before the search, and count as choices', () => {
@@ -51,46 +51,46 @@ describe('the sort of the cards', () => {
     expect(keys(sortedTasks(tasks, { by: 'labels', dir: 'asc' }))).toEqual(['0002', '0001', '0010'])
   })
 
-  test('leaves the order alone for no sort or a key the Field does not sort on, and the list as it was', () => {
+  test('leaves the order alone for no sort or a key the Tasks page does not sort on, and the list as it was', () => {
     expect(sortedTasks(tasks, null)).toBe(tasks)
     expect(sortedTasks(tasks, { by: 'spend', dir: 'asc' })).toBe(tasks)
     expect(keys(tasks)).toEqual(['0010', '0002', '0001'])
   })
 })
 
-describe('the Field scope in the UI state', () => {
+describe('the Tasks scope in the UI state', () => {
   const filter = { ...NO_FILTERS, labels: ['perf'] }
 
   test('starts the filter, sort and grouping again when the board or view changes', () => {
     const store = createUiStore()
-    store.dispatch({ type: 'user/field_scoped', scope: 'b\nnull' })
-    store.dispatch({ type: 'user/filter_set', surface: 'field', filter })
-    store.dispatch({ type: 'user/field_scoped', scope: 'b\nready' })
-    expect(store.get().screen.field).toEqual({ filter: NO_FILTERS, sort: null, groupBy: null })
-    expect(store.get().fieldScope).toBe('b\nready')
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b\nnull' })
+    store.dispatch({ type: 'user/filter_set', surface: 'tasks', filter })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b\nready' })
+    expect(store.get().screen.tasks).toEqual({ filter: NO_FILTERS, sort: null, groupBy: null })
+    expect(store.get().tasksScope).toBe('b\nready')
   })
 
   test('leaves the state as it was when the scope is the same', () => {
     const store = createUiStore()
-    store.dispatch({ type: 'user/field_scoped', scope: 'b\nnull' })
-    store.dispatch({ type: 'user/filter_set', surface: 'field', filter })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b\nnull' })
+    store.dispatch({ type: 'user/filter_set', surface: 'tasks', filter })
     const before = store.get()
-    store.dispatch({ type: 'user/field_scoped', scope: 'b\nnull' })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b\nnull' })
     expect(store.get()).toBe(before)
   })
 
   test('ends the Undo of a change made in the scope it leaves', () => {
     const store = createUiStore()
-    store.dispatch({ type: 'user/field_scoped', scope: 'b\nnull' })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b\nnull' })
     store.dispatch({ type: 'user/corpus_loaded', corpus: { ...store.get().corpus, tasks: ['plan:ts-0001-aa'] } })
     store.dispatch({
       type: 'agent/highlight',
       source: { kind: 'external' },
       at: '2026-11-15T10:00:00Z',
-      input: { surface: 'field', ids: ['plan:ts-0001-aa'] },
+      input: { surface: 'tasks', ids: ['plan:ts-0001-aa'] },
     })
     expect(store.get().undo).not.toBeNull()
-    store.dispatch({ type: 'user/field_scoped', scope: 'b\nready' })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b\nready' })
     expect(store.get().undo).toBeNull()
   })
 
@@ -98,11 +98,11 @@ describe('the Field scope in the UI state', () => {
     const store = createUiStore()
     let heard = 0
     const stop = store.subscribe(() => (heard += 1))
-    store.dispatch({ type: 'user/field_scoped', scope: 'b\nnull' })
-    store.dispatch({ type: 'user/field_scoped', scope: 'b\nnull' })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b\nnull' })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b\nnull' })
     expect(heard).toBe(1)
     stop()
-    store.dispatch({ type: 'user/field_scoped', scope: 'c\nnull' })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'c\nnull' })
     expect(heard).toBe(1)
   })
 })

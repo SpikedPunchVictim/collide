@@ -98,14 +98,14 @@
   },
   {
     "name": "set_view",
-    "description": "Set the Field's filter, sort or columns (the Columns menu does the same). A person can undo it.",
+    "description": "Set the Tasks page's filter, sort or columns (as the Columns menu does). A person can undo it.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "surface": {
           "type": "string",
           "enum": [
-            "field"
+            "tasks"
           ],
           "description": "The surface to change."
         },
@@ -213,14 +213,14 @@
   },
   {
     "name": "show_groups",
-    "description": "Draw a lens on the Field: groups of tasks, each with a reason. A task is in one group only.",
+    "description": "Draw a lens on the Tasks page: groups of tasks, each with a reason. A task is in one group only.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "surface": {
           "type": "string",
           "enum": [
-            "field"
+            "tasks"
           ],
           "description": "The surface to change."
         },
@@ -279,14 +279,14 @@
   },
   {
     "name": "highlight",
-    "description": "Mark tasks on the Field. Nothing is filtered out.",
+    "description": "Mark tasks on the Tasks page. Nothing is filtered out.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "surface": {
           "type": "string",
           "enum": [
-            "field"
+            "tasks"
           ],
           "description": "The surface to change."
         },
@@ -322,7 +322,7 @@
         "surface": {
           "type": "string",
           "enum": [
-            "field",
+            "tasks",
             "queue",
             "experiments"
           ],
@@ -330,7 +330,7 @@
         },
         "id": {
           "type": "string",
-          "description": "A task id, for the Field."
+          "description": "A task id, for the Tasks page."
         }
       },
       "required": [

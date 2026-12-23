@@ -10,11 +10,11 @@ links:
 
 ## Goal
 
-Stage 6d, the board as mock round 14 draws it (notes 89, 90, 92 to 96; owner, 2026-12-06): the cards of the Field carry
-the task flow's chips. They read the fields and links the plan pack gives (`ts-0270-ds`, `ts-0271-pd`, `ts-0273-ng`,
-`ts-0275-yq`). The card is `CardButton` in `app/src/field/CardButton.tsx`, built by `cardOf` in `field/model.ts` (the
-`Chip` type there has five ids today: `status`, `waits`, `unblocks`, `divergence`, `collision`). The restyle's tokens
-and `Badge` are what the chips are made of (`ts-0268-wz`, `ts-0269-ak`).
+Stage 6d, the board as mock round 14 draws it (notes 89, 90, 92 to 96; owner, 2026-12-06): the cards of the Tasks page
+carry the task flow's chips. They read the fields and links the plan pack gives (`ts-0270-ds`, `ts-0271-pd`,
+`ts-0273-ng`, `ts-0275-yq`). The card is `CardButton` in `app/src/tasks/CardButton.tsx`, built by `cardOf` in
+`field/model.ts` (the `Chip` type there has five ids today: `status`, `waits`, `unblocks`, `divergence`, `collision`).
+The restyle's tokens and `Badge` are what the chips are made of (`ts-0268-wz`, `ts-0269-ak`).
 
 ## Success criteria
 
@@ -34,7 +34,7 @@ and `Badge` are what the chips are made of (`ts-0268-wz`, `ts-0269-ak`).
   the exhaustive `switch` in `CardButton.tsx` must be extended, not given a default). The order of the chips: status,
   waiting, carries, not done, reopened, folded, superseded, then the existing blockers and hub chips. (Inferred from the
   mock's `flowChips`; say so if the builder changes it.)
-- A card with none of these shows what it shows today; the Field's counts, columns and filter are unchanged.
+- A card with none of these shows what it shows today; the Tasks page's counts, columns and filter are unchanged.
 - The chips read from the list's task (`Task` in `field/types.ts`: `fields` and `links`), with no extra call. If the
   list does not carry `fields` for a source, the builder says which call the card needs, and does not add a call per
   card.
@@ -50,14 +50,14 @@ Write first:
   a flow chip beside a `waits` chip.
 - A plain fixture world in `app/test/support/worlds.ts` (a "flow" world, also used by `ts-0281-um`, `ts-0282-ba`): one
   task for each case above, with the fields and links the pack gives.
-- `app/browser/fake-field.spec.ts` or a new `fake-flow.spec.ts` (fake owner): each chip shows on its card, and the
+- `app/browser/fake-tasks.spec.ts` or a new `fake-flow.spec.ts` (fake owner): each chip shows on its card, and the
   Waiting on you chip is not on a card in `active`.
 
 ## Notes
 
 - Plan: Stage 6d bullet "The board", first sentence ("On a card: ..."); mock notes 89, 90, 92 to 96; the Success
   Criteria line "The chip shows the item's `clears` text".
-- Area: `app/src/field/model.ts` (`Chip`, `cardOf`), `CardButton.tsx` (`chipClass`, `ChipView`), `colours.ts`
+- Area: `app/src/tasks/model.ts` (`Chip`, `cardOf`), `CardButton.tsx` (`chipClass`, `ChipView`), `colours.ts`
   (`chipTone`), `app/test/support/worlds.ts`.
 - The mock draws the chips from its own demo ids. Real items with those numbers are other tasks: do not copy them into
   fixtures. Use made-up ids that do not exist in the plan (for example `ts-9001-aa`).
@@ -65,19 +65,19 @@ Write first:
 
 ### Built
 
-- `app/src/field/flow.ts` (new): the readers of the pack's flow fields, shared with the drawer items (`ts-0281-um`,
+- `app/src/tasks/flow.ts` (new): the readers of the pack's flow fields, shared with the drawer items (`ts-0281-um`,
   `ts-0282-ba`): `waitOf` (review only; `person`, `agent` or `external` with a non-empty `clears`), `openCarriesOf` and
   `notCarriedOf` (done only; a whole number above 0, else 0), `reopenedOf` (not done, `moved_from` `done`, with the
   reason or null), `foldedIntoOf` (the `folded-into` link), `supersededByOf`, and `WAIT_WORDS`. A value that is not
   what the pack writes is left out. No import of the model, so no cycle.
-- `app/src/field/model.ts`: `Chip` has six new ids (`wait`, `carries`, `not-carried`, `reopened`, `folded`,
+- `app/src/tasks/model.ts`: `Chip` has six new ids (`wait`, `carries`, `not-carried`, `reopened`, `folded`,
   `superseded`) and the optional `title`, `lead`, `clip`, `person`. `flowChips` builds them and `cardOf` puts them after
   the status chip and before the blockers and hub chips. `shortIdOfKey` is new (`shortIdOf` calls it): a link names a
   task by a key or by a bare id, so `Folded into` and `Superseded by` show the short id the card shows. No call is
   added: `task.list` already carries `fields` and `links`.
-- `app/src/field/colours.ts`, `chipTone`: the exhaustive `switch` is extended (no default). `wait` is warning for a
+- `app/src/tasks/colours.ts`, `chipTone`: the exhaustive `switch` is extended (no default). `wait` is warning for a
   person and neutral otherwise; `carries` info; `not-carried` warning; `reopened`, `folded`, `superseded` neutral.
-- `app/src/field/CardButton.tsx`: `chipClass` extended the same way. A wait on the person is `Badge variant="warning"`
+- `app/src/tasks/CardButton.tsx`: `chipClass` extended the same way. A wait on the person is `Badge variant="warning"`
   (the Queue's host chip); other waits are muted. A wait chip draws `lead` and a truncated `clip` inside the card's
   width, and every chip with a `title` has it as its tooltip.
 - `app/test/support/worlds.ts`: `flowWorld` (registered as `field-flow`): made-up ids `ts-9001-aa` to `ts-9015-oo`.

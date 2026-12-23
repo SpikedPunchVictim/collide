@@ -6,7 +6,7 @@ import { flagParts, shownFlags, shownGuard } from '../src/loop/guard.ts'
 import type { GuardSource, UserFlag } from '../src/loop/types.ts'
 import { OwnerError } from '../src/owner/index.ts'
 import type { TaskOutput } from '../src/owner/generated.ts'
-import { FieldWorld, PLAN, task } from './support/field-world.ts'
+import { TasksWorld, PLAN, task } from './support/tasks-world.ts'
 import { WORLDS } from './support/worlds.ts'
 import {
   World,
@@ -1741,8 +1741,8 @@ describe('the follow-ups of a run on the review card (ts-0240-fu)', () => {
   const added = (path: string) => ({ path, status: 'added' as const, additions: 9, deletions: 0 })
 
   /** A board with a run that waits for review, and the plan items its listing holds. */
-  function reviewOf(listing: TaskOutput[], files: ReturnType<typeof added>[] = []): FieldWorld {
-    const world = new FieldWorld()
+  function reviewOf(listing: TaskOutput[], files: ReturnType<typeof added>[] = []): TasksWorld {
+    const world = new TasksWorld()
     world.listing = listing
     world.seed('b-alpha', 'scratch:1', 'Fix the typo', run('r-1', 'scratch:1'))
     world.finish('r-1')
@@ -1911,7 +1911,7 @@ describe('the follow-ups of a run on the review card (ts-0240-fu)', () => {
   describe('Accept', () => {
     /** Two runs wait for review. The page shows one on its card; `elsewhere` is the other one's item. */
     async function twoReviews(follow: (card: string, other: string) => TaskOutput[]) {
-      const world = new FieldWorld()
+      const world = new TasksWorld()
       world.seed('b-alpha', 'scratch:1', 'Fix the typo', run('r-1', 'scratch:1'))
       world.seed('b-alpha', 'scratch:2', 'Fix the link', run('r-2', 'scratch:2'))
       for (const [id, key] of [['r-1', 'scratch:1'], ['r-2', 'scratch:2']] as const) {

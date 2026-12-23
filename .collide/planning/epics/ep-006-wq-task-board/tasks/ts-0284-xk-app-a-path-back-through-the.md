@@ -18,12 +18,12 @@ fold into one crumb ("…"), which unfolds the whole path in place. A task opene
 starts a new path, and closing the drawer ends it. One panel alone shows no path.
 
 Today a task opened from the drawer's link rows replaces the drawer with no way back: `openTask` in
-`app/src/field/FieldPage.tsx` calls `select`, and `Drawer` and `EpicDrawer` get `onOpenTask`. The page holds `selected`
+`app/src/tasks/TasksPage.tsx` calls `select`, and `Drawer` and `EpicDrawer` get `onOpenTask`. The page holds `selected`
 (a card id) and `epicOpen`/`picked` (the epic), and `closeDrawer` ends both.
 
 ## Success criteria
 
-- The path is state of the Field page (`FieldPage.tsx`), kept in a small pure model (`app/src/drawer/trail.ts`, new): a
+- The path is state of the Tasks page (`TasksPage.tsx`), kept in a small pure model (`app/src/drawer/trail.ts`, new): a
   list of earlier drawer targets, each a task (card id) or an epic (collection id), with these steps:
   - `open` from the drawer: push the target being left, unless the new target is already on the path (then go back to
     it, dropping it and those after it), or is the one shown;
@@ -63,7 +63,7 @@ Write first:
 ## Notes
 
 - Plan: Stage 6d bullet "The board" (the path sentence), criterion 10; revision 39 ("New (owner)"); note 99.
-- Area: `app/src/field/FieldPage.tsx` (`select`, `openTask`, `closeDrawer`, `pick`), `drawer/Drawer.tsx`,
+- Area: `app/src/tasks/TasksPage.tsx` (`select`, `openTask`, `closeDrawer`, `pick`), `drawer/Drawer.tsx`,
   `EpicDrawer.tsx`, `DrawerView.tsx` (the header), `frame/actions.ts`, `field/navigation.ts`.
 - Epics (coordinator, 2026-12-06): in the mock the epic drawer is opened from the epics strip, and the task drawer's
   "Part of" chip is plain text. The app matches: `PartOfChips` in `DrawerView.tsx` stays plain, and the epic drawer is
@@ -86,7 +86,7 @@ Write first:
   `data-drawer-heading` with `tabIndex=-1` so it can take the focus.
 - `app/src/frame/actions.ts`: `drawer-back` (`[`, scope `drawer`) with a new optional `mod` on the list; `actionForKey`
   takes the modifier; `hasModifier` and `keyWords` (⌘[ on macOS, Ctrl+[ elsewhere). The palette's use is unchanged.
-- `app/src/field/FieldPage.tsx` (`Board`): the `trail` state; `openTask` is the one drawer-open path and adds to the
+- `app/src/tasks/TasksPage.tsx` (`Board`): the `trail` state; `openTask` is the one drawer-open path and adds to the
   path; a card, the epics strip (`pick`), `clearPick`, the LitLine open, `select` and `closeDrawer` clear it. Every link
   in the drawer goes through `openTask`: link rows, flow link parts, ids in a move reason, decision ids and the epic
   drawer's task list. A document key listener does `drawer-back`; an effect focuses the heading after a crumb or back.

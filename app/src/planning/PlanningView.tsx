@@ -7,8 +7,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { BAR_ORDER } from '../epics/model.ts'
-import { DOT } from '../field/colours.ts'
-import type { FieldData } from '../field/types.ts'
+import { DOT } from '../tasks/colours.ts'
+import type { TasksData } from '../tasks/types.ts'
 import {
   type FeatureRow,
   type ProposalRow,
@@ -23,7 +23,7 @@ import {
 } from './model.ts'
 
 export interface PlanningViewProps {
-  readonly data: FieldData
+  readonly data: TasksData
   /** What `task.sections` said, or null before it was read or when it failed. */
   readonly sections: Sections | null
   /** The proposal Readiness shows, by key; null for the first one that is open. */

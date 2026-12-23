@@ -4,7 +4,7 @@
 // were in the webview's storage for the next normal start. A fragment is sent to no server, so the flag stays on the
 // page.
 import { createContext, useContext, useMemo } from 'react'
-import { type FoldStore, browserStore, memoryStore } from '../field/folds.ts'
+import { type FoldStore, browserStore, memoryStore } from '../tasks/folds.ts'
 
 /** The key of the fragment that says the window is in defaults mode. */
 export const DEFAULTS_KEY = 'defaults'

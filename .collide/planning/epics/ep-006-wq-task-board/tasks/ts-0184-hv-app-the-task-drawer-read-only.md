@@ -18,12 +18,12 @@ What exists.
 - `task.get` (`core/src/owner/task.rs` `TaskGetResult`): the task, `copies` (`TaskCopy`: checkout, path, state,
   version), `collisions`, `runs`, `latest_run`, `links` (one hop both ways), `ops` and `link_types`.
 - From `ts-0180-ad`: link titles, the views that hold the task, field labels, and each source's declarations.
-- From `ts-0181-ft`: the Field, its selection, and the drawer's place.
+- From `ts-0181-ft`: the Tasks page, its selection, and the drawer's place.
 - From `ts-0183-ee`: the `Markdown` component, the link window, and the CSP.
 - Stage 2's `app/src/components/` detail panel over invented data (`placeholders-detail.ts`).
 
 What this adds.
-- The drawer over `task.get` for the selected task, refetched on the Field's live event for it.
+- The drawer over `task.get` for the selected task, refetched on the Tasks page's live event for it.
 - The header: the status chip, its category in words, the id, and Close. Then the title, and "Read only. Edit the
   file, or ask an agent; the board follows it." for a plan task, or "Change it in <source>." for another.
 - The parts, in 0.11's order, each left out when the source has nothing for it:
@@ -110,15 +110,15 @@ Write these first.
     `PartOfChips`, `Fields`, `Copies`, `Details`). Text from a task is React text; the body goes through `Markdown`.
   - `model.ts`: `partsOf` (which parts, in 0.11's order), `blockingLinks`, `partOf`, `fieldRows`, `copyRows`,
     `detailsOf`, `readOnlyLine`, `categoryWords`.
-  - `load.ts`: `useTaskGet`, `task.get` again on each change of the Field's `updatedAt`. A task is never shown with
+  - `load.ts`: `useTaskGet`, `task.get` again on each change of the Tasks page's `updatedAt`. A task is never shown with
     another's data, and a failed read after a good one keeps the good one and shows the alert.
   - `folds.ts` (`readShut`, `toggleShut`; Details for engineers starts folded), `width.ts` (`MIN_WIDTH`,
     `DEFAULT_WIDTH`, `maxWidth`, `clampWidth`, `readWidth`, `writeWidth`), `types.ts`.
-- `app/src/field/FieldPage.tsx`: `DrawerPlace` is gone. `Board` holds the selected card id, finds its task on the
+- `app/src/tasks/TasksPage.tsx`: `DrawerPlace` is gone. `Board` holds the selected card id, finds its task on the
   board or else in the corpus (a link may name a task the view leaves out), opens a link's task, and hands the focus
-  back to the card on close. `FieldPage` takes `owner` and `board`; `Board` has `key={boardId}`, so a selection does
+  back to the card on close. `TasksPage` takes `owner` and `board`; `Board` has `key={boardId}`, so a selection does
   not outlive its board. `app/src/App.tsx` passes both.
-- `app/src/field/colours.ts` (`DOT`, `TEXT`, moved out of `FieldPage.tsx`); `app/src/field/model.ts` exports
+- `app/src/tasks/colours.ts` (`DOT`, `TEXT`, moved out of `TasksPage.tsx`); `app/src/tasks/model.ts` exports
   `cardIdOf`, `sourceOf`, `tailOf`, `capital`, `categoryOf`.
 - `app/src/frame/actions.ts`: scopes `drawer` and `drawer-edge`; actions `drawer-close` (Escape), `drawer-wider`
   (ArrowLeft) and `drawer-narrower` (ArrowRight).
@@ -136,7 +136,7 @@ Write these first.
     arrow keys and double-click, overlay below 900 px, a narrower window, a live event, the hostile body).
   - `app/browser/drawer.spec.ts` (bridge, real daemon on a temp root: a plan task, a scratch task, the hostile body
     under the CSP with no request out, no dialog and no policy error).
-  - `app/browser/fake-field.spec.ts` and `fake-field-live.spec.ts`: a card is found by `data-card`, since a link in
+  - `app/browser/fake-tasks.spec.ts` and `fake-tasks-live.spec.ts`: a card is found by `data-card`, since a link in
     the drawer has a card's words; the stub text became the read-only line.
 - Seen red at runtime. Unit: against stub modules (`DrawerView` an empty `aside`; width, folds, `blockingLinks` and
   `partsOf` returning neutral values) 61 of the 103 tests of the three files failed on values; the 42 that passed
@@ -152,9 +152,9 @@ Write these first.
   (title and status, no Description, no Waits on or Unblocks) and the copies of both. Recommendation: keep. Alternative:
   `task.get` takes a path, so the body of each copy can be read. One wire change, for a case the mock shows with a title
   only.
-- Refetch on the Field's `updatedAt`, not on a second event subscription. The drawer and the Field then agree, and the
-  daemon is asked once more for each change the board saw. Alternative: the drawer listens for events of its own key,
-  which saves a read for other tasks' changes and doubles the event code. Recommendation: keep.
+- Refetch on the Tasks page's `updatedAt`, not on a second event subscription. The drawer and the Tasks page then agree,
+  and the daemon is asked once more for each change the board saw. Alternative: the drawer listens for events of its own
+  key, which saves a read for other tasks' changes and doubles the event code. Recommendation: keep.
 - Part of shows when the task has an epic, a collection or a view, and is left out otherwise. The mock always shows
   it. Recommendation: keep, as the item says each part is left out when the source has nothing for it.
 - "differs from main" and "same as main" compare each copy's status and version with the shown copy's, which is

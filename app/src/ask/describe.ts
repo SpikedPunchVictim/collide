@@ -1,6 +1,6 @@
 // Describe what to show (ts-0206-nf; 0.11, The ask box; note 16 of the board mock): the request Collide sends for an ask
-// started from the filter bar's box. It names the Field's view through a fixed preamble that Collide writes before the
-// person's words, so `ask.start` has no field for it. The window also narrows such an ask (`ui/call.ts`).
+// started from the filter bar's box. It names the Tasks page's view through a fixed preamble that Collide writes before
+// the person's words, so `ask.start` has no field for it. The window also narrows such an ask (`ui/call.ts`).
 import { cleanText } from '../ui/validate.ts'
 
 /** The view a Describe ask is scoped to: its name, and the expression it holds of its own, or null for none. */
@@ -10,7 +10,7 @@ export interface DescribeView {
 }
 
 /** The line every Describe request opens with. */
-export const DESCRIBE_PREAMBLE = 'Describe what to show on the Field.'
+export const DESCRIBE_PREAMBLE = 'Describe what to show on the Tasks page.'
 
 /** The most of a view's name and of its expression the preamble repeats. */
 const MAX_NAME = 80

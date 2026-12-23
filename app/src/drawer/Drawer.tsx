@@ -13,8 +13,8 @@ import {
   useState,
 } from 'react'
 import { useKeptStore } from '../defaults/mode.ts'
-import { type FoldStore } from '../field/folds.ts'
-import type { FieldData, Task } from '../field/types.ts'
+import { type FoldStore } from '../tasks/folds.ts'
+import type { TasksData, Task } from '../tasks/types.ts'
 import { actionForKey } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import type { DiffTarget } from './changes.ts'
@@ -41,9 +41,9 @@ export interface DrawerProps {
   readonly boardId: string
   /** The task as the board lists it. */
   readonly shown: Task
-  readonly data: FieldData
+  readonly data: TasksData
   readonly board: BoardNote | null
-  /** When the Field last changed: the drawer reads its task again with it. */
+  /** When the Tasks page last changed: the drawer reads its task again with it. */
   readonly stamp: number | null
   /** Where folds and the width are kept. The webview's own, unless a test gives another. */
   readonly store?: FoldStore | null

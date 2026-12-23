@@ -185,10 +185,10 @@ describe('the lines, and the chip credited to the agent', () => {
     r.clock = 3_400
     r.call('query', { subject: 'tasks' })
     r.clock = 4_600
-    r.call('set_view', { surface: 'field', title: 'Larder', filter: { epic: ['plan:ep-001-lr'] } })
+    r.call('set_view', { surface: 'tasks', title: 'Larder', filter: { epic: ['plan:ep-001-lr'] } })
     expect(lines(r)).toEqual([
       'query tasks: 12 rows',
-      'set_view: field filter "plan:ep-001-lr" in collections',
+      'set_view: tasks filter "plan:ep-001-lr" in collections',
     ])
     expect(latest(r).lines.map((line) => line.kind)).toEqual(['call', 'change'])
     expect(latest(r).lines.map((line) => line.s)).toEqual([2.4, 3.6])
@@ -205,14 +205,14 @@ describe('the lines, and the chip credited to the agent', () => {
     const r = await rig()
     await r.ask.start('q')
     r.call('show_groups', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Groups',
       groups: [{ name: 'Data', ids: [larder(11), larder(12)], reason: 'both change saving' }],
     })
-    r.call('highlight', { surface: 'field', ids: [larder(1)], note: 'start here' })
+    r.call('highlight', { surface: 'tasks', ids: [larder(1)], note: 'start here' })
     expect(lines(r)).toEqual([
       '1 group, 2 tasks; 10 not grouped',
-      'highlight: 1 task on field',
+      'highlight: 1 task on tasks',
     ])
   })
 
@@ -220,12 +220,12 @@ describe('the lines, and the chip credited to the agent', () => {
     const r = await rig()
     await r.ask.start('q')
     r.call('show_groups', {
-      surface: 'field',
+      surface: 'tasks',
       title: 't',
       groups: [{ name: 'a', ids: ['plan:ts-9999-zz'], reason: 'r' }],
     })
-    r.call('set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] } })
-    r.call('set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] } })
+    r.call('set_view', { surface: 'tasks', title: 'x', filter: { status: ['ready'] } })
+    r.call('set_view', { surface: 'tasks', title: 'x', filter: { status: ['ready'] } })
     expect(lines(r)[0]).toMatch(/^show_groups: refused, unknown task id plan:ts-9999-zz/)
     expect(lines(r)[2]).toBe('set_view: nothing changed')
     expect(latest(r).calls).toBe(3)
@@ -234,7 +234,7 @@ describe('the lines, and the chip credited to the agent', () => {
   test('the chip is credited to the agent and model the box named, and the ask finds it by its id', async () => {
     const r = await rig()
     await r.ask.start('q')
-    r.call('set_view', { surface: 'field', title: 'Larder', filter: { status: ['ready'] } })
+    r.call('set_view', { surface: 'tasks', title: 'Larder', filter: { status: ['ready'] } })
     const chip = r.store.get().chips[0]!
     expect(chip.source).toEqual({ kind: 'agent', agent: 'claude-haiku', model: 'haiku' })
     expect(runOfChip(r.ask.get(), chip.id)?.id).toBe(ASK)
@@ -244,7 +244,7 @@ describe('the lines, and the chip credited to the agent', () => {
   test('a call of an external client is not a line of the ask, and its chip has no ask', async () => {
     const r = await rig()
     await r.ask.start('q')
-    r.call('set_view', { surface: 'field', title: 'Theirs', filter: { status: ['ready'] } }, 'external')
+    r.call('set_view', { surface: 'tasks', title: 'Theirs', filter: { status: ['ready'] } }, 'external')
     expect(lines(r)).toEqual([])
     const chip = r.store.get().chips[0]!
     expect(chip.source).toEqual({ kind: 'external' })
@@ -266,7 +266,7 @@ describe('the end of an ask', () => {
     const r = await rig()
     await r.ask.open()
     await r.ask.start('show the larder')
-    r.call('set_view', { surface: 'field', title: 'Larder', filter: { status: ['ready'] } })
+    r.call('set_view', { surface: 'tasks', title: 'Larder', filter: { status: ['ready'] } })
     r.event({ type: 'message', text: 'Looking.' })
     r.event({ type: 'message', text: 'Showed the Larder tasks.' })
     r.outcome(FINISHED)
@@ -319,7 +319,7 @@ describe('the end of an ask', () => {
   test('a failure after a change keeps the chip and its Undo', async () => {
     const r = await rig()
     await r.ask.start('q')
-    r.call('set_view', { surface: 'field', title: 'Larder', filter: { status: ['ready'] } })
+    r.call('set_view', { surface: 'tasks', title: 'Larder', filter: { status: ['ready'] } })
     r.outcome({ ...FINISHED, end: { type: 'timed_out', after_s: 5 } })
     expect(r.ask.get().phase).toBe('failed')
     expect(r.store.get().chips).toHaveLength(1)
@@ -377,11 +377,11 @@ describe('what the ask changed, and what ends it', () => {
   test('Undo takes the change back, and a person edit of the filter ends the Undo of the chip', async () => {
     const r = await rig()
     await r.ask.start('q')
-    r.call('set_view', { surface: 'field', title: 'Larder', filter: { status: ['ready'] } })
+    r.call('set_view', { surface: 'tasks', title: 'Larder', filter: { status: ['ready'] } })
     const chip = r.store.get().chips[0]!
     expect(r.store.get().undo?.chip).toBe(chip.id)
-    const filter = { ...r.store.get().screen.field.filter, text: 'x' }
-    r.store.dispatch({ type: 'user/filter_set', surface: 'field', filter })
+    const filter = { ...r.store.get().screen.tasks.filter, text: 'x' }
+    r.store.dispatch({ type: 'user/filter_set', surface: 'tasks', filter })
     expect(r.store.get().undo).toBeNull()
     expect(r.store.get().chips[0]!.undone).toBe(false)
   })
@@ -390,10 +390,10 @@ describe('what the ask changed, and what ends it', () => {
     const r = await rig()
     await r.ask.start('q')
     const sort = { by: 'id', dir: 'desc' }
-    r.call('set_view', { surface: 'field', title: 'Larder', filter: { status: ['ready'] }, sort })
-    expect(r.store.get().screen.field.sort).toEqual({ by: 'id', dir: 'desc' })
+    r.call('set_view', { surface: 'tasks', title: 'Larder', filter: { status: ['ready'] }, sort })
+    expect(r.store.get().screen.tasks.sort).toEqual({ by: 'id', dir: 'desc' })
     r.store.dispatch({ type: 'user/undo' })
-    expect(r.store.get().screen.field.sort).toBeNull()
+    expect(r.store.get().screen.tasks.sort).toBeNull()
     expect(r.store.get().chips[0]!.undone).toBe(true)
   })
 })

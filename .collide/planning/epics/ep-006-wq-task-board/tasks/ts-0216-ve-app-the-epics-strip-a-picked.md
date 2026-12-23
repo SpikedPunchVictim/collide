@@ -10,18 +10,18 @@ links:
 
 ## Goal
 
-The Field gets a strip of epic cards between the filter bar and the view's own row, in every layout. Picking an epic
-lights its cards, opens it in the drawer, and makes it what run order and graph draw. A funnel on each card shows only
-that epic's tasks (notes 58 to 61 and 63; revision 30).
+The Tasks page gets a strip of epic cards between the filter bar and the view's own row, in every layout. Picking an
+epic lights its cards, opens it in the drawer, and makes it what run order and graph draw. A funnel on each card shows
+only that epic's tasks (notes 58 to 61 and 63; revision 30).
 
 What exists.
 - `task.list` (`core/src/owner/task.rs` `TaskListResult`): the tasks of a view, and on the first page the board's
   `collections` (`core/src/provider.rs` `Collection`: id, title). From `ts-0187-hb`, `collide/plan` lists each epic
-  there, and each task names its epic in `collections` as well as by its `part-of` link (`app/src/field/model.ts`
+  there, and each task names its epic in `collections` as well as by its `part-of` link (`app/src/tasks/model.ts`
   `stageOf`).
-- From `ts-0181-ft`: the Field, its folds (`app/src/field/folds.ts`, webview storage) and its cards. From `ts-0184-hv`:
-  the drawer and its folding parts. From `ts-0187-hb`: the layouts, and a collection as a closure's goal. From
-  `ts-0190-tz`: the filter bar, its Epic box, and the view's tasks before the bar's filters, which its counts use.
+- From `ts-0181-ft`: the Tasks page, its folds (`app/src/tasks/folds.ts`, webview storage) and its cards. From
+  `ts-0184-hv`: the drawer and its folding parts. From `ts-0187-hb`: the layouts, and a collection as a closure's goal.
+  From `ts-0190-tz`: the filter bar, its Epic box, and the view's tasks before the bar's filters, which its counts use.
 
 What this adds.
 - **The strip** (notes 58 and 61), under a header that folds it as the drawer's parts fold, kept per board and view.
@@ -43,8 +43,8 @@ What this adds.
   goal, and its own tasks are lit. Choosing a goal in the goal bar picks that epic.
 - **The funnel** (note 63): always shown. A click adds the epic to the filter bar's Epic box, and the funnel stays
   pressed while it is there; a second click takes it out. The strip keeps every epic, so another can be chosen.
-- The order on the Field: banners, the filter bar, the strip, the view's own row (its name and layouts), the lit line,
-  then the layout (round 10).
+- The order on the Tasks page: banners, the filter bar, the strip, the view's own row (its name and layouts), the lit
+  line, then the layout (round 10).
 
 ## Success criteria
 
@@ -72,18 +72,18 @@ Write these first.
 
 ## Notes
 
-- IMPLEMENTATION_PLAN.md: Stage 6a: Field, Epics; Filter bar. Success criteria: Epics. Stage 11: Up next.
+- IMPLEMENTATION_PLAN.md: Stage 6a: Tasks, Epics; Filter bar. Success criteria: Epics. Stage 11: Up next.
 - Design: notes 58 to 61 and 63 (rounds 8 to 10, 2026-11-25). Mock functions: `epicsHtml`, `ecardHtml`,
   `elitHtml`, `epicDrawerHtml`, `epicRank`, `epicInSight`, `fieldHtml`; mock scenarios `epics-50`, `epics-50-pick`,
   `epics-only`, `epics-50-graph`.
 - **Decision for the item, with a recommendation: where the board-wide counts come from.** Recommend a second
-  `task.list` over the whole board (an inline view with no `where`), read with the Field's and refreshed on the same
-  `watch` change, counted in the app. Alternative: core adds counts by category to each `Collection` in
+  `task.list` over the whole board (an inline view with no `where`), read with the Tasks page's and refreshed on the
+  same `watch` change, counted in the app. Alternative: core adds counts by category to each `Collection` in
   `TaskListResult`; one list instead of two, and a schema change.
 - **Decision for the item, with a recommendation: a source with no epics.** The strip shows the board's collections
   whatever the source calls them, headed Epics. Recommend that wording until a second source with collections ships
   (Stage 5's GitHub milestones). Alternative: the source names its collections.
-- Area: `app/src/` (an `epics/` folder), `app/src/field/`, `app/src/drawer/`, `app/test/`, `app/browser/`, the
+- Area: `app/src/` (an `epics/` folder), `app/src/tasks/`, `app/src/drawer/`, `app/test/`, `app/browser/`, the
   fake-owner worlds (`app/test/support/worlds.ts`).
 - Dependencies: none.
 - The test rule: no test touches the real home, real launchd, a real daemon, the keychain or the network. Each test
@@ -125,9 +125,9 @@ App:
   the run order, See the graph, open tasks by step with the tasks of other epics named by epic, finished tasks
   folded, Details for engineers with File and the task count), `app/src/drawer/epic-walk.ts` (`useEpicWalk`).
 - `app/src/drawer/Drawer.tsx`: `DrawerShell` extracted (width, edge, Escape), shared with the epic's panel.
-  `app/src/drawer/DrawerView.tsx`: `PartSection` extracted, unchanged markup. `app/src/field/load.ts`: `loadWalk`
+  `app/src/drawer/DrawerView.tsx`: `PartSection` extracted, unchanged markup. `app/src/tasks/load.ts`: `loadWalk`
   exported.
-- `app/src/field/FieldPage.tsx` (`Board`): the pick, the epic drawer, the goal following the pick, the order banners,
+- `app/src/tasks/TasksPage.tsx` (`Board`): the pick, the epic drawer, the goal following the pick, the order banners,
   filter bar, strip, view row, lit line, layout; `ShutColumn` says its lit count. `CardButton.tsx`, `Layouts.tsx`
   (`RunOrder`, `Graph`): a lit card.
 - `app/test/support/field-world.ts` `epicsStripWorld` (50 epics, 5 kinds, `loose` view) and `closureOf`, registered

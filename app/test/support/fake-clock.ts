@@ -1,6 +1,6 @@
 // A clock a test moves by hand, so that nothing waits for real time (ts-0182-ad). It has the shape `Clock` of
-// `src/field/live.ts` asks for.
-import type { Clock } from '../../src/field/live.ts'
+// `src/tasks/live.ts` asks for.
+import type { Clock } from '../../src/tasks/live.ts'
 
 interface Timer {
   readonly at: number

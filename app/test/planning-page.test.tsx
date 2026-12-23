@@ -1,6 +1,6 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
-import { loadField } from '../src/field/load.ts'
+import { loadTasks } from '../src/tasks/load.ts'
 import { PlanningView, type PlanningViewProps } from '../src/planning/PlanningView.tsx'
 import { planningWorld } from './support/planning-world.ts'
 
@@ -11,7 +11,7 @@ const noop = () => {}
 
 async function page(over: Partial<PlanningViewProps> = {}): Promise<string> {
   const world = planningWorld()
-  const data = await loadField(world.owner, 'b-alpha', null)
+  const data = await loadTasks(world.owner, 'b-alpha', null)
   const sections = await world.owner.rpc('task.sections', { board: 'b-alpha' })
   return renderToString(
     <PlanningView data={data} sections={sections} picked={null} onPick={noop} onOpenTask={noop} {...over} />,
@@ -125,7 +125,7 @@ describe('readiness', () => {
   test('has a proposal to show only when the board has one', async () => {
     const world = planningWorld()
     world.listing = world.listing.filter((each) => each.kind !== 'proposal')
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const html = renderToString(
       <PlanningView data={data} sections={null} picked={null} onPick={noop} onOpenTask={noop} />,
     )

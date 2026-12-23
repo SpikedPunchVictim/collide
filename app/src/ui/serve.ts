@@ -1,7 +1,7 @@
 // The window's answer to the endpoint (0.2): each `ui_tools.request` the shell sends is a `tools/call` an agent made.
 // `serveTools` reads the call, applies it to the live UI state and sends the result with the rpc `ui_tools.reply`.
 // It holds no React, so a test drives it over a fake owner; `useUiTools` mounts it for the life of the window.
-import type { Task } from '../field/types.ts'
+import type { Task } from '../tasks/types.ts'
 import type { OwnerClient, Unsubscribe } from '../owner/client.ts'
 import type { UiToolsRequestOutput } from '../owner/generated.ts'
 import { type AskLookup, answerToolCall, bodiesWanted, corpusOf, refusal } from './call.ts'
@@ -18,11 +18,11 @@ export interface AnsweredCall {
 
 /** What the window shows that a call is answered against. It is read at each call, so it is never stale. */
 export interface ToolsView {
-  /** The Field's scope (`fieldScopeOf`): its filter, sort and grouping are those of this board and view. */
+  /** The Tasks page's scope (`tasksScopeOf`): its filter, sort and grouping are those of this board and view. */
   readonly scope: string
   /** Every task of the board the window holds. */
   readonly tasks: readonly Task[]
-  /** The Field's tasks through its view, before the filter bar; every task when it is left out. */
+  /** The Tasks page's tasks through its view, before the filter bar; every task when it is left out. */
   readonly inView?: readonly Task[]
   readonly ask?: AskLookup
   /** The board the window shows, which a body is read from. Null when none is open. */
@@ -32,9 +32,9 @@ export interface ToolsView {
 }
 
 /**
- * Answers one request and gives the reply's params. The corpus and the Field's scope are brought up to date first, so
- * the call is checked against what the window shows now (0.9). A request past its deadline is not answered: the shell
- * has told the agent that the window was silent.
+ * Answers one request and gives the reply's params. The corpus and the Tasks page's scope are brought up to date first,
+ * so the call is checked against what the window shows now (0.9). A request past its deadline is not answered: the
+ * shell has told the agent that the window was silent.
  */
 export function replyTo(
   store: UiStore,
@@ -45,7 +45,7 @@ export function replyTo(
 ) {
   if (now.getTime() > request.deadline) return null
   store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(view.tasks, view.inView) })
-  store.dispatch({ type: 'user/field_scoped', scope: view.scope })
+  store.dispatch({ type: 'user/tasks_scoped', scope: view.scope })
   const before = store.get().chips.length
   const reply = answerToolCall(
     store,

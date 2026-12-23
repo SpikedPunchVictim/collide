@@ -2,7 +2,7 @@
 id: ts-0307-pf
 kind: task
 status: done
-title: "App: button words and the Task drawer, Field side"
+title: "App: button words and the Task drawer, Tasks side"
 owners: []
 links:
   - { type: blocked-by, to: ts-0306-ea }
@@ -10,8 +10,8 @@ links:
 
 ## Goal
 
-Notes 103 and 104 (mock round 16, from round 13's note 88 list), first half: the button words of the Field side of the
-app, and the name "Task drawer". The second half, the Settings, first-run and Queue side, is `ts-0308-rm`. They are
+Notes 103 and 104 (mock round 16, from round 13's note 88 list), first half: the button words of the Tasks page side of
+the app, and the name "Task drawer". The second half, the Settings, first-run and Queue side, is `ts-0308-rm`. They are
 split by folder so that no two builders edit one file.
 
 Note 103, in its words: "Every button names a verb and a noun: "Copy the command", not "Copy". Cancel, Close and Retry
@@ -37,7 +37,7 @@ buttons' name, the words in comments, test names and spec names, and any text th
 
 ## Success criteria
 
-- The audit. The builder lists every button the user can press in these folders: `app/src/field/`, `filters/`,
+- The audit. The builder lists every button the user can press in these folders: `app/src/tasks/`, `filters/`,
   `epics/`, `ask/`, `drawer/`, `peek/`, `frame/`, `planning/`, `markdown/`. A button is a `Button`, a `<button>`, and
   anything with `role="button"`, a menu item or a link that acts as one. The list (button, file, old words, new words)
   goes in this item's Built section. Cancel, Close and Retry are exempt. Names that end in an ellipsis (`…`) keep it.
@@ -80,9 +80,9 @@ Write first, and see them fail:
   and the epic drawer name theirs.
 - `app/browser/fake-drawer.spec.ts`: `getByRole('button', { name: 'Close the task drawer' })` closes the drawer; the
   drawer's `aria-label` is "Task drawer", its grip "Task drawer width", the path bar "Back through the drawer".
-- A Playwright accessibility pass that reads every button name on the Field, with a task drawer open and an epic
+- A Playwright accessibility pass that reads every button name on the Tasks page, with a task drawer open and an epic
   drawer open, and fails on a name of one word that is not Cancel, Close or Retry: put it
-  in `app/browser/fake-field.spec.ts` as one test. The builder keeps it fast.
+  in `app/browser/fake-tasks.spec.ts` as one test. The builder keeps it fast.
 
 ## Notes
 
@@ -101,8 +101,8 @@ Write first, and see them fail:
 
 Audit of the nine folders. A button named by data (a card, an epic card and what is in it, a path step, a file, an id,
 a proposal, a tab, a view or board choice, a filter chip such as "Backlog, 10 tasks", an epic checkbox) is not an app
-word and was left. Every other button was read in its file and, for the Field, with a probe in three states (the page,
-a task drawer open, an epic drawer open).
+word and was left. Every other button was read in its file and, for the Tasks page, with a probe in three states (the
+page, a task drawer open, an epic drawer open).
 
 | Button | File | Old words | New words |
 | --- | --- | --- | --- |
@@ -115,7 +115,7 @@ a task drawer open, an epic drawer open).
 | Chip Keep | `app/src/ask/AskChip.tsx` | Keep | Keep the view |
 | Epic box, in the popover | `app/src/filters/EpicBox.tsx` | Clear | Clear epics |
 | Lit line | `app/src/epics/LitLine.tsx` | Clear | Clear the epic |
-| Snapshot delete confirm | `app/src/field/ViewPicker.tsx` | Keep it | Keep the snapshot |
+| Snapshot delete confirm | `app/src/tasks/ViewPicker.tsx` | Keep it | Keep the snapshot |
 | Peek, back one step | `app/src/peek/Peek.tsx` | Back | Back to <id of the previous task> |
 | Planning tab, off | `app/src/planning/PlanningView.tsx` | Plan… | Plan the work… |
 | Task drawer Close | `drawer/DrawerView.tsx`, `drawer/GoneDrawer.tsx` | Close | Close; name Close the task drawer |
@@ -137,7 +137,7 @@ Tests.
 - New `app/test/button-words.test.tsx` (9 tests): the ask button, the ask box, the Describe box, the three chips, the
   lit line and the snapshot row, each as a list of button names, and a check that no name is one word. Seen red (8 of 9
   failed with "Undo", "Keep", "Clear", "Ask", "Try", "Show it" received) before the source changed.
-- New in `app/browser/fake-field.spec.ts`: "every button on the Field names a verb and a noun, with a task drawer
+- New in `app/browser/fake-tasks.spec.ts`: "every button on the Tasks page names a verb and a noun, with a task drawer
   open and with an epic drawer open". Seen red (`["Ask","Try"]`) before the source changed.
 - Updated to the new names, and seen red first (29 unit tests failed): `describe-box.test.tsx`, `ask-ui.test.tsx`,
   `ask-chip-lens.test.tsx`, `epics-page.test.tsx`, `planning-page.test.tsx`, and the specs `bridge-ask`,
@@ -179,7 +179,7 @@ change, so nextest was not run.
   rule holds for the name. "Open folder" stays here and in `ts-0308-rm`'s `loop/Repository.tsx`: it is a verb and a
   noun. "Back to <short id>" kept.
 - Coordinator reran after the change (2026-12-12): `describe-box`, `ask-ui`, `button-words`, `ask-chip-lens` (89
-  pass); Playwright `bridge-ask`, `bridge-describe`, `drive`, `fake-ask`, `fake-lens`, `fake-filters`, `fake-field`,
+  pass); Playwright `bridge-ask`, `bridge-describe`, `drive`, `fake-ask`, `fake-lens`, `fake-filters`, `fake-tasks`,
   `fake-peek`, `fake-planning` (81 pass, including the Peek and Plan changes the builder made after its full run).
 
 ### Not done, by design

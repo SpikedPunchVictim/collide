@@ -1,11 +1,11 @@
-// The lens on the Field, Save snapshot and Snapshots in Chrome over a fake owner (ts-0204-ea): a column for each
+// The lens on the Tasks page, Save snapshot and Snapshots in Chrome over a fake owner (ts-0204-ea): a column for each
 // group with its reason, "Not grouped" dimmed or gone, the stamp, a task that changes and stays in its group, a group
 // chosen whole with nothing launched, Save snapshot on the chip, and the Snapshots of the view menu. The test plays
 // the daemon's side: it sends the agent's tool calls. The same through a real daemon and a restart is
 // `bridge-lens.spec.ts`.
-// Two of the spike's "lens on the Field" tests (sp-0009-bb, `test/agent-ui.test.tsx`) are ported here: every group and
-// its reason show on the board and in the chip, and Save snapshot keeps the groups under a name, and Undo of the lens
-// removes the lens board.
+// Two of the spike's "lens on the Tasks page" tests (sp-0009-bb, `test/agent-ui.test.tsx`) are ported here: every group
+// and its reason show on the board and in the chip, and Save snapshot keeps the groups under a name, and Undo of the
+// lens removes the lens board.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 
@@ -50,16 +50,16 @@ async function callTool(page: Page, caller: string, name: string, args: unknown)
 const end = (page: Page, id: string) =>
   page.evaluate((each) => window.collideFake.push('ask.outcome', each), { ask: id, outcome: FINISHED })
 
-/** Opens the Field, asks, and has the agent show `groups`. The chip is the one of that lens. */
+/** Opens the Tasks page, asks, and has the agent show `groups`. The chip is the one of that lens. */
 async function lensed(page: Page, over: Record<string, unknown> = {}) {
   const id = await ask(page, 'group these')
-  await callTool(page, id, 'show_groups', { surface: 'field', title: 'Same files', groups: GROUPS, ...over })
+  await callTool(page, id, 'show_groups', { surface: 'tasks', title: 'Same files', groups: GROUPS, ...over })
   await end(page, id)
   await expect(lens(page)).toBeVisible()
 }
 
 test('every group and its reason show on the board and in the chip, with the stamp (S6)', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await lensed(page)
   for (const each of GROUPS) {
     await expect(group(page, each.name)).toContainText(each.reason)
@@ -71,7 +71,7 @@ test('every group and its reason show on the board and in the chip, with the sta
 })
 
 test('"Not grouped" is dimmed when the rest is dim, and is not there when the rest is hidden', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await lensed(page, { rest: 'dim' })
   const rest = lens(page).getByRole('region', { name: 'Not grouped', exact: true })
   await expect(rest).toHaveAttribute('data-rest', 'dim')
@@ -84,7 +84,7 @@ test('"Not grouped" is dimmed when the rest is dim, and is not there when the re
 })
 
 test('a task that changes stays in its group and shows its state now', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await lensed(page)
   const over = { title: 'Write the parser, again', state: { category: 'done', status: 'done' } }
   await page.evaluate((each) => window.collideFake.edit('plan:ts-0001-aa', each), over)
@@ -95,7 +95,7 @@ test('a task that changes stays in its group and shows its state now', async ({ 
 })
 
 test('a group is chosen whole, and nothing is launched', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await lensed(page)
   await group(page, 'Parser').getByRole('button', { name: 'Select group' }).click()
   const chosen = group(page, 'Parser').getByRole('button', { name: 'Group selected' })
@@ -108,7 +108,7 @@ test('a group is chosen whole, and nothing is launched', async ({ openFake }) =>
 })
 
 test('a lens never offers Save as a view, and Close the lens removes it with its chip', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await lensed(page)
   await expect(chip(page).getByRole('button', { name: 'Save as a view…' })).toHaveCount(0)
   await chip(page).getByRole('button', { name: 'Close the lens' }).click()
@@ -119,7 +119,7 @@ test('a lens never offers Save as a view, and Close the lens removes it with its
 test('Save snapshot keeps the groups under a name, and Undo of the lens removes the lens board (S6)', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await lensed(page)
   await chip(page).getByRole('button', { name: 'Save snapshot…' }).click()
   const popover = page.getByRole('dialog', { name: 'Save this lens as a snapshot' })
@@ -145,7 +145,7 @@ test('Save snapshot keeps the groups under a name, and Undo of the lens removes 
 })
 
 test('a name that is not a file name is refused in plain words, and nothing is saved', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await lensed(page)
   await chip(page).getByRole('button', { name: 'Save snapshot…' }).click()
   const popover = page.getByRole('dialog', { name: 'Save this lens as a snapshot' })
@@ -158,7 +158,7 @@ test('a name that is not a file name is refused in plain words, and nothing is s
 test('opening a snapshot draws its lens again, marked with its time, with no Undo; it can be deleted', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await lensed(page)
   await chip(page).getByRole('button', { name: 'Save snapshot…' }).click()
   const popover = page.getByRole('dialog', { name: 'Save this lens as a snapshot' })
@@ -184,13 +184,13 @@ test('opening a snapshot draws its lens again, marked with its time, with no Und
 })
 
 test('the controls of the other chips: Keep for a view and Clear the marks for marked tasks', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   const id = await ask(page, 'ready first')
-  await callTool(page, id, 'set_view', { surface: 'field', title: 'Ready', filter: { status: ['ready'] } })
+  await callTool(page, id, 'set_view', { surface: 'tasks', title: 'Ready', filter: { status: ['ready'] } })
   await end(page, id)
   await chip(page).getByRole('button', { name: 'Keep the view' }).click()
   await expect(chip(page)).toHaveCount(0)
-  await callTool(page, id, 'highlight', { surface: 'field', ids: ['plan:ts-0001-aa'], title: 'Start here' })
+  await callTool(page, id, 'highlight', { surface: 'tasks', ids: ['plan:ts-0001-aa'], title: 'Start here' })
   await chip(page).getByRole('button', { name: 'Clear the marks' }).click()
   await expect(chip(page)).toHaveCount(0)
   await expect(page.locator('[data-marked="true"]')).toHaveCount(0)

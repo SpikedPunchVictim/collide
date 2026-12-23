@@ -70,7 +70,7 @@ export function QueuePage({ state, actions, onTrust = null, onShowTracks, onShow
               <div className="flex gap-2">
                 {onShowField === undefined ? null : (
                   <Button size="sm" onClick={onShowField}>
-                    Open Field
+                    Open Tasks
                   </Button>
                 )}
                 {onShowTracks === undefined ? null : (

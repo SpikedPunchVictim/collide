@@ -1,4 +1,4 @@
-// The chip on the Field (ts-0203-xn; 0.11, Chips; notes 49, 50 and 53 of the board mock): what an ask or a client
+// The chip on the Tasks page (ts-0203-xn; 0.11, Chips; notes 49, 50 and 53 of the board mock): what an ask or a client
 // changed, above what it changed. Collide's statement comes first and is Collide's own words. Below it, marked as the
 // agent's, are its title and closing words, as markdown (ts-0234-md): the words as blocks, and the one-line parts
 // (title, reason, a group's name and reason) as inline markdown only, so they stay on their line. Then who made it and
@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
-import type { ViewEntry } from '../field/types.ts'
+import type { ViewEntry } from '../tasks/types.ts'
 import { celOf, saveBoxOf } from '../filters/model.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import type { Chip } from '../ui/state.ts'

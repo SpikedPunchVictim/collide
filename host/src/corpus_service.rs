@@ -1635,9 +1635,9 @@ impl Inner {
     }
 
     /// `collections.changed`: the corpus takes the collections and the members' places, and the cache the copies that
-    /// moved. Each copy that moved records a `TaskChanged` that names its `collections` (ts-0182-ad): the Field reads
-    /// the board again on an event, and a task that only changed epic has no other word to say it did. The item's own
-    /// change, if there was one, has its own event.
+    /// moved. Each copy that moved records a `TaskChanged` that names its `collections` (ts-0182-ad): the Tasks page
+    /// reads the board again on an event, and a task that only changed epic has no other word to say it did. The item's
+    /// own change, if there was one, has its own event.
     fn collections_changed(&self, name: &str, change: &CollectionsChanged) {
         let (before, moved) = {
             let mut state = locked(&self.state);

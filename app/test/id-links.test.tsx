@@ -5,7 +5,7 @@ import { IdBook } from '../src/peek/book.ts'
 import { IdBookContext } from '../src/peek/context.ts'
 import { MAX_LOOKUPS, candidateWords, compilePatterns, splitIds } from '../src/peek/ids.ts'
 import { peekWorld } from './support/changes-world.ts'
-import { type FieldWorld, SCRATCH, drawerWorld } from './support/field-world.ts'
+import { type TasksWorld, SCRATCH, drawerWorld } from './support/tasks-world.ts'
 
 // Which words of a task's text become links to a peek (ts-0189-fg; note 34): only a word that matches a pattern one of
 // the board's sources declares, and that `task.get` then finds. An id that is not found stays plain text.
@@ -13,7 +13,7 @@ import { type FieldWorld, SCRATCH, drawerWorld } from './support/field-world.ts'
 const plan = peekWorld()
 const patterns = compilePatterns(plan.sources)
 
-function bookOf(world: FieldWorld): IdBook {
+function bookOf(world: TasksWorld): IdBook {
   return new IdBook(world.owner, 'b-alpha', compilePatterns(world.sources))
 }
 

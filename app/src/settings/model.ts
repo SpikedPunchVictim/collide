@@ -1,7 +1,7 @@
 // What the Settings page shows, worked out from what the daemon answers (ts-0193-gk; note 12 of the board mock). Every
 // function here is pure: the page reads `config.get` and `config.pack_list` and these turn the answers into rows.
 // The wire has no display names, so Collide's own five keys carry the mock's words below; a pack's key is its own name.
-import type { SourceDecl } from '../field/types.ts'
+import type { SourceDecl } from '../tasks/types.ts'
 import { countOf } from '../lib/format.ts'
 import type { ConfigGetResultOutput, ConfigPackListResultOutput } from '../owner/generated.ts'
 
@@ -168,7 +168,7 @@ const ORIGIN_WORD: Readonly<Record<Pack['origin'], string>> = {
   offered: 'A folder of this checkout, not yet linked',
 }
 
-/** The board's packs, each with the statuses its sources declare. `sources` are the Field's. */
+/** The board's packs, each with the statuses its sources declare. `sources` are the Tasks page's. */
 export function packRows(packs: readonly Pack[], sources: readonly SourceDecl[]): readonly PackRow[] {
   return packs.map((pack) => {
     const own = sources.filter((source) => source.pack === pack.name)

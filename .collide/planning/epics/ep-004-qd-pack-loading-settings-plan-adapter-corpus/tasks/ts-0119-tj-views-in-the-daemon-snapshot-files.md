@@ -96,8 +96,8 @@ Write these first. Daemon tests as in `host/tests/daemon_socket.rs`, in a temp r
   is recomputed when the corpus changes, not for each call.
 - **Decision for the item: pack views.** Read from the pack's manifest as the pack loader gives them, tagged `Pack`.
   They are trusted with the pack.
-- Out of scope: `task.sections` and the planning pages (4c); `layout` and the Field (Stage 6); launching from a view
-  (Stage 11); saving a Tracks view (not 4b).
+- Out of scope: `task.sections` and the planning pages (4c); `layout` and the Tasks page (Stage 6); launching from a
+  view (Stage 11); saving a Tracks view (not 4b).
 - Area: `host/src/board_load.rs` (read the blobs), a new `host/src/views.rs`, `host/src/daemon.rs`,
   `host/src/user_packs.rs` or `host/src/settings_files.rs` (only to find the folder), `core/src/owner/task.rs` (only if
   a field is added), `host/tests/`.
@@ -164,7 +164,8 @@ No new crate or package. Wire types changed (additive), so `pnpm gen` was run an
 
 1. **A file that cannot be read is listed with an empty view.** `ViewEntry.view` is a `View` with only the file name
    (without `.yaml`) as its name, and the reason in `error`. Alternative: make `view` optional on the wire. Recommend
-   keeping it: the Field needs no special case. Applies to a parse error, a file over 256 KiB, and an untrusted line.
+   keeping it: the Tasks page needs no special case. Applies to a parse error, a file over 256 KiB, and an untrusted
+   line.
 2. **A view is looked up by its `name:`, not by its file name.** Saving writes `<name>.yaml`, so they agree for what the
    app writes. Alternative: the file name wins. Recommend keeping.
 3. **`task.save_view` needs a name that is a safe token** (1 to 64 of letters, digits, `.`, `_`, `-`, not starting
@@ -183,7 +184,7 @@ No new crate or package. Wire types changed (additive), so `pnpm gen` was run an
 8. **One name, one view across all three places**, in the order personal, repo, pack. Two repo files with the same
    `name:` give the first by file name and an error on the second.
 9. **`task_count` is per key, a list row is per path.** They are equal unless a key is held at two paths (a collision),
-   where the list has two rows. Alternative: count rows. Recommend keeping; the Field shows tasks.
+   where the list has two rows. Alternative: count rows. Recommend keeping; the Tasks page shows tasks.
 10. **Changed at review: a repo save to a busy root is refused with the reason, not queued and not written straight.**
     `task.save_view` with `target: repo` checks `checkout::root_busy` on the board root first (with the daemon's git
     environment). While a rebase, merge, cherry-pick, revert or bisect is in progress there it answers `CONFLICT`,
@@ -195,7 +196,8 @@ No new crate or package. Wire types changed (additive), so `pnpm gen` was run an
     is the person's own act and they can retry (`ts-0119-tj`)."
 11. **`TaskSaveViewParams.overwrite`** is the flag's name, and `TaskSaveViewResult.path` is absolute. A personal file is
     written with mode `0600`, a repo file with `0644`.
-12. Not added: `unresolved_dependencies` (`ts-0118-wp` offered it). Add it with the Field (Stage 4c) if it shows one.
+12. Not added: `unresolved_dependencies` (`ts-0118-wp` offered it). Add it with the Tasks page (Stage 4c) if it shows
+    one.
 13. A closure whose goal matches nothing is `goal_unmatched` in the report, not `error`: the view loads and lists none.
 14. **Added at review: a save never writes through a link.** Before a save writes, each folder below the board root
     (the Collide folder, then `views`) that exists must be a real folder by `symlink_metadata`, and an existing
@@ -215,4 +217,5 @@ No new crate or package. Wire types changed (additive), so `pnpm gen` was run an
   the app's Save as View is the only writer.
 - A parsed repo view is not kept between calls: each `task.views` or named list reads the line again (git reads and the
   loader). Only the evaluation is kept. Keep the parse by (commit, trust hash) if a call proves slow at 1,600 tasks.
-- `task.sections`, planning pages, the Field's `layout`, launching from a view and saving a Tracks view: later stages.
+- `task.sections`, planning pages, the Tasks page's `layout`, launching from a view and saving a Tracks view: later
+  stages.

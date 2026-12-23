@@ -12,7 +12,7 @@ import {
   createUiStore,
   serveTools,
 } from '../src/ui/index.ts'
-import { task } from './support/field-world.ts'
+import { task } from './support/tasks-world.ts'
 
 // `query` at scale (ts-0207-en; 0.11 "A page fits under the output cap"; R5): over a board of 1,500 tasks the agent
 // reads pages, never the whole board, and a body only by id. The tasks are made here, the same each run.
@@ -52,7 +52,7 @@ const ask: AskLookup = (id: string) => ASKS[id] ?? null
 function window(tasks: readonly TaskOutput[] = TASKS) {
   const store = createUiStore()
   store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(tasks) })
-  store.dispatch({ type: 'user/field_scoped', scope: SCOPE })
+  store.dispatch({ type: 'user/tasks_scoped', scope: SCOPE })
   return store
 }
 

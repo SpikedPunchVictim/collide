@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useKeptStore } from '../defaults/mode.ts'
-import type { FoldStore } from '../field/folds.ts'
+import type { FoldStore } from '../tasks/folds.ts'
 import { DrawerShell } from './Drawer.tsx'
 import { HEADING } from './DrawerView.tsx'
 

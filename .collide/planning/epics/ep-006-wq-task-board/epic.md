@@ -10,8 +10,8 @@ links: []
 
 ## Goal
 
-The read-only desktop task board, which ends Milestone A: the Field, filter bar, drawer and settings (6a), the in-app
-agent (6b), the task flow and what 6b left (6d), and then GitHub Projects v2 (6c).
+The read-only desktop task board, which ends Milestone A: the Tasks page, filter bar, drawer and settings (6a), the
+in-app agent (6b), the task flow and what 6b left (6d), and then GitHub Projects v2 (6c).
 
 ## Success criteria
 

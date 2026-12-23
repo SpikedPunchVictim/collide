@@ -2,7 +2,7 @@
 id: ts-0204-ea
 kind: task
 status: done
-title: "App: the lens on the Field, Save snapshot and Snapshots"
+title: "App: the lens on the Tasks page, Save snapshot and Snapshots"
 owners: []
 links:
   - { type: blocked-by, to: ts-0203-xn }
@@ -10,17 +10,17 @@ links:
 
 ## Goal
 
-An agent's `show_groups` draws a lens on the Field: its groups as columns, each with its reason, and the rest dimmed
-or hidden. A lens is saved only as a snapshot, a personal file, and the view menu lists snapshots to open again.
+An agent's `show_groups` draws a lens on the Tasks page: its groups as columns, each with its reason, and the rest
+dimmed or hidden. A lens is saved only as a snapshot, a personal file, and the view menu lists snapshots to open again.
 
 What exists.
 - The reducer's lens (`app/src/ui/state.ts` `Lens`, `LensGroup`; `ts-0042-vn`) and `LensBanner.tsx`.
-- The ask box and the chip of a `show_groups` change (`ts-0203-xn`); the Field and its view menu (`ts-0181-ft`).
+- The ask box and the chip of a `show_groups` change (`ts-0203-xn`); the Tasks page and its view menu (`ts-0181-ft`).
 - Personal views in the person's board folder (`UserScope::board_dir`; `task.save_view`). No snapshot store.
 - The mock: `lensHtml`, `snapsHtml`, `saveSnap`, `snapModal`, `openSnap`; notes 48 and 51.
 
 What this adds.
-- The lens on the Field (note 48): one column per group, its name and its reason under it, and a "Not grouped"
+- The lens on the Tasks page (note 48): one column per group, its name and its reason under it, and a "Not grouped"
   column, dimmed for `rest: dim` and absent for `rest: hide`. The lens is stamped with its time, agent and model, and
   does not follow the corpus: a task that changes after it was made stays where it was put.
 - A group can be selected as a whole; selecting launches nothing.
@@ -46,14 +46,14 @@ Write these first.
 - `host/tests/`: the four methods over a temp root; the file's place and shape; the refusals.
 - `app/browser/`: a lens saved, the bridge's daemon restarted, the snapshot opened.
 - The S6 ports: `agent.test.ts` "lens" (the Save snapshot half; "selectIds adds a group to the selection and does
-  not launch anything"); `agent-ui.test.tsx` "lens on the Field" (two tests).
+  not launch anything"); `agent-ui.test.tsx` "lens on the Tasks page" (two tests).
 
 ## Notes
 
 - IMPLEMENTATION_PLAN.md:
   - 0.11: A view and a lens are two things (a snapshot is "a personal file under the board's data directory").
-  - Stage 6b: The Field's tools (Save snapshot); Success Criteria (a lens saved only as a snapshot). Part L.
-- Builds on `ts-0181-ft` (the Field and the view menu), and names it.
+  - Stage 6b: The Tasks page's tools (Save snapshot); Success Criteria (a lens saved only as a snapshot). Part L.
+- Builds on `ts-0181-ft` (the Tasks page and the view menu), and names it.
 - **Decision for the item, with a recommendation: where snapshots live.** Recommend `snapshots/<name>.json` in the
   person's board folder (`UserScope::board_dir`), beside personal views; it is never in a repo. Alternative: the
   daemon's data folder per board, beside pack data; it is not where the person's own board files are.
@@ -93,13 +93,13 @@ Daemon and wire:
 
 Window:
 
-- `app/src/field/lens.ts` (`lensBoardOf`, `lensStamp`) and `app/src/field/LensBoard.tsx`: one column per group with its
+- `app/src/tasks/lens.ts` (`lensBoardOf`, `lensStamp`) and `app/src/tasks/LensBoard.tsx`: one column per group with its
   name, "Agent:" reason and count, "Not grouped" (dimmed for `dim`, absent for `hide`), the stamp, and "Select group".
-  `FieldPage.tsx` and `useField.ts` carry the lens; the epic strip, lit line and layout switch give way to it.
+  `TasksPage.tsx` and `useTasks.ts` carry the lens; the epic strip, lit line and layout switch give way to it.
 - `app/src/ui/`: `Chip` holds its `lens`; new actions `user/ids_selected`, `user/ids_deselected`,
   `user/highlight_cleared`, `user/chip_dismissed`, `user/snapshot_opened`.
-- `app/src/field/snapshots.ts` (name check, wire form both ways, the four calls, `snapshotLine`),
-  `app/src/field/useSnapshots.ts`, the "Snapshots, yours" section of `app/src/field/ViewPicker.tsx` (open, delete with
+- `app/src/tasks/snapshots.ts` (name check, wire form both ways, the four calls, `snapshotLine`),
+  `app/src/tasks/useSnapshots.ts`, the "Snapshots, yours" section of `app/src/tasks/ViewPicker.tsx` (open, delete with
   a question, files that could not be read, why the list failed).
 - `app/src/ask/AskChip.tsx`, `SnapshotForm.tsx`, `AskChipSlot.tsx`, `chip.ts`: Save snapshot (a popover, the mock's
   words), Keep, Close the lens, Clear the marks, the groups and reasons on the chip, and the chip of an opened
@@ -120,8 +120,8 @@ Tests (all green at the end; "red" = failed at runtime for the right reason agai
   anything"; red 14 of 16 before the reducer change), `field-lens.test.tsx` (17; red 15), `field-snapshots.test.ts`
   (22; red 22), `ask-chip-lens.test.tsx` (13; red 13), `field-snapshots-menu.test.tsx` (6; red 5), and
   `ui-reducer.test.ts` / `ask-ui.test.tsx` updated.
-- `app/browser/fake-lens.spec.ts` (10; the two S6 "lens on the Field" ports are its first and "Save snapshot keeps the
-  groups ... Undo of the lens removes the lens board"; red 9 of 10 with the page's lens forced to none; the tenth,
+- `app/browser/fake-lens.spec.ts` (10; the two S6 "lens on the Tasks page" ports are its first and "Save snapshot keeps
+  the groups ... Undo of the lens removes the lens board"; red 9 of 10 with the page's lens forced to none; the tenth,
   Keep and Clear the marks, is red at unit level in `ask-chip-lens.test.tsx`) and `bridge-lens.spec.ts` (one file,
   restart, same groups; red with the lens forced to none).
 
@@ -135,8 +135,8 @@ Tests (all green at the end; "red" = failed at runtime for the right reason agai
   when it was saved, the other when the agent made it.
 - **"Select group" in place of the mock's "Add to Up next as a group".** Up next is Stage 11. Recommend the plain
   selection now; it launches nothing. Alternative: hide the button until Stage 11.
-- **A lens shows only when the Field's scope matches** (as the sort and the marks do). A lens made under one view is
-  not drawn under another. Alternative: draw it on any Field view; it could then hide tasks the view filters out.
+- **A lens shows only when the Tasks page's scope matches** (as the sort and the marks do). A lens made under one view
+  is not drawn under another. Alternative: draw it on any Tasks view; it could then hide tasks the view filters out.
 - **Opening a snapshot is a person's act: no Undo.** Close the lens ends it. Alternative: Undo that clears it.
 - **A task the lens names that the board no longer has** is counted in a note under its group, not drawn. A task made
   after the lens is in "Not grouped" (the agent did not place it).
@@ -155,4 +155,4 @@ Tests (all green at the end; "red" = failed at runtime for the right reason agai
 - Opening a snapshot from the outside (`open` tool or a link): not asked.
 - Sharing a snapshot with the team: personal only by the item's own decision.
 - Renaming a snapshot: delete and save again.
-- Snapshots on surfaces other than the Field: `show_groups` supports the Field only (ts-0202-ab).
+- Snapshots on surfaces other than the Tasks page: `show_groups` supports the Tasks page only (ts-0202-ab).

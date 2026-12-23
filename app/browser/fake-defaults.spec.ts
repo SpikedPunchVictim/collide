@@ -5,7 +5,7 @@
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 
-const WORLD = 'field-one-source'
+const WORLD = 'tasks-one-source'
 const FOLDER = '/fake/.config/collide/set-aside/2026-11-26-101507'
 
 function column(page: Page, name: string) {

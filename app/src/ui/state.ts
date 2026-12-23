@@ -2,24 +2,24 @@
 // plain data with no React type, so a reducer test needs no browser. Ids are plain strings: the window's own state
 // mirrors no protocol type, because it holds what the screen shows, not what the daemon stores.
 //
-// The Field's part of the state is the Field's own (ts-0202-ab): its filter is the filter bar's choices, so a
-// `set_view` shows as chips, and its sort and grouping are what the Field lays its columns out by.
+// The Tasks page's part of the state is the Tasks page's own (ts-0202-ab): its filter is the filter bar's choices, so a
+// `set_view` shows as chips, and its sort and grouping are what the Tasks page lays its columns out by.
 import { type Filters, NO_FILTERS } from '../filters/model.ts'
 
 /** The four surfaces the in-app agent may open (0.11). Queue and Experiments have no view of their own yet. */
-export const SURFACES = ['field', 'tracks', 'queue', 'experiments'] as const
+export const SURFACES = ['tasks', 'tracks', 'queue', 'experiments'] as const
 export type SurfaceId = (typeof SURFACES)[number]
 
 /** The two surfaces that have a view the agent may set, a lens and highlights (0.11, `set_view`). */
-export const VIEW_SURFACES = ['field', 'tracks'] as const
+export const VIEW_SURFACES = ['tasks', 'tracks'] as const
 export type ViewSurface = (typeof VIEW_SURFACES)[number]
 
 /**
  * The surfaces a tool call may reach today. A call for another one is refused with these listed (0.11: a surface a
  * stage has not built is refused). The Tracks code of the reducer stays behind this list, and Stage 9 adds `tracks`.
  */
-export const BUILT_VIEW_SURFACES: readonly ViewSurface[] = ['field']
-export const BUILT_SURFACES: readonly SurfaceId[] = ['field', 'queue', 'experiments']
+export const BUILT_VIEW_SURFACES: readonly ViewSurface[] = ['tasks']
+export const BUILT_SURFACES: readonly SurfaceId[] = ['tasks', 'queue', 'experiments']
 
 /** What `query` may be asked for today. Runs come with Tracks (Stage 9). */
 export const BUILT_SUBJECTS = ['tasks'] as const
@@ -35,8 +35,8 @@ export interface TracksFilter {
   readonly ids?: readonly string[]
 }
 
-export const FIELD_SORT_KEYS = ['id', 'title', 'epic', 'labels', 'status'] as const
-export type FieldSortKey = (typeof FIELD_SORT_KEYS)[number]
+export const TASKS_SORT_KEYS = ['id', 'title', 'epic', 'labels', 'status'] as const
+export type TasksSortKey = (typeof TASKS_SORT_KEYS)[number]
 
 /** Tracks sorts are total, start, end, spend, wait, and `phase:<name>`, the seconds a run spent in that phase. */
 export const TRACKS_SORT_KEYS = ['total', 'start', 'end', 'spend', 'wait'] as const
@@ -64,12 +64,12 @@ export interface ClockWindow {
 }
 
 /**
- * A view is typed state and stays live over the corpus (0.11, a view and a lens are two things). The Field's filter is
- * the filter bar's choices: task filters are epic, status, label, source, text and ids, and each is a chip.
+ * A view is typed state and stays live over the corpus (0.11, a view and a lens are two things). The Tasks page's
+ * filter is the filter bar's choices: task filters are epic, status, label, source, text and ids, and each is a chip.
  */
-export interface FieldView {
+export interface TasksView {
   readonly filter: Filters
-  readonly sort: Sort<FieldSortKey> | null
+  readonly sort: Sort<TasksSortKey> | null
   readonly groupBy: ColumnsChoice | null
 }
 
@@ -121,7 +121,7 @@ export interface ScreenState {
   readonly surface: SurfaceId
   /** The item open on each surface, from `open` with an id. */
   readonly selection: { readonly [S in SurfaceId]: string | null }
-  readonly field: FieldView
+  readonly tasks: TasksView
   readonly tracks: TracksView
   readonly lens: PerViewSurface<Lens | null>
   readonly highlight: PerViewSurface<Highlight | null>
@@ -130,11 +130,11 @@ export interface ScreenState {
 /**
  * What the window holds of the corpus that the agent's calls are validated against (0.9: ids are checked against the
  * window's live state, and an invented id rejects the whole call). Only ids and names: the rows live elsewhere.
- * `epics`, `statuses`, `labels` and `sources` are the values a Field filter may name.
+ * `epics`, `statuses`, `labels` and `sources` are the values a Tasks filter may name.
  */
 export interface Corpus {
   readonly tasks: readonly string[]
-  /** The Field's tasks through its view, before the filter bar: a lens's "not grouped" is counted over them. */
+  /** The Tasks page's tasks through its view, before the filter bar: a lens's "not grouped" is counted over them. */
   readonly inView: readonly string[]
   readonly runs: readonly string[]
   readonly phases: readonly string[]
@@ -170,10 +170,10 @@ export interface Chip {
   readonly title: string | null
   readonly reason: string | null
   /**
-   * The Field's view as this change left it, for a `set_view` on the Field. Save as View writes it, so a person's later
-   * edit of the filter does not change what is saved (ts-0203-xn).
+   * The Tasks page's view as this change left it, for a `set_view` on the Tasks page. Save as View writes it, so a
+   * person's later edit of the filter does not change what is saved (ts-0203-xn).
    */
-  readonly view?: FieldView
+  readonly view?: TasksView
   /**
    * The lens a `show_groups` change made, or a snapshot opened again drew, so Save snapshot keeps what was drawn even
    * after a later change of the screen (ts-0204-ea). Never a view: a lens has no expression to save.
@@ -198,10 +198,10 @@ export interface UndoSnapshot {
 export interface UiState {
   readonly screen: ScreenState
   /**
-   * The board and view the Field's filter, sort and grouping are for, or null before the Field says. They go with the
-   * view: when it changes, they start again (`user/field_scoped`).
+   * The board and view the Tasks page's filter, sort and grouping are for, or null before the Tasks page says. They go
+   * with the view: when it changes, they start again (`user/tasks_scoped`).
    */
-  readonly fieldScope: string | null
+  readonly tasksScope: string | null
   readonly corpus: Corpus
   /** The tasks a person selected, to Launch (0.11). Not part of a snapshot. */
   readonly selectedTasks: readonly string[]
@@ -213,14 +213,14 @@ export interface UiState {
 export function initialState(): UiState {
   return {
     screen: {
-      surface: 'field',
-      selection: { field: null, tracks: null, queue: null, experiments: null },
-      field: { filter: NO_FILTERS, sort: null, groupBy: null },
+      surface: 'tasks',
+      selection: { tasks: null, tracks: null, queue: null, experiments: null },
+      tasks: { filter: NO_FILTERS, sort: null, groupBy: null },
       tracks: { filter: {}, sort: null, window: null },
-      lens: { field: null, tracks: null },
-      highlight: { field: null, tracks: null },
+      lens: { tasks: null, tracks: null },
+      highlight: { tasks: null, tracks: null },
     },
-    fieldScope: null,
+    tasksScope: null,
     corpus: NO_CORPUS,
     selectedTasks: [],
     chips: [],

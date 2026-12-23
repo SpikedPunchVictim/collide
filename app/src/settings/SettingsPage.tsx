@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ListState } from '../components/list-state.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import type { SourceDecl } from '../field/types.ts'
+import type { SourceDecl } from '../tasks/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import { TitleBand } from '../frame/TitleBand.tsx'
 import { AddPackWindow } from './AddPackWindow.tsx'
@@ -31,7 +31,7 @@ export interface SettingsPageProps {
   /** The board the settings are for. Null when none is open. */
   readonly boardId: string | null
   readonly boardName: string | null
-  /** The Field's sources, which say how many statuses a pack's tasks have. */
+  /** The Tasks page's sources, which say how many statuses a pack's tasks have. */
   readonly sources: readonly SourceDecl[]
   readonly onBack: () => void
   /**

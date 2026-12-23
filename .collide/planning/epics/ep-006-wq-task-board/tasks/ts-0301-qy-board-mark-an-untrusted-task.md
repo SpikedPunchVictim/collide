@@ -48,7 +48,7 @@ Write these first. See each fail on today's app.
 
 ### Built
 
-- `app/src/field/trust.ts` (new): `trustedOf` moved here from `ui/call.ts` (which imports it; the `query` rule is
+- `app/src/tasks/trust.ts` (new): `trustedOf` moved here from `ui/call.ts` (which imports it; the `query` rule is
   unchanged), and `untrustWhy(task)`, the one place that makes the words. It gives null for a trusted task, and for a
   task with no provenance that is not a draft (the plan's files). A draft (`kind: draft`) gets "A draft item in a
   project has no author on record."; any other untrusted task gets "Opened by someone outside <owner/repo>." Both
@@ -86,7 +86,7 @@ Write these first. See each fail on today's app.
   `resolve_guard_mode` gives `ask everything` to an untrusted author, and today's board launch (`quick_run.rs`)
   takes only scratch tasks, so no GitHub task can be launched yet; plan 0.9 and Stages 3e, 8 and 9a require Stage
   9a's launch to pass a task's trust. Corrected that file's stale comment, which said Stage 6c would bring it.
-  Re-ran the trust and Field tests (67), the whole app suite and the new Playwright spec (8). With issues never
+  Re-ran the trust and Tasks tests (67), the whole app suite and the new Playwright spec (8). With issues never
   marked, 16 were red; restored.
 
 ### Not done, by design

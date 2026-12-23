@@ -10,7 +10,7 @@ links:
 
 ## Goal
 
-The Field lays a view out three ways: board, run order and graph (note 11). Run order shows the steps of the view's
+The Tasks page lays a view out three ways: board, run order and graph (note 11). Run order shows the steps of the view's
 closure, numbered. The graph shows the same steps as columns, with one line for each blocking link among the shown
 tasks, and lights a task's lines while the pointer is on it.
 
@@ -20,7 +20,7 @@ What exists.
 - `ViewReport.steps` (`core/src/owner/task.rs`): the closure's tasks in steps, as `collide tasks --view` prints
   them, and `cycle`.
 - `ViewRef::Inline` lets the app ask `task.list` for a view it made.
-- From `ts-0181-ft`: the Field and the view picker. From `ts-0186-ch`: `unblocks`.
+- From `ts-0181-ft`: the Tasks page and the view picker. From `ts-0186-ch`: `unblocks`.
 
 What this adds.
 - `LayoutKind::Graph` in core, the schema and the generated files, so a view file may say `layout: { default:
@@ -31,7 +31,7 @@ What this adds.
   it the Collide board has no collections, since membership is the `part-of` link (`Task::epic`), and neither the
   goal picker nor `ts-0190-tz`'s Epic box (`"<epic>" in collections`) would find a `collide/plan` epic. `watch`
   reports a changed collection as it reports a changed task.
-- A layout switch on the Field (Board, Run order, Graph), starting at the view's `layout.default`, kept per board
+- A layout switch on the Tasks page (Board, Run order, Graph), starting at the view's `layout.default`, kept per board
   and view in webview storage.
 - Run order: the goal bar ("Toward <goal>", then "N open tasks in M steps. Only open tasks are walked; finished
   ones are left out."), then the steps from `ViewReport.steps`, numbered, each with its cards.
@@ -64,9 +64,9 @@ Write these first.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md:
-  - Stage 6a: Field ("board, run-order and graph layouts"; "The graph lights a task's lines"). Success Criteria: Run
+  - Stage 6a: Tasks ("board, run-order and graph layouts"; "The graph lights a task's lines"). Success Criteria: Run
     order and graph. Tests: "run order and graph against the closure".
-  - 0.10: Views (`closure`, `layout`). 0.11: the Field's layouts.
+  - 0.10: Views (`closure`, `layout`). 0.11: the Tasks page's layouts.
 - Design: note 11. Mock functions: `runOrderHtml`, `graphHtml`, `lightGraph`, `closureSteps`, `goalBar`,
   `pickGoal`, `goalsOf`.
 - **Owner's choice, recommendation taken (2026-11-24): the goal of a view with no closure.** The mock's goal bar picks
@@ -106,18 +106,18 @@ Write these first.
   collection, `{ id: "plan:<epic id>", title, groups: [] }`, declares the `collections` capability, and puts the id in
   `collections` of each task of that epic's folder. The `part-of` link stays as it was. `collectionsChanged` sends one
   `collections.changed` when the list or a task's membership changes.
-- App, the reads: `loadField` (`app/src/field/load.ts`) takes an optional inline view. It asks `task.list` with
+- App, the reads: `loadField` (`app/src/tasks/load.ts`) takes an optional inline view. It asks `task.list` with
   `ViewRef::Inline` and `limit: 1`, since the report is what is wanted, and keeps the report as `FieldData.walked`. A
   walk the daemon refuses is words in `FieldData.walkProblem`. `FieldData.collections` is the first page's list.
-  `FieldFeed` (`live.ts`) takes `walk` and asks it at each read, so the steps follow the board. `useField` holds the
+  `FieldFeed` (`live.ts`) takes `walk` and asks it at each read, so the steps follow the board. `useTasks` holds the
   goal per board and view (`goal`, `chooseGoal`) and builds the inline view with `inlineView` (`walk.ts`): the shown
   view with `closure: { goal, follow: depends_on }` added.
-- App, the layout: `app/src/field/layout.ts` (`layoutOf`, `writeLayout`, `layoutKey`) keeps the layout per board and
+- App, the layout: `app/src/tasks/layout.ts` (`layoutOf`, `writeLayout`, `layoutKey`) keeps the layout per board and
   view in the `FoldStore` of `folds.ts`. A view starts in its `layout.default`, else the board; a kept choice wins.
-- App, the pure parts: `app/src/field/walk.ts` has `goalsOf`, `goalTitle`, `stepsOf`, `walkWords`, `graphOf` (the
+- App, the pure parts: `app/src/tasks/walk.ts` has `goalsOf`, `goalTitle`, `stepsOf`, `walkWords`, `graphOf` (the
   geometry of the mock: 236 by 68 cells, 200 by 52 tasks), `lightOf` and `inlineView`. `model.ts` `cardOf` was cut
-  out of `lanesOf` so the run order draws the same card. `CardButton.tsx` was moved out of `FieldPage.tsx` to be shared.
-- App, the page: `app/src/field/Layouts.tsx` has `LayoutSwitch` (Board, Run order, Graph), the goal bar, `RunOrder` and
+  out of `lanesOf` so the run order draws the same card. `CardButton.tsx` was moved out of `TasksPage.tsx` to be shared.
+- App, the page: `app/src/tasks/Layouts.tsx` has `LayoutSwitch` (Board, Run order, Graph), the goal bar, `RunOrder` and
   `Graph`. The lines are svg `path` elements with `data-from`, `data-to` and `data-hot`, coloured by classes. A task's
   place is a React `style` prop. No `<style>` element or style string is made. Hover or focus on a task lights its lines
   and dims the tasks not at their ends. A cycle is named above the graph and no line is drawn among its tasks. A link to
@@ -164,7 +164,7 @@ Write these first.
 - The two layouts reuse the board's drawer, selection and the live reads. The arrow keys move between cards on the
   board only; the graph's tasks are buttons and take the Tab key. Alternative: arrow keys in the graph. Recommend later.
 - Proposed plan text for Stage 6a: "`collide/plan` reports each epic as a collection `plan:<id>`; a closure's goal may
-  be a collection, and the Field walks a picked collection through an inline view." The plan was not edited.
+  be a collection, and the Tasks page walks a picked collection through an inline view." The plan was not edited.
 
 ### Not done, by design
 

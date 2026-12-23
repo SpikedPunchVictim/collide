@@ -1,12 +1,12 @@
-// The epics strip's rules (ts-0216-ve; Stage 6a, Field, Epics; notes 58 to 61 and 63 of the board mock): which epics
+// The epics strip's rules (ts-0216-ve; Stage 6a, Tasks, Epics; notes 58 to 61 and 63 of the board mock): which epics
 // the strip lists, how they are ordered, what a card counts, and what the lit line says of a pick. Plain functions over
 // what `task.list` gave, so each rule is tested with no page. An epic is a collection a source lists (`plan:<epic id>`)
 // and each task names its collections; no status name is read here, only a task's category.
 import { countOf, countWords } from '../lib/format.ts'
-import { type Folds, isShut } from '../field/folds.ts'
-import { type Lane, cardIdOf, tailOf } from '../field/model.ts'
-import type { Category, Collection, FieldData, Task, ViewReport } from '../field/types.ts'
-import { stepsOf } from '../field/walk.ts'
+import { type Folds, isShut } from '../tasks/folds.ts'
+import { type Lane, cardIdOf, tailOf } from '../tasks/model.ts'
+import type { Category, Collection, TasksData, Task, ViewReport } from '../tasks/types.ts'
+import { stepsOf } from '../tasks/walk.ts'
 
 const isOpen = (task: Task) => task.state.category !== 'done' && task.state.category !== 'dropped'
 
@@ -18,7 +18,7 @@ export function distinct(tasks: readonly Task[]): Task[] {
 }
 
 /** Every task of the board, which a card's counts are over: the shown ones when the board was not read whole. */
-export const boardOf = (data: FieldData): readonly Task[] => (data.corpus.length > 0 ? data.corpus : data.tasks)
+export const boardOf = (data: TasksData): readonly Task[] => (data.corpus.length > 0 ? data.corpus : data.tasks)
 
 /** The tasks of the board in a collection, one for each key. */
 export function tasksIn(tasks: readonly Task[], collection: string): Task[] {
@@ -77,7 +77,7 @@ export function rankOf(card: EpicCard): number {
  * The epics the strip lists: each collection with a task in the view before the filter bar's choices, so a filter never
  * hides an epic, in the order of `rankOf` and then by id. The counts are over the whole board.
  */
-export function epicsOf(data: FieldData): EpicCard[] {
+export function epicsOf(data: TasksData): EpicCard[] {
   const board = boardOf(data)
   const inView = new Set(data.inView.flatMap((task) => task.collections))
   return data.collections
@@ -93,8 +93,8 @@ export function findEpics(cards: readonly EpicCard[], text: string): EpicCard[] 
   return cards.filter((card) => `${card.id} ${card.title}`.toLowerCase().includes(wanted))
 }
 
-/** The id of each card of the picked epic that the Field draws, one for each place a key is at. */
-export function litIds(data: FieldData, collection: string | null): ReadonlySet<string> {
+/** The id of each card of the picked epic that the Tasks page draws, one for each place a key is at. */
+export function litIds(data: TasksData, collection: string | null): ReadonlySet<string> {
   if (collection === null) return new Set()
   const lit = [...data.tasks, ...data.corpus].filter((task) => task.collections.includes(collection))
   return new Set(lit.map(cardIdOf))
@@ -126,7 +126,7 @@ export function boardLit(lanes: readonly Lane[], folds: Folds, lit: ReadonlySet<
 }
 
 /** How many of the epic's tasks the shown board leaves out, because the view or the filter bar does. */
-export function outsideView(data: FieldData, collection: string): number {
+export function outsideView(data: TasksData, collection: string): number {
   const all = tasksIn(boardOf(data), collection).length
   return Math.max(0, all - tasksIn(data.tasks, collection).length)
 }
@@ -171,7 +171,7 @@ export interface EpicRun {
   readonly finished: readonly Task[]
 }
 
-export function runOf(collection: string, data: FieldData, report: ViewReport | null): EpicRun {
+export function runOf(collection: string, data: TasksData, report: ViewReport | null): EpicRun {
   const tasks = tasksIn(boardOf(data), collection)
   return {
     steps: stepsOf(report, data),

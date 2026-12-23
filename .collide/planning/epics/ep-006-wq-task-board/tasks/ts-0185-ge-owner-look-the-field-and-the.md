@@ -2,7 +2,7 @@
 id: ts-0185-ge
 kind: task
 status: done
-title: "Owner look: the Field and the drawer beside the mock"
+title: "Owner look: the Tasks page and the drawer beside the mock"
 owners: []
 links:
   - { type: blocked-by, to: ts-0184-hv }
@@ -10,7 +10,7 @@ links:
 
 ## Goal
 
-The owner looks at the Field and the drawer over real tasks, in the dev app, beside the board mock, before the rest
+The owner looks at the Tasks page and the drawer over real tasks, in the dev app, beside the board mock, before the rest
 of Stage 6a builds on them. A difference found here costs one fix item now, not a change to six items later. The
 owner also measures how to tell, without spending, whether `claude` is logged in, which `ts-0192-es` needs.
 
@@ -21,7 +21,7 @@ owner judgement, with what was awkward.
 
 ## Success criteria
 
-- The Field over a clone of the Collide repository (its plan tasks in `ep-006-wq` and others) matches the mock's
+- The Tasks page over a clone of the Collide repository (its plan tasks in `ep-006-wq` and others) matches the mock's
   layout, words, chips, folds and empty states for notes 1 to 7 and 14. Owner-run, in the dev app.
 - The drawer over the same tasks matches notes 8, 18 and 39: its parts and order, the folds, the drag, the
   double-click and the narrow overlay. Owner-run.
@@ -39,7 +39,7 @@ owner judgement, with what was awkward.
 None by a build agent: this check is the owner's. The checklist names the automated tests it relies on:
 
 - `ts-0179-ke`: the frame and the fake-owner page;
-- `ts-0180-ad`, `ts-0181-ft`: the wire and the Field;
+- `ts-0180-ad`, `ts-0181-ft`: the wire and the Tasks page;
 - `ts-0182-ad`: `watch` and live updates;
 - `ts-0183-ee`: the CSP, capabilities, markdown and the link window;
 - `ts-0184-hv`: the drawer.
@@ -47,23 +47,23 @@ None by a build agent: this check is the owner's. The checklist names the automa
 ## Notes
 
 - IMPLEMENTATION_PLAN.md:
-  - Stage 6a: Field; Task drawer; the Tauri shell bullet (CSP). Part L.
+  - Stage 6a: Tasks; Task drawer; the Tauri shell bullet (CSP). Part L.
   - The board mock, notes 1 to 8, 14, 18 and 39.
 - What the checklist covers. The build agent fills in the exact commands once the earlier items are built.
   - **Set up.** Build the CLI, the daemon and the dev app from `<collide checkout>` (`pnpm tauri dev`, not a bundled
     build). Make `<collide clone>` of this repository in a folder made for the look. Use a fresh `HOME` and
     `COLLIDE_DAEMON_ROOT` where it can; say which steps, if any, use the real `HOME`.
-  - **Field.** Open `<collide clone>`; the `ready` view and one other; columns, headers, folds, cards and chips,
-    beside the mock's Field.
+  - **Tasks.** Open `<collide clone>`; the `ready` view and one other; columns, headers, folds, cards and chips,
+    beside the mock's Tasks page.
   - **Drawer.** A plan task with links and a scratch task; parts, folds, width.
   - **Live.** A worktree of the clone; a status edit there; the chip and the flash.
   - **Webview.** The hostile fixture task; the console; an external link's window.
   - **`claude` probe.** `claude --help`, then the status command it lists, if any, logged in and with a temp
     `HOME`. No prompt is sent.
   - **Record.** The differences as numbered notes, the probe's result, the time it took, and what was awkward.
-- **Owner's choice, recommendation taken (2026-11-24): the midway look.** Recommend this item: the Field and drawer are
-  the base of every later item, and the owner designs by looking. Alternative: no midway look; the differences wait for
-  `ts-0197-uj`.
+- **Owner's choice, recommendation taken (2026-11-24): the midway look.** Recommend this item: the Tasks page and drawer
+  are the base of every later item, and the owner designs by looking. Alternative: no midway look; the differences wait
+  for `ts-0197-uj`.
 - **Owner's choice, recommendation taken (2026-11-24): the `claude` login probe.** Recommend the owner's measurement
   here, spend cap $0. Until a command is recorded, `ts-0192-es` shows "could not check" for logged in, and never blocks.
   Alternative: infer it from files `claude` writes under `HOME`; it reads private state and breaks when `claude`
@@ -79,9 +79,9 @@ None by a build agent: this check is the owner's. The checklist names the automa
 - Nothing here runs a real `claude` for a prompt. The probe runs `claude` only for its help and status, by the owner.
 - Owner decisions (2026-11-24): the owner took the recommendations at the split.
 - Carry from `ts-0181-ft` (2026-11-24), for the owner to judge on the look: the plan lists each epic as a task, so on
-  the whole board an epic is a card beside its tasks. My recommendation: leave epics out of the Field by kind, since a
-  card's stage already names its epic. Alternative: keep them as cards, or show them as a header over their tasks. A
-  status column is headed by its declared name with only its first letter raised (`In_review`), as the mock's
+  the whole board an epic is a card beside its tasks. My recommendation: leave epics out of the Tasks page by kind,
+  since a card's stage already names its epic. Alternative: keep them as cards, or show them as a header over their
+  tasks. A status column is headed by its declared name with only its first letter raised (`In_review`), as the mock's
   `columnsOf` does.
 
 ### Owner checklist
@@ -89,7 +89,7 @@ None by a build agent: this check is the owner's. The checklist names the automa
 Written from the code at `1db3162` (`ts-0184-hv`), 2026-11-24. Every command is the owner's to run. The build agent ran
 none, and started no app, daemon or `claude`.
 
-Relies on: the automated tests of `ts-0179-ke` (frame, fake-owner page), `ts-0180-ad` and `ts-0181-ft` (wire, Field),
+Relies on: the automated tests of `ts-0179-ke` (frame, fake-owner page), `ts-0180-ad` and `ts-0181-ft` (wire, Tasks),
 `ts-0182-ad` (`watch`, live updates), `ts-0183-ee` (CSP, capabilities, markdown, link window) and `ts-0184-hv` (drawer).
 This look is what they cannot see: the real window, real files, and the mock beside it.
 
@@ -170,9 +170,9 @@ cd <collide checkout>
 pnpm --filter @collide/app exec tauri dev
 ```
 
-5. In the window the Field says "No board is open". Open the board menu (top left, "Boards"), type the clone's absolute
-   path in "Folder path" (`echo "$LOOK/clone"` in the first terminal) and press "Open folder". The menu button then
-   names the clone and its line.
+5. In the window the Tasks page says "No board is open". Open the board menu (top left, "Boards"), type the clone's
+   absolute path in "Folder path" (`echo "$LOOK/clone"` in the first terminal) and press "Open folder". The menu button
+   then names the clone and its line.
 
 6. Open `<collide checkout>/docs/mockups/board.html` in a browser, beside the window. Press "Mock" (bottom left), then
    "Show design notes". The mock's default scenario is the one to compare with.
@@ -189,7 +189,7 @@ cd "$LOOK/clone"
 "$COLLIDE_BIN/collide" tasks --ready
 ```
 
-**Field** (key 1; the view picker reads "All tasks")
+**Tasks** (key 1; the view picker reads "All tasks")
 
 8. The frame, notes 1 and 2. The trail at the top left is the board menu, then the view picker. Settings is at the top
    right. Five tabs with subtitles and keys 1 to 5. Queue and Comms say when they arrive. Tracks shows a still preview
@@ -207,9 +207,9 @@ cd "$LOOK/clone"
     differing copy. A card of an `active` task has a lit border (step 20 makes one).
 
 12. Carry from `ts-0181-ft`, for you to judge. The plan lists each epic as a task, so an epic is a card on the whole
-    board, beside its tasks. Find one (its id starts `ep-`). The recommendation is to leave epics out of the Field by
-    kind, since a card's stage already names its epic. The alternatives are cards, or a header over their tasks. Record
-    your choice.
+    board, beside its tasks. Find one (its id starts `ep-`). The recommendation is to leave epics out of the Tasks page
+    by kind, since a card's stage already names its epic. The alternatives are cards, or a header over their tasks.
+    Record your choice.
 
 13. Carry, the header words. A column is headed by its declared name with only its first letter raised, so a tracker
     status `in_review` reads `In_review`. The plan has no such status, so you see "Review" here, not `In_review`.
@@ -226,8 +226,8 @@ cd "$LOOK/clone"
 "$COLLIDE_BIN/collide" task new "Look: a scratch task"
 ```
 
-    The Field then has two sources, so it groups by the six categories and each card carries a status chip
-    (`groupMode` in `app/src/field/model.ts`; note 5). Pick "All tasks" again.
+    The Tasks page then has two sources, so it groups by the six categories and each card carries a status chip
+    (`groupMode` in `app/src/tasks/model.ts`; note 5). Pick "All tasks" again.
 
 **Drawer** (notes 8, 18 and 39)
 
@@ -388,7 +388,7 @@ Differences (mock note, what the mock shows, what the app shows, fix item or moc
 1. <...>
 Policy probe: page address <...>; console said <...>.
 claude: status command <name or none>; logged in: exit <n>, <output>; empty HOME: exit <n>, <output>.
-Judged: epics on the Field <leave out | cards | header>; `In_review` header <keep | change>.
+Judged: epics on the Tasks page <leave out | cards | header>; `In_review` header <keep | change>.
 ```
 
 **Clean up**
@@ -440,8 +440,8 @@ Differences: none named.
 Policy probe: page address http://127.0.0.1:1430/; console said "Failed to load resource: A server with the
 specified hostname could not be found", and no img-src refusal.
 claude: not run on the look; the agent's run above has it.
-Judged: epics on the Field: cards, as an Epic card that shows all of the epic's tasks, so that an agent can be set to
-run through them. `In_review` header: change, no underscore shows.
+Judged: epics on the Tasks page: cards, as an Epic card that shows all of the epic's tasks, so that an agent can be set
+to run through them. `In_review` header: change, no underscore shows.
 ```
 
 - Step 19, in the app's window: below 900 px the drawer scrolls to the end of a long task.
@@ -456,5 +456,5 @@ run through them. `In_review` header: change, no underscore shows.
   say why, and the kept links are buttons. They stay with the owner: they show a local temp path.
 - The header: fixed after the look. An underscore in a status name shows as a space (`in_review` reads "In review"),
   in the app and in the mock's `columnsOf`. A hyphen stays, as in "On-hold".
-- The Epic card: shaped with the owner in mock rounds 8 to 10 (notes 58-63, 2026-11-25) as a strip over the Field,
+- The Epic card: shaped with the owner in mock rounds 8 to 10 (notes 58-63, 2026-11-25) as a strip over the Tasks page,
   and written into the plan by revision 30 as `ts-0216-ve`, with the Epic box in `ts-0190-tz`.

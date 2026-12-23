@@ -11,7 +11,7 @@ import { LARDER_EPIC, LARDER_TASKS, larder } from './support/larder.ts'
 
 // The ask box and the chip, drawn (ts-0203-xn; 0.11, The ask box and Chips; notes 47, 49, 50, 52 and 53). Clicks
 // and the popover need Chrome: `browser/fake-ask.spec.ts` drives them over a fake owner. The S6 prototype's "agent
-// chips" tests (sp-0009-bb, `test/agent-ui.test.tsx`) are ported here and there: a Field sort in place of S6's Tracks
+// chips" tests (sp-0009-bb, `test/agent-ui.test.tsx`) are ported here and there: a Tasks sort in place of S6's Tracks
 // sort.
 
 const noop = () => {}
@@ -73,7 +73,7 @@ describe('the box', () => {
     expect(html).toContain('>Try an example<')
     // The examples are in the popover, which draws nothing until Try is pressed (`browser/fake-ask.spec.ts`).
     for (const example of EXAMPLES) expect(html).not.toContain(example.replace("'", '&#x27;'))
-    expect(html).toContain('Describe what to show, on the Field, only writes filters.')
+    expect(html).toContain('Describe what to show, on the Tasks page, only writes filters.')
   })
 
   test('while an ask runs: one line for each call, the agent named as working, Cancel, and no input', () => {
@@ -106,13 +106,13 @@ describe('the box', () => {
   })
 
   test('a failure after a change says that the change keeps its chip and its Undo', () => {
-    const html = box(go(START, answered('set_view: field x', 'chip-1'), failed()))
+    const html = box(go(START, answered('set_view: tasks x', 'chip-1'), failed()))
     expect(html).toContain('cancelled')
     expect(html).toContain('The change it made before this keeps its chip and its Undo.')
   })
 
   test('a refusal before launch shows its text and none of an earlier ask', () => {
-    const earlier = go(START, answered('set_view: field x', 'chip-1'), said('Old words.'), {
+    const earlier = go(START, answered('set_view: tasks x', 'chip-1'), said('Old words.'), {
       type: 'ask/ended',
       id: 'ask-1',
       outcome: FINISHED,
@@ -264,7 +264,7 @@ describe('the button', () => {
 function chipOf(name: string, args: unknown, caller = 'ask-1'): { store: UiStore; chip: Chip } {
   const store = createUiStore()
   store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(LARDER_TASKS) })
-  store.dispatch({ type: 'user/field_scoped', scope: 'b-larder\n' })
+  store.dispatch({ type: 'user/tasks_scoped', scope: 'b-larder\n' })
   const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }
   const ask = (id: string) => (id === 'ask-1' ? { agent: 'claude-haiku', model: 'haiku' } : null)
   answerToolCall(store, { caller, message }, { tasks: LARDER_TASKS, at: AT, ask })
@@ -318,9 +318,9 @@ describe('the chip', () => {
       at: 22_400,
     })
 
-  test('a Field sort shows a chip with its expression and the statement of what changed, and Undo (S6)', () => {
+  test('a Tasks sort shows a chip with its expression and the statement of what changed, and Undo (S6)', () => {
     const { chip } = chipOf('set_view', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Longest names first',
       filter: { epic: [LARDER_EPIC] },
       sort: { by: 'title', dir: 'desc' },
@@ -335,7 +335,7 @@ describe('the chip', () => {
   })
 
   test('puts the agent title and words after Collide statement, marked unverified, with who and cost', () => {
-    const { chip } = chipOf('show_groups', { surface: 'field', title: 'Same-file groups', groups: GROUPS })
+    const { chip } = chipOf('show_groups', { surface: 'tasks', title: 'Same-file groups', groups: GROUPS })
     const run = { ...ranState().runs[0]!, reads: 2 }
     const html = drawn(chip, run)
     expect(html.indexOf(chip.statement)).toBeLessThan(html.indexOf('Same-file groups'))
@@ -351,7 +351,7 @@ describe('the chip', () => {
 
   test('the title and the reason are the agent words: inline markdown draws, and markup stays text', () => {
     const { chip } = chipOf('show_groups', {
-      surface: 'field',
+      surface: 'tasks',
       title: '<b>bold</b> **x**',
       groups: [{ name: 'g', ids: [larder(1)], reason: '<script>1</script>' }],
     })
@@ -363,7 +363,7 @@ describe('the chip', () => {
 
   test('the title, the reason and a group show bold and code inline, and never break onto a block', () => {
     const view = chipOf('set_view', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Same **file** in `parse.rs`',
       reason: 'because *both* use `save`',
       filter: { status: ['ready'] },
@@ -372,7 +372,7 @@ describe('the chip', () => {
     expect(html).toMatch(/<b><span[^>]*>Same <strong>file<\/strong> in <code[^>]*>parse.rs<\/code><\/span><\/b>/)
     expect(html).toMatch(/<em>both<\/em> use <code[^>]*>save<\/code>/)
     const lens = chipOf('show_groups', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'x',
       groups: [{ name: '**Data** `file`', ids: [larder(1)], reason: 'see `a.rs` and **b**' }],
     }).chip
@@ -384,7 +384,7 @@ describe('the chip', () => {
 
   test('a heading or a list mark in the title, the reason or a group stays one line of text', () => {
     const view = chipOf('set_view', {
-      surface: 'field',
+      surface: 'tasks',
       title: '# Big title',
       reason: '- an item',
       filter: { status: ['ready'] },
@@ -394,7 +394,7 @@ describe('the chip', () => {
     expect(html).toContain('an item')
     expect(agentPart(html)).not.toMatch(/<h[1-6]|<ul|<ol|<li|<p[ >]|<pre/)
     const lens = chipOf('show_groups', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'x',
       groups: [{ name: '## Name', ids: [larder(1)], reason: '1. first' }],
     }).chip
@@ -406,7 +406,7 @@ describe('the chip', () => {
   })
 
   test('the closing words draw as a list, code and bold, and raw markup in them shows as text', () => {
-    const { chip } = chipOf('show_groups', { surface: 'field', title: 'Same-file groups', groups: GROUPS })
+    const { chip } = chipOf('show_groups', { surface: 'tasks', title: 'Same-file groups', groups: GROUPS })
     const run = { ...ranState().runs[0]!, words: 'Found **two** groups:\n\n- `a.rs`\n- <b>b</b>' }
     const html = drawn(chip, run).replaceAll('<!-- -->', '')
     expect(html).toContain('<strong>two</strong>')
@@ -415,14 +415,14 @@ describe('the chip', () => {
   })
 
   test('says Undo ended when a person changed the view, and the chip stays', () => {
-    const { chip } = chipOf('set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] } })
+    const { chip } = chipOf('set_view', { surface: 'tasks', title: 'x', filter: { status: ['ready'] } })
     const html = drawn(chip, ranState().runs[0]!, { undo: false })
     expect(html).not.toContain('>Undo the view<')
     expect(html).toContain('Undo ended: you changed the view')
   })
 
   test('a view chip offers Save as a view, and then says the name it was saved as', () => {
-    const { chip } = chipOf('set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] } })
+    const { chip } = chipOf('set_view', { surface: 'tasks', title: 'x', filter: { status: ['ready'] } })
     expect(drawn(chip, ranState().runs[0]!)).toContain('Save as a view…')
     const saved = drawn(chip, ranState().runs[0]!, { saved: 'Ready tasks' })
     expect(saved).toContain('Saved as a view: Ready tasks')
@@ -430,21 +430,21 @@ describe('the chip', () => {
   })
 
   test('a lens and marked tasks have no Save as a view', () => {
-    const lens = chipOf('show_groups', { surface: 'field', title: 'g', groups: GROUPS }).chip
-    const marked = chipOf('highlight', { surface: 'field', ids: [larder(1)] }).chip
+    const lens = chipOf('show_groups', { surface: 'tasks', title: 'g', groups: GROUPS }).chip
+    const marked = chipOf('highlight', { surface: 'tasks', ids: [larder(1)] }).chip
     expect(drawn(lens, ranState().runs[0]!)).not.toContain('Save as a view')
     expect(drawn(marked, ranState().runs[0]!)).not.toContain('Save as a view')
   })
 
   test('marked tasks say that nothing is hidden, with the Marked badge', () => {
-    const { chip } = chipOf('highlight', { surface: 'field', ids: [larder(1), larder(2)], title: 'Start here' })
+    const { chip } = chipOf('highlight', { surface: 'tasks', ids: [larder(1), larder(2)], title: 'Start here' })
     const html = drawn(chip, ranState().runs[0]!)
     expect(html).toContain('>Marked<')
     expect(html).toContain('nothing is hidden')
   })
 
   test('a lens made with no read carries the flag in amber, and one made after a read does not', () => {
-    const { chip } = chipOf('show_groups', { surface: 'field', title: 'g', groups: GROUPS })
+    const { chip } = chipOf('show_groups', { surface: 'tasks', title: 'g', groups: GROUPS })
     const none = drawn(chip, ranState().runs[0]!)
     expect(none).toContain('No files were read in this ask.')
     expect(none).toContain('These groups come from task text alone.')
@@ -456,7 +456,7 @@ describe('the chip', () => {
   })
 
   test('a chip of an external client says its reads are not visible, and names no ask', () => {
-    const { chip } = chipOf('show_groups', { surface: 'field', title: 'Theirs', groups: GROUPS }, 'external')
+    const { chip } = chipOf('show_groups', { surface: 'tasks', title: 'Theirs', groups: GROUPS }, 'external')
     const html = drawn(chip, null)
     expect(html).toContain('external client')
     expect(html).toContain("This client&#x27;s reads are not visible to Collide.")

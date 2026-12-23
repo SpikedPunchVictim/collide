@@ -17,7 +17,7 @@ before further Desk, planning UI, or secondary refinements.
 ## Success criteria
 
 - Every item `ts-0316-hb` through `ts-0320-zv` is `done`.
-- A real Collide task from `.collide/planning/` runs from Field launch through build, review, Queue accept, and
+- A real Collide task from `.collide/planning/` runs from Tasks launch through build, review, Queue accept, and
   `record` into the repository, with hooks and gates running inside Stage 3f's containment.
 - At least 10 real Collide tasks have been dogfooded through this slice (`ts-0320-zv`) to ground the follow-on
   speed and UX epics (`ep-008-kt`, `ep-009-pm`, `ep-010-vc`).

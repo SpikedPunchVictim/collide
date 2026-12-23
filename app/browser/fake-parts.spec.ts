@@ -16,7 +16,7 @@ async function firstCard(page: Page): Promise<Locator> {
 }
 
 test('a card at rest has a border only, and one under the pointer has a shadow', async ({ openFake }) => {
-  const page = await openFake('field-one-source')
+  const page = await openFake('tasks-one-source')
   const card = await firstCard(page)
   const shadow = () => card.evaluate((node) => getComputedStyle(node).boxShadow)
   expect(await shadow()).toBe('none')
@@ -27,7 +27,7 @@ test('a card at rest has a border only, and one under the pointer has a shadow',
 })
 
 test('a focused button shows a 2 px ring, in the ring role, set off by 2 px', async ({ openFake }) => {
-  const page = await openFake('field-one-source')
+  const page = await openFake('tasks-one-source')
   await firstCard(page)
   // A key press first, so the page is in keyboard mode and a focus counts as `:focus-visible`.
   await page.keyboard.press('Tab')
@@ -48,7 +48,7 @@ test('a focused button shows a 2 px ring, in the ring role, set off by 2 px', as
 })
 
 test('the top bar takes the primary at 6% in light and 12% in dark', async ({ openFake }) => {
-  const page = await openFake('field-one-source')
+  const page = await openFake('tasks-one-source')
   await firstCard(page)
   const bar = async () =>
     page.evaluate(() => {
@@ -68,7 +68,7 @@ test('the top bar takes the primary at 6% in light and 12% in dark', async ({ op
 })
 
 test('hover and focus change in 150 ms, and with reduced motion a card changes at once', async ({ openFake }) => {
-  const page = await openFake('field-one-source')
+  const page = await openFake('tasks-one-source')
   const card = await firstCard(page)
   const button = page.locator('[data-slot="button"]').first()
   expect(await seconds(button)).toBeCloseTo(0.15, 3)

@@ -9,7 +9,7 @@ links: []
 
 ## Goal
 
-Pointing along the Field's graph moves the light smoothly from one chain of tasks to the next (owner, 2026-12-23).
+Pointing along the Tasks page's graph moves the light smoothly from one chain of tasks to the next (owner, 2026-12-23).
 Today the light is cleared as the pointer leaves a task, so the whole graph jumps to full brightness between two tasks,
 and every change is at once. The model is a graph in another dashboard of the owner's.
 
@@ -33,6 +33,6 @@ and every change is at once. The model is a graph in another dashboard of the ow
 
 ## Notes
 
-- `app/src/field/Layouts.tsx` (`Graph`, `NODE`, `LINE`) and `lightOf`. Use the motion tokens in `app/src/index.css`.
+- `app/src/tasks/Layouts.tsx` (`Graph`, `NODE`, `LINE`) and `lightOf`. Use the motion tokens in `app/src/index.css`.
 - That graph's values: dimmed tasks at 0.4 and lines at 0.35; opacity over 200 ms; a moved node over 450 ms with
   cubic-bezier(0.2, 0.8, 0.2, 1); the glow is a 4 s ease-in-out that alternates.

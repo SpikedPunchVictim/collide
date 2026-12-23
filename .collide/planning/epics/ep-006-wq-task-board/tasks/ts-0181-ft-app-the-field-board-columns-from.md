@@ -2,7 +2,7 @@
 id: ts-0181-ft
 kind: task
 status: done
-title: "App: the Field board, columns from declared statuses"
+title: "App: the Tasks board, columns from declared statuses"
 owners: []
 links:
   - { type: blocked-by, to: ts-0180-ad }
@@ -10,7 +10,7 @@ links:
 
 ## Goal
 
-The Field shows the board's tasks over the corpus, in the board layout, with columns from the sources' declared
+The Tasks page shows the board's tasks over the corpus, in the board layout, with columns from the sources' declared
 statuses. Cards carry the chips of note 5. The view picker lists the board's views, and a card opens the drawer's
 place (`ts-0184-hv` fills it). This is the first time the owner sees real tasks in the app.
 
@@ -23,10 +23,10 @@ What exists.
 - A view's `layout` (`core/src/view.rs` `Layout`: `default`, `group_by`, `sort`).
 - From `ts-0180-ad`: each source's statuses, categories, fields and id patterns, and each divergent copy's state,
   checkout and run, on `task.list`.
-- From `ts-0179-ke`: the frame, the Field tab and the view picker's slot.
+- From `ts-0179-ke`: the frame, the Tasks tab and the view picker's slot.
 
 What this adds.
-- The Field over `task.list` for the selected board and view. Grouping is by status when the shown tasks come from
+- The Tasks page over `task.list` for the selected board and view. Grouping is by status when the shown tasks come from
   one source, and by category otherwise (0.10, revision 23); a view's `layout.groupBy` overrides it. Status columns
   come in declared order. Category columns are the six of 0.10, in its order, and a column with no task still shows.
 - A column's header is the status name with "counts as <category>" beneath, or the category alone in category
@@ -42,7 +42,7 @@ What this adds.
   error, a budget stop. The words come from the mock.
 - A click on a card, or Enter on a focused card, selects it. Selection opens the drawer's place, which says
   "the drawer comes next" until `ts-0184-hv`. Arrow keys move between cards.
-- `CATEGORIES` and Stage 2's Field data go.
+- `CATEGORIES` and Stage 2's Tasks data go.
 
 ## Success criteria
 
@@ -63,7 +63,7 @@ Write these first.
 
 - `app/test/`: grouping by status and by category over `FakeOwner` worlds (one source; the eight-status source;
   mixed); header words; which chips show; the fold key per board and view.
-- `app/browser/fake-field.spec.ts`: fold and unfold, a card selected by click and by Enter, arrow keys.
+- `app/browser/fake-tasks.spec.ts`: fold and unfold, a card selected by click and by Enter, arrow keys.
 - `app/browser/field.spec.ts` (bridge, real daemon): a temp repo with a fixture pack of eight statuses and plan
   tasks; the columns; a rename in the fixture's declaration restarts the source and changes the columns; the MVP view
   against `collide tasks --view edge-mvp --json` run by the test with the world's environment.
@@ -71,10 +71,10 @@ Write these first.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md:
-  - Stage 6a: Field (views; columns from declared statuses; header; fold; the card and its chips). Success Criteria:
+  - Stage 6a: Tasks (views; columns from declared statuses; header; fold; the card and its chips). Success Criteria:
     Statuses as data; the MVP view. Tests: "Columns from a fixture source's declared statuses, and from categories
     for a mixed view."
-  - 0.10: statuses as data (revision 23), categories and their order. 0.11: the Field; views.
+  - 0.10: statuses as data (revision 23), categories and their order. 0.11: the Tasks page; views.
 - Design: notes 3, 4, 5, 6 and 7. Mock functions: `fieldHtml`, `groupMode`, `columnsOf`, `isShut`, `boardHtml`,
   `cardHtml`, `divergence`, `catOf`, `viewbarHtml`.
 - Out of scope: live updates (`ts-0182-ad`); the drawer (`ts-0184-hv`); `Unblocks N` and `bottlenecks`
@@ -86,7 +86,7 @@ Write these first.
   personal setting through `config.set`; it follows the person across windows but adds keys to Settings.
 - **Decision for the item, with a recommendation: the stage on a card.** Recommend the task's epic collection, named
   as the source gives it, and nothing when it has none. Alternative: the first collection of any kind.
-- Area: `app/src/components/field/` (or a new `app/src/field/`), `app/src/owner/methods.ts`, `app/test/`,
+- Area: `app/src/components/field/` (or a new `app/src/tasks/`), `app/src/owner/methods.ts`, `app/test/`,
   `app/browser/`, a fixture pack under `fixtures/packs/` for the eight statuses if none fits.
 - Dependencies: none.
 - The test rule: no test touches the real home, real launchd, a real daemon, the keychain or the network. Each test
@@ -105,11 +105,11 @@ Write these first.
 
 ### Built
 
-- `app/src/field/`: `types.ts` (the wire types the Field uses), `load.ts` (`task.views` and `task.list`, every page;
-  a named view is read next to the whole board, so open blockers can be counted), `model.ts` (grouping, headers, chips,
-  stage, the view report's words), `folds.ts` (per board and view, in `localStorage`, tolerant of storage that is
-  missing or broken), `navigation.ts` (arrow keys), `useField.ts`, `FieldPage.tsx` and `ViewPicker.tsx`. `App` holds
-  one `useField`; the picker sits in the trail and the page fills the Field tab.
+- `app/src/tasks/`: `types.ts` (the wire types the Tasks page uses), `load.ts` (`task.views` and `task.list`, every
+  page; a named view is read next to the whole board, so open blockers can be counted), `model.ts` (grouping, headers,
+  chips, stage, the view report's words), `folds.ts` (per board and view, in `localStorage`, tolerant of storage that is
+  missing or broken), `navigation.ts` (arrow keys), `useTasks.ts`, `TasksPage.tsx` and `ViewPicker.tsx`. `App` holds
+  one `useTasks`; the picker sits in the trail and the page fills the Tasks tab.
 - Columns: the declared statuses of the shown tasks' source when there is one, the six categories otherwise, and a
   view's `layout.groupBy` over both. A status that is not declared is added after the declared ones. Header: the
   status name with "counts as <category>" under it, or the category alone. Done and Dropped start folded with their
@@ -121,17 +121,17 @@ Write these first.
   `tabForKey` is gone from `tabs.ts`.
 - Carry, category colours: `--c-backlog` to `--c-dropped` and the mock's `--working`, `--waiting`, `--blocked` and
   `--done` in `index.css` (both themes), registered for utilities. `TracksPreview.tsx` uses them.
-- Stage 2's `CATEGORIES` and Field data were already gone (`ts-0179-ke`). The model has its own `CATEGORIES` with the
+- Stage 2's `CATEGORIES` and Tasks data were already gone (`ts-0179-ke`). The model has its own `CATEGORIES` with the
   mock's words.
 - Tests. `app/test/field-model.test.ts` (grouping over the one-source, eight-status and mixed worlds; header words;
   chips; stage and short id; the view report; the fold key), `field-navigation.test.ts`, `actions.test.ts`,
-  `field-page.test.tsx`, `category-colours.test.tsx`, and `frame.test.tsx` changed. `app/browser/fake-field.spec.ts`
+  `field-page.test.tsx`, `category-colours.test.tsx`, and `frame.test.tsx` changed. `app/browser/fake-tasks.spec.ts`
   (folds, kept across a reload and its own for each view, click, Enter, arrow keys, eight columns) and
   `app/browser/field.spec.ts` (bridge, real daemon: the columns, a rename that restarts the source, and the
   `edge-mvp` view against `collide tasks --view edge-mvp --json`, run by the test with the world's environment).
-  `fake-shell.spec.ts` changed: the Field is no longer a placeholder, and a board switch now causes one Field read.
+  `fake-shell.spec.ts` changed: the Tasks page is no longer a placeholder, and a board switch now causes one Tasks read.
   The red runs: the model, navigation and action tests were red against stubs (48 and 16 failures); the
-  two specs were red with the Field page swapped for a placeholder. `field-page` and `category-colours` were written
+  two specs were red with the Tasks page swapped for a placeholder. `field-page` and `category-colours` were written
   after the code and were not seen red.
 - `worlds.ts`: `field-one-source`, `field-eight` and `field-mixed`; `two-boards` is now a `FieldWorld` with no tasks.
   `support/world.ts`: `Plan.path` puts folders (where `node` is) on the daemon shell's `PATH`.
@@ -141,11 +141,12 @@ Write these first.
 - The plan has no `backlog` status: its statuses are `ready`, `active`, `review`, `done` and `dropped`, so a board of
   the plan alone has no Backlog column. A mixed board shows all six categories. Recommendation: keep; it is what the
   source declares.
-- The plan lists each epic as a task, so an epic is a card on the Field. Recommendation: leave epics out of the board
-  by kind in a later item (the view's `where` can do it today). Alternative: show them as a header over their tasks.
+- The plan lists each epic as a task, so an epic is a card on the Tasks page. Recommendation: leave epics out of the
+  board by kind in a later item (the view's `where` can do it today). Alternative: show them as a header over their
+  tasks.
 - A card's stage is the target of its `part-of` link, because the plan reports the epic as a link and not as a
   collection. Recommendation: keep, and show the collection when a source gives one.
-- The Field reads on opening, on a board change and on a view change, and not on events. Recommendation: refresh on
+- The Tasks page reads on opening, on a board change and on a view change, and not on events. Recommendation: refresh on
   the corpus events in a later item; the rename test reloads the page for now.
 - A status column is headed by the declared name, capitalised (`In_review`). Recommendation: a `label` on a declared
   status, as fields have one, when a pack wants nicer words.

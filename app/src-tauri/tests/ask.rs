@@ -387,7 +387,7 @@ impl World {
     fn status_with(&self, token: &str) -> u16 {
         let body = json!({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": { "name": "query", "arguments": { "surface": "field" } }
+            "params": { "name": "query", "arguments": { "surface": "tasks" } }
         });
         self.shell
             .http(HttpRequest {

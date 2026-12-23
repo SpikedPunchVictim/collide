@@ -67,7 +67,7 @@ what you accept, and it pushes, with your say, at the end. You never push. The c
 **Each run stops at its own budget, and the app runs a typed prompt, not a board card.** Found in the code:
 - Start. The only way to run in the app is the Loop page: you type a prompt, Collide makes a scratch task of it and
   starts a `collide/quick` run on that task (`startRun` in `app/src/loop/loop.ts`, `run.start` with the workflow
-  `collide/quick`). A card on the Field cannot be run (the plan brings launching from the board in Stage 9a). The
+  `collide/quick`). A card on the Tasks page cannot be run (the plan brings launching from the board in Stage 9a). The
   agent receives the text you typed, as the first turn, and nothing of the task file. So to run a plan item you type
   words that name the item's file: it is in the run's worktree, because the worktree is made from the last commit.
 - `collide run <task file>` can start an item's file from a terminal with `--budget`, but that run has no review, no
@@ -299,9 +299,9 @@ security find-generic-password -s collide -a pack.chk.token; echo "exit=$?"
 
 12. [ ] Put the checkout's path on the clipboard (terminal 1). In the board menu (top left), if the checkout's folder
     is already listed, pick it. Otherwise paste into "Folder path", press "Open folder", then "Open the board"
-    (opening reads git and writes nothing in the folder). The Field fills with the planning items. The checkout holds
-    no `.collide/board.yaml`, so the built-in packs run and no trust window should appear; if one does, press Cancel
-    and tell the coordinating agent.
+    (opening reads git and writes nothing in the folder). The Tasks page fills with the planning items. The checkout
+    holds no `.collide/board.yaml`, so the built-in packs run and no trust window should appear; if one does, press
+    Cancel and tell the coordinating agent.
 
 ```sh
 printf %s "$CHECKOUT" | pbcopy

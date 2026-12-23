@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { trustedOf, untrustWhy } from '../src/field/trust.ts'
-import { task } from './support/field-world.ts'
+import { trustedOf, untrustWhy } from '../src/tasks/trust.ts'
+import { task } from './support/tasks-world.ts'
 
 // The words that say a task is untrusted, for each author association (ts-0301-qy; 0.9; note 109 of the board mock).
 // Core's rule is `trust_of`: OWNER, MEMBER and COLLABORATOR, in capitals, are trusted, and nothing else is.

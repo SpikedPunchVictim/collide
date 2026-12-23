@@ -15,7 +15,7 @@ const noop = () => {}
 async function frameProps(over: Partial<FrameProps> = {}): Promise<FrameProps> {
   const { boards } = await twoBoards().owner.rpc('board.list')
   return {
-    tab: 'field',
+    tab: 'tasks',
     onTab: noop,
     settingsOpen: false,
     onSettingsOpen: noop,
@@ -24,7 +24,7 @@ async function frameProps(over: Partial<FrameProps> = {}): Promise<FrameProps> {
     folderProblems: [],
     onChooseBoard: noop,
     onOpenFolder: async () => {},
-    field: <p>the field page</p>,
+    tasks: <p>the tasks page</p>,
     tracks: <p>the tracks page</p>,
     queue: <p>the queue page</p>,
     planning: <p>the planning page</p>,
@@ -51,7 +51,7 @@ describe('the five tabs', () => {
   })
 
   test('are the five of the window, in the order of the keys', () => {
-    expect(TABS.map((tab) => tab.name)).toEqual(['Field', 'Tracks', 'Queue', 'Planning', 'Comms'])
+    expect(TABS.map((tab) => tab.name)).toEqual(['Tasks', 'Tracks', 'Queue', 'Planning', 'Comms'])
     expect(TABS.map((tab) => tab.subtitle)).toEqual([
       'the whole board',
       "what's running now",
@@ -70,7 +70,7 @@ describe('the five tabs', () => {
 
 describe('keys', () => {
   test.each([
-    ['1', 'field'],
+    ['1', 'tasks'],
     ['2', 'tracks'],
     ['3', 'queue'],
     ['4', 'planning'],
@@ -131,7 +131,7 @@ describe('Settings (ts-0241-so)', () => {
 
   test('shows the page of the tab while the window says it is closed', async () => {
     const html = await show({ settingsOpen: false })
-    expect(html).toContain('the field page')
+    expect(html).toContain('the tasks page')
     expect(html).not.toContain('the settings page')
     expect(selected(html)).toBe(true)
   })
@@ -139,7 +139,7 @@ describe('Settings (ts-0241-so)', () => {
   test('shows the Settings page and no tab while the window says it is open', async () => {
     const html = await show({ settingsOpen: true })
     expect(html).toContain('the settings page')
-    expect(html).not.toContain('the field page')
+    expect(html).not.toContain('the tasks page')
     expect(selected(html)).toBe(false)
   })
 
@@ -229,8 +229,8 @@ describe('the board menu lists', () => {
 describe('what each tab shows', () => {
   const shown = async (tab: TabId) => show({ tab })
 
-  test('Field, Tracks, Queue and Planning show the pages they are given', async () => {
-    expect(await shown('field')).toContain('the field page')
+  test('Tasks, Tracks, Queue and Planning show the pages they are given', async () => {
+    expect(await shown('tasks')).toContain('the tasks page')
     expect(await shown('tracks')).toContain('the tracks page')
     expect(await shown('queue')).toContain('the queue page')
     expect(await shown('planning')).toContain('the planning page')

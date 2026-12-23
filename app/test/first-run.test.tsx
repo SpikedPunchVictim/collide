@@ -8,10 +8,10 @@ import { TrustBanner, TrustWindow } from '../src/firstrun/TrustWindow.tsx'
 import { canOpen, checkRows, needsGit, parts } from '../src/firstrun/model.ts'
 import { makeScratch } from '../src/firstrun/scratch.ts'
 import { bringsWords, broughtBy, kindsWords } from '../src/firstrun/trust.ts'
-import { loadField } from '../src/field/load.ts'
-import { githubSignedOutQuietly } from '../src/field/model.ts'
+import { loadTasks } from '../src/tasks/load.ts'
+import { githubSignedOutQuietly } from '../src/tasks/model.ts'
 import { createLoop } from '../src/loop/index.ts'
-import { PLAN, SCRATCH } from './support/field-world.ts'
+import { PLAN, SCRATCH } from './support/tasks-world.ts'
 import { CHECKS, FirstRunWorld, INSTALL_COMMAND, firstRunWorld, reviewOf } from './support/first-run-world.ts'
 import { board } from './support/loop-world.ts'
 
@@ -270,7 +270,7 @@ describe('the empty board', () => {
   test('the line is for a quiet github source whose cause is the sign-in, and nothing else', async () => {
     const world = new FirstRunWorld()
     world.boards = [board('b-1', '/work/one')]
-    const read = async () => githubSignedOutQuietly((await loadField(world.owner, 'b-1', null)).staleSources)
+    const read = async () => githubSignedOutQuietly((await loadTasks(world.owner, 'b-1', null)).staleSources)
     expect(await read()).toBe(false)
     world.staleSources = [{ source: 'github', reason: 'run `gh auth login`', cause: 'auth', quiet: true }]
     expect(await read()).toBe(true)

@@ -26,8 +26,8 @@ import { DescribeBox } from '../src/ask/DescribeBox.tsx'
 import { initialAsk } from '../src/ask/model.ts'
 import { LitLine } from '../src/epics/LitLine.tsx'
 import { ListState } from '../src/components/list-state.tsx'
-import { ViewPickerBody } from '../src/field/ViewPicker.tsx'
-import type { SnapshotEntry } from '../src/field/snapshots.ts'
+import { ViewPickerBody } from '../src/tasks/ViewPicker.tsx'
+import type { SnapshotEntry } from '../src/tasks/snapshots.ts'
 import { type UiStore, answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
 import type { Chip } from '../src/ui/state.ts'
 import { LARDER_EPIC, LARDER_TASKS, larder } from './support/larder.ts'
@@ -45,14 +45,14 @@ import {
 } from './support/loop-world.ts'
 import { type MiniEl, parse } from './support/mini-dom.ts'
 import { mockListing } from './support/settings-world.ts'
-import { SCRATCH, PLAN } from './support/field-world.ts'
+import { SCRATCH, PLAN } from './support/tasks-world.ts'
 
 // Every button names a verb and a noun (ts-0307-pf; note 103 of the board mock): "Copy the command", not "Copy".
 // Cancel, Close and Retry are the exceptions, since the dialog or the failed step is the noun. A one-word noun that
 // names a choice or a heading that folds is kept too (a layout, Settings, a part of a drawer). A button named by data
 // (a card, an epic, a path step, a file) is not an app word. This draws what a render shows and reads each button's
 // accessible name, which is its `aria-label` or its text. What a click does is in the specs of each part, and the
-// whole Field is read in `browser/fake-field.spec.ts`.
+// whole Tasks page is read in `browser/fake-tasks.spec.ts`.
 
 const noop = () => {}
 const AT = '2026-11-25T10:15:00Z'
@@ -85,7 +85,7 @@ const oneWord = (html: string) => buttons(html).filter((name) => !name.includes(
 function chipOf(name: string, args: unknown): Chip {
   const store: UiStore = createUiStore()
   store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(LARDER_TASKS) })
-  store.dispatch({ type: 'user/field_scoped', scope: 'b-larder\n' })
+  store.dispatch({ type: 'user/tasks_scoped', scope: 'b-larder\n' })
   const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }
   const ask = (id: string) => (id === 'ask-1' ? { agent: 'claude-haiku', model: 'haiku' } : null)
   answerToolCall(store, { caller: 'ask-1', message }, { tasks: LARDER_TASKS, at: AT, ask })
@@ -132,23 +132,23 @@ describe('the buttons of the ask', () => {
   })
 
   test('a view chip has Undo the view, Save as a view… and Keep the view', () => {
-    const chip = chipOf('set_view', { surface: 'field', title: 'x', filter: { epic: [LARDER_EPIC] } })
+    const chip = chipOf('set_view', { surface: 'tasks', title: 'x', filter: { epic: [LARDER_EPIC] } })
     expect(buttons(chipHtml(chip))).toEqual(['Undo the view', 'Save as a view…', 'Keep the view'])
   })
 
   test('a lens chip has Undo the view, Save snapshot… and Close the lens', () => {
     const groups = [{ name: 'Data file', ids: [larder(11), larder(12)], reason: 'both change saving' }]
-    const chip = chipOf('show_groups', { surface: 'field', title: 't', groups })
+    const chip = chipOf('show_groups', { surface: 'tasks', title: 't', groups })
     expect(buttons(chipHtml(chip))).toEqual(['Undo the view', 'Save snapshot…', 'Close the lens'])
   })
 
   test('a chip of marked tasks has Undo the view and Clear the marks', () => {
-    const chip = chipOf('highlight', { surface: 'field', ids: [larder(1)] })
+    const chip = chipOf('highlight', { surface: 'tasks', ids: [larder(1)] })
     expect(buttons(chipHtml(chip))).toEqual(['Undo the view', 'Clear the marks'])
   })
 
   test('none of them is one word', () => {
-    const chip = chipOf('set_view', { surface: 'field', title: 'x', filter: { epic: [LARDER_EPIC] } })
+    const chip = chipOf('set_view', { surface: 'tasks', title: 'x', filter: { epic: [LARDER_EPIC] } })
     expect(oneWord(chipHtml(chip))).toEqual([])
   })
 })
@@ -156,7 +156,7 @@ describe('the buttons of the ask', () => {
 describe('the buttons of the epics and the snapshots', () => {
   test('the lit line has Open the epic and Clear the epic', () => {
     const html = renderToString(
-      <LitLine title="The Field" words="5 cards lit" drawerOpen={false} onOpen={noop} onClear={noop} />,
+      <LitLine title="The Tasks page" words="5 cards lit" drawerOpen={false} onOpen={noop} onClear={noop} />,
     )
     expect(buttons(html)).toEqual(['Open the epic', 'Clear the epic'])
   })

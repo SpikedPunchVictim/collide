@@ -1,13 +1,13 @@
 // The task drawer in Chrome over a fake owner (ts-0184-hv): what a card opens, the folds that hold for the next task,
 // the width the person drags, steps with the arrow keys and resets with a double-click, a link that opens its task,
-// Escape, and the daemon's events. The page plays a scripted world (`test/support/worlds.ts`, `field-drawer`); what is
+// Escape, and the daemon's events. The page plays a scripted world (`test/support/worlds.ts`, `tasks-drawer`); what is
 // on the page is read by role and name, as a person reads it.
 import { type Locator, type Page } from '@playwright/test'
 import { ELSEWHERE, PWNED } from '../test/support/hostile.ts'
 import { onDay } from './support/day.ts'
 import { expect, test } from './support/fixtures.ts'
 
-const WORLD = 'field-drawer'
+const WORLD = 'tasks-drawer'
 
 /** The card of a task on the board. A link in the drawer has the same words, so it is found by what a card is. */
 function card(page: Page, title: string) {
@@ -118,26 +118,26 @@ test('a fold holds for the next task and for a reload, and Details for engineers
   await partBar(drawer, 'Details for engineers').click()
   await expect(drawer.getByText('Source', { exact: true })).toBeVisible()
 
-  await card(page, 'Build the Field').click()
-  await expect(drawer.getByRole('heading', { level: 2, name: 'Build the Field' })).toBeVisible()
+  await card(page, 'Build the Tasks page').click()
+  await expect(drawer.getByRole('heading', { level: 2, name: 'Build the Tasks page' })).toBeVisible()
   await expect(partBar(drawer, 'Description')).toHaveAttribute('aria-expanded', 'false')
   await expect(drawer.getByText('Build it.')).toHaveCount(0)
   await expect(partBar(drawer, 'Details for engineers')).toHaveAttribute('aria-expanded', 'true')
 
   await page.reload()
-  await card(page, 'Build the Field').click()
+  await card(page, 'Build the Tasks page').click()
   await expect(partBar(drawer, 'Description')).toHaveAttribute('aria-expanded', 'false')
   await expect(partBar(drawer, 'Details for engineers')).toHaveAttribute('aria-expanded', 'true')
   await expect(partBar(drawer, 'Waits on')).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('a link in Waits on opens that task in the drawer', async ({ openFake }) => {
-  const page = await open(openFake, 'Build the Field')
+  const page = await open(openFake, 'Build the Tasks page')
   const drawer = drawerOf(page)
   await drawer.getByRole('button', { name: /Design the board/ }).click()
   await expect(drawer.getByRole('heading', { level: 2, name: 'Design the board' })).toBeVisible()
   await expect(card(page, 'Design the board')).toHaveAttribute('aria-current', 'true')
-  await expect(card(page, 'Build the Field')).toHaveAttribute('aria-current', 'false')
+  await expect(card(page, 'Build the Tasks page')).toHaveAttribute('aria-current', 'false')
   // Its own Waits on leads on, and Unblocks leads back.
   await drawer.getByRole('button', { name: /Write the parser/ }).click()
   await expect(drawer.getByRole('heading', { level: 2, name: 'Write the parser' })).toBeVisible()
@@ -179,13 +179,13 @@ test('the edge is dragged, and the width holds for the next task and for a reloa
   await drag(page, 40)
   expect(await widthOf(drawer)).toBe(520)
 
-  await card(page, 'Build the Field').click()
-  await expect(drawer.getByRole('heading', { level: 2, name: 'Build the Field' })).toBeVisible()
+  await card(page, 'Build the Tasks page').click()
+  await expect(drawer.getByRole('heading', { level: 2, name: 'Build the Tasks page' })).toBeVisible()
   expect(await widthOf(drawer)).toBe(520)
 
   await page.reload()
-  await card(page, 'Build the Field').click()
-  await expect(drawer.getByRole('heading', { level: 2, name: 'Build the Field' })).toBeVisible()
+  await card(page, 'Build the Tasks page').click()
+  await expect(drawer.getByRole('heading', { level: 2, name: 'Build the Tasks page' })).toBeVisible()
   expect(await widthOf(drawer)).toBe(520)
 })
 
@@ -303,13 +303,13 @@ test('the hostile body shows as text in the drawer, and nothing leaves the page 
   expect(dialogs).toEqual([])
 })
 
-// The drawer of a task of the plan's flow (ts-0281-um; notes 89 to 96 of the board mock): the `field-flow` world.
+// The drawer of a task of the plan's flow (ts-0281-um; notes 89 to 96 of the board mock): the `tasks-flow` world.
 // The page stands on 6 Dec 2026, so the decision answered on the 5th is of yesterday.
 async function openFlowTask(
   openFake: (world: string, watch?: (page: Page) => Promise<void>) => Promise<Page>,
   title: string,
 ) {
-  const page = await openFake('field-flow', onDay(2026, 12, 6))
+  const page = await openFake('tasks-flow', onDay(2026, 12, 6))
   for (const name of [/^Done\s*8$/, /^Dropped\s*3$/]) {
     await page.getByRole('button', { name }).click()
   }
@@ -380,7 +380,7 @@ test('a Carries part counts the open tasks, and a click opens a carried task', a
   await expect(partBar(drawer, 'Absorbed')).toBeVisible()
 })
 
-// The drawer's list of decisions (ts-0282-ba; note 91 of the board mock): the questions of the `field-flow` world.
+// The drawer's list of decisions (ts-0282-ba; note 91 of the board mock): the questions of the `tasks-flow` world.
 test('the Decisions part lists the questions of a task, newest first, with the open ones counted on its bar', async ({
   openFake,
 }) => {
@@ -428,7 +428,7 @@ test('a task with only an open question has the part, and a task with none does 
   await expect(drawer.getByRole('button', { name: /^Decisions/ })).toHaveCount(0)
 })
 
-// The path back through the drawer (ts-0284-xk; note 99 of the board mock): the `field-drawer` world has a chain of
+// The path back through the drawer (ts-0284-xk; note 99 of the board mock): the `tasks-drawer` world has a chain of
 // tasks that wait on each other, which the links of the drawer open one after the other.
 
 /** The key of the drawer's back step: the command key on a Mac, Ctrl elsewhere. */
@@ -441,9 +441,9 @@ function heading(drawer: Locator, title: string) {
   return drawer.getByRole('heading', { level: 2, name: title })
 }
 
-/** Build the Field, then Design the board, then Write the parser, each from the link row of the one before. */
+/** Build the Tasks page, then Design the board, then Write the parser, each from the link row of the one before. */
 async function walkTheChain(openFake: (world: string) => Promise<Page>) {
-  const page = await open(openFake, 'Build the Field')
+  const page = await open(openFake, 'Build the Tasks page')
   const drawer = drawerOf(page)
   await expect(drawer.locator('[data-crumbs]')).toHaveCount(0)
   await drawer.getByRole('button', { name: /Design the board/ }).click()
@@ -459,7 +459,7 @@ test('tasks opened from the drawer make a path of crumbs by short id, with the t
   const { drawer } = await walkTheChain(openFake)
   const crumbs = drawer.locator('[data-crumbs]')
   await expect(crumbs.locator('[data-crumb]')).toHaveCount(2)
-  await expect(crumbs.locator('[data-crumb="0"]')).toHaveAttribute('title', 'Build the Field')
+  await expect(crumbs.locator('[data-crumb="0"]')).toHaveAttribute('title', 'Build the Tasks page')
   await expect(crumbs.locator('[data-crumb="0"]')).toContainText('0003-cc')
   await expect(crumbs.locator('[data-crumb="1"]')).toHaveAttribute('title', 'Design the board')
   // The task shown ends the path as plain text.
@@ -473,8 +473,8 @@ test('tasks opened from the drawer make a path of crumbs by short id, with the t
 test('a crumb shows its task, drops those after it, and puts the focus on the heading', async ({ openFake }) => {
   const { drawer } = await walkTheChain(openFake)
   await drawer.locator('[data-crumb="0"]').click()
-  await expect(heading(drawer, 'Build the Field')).toBeVisible()
-  await expect(heading(drawer, 'Build the Field')).toBeFocused()
+  await expect(heading(drawer, 'Build the Tasks page')).toBeVisible()
+  await expect(heading(drawer, 'Build the Tasks page')).toBeFocused()
   await expect(drawer.locator('[data-crumbs]')).toHaveCount(0)
 })
 
@@ -484,11 +484,11 @@ test('the arrow, and the key, go one back', async ({ openFake }) => {
   await expect(heading(drawer, 'Design the board')).toBeFocused()
   await expect(drawer.locator('[data-crumb]')).toHaveCount(1)
   await page.keyboard.press(await backKey(page))
-  await expect(heading(drawer, 'Build the Field')).toBeVisible()
+  await expect(heading(drawer, 'Build the Tasks page')).toBeVisible()
   await expect(drawer.locator('[data-crumbs]')).toHaveCount(0)
   // With no path left, the key does nothing.
   await page.keyboard.press(await backKey(page))
-  await expect(heading(drawer, 'Build the Field')).toBeVisible()
+  await expect(heading(drawer, 'Build the Tasks page')).toBeVisible()
 })
 
 test('Escape closes the drawer and ends the path, and a card starts a new one', async ({ openFake }) => {
@@ -513,7 +513,7 @@ test('opening a task that is already on the path goes back to it', async ({ open
   await drawer.locator('[data-open="plan:ts-0002-bb"]').click()
   await expect(heading(drawer, 'Design the board')).toBeVisible()
   await expect(drawer.locator('[data-crumb]')).toHaveCount(1)
-  await expect(drawer.locator('[data-crumb="0"]')).toHaveAttribute('title', 'Build the Field')
+  await expect(drawer.locator('[data-crumb="0"]')).toHaveAttribute('title', 'Build the Tasks page')
 })
 
 test('a task that left the board is skipped going back, and the drawer says so when its crumb is clicked', async ({
@@ -525,16 +525,16 @@ test('a task that left the board is skipped going back, and the drawer says so w
     window.collideFake.announce('plan', 'plan:ts-0002-bb', 'task.removed')
   })
   // The crumb is still there, and the arrow goes past it to the one before.
-  await expect(drawer.getByRole('button', { name: 'Back to Build the Field' })).toBeVisible()
+  await expect(drawer.getByRole('button', { name: 'Back to Build the Tasks page' })).toBeVisible()
   await drawer.locator('[data-crumb="1"]').click()
   await expect(drawer.getByRole('status')).toHaveText('This task is no longer on the board.')
   await expect(heading(drawer, '0002-bb')).toBeFocused()
-  await drawer.getByRole('button', { name: 'Back to Build the Field' }).click()
-  await expect(heading(drawer, 'Build the Field')).toBeVisible()
+  await drawer.getByRole('button', { name: 'Back to Build the Tasks page' }).click()
+  await expect(heading(drawer, 'Build the Tasks page')).toBeVisible()
 })
 
 test('past three earlier tasks the middle ones fold into one crumb, which unfolds in place', async ({ openFake }) => {
-  const page = await openFake('field-trail')
+  const page = await openFake('tasks-trail')
   await card(page, 'Step one').click()
   const drawer = drawerOf(page)
   for (const title of ['Step two', 'Step three', 'Step four', 'Step five']) {

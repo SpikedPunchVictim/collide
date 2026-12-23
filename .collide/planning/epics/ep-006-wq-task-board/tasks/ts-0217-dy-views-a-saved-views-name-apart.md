@@ -163,7 +163,7 @@ Tests, with the ones seen red at runtime (against the old rule, behind stubs of 
 - **Where the name is checked:** in the daemon before the view is compiled, and again in `save_view`, so `name: ' '`
   gets the new words and not "`name:` is empty".
 - **`All tasks`:** the host has its own copy of the picker's text (`ALL_TASKS` in `host/src/views.rs`; the app's is in
-  `app/src/field/ViewPicker.tsx`). Alternative: one copy in core, sent over the wire. Recommend leaving two.
+  `app/src/tasks/ViewPicker.tsx`). Alternative: one copy in core, sent over the wire. Recommend leaving two.
 - **Plan text to propose** for Stage 4's "A view's name and its file": add "a name whose made file name holds
   another view is refused, whatever the case of either name".
 

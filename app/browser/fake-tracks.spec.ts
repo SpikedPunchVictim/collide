@@ -31,7 +31,7 @@ test('the buttons above the list pick the runs that are going or over', async ({
   expect(counts[0]! + counts[1]!).toBe(total)
 
   // The choice is kept when the person goes away and comes back.
-  await page.getByRole('tab', { name: /Field/ }).click()
+  await page.getByRole('tab', { name: /Tasks/ }).click()
   await showTracks(page)
   await expect(group.getByRole('button', { name: /^Finished/ })).toHaveAttribute('aria-pressed', 'true')
 

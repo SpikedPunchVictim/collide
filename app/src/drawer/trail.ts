@@ -1,6 +1,6 @@
 // The path back through the drawer (ts-0284-xk; note 99 of the board mock): the targets the drawer showed before the
 // one it shows now, so that a task or an epic opened from the drawer can be left by a crumb or one step back. It is a
-// model with no React in it, which the Field page holds in its state.
+// model with no React in it, which the Tasks page holds in its state.
 
 /** What the drawer shows: a task by its card id, or an epic by its collection id. */
 export interface Target {

@@ -11,7 +11,7 @@ links:
 
 ## Goal
 
-Give the Field a group launch with its preview.
+Give the Tasks page a group launch with its preview.
 
 ## Success criteria
 

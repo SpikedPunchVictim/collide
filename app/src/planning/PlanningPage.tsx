@@ -5,8 +5,8 @@ import { ListState } from '../components/list-state.tsx'
 import { useState } from 'react'
 import { Drawer } from '../drawer/Drawer.tsx'
 import type { BoardNote } from '../drawer/types.ts'
-import type { FoldStore } from '../field/folds.ts'
-import type { FieldState } from '../field/useField.ts'
+import type { FoldStore } from '../tasks/folds.ts'
+import type { TasksState } from '../tasks/useTasks.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { PlanningView } from './PlanningView.tsx'
 import { useSections } from './useSections.ts'
@@ -15,26 +15,26 @@ export interface PlanningPageProps {
   readonly owner: OwnerClient
   readonly boardId: string | null
   readonly board?: BoardNote | null
-  readonly field: FieldState
+  readonly tasksPage: TasksState
   /** Where the drawer keeps its folds and width. The webview's own, unless a test gives another. */
   readonly store?: FoldStore | null
   /** A decision in the drawer asks to answer in the Queue: the frame shows that tab. */
   readonly onShowQueue?: () => void
 }
 
-export function PlanningPage({ owner, boardId, board = null, field, store, onShowQueue }: PlanningPageProps) {
-  const sections = useSections(owner, boardId, field.updatedAt)
+export function PlanningPage({ owner, boardId, board = null, tasksPage, store, onShowQueue }: PlanningPageProps) {
+  const sections = useSections(owner, boardId, tasksPage.updatedAt)
   const [picked, setPicked] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
-  const { data } = field
+  const { data } = tasksPage
   if (boardId === null) return <p className="text-muted-foreground">No board is open.</p>
   if (data === null) {
     return (
       <section aria-label="Planning">
-        {field.problem === null ? (
+        {tasksPage.problem === null ? (
           <ListState kind="loading" label="Loading the plan" />
         ) : (
-          <ListState kind="error" title="The plan could not be read." reason={field.problem} onRetry={field.reload} />
+          <ListState kind="error" title="The plan could not be read." reason={tasksPage.problem} onRetry={tasksPage.reload} />
         )}
       </section>
     )
@@ -62,7 +62,7 @@ export function PlanningPage({ owner, boardId, board = null, field, store, onSho
           shown={chosen}
           data={data}
           board={board}
-          stamp={field.updatedAt}
+          stamp={tasksPage.updatedAt}
           store={store}
           onShowQueue={onShowQueue}
           onOpenTask={setSelected}

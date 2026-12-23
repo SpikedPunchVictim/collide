@@ -1,6 +1,6 @@
 // "Describe what to show" over the real shell, the real daemon and fake Claude (ts-0206-nf): the box in the filter bar
-// starts an ask scoped to the Field's view, fake Claude calls the endpoint's tools, and the window answers them. The
-// agent first asks for groups, which a Describe ask refuses and draws nothing for, then sets a view, and ends with
+// starts an ask scoped to the Tasks page's view, fake Claude calls the endpoint's tools, and the window answers them.
+// The agent first asks for groups, which a Describe ask refuses and draws nothing for, then sets a view, and ends with
 // words about what a view cannot express. The chips are in the bar, with the expression and the count. Nothing
 // launches a real agent. The recordings wait for the request on stdin first, as a real ask does, and write no file.
 import { dirname } from 'node:path'
@@ -23,7 +23,7 @@ const RECORDING = planOf([
     tools_call: {
       name: 'show_groups',
       arguments: {
-        surface: 'field',
+        surface: 'tasks',
         title: 'Groups',
         groups: [{ name: 'Parser', ids: ['plan:ts-0001-aa'], reason: 'it is the parser' }],
       },
@@ -32,7 +32,7 @@ const RECORDING = planOf([
   {
     tools_call: {
       name: 'set_view',
-      arguments: { surface: 'field', title: 'Ready tasks', filter: { status: ['ready'] } },
+      arguments: { surface: 'tasks', title: 'Ready tasks', filter: { status: ['ready'] } },
     },
   },
   { assistant: WORDS },
@@ -68,7 +68,7 @@ test('a request becomes chips, the expression and the count, with the statement 
   await expect(bar.locator('code')).toContainText('status in ["ready"]')
   await expect(bar).toContainText(/Showing \d+ of [\d,]+ tasks/)
   const chip = page.getByRole('region', { name: 'What the ask changed' })
-  await expect(chip).toContainText('set_view: field filter status in ["ready"]')
+  await expect(chip).toContainText('set_view: tasks filter status in ["ready"]')
   await expect(chip).toContainText(/\d+ of \d+ tasks/)
   // What a view cannot say is the agent's own words, unverified, beside the view it set.
   await expect(chip).toContainText("The agent's words, unverified")

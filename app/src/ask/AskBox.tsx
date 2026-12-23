@@ -112,7 +112,7 @@ export function ConfinementWarning({ words, onOpenAgents }: { words: string; onO
   )
 }
 
-/** What the daemon cannot say for a failure after a change: the change is still on the Field. */
+/** What the daemon cannot say for a failure after a change: the change is still on the Tasks page. */
 export const KEPT_WORDS = 'The change it made before this keeps its chip and its Undo.'
 
 export function AskBox({ state, onAsk, onCancel, onOpenAgents, now = Date.now() }: AskBoxProps) {
@@ -203,7 +203,7 @@ export function AskBox({ state, onAsk, onCancel, onOpenAgents, now = Date.now() 
           ) : null}
         </>
       ) : null}
-      <p className="text-xs text-muted-foreground">Describe what to show, on the Field, only writes filters.</p>
+      <p className="text-xs text-muted-foreground">Describe what to show, on the Tasks page, only writes filters.</p>
     </div>
   )
 }

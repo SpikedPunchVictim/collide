@@ -1,7 +1,7 @@
 // Describe what to show (ts-0206-nf; 0.11, Filter bar; notes 16 and 54 of the board mock): a box in the filter bar that
-// starts an ask scoped to the Field's view. The agent answers with `set_view`, so its words come back as the bar's own
-// chips and the chip above the Field; this box only says what is happening, and why nothing came of a request. It is a
-// function of the ask's state, so a test renders it with no browser.
+// starts an ask scoped to the Tasks page's view. The agent answers with `set_view`, so its words come back as the bar's
+// own chips and the chip above the Tasks page; this box only says what is happening, and why nothing came of a request.
+// It is a function of the ask's state, so a test renders it with no browser.
 //
 // The agent's closing words are drawn as markdown by `Markdown` (ts-0234-md), which makes no element of raw HTML and
 // asks before a link opens. The rest of what the agent said (the text of a failure, a call's line) is drawn as text:

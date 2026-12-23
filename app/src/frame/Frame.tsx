@@ -35,8 +35,8 @@ export interface FrameProps {
   readonly viewPicker?: ReactNode
   /** The Ask button, in the top bar before Settings (`ts-0203-xn`). Nothing shows until given. */
   readonly ask?: ReactNode
-  /** The page of the Field tab. */
-  readonly field: ReactNode
+  /** The page of the Tasks tab. */
+  readonly tasks: ReactNode
   /** The page of the Tracks tab (Stage 9a). */
   readonly tracks: ReactNode
   /** The page of the Queue tab (Stage 9a). */
@@ -135,7 +135,7 @@ export function Frame(props: FrameProps) {
           <TabsContent value={tab} className="flex flex-col gap-3">
             <Page
               tab={tab}
-              field={props.field}
+              tasks={props.tasks}
               tracks={props.tracks}
               queue={props.queue}
               planning={props.planning}
@@ -162,16 +162,16 @@ function useTabKeys(show: (tab: TabId) => void) {
 
 interface PageProps {
   readonly tab: TabId
-  readonly field: ReactNode
+  readonly tasks: ReactNode
   readonly tracks: ReactNode
   readonly queue: ReactNode
   readonly planning: ReactNode
 }
 
-function Page({ tab, field, tracks, queue, planning }: PageProps) {
+function Page({ tab, tasks, tracks, queue, planning }: PageProps) {
   switch (tab) {
-    case 'field':
-      return field
+    case 'tasks':
+      return tasks
     case 'tracks':
       return tracks
     case 'queue':

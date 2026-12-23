@@ -11,7 +11,7 @@ const examples = (page: Page) => page.getByRole('dialog', { name: 'Examples to t
 const asks = (page: Page) => page.evaluate(() => window.collideFake.callsTo('ask.start') as { request: string }[])
 
 test('an example puts its words in the input, and the input shows them while the ask runs', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   const input = bar(page).getByRole('textbox', { name: 'Describe what to show' })
   await input.fill('words typed before')
   await expect(bar(page).getByRole('button', { name: 'tracker items being worked on' })).toHaveCount(0)
@@ -30,7 +30,7 @@ test('an example puts its words in the input, and the input shows them while the
 })
 
 test('Escape closes the examples with nothing asked, and Try has the focus back', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await tryButton(page).click()
   await expect(examples(page)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -41,7 +41,7 @@ test('Escape closes the examples with nothing asked, and Try has the focus back'
 })
 
 test('a click outside closes the examples with nothing asked', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await tryButton(page).click()
   await expect(examples(page)).toBeVisible()
   await bar(page).getByRole('textbox', { name: 'Describe what to show' }).click()
@@ -67,12 +67,12 @@ async function animatedProperties(page: Page): Promise<string[]> {
 }
 
 test('the examples fade and scale in', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   expect(await animatedProperties(page)).toEqual(expect.arrayContaining(['opacity', 'transform']))
 })
 
 test('with reduced motion the examples only fade in', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const properties = await animatedProperties(page)
   expect(properties).toContain('opacity')

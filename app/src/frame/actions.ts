@@ -3,8 +3,8 @@
 // A later item adds its actions to the list.
 import type { TabId } from './tabs.ts'
 
-/** Where a key is heard: anywhere in the window, on the Field's board, in the task drawer, or on its edge. */
-export type ActionScope = 'window' | 'field' | 'drawer' | 'drawer-edge'
+/** Where a key is heard: anywhere in the window, on the Tasks page's board, in the task drawer, or on its edge. */
+export type ActionScope = 'window' | 'tasks' | 'drawer' | 'drawer-edge'
 
 export interface NamedAction {
   /** The name the palette and the agent use. */
@@ -19,17 +19,17 @@ export interface NamedAction {
 }
 
 export const ACTIONS = [
-  { name: 'show-field', label: 'Show the Field', key: '1', scope: 'window' },
+  { name: 'show-tasks', label: 'Show the Tasks page', key: '1', scope: 'window' },
   { name: 'show-tracks', label: 'Show Tracks', key: '2', scope: 'window' },
   { name: 'show-queue', label: 'Show the Queue', key: '3', scope: 'window' },
   { name: 'show-planning', label: 'Show Planning', key: '4', scope: 'window' },
   { name: 'show-comms', label: 'Show Comms', key: '5', scope: 'window' },
   { name: 'filter-search', label: 'Search the board', key: '/', scope: 'window' },
-  { name: 'card-down', label: 'Go to the card below', key: 'ArrowDown', scope: 'field' },
-  { name: 'card-up', label: 'Go to the card above', key: 'ArrowUp', scope: 'field' },
-  { name: 'card-right', label: 'Go to the next column', key: 'ArrowRight', scope: 'field' },
-  { name: 'card-left', label: 'Go to the previous column', key: 'ArrowLeft', scope: 'field' },
-  { name: 'card-open', label: 'Select the card', key: 'Enter', scope: 'field' },
+  { name: 'card-down', label: 'Go to the card below', key: 'ArrowDown', scope: 'tasks' },
+  { name: 'card-up', label: 'Go to the card above', key: 'ArrowUp', scope: 'tasks' },
+  { name: 'card-right', label: 'Go to the next column', key: 'ArrowRight', scope: 'tasks' },
+  { name: 'card-left', label: 'Go to the previous column', key: 'ArrowLeft', scope: 'tasks' },
+  { name: 'card-open', label: 'Select the card', key: 'Enter', scope: 'tasks' },
   { name: 'drawer-close', label: 'Close the task drawer', key: 'Escape', scope: 'drawer' },
   { name: 'drawer-back', label: 'Go back through the task drawer', key: '[', scope: 'drawer', mod: true },
   { name: 'drawer-wider', label: 'Make the task drawer wider', key: 'ArrowLeft', scope: 'drawer-edge' },

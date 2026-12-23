@@ -3,10 +3,10 @@
 // functions over data, so each rule is tested with no page. The bar is a form for the `filter` of `task.list`: the
 // board is the view asked for, narrowed by this expression.
 import type { ViewInput } from '../owner/generated.ts'
-import { CATEGORIES, shownName, sourceOf } from '../field/model.ts'
+import { CATEGORIES, shownName, sourceOf } from '../tasks/model.ts'
 import { countOf, countWords } from '../lib/format.ts'
 import type { ColumnsChoice, GroupBy } from '../ui/state.ts'
-import type { Category, Collection, Task, ViewEntry } from '../field/types.ts'
+import type { Category, Collection, Task, ViewEntry } from '../tasks/types.ts'
 
 /** What the person has chosen. A group with nothing in it is no choice; the groups are and-ed, the values or-ed. */
 export interface Filters {

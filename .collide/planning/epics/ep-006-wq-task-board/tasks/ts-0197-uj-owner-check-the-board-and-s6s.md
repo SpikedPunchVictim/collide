@@ -41,7 +41,7 @@ as owner judgement, with what was awkward.
 None by a build agent: this check is the owner's. The checklist names the automated tests it relies on:
 
 - `ts-0179-ke`: the frame and the fake-owner page;
-- `ts-0180-ad` to `ts-0182-ad`: the wire, the Field and live updates;
+- `ts-0180-ad` to `ts-0182-ad`: the wire, the Tasks page and live updates;
 - `ts-0183-ee`, `ts-0184-hv`: the webview rules and the drawer;
 - `ts-0186-ch`, `ts-0187-hb`: `unblocks`, `bottlenecks`, run order and graph;
 - `ts-0188-kb`, `ts-0189-fg`: Changes, the diff window and the id peek;
@@ -258,7 +258,7 @@ cd "$S1" && "$BIN/collide" tasks
     "Open folder": a typed path works too, and is not this check.)
 
 11. The page lists "Checks" for `<s2 repo>`. Click "Open the board". The window "Trust the packs this repo
-    brings?" names `s6-board` and says it runs code on this Mac. Click "Trust and open". The Field fills with 17
+    brings?" names `s6-board` and says it runs code on this Mac. Click "Trust and open". The Tasks page fills with 17
     tasks, and the "Epics" strip shows three cards: Performance, Cache layer, Config and CLI (in that order). Wait
     until the cards are there.
 
@@ -610,12 +610,12 @@ Open a folder… (10): <pass | what>.  Locate the folder… (23): <pass | what>.
 Start with defaults (26, 28): <key, menu: pass | what>.  Reset… (29): <pass | what>.
 Copy (34): <pass | what>.  Secret (36 to 41): Set shown <yes | no>; item seen <yes | no>; deleted <yes | no>.
 ts-0185-ge differences:
-1. Epics on the Field: the strip in the Epics region against the mock's notes 58 to 63 (`docs/mockups/board.html`,
+1. Epics on the Tasks page: the strip in the Epics region against the mock's notes 58 to 63 (`docs/mockups/board.html`,
    "Mock", "Show design notes"): <closed | carried: what>.
 2. Header words: no underscore ("In review"). No board here has such a status, so this rests on the test
    (`app/test/field-model.test.ts`, `wordsOf`): <closed | carried>.
 3. The policy under the bundled app (the `tauri dev` probe showed none): steps 14 and 15: <closed | carried>.
-4. The page fills the window width (fixed after the look): widen the window on the Field: <closed | carried>.
+4. The page fills the window width (fixed after the look): widen the window on the Tasks page: <closed | carried>.
 5. The `claude` status command is `claude auth status` (step 33's login row used it): <closed | carried>.
 Stage 6a judged done on <date>, or not done because <what>.
 ```
@@ -686,7 +686,7 @@ Start with defaults (26, 28): key: did nothing; menu: pass, opened on the board 
 Copy (34): pass.  Secret (36 to 41): Set shown no ("Keychain Not Found" under Part B's HOME); item seen no;
 deleted: none made (step 41: not found). Carried to ts-0223-mx (owner, option A).
 ts-0185-ge differences:
-1. Epics on the Field: closed.
+1. Epics on the Tasks page: closed.
 2. Header words: closed.
 3. The policy under the bundled app: closed.
 4. The page fills the window width: closed.

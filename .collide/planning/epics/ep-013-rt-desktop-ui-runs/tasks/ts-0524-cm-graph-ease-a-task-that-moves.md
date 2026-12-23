@@ -28,4 +28,4 @@ follow a task (owner, 2026-12-23: fewer hard transitions).
 ## Notes
 
 - Raised by the run of `ts-0495-gm`, which left it out as it was in the notes and not in the criteria.
-- `app/src/field/Layouts.tsx` places a task by `style`; animate `transform`, not `left` and `top`.
+- `app/src/tasks/Layouts.tsx` places a task by `style`; animate `transform`, not `left` and `top`.

@@ -1,4 +1,4 @@
-// The repository the Field's bridge specs share (ts-0181-ft, ts-0190-tz): a temp git repository with a pack that
+// The repository the Tasks page's bridge specs share (ts-0181-ft, ts-0190-tz): a temp git repository with a pack that
 // declares eight statuses (the host's corpus fixture), the plan's tasks and two views, opened as a board of a world
 // (`world.ts`) and trusted, as the owner does in the app.
 import { execFileSync } from 'node:child_process'
@@ -50,7 +50,7 @@ function planTask(id: string, status: string, title: string): string {
 export const PLAN_TASKS = [
   ['ts-0001-aa', 'ready', 'Write the parser'],
   ['ts-0002-bb', 'active', 'Design the board'],
-  ['ts-0003-cc', 'active', 'Build the Field'],
+  ['ts-0003-cc', 'active', 'Build the Tasks page'],
   ['ts-0004-dd', 'review', 'Plan the drawer'],
   ['ts-0005-ee', 'done', 'Ship the shell'],
   ['ts-0006-ff', 'review', 'Review the wire'],

@@ -1,20 +1,20 @@
-// What the chip on the Field says (ts-0203-xn; 0.11, Chips and "A lens made from task text alone"; notes 49, 50 and 53
-// of the board mock): the word of its kind, who made it and when, the flag about reads, and the view that Save as View
-// writes. Plain functions over data, so each rule is tested with no page.
-import type { ViewEntry } from '../field/types.ts'
+// What the chip on the Tasks page says (ts-0203-xn; 0.11, Chips and "A lens made from task text alone"; notes 49, 50
+// and 53 of the board mock): the word of its kind, who made it and when, the flag about reads, and the view that Save
+// as View writes. Plain functions over data, so each rule is tested with no page.
+import type { ViewEntry } from '../tasks/types.ts'
 import { type Save, celOf } from '../filters/model.ts'
 import { clockWords, countOf } from '../lib/format.ts'
 import type { ViewInput } from '../owner/generated.ts'
 import type { ActionSource, Chip, UiState } from '../ui/state.ts'
 import type { AskRun } from './model.ts'
 
-/** The tools whose chip the Field shows: a view, a lens (its board is ts-0204-ea's) and marked tasks. */
-const FIELD_TOOLS = ['set_view', 'show_groups', 'highlight'] as const
+/** The tools whose chip the Tasks page shows: a view, a lens (its board is ts-0204-ea's) and marked tasks. */
+const TASKS_TOOLS = ['set_view', 'show_groups', 'highlight'] as const
 
-/** The chip the Field shows: the latest change to its view that is not undone. A taken-back change shows no chip. */
+/** The chip the Tasks page shows: the latest change to its view that is not undone. A taken-back change shows no chip. */
 export function shownChip(state: UiState): Chip | null {
   const found = state.chips.filter(
-    (chip) => !chip.undone && chip.dismissed !== true && (FIELD_TOOLS as readonly string[]).includes(chip.tool),
+    (chip) => !chip.undone && chip.dismissed !== true && (TASKS_TOOLS as readonly string[]).includes(chip.tool),
   )
   return found.at(-1) ?? null
 }

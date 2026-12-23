@@ -3,7 +3,7 @@
 // Stage 6b aligns the two.
 
 export const TABS = [
-  { id: 'field', name: 'Field', subtitle: 'the whole board' },
+  { id: 'tasks', name: 'Tasks', subtitle: 'the whole board' },
   { id: 'tracks', name: 'Tracks', subtitle: "what's running now" },
   { id: 'queue', name: 'Queue', subtitle: 'what needs you' },
   { id: 'planning', name: 'Planning', subtitle: 'what to build next' },

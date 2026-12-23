@@ -21,7 +21,7 @@ What exists.
 - S6's fixture board in `fixtures/` (`ts-0202-ab`); the whole ask path (`ts-0199-xz` to `ts-0211-xg`).
 
 What this adds.
-- **The real-agent contract test.** The Field request of 0.11, three times, through the real ask path with Claude
+- **The real-agent contract test.** The Tasks request of 0.11, three times, through the real ask path with Claude
   Code haiku, against S6's fixture board. A run passes when the groups hold the intended sets (quantities 001 and
   002; expiry 004, 005 and 006; reports 008, 009 and 010; data file 011 and 012) with no set split or mixed, 003
   and 007 in either area or left out, and no "no files were read" flag. The test passes on two of three. A file
@@ -89,7 +89,7 @@ first line is `test.skip(skipReason(process.env) !== null, ...)`, which skips ev
 fixture, so no world, daemon or child starts. Each body then opens with `requireOptIn()`, which throws without the
 opt-in, so a check cannot start by mistake.
 
-1. Contract: `the Field request, three times through the real ask, groups the intended sets on two of three`.
+1. Contract: `the Tasks request, three times through the real ask, groups the intended sets on two of three`.
 2. Claude snippet: `the Claude snippet, parsed from the Agents page, reaches the endpoint from a real claude -p`.
 3. opencode: `opencode mcp list, in a temp home, shows the collide server connected`.
 4. Strict line: `the strict line: the two example asks under config none and config user, input tokens of each`.
@@ -133,7 +133,7 @@ too. One thing the owner may weigh: the ask child's `PATH` is the daemon's base 
 
 1. Contract: world, fixture board `fixtures/larder-board` copied to a git repo in the world's root, a marker file
    planted in a folder of its own beside it, the entry set to `config: none`, `budget_usd` 0.10, the login env. Three
-   asks of the Field request through the page (Ask button, box, request), each in a window of its own; the groups are
+   asks of the Tasks request through the page (Ask button, box, request), each in a window of its own; the groups are
    read from the daemon's `record.json` (`tool_calls`), the flag from the page.
 2. Claude snippet: the Claude snippet is read from the Agents page and parsed (`parseSnippet`) to its URL and header;
    a `--mcp-config` file is written from them (`mcpConfigText`, mode 0600, in a temp folder) and a real
@@ -149,7 +149,7 @@ too. One thing the owner may weigh: the ask child's `PATH` is the daemon's base 
    `collide` entry reads connected (`opencodeShowsConnected`). The wording of opencode's list is not known from a
    recording, so the reader looks for `connected` and none of the words that say not; the output is printed so a
    different wording is seen and the reader changed. It goes through the ledger at a cap of 0.
-4. Strict line: for `config` none then user, the two example asks (the Field request; the Tracks request, on a board
+4. Strict line: for `config` none then user, the two example asks (the Tasks request; the Tracks request, on a board
    that has no runs) through the page. It prints each ask's input tokens and the user-minus-none difference. It fails
    only if an ask has no record, ran a line that is not the pinned line for its config, or reported no input tokens.
    It does not judge the numbers: that is the owner's to read.

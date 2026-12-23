@@ -6,10 +6,10 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { Input } from '../src/components/ui/input.tsx'
 import { Callout, type CalloutTone } from '../src/components/callout.tsx'
-import { CATEGORY_TONE, chipTone } from '../src/field/colours.ts'
-import { CardButton } from '../src/field/CardButton.tsx'
-import { CATEGORIES, type Card, type Chip } from '../src/field/model.ts'
-import type { Category } from '../src/field/types.ts'
+import { CATEGORY_TONE, chipTone } from '../src/tasks/colours.ts'
+import { CardButton } from '../src/tasks/CardButton.tsx'
+import { CATEGORIES, type Card, type Chip } from '../src/tasks/model.ts'
+import type { Category } from '../src/tasks/types.ts'
 import { RunPages, type RunActions } from './support/run-pages.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
 import { INDEX_CSS, schemeVars, type Vars } from './support/scheme.ts'
@@ -196,7 +196,7 @@ describe('shadows (note 83)', () => {
     expect(vars.get('--shadow-card')).toContain('var(--shadow-ink)')
   })
 
-  test('a card of the Field has a border at rest and no shadow class but the one for the pointer', () => {
+  test('a card of the Tasks page has a border at rest and no shadow class but the one for the pointer', () => {
     const html = draw(cardOf('ready', []))
     expect(html).toContain('hover:shadow-hover')
     expect(html).not.toMatch(/(?:^|[\s"])shadow-(?:xs|sm|md|lg|xl)/)
@@ -229,8 +229,8 @@ describe('focus and motion (note 87)', () => {
 
   test('the two animations with a reduced form of their own keep it: a flash still lights, a popover fades', () => {
     const media = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}\n/.exec(css)![1]!
-    expect(media).toContain(':not(.field-flash, .try-pop)')
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*@keyframes field-flash/)
+    expect(media).toContain(':not(.tasks-flash, .try-pop)')
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*@keyframes tasks-flash/)
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*@keyframes try-pop/)
   })
 })

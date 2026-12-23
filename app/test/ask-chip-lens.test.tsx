@@ -3,14 +3,14 @@ import { describe, expect, test } from 'vitest'
 import { AskChip } from '../src/ask/AskChip.tsx'
 import { SnapshotForm } from '../src/ask/SnapshotForm.tsx'
 import { shownChip } from '../src/ask/chip.ts'
-import { suggestedSnapshotName } from '../src/field/snapshots.ts'
+import { suggestedSnapshotName } from '../src/tasks/snapshots.ts'
 import { type UiStore, answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
 import type { Chip, Lens } from '../src/ui/state.ts'
 import { LARDER_EPIC, LARDER_GROUPS, LARDER_TASKS, larder } from './support/larder.ts'
 
 // The chip of a lens and its controls (ts-0204-ea; 0.11, Chips; notes 49, 50, 51 and 53 of the board mock): Save
 // snapshot, Keep, Clear the marks and Close the lens, as the mock draws them, and the chip of a snapshot opened again.
-// Two of the spike's "lens on the Field" tests (sp-0009-bb, `test/agent-ui.test.tsx`) are ported here and in
+// Two of the spike's "lens on the Tasks page" tests (sp-0009-bb, `test/agent-ui.test.tsx`) are ported here and in
 // `browser/fake-lens.spec.ts`, where a click is possible: every group and its reason on the chip, and Save snapshot.
 
 const noop = () => {}
@@ -23,7 +23,7 @@ const GROUPS = [
 function chipOf(name: string, args: unknown, caller = 'ask-1'): { store: UiStore; chip: Chip } {
   const store = createUiStore()
   store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(LARDER_TASKS) })
-  store.dispatch({ type: 'user/field_scoped', scope: 'b-larder\n' })
+  store.dispatch({ type: 'user/tasks_scoped', scope: 'b-larder\n' })
   const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }
   const ask = (id: string) => (id === 'ask-1' ? { agent: 'claude-haiku', model: 'haiku' } : null)
   answerToolCall(store, { caller, message }, { tasks: LARDER_TASKS, at: AT, ask })
@@ -56,7 +56,7 @@ function drawn(chip: Chip, over: Over = {}) {
   )
 }
 
-const lensChip = () => chipOf('show_groups', { surface: 'field', title: 'Same-file groups', groups: GROUPS }).chip
+const lensChip = () => chipOf('show_groups', { surface: 'tasks', title: 'Same-file groups', groups: GROUPS }).chip
 
 const buttonClass = (html: string, label: string) =>
   new RegExp(`<button[^>]*class="([^"]*)"[^>]*>${label}</button>`).exec(html)?.[1]
@@ -70,20 +70,20 @@ describe('the statement of a lens', () => {
   const groups = Object.keys(LARDER_GROUPS).map(area)
 
   test('counts the groups and the tasks in them, and the tasks left out, as note 50 words it', () => {
-    const { chip } = chipOf('show_groups', { surface: 'field', title: 'Groups', groups })
+    const { chip } = chipOf('show_groups', { surface: 'tasks', title: 'Groups', groups })
     expect(chip.statement).toBe('4 groups, 10 tasks; 2 not grouped')
   })
 
   test('is the same whether the rest is dimmed or hidden, since the lens shows which', () => {
-    const { chip } = chipOf('show_groups', { surface: 'field', title: 'Groups', groups, rest: 'hide' })
+    const { chip } = chipOf('show_groups', { surface: 'tasks', title: 'Groups', groups, rest: 'hide' })
     expect(chip.statement).toBe('4 groups, 10 tasks; 2 not grouped')
   })
 
   test('says one group and one task in the singular, and none left out as 0 not grouped', () => {
-    const one = chipOf('show_groups', { surface: 'field', title: 'g', groups: [area('quantities')] }).chip
+    const one = chipOf('show_groups', { surface: 'tasks', title: 'g', groups: [area('quantities')] }).chip
     expect(one.statement).toBe('1 group, 2 tasks; 10 not grouped')
     const all = [{ name: 'all', ids: LARDER_TASKS.map((each) => each.key), reason: 'r' }]
-    expect(chipOf('show_groups', { surface: 'field', title: 'g', groups: all }).chip.statement).toBe(
+    expect(chipOf('show_groups', { surface: 'tasks', title: 'g', groups: all }).chip.statement).toBe(
       '1 group, 12 tasks; 0 not grouped',
     )
   })
@@ -92,7 +92,7 @@ describe('the statement of a lens', () => {
     const store = createUiStore()
     const view = LARDER_TASKS.slice(0, 4)
     store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(LARDER_TASKS, view) })
-    const args = { surface: 'field', title: 'g', groups: [{ name: 'g', ids: [view[0]!.key, view[1]!.key], reason: 'r' }] }
+    const args = { surface: 'tasks', title: 'g', groups: [{ name: 'g', ids: [view[0]!.key, view[1]!.key], reason: 'r' }] }
     const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'show_groups', arguments: args } }
     answerToolCall(store, { caller: 'external', message }, { tasks: LARDER_TASKS, at: AT })
     expect(store.get().chips.at(-1)?.statement).toBe('1 group, 2 tasks; 2 not grouped')
@@ -107,7 +107,7 @@ describe('Close the lens', () => {
   })
 
   test('and Clear the marks, which ends the same way, is drawn as the same button', () => {
-    const { chip } = chipOf('highlight', { surface: 'field', ids: [larder(1)] })
+    const { chip } = chipOf('highlight', { surface: 'tasks', ids: [larder(1)] })
     const html = drawn(chip)
     expect(buttonClass(html, 'Clear the marks')).toBe(buttonClass(html, 'Undo the view'))
   })
@@ -115,7 +115,7 @@ describe('Close the lens', () => {
 
 describe('the chip of a view, once it is saved', () => {
   test('still offers Undo, beside the name it was saved as', () => {
-    const { chip } = chipOf('set_view', { surface: 'field', title: 'x', filter: { epic: [LARDER_EPIC] } })
+    const { chip } = chipOf('set_view', { surface: 'tasks', title: 'x', filter: { epic: [LARDER_EPIC] } })
     const html = drawn(chip, { saved: 'Ready tasks' })
     expect(html).toContain('>Undo the view<')
     expect(html).toContain('Saved as a view: Ready tasks')
@@ -151,7 +151,7 @@ describe('the chip of a lens', () => {
 
   test('the groups and reasons are text, never markup', () => {
     const { chip } = chipOf('show_groups', {
-      surface: 'field',
+      surface: 'tasks',
       title: 't',
       groups: [{ name: '<i>g</i>', ids: [larder(1)], reason: '<script>1</script>' }],
     })
@@ -164,7 +164,7 @@ describe('the chip of a lens', () => {
 
 describe('the other chips', () => {
   test('a view chip offers Save as a view and Keep, and no Save snapshot or Close the lens', () => {
-    const { chip } = chipOf('set_view', { surface: 'field', title: 'x', filter: { epic: [LARDER_EPIC] } })
+    const { chip } = chipOf('set_view', { surface: 'tasks', title: 'x', filter: { epic: [LARDER_EPIC] } })
     const html = drawn(chip)
     expect(html).toContain('Save as a view…')
     expect(html).toContain('>Keep the view<')
@@ -173,7 +173,7 @@ describe('the other chips', () => {
   })
 
   test('a chip of marked tasks offers Clear the marks, and nothing to save', () => {
-    const { chip } = chipOf('highlight', { surface: 'field', ids: [larder(1)] })
+    const { chip } = chipOf('highlight', { surface: 'tasks', ids: [larder(1)] })
     const html = drawn(chip)
     expect(html).toContain('Clear the marks')
     expect(html).not.toContain('Save snapshot')

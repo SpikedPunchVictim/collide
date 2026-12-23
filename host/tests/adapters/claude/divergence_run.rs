@@ -1,7 +1,7 @@
-//! A worktree that a run made, in the Field's divergence (ts-0180-ad; 0.10, Corpus): the agent of a prompt run changes
-//! a task file in its worktree, and the `divergence` entry of `task.list` for that task names the run whose workspace
-//! the checkout is. The source is a repo pack over files (`corpus_pack_provider.mjs`), run by `node`. Each test has a
-//! daemon of its own under a temp root, and every process it starts has an environment of its own.
+//! A worktree that a run made, in the Tasks page's divergence (ts-0180-ad; 0.10, Corpus): the agent of a prompt run
+//! changes a task file in its worktree, and the `divergence` entry of `task.list` for that task names the run whose
+//! workspace the checkout is. The source is a repo pack over files (`corpus_pack_provider.mjs`), run by `node`. Each
+//! test has a daemon of its own under a temp root, and every process it starts has an environment of its own.
 
 use super::common::{TempRoot, wait_until};
 use super::file_run::{Fixture, Setup, git};

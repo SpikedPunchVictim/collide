@@ -1,6 +1,6 @@
 // The filter bar and saved views over a real daemon (ts-0190-tz): the board under the bar's choices is `task.list` over
 // the bar's expression, for every kind of view; a saved view lists what the board showed, as `collide tasks` prints it;
-// and a personal view is shared into the repo's Collide folder. The repository is the one of `field.spec.ts`, with
+// and a personal view is shared into the repo's Collide folder. The repository is the one of `tasks.spec.ts`, with
 // labels on some of its tasks. The command runs with the environment of the world and nothing else, never the person's.
 import { type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'

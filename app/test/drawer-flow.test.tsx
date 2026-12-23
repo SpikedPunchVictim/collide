@@ -2,24 +2,24 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { DrawerView } from '../src/drawer/DrawerView.tsx'
 import { type DrawerInput, flowOf, partsOf } from '../src/drawer/model.ts'
-import { loadField } from '../src/field/load.ts'
-import type { FieldWorld } from './support/field-world.ts'
+import { loadTasks } from '../src/tasks/load.ts'
+import type { TasksWorld } from './support/tasks-world.ts'
 import { flowWorld } from './support/worlds.ts'
 import { TODAY } from './support/today.ts'
 
 // What the drawer says of a task's own flow fields and links (ts-0281-um; notes 89 to 96 of the board mock), over the
-// `field-flow` world, read over the wire the daemon gives. The words of the card are in `field-model.test.ts`.
+// `tasks-flow` world, read over the wire the daemon gives. The words of the card are in `tasks-model.test.ts`.
 
 const noop = () => {}
 
-async function inputOf(world: FieldWorld, key: string): Promise<DrawerInput> {
-  const data = await loadField(world.owner, 'b-alpha', null)
+async function inputOf(world: TasksWorld, key: string): Promise<DrawerInput> {
+  const data = await loadTasks(world.owner, 'b-alpha', null)
   const shown = data.tasks.find((each) => each.key === `plan:${key}`)!
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: `plan:${key}` })
   return { shown, got, data, board: null, now: TODAY }
 }
 
-async function drawer(key: string, world: FieldWorld = flowWorld()): Promise<string> {
+async function drawer(key: string, world: TasksWorld = flowWorld()): Promise<string> {
   const { shown, got, data } = await inputOf(world, key)
   return renderToString(
     <DrawerView

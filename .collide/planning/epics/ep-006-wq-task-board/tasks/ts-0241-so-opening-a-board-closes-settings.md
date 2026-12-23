@@ -18,7 +18,7 @@ state: a tab click closes it, but `look` in `App.tsx`, which opens a board, sets
 
 - Opening or switching to a board while Settings is open, by any way the board menu offers (a folder, a recent board,
   a new board), closes Settings and shows that board's page as it would from the board: "Open a project" for a new
-  board, the Field for one already set up.
+  board, the Tasks page for one already set up.
 - Settings opens and closes as now otherwise: its own back, the Settings button and a tab click.
 - A board that fails to open leaves Settings as it was, with the failure shown where it is shown now.
 

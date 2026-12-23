@@ -284,7 +284,7 @@ export class World {
   items: Item[] = []
   /**
    * What this world's `task.list` holds, for the Queue's card of a source that could not be checked: the sources it
-   * declares, and the keys of the tasks on the board. (A Field world lists its own tasks.)
+   * declares, and the keys of the tasks on the board. (A Tasks world lists its own tasks.)
    */
   listedSources: TaskListResultOutput['sources'] = []
   listedKeys: string[] = []
@@ -385,7 +385,7 @@ export class World {
       if (this.versions === 'fails') throw new Error('the daemon could not read the versions')
       return this.versions
     })
-    // A world that lists plan items (the Field's) answers for them; this one's board holds none.
+    // A world that lists plan items (the Tasks page's) answers for them; this one's board holds none.
     owner.handle('task.list', () => {
       if (this.refuseList !== null) throw new OwnerError(-32603, this.refuseList)
       return {
@@ -401,7 +401,8 @@ export class World {
     })
     // A method of the world, as `task.get` is: a world that holds plan items answers `move` too.
     owner.handle('task.apply', (params) => this.applyTask(params))
-    // A method of the world, so a world that holds more (the Field's) answers for what it holds and leaves the rest.
+    // A method of the world, so a world that holds more (the Tasks page's) answers for what it holds and leaves the
+    // rest.
     owner.handle('task.get', (params) => this.getTask(params))
     owner.handle('run.start', ({ board: boardId, tasks }) => {
       if (this.refuseStart !== null) return { outcome: 'refused', problems: [{ message: this.refuseStart }] }

@@ -116,7 +116,7 @@ describe('judgeRun', () => {
     tool: 'mcp__collide__show_groups',
     kind: 'mcp',
     input: {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Related',
       groups: groups.map((ids, at) => ({ name: `G${at}`, ids: ids.map(larder) })),
     },
@@ -194,7 +194,7 @@ describe('task numbers and the groups of a record', () => {
     id: 'toolu_1',
     tool: 'mcp__collide__show_groups',
     kind: 'mcp',
-    input: { surface: 'field', title: 'Related', groups },
+    input: { surface: 'tasks', title: 'Related', groups },
   })
 
   test('the groups of the last show_groups call, as numbers', () => {

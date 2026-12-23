@@ -4,25 +4,25 @@ import { TASK_BODIES_MAX, decisionText, decisionsOf } from '../src/drawer/decisi
 import { DrawerView } from '../src/drawer/DrawerView.tsx'
 import { readDecisionBodies } from '../src/drawer/load.ts'
 import { type DrawerInput, partsOf } from '../src/drawer/model.ts'
-import { loadField } from '../src/field/load.ts'
-import type { FieldWorld } from './support/field-world.ts'
+import { loadTasks } from '../src/tasks/load.ts'
+import type { TasksWorld } from './support/tasks-world.ts'
 import { decisionBody, flowWorld, question } from './support/worlds.ts'
 import { TODAY } from './support/today.ts'
 
 // What the drawer lists as a task's decisions (ts-0282-ba; note 91 of the board mock), over the questions of the
-// `field-flow` world, read over the wire the daemon gives. The part is read only: it writes nothing.
+// `tasks-flow` world, read over the wire the daemon gives. The part is read only: it writes nothing.
 
 const noop = () => {}
 
-async function inputOf(world: FieldWorld, key: string): Promise<DrawerInput> {
-  const data = await loadField(world.owner, 'b-alpha', null)
+async function inputOf(world: TasksWorld, key: string): Promise<DrawerInput> {
+  const data = await loadTasks(world.owner, 'b-alpha', null)
   const shown = data.tasks.find((each) => each.key === `plan:${key}`)!
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: `plan:${key}` })
   return { shown, got, data, board: null, now: TODAY }
 }
 
 /** The drawer as the page draws it: the answers are read as the page reads them, with `task.bodies`. */
-async function drawer(key: string, world: FieldWorld = flowWorld(), onShowQueue: (() => void) | null = noop) {
+async function drawer(key: string, world: TasksWorld = flowWorld(), onShowQueue: (() => void) | null = noop) {
   const input = await inputOf(world, key)
   const wanted = decisionsOf(input.got, input.data, null, TODAY).bodyKeys
   const bodies = wanted.length === 0 ? null : await readDecisionBodies(world.owner, 'b-alpha', wanted)

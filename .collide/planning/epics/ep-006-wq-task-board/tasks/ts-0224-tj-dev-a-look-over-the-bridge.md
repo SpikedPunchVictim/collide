@@ -41,7 +41,8 @@ What this adds.
 
 ## Success criteria
 
-- `pnpm look start` prints a URL that serves the page, and the page shows the Field with the fixture board's 12 tasks.
+- `pnpm look start` prints a URL that serves the page, and the page shows the Tasks page with the fixture board's 12
+  tasks.
 - With fake Claude, an ask from the page draws its chip.
 - `pnpm look stop <root>` leaves no process whose command names the root, and the root is gone.
 - A base folder long enough to push the shim socket past the limit is refused before anything is made, with the

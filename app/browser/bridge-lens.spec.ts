@@ -25,7 +25,7 @@ test('a lens saved as a snapshot is one file, survives a restart, and opens with
 
   const shown = await world.mcp<{ isError?: boolean }>('tools/call', {
     name: 'show_groups',
-    arguments: { surface: 'field', title: 'Related code', groups: GROUPS, rest: 'dim' },
+    arguments: { surface: 'tasks', title: 'Related code', groups: GROUPS, rest: 'dim' },
   })
   expect(shown.isError).toBeFalsy()
   const lens = page.getByRole('region', { name: 'Lens', exact: true })

@@ -1,6 +1,6 @@
 import { ListState } from './components/list-state.tsx'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
-import type { SourceDecl } from './field/types.ts'
+import type { SourceDecl } from './tasks/types.ts'
 import { Button } from '@/components/ui/button'
 import { AskButton } from './ask/AskButton.tsx'
 import { AskChipSlot } from './ask/AskChipSlot.tsx'
@@ -18,9 +18,9 @@ import {
 } from './defaults/mode.ts'
 import { followAppearance } from './lib/appearance.ts'
 import { EmptyBoard } from './firstrun/EmptyBoard.tsx'
-import { FieldPage } from './field/FieldPage.tsx'
-import { memoryStore } from './field/folds.ts'
-import { githubSignedOutQuietly } from './field/model.ts'
+import { TasksPage } from './tasks/TasksPage.tsx'
+import { memoryStore } from './tasks/folds.ts'
+import { githubSignedOutQuietly } from './tasks/model.ts'
 import { FirstRunPage } from './firstrun/FirstRunPage.tsx'
 import { GitInitWindow } from './firstrun/GitInitWindow.tsx'
 import type { Check } from './firstrun/model.ts'
@@ -28,9 +28,9 @@ import { makeScratch } from './firstrun/scratch.ts'
 import { ShareBanner, ShareWindow, shareNotice } from './firstrun/Share.tsx'
 import { TrustBanner, TrustWindow } from './firstrun/TrustWindow.tsx'
 import { useTrust } from './firstrun/useTrust.ts'
-import { fieldScopeOf, useField } from './field/useField.ts'
-import { useSnapshots } from './field/useSnapshots.ts'
-import { ALL_TASKS, ViewPicker } from './field/ViewPicker.tsx'
+import { tasksScopeOf, useTasks } from './tasks/useTasks.ts'
+import { useSnapshots } from './tasks/useSnapshots.ts'
+import { ALL_TASKS, ViewPicker } from './tasks/ViewPicker.tsx'
 import { boardName, defaultLine, isMissing, missingReason } from './frame/boards.ts'
 import { tabOfAction } from './frame/actions.ts'
 import { Frame } from './frame/Frame.tsx'
@@ -161,32 +161,32 @@ function Window({
   const board = state.boards.find((each) => each.id === state.boardId)
   const missing = board !== undefined && isMissing(board)
   // A missing board has nothing to read: its page is the missing page, and no view or task is asked for.
-  // The UI state an agent's tool calls change, which the Field reads its filter, sort and grouping from.
+  // The UI state an agent's tool calls change, which the Tasks page reads its filter, sort and grouping from.
   const ui = useMemo(() => createUiStore(), [])
-  const field = useField(owner, missing ? null : state.boardId, ui)
+  const tasksPage = useTasks(owner, missing ? null : state.boardId, ui)
   const ask = useAsk(owner, missing ? null : state.boardId)
   const boardId = missing ? null : state.boardId
-  const snapshots = useSnapshots(owner, boardId, ui, fieldScopeOf(boardId, field.view))
+  const snapshots = useSnapshots(owner, boardId, ui, tasksScopeOf(boardId, tasksPage.view))
   useUiTools(owner, ui, {
     ask: ask.controller.lookup,
     answered: ask.controller.answered,
-    scope: fieldScopeOf(missing ? null : state.boardId, field.view),
+    scope: tasksScopeOf(missing ? null : state.boardId, tasksPage.view),
     board: boardId,
     // The shown tasks stand in for the board until its read says the rest.
-    tasks: field.data === null ? [] : field.data.corpus.length > 0 ? field.data.corpus : field.data.tasks,
-    inView: field.data?.inView ?? [],
+    tasks: tasksPage.data === null ? [] : tasksPage.data.corpus.length > 0 ? tasksPage.data.corpus : tasksPage.data.tasks,
+    inView: tasksPage.data?.inView ?? [],
   })
-  // The view Describe what to show is scoped to: the Field's, with the expression it holds of its own.
+  // The view Describe what to show is scoped to: the Tasks page's, with the expression it holds of its own.
   const describedView = {
-    name: field.view ?? ALL_TASKS,
-    where: field.views.find((each) => each.view.name === field.view)?.view.where ?? null,
+    name: tasksPage.view ?? ALL_TASKS,
+    where: tasksPage.views.find((each) => each.view.name === tasksPage.view)?.view.where ?? null,
   }
-  const [tab, setTab] = useState<TabId>('field')
+  const [tab, setTab] = useState<TabId>('tasks')
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // "Answer in the Queue" of a decision in the drawer: the frame's own action, not a second way to switch tabs.
   const showQueue = () => setTab(tabOfAction('show-queue') ?? 'queue')
   const showTracks = () => setTab(tabOfAction('show-tracks') ?? 'tracks')
-  const showField = () => setTab(tabOfAction('show-field') ?? 'field')
+  const showTasks = () => setTab(tabOfAction('show-tasks') ?? 'tasks')
   const [launching, setLaunching] = useState<LaunchTaskTarget | null>(null)
   // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -219,14 +219,14 @@ function Window({
     missing ? undefined : board,
     useCallback(() => {
       void loop.refreshBoards()
-      field.reload()
-    }, [loop, field.reload]),
+      tasksPage.reload()
+    }, [loop, tasksPage.reload]),
   )
   // A folder opened from the menu, and a folder typed or chosen on the page, are looked at before they are opened.
   const look = (path: string) =>
     lookAtFolder(owner, path, {
       begin: (folder) => {
-        setTab('field')
+        setTab('tasks')
         setFirst({ folder, checks: null, problem: null, busy: false })
       },
       checked: (folder, checks) => setFirst((now) => (now?.folder === folder ? { ...now, checks } : now)),
@@ -304,8 +304,8 @@ function Window({
     <Peek
       owner={owner}
       boardId={missing ? null : state.boardId}
-      sources={field.data?.sources ?? NO_SOURCES}
-      stamp={field.updatedAt}
+      sources={tasksPage.data?.sources ?? NO_SOURCES}
+      stamp={tasksPage.updatedAt}
     >
       {top}
       <Frame
@@ -341,14 +341,14 @@ function Window({
           board === undefined || missing ? null : (
             <ViewPicker
               boardName={boardName(board)}
-              views={field.views}
-              view={field.view}
-              filters={field.filters}
-              onChoose={field.select}
-              shared={field.shared}
-              onShare={field.shareView}
+              views={tasksPage.views}
+              view={tasksPage.view}
+              filters={tasksPage.filters}
+              onChoose={tasksPage.select}
+              shared={tasksPage.shared}
+              onShare={tasksPage.shareView}
               onOpen={() => {
-                field.reloadViews()
+                tasksPage.reloadViews()
                 snapshots.reload()
               }}
               snapshots={snapshots.entries}
@@ -366,7 +366,7 @@ function Window({
             owner={owner}
             boardId={state.boardId}
             boardName={board === undefined ? null : boardName(board)}
-            sources={field.data?.sources ?? NO_SOURCES}
+            sources={tasksPage.data?.sources ?? NO_SOURCES}
             onBack={back}
           />
         )}
@@ -380,17 +380,17 @@ function Window({
             filter={runFilter}
             onFilter={setRunFilter}
             drawer={
-              missing || state.boardId === null || field.data === null
+              missing || state.boardId === null || tasksPage.data === null
                 ? null
                 : {
                     boardId: state.boardId,
-                    data: field.data,
+                    data: tasksPage.data,
                     board: board === undefined ? null : { name: boardName(board), line: defaultLine(board) },
-                    stamp: field.updatedAt,
+                    stamp: tasksPage.updatedAt,
                   }
             }
             onShowQueue={showQueue}
-            onShowField={showField}
+            onShowField={showTasks}
           />
         }
         queue={
@@ -399,7 +399,7 @@ function Window({
             actions={loop}
             onTrust={trust.prompt === null ? null : trust.show}
             onShowTracks={showTracks}
-            onShowField={showField}
+            onShowField={showTasks}
           />
         }
         planning={
@@ -407,11 +407,11 @@ function Window({
             owner={owner}
             boardId={missing ? null : state.boardId}
             board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
-            field={field}
+            tasksPage={tasksPage}
             onShowQueue={showQueue}
           />
         }
-        field={
+        tasks={
           first !== null || noBoards ? (
             <FirstRunPage
               folder={first?.folder ?? null}
@@ -425,7 +425,7 @@ function Window({
               onMakeRepo={() => setMakingRepo(true)}
             />
           ) : state.loading ? (
-            <section aria-label="Field">
+            <section aria-label="Tasks">
               <ListState kind="loading" label="Loading the boards" />
             </section>
           ) : board !== undefined && missing ? (
@@ -437,11 +437,11 @@ function Window({
               onRemove={() => setRemoving(true)}
             />
           ) : (
-            <FieldPage
+            <TasksPage
               owner={owner}
               boardId={state.boardId}
               board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
-              field={field}
+              tasksPage={tasksPage}
               onShowQueue={showQueue}
               onLaunchTask={(task) => setLaunching(task)}
               describe={
@@ -457,13 +457,13 @@ function Window({
                     ui={ui}
                     ask={ask.state}
                     controller={ask.controller}
-                    field={field}
+                    tasksPage={tasksPage}
                     snapshots={snapshots}
                   />
                   <ShareBanner
                     notice={shareNotice({
-                      sharedRead: field.sharedRead,
-                      shared: field.shared,
+                      sharedRead: tasksPage.sharedRead,
+                      shared: tasksPage.shared,
                       written: state.boardId !== null && written.includes(state.boardId),
                     })}
                     onShare={() => setSharing(true)}
@@ -475,12 +475,12 @@ function Window({
                 board === undefined ? undefined : (
                   <EmptyBoard
                     folder={board.root}
-                    sources={field.data?.sources ?? NO_SOURCES}
-                    githubSignedOut={githubSignedOutQuietly(field.data?.staleSources ?? [])}
+                    sources={tasksPage.data?.sources ?? NO_SOURCES}
+                    githubSignedOut={githubSignedOutQuietly(tasksPage.data?.staleSources ?? [])}
                     githubOrigin={board.github_origin ?? undefined}
                     onScratch={async (prompt) => {
                       const failed = await makeScratch(owner, board.id, prompt)
-                      if (failed === null) field.reload()
+                      if (failed === null) tasksPage.reload()
                       return failed
                     }}
                     onAddPack={() => setAddingPack(true)}
@@ -501,13 +501,13 @@ function Window({
           onWritten={() => {
             const id = state.boardId
             if (id !== null) setWritten((now) => [...now, id])
-            field.reloadViews()
+            tasksPage.reloadViews()
           }}
           onClosed={() => setSharing(false)}
         />
       ) : null}
       {addingPack ? (
-        <AddPackWindow owner={owner} onAdded={field.reload} onClosed={() => setAddingPack(false)} />
+        <AddPackWindow owner={owner} onAdded={tasksPage.reload} onClosed={() => setAddingPack(false)} />
       ) : null}
       {resetting ? (
         <ResetWindow
@@ -552,7 +552,7 @@ function Window({
           onLaunch={async (request) => {
             const outcome = await loop.launchTask(request)
             if (outcome.started !== null) {
-              field.reload()
+              tasksPage.reload()
               showTracks()
             }
             return outcome

@@ -105,7 +105,7 @@ async function fill(world: World): Promise<{ board: string; worktree: string }> 
 }
 
 async function openPlanning(page: Page) {
-  await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
   await page.keyboard.press('4')
   await expect(page.getByRole('heading', { name: 'Planning', level: 1 })).toBeVisible()
 }

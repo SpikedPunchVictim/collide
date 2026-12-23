@@ -7,7 +7,7 @@ import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
-import type { SourceDecl } from '../field/types.ts'
+import type { SourceDecl } from '../tasks/types.ts'
 
 export interface EmptyBoardProps {
   /** The board's folder. */

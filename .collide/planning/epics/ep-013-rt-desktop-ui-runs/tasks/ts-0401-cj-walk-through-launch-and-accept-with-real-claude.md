@@ -16,7 +16,8 @@ The owner checks Stage 9a on real work.
 
 - Scenario 1 in full with real Claude: a fresh repo with no pack, a prompt, a finished run, accepted. The base ref has
   the change and the scratch task is `done`.
-- One of Collide's own tasks goes from the Field to accept, and one of its spikes through the planning spike workflow.
+- One of Collide's own tasks goes from the Tasks page to accept, and one of its spikes through the planning spike
+  workflow.
 - The owner's time per scenario beside S6's limit, the errors and what was awkward are recorded here as owner
   judgement.
 

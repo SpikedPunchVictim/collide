@@ -2,24 +2,24 @@
 id: ts-0494-tf
 kind: task
 status: ready
-title: "Put the Field's filters and epics in a side panel, so tasks come first"
+title: "Put the Tasks page's filters and epics in a side panel, so tasks come first"
 owners: []
 links: []
 ---
 
 ## Goal
 
-Tasks are the first thing a person sees on the Field, with nothing stacked above them (owner, 2026-12-23). The Filters
-and Epics sections sit over the board and take its height: at 800 by 600 no task was in view without a scroll. Move each
-behind its own pill, which opens a panel floating under it.
+Tasks are the first thing a person sees on the Tasks page, with nothing stacked above them (owner, 2026-12-23). The
+Filters and Epics sections sit over the board and take its height: at 800 by 600 no task was in view without a scroll.
+Move each behind its own pill, which opens a panel floating under it.
 
-This replaces two earlier choices of the owner: the epic strip over the Field (revision 30, notes 58, 59 and 61) and the
-filter bar that folds under its own header (`ts-0216-ve`).
+This replaces two earlier choices of the owner: the epic strip over the Tasks page (revision 30, notes 58, 59 and 61)
+and the filter bar that folds under its own header (`ts-0216-ve`).
 
 ## Success criteria
 
-- The board's own row (its name, count, layouts and columns) and the first tasks are in view when the Field opens, at
-  1280 by 900 and at 800 by 600, in every layout.
+- The board's own row (its name, count, layouts and columns) and the first tasks are in view when the Tasks page opens,
+  at 1280 by 900 and at 800 by 600, in every layout.
 - Two pills, Filters and Epics, each with the number in use, sit at the left of the board's own row and add no height
   (owner, 2026-12-23: two pills, not one). They stay in reach while the board scrolls.
 - Pointing at a pill opens its panel under it, over the board, which does not move. Leaving both closes it after 200 ms;
@@ -40,8 +40,8 @@ filter bar that folds under its own header (`ts-0216-ve`).
 
 ## Notes
 
-- IMPLEMENTATION_PLAN.md: 0.11, the Field; Stage 6a, "Epics" (revision 30). Change both when this is built.
-- Reuse `app/src/filters/` and `app/src/epics/EpicStrip.tsx`. `app/src/field/folds.ts` shows how a fold is remembered.
+- IMPLEMENTATION_PLAN.md: 0.11, the Tasks page; Stage 6a, "Epics" (revision 30). Change both when this is built.
+- Reuse `app/src/filters/` and `app/src/epics/EpicStrip.tsx`. `app/src/tasks/folds.ts` shows how a fold is remembered.
 - Show the owner a picture of the pill and the panel, closed and open, before the specs are moved.
-- Drawn in `docs/mockups/board.html`, the Field (note 111): pills in the board's own row at the left, one panel open
-  at a time. Asked for by the owner on 2026-12-23, who has yet to agree to the drawing.
+- Drawn in `docs/mockups/board.html`, the Tasks page (note 111): pills in the board's own row at the left, one panel
+  open at a time. Asked for by the owner on 2026-12-23, who has yet to agree to the drawing.

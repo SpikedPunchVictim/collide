@@ -1,7 +1,7 @@
 // One ask over the real shell, the real daemon and fake Claude (ts-0203-xn): the page starts it with the board it
 // shows, the daemon launches fake Claude, which calls the endpoint's tools, and the page answers them as it does an
 // external client's. Nothing launches a real agent. The recordings wait for the request on stdin first, as a real ask
-// does, and write no file: the repository is the Field's own (`support/octo-board.ts`).
+// does, and write no file: the repository is the Tasks page's own (`support/octo-board.ts`).
 import { dirname } from 'node:path'
 import { expect, test } from './support/fixtures.ts'
 import { WITHIN, fill, openBoard } from './support/octo-board.ts'
@@ -25,7 +25,7 @@ test('launches the configured agent, relays its tool calls and the end, and the 
       {
         tools_call: {
           name: 'set_view',
-          arguments: { surface: 'field', title: 'Ready only', filter: { status: ['ready'] } },
+          arguments: { surface: 'tasks', title: 'Ready only', filter: { status: ['ready'] } },
         },
       },
       { assistant: 'Showing the ready tasks.' },
@@ -44,11 +44,11 @@ test('launches the configured agent, relays its tool calls and the end, and the 
   await box.getByLabel('Ask', { exact: true }).fill('show only the ready tasks')
   await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()
 
-  // The ask succeeded, so the box closes; the Field is narrowed and the chip says what changed and who did it.
+  // The ask succeeded, so the box closes; the Tasks page is narrowed and the chip says what changed and who did it.
   await expect(box).toHaveCount(0, { timeout: WITHIN })
   const chip = page.getByRole('region', { name: 'What the ask changed' })
   await expect(chip).toBeVisible({ timeout: WITHIN })
-  await expect(chip).toContainText('set_view: field filter status in ["ready"]')
+  await expect(chip).toContainText('set_view: tasks filter status in ["ready"]')
   await expect(chip).toContainText('Ready only')
   await expect(chip).toContainText('Showing the ready tasks.')
   await expect(chip).toContainText("The agent's words, unverified")

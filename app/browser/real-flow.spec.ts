@@ -9,7 +9,7 @@ import { RECORDINGS } from './support/ask-recordings.ts'
 import { ASK_CAP_USD, figuresOf } from './support/real-agent.ts'
 import { MARKER, judgeRun, lineMismatch, markerLeaks, plantedOutside, readableFolders } from './support/real-ask.ts'
 import {
-  FIELD_REQUEST,
+  TASKS_REQUEST,
   askOnPage,
   boardPage,
   configureAgent,
@@ -30,7 +30,7 @@ test('an ask through the page leaves a record the rules read, and the flag of no
   const marker = plantMarker(world)
   await configureAgent(world, { env: { USER: 'someone' }, config: 'none', budgetUsd: ASK_CAP_USD })
 
-  const run = await askOnPage(world, openPage, FIELD_REQUEST, 60_000)
+  const run = await askOnPage(world, openPage, TASKS_REQUEST, 60_000)
 
   expect(run.record.outcome.end.type).toBe('finished')
   // Fake Claude reads no file, so the page does show the flag, and it is the only thing the rules find wrong: the sets
@@ -53,7 +53,7 @@ test('the entry the check sets is the entry the ask ran: config user changes one
   await openLarder(world)
   await configureAgent(world, { env: {}, config: 'user', budgetUsd: ASK_CAP_USD })
 
-  const run = await askOnPage(world, openPage, FIELD_REQUEST, 60_000)
+  const run = await askOnPage(world, openPage, TASKS_REQUEST, 60_000)
 
   const user = { config: 'user', model: 'haiku', budgetUsd: ASK_CAP_USD, addDirs: [] } as const
   expect(lineMismatch(run.record.argv, user)).toBeNull()

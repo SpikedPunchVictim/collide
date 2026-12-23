@@ -61,7 +61,7 @@ Write these first.
   - Stage 4c: Quality parts (the Assumptions and Findings parts); Success Criteria (quality parts); Tests (parser
     fixtures for each part).
   - 0.10: Planning sources, "A proposal's quality parts" (Assumption ledger; Findings). 0.8: Task. Revision 18 (planning
-    quality checks from the Field mockup A).
+    quality checks from the Tasks mockup A).
 - **Decision for the item, with a recommendation: what counts as a problem.** A malformed or dangling thing is a
   problem. An open high finding is not: it is a state the planning view shows. Alternative: also flag an open `high`
   finding. That would make a plan that is simply unfinished look broken. The stage's text says the open finding is

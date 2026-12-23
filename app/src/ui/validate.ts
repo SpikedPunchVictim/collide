@@ -9,12 +9,12 @@ import {
   BUILT_SUBJECTS,
   BUILT_SURFACES,
   BUILT_VIEW_SURFACES,
-  FIELD_SORT_KEYS,
+  TASKS_SORT_KEYS,
   GROUP_BYS,
   QUERY_SUBJECTS,
   type ClockWindow,
   type Corpus,
-  type FieldSortKey,
+  type TasksSortKey,
   type GroupBy,
   type LensGroup,
   type Sort,
@@ -147,9 +147,9 @@ export const viewSurfaceOf = (raw: unknown, tool: ToolName) =>
 export const anySurfaceOf = (raw: unknown, tool: ToolName) =>
   surfaceOf<SurfaceId>(raw, tool, BUILT_SURFACES, SURFACES)
 
-/** Which ids a surface's items have: tasks on the Field, runs on Tracks. */
+/** Which ids a surface's items have: tasks on the Tasks page, runs on Tracks. */
 export function idKindOf(surface: ViewSurface): 'task' | 'run' {
-  return surface === 'field' ? 'task' : 'run'
+  return surface === 'tasks' ? 'task' : 'run'
 }
 
 function knownIds(corpus: Corpus, kind: 'task' | 'run'): ReadonlySet<string> {
@@ -195,7 +195,7 @@ export function idsOf(raw: unknown, what: string, kind: 'task' | 'run', corpus: 
 
 /** The filter keys of a surface, in the order a filter is built, so equal filters compare equal as text. */
 const FILTER_KEYS = {
-  field: ['epic', 'status', 'label', 'source', 'text', 'ids'],
+  tasks: ['epic', 'status', 'label', 'source', 'text', 'ids'],
   tracks: ['status', 'task', 'workflow', 'ids'],
 } as const
 
@@ -212,13 +212,13 @@ function known(raw: unknown, what: string, noun: string, values: readonly string
 }
 
 /**
- * The Field's filter, as the filter bar's choices (0.11, Chips): `epic`, `status`, `label` and `source` name values
- * the window has, `text` is a search and `ids` are task keys. Anything the bar's other groups hold is left empty, since
- * a filter is the whole of what the call asks for.
+ * The Tasks page's filter, as the filter bar's choices (0.11, Chips): `epic`, `status`, `label` and `source` name
+ * values the window has, `text` is a search and `ids` are task keys. Anything the bar's other groups hold is left
+ * empty, since a filter is the whole of what the call asks for.
  */
-function fieldFilterOf(raw: Record<string, unknown>, corpus: Corpus): Parsed<Filters> {
+function tasksFilterOf(raw: Record<string, unknown>, corpus: Corpus): Parsed<Filters> {
   let out: Filters = NO_FILTERS
-  for (const key of FILTER_KEYS.field) {
+  for (const key of FILTER_KEYS.tasks) {
     const value = raw[key]
     if (value === undefined) continue
     if (key === 'text') {
@@ -243,7 +243,7 @@ function fieldFilterOf(raw: Record<string, unknown>, corpus: Corpus): Parsed<Fil
   return pass(out)
 }
 
-/** Refuses a Field filter whose expression is more than the daemon reads, with what to do about it. */
+/** Refuses a Tasks filter whose expression is more than the daemon reads, with what to do about it. */
 export function checkExpression(filter: Filters): ActionError | null {
   const bytes = new TextEncoder().encode(celOf(filter) ?? '').length
   if (bytes <= MAX_CEL_BYTES) return null
@@ -255,7 +255,7 @@ export function checkExpression(filter: Filters): ActionError | null {
   }
 }
 
-export function filterOf(raw: unknown, surface: 'field', corpus: Corpus): Parsed<Filters>
+export function filterOf(raw: unknown, surface: 'tasks', corpus: Corpus): Parsed<Filters>
 export function filterOf(raw: unknown, surface: 'tracks', corpus: Corpus): Parsed<TracksFilter>
 export function filterOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Parsed<Filters | TracksFilter>
 export function filterOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Parsed<Filters | TracksFilter> {
@@ -267,7 +267,7 @@ export function filterOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Pa
       return fail('invalid_input', `unknown filter key "${shown(key)}"; known: ${list(keys)}`)
     }
   }
-  if (surface === 'field') return fieldFilterOf(object.value, corpus)
+  if (surface === 'tasks') return tasksFilterOf(object.value, corpus)
   const out: Record<string, string[]> = {}
   for (const key of keys) {
     const value = object.value[key]
@@ -289,7 +289,7 @@ function dirOf(raw: unknown): Parsed<SortDir> {
   return fail('invalid_input', `sort dir must be one of: asc, desc`)
 }
 
-export function sortOf(raw: unknown, surface: 'field', corpus: Corpus): Parsed<Sort<FieldSortKey>>
+export function sortOf(raw: unknown, surface: 'tasks', corpus: Corpus): Parsed<Sort<TasksSortKey>>
 export function sortOf(raw: unknown, surface: 'tracks', corpus: Corpus): Parsed<Sort<TracksSortKey>>
 export function sortOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Parsed<Sort<string>>
 export function sortOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Parsed<Sort<string>> {
@@ -302,9 +302,9 @@ export function sortOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Pars
   if (!dir.ok) return dir
   const by = object.value.by
   if (typeof by !== 'string') return fail('invalid_input', 'sort by must be a string')
-  if (surface === 'field') {
-    if ((FIELD_SORT_KEYS as readonly string[]).includes(by)) return pass({ by, dir: dir.value })
-    return fail('invalid_input', `unknown sort key "${shown(by)}" for field; supported: ${list(FIELD_SORT_KEYS)}`)
+  if (surface === 'tasks') {
+    if ((TASKS_SORT_KEYS as readonly string[]).includes(by)) return pass({ by, dir: dir.value })
+    return fail('invalid_input', `unknown sort key "${shown(by)}" for tasks; supported: ${list(TASKS_SORT_KEYS)}`)
   }
   if ((TRACKS_SORT_KEYS as readonly string[]).includes(by)) return pass({ by, dir: dir.value })
   if (by.startsWith('phase:')) {
@@ -354,7 +354,7 @@ export function queryOf(raw: unknown, corpus: Corpus): Parsed<Query> {
         `supported: ${list(BUILT_SUBJECTS)} (known: ${list(QUERY_SUBJECTS)})`,
     )
   }
-  const parsed = filter === undefined ? pass(NO_FILTERS) : filterOf(filter, 'field', corpus)
+  const parsed = filter === undefined ? pass(NO_FILTERS) : filterOf(filter, 'tasks', corpus)
   if (!parsed.ok) return parsed
   if (limit !== undefined && (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_ROWS)) {
     return fail('invalid_input', `limit must be a whole number from 1 to ${MAX_ROWS}`)

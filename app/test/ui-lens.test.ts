@@ -13,7 +13,7 @@ import {
 // The lens and its snapshot in the window's state (ts-0204-ea; 0.11, A view and a lens are two things). The reducer is
 // plain functions over plain data, so these tests need no browser. Two of them are ports of the spike's "lens" tests
 // (`test/agent.test.ts` of sp-0009-bb-interface-prototype): the Save snapshot half, and "selectIds adds a group to the
-// selection and does not launch anything". Saving the file is the daemon's: `field-snapshots.test.tsx` and
+// selection and does not launch anything". Saving the file is the daemon's: `tasks-snapshots.test.tsx` and
 // `host/tests/` have that.
 
 const agent: ActionSource = { kind: 'agent', agent: 'claude', model: 'haiku' }
@@ -48,7 +48,7 @@ function applied(state: UiState, action: UiAction): UiState {
 
 const loaded = () => applied(initialState(), { type: 'user/corpus_loaded', corpus })
 const lensed = () =>
-  applied(loaded(), call('agent/show_groups', { surface: 'field', title: 'Related code', groups, rest: 'dim' }))
+  applied(loaded(), call('agent/show_groups', { surface: 'tasks', title: 'Related code', groups, rest: 'dim' }))
 
 const snapshotLens: Lens = {
   title: 'Related code',
@@ -63,20 +63,20 @@ describe('the lens and its chip', () => {
     const state = lensed()
     const chip = state.chips[0]!
     expect(chip.lens?.groups.map((group) => group.reason)).toEqual(['both parse amounts', 'both change saving'])
-    expect(chip.lens).toEqual(state.screen.lens.field)
+    expect(chip.lens).toEqual(state.screen.lens.tasks)
     expect(chip.lens?.at).toBe(at)
     expect(chip.lens?.source).toEqual(agent)
   })
 
   test('a later change of the view leaves the lens on the chip that made it', () => {
-    const sorted = call('agent/set_view', { surface: 'field', title: 't', sort: { by: 'id', dir: 'asc' } })
+    const sorted = call('agent/set_view', { surface: 'tasks', title: 't', sort: { by: 'id', dir: 'asc' } })
     const state = applied(lensed(), sorted)
     expect(state.chips[0]!.lens?.title).toBe('Related code')
     expect(state.chips[1]!.lens).toBeUndefined()
   })
 
   test('a chip that changed the view or marked tasks holds no lens', () => {
-    const state = applied(loaded(), call('agent/highlight', { surface: 'field', ids: ['T-09-004'] }))
+    const state = applied(loaded(), call('agent/highlight', { surface: 'tasks', ids: ['T-09-004'] }))
     expect(state.chips[0]!.lens).toBeUndefined()
   })
 
@@ -86,16 +86,16 @@ describe('the lens and its chip', () => {
       type: 'user/corpus_loaded',
       corpus: { ...corpus, tasks: corpus.tasks.filter((id) => id !== 'T-09-011') },
     })
-    expect(changed.screen.lens.field?.groups[1]?.ids).toEqual(['T-09-011', 'T-09-012'])
-    expect(applied(changed, { type: 'user/undo' }).screen.lens.field).toBeNull()
+    expect(changed.screen.lens.tasks?.groups[1]?.ids).toEqual(['T-09-011', 'T-09-012'])
+    expect(applied(changed, { type: 'user/undo' }).screen.lens.tasks).toBeNull()
   })
 })
 
 describe('a snapshot opened again (port of the spike: the Save snapshot half)', () => {
   test('after the lens is cleared, opening the snapshot draws the same lens, marked with its name', () => {
     let state = lensed()
-    state = applied(state, { type: 'user/lens_cleared', surface: 'field' })
-    expect(state.screen.lens.field).toBeNull()
+    state = applied(state, { type: 'user/lens_cleared', surface: 'tasks' })
+    expect(state.screen.lens.tasks).toBeNull()
 
     state = applied(state, {
       type: 'user/snapshot_opened',
@@ -104,7 +104,7 @@ describe('a snapshot opened again (port of the spike: the Save snapshot half)', 
       savedAt: '2026-11-15T11:00:00Z',
     })
 
-    expect(state.screen.lens.field).toEqual(snapshotLens)
+    expect(state.screen.lens.tasks).toEqual(snapshotLens)
     const chip = shownChip(state)!
     expect(chip.snapshot).toEqual({ name: 'Related code, Nov 14', savedAt: '2026-11-15T11:00:00Z' })
     expect(chip.lens).toEqual(snapshotLens)
@@ -114,21 +114,21 @@ describe('a snapshot opened again (port of the spike: the Save snapshot half)', 
   })
 
   test('opening a snapshot is a person\'s act: it offers no Undo, and drops the marks and the Undo before', () => {
-    let state = applied(loaded(), call('agent/highlight', { surface: 'field', ids: ['T-09-004'] }))
+    let state = applied(loaded(), call('agent/highlight', { surface: 'tasks', ids: ['T-09-004'] }))
     expect(canUndo(state, state.chips[0]!.id)).toBe(true)
 
     state = applied(state, { type: 'user/snapshot_opened', name: 'n', lens: snapshotLens, savedAt: at })
 
     expect(state.undo).toBeNull()
-    expect(state.screen.highlight.field).toBeNull()
-    expect(state.screen.surface).toBe('field')
-    expect(applied(state, { type: 'user/undo' }).screen.lens.field).toEqual(snapshotLens)
+    expect(state.screen.highlight.tasks).toBeNull()
+    expect(state.screen.surface).toBe('tasks')
+    expect(applied(state, { type: 'user/undo' }).screen.lens.tasks).toEqual(snapshotLens)
   })
 
-  test('it shows the Field even when another surface was shown', () => {
+  test('it shows the Tasks page even when another surface was shown', () => {
     const away = applied(loaded(), { type: 'user/surface_shown', surface: 'queue' })
     const state = applied(away, { type: 'user/snapshot_opened', name: 'n', lens: snapshotLens, savedAt: at })
-    expect(state.screen.surface).toBe('field')
+    expect(state.screen.surface).toBe('tasks')
   })
 })
 
@@ -173,21 +173,21 @@ describe('selecting a group (port of the spike: selectIds adds a group and launc
 
 describe('the controls of the chip', () => {
   test('Keep and Close dismiss the chip: none shows, and an older chip does not come back', () => {
-    const sorted = call('agent/set_view', { surface: 'field', title: 'v', sort: { by: 'id', dir: 'asc' } })
+    const sorted = call('agent/set_view', { surface: 'tasks', title: 'v', sort: { by: 'id', dir: 'asc' } })
     let state = applied(loaded(), sorted)
-    state = applied(state, call('agent/show_groups', { surface: 'field', title: 'l', groups, rest: 'hide' }))
+    state = applied(state, call('agent/show_groups', { surface: 'tasks', title: 'l', groups, rest: 'hide' }))
     expect(shownChip(state)?.tool).toBe('show_groups')
 
     state = applied(state, { type: 'user/chip_dismissed' })
 
     expect(shownChip(state)).toBeNull()
-    expect(state.screen.lens.field).not.toBeNull()
+    expect(state.screen.lens.tasks).not.toBeNull()
     expect(state.undo).toBeNull()
   })
 
   test('a change after a dismissed chip shows its own chip', () => {
     let state = applied(lensed(), { type: 'user/chip_dismissed' })
-    state = applied(state, call('agent/highlight', { surface: 'field', ids: ['T-09-004'] }))
+    state = applied(state, call('agent/highlight', { surface: 'tasks', ids: ['T-09-004'] }))
     expect(shownChip(state)?.tool).toBe('highlight')
   })
 
@@ -197,10 +197,10 @@ describe('the controls of the chip', () => {
   })
 
   test('highlight_cleared takes the marks off and ends the Undo, as clearing the lens does', () => {
-    let state = applied(loaded(), call('agent/highlight', { surface: 'field', ids: ['T-09-004'] }))
-    state = applied(state, { type: 'user/highlight_cleared', surface: 'field' })
-    expect(state.screen.highlight.field).toBeNull()
+    let state = applied(loaded(), call('agent/highlight', { surface: 'tasks', ids: ['T-09-004'] }))
+    state = applied(state, { type: 'user/highlight_cleared', surface: 'tasks' })
+    expect(state.screen.highlight.tasks).toBeNull()
     expect(state.undo).toBeNull()
-    expect(applyAction(state, { type: 'user/highlight_cleared', surface: 'field' })).toMatchObject({ changed: false })
+    expect(applyAction(state, { type: 'user/highlight_cleared', surface: 'tasks' })).toMatchObject({ changed: false })
   })
 })

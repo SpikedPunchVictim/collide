@@ -78,8 +78,8 @@ Write first, and see them fail:
 
 ### Built
 
-Audit of `app/src` outside the Field-side folders. A button named by data (a changed file, a version chip, a pack, a
-host, a row's name) is not an app word and was left. Every other button was read in its file and checked in the
+Audit of `app/src` outside the Tasks page-side folders. A button named by data (a changed file, a version chip, a pack,
+a host, a row's name) is not an app word and was left. Every other button was read in its file and checked in the
 unit tests by the words it shows and the name it keeps.
 
 | Button | File | Old words | New words |
@@ -207,4 +207,4 @@ Checks: cargo build, clippy `-D warnings` and fmt green; `pnpm build:packs` (als
 - No Stop the research or Stop Autopilot button was changed: the app has none.
 - The mock (`docs/mockups/board.html`) and `IMPLEMENTATION_PLAN.md` were not edited.
 - The Rust daemon string above was not changed.
-- No change to the Field-side folders, to any handler, disabled state or focus move.
+- No change to the Tasks page-side folders, to any handler, disabled state or focus move.

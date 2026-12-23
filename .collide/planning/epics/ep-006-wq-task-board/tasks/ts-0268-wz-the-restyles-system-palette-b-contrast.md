@@ -117,9 +117,9 @@ No Rust changed, so no `pnpm gen` and no host test. Everything is in the app.
   scale. With `measure` stubbed to never report a problem, 4 tests of "the check itself" failed (below minimum, role
   missing, taking a role out of the real CSS, transparent). `fake-theme.spec.ts` against the old `index.css` failed all
   4 (`--primary` was `oklch(20.5% 0 0)`, the body was `ui-sans-serif`, a small button 22 px).
-- Seeing it (Chrome, 1500 px, my own scratch folder): the Field with a drawer open, and the Queue page, in light and
-  dark, beside the mock with all non-file requests aborted. Colours, corners, the 32 and 28 px controls and the sizes
-  agree. Still different, by design, and for the items named under "Not done": the top bar is plain (no 6% tint,
+- Seeing it (Chrome, 1500 px, my own scratch folder): the Tasks page with a drawer open, and the Queue page, in light
+  and dark, beside the mock with all non-file requests aborted. Colours, corners, the 32 and 28 px controls and the
+  sizes agree. Still different, by design, and for the items named under "Not done": the top bar is plain (no 6% tint,
   `ts-0269-ak`); the selected tab is an underline, not a soft pill; cards and the Filters panel have the old borders,
   not the mock's band and card shadow on hover; Ready and Dropped keep the old category map; the mock's Queue items,
   hub chips and callouts are not drawn. The mock's own text is in a fallback face here (it links Google Fonts, which I

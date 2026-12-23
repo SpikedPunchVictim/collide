@@ -1,8 +1,8 @@
-// A Field column's list state (ts-0309-ga; note 106; the mock's `s-states-column`): empty with a line for what the
+// A Tasks column's list state (ts-0309-ga; note 106; the mock's `s-states-column`): empty with a line for what the
 // column means, loading while the board settles, an error for its one stale source, and the head's count and sub line.
 import { describe, expect, test } from 'vitest'
-import { COLUMN_SUB, columnCount, columnStateOf, emptyHint, sourceOfColumn } from '../src/field/column-state.ts'
-import type { Column, Lane } from '../src/field/model.ts'
+import { COLUMN_SUB, columnCount, columnStateOf, emptyHint, sourceOfColumn } from '../src/tasks/column-state.ts'
+import type { Column, Lane } from '../src/tasks/model.ts'
 
 const ready: Column = { key: 'ready', label: 'Ready', category: 'ready', sub: 'can start' }
 const lane = (column: Column, cards = 0): Lane =>

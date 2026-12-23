@@ -174,7 +174,7 @@ diff "$SCRATCH/config.before.yaml" "$HOME/.config/collide/config.yaml"
 ```
 
    In the window, open the board menu (top left), type the result of `echo "$SCRATCH/board"` in "Folder path", and
-   press "Open folder". Then "Open the board". The Field shows 12 cards in Ready and no epic card (`ts-0226-ec`).
+   press "Open folder". Then "Open the board". The Tasks page shows 12 cards in Ready and no epic card (`ts-0226-ec`).
 
 **Keychain: the endpoint token** (Success criterion 1)
 
@@ -274,8 +274,8 @@ Can you show me tasks that can be grouped together, where code changes would aff
     A lens chip offers "Save snapshot…", not "Save as a view…"; the filter bar's "Save as a view…" stays greyed until
     a filter is set. So ask once more, for a view: "Show only the tasks about reminders and expiry dates." Its chip's
     first line starts "set_view:" and it offers "Save as a view…". Save it: Undo is still offered, and pressing it
-    puts the Field back while the view stays in the view menu (a file under the board's `views/` folder). Then on the
-    Agents tab, the card `claude-haiku` shows the asks under last use and this week's spend.
+    puts the Tasks page back while the view stays in the view menu (a file under the board's `views/` folder). Then on
+    the Agents tab, the card `claude-haiku` shows the asks under last use and this week's spend.
 
 **Close** (Success criterion 3)
 
@@ -465,7 +465,7 @@ Ask (11-12): budget "$0.05 an ask" set. Lens "4 groups, 12 tasks; 0 not grouped"
   `query` was refused ("name at most 20 in filter.ids", the limit of ts-0230-yq) and it recovered. Every file and
   symbol the lens named is in the fixture (checked by the coordinating agent). Closing words end in "…".
   Save as a view: not on a lens chip (step 12 fixed). In the dev app a view ask's chip offers it; after saving,
-  Undo stays and puts the Field back to 12 tasks, and the view stays in the view menu with its `views/` file.
+  Undo stays and puts the Tasks page back to 12 tasks, and the view stays in the view menu with its `views/` file.
   "Close the lens" is an outline button.
 Close (13): the app quit and is not in the Dock; terminal 2 lines none; anything seen in the window none (it
   closed); record outcome cancelled, quality partial; live asks after 0 (daemon log: 1 signalled, 0 killed, 0 left
@@ -478,7 +478,7 @@ Clean up (15-18): key deleted yes (exit 44 after); entry removed and budget clea
   path under `~/Library/Caches/claude-cli-nodejs/`. Six stale board entries from earlier checks were removed by the
   owner.
 Awkward: getting used to how Collide works under the hood; to improve in the UI over iteration rounds after use.
-  The Field's "Try" row takes a lot of height (ts-0233-tq). The chip shows the agent's words as raw markdown
+  The Tasks page's "Try" row takes a lot of height (ts-0233-tq). The chip shows the agent's words as raw markdown
   (ts-0234-md).
 Errors: none from the app.
 Stage 6b judged done by the owner on: 2026-11-29, once the faults found here are fixed (ts-0233-tq, ts-0234-md;

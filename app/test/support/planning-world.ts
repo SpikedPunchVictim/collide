@@ -3,7 +3,7 @@
 // The sections are written by hand and agree with the features below; the bridge spec (`browser/planning.spec.ts`)
 // checks the real ones against `collide sections --json`.
 import type { TaskOutput } from '../../src/owner/generated.ts'
-import { FieldWorld, type LinkType, PLAN, task } from './field-world.ts'
+import { TasksWorld, type LinkType, PLAN, task } from './tasks-world.ts'
 
 type Over = Partial<TaskOutput>
 
@@ -36,8 +36,8 @@ function item(key: string, title: string, status: string, over: Over = {}) {
  * a draft only on a branch, with one feature that is unsorted. Tasks: `ts-0004-dd` is the next ready one of the first
  * epic, since `ts-0002-bb` waits on one that is under way.
  */
-export function planningWorld(): FieldWorld {
-  const world = new FieldWorld()
+export function planningWorld(): TasksWorld {
+  const world = new TasksWorld()
   world.sources = [PLAN]
   world.collections = [
     { id: EPIC_ONE, title: 'Board UI first', groups: [], path: 'epics/ep-001-aa/epic.md' },

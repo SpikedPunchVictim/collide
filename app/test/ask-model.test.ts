@@ -196,7 +196,7 @@ describe('the agent closing words', () => {
 
 describe('an ask that ends well', () => {
   test('closes the box, and leaves no failure and no red dot', () => {
-    const open = go(initialAsk(), { type: 'ask/opened' }, START, answered('set_view: field filter x', 'chip-1'))
+    const open = go(initialAsk(), { type: 'ask/opened' }, START, answered('set_view: tasks filter x', 'chip-1'))
     const state = go(open, ended(FINISHED))
     expect(state.phase).toBe('done')
     expect(state.open).toBe(false)
@@ -209,7 +209,7 @@ describe('an ask that ends well', () => {
       initialAsk(),
       START,
       answered('query tasks: 12 rows', null, 3400),
-      answered('highlight: 3 tasks on field', 'chip-1', 5200),
+      answered('highlight: 3 tasks on tasks', 'chip-1', 5200),
       ended(outcome({ type: 'finished' }, 0.02), 6000),
     )
     const run = latest(state)
@@ -304,7 +304,7 @@ describe('the failure texts of 0.11 that an ask can reach', () => {
 
   test('a failure after a change keeps that change on the run, for its chip and Undo', () => {
     const timedOut = ended(outcome({ type: 'timed_out', after_s: 5 }))
-    const state = go(initialAsk(), START, answered('set_view: field x', 'chip-1'), timedOut)
+    const state = go(initialAsk(), START, answered('set_view: tasks x', 'chip-1'), timedOut)
     expect(state.phase).toBe('failed')
     expect(latest(state).changes).toEqual(['chip-1'])
     expect(runOfChip(state, 'chip-1')?.id).toBe('ask-1')

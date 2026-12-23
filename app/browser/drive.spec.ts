@@ -44,7 +44,7 @@ const PLAN = planOf([
   {
     tools_call: {
       name: 'set_view',
-      arguments: { surface: 'field', title: 'Ready only', filter: { status: ['ready'] } },
+      arguments: { surface: 'tasks', title: 'Ready only', filter: { status: ['ready'] } },
     },
   },
   { assistant: 'Showing the ready tasks.' },
@@ -67,7 +67,7 @@ test('snapshots the page, clicks Ask, types a request, presses Enter, and waits 
   expect(ask?.ref).toMatch(/^e\d+$/)
   expect(ask?.box?.w).toBeGreaterThan(0)
   const design = first.find((node) => node.role === 'button' && /Design the board/.test(node.name ?? ''))
-  expect(design, 'a task of the Field is in the snapshot').toBeDefined()
+  expect(design, 'a task of the Tasks page is in the snapshot').toBeDefined()
 
   // A ref is the same in the next snapshot.
   const again = (await snapshot(page)).find((node) => node.role === 'button' && node.name === 'Ask an agent')
@@ -88,8 +88,8 @@ test('snapshots the page, clicks Ask, types a request, presses Enter, and waits 
   const chip = await drive(page, 'wait_for', { role: 'region', name: 'What the ask changed', timeout_ms: WITHIN })
   expect(chip).toMatchObject({ found: true, role: 'region' })
   const after = await snapshot(page)
-  expect(after.some((node) => (node.text ?? '').includes('set_view: field filter status in ["ready"]'))).toBe(true)
-  // The Field is narrowed: the task that is not ready goes (the page takes a moment to draw it).
+  expect(after.some((node) => (node.text ?? '').includes('set_view: tasks filter status in ["ready"]'))).toBe(true)
+  // The Tasks page is narrowed: the task that is not ready goes (the page takes a moment to draw it).
   await drive(page, 'wait_for', { role: 'button', name: design!.name, gone: true, timeout_ms: 10_000 })
 
   // The box closes when the ask succeeds. A click on a button it still covers is refused, as a hand would be stopped.

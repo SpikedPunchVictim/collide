@@ -6,7 +6,7 @@ import { expect, test } from './support/fixtures.ts'
 import { openQuickPrompt } from './support/pages.ts'
 
 const TABS = [
-  ['Field', 'the whole board'],
+  ['Tasks', 'the whole board'],
   ['Tracks', "what's running now"],
   ['Queue', 'what needs you'],
   ['Planning', 'what to build next'],
@@ -46,12 +46,12 @@ test('the window shows the five tabs with their subtitles, in order', async ({ o
     await expect(shown).toContainText(name)
     await expect(shown.locator('small')).toHaveText(subtitle)
   }
-  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
 })
 
 test('keys 1 to 5 switch the tabs', async ({ openFake }) => {
   const page = await openFake('two-boards')
-  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
   for (const [index, [name]] of [...TABS.entries()].reverse()) {
     await page.keyboard.press(String(index + 1))
     await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
@@ -66,7 +66,7 @@ test('a key typed into a text box does not switch the tab', async ({ openFake })
   await folder.click()
   await page.keyboard.type('345')
   await expect(folder).toHaveValue('345')
-  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
   // The same keys, with nothing typed into, do switch it.
   await page.keyboard.press('Escape')
   await expect(boardMenu(page)).toHaveCount(0)
@@ -83,9 +83,9 @@ test('an empty Queue says so, and Comms says what arrives and in which stage', a
   await expect(page.getByText(/It arrives in Stage 9b/)).toBeVisible()
 })
 
-test('Field shows the board, and Planning the plan', async ({ openFake }) => {
+test('Tasks shows the board, and Planning the plan', async ({ openFake }) => {
   const page = await openFake('two-boards')
-  await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
   await page.keyboard.press('4')
   await expect(page.getByRole('region', { name: 'Planning' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Planning', level: 1 })).toBeVisible()
@@ -93,9 +93,9 @@ test('Field shows the board, and Planning the plan', async ({ openFake }) => {
 
 test('Tracks with no run says how to start one, and showing it calls nothing', async ({ openFake }) => {
   const page = await openFake('two-boards')
-  // The first load is done once the board menu names a board and the Field has read it.
+  // The first load is done once the board menu names a board and the Tasks page has read it.
   await expect(boardButton(page, /alpha/)).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
   const before = await calls(page)
   await page.keyboard.press('2')
   await expect(page.getByText('No runs on this board yet')).toBeVisible()
@@ -108,8 +108,8 @@ test('Tracks with no run says how to start one, and showing it calls nothing', a
 test('the board menu lists every board with its default line, and switching stops nothing', async ({ openFake }) => {
   const page = await openFake('two-boards')
   await expect(boardButton(page, /alpha/)).toContainText('main')
-  // The Field has read the board, so what it reads later is what switching causes.
-  await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
+  // The Tasks page has read the board, so what it reads later is what switching causes.
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
 
   await openBoardMenu(page)
   await expect(boardMenu(page).getByRole('button', { name: /alpha/ })).toContainText('line main')
@@ -121,9 +121,9 @@ test('the board menu lists every board with its default line, and switching stop
   await boardMenu(page).getByRole('button', { name: /beta/ }).click()
   await expect(boardMenu(page)).toHaveCount(0)
   await expect(boardButton(page, /beta/)).toContainText('develop')
-  await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
-  // Switching is the window's own: the pick is told to the daemon (ts-0218-sc) and the Field reads the other board,
-  // the view menu's snapshots of that board are read (ts-0204-ea), the launch's guard mode of that board is read
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
+  // Switching is the window's own: the pick is told to the daemon (ts-0218-sc) and the Tasks page reads the other
+  // board, the view menu's snapshots of that board are read (ts-0204-ea), the launch's guard mode of that board is read
   // (ts-0246-ft), nothing else is sent, and in particular no stop or cancel.
   const after = await calls(page)
   expect(after.slice(0, before.length)).toEqual(before)
@@ -162,7 +162,7 @@ test('a folder typed into the board menu is looked at first: a refused one says 
 test('with no board open, the board menu says Boards', async ({ openFake }) => {
   const page = await openFake('no-boards')
   await expect(page.getByRole('button', { name: /^Boards/ })).toBeVisible()
-  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
 })
 
 test('Settings opens its page, Back to the board returns, and a tab key leaves it', async ({ openFake }) => {
@@ -170,15 +170,15 @@ test('Settings opens its page, Back to the board returns, and a tab key leaves i
   await page.getByRole('button', { name: 'Settings' }).click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true')
-  await expect(tab(page, 'Field')).not.toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Tasks')).not.toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Back to the board' }).click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
-  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Settings' }).click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await page.keyboard.press('1')
   await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
-  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
 })
 
 // ---- opening a board while Settings is open (ts-0241-so) ----------------------------------------------------------
@@ -194,7 +194,7 @@ test('a folder opened from the board menu while Settings is open shows its first
   await page.getByRole('button', { name: 'Open folder' }).click()
   await expect(page.getByLabel('Open a folder', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
-  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-pressed', 'false')
 })
 
@@ -220,9 +220,9 @@ test('a board chosen from the board menu while Settings is open shows that board
   await openBoardMenu(page)
   await boardMenu(page).getByRole('button', { name: /beta/ }).click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0)
-  await expect(tab(page, 'Field')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
   await expect(boardButton(page, /beta/)).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
 })
 
 // ---- the board of a prompt ------------------------------------------------------------------------------------------

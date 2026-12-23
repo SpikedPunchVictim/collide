@@ -55,7 +55,7 @@ Write these first.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md:
-  - Stage 6a: Field (the card's chips; "Core's `bottlenecks` view (0.10) is listed with the others"). Success
+  - Stage 6a: Tasks (the card's chips; "Core's `bottlenecks` view (0.10) is listed with the others"). Success
     Criteria: Unblocks. Tests: "Core's `unblocks` and `bottlenecks` against hand counts".
   - 0.10: Views (normalized fields: `unblocks`, revision 25); Built-in and pack views (`bottlenecks`).
 - Design: note 41. Mock functions: `hubCount`, `cardHtml` (the chip), the `hubs` view in the mock's views list.
@@ -99,7 +99,7 @@ Write these first.
 - Host: `host/src/views.rs` lists the built-ins from `BuiltinView::ALL`, so `bottlenecks` follows `ready`, and a
   file or pack view with that name is listed with the error. `host/src/daemon.rs` `task_list` passes the view's members
   as the order, and warms the counts before the corpus is cloned out of the lock.
-- App: `app/src/field/model.ts` `unblocksOf` and the `unblocks` chip, "Unblocks N", pushed after "Waits on N". It shows
+- App: `app/src/tasks/model.ts` `unblocksOf` and the `unblocks` chip, "Unblocks N", pushed after "Waits on N". It shows
   from `UNBLOCKS_MIN` (3) up, for an open task of a source that has blocking links.
 - Tests:
   - `core/tests/unblocks.rs` (16): the hand counts (five through two paths; a done task stops the walk; a task waiting

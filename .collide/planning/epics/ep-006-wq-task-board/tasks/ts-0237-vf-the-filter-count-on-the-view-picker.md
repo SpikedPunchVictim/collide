@@ -9,15 +9,15 @@ links: []
 
 ## Goal
 
-The view picker's button in the trail (`ViewPicker`, `app/src/field/ViewPicker.tsx`, placed by `app/src/App.tsx`)
-names only the view ("Ready", or "All tasks"). The filters on top of it show only in the Field's heading
-(`headingOf` in `app/src/filters/model.ts`, drawn by `app/src/field/FieldPage.tsx`): "Ready + 2 filters". A person
-who reads the trail does not see that the Field is filtered. Run 2 of the owner's dogfood (`ts-0223-mx`).
+The view picker's button in the trail (`ViewPicker`, `app/src/tasks/ViewPicker.tsx`, placed by `app/src/App.tsx`)
+names only the view ("Ready", or "All tasks"). The filters on top of it show only in the Tasks page's heading
+(`headingOf` in `app/src/filters/model.ts`, drawn by `app/src/tasks/TasksPage.tsx`): "Ready + 2 filters". A person
+who reads the trail does not see that the Tasks page is filtered. Run 2 of the owner's dogfood (`ts-0223-mx`).
 
 ## Success criteria
 
-- `ViewPicker` takes the Field's filters (`field.filters` from `useField`, passed by `App.tsx`) and its button reads
-  as the heading does, through `headingOf`: "Ready + 2 filters", "All tasks + 1 filter", and only the view's name
+- `ViewPicker` takes the Tasks page's filters (`field.filters` from `useTasks`, passed by `App.tsx`) and its button
+  reads as the heading does, through `headingOf`: "Ready + 2 filters", "All tasks + 1 filter", and only the view's name
   when no filter is on. One function makes the words for both places.
 - The button's `title` stays "The view of this board". The menu it opens is unchanged.
 - The filters prop is optional; left out, the button reads as today.
@@ -44,5 +44,5 @@ about 3 minutes of agent time, accepted as `60fb1bb` (a fast-forward). `ViewPick
 button reads `headingOf(view ?? ALL_TASKS, filters ?? NO_FILTERS)`; `App.tsx` passes `field.filters`. Four tests
 under "the view picker" in `field-page.test.tsx`, seen red first.
 
-- Left as `ts-0220-oc` chose: with no view, the Field's heading stays "All tasks" with no count, so the picker
+- Left as `ts-0220-oc` chose: with no view, the Tasks page's heading stays "All tasks" with no count, so the picker
   ("All tasks + 1 filter") and the heading differ there. The agent named this in its reply and filed nothing.

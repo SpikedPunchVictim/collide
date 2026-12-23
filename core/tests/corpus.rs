@@ -2671,7 +2671,7 @@ fn a_change_that_brings_an_over_cap_task_makes_it_invalid_and_a_fixed_one_brings
     );
 }
 
-// --- what the Field needs from each source and copy (ts-0180-ad) ---
+// --- what the Tasks page needs from each source and copy (ts-0180-ad) ---
 
 use collide_core::provider::FieldDecl;
 

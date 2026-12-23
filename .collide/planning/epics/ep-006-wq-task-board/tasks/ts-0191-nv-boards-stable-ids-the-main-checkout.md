@@ -128,7 +128,7 @@ Write these first.
   `locateBoard` (`LocateOutcome`); `app/src/frame/boards.ts` `isMissing`; `app/src/frame/MissingBoard.tsx` (the page)
   and `LocateWindow.tsx` (a native `<dialog>`); `BoardMenu.tsx` ("folder not found" in the row, a re-read when the
   menu opens, "Choose a folder…" only when `pickFolder` is given); `Frame.tsx`; `App.tsx` (prop `shell`, default
-  `'__TAURI_INTERNALS__' in window`; a missing board shows the page, no view picker, and `useField` and `Peek` get no
+  `'__TAURI_INTERNALS__' in window`; a missing board shows the page, no view picker, and `useTasks` and `Peek` get no
   board). Test support: `test/support/loop-world.ts` (`missingBoard`, `board.locate`), the `missing-board` world, and
   `browser/fake/main.tsx` (`#shell=1`, `shell.pick_folder`, `collideFake.pickNext`).
 - Tests, all seen red at runtime against the old behaviour. For each group a stub was put in, the tests were run and

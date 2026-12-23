@@ -9,31 +9,31 @@ const bar = (page: Page) => page.getByRole('region', { name: 'Filters', exact: t
 const chip = (page: Page, name: string) => bar(page).getByRole('button', { name, exact: true })
 
 test('a chip narrows the board to what it names, and Clear filters brings the rest back', async ({ openFake }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   await chip(page, 'Ready, 3 tasks').click()
   await expect(chip(page, 'Ready, 3 tasks')).toHaveAttribute('aria-pressed', 'true')
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await expect(card(page, 'Build the Tasks page')).toHaveCount(0)
   await expect(bar(page)).toContainText('Showing 3 of 7 tasks')
   await bar(page).getByRole('button', { name: 'Clear filters' }).click()
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   await expect(chip(page, 'Ready, 3 tasks')).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('the groups are and-ed, the choices of a group or-ed, and Labels and Comes from are chips too', async ({
   openFake,
 }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await chip(page, 'Ready, 3 tasks').click()
   await chip(page, 'Active, 1 task').click()
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   await chip(page, 'plan, 5 tasks').click()
   await expect(card(page, 'Parse the old notes')).toHaveCount(0)
   await chip(page, 'perf, 2 tasks').click()
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await expect(card(page, 'Build the Tasks page')).toHaveCount(0)
   await expect(bar(page)).toContainText('Showing 2 of 7 tasks')
   await bar(page).getByText('Advanced: this view as an expression').click()
   await expect(bar(page).locator('code')).toContainText('category in ["ready", "active"]')
@@ -41,13 +41,13 @@ test('the groups are and-ed, the choices of a group or-ed, and Labels and Comes 
 })
 
 test('a search finds a title or an id in any case, and keeps a quote in the text a quote', async ({ openFake }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   const search = page.getByRole('searchbox', { name: 'Search tasks' })
   await search.fill('PARSER')
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await expect(card(page, 'Build the Tasks page')).toHaveCount(0)
   await search.fill('ts-0003')
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   await expect(card(page, 'Write the parser')).toHaveCount(0)
   await search.fill('say "hi" \\ (x)')
   await expect(bar(page)).toContainText('Showing 0 of 7 tasks')
@@ -55,7 +55,7 @@ test('a search finds a title or an id in any case, and keeps a quote in the text
 })
 
 test('/ goes to the search, and a / typed into the search is typed', async ({ openFake }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await page.keyboard.press('/')
   const search = page.getByRole('searchbox', { name: 'Search tasks' })
@@ -68,7 +68,7 @@ test('/ goes to the search, and a / typed into the search is typed', async ({ op
 test('the header folds the bar to a line of words, / opens it, and the fold is kept across a reload', async ({
   openFake,
 }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await chip(page, 'Active, 1 task').click()
   const header = bar(page).getByRole('button', { name: /^Filters/ })
   await expect(header).toHaveAttribute('aria-expanded', 'true')
@@ -90,7 +90,7 @@ test('the header folds the bar to a line of words, / opens it, and the fold is k
 test('the choices are the view\'s: another view starts with none, and the chips count that view', async ({
   openFake,
 }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await chip(page, 'Ready, 3 tasks').click()
   await page.getByRole('button', { name: 'All tasks' }).click()
   await page.getByRole('button', { name: /^open-work/ }).click()
@@ -106,7 +106,7 @@ test('the choices are the view\'s: another view starts with none, and the chips 
 test('the Epic box lists fifty epics with a find box, takes a tick, says how many, and clears', async ({
   openFake,
 }) => {
-  const page = await openFake('field-epics-50')
+  const page = await openFake('tasks-epics-50')
   await expect(page.getByText('Task of epic 001')).toBeVisible()
   const trigger = bar(page).getByRole('button', { name: 'Epic: Any' })
   await trigger.click()
@@ -130,7 +130,7 @@ test('the Epic box lists fifty epics with a find box, takes a tick, says how man
 })
 
 test('one epic is named by its title in the box', async ({ openFake }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await bar(page).getByRole('button', { name: 'Epic: Any' }).click()
   await page.getByRole('checkbox', { name: /The drawer/ }).click()
   await page.keyboard.press('Escape')
@@ -142,7 +142,7 @@ test('one epic is named by its title in the box', async ({ openFake }) => {
 test('Save as a view keeps the choices as a view the person can pick, and the board is the same under it', async ({
   openFake,
 }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await chip(page, 'Ready, 3 tasks').click()
   await expect(bar(page)).toContainText('Showing 3 of 7 tasks')
   await bar(page).getByRole('button', { name: 'Save as a view…' }).click()
@@ -154,7 +154,7 @@ test('Save as a view keeps the choices as a view the person can pick, and the bo
   await expect(page.getByRole('heading', { name: 'Ready ones' })).toBeVisible()
   await expect(page.getByText('3 tasks', { exact: true })).toBeVisible()
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await expect(card(page, 'Build the Tasks page')).toHaveCount(0)
   await page.getByRole('button', { name: 'Ready ones' }).click()
   await expect(page.getByRole('dialog', { name: 'Views' }).getByRole('button', { name: /^Ready ones/ })).toContainText(
     'yours',
@@ -164,7 +164,7 @@ test('Save as a view keeps the choices as a view the person can pick, and the bo
 test('over a view of the person\'s own the heading counts the chips on it, and Clear filters brings it back', async ({
   openFake,
 }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await page.getByRole('button', { name: 'All tasks' }).click()
   await page.getByRole('button', { name: /^mine/ }).click()
   await expect(page.getByRole('heading', { name: 'mine', exact: true })).toBeVisible()
@@ -179,7 +179,7 @@ test('over a view of the person\'s own the heading counts the chips on it, and C
 test('a name the person\'s own view has is a replace: the view takes the chips, and the heading is its name', async ({
   openFake,
 }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await page.getByRole('button', { name: 'All tasks' }).click()
   await page.getByRole('button', { name: /^mine/ }).click()
   await chip(page, 'perf, 2 tasks').click()
@@ -197,13 +197,13 @@ test('a name the person\'s own view has is a replace: the view takes the chips, 
   await expect(bar(page).getByRole('button', { name: 'Save as a view…' })).toBeDisabled()
   await expect(page.getByText('2 tasks', { exact: true })).toBeVisible()
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await expect(card(page, 'Build the Tasks page')).toHaveCount(0)
 })
 
 test('a name that differs from the person\'s own view only in case is refused, with the words why', async ({
   openFake,
 }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await chip(page, 'Ready, 3 tasks').click()
   await bar(page).getByRole('button', { name: 'Save as a view…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Save as a view' })
@@ -218,7 +218,7 @@ const saved = (page: Page) =>
   page.evaluate(() => window.collideFake.callsTo('task.save_view') as { view: Record<string, unknown> }[])
 
 test('Save over a built-in view says whose rule it is, and writes `over` with the filter', async ({ openFake }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await page.getByRole('button', { name: 'All tasks' }).click()
   await page.getByRole('button', { name: /^ready/ }).click()
   await chip(page, 'perf, 2 tasks').click()
@@ -242,10 +242,10 @@ test('Save over a built-in view says whose rule it is, and writes `over` with th
 test('Save over a view that walks to a goal copies the walk in, and lists only what the filter keeps', async ({
   openFake,
 }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await page.getByRole('button', { name: 'All tasks' }).click()
   await page.getByRole('button', { name: /^drawer-run/ }).click()
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   await expect(card(page, 'Plan the drawer')).toBeVisible()
   await chip(page, 'Active, 1 task').click()
   await bar(page).getByRole('button', { name: 'Save as a view…' }).click()
@@ -261,12 +261,12 @@ test('Save over a view that walks to a goal copies the walk in, and lists only w
     closure: { goal: 'plan:ep-002-bb', follow: 'depends_on' },
     filter: 'category in ["active"]',
   })
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   await expect(card(page, 'Plan the drawer')).toHaveCount(0)
 })
 
 test('a later change to the view it started from leaves the saved view as it was', async ({ openFake }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await page.getByRole('button', { name: 'All tasks' }).click()
   await page.getByRole('button', { name: /^drawer-run/ }).click()
   await chip(page, 'Active, 1 task').click()
@@ -283,18 +283,18 @@ test('a later change to the view it started from leaves the saved view as it was
   await page.getByRole('dialog', { name: 'Views' }).getByRole('button', { name: /^drawer-run/ }).click()
   await expect(page.getByRole('heading', { name: 'drawer-run', exact: true })).toBeVisible()
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await expect(card(page, 'Build the Tasks page')).toHaveCount(0)
   await page.getByRole('button', { name: 'drawer-run' }).first().click()
   await page.getByRole('dialog', { name: 'Views' }).getByRole('button', { name: /^Drawer, active/ }).click()
   await expect(page.getByRole('heading', { name: 'Drawer, active', exact: true })).toBeVisible()
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   await expect(card(page, 'Write the parser')).toHaveCount(0)
 })
 
 test('Share with team is on a personal view, writes it to the repo, and then the view is one row, in the repo', async ({
   openFake,
 }) => {
-  const page = await openFake('field-filters')
+  const page = await openFake('tasks-filters')
   await page.getByRole('button', { name: 'All tasks' }).click()
   await expect(page.getByRole('button', { name: 'Share ready with team' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Share open-work with team' })).toHaveCount(0)
@@ -308,7 +308,7 @@ test('Share with team is on a personal view, writes it to the repo, and then the
 test('the plan pack\'s views are a group of their own, with a line each, and the rule on hover and on focus', async ({
   openFake,
 }) => {
-  const page = await openFake('field-pack-views')
+  const page = await openFake('tasks-pack-views')
   await page.getByRole('button', { name: 'All tasks' }).click()
   const menu = page.getByRole('dialog', { name: 'Views' })
   await expect(menu.getByRole('heading', { name: 'Views of alpha' })).toBeVisible()
@@ -327,7 +327,7 @@ test('the plan pack\'s views are a group of their own, with a line each, and the
 })
 
 test('picking Waiting on me lists the waiting tasks of the board and no other', async ({ openFake }) => {
-  const page = await openFake('field-pack-views')
+  const page = await openFake('tasks-pack-views')
   await expect(card(page, 'Plain task')).toBeVisible()
   await page.getByRole('button', { name: 'All tasks' }).click()
   await page.getByRole('dialog', { name: 'Views' }).getByRole('button', { name: /^Waiting on me/ }).click()
@@ -340,7 +340,7 @@ test('picking Waiting on me lists the waiting tasks of the board and no other', 
 })
 
 test('the view menu scrolls in a short window, so its last view can be picked', async ({ openFake }) => {
-  const page = await openFake('field-pack-views')
+  const page = await openFake('tasks-pack-views')
   await page.setViewportSize({ width: 1000, height: 360 })
   await page.getByRole('button', { name: 'All tasks' }).click()
   const menu = page.getByRole('dialog', { name: 'Views' })

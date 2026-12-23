@@ -1,12 +1,12 @@
 // The Packs tab of Settings (ts-0193-gk): each pack of the board with where it is from, its source, and how many
 // statuses the board's sources of it declare. "Add a pack…" asks `onAdd` to open the window that adds one.
 import { Button } from '@/components/ui/button'
-import type { SourceDecl } from '../field/types.ts'
+import type { SourceDecl } from '../tasks/types.ts'
 import { type Pack, packRows, statusesWord } from './model.ts'
 
 export interface PacksTabProps {
   readonly packs: readonly Pack[]
-  /** The Field's sources, which say how many statuses a pack's tasks have. */
+  /** The Tasks page's sources, which say how many statuses a pack's tasks have. */
   readonly sources: readonly SourceDecl[]
   readonly onAdd: () => void
 }

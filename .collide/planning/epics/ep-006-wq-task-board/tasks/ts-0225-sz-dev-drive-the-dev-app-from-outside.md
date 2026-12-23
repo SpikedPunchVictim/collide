@@ -46,7 +46,7 @@ What this adds.
 
 ## Success criteria
 
-- In a `dev-drive` build on a look's root, `pnpm drive snapshot` shows the Field and the fixture board's tasks.
+- In a `dev-drive` build on a look's root, `pnpm drive snapshot` shows the Tasks page and the fixture board's tasks.
   `drive.click` on Ask, then `drive.type` and `drive.key Enter` with fake Claude, draw the chip, and
   `drive.screenshot` writes an image that shows it. The reviewer runs this, since no builder launches the app.
 - Without `COLLIDE_DAEMON_ROOT`, a `dev-drive` build starts no listener and writes no `drive.json`.

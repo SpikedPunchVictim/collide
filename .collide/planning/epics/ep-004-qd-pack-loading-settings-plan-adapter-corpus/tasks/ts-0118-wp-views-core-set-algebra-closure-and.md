@@ -176,8 +176,8 @@ A pure `core` module. No I/O, no daemon, no store, no new crate or package, no `
 - **A key matches as the corpus holds it, or as it was renamed from** (`Corpus::resolve_key`). A bare id, alias or
   short id never matches. Alternative: also accept those via `lookup`. Recommend as built (`ts-0118` item decision).
 - **A dependency the corpus does not hold is skipped and not counted**, as is a name that fits several tasks.
-  Alternative: a count on the view, `unresolved_dependencies`. Recommend adding it in `ts-0119-tj` if the Field should
-  show it.
+  Alternative: a count on the view, `unresolved_dependencies`. Recommend adding it in `ts-0119-tj` if the Tasks page
+  should show it.
 - **`author` is empty in a view.** The corpus keeps no provenance, so `evaluate_view` binds with none. Stage 5's GitHub
   source supplies it, as `ts-0117-gu` decided.
 - **`compile_view` takes the board's task count and the budgets**, since the estimate is against the pass budget. A

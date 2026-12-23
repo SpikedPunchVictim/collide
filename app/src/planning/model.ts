@@ -5,8 +5,8 @@
 // derives a feature's state from (`core/src/feature.rs`, `derived_state`).
 import { countOf, countWords } from '../lib/format.ts'
 import { type EpicCard, boardOf, cardOf, distinct, progressWords, rankOf, tasksIn } from '../epics/model.ts'
-import { indexOf, openBlockers, shortIdOf, sourceOf, tailOf } from '../field/model.ts'
-import type { FieldData, Task } from '../field/types.ts'
+import { indexOf, openBlockers, shortIdOf, sourceOf, tailOf } from '../tasks/model.ts'
+import type { TasksData, Task } from '../tasks/types.ts'
 import type { SectionsOutput } from '../owner/generated.ts'
 
 export type Sections = SectionsOutput
@@ -32,7 +32,7 @@ export interface Tile {
  * One tile for each epic the board lists, in the strip's order (open work first, then by id), counted over the whole
  * board as the strip counts. The next task is the first of the epic's tasks that is ready and waits on nothing open.
  */
-export function tilesOf(data: FieldData): Tile[] {
+export function tilesOf(data: TasksData): Tile[] {
   const board = boardOf(data)
   const index = indexOf(board)
   return data.collections
@@ -71,7 +71,7 @@ export interface ProposalRow {
 const folder = (path: string) => path.split(/[\\/]/).filter((part) => part !== '').pop() ?? path
 
 /** Where a branch-only task is: its branch, or else the name of its checkout. */
-function onlyWords(key: string, data: FieldData): string | null {
+function onlyWords(key: string, data: TasksData): string | null {
   const found = data.branchOnly.find((each) => each.key === key)
   if (found === undefined) return null
   return found.branch == null ? `only in ${folder(found.checkout)}` : `only on branch ${found.branch}`
@@ -81,7 +81,7 @@ function onlyWords(key: string, data: FieldData): string | null {
 const sectionKey = (name: string) => name.trim().toLowerCase()
 
 /** The proposals of the board, in the order the board lists them. */
-export function proposalsOf(data: FieldData): ProposalRow[] {
+export function proposalsOf(data: TasksData): ProposalRow[] {
   return distinct(boardOf(data))
     .filter((task) => task.kind === PROPOSAL)
     .map((task) => {
@@ -194,7 +194,7 @@ function orderOf(keys: readonly string[], sections: Sections | null): string[] {
  * count for a section is the number of rows under it. Without the sections the order is the order the sections first
  * appear in.
  */
-export function featureRowsOf(data: FieldData, sections: Sections | null): FeatureRow[] {
+export function featureRowsOf(data: TasksData, sections: Sections | null): FeatureRow[] {
   const board = distinct(boardOf(data))
   const proposals = board.filter((task) => task.kind === PROPOSAL && task.state.category !== 'dropped')
   const built = implementers(board, proposals)

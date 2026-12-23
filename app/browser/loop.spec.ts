@@ -3,7 +3,7 @@
 //
 // The page is driven by the roles and names it was built with. What happened to the repository is read with git, and
 // what the daemon holds with the owner's protocol through the bridge, never from the page. The window opens on the
-// frame's Field (ts-0179-ke), so each test goes where a person goes: a quick prompt on Tracks, then the Queue.
+// frame's Tasks page (ts-0179-ke), so each test goes where a person goes: a quick prompt on Tracks, then the Queue.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 import { openQuickPrompt, openRepository, showQueue, showTracks } from './support/pages.ts'

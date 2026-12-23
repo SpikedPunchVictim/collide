@@ -4,15 +4,15 @@ import { AskBox } from '../src/ask/AskBox.tsx'
 import { AskChip } from '../src/ask/AskChip.tsx'
 import { DescribeBox, DESCRIBE_EXAMPLES } from '../src/ask/DescribeBox.tsx'
 import { type AskAction, type AskState, askReducer, initialAsk } from '../src/ask/model.ts'
-import { FieldPage } from '../src/field/FieldPage.tsx'
-import { memoryStore } from '../src/field/folds.ts'
-import { loadField, loadViews } from '../src/field/load.ts'
-import type { FieldState } from '../src/field/useField.ts'
+import { TasksPage } from '../src/tasks/TasksPage.tsx'
+import { memoryStore } from '../src/tasks/folds.ts'
+import { loadTasks, loadViews } from '../src/tasks/load.ts'
+import type { TasksState } from '../src/tasks/useTasks.ts'
 import { setBarFolded } from '../src/filters/fold.ts'
 import { type Filters, NO_FILTERS, celOf } from '../src/filters/model.ts'
 import { answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
 import { LARDER_TASKS } from './support/larder.ts'
-import { filtersWorld, onePlanSource } from './support/field-world.ts'
+import { filtersWorld, onePlanSource } from './support/tasks-world.ts'
 
 // The Describe box and what it leaves in the filter bar, drawn (ts-0206-nf; 0.11, Filter bar; notes 16 and 54 of the
 // board mock). A click and a reload need Chrome: `browser/bridge-describe.spec.ts` runs one Describe ask through a
@@ -126,7 +126,7 @@ describe('the Ask box beside it', () => {
 
 const OWNER = onePlanSource().owner
 
-const IDLE: FieldState = {
+const IDLE: TasksState = {
   views: [],
   view: null,
   select: noop,
@@ -150,13 +150,13 @@ async function bar(over: { filters?: Filters; folded?: boolean; describe?: boole
   const world = filtersWorld()
   const filters = over.filters ?? NO_FILTERS
   const views = await loadViews(world.owner, 'b-alpha')
-  const data = await loadField(world.owner, 'b-alpha', null, null, celOf(filters))
-  const field: FieldState = { ...IDLE, views, filters, data }
+  const data = await loadTasks(world.owner, 'b-alpha', null, null, celOf(filters))
+  const tasksPage: TasksState = { ...IDLE, views, filters, data }
   const store = memoryStore()
   if (over.folded === true) setBarFolded(store, 'b-alpha', true)
   const describe = over.describe === false ? undefined : <p data-testid="describe-slot">the box</p>
   return renderToString(
-    <FieldPage owner={OWNER} boardId="b-alpha" field={field} store={store} describe={describe} />,
+    <TasksPage owner={OWNER} boardId="b-alpha" tasksPage={tasksPage} store={store} describe={describe} />,
   )
 }
 
@@ -200,12 +200,12 @@ describe('the chip a Describe ask leaves', () => {
   function chipAfter(words: string) {
     const store = createUiStore()
     store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(LARDER_TASKS) })
-    store.dispatch({ type: 'user/field_scoped', scope: 'b-larder\n' })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b-larder\n' })
     const message = {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'set_view', arguments: { surface: 'field', title: 'Nearest', filter: { status: ['ready'] } } },
+      params: { name: 'set_view', arguments: { surface: 'tasks', title: 'Nearest', filter: { status: ['ready'] } } },
     }
     const ask = () => ({ agent: 'claude-haiku', model: 'haiku', describe: true })
     answerToolCall(store, { caller: 'ask-1', message }, { tasks: LARDER_TASKS, at: '2026-11-29T10:00:00Z', ask })
@@ -233,7 +233,7 @@ describe('the chip a Describe ask leaves', () => {
     const html = chipAfter('A view cannot compare with the rest of the corpus. The nearest is the ready tasks.')
     expect(html).toContain('The agent&#x27;s words, unverified')
     expect(html).toContain('A view cannot compare with the rest of the corpus. The nearest is the ready tasks.')
-    expect(html).toContain('set_view: field filter status in [&quot;ready&quot;]')
+    expect(html).toContain('set_view: tasks filter status in [&quot;ready&quot;]')
     expect(html).toContain('12 of 12 tasks')
     expect(html).toContain('>Keep the view<')
     expect(html).toContain('>Undo the view<')

@@ -11,8 +11,8 @@ import { DESCRIBE_REFUSAL, type ToolsView, type UiStore, canUndo, createUiStore,
 import { LARDER_EPIC, LARDER_TASKS, larder } from './support/larder.ts'
 
 // Describe what to show, over a fake owner and fake agent (ts-0206-nf; 0.11, The ask box and Chips; notes 16 and 54):
-// the box starts an ask scoped to the Field's view, the request names the view through a fixed preamble, the window
-// answers only `query` and `set_view` in it, and Keep, Undo and Save as View act as for any ask.
+// the box starts an ask scoped to the Tasks page's view, the request names the view through a fixed preamble, the
+// window answers only `query` and `set_view` in it, and Keep, Undo and Save as View act as for any ask.
 
 const BOARD = 'b-larder'
 const SCOPE = `${BOARD}\n`
@@ -124,15 +124,15 @@ describe('what the window answers in a Describe ask', () => {
     await r.ask.describe('ready tasks about expiry', VIEW)
     r.call('query', { subject: 'tasks' })
     const reply = r.call('set_view', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Expiry, ready',
       filter: { status: ['ready'], text: 'expiry' },
     })
-    expect(reply).toContain('Done. set_view: field filter')
+    expect(reply).toContain('Done. set_view: tasks filter')
     const chip = r.store.get().chips.at(-1)!
     expect(chip.tool).toBe('set_view')
     expect(chip.source).toEqual({ kind: 'agent', agent: 'claude-haiku', model: 'haiku' })
-    expect(celOf(r.store.get().screen.field.filter)).toBe(
+    expect(celOf(r.store.get().screen.tasks.filter)).toBe(
       [
         'status in ["ready"]',
         '(title.matches("(?i)expiry") || key.matches("(?i)expiry"))',
@@ -151,10 +151,10 @@ describe('what the window answers in a Describe ask', () => {
   for (const [name, args] of [
     [
       'show_groups',
-      { surface: 'field', title: 'Groups', groups: [{ name: 'Data', ids: [larder(11), larder(12)], reason: 'both' }] },
+      { surface: 'tasks', title: 'Groups', groups: [{ name: 'Data', ids: [larder(11), larder(12)], reason: 'both' }] },
     ],
-    ['highlight', { surface: 'field', ids: [larder(1)] }],
-    ['open', { surface: 'field' }],
+    ['highlight', { surface: 'tasks', ids: [larder(1)] }],
+    ['open', { surface: 'tasks' }],
   ] as const) {
     test(`refuses ${name} with the words of the item, and draws nothing`, async () => {
       const r = await rig()
@@ -163,8 +163,8 @@ describe('what the window answers in a Describe ask', () => {
       expect(DESCRIBE_REFUSAL).toBe('Describe what to show only sets filters; use Ask for groups')
       const state = r.store.get()
       expect(state.chips).toEqual([])
-      expect(state.screen.lens.field).toBeNull()
-      expect(state.screen.highlight.field).toBeNull()
+      expect(state.screen.lens.tasks).toBeNull()
+      expect(state.screen.highlight.tasks).toBeNull()
       expect(latest(r).changes).toEqual([])
       expect(latest(r).lines.map((line) => line.text)).toEqual([`${name}: refused, ${DESCRIBE_REFUSAL}`])
       // A refused call is still a call the agent made.
@@ -176,18 +176,18 @@ describe('what the window answers in a Describe ask', () => {
     const r = await rig()
     await r.ask.start('group the tasks')
     const reply = r.call('show_groups', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Groups',
       groups: [{ name: 'Data', ids: [larder(11), larder(12)], reason: 'both' }],
     })
     expect(reply).toContain('Done.')
-    expect(r.store.get().screen.lens.field).not.toBeNull()
+    expect(r.store.get().screen.lens.tasks).not.toBeNull()
   })
 
   test('does not narrow a client outside the window', async () => {
     const r = await rig()
     await r.ask.describe('x', VIEW)
-    const reply = r.call('highlight', { surface: 'field', ids: [larder(1)] }, 'external')
+    const reply = r.call('highlight', { surface: 'tasks', ids: [larder(1)] }, 'external')
     expect(reply).toContain('Done.')
   })
 
@@ -199,27 +199,27 @@ describe('what the window answers in a Describe ask', () => {
 })
 
 describe('Keep, Undo and Save as View on a Describe chip', () => {
-  const FILTER = { surface: 'field', title: 'Open tasks', filter: { epic: [LARDER_EPIC], text: 'expiry' } }
+  const FILTER = { surface: 'tasks', title: 'Open tasks', filter: { epic: [LARDER_EPIC], text: 'expiry' } }
 
   test('Keep: the chip goes and the filters stay', async () => {
     const r = await rig()
     await r.ask.describe('expiry tasks', VIEW)
     r.call('set_view', FILTER)
-    const before = r.store.get().screen.field.filter
+    const before = r.store.get().screen.tasks.filter
     r.store.dispatch({ type: 'user/chip_dismissed' })
-    expect(r.store.get().screen.field.filter).toEqual(before)
+    expect(r.store.get().screen.tasks.filter).toEqual(before)
     expect(r.store.get().chips.at(-1)!.dismissed).toBe(true)
   })
 
   test('Undo: the filters the change replaced come back, and the chip stops offering Undo', async () => {
     const r = await rig()
     await r.ask.describe('expiry tasks', VIEW)
-    const empty = r.store.get().screen.field.filter
+    const empty = r.store.get().screen.tasks.filter
     r.call('set_view', FILTER)
     const chip = r.store.get().chips.at(-1)!
     expect(canUndo(r.store.get(), chip.id)).toBe(true)
     r.store.dispatch({ type: 'user/undo' })
-    expect(r.store.get().screen.field.filter).toEqual(empty)
+    expect(r.store.get().screen.tasks.filter).toEqual(empty)
     expect(canUndo(r.store.get(), chip.id)).toBe(false)
   })
 
@@ -245,7 +245,7 @@ describe('what a view cannot express', () => {
   test('the closing words stay with the run, to show beside the nearest view the agent set', async () => {
     const r = await rig()
     await r.ask.describe('tasks that changed more than the rest of the corpus', VIEW)
-    r.call('set_view', { surface: 'field', title: 'Recently active', filter: { status: ['ready'] } })
+    r.call('set_view', { surface: 'tasks', title: 'Recently active', filter: { status: ['ready'] } })
     r.said('A view cannot compare with the rest of the corpus. The nearest is the ready tasks.')
     r.end()
     const run = latest(r)
@@ -258,8 +258,8 @@ describe('what a view cannot express', () => {
   test('no chip stands for what the agent did not set: a refused show_groups leaves only the view chip', async () => {
     const r = await rig()
     await r.ask.describe('compare with the rest', VIEW)
-    r.call('show_groups', { surface: 'field', title: 'Groups', groups: [{ name: 'A', ids: [larder(1)], reason: 'r' }] })
-    r.call('set_view', { surface: 'field', title: 'Nearest', filter: { status: ['ready'] } })
+    r.call('show_groups', { surface: 'tasks', title: 'Groups', groups: [{ name: 'A', ids: [larder(1)], reason: 'r' }] })
+    r.call('set_view', { surface: 'tasks', title: 'Nearest', filter: { status: ['ready'] } })
     expect(r.store.get().chips.map((chip) => chip.tool)).toEqual(['set_view'])
   })
 

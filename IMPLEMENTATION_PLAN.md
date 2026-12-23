@@ -7,14 +7,15 @@ takes an ACP agent or an external MCP client.
 
 Claims are labelled **measured** (observed, with the observation named), **inferred** or **unmeasured**.
 
-**Status: revision 44.** Revision 44 splits the rest of Stages 3f, 3g, 7, 8, 9a to 9e, 10 and 11 into items
+**Status: revision 45.** Revision 45 renames the Field page to **Tasks** (owner, 2026-12-23), here and in the code.
+Revision 44 splits the rest of Stages 3f, 3g, 7, 8, 9a to 9e, 10 and 11 into items
 (2026-12-23), listed under each stage. It records what the code showed: the engine, the hook executor and the
 whole-process containment are built as libraries that the daemon does not call yet. No design changes.
 Revision 43 writes in Stage 6c as built (2026-12-09): the board's projects and status
 mapping reach the GitHub pack, which reads Projects items and drafts over GraphQL, polls them, writes their Status and
 declares an unmapped option, and a source may ask to be declared again, a bounded number of times (0.10). The board
 shows an unmapped status and an untrusted task (notes 108 and 109). The tests use hand-written fakes; the owner's live
-check, `ts-0302-kg`, remains. It also writes in note 102 as built: Field columns by epic, label or source, and the
+check, `ts-0302-kg`, remains. It also writes in note 102 as built: Tasks columns by epic, label or source, and the
 Columns menu (0.10; Stage 6a; open question 11).
 Revision 42 checks Stage 5's items against the code before they are built, and makes the
 hint for a signed-out `gh` quiet (owner, 2026-12-07).
@@ -80,10 +81,10 @@ as its name, and Collide makes its file name from them (`Slow spots` in `slow-sp
 always had it (Stage 4, Views; Stage 6a, `ts-0217-dy` after `ts-0215-gt`; owner, 2026-11-26). The S6 smoke run found
 the refusal (`ts-0196-uw`).
 Revision 30 writes in the epics the owner designed in rounds 8 to 10 of the board mock
-(notes 58-63, and 38 changed; owner, 2026-11-25): a strip of epic cards over the Field in every layout, a picked epic
-lit on the board and drawn by run order and graph, the epic in the drawer, a funnel on each card, and one Epic box in
-the filter bar, which now folds under its own header (Stage 6a, `ts-0216-ve` after `ts-0190-tz`). Adding an epic to Up
-next is Stage 11's. `collide/plan` now reports each epic as a collection too, so that the Epic box and an epic as a
+(notes 58-63, and 38 changed; owner, 2026-11-25): a strip of epic cards over the Tasks page in every layout, a picked
+epic lit on the board and drawn by run order and graph, the epic in the drawer, a funnel on each card, and one Epic box
+in the filter bar, which now folds under its own header (Stage 6a, `ts-0216-ve` after `ts-0190-tz`). Adding an epic to
+Up next is Stage 11's. `collide/plan` now reports each epic as a collection too, so that the Epic box and an epic as a
 closure's goal work on its boards (`ts-0187-hb`). It also fixes wording the 6a build found: a divergence chip needs a
 workspace, the shell answers `shell.*` and `ui_tools.*` itself, the test bridge's policy adds `'self'` to
 `connect-src`, and `tauri dev` runs with no policy (the owner's probe in `ts-0185-ge`).
@@ -124,8 +125,8 @@ again after a long close, it checks everything it keeps against the world before
 agent about the group it works in, and loads a repository's own agent instructions from the run's worktree, with a
 warning when a run changes them (owner, 2026-11-15). Revision 20 gives Tracks two layouts, List and Timeline, makes
 the free-space floor a setting, adds repo-only settings keys, and puts every file Collide writes on macOS in one
-folder (owner, 2026-11-15). Revision 19 keeps the tab names Field, Tracks, Queue and Planning, each with a plain
-subtitle (owner, 2026-11-15). Revision 18 adds planning quality checks from the Field mockup: a Decision log, an
+folder (owner, 2026-11-15). Revision 19 keeps the tab names Tasks, Tracks, Queue and Planning, each with a plain
+subtitle (owner, 2026-11-15). Revision 18 adds planning quality checks from the Tasks mockup: a Decision log, an
 Assumption ledger, a coverage map, a kill criterion for spikes, a red-team pass and a session budget meter (owner,
 2026-11-15). Revision 17 picks shadcn/ui and sets the interface's audience: product managers as well as engineers
 (owner, 2026-11-15). Revision 16 shows Claude's versions as two chips in place of a Queue warning (owner,
@@ -134,7 +135,7 @@ both from the owner's decisions of 2026-11-14 (Review log). R5 is applied (Revie
 `ts-0006-ze` in `.collide/planning/epics/ep-001-ef-spikes/tasks/`). S1–S9 and S11 are applied; S10 runs when the
 group-runs stage starts. The owner accepted revision 13 (2026-11-14); Stage 2 is in progress.
 
-Revision 18 (2026-11-15) adopts the planning checks the owner reviewed as ideas on the Field mockup (A). A proposal
+Revision 18 (2026-11-15) adopts the planning checks the owner reviewed as ideas on the Tasks mockup (A). A proposal
 gains a Decision log, with the alternatives each decision passed on and its evidence, an Assumption ledger and a
 Findings part. Collide derives a coverage map from features and `implements` links. A spike's pre-registration gains
 a kill criterion. A red-team pass, with a pre-mortem mode, reads a draft and writes nothing, and a Plan… session
@@ -302,7 +303,7 @@ Revision 10 (2026-11-13) applies spikes S1–S4 and S9 (`.collide/planning/spike
   the merge. `change` gains a diff, a cause, an actor and batch and effect fields, and tasks carry their links one
   hop out. Outside changes get one event shape. Collide's PRs carry no closing keywords (0.4, 0.5, 0.10, Deferred,
   the spikes, skeleton, workflow-engine, run UI, group-runs and second-pack stages).
-- Three interface mockups the owner built (Field-first, Queue-first, Tracks-first) settled three things: the Field
+- Three interface mockups the owner built (Field-first, Queue-first, Tracks-first) settled three things: the Tasks page
   is home, the Queue is a list with a detail pane, and Tracks use a real-time axis. S6 keeps five open questions
   from them (0.11, the spikes stage).
 - Part K (owner, 2026-11-13): an agent-output pane, and a tool-call time breakdown filtered by tool type, minimum
@@ -733,7 +734,7 @@ React UI ──one `rpc` command + one event channel──▶ Tauri shell (thin:
   - **Views.** A personal view whose expression names a status or field the line's packs no longer have shows its
     error count (0.10) and is kept.
   - **One summary.** What a catch-up found notifies once, as "While Collide was closed", with counts of tasks
-    changed, added and removed and a lens of them on the Field; never one notification for each.
+    changed, added and removed and a lens of them on the Tasks page; never one notification for each.
   - **Caches on disk** need no clearing. Packs are keyed by git tree id and SDK version, and the SDK by version (0.6),
     so a changed pack is a new entry, and a `git:` pack stays at the tree its lock pins, so nothing is fetched at
     start. The agent tool's version, its tested range and the store's schema are checked as at any start (0.3, Stage
@@ -2934,7 +2935,7 @@ layout: { default: board, groupBy: category }
   - `follow: depends_on` walks the dependency links, `blocked-by` and `depends_on`, except a link marked
     `blocking: false`: the same set as the `deps` variable (`ts-0118-wp`).
   - **The goal** is a task key, or a collection key whose open tasks are all goals (revision 27; note 11). The
-    Field's run order and graph pick an epic of the shown tasks as the goal of a view with none.
+    Tasks page's run order and graph pick an epic of the shown tasks as the goal of a view with none.
   - **A done goal** is the whole closure: the goal is a member, nothing is walked from it, and it is no step. The
     generator walks nothing from it either (no open run; its former dependencies are stranded). A dropped goal is the
     same (`ts-0147-ve`).
@@ -3041,7 +3042,7 @@ layout: { default: board, groupBy: category }
         issue's body reads as a file's does. Where a team keeps a feature as an issue of its own, its section is an
         `area:<name>` label (Stage 5) or a Projects v2 single-select field that `board.yaml` names (Stage 6c). That
         board key is optional and is added in Stage 6c, so no existing file changes.
-    - **A proposal's quality parts** (owner, 2026-11-15; revision 18), from the ideas on the Field mockup (A). They
+    - **A proposal's quality parts** (owner, 2026-11-15; revision 18), from the ideas on the Tasks mockup (A). They
       use the Features part's entry form, `- **<letter><n> <title>**: <text>`, with continuation lines indented by
       at least two spaces, and a continuation line may start with a label (`Passed on:`). Numbers count from 1 and
       are not reused. A problem in one of these parts is reported on the item (`partProblems`, 0.8) and never
@@ -3289,24 +3290,24 @@ product managers as well as engineers. It must not read as an IDE:
 Five tabs, keys 1 to 5:
 
 **Tab names and subtitles** (owner, 2026-11-15; revision 19). Each tab shows its name with a plain subtitle beneath
-it, so a person who has not learned the names can still find their way: **Field**, "the whole board"; **Tracks**,
+it, so a person who has not learned the names can still find their way: **Tasks**, "the whole board"; **Tracks**,
 "what's running now"; **Queue**, "what needs you"; **Planning** (the Planning view below), "what to build next"; and
 **Comms**, "sessions with an agent" (revision 25; note 2). The names stay; the subtitles are the audience rule above
 applied to navigation. A tab whose stage has not shipped says which stage brings it (Stage 6a).
 
-- **Field:** the corpus through a view, laid out as a board, a run order or a graph (revision 25; note 11). Run
+- **Tasks:** the corpus through a view, laid out as a board, a run order or a graph (revision 25; note 11). Run
   order and graph show the same open tasks toward one goal, in the same steps (0.10's `closure`): run order as
   numbered steps, step 1 what can start now; the graph as the steps in columns, with a line from each blocker to
   what it holds up.
   - Tasks are the primary objects. A task being worked on has a lit border (the prototype board's), in the state
     colour. Colour never says which run it is: a run is named by its label (below).
   - The main action is: select tasks, then Launch.
-  - A read-only Field ships first (Stage 6); Launch arrives with the run UI (Stage 9).
+  - A read-only Tasks page ships first (Stage 6); Launch arrives with the run UI (Stage 9).
   - An empty board still offers a way in (revision 25; note 13): **Plan it first**, a planning session (Plan…,
     below), shown first because most people start there; **Start with a task**, a scratch task; the sources Collide
     found; and Add a pack. New session is on Comms.
-  - **Home is the Field** (owner, 2026-11-13; from the Field-first mockup). Its weakness is that a decision sits one step
-    from its cause. The menu bar badge and notifications cover most of that (below).
+  - **Home is the Tasks page** (owner, 2026-11-13; from the Tasks page-first mockup). Its weakness is that a decision
+    sits one step from its cause. The menu bar badge and notifications cover most of that (below).
 - **Tracks:** every live run as a horizontal track of phase segments (provision → build → brief → review ×2 →
   adjudicate → fix → close). "Review ×2" is two reviewers, A and B, who run in parallel and whose findings are shown
   separately. It is not two rounds (owner, 2026-11-13; S6 built it that way).
@@ -3431,7 +3432,7 @@ Details:
   before). The body is **sanitized markdown** (R5): raw HTML off, `javascript:`, `file:` and `data:` links removed,
   images from remote hosts not loaded, and an external link opens in the browser after a confirmation (0.9). Any other
   place that shows a task's or an agent's text follows the same rule.
-- **Filter bar → view.** Typing a filter in the Field is an ad-hoc view, and saving it writes a view file. CEL is
+- **Filter bar → view.** Typing a filter in the Tasks page is an ad-hoc view, and saving it writes a view file. CEL is
   never the only way in: chips in plain words (by epic, where a task stands, where it comes from, its labels) write the
   CEL for you, and the expression is shown read-only under Advanced (revision 25; note 9). **Describe what to show**
   turns words into chips with the in-app agent (Stage 6b; note 16).
@@ -3490,7 +3491,7 @@ Details:
     **time window**, a span of clock time ("every call between 11:00 and 11:10"), dragged on the axis, typed, or
     set by picking a phase. A call matches when it overlaps the window (owner, part L). Calls, median, maximum and
     the minimum-duration filter use the whole call; total and share count only the time inside the window. The
-    chips write CEL over spans, as the Field's chips do for tasks;
+    chips write CEL over spans, as the Tasks page's chips do for tasks;
   - a table row filters the timeline to that tool, and a bar scrolls the output pane to that call;
   - each phase's times are labelled exact (telemetry) or approximate (stream timing). Measured S8: the stream is
     within 150 ms of the span for an unqueued call, and wrong by the whole wait for a call queued behind another
@@ -3710,7 +3711,7 @@ Details:
   a line and need not care whether it is another repository or another branch; boards stay underneath.
   - Selecting a line of the same board swaps its packs, workflows and views in place. Selecting a line of another
     board also swaps the sources, the corpus, the status mapping, the checkout filter and the person's own views.
-  - The Field, Planning and Launch follow the selected line.
+  - The Tasks page, Planning and Launch follow the selected line.
   - **The Lines control** on Tracks and on the Queue: the selected line, all lines, or a hand-picked set (a
     multiselect grouped by board). Each item is tagged with its line. Both start on all lines, because a decision
     on another line still needs the person, and each remembers its own choice. A line added later joins "all
@@ -3757,8 +3758,8 @@ Details:
 
   The particle-physics flavour of the name may shape the brand; it does not shape navigation.
 
-S6 built this direction as a clickable prototype over fake data (`sp-0009-bb-interface-prototype`): Field, Tracks, Queue,
-run detail with Output, Time breakdown and Review, Compare and Experiments, with its UI state in one reducer. Its
+S6 built this direction as a clickable prototype over fake data (`sp-0009-bb-interface-prototype`): Tasks, Tracks,
+Queue, run detail with Output, Time breakdown and Review, Compare and Experiments, with its UI state in one reducer. Its
 scripted pilots complete all nine scenarios (50 of 50 tests pass; measured). No person who did not design Collide
 has used it: the owner skipped the sessions (2026-11-14), so the interface is the owner's judgement, and the later
 stages check it with ported UI tests and an owner walkthrough (Stage 1).
@@ -3769,7 +3770,7 @@ that are not obvious, and an agent can use that. A request typed in the ask box,
 starts an **ask**. The agent reads whatever it needs with its own read-only tools (for Claude Code, Read, Grep and
 Glob over the code), decides, and then changes the screen through five generic tools. The UI knows nothing about
 code files. It presents what it is told, and the agent does the analysis (0.3 for the launch, 0.2 for the endpoint).
-- **Two requests the owner gave as examples.** On the Field: "Can you show me tasks that can be grouped together,
+- **Two requests the owner gave as examples.** On the Tasks page: "Can you show me tasks that can be grouped together,
   where code changes would affect similar files?" The agent reads the code, then shows groups of tasks with a reason
   for each, so that a person can run a group together (Stage 11). On Tracks: "Can you show me the tracks that have
   taken the longest in their build portion?" The agent sorts the tracks by seconds in the build phase.
@@ -3790,23 +3791,23 @@ code files. It presents what it is told, and the agent does the analysis (0.3 fo
     that the pages together hold every row once. For a red ACP agent (0.7) a task's body is withheld altogether.
     The window reads those bodies with one owner call, `task.bodies` {board, ids} -> {bodies: [{id, body?}]}, up to
     20 ids, and the daemon starts each source once for them (`ts-0230-yq`).
-  | `set_view` | `surface` (`field`, `tracks`), `title`, `reason?`, `filter?` (`{}` clears), `sort?` `{by, dir}`, `group_by?` (Field), `window?` `{from, to}` (Tracks) | sets those parts of that surface's view and leaves the rest. A chip shows the expression |
+  | `set_view` | `surface` (`tasks`, `tracks`), `title`, `reason?`, `filter?` (`{}` clears), `sort?` `{by, dir}`, `group_by?` (Tasks), `window?` `{from, to}` (Tracks) | sets those parts of that surface's view and leaves the rest. A chip shows the expression |
   | `show_groups` | `surface`, `title`, `groups` (1 to 12 of `{name, ids, reason}`), `rest?` (`dim` or `hide`) | draws a lens: the groups with their reasons, and the rest dimmed or hidden. An id in one group only. A chip |
   | `highlight` | `surface`, `ids`, `note?`, `title?` | marks the ids and filters nothing. A chip |
   | `open` | `surface` (`field`, `tracks`, `queue`, `experiments`), `id?` | opens that surface, and one item on it |
 
-  - Task filters are epic, status, label, source, text and ids. Run filters are status, task, workflow and ids. Field
+  - Task filters are epic, status, label, source, text and ids. Run filters are status, task, workflow and ids. Tasks
     sorts are id, title, epic, labels and status. Tracks sorts are total, start, end, spend, wait and
     `phase:<name>`, the seconds a run spent in that phase, with a missing value last. `group_by` is status
     (the source's own), category, epic, label or source. A `window` is two clock times such as `09:15`.
   - **No tool launches, accepts, edits or deletes in v0.** A group the agent shows is a selection a person can launch
-    from the Field, add to Up next, or keep in Autopilot's list (Stage 11), and the agent has no tool for it. Tools
+    from the Tasks page, add to Up next, or keep in Autopilot's list (Stage 11), and the agent has no tool for it. Tools
     that act are deferred (Deferred).
 - **A view and a lens are two things** (S6 proposal 2). Keeping them apart means a saved View never silently holds an
   agent's guess.
-  - A **view** is typed state: filter, sort and grouping on the Field, and filter, sort and window on Tracks. It stays
-    live, because it is an expression over the corpus. On the Field, **Save as View** writes the filter as CEL through
-    the same chips that the filter bar uses, with its static cost estimate (0.9, 0.10), and the grouping as
+  - A **view** is typed state: filter, sort and grouping on the Tasks page, and filter, sort and window on Tracks. It
+    stays live, because it is an expression over the corpus. On the Tasks page, **Save as View** writes the filter as
+    CEL through the same chips that the filter bar uses, with its static cost estimate (0.9, 0.10), and the grouping as
     `layout.groupBy`. A sort is saved as `layout.sort`, a key the view schema gains (Stage 2). A Tracks view saves as
     a personal view in the user's board settings, with its filter and sort. It drops its window, because a window is
     a span of clock time on one day, and says so. Views of runs do not exist in 0.10, so this is new (inferred).
@@ -3815,7 +3816,7 @@ code files. It presents what it is told, and the agent does the analysis (0.3 fo
     "not grouped". A lens does not follow the corpus: a task that changes after it was made stays where it was put.
     It is saved only as a **snapshot**, a personal file (`snapshots/<name>.json` in the board's folder of the person's
     settings, beside the personal views; revision 34), never in a repo and never as a View, because
-    a View holds membership by expression and a snapshot holds a judgement at a moment. The Field draws a lens as a
+    a View holds membership by expression and a snapshot holds a judgement at a moment. The Tasks page draws a lens as a
     board of groups with the reason under each name. Tracks draws it as bands, and writes the sort value on each row.
 - **Chips** (S6 proposal 1). Every call that changes the screen becomes a typed reducer action (0.15) and a chip.
   - The chip's first line is Collide's statement of what changed, built from the validated action: the expression
@@ -4272,7 +4273,7 @@ Skeleton first, then test-first passes (owner, 2026-11-13).
     - Rust crates and modules, traits, types, state enums and function signatures;
     - the SDK's functions and types;
     - the shell's `rpc` command and event channel;
-    - the React component tree for Field, Tracks, Queue, run detail (Output, Time breakdown, Review), Compare and
+    - the React component tree for Tasks, Tracks, Queue, run detail (Output, Time breakdown, Review), Compare and
       Experiments, following S6's surfaces, with typed props, and one reducer for UI state in which every user
       action is a reducer action, as in S6's prototype, so reducer tests need no browser. So is every call of the
       in-app agent's tools (0.11), with a snapshot of the state it replaced for Undo.
@@ -4458,7 +4459,7 @@ reproduction script and a record, together in one spike folder under `.collide/p
   - Left unmeasured: `specta` through a real Tauri command; a Rust JSON Schema validator; the step counter across
     threads; memory bounds during evaluation; the real Orchard corpus through CEL; Windows and Linux.
 - **S6 interface prototype** (done, with its sessions skipped:
-  `.collide/planning/spikes/sp-0009-bb-interface-prototype/record.md`). A clickable prototype of Field, Tracks and
+  `.collide/planning/spikes/sp-0009-bb-interface-prototype/record.md`). A clickable prototype of Tasks, Tracks and
   Queue (0.11) over fake data: fake-agent streams and an Orchard-shaped corpus. Nine scenarios:
   1. A fresh repo with no pack and no tasks, through to a finished run, reviewed.
   2. Build a view from the filter bar and save it.
@@ -4615,7 +4616,7 @@ part L).
   Views and `when:` start using it in Stage 4b.
 - `@collide/pack-sdk`: `defineHook`, `defineProvider`, `defineObserver`, the `ctx` object and the generated types,
   with stubbed bodies.
-- The shell's `rpc` command and event channel. The React component tree for Field, Tracks, Queue, run detail (Output,
+- The shell's `rpc` command and event channel. The React component tree for Tasks, Tracks, Queue, run detail (Output,
   Time breakdown, Review), Compare and Experiments, following S6's surfaces, with typed props and placeholder
   rendering, and one reducer for UI state (every user action, and every in-app agent tool call, a reducer action).
 - Test doubles as outlines: a fake adapter that emits normalized events, a second `AgentSession` double that is fed
@@ -5790,9 +5791,9 @@ keeps the epic `ep-006-wq`, with its items grouped by letter.
 
 ### Stage 6a: The board
 
-**Goal**: The Field, filter bar, drawer, settings and no-setup open, over the corpus, live. Stage 3c built a minimal
-shell and window; this finishes them. The design reference is the board mock, `docs/mockups/board.html`, design notes
-1-46 (owner, six rounds to 2026-11-24) and 58-63 (rounds 8 to 10, 2026-11-25; revision 30). "Note N" below is its
+**Goal**: The Tasks page, filter bar, drawer, settings and no-setup open, over the corpus, live. Stage 3c built a
+minimal shell and window; this finishes them. The design reference is the board mock, `docs/mockups/board.html`, design
+notes 1-46 (owner, six rounds to 2026-11-24) and 58-63 (rounds 8 to 10, 2026-11-25; revision 30). "Note N" below is its
 note; the look (colour, shading, spacing) is taken from the mock, not from this plan.
 
 - The Tauri shell: one `rpc` command and one event channel, forwarding to the owner's socket and adding the token
@@ -5804,12 +5805,12 @@ note; the look (colour, shading, spacing) is taken from the mock, not from this 
     the Tauri CLI's dev server, which sends none (the owner's probe, `ts-0185-ge`), so the policy is checked in the
     browser tests, which run under it, and in the bundled app (`ts-0197-uj`). The test bridge sends it with `'self'`
     added to `connect-src`, for the page's own calls to the bridge.
-- **Tabs** (0.11; note 2): all five, with their subtitles and keys. Field and Planning work. Queue and Comms say what
+- **Tabs** (0.11; note 2): all five, with their subtitles and keys. Tasks and Planning work. Queue and Comms say what
   arrives and in which stage (9a, 9b); Tracks shows a still preview of its design, with no data.
 - **Named actions** (revision 29; `docs/research/woolshed.md`): each action the UI binds to a key has a name in one list
   in the app, with its key, and keys are bound from that list. The command palette (9d) lists the same names, and the
   in-app agent's tools (6b) use a name where they do the same thing.
-- **Field:** views; board, run-order and graph layouts (0.11; note 11); live updates from `watch`; divergence and
+- **Tasks:** views; board, run-order and graph layouts (0.11; note 11); live updates from `watch`; divergence and
   collision chips. Board columns come from the declared statuses, by status or by category (0.10, revision 23), or
   from the view's tasks, by epic, label or source, picked in the view row's Columns menu (0.10; note 102; `ts-0303-hd`,
   `ts-0304-xv`). Stage 2's fixed category columns go.
@@ -5973,22 +5974,22 @@ last. It runs after `ts-0178-fw` and before Stage 5. Nothing in it runs a real `
 0.2, 0.3, 0.7 and 0.9 tested. It changes nothing in a repo and starts no run. The design reference is the board mock,
 `docs/mockups/board.html`, design notes 47-57 (round 7, 2026-11-24), read as for Stage 6a.
 
-- **The in-app agent on the Field** (owner, 2026-11-14; 0.2, 0.3, 0.7, 0.9, 0.11; S6's in-app agent section). It
+- **The in-app agent on the Tasks page** (owner, 2026-11-14; 0.2, 0.3, 0.7, 0.9, 0.11; S6's in-app agent section). It
   changes nothing in a repo and starts no run, so it belongs to a read-only board:
   - **The endpoint** in the shell, with its guards, the endpoint token in the keychain, ask tokens and the
     `ui_tools.*` methods (0.2). The HTTP server is std, with no new crate (`host/src/http_get.rs` chose none),
     shared with the test bridge (revision 28). The shell answers `initialize`, `ping` and `tools/list` from the
     manifest; the window answers `tools/call` with the tools in TypeScript, ported from S6's `exec.ts` and `mcp.ts`.
     The limit for `external` callers is 20 screen-changing calls in a rolling 60 s, shared.
-  - **The Field's tools:** `query` over tasks, `set_view` and `highlight` and `show_groups` on the Field, and `open`
-    for the Field, Queue and Experiments. Each call is a typed reducer action with a snapshot Undo. Views, lenses,
-    chips, **Save as View** (the chips' CEL, `layout.groupBy` and `layout.sort`) and **Save snapshot** are as 0.11
-    says. A call for Tracks, or for runs, is refused with the supported values listed, until Stage 9.
+  - **The Tasks page's tools:** `query` over tasks, `set_view` and `highlight` and `show_groups` on the Tasks page, and
+    `open` for the Tasks page, Queue and Experiments. Each call is a typed reducer action with a snapshot Undo. Views,
+    lenses, chips, **Save as View** (the chips' CEL, `layout.groupBy` and `layout.sort`) and **Save snapshot** are as
+    0.11 says. A call for Tracks, or for runs, is refused with the supported values listed, until Stage 9.
   - **The ask box** in the top bar, with one line per call, the chip, Cancel, the failure texts and the "no files were
     read" flag (0.11). `ask.start`, `ask.cancel` and `ask.test` go to the daemon. The Claude adapter's `ask` launch
     spec and the ACP engine's ask profile for opencode are built here, on Stage 3's traits, with no new trait (0.3).
   - **Describe what to show** (revision 25; note 16): a box in the filter bar that starts an ask scoped to the
-    Field's view. The ask agent (haiku by default) answers with `set_view`, so its words become the filter bar's
+    Tasks page's view. The ask agent (haiku by default) answers with `set_view`, so its words become the filter bar's
     chips, with the expression under Advanced and the count. The person keeps it, undoes it or saves it as a view.
     What a view cannot express, such as a comparison with the rest of the corpus (0.10), the agent says plainly,
     with the nearest view it can make.
@@ -6068,7 +6069,7 @@ last. It runs after `ts-0178-fw` and before Stage 5. Nothing in it runs a real `
     reported", and each failure of the test names its cause. A snippet's URL and token are parsed out and used
     against the endpoint, and each works; after **Rotate** each shows the new token;
   - **Real-agent contract test** (opt-in with `COLLIDE_REAL_AGENT=1`, never in the default suite, because it is
-    nondeterministic and costs money; in the style of Stage 3's real-claude contract test). It asks the Field request
+    nondeterministic and costs money; in the style of Stage 3's real-claude contract test). It asks the Tasks request
     of 0.11 three times through the real ask path with Claude Code haiku, against S6's fixture repo (24 files) and its
     12-task epic, copied into the fixtures. A run passes when the groups hold the intended sets (quantities 001 and
     002; expiry 004, 005 and 006; reports 008, 009 and 010; data file 011 and 012) with no intended set split or
@@ -6079,7 +6080,7 @@ last. It runs after `ts-0178-fw` and before Stage 5. Nothing in it runs a real `
     `claude -p` that calls `query` once; `opencode mcp list` shows the endpoint connected with its snippet, skipped
     when opencode is not installed; and the strict line's token comparison above;
   - **Walkthrough**, split by the owner on 2026-11-29 (revision 35). The coordinating agent drives the dev app
-    (`ts-0228-dw`): ask the Field request on S6's fixture board and read the chip against the code for two groups;
+    (`ts-0228-dw`): ask the Tasks request on S6's fixture board and read the chip against the code for two groups;
     Undo; Save snapshot, restart the app and open it; ask "what should I work on next?" and read the lens; on the
     Agents page add an ACP agent, **Test** it, read each field's source, set a budget on the Claude entry and see the
     words for the ACP one, then rotate the token and connect an external client with a fresh snippet. The owner's
@@ -6261,7 +6262,7 @@ it ran a real `claude`; the fake-Claude run of the brief is Stage 8's.
 
 ## Milestone B: Workflows and packs (Orchard drives it)
 
-Ends usable in the desktop app: one Orchard task through the full loop, watched and steered in Field, Tracks and
+Ends usable in the desktop app: one Orchard task through the full loop, watched and steered in Tasks, Tracks and
 Queue.
 
 ## Stage 7: Hooks, workspaces and record
@@ -6587,7 +6588,7 @@ the Stage 9 epic, with items grouped by letter.
 **Goal**: A task, or a prompt, launches a run through the engine. Its decisions arrive in the Queue, and a finished run
 is reviewed and accepted. This replaces 3c's hard-coded sequence and accept path.
 
-- **Field:** Launch with a run preview (implementations, accepted tasks, the reason for each refused one; the
+- **Tasks:** Launch with a run preview (implementations, accepted tasks, the reason for each refused one; the
   profile, its reason and each setting's layer; dev and `agentWork` badges; the flagged user hooks and a redirected
   model endpoint, 0.3; the two `claude` version chips, 0.3). Profiles picked in the preview or
   taken from the view's `profile:`. **Use working copy** on a repo pack whose folder in the user's checkout
@@ -6659,8 +6660,8 @@ is reviewed and accepted. This replaces 3c's hard-coded sequence and accept path
 - **Run-diff points on the real accept path** (owner, 2026-11-13; S11): a plan-fixture task file set to `in_review` in
   a run's worktree fires `task.before_status: review` at accept. A refusing gate stops `integrate`, the base ref is
   unchanged (`git log`), and the Queue says why. A `task.before_status: done` gate refuses before anything merges.
-- One of Collide's own build tasks runs from the Field through `collide/quick` to accept, and one of its spikes runs
-  through `collide/plan`'s spike workflow (part L).
+- One of Collide's own build tasks runs from the Tasks page through `collide/quick` to accept, and one of its spikes
+  runs through `collide/plan`'s spike workflow (part L).
 - A fake-adapter run that files a task and a question shows both under Follow-ups. Keep moves the task to the shared
   root under its id; answering the question and Re-prompt with the answer starts the next run with the answer in its
   prompt.
@@ -6762,7 +6763,7 @@ New session and the menu bar.
 - **Lines control:** with two boards open and Tracks set to one line, a Queue item on the other board still counts
   in the badge and in the Queue's hidden-items link, and `o` on it shows it without changing the selector.
 - **Coming back:** after a start that found three tasks changed and one removed (0.2), the menu bar shows one "While
-  Collide was closed" notification, and its lens on the Field shows the three and names the removed one.
+  Collide was closed" notification, and its lens on the Tasks page shows the three and names the removed one.
 - **New session:** a terminal opens in a fresh worktree, a prompt typed there is answered, closing the view
   detaches, and exiting `claude` puts the diff into review. The first session in a repo shows Claude's trust prompt
   and Collide sends it no keys; the second shows none.
@@ -6811,7 +6812,7 @@ last write wins (revision 29).
 - `ts-0406-nd`: Show a run's allowed hosts and its refusals on Tracks (after `ts-0346-bt`).
 - `ts-0486-hk`: Allow hosts for every run in Settings.
 - `ts-0493-wz`: Open the window larger (done).
-- `ts-0494-tf`: Put the Field's filters and epics in a side panel, so tasks come first.
+- `ts-0494-tf`: Put the Tasks page's filters and epics in a side panel, so tasks come first.
 - `ts-0495-gm`: Ease the graph's highlight from one task to the next.
 - `ts-0496-pj`: Ease the changes between pages, panels and cards (after `ts-0495-gm`).
 - `ts-0407-vs`: Mark sessions that finished since you looked (after `ts-0402-zz`).
@@ -7151,19 +7152,19 @@ provisional until `ts-0320-zv` has measured.
   - a cycle is an error.
 - Review and accept per run as in Stage 9, for every run of a group.
 - **A group from a lens** (owner, 2026-11-14; 0.11). Grouping tasks to run together is an option, and the in-app agent
-  proposes the groups. A group on the Field's lens selects its tasks and opens the group-run preview above. The agent
-  has no tool for it: a person's Launch starts it (Launch, Add to Up next, or Autopilot below), and the lens stays as
-  the agent made it.
+  proposes the groups. A group on the Tasks page's lens selects its tasks and opens the group-run preview above. The
+  agent has no tool for it: a person's Launch starts it (Launch, Add to Up next, or Autopilot below), and the lens stays
+  as the agent made it.
 - **Up next** (owner, 2026-11-15; revision 21; 0.11). An ordered list of entries waiting to start, kept by the
   daemon in the store, so it survives a restart. One list per board (owner, revision 22).
   - An entry is a task, or a group: an epic, a view or a hand-picked selection. A person adds entries in the order
-    they want (the Field: select, then Add to Up next; the CLI: `collide next add|list|move|remove`), and may
+    they want (the Tasks page: select, then Add to Up next; the CLI: `collide next add|list|move|remove`), and may
     reorder or remove an entry until it starts. Adding is the person's Launch, and so is turning Autopilot on for a
     view (below). The in-app agent may propose an order or a group, which shows in the list as proposed until a
     person keeps or splits it, but no agent has a tool that adds or starts an entry. Each entry says who added it:
     the person, Autopilot, or the agent (revision 25; note 42).
-  - An epic's panel on the Field (Stage 6a; note 60) has Add to Up next, off until this stage: the epic's open tasks,
-    in run order, as one group entry, its mode picked as for any group (revision 30).
+  - An epic's panel on the Tasks page (Stage 6a; note 60) has Add to Up next, off until this stage: the epic's open
+    tasks, in run order, as one group entry, its mode picked as for any group (revision 30).
   - The next entry starts once the one before it has landed (integrated, by the rule above; for a workflow whose
     `landing` is `observed`, merged as Collide sees it on the line's ref, 0.4), so each builds on the last. A switch
     on the list lets independent entries overlap, up to the concurrency cap.
@@ -7254,10 +7255,10 @@ provisional until `ts-0320-zv` has measured.
 - Accepting into the board root during a rebase waits, and the Queue says why.
 - Re-prompting a run reuses no other run's workspace name or iter label run.
 - A task from an untrusted author asks for confirmation.
-- A lens group of three tasks, made by a fake agent, selects exactly those three on the Field. Launch opens the
+- A lens group of three tasks, made by a fake agent, selects exactly those three on the Tasks page. Launch opens the
   group-run preview for them, and nothing starts until the person confirms. The preview names a task in the group
   that is not `ready`, as it does for any selection. The tool list of 0.11 has no tool that launches (a test counts
-  the five names). The owner asks the Field request on the fixture board and launches one group the agent found,
+  the five names). The owner asks the Tasks request on the fixture board and launches one group the agent found,
   recorded as owner judgement in the stage's task item.
 - **Autopilot** (revision 25), on a fixture view of six linked tasks with fake runs:
   - with Every task on and runs at once 2, Up next fills the most `unblocks` first, at most two run at once, and no
@@ -7479,7 +7480,7 @@ Docker API; the sampling row's wording: exact for CPU and approximate for short-
 - With `defaultRoot: managed`, Collide provisions the default root as a worktree on the base ref. While the user's
   own checkout has the base branch checked out, it refuses, and says why.
 - With a run live on each of two lines, switching the selector from one line to the other and back stops nothing.
-  The Field shows each line's own views, and Tracks shows both runs.
+  The Tasks page shows each line's own views, and Tracks shows both runs.
 - A trust hash that changes on a line that is not selected raises a Queue item, and that line's Up next entry does
   not start until it is trusted.
 
@@ -7517,7 +7518,7 @@ what changed in time, resources and outcome, and nothing outside the experiment 
 - The token strategy preset as two profiles, and the before/after comparison at a fingerprint change (0.14).
 - Profile rules: the board's `profiles.rules` pick a run's profile by `when:` over the task (0.7).
 - The experiment UI (S6 scenario 7), with the preview's cost and duration estimate.
-- **Panel of agents** (owner, 2026-11-15; revision 18, from the Field mockup's ideas): agents of mixed models take
+- **Panel of agents** (owner, 2026-11-15; revision 18, from the Tasks mockup's ideas): agents of mixed models take
   one spike's question as a `fanout` phase's `instances:` in their own worktrees, and see nothing of each other
   until they finish. Their claims show side by side as agreed, split or raised by one agent, and a split or a
   claim raised by one agent can be added to the spike as a check. A split is a reason to test, not a vote. It
@@ -7785,9 +7786,9 @@ what changed in time, resources and outcome, and nothing outside the experiment 
     `closure`, and over the built-in views, would let a person save those too. The owner asked for this proposal.
     Decided (owner, 2026-11-29), applied in Stage 6d: built with Stage 6d. Built (`ts-0278-ae`, `ts-0279-gc`;
     revision 40): a view's `filter`, and `over` a built-in view (0.10, Views).
-11. **Field lanes by epic, label or source** (`ts-0202-ab`, 2026-11-28). The Field draws lanes by status and category
-    only, and refuses the others with "not drawn on the Field yet"; the agent's manifest offers only those two.
-    Decided (owner, 2026-11-29): an item to draw the other three, after Stage 6d. Built: `ts-0303-hd` and
+11. **Tasks lanes by epic, label or source** (`ts-0202-ab`, 2026-11-28). The Tasks page draws lanes by status and
+    category only, and refuses the others with "not drawn on the Tasks page yet"; the agent's manifest offers only those
+    two. Decided (owner, 2026-11-29): an item to draw the other three, after Stage 6d. Built: `ts-0303-hd` and
     `ts-0304-xv` (2026-12-09).
 
 Revision 36's questions, 12 to 37, come from S14, from a design review and an adversarial review of the draft, and
@@ -8618,7 +8619,7 @@ question 7 asks whether a developer may override a shared key on their own machi
 
   Also applied: accept checks `done` gates before the merge; PRs Collide opens carry no closing keywords; beads
   packs set `events-journal: true`. `docs/research/planning.md` is corrected on the plan CLI's writers and write gate.
-  The mockups put the Field at home, the Queue as a list with a detail pane, and Tracks on a real-time axis. S6
+  The mockups put the Tasks page at home, the Queue as a list with a detail pane, and Tracks on a real-time axis. S6
   keeps five open questions from them (0.4, 0.5, 0.10, 0.11, Deferred, the spikes, skeleton, workflow-engine, run UI,
   group-runs and second-pack stages).
 - **Agent output and tool timing** (owner, part K): selecting a track or a task shows the run's rendered output, and a
@@ -8847,7 +8848,7 @@ Sonnet agent read it without running it, and the note is `docs/research/tokensaf
 - **Changed:** the status line and the revision summary; 0.3 (an `ANTHROPIC_BASE_URL` is kept and flagged; the
   preview flags hooks by event, including those that add context or replace a tool's result); 0.5 (a claimed saving
   is an estimate); 0.11 (the run preview); 0.13 (the fingerprint records the endpoint's host); Stage 3b (scope and a
-  criterion); Stage 7 (a test); Stage 9a (the Field's preview).
+  criterion); Stage 7 (a test); Stage 9a (the Tasks page's preview).
 - **Owner's decisions:** 1. flag a redirected model endpoint and context-changing hooks, and record the endpoint's
   host; 2. a reported saving is an estimate.
 - **Considered and not taken** (in the note): tokensafe as a dependency; its code outliner, import graph, proxy,
@@ -8864,7 +8865,7 @@ you could have a chip/label that is the version that is being used, and a chip/l
 version."
 - **Changed:** the status line and the revision summary; 0.3 (a pass of the smoke check raises no Queue item; the
   two chips and the published-version fetch); 0.11 (the run preview); Stage 3b (scope and a test); Stage 3c (the
-  window); Stage 6b (the Agents page); Stage 9a (the Field's preview).
+  window); Stage 6b (the Agents page); Stage 9a (the Tasks page's preview).
 - **Kept:** the tested range, the smoke check, the refusal when it fails, and the version in the fingerprint.
 - **Also (owner, 2026-11-15):** a person's change to the view ends the Undo of the agent's change before it (0.11),
   the owner's answer to ts-0042's decision 3.
@@ -8883,7 +8884,7 @@ managers, while still having the advanced features an engineer would expect."
 - **Next:** the mockups get an approachable pass, Tracks first, before the app's theme is set; the component tree
   (`ts-0043-fr`) renders placeholders, so it does not wait for it.
 
-**Revision 18, 2026-11-15 (owner).** Planning quality checks, from the ideas on the Field mockup (A). The owner asked
+**Revision 18, 2026-11-15 (owner).** Planning quality checks, from the ideas on the Tasks mockup (A). The owner asked
 for more description of the ideas, then: "For Mockup A's decision, I Agree with all of your recs".
 - **Changed:** the status line and the revision summary; 0.8 (a proposal's `decisions`, `assumptions`, `findings`,
   `partProblems` and `coverage`); 0.10 (the quality parts, coverage, and a spike's Pre-registration part with its
@@ -9028,10 +9029,10 @@ selector.
 - **The ask:** the plan text for the board the owner designed in a clickable mock over six rounds (Stage 6a cites it,
   with its design notes 1-46), so that Stage 6a can be split; and (2026-11-21) Stages 6a and 6b run before Stage 5, so
   6a needs no `github` pack.
-- **What was there:** four tabs; a Field of board and run order, with a graph deferred; a drawer of body, dependencies,
-  collections and copies; an empty board with a prompt box and New session; sessions shown only as Claude Code's
-  terminal; questions kept in the Queue and the run's record only; Up next started by a person's Launch for each entry,
-  with `group: per_task | whole`; and no way to land a run without a person's review.
+- **What was there:** four tabs; a Tasks page of board and run order, with a graph deferred; a drawer of body,
+  dependencies, collections and copies; an empty board with a prompt box and New session; sessions shown only as Claude
+  Code's terminal; questions kept in the Queue and the run's record only; Up next started by a person's Launch for each
+  entry, with `group: per_task | whole`; and no way to land a run without a person's review.
 - **Owner's choices:** run order and graph both in 6a (note 11); Comms as a fifth tab with a dock, each session a chat
   or its terminal (notes 19 and 33); every question kept with its task, under `questions.keep` with a pack's default
   (notes 44 and 45); Autopilot, whose "Every task in this view" makes turning it on the person's Launch for the view,
@@ -9074,7 +9075,7 @@ selector.
   runs only on request and waits for Stage 8 (Deferred); `waiting-on-me` feeds a Queue lane; Stage 6d is built after
   Stage 6b and before Stage 5; `autoLand` names its acceptance phase, and load refuses it without one; the stop rules
   stay in the pack's decision script, not in core; open question 10's view-level `filter` is built with Stage 6d, and
-  question 11's Field lanes are an item after it (owner, 2026-11-29); `collide queue` reaches only the caller's own
+  question 11's Tasks lanes are an item after it (owner, 2026-11-29); `collide queue` reaches only the caller's own
   session, found from the process tree; the compaction hook waits on S13. Carried from builds: the dev tools' sentences
   (`ts-0224-tj`, `ts-0225-sz`), `task.bodies` (`ts-0230-yq`), the tested range through 2.1.332 (`ts-0231-gg`), `trusted`
   once the author is on the wire (`ts-0207-en`), opencode's `task` denial (`ts-0208-dx`), the ACP status the probe drops
@@ -9262,7 +9263,14 @@ for other agents, from S14 and S15.
 - **Found while building:** a declaration made at `initialize` was held until the provider restarted, so a source
   that started stale hid a task in an unmapped option as an invalid entry (`ts-0294-uv`): hence `source.redeclare`
   (`ts-0312-ge`), and its bound (`ts-0313-vw`).
-- Note 102 is built (`ts-0303-hd`, `ts-0304-xv`): Field columns by epic, label or source, and the Columns menu.
+- Note 102 is built (`ts-0303-hd`, `ts-0304-xv`): Tasks columns by epic, label or source, and the Columns menu.
 - **Changed:** the status line at the top, 0.10 (the `github` adapter, Protocol, Versions, Status categories, and
   Auto's default, which counts sources only, as the app does), Stage 2's and Stage 5's frozen-contract sentences,
-  Stage 6a's Field bullet, Stage 6c and open question 11.
+  Stage 6a's Tasks bullet, Stage 6c and open question 11.
+
+**Revision 45, 2026-12-23.** The Field page is now the Tasks page (owner).
+- "Field" did not tell a new person what the page holds. "Board" was the other choice, but it is already one of the
+  page's layouts, and a project's setup is called a board.
+- **Changed:** the page's name in the app, the mock, the agent's tools (`surface: "tasks"`), the code, this plan and the
+  items, the older ones too. Item ids and file names stay, and so do the keys a window keeps its folds and layout
+  under (`collide.field.*`), so nobody loses them. The spike record `sp-0009-bb` keeps the old name.

@@ -2,7 +2,7 @@
 // board in `fixtures/larder-board/`, so the ids match: `larder(1)` is the key of the first task, `plan:ts-0001-qa`. All
 // names are invented. Task texts never name a file path: the agent has to look.
 import type { TaskOutput } from '../../src/owner/generated.ts'
-import { FieldWorld, PLAN, task } from './field-world.ts'
+import { TasksWorld, PLAN, task } from './tasks-world.ts'
 
 export const LARDER_EPIC = 'plan:ep-001-lr'
 
@@ -37,8 +37,8 @@ export const LARDER_EPIC_ITEM: TaskOutput = task(LARDER_EPIC, 'Larder: kitchen s
 })
 
 /** The listing the fixture board gives: the epic item first, then its twelve tasks, and the epic as a collection. */
-export function larderWorld(): FieldWorld {
-  const world = new FieldWorld()
+export function larderWorld(): TasksWorld {
+  const world = new TasksWorld()
   world.sources = [PLAN]
   world.listing = [LARDER_EPIC_ITEM, ...LARDER_TASKS]
   world.collections = [{ id: LARDER_EPIC, title: LARDER_EPIC_ITEM.title, groups: [] }]

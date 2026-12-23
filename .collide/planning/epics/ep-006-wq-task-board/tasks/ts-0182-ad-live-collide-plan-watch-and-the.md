@@ -2,7 +2,7 @@
 id: ts-0182-ad
 kind: task
 status: done
-title: "Live: collide/plan watch and the Field's quiet updates"
+title: "Live: collide/plan watch and the Tasks page's quiet updates"
 owners: []
 links:
   - { type: blocked-by, to: ts-0181-ft }
@@ -11,7 +11,7 @@ links:
 ## Goal
 
 The built-in `collide/plan` source watches its files, so a change in any checkout reaches the board within the
-debounce. The Field follows the daemon's events quietly: a changed card flashes once and the Live stamp updates,
+debounce. The Tasks page follows the daemon's events quietly: a changed card flashes once and the Live stamp updates,
 with no toast (note 14).
 
 What exists.
@@ -24,7 +24,7 @@ What exists.
   file watcher from the caller, so its tests wait for no real time.
 - `collections.changed` records no event (`collections_changed` in `corpus_service.rs`), and `collide/plan`
   declares `collections: false`.
-- From `ts-0181-ft`: the Field over `task.list`.
+- From `ts-0181-ft`: the Tasks page over `task.list`.
 
 What this adds.
 - `watch` for `collide/plan`, modeled on the fixture's watcher: each checkout's planning root and private planning
@@ -32,9 +32,9 @@ What this adds.
   It notifies `task.changed`, `task.removed` and renames as the scan finds them. It ignores the files of a spike
   folder other than the spike's own (`ts-0126-nf`), and covers `questions/` (`ts-0127-js`). A checkout that goes
   away has its watchers closed. `capabilities.watch` becomes true.
-- The Field's live reducer: on a `daemon.event` for the shown board, it fetches the view again, debounced, and keeps
-  the selection, scroll and folds. A card whose status, chips or column changed flashes once. The Live stamp at the
-  top of the Field says when the board last changed. No toast. An event for another board is ignored.
+- The Tasks page's live reducer: on a `daemon.event` for the shown board, it fetches the view again, debounced, and
+  keeps the selection, scroll and folds. A card whose status, chips or column changed flashes once. The Live stamp at
+  the top of the Tasks page says when the board last changed. No toast. An event for another board is ignored.
 - A change only in what a task is part of (its epic) moves its stage on the card: the reconcile records it as a
   `TaskChanged` (decision below).
 
@@ -56,7 +56,7 @@ Write these first.
   read, a renamed task, a removed checkout, the spike-folder rule, `questions/`.
 - `packs/plan/test/`: one end-to-end run of the provider over stdio, with real files in a temp folder and a short
   debounce, showing `task.changed` after an edit.
-- `app/test/`: the Field's reducers over provider notifications (Stage 6a test "Reducers over provider
+- `app/test/`: the Tasks page's reducers over provider notifications (Stage 6a test "Reducers over provider
   notifications"): an event for the board refetches once for a burst, an event for another board does nothing,
   the flash marks only cards that changed, selection and folds hold.
 - `host/tests/`: a relist that changes only a task's collections records a `TaskChanged`.
@@ -66,15 +66,15 @@ Write these first.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md:
-  - Stage 6a: Field ("live updates from `watch`"; "Live updates are quiet"). Success Criteria: "A `plan set` in a
+  - Stage 6a: Tasks ("live updates from `watch`"; "Live updates are quiet"). Success Criteria: "A `plan set` in a
     worktree shows as a divergence chip within the watch debounce plus the 10 s recheck." Tests: "Reducers over
     provider notifications."
-  - 0.10: Ref-scoped sources; the provider's `watch`. 0.11: the Field.
+  - 0.10: Ref-scoped sources; the provider's `watch`. 0.11: the Tasks page.
 - Design: note 14. Mock: the Live stamp and the card flash in `fieldHtml` and `cardHtml`.
 - Carried: `ts-0126-nf` ("`watch` ignoring the rest of a spike folder: Stage 6a, when `watch` is built");
-  `ts-0127-js` ("`watch` over `questions/`: Stage 6a, when `watch` is built"); `ts-0151-fk` (when the Field lists
+  `ts-0127-js` ("`watch` over `questions/`: Stage 6a, when `watch` is built"); `ts-0151-fk` (when the Tasks page lists
   views it "needs a signal for a collections change too"): the decision below.
-- **Decision for the item, with a recommendation: refetch, not patch.** Recommend the Field fetching the view again
+- **Decision for the item, with a recommendation: refetch, not patch.** Recommend the Tasks page fetching the view again
   on an event, debounced to one fetch per burst. The view's members, closure and counts are the daemon's to compute.
   Alternative: patching cards from the event's task; cheaper, but a view's membership can change with it.
 - **Decision for the item, with a recommendation: a collections change.** Recommend the reconcile recording
@@ -87,7 +87,7 @@ Write these first.
   which `ts-0116-wh` named for 6a. It attributes worktrees to runs, and Stage 8's bullet "Worktrees an agent makes
   for itself" builds it.
 - Area: `packs/plan/src/` (a new `watch.ts`, `provider.ts`), `packs/plan/test/`, `host/src/corpus_service.rs`,
-  `app/src/` (the Field's live state), `app/test/`, `app/browser/`.
+  `app/src/` (the Tasks page's live state), `app/test/`, `app/browser/`.
 - Dependencies: none.
 - The test rule: no test touches the real home, real launchd, a real daemon, the keychain or the network. Each test
   that runs the `collide` binary clears the environment (`env_clear()`) and sets `HOME` and `COLLIDE_DAEMON_ROOT` to
@@ -117,10 +117,10 @@ Write these first.
   `task.changed`, `task.removed`, `task.renamed`, `task.invalid` and `source.stale`. Only a spike's own `record.md`
   counts inside a spike folder (`ts-0126-nf`); `questions/` is under the epics folder and is covered
   (`ts-0127-js`).
-- `app/src/field/live.ts` (new): `isBoardEvent`, `changedCards`, `agoWords`, `Burst` (one job for a burst of pokes,
+- `app/src/tasks/live.ts` (new): `isBoardEvent`, `changedCards`, `agoWords`, `Burst` (one job for a burst of pokes,
   and one more after it if poked while it runs), `FieldFeed` (subscribes, reads with `loadField`, reads again on an
-  event, keeps the board while it reads, publishes nothing when a read finds the same board). `useField.ts` runs one
-  feed for each board and view and returns `flashed` and `updatedAt`. `FieldPage.tsx` has the Live stamp
+  event, keeps the board while it reads, publishes nothing when a read finds the same board). `useTasks.ts` runs one
+  feed for each board and view and returns `flashed` and `updatedAt`. `TasksPage.tsx` has the Live stamp
   ("Live · updated just now") and marks a changed card with `data-flash` and `field-flash`; `index.css` has the
   keyframes and `--primary-soft`. `FieldData` has `settling` (`types.ts`, `load.ts`). Selection, folds and scroll are
   not touched: `Board` stays mounted while its data is replaced. No toast.
@@ -136,7 +136,7 @@ Write these first.
 - Tests, app: `app/test/field-live.test.ts` (events of the board and of another board, the cards that flash, the
   stamp's words, one read for a burst, the feed over a fake owner and a fake clock), `field-page.test.tsx` (stamp,
   flash mark, no alert), `support/fake-clock.ts`, and `FieldWorld.edit`, `announce`, `lists`. Browser:
-  `app/browser/fake-field-live.spec.ts` (the page's own clock is frozen and stepped: the card moves and flashes once
+  `app/browser/fake-tasks-live.spec.ts` (the page's own clock is frozen and stepped: the card moves and flashes once
   with no toast, a burst is one read, another board's event is ignored, selection and a fold and the scroll stay,
   the connection coming back reads) and `app/browser/field-live.spec.ts` (bridge, real daemon: a workspace's copy
   shows as a divergence chip, a change in the main checkout moves the card and it flashes, the page is not reloaded).
@@ -147,8 +147,8 @@ Write these first.
   over stdio) until the provider remembered its list. App:
   `field-live.test.ts` was written after `live.ts` and seen red by four breaks (every task event taken as the
   board's, a burst not coalesced, every card flashing, a read of an unchanged board published); the stamp and flash
-  tests in `field-page.test.tsx` were red before `FieldPage.tsx` changed, and so were the `settling` tests and the
-  no-flash-while-settling test before their code; `fake-field-live.spec.ts` was red with the feed deaf to events.
+  tests in `field-page.test.tsx` were red before `TasksPage.tsx` changed, and so were the `settling` tests and the
+  no-flash-while-settling test before their code; `fake-tasks-live.spec.ts` was red with the feed deaf to events.
   The bridge spec found two real faults, both fixed: a read made while the daemon was still listing ignored every
   event, and every card flashed as the first listing arrived.
 - Existing tests changed: `FieldData` has `settling`, so `field-model.test.ts` has it in its data and
@@ -156,7 +156,7 @@ Write these first.
 
 ### Decisions for the owner
 
-- Which board an event is for. A `daemon.event` has a source name and no board. The Field takes a task event as its
+- Which board an event is for. A `daemon.event` has a source name and no board. The Tasks page takes a task event as its
   own when the board it read has that source, and takes every task event while the daemon is still listing or a
   source has not started (`settling`). Two boards that both have a `plan` source cannot be told apart: the other
   board's event costs one read that finds nothing and shows nothing. Alternative: a `board` on the task events, a

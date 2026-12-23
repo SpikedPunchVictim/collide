@@ -7,7 +7,7 @@ import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 
 /** What the window does as a folder is looked at. */
 export interface LookPage {
-  /** The folder is being looked at: the Field shows the first-run page, with no checks yet. */
+  /** The folder is being looked at: the Tasks page shows the first-run page, with no checks yet. */
   begin(folder: string): void
   /** The checks came, whether they pass or not. */
   checked(folder: string, checks: readonly Check[]): void

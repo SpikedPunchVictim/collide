@@ -4426,7 +4426,7 @@ fn a_settings_change_after_the_bound_is_reached_starts_the_provider_again_and_it
     );
 }
 
-// ---- what the Field needs from each source and copy (ts-0180-ad) --------------------------------------------------
+// ---- what the Tasks page needs from each source and copy (ts-0180-ad) -----------------------------------------------
 
 /// A source that declares eight statuses, two of them in `review`, and two fields, one with a `label`. The pack's
 /// `declare` setting is what the provider answers `initialize` with in their place (see the fixture's header).
@@ -4618,7 +4618,7 @@ fn task_get_on_a_scratch_task_lists_only_the_views_that_hold_it() {
     assert_eq!(second.views, ["ready"]);
 }
 
-// ---- the Field's live updates (ts-0182-ad): what a change of collections or links records ---------------------------
+// ---- the Tasks page's live updates (ts-0182-ad): what a change of collections or links records ----------------------
 
 /// A task file with its collections and `part-of` links, which the plan reports as a link to its epic.
 fn task_in(rig: &Rig, checkout: &Path, short: &str, collections: &[&str], part_of: &[&str]) {

@@ -16,7 +16,7 @@ still preview of its design. A browser page over a fake owner lets the UI's test
 daemon.
 
 What exists.
-- `app/src/App.tsx` shows `LoopPage` (`app/src/loop/`) alone. `app/src/AppShell.tsx` has Stage 2's four tabs (Field,
+- `app/src/App.tsx` shows `LoopPage` (`app/src/loop/`) alone. `app/src/AppShell.tsx` has Stage 2's four tabs (Tasks,
   Tracks, Queue, Experiments) with no subtitles, over the reducer of `app/src/ui/` (`state.ts` `SURFACES`,
   `reducer.ts`). It is tested (`app/test/app-shell.test.tsx`, `surfaces.test.tsx`) and not shown.
 - `app/src/components/` holds Stage 2's surfaces over invented data (`placeholders.ts`, `placeholders-detail.ts`,
@@ -38,9 +38,9 @@ What this adds.
   typed path, as `Repository.tsx` does now (`ts-0191-nv` adds the picker). Switching boards swaps what the surfaces
   read and stops nothing. At the top right, the Settings button; its page is `ts-0193-gk`'s, and until then it says
   so. No Desk and no autopilot control (later stages).
-- The five tabs (note 2; 0.11), in this order, with their subtitles: Field "the whole board", Tracks "what's running
+- The five tabs (note 2; 0.11), in this order, with their subtitles: Tasks "the whole board", Tracks "what's running
   now", Queue "what needs you", Planning "what to build next", Comms "sessions with an agent". Keys 1 to 5 switch
-  them, except while a text box has the focus. Field and Planning show a placeholder until `ts-0181-ft` and
+  them, except while a text box has the focus. Tasks and Planning show a placeholder until `ts-0181-ft` and
   `ts-0195-ju`.
 - Queue says it arrives in Stage 9a and Comms in Stage 9b, in the mock's words. Tracks shows a still preview of its
   design under the mock's banner ("A preview of Stage 9b… these runs are made up"), with no data and no calls.
@@ -125,7 +125,7 @@ No Rust changed and nothing is generated. The window is now the board's frame; t
   folder; "Open a folder…" with a typed path and the daemon's reasons for a refusal). Choosing a board only dispatches
   the loop's `board_chosen`: no call.
 - `app/src/frame/boards.ts`: `boardName`, `defaultLine`. `app/src/frame/LaterPage.tsx`: the page of Queue, Comms,
-  Field, Planning and Settings. `app/src/frame/TracksPreview.tsx`: the mock's banner and its two made-up runs as
+  Tasks, Planning and Settings. `app/src/frame/TracksPreview.tsx`: the mock's banner and its two made-up runs as
   static React, with no handlers.
 - `app/src/components/ui/popover.tsx`: the shadcn popover over the `radix-ui` package already installed.
 - Removed, because nothing uses them now: `AppShell.tsx`, `components/{field,tracks,queue,run,compare,experiments}/`,
@@ -150,7 +150,7 @@ the old `App`, and failing on the missing words or elements.
   The 5 that stayed green are guards that an empty module also meets: "1 shows field" and the four "anything else lets
   them through" cases of `isTyping`.
 - `app/browser/fake-shell.spec.ts` (12), all red against the old `App`: the five tabs and subtitles; keys 1 to 5; a key
-  typed into a text box; Queue and Comms; Field and Planning; Tracks with no call made; the board menu and "switching
+  typed into a text box; Queue and Comms; Tasks and Planning; Tracks with no call made; the board menu and "switching
   stops nothing" (the call log is unchanged and has no stop or cancel); a folder typed into the menu (opened, and
   refused with its reason); no board open; Settings; "Open the Loop page" and back from Queue and from Tracks; the
   menu's board is the loop page's board.
@@ -184,7 +184,7 @@ call log is the same before and after showing Tracks).
 - **The loop page replaces the frame**, under a "Back to <tab>" bar of `App`'s own. `LoopPage` is unchanged, so its
   tests stand. Alternative: the loop page inside the frame, under the tabs. It needs a tab of its own, which the five
   do not have.
-- **Words I wrote** where the mock has none: the placeholders of Field and Planning ("It arrives later in Stage 6a."),
+- **Words I wrote** where the mock has none: the placeholders of Tasks and Planning ("It arrives later in Stage 6a."),
   Comms ("Sessions with an agent that are not a task or a plan." from note 2, "It arrives in Stage 9b"), and the
   Settings page ("Settings arrive later in Stage 6a.").
 - **`unimplemented.ts` stays**, with no caller. `stub-tags.json` still lists the six `ui:` tags of the removed stubs
@@ -194,7 +194,7 @@ call log is the same before and after showing Tracks).
 
 ### Not done, by design
 
-- The view picker (`ts-0181-ft` fills the slot), the Field and Planning pages (`ts-0181-ft`, `ts-0195-ju`), the
+- The view picker (`ts-0181-ft` fills the slot), the Tasks page and Planning pages (`ts-0181-ft`, `ts-0195-ju`), the
   Settings page (`ts-0193-gk`).
 - The system folder picker and the "folder not found" row (`ts-0191-nv`); the menu has the typed path only.
 - The Playwright smoke run of scenarios 1 and 2 over `FakeOwner` (`ts-0196-uw`).

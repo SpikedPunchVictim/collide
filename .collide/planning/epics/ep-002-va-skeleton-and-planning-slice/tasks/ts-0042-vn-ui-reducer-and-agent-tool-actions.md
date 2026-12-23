@@ -45,7 +45,9 @@ Write first: the two driving tests; the Undo-restores-exactly test per tool; the
   - (5) Filter values are arrays of strings (`text` is one string), and `filter` on `set_view` replaces the whole filter of that surface, with `{}` clearing it; the alternative is merging key by key, which would leave no way to remove one key.
   - (6) `open` with an id on Queue or Experiments checks only its shape (a string of at most 200 characters), since those surfaces have no corpus here; with no id, the surface's open item is left as it is.
   - (7) `show_groups` and `highlight` replace the lens or highlight of that surface; the alternative is to stack several, which the plan does not describe. `rest` defaults to `dim`.
-  - (8) A `set_view` that sets nothing (no filter, sort, group_by or window) is refused, and so are `group_by` on Tracks and `window` on the Field; the alternative is to ignore the part, which the plan's "invented values are rejected, never repaired" argues against.
+  - (8) A `set_view` that sets nothing (no filter, sort, group_by or window) is refused, and so are `group_by` on Tracks
+    and `window` on the Tasks page; the alternative is to ignore the part, which the plan's "invented values are
+    rejected, never repaired" argues against.
   - (9) The tasks a person selected (`selectedTasks`) and the corpus are outside the snapshot, so Undo never changes them.
 - Not done by design: the tools' definitions, the manifest and the mapping from an MCP `tools/call` to an action (Stage 6, 6b); `query`'s rows, paging and body rules, which need the corpus rows (Stage 6); the per-ask cap of 20 screen-changing calls, kept by the shell (Stage 6b); the "No files were read" flag and the ask box's failure texts (Stage 6b); Save as View and Save snapshot (Stage 6); the status vocabulary check on `status` filter values; rendering of chips (ts-0043-fr); the item's `status`, `links` and `owners`.
 - Follow-up (2026-11-15), owner's answer to decision 3: Undo expires once the person edits the view.

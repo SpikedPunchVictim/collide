@@ -83,7 +83,7 @@ What this adds.
   Option-Command-M, Option-Command-W, Option-Command-Shift-Q (log out), Command-Shift-3 to 6 (screenshots) and
   Option-Command-Shift-V (paste and match style). Option-Command-Shift-S is none of them.
 - The page binds nothing with this chord. In `app/src`, every key handler (`Frame.tsx`, `Drawer.tsx`,
-  `FieldPage.tsx`, `filters/keys.ts`) returns when Command, Control or Option is down; `FilterBar.tsx` and `Peek.tsx`
+  `TasksPage.tsx`, `filters/keys.ts`) returns when Command, Control or Option is down; `FilterBar.tsx` and `Peek.tsx`
   take no chord. The app menu's own items (`lib.rs` `build_menu`) bind no Option-Command-Shift-S.
 - Tests, `app/src-tauri/tests/menu.rs`. All three were red at runtime on the old constant, from plain assertions (it
   compiles unchanged), and are green after the change:

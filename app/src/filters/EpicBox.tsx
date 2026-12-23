@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
-import type { Collection } from '../field/types.ts'
+import type { Collection } from '../tasks/types.ts'
 import { countWords } from '../lib/format.ts'
 import { type Filters, type Groups, epicWords, toggle } from './model.ts'
 

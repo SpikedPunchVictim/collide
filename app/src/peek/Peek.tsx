@@ -9,9 +9,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { blockingLinks, categoryWords, linkWords } from '../drawer/model.ts'
-import { DOT, TEXT } from '../field/colours.ts'
-import { sourceOf, tailOf } from '../field/model.ts'
-import type { SourceDecl } from '../field/types.ts'
+import { DOT, TEXT } from '../tasks/colours.ts'
+import { sourceOf, tailOf } from '../tasks/model.ts'
+import type { SourceDecl } from '../tasks/types.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import type { OwnerClient } from '../owner/client.ts'
 import { IdBook } from './book.ts'
@@ -33,7 +33,7 @@ export interface PeekProps {
   readonly boardId: string | null
   /** The board's sources: their patterns say which words could be ids. */
   readonly sources: readonly SourceDecl[]
-  /** When the Field last changed: the ids are asked again with it, so a peek never shows an old task. */
+  /** When the Tasks page last changed: the ids are asked again with it, so a peek never shows an old task. */
   readonly stamp: number | null
   readonly children: ReactNode
 }

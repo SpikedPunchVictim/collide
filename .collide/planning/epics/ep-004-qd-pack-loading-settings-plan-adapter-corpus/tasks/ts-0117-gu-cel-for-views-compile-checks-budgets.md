@@ -95,7 +95,7 @@ Write these first (the stage's CEL view tests; the view-level ones are in `ts-01
 - **Owner's choice, with a recommendation: the names a view can use.** 0.10 lists `key`, `source`, `title`, `status`,
   `category`, `labels`, `collections`, `deps` and `author`. S5's corpus also bound `id`, `kind` and `depends_on`, and
   the example view uses `closure.follow: depends_on`. Recommend the plan's nine, plus `kind` (a view on `kind in
-  ['bug']` is natural, and the Field's column is the source's kind) and `fields`. `deps` only, no `depends_on`: one
+  ['bug']` is natural, and the Tasks page's column is the source's kind) and `fields`. `deps` only, no `depends_on`: one
   name. Alternative: bind exactly the nine. Without `kind` a view cannot tell a spike from a task. It sets what view
   authors can write.
 - **Decision for the item, with a recommendation: `author`.** `Task` has no author. Bind it from the provenance the

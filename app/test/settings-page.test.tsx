@@ -6,7 +6,7 @@ import { PackReview } from '../src/settings/PackReview.tsx'
 import { PacksTab } from '../src/settings/PacksTab.tsx'
 import { SecretsTab } from '../src/settings/SecretsTab.tsx'
 import { SettingsPage, type SettingsTabId } from '../src/settings/SettingsPage.tsx'
-import { PLAN, TRACKER } from './support/field-world.ts'
+import { PLAN, TRACKER } from './support/tasks-world.ts'
 import { mockListing, pack, reviewed, settingsProblemsWorld } from './support/settings-world.ts'
 
 // The tabs of the Settings page drawn to text (ts-0193-gk): the table with its badges and its struck value, problems in

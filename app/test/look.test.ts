@@ -363,7 +363,7 @@ describe('the recordings', () => {
     expect(files.every((item) => !/^labels:/m.test(item))).toBe(true)
     const tasks = LARDER_TASKS.map((each) => ({ ...each, labels: [] }))
     store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(tasks) })
-    store.dispatch({ type: 'user/field_scoped', scope: 'b-larder\nnull' })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b-larder\nnull' })
     const steps = RECORDINGS[name]!.trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
     const calls = steps.flatMap((step) => (step.tools_call === undefined ? [] : [step.tools_call]))
     expect(calls.length).toBeGreaterThan(0)

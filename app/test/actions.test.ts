@@ -22,7 +22,7 @@ describe('the list of named actions', () => {
   })
 
   test.each([
-    ['1', 'show-field'],
+    ['1', 'show-tasks'],
     ['2', 'show-tracks'],
     ['3', 'show-queue'],
     ['4', 'show-planning'],
@@ -37,7 +37,7 @@ describe('the list of named actions', () => {
 
   test('the key / goes to the search of the filter bar, from anywhere in the window', () => {
     expect(actionForKey('/', 'window')).toBe('filter-search')
-    expect(actionForKey('/', 'field')).toBeNull()
+    expect(actionForKey('/', 'tasks')).toBeNull()
     expect(keyOf('filter-search')).toBe('/')
     expect(tabOfAction('filter-search')).toBeNull()
   })
@@ -48,7 +48,7 @@ describe('the list of named actions', () => {
   })
 })
 
-describe('the Field actions', () => {
+describe('the Tasks page actions', () => {
   test.each([
     ['ArrowDown', 'card-down'],
     ['ArrowUp', 'card-up'],
@@ -56,11 +56,11 @@ describe('the Field actions', () => {
     ['ArrowLeft', 'card-left'],
     ['Enter', 'card-open'],
   ])('the key %s does %s on the board', (key, name) => {
-    expect(actionForKey(key, 'field')).toBe(name)
+    expect(actionForKey(key, 'tasks')).toBe(name)
   })
 
   test('the board hears none of the tab keys, and the window none of the card keys', () => {
-    expect(actionForKey('1', 'field')).toBeNull()
+    expect(actionForKey('1', 'tasks')).toBeNull()
     expect(actionForKey('ArrowDown', 'window')).toBeNull()
   })
 })
@@ -79,7 +79,7 @@ describe('the drawer actions', () => {
 
   test('the edge hears no other key, and the board and the window hear none of the drawer keys', () => {
     expect(actionForKey('ArrowUp', 'drawer-edge')).toBeNull()
-    expect(actionForKey('Escape', 'field')).toBeNull()
+    expect(actionForKey('Escape', 'tasks')).toBeNull()
     expect(actionForKey('Escape', 'window')).toBeNull()
     expect(actionForKey('ArrowLeft', 'drawer')).toBeNull()
   })

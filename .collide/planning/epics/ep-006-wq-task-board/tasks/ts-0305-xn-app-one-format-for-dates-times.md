@@ -48,10 +48,10 @@ Today each place formats on its own. The builder finds them all with a search; t
   - `app/src/drawer/model.ts` ("Set by", "By ...", the checklist's `by <who>, <date>`) and `app/src/drawer/decisions.ts`
     (the day of `human:<day>`); the date of each decision in the drawer.
   - Counts: `taskCount` in `app/src/filters/FilterBar.tsx` and "showing X of Y"; `app/src/filters/model.ts` ("Only these
-    N tasks"); `app/src/ask/AskChipSlot.tsx` ("N of M tasks"); the count in `FieldPage.tsx` (the view row), the counts
+    N tasks"); `app/src/ask/AskChipSlot.tsx` ("N of M tasks"); the count in `TasksPage.tsx` (the view row), the counts
     on
     column heads and folded columns, `LensBoard.tsx` ("N tasks of this group are no longer on the board"), `reportLines`
-    and `plural` in `app/src/field/model.ts`, `SourceCheckCard.tsx`. "Showing 12 of 1,204 tasks" is the form of the
+    and `plural` in `app/src/tasks/model.ts`, `SourceCheckCard.tsx`. "Showing 12 of 1,204 tasks" is the form of the
     filter bar's line.
 - The data keeps its ISO dates and millisecond stamps: no value sent to the daemon or kept in a task changes; only
   what is drawn.

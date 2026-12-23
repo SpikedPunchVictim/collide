@@ -10,7 +10,7 @@ links:
 
 ## Goal
 
-A box in the filter bar turns the person's words into the bar's chips: an ask scoped to the Field's view, answered
+A box in the filter bar turns the person's words into the bar's chips: an ask scoped to the Tasks page's view, answered
 with `set_view`. The person keeps it, undoes it or saves it as a view. What a view cannot express, the agent says.
 
 What exists.
@@ -22,7 +22,7 @@ What exists.
 
 What this adds.
 - The box in the filter bar: "Describe what to show, in your words". It starts an ask with the ask agent (haiku by
-  default), and the request Collide sends names the Field's view and its expression.
+  default), and the request Collide sends names the Tasks page's view and its expression.
 - The window answers only `query` and `set_view` in a Describe ask, and refuses any other tool with "Describe what
   to show only sets filters; use Ask for groups".
 - The result: the bar's chips with a "From your words" chip, the expression under Advanced and the count. Keep
@@ -77,7 +77,7 @@ Write these first.
 ### Built
 
 What changed (the area paths above are out of date; the real places are `app/src/filters/`, `app/src/ask/`, `app/src/ui/`
-and `app/src/field/`).
+and `app/src/tasks/`).
 - `app/src/ask/DescribeBox.tsx` (new): the box in the filter bar, "Describe what to show, in your words" with "Show it",
   four examples to try (the mock's), a status line with Cancel while its ask runs, and, when it set nothing, "That did
   not turn into a view." with the 0.11 text and the agent's closing words marked unverified. It is a function of the
@@ -96,8 +96,8 @@ and `app/src/field/`).
   before anything is dispatched, so nothing is drawn. An external client is not narrowed. The pinned launch line is
   unchanged.
 - `app/src/filters/FilterBar.tsx`: a `describe` slot above the chips, and a "From your words" group around the Status
-  and Only-these-tasks chips (the choices no group of the bar offers). `FieldPage.tsx` passes the slot, `App.tsx`
-  builds the box with the Field's view (name, or All tasks, and its `where`).
+  and Only-these-tasks chips (the choices no group of the bar offers). `TasksPage.tsx` passes the slot, `App.tsx`
+  builds the box with the Tasks page's view (name, or All tasks, and its `where`).
 - `app/browser/support/ask-recordings.ts`: a `describe` recording for a look (pure data).
 
 Tests, written first and run red.
@@ -126,7 +126,7 @@ anything)" with the words unverified. A third ask, then Undo, brought the board 
 Decisions.
 - The "From your words" group holds only the Status and Only-these-tasks chips, as in the mock, where it held the one
   choice the bar had no control for. A search or a category the agent sets shows in its own control.
-- The chip above the Field stays where it is, as for any ask; the box in the bar does not repeat it.
+- The chip above the Tasks page stays where it is, as for any ask; the box in the bar does not repeat it.
 - One ask runs at a time across both boxes. A Describe ask's failure shows in the filter bar only.
 - The preamble gives the view's own expression (its `where`), not the chips on top of it, since a `set_view` filter
   replaces those.

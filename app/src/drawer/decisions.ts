@@ -2,8 +2,8 @@
 // (ts-0282-ba; note 91 of the board mock; 0.10, Task flow). A question is linked to a task by `raised-by` (the run
 // that filed it) or `informs`. Its options and `recommended` are fields the board already holds; its answer is the
 // `## Decision` text of its body, which the page reads with one `task.bodies`. Nothing here calls the owner or draws.
-import { sourceOf, tailOf } from '../field/model.ts'
-import type { FieldData, Task } from '../field/types.ts'
+import { sourceOf, tailOf } from '../tasks/model.ts'
+import type { TasksData, Task } from '../tasks/types.ts'
 import { dayWords } from '../lib/format.ts'
 import type { Got, GotLink } from './types.ts'
 
@@ -119,7 +119,7 @@ function answerOf(row: DecisionRow, bodies: Bodies | null, key: string): Answer 
  * time, and a question has no date of its own), with the first `TASK_BODIES_MAX` answered ones read and the rest left
  * out. `bodies` is what the page read for `bodyKeys`, or null before it has.
  */
-export function decisionsOf(got: Got, data: FieldData, bodies: Bodies | null, now: number): DecisionList {
+export function decisionsOf(got: Got, data: TasksData, bodies: Bodies | null, now: number): DecisionList {
   const none = { rows: [], open: 0, hidden: 0, bodyKeys: [] }
   if (got.task === undefined || got.task === null) return none
   const held = new Map<string, Task>()

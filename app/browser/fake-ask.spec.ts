@@ -56,7 +56,7 @@ const read = (page: Page, id: string, kind: 'read' | 'search', tool: string) =>
 const end = (page: Page, id: string, outcome: unknown = FINISHED) => stream(page, 'ask.outcome', { ask: id, outcome })
 
 test('the box names the agent the settings pick, offers examples, and has no picker', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await askButton(page).click()
   await expect(box(page)).toContainText('claude-haiku (Claude Code, haiku)')
@@ -68,7 +68,7 @@ test('the box names the agent the settings pick, offers examples, and has no pic
 })
 
 test('an idle box warns, with the date, that its agent was acknowledged as not confined', async ({ openFake }) => {
-  const page = await openFake('field-ask-red', onDay(2026, 11, 29))
+  const page = await openFake('tasks-ask-red', onDay(2026, 11, 29))
   await expect(card(page, 'Write the parser')).toBeVisible()
   await askButton(page).click()
   await expect(box(page)).toContainText(
@@ -85,7 +85,7 @@ const settingsTab = (page: Page, name: string) => page.getByRole('tab', { name }
 test('a refusal has Agents…, which shuts the box and opens Settings on Agents (ts-0286-mn)', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask-unacknowledged')
+  const page = await openFake('tasks-ask-unacknowledged')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await askButton(page).click()
   await expect(box(page)).toContainText('Acknowledge it in Agents before you ask.')
@@ -99,7 +99,7 @@ test('a refusal has Agents…, which shuts the box and opens Settings on Agents 
 test('Agents… shows Agents again after the person moved to another tab, and the gear opens General', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask-red')
+  const page = await openFake('tasks-ask-red')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await askButton(page).click()
   await expect(agentsButton(page)).toBeVisible()
@@ -117,7 +117,7 @@ test('Agents… shows Agents again after the person moved to another tab, and th
 })
 
 test('an agent that is not red has no Agents… in its box', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await askButton(page).click()
   await expect(box(page)).toContainText('it cannot write or run commands')
@@ -125,7 +125,7 @@ test('an agent that is not red has no Agents… in its box', async ({ openFake }
 })
 
 test('an example is an ask, which goes out with the board, the agent and the words', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await askButton(page).click()
   await tryButton(page).click()
   await expect(tryButton(page)).toHaveAttribute('aria-expanded', 'true')
@@ -139,7 +139,7 @@ test('an example is an ask, which goes out with the board, the agent and the wor
 })
 
 test('an example puts its words in the box, and the box shows them while the ask runs', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await askButton(page).click()
   const input = box(page).getByLabel('Ask', { exact: true })
   await input.fill('words typed before')
@@ -153,7 +153,7 @@ test('an example puts its words in the box, and the box shows them while the ask
 })
 
 test('one line for each call, Cancel while it runs, and the failure with the agent words', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   const id = await ask(page, 'group these')
   await expect(box(page)).toContainText('claude-haiku is working')
   await expect(askButton(page)).toContainText('Asking…')
@@ -179,7 +179,7 @@ test('one line for each call, Cancel while it runs, and the failure with the age
 test('Escape closes the examples with nothing asked, and Try has the focus back; the box stays open', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   await askButton(page).click()
   await tryButton(page).click()
   await expect(examples(page)).toBeVisible()
@@ -194,7 +194,7 @@ test('Escape closes the examples with nothing asked, and Try has the focus back;
 test('an ask goes on with the box shut, and a failure then puts a red dot on the button until it is opened', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   const id = await ask(page, 'group these')
   await page.keyboard.press('Escape')
   await expect(box(page)).toHaveCount(0)
@@ -208,7 +208,7 @@ test('an ask goes on with the box shut, and a failure then puts a red dot on the
 })
 
 test('an ask that finishes without changing the screen says so, and each ask starts fresh', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   const id = await ask(page, 'group these')
   await callTool(page, id, 'query', { subject: 'tasks' })
   await end(page, id)
@@ -221,11 +221,11 @@ test('an ask that finishes without changing the screen says so, and each ask sta
 test('a change closes the box and leaves the chip, which says what changed, who asked, and Undo takes it back', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask')
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  const page = await openFake('tasks-ask')
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   const id = await ask(page, 'only the ready tasks, by title')
   await callTool(page, id, 'set_view', {
-    surface: 'field',
+    surface: 'tasks',
     title: 'Ready by title',
     filter: { status: ['ready'] },
     sort: { by: 'title', dir: 'asc' },
@@ -234,27 +234,27 @@ test('a change closes the box and leaves the chip, which says what changed, who 
   await end(page, id)
   await expect(box(page)).toHaveCount(0)
   await expect(chip(page)).toBeVisible()
-  await expect(chip(page)).toContainText('set_view: field')
+  await expect(chip(page)).toContainText('set_view: tasks')
   await expect(chip(page)).toContainText('Ready by title')
   await expect(chip(page)).toContainText("The agent's words, unverified")
   await expect(chip(page)).toContainText('Showing what is ready.')
   await expect(chip(page)).toContainText('claude-haiku (haiku)')
   await expect(chip(page)).toContainText('“only the ready tasks, by title”')
   await expect(chip(page)).toContainText('layout.sort: title asc')
-  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await expect(card(page, 'Build the Tasks page')).toHaveCount(0)
 
   await chip(page).getByRole('button', { name: 'Undo the view' }).click()
   await expect(chip(page)).toHaveCount(0)
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
 })
 
 test('the closing words on the chip are markdown: a list shows as a list, with the badge before it', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask')
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  const page = await openFake('tasks-ask')
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   const id = await ask(page, 'only the ready tasks, by title')
-  await callTool(page, id, 'set_view', { surface: 'field', title: 'Ready by title', filter: { status: ['ready'] } })
+  await callTool(page, id, 'set_view', { surface: 'tasks', title: 'Ready by title', filter: { status: ['ready'] } })
   await said(page, id, 'Showing **two** things:\n\n- the ready tasks\n- by `title`')
   await end(page, id)
   await expect(chip(page)).toContainText("The agent's words, unverified")
@@ -264,9 +264,9 @@ test('the closing words on the chip are markdown: a list shows as a list, with t
 })
 
 test('a change the person makes after it ends the Undo, and the chip stays', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   const id = await ask(page, 'only the ready tasks')
-  await callTool(page, id, 'set_view', { surface: 'field', title: 'Ready', filter: { status: ['ready'] } })
+  await callTool(page, id, 'set_view', { surface: 'tasks', title: 'Ready', filter: { status: ['ready'] } })
   await end(page, id)
   await expect(chip(page).getByRole('button', { name: 'Undo the view' })).toBeVisible()
   await page.getByRole('searchbox', { name: 'Search tasks' }).fill('parser')
@@ -274,13 +274,13 @@ test('a change the person makes after it ends the Undo, and the chip stays', asy
   await expect(chip(page).getByRole('button', { name: 'Undo the view' })).toHaveCount(0)
 })
 
-test('Save as a view asks for a name and saves the change as a view of the person, which then shows the Field', async ({
+test('Save as a view asks for a name and saves the change as a view of the person, which then shows the Tasks page', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   const id = await ask(page, 'ready tasks by title')
   await callTool(page, id, 'set_view', {
-    surface: 'field',
+    surface: 'tasks',
     title: 'Ready by title',
     filter: { status: ['ready'] },
     sort: { by: 'title', dir: 'asc' },
@@ -307,12 +307,12 @@ test('Save as a view asks for a name and saves the change as a view of the perso
 test('Undo stays after Save as a view, puts the screen back as it was, and the view stays saved and listed', async ({
   openFake,
 }) => {
-  const page = await openFake('field-ask')
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  const page = await openFake('tasks-ask')
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   const id = await ask(page, 'only the ready tasks')
-  await callTool(page, id, 'set_view', { surface: 'field', title: 'Ready', filter: { status: ['ready'] } })
+  await callTool(page, id, 'set_view', { surface: 'tasks', title: 'Ready', filter: { status: ['ready'] } })
   await end(page, id)
-  await expect(card(page, 'Build the Field')).toHaveCount(0)
+  await expect(card(page, 'Build the Tasks page')).toHaveCount(0)
   await chip(page).getByRole('button', { name: 'Save as a view…' }).click()
   const popover = page.getByRole('dialog', { name: 'Save as a view' })
   await popover.getByLabel('View name').fill('Ready only')
@@ -321,7 +321,7 @@ test('Undo stays after Save as a view, puts the screen back as it was, and the v
   await expect(chip(page)).not.toContainText('Undo ended')
   await chip(page).getByRole('button', { name: 'Undo the view' }).click()
   await expect(chip(page)).toHaveCount(0)
-  await expect(card(page, 'Build the Field')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
   await page.getByRole('button', { name: 'All tasks' }).click()
   const views = page.getByRole('dialog', { name: 'Views' })
   await expect(views.getByRole('button', { name: /^Ready only/ })).toContainText('yours')
@@ -329,24 +329,24 @@ test('Undo stays after Save as a view, puts the screen back as it was, and the v
 })
 
 test('marked tasks get a ring and nothing is hidden', async ({ openFake }) => {
-  const page = await openFake('field-ask')
+  const page = await openFake('tasks-ask')
   const id = await ask(page, 'where do I start?')
-  await callTool(page, id, 'highlight', { surface: 'field', ids: ['plan:ts-0001-aa'], title: 'Start here' })
+  await callTool(page, id, 'highlight', { surface: 'tasks', ids: ['plan:ts-0001-aa'], title: 'Start here' })
   await end(page, id)
   await expect(chip(page)).toContainText('Start here')
   await expect(chip(page)).toContainText('nothing is hidden')
   await expect(card(page, 'Write the parser')).toHaveAttribute('data-marked', 'true')
-  await expect(card(page, 'Build the Field')).toBeVisible()
-  await expect(card(page, 'Build the Field')).not.toHaveAttribute('data-marked', 'true')
+  await expect(card(page, 'Build the Tasks page')).toBeVisible()
+  await expect(card(page, 'Build the Tasks page')).not.toHaveAttribute('data-marked', 'true')
 })
 
 test.describe('the flag about reads on a lens', () => {
   const FLAG = 'No files were read in this ask.'
 
   test('a show_groups ask with no read says so, in amber', async ({ openFake }) => {
-    const page = await openFake('field-ask')
+    const page = await openFake('tasks-ask')
     const id = await ask(page, 'tasks that would change the same files')
-    await callTool(page, id, 'show_groups', { surface: 'field', title: 'Same files', groups: GROUPS })
+    await callTool(page, id, 'show_groups', { surface: 'tasks', title: 'Same files', groups: GROUPS })
     await end(page, id)
     await expect(chip(page)).toContainText('Lens')
     await expect(chip(page).getByRole('note')).toContainText(FLAG)
@@ -359,10 +359,10 @@ test.describe('the flag about reads on a lens', () => {
     ['search', 'Glob'],
   ] as const) {
     test(`a ${tool} clears it`, async ({ openFake }) => {
-      const page = await openFake('field-ask')
+      const page = await openFake('tasks-ask')
       const id = await ask(page, 'tasks that would change the same files')
       await read(page, id, kind, tool)
-      await callTool(page, id, 'show_groups', { surface: 'field', title: 'Same files', groups: GROUPS })
+      await callTool(page, id, 'show_groups', { surface: 'tasks', title: 'Same files', groups: GROUPS })
       await end(page, id)
       await expect(chip(page)).toContainText('Same files')
       await expect(chip(page)).toContainText(kind === 'read' ? '1 file read' : '1 search')
@@ -372,9 +372,9 @@ test.describe('the flag about reads on a lens', () => {
   }
 
   test('a client outside the window says its reads are not visible', async ({ openFake }) => {
-    const page = await openFake('field-ask')
+    const page = await openFake('tasks-ask')
     await expect(card(page, 'Write the parser')).toBeVisible()
-    await callTool(page, 'external', 'show_groups', { surface: 'field', title: 'Theirs', groups: GROUPS })
+    await callTool(page, 'external', 'show_groups', { surface: 'tasks', title: 'Theirs', groups: GROUPS })
     await expect(chip(page).getByRole('note')).toContainText("This client's reads are not visible to Collide.")
     await expect(chip(page)).toContainText('external client')
   })

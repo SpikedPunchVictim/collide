@@ -1,6 +1,6 @@
-// Scripted worlds for the first-run page, the empty board, Share with team and the trust prompt (ts-0194-qp): a Field
-// world that also answers `board.checks`, `board.init`, `board.trust_review` and `board.trust` over plain data, as the
-// daemon does. A folder says what its checks are; a board says whether its line is trusted and what its Collide
+// Scripted worlds for the first-run page, the empty board, Share with team and the trust prompt (ts-0194-qp): a Tasks
+// page world that also answers `board.checks`, `board.init`, `board.trust_review` and `board.trust` over plain data, as
+// the daemon does. A folder says what its checks are; a board says whether its line is trusted and what its Collide
 // folder brings. The words of the checks are the daemon's (`host/src/first_run.rs`), so the page shows what it will
 // show against the real daemon. The fake-owner page and the vitest tests share them.
 import type {
@@ -9,7 +9,7 @@ import type {
   BoardTrustReviewResultOutput,
 } from '../../src/owner/generated.ts'
 import { OwnerError } from '../../src/owner/index.ts'
-import { FieldWorld, PLAN, SCRATCH, task } from './field-world.ts'
+import { TasksWorld, PLAN, SCRATCH, task } from './tasks-world.ts'
 import { type Board, board } from './loop-world.ts'
 
 export type Check = BoardChecksResultOutput['checks'][number]
@@ -134,7 +134,7 @@ export function reviewOf(brings: {
   }
 }
 
-export class FirstRunWorld extends FieldWorld {
+export class FirstRunWorld extends TasksWorld {
   /** The checks of a folder. A folder the world has none for passes if it is a repo, and fails git if it is not. */
   checkSets = new Map<string, readonly Check[]>()
   /** What a folder's board is trusted as, by board id: set to make the board's line untrusted with this review. */

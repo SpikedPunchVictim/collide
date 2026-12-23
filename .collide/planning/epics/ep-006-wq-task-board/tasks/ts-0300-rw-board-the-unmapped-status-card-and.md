@@ -19,7 +19,7 @@ columns by status or by category (plan 0.10, "Board columns by status or categor
 checks, and shows no unmapped Status column and no status-check card (searched "unmapped", "Projects", "draft").
 
 What this adds (plan: Stage 6c last criterion; 0.10, "A status no one mapped").
-- The mock: note 108, scenarios `s-unmapped` (the Field) and `s-unmapped-queue` (the Queue). Build to it, words
+- The mock: note 108, scenarios `s-unmapped` (the Tasks page) and `s-unmapped-queue` (the Queue). Build to it, words
   included: a `Review` column with a dashed head, a "Not mapped" chip and "not in board.yaml, counts as backlog"; a
   Queue card "Status not mapped" with the `board.yaml` snippet, "Copy the snippet" and "Dismiss the card". A menu's
   Done never writes `Review`; a person can still pick `Review` by name. Read the note's words in `NOTES`.
@@ -58,7 +58,7 @@ one). See each fail on today's app.
   `source-facts.ts` reads the pack and the count of the source's tasks that have the status, from the status in the
   item (so a colon in a status needs no id parsing). `loop.ts` and `words.ts` give Dismiss its notice.
   `CopyButton` has an optional `words` prop.
-- `field/model.ts`: `Column.unmapped`, with the sub line "not in board.yaml, counts as backlog". `FieldPage.tsx`
+- `field/model.ts`: `Column.unmapped`, with the sub line "not in board.yaml, counts as backlog". `TasksPage.tsx`
   draws that column with a dashed head and a "Not mapped" chip (an outline Badge, with a title saying what it means).
   The shut column is not marked. By category nothing changed: the cards already carry their status chip.
 - Tests: the fake daemon gains `statusCheckItem`, `listedStatus` and the `unmapped-status` world. New cases in

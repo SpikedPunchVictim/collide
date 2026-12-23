@@ -6,17 +6,17 @@ import { EpicStrip } from '../src/epics/EpicStrip.tsx'
 import { readStripFolded, setStripFolded } from '../src/epics/fold.ts'
 import { LitLine } from '../src/epics/LitLine.tsx'
 import { cardOf, epicsOf, runOf } from '../src/epics/model.ts'
-import { FieldPage } from '../src/field/FieldPage.tsx'
-import { type FoldStore, memoryStore } from '../src/field/folds.ts'
-import { loadField, loadViews } from '../src/field/load.ts'
-import type { FieldState } from '../src/field/useField.ts'
+import { TasksPage } from '../src/tasks/TasksPage.tsx'
+import { type FoldStore, memoryStore } from '../src/tasks/folds.ts'
+import { loadTasks, loadViews } from '../src/tasks/load.ts'
+import type { TasksState } from '../src/tasks/useTasks.ts'
 import { type Filters, NO_FILTERS, celOf } from '../src/filters/model.ts'
 import {
-  type FieldWorld,
+  type TasksWorld,
   epicsStripWorld,
   onePlanSource,
   walkWorld,
-} from './support/field-world.ts'
+} from './support/tasks-world.ts'
 
 // The epics strip, the lit line and the epic drawer drawn to text over the scripted worlds (ts-0216-ve). A click, a
 // pick and a scroll are in `browser/fake-epics.spec.ts`: the pick is state of the page, so it is not drawn here.
@@ -24,7 +24,7 @@ import {
 const noop = () => {}
 const OWNER = onePlanSource().owner
 
-const IDLE: FieldState = {
+const IDLE: TasksState = {
   views: [],
   view: null,
   select: noop,
@@ -50,18 +50,18 @@ interface Over {
   store?: FoldStore
 }
 
-async function page(world: FieldWorld, over: Over = {}) {
+async function page(world: TasksWorld, over: Over = {}) {
   const view = over.view ?? null
   const filters = over.filters ?? NO_FILTERS
   const views = await loadViews(world.owner, 'b-alpha')
-  const data = await loadField(world.owner, 'b-alpha', view, null, celOf(filters))
-  const field: FieldState = { ...IDLE, views, view, filters, data }
-  return renderToString(<FieldPage owner={OWNER} boardId="b-alpha" field={field} store={over.store ?? memoryStore()} />)
+  const data = await loadTasks(world.owner, 'b-alpha', view, null, celOf(filters))
+  const tasksPage: TasksState = { ...IDLE, views, view, filters, data }
+  return renderToString(<TasksPage owner={OWNER} boardId="b-alpha" tasksPage={tasksPage} store={over.store ?? memoryStore()} />)
 }
 
 const count = (html: string, text: string) => html.split(text).length - 1
 
-describe('the strip on the Field', () => {
+describe('the strip on the Tasks page', () => {
   test('is a region of its own with a card for each of the fifty epics, in the strip\'s order', async () => {
     const html = await page(epicsStripWorld())
     expect(html).toContain('aria-label="Epics"')
@@ -158,7 +158,7 @@ describe('the fold of the strip', () => {
 
 describe('the strip with an epic picked', () => {
   const draw = async (over: { picked: string | null; store?: FoldStore }) => {
-    const data = await loadField(epicsStripWorld().owner, 'b-alpha', null)
+    const data = await loadTasks(epicsStripWorld().owner, 'b-alpha', null)
     return renderToString(
       <EpicStrip
         boardId="b-alpha"
@@ -194,7 +194,7 @@ describe('the lit line', () => {
   const line = (drawerOpen: boolean) =>
     renderToString(
       <LitLine
-        title="The Field"
+        title="The Tasks page"
         words="5 cards lit · 1 outside the view"
         drawerOpen={drawerOpen}
         onOpen={noop}
@@ -205,7 +205,7 @@ describe('the lit line', () => {
   test('names the epic, says what is lit and has Clear, as a status', () => {
     const html = line(true)
     expect(html).toContain('role="status"')
-    expect(html).toContain('The Field')
+    expect(html).toContain('The Tasks page')
     expect(html).toContain('5 cards lit · 1 outside the view')
     expect(html).toContain('>Clear the epic<')
   })
@@ -224,7 +224,7 @@ describe('the epic in the drawer', () => {
     over: { read?: boolean; problem?: string | null; shut?: string[]; crumbs?: ReactNode } = {},
   ) => {
     const world = epicsStripWorld()
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const collection = data.collections.find((each) => each.id === id)!
     const run = runOf(id, data, world.walks.get(id)!.report)
     return renderToString(
@@ -300,7 +300,7 @@ describe('the epic in the drawer', () => {
 
   test('says nothing of a file when the source names none', async () => {
     const world = walkWorld()
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const collection = data.collections[0]!
     const html = renderToString(
       <EpicView

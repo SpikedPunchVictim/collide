@@ -56,8 +56,8 @@ What changed.
   which has no border, so they read as text. They are the `outline` variant, as Undo and Save snapshot are. The first
   row is now two parts: the badge, statement and count wrap among themselves, and the buttons are a group of their own
   at the right, so the buttons no longer wrap into the first chip line.
-- Difference 3, `app/src/field/useField.ts`, `saveView`, and `app/src/ask/AskChipSlot.tsx`: root cause was that Save as a
-  view selected the saved view (`user/field_scoped` for the new scope, then `filter_set` of no filters), and both end
+- Difference 3, `app/src/tasks/useTasks.ts`, `saveView`, and `app/src/ask/AskChipSlot.tsx`: root cause was that Save as
+  a view selected the saved view (`user/field_scoped` for the new scope, then `filter_set` of no filters), and both end
   the Undo. `saveView` takes `{ select: false }`; the chip passes it, so the screen is not touched, as after Save
   snapshot. The filter bar's own Save as a view still selects the view and is unchanged.
 - Difference 4, `app/src/ask/model.ts`, new `closingWords`: words over `MAX_WORDS` end in "…" after the 600 characters;
@@ -92,7 +92,7 @@ Decisions.
   chip and the column disagreed.
 - Clear the marks was changed with Close the lens: same control, same fault.
 
-Reviewed. One fix: `Corpus` has `inView`, the Field's tasks through its view (`corpusOf(tasks, inView)`, fed by
+Reviewed. One fix: `Corpus` has `inView`, the Tasks page's tasks through its view (`corpusOf(tasks, inView)`, fed by
 `ToolsView.inView` from `App`), and `applyShowGroups` counts K over it. Its test, red first ("10 not grouped" over a
 view of 4): "counts the tasks left out over the view" in `test/ask-chip-lens.test.tsx`. `pnpm typecheck` clean;
 Vitest 1476 passed; `pnpm test` passed

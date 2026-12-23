@@ -6,21 +6,22 @@ import { DrawerView, type DrawerViewProps } from '../src/drawer/DrawerView.tsx'
 import { type Target, type Trail } from '../src/drawer/trail.ts'
 import { STARTS_SHUT } from '../src/drawer/folds.ts'
 import { blockingLinks, partsOf } from '../src/drawer/model.ts'
-import { loadField } from '../src/field/load.ts'
+import { loadTasks } from '../src/tasks/load.ts'
 import {
-  type FieldWorld,
+  type TasksWorld,
   PLAN,
   SCRATCH,
   TRACKER,
   drawerWorld,
   task,
   view,
-} from './support/field-world.ts'
+} from './support/tasks-world.ts'
 import { HOSTILE_BODY } from './support/hostile.ts'
 import { TODAY } from './support/today.ts'
 
 // The task drawer, drawn to text over the scripted worlds (ts-0184-hv). The same wire the daemon gives: `task.list`
-// for the Field and `task.get` for the task. What a click, a key and a drag do is in `browser/fake-drawer.spec.ts`.
+// for the Tasks page and `task.get` for the task. What a click, a key and a drag do is in
+// `browser/fake-drawer.spec.ts`.
 
 const noop = () => {}
 
@@ -30,8 +31,8 @@ function partsOfHtml(html: string): string[] {
 }
 
 /** The drawer for the first listed task with `key`, with `shut` as its folded parts (none by default). */
-async function drawer(world: FieldWorld, key: string, over: Partial<DrawerViewProps> = {}): Promise<string> {
-  const data = await loadField(world.owner, 'b-alpha', null)
+async function drawer(world: TasksWorld, key: string, over: Partial<DrawerViewProps> = {}): Promise<string> {
+  const data = await loadTasks(world.owner, 'b-alpha', null)
   const shown = data.tasks.find((each) => each.key === key)!
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: key })
   return renderToString(
@@ -54,7 +55,7 @@ async function drawer(world: FieldWorld, key: string, over: Partial<DrawerViewPr
 }
 
 /** A plan that declares one field, so that every part has something to say. */
-function planWithField(): FieldWorld {
+function planWithField(): TasksWorld {
   const world = drawerWorld()
   world.sources = [{ ...PLAN, fields: [{ id: 'goal_text', type: 'string', filterable: false }] }, SCRATCH, TRACKER]
   world.edit('plan:ts-0002-bb', { fields: { goal_text: 'Make the board' } })
@@ -105,7 +106,7 @@ describe('the drawer of a plan task', () => {
     expect(header).toContain('ts-0003-cc')
     expect(header).toContain('>Close<')
     expect(header).toContain('aria-label="Close the task drawer"')
-    expect(header).toMatch(/<h2[^>]*>Build the Field<\/h2>/)
+    expect(header).toMatch(/<h2[^>]*>Build the Tasks page<\/h2>/)
     expect(header.indexOf('being worked on')).toBeLessThan(header.indexOf('>Close<'))
     expect(header.indexOf('>Close<')).toBeLessThan(header.indexOf('<h2'))
   })
@@ -147,7 +148,7 @@ describe('the drawer of a plan task', () => {
   test('shows Unblocks with each task that waits on this one', async () => {
     const html = await drawer(drawerWorld(), 'plan:ts-0002-bb')
     const unblocks = html.slice(html.indexOf('data-part="unblocks"'), html.indexOf('data-part="part-of"'))
-    expect(unblocks).toContain('Build the Field')
+    expect(unblocks).toContain('Build the Tasks page')
     expect(unblocks).toContain('active')
   })
 
@@ -239,7 +240,7 @@ describe('the drawer of a collided id', () => {
   })
 
   test('shows the copy of the other entry as the other task', async () => {
-    const data = await loadField(drawerWorld().owner, 'b-alpha', null)
+    const data = await loadTasks(drawerWorld().owner, 'b-alpha', null)
     const second = data.tasks.filter((each) => each.key === 'plan:ts-0009-ii')[1]!
     const world = drawerWorld()
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: second.key })
@@ -368,7 +369,7 @@ describe('the folds of the parts', () => {
 describe('the drawer while it waits, and when it cannot read', () => {
   test('says it is reading, under the header, before the task has come', async () => {
     const world = drawerWorld()
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const shown = data.tasks.find((each) => each.key === 'plan:ts-0001-aa')!
     const html = renderToString(
       <DrawerView
@@ -393,7 +394,7 @@ describe('the drawer while it waits, and when it cannot read', () => {
 
   test('says why it could not read, as an alert', async () => {
     const world = drawerWorld()
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const shown = data.tasks.find((each) => each.key === 'plan:ts-0001-aa')!
     const html = renderToString(
       <DrawerView
@@ -449,7 +450,7 @@ describe('what blocks', () => {
   test('is read from the declared link types, and a source that declares none blocks by blocked-by', async () => {
     const world = drawerWorld()
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'plan:ts-0002-bb' })
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const rows = blockingLinks(got, data.sources.find((each) => each.name === 'plan'))
     expect(rows?.waits.map((each) => each.key)).toEqual(['plan:ts-0001-aa'])
     expect(rows?.unblocks.map((each) => each.key)).toEqual(['plan:ts-0003-cc'])
@@ -462,7 +463,7 @@ describe('what blocks', () => {
   test('is nothing for a source with no blocking link type', async () => {
     const world = drawerWorld()
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'scratch:1' })
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     expect(blockingLinks(got, data.sources.find((each) => each.name === 'scratch'))).toBeNull()
   })
 
@@ -474,7 +475,7 @@ describe('what blocks', () => {
     ]
     world.views = [view('ready', { type: 'builtin' })]
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'plan:ts-0002-bb' })
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const rows = blockingLinks(got, data.sources.find((each) => each.name === 'plan'))
     expect(rows?.unblocks).toEqual([])
     expect(rows?.waits).toEqual([])
@@ -485,7 +486,7 @@ describe('the parts as data', () => {
   test('a task with nothing but a title has only Changes and Details for engineers', async () => {
     const world = drawerWorld()
     world.listing = [task('scratch:2', 'Bare', 'backlog', 'backlog')]
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'scratch:2' })
     const parts = partsOf({ shown: data.tasks[0]!, got, data, board: null, now: TODAY })
     expect(parts.map((each) => each.id)).toEqual(['changes', 'details'])
@@ -500,7 +501,7 @@ describe('the path back at the top of the drawer (ts-0284-xk)', () => {
   const FOURTH = info('ts-0004-dd', 'Fourth')
   const FIFTH = info('ts-0005-ee', 'Fifth')
 
-  /** The bar for earlier targets `path`, with the one shown named `here`, as a Field page would hand it over. */
+  /** The bar for earlier targets `path`, with the one shown named `here`, as a Tasks page would hand it over. */
   function bar(path: readonly CrumbInfo[], over: { unfolded?: boolean; backTo?: number | null; mac?: boolean } = {}) {
     const targets: Target[] = path.map((each) => ({ kind: 'task', id: each.short }))
     const trail: Trail = { path: targets, unfolded: over.unfolded ?? false }

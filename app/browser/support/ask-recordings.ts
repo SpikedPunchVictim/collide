@@ -21,7 +21,7 @@ const LENS: Step = {
   tools_call: {
     name: 'show_groups',
     arguments: {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Related code',
       groups: [
         { name: 'Quantities', ids: keys(1, 2), reason: 'both change how a quantity is read' },
@@ -38,7 +38,7 @@ const FILTER: Step = {
   tools_call: {
     name: 'set_view',
     arguments: {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Tasks that mention expiry',
       filter: { text: 'expiry' },
       sort: { by: 'title', dir: 'asc' },
@@ -50,7 +50,7 @@ const ASKED_FOR_GROUPS: Step = {
   tools_call: {
     name: 'show_groups',
     arguments: {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Related',
       groups: [{ name: 'Expiry', ids: keys(4, 5), reason: 'both change reminders' }],
     },

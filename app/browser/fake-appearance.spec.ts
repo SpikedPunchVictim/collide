@@ -12,7 +12,7 @@ const choose = async (page: Page, name: string) => {
 }
 
 test('the window follows the system until a scheme is picked, and keeps the pick', async ({ openFake }) => {
-  const page = await openFake('field-one-source', (opened) => opened.emulateMedia({ colorScheme: 'dark' }))
+  const page = await openFake('tasks-one-source', (opened) => opened.emulateMedia({ colorScheme: 'dark' }))
   const body = page.locator('body')
   await expect(body).toHaveCSS('background-color', DARK)
   await page.emulateMedia({ colorScheme: 'light' })

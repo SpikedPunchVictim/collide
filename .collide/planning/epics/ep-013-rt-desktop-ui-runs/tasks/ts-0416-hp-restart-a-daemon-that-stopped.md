@@ -17,8 +17,8 @@ Let the app bring the daemon back, with 0.2's back-off.
 
 - With the window closed, a killed daemon is restarted and the run's next phase starts.
 - A daemon that keeps failing is tried with growing waits, then the app says so and stops trying.
-- After a start that found changes, one "While Collide was closed" notification opens a lens on the Field that shows
-  them and names what was removed.
+- After a start that found changes, one "While Collide was closed" notification opens a lens on the Tasks page that
+  shows them and names what was removed.
 
 ## Tests
 

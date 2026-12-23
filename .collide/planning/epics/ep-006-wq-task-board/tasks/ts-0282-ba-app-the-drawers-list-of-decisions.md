@@ -79,7 +79,7 @@ Write first:
 - `app/src/drawer/DrawerView.tsx`: the `DecisionsPart` (rows, chips with "(Recommended)" in words, "Chose", "In your
   words", "Dropped", "Replaces", "Superseded by", "N more answered decisions are not shown") and two optional props,
   `bodies` and `onShowQueue`. All text is React text. There is no input, form or write.
-- `app/src/drawer/Drawer.tsx`, `app/src/field/FieldPage.tsx`, `app/src/planning/PlanningPage.tsx`, `app/src/App.tsx`:
+- `app/src/drawer/Drawer.tsx`, `app/src/tasks/TasksPage.tsx`, `app/src/planning/PlanningPage.tsx`, `app/src/App.tsx`:
   `onShowQueue` is threaded from the frame's own `show-queue` action (`tabOfAction`), so there is no second way to
   switch tabs.
 - Test world: `FieldWorld` answers `task.bodies` (`bodies` map); `worlds.ts` gained the `raised-by` and `informs` link
@@ -104,7 +104,8 @@ Write first:
 - A question shown in Decisions is left out of the Links part (a spike's `informs` link stays in Links). The
   Supersedes and Superseded by link parts sit on the question tasks, not on this task, so they do not overlap.
 - Answered questions past 20 are not listed; the part says how many. Alternative: page them. Recommend keeping.
-- "Answer in the Queue" is drawn only where the page gives `onShowQueue` (the Field and Planning do). Recommend keeping.
+- "Answer in the Queue" is drawn only where the page gives `onShowQueue` (the Tasks page and Planning do). Recommend
+  keeping.
 - A question found by `got.links` but not in the corpus is "open" or not by its link's category, with no options.
 - The answered text is "Chose <text>" only when it equals an option exactly. A case-only difference reads as "In your
   words", although `choice` writes the option's own label, so this does not arise from the app.

@@ -78,10 +78,11 @@ pub struct NotStartedSource {
     pub reason: String,
 }
 
-/// What the Field draws from one started source of the board (0.10, Task sources; 0.11, the Field): its statuses in
-/// the order the source declared them, each with its category, the status a category write produces, its fields with
-/// their labels, and its id patterns. `pack` is the pack that provides it, left out for the built-in scratch source.
-/// `blocking_links` says whether any of its link types blocks: a source with none has no Waits on and Unblocks.
+/// What the Tasks page draws from one started source of the board (0.10, Task sources; 0.11, the Tasks page): its
+/// statuses in the order the source declared them, each with its category, the status a category write produces, its
+/// fields with their labels, and its id patterns. `pack` is the pack that provides it, left out for the built-in
+/// scratch source. `blocking_links` says whether any of its link types blocks: a source with none has no Waits on and
+/// Unblocks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BoardSource {
@@ -156,7 +157,7 @@ pub struct TaskListResult {
     /// The keys whose only copy is off the default line's root, each with its checkout and branch.
     #[serde(default)]
     pub branch_only: Vec<TaskBranchOnly>,
-    /// What each started source declared, for the Field's columns and the drawer's fields.
+    /// What each started source declared, for the Tasks page's columns and the drawer's fields.
     #[serde(default)]
     pub sources: Vec<BoardSource>,
     /// The keys that are at different paths in different checkouts.
@@ -424,7 +425,7 @@ pub struct TaskViewsParams {
     pub board: String,
 }
 
-/// `task.views` result: the board's views, for the Field's view menu.
+/// `task.views` result: the board's views, for the Tasks page's view menu.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TaskViewsResult {

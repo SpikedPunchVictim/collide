@@ -13,8 +13,8 @@ links:
 Note 106 (mock round 16), second half: every other list of the app gets the four states of `ts-0309-ga`, each with its
 own words, as the note says: "The rule holds for the Tracks, the drawer's lists, the Settings lists and every other
 list; the app item gives each its own words." `ts-0309-ga` made the shared part (`ListState`) and drew the Queue, a
-Field
-column and the Field's own read. Read its Goal first: it has the note's four states in its words.
+Tasks
+column and the Tasks page's own read. Read its Goal first: it has the note's four states in its words.
 
 This item is the drawer, the epic strip, the view picker, the board menu, the planning page, Peek and Tracks.
 `ts-0310-dt` is the Settings lists, the Loop page's other lists and the first-run lists.
@@ -34,9 +34,9 @@ This item is the drawer, the epic strip, the view picker, the board menu, the pl
     drawer (`GoneDrawer.tsx`).
   - The epic strip and its picker ("No epic matches.", `app/src/epics/EpicStrip.tsx`, `app/src/filters/EpicBox.tsx`),
     the
-    layouts' "Nothing open to put in order." (`app/src/field/Layouts.tsx`) and the lens board's "Nothing here"
+    layouts' "Nothing open to put in order." (`app/src/tasks/Layouts.tsx`) and the lens board's "Nothing here"
     (`field/LensBoard.tsx`).
-  - The view picker and its snapshots (`app/src/field/ViewPicker.tsx`, `useSnapshots.ts`), and the board menu
+  - The view picker and its snapshots (`app/src/tasks/ViewPicker.tsx`, `useSnapshots.ts`), and the board menu
     (`app/src/frame/BoardMenu.tsx`).
   - The planning page ("Reading the plan…", "No epic yet.", "No proposal yet.", "No feature yet.", `app/src/planning/`),
     and the Peek card ("Reading the task…", "No task has this id.", `app/src/peek/Peek.tsx`).

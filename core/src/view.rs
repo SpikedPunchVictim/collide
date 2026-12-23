@@ -40,7 +40,7 @@ pub struct Closure {
     pub follow: Follow,
 }
 
-/// How the Field lays a view out: as columns, as numbered steps, or as a graph of the steps.
+/// How the Tasks page lays a view out: as columns, as numbered steps, or as a graph of the steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum LayoutKind {
@@ -56,7 +56,7 @@ pub enum SortDir {
     Desc,
 }
 
-/// `layout.sort` (0.11): a sort key and a direction. `by` is a field the surface can sort on (the Field's `id`,
+/// `layout.sort` (0.11): a sort key and a direction. `by` is a field the surface can sort on (the Tasks page's `id`,
 /// `title`, `epic`, `labels` and `status`; Tracks adds more), which the surface checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

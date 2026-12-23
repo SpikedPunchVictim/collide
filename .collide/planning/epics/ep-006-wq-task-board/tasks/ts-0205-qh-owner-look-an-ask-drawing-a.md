@@ -2,7 +2,7 @@
 id: ts-0205-qh
 kind: task
 status: done
-title: "Owner look: an ask drawing a chip and a lens on the Field"
+title: "Owner look: an ask drawing a chip and a lens on the Tasks page"
 owners: []
 links:
   - { type: blocked-by, to: ts-0204-ea }
@@ -23,7 +23,7 @@ as owner judgement, with what was awkward.
 ## Success criteria
 
 - The ask box, its lines, the chip, Undo and a failure match notes 47, 49, 50, 52 and 53. Owner-run, in the dev app.
-- The Field request of 0.11, asked once on S6's fixture board with the real Claude Code haiku, draws a lens whose
+- The Tasks request of 0.11, asked once on S6's fixture board with the real Claude Code haiku, draws a lens whose
   columns, reasons and "Not grouped" match note 48. The owner reads the reasons of two groups against the code.
   Owner-run.
 - One filter request draws a chip whose chips and CEL show in the filter bar. Owner-run.
@@ -42,13 +42,13 @@ None by a build agent: this check is the owner's. The checklist names the automa
 ## Notes
 
 - IMPLEMENTATION_PLAN.md:
-  - Stage 6b: The ask box; The Field's tools; Success Criteria (the owner walkthrough, first half). Part L.
+  - Stage 6b: The ask box; The Tasks page's tools; Success Criteria (the owner walkthrough, first half). Part L.
   - The board mock, notes 47 to 53. S6's record, Live runs (the request and its intended groups).
 - What the checklist covers. The build agent fills in the exact commands once the earlier items are built.
   - **Set up.** Build the CLI, the daemon and the dev app from `<collide checkout>` (`pnpm tauri dev`, not a bundled
     build). Open S6's fixture board (`fixtures/`, from `ts-0202-ab`) copied to a scratch folder. Use a temp
     `COLLIDE_DAEMON_ROOT`. Say that `claude` reads the real `HOME` for its login.
-  - **Ask.** The Field request; the lines; the lens; two groups against the code; Undo; Save snapshot; Snapshots.
+  - **Ask.** The Tasks request; the lines; the lens; two groups against the code; Undo; Save snapshot; Snapshots.
   - **Filter.** One request that `set_view` answers; the chips; Advanced; Save as View.
   - **Failure.** Cancel during an ask; close the box during a second ask and see the dot.
   - **Record.** The notes, the times, the cost, the input tokens, what was awkward, and the date.
@@ -190,10 +190,10 @@ cat "$LOOK/home/.config/collide/config.yaml"
 
    Expect `ask`, `agents` as written, and a `ui_tools:` block with a `port`. If `agents` is gone, record it and stop.
 
-7. [ ] In the window the Field says no board is open. Open the board menu (top left, "Board and code line"), type the
-   result of `echo "$LOOK/larder"` in "Folder path", and press "Open folder". The Field shows 12 cards in Ready, one
-   epic. Open `<collide checkout>/docs/mockups/board.html` in a browser beside it: press "Mock", then "Show design
-   notes".
+7. [ ] In the window the Tasks page says no board is open. Open the board menu (top left, "Board and code line"), type
+   the result of `echo "$LOOK/larder"` in "Folder path", and press "Open folder". The Tasks page shows 12 cards in
+   Ready, one epic. Open `<collide checkout>/docs/mockups/board.html` in a browser beside it: press "Mock", then "Show
+   design notes".
 
 **Ask** (notes 47 to 50)
 
@@ -201,7 +201,7 @@ cat "$LOOK/home/.config/collide/config.yaml"
    search this board's folder; cannot write or run commands"), says each ask starts fresh, and offers examples. Check
    the "Try" list against the mock's.
 
-9. [ ] The Field request of 0.11. Type it in the box, press Ask, and start a stopwatch:
+9. [ ] The Tasks request of 0.11. Type it in the box, press Ask, and start a stopwatch:
 
 ```text
 Can you show me tasks that can be grouped together, where code changes would affect similar files?
@@ -229,8 +229,8 @@ Can you show me tasks that can be grouped together, where code changes would aff
     the task texts name no file). Write down whether the reason is true of the code, and whether a task of the
     group belongs elsewhere.
 
-13. [ ] Save snapshot, note 51. Do not change the view or the epic first: a lens draws only while the Field's scope is
-    the one it was made under. On the chip press "Save snapshot…", keep the name, press "Save snapshot". The chip
+13. [ ] Save snapshot, note 51. Do not change the view or the epic first: a lens draws only while the Tasks page's scope
+    is the one it was made under. On the chip press "Save snapshot…", keep the name, press "Save snapshot". The chip
     says "Saved as a snapshot: <name>". Then, in terminal 1, the file is one JSON file of mode `-rw-------`, and no
     view was written:
 
@@ -239,7 +239,7 @@ ls -l "$LOOK"/home/.config/collide/boards/*/snapshots/
 ls "$LOOK"/home/.config/collide/boards/*/views 2>&1 | head -3   # expect: No such file
 ```
 
-14. [ ] Undo, note 49. Press Undo on the chip. The lens goes and the Field is back as it was. (This follows the
+14. [ ] Undo, note 49. Press Undo on the chip. The lens goes and the Tasks page is back as it was. (This follows the
     snapshot on purpose: Undo removes the chip, and the snapshot is saved from the chip. Question: does the chip still
     offer Undo after Save snapshot? Record it if not.)
 
@@ -271,7 +271,7 @@ only tasks that mention expiry, sorted by title
 
 **Failure** (notes 47 and 52)
 
-19. [ ] Cancel. Ask the Field request again. When the first line shows, press Cancel. The box stays open and says
+19. [ ] Cancel. Ask the Tasks request again. When the first line shows, press Cancel. The box stays open and says
     `cancelled`. Then, in terminal 1, no `claude` of this look is left (the command prints nothing after a few seconds):
 
 ```sh
@@ -389,7 +389,7 @@ Matched: the settings file (`ui_tools: port`, 0600); the ask box's words and Try
 group, reasons marked "Agent:", and a "Not grouped" column; Save snapshot (`Related code.json`, 0600, no `views`
 folder); the snapshot under "Snapshots, yours", which redraws the same groups; the View chip's statement, expression
 and `layout.sort: title asc`, with the same expression under Advanced; Save as a view (`views/expiry-by-title.yaml`,
-0600, selected in the view menu), then Keep, after which the Field shows the view's two tasks.
+0600, selected in the view menu), then Keep, after which the Tasks page shows the view's two tasks.
 
 Answered: Undo is still offered after Save snapshot, and it removes the lens.
 
@@ -416,8 +416,8 @@ Steps 13 to 17 rest on the agent's pre-run above; step 18 (optional) was not run
 ```text
 Look on 2026-11-29. It took 33 minutes from the first ask to the last. Spend $0.0090 (five asks). claude version
 not recorded.
-Awkward: the first ask (9.2 s) went in with step 9's heading, "the Field request of 0.11", rather than its request.
-The agent read 0.11 as ts-0011, filtered the Field to it and opened it. The request itself was the second ask.
+Awkward: the first ask (9.2 s) went in with step 9's heading, "the Tasks request of 0.11", rather than its request.
+The agent read 0.11 as ts-0011, filtered the Tasks page to it and opened it. The request itself was the second ask.
 Times (box / record): first line - / 2.44 s; chip about 10 s by stopwatch / 12.48 s; end - / 15.88 s. S6 saw 2.2 to
 3.5 s, 14.8 to 22.4 s and 18.2 to 25.4 s.
 Cost $0.0040 (the lens ask). Input tokens: not in the record of a finished ask (difference 6); the cancelled ask's

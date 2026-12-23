@@ -94,10 +94,10 @@ Write these first.
   `collide tasks --json` carries it, as it prints the same result.
 - Tab: `app/src/planning/` is `model.ts` (`tilesOf`, `tileWords`, `proposalsOf`, `proposalWords`, `defaultProposal`,
   `featureRowsOf`, `readinessOf`), `PlanningView.tsx` (the drawing), `PlanningPage.tsx` (the picks and the drawer) and
-  `useSections.ts` (`task.sections`, read again with the Field's stamp). `Frame.tsx` takes a `planning` page in place
-  of the placeholder and `App.tsx` gives it. `FieldData.branchOnly` is read in `app/src/field/load.ts`. `boardOf` and
-  `distinct` (`epics/model.ts`) and `indexOf` and `openBlockers` (`field/model.ts`) are exported for the tiles, so the
-  tiles count as the strip does.
+  `useSections.ts` (`task.sections`, read again with the Tasks page's stamp). `Frame.tsx` takes a `planning` page in
+  place of the placeholder and `App.tsx` gives it. `FieldData.branchOnly` is read in `app/src/tasks/load.ts`. `boardOf`
+  and `distinct` (`epics/model.ts`) and `indexOf` and `openBlockers` (`field/model.ts`) are exported for the tiles, so
+  the tiles count as the strip does.
 - Drawer: `app/src/drawer/model.ts` has `linkRows`, `checklistRows`, `claimRows` and `coverageLines`, and four new
   parts in `partsOf`: `links`, `checklist`, `claims` and `coverage`. `DrawerView.tsx` draws them (`TypedLinks`,
   `Checklist`, `Claims`, `Coverage`). The checklist boxes are `disabled`.

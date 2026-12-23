@@ -5,9 +5,9 @@
 //
 // It is a pure function over the state and the rows the window holds, so a test needs no browser and no shell.
 import type { Filters } from '../filters/model.ts'
-import { sourceOf } from '../field/model.ts'
-import { trustedOf } from '../field/trust.ts'
-import type { Task } from '../field/types.ts'
+import { sourceOf } from '../tasks/model.ts'
+import { trustedOf } from '../tasks/trust.ts'
+import type { Task } from '../tasks/types.ts'
 import type { UiToolsReplyParamsInput } from '../owner/generated.ts'
 import type { AgentAction } from './actions.ts'
 import {

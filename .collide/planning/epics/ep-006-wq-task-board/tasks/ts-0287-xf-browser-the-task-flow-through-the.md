@@ -32,7 +32,7 @@ files (see `bridge-lens.spec.ts`: `start`, `fill`, `openBoard` in `app/browser/s
   closing ends it.
 - Then the spec writes through the real daemon (the page's own ops, or the CLI) one change of each of: a move out of
   `done` with a reason, the wait cleared by moving the task out of review, and the carried task done. The page shows
-  Reopened, no wait chip, and no "Carries" chip, without a reload (the Field's live read).
+  Reopened, no wait chip, and no "Carries" chip, without a reload (the Tasks page's live read).
 - The spec passes with no network, no real `claude` and no keychain, as its neighbours do, and it takes no more than a
   neighbour's budget (`WITHIN`, the project's timeouts).
 - If a chip, a list or the path does not fit, the spec reports which item's part failed, in its failure text.

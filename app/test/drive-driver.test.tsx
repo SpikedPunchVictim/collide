@@ -12,7 +12,7 @@ const Page = () => (
   <main>
     <h1>Larder</h1>
     <nav aria-label="Boards">
-      <a href="/field">Field</a>
+      <a href="/tasks">Tasks</a>
       <a href="/loop">Loop</a>
     </nav>
     <form aria-label="Ask form">
@@ -69,7 +69,7 @@ describe('snapshot', () => {
     const tree = await snapshotOf(driver)
     expect(named(tree, 'heading', 'Larder')).toBeDefined()
     expect(named(tree, 'navigation', 'Boards')).toBeDefined()
-    expect(named(tree, 'link', 'Field')).toBeDefined()
+    expect(named(tree, 'link', 'Tasks')).toBeDefined()
     expect(nodes(tree).find((n) => n.role === 'status')?.children?.[0]?.text).toBe('Saved')
     expect(named(tree, 'button', 'Send')).toMatchObject({ testid: 'send' })
   })

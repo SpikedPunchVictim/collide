@@ -1,7 +1,7 @@
-// The Field by epic, label or source in Chrome over a fake owner (ts-0303-hd): the agent's `set_view` with each mode,
-// a saved view of each, a task with two labels drawn in both columns, the copy dashed, one selection across both,
+// The Tasks page by epic, label or source in Chrome over a fake owner (ts-0303-hd): the agent's `set_view` with each
+// mode, a saved view of each, a task with two labels drawn in both columns, the copy dashed, one selection across both,
 // the arrow keys, and a filter that empties a column. The test plays the daemon's side: it sends the tool call. The
-// page plays the world `field-columns` (`test/support/field-world.ts`).
+// page plays the world `tasks-columns` (`test/support/tasks-world.ts`).
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 
@@ -38,10 +38,10 @@ async function callTool(page: Page, caller: string, name: string, args: unknown)
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ui_tools.reply').length)).toBe(before + 1)
 }
 
-/** The agent groups the Field by a mode. */
+/** The agent groups the Tasks page by a mode. */
 async function groupBy(page: Page, mode: string) {
   const id = await ask(page, `group by ${mode}`)
-  await callTool(page, id, 'set_view', { surface: 'field', title: `By ${mode}`, group_by: mode })
+  await callTool(page, id, 'set_view', { surface: 'tasks', title: `By ${mode}`, group_by: mode })
   await page.evaluate((each) => window.collideFake.push('ask.outcome', each), { ask: id, outcome: FINISHED })
   await expect(box(page)).toHaveCount(0)
 }
@@ -56,13 +56,13 @@ const focused = (page: Page) =>
     }
   })
 
-test('the agent groups the Field by epic, label and source, and the columns are named by them', async ({
+test('the agent groups the Tasks page by epic, label and source, and the columns are named by them', async ({
   openFake,
 }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await groupBy(page, 'epic')
-  await expect.poll(() => columnNames(page)).toEqual(['The drawer', 'The Field', 'No epic'])
+  await expect.poll(() => columnNames(page)).toEqual(['The drawer', 'The Tasks page', 'No epic'])
   await groupBy(page, 'label')
   await expect.poll(() => columnNames(page)).toEqual(['a11y', 'perf', 'ux', 'No label'])
   await groupBy(page, 'source')
@@ -70,9 +70,9 @@ test('the agent groups the Field by epic, label and source, and the columns are 
 })
 
 test('a saved view of each mode is drawn by it, and each says what its columns hold', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   const expected = {
-    'by-epic': ['The drawer', 'The Field', 'No epic'],
+    'by-epic': ['The drawer', 'The Tasks page', 'No epic'],
     'by-label': ['a11y', 'perf', 'ux', 'No label'],
     'by-source': ['plan', 'eight'],
   }
@@ -85,7 +85,7 @@ test('a saved view of each mode is drawn by it, and each says what its columns h
 })
 
 test('a view of one epic that asks for epic columns is drawn as Auto, with nothing said', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await page.getByTitle('The view of this board').click()
   await page.getByRole('dialog', { name: 'Views' }).getByRole('button', { name: /^one-epic/ }).click()
   await expect(card(page, 'Plan the drawer')).toBeVisible()
@@ -94,7 +94,7 @@ test('a view of one epic that asks for epic columns is drawn as Auto, with nothi
 })
 
 test('a task with two labels is in both columns, the copy dashed, and a click selects both', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await groupBy(page, 'label')
   const design = card(page, 'Design the board')
   await expect(design).toHaveCount(2)
@@ -111,7 +111,7 @@ test('a task with two labels is in both columns, the copy dashed, and a click se
 })
 
 test('the arrow keys visit each copy of a two-label task once, each in its own column', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await groupBy(page, 'label')
   await column(page, 'perf').locator('[data-card]').first().focus()
   const perf = [await focused(page)]
@@ -126,22 +126,22 @@ test('the arrow keys visit each copy of a two-label task once, each in its own c
     await page.keyboard.press('ArrowDown')
     ux.push(await focused(page))
   }
-  expect(ux.map((each) => each.title)).toEqual(['Design the board', 'Build the Field', 'Parse the old notes'])
+  expect(ux.map((each) => each.title)).toEqual(['Design the board', 'Build the Tasks page', 'Parse the old notes'])
   expect(ux.every((each) => each.column === 'ux')).toBe(true)
 })
 
 test('a filter that empties a column leaves it, and it says Nothing here', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   const id = await ask(page, 'the a11y ones, by epic')
   await callTool(page, id, 'set_view', {
-    surface: 'field',
+    surface: 'tasks',
     title: 'a11y by epic',
     group_by: 'epic',
     filter: { label: ['a11y'] },
   })
   await expect(card(page, 'Parse the old notes')).toBeVisible()
-  await expect.poll(() => columnNames(page)).toEqual(['The drawer', 'The Field', 'No epic'])
-  await expect(column(page, 'The Field')).toContainText('Nothing here')
+  await expect.poll(() => columnNames(page)).toEqual(['The drawer', 'The Tasks page', 'No epic'])
+  await expect(column(page, 'The Tasks page')).toContainText('Nothing here')
   await expect(column(page, 'The drawer')).toContainText('Nothing here')
 })
 
@@ -161,7 +161,7 @@ async function openView(page: Page, name: string) {
 }
 
 test('the Columns menu names Auto first, lists the modes, picks one, and Escape closes it', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await expect(columnsButton(page)).toHaveText('Columns: Auto: Stage of work')
   await columnsButton(page).click()
@@ -184,7 +184,7 @@ test('the Columns menu names Auto first, lists the modes, picks one, and Escape 
 })
 
 test('the menu is reached by the keyboard', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await columnsButton(page).focus()
   await page.keyboard.press('Enter')
@@ -202,7 +202,7 @@ test('the menu is reached by the keyboard', async ({ openFake }) => {
 })
 
 test('a view of one source offers the modes it can fill, says why, and says what it left out', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await openView(page, 'one-epic')
   await expect(columnsButton(page)).toHaveText('Columns: Auto: Status')
   await columnsButton(page).click()
@@ -212,13 +212,13 @@ test('a view of one source offers the modes it can fill, says why, and says what
 })
 
 test('switching modes keeps the selection, the open drawer and the filter', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await bar(page).getByRole('searchbox').fill('the')
   await expect(card(page, 'Write the parser')).toBeVisible()
   await card(page, 'Plan the drawer').click()
   await expect(page.getByRole('complementary').first()).toBeVisible()
   await pick(page, /^Epic/)
-  await expect.poll(() => columnNames(page)).toEqual(['The drawer', 'The Field', 'No epic'])
+  await expect.poll(() => columnNames(page)).toEqual(['The drawer', 'The Tasks page', 'No epic'])
   await expect(card(page, 'Plan the drawer')).toHaveAttribute('aria-current', 'true')
   await expect(page.getByRole('complementary').first()).toBeVisible()
   await expect(bar(page).getByRole('searchbox')).toHaveValue('the')
@@ -226,7 +226,7 @@ test('switching modes keeps the selection, the open drawer and the filter', asyn
 })
 
 test('opening a view puts the columns back to what the view says, or Auto', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await pick(page, /^Source/)
   await expect(columnsButton(page)).toHaveText('Columns: Source')
   await openView(page, 'by-epic')
@@ -243,7 +243,7 @@ test('opening a view puts the columns back to what the view says, or Auto', asyn
 })
 
 test('Save as a view keeps the pick as layout.groupBy and says so, and Auto keeps nothing', async ({ openFake }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   await bar(page).getByRole('searchbox').fill('the')
   await pick(page, /^Label/)
   await bar(page).getByRole('button', { name: 'Save as a view…' }).click()
@@ -269,7 +269,7 @@ test('Save as a view keeps the pick as layout.groupBy and says so, and Auto keep
 test('a Columns pick alone turns Save as a view on, and the saved view opens with those columns', async ({
   openFake,
 }) => {
-  const page = await openFake('field-columns')
+  const page = await openFake('tasks-columns')
   const save = bar(page).getByRole('button', { name: 'Save as a view…' })
   await expect(card(page, 'Write the parser')).toBeVisible()
   await expect(save).toBeDisabled()

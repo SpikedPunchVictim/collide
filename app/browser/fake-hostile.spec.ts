@@ -36,7 +36,7 @@ function watch(into: Watched) {
 async function openHostile(openFake: (world: string, watch: (page: Page) => void) => Promise<Page>) {
   const seen: Watched = { requests: [], failed: new Map(), dialogs: [], policyErrors: [] }
   const page = await openFake('hostile-text', watch(seen))
-  await expect(page.getByRole('region', { name: 'Field' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
   await showQueue(page)
   await expect(page.getByRole('heading', { name: 'Steps' }).first()).toBeVisible()
   return { page, seen }

@@ -1,6 +1,6 @@
-// The chips of the task flow on the cards of the Field, in Chrome over a fake owner (ts-0280-sf; notes 89 to 96 of the
-// board mock). The page plays the `field-flow` world of `test/support/worlds.ts`; a chip is read as a person reads it,
-// by its words, and its tone is the attribute the style reads.
+// The chips of the task flow on the cards of the Tasks page, in Chrome over a fake owner (ts-0280-sf; notes 89 to 96 of
+// the board mock). The page plays the `tasks-flow` world of `test/support/worlds.ts`; a chip is read as a person reads
+// it, by its words, and its tone is the attribute the style reads.
 import { type Locator, type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 
@@ -15,7 +15,7 @@ function chip(page: Page, title: string, words: string): Locator {
 }
 
 async function openFlow(openFake: (world: string) => Promise<Page>): Promise<Page> {
-  const page = await openFake('field-flow')
+  const page = await openFake('tasks-flow')
   await expect(card(page, 'Plain task')).toBeVisible()
   await page.getByRole('button', { name: /^Done\s*8$/ }).click()
   await page.getByRole('button', { name: /^Dropped\s*3$/ }).click()

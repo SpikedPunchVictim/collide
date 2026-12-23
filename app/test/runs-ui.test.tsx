@@ -3,7 +3,7 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test, vi } from 'vitest'
 import { DrawerView } from '../src/drawer/DrawerView.tsx'
-import { loadField } from '../src/field/load.ts'
+import { loadTasks } from '../src/tasks/load.ts'
 import { Frame } from '../src/frame/Frame.tsx'
 import { createLoop } from '../src/loop/loop.ts'
 import { initialLoopState, type LoopState } from '../src/loop/state.ts'
@@ -12,7 +12,7 @@ import { FakeOwner } from '../src/owner/fake.ts'
 import { LaunchDialog } from '../src/runs/LaunchDialog.tsx'
 import { QueuePage } from '../src/runs/QueuePage.tsx'
 import { TracksPage } from '../src/runs/TracksPage.tsx'
-import { drawerWorld, task } from './support/field-world.ts'
+import { drawerWorld, task } from './support/tasks-world.ts'
 import { twoBoards } from './support/worlds.ts'
 
 function sampleRun(over: Partial<RunSummary> = {}): RunSummary {
@@ -175,7 +175,7 @@ describe('TracksPage', () => {
       <TracksPage filter="all" onFilter={() => {}} state={initialLoopState()} actions={noopActions} nowMs={1_000} onShowField={() => {}} />,
     )
     expect(html).toContain('No runs on this board yet')
-    expect(html).toContain('Go to Field')
+    expect(html).toContain('Go to Tasks')
   })
 
   test('lists runs with workflow, round badge, waiting badge and stop control for live runs', () => {
@@ -236,7 +236,7 @@ describe('QueuePage', () => {
       />,
     )
     expect(html).toContain('Queue is clear')
-    expect(html).toContain('Open Field')
+    expect(html).toContain('Open Tasks')
     expect(html).toContain('Open Tracks')
   })
 
@@ -321,7 +321,7 @@ describe('LaunchDialog and DrawerView launch entry', () => {
     const readyTask = task('plan:ts-1', 'Ready task', 'ready', 'ready')
     const doneTask = task('plan:ts-2', 'Done task', 'done', 'done')
     const world = drawerWorld()
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const base = {
       got: null,
       problem: null,
@@ -356,7 +356,7 @@ describe('LaunchDialog and DrawerView launch entry', () => {
       folderProblems: [],
       onChooseBoard: () => {},
       onOpenFolder: async () => {},
-      field: <p>field</p>,
+      tasks: <p>field</p>,
       planning: <p>planning</p>,
       settings: () => <p>settings</p>,
       tracks: <p>live tracks surface</p>,

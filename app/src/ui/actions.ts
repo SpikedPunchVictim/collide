@@ -18,10 +18,10 @@ export type UserAction =
   | { readonly type: 'user/corpus_loaded'; readonly corpus: Corpus }
   | { readonly type: 'user/surface_shown'; readonly surface: SurfaceId }
   | { readonly type: 'user/task_toggled'; readonly id: string }
-  | { readonly type: 'user/field_scoped'; readonly scope: string }
-  | { readonly type: 'user/filter_set'; readonly surface: 'field'; readonly filter: Filters }
+  | { readonly type: 'user/tasks_scoped'; readonly scope: string }
+  | { readonly type: 'user/filter_set'; readonly surface: 'tasks'; readonly filter: Filters }
   | { readonly type: 'user/filter_set'; readonly surface: 'tracks'; readonly filter: TracksFilter }
-  /** The Columns menu: what the columns of the Field are, a mode or Auto. It is one edit, so one Undo step. */
+  /** The Columns menu: what the columns of the Tasks page are, a mode or Auto. It is one edit, so one Undo step. */
   | { readonly type: 'user/columns_set'; readonly groupBy: ColumnsChoice }
   | { readonly type: 'user/lens_cleared'; readonly surface: ViewSurface }
   | { readonly type: 'user/highlight_cleared'; readonly surface: ViewSurface }
@@ -30,7 +30,7 @@ export type UserAction =
   | { readonly type: 'user/ids_deselected'; readonly ids: readonly string[] }
   /** Keep, Close the lens and Clear the marks end the chip: it is dismissed, and the screen is left as it is. */
   | { readonly type: 'user/chip_dismissed' }
-  /** A snapshot is opened: its lens is drawn again on the Field, marked with its name and when it was saved. */
+  /** A snapshot is opened: its lens is drawn again on the Tasks page, marked with its name and when it was saved. */
   | {
       readonly type: 'user/snapshot_opened'
       readonly name: string

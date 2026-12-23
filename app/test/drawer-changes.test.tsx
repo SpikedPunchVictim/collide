@@ -2,9 +2,9 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { DrawerView, type DrawerViewProps } from '../src/drawer/DrawerView.tsx'
 import { partsOf } from '../src/drawer/model.ts'
-import { loadField } from '../src/field/load.ts'
+import { loadTasks } from '../src/tasks/load.ts'
 import { changesWorld } from './support/changes-world.ts'
-import { type FieldWorld, PLAN, drawerWorld } from './support/field-world.ts'
+import { type TasksWorld, PLAN, drawerWorld } from './support/tasks-world.ts'
 import { TODAY } from './support/today.ts'
 
 // The Changes part of the drawer, drawn to text from a scripted world (ts-0189-fg; note 17): a live run, a finished
@@ -14,8 +14,8 @@ import { TODAY } from './support/today.ts'
 const noop = () => {}
 
 /** The drawer for a task of the world, with what `task.changes` gave for it unless `over` says otherwise. */
-async function drawer(world: FieldWorld, key: string, over: Partial<DrawerViewProps> = {}): Promise<string> {
-  const data = await loadField(world.owner, 'b-alpha', null)
+async function drawer(world: TasksWorld, key: string, over: Partial<DrawerViewProps> = {}): Promise<string> {
+  const data = await loadTasks(world.owner, 'b-alpha', null)
   const shown = data.tasks.find((each) => each.key === key)!
   const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: key })
   const changes = await world.owner.rpc('task.changes', { board: 'b-alpha', task: key })
@@ -75,7 +75,7 @@ describe('where Changes sits', () => {
 
   test('a plan task has the part in partsOf, titled Changes', async () => {
     const world = drawerWorld()
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const shown = data.tasks.find((each) => each.key === 'plan:ts-0002-bb')!
     const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'plan:ts-0002-bb' })
     const parts = partsOf({ shown, got, data, board: null, now: TODAY })

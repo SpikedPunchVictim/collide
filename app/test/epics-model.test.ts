@@ -11,17 +11,17 @@ import {
   rankOf,
   walkWords,
 } from '../src/epics/model.ts'
-import { loadField } from '../src/field/load.ts'
-import { lanesOf } from '../src/field/model.ts'
-import { stepsOf } from '../src/field/walk.ts'
+import { loadTasks } from '../src/tasks/load.ts'
+import { lanesOf } from '../src/tasks/model.ts'
+import { stepsOf } from '../src/tasks/walk.ts'
 import { NO_FILTERS, celOf } from '../src/filters/model.ts'
-import { type FieldWorld, epicsStripWorld, walkWorld } from './support/field-world.ts'
+import { type TasksWorld, epicsStripWorld, walkWorld } from './support/tasks-world.ts'
 
 // The strip's rules over the scripted worlds (ts-0216-ve): which epics show, in what order, what a card counts, and
 // what the lit line says. What a click does is in `epics-page.test.tsx` and `browser/fake-epics.spec.ts`.
 
-const read = (world: FieldWorld, view: string | null = null, filter: string | null = null) =>
-  loadField(world.owner, 'b-alpha', view, null, filter)
+const read = (world: TasksWorld, view: string | null = null, filter: string | null = null) =>
+  loadTasks(world.owner, 'b-alpha', view, null, filter)
 
 const ids = (cards: readonly { id: string }[]) => cards.map((each) => each.id.slice('plan:ep-'.length, -3))
 
@@ -36,7 +36,7 @@ describe('the epics the strip lists', () => {
 
   test('leave out an epic none of whose tasks is in the view', async () => {
     const data = await read(walkWorld(), 'to-the-wire')
-    expect(epicsOf(data).map((each) => each.title)).toEqual(['The Field'])
+    expect(epicsOf(data).map((each) => each.title)).toEqual(['The Tasks page'])
   })
 
   test('are none for a view whose tasks are in no epic', async () => {
@@ -90,7 +90,7 @@ describe('a card', () => {
   test('counts a view that lists only some of an epic by the epic whole', async () => {
     const data = await read(walkWorld(), 'to-the-wire')
     const [card] = epicsOf(data)
-    expect(card).toMatchObject({ title: 'The Field', total: 6, done: 1, open: 5, busy: 1 })
+    expect(card).toMatchObject({ title: 'The Tasks page', total: 6, done: 1, open: 5, busy: 1 })
   })
 
   test('says how many are done of how many, how many are open and under way, or that it is finished', async () => {

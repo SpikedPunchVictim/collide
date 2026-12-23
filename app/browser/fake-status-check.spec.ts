@@ -1,7 +1,7 @@
 // The card of a Projects status that board.yaml does not map, and the column of that status, in Chrome over a fake
-// owner (ts-0300-rw; mock note 108): the card with its fix and Copy, Dismiss, and the Field's marked column by status
-// and its cards under Backlog by category. The fake plays the daemon's answers (`unmappedStatusWorld`); the daemon's
-// own rules are the host tests'.
+// owner (ts-0300-rw; mock note 108): the card with its fix and Copy, Dismiss, and the Tasks page's marked column by
+// status and its cards under Backlog by category. The fake plays the daemon's answers (`unmappedStatusWorld`); the
+// daemon's own rules are the host tests'.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 import { showQueue } from './support/pages.ts'
@@ -91,7 +91,7 @@ test('a screen reader hears the card as a named group, and Dismiss with what it 
   )
 })
 
-test('by status, the Field draws the column under the option\'s own name, marked, with its cards', async ({
+test('by status, the Tasks page draws the column under the option\'s own name, marked, with its cards', async ({
   openFake,
 }) => {
   const page = await openFake('unmapped-status')

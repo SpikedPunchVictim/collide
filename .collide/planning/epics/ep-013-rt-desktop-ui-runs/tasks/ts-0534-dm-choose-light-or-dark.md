@@ -27,8 +27,8 @@ The dark colours were built (`ts-0268-wz`) and nothing turned them on. Settings,
 - `app/src/lib/appearance.ts` and `app/src/settings/AppearanceChoice.tsx`. The choice is kept with the window's other
   state, so it is this machine's and no repo file holds it.
 - `app/public/appearance.js` draws the scheme before the first paint.
-- Looked at in dark with made-up data: the Field, the graph, Tracks, the output, a review with a diff, the drawer and
-  Settings.
+- Looked at in dark with made-up data: the Tasks page, the graph, Tracks, the output, a review with a diff, the drawer
+  and Settings.
 
 ### Remaining
 

@@ -2,7 +2,7 @@
 // once, a failed one, and the output log that holds each call far enough back to be off its newest page.
 import type { OutputEntry } from '../../src/components/types.ts'
 import type { Call } from '../../src/runs/breakdown.ts'
-import { FieldWorld } from './field-world.ts'
+import { TasksWorld } from './tasks-world.ts'
 import { run } from './loop-world.ts'
 
 export const AT = Date.UTC(2026, 10, 13, 9, 0, 0)
@@ -48,8 +48,8 @@ function log(phase: string): OutputEntry[] {
   return events.map((event, index) => ({ index, wall_ms: AT + index, event }))
 }
 
-export function callsWorld(): FieldWorld {
-  const world = new FieldWorld()
+export function callsWorld(): TasksWorld {
+  const world = new TasksWorld()
   const phase = (name: string) => ({
     name,
     kind: 'agent' as const,

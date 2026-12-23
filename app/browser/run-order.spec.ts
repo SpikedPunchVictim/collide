@@ -25,7 +25,7 @@ function planTask(id: string, status: string, title: string, blockedBy: string[]
 const TASKS = [
   ['ts-0001-aa', 'ready', 'Write the parser', []],
   ['ts-0002-bb', 'ready', 'Design the board', ['ts-0001-aa']],
-  ['ts-0003-cc', 'active', 'Build the Field', ['ts-0001-aa', 'ts-0002-bb', 'ts-0005-ee']],
+  ['ts-0003-cc', 'active', 'Build the Tasks page', ['ts-0001-aa', 'ts-0002-bb', 'ts-0005-ee']],
   ['ts-0004-dd', 'ready', 'Review the wire', ['ts-0003-cc']],
   ['ts-0005-ee', 'done', 'Ship the shell', []],
   ['ts-0006-ff', 'ready', 'Not on the way', []],
@@ -160,8 +160,8 @@ test('the run order has the same steps, and a task opens in the drawer', async (
     )
   expect(shown).toEqual(steps)
 
-  await page.locator('[data-card]', { hasText: 'Build the Field' }).click()
-  await expect(page.getByRole('complementary', { name: 'Task drawer' })).toContainText('Build the Field')
+  await page.locator('[data-card]', { hasText: 'Build the Tasks page' }).click()
+  await expect(page.getByRole('complementary', { name: 'Task drawer' })).toContainText('Build the Tasks page')
 })
 
 test('the daemon walks the same steps for the view as an inline closure, which is how a goal is asked for', async ({

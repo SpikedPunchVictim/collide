@@ -14,8 +14,8 @@ above the list picks which are shown (owner, 2026-12-23).
 
 ## Success criteria
 
-- A button group, All, Running and Finished, each with its count, filters the list. It looks and works as the Field's
-  layout buttons do.
+- A button group, All, Running and Finished, each with its count, filters the list. It looks and works as the Tasks
+  page's layout buttons do.
 - Running holds every run that is not over, so one that is paused or waits for a person is there. Finished holds the runs
   that ended, failed or were stopped.
 - The choice lasts while the app is open. A run that ends moves from one list to the other by itself.
@@ -29,12 +29,12 @@ above the list picks which are shown (owner, 2026-12-23).
 
 ## Notes
 
-- IMPLEMENTATION_PLAN.md, Stage 9b. `app/src/runs/TracksPage.tsx` lists `state.runs`; `app/src/field/Layouts.tsx` has the
-  button group to share.
+- IMPLEMENTATION_PLAN.md, Stage 9b. `app/src/runs/TracksPage.tsx` lists `state.runs`; `app/src/tasks/Layouts.tsx` has
+  the button group to share.
 
 ### Built
 
-- `app/src/components/choice-group.tsx`: the Field's button group, now shared by the Field and Tracks.
+- `app/src/components/choice-group.tsx`: the Tasks page's button group, now shared by the Tasks page and Tracks.
 - `app/src/runs/runFilter.ts` says which runs are over; the app holds the choice, so it lasts from page to page.
 
 ### Remaining

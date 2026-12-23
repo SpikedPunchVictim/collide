@@ -1,6 +1,6 @@
 // Whether the filter bar is folded to its header, kept for each board in the webview's storage (ts-0190-tz; note 38).
-// The store is the Field's (`../field/folds.ts`), passed in; a missing or broken one is a bar that starts open.
-import type { FoldStore } from '../field/folds.ts'
+// The store is the Tasks page's (`../tasks/folds.ts`), passed in; a missing or broken one is a bar that starts open.
+import type { FoldStore } from '../tasks/folds.ts'
 
 const key = (boardId: string) => `collide.field.filters.folded:${boardId}`
 

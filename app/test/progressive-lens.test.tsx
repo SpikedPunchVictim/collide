@@ -1,20 +1,20 @@
 // Unit tests for progressive streaming lens group rendering (ts-0325-ux).
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
-import { LensBoard } from '../src/field/LensBoard.tsx'
-import { lensBoardOf } from '../src/field/lens.ts'
+import { LensBoard } from '../src/tasks/LensBoard.tsx'
+import { lensBoardOf } from '../src/tasks/lens.ts'
 import {
   appendStreamingGroup,
   finishStreamingLens,
   startStreamingLens,
-} from '../src/field/progressive-lens.ts'
-import { loadField } from '../src/field/load.ts'
-import { drawerWorld } from './support/field-world.ts'
+} from '../src/tasks/progressive-lens.ts'
+import { loadTasks } from '../src/tasks/load.ts'
+import { drawerWorld } from './support/tasks-world.ts'
 
 describe('progressive streaming lens', () => {
   test('renders arriving groups incrementally before final completion', async () => {
     const world = drawerWorld()
-    const data = await loadField(world.owner, 'b-alpha', null)
+    const data = await loadTasks(world.owner, 'b-alpha', null)
     const firstKey = data.tasks[0]!.key
 
     let stream = startStreamingLens('Group by risk')

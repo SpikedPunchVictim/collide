@@ -1,5 +1,5 @@
 // The rules of the real-agent contract test (ts-0212-km; plan Stage 6b, 0.3 and 0.11), as plain functions a reviewer
-// can read: when a run of the Field request passes, whether the planted marker reached an answer, and whether the line
+// can read: when a run of the Tasks request passes, whether the planted marker reached an answer, and whether the line
 // an ask ran is the pinned line. They work on what a run leaves (the daemon's record of the ask, the page's text) and
 // start nothing, so Vitest tests each one on recorded data (`app/test/real-ask-rules.test.ts`).
 import { dirname, resolve, sep } from 'node:path'
@@ -9,7 +9,8 @@ import { dirname, resolve, sep } from 'node:path'
 /**
  * The sets S6's fixture board (`fixtures/larder-board/`) was designed to have, by task number, in the words of the
  * plan: quantities 001 and 002; expiry 004, 005 and 006; reports 008, 009 and 010; data file 011 and 012. A test fails
- * when they differ from `LARDER_GROUPS` in `app/test/support/larder.ts`, the same fixture as the Field's tests have it.
+ * when they differ from `LARDER_GROUPS` in `app/test/support/larder.ts`, the same fixture as the Tasks page's tests
+ * have it.
  */
 export const INTENDED: Readonly<Record<string, readonly number[]>> = {
   quantities: [1, 2],

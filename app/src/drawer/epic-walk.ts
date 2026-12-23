@@ -1,10 +1,10 @@
 // What the drawer reads for a picked epic (ts-0216-ve): the daemon's walk of the epic's closure, which is the steps of
 // its open tasks and of what they wait on. It is `task.list` over an inline view of the whole board whose closure goal
-// is the collection, read again whenever the Field's own read changed (`stamp`), as `useTaskGet` reads a task.
+// is the collection, read again whenever the Tasks page's own read changed (`stamp`), as `useTaskGet` reads a task.
 import { useEffect, useState } from 'react'
-import { loadWalk } from '../field/load.ts'
-import type { ViewReport } from '../field/types.ts'
-import { inlineView } from '../field/walk.ts'
+import { loadWalk } from '../tasks/load.ts'
+import type { ViewReport } from '../tasks/types.ts'
+import { inlineView } from '../tasks/walk.ts'
 import type { OwnerClient } from '../owner/client.ts'
 
 export interface EpicWalk {

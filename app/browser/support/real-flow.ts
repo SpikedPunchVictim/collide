@@ -15,8 +15,8 @@ import { MARKER } from './real-ask.ts'
 import { SNIPPETS, type SnippetKind } from '../../src/settings/endpoint-snippets.ts'
 import { SOURCE_ROOT, type World, waitFor } from './world.ts'
 
-/** The Field request of plan 0.11 (the owner's own words, 0.11 "Two requests the owner gave as examples"). */
-export const FIELD_REQUEST =
+/** The Tasks request of plan 0.11 (the owner's own words, 0.11 "Two requests the owner gave as examples"). */
+export const TASKS_REQUEST =
   'Can you show me tasks that can be grouped together, where code changes would affect similar files?'
 
 /** The owner's second example request, on Tracks. The fixture board has no runs. */

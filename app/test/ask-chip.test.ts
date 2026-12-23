@@ -10,16 +10,16 @@ import {
   shownChip,
 } from '../src/ask/chip.ts'
 import { type AskAction, askReducer, initialAsk } from '../src/ask/model.ts'
-import { sortOfField } from '../src/field/FieldPage.tsx'
-import type { FieldState } from '../src/field/useField.ts'
-import type { ViewEntry } from '../src/field/types.ts'
+import { sortOfField } from '../src/tasks/TasksPage.tsx'
+import type { TasksState } from '../src/tasks/useTasks.ts'
+import type { ViewEntry } from '../src/tasks/types.ts'
 import { NO_FILTERS, celOf } from '../src/filters/model.ts'
 import type { TaskOutput } from '../src/owner/generated.ts'
 import { type UiStore, answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
 import { LARDER_EPIC, LARDER_TASKS, larder } from './support/larder.ts'
 
-// What the chip on the Field says (ts-0203-xn; 0.11, Chips; notes 49, 50 and 53). The S6 prototype's test "Save as view
-// keeps the view the change made, even after later edits, and the saved view reopens" (sp-0009-bb,
+// What the chip on the Tasks page says (ts-0203-xn; 0.11, Chips; notes 49, 50 and 53). The S6 prototype's test "Save as
+// view keeps the view the change made, even after later edits, and the saved view reopens" (sp-0009-bb,
 // `test/agent.test.ts`) is ported here, over the window's real reducer.
 
 const AT = '2026-11-25T10:15:00Z'
@@ -28,7 +28,7 @@ const AGENT = { kind: 'agent', agent: 'claude-haiku', model: 'haiku' } as const
 function window(tasks: readonly TaskOutput[] = LARDER_TASKS): UiStore {
   const store = createUiStore()
   store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(tasks) })
-  store.dispatch({ type: 'user/field_scoped', scope: 'b-larder\n' })
+  store.dispatch({ type: 'user/tasks_scoped', scope: 'b-larder\n' })
   return store
 }
 
@@ -69,12 +69,12 @@ const END: AskAction = {
   at: 6_000,
 }
 
-describe('the chip the Field shows', () => {
+describe('the chip the Tasks page shows', () => {
   test('is the latest change of the view that is not undone', () => {
     const store = window()
     expect(shownChip(store.get())).toBeNull()
-    call(store, 'set_view', { surface: 'field', title: 'One', filter: { status: ['ready'] } })
-    const second = call(store, 'highlight', { surface: 'field', ids: [larder(1)] })
+    call(store, 'set_view', { surface: 'tasks', title: 'One', filter: { status: ['ready'] } })
+    const second = call(store, 'highlight', { surface: 'tasks', ids: [larder(1)] })
     expect(shownChip(store.get())?.id).toBe(second.id)
     store.dispatch({ type: 'user/undo' })
     expect(shownChip(store.get())?.tool).toBe('set_view')
@@ -88,19 +88,19 @@ describe('the chip the Field shows', () => {
 
   test('names its kind, and who made it', () => {
     const store = window()
-    const view = call(store, 'set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] } })
+    const view = call(store, 'set_view', { surface: 'tasks', title: 'x', filter: { status: ['ready'] } })
     expect(chipWord(view)).toBe('View')
-    expect(chipWord(call(store, 'show_groups', { surface: 'field', title: 'g', groups: GROUPS }))).toBe('Lens')
-    const marked = call(store, 'highlight', { surface: 'field', ids: [larder(1)] })
+    expect(chipWord(call(store, 'show_groups', { surface: 'tasks', title: 'g', groups: GROUPS }))).toBe('Lens')
+    const marked = call(store, 'highlight', { surface: 'tasks', ids: [larder(1)] })
     expect(chipWord(marked)).toBe('Marked')
     expect(byWords(marked)).toBe('claude-haiku (haiku)')
-    const theirs = call(store, 'highlight', { surface: 'field', ids: [larder(2)] }, 'external')
+    const theirs = call(store, 'highlight', { surface: 'tasks', ids: [larder(2)] }, 'external')
     expect(byWords(theirs)).toBe('external client')
   })
 })
 
 describe('the flag "No files were read in this ask" (note 50)', () => {
-  const lens = () => call(window(), 'show_groups', { surface: 'field', title: 'g', groups: GROUPS })
+  const lens = () => call(window(), 'show_groups', { surface: 'tasks', title: 'g', groups: GROUPS })
 
   test('shows for a show_groups ask that ended with no read', () => {
     const run = askAfter(END).runs[0]!
@@ -145,15 +145,15 @@ describe('the flag "No files were read in this ask" (note 50)', () => {
 
   test('is not on a view or on marked tasks, which need no read', () => {
     const store = window()
-    const view = call(store, 'set_view', { surface: 'field', title: 'v', filter: { status: ['ready'] } })
-    const marked = call(store, 'highlight', { surface: 'field', ids: [larder(1)] })
+    const view = call(store, 'set_view', { surface: 'tasks', title: 'v', filter: { status: ['ready'] } })
+    const marked = call(store, 'highlight', { surface: 'tasks', ids: [larder(1)] })
     const run = askAfter(END).runs[0]!
     expect(flagOf(view, run)).toBeNull()
     expect(flagOf(marked, run)).toBeNull()
   })
 
   test('for an external client says its reads are not visible, and says it in the chip line too', () => {
-    const external = call(window(), 'show_groups', { surface: 'field', title: 'g', groups: GROUPS }, 'external')
+    const external = call(window(), 'show_groups', { surface: 'tasks', title: 'g', groups: GROUPS }, 'external')
     expect(flagOf(external, null)).toBe('not-visible')
     expect(FLAG_WORDS['not-visible'].bold).toBe("This client's reads are not visible to Collide.")
     expect(readsWords(null)).toBe('its reads are not visible')
@@ -198,7 +198,7 @@ describe('Save as View', () => {
   test('writes the chip filter as the CEL the filter bar writes, with the grouping and sort in layout', () => {
     const store = window()
     const chip = call(store, 'set_view', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'Larder newest first',
       filter: { epic: [LARDER_EPIC] },
       sort: { by: 'id', dir: 'desc' },
@@ -217,7 +217,7 @@ describe('Save as View', () => {
   test('keeps the view the change made, even after later edits (S6)', () => {
     const store = window()
     const chip = call(store, 'set_view', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'x',
       filter: { epic: [LARDER_EPIC] },
       sort: { by: 'id', dir: 'desc' },
@@ -225,18 +225,18 @@ describe('Save as View', () => {
     // The person narrows the filter after the ask; the chip's view is what the ask made.
     store.dispatch({
       type: 'user/filter_set',
-      surface: 'field',
-      filter: { ...store.get().screen.field.filter, labels: ['ui'] },
+      surface: 'tasks',
+      filter: { ...store.get().screen.tasks.filter, labels: ['ui'] },
     })
     const saved = savedViewOf(chip, undefined, 'Larder newest first')
     expect('view' in saved && saved.view.where).toBe(celOf({ ...NO_FILTERS, epics: [LARDER_EPIC] }))
     expect('view' in saved && saved.view.where).not.toContain('labels')
   })
 
-  test('the saved view reopens the same Field: its layout is the grouping and the sort the Field draws', () => {
+  test('the saved view reopens the same Tasks page: its layout is the grouping and the sort the Tasks page draws', () => {
     const store = window()
     const chip = call(store, 'set_view', {
-      surface: 'field',
+      surface: 'tasks',
       title: 'x',
       sort: { by: 'title', dir: 'asc' },
       group_by: 'category',
@@ -244,21 +244,21 @@ describe('Save as View', () => {
     const saved = savedViewOf(chip, undefined, 'By title')
     const view = 'view' in saved ? saved.view : null
     expect(view).not.toBeNull()
-    const field = { views: [entry(view!)], view: 'By title', groupBy: null, sort: null } as unknown as FieldState
-    expect(sortOfField(field)).toEqual({ by: 'title', dir: 'asc' })
+    const tasksPage = { views: [entry(view!)], view: 'By title', groupBy: null, sort: null } as unknown as TasksState
+    expect(sortOfField(tasksPage)).toEqual({ by: 'title', dir: 'asc' })
     expect(view!.layout?.groupBy).toBe('category')
   })
 
   test('an agent sort wins over the sort the selected view has', () => {
     const own = entry({ name: 'v', layout: { sort: { by: 'id', dir: 'asc' } } })
-    const field = { views: [own], view: 'v', sort: { by: 'title', dir: 'desc' } } as unknown as FieldState
-    expect(sortOfField(field)).toEqual({ by: 'title', dir: 'desc' })
+    const tasksPage = { views: [own], view: 'v', sort: { by: 'title', dir: 'desc' } } as unknown as TasksState
+    expect(sortOfField(tasksPage)).toEqual({ by: 'title', dir: 'desc' })
   })
 
   test('and-s the chip filter into the view the change was made on, and keeps its exclude and layout', () => {
     const store = window()
     const sort = { by: 'id', dir: 'asc' }
-    const chip = call(store, 'set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] }, sort })
+    const chip = call(store, 'set_view', { surface: 'tasks', title: 'x', filter: { status: ['ready'] }, sort })
     const layout = { default: 'board', groupBy: 'status' } as const
     const base = entry({ name: 'Mine', where: 'category == "ready"', exclude: [larder(1)], layout })
     const saved = savedViewOf(chip, base, 'Mine ready')
@@ -275,12 +275,12 @@ describe('Save as View', () => {
   test("keeps a mode the person picked in the Columns menu, and writes nothing for Auto (ts-0304-xv)", () => {
     const store = window()
     store.dispatch({ type: 'user/columns_set', groupBy: 'label' })
-    const picked = call(store, 'set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] } })
+    const picked = call(store, 'set_view', { surface: 'tasks', title: 'x', filter: { status: ['ready'] } })
     const saved = savedViewOf(picked, undefined, 'By label')
     expect('view' in saved && saved.view.layout).toEqual({ groupBy: 'label' })
     const second = window()
     second.dispatch({ type: 'user/columns_set', groupBy: 'auto' })
-    const auto = call(second, 'set_view', { surface: 'field', title: 'y', filter: { status: ['ready'] } })
+    const auto = call(second, 'set_view', { surface: 'tasks', title: 'y', filter: { status: ['ready'] } })
     const unsaved = savedViewOf(auto, undefined, 'Auto')
     expect('view' in unsaved && unsaved.view).not.toHaveProperty('layout')
     const base = entry({ name: 'Mine', where: 'true', layout: { default: 'board', groupBy: 'status' } })
@@ -294,11 +294,11 @@ describe('Save as View', () => {
 
   test('is refused with the words of why: no name, a built-in base, not a view, nothing to keep', () => {
     const store = window()
-    const chip = call(store, 'set_view', { surface: 'field', title: 'x', filter: { status: ['ready'] } })
+    const chip = call(store, 'set_view', { surface: 'tasks', title: 'x', filter: { status: ['ready'] } })
     expect(savedViewOf(chip, undefined, '   ')).toEqual({ why: 'Give the view a name.' })
     const builtin = entry({ name: 'Active' }, { type: 'builtin' } as ViewEntry['source'])
     expect(savedViewOf(chip, builtin, 'n')).toMatchObject({ why: expect.stringContaining('built-in view') })
-    const lens = call(store, 'show_groups', { surface: 'field', title: 'g', groups: GROUPS })
+    const lens = call(store, 'show_groups', { surface: 'tasks', title: 'g', groups: GROUPS })
     expect(savedViewOf(lens, undefined, 'n')).toEqual({ why: 'Only a change of the view can be saved as one.' })
     const empty = { ...chip, view: { filter: NO_FILTERS, sort: null, groupBy: null } }
     expect(savedViewOf(empty, undefined, 'n')).toEqual({ why: 'This change sets nothing a view could keep.' })

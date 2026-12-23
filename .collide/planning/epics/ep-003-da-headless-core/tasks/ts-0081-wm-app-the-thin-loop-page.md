@@ -68,7 +68,7 @@ Write these first, in vitest with no browser, as `app/test/ui-reducer.test.ts` d
   `board.list` and a box to type a folder path for `board.open`. The alternatives are a native folder dialog, which
   adds a capability, or a path given when the app starts.
 - **Decision for the owner, with a recommendation: one page or the tabs.** Stage 3c says "a window with one page".
-  `app/src/AppShell.tsx` already has the tabs of Stage 2 (Field, Tracks, Queue, Experiments, with no subtitles and no
+  `app/src/AppShell.tsx` already has the tabs of Stage 2 (Tasks, Tracks, Queue, Experiments, with no subtitles and no
   Planning). Recommend the one page alone in 3c. `App.tsx` shows it in place of `AppShell`, and Stage 6a brings the
   tabs, with their subtitles (revision 19).
 - **Decision for the item: the page's state.** Recommend a small reducer of its own, beside the page, since Stage

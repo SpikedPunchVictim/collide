@@ -10,7 +10,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { Callout } from '@/components/callout'
 import { Button } from '@/components/ui/button'
-import { type Clock, realClock } from '../field/live.ts'
+import { type Clock, realClock } from '../tasks/live.ts'
 import { clockWords } from '../lib/format.ts'
 
 /** Note 106's "about a second": how long a read runs before its loading bars are drawn. */

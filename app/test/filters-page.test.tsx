@@ -1,16 +1,16 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
-import { FieldPage } from '../src/field/FieldPage.tsx'
-import { memoryStore } from '../src/field/folds.ts'
-import { loadField, loadViews } from '../src/field/load.ts'
-import type { FieldState } from '../src/field/useField.ts'
-import { ViewPickerBody } from '../src/field/ViewPicker.tsx'
+import { TasksPage } from '../src/tasks/TasksPage.tsx'
+import { memoryStore } from '../src/tasks/folds.ts'
+import { loadTasks, loadViews } from '../src/tasks/load.ts'
+import type { TasksState } from '../src/tasks/useTasks.ts'
+import { ViewPickerBody } from '../src/tasks/ViewPicker.tsx'
 import { setBarFolded } from '../src/filters/fold.ts'
 import { SaveViewBody } from '../src/filters/FilterBar.tsx'
 import { type Filters, NO_FILTERS, celOf, saveFromOf, saveOf } from '../src/filters/model.ts'
-import type { ViewEntry } from '../src/field/types.ts'
+import type { ViewEntry } from '../src/tasks/types.ts'
 import type { ViewInput } from '../src/owner/generated.ts'
-import { type FieldWorld, filtersWorld, manyEpicsWorld, onePlanSource, view } from './support/field-world.ts'
+import { type TasksWorld, filtersWorld, manyEpicsWorld, onePlanSource, view } from './support/tasks-world.ts'
 
 // The filter bar drawn to text over the scripted worlds (ts-0190-tz). What a click, a key and a reload do is in
 // `browser/fake-filters.spec.ts`.
@@ -18,7 +18,7 @@ import { type FieldWorld, filtersWorld, manyEpicsWorld, onePlanSource, view } fr
 const noop = () => {}
 const OWNER = onePlanSource().owner
 
-const IDLE: FieldState = {
+const IDLE: TasksState = {
   views: [],
   view: null,
   select: noop,
@@ -46,13 +46,13 @@ interface Over {
   store?: ReturnType<typeof memoryStore>
 }
 
-async function page(world: FieldWorld, over: Over = {}) {
+async function page(world: TasksWorld, over: Over = {}) {
   const view = over.view ?? null
   const filters = over.filters ?? NO_FILTERS
   const views = await loadViews(world.owner, 'b-alpha')
-  const data = await loadField(world.owner, 'b-alpha', view, null, celOf(filters))
-  const field: FieldState = { ...IDLE, views, view, filters, data, groupBy: over.groupBy ?? null }
-  return renderToString(<FieldPage owner={OWNER} boardId="b-alpha" field={field} store={over.store ?? memoryStore()} />)
+  const data = await loadTasks(world.owner, 'b-alpha', view, null, celOf(filters))
+  const tasksPage: TasksState = { ...IDLE, views, view, filters, data, groupBy: over.groupBy ?? null }
+  return renderToString(<TasksPage owner={OWNER} boardId="b-alpha" tasksPage={tasksPage} store={over.store ?? memoryStore()} />)
 }
 
 describe('the filter bar', () => {
@@ -167,7 +167,7 @@ describe('the folded bar', () => {
     setBarFolded(store, 'b-alpha', true)
     const filters = { ...NO_FILTERS, categories: ['ready' as const], epics: ['plan:ep-001-aa'] }
     const html = await page(filtersWorld(), { store, filters })
-    expect(html).toContain('Epic: The Field · Where it stands: Ready · showing 2 of 7 tasks')
+    expect(html).toContain('Epic: The Tasks page · Where it stands: Ready · showing 2 of 7 tasks')
     expect(html).toContain('Clear filters')
   })
 

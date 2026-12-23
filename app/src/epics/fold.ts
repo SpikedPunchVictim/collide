@@ -1,7 +1,7 @@
 // Whether the epics strip is folded to its header, kept for each board and view in the webview's storage (ts-0216-ve;
-// note 58). The store is the Field's (`../field/folds.ts`), passed in; a missing or broken one is a strip that starts
-// open. The whole board, which no view names, is the view `null`.
-import type { FoldStore } from '../field/folds.ts'
+// note 58). The store is the Tasks page's (`../tasks/folds.ts`), passed in; a missing or broken one is a strip that
+// starts open. The whole board, which no view names, is the view `null`.
+import type { FoldStore } from '../tasks/folds.ts'
 
 const key = (boardId: string, view: string | null) =>
   `collide.field.epics.folded:${boardId}:${view === null ? '' : `view:${view}`}`

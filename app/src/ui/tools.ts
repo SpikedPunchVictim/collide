@@ -3,20 +3,20 @@
 // `scripts/gen-ui-tools.ts` writes from this file (`app/src-tauri/ui-tools-manifest.json`), so a client can list the
 // tools with the window closed, and a test fails when the committed file is not this one.
 //
-// Only what the window has built is offered: the Field, and the surfaces `open` can show. Tracks and runs are refused
-// with the supported values listed (`BUILT_*` in `state.ts`) until Stage 9. No tool launches, accepts, edits or
+// Only what the window has built is offered: the Tasks page, and the surfaces `open` can show. Tracks and runs are
+// refused with the supported values listed (`BUILT_*` in `state.ts`) until Stage 9. No tool launches, accepts, edits or
 // deletes (0.11). The text here is what an agent reads, so it is short and says what to do. Every line stays under 100
 // characters, so the generated JSON keeps to its width.
 import type { ToolManifestOutput } from '../owner/generated.ts'
-import { BUILT_SURFACES, BUILT_VIEW_SURFACES, FIELD_SORT_KEYS, GROUP_BYS, type ToolName } from './state.ts'
+import { BUILT_SURFACES, BUILT_VIEW_SURFACES, TASKS_SORT_KEYS, GROUP_BYS, type ToolName } from './state.ts'
 import { QUERY_FIELDS } from './validate.ts'
 
 type Definition = ToolManifestOutput[number]
 
 const strings = (description: string) => ({ type: 'array', items: { type: 'string' }, description })
 
-/** The Field's filter: each part present narrows, and `{}` shows all (0.11). */
-const FIELD_FILTER = {
+/** The Tasks page's filter: each part present narrows, and `{}` shows all (0.11). */
+const TASKS_FILTER = {
   type: 'object',
   description: 'Each part present narrows. {} clears the filter.',
   properties: {
@@ -39,7 +39,7 @@ const query: Definition = {
     type: 'object',
     properties: {
       subject: { type: 'string', enum: ['tasks'], description: 'What to read.' },
-      filter: FIELD_FILTER,
+      filter: TASKS_FILTER,
       fields: {
         type: 'array',
         items: { type: 'string', enum: [...QUERY_FIELDS] },
@@ -57,18 +57,18 @@ const query: Definition = {
 const setView: Definition = {
   name: 'set_view',
   description:
-    "Set the Field's filter, sort or columns (the Columns menu does the same). A person can undo it.",
+    "Set the Tasks page's filter, sort or columns (as the Columns menu does). A person can undo it.",
   inputSchema: {
     type: 'object',
     properties: {
       surface: SURFACE,
       title: { type: 'string', description: 'A short name for what you show.' },
       reason: { type: 'string', description: 'Why, in a sentence.' },
-      filter: FIELD_FILTER,
+      filter: TASKS_FILTER,
       sort: {
         type: 'object',
         properties: {
-          by: { type: 'string', enum: [...FIELD_SORT_KEYS], description: 'What to sort by.' },
+          by: { type: 'string', enum: [...TASKS_SORT_KEYS], description: 'What to sort by.' },
           dir: { type: 'string', enum: ['asc', 'desc'], description: 'Direction.' },
         },
         required: ['by', 'dir'],
@@ -87,7 +87,7 @@ const setView: Definition = {
 
 const showGroups: Definition = {
   name: 'show_groups',
-  description: 'Draw a lens on the Field: groups of tasks, each with a reason. A task is in one group only.',
+  description: 'Draw a lens on the Tasks page: groups of tasks, each with a reason. A task is in one group only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -118,7 +118,7 @@ const showGroups: Definition = {
 
 const highlight: Definition = {
   name: 'highlight',
-  description: 'Mark tasks on the Field. Nothing is filtered out.',
+  description: 'Mark tasks on the Tasks page. Nothing is filtered out.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -139,7 +139,7 @@ const open: Definition = {
     type: 'object',
     properties: {
       surface: { type: 'string', enum: [...BUILT_SURFACES], description: 'The surface to show.' },
-      id: { type: 'string', description: 'A task id, for the Field.' },
+      id: { type: 'string', description: 'A task id, for the Tasks page.' },
     },
     required: ['surface'],
     additionalProperties: false,

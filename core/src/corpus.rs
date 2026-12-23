@@ -1300,8 +1300,9 @@ impl Corpus {
         self.readiness().ready
     }
 
-    /// What each declared source gave at `initialize`, for the Field: the statuses in the source's order, its fields
-    /// and its id patterns, in source-name order. `pack` is the caller's to set, since the corpus does not know packs.
+    /// What each declared source gave at `initialize`, for the Tasks page: the statuses in the source's order, its
+    /// fields and its id patterns, in source-name order. `pack` is the caller's to set, since the corpus does not know
+    /// packs.
     pub fn declarations(&self) -> Vec<BoardSource> {
         self.sources
             .iter()

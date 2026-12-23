@@ -280,7 +280,7 @@ impl Req {
     fn tool_call(self, tool: &str) -> Req {
         self.rpc(
             "tools/call",
-            json!({ "name": tool, "arguments": { "surface": "field" } }),
+            json!({ "name": tool, "arguments": { "surface": "tasks" } }),
         )
     }
 

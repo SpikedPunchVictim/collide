@@ -153,7 +153,7 @@ the `collections.changed` that follows (the renumber one also checks its checkou
   watcher sends it for too (`task.changed` carries no collections).
 - The finding that `apply_changed` keeps a held copy's title, fields and links is filed as its own item: a `depends_on`
   edit leaves readiness wrong until a relist.
-- The app has no view page yet and reloads on `task.changed` only; when the Field lists views (Stage 6a) it needs a
+- The app has no view page yet and reloads on `task.changed` only; when the Tasks page lists views (Stage 6a) it needs a
   signal for a collections change too, since this notification records no event.
 - Mutations, each red then restored: copies' collections not changed (three core tests), the checkout's collections not
   replaced (one), no `touch()` (red only with the test added at review), the daemon ignoring the notification (four

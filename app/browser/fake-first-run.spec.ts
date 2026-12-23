@@ -214,7 +214,7 @@ test('the empty board offers Plan it first (off, 9d), a scratch task, the source
   await expect(empty).not.toContainText('GitHub origin')
 })
 
-test('Start with a task makes a scratch task, and the Field shows it', async ({ openFake }) => {
+test('Start with a task makes a scratch task, and the Tasks page shows it', async ({ openFake }) => {
   const page = await openFake('empty-board')
   const add = page.getByRole('button', { name: 'Add as a scratch task' })
   await expect(add).toBeDisabled()

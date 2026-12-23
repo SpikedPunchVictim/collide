@@ -10,7 +10,7 @@ links: []
 
 ## Goal
 
-A clickable prototype of Field, Tracks and Queue over fake data, tested in nine scenarios.
+A clickable prototype of Tasks, Tracks and Queue over fake data, tested in nine scenarios.
 
 ## Success criteria
 

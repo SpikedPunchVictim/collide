@@ -8,13 +8,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { type EpicCard, type EpicRun, cardOf, epicTitleOf, outsideSteps, runOf } from '../epics/model.ts'
-import { DOT } from '../field/colours.ts'
+import { DOT } from '../tasks/colours.ts'
 import { useKeptStore } from '../defaults/mode.ts'
-import { type FoldStore } from '../field/folds.ts'
-import type { LayoutKind } from '../field/layout.ts'
-import { shortIdOf } from '../field/model.ts'
+import { type FoldStore } from '../tasks/folds.ts'
+import type { LayoutKind } from '../tasks/layout.ts'
+import { shortIdOf } from '../tasks/model.ts'
 import { countOf, countWords } from '../lib/format.ts'
-import type { Collection, FieldData, Task } from '../field/types.ts'
+import type { Collection, TasksData, Task } from '../tasks/types.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { DrawerShell } from './Drawer.tsx'
 import { HEADING, PartSection } from './DrawerView.tsx'
@@ -25,14 +25,14 @@ export interface EpicDrawerProps {
   readonly owner: OwnerClient
   readonly boardId: string
   readonly collection: Collection
-  readonly data: FieldData
-  /** When the Field last changed: the epic's walk is read again with it. */
+  readonly data: TasksData
+  /** When the Tasks page last changed: the epic's walk is read again with it. */
   readonly stamp: number | null
   /** Where folds and the width are kept. The webview's own, unless a test gives another. */
   readonly store?: FoldStore | null
   /** A task of the epic opens in the drawer, by its key, and the epic stays picked. */
   readonly onOpenTask: (key: string) => void
-  /** See the run order and See the graph: the Field changes its layout. */
+  /** See the run order and See the graph: the Tasks page changes its layout. */
   readonly onLayout: (layout: LayoutKind) => void
   readonly onClose: () => void
   /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
@@ -70,7 +70,7 @@ export function EpicDrawer(props: EpicDrawerProps) {
 
 export interface EpicViewProps {
   readonly card: EpicCard
-  readonly data: FieldData
+  readonly data: TasksData
   readonly run: EpicRun
   /** Whether the walk has been read yet. */
   readonly read: boolean
@@ -216,7 +216,7 @@ function Steps({ card, data, run, read, problem, onOpenTask }: EpicViewProps) {
 interface TaskRowProps {
   readonly task: Task
   readonly card: EpicCard
-  readonly data: FieldData
+  readonly data: TasksData
   readonly onOpen: (key: string) => void
 }
 

@@ -1,12 +1,12 @@
 // The id peek in Chrome over a fake owner (ts-0189-fg; note 34): an id in a task's text is a link, the pointer over it
 // shows the task, a click keeps it, an id inside it opens in the same window with Back, and Escape or a click away
-// closes it. The page plays the `field-peek` world (`test/support/changes-world.ts`): `Write the parser` names
+// closes it. The page plays the `tasks-peek` world (`test/support/changes-world.ts`): `Write the parser` names
 // `ts-0002-bb`, which names `ts-0003-cc`, whose long body ends by naming `ts-0001-aa`. What is on the page is read by
 // role and name, as a person reads it.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
 
-const WORLD = 'field-peek'
+const WORLD = 'tasks-peek'
 
 const drawerOf = (page: Page) => page.getByRole('complementary', { name: 'Task drawer' })
 const peekOf = (page: Page, id: string) => page.getByRole('dialog', { name: `Task ${id}` })
@@ -66,7 +66,7 @@ test('an id inside the peek opens in the same window, and Back returns', async (
   await idIn(first, 'ts-0003-cc').click()
   await expect(peekOf(page, 'ts-0002-bb')).toHaveCount(0)
   const second = peekOf(page, 'ts-0003-cc')
-  await expect(second).toContainText('Build the Field')
+  await expect(second).toContainText('Build the Tasks page')
   await expect(second.getByRole('button', { name: 'Back to ts-0002-bb', exact: true })).toBeVisible()
   // Its long body scrolls inside the window, and names the first task again.
   const body = second.locator('[data-peek-body]')

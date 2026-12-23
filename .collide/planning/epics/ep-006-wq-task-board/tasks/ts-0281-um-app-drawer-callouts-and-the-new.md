@@ -68,7 +68,7 @@ Write first:
 
 ### Built
 
-- `app/src/field/flow.ts`: `actorWords` (`person` is "you", `agent` is "an agent", `run <id>` is "the agent of run
+- `app/src/tasks/flow.ts`: `actorWords` (`person` is "you", `agent` is "an agent", `run <id>` is "the agent of run
   <id>", anything else is left out). `Wait` gained `by`, read from `waiting_by`. New `Moved` and `movedOf`: the
   category left, the reason, who and the day, from `moved_from`, `reason`, `moved_by`, `moved_at`. The card and the
   drawer read the same functions.

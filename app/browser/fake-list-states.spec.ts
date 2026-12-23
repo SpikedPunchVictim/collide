@@ -36,7 +36,7 @@ async function settingsTab(page: Page, tab: string) {
 }
 
 test('the board that cannot be read says so, and Retry reads it', async ({ openFake }) => {
-  const page = await openFake('field-drawer&fail=task.list')
+  const page = await openFake('tasks-drawer&fail=task.list')
   const alert = await failed(page, 'The board could not be read.')
   await expect(page.locator('[data-card]')).toHaveCount(0)
   await fail(page, 'task.list', null)
@@ -57,14 +57,14 @@ test('the plan that cannot be read says so, and Retry reads it', async ({ openFa
 })
 
 test('a plan with nothing in it says what is missing', async ({ openFake }) => {
-  const page = await openFake('field-one-source')
+  const page = await openFake('tasks-one-source')
   await expect(page.locator('[data-card]').first()).toBeVisible()
   await page.keyboard.press('4')
   await empty(page, 'No proposal yet.', 'A proposal shows here once one is written or shared.')
 })
 
 test('the drawer says when its task cannot be read', async ({ openFake }) => {
-  const page = await openFake('field-drawer')
+  const page = await openFake('tasks-drawer')
   await expect(card(page, 'Design the board')).toBeVisible()
   await fail(page, 'task.get')
   await card(page, 'Design the board').click()
@@ -72,7 +72,7 @@ test('the drawer says when its task cannot be read', async ({ openFake }) => {
 })
 
 test('the changes of a task and the diff of a file say when they cannot be read', async ({ openFake }) => {
-  const page = await openFake('field-changes')
+  const page = await openFake('tasks-changes')
   await card(page, 'Write the parser').click()
   await expect(taskDrawer(page).locator('[data-file="src/parser.ts"]')).toBeVisible()
   await fail(page, 'task.diff')
@@ -83,12 +83,12 @@ test('the changes of a task and the diff of a file say when they cannot be read'
   await expect(dialog).toHaveCount(0)
 
   await fail(page, 'task.changes')
-  await card(page, 'Build the Field').click()
+  await card(page, 'Build the Tasks page').click()
   await failed(taskDrawer(page), 'The changes could not be read.')
 })
 
 test('the epics have no match for words that no epic has, in the strip and in the Epic box', async ({ openFake }) => {
-  const page = await openFake('field-epics-strip')
+  const page = await openFake('tasks-epics-strip')
   const strip = page.getByRole('region', { name: 'Epics', exact: true })
   await strip.getByRole('searchbox', { name: 'Find an epic by name or id' }).fill('zzz')
   await empty(strip, 'No epic matches.', 'An epic shows here when its title has the words.')

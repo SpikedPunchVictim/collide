@@ -15,7 +15,7 @@ their own in the view menu, under their own heading, each with a line in words. 
 Reopened, Superseded and Done with carries come from `ts-0277-fc`. The group is every view whose source is a pack, so
 `spikes`, `decisions-needed` and `follow-ups` join it.
 
-Today `ViewPicker` (`app/src/field/ViewPicker.tsx`) lists one flat set: `rowsOf` merges a person's view with its shared
+Today `ViewPicker` (`app/src/tasks/ViewPicker.tsx`) lists one flat set: `rowsOf` merges a person's view with its shared
 copy, and `viewSource` writes a sub-line "from <pack>" under a pack's view. A view has no description (`ts-0278-ae` adds
 `description`).
 
@@ -35,7 +35,7 @@ copy, and `viewSource` writes a sub-line "from <pack>" under a pack's view. A vi
 - A pack view shows its title as the mock does: "Waiting on me", "Reopened", "Superseded", "Done with carries" (a title
   from the view's name: `waiting-on-me` becomes "Waiting on me"; `wordsOf` in `field/model.ts` already does this for
   field names).
-- Choosing one selects it as any view (`onPick`), and the Field lists its members. A view with an error shows it as
+- Choosing one selects it as any view (`onPick`), and the Tasks page lists its members. A view with an error shows it as
   today ("has an error").
 - The saved-view and snapshot rows keep working: the "Snapshots" part, Share with team, and Replace are unchanged.
 
@@ -47,29 +47,29 @@ Write first:
   pack's views with their lines; no group when empty; the rule in the tooltip; another pack's group; a view with no
   description.
 - `app/test/field-model.test.ts`: the title from a name.
-- `app/browser/fake-filters.spec.ts`: open the menu, pick Waiting on me, and the Field lists the fixture's waiting task
-  and no other.
+- `app/browser/fake-filters.spec.ts`: open the menu, pick Waiting on me, and the Tasks page lists the fixture's waiting
+  task and no other.
 - `packs/plan/test/provider.test.ts` (manifest): every view has a `description` of at most 200 characters.
 - A world with the four views in `app/test/support/worlds.ts`.
 
 ## Notes
 
 - Plan: Stage 6d bullet "The board" ("The plan pack's views in a group of their own in the view menu"); note 97.
-- Area: `app/src/field/ViewPicker.tsx` (`viewSource`, `rowsOf`), `field/types.ts` (`ViewEntry`), `packs/plan/pack.yaml`.
+- Area: `app/src/tasks/ViewPicker.tsx` (`viewSource`, `rowsOf`), `field/types.ts` (`ViewEntry`), `packs/plan/pack.yaml`.
 - The `description` key is `ts-0278-ae`'s (open, split D10). If it is not built, the lines live in a small table in the
   app keyed by view name, and the builder says so. The table is worse (a pack that is not the plan pack has no lines).
 - Where a view with a `queue: true` shows its lane is Stage 9d's. This menu does not show it.
 
 ### Built
 
-- `app/src/field/ViewPicker.tsx`: the menu has the board's own views (`All tasks`, built-in, personal, repo) under
+- `app/src/tasks/ViewPicker.tsx`: the menu has the board's own views (`All tasks`, built-in, personal, repo) under
   "Views of <board>", then one group for each pack under its own heading, the plan pack's ("From the plan pack") first
   and the others by name ("From the <pack> pack"). A group with no view is not drawn. New: `packGroupsOf`, `ruleOf`
   (the `where` text alone, or each of `over`, `where`, `filter` named, on one line). A pack row shows its title
   (`viewTitle`), the view's `description` as its line, and no "from <pack>" line; an error adds "has an error" to the
   line. The rule is in a Radix `Tooltip` around the row's button (`TooltipProvider` inside `ViewPickerBody`), so it
   shows on hover and on keyboard focus. Choosing, Share with team and the snapshot rows are as they were.
-- `app/src/field/model.ts`: `viewTitle`: the last part of a name, `-` and `_` as spaces, first letter raised
+- `app/src/tasks/model.ts`: `viewTitle`: the last part of a name, `-` and `_` as spaces, first letter raised
   (`collide/plan/waiting-on-me` is "Waiting on me").
 - `packs/plan/pack.yaml`: `description:` on all seven views. The four flow views use the mock's words; the three older
   ones are new ("Short trials that answer one question before a build", "Questions waiting for an answer, and proposals
@@ -103,7 +103,7 @@ Write first:
   than one part. Alternative: always labelled. Recommend as built (the mock shows the `where` text).
 - Another pack's group is headed "From the <pack name> pack" with its full pack name, after the plan pack's. The plan
   pack is `collide/plan` by name. Recommend as built.
-- The header button and the Field's heading showed a pack view's full name (`collide/plan/waiting-on-me`), as they
+- The header button and the Tasks page's heading showed a pack view's full name (`collide/plan/waiting-on-me`), as they
   did for `spikes`. The coordinator changed it in this item, as the mock names it: `shownName` in `field/model.ts`
   titles a name with a `/` (a pack's view) and leaves any other as named. `headingOf` uses it (the header button and
   the heading), and so does `saveFromOf`, so the Save box says "the plan pack's view Waiting on me" and its default

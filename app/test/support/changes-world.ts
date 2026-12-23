@@ -1,7 +1,7 @@
-// The worlds for Changes, the diff window and the id peek (ts-0189-fg): a `FieldWorld` that also answers `task.changes`
+// The worlds for Changes, the diff window and the id peek (ts-0189-fg): a `TasksWorld` that also answers `task.changes`
 // and `task.diff` over plain data, as the daemon does. The fake-owner page and the vitest tests share them.
 import type { TaskChangesResultOutput, TaskDiffResultOutput } from '../../src/owner/generated.ts'
-import { FieldWorld, PLAN, diffKey, task } from './field-world.ts'
+import { TasksWorld, PLAN, diffKey, task } from './tasks-world.ts'
 
 type RunChanges = TaskChangesResultOutput['runs'][number]
 type CommitChanges = TaskChangesResultOutput['commits'][number]
@@ -91,7 +91,7 @@ export const COMMIT = 'abc1234def5678abc1234def5678abc1234def56'
 
 type Target = { run: string } | { commit: string }
 
-function addDiffs(world: FieldWorld, target: Target, path: string, text: string, whole: Whole) {
+function addDiffs(world: TasksWorld, target: Target, path: string, text: string, whole: Whole) {
   const run = 'run' in target ? target.run : null
   const commit = 'commit' in target ? target.commit : null
   world.fileDiffs.set(diffKey({ run, commit, path, whole: false }), {
@@ -106,15 +106,15 @@ function addDiffs(world: FieldWorld, target: Target, path: string, text: string,
  * run with files, a finished run and a commit made by hand. `ts-0002-bb` has a run from before heads were kept.
  * `ts-0003-cc` has nothing. `ts-0004-dd` has a run in the person's checkout. `ts-0005-ee` has a commit and no run.
  */
-export function changesWorld(): FieldWorld {
-  const world = new FieldWorld()
+export function changesWorld(): TasksWorld {
+  const world = new TasksWorld()
   world.sources = [PLAN]
   const open = (short: string, title: string, status: 'ready' | 'active') =>
     task(`plan:${short}`, title, status, status, { body: `Body of ${short}.`, checkout: '/work/alpha' })
   world.listing = [
     open('ts-0001-aa', 'Write the parser', 'active'),
     open('ts-0002-bb', 'Design the board', 'ready'),
-    open('ts-0003-cc', 'Build the Field', 'ready'),
+    open('ts-0003-cc', 'Build the Tasks page', 'ready'),
     open('ts-0004-dd', 'Review the wire', 'ready'),
     open('ts-0005-ee', 'Plan the drawer', 'ready'),
   ]
@@ -203,8 +203,8 @@ const PEEK_BODY = [
  * The peek's world (ts-0189-fg): plan tasks whose bodies name each other. `ts-0001-aa` names `ts-0002-bb`, which waits
  * on it and names `ts-0003-cc`, whose body is long enough to scroll and names `ts-0001-aa` again.
  */
-export function peekWorld(): FieldWorld {
-  const world = new FieldWorld()
+export function peekWorld(): TasksWorld {
+  const world = new TasksWorld()
   world.sources = [PLAN]
   const long = Array.from({ length: 60 }, (_, at) => `Line ${at + 1} of a long body.`).join('\n\n')
   const at = { checkout: '/work/alpha' }
@@ -215,7 +215,7 @@ export function peekWorld(): FieldWorld {
       links: [{ type: 'blocked-by', to: 'plan:ts-0001-aa' }],
       ...at,
     }),
-    task('plan:ts-0003-cc', 'Build the Field', 'active', 'active', { body: `${long}\n\nBack to ts-0001-aa.`, ...at }),
+    task('plan:ts-0003-cc', 'Build the Tasks page', 'active', 'active', { body: `${long}\n\nBack to ts-0001-aa.`, ...at }),
     task('plan:ts-0004-dd', 'Review the wire', 'ready', 'ready', { body: 'A task nobody names.', ...at }),
     task('plan:ts-0005-ee', 'Plan the drawer', 'done', 'done', { body: 'Done long ago.', ...at }),
   ]

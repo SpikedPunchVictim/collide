@@ -27,8 +27,9 @@ export interface AskController {
   readonly close: () => void
   readonly start: (request: string) => Promise<void>
   /**
-   * Describe what to show (ts-0206-nf): an ask from the filter bar's box, scoped to the Field's view. The request names
-   * the view in a preamble Collide writes (`describeRequest`), and the window answers only `query` and `set_view`.
+   * Describe what to show (ts-0206-nf): an ask from the filter bar's box, scoped to the Tasks page's view. The request
+   * names the view in a preamble Collide writes (`describeRequest`), and the window answers only `query` and
+   * `set_view`.
    */
   readonly describe: (words: string, view: DescribeView) => Promise<void>
   readonly cancel: () => Promise<void>

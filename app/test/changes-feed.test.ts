@@ -5,10 +5,10 @@ import {
   LIVE_REFRESH_MS,
   isChangesEvent,
 } from '../src/drawer/changes-feed.ts'
-import { LIVE_DEBOUNCE_MS } from '../src/field/live.ts'
+import { LIVE_DEBOUNCE_MS } from '../src/tasks/live.ts'
 import { FakeClock } from './support/fake-clock.ts'
 import { changesOf, runEntry } from './support/changes-world.ts'
-import type { FieldWorld } from './support/field-world.ts'
+import type { TasksWorld } from './support/tasks-world.ts'
 import { changesWorld } from './support/changes-world.ts'
 
 // The Changes part follows the daemon (ts-0189-fg; Stage 6a, "an active task shows its edits as they land"). An event
@@ -45,7 +45,7 @@ describe('which events are a reason to read the changes', () => {
   })
 })
 
-async function feedOf(world: FieldWorld, task: string) {
+async function feedOf(world: TasksWorld, task: string) {
   const clock = new FakeClock()
   const reads: ChangesRead[] = []
   const feed = new ChangesFeed({

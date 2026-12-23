@@ -174,11 +174,11 @@ export function TracksPage({
               <CardTitle>No runs on this board yet</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col items-start gap-3 text-sm text-muted-foreground">
-              <p>Open any ready task in Field and press Launch, or start a quick prompt here.</p>
+              <p>Open any ready task on the Tasks page and press Launch, or start a quick prompt here.</p>
               <div className="flex gap-2">
                 {onShowField === undefined ? null : (
                   <Button size="sm" onClick={onShowField}>
-                    Go to Field
+                    Go to Tasks
                   </Button>
                 )}
                 <Button variant="outline" size="sm" onClick={() => setPromptOpen(true)}>

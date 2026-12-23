@@ -20,7 +20,7 @@ the cap below; the owner's check after it is short.
 
 ## Success criteria
 
-- Ask the Field request on S6's fixture board and read the chip against the code for two groups; Undo.
+- Ask the Tasks request on S6's fixture board and read the chip against the code for two groups; Undo.
 - Save snapshot, quit the app, start it again, and open the snapshot.
 - Ask "what should I work on next?" and read the lens.
 - On the Agents page: add opencode as an ACP agent on a local model, and Test it; read each field's source; set a
@@ -56,8 +56,8 @@ $0.05 cap; about 32 minutes of 60.
 
 | At | Step | Result | Took | Cost |
 |---|---|---|---|---|
-| 10:45 | Field ask, first try | failed: "Not logged in" (no `USER`) | | $0 |
-| 10:46 | Field ask | pass: 4 groups over all 12 tasks; Undo | 23.2 s | $0.0037 |
+| 10:45 | Tasks ask, first try | failed: "Not logged in" (no `USER`) | | $0 |
+| 10:46 | Tasks ask | pass: 4 groups over all 12 tasks; Undo | 23.2 s | $0.0037 |
 | 10:51 | "what should I work on next?" | pass: 3 tasks marked, with a sound reason | 11.1 s | $0.0026 |
 | 10:52 | Suggestion "tasks that would change the same files" | 4 groups, 10 tasks; bodies timed out | 38.4 s | $0.0040 |
 | 10:56 | Save snapshot, reload, open it | pass | | $0 |
@@ -69,7 +69,7 @@ $0.05 cap; about 32 minutes of 60.
 | 11:13 | External `claude -p` with the fresh snippet | pass: `query` once, 12 rows | 1.8 s | $0.0010 |
 | 11:15 | Quit during an ask | pass: the child ended, the ask "cancelled" | 5.2 s | cap |
 
-- The Field chip, read against the fixture code for two groups (expiry, the data file): both true. One claim was
+- The Tasks page chip, read against the fixture code for two groups (expiry, the data file): both true. One claim was
   off (that the list command reads the date logic); the words are marked unverified.
 - The snapshot listed under "Snapshots, yours" after a reload and opened intact. A reload stood in for quit and
   start: `look` cannot start the app again on an existing root.

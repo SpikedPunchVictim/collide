@@ -1,6 +1,6 @@
-// The epics strip (ts-0216-ve; Stage 6a, Field, Epics; notes 58, 61 and 63 of the board mock): a card for each epic
+// The epics strip (ts-0216-ve; Stage 6a, Tasks, Epics; notes 58, 61 and 63 of the board mock): a card for each epic
 // with a task in the view, in one row that scrolls sideways, under a header that folds it as the filter bar's and the
-// drawer's headers fold. A click on a card picks the epic (the Field lights its cards and opens it in the drawer),
+// drawer's headers fold. A click on a card picks the epic (the Tasks page lights its cards and opens it in the drawer),
 // and the funnel on a card adds it to the filter bar's Epic box. The row keeps its place while a pick is made; it
 // moves only to keep the picked card in sight (`keepInSight`). Widths are a React `style` prop, so no style string is
 // made (the content security policy, `style-src 'self'`).
@@ -9,8 +9,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { LIFT, cn } from '@/lib/utils'
 import { Chevron } from '../drawer/DrawerView.tsx'
-import { DOT } from '../field/colours.ts'
-import type { FoldStore } from '../field/folds.ts'
+import { DOT } from '../tasks/colours.ts'
+import type { FoldStore } from '../tasks/folds.ts'
 import { FIND_OVER } from '../filters/EpicBox.tsx'
 import { countWords } from '../lib/format.ts'
 import { type Filters, toggle } from '../filters/model.ts'

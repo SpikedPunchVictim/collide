@@ -48,7 +48,9 @@ A source is text, `<scheme>:<rest>`. The schema fixes only the shape (`^[a-z][a-
 
 - Lock and `packs.yaml` shape: a `packs:` list, not a map by pack name, because a lock entry is keyed by its `source` (duplicates refused) and the pack's name is not known without fetching it. ts-0025 may want the board's pack list to use the same `{source}` entry shape.
 - `profile.packs` is `{ on, off }`; the plan shows only `off`. `on` is added so a profile can switch a pack on that is off by default.
-- `layout.default` is `board | run-order` (0.10 says "a board or a run order"; the table layout is deferred). `closure.follow` is the single value `depends_on`. `layout.groupBy` and `layout.sort.by` stay free text: the Field and Tracks know their own keys.
+- `layout.default` is `board | run-order` (0.10 says "a board or a run order"; the table layout is deferred).
+  `closure.follow` is the single value `depends_on`. `layout.groupBy` and `layout.sort.by` stay free text: the Tasks
+  page and Tracks know their own keys.
 - `queue: true` is on the view (0.10, Planning sources), though the item's list did not name it.
 - A user profile may set `description`, `packs` and `config` only; whether those `packs` are user packs and those `config` keys `overridable` needs the loaded packs, which is Stage 4a.
 - `compact_at` under 100,000 is refused in a profile's `roles` (0.3), so Stage 3b can reuse the constant.

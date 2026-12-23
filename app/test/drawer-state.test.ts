@@ -11,7 +11,7 @@ import {
   readWidth,
   writeWidth,
 } from '../src/drawer/width.ts'
-import { type FoldStore, memoryStore } from '../src/field/folds.ts'
+import { type FoldStore, memoryStore } from '../src/tasks/folds.ts'
 
 // What the drawer keeps in the webview's storage (ts-0184-hv): which parts are folded, and how wide it is. Plain
 // functions over a store the test gives, so there is no browser here and no real storage.

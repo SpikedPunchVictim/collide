@@ -1,7 +1,8 @@
 // The ids a board's text names, and what `task.get` found for each (ts-0189-fg; note 34 of the board mock). A word is
 // asked for once, however often and in however many texts it is named; a book lasts while the board is shown, and a new
-// one is made when the Field reads again, so a peek never shows a task as it was long ago. A word that no task has,
-// that two tasks have (the daemon names no one), or that the daemon failed on, is plain text and is not asked again.
+// one is made when the Tasks page reads again, so a peek never shows a task as it was long ago. A word that no task
+// has, that two tasks have (the daemon names no one), or that the daemon failed on, is plain text and is not asked
+// again.
 import type { Got } from '../drawer/types.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { candidateWords } from './ids.ts'

@@ -11,7 +11,10 @@ links:
 
 ## Goal
 
-In `app/`, the React component tree for Field, Tracks, Queue, run detail (Output, Time breakdown, Review), Compare and Experiments, following S6's surfaces, with typed props and placeholder rendering, wired to the reducer of `ts-0042-vn`. The Queue item's context view renders the six sections of the context record, showing a missing one as `Not available in this view`. Bodies that need later stages are stubs with tags.
+In `app/`, the React component tree for Tasks, Tracks, Queue, run detail (Output, Time breakdown, Review), Compare and
+Experiments, following S6's surfaces, with typed props and placeholder rendering, wired to the reducer of `ts-0042-vn`.
+The Queue item's context view renders the six sections of the context record, showing a missing one as `Not available in
+this view`. Bodies that need later stages are stubs with tags.
 
 ## Success criteria
 
@@ -26,7 +29,9 @@ Write first: a component smoke test per surface (it renders with placeholder pro
 
 ## Notes
 
-- IMPLEMENTATION_PLAN.md, 0.11 (the surfaces; the context view is a data contract), 0.15 (Pass 1: the React component tree), Stage 2: Skeleton (the React tree for Field, Tracks, Queue, run detail, Compare and Experiments). S6's record: `.collide/planning/spikes/sp-0009-bb-interface-prototype/record.md`.
+- IMPLEMENTATION_PLAN.md, 0.11 (the surfaces; the context view is a data contract), 0.15 (Pass 1: the React component
+  tree), Stage 2: Skeleton (the React tree for Tasks, Tracks, Queue, run detail, Compare and Experiments). S6's record:
+  `.collide/planning/spikes/sp-0009-bb-interface-prototype/record.md`.
 - Area: `app/` (components).
 - Done when the criteria hold.
 - Built:
@@ -37,7 +42,16 @@ Write first: a component smoke test per surface (it renders with placeholder pro
   - Wiring to the reducer of ts-0042-vn: `app/src/AppShell.tsx` takes `state` and `dispatch` and shows the surface `state.screen.surface` names. A surface tab sends `user/surface_shown`, a task's Select sends `user/task_toggled`, Clear grouping sends `user/lens_cleared`, and a chip's Undo (shown only while `canUndo`) sends `user/undo`. The agent's lens, highlights, chips and `open` of a run on Tracks (which shows the run's detail) render from the state. `App.tsx` is `useReducer(reducer, ...)` over `AppShell`, started with the placeholder corpus loaded.
   - Props are typed from the generated types: `Task`, `QueueItem`, `RunSummary`, `PhaseSummary`, `OutputEntry`, `ContextRecord`, and the state, kind and answer tags are read off them in `types.ts` (the generated index exports a nested type only through its parent, and each parent under an `Output` name). Where no generated type exists the prop type is local and says so in a comment: the time breakdown row (Stage 9c's metrics), the review's report and findings (Stage 9a), and an experiment (Stage 15).
   - Stubs, with the stage that fills each (registered in `stub-tags.json`; the app's own `unimplemented` is `app/src/unimplemented.ts`, the SDK's function copied, because the app reaches the SDK package for types only): `ui: launch` 9a, `ui: queue answer` 9a, `ui: review decision` 9a, `ui: open item` 9a, `ui: compare runs` 9c, `ui: experiment start` 15. They are the bodies of the buttons that need a later stage, so a pressed placeholder button throws its tag, and rendering never reaches one.
-  - Tests, written first (red on the missing modules): `app/test/context-view.test.tsx` (18: the six sections in the plan's order with the agent's words last and marked unverified; each of the six missing in turn, both as `not_available` and left out of the record, shows `Not available in this view` once while the other five still show; an empty record shows six; text is shown as text), `app/test/surfaces.test.tsx` (15: a smoke test for Field including the empty board and the Launch count, Tracks, Queue including untrusted and missing input and an empty Queue, run detail with each of its three tabs and each pane, hostile output shown as text, Compare, Experiments), `app/test/app-shell.test.tsx` (9: the shell shows each of the four surfaces the state names, a selected task is counted, an agent's `show_groups` shows its title and a chip with Undo, `open` on Tracks shows the run detail, no chip means no Undo, and each stub action throws its own tag). The context-view criterion was seen failing on its own assertion by making ContextView hide a missing section (13 failures), then restoring it.
+  - Tests, written first (red on the missing modules): `app/test/context-view.test.tsx` (18: the six sections in the
+    plan's order with the agent's words last and marked unverified; each of the six missing in turn, both as
+    `not_available` and left out of the record, shows `Not available in this view` once while the other five still show;
+    an empty record shows six; text is shown as text), `app/test/surfaces.test.tsx` (15: a smoke test for Tasks
+    including the empty board and the Launch count, Tracks, Queue including untrusted and missing input and an empty
+    Queue, run detail with each of its three tabs and each pane, hostile output shown as text, Compare, Experiments),
+    `app/test/app-shell.test.tsx` (9: the shell shows each of the four surfaces the state names, a selected task is
+    counted, an agent's `show_groups` shows its title and a chip with Undo, `open` on Tracks shows the run detail, no
+    chip means no Undo, and each stub action throws its own tag). The context-view criterion was seen failing on its own
+    assertion by making ContextView hide a missing section (13 failures), then restoring it.
   - Gates, from `app/`: `pnpm test` 134 passed (9 files, 42 of them new), `pnpm typecheck` clean, `pnpm build` ok (CSS 32 kB, JS 323 kB). From the root: `cargo test -p collide-checks` 41 passed (the stub-tag checks). The names check finds none of the four withheld names in `app/` or `stub-tags.json`.
 - Decisions for the owner:
   - (1) The base style is the CLI's `radix-vega` (its classic look), with the neutral values and no icon library. The newest CLI's presets default to `Nova` with the Geist and Inter fonts and `lucide-react`; I took none of those, so the interface uses the system sans-serif and no icons yet. Recommendation: keep it until the approachable mockup pass picks a type face and icons; any of those is a small change to `index.css` and `components.json`. This changes what a user sees, so it is flagged.
@@ -51,9 +65,13 @@ Write first: a component smoke test per surface (it renders with placeholder pro
   - The real-time axis on Tracks (segment width is duration, the now line, hatched waits, gates, zoom, the projected remainder): Stage 9b. Every segment is the same width here.
   - Live and paged output, Jump to latest working, expandable tool calls, the raw JSONL toggle, the breakdown's real rows, filters and timeline: Stage 9b. Output and Time breakdown render placeholders.
   - Launch with the run preview, answering a Queue item, keyboard triage, the Queue's mini track and recent activity, the review's real report, findings and diff, and Accept, Send back and Discard working: Stage 9a.
-  - The owner client is not connected: the shell shows placeholder data. Stage 3c connects it, and Stage 6a gives the Field its live tasks, filter bar, task drawer and board switcher.
+  - The owner client is not connected: the shell shows placeholder data. Stage 3c connects it, and Stage 6a gives the
+    Tasks page its live tasks, filter bar, task drawer and board switcher.
   - Compare's by-tool rows and note box and "where time goes": Stage 9c. The experiment's real preview and result, and running one: Stage 15.
   - Sanitised markdown for task and agent text (R5) is not built: text is shown as text only. Stage 6a.
   - The theme's values: they await the approachable mockup pass (0.11, "Who it is for"); no palette was invented. No light and dark switch is wired, though the dark values are in `index.css`.
   - A browser check: the render was verified by `renderToString` tests and a production build, not by looking at the page in a browser.
-- Main session (2026-11-15): decision 6 reversed before commit. The surfaces keep the plan's names (Field, Tracks, Queue) in the shell, the headings and the tests, because renaming a surface is the owner's call; plainer names are asked of the owner with the approachable mockup pass (plan 0.11, "Who it is for"). Decisions 1 to 5 and 7 are accepted as recommended (the owner takes recommendations on code-level choices).
+- Main session (2026-11-15): decision 6 reversed before commit. The surfaces keep the plan's names (Tasks, Tracks,
+  Queue) in the shell, the headings and the tests, because renaming a surface is the owner's call; plainer names are
+  asked of the owner with the approachable mockup pass (plan 0.11, "Who it is for"). Decisions 1 to 5 and 7 are accepted
+  as recommended (the owner takes recommendations on code-level choices).

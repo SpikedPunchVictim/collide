@@ -2,7 +2,7 @@
 id: ts-0314-ez
 kind: task
 status: done
-title: "Field: a Columns pick turns Save as a view on"
+title: "Tasks: a Columns pick turns Save as a view on"
 owners: []
 links:
   - { type: blocked-by, to: ts-0305-xn }

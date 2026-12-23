@@ -322,7 +322,7 @@ use b-main
       `colt tasks` shows the daemon is up. Open the folder `$S/board`, then the view `projects`.
     - The column: with `groupBy: status` the board has a column `Review` with the chip `Not mapped` (hover text:
       "board.yaml does not list this Status option, so its cards count as backlog") and the sub-text
-      `not in board.yaml, counts as backlog` (`app/src/field/FieldPage.tsx`, `columnsOf` in `field/model.ts`). The
+      `not in board.yaml, counts as backlog` (`app/src/tasks/TasksPage.tsx`, `columnsOf` in `field/model.ts`). The
       cards in it are `review me` and `draft two` (set to Review in step 8).
     - The Queue: a card with the chip `Status not mapped`, the title `Review is not mapped in github`, the detail
       ``Map `Review` in `status_mapping.github` of `board.yaml`.``, and the snippet
@@ -336,7 +336,7 @@ use b-main
       app again: the card is back, and the column still carries the chip. (The dismissal is in memory: `app/src/loop`.)
     - The draft's mark: a badge `Untrusted` on the cards of `draft one` and `draft two`, and in the drawer when one is
       opened. Hover text: "Untrusted: A draft item in a project has no author on record. Its text reaches an agent
-      only fenced as untrusted, and a run on it asks before every command." (`untrustWhy` in `app/src/field/trust.ts`;
+      only fenced as untrusted, and a run on it asks before every command." (`untrustWhy` in `app/src/tasks/trust.ts`;
       `components/untrusted-mark.tsx`, `CardButton.tsx`, `drawer/DrawerView.tsx`.) The issues you made carry no mark.
     - The card is app-only: the CLI has no Queue. If it does not show, record that, with the chip of the column.
 

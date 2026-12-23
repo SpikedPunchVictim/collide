@@ -1,5 +1,5 @@
-// What the drawer reads from the owner (ts-0184-hv): `task.get` for the one task, read again whenever the Field's own
-// read changed (`stamp`), so the drawer follows the files as the board does, with no second subscription.
+// What the drawer reads from the owner (ts-0184-hv): `task.get` for the one task, read again whenever the Tasks page's
+// own read changed (`stamp`), so the drawer follows the files as the board does, with no second subscription.
 import { useEffect, useState } from 'react'
 import type { OwnerClient } from '../owner/client.ts'
 import type { Bodies } from './decisions.ts'
@@ -63,8 +63,8 @@ interface HeldBodies {
 }
 
 /**
- * The answers of a task's decisions, read again whenever the Field's own read changed (`stamp`), as the task is. Null
- * until the first read, and for no key. A failed read leaves what was read, and a decision with none says so.
+ * The answers of a task's decisions, read again whenever the Tasks page's own read changed (`stamp`), as the task is.
+ * Null until the first read, and for no key. A failed read leaves what was read, and a decision with none says so.
  */
 export function useDecisionBodies(
   owner: OwnerClient,

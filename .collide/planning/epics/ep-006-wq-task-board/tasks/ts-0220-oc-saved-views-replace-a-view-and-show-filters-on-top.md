@@ -14,7 +14,7 @@ A person can save over a view of their own from the page, and can tell when the 
 filters on top of it rather than the view itself.
 
 What exists.
-- `app/src/filters/FilterBar.tsx` `SaveView`: a name and "Save view". `app/src/field/useField.ts` `saveView` calls
+- `app/src/filters/FilterBar.tsx` `SaveView`: a name and "Save view". `app/src/tasks/useTasks.ts` `saveView` calls
   `task.save_view` with `target: 'personal'` and never sends `overwrite`. The daemon refuses a name a view already
   has unless `overwrite` is set (`core/src/owner/task.rs` `TaskSaveViewParams`; `host/src/views.rs` `save_view`,
   `ts-0217-dy`). So the page cannot replace a view: the owner calls it a bug.
@@ -72,10 +72,10 @@ No Rust change and no wire change: the daemon already takes `overwrite` (`ts-021
 - `app/src/filters/FilterBar.tsx`: `FilterBarProps` takes `views`. `SaveView` reads `saveBoxOf`: on `replace` the
   button reads "Replace <name>", a line says the view is already the person's, and the click calls `onSave` with
   `overwrite` true; on `refused` the words show and the button is off. `onSave` takes `overwrite`.
-- `app/src/field/useField.ts`: `saveView(view, overwrite)` sends `overwrite: true` only when asked. After a save it
+- `app/src/tasks/useTasks.ts`: `saveView(view, overwrite)` sends `overwrite: true` only when asked. After a save it
   clears the filters of the saved view, since the view now holds them. Without this, a replace of the open view would
   leave its chips on top of a view that already says them.
-- `app/src/field/FieldPage.tsx`: passes `views` to the bar; the heading is `headingOf(view, filters)` over a named
+- `app/src/tasks/TasksPage.tsx`: passes `views` to the bar; the heading is `headingOf(view, filters)` over a named
   view, and "All tasks" over the whole board. The bar's Clear filters already took the board back to the view alone.
 
 Tests, with the ones seen red at runtime against the code before the change marked (R):

@@ -13,8 +13,8 @@ links:
 Note 106 (mock round 16), second half: every other list of the app gets the four states of `ts-0309-ga`, each with its
 own words, as the note says: "The rule holds for the Tracks, the drawer's lists, the Settings lists and every other
 list; the app item gives each its own words." `ts-0309-ga` made the shared part (`ListState`) and drew the Queue, a
-Field
-column and the Field's own read. Read its Goal first: it has the note's four states in its words.
+Tasks
+column and the Tasks page's own read. Read its Goal first: it has the note's four states in its words.
 
 This item is the Settings lists, the Loop page's other lists and the first-run lists. `ts-0311-nv` is the drawer, the
 epic

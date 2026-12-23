@@ -1,10 +1,10 @@
 // The Changes part follows the daemon (ts-0189-fg; Stage 6a, "an active task shows its edits as they land"). Like the
-// Field's feed (`../field/live.ts`) it is told by an event that it is time to look, never what to show: it reads
+// Tasks page's feed (`../tasks/live.ts`) it is told by an event that it is time to look, never what to show: it reads
 // `task.changes` again, once for a burst of events. An edit in a workspace sends no event of its own, so while a run is
 // live it also looks again every few seconds. Plain code over an `OwnerClient` and a clock the caller gives, so each
 // rule is tested with no browser and no real time; `useChanges.ts` wires it to React.
 import { CONNECTION_EVENT, type ChannelEvent, type OwnerClient } from '../owner/client.ts'
-import { Burst, type Clock, LIVE_DEBOUNCE_MS, realClock } from '../field/live.ts'
+import { Burst, type Clock, LIVE_DEBOUNCE_MS, realClock } from '../tasks/live.ts'
 import { type Changes, hasLiveRun } from './changes.ts'
 
 /** While a run is live its changes are read this often, with or without an event. */

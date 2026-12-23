@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { snapshotNameProblem, suggestedSnapshotName } from '../field/snapshots.ts'
+import { snapshotNameProblem, suggestedSnapshotName } from '../tasks/snapshots.ts'
 import { countOf } from '../lib/format.ts'
 import type { Lens } from '../ui/state.ts'
 

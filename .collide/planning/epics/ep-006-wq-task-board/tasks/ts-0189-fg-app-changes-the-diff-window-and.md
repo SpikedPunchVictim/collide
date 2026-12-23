@@ -18,7 +18,7 @@ What exists.
 - From `ts-0188-kb`: `task.changes` and `task.diff`, and the heads on `run.get`.
 - From `ts-0184-hv`: the drawer and its folds. From `ts-0183-ee`: `Markdown`. From `ts-0180-ad`: each source's
   `id_pattern` and `short_id_pattern`.
-- From `ts-0182-ad`: the Field's live events.
+- From `ts-0182-ad`: the Tasks page's live events.
 
 What this adds.
 - Changes (note 17), placed in 0.11's order: for each run, "Run R-n · <state>", where it ran and how (a worktree, the

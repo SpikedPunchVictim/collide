@@ -10,7 +10,7 @@ links:
 
 ## Goal
 
-The Field gets its filter bar: chips in plain words that write the CEL, a search, "Showing X of Y", Clear, and Save
+The Tasks page gets its filter bar: chips in plain words that write the CEL, a search, "Showing X of Y", Clear, and Save
 as a view. The expression shows read-only under Advanced. The bar folds under its own header per board, and `/`
 unfolds it into the search (notes 9, 10, 38 and 62; revision 30).
 
@@ -21,7 +21,7 @@ What exists.
   writes a view file, checked as a view load checks it. Personal views live in the person's board folder
   (`UserScope::board_dir`). Repo views are read from the line's committed snapshot, and only while the line is
   trusted (`host/src/views.rs` `repo_candidates`).
-- From `ts-0181-ft`: the Field and the view picker. From `ts-0187-hb`: the layouts.
+- From `ts-0181-ft`: the Tasks page and the view picker. From `ts-0187-hb`: the layouts.
 
 What this adds.
 - The bar over the shown view's tasks. Groups, each shown only when it has a choice to make:
@@ -127,7 +127,7 @@ Write these first.
   Advanced with the expression; the words of a refused filter.
 - The read: `field/load.ts` `loadField(..., filter)` reads the board, the view without the filter (for the counts,
   `FieldData.inView`) and the view with it; the walk carries the filter. A refused filter is `FieldData.filterProblem`
-  and no tasks. `field/live.ts` `FeedOptions.filter`. `field/useField.ts` holds `filters`/`setFilters` (the view's,
+  and no tasks. `field/live.ts` `FeedOptions.filter`. `field/useTasks.ts` holds `filters`/`setFilters` (the view's,
   forgotten with it; this is the one place `ts-0216-ve`'s strip sets `epics`), the 250 ms search wait, `shared`,
   `saveView`, `shareView`, `reloadViews`. `field/ViewPicker.tsx` `rowsOf` and Share with team on a personal view's row.
 - Test support: `test/support/cel-lite.ts` (the terms the bar writes; an unknown term is an error), `FieldWorld`
@@ -193,8 +193,8 @@ Write these first.
 - **`task.views` says `shared`.** The app needs to know whether `.collide/` exists to offer Share with team. The
   alternative is to try the save and show the refusal; that offers a button that fails on an unshared board. Recommend
   as built.
-- **Counts come from three reads, not one.** With a filter on a view the Field reads the board, the view and the view
-  with the filter, each paged. The groups and "Showing X of Y" are over the second, so a count never shrinks as the
+- **Counts come from three reads, not one.** With a filter on a view the Tasks page reads the board, the view and the
+  view with the filter, each paged. The groups and "Showing X of Y" are over the second, so a count never shrinks as the
   chips are clicked. With no filter the view is read once. Alternative: the daemon counts each chip in one call; that
   is a larger wire for a bar that has few chips. `ts-0216-ve` can read `FieldData.inView` for its strip. Recommend as
   built.
@@ -203,7 +203,7 @@ Write these first.
   backslash or a bracket is text. Alternative: turn the strings extension on in core, a change to what every view's
   `where` may say. Recommend as built. A text longer than the CEL cap is refused by the daemon; the bar says so and
   shows no task.
-- **The choices belong to the view and are not kept across a reload.** They are in `useField` (`filters`,
+- **The choices belong to the view and are not kept across a reload.** They are in `useTasks` (`filters`,
   `setFilters`), reset when the view or board changes, which is where `ts-0216-ve`'s strip sets `epics`. The bar's fold
   is kept for the board. Alternative: keep the choices per view in storage; the item asks only for the fold. Recommend
   as built.

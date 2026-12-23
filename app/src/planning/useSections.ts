@@ -1,5 +1,6 @@
-// What the Planning tab reads besides the Field: `task.sections`, read again whenever the Field's own read changed
-// (`stamp`), as the drawer reads its task, so the tab follows the files with no second subscription (ts-0195-ju).
+// What the Planning tab reads besides the Tasks page: `task.sections`, read again whenever the Tasks page's own read
+// changed (`stamp`), as the drawer reads its task, so the tab follows the files with no second subscription
+// (ts-0195-ju).
 import { useEffect, useState } from 'react'
 import type { OwnerClient } from '../owner/client.ts'
 import type { Sections } from './model.ts'

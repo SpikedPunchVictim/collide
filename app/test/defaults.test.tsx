@@ -23,8 +23,8 @@ import { toggleShut } from '../src/drawer/folds.ts'
 import { readWidth, writeWidth } from '../src/drawer/width.ts'
 import { setStripFolded } from '../src/epics/fold.ts'
 import { setBarFolded } from '../src/filters/fold.ts'
-import { type FoldStore, memoryStore, toggleFold } from '../src/field/folds.ts'
-import { writeLayout } from '../src/field/layout.ts'
+import { type FoldStore, memoryStore, toggleFold } from '../src/tasks/folds.ts'
+import { writeLayout } from '../src/tasks/layout.ts'
 
 // Defaults mode (ts-0215-gt): the flag on the fragment, the store the window uses while it is on, the banner, the Reset
 // window's list and the clearing of the stored state. The page's clicks and its reloads are in

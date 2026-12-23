@@ -1,6 +1,6 @@
 // The filter bar (ts-0190-tz; 0.11, Filter bar; notes 9, 10, 38 and 62 of the board mock): chips for the epic, where a
 // task stands, where it comes from and its labels, a search, and what the choices come to as an expression. The bar
-// only chooses; the board is the view read through the expression (`../field/load.ts`). Its header folds like the
+// only chooses; the board is the view read through the expression (`../tasks/load.ts`). Its header folds like the
 // drawer's part headers, and the fold is kept for each board.
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -8,9 +8,9 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { Chevron } from '../drawer/DrawerView.tsx'
-import { DOT } from '../field/colours.ts'
-import { type FoldStore } from '../field/folds.ts'
-import type { FieldData, ViewEntry } from '../field/types.ts'
+import { DOT } from '../tasks/colours.ts'
+import { type FoldStore } from '../tasks/folds.ts'
+import type { TasksData, ViewEntry } from '../tasks/types.ts'
 import { countWords } from '../lib/format.ts'
 import type { ViewInput } from '../owner/generated.ts'
 import type { ColumnsChoice } from '../ui/state.ts'
@@ -40,7 +40,7 @@ import {
 
 export interface FilterBarProps {
   readonly boardId: string
-  readonly data: FieldData
+  readonly data: TasksData
   /** The selected view as the board lists it, which Save as a view starts from. Undefined for the whole board. */
   readonly entry: ViewEntry | undefined
   /** The board's views, which a name typed in the save box is looked up in. */

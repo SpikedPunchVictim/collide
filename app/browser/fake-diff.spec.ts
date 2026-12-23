@@ -1,12 +1,12 @@
 // The Changes part and the diff window in Chrome over a fake owner (ts-0189-fg; notes 17 and 29): the runs and commits
 // of a task with their files, a file that opens its diff as the patch or as the whole file with the lines numbered and
 // the changes marked, the window that scrolls to the first change, a cut patch that says so, and Escape that closes the
-// window before the drawer. The page plays the `field-changes` world (`test/support/changes-world.ts`).
+// window before the drawer. The page plays the `tasks-changes` world (`test/support/changes-world.ts`).
 import { type Page } from '@playwright/test'
 import { COMMIT, RUN_LIVE, changesOf, file, runEntry } from '../test/support/changes-world.ts'
 import { expect, test } from './support/fixtures.ts'
 
-const WORLD = 'field-changes'
+const WORLD = 'tasks-changes'
 
 const drawerOf = (page: Page) => page.getByRole('complementary', { name: 'Task drawer' })
 const windowOf = (page: Page, path: string) => page.getByRole('dialog', { name: path })
@@ -36,7 +36,7 @@ test('Changes lists each run and each commit with its files, the live run first 
 })
 
 test('a task with no change says so', async ({ openFake }) => {
-  const page = await open(openFake, 'Build the Field')
+  const page = await open(openFake, 'Build the Tasks page')
   await expect(drawerOf(page).locator('[data-part="changes"]')).toContainText('No changes yet.')
 })
 

@@ -1,6 +1,6 @@
-//! `task.get` for the Field's drawer through the daemon (ts-0180-ad; 0.11, Task drawer): the names of the board's views
-//! that hold the task, and the title of each linked task. The provider is the real built-in `collide/plan` pack from a
-//! built bundle, run by `node`, over a temporary repository.
+//! `task.get` for the Tasks page's drawer through the daemon (ts-0180-ad; 0.11, Task drawer): the names of the board's
+//! views that hold the task, and the title of each linked task. The provider is the real built-in `collide/plan` pack
+//! from a built bundle, run by `node`, over a temporary repository.
 //!
 //! Every path is below the test's own root under `/tmp`, which is also the home. Nothing here touches the user's
 //! home, keychain or a real daemon.

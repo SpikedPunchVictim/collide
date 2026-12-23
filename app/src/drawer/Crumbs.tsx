@@ -1,13 +1,13 @@
 // The path back at the top of the drawer (ts-0284-xk; note 99 of the board mock): a back arrow, then the earlier
 // targets as crumbs by short id with the title on hover, then the target shown as plain text. Past three earlier
-// targets the middle ones are one "…" that unfolds the whole path in place. It draws what the Field page hands it and
+// targets the middle ones are one "…" that unfolds the whole path in place. It draws what the Tasks page hands it and
 // keeps nothing.
 import { Fragment } from 'react'
 import { Button } from '@/components/ui/button'
 import { keyWords } from '../frame/actions.ts'
 import { type Trail, crumbsOf } from './trail.ts'
 
-/** An earlier target as the Field page names it: its short id (an epic's short name), its title, and if it is gone. */
+/** An earlier target as the Tasks page names it: its short id (an epic's short name), its title, and if it is gone. */
 export interface CrumbInfo {
   readonly short: string
   readonly title: string

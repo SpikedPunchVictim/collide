@@ -14,7 +14,7 @@ import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { ActionError, ActionResult, AgentAction, UiAction, UserAction } from './actions.ts'
 import {
   type Chip,
-  type FieldView,
+  type TasksView,
   type Highlight,
   type Lens,
   type ScreenState,
@@ -66,7 +66,7 @@ export function applyAction(state: UiState, action: UiAction): ActionResult {
     case 'user/corpus_loaded':
     case 'user/surface_shown':
     case 'user/task_toggled':
-    case 'user/field_scoped':
+    case 'user/tasks_scoped':
     case 'user/filter_set':
     case 'user/columns_set':
     case 'user/lens_cleared':
@@ -118,16 +118,16 @@ function applyUser(state: UiState, action: UserAction): ActionResult {
         : [...state.selectedTasks, action.id]
       return withState(state, { ...state, selectedTasks: selected })
     }
-    case 'user/field_scoped':
+    case 'user/tasks_scoped':
       return withState(state, scoped(state, action.scope))
     case 'user/filter_set':
-      return action.surface === 'field'
-        ? withState(state, setScreen(state, { ...state.screen, field: { ...state.screen.field, filter: action.filter } }))
+      return action.surface === 'tasks'
+        ? withState(state, setScreen(state, { ...state.screen, tasks: { ...state.screen.tasks, filter: action.filter } }))
         : withState(state, setScreen(state, { ...state.screen, tracks: { ...state.screen.tracks, filter: action.filter } }))
     case 'user/columns_set':
       return withState(
         state,
-        setScreen(state, { ...state.screen, field: { ...state.screen.field, groupBy: action.groupBy } }),
+        setScreen(state, { ...state.screen, tasks: { ...state.screen.tasks, groupBy: action.groupBy } }),
       )
     case 'user/lens_cleared':
       return withState(
@@ -171,8 +171,9 @@ function dismissed(state: UiState): UiState {
 }
 
 /**
- * Opening a snapshot is a person's act, so it leaves no Undo. Its lens is drawn on the Field, the marks of an agent are
- * dropped (note 51), and its chip is made from the lens alone: Collide's words, and the agent's title as plain text.
+ * Opening a snapshot is a person's act, so it leaves no Undo. Its lens is drawn on the Tasks page, the marks of an
+ * agent are dropped (note 51), and its chip is made from the lens alone: Collide's words, and the agent's title as
+ * plain text.
  */
 function snapshotOpened(state: UiState, action: Extract<UserAction, { type: 'user/snapshot_opened' }>): UiState {
   const { lens } = action
@@ -193,9 +194,9 @@ function snapshotOpened(state: UiState, action: Extract<UserAction, { type: 'use
   }
   const screen: ScreenState = {
     ...state.screen,
-    surface: 'field',
-    lens: { ...state.screen.lens, field: lens },
-    highlight: { ...state.screen.highlight, field: null },
+    surface: 'tasks',
+    lens: { ...state.screen.lens, tasks: lens },
+    highlight: { ...state.screen.highlight, tasks: null },
   }
   return {
     ...state,
@@ -219,13 +220,13 @@ function sameScreen(a: ScreenState, b: ScreenState): boolean {
 }
 
 /**
- * The Field's view is the view of one board and one saved view: when either changes, its filter, sort and grouping
+ * The Tasks page's view is the view of one board and one saved view: when either changes, its filter, sort and grouping
  * start again, and the Undo that belonged to them goes. The same scope leaves the state as it was.
  */
 function scoped(state: UiState, scope: string): UiState {
-  if (state.fieldScope === scope) return state
-  const field = { filter: NO_FILTERS, sort: null, groupBy: null }
-  return { ...state, fieldScope: scope, screen: { ...state.screen, field }, undo: null }
+  if (state.tasksScope === scope) return state
+  const tasks = { filter: NO_FILTERS, sort: null, groupBy: null }
+  return { ...state, tasksScope: scope, screen: { ...state.screen, tasks }, undo: null }
 }
 
 function undo(state: UiState): ActionResult {
@@ -250,7 +251,7 @@ interface ChipText {
   readonly statement: string
   readonly title: string | null
   readonly reason: string | null
-  readonly view?: FieldView
+  readonly view?: TasksView
   readonly lens?: Lens
 }
 
@@ -307,8 +308,8 @@ function applySetView(state: UiState, action: Extract<AgentAction, { type: 'agen
       message: 'set_view sets nothing; give at least one of filter, sort, group_by or window',
     })
   }
-  if (groupBy !== undefined && surface.value !== 'field') {
-    return refused(state, { code: 'invalid_input', message: 'group_by applies to the field surface only' })
+  if (groupBy !== undefined && surface.value !== 'tasks') {
+    return refused(state, { code: 'invalid_input', message: 'group_by applies to the tasks surface only' })
   }
   if (window !== undefined && surface.value !== 'tracks') {
     return refused(state, { code: 'invalid_input', message: 'window applies to the tracks surface only' })
@@ -319,7 +320,7 @@ function applySetView(state: UiState, action: Extract<AgentAction, { type: 'agen
   if (filter !== undefined) {
     const parsed = filterOf(filter, surface.value, state.corpus)
     if (!parsed.ok) return refused(state, parsed.error)
-    if (surface.value === 'field') {
+    if (surface.value === 'tasks') {
       const tooLong = checkExpression(parsed.value as Filters)
       if (tooLong !== null) return refused(state, tooLong)
     }
@@ -351,19 +352,19 @@ function applySetView(state: UiState, action: Extract<AgentAction, { type: 'agen
     statement: `set_view: ${surface.value} ${parts.join('; ')}`,
     title: title.value,
     reason: reason.value,
-    ...(surface.value === 'field' ? { view: next.field } : {}),
+    ...(surface.value === 'tasks' ? { view: next.tasks } : {}),
   })
 }
 
-/** What the chip says of a filter: the expression the bar writes for the Field (0.11), the keys for Tracks. */
+/** What the chip says of a filter: the expression the bar writes for the Tasks page (0.11), the keys for Tracks. */
 function describeFilter(filter: Filters | TracksFilter): string {
-  if (isFieldFilter(filter)) return `filter ${celOf(filter)?.replace(/\s+/g, ' ') ?? 'cleared'}`
+  if (isTasksFilter(filter)) return `filter ${celOf(filter)?.replace(/\s+/g, ' ') ?? 'cleared'}`
   const entries = Object.entries(filter) as Array<[string, string | readonly string[]]>
   if (entries.length === 0) return 'filter cleared'
   return `filter ${entries.map(([key, value]) => `${key}=${typeof value === 'string' ? value : value.join('|')}`).join(', ')}`
 }
 
-const isFieldFilter = (filter: Filters | TracksFilter): filter is Filters => 'epics' in filter
+const isTasksFilter = (filter: Filters | TracksFilter): filter is Filters => 'epics' in filter
 
 const counted = countOf
 const nounOf = (surface: ViewSurface) => idKindOf(surface)
@@ -384,8 +385,8 @@ function applyShowGroups(state: UiState, action: Extract<AgentAction, { type: 'a
 
   const lens: Lens = { title: title.value, groups: groups.value, rest: rest ?? 'dim', source: action.source, at: action.at }
   const named = new Set(groups.value.flatMap((group) => group.ids))
-  // Counted over what the lens's Not grouped column holds (`field/lens.ts`), so the chip and the column agree.
-  const left = (surface.value === 'field' ? state.corpus.inView : state.corpus.runs).filter((id) => !named.has(id))
+  // Counted over what the lens's Not grouped column holds (`tasks/lens.ts`), so the chip and the column agree.
+  const left = (surface.value === 'tasks' ? state.corpus.inView : state.corpus.runs).filter((id) => !named.has(id))
   const next: ScreenState = { ...state.screen, lens: { ...state.screen.lens, [surface.value]: lens } }
   const tasks = counted(named.size, nounOf(surface.value))
   return change(state, action, 'show_groups', next, {
@@ -437,10 +438,10 @@ function applyOpen(state: UiState, action: Extract<AgentAction, { type: 'agent/o
   })
 }
 
-/** An id to open on a surface: a task on the Field, a run on Tracks, and for the surfaces with no corpus, its shape only. */
+/** An id to open on a surface: a task on the Tasks page, a run on Tracks, and for the surfaces with no corpus, its shape only. */
 function openedId(raw: unknown, surface: ScreenState['surface'], state: UiState): Parsed<string | null> {
   if (raw === undefined) return { ok: true, value: null }
-  if (surface === 'field' || surface === 'tracks') {
+  if (surface === 'tasks' || surface === 'tracks') {
     const ids = idsOf([raw], 'id', idKindOf(surface), state.corpus)
     return ids.ok ? { ok: true, value: ids.value[0] ?? null } : ids
   }

@@ -5,7 +5,7 @@ import type { OutputEntry } from '../../src/components/types.ts'
 import { callsWorld } from './calls-world.ts'
 import { changesWorld, peekWorld } from './changes-world.ts'
 import {
-  FieldWorld,
+  TasksWorld,
   type LinkType,
   type SourceDecl,
   drawerWorld,
@@ -22,7 +22,7 @@ import {
   onePlanSource,
   task,
   walkWorld,
-} from './field-world.ts'
+} from './tasks-world.ts'
 import {
   emptyBoardWorld,
   firstRunWorld,
@@ -59,8 +59,8 @@ import {
 
 /** Two boards with different default lines, and a third folder that `board.open` can add. */
 export function twoBoards(): World {
-  // A board with no task yet: the Field has nothing to show, and says so.
-  const world = new FieldWorld()
+  // A board with no task yet: the Tasks page has nothing to show, and says so.
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha'), board('b-beta', '/work/beta', 'develop')]
   world.folders.set('/work/gamma', board('b-gamma', '/work/gamma'))
   return world
@@ -101,7 +101,7 @@ export function guardFlagsWorld(): World {
  * another repository. `/work/gamma` can be opened as a new board.
  */
 export function missingBoardWorld(): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha'), missingBoard('b-gone', '/work/gone')]
   world.folders.set('/work/gamma', board('b-gamma', '/work/gamma'))
   world.locateRefusals.set(
@@ -117,7 +117,7 @@ export function missingBoardWorld(): World {
  * (ts-0183-ee). Tracks and Queue show them, which are the two places that show task or agent text before the drawer.
  */
 export function hostileText(): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   world.seed('b-alpha', 'scratch:1', HOSTILE_BODY, run('r-1', 'scratch:1'))
   const item = permissionItem('q-1', 'r-1', 'scratch:1')
   item.permission!.reason = HOSTILE_BODY
@@ -152,7 +152,7 @@ export function manyRuns(): World {
 
 /** A run whose agent writes 600 lines in about three seconds, each sent as it is written (ts-0402-zz). */
 export function liveOutput(): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   world.seed('b-alpha', 'scratch:1', 'A chatty task', run('r-1', 'scratch:1'))
   const log: OutputEntry[] = []
   world.outputs.set('r-1', log)
@@ -188,7 +188,7 @@ const GITHUB_SOURCE: SourceDecl = {
  * The drawer shows it, as it shows the body of a plan task, as text.
  */
 export function githubHostileWorld(): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   world.sources = [GITHUB_SOURCE]
   world.listing = [
     task('github:acme/edge#9', 'A hostile issue', 'open', 'ready', {
@@ -205,7 +205,7 @@ export function githubHostileWorld(): World {
  * With `stopped`, the run reached its cap and was stopped there, with its work left for review.
  */
 export function budgetWorld(stopped = false): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha')]
   const state = stopped ? ({ state: 'stopped' } as const) : ({ state: 'ended', outcome: 'done' } as const)
   world.seed('b-alpha', 'scratch:1', 'Fix the typo in the readme', run('r-1', 'scratch:1', { state }))
@@ -222,7 +222,7 @@ export function budgetWorld(stopped = false): World {
  * branch (ts-0240-fu). Keep moves a private one to the shared root, as the plan pack's `move` does.
  */
 export function followUpsWorld(): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   const tasks = '.collide/planning/epics/ep-006-wq-task-board/tasks'
   const filed = (id: string, title: string, body: string) =>
     task(`plan:${id}`, title, 'ready', 'ready', {
@@ -264,7 +264,7 @@ export function followUpsWorld(): World {
  * and a branch deleted, with markup in the name of one (ts-0263-rd).
  */
 export function movedBranchWorld(): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha')]
   const state = { state: 'ended', outcome: 'done' } as const
   world.seed('b-alpha', 'scratch:1', 'Fix the typo in the readme', run('r-1', 'scratch:1', { state }))
@@ -300,7 +300,7 @@ export function manyFilesWorld(): World {
 
 /** One board and a run of it that is working, which can ask for hosts (`window.collideFake.hostAsk`; ts-0254-dc). */
 export function hostAsksWorld(): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha')]
   world.seed('b-alpha', 'scratch:1', 'Fetch the crate', run('r-1', 'scratch:1'))
   world.records.set('r-1', runRecord('r-1'))
@@ -309,7 +309,7 @@ export function hostAsksWorld(): World {
 
 /** A running run whose one phase is open in a terminal that echoes what is typed (ts-0408-gp). */
 export function terminalWorld(): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha')]
   world.seed(
     'b-alpha',
@@ -346,7 +346,7 @@ export function terminalWorld(): World {
 
 /** One board and a run of it paused in its second phase, with the first phase's checkpoint (ts-0399-wn). */
 export function rewindWorld(): World {
-  const world = new FieldWorld()
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha')]
   const phase = (name: string, over: { start_head: string; end_head?: string }) => ({
     name,
@@ -376,8 +376,8 @@ export function rewindWorld(): World {
  * A board whose github source could not be checked (ts-0289-fe): three of its tasks are listed, and the Queue holds
  * the card of the source. Retry or Dismiss answers it; Retry goes fresh unless `retryStaysStale` is set.
  */
-export function sourceCheckWorld(retryStaysStale = false): FieldWorld {
-  const world = new FieldWorld()
+export function sourceCheckWorld(retryStaysStale = false): TasksWorld {
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha')]
   world.sources = [PLAN, { ...PLAN, name: 'github', pack: 'collide/github' }]
   world.listing = [1, 2, 3].map((n) => task(`github:acme/shop#${n}`, `Issue ${n}`, 'ready', 'ready'))
@@ -410,8 +410,8 @@ export const PROJECT_SOURCE: SourceDecl = {
  * in `Review`, and the Queue holds the card for the status. Dismiss answers it. The view `by-category` groups the
  * same tasks by category.
  */
-export function unmappedStatusWorld(): FieldWorld {
-  const world = new FieldWorld()
+export function unmappedStatusWorld(): TasksWorld {
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha')]
   world.sources = [PROJECT_SOURCE]
   world.listing = [
@@ -436,8 +436,8 @@ export function unmappedStatusWorld(): FieldWorld {
  * `s-untrusted`). The draft has no association, one issue is by a COLLABORATOR, one by a CONTRIBUTOR and one has none.
  * Each author has a login that no word of the mark may repeat, and the plan task has no provenance at all.
  */
-export function untrustedWorld(): FieldWorld {
-  const world = new FieldWorld()
+export function untrustedWorld(): TasksWorld {
+  const world = new TasksWorld()
   world.boards = [board('b-alpha', '/work/alpha')]
   world.sources = [PLAN, PROJECT_SOURCE]
   const by = (author: string, association?: string) => ({
@@ -498,7 +498,7 @@ const TOKEN_OPTIONS = ['The keychain', 'A file only you can read']
 /** A reason of about 200 characters, with an id in it and a word too long to break at a space. */
 const LONG_REASON =
   'superseded by ts-9013-mm, which covers the new drawer, the new card and the long path ' +
-  'src/field/a-very-long-name-with-no-space-in-it/another-long-part/and-one-more-part/file.ts, ' +
+  'src/tasks/a-very-long-name-with-no-space-in-it/another-long-part/and-one-more-part/file.ts, ' +
   'and that is quite enough for now'
 
 /**
@@ -507,8 +507,8 @@ const LONG_REASON =
  * one with work left out and one that left it out by design, a reopened task with and without its reason, a fold, a
  * supersede, and a plain task. The ids are made up. The fields are what the plan pack gives (`derived.ts`, `wait`).
  */
-export function flowWorld(): FieldWorld {
-  const world = new FieldWorld()
+export function flowWorld(): TasksWorld {
+  const world = new TasksWorld()
   world.sources = [PLAN]
   world.linkTypes.set('plan', FLOW_LINK_TYPES)
   const clears = 'Pick the header colour and say whether the old logo stays on the sign-in page, then merge it'
@@ -588,7 +588,7 @@ export function flowWorld(): FieldWorld {
  * the pack gives it (`packs/plan/pack.yaml`), and one view of the repo's (ts-0283-ej). A view holds the tasks that a
  * view of that rule would list over this board; the world does not run the rule.
  */
-export function packViewsWorld(): FieldWorld {
+export function packViewsWorld(): TasksWorld {
   const world = flowWorld()
   const pack = { type: 'pack', pack: 'collide/plan' } as const
   const held = (name: string, keys: string[]) => world.held.set(name, { keys, report: report(name, keys.length) })
@@ -721,23 +721,23 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   untrusted: untrustedWorld,
   'quiet-github': quietGithubWorld,
   'quiet-github-unnamed': quietGithubUnnamedWorld,
-  'field-one-source': onePlanSource,
-  'field-flow': flowWorld,
-  'field-pack-views': packViewsWorld,
-  'field-eight': eightStatuses,
-  'field-mixed': mixedSources,
-  'field-drawer': drawerWorld,
-  'field-trail': trailWorld,
-  'field-walk': walkWorld,
-  'field-filters': filtersWorld,
-  'field-columns': () => withAsk(columnsWorld()),
-  'field-ask': () => askWorld(),
-  'field-ask-red': askRedWorld,
-  'field-ask-unacknowledged': askUnacknowledgedWorld,
-  'field-epics-50': manyEpicsWorld,
-  'field-epics-strip': epicsStripWorld,
-  'field-changes': changesWorld,
-  'field-peek': peekWorld,
+  'tasks-one-source': onePlanSource,
+  'tasks-flow': flowWorld,
+  'tasks-pack-views': packViewsWorld,
+  'tasks-eight': eightStatuses,
+  'tasks-mixed': mixedSources,
+  'tasks-drawer': drawerWorld,
+  'tasks-trail': trailWorld,
+  'tasks-walk': walkWorld,
+  'tasks-filters': filtersWorld,
+  'tasks-columns': () => withAsk(columnsWorld()),
+  'tasks-ask': () => askWorld(),
+  'tasks-ask-red': askRedWorld,
+  'tasks-ask-unacknowledged': askUnacknowledgedWorld,
+  'tasks-epics-50': manyEpicsWorld,
+  'tasks-epics-strip': epicsStripWorld,
+  'tasks-changes': changesWorld,
+  'tasks-peek': peekWorld,
   planning: planningWorld,
   settings: settingsWorld,
   agents: agentsWorld,

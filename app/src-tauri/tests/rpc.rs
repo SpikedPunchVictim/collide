@@ -898,7 +898,7 @@ fn an_ask_usage_is_forwarded_to_the_daemon_unchanged_with_no_token_and_no_regist
 fn tools_call() -> HttpRequest {
     let body = json!({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": { "name": "query", "arguments": { "surface": "field" } }
+        "params": { "name": "query", "arguments": { "surface": "tasks" } }
     });
     HttpRequest {
         method: "POST".into(),

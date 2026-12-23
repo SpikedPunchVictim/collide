@@ -77,7 +77,7 @@ Write these first.
 - `app/test/` (the fake owner): the banner and its buttons; Reset's list; stored state ignored in defaults mode and
   kept after Start normally.
 - `app/browser/defaults.spec.ts` (bridge; a real daemon on a temp root with the broken fixture): open the window in
-  defaults mode by the same entry the menu calls (the bridge cannot press a native menu); the Field shows the
+  defaults mode by the same entry the menu calls (the bridge cannot press a native menu); the Tasks page shows the
   fixture's tasks; Reset… and then a normal start.
 - `app/src-tauri/` unit test: the menu item's handler asks for a reload in defaults mode. No `tauri build`.
 
@@ -148,19 +148,19 @@ Write these first.
   - `App` reads `defaults` from the fragment. `DefaultsMode` tells the shell first and renders nothing until it has
     answered, so no call goes out on a normal connection; a shell that refuses is said, with Start normally.
   - The window's stored state goes to a memory store in defaults mode (`StateStoreProvider`, `useKeptStore`, used by
-    `FieldPage`, `Drawer` and `EpicDrawer`), so nothing stored is read and nothing is written.
+    `TasksPage`, `Drawer` and `EpicDrawer`), so nothing stored is read and nothing is written.
   - `DefaultsBanner` (the item's words, Start normally, Reset…), `ResetWindow` (lists what it moves and leaves),
     `ResetNotice` (names the folder after the next start). A confirmed Reset calls `config.reset`, runs
     `clearStoredState`, tells the shell `false` and reloads without the flag and with `reset=<folder>` on the fragment.
 - Where the UI keeps its state, all in the webview's `localStorage` through the `FoldStore` seam:
   `collide.drawer.width`, `collide.drawer.folds`, `collide.field.folds:<board>:<view>`,
   `collide.field.layout:<board>:<view>`, `collide.field.filters.folded:<board>` and
-  `collide.field.epics.folded:<board>:<view>`. The last tab (`App` `useState`) and the last view (`useField`) are in
+  `collide.field.epics.folded:<board>:<view>`. The last tab (`App` `useState`) and the last view (`useTasks`) are in
   memory only, so they need no clearing. `clearStoredState` removes every key that starts with `collide.`.
 - The key. Ctrl-Option-Shift-Escape. Checked: macOS reserves Option-Command-Escape (Force Quit) and Option-Command-
   Shift-Escape (force quit the front app, held); this chord is neither. In `app/src/` the Escape handlers
   (`Drawer.tsx`, `Peek.tsx`, and the dialogs) take plain Escape, and `Drawer.tsx` and the other key handlers
-  (`Frame.tsx`, `FieldPage.tsx`, `filters/keys.ts`) return when Control, Option or Command is down. `frame/actions.ts`
+  (`Frame.tsx`, `TasksPage.tsx`, `filters/keys.ts`) return when Control, Option or Command is down. `frame/actions.ts`
   and `ui/actions.ts` bind no chord. A menu accelerator is taken by the system menu before the page sees the key.
 - Tests, with those seen red at runtime (a stub of my own function, never a guard):
   - `host/tests/daemon_defaults.rs` (11): the first run had 10 of 11 red, the defaults flag ignored. Names:

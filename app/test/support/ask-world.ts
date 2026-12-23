@@ -1,9 +1,9 @@
-// The world for the ask box (ts-0203-xn): the filters world (a Field over seven tasks) with the settings the box reads
-// to name its agent, and the three methods an ask uses. The test plays the daemon's side: it pushes the ask's events
-// and the agent's tool calls (`ui_tools.request`), and reads what the window answered from `ui_tools.reply`.
+// The world for the ask box (ts-0203-xn): the filters world (a Tasks page over seven tasks) with the settings the box
+// reads to name its agent, and the three methods an ask uses. The test plays the daemon's side: it pushes the ask's
+// events and the agent's tool calls (`ui_tools.request`), and reads what the window answered from `ui_tools.reply`.
 import { OwnerError } from '../../src/owner/client.ts'
-import { filtersWorld } from './field-world.ts'
-import type { FieldWorld } from './field-world.ts'
+import { filtersWorld } from './tasks-world.ts'
+import type { TasksWorld } from './tasks-world.ts'
 
 const entry = (key: string, value: unknown) => ({ key, layer: 'default' as const, secret: false, value })
 
@@ -13,12 +13,12 @@ export interface Confinement {
   readonly acknowledgedOn?: string
 }
 
-export function askWorld(confinement: Confinement = { probe: 'not tested' }): FieldWorld {
+export function askWorld(confinement: Confinement = { probe: 'not tested' }): TasksWorld {
   return withAsk(filtersWorld(), confinement)
 }
 
 /** A world that can be asked: the settings the box reads and the three methods an ask uses. */
-export function withAsk(world: FieldWorld, confinement: Confinement = { probe: 'not tested' }): FieldWorld {
+export function withAsk(world: TasksWorld, confinement: Confinement = { probe: 'not tested' }): TasksWorld {
   world.owner.handle('config.get', ({ key }) => {
     if (key === 'ask.agent') return { entries: [entry('ask.agent', 'claude-haiku')] }
     if (key === 'agents.claude-haiku') {
@@ -49,7 +49,7 @@ export function withAsk(world: FieldWorld, confinement: Confinement = { probe: '
 }
 
 /** The same board, whose agent's last test was red and was acknowledged on 2026-11-28. */
-export const askRedWorld = (): FieldWorld => askWorld({ probe: 'red', acknowledgedOn: '2026-11-28' })
+export const askRedWorld = (): TasksWorld => askWorld({ probe: 'red', acknowledgedOn: '2026-11-28' })
 
 /** The same board, whose agent's last test was red and which nobody acknowledged: the box refuses its asks. */
-export const askUnacknowledgedWorld = (): FieldWorld => askWorld({ probe: 'red' })
+export const askUnacknowledgedWorld = (): TasksWorld => askWorld({ probe: 'red' })

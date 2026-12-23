@@ -52,7 +52,7 @@ What this adds.
 - Share with team writes `.collide/`, and a second clone opens with it after the trust prompt (Stage 6a).
 - A folder that is not a git repo does not open, and offers Make it one. A missing or logged-out `claude` is named
   with its fix and a copy button, and the board still opens (Stage 6a).
-- The empty board's Start with a task makes a scratch task, and the Field shows it.
+- The empty board's Start with a task makes a scratch task, and the Tasks page shows it.
 - Nothing needs the `github` pack: the GitHub row is text.
 
 ## Tests
@@ -126,11 +126,11 @@ Write these first.
   until 9d; Start with a task; the sources; Add a pack), `scratch.ts` (`makeScratch`), `Share.tsx` (`ShareBanner`,
   `ShareWindow`, `shareNotice`), `trust.ts` (`broughtBy`, `bringsWords`), `useTrust`, `TrustWindow` (Trust and open,
   Open without it) and the "Not trusted" banner. `loop.openChecked` reads the checks before `board.open`.
-  `useField` gained `sharedRead` and `reload`, and `FieldPage` the `notices` and `empty` slots. `BoardMenu` leads to
+  `useTasks` gained `sharedRead` and `reload`, and `TasksPage` the `notices` and `empty` slots. `BoardMenu` leads to
   the first-run page. `App.tsx` wires them.
 - Fix found by the bridge spec: a board with no task has no `task.changed` to announce when its first listing ends,
-  so the Field stayed "settling" and never showed the empty board. `FieldFeed` (`app/src/field/live.ts`) now reads a
-  settling board again every `SETTLE_POLL_MS` (1500 ms) until it has settled.
+  so the Tasks page stayed "settling" and never showed the empty board. `FieldFeed` (`app/src/tasks/live.ts`) now reads
+  a settling board again every `SETTLE_POLL_MS` (1500 ms) until it has settled.
 - Tests. `host/tests/board_init.rs` (12 new, among them
   `a_dry_run_lists_the_board_file_and_each_saved_view_and_writes_nothing`,
   `init_copies_the_saved_views_of_this_board_byte_for_byte_and_leaves_the_originals`,

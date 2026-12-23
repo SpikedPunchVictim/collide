@@ -847,7 +847,7 @@ export type ProtectedAt = 'phase-end'
  */
 export type Follow = 'depends_on'
 /**
- * How the Field lays a view out: as columns, as numbered steps, or as a graph of the steps.
+ * How the Tasks page lays a view out: as columns, as numbered steps, or as a graph of the steps.
  */
 export type LayoutKind = 'board' | 'run-order' | 'graph'
 export type SortDir = 'asc' | 'desc'
@@ -4258,7 +4258,7 @@ export interface Layout {
   sort?: Sort | null
 }
 /**
- * `layout.sort` (0.11): a sort key and a direction. `by` is a field the surface can sort on (the Field's `id`,
+ * `layout.sort` (0.11): a sort key and a direction. `by` is a field the surface can sort on (the Tasks page's `id`,
  * `title`, `epic`, `labels` and `status`; Tracks adds more), which the surface checks.
  */
 export interface Sort {
@@ -5527,7 +5527,7 @@ export interface TaskListResult {
    */
   refreshing: boolean
   /**
-   * What each started source declared, for the Field's columns and the drawer's fields.
+   * What each started source declared, for the Tasks page's columns and the drawer's fields.
    */
   sources: BoardSource[]
   /**
@@ -5580,10 +5580,11 @@ export interface NotStartedSource {
   source: string
 }
 /**
- * What the Field draws from one started source of the board (0.10, Task sources; 0.11, the Field): its statuses in
- * the order the source declared them, each with its category, the status a category write produces, its fields with
- * their labels, and its id patterns. `pack` is the pack that provides it, left out for the built-in scratch source.
- * `blocking_links` says whether any of its link types blocks: a source with none has no Waits on and Unblocks.
+ * What the Tasks page draws from one started source of the board (0.10, Task sources; 0.11, the Tasks page): its
+ * statuses in the order the source declared them, each with its category, the status a category write produces, its
+ * fields with their labels, and its id patterns. `pack` is the pack that provides it, left out for the built-in
+ * scratch source. `blocking_links` says whether any of its link types blocks: a source with none has no Waits on and
+ * Unblocks.
  */
 export interface BoardSource {
   blocking_links: boolean
@@ -5817,7 +5818,7 @@ export interface TaskViewsParams {
   board: string
 }
 /**
- * `task.views` result: the board's views, for the Field's view menu.
+ * `task.views` result: the board's views, for the Tasks page's view menu.
  */
 export interface TaskViewsResult {
   /**

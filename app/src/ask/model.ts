@@ -1,6 +1,6 @@
 // The ask box's state (ts-0203-xn; 0.11, The ask box; notes 47, 49, 50 and 52 of the board mock): what one ask has done
 // so far, as one value changed only by `askReducer`. It holds no React type, so a test needs no browser. The box shows
-// the latest ask; the chip an ask left on the Field finds its ask here by the chip's id (`runOfChip`).
+// the latest ask; the chip an ask left on the Tasks page finds its ask here by the chip's id (`runOfChip`).
 //
 // Every word of the agent's (its closing message, a tool's name and path) is cut and cleaned here; the closing message
 // keeps its lines, as the chip draws it as markdown (ts-0234-md). Every line is written by Collide from what the window

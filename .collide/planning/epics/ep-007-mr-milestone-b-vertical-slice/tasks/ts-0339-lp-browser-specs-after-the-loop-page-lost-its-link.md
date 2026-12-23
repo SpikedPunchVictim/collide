@@ -23,8 +23,8 @@ and so CI, cannot pass.
 
 ## Tests
 
-- The 14 specs under `app/browser/` that name "Open the Loop page", and `fake-field.spec.ts` ("every button on the
-  Field names a verb and a noun"), which fails for a cause not looked into.
+- The 14 specs under `app/browser/` that name "Open the Loop page", and `fake-tasks.spec.ts` ("every button on the
+  Tasks page names a verb and a noun"), which fails for a cause not looked into.
 
 ## Notes
 
@@ -38,7 +38,7 @@ and so CI, cannot pass.
   follow-ups, host and check cards are on Queue. The folder field is in the board menu and on the first-run page.
 - **Two Queue states had been lost** and are back: while it is read, or cannot be read, it no longer says "Queue is
   clear", and packs that wait for trust say so with a way to review them.
-- The `fake-field` failure was the drawer's "Launch…", which broke the verb-and-noun rule; it is "Launch the task…".
+- The `fake-tasks` failure was the drawer's "Launch…", which broke the verb-and-noun rule; it is "Launch the task…".
 
 - **The Loop page is deleted** (the owner's choice, 2026-12-22): `LoopPage.tsx`, `Repository.tsx`, `TracksPreview.tsx`
   and the frame's fallbacks. The unit tests of the parts that live on render Tracks and Queue

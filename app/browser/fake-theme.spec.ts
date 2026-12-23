@@ -14,7 +14,7 @@ async function setDark(page: Page, dark: boolean): Promise<void> {
 }
 
 test('--primary is palette B: indigo in light, a paler iris in dark', async ({ openFake }) => {
-  const page = await openFake('field-one-source')
+  const page = await openFake('tasks-one-source')
   await expect(page.getByRole('region', { name: 'Ready', exact: true })).toBeVisible()
   expect(await rootVar(page, '--primary')).toBe('#4f46d8')
   expect(await rootVar(page, '--background')).toBe('#f4f4f6')
@@ -26,7 +26,7 @@ test('--primary is palette B: indigo in light, a paler iris in dark', async ({ o
 test('the derived roles follow the switch: the page and a selected tint are drawn in the theme that is on', async ({
   openFake,
 }) => {
-  const page = await openFake('field-one-source')
+  const page = await openFake('tasks-one-source')
   await expect(page.getByRole('region', { name: 'Ready', exact: true })).toBeVisible()
   const drawn = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   expect(await drawn()).toBe('rgb(244, 244, 246)')
@@ -49,7 +49,7 @@ test('the derived roles follow the switch: the page and a selected tint are draw
 
 test('the board is set in Source Sans 3, loaded from the page itself, with ligatures off', async ({ openFake }) => {
   const foreign: string[] = []
-  const page = await openFake('field-one-source', (opened) => {
+  const page = await openFake('tasks-one-source', (opened) => {
     opened.on('request', (request) => {
       const { hostname } = new URL(request.url())
       if (hostname !== '127.0.0.1') foreign.push(request.url())
@@ -87,7 +87,7 @@ test('the board is set in Source Sans 3, loaded from the page itself, with ligat
 })
 
 test('controls are 32 px high, small buttons 28, and chips and cards have their corners', async ({ openFake }) => {
-  const page = await openFake('field-one-source')
+  const page = await openFake('tasks-one-source')
   await expect(page.getByRole('region', { name: 'Ready', exact: true })).toBeVisible()
   const sizes = await page.evaluate(() => {
     const px = (el: Element | null, prop: 'height' | 'borderTopLeftRadius') =>

@@ -2,7 +2,7 @@
 id: ts-0180-ad
 kind: task
 status: done
-title: "Wire: what the Field needs from each source and copy"
+title: "Wire: what the Tasks page needs from each source and copy"
 owners: []
 links:
   - { type: blocked-by, to: ts-0179-ke }
@@ -69,13 +69,13 @@ Write these first.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md:
-  - Stage 6a: Field (columns from the declared statuses; the copy that differs, "Review in Run R-121"); the drawer's
+  - Stage 6a: Tasks (columns from the declared statuses; the copy that differs, "Review in Run R-121"); the drawer's
     Fields from the source and Part of. Success Criteria: Statuses as data; Drawer (notes 8 and 18).
   - 0.10: statuses as data (revision 23); the `label` of a field (revision 25); Ref-scoped sources (divergence).
   - 0.11: Task drawer (Part of: its epic, collections and views).
 - Design: notes 5, 6, 8 and 18 (what the data is for). No mock function: no UI here.
 - **Decision for the item, with a recommendation: where the declarations ride.** Recommend `task.list`, the call the
-  Field makes anyway, so the columns always match the tasks they hold. A source restart that renames statuses shows
+  Tasks page makes anyway, so the columns always match the tasks they hold. A source restart that renames statuses shows
   at the next list. Alternative: a method of its own (`board.sources`), fetched once per board and again on a source
   event; one more call and one more way to be out of date.
 - **Decision for the item, with a recommendation: the run of a checkout.** Recommend asking the workspace owner which
@@ -140,11 +140,11 @@ Tests (red at runtime before the change, unless noted):
 
 - The run of a checkout, as recommended: the workspace owner is asked. Recommendation: keep it. Open point: when
   several runs share one worktree (a re-prompt), I name the newest. Alternative: name all of them as a list. A
-  list costs a wire change now for a case the Field shows as one badge.
-- `sources` rides the first page only. Recommendation: keep; the Field's columns do not change page to page. A client
-  that pages from a cursor reads it from its first call.
-- A source that did not start is left out of `sources`, so the Field has no columns for it. Alternative: list it with
-  its statuses from the last start. Recommendation: leave it out until a source can say what it declared last.
+  list costs a wire change now for a case the Tasks page shows as one badge.
+- `sources` rides the first page only. Recommendation: keep; the Tasks page's columns do not change page to page. A
+  client that pages from a cursor reads it from its first call.
+- A source that did not start is left out of `sources`, so the Tasks page has no columns for it. Alternative: list it
+  with its statuses from the last start. Recommendation: leave it out until a source can say what it declared last.
 - `task.get` `views` names a view by its full name (`collide/plan/spikes`). Recommendation: keep; it is what
   `task.list --view` echoes.
 - `pack` on a source is the pack name from the line, so it is `collide/plan` for the plan source.

@@ -21,9 +21,9 @@ import {
   toggle,
 } from '../src/filters/model.ts'
 import { readBarFolded, setBarFolded } from '../src/filters/fold.ts'
-import { memoryStore } from '../src/field/folds.ts'
-import { rowsOf } from '../src/field/ViewPicker.tsx'
-import { task, view } from './support/field-world.ts'
+import { memoryStore } from '../src/tasks/folds.ts'
+import { rowsOf } from '../src/tasks/ViewPicker.tsx'
+import { task, view } from './support/tasks-world.ts'
 
 // The filter bar's rules, with no page (ts-0190-tz; Stage 6a, Filter bar; 0.11, Filter bar to view): the CEL each
 // set of choices writes, what a search text may hold, which groups show and with what counts, what a saved view is
@@ -109,7 +109,7 @@ describe('what the choices are made with', () => {
 const EPIC_A = 'plan:ep-001-aa'
 const EPIC_B = 'plan:ep-002-bb'
 const COLLECTIONS = [
-  { id: EPIC_A, title: 'The Field', groups: [] },
+  { id: EPIC_A, title: 'The Tasks page', groups: [] },
   { id: EPIC_B, title: 'The drawer', groups: [] },
   { id: 'plan:ep-003-cc', title: 'Nothing in it', groups: [] },
 ]
@@ -145,7 +145,7 @@ describe('which groups show, and their counts', () => {
   test('lists the epics the tasks are in, with their titles and counts, and leaves out an epic with no task', () => {
     const { epics } = groupsOf(TASKS, COLLECTIONS)
     expect(epics).toEqual([
-      { id: EPIC_A, title: 'The Field', count: 2 },
+      { id: EPIC_A, title: 'The Tasks page', count: 2 },
       { id: EPIC_B, title: 'The drawer', count: 1 },
     ])
   })
@@ -181,7 +181,7 @@ describe('which groups show, and their counts', () => {
 describe('the words of the Epic box and of the folded bar', () => {
   test('say Any, the epic chosen by its title, or how many', () => {
     expect(epicWords(NO_FILTERS, COLLECTIONS)).toBe('Any')
-    expect(epicWords(on({ epics: [EPIC_A] }), COLLECTIONS)).toBe('The Field')
+    expect(epicWords(on({ epics: [EPIC_A] }), COLLECTIONS)).toBe('The Tasks page')
     expect(epicWords(on({ epics: [EPIC_A, EPIC_B] }), COLLECTIONS)).toBe('2 epics')
     expect(epicWords(on({ epics: ['plan:ep-gone'] }), COLLECTIONS)).toBe('plan:ep-gone')
   })
@@ -195,7 +195,7 @@ describe('the words of the Epic box and of the folded bar', () => {
       text: 'parser',
     })
     expect(summaryOf(filters, COLLECTIONS)).toEqual([
-      'Epic: The Field',
+      'Epic: The Tasks page',
       'Where it stands: Ready, Active',
       'Comes from: plan',
       'Labels: perf',

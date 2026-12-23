@@ -1,9 +1,9 @@
 // What the drawer shows of a task, as plain functions over what `task.list` and `task.get` gave (ts-0184-hv; 0.11,
 // Task drawer; notes 6, 7, 8 and 18 of the board mock). Nothing here reads the owner or the page, so each rule is
 // tested alone.
-import { movedOf, notCarriedOf, waitOf, WAIT_WORDS } from '../field/flow.ts'
-import { CATEGORIES, capital, categoryOf, sourceOf, tailOf } from '../field/model.ts'
-import type { Category, FieldData, SourceDecl, Task } from '../field/types.ts'
+import { movedOf, notCarriedOf, waitOf, WAIT_WORDS } from '../tasks/flow.ts'
+import { CATEGORIES, capital, categoryOf, sourceOf, tailOf } from '../tasks/model.ts'
+import type { Category, TasksData, SourceDecl, Task } from '../tasks/types.ts'
 import { countOf, countWords, datesIn, dayWords } from '../lib/format.ts'
 import { decisionsOf, isDecisionLink } from './decisions.ts'
 import type { BoardNote, Got, GotLink } from './types.ts'
@@ -42,7 +42,7 @@ export interface DrawerInput {
   /** The task as the board lists it: the listing has no body, and a collided key has no other. */
   readonly shown: Task
   readonly got: Got
-  readonly data: FieldData
+  readonly data: TasksData
   readonly board: BoardNote | null
   /** The clock, in milliseconds, that the dates of the card are said against. */
   readonly now: number
@@ -51,14 +51,14 @@ export interface DrawerInput {
 /** The task as `task.get` gave it, or as the board lists it when the daemon names no task for an ambiguous key. */
 const taskOf = ({ shown, got }: DrawerInput): Task => got.task ?? shown
 
-const sourceDeclOf = (data: FieldData, task: Task): SourceDecl | undefined =>
+const sourceDeclOf = (data: TasksData, task: Task): SourceDecl | undefined =>
   data.sources.find((each) => each.name === sourceOf(task.key))
 
 /** What the source calls a task's state, in words: "being worked on" for the category `active`. */
 export const categoryWords = (category: Category): string => categoryOf(category).sub
 
 /** The line under the title: where a change is made. A source in the repo is a file, and any other is its own. */
-export function readOnlyLine(task: Task, data: FieldData): string {
+export function readOnlyLine(task: Task, data: TasksData): string {
   const source = sourceDeclOf(data, task)
   if (source?.scope === 'ref') return 'Read only. Edit the file, or ask an agent; the board follows it.'
   return `Read only. Change it in ${source?.name ?? sourceOf(task.key)}.`
@@ -73,7 +73,7 @@ export interface BlockingLinks {
 
 /**
  * The links that block, or null for a source with none, which has no Waits on and no Unblocks. A link blocks when its
- * type says so; a source that declares no link types blocks by `blocked-by`, as the Field's cards read it.
+ * type says so; a source that declares no link types blocks by `blocked-by`, as the Tasks page's cards read it.
  */
 export function blockingLinks(got: Got, source: SourceDecl | undefined): BlockingLinks | null {
   const types = got.link_types ?? []
@@ -128,10 +128,10 @@ function valueWords(value: unknown): string | null {
 }
 
 export function fieldRows(task: Task, source: SourceDecl): FieldRow[] {
-  return source.fields.map((field) => ({
-    id: field.id,
-    label: labelOf(field.id, field.label),
-    value: valueWords(task.fields[field.id]),
+  return source.fields.map((tasksPage) => ({
+    id: tasksPage.id,
+    label: labelOf(tasksPage.id, tasksPage.label),
+    value: valueWords(task.fields[tasksPage.id]),
   }))
 }
 
@@ -371,7 +371,7 @@ export function flowLinks(got: Got): FlowLinks[] {
 }
 
 /** The words of the plan pack's ids, found in a reason: an id of a task on the board opens that task. */
-function piecesOf(reason: string, task: Task, data: FieldData): FlowPiece[] {
+function piecesOf(reason: string, task: Task, data: TasksData): FlowPiece[] {
   const source = sourceDeclOf(data, task)
   const pattern = source?.id_pattern
   if (pattern === undefined || pattern === null || pattern === '') return [{ text: reason }]

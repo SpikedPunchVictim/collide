@@ -5,7 +5,7 @@
 // listing, so the app names nothing of its own. A listing that cannot be read leaves both unknown, and the card says
 // less.
 import type { OwnerClient } from '../owner/client.ts'
-import { sourceOf } from '../field/model.ts'
+import { sourceOf } from '../tasks/model.ts'
 import type { QueueItem } from './types.ts'
 
 export interface SourceFacts {

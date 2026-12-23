@@ -42,7 +42,7 @@ streaming ask-box lens groups progressively as they arrive.
     touch sets.
   - `ModelTier` (`Fast`, `Balanced`, `Frontier`), `default_tier_for_role`, and `resolve_tiered_model`: standardizes
     fast/balanced/frontier model tiering across triage/adjudication/acceptance/builder/reviewer roles.
-- `app/src/field/progressive-lens.ts` & `app/src/field/LensBoard.tsx`: progressive streaming lens reducer
+- `app/src/tasks/progressive-lens.ts` & `app/src/tasks/LensBoard.tsx`: progressive streaming lens reducer
   (`startStreamingLens`, `appendStreamingGroup`, `finishStreamingLens`) and live `Streaming groups…` badge on
   `LensBoard` so groups render as they arrive.
 - Verified with `collide-core` `scheduler::tests` (2/2), `app/test/progressive-lens.test.tsx` + `field-lens` +

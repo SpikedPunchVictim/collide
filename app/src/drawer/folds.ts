@@ -1,7 +1,7 @@
 // Which parts of the drawer are folded (0.11, Task drawer): one set for every task, kept in the webview's storage, so
 // a part the person folds stays folded on the next task. Details for engineers starts folded. The store is passed in,
 // and one that fails is the starting folds.
-import type { FoldStore } from '../field/folds.ts'
+import type { FoldStore } from '../tasks/folds.ts'
 
 export const FOLDS_KEY = 'collide.drawer.folds'
 export const STARTS_SHUT: readonly string[] = ['details']

@@ -1,4 +1,4 @@
-// A scripted world for the Settings page (ts-0193-gk): a Field world that also answers `config.get`, `config.set`,
+// A scripted world for the Settings page (ts-0193-gk): a Tasks world that also answers `config.get`, `config.set`,
 // `config.pack_list` and `config.pack_add` over plain data, as the daemon does. The settings are the mock's: a value
 // the repo overrode, one of the user's, defaults, a problem on a row, and two secrets, one set. The fake-owner page
 // and the vitest tests share it. It keeps no secret: `config.set` of one only marks it set, and a test reads what was
@@ -12,7 +12,7 @@ import type {
   DaemonAgentVersionsResultOutput,
 } from '../../src/owner/generated.ts'
 import { OwnerError } from '../../src/owner/index.ts'
-import { PLAN, TRACKER, FieldWorld } from './field-world.ts'
+import { PLAN, TRACKER, TasksWorld } from './tasks-world.ts'
 
 export type Listing = ConfigGetResultOutput
 export type PackEntry = ConfigPackResultOutput['pack']
@@ -66,7 +66,7 @@ export function reviewed(name: string, source: string): PackEntry {
   })
 }
 
-export class SettingsWorld extends FieldWorld {
+export class SettingsWorld extends TasksWorld {
   listing_ = mockListing()
   packs: PackEntry[] = [
     pack('collide/plan', 'builtin', 'builtin'),

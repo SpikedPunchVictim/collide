@@ -1,4 +1,4 @@
-// The shapes the drawer holds, named from the generated protocol types (0.6), as `field/types.ts` does.
+// The shapes the drawer holds, named from the generated protocol types (0.6), as `tasks/types.ts` does.
 import type { TaskGetResultOutput } from '../owner/generated.ts'
 
 /** What `task.get` gave for one task. */

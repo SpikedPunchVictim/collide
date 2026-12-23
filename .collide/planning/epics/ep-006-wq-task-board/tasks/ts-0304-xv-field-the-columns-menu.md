@@ -2,7 +2,7 @@
 id: ts-0304-xv
 kind: task
 status: done
-title: "Field: the Columns menu"
+title: "Tasks: the Columns menu"
 owners: []
 links:
   - { type: blocked-by, to: ts-0303-hd }
@@ -22,31 +22,31 @@ view row says "N shown twice", and the column counts then add up to more than th
 
 The app has no By status / By stage of work switch to remove: the mock had one, the app never drew it. Today the mode
 comes from the agent's `set_view` (held in the UI store, `FieldView.groupBy` in `app/src/ui/state.ts`) or from the
-selected view's `layout.groupBy` (`useField`), else by source count. The person has no way to choose.
+selected view's `layout.groupBy` (`useTasks`), else by source count. The person has no way to choose.
 
 ## Success criteria
 
-- The view row of the Field (`Board` in `app/src/field/FieldPage.tsx`, beside the filter bar's controls and the layout
-  switch) has a "Columns: <word>" menu button, drawn for the board layout only (the mock's `state.layout === 'board'`).
-  The button reads "Columns: Auto: Status" or "Columns: Auto: Stage of work" while Auto holds, else "Columns: <mode
-  word>". The words are: Status ("the source's own states"), Stage of work ("Backlog to Done"), Epic ("one column for
-  each epic"), Label ("one column for each label"), Source ("one column for each place tasks come from"). Put them in
-  one place (the mock's `GROUP_WORDS`).
-- The menu is a Popover menu like `app/src/field/ViewPicker.tsx` (`role="menu"`, `aria-label="Columns"`, radio items
+- The view row of the Tasks page (`Board` in `app/src/tasks/TasksPage.tsx`, beside the filter bar's controls and the
+  layout switch) has a "Columns: <word>" menu button, drawn for the board layout only (the mock's `state.layout ===
+  'board'`). The button reads "Columns: Auto: Status" or "Columns: Auto: Stage of work" while Auto holds, else "Columns:
+  <mode word>". The words are: Status ("the source's own states"), Stage of work ("Backlog to Done"), Epic ("one column
+  for each epic"), Label ("one column for each label"), Source ("one column for each place tasks come from"). Put them
+  in one place (the mock's `GROUP_WORDS`).
+- The menu is a Popover menu like `app/src/tasks/ViewPicker.tsx` (`role="menu"`, `aria-label="Columns"`, radio items
   with `aria-checked`, the current one checked, keyboard reachable, Escape closes). Its first row is "Auto: <word>" with
   the sub line "More than one source here, so stage of work" or "One source here, so its own states". The rows after it
   are the modes that `ts-0303-hd`'s `offeredModes` gives, in the note's order. A footer says "Save as a view keeps this
   choice." and, when a mode is hidden, "Not offered here, since it would be one column: <the hidden ones, lower case>."
-- Picking a row sets the choice for the Field. The choice is one of the five modes or Auto. Auto is a choice made on
-  purpose, so it needs its own value: today `null` means "nothing set" and the view's layout then decides. Add `'auto'`
-  to the UI state's `groupBy` (or an equivalent), so that a person can leave a saved view's `epic` for Auto. Add a user
-  action to `app/src/ui/actions.ts` and the reducer (`app/src/ui/reducer.ts`) so the pick is one Undo step, as the
-  agent's `set_view` is (the snapshot Undo). The agent's `group_by` enum stays the five modes (no `auto`); the builder
-  lists this under the item's decisions.
-- Opening a view puts the columns back to that view's own `layout.groupBy`, or Auto when it has none. The Field state is
-  scoped per board and view (`fieldScopeOf`); the builder checks whether returning to a view keeps an earlier pick, and
-  clears it on open if so. Opening a view from the ask chip (`app/src/ask/chip.ts`, which writes `layout.groupBy`) draws
-  as that view says.
+- Picking a row sets the choice for the Tasks page. The choice is one of the five modes or Auto. Auto is a choice made
+  on purpose, so it needs its own value: today `null` means "nothing set" and the view's layout then decides. Add
+  `'auto'` to the UI state's `groupBy` (or an equivalent), so that a person can leave a saved view's `epic` for Auto.
+  Add a user action to `app/src/ui/actions.ts` and the reducer (`app/src/ui/reducer.ts`) so the pick is one Undo step,
+  as the agent's `set_view` is (the snapshot Undo). The agent's `group_by` enum stays the five modes (no `auto`); the
+  builder lists this under the item's decisions.
+- Opening a view puts the columns back to that view's own `layout.groupBy`, or Auto when it has none. The Tasks page
+  state is scoped per board and view (`fieldScopeOf`); the builder checks whether returning to a view keeps an earlier
+  pick, and clears it on open if so. Opening a view from the ask chip (`app/src/ask/chip.ts`, which writes
+  `layout.groupBy`) draws as that view says.
 - Save as a view (`SaveView` in `app/src/filters/FilterBar.tsx`, `saveOf` and `saveFromOf` in
   `app/src/filters/model.ts`, and the ask chip's dialog in `app/src/ask/AskChip.tsx`) writes the choice to
   `layout.groupBy` when the choice is not Auto, and says so in the dialog: "The columns are kept with it:
@@ -54,7 +54,7 @@ selected view's `layout.groupBy` (`useField`), else by source count. The person 
   saved from another view copies that view's layout today, and keeps doing so unless the person picked something else).
   The builder checks that `SaveView` stays disabled unless filtering; the note does not change that, so a pick alone
   does not enable it (see the decision below).
-- The view row's count line (today `${count} task${...}` in `FieldPage.tsx` and "showing X of Y" in the filter bar)
+- The view row's count line (today `${count} task${...}` in `TasksPage.tsx` and "showing X of Y" in the filter bar)
   gains " · N shown twice" when `ts-0303-hd`'s extra-copy count is above 0, and only then. The count is the number of
   tasks, not of cards. `ts-0305-xn` later formats the numbers; write this item with the existing helper and let that
   item move it.
@@ -83,31 +83,31 @@ Write first, and see them fail:
 - Plan text this item changes (the coordinator writes it). In 0.11, where the view row and Save as a view are
   described, add: "The view row has a Columns menu (note 102): Auto, Status, Stage of work, Epic, Label, Source. A mode
   is listed only if it would give two columns or more. Save as a view keeps the choice in `layout.groupBy`; Auto writes
-  nothing. Opening a view puts the columns back to the view's own choice, or Auto." Stage 6a's Field bullet and Stage
+  nothing. Opening a view puts the columns back to the view's own choice, or Auto." Stage 6a's Tasks bullet and Stage
   6d, if it lists the view row, get the same menu.
 - Plan sections: 0.11 (Interface direction, the view row), 0.10 (the view schema). Notes: 102. Area:
-  `app/src/field/FieldPage.tsx`, `app/src/field/useField.ts`, `app/src/ui/` (`state.ts`, `actions.ts`, `reducer.ts`),
+  `app/src/tasks/TasksPage.tsx`, `app/src/tasks/useTasks.ts`, `app/src/ui/` (`state.ts`, `actions.ts`, `reducer.ts`),
   `app/src/filters/`, `app/src/ask/AskChip.tsx`.
 - Open choices, with the item's pick:
   - Whether a pick alone enables Save as a view. The mock keeps it as it is. The pick is the point of saving for a
     person who only wants other columns, so the coordinator decides; the builder keeps the rule as it is.
   - Whether the agent can set Auto. Pick: no.
-  - What the button says when a saved view's mode is not offered here and the Field falls back to Auto: the button says
-    "Auto: <word>", since that is what is drawn.
+  - What the button says when a saved view's mode is not offered here and the Tasks page falls back to Auto: the button
+    says "Auto: <word>", since that is what is drawn.
 
 ### Built
 
-- `app/src/field/model.ts`: `GROUP_WORDS` (the one place the five words and their sub lines are written), `autoMode`
+- `app/src/tasks/model.ts`: `GROUP_WORDS` (the one place the five words and their sub lines are written), `autoMode`
   (what Auto draws; `groupMode` now calls it) and `chosenColumns` (the mode when the view's tasks can fill it, else
   `'auto'`).
-- `app/src/field/ColumnsMenu.tsx` (new): `ColumnsMenu` (a Popover button, "Columns: Auto: <word>" or "Columns: <word>")
+- `app/src/tasks/ColumnsMenu.tsx` (new): `ColumnsMenu` (a Popover button, "Columns: Auto: <word>" or "Columns: <word>")
   and `ColumnsMenuBody` (`role="menu"`, `aria-label="Columns"`, `menuitemradio` rows with `aria-checked`, Auto first
   with its sub line, then `offeredModes`, then the footer and the "Not offered here" line). Escape closes it and gives
   the focus back to the button; the first row takes the focus on open.
-- `app/src/field/FieldPage.tsx`: the menu is drawn on the view row for the board layout only (not for the run order,
+- `app/src/tasks/TasksPage.tsx`: the menu is drawn on the view row for the board layout only (not for the run order,
   the graph or a lens); the count reads "7 tasks · 2 shown twice" only when `lanesOf`'s `extra` is above 0; the pick
   and the Save as a view choice are passed down.
-- `app/src/field/useField.ts`: `setGroupBy` (a scoped `user/columns_set`), and `select` now dispatches
+- `app/src/tasks/useTasks.ts`: `setGroupBy` (a scoped `user/columns_set`), and `select` now dispatches
   `user/field_scoped` for the opened view, so opening a view puts the columns back to the view's own, or Auto.
 - `app/src/ui/state.ts`, `actions.ts`, `reducer.ts`: `ColumnsChoice` (`GroupBy | 'auto'`), `FieldView.groupBy` takes
   it, and `user/columns_set` goes through `setScreen`, so it is a person's edit: one Undo step like `set_view`, a no-op
@@ -143,8 +143,8 @@ Write first, and see them fail:
   built: it is what the code comment on the filters already says ("forgotten with the view").
 - The agent cannot set Auto: `group_by` stays the five modes, and Auto lives only in the UI state. Recommend as built.
 - A saved mode that is not offered shows "Auto: <word>" on the button and checks the Auto row. Recommend as built.
-- A pick alone does not enable Save as a view; it stays disabled unless the Field is filtering. Alternative: enable it
-  when the pick differs from the view's own, since that is the whole reason a person saves. Recommend that change, as
+- A pick alone does not enable Save as a view; it stays disabled unless the Tasks page is filtering. Alternative: enable
+  it when the pick differs from the view's own, since that is the whole reason a person saves. Recommend that change, as
   a separate small item; it is the coordinator's call.
 - The words come from one table (`GROUP_WORDS`); the "Not offered here" list is in the order of the modes, lower case.
 - Over a view with its own `layout.groupBy`, Save as a view with no pick keeps that grouping (the copy is unchanged),

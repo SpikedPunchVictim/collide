@@ -64,7 +64,7 @@ No Rust changed, so no `pnpm gen` and no host test. Everything is in the app.
 - Shadows only on what floats. A card at rest has a border only: `shadow-sm` is gone from `CardButton`, the graph node
   in `Layouts`, `EpicStrip`'s card, both drawers, and the shadcn `Card` (a border in place of `shadow-xs` and a ring);
   `shadow-xs` is gone from fields, selects and the outline button. The new `LIFT` in `lib/utils.ts` (200 ms
-  border and shadow, `hover:shadow-hover`) is on the Field card, the graph node and the epic card. `popover.tsx` and
+  border and shadow, `hover:shadow-hover`) is on the Tasks card, the graph node and the epic card. `popover.tsx` and
   `Peek` use `shadow-pop`; the three dialogs (`DiffWindow`, `ExternalLinks`, `LocateWindow`) use `shadow-modal`; a
   drawer under 900 px uses `shadow-pop`.
 - State colours. `field/colours.ts` has `Tone`, `CATEGORY_TONE` (backlog and ready neutral, active info, review warning,
@@ -78,7 +78,7 @@ No Rust changed, so no `pnpm gen` and no host test. Everything is in the app.
   title in place of plain title text.
 - Callouts. New `components/callout.tsx`: `Callout tone="info" | "warning" | "error"` is a div with `rounded-lg border`,
   `border-{tone}-edge bg-{tone}-tint` and `data-tone`; it sets no text colour. It replaces the ten tinted boxes
-  (`AgentCard`, `TrustWindow`, `DescribeBox`, `AskBox` x2, `AskChip`, `TracksPreview`, `FieldPage`, `Layouts`,
+  (`AgentCard`, `TrustWindow`, `DescribeBox`, `AskBox` x2, `AskChip`, `TracksPreview`, `TasksPage`, `Layouts`,
   `DefaultsBanner`) and the red-bordered ones (`Queue` ref findings and the discard confirmation, `HostCard`'s refusal,
   `LoopPage`'s problem and refusal, `AgentCard`'s acknowledge). Those red ones had red text; the text is now the body
   colour (note 87). `Share.tsx`'s plain grey banner is an info callout, as the mock's `.banner`.
@@ -104,7 +104,7 @@ No Rust changed, so no `pnpm gen` and no host test. Everything is in the app.
   card had a shadow at rest, the ring was not 2 px, the top bar was the card colour, a card had no transition). Not
   red on the old code: the queue "no item is tinted" test, since no Queue item was tinted; the test has a check that
   its pattern does catch `bg-warning/10` and a tinted role.
-- Seeing it. Playwright screenshots of the fake-owner board (Field with a card hovered, a drawer, a callout on Tracks,
+- Seeing it. Playwright screenshots of the fake-owner board (Tasks with a card hovered, a drawer, a callout on Tracks,
   the Queue with a host ask) in light and dark, beside the mock, taken with every request to a host aborted. Compared:
   card border and lift, ready chips grey, active blue, the tinted top bar, the info callout fill and edge, the warning
   chip. They match in colour, shadow, border and size. They still differ in layout the mock draws and the app does not
