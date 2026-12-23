@@ -11,13 +11,16 @@ links:
 ## Goal
 
 One page lists the major things that happened on the board, newest first, such as a PR that was opened (owner,
-2026-12-23). The Desk decides what is worth an event and writes it. The page knows nothing of workflows or of kinds of
-event.
+2026-12-23). Events are completely agnostic: the Desk decides what is worth one and supplies everything it shows. The page
+knows nothing of workflows or of kinds of event.
 
 ## Success criteria
 
-- An event has a title, a time, and optionally a text, links, and a list of named values, such as `branch` or `checks`.
-  It can point at tasks and runs, which open from it. No kind of event has code of its own.
+- An event is a title and a body the Desk writes in Markdown: text, headings, lists, tables, code, links and attached
+  pictures, in the order it wants. It may add a label and an icon of its own choosing. There is no list of kinds and no
+  field for one: a kind nobody thought of needs no change to Collide, and only the title is required.
+- The list shows the title, label and time, and the event opens to its whole body. An id of a task or a run in the body
+  opens it.
 - `collide event post` adds one, with `--json`; `collide event list` reads them. Collide sets the time and who posted
   it, and neither can be given by the caller.
 - The Desk's instructions tell it to post what a person would want to find later, and not each step.
@@ -28,12 +31,14 @@ event.
 - An event cannot be edited. A later one can add to it, such as "merged", and shows under it.
 - The page updates live, survives a restart, can be searched, and shows what is new since the last look. An empty page
   says what will appear there, and one that cannot be read says so.
-- Text is shown as text. A link opens only on a click, only for `http` and `https`, and its address can be seen first.
+- The body is drawn by the app's safe Markdown: no HTML or script runs, and nothing is loaded from the network. A link
+  opens only on a click, only for `http` and `https`, and its address can be seen first.
 
 ## Tests
 
 - Host: post and list; the time and poster set by Collide; a refused caller; size limits; a restart.
-- Browser cases on the fake backend: a PR event with a link and values, a later event under it, new since the last look,
+- Browser cases on the fake backend: a PR event with a link and a table, an event of a made-up
+  kind with a picture, a later event under it, new since the last look,
   empty and failed lists, a `javascript:` link that does nothing.
 
 ## Notes
