@@ -5,6 +5,7 @@ pub mod endpoint;
 pub mod http;
 pub mod menu;
 pub mod shell;
+pub mod terminals;
 
 use collide_core::owner::{RpcError, code};
 use collide_core::ui_tools::ToolManifest;
@@ -30,6 +31,7 @@ use std::time::Duration;
 use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
+use terminals::Terminals;
 
 pub const NAME: &str = "collide-app";
 
@@ -201,6 +203,10 @@ fn build_shell(
         Box::new(UsrBinOpen),
     )
     .with_picker(picker)
+    .with_terminals(Terminals::new(
+        Arc::clone(&access),
+        Arc::clone(&asks_channel),
+    ))
     .with_asks(Box::new(SocketAskConnector::new(access)), asks_channel)
 }
 

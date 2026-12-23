@@ -1,6 +1,6 @@
 // Tracks surface (Stage 9a minimal slice; ts-0319-wy): lists active and recent runs on the board, shows each as a phase
 // track (`Track`), with the selected run's detail, allowed hosts, stop control, and a collapsible quick-prompt launcher.
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { Callout } from '@/components/callout'
 import { ChoiceGroup } from '@/components/choice-group'
 import { Button } from '@/components/ui/button'
@@ -36,6 +36,9 @@ export type TracksActions = Pick<
   | 'rewind'
   | 'dismissRefusal'
 >
+
+/** Loaded when a terminal is first shown: xterm is a third of a megabyte. */
+const TerminalPane = lazy(() => import('./TerminalPane.tsx'))
 
 export interface TracksPageProps {
   readonly owner?: OwnerClient
@@ -280,6 +283,16 @@ export function TracksPage({
                           setTranscript(true)
                         }}
                       />
+                      {openPhase?.take_over == null ? null : (
+                        <Suspense fallback={<p className="text-sm text-muted-foreground">Opening the terminal…</p>}>
+                          <TerminalPane
+                            key={`${state.run.id}/${openPhase.name}/terminal`}
+                            owner={owner}
+                            run={state.run.id}
+                            phase={openPhase.name}
+                          />
+                        </Suspense>
+                      )}
                       {openPhase === null ? null : (
                         <Button
                           variant="outline"

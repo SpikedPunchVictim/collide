@@ -307,6 +307,43 @@ export function hostAsksWorld(): World {
   return world
 }
 
+/** A running run whose one phase is open in a terminal that echoes what is typed (ts-0408-gp). */
+export function terminalWorld(): World {
+  const world = new FieldWorld()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  world.seed(
+    'b-alpha',
+    'scratch:1',
+    'Fetch the crate',
+    run('r-1', 'scratch:1', {
+      state: { state: 'running' },
+      phases: [
+        {
+          name: 'build',
+          kind: 'agent',
+          round: 1,
+          instances: [],
+          gate_results: {},
+          take_over: { state: 'attached' },
+        },
+      ],
+    }),
+  )
+  world.records.set('r-1', runRecord('r-1'))
+  world.owner.handle('run.take_over', () => ({
+    terminal: 't-1',
+    session_id: 's-1',
+    replay: btoa('\x1b[38;2;200;30;40mred words\x1b[0m\r\n> '),
+  }))
+  world.owner.handle('run.terminal_input', ({ terminal, data }) => {
+    world.owner.push({ method: 'run.terminal_output', params: { terminal, data } })
+    return {}
+  })
+  world.owner.handle('run.terminal_resize', () => ({}))
+  world.owner.handle('run.detach', () => ({}))
+  return world
+}
+
 /** One board and a run of it paused in its second phase, with the first phase's checkpoint (ts-0399-wn). */
 export function rewindWorld(): World {
   const world = new FieldWorld()
@@ -677,6 +714,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-many-files': manyFilesWorld,
   'host-asks': hostAsksWorld,
   'run-rewind': rewindWorld,
+  'run-terminal': terminalWorld,
   'source-check': () => sourceCheckWorld(),
   'source-check-stale': () => sourceCheckWorld(true),
   'unmapped-status': unmappedStatusWorld,

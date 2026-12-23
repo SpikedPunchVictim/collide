@@ -42,6 +42,11 @@
 //! from the token file. [`SocketLink`] keeps one such connection for the window's calls. [`pump_daemon_events`] has a
 //! connection of its own for `daemon.subscribe`, so a call never waits behind a stream.
 //!
+//! ## A terminal
+//!
+//! `run.take_over` and the calls on the terminal it opens go out on a connection per terminal ([`crate::terminals`]).
+//! The window closing or reloading closes them; the sessions go on.
+//!
 //! ## An ask
 //!
 //! `ask.start` goes out on a connection of its own, made by an [`AskConnector`] ([`SocketAskConnector`] in the app),
@@ -60,6 +65,7 @@
 //! the ask. The window gets the same answer, so its box can warn while such an ask runs. A test's requests are always
 //! withheld.
 
+use crate::terminals::Terminals;
 use collide_core::agent::UsageQuality;
 use collide_core::ask::{
     AskCancelParams, AskCost, AskEnd, AskMethod, AskNotice, AskOutcome, AskOutcomeNotice,
@@ -67,8 +73,8 @@ use collide_core::ask::{
 };
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
-    DaemonSubscribeParams, DaemonSubscribeResult, JsonRpc2, Notification, Request, RequestId,
-    Response, RpcError, code,
+    DaemonSubscribeParams, DaemonSubscribeResult, JsonRpc2, Method, Notification, Request,
+    RequestId, Response, RpcError, code,
 };
 use collide_core::ui_tools::REQUEST_EVENT;
 use collide_core::ui_tools::UiToolsRequest;
@@ -189,7 +195,7 @@ const CLIENT_NAME: &str = "collide-app";
 /// the
 /// longest call, and it is under this. Without a limit a daemon that hangs would hang every call, because one thread
 /// makes them all.
-const CALL_WAIT: Duration = Duration::from_secs(120);
+pub(crate) const CALL_WAIT: Duration = Duration::from_secs(120);
 
 /// A failed start of the daemon: when (on the continuous clock) and why.
 struct FailedStart {
@@ -307,12 +313,12 @@ impl DaemonAccess {
     }
 }
 
-fn unavailable(message: String) -> RpcError {
+pub(crate) fn unavailable(message: String) -> RpcError {
     RpcError::new(code::UNAVAILABLE, message)
 }
 
 /// What a call says when the connection failed under it. The request may have been sent, so it is never sent again.
-fn dropped(what: &str, error: &ClientError, wait: Duration) -> RpcError {
+pub(crate) fn dropped(what: &str, error: &ClientError, wait: Duration) -> RpcError {
     let timed_out = matches!(
         error,
         ClientError::Io { source, .. }
@@ -1014,6 +1020,8 @@ pub struct Shell {
     /// The asks whose outcome came, from the readers of their connections, for [`Shell::end_finished_asks`].
     finished_asks: mpsc::Receiver<String>,
     finished_sender: mpsc::Sender<String>,
+    /// The window's terminals; none in a shell that was given no way to open one.
+    terminals: Option<Terminals>,
 }
 
 impl Shell {
@@ -1035,6 +1043,7 @@ impl Shell {
             ask_channel: Arc::new(NoChannel),
             finished_asks,
             finished_sender,
+            terminals: None,
         }
     }
 
@@ -1047,6 +1056,12 @@ impl Shell {
     ) -> Self {
         self.asks = connector;
         self.ask_channel = channel;
+        self
+    }
+
+    /// The shell with `terminals` to open an agent's terminal. Without them, `run.take_over` says it cannot.
+    pub fn with_terminals(mut self, terminals: Terminals) -> Self {
+        self.terminals = Some(terminals);
         self
     }
 
@@ -1122,6 +1137,9 @@ impl Shell {
                 );
             }
         }
+        if let Some(terminals) = self.terminals.as_mut() {
+            terminals.close_all();
+        }
         self.deliver();
     }
 
@@ -1172,7 +1190,15 @@ impl Shell {
                 return Ok(Begun::Answered(open_external(self.opener.as_mut(), params)));
             }
             PICK_FOLDER => return Ok(Begun::Answered(pick_folder(self.picker.as_mut(), params))),
-            SET_DEFAULTS => return Ok(Begun::Answered(set_defaults(self.link.as_mut(), params))),
+            SET_DEFAULTS => {
+                let answer = set_defaults(self.link.as_mut(), params.clone());
+                if let (Some(terminals), Ok(_), Some(params)) =
+                    (self.terminals.as_mut(), &answer, &params)
+                {
+                    terminals.set_defaults(params["defaults"] == Value::Bool(true));
+                }
+                return Ok(Begun::Answered(answer));
+            }
             other if other.starts_with(SHELL_PREFIX) => {
                 return Err(RpcError::method_not_found(other));
             }
@@ -1185,6 +1211,15 @@ impl Shell {
             method: method.to_string(),
             params: params.unwrap_or(Value::Null),
         };
+        if let Some(
+            method @ (Method::RunTakeOver
+            | Method::RunTerminalInput
+            | Method::RunTerminalResize
+            | Method::RunDetach),
+        ) = Method::from_name(&request.method)
+        {
+            return self.terminal_call(method, &request);
+        }
         match self.endpoint.rpc(&request) {
             Rpc::Handled(handled) => {
                 self.completed.extend(handled.completed);
@@ -1203,6 +1238,17 @@ impl Shell {
                     Ok(Begun::Answered(answer(self.link.call(&request))))
                 }
             },
+        }
+    }
+
+    fn terminal_call(&mut self, method: Method, request: &Request) -> Result<Begun, RpcError> {
+        let terminals = self.terminals.as_mut().ok_or_else(|| {
+            unavailable("this shell has no way to the daemon for a terminal".to_string())
+        })?;
+        match method {
+            Method::RunTakeOver => Ok(Begun::Answered(terminals.open(request))),
+            Method::RunDetach => Ok(Begun::Answered(terminals.detach(request))),
+            _ => terminals.send(request).map(Begun::Pending),
         }
     }
 

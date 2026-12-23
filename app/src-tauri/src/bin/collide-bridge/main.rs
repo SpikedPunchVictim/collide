@@ -37,6 +37,7 @@ use collide_app::shell::{
     ChannelEvent, ChannelWindow, DaemonAccess, EventChannel, RecordingOpener, Shell, ShellHandle,
     SocketAskConnector, SocketLink, pump_daemon_events,
 };
+use collide_app::terminals::Terminals;
 use collide_app::ui_tools_manifest;
 use collide_host::clock::SystemClocks;
 use collide_host::daemon::DaemonPaths;
@@ -380,6 +381,10 @@ fn main() -> ExitCode {
             Box::new(SocketLink::new(shell_access)),
             Box::new(shell_opener),
         )
+        .with_terminals(Terminals::new(
+            Arc::clone(&asks_access),
+            Arc::clone(&asks_hub),
+        ))
         .with_asks(Box::new(SocketAskConnector::new(asks_access)), asks_hub)
     }));
     // The same listener as the app's, on a port the system picks, kept in memory for this run.

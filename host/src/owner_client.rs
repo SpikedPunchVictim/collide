@@ -54,6 +54,72 @@ pub enum Incoming {
     Closed,
 }
 
+/// What the daemon sent on a connection that was split ([`OwnerClient::split`]).
+#[derive(Debug)]
+pub enum OwnerMessage {
+    Notice(Notification),
+    /// The answer to a request [`OwnerSender::send`] sent, which its id names.
+    Answer(Response),
+}
+
+/// The sending half of a split connection. Dropping it closes the connection, which ends the other half.
+pub struct OwnerSender {
+    writer: UnixStream,
+    next_id: i64,
+}
+
+impl OwnerSender {
+    /// Sends one request and does not wait. Its answer comes on the [`OwnerReceiver`] with the id this returns.
+    pub fn send<P: Serialize>(&mut self, method: &str, params: &P) -> Result<i64, ClientError> {
+        let id = self.next_id;
+        self.next_id += 1;
+        send_request(&mut self.writer, id, method, params)?;
+        Ok(id)
+    }
+
+    /// The id the next [`OwnerSender::send`] will use, for a caller that must be ready before the answer can come.
+    pub fn next_id(&self) -> i64 {
+        self.next_id
+    }
+}
+
+impl Drop for OwnerSender {
+    fn drop(&mut self) {
+        let _ = self.writer.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// The receiving half of a split connection.
+pub struct OwnerReceiver {
+    reader: BufReader<UnixStream>,
+    partial: String,
+    waiting: VecDeque<Notification>,
+}
+
+impl OwnerReceiver {
+    /// The next message, waiting for as long as it takes. `None` when the connection has ended.
+    pub fn next_message(&mut self) -> Result<Option<OwnerMessage>, ClientError> {
+        if let Some(notice) = self.waiting.pop_front() {
+            return Ok(Some(OwnerMessage::Notice(notice)));
+        }
+        loop {
+            match read_message(&mut self.reader, &mut self.partial) {
+                Ok(Some(line)) => {
+                    return match serde_json::from_str::<Notification>(&line) {
+                        Ok(notice) => Ok(Some(OwnerMessage::Notice(notice))),
+                        Err(_) => serde_json::from_str::<Response>(&line)
+                            .map(|answer| Some(OwnerMessage::Answer(answer)))
+                            .map_err(|e| ClientError::Protocol(e.to_string())),
+                    };
+                }
+                Ok(None) => return Ok(None),
+                Err(ClientError::Io { source, .. }) if would_wait(&source) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
 /// One connection that has done `initialize`.
 pub struct OwnerClient {
     writer: UnixStream,
@@ -164,38 +230,35 @@ impl OwnerClient {
     /// The next notice the daemon sends unasked, for a client that subscribed. A notice whose first half arrived before
     /// the wait ran out is kept and finished by the next read.
     pub fn next_notice(&mut self) -> Result<Incoming, ClientError> {
-        let io_error = |source| ClientError::Io {
-            context: "reading a notice from the daemon".to_string(),
-            source,
-        };
         if let Some(notice) = self.waiting.pop_front() {
             return Ok(Incoming::Notice(notice));
         }
-        match (&mut self.reader)
-            .take(MAX_MESSAGE_BYTES as u64 + 1)
-            .read_line(&mut self.partial)
-        {
-            Ok(0) => Ok(Incoming::Closed),
-            Ok(_) if !self.partial.ends_with('\n') => {
-                if self.partial.len() > MAX_MESSAGE_BYTES {
-                    Err(ClientError::Protocol(
-                        "a notice is over the size limit".to_string(),
-                    ))
-                } else {
-                    // The stream ended in the middle of a line.
-                    Ok(Incoming::Closed)
-                }
-            }
-            Ok(_) => {
-                let line = std::mem::take(&mut self.partial);
-                serde_json::from_str::<Notification>(&line)
-                    .map(Incoming::Notice)
-                    .map_err(|e| ClientError::Protocol(format!("a notice: {e}")))
-            }
-            Err(e) if would_wait(&e) => Ok(Incoming::Quiet),
-            Err(e) if e.kind() == io::ErrorKind::ConnectionReset => Ok(Incoming::Closed),
-            Err(e) => Err(io_error(e)),
+        match read_message(&mut self.reader, &mut self.partial) {
+            Ok(Some(line)) => serde_json::from_str::<Notification>(&line)
+                .map(Incoming::Notice)
+                .map_err(|e| ClientError::Protocol(format!("a notice: {e}"))),
+            Ok(None) => Ok(Incoming::Closed),
+            Err(ClientError::Io { source, .. }) if would_wait(&source) => Ok(Incoming::Quiet),
+            Err(error) => Err(error),
         }
+    }
+
+    /// Parts the connection into a half that sends and a half that receives, so a request need not wait for the
+    /// notices to stop. Notices that already came are the receiver's first.
+    pub fn split(self) -> (OwnerSender, OwnerReceiver) {
+        // On macOS this fails once the daemon has shut the stream down; the reader then finds its end anyway.
+        let _ = self.reader.get_ref().set_read_timeout(None);
+        (
+            OwnerSender {
+                writer: self.writer,
+                next_id: self.next_id,
+            },
+            OwnerReceiver {
+                reader: self.reader,
+                partial: self.partial,
+                waiting: self.waiting,
+            },
+        )
     }
 
     /// One call: sends the request and reads its answer, waiting up to `wait` for it (`None` waits for as long as the
@@ -214,19 +277,10 @@ impl OwnerClient {
         };
         let id = self.next_id;
         self.next_id += 1;
-        let request = Request {
-            jsonrpc: JsonRpc2,
-            id: RequestId::Number(id),
-            method: method.to_string(),
-            params: serde_json::to_value(params)
-                .map_err(|e| ClientError::Protocol(format!("the params: {e}")))?,
-        };
         self.writer
             .set_read_timeout(wait)
             .map_err(io_error("setting the wait"))?;
-        self.writer
-            .write_all(encode_line(&request).as_bytes())
-            .map_err(io_error("sending the request"))?;
+        send_request(&mut self.writer, id, method, params)?;
         let line = loop {
             // The first half of a notice may be there already ([`OwnerClient::next_notice`]).
             let mut line = std::mem::take(&mut self.partial);
@@ -253,6 +307,50 @@ impl OwnerClient {
                 .map_err(|e| ClientError::Protocol(format!("the result: {e}"))),
             Response::Failure { error, .. } => Err(ClientError::Rpc(error)),
         }
+    }
+}
+
+fn send_request<P: Serialize>(
+    writer: &mut UnixStream,
+    id: i64,
+    method: &str,
+    params: &P,
+) -> Result<(), ClientError> {
+    let request = Request {
+        jsonrpc: JsonRpc2,
+        id: RequestId::Number(id),
+        method: method.to_string(),
+        params: serde_json::to_value(params)
+            .map_err(|e| ClientError::Protocol(format!("the params: {e}")))?,
+    };
+    writer
+        .write_all(encode_line(&request).as_bytes())
+        .map_err(|source| ClientError::Io {
+            context: "sending the request".to_string(),
+            source,
+        })
+}
+
+/// The next whole line, or `None` at the end of the stream. A line whose first half came before a wait ran out stays
+/// in `partial` for the next read.
+fn read_message(
+    reader: &mut BufReader<UnixStream>,
+    partial: &mut String,
+) -> Result<Option<String>, ClientError> {
+    // One more byte than the limit, so a line over it is seen.
+    match reader.take(MAX_MESSAGE_BYTES as u64 + 1).read_line(partial) {
+        Ok(0) => Ok(None),
+        Ok(_) if partial.ends_with('\n') => Ok(Some(std::mem::take(partial))),
+        Ok(_) if partial.len() > MAX_MESSAGE_BYTES => Err(ClientError::Protocol(
+            "a notice is over the size limit".to_string(),
+        )),
+        // The stream ended in the middle of a line.
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::ConnectionReset => Ok(None),
+        Err(source) => Err(ClientError::Io {
+            context: "reading a notice from the daemon".to_string(),
+            source,
+        }),
     }
 }
 
