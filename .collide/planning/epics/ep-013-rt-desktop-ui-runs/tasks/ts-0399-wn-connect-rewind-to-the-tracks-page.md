@@ -1,7 +1,7 @@
 ---
 id: ts-0399-wn
 kind: task
-status: ready
+status: done
 title: "Connect rewind to a run's checkpoints"
 owners: []
 links: []
