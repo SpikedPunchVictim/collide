@@ -1096,6 +1096,16 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .ovb i.run::after{content:'';position:absolute;inset:0;background:var(--card);opacity:0;
   animation:ovgo 1.6s ease-in-out infinite alternate}
 @keyframes ovgo{to{opacity:.5}}
+/* A light goes round the border of what an agent is working on now: a task, or a stage of a run. What waits for you, or has gone quiet, is still. */
+@property --orbit{syntax:'<angle>';inherits:false;initial-value:0deg}
+@keyframes orbit{to{--orbit:360deg}}
+.atwork:not(.gnode){position:relative}
+.tc.atwork{border-color:color-mix(in srgb,var(--working) 40%,var(--border));box-shadow:var(--shadow)}
+.segs .sg.atwork{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--working) 40%,var(--card))}
+.atwork::after{content:'';position:absolute;inset:-1px;padding:2px;border-radius:inherit;pointer-events:none;
+  background:conic-gradient(from var(--orbit),transparent 55%,var(--working) 92%,transparent);
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:orbit 3.2s linear infinite}
+@media (prefers-reduced-motion:reduce){.atwork::after{background:var(--working)}}
 .land{width:34px;height:34px;flex:none;fill:none;stroke:var(--done);stroke-width:2}
 .land path{fill:var(--done);stroke:none}
 .land.go .b{animation:landin .52s cubic-bezier(.16,1,.3,1) backwards}
@@ -4179,6 +4189,9 @@ const NOTES = [
     + 'a small window: its state, title, what it waits on and its body, which scrolls. A click keeps it open; an id '
     + 'inside it opens in the same window, with Back. Esc or a click away closes it. Recommendation: hover, and '
     + 'click to keep.', 'Alternative: click only, no hover. Calmer, one more click each time.', 'new', 4],
+  ['A moving border means an agent is working', 'A light goes round the border of a task or a stage while an agent works on it. '
+    + 'It is still when the run waits for you or has gone quiet, so movement never says more than is true. With reduced '
+    + 'motion the border is a plain colour.'],
   ['One chat everywhere', 'Comms, Planning, the dock and Ask the Desk draw the same chat. The arrows beside the box hop between '
     + 'your own messages; Option with an arrow key does the same. While you read back, a new reply does not move the '
     + 'page: a dot on the down arrow says it is there.'],
@@ -5191,7 +5204,7 @@ function cardHtml(t, mode, colKey) {
   if (untrustWhy(t)) chips.push(`${untrustChip(t)}${noteOnce(109)}`);
   const epic = t.epic && EPICS[t.epic] ? ` · ${esc(EPICS[t.epic].short)}` : '';
   const first = notedCard[5] ? '' : ((notedCard[5] = true), nm(5));
-  return `<button class="tc ${c === 'active' ? 'lit' : ''} ${isCopy ? 'copy' : ''}
+  return `<button class="tc ${c === 'active' ? 'lit' : ''} ${taskWorks(t) ? 'atwork' : ''} ${isCopy ? 'copy' : ''}
     ${c} ${state.drawer === t.id ? 'sel' : ''}
     ${asks ? 'needs' : ''} ${state.flash.has(t.id) ? 'flash' : ''} ${marked(t) ? 'hl' : ''} ${
     state.epic && t.epic === state.epic ? 'ehl' : ''}" data-act="open"
@@ -5405,7 +5418,7 @@ function graphHtml() {
     ? ' · can start now' : ''}</span>`);
   const nodes = [...pos].map(([id, p]) => {
     const t = byId(id), c = catOf(t);
-    return `<button class="tc gnode ${c === 'active' ? 'lit' : ''} ${state.drawer === id ? 'sel' : ''} ${
+    return `<button class="tc gnode ${c === 'active' ? 'lit' : ''} ${taskWorks(t) ? 'atwork' : ''} ${state.drawer === id ? 'sel' : ''} ${
       state.epic && t.epic === state.epic ? 'ehl' : ''}"
       data-act="open" data-id="${id}" style="left:${p.x}px;top:${p.y}px" title="${esc(t.title)}">
       <span class="tc-t">${esc(t.title)}</span><span class="tc-m"><span class="dot cat-${c}"></span>
@@ -7120,6 +7133,10 @@ function ovStatus(r) { // once answered, a run goes on, or is over
 const ovPhase = (r, p) => (p.state === 'ask' && !ovNeeds(r).length ? 'run' : p.state);
 // The order is the one the page opened with: an answered run stays where it is, under the pointer.
 const ovRank = (r) => (r.s === 'ask' || r.s === 'review' ? 0 : r.s === 'quiet' ? 1 : 2);
+// An agent is at work on it now: not waiting for an answer, and not gone quiet.
+const ovWorks = (r) => ovStatus(r)[0] === 'run';
+const taskWorks = (t) => state.board === 'collide' && !openQs(t).length && !openGuard(t).length
+  && ovRuns().some((r) => r.tid && t.id.startsWith(r.tid) && ovWorks(r));
 function ovSections() {
   return OV_BOARDS.map((name) => ({ name, runs: ovRuns().filter((r) => r.board === name)
     .filter((r) => !state.ovOnly || ovNeeds(r).length || ovOf(r, true).length || (state.nowSel === r.id && ovSaid(r)))
@@ -7306,7 +7323,7 @@ function nowFlowHtml(r) {
   const views = [['phases', 'Phases'], ['timeline', 'Timeline'], ['calls', 'Tool calls']];
   const bar = `<div class="nowbar"><div class="segs" role="group" aria-label="Which part of the run"><button class="sg all"
     data-act="now-phase" data-v="" aria-pressed="${!one}">Whole run</button>${r.phases.map((p) => { const st = ovPhase(r, p);
-      return `<button class="sg ${st === 'done' ? 'done' : st || 'wait'}" style="flex:${Math.max(p.mins, 5)}" data-act="now-phase"
+      return `<button class="sg ${st === 'done' ? 'done' : st || 'wait'} ${st === 'run' && ovWorks(r) ? 'atwork' : ''}" style="flex:${Math.max(p.mins, 5)}" data-act="now-phase"
         data-v="${esc(p.name)}" aria-pressed="${one === p}" title="${esc(p.name)}: ${(NOW_ST[st] || ['not started'])[0]}"><span>${
         esc(p.name)}</span>${p.mins ? `<small>${p.mins} min</small>` : ''}</button>`; }).join('')}</div><span class="seg" role="group"
     aria-label="Show as">${views.map(([v, w]) => `<button data-act="now-view" data-v="${v}" aria-pressed="${view === v}">${w}</button>`)
@@ -7314,7 +7331,7 @@ function nowFlowHtml(r) {
   if (view === 'phases') {
     return bar + (one ? nowPhaseHtml(r, one, run) : `<section class="nows"><h3>Phases</h3><ol class="nowsteps">${r.phases.map((p) => {
       const st = ovPhase(r, p), [word, tone] = NOW_ST[st] || ['Not started', 'border'];
-      return `<li style="--c:var(--${tone})"><button data-act="now-phase" data-v="${esc(p.name)}"><span class="grow"><b>${esc(p.name)}</b>
+      return `<li style="--c:var(--${tone})"><button class="${st === 'run' && ovWorks(r) ? 'atwork' : ''}" data-act="now-phase" data-v="${esc(p.name)}"><span class="grow"><b>${esc(p.name)}</b>
         <span class="m">${esc(p.agent)}</span></span><span class="m">${word}${p.mins ? ` · ${p.mins} min · ${p.cost}` : ''}</span><span
         class="w">${esc((NOW_MADE[r.id] || {})[p.name] || NOW_TOLD[p.name] || '')}</span></button></li>`; }).join('')}</ol>${
       r.loop ? `<p class="muted">${esc(r.loop)}</p>` : ''}</section>`);
@@ -8496,6 +8513,7 @@ function render() {
     dk.innerHTML = dockHtml();
   }
   document.body.style.setProperty('--dockb', `${docked ? dk.offsetHeight : 0}px`);
+  for (const a of document.getAnimations()) if (a.animationName === 'orbit') a.startTime = 0; // a redraw does not restart it
   chatsPlace();
   $('#tip').hidden = true;
   const ap = $('.apop');
