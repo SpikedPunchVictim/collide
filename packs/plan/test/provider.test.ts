@@ -388,10 +388,10 @@ describe('size caps', () => {
 describe("Collide's own items", () => {
   const root = join(import.meta.dirname, '..', '..', '..')
 
-  /** Every `epic.md` and every `.md` file directly in a `tasks/` folder under this repository's epics/. */
+  /** Every `epic.md` and every `.md` file directly in a `tasks/`, `questions/` or `proposals/` folder under this repository's epics/. */
   const expectedFiles = (): string[] =>
     readdirSync(join(root, '.collide/planning/epics'), { recursive: true, encoding: 'utf8' }).filter((path) =>
-      /^[^/]+\/(epic\.md|tasks\/[^/]+\.md)$/.test(path),
+      /^[^/]+\/(epic\.md|(tasks|questions|proposals)\/[^/]+\.md)$/.test(path),
     )
 
   /** The spike folders of this repository's spikes/, listed one level down and never inside. */
@@ -412,10 +412,11 @@ describe("Collide's own items", () => {
     // parallel `pnpm -r test` of the full gates.
   }, 30_000)
 
-  test('every one of them is a task, an epic or a spike, and every blocked-by link has a target', async () => {
+  test('every one of them is of a kind the plan has, and every blocked-by link has a target', async () => {
     const { result, logs } = await call(root, 'list')
     const kinds = (result?.tasks as Array<{ kind: string }>).map((task) => task.kind)
-    expect(new Set(kinds)).toEqual(new Set(['task', 'epic', 'spike']))
+    const known = ['task', 'epic', 'spike', 'question', 'proposal']
+    expect(kinds.filter((kind) => !known.includes(kind))).toEqual([])
     expect(logs).toEqual([])
   })
 })
