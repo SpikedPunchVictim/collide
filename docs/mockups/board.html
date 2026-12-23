@@ -235,7 +235,7 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 
 /* Board */
 .cols{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;padding-bottom:10px;min-height:0}
-.col{flex:0 0 280px;background:var(--muted);border:1px solid var(--border);border-radius:var(--radius);
+.col{flex:1 1 236px;min-width:236px;max-width:400px;background:var(--muted);border:1px solid var(--border);border-radius:var(--radius);
   padding:10px;display:flex;flex-direction:column;gap:8px}
 .colh{display:flex;align-items:flex-start;gap:8px;padding:2px 4px 4px}
 .colh .grow{flex:1;min-width:0}
@@ -243,7 +243,7 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .colh .name .dot{color:inherit}
 .colh .sub{font-size:var(--fs-xs);color:var(--muted-foreground)}
 .colh .count{font-size:var(--fs-sm);color:var(--muted-foreground);font-weight:500}
-.col.shut{flex:0 0 52px;padding:10px 4px;align-items:center;cursor:pointer}
+.col.shut{flex:0 0 52px;min-width:52px;padding:10px 4px;align-items:center;cursor:pointer}
 .col.shut .vert{writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;gap:8px;
   font-weight:600;white-space:nowrap}
 .col .empty{font-size:var(--fs-sm);color:var(--muted-foreground);padding:6px 4px}
@@ -682,7 +682,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .dkask{display:flex;gap:6px}
 .dkask input{flex:1;min-width:0;border:1px solid var(--input);border-radius:var(--radius-xs);padding:6px 8px;
   background:var(--card);color:inherit;font:inherit}
-@media (max-width:760px){.pillat{position:static}}
+@media (max-width:900px){.pillat{position:static}}
 @media (prefers-reduced-motion:reduce){.fpanel.just{animation:none}}
 /* Round 8: the epics strip, a picked epic's cards, and the epic in the panel (notes 58 to 61). */
 .estrip{flex:none;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card);
@@ -901,15 +901,15 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .ovph .tw{transition:transform .16s cubic-bezier(.2,.8,.2,1);display:inline-flex}
 .ovph[aria-expanded="false"] .tw{transform:rotate(-90deg)}
 .ovph:focus-visible,.ovr:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
-.ovr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;width:100%;border:0;background:transparent;
+.ovr{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;width:100%;border:0;background:transparent;
   color:inherit;font:inherit;text-align:left;padding:10px 10px 11px;cursor:pointer;border-radius:var(--radius-sm);
   transition:background-color .18s cubic-bezier(.2,.8,.2,1)}
 .ovr:hover{background:var(--secondary)}
 .ovr[aria-current="true"]{background:var(--primary-soft)}
 .ovr .t{font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
   overflow:hidden}
-.ovr .w{grid-column:1 / -1}
-.ovr .l{grid-column:1 / -1;display:flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
+.ovr .w{display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline}
+.ovr .l{display:flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
 .ovr .ovb{width:84px;flex:none}
 .ovr .l span:not(.ovb){white-space:nowrap}
 .ovs{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);font-weight:600;white-space:nowrap;
@@ -951,6 +951,38 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .nowback{display:none}
 .nowp.just .nowb,.nowp.just .nowh{animation:nowin .2s cubic-bezier(.2,.8,.2,1)}
 @keyframes nowin{from{opacity:.35;transform:translateX(8px)}}
+/* The layout pass (round 21) */
+.content:has(> .pillrow){padding-bottom:12px}
+.col .tc{min-width:0}
+.col .tc .chip{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.col .tc .chip.wait{flex-direction:column;align-items:flex-start;gap:0;padding-block:3px;overflow-wrap:break-word}
+.col .tc .chip.wait .clip{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.nowb > .nows{max-width:880px}
+.nowb > .nows:has(.lanes,table){max-width:none}
+.nowb{gap:28px}
+.nowb > .nowbar{margin-bottom:-8px}
+.plan{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:32px 40px;padding:8px 8px 24px;align-items:start}
+.plan > section{display:flex;flex-direction:column;gap:10px;min-width:0}
+.plan > .wide{grid-column:1 / -1}
+.plan > .main{grid-column:1;grid-row:2}
+.plan > .aside{grid-column:2;grid-row:2}
+.plan h2{font-size:var(--fs-lg);font-weight:600}
+.plan h3{font-size:var(--fs-base);font-weight:600;margin:14px 0 0}
+.plan .lk{flex-wrap:wrap;padding-inline:0}
+.plan .lk .grow{flex:1 1 200px}
+@media (max-width:1000px){.plan{grid-template-columns:minmax(0,1fr)}.plan > .main,.plan > .aside{grid-column:1;grid-row:auto}}
+.comms > *,.comms .turn > *{min-width:0}
+.you code,.result code{overflow-wrap:anywhere;white-space:normal}
+.convo > :not(.convh,.composer){flex:1;min-height:0;overflow:auto}
+@media (max-width:1100px){.comms{flex:none;grid-template-rows:max(420px,calc(100dvh - 150px)) auto}.comms > .card{min-height:0;overflow:auto}
+  .comms > .convo{overflow:hidden;align-self:stretch}}
+@media (max-width:700px){.comms{grid-template-rows:auto max(420px,calc(100dvh - 150px)) auto}}
+@media (min-width:1101px){
+.content:has(> .comms){overflow:hidden;padding-bottom:16px}
+.comms{flex:1;align-items:stretch;grid-template-rows:minmax(0,1fr)}
+.comms > .card{min-height:0;overflow:auto}
+.comms > .convo{overflow:hidden}
+}
 /* A run's workflow: the phases to pick from, and three ways to look. */
 .drawer.ontop{position:fixed;inset:52px 0 0 auto;width:min(480px,100%);z-index:35;box-shadow:var(--shadow-lg)}
 .nowbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
@@ -4925,11 +4957,11 @@ function runAsk(q) {
 function viewbarHtml(tasks, panels) {
   const mode = groupMode(tasks);
   const ago = Math.max(0, Math.round((Date.now() - state.updated) / 1000));
-  return `<div class="viewbar">${pillsHtml(panels)}${nm(111)}<h1>${esc(view().name)}</h1>
+  return `<div class="viewbar"><h1>${esc(view().name)}</h1>
     <span class="muted">${countOf(tasks.length, 'task')}${mode === 'label' ? copiesNote(tasks) : ''}</span>
     <span class="live" title="The board follows the files as they change"><span class="dot"></span>Live ·
       updated ${ago < 5 ? 'just now' : ago + ' s ago'}${nm(14)}</span>
-    ${filterChipsHtml()}
+    ${pillsHtml(panels)}${nm(111)}${filterChipsHtml()}
     ${view().sort ? '<span class="muted" style="font-size:var(--fs-sm)">Most held up first</span>' : ''}
     <span class="spacer"></span><span class="popat"><button class="btn sm${state.auto.on ? ' main' : ''}"
       data-act="menu" data-menu="auto" aria-haspopup="dialog" aria-expanded="${state.menu === 'auto'}"
@@ -5657,12 +5689,10 @@ function planningHtml() {
       findItem(ps.proposal).title)} <span class="muted" style="font-size:var(--fs-xs)">· draft · private · 2 sections, 4
       features · its session is ${ps.live ? 'live' : 'ended'}</span></span><button class="btn sm"
       data-act="psess-open">Open session</button></div>` : '';
-  return `<section class="panel card" style="max-width:none" aria-label="Planning">
-    <div class="frow"><h1>Planning</h1><span class="chip">read only</span><span class="muted">What to build next, and
-      the decisions to make first. Changes are made in the files or by a planning session (Stage 9d).</span>
-      <span class="spacer"></span><button class="btn sm" data-act="plan">Plan…</button></div>
-    <h2>Epics</h2><div class="tiles">${tiles}</div>
-    <h2>Proposals</h2>
+  return `${titleBandHtml('Planning', 'What to build next, and the decisions to make first. Read only: change the files, or plan with an agent',
+    '<button class="btn sm main" data-act="plan">Plan with an agent…</button>')}<div class="plan" aria-label="Planning">
+    <section class="wide"><h2>Epics</h2><div class="tiles">${tiles}</div></section>
+    <section class="aside"><h2>Proposals</h2>
     <div class="links">${psRow}
       <div class="lk"><span class="dot cat-active"></span><span class="grow">Board UI before GitHub
         <span class="muted" style="font-size:var(--fs-xs)">· draft · 3 sections, 4 features</span></span>
@@ -5670,18 +5700,19 @@ function planningHtml() {
       <div class="lk"><span class="dot cat-done"></span><span class="grow">GitHub source
         <span class="muted" style="font-size:var(--fs-xs)">· accepted · 2 sections, 2 features</span></span></div>
     </div>
-    <h2>Features by section</h2>
+    <h3>Is Board UI before GitHub ready?</h3>
+    <div class="checks">${[['Every feature has a task', true], ['Decisions recorded with their alternatives', true],
+      ['The kill criterion is written', false]].map(([l, ok]) => `<label class="chk" style="grid-template-columns:24px
+      1fr"><input type="checkbox" ${ok ? 'checked' : ''} disabled><span>${esc(l)}</span></label>`).join('')}</div>
+    </section>
+    <section class="main"><h2>Features by section</h2>
     <div style="overflow-x:auto"><table class="t"><thead><tr><th>Section</th><th>Feature</th><th>From</th>
       <th>State</th><th>Task</th></tr></thead><tbody>${feats.map(([s, f, p, st, task, dup]) => `<tr><td>${esc(s)}</td>
       <td>${esc(f)}${dup ? ' <span class="chip warn" title="Near-duplicate">looks like "Settings page"</span>' : ''}
       </td><td>${esc(p)}</td><td>${esc(st)}</td><td class="mono">${task ? esc(shortId(task)) : '—'}</td></tr>`)
       .join('')}
-      </tbody></table></div>
-    <h2>Readiness: Board UI before GitHub</h2>
-    <div class="checks">${[['Every feature has a task', true], ['Decisions recorded with their alternatives', true],
-      ['The kill criterion is written', false]].map(([l, ok]) => `<label class="chk" style="grid-template-columns:24px
-      1fr"><input type="checkbox" ${ok ? 'checked' : ''} disabled><span>${esc(l)}</span></label>`).join('')}</div>
-  </section>`;
+      </tbody></table></div></section>
+  </div>`;
 }
 
 /* ---------- later surfaces ---------- */
@@ -6168,7 +6199,7 @@ function commsHtml() {
   const views = [['convo', 'Conversation'], ['io', 'Inputs and results'], ['term', 'Terminal']];
   const body = state.cview === 'io' ? io : state.cview === 'term'
     ? `<div style="padding:12px 16px">${termHtml(s)}</div>`
-    : `<div class="turns">${s.turns.map(turnHtml).join('')}</div>`;
+    : `<div class="turns" data-keep="turns-${s.id}">${s.turns.map(turnHtml).join('')}</div>`;
   const from = s.from ? `<dt>Opened from</dt><dd>${esc(s.from.what)} on <button class="tlink" data-act="${s.from.tphase
     ? 'phase' : 'track'}" data-v="${s.from.run}" data-id="${esc(s.from.tphase || '')}">${esc(s.from.runLabel)},
     ${esc(s.from.scope)}</button>${s.from.task ? ` · task <button class="tlink" data-act="open"
@@ -7142,8 +7173,8 @@ function ovRowHtml(r) {
   const [s, word, now] = ovStatus(r), done = r.phases.filter((p) => p.state === 'done').length;
   const x = r.needs.find((n) => !state.ovSent.has(n.id));
   return `<button class="ovr" data-act="now-pick" data-id="${r.id}" aria-current="${state.nowSel === r.id}">
-    <span class="t">${esc(ovName(r))}</span><span class="ovs ${s}"><span class="dot"></span>${esc(word)}</span>
-    <span class="m w">${esc(now)}${x && x.kind !== 'Stuck' ? ` · ${esc(x.at)}` : ''}</span>${r.phases.length ? `<span class="m l"><span
+    <span class="t">${esc(ovName(r))}</span><span class="m w"><span class="ovs ${s}"><span class="dot"></span>${esc(word)}</span>
+    <span>${esc(now)}${x && x.kind !== 'Stuck' ? ` · ${esc(x.at)}` : ''}</span></span>${r.phases.length ? `<span class="m l"><span
       class="ovb" aria-hidden="true">${r.phases.map((p) => `<i class="${s === 'quiet' && p.state === 'run' ? 'quiet' : ovPhase(r, p)}"></i>`).join('')}</span><span>${
       done === r.phases.length ? `All ${done} phases done` : `${esc(r.phases[done].name.split(',')[0])}, phase ${done + 1} of ${r.phases.length}`
       }</span><span>${r.time} · ${r.cost}</span><span>${esc(r.line)}</span></span>` : ''}</button>`;
@@ -8246,6 +8277,8 @@ function render() {
   }
   drawerWas = !d.hidden;
   d.style.flexBasis = `${state.dw}px`;
+  const talk = $('.turns'); // a conversation opens at its newest message
+  if (talk && !kept.some(([k]) => k === talk.dataset.keep)) talk.scrollTop = talk.scrollHeight;
   for (const [k, x, y] of kept) { // round 9: a pick leaves the epic row where it was (note 61)
     const back = $(`[data-keep="${k}"]`);
     if (back) Object.assign(back, { scrollLeft: x, scrollTop: y });
