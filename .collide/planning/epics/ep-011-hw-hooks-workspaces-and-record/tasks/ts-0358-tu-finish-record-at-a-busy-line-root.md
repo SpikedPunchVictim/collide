@@ -1,7 +1,7 @@
 ---
 id: ts-0358-tu
 kind: task
-status: ready
+status: done
 title: "Finish `record`: the busy root, the wait and the exact files"
 owners: []
 links: []
