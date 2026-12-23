@@ -3015,6 +3015,17 @@ impl BoardTaskOps for DaemonTaskOps {
             .ok_or_else(|| {
                 format!("source `{source_name}` declares no status for category `{category:?}`")
             })?;
+        // A source may refuse a write that does not say which version it changes (`collide/plan` does), and the run holds
+        // none: the file may have changed since it started.
+        let version = source
+            .get(&GetParams {
+                id: id.to_string(),
+                checkout: Some(root.clone()),
+            })
+            .map_err(|e| source_failed(e).message)?
+            .task
+            .ok_or_else(|| format!("the board has no task {key}"))?
+            .version;
         let actor = Actor {
             kind: ActorKind::Workflow,
             run: Some(run.to_string()),
@@ -3028,7 +3039,7 @@ impl BoardTaskOps for DaemonTaskOps {
                 op: "setStatus".to_string(),
                 id: Some(id.to_string()),
                 args: BTreeMap::from([("status".to_string(), serde_json::json!(status))]),
-                version: None,
+                version: Some(version),
                 checkout: Some(root.clone()),
             },
         );

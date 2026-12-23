@@ -18,6 +18,8 @@ export interface PreflightWarning {
 
 export interface PreflightLink {
   readonly type: string
+  /** `out` when the task itself declares the link, `in` when the other task does. */
+  readonly dir: 'out' | 'in'
   readonly to: string
   /** Target category if resolved on the board, or null when target does not exist. */
   readonly targetCategory?: string | null
@@ -65,6 +67,7 @@ export function runTaskPreflight(input: PreflightInput): readonly PreflightWarni
     .filter(
       (link) =>
         link.type === 'blocked-by' &&
+        link.dir === 'out' &&
         link.targetCategory != null &&
         link.targetCategory !== 'done' &&
         link.targetCategory !== 'dropped',

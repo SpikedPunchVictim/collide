@@ -21,7 +21,7 @@ use collide_host::pack_location::bundle_sdk;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -88,19 +88,7 @@ fn base_options(
 ) {
     let root = PathBuf::from(options.home.clone().expect("the fixture sets a home"));
     options.shell = clean_shell(&root);
-    let cache = root.join("cache");
-    let sdk = ensure_sdk(&cache, &bundle_sdk(&built).unwrap()).unwrap();
-    let factory: LoadContextFactory = Arc::new(move |path| {
-        Ok(LoadContext::new(
-            cache.clone(),
-            sdk.clone(),
-            Environment {
-                path: path.to_os_string(),
-            },
-            BuiltinPacks::new(built.clone()),
-        ))
-    });
-    options.load_context = Some(factory);
+    options.load_context = Some(bundle_context(&root, built));
     configure(options);
 }
 
@@ -169,4 +157,20 @@ pub fn keys(list: &TaskListResult) -> Vec<String> {
     let mut keys: Vec<String> = list.tasks.iter().map(|task| task.key.clone()).collect();
     keys.sort();
     keys
+}
+
+/// A load context that runs the packs of the built bundle at `built`, with its pack cache under `root`.
+pub fn bundle_context(root: &Path, built: PathBuf) -> LoadContextFactory {
+    let cache = root.join("cache");
+    let sdk = ensure_sdk(&cache, &bundle_sdk(&built).unwrap()).unwrap();
+    Arc::new(move |path| {
+        Ok(LoadContext::new(
+            cache.clone(),
+            sdk.clone(),
+            Environment {
+                path: path.to_os_string(),
+            },
+            BuiltinPacks::new(built.clone()),
+        ))
+    })
 }

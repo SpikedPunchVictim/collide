@@ -125,6 +125,7 @@ export function LaunchDialog({
           setTaskLinks(
             (got.links ?? []).map((entry) => ({
               type: entry.type,
+              dir: entry.dir,
               to: entry.key,
               targetCategory: entry.missing ? null : entry.category,
             })),

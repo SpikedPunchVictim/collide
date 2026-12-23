@@ -39,6 +39,7 @@ mod limits;
 mod metrics;
 mod pause;
 mod phase_hosts;
+mod plan_run;
 mod presence;
 mod published;
 mod quick_run;

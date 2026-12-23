@@ -82,6 +82,8 @@ pub(super) struct Setup {
     pub(super) free_space: Option<Arc<dyn FreeSpace + Send + Sync>>,
     /// How long a phase's shim has to answer its first request (the daemon's own, 30 s, when not set).
     pub(super) start_wait: Option<Duration>,
+    /// The built bundle whose packs the daemon runs, for a board with plan tasks (none when not set).
+    pub(super) bundle: Option<PathBuf>,
 }
 
 pub(super) struct Fixture {
@@ -150,6 +152,9 @@ pub(super) fn daemon_options(
     };
     if let Some(wait) = setup.start_wait {
         options.phases.start_wait = wait;
+    }
+    if let Some(built) = setup.bundle {
+        options.load_context = Some(super::common::plan_rig::bundle_context(root.path(), built));
     }
     options.processes = Arc::new(Guarded::under(paths.runs_dir.clone(), Vec::new()));
     options.home = Some(home.to_str().unwrap().to_string());

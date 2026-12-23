@@ -38,9 +38,9 @@ describe('Launch Preview task quality preflight', () => {
       title: 'Ship UI',
       body: '## Success criteria\n- Renders cleanly.',
       links: [
-        { type: 'blocked-by', to: 'plan:ts-1', targetCategory: 'ready' },
-        { type: 'blocked-by', to: 'plan:ts-2', targetCategory: 'done' },
-        { type: 'informs', to: 'plan:ts-missing', targetCategory: null },
+        { type: 'blocked-by', dir: 'out', to: 'plan:ts-1', targetCategory: 'ready' },
+        { type: 'blocked-by', dir: 'out', to: 'plan:ts-2', targetCategory: 'done' },
+        { type: 'informs', dir: 'out', to: 'plan:ts-missing', targetCategory: null },
       ],
       branch: 'HEAD',
     })
@@ -51,12 +51,23 @@ describe('Launch Preview task quality preflight', () => {
     expect(warnings[2]!.severity).toBe('blocking')
   })
 
+  test('does not take the tasks that wait on this one for its blockers', () => {
+    const warnings = runTaskPreflight({
+      workflow: 'collide/quick',
+      title: 'First of a chain',
+      body: null,
+      links: [{ type: 'blocked-by', dir: 'in', to: 'plan:ts-later', targetCategory: 'ready' }],
+      branch: 'main',
+    })
+    expect(warnings).toEqual([])
+  })
+
   test('passes clean tasks with zero warnings', () => {
     const clean = runTaskPreflight({
       workflow: 'collide/review',
       title: 'Clean task',
       body: '## Goal\nAll set.\n\n## Success criteria\n- Verified by tests.',
-      links: [{ type: 'blocked-by', to: 'plan:ts-0', targetCategory: 'done' }],
+      links: [{ type: 'blocked-by', dir: 'out', to: 'plan:ts-0', targetCategory: 'done' }],
       branch: 'main',
     })
     expect(clean).toEqual([])
