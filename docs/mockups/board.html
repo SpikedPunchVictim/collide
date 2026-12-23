@@ -842,35 +842,55 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .qlist{display:flex;flex-direction:column;gap:10px}
 /* A narrow window: settings' column shrinks to fit, and a wide table or snippet scrolls inside it */
 .setgrid > *{min-width:0}
-/* Round 17: the Overview (note 110). What waits first, then what runs, with events beside them. */
-.ov{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
-.ovmain{display:flex;flex-direction:column;gap:16px;min-width:0}
-.ovc{padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.ovc>h2{font-size:var(--fs-lg,1.05rem);font-weight:650;margin:0;display:flex;align-items:center;gap:6px}
-.ovrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 0;
+/* Round 17: the Overview (note 110). Runs in a section for each project; a run opens in place. */
+.ov{display:flex;flex-direction:column;gap:16px;max-width:1180px;margin-inline:auto;width:100%}
+.ovp{padding:6px 16px;min-width:0}
+.ovph{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;color:inherit;font:inherit;
+  text-align:left;padding:10px 0;cursor:pointer;flex-wrap:wrap}
+.ovph b{font-size:var(--fs-lg,1.05rem)}
+.ovph .m,.ovr .m,.ovx .m{color:var(--muted-foreground);font-size:var(--fs-sm)}
+.ovph:focus-visible,.ovr:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.ovw{border-top:1px solid var(--border)}
+.ovr{display:grid;grid-template-columns:20px minmax(0,1fr) 150px 170px 120px;gap:4px 14px;align-items:center;width:100%;
+  border:0;background:transparent;color:inherit;font:inherit;text-align:left;padding:12px 4px;cursor:pointer}
+.ovr:hover{background:var(--secondary)}
+.ovr .t{font-weight:600;overflow-wrap:anywhere}
+.ovr .n{text-align:right;font-variant-numeric:tabular-nums;font-size:var(--fs-sm)}
+.ovr .tw,.ovph .tw{transition:transform .16s ease-out}
+.ovr[aria-expanded="true"] .tw,.ovph[aria-expanded="true"] .tw{transform:rotate(180deg)}
+.ovs{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);font-weight:600}
+.ovs.run{color:var(--working)}.ovs.ask,.ovs.quiet{color:var(--waiting)}.ovs.review{color:var(--primary)}
+.ovs.done{color:var(--done)}.ovs.bad{color:var(--failed)}
+.ovb{display:flex;gap:3px;margin-bottom:4px}
+.ovb i{height:6px;flex:1;border-radius:3px;background:var(--border)}
+.ovb i.done{background:var(--done)}.ovb i.run{background:var(--working)}.ovb i.ask{background:var(--waiting)}
+.ovb i.bad{background:var(--failed)}
+.ovx{padding:2px 4px 16px 38px;display:flex;flex-direction:column;gap:12px}
+.ovx.just{animation:ovin .18s ease-out}
+@keyframes ovin{from{opacity:0;transform:translateY(-4px)}}
+.ovtabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ovn{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:10px 12px;
+  border:1px solid var(--border);border-radius:var(--radius-sm)}
+.ovn .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ovn code{overflow-wrap:anywhere}
+.ovn .chip{display:inline-flex;margin-right:4px}
+.ovwf{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
+.ovwf>div{border:1px solid var(--border);border-top:3px solid var(--border);border-radius:var(--radius-sm);
+  padding:8px 12px;min-width:150px;flex:1}
+.ovwf>.done{border-top-color:var(--done)}.ovwf>.run{border-top-color:var(--working)}
+.ovwf>.held{border-top-color:var(--waiting)}.ovwf>.bad{border-top-color:var(--failed)}
+.ovl{display:grid;grid-template-columns:70px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:var(--fs-sm)}
+.ovl span.l{position:relative;height:14px;background:var(--secondary);border-radius:3px;display:block;overflow:hidden}
+.ovl span.l i{position:absolute;top:0;bottom:0;border-radius:2px;background:var(--working);min-width:3px}
+.ovf{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-top:1px solid var(--border);
+  font-size:var(--fs-sm)}
+.ovf code{overflow-wrap:anywhere}
+.ovev{display:grid;grid-template-columns:90px minmax(0,1fr) auto;gap:4px 14px;padding:10px 0;align-items:center;
   border-top:1px solid var(--border)}
-.ovrow .t{font-weight:600;overflow-wrap:anywhere}
-.ovrow .m{color:var(--muted-foreground);font-size:var(--fs-sm)}
-.ovrow .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.ovrow code{overflow-wrap:anywhere}
-.ovhead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:6px}
-.ovhead .m{color:var(--muted-foreground);font-size:var(--fs-sm)}
-.ovrun{display:grid;grid-template-columns:minmax(0,1fr) 190px 116px;gap:4px 14px;align-items:center;width:100%;
-  text-align:left;border:0;border-top:1px solid var(--border);background:transparent;color:inherit;font:inherit;
-  padding:10px 4px;cursor:pointer}
-.ovrun:hover{background:var(--secondary)}
-.ovrun:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
-.ovrun .t{font-weight:600;overflow-wrap:anywhere}
-.ovrun .m{color:var(--muted-foreground);font-size:var(--fs-sm);overflow-wrap:anywhere}
-.ovrun .n{text-align:right;font-variant-numeric:tabular-nums;font-size:var(--fs-sm)}
-.ovph{display:flex;gap:3px}
-.ovph i{height:6px;flex:1;border-radius:3px;background:var(--border)}
-.ovph i.done{background:var(--done)}.ovph i.run{background:var(--working)}.ovph i.ask{background:var(--waiting)}
-.ovev{border-top:1px solid var(--border);padding:10px 0;display:flex;flex-direction:column;gap:3px}
-.ovev .m{color:var(--muted-foreground);font-size:var(--fs-xs)}
-@media (max-width:1100px){.ov{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:700px){.ovrow,.ovrun{grid-template-columns:minmax(0,1fr)}.ovrow .acts{justify-content:flex-start}
-  .ovrun .n{text-align:left}}
+.ovev .m{color:var(--muted-foreground);font-size:var(--fs-sm)}
+@media (max-width:900px){.ovr{grid-template-columns:20px minmax(0,1fr) auto}.ovr>.pr{grid-column:2 / -1}
+  .ovr>.n{grid-column:2 / -1;text-align:left}.ovx{padding-left:4px}}
+@media (max-width:700px){.ovn,.ovev{grid-template-columns:minmax(0,1fr)}.ovn .acts{justify-content:flex-start}}
 </style>
 </head>
 <body>
@@ -3784,7 +3804,8 @@ const state = {
   // Round 8: the picked epic, the strip folded per view, its find box, and rows in place of one row (notes 58 to 61).
   epic: null, eshut: new Set(), efind: '', egrid: false,
   mfind: '', // round 9: the Epic box's find words
-  ov: null, ovBad: false, // round 17: the Overview's waiting rows (null: the sample's), and a board not read
+  // Round 17: the Overview's open runs, each one's tab, folded projects, only what waits, answered, a board not read.
+  ovOpen: new Set(), ovTab: {}, ovShut: new Set(), ovOnly: false, ovSent: new Set(), ovBad: false,
   g: clone(GUARD), gl: null, // round 11: each run's guard, and the launch form's choice
 };
 const board = () => state.boards[state.board];
@@ -4405,13 +4426,13 @@ const NOTES = [
     + 'an issue by an outside author, beside trusted cards.',
     'Alternative: the mark in the drawer only. Cards stay quiet, and a board with many outside issues is not '
     + 'covered in marks. A person picks a task to run from the card, and learns it is untrusted only once it is '
-    + 'open or at the launch.', 'kept', 16],  ['The Overview', 'One page for every open board and branch. What waits on you is first, oldest first, and a '
-    + 'permission or a question is answered there with the Queue\'s own buttons. Then what runs, a group for each '
-    + 'board and branch, with the phase, the time and the spend; a row opens the run in Tracks. Beside them, the '
-    + 'events that the Desk and workflow steps post. It would be the first page when more than one board is open. Its '
-    + 'key is 0, so the other pages keep theirs.',
-    'Alternative: no page, and the counts of each board in the board menu. Less to build; you go to each board to '
-    + 'see what its agents do.', 'new', 17],
+    + 'open or at the launch.', 'kept', 16],  ['The Overview', 'One page for every open project, a section for each. A run is one row: its status, what it does '
+    + 'now, its progress, time, spend and branch, with a badge that counts what waits on you. It opens in place, on '
+    + 'Needs you when something waits, with Workflow, Track and Changes beside it. A run that needs you comes first in '
+    + 'its section, a folded section keeps its badge, and Only what needs you hides the rest. A run that has gone '
+    + 'quiet says so, and one ready for review stays until it is reviewed. Recent events are last. Its key is 0.',
+    'Alternative: what waits on you at the top, across projects, above the runs (the first drawing). One place to '
+    + 'answer; the runs start lower. Owner, 2026-12-23: runs by project.', 'changed', 17],
 ];
 
 /* ---------- top bar ---------- */
@@ -4461,8 +4482,8 @@ function tabsHtml() {
   return tabs.map(([id, name, sub], i) => `<button class="tab ${id === 'queue' && !asks ? 'later' : ''}"
     data-act="tab" data-id="${id}" aria-pressed="${state.surface === id && !state.settings}"
     title="${name}: ${sub} (key ${i})"><span>${name}${id === 'queue' && asks ? `<span class="qn"
-    aria-label="${asks} waiting on you">${asks}</span>` : id === 'overview' && ovNeeds().length ? `<span class="qn"
-    aria-label="${ovNeeds().length} waiting on you, on every board">${ovNeeds().length}</span>` : ''}</span><small>${sub}</small></button>`).join('') + nm(2);
+    aria-label="${asks} waiting on you">${asks}</span>` : id === 'overview' && ovWaits() ? `<span class="qn"
+    aria-label="${ovWaits()} waiting on you, on every board">${ovWaits()}</span>` : ''}</span><small>${sub}</small></button>`).join('') + nm(2);
 }
 function topRightHtml() {
   return askBtnHtml()
@@ -6485,79 +6506,135 @@ function titleBandHtml(name, scope, action, n) {
     <span class="spacer"></span>${action}</header>`;
 }
 // Round 17 (note 110): every open board on one page. Sample data; the app reads the same runs and requests.
-const OV_NEEDS = [
-  { id: 'o1', board: 'pantry', line: 'main', run: 'R-31', kind: 'Permission', at: '18 min',
-    title: 'Import recipes from a photo', what: 'Wants to run <code>npm run db:migrate</code>',
-    acts: [['Allow once', 1], ['Deny', 0]] },
-  { id: 'o2', board: 'collide', line: 'main', run: 'R-121', kind: 'Question', at: '9 min',
-    title: "Let the board keep the Field's layout", what: 'Two tests expect the old column order. The agent recommends '
-      + '<b>updating the two tests</b>.', acts: [['Take the recommendation', 1], ['Answer it myself…', 2]] },
-  { id: 'o3', board: 'collide', line: 'release/2', run: 'R-118', kind: 'Review', at: '4 min',
-    title: 'Backport the crash fix', what: 'Finished. 6 files, 84 added, 12 removed. All checks passed.',
-    acts: [['Open the review', 2]] },
-];
+const ovP = (name, state, mins, cost, agent) => ({ name, state, mins, cost, agent });
 const OV_RUNS = [
-  { board: 'collide', line: 'main', runs: [
-    { id: 'R-121', track: 'r121', task: "Let the board keep the Field's layout", phases: ['done', 'ask', ''],
-      now: 'Build · waits for your answer', time: '20 m', cost: '$1.12', agent: 'Claude Sonnet' },
-    { id: 'R-124', task: 'Show a source that went away', phases: ['done', 'done', 'run'],
-      now: 'Review, round 2 · reading host/src/sources.rs', time: '31 m', cost: '$1.90', agent: 'Gemini Pro' }] },
-  { board: 'collide', line: 'release/2', runs: [
-    { id: 'R-125', task: 'Update the release notes', phases: ['run'], now: 'Write · editing CHANGELOG.md',
-      time: '2 m', cost: '$0.08', agent: 'Claude Haiku' }] },
-  { board: 'pantry', line: 'main', runs: [
-    { id: 'R-31', task: 'Import recipes from a photo', phases: ['done', 'ask', '', ''],
-      now: 'Build · waits for a permission', time: '24 m', cost: '$0.74', agent: 'Claude Sonnet' }] },
-  { board: 'harbor', line: 'main', runs: [] },
+  { id: 'R-121', board: 'collide', line: 'main', track: 'r121', task: "Let the board keep the Field's layout",
+    s: 'ask', word: 'Waits for you', now: 'Two tests expect the old column order', time: '20 m', cost: '$1.12',
+    phases: [ovP('Plan', 'done', 3, '$0.14', 'Claude Sonnet'), ovP('Build', 'ask', 17, '$0.98', 'Claude Sonnet'),
+      ovP('Review', '', 0, '', 'Gemini Pro')], loop: 'Review sends it back to Build, at most 3 times.',
+    needs: [{ id: 'n1', kind: 'Question', at: '9 min', what: 'Two tests expect the old column order. Update them, or keep '
+      + 'the old order behind a setting? The agent recommends <b>updating the two tests</b>.',
+      acts: ['Take the recommendation', 'Keep the old order'] },
+    { id: 'n2', kind: 'Note', at: '12 min', what: 'It filed a follow-up: <b>Remember the graph\'s zoom</b>.',
+      acts: ['Keep the follow-up', 'Leave it private'] }],
+    lanes: { Model: [[0, 9], [22, 11], [48, 8], [70, 6]], Read: [[9, 6], [34, 3]], Edit: [[33, 3], [56, 5]],
+      Bash: [[15, 7], [37, 11], [61, 9], [76, 14]] },
+    files: [['app/src/field/Layouts.tsx', 41, 6], ['core/src/board_view.rs', 65, 12], ['app/test/layouts.test.tsx', 38, 0]] },
+  { id: 'R-124', board: 'collide', line: 'main', task: 'Show a source that went away', s: 'run', word: 'Working',
+    now: 'Reading host/src/sources.rs', time: '31 m', cost: '$1.90',
+    phases: [ovP('Plan', 'done', 4, '$0.20', 'Claude Sonnet'), ovP('Build', 'done', 19, '$1.31', 'Claude Sonnet'),
+      ovP('Review, round 2', 'run', 8, '$0.39', 'Gemini Pro')], loop: 'Review sends it back to Build, at most 3 times.',
+    needs: [], lanes: { Model: [[0, 12], [30, 10], [64, 9], [86, 6]], Read: [[12, 5], [73, 13], [92, 8]],
+      Edit: [[40, 6]], Bash: [[17, 13], [46, 18]] },
+    files: [['host/src/sources.rs', 88, 14], ['host/tests/sources.rs', 120, 0]] },
+  { id: 'R-118', board: 'collide', line: 'release/2', task: 'Backport the crash fix', s: 'review',
+    word: 'Ready for review', now: 'Finished 4 min ago. All checks passed', time: '14 m', cost: '$0.71',
+    phases: [ovP('Build', 'done', 14, '$0.71', 'Claude Sonnet')], loop: '',
+    needs: [{ id: 'n3', kind: 'Review', at: '4 min', what: '6 files, 84 added, 12 removed. All checks passed.',
+      acts: ['Open the review'] }],
+    lanes: { Model: [[0, 14], [44, 12]], Read: [[14, 10]], Edit: [[24, 8], [56, 6]], Bash: [[32, 12], [62, 38]] },
+    files: [['host/src/phases.rs', 52, 12], ['host/tests/phases.rs', 32, 0]] },
+  { id: 'R-31', board: 'pantry', line: 'main', task: 'Import recipes from a photo', s: 'ask', word: 'Waits for you',
+    now: 'Wants to run npm run db:migrate', time: '24 m', cost: '$0.74',
+    phases: [ovP('Plan', 'done', 2, '$0.08', 'Claude Haiku'), ovP('Build', 'ask', 22, '$0.66', 'Claude Sonnet'),
+      ovP('Try it', '', 0, '', 'Claude Haiku'), ovP('Publish', '', 0, '', 'Claude Haiku')], loop: '',
+    needs: [{ id: 'n4', kind: 'Permission', at: '18 min', what: 'Wants to run <code>npm run db:migrate</code>',
+      acts: ['Allow once', 'Deny'] }],
+    lanes: { Model: [[0, 8], [18, 6]], Read: [[8, 5]], Edit: [[13, 5]], Bash: [[24, 3]] },
+    files: [['src/import/photo.ts', 140, 0], ['db/012_photos.sql', 18, 0]] },
+  { id: 'R-32', board: 'pantry', line: 'main', task: 'Speed up the search box', s: 'quiet', word: 'Quiet for 6 min',
+    now: 'Last seen running npm test', time: '11 m', cost: '$0.35',
+    phases: [ovP('Build', 'run', 11, '$0.35', 'Claude Sonnet')], loop: '', needs: [],
+    lanes: { Model: [[0, 10]], Read: [[10, 8]], Edit: [[18, 7]], Bash: [[25, 75]] },
+    files: [['src/search.ts', 22, 31]] },
 ];
+const OV_BOARDS = ['collide', 'pantry', 'harbor'];
 const OV_EVENTS = [
   { at: '10:06', board: 'collide', by: 'The Desk', title: 'PR opened: Sources that go away',
     text: 'Three tasks, 14 files. Checks are running.', link: 'Open the PR' },
   { at: '09:41', board: 'pantry', by: 'R-30, Publish', title: 'Preview site is up',
-    text: 'Built from <code>main</code>. It stays up for a day.', link: 'Open the preview' },
+    text: 'It stays up for a day.', link: 'Open the preview' },
   { at: '09:12', board: 'collide', by: 'R-117, Measure', title: 'Startup is 22% faster',
     text: '1.8 s before, 1.4 s after, median of 10.', link: '' },
-  { at: 'Yesterday', board: 'harbor', by: 'The Desk', title: 'Dependencies checked',
-    text: 'Nothing needs an update.', link: '' },
 ];
-const ovNeeds = () => state.ov || OV_NEEDS;
+const ovNeeds = (r) => r.needs.filter((x) => !state.ovSent.has(x.id));
+const ovWaits = () => OV_RUNS.reduce((n, r) => n + ovNeeds(r).length, 0);
+const ovBadge = (n) => (n ? `<span class="qn" aria-label="${n} pending">${n}</span>` : '');
+function ovStatus(r) { // once answered, a run that waited goes on
+  return r.s === 'ask' && !ovNeeds(r).length ? ['run', 'Working', 'Goes on with your answer'] : [r.s, r.word, r.now];
+}
+function ovTabHtml(r, tab, went) {
+  if (tab === 'needs') {
+    return ovNeeds(r).map((x) => `<div class="ovn" role="group" aria-label="${esc(x.kind)}"><div><span class="chip ${
+      x.kind === 'Review' || x.kind === 'Note' ? 'info' : 'ask'}">${esc(x.kind)}</span> ${x.what}<div class="m">${
+      x.kind === 'Note' ? 'sent' : 'waiting'} ${esc(x.at)}${x.kind === 'Note' ? ' ago' : ''}</div></div><div
+      class="acts">${x.acts.map((w, i) => `<button class="btn sm ${i ? '' : 'main'}" data-act="ov-answer"
+      data-id="${x.id}" data-v="${esc(w)}">${esc(w)}</button>`).join('')}</div></div>`).join('')
+      || '<p class="muted" style="margin:0">Nothing waits on you in this run.</p>';
+  }
+  if (tab === 'flow') {
+    return `<div class="ovwf">${r.phases.map((p) => { const st = p.state === 'ask' && went ? 'run' : p.state;
+      return `<div class="${st === 'ask' ? 'held' : st}"><b>${esc(p.name)}</b><div class="m">${{ done: 'Done', run: 'Working', ask: 'Waits for you',
+        bad: 'Failed' }[st] || 'Not started'}</div><div class="m">${esc(p.agent)}${p.mins ? ` · ${p.mins} m · ${p.cost}`
+        : ''}</div></div>`; }).join('')}</div>${r.loop ? `<div class="m">${esc(r.loop)}</div>` : ''}`;
+  }
+  if (tab === 'track') {
+    return `<div class="ovl" role="img" aria-label="What the agent spent its time on, from start to now">${
+      Object.entries(r.lanes).map(([k, bars]) => `<span class="m">${k}</span><span class="l">${bars.map(([a, w]) =>
+        `<i style="left:${a}%;width:${w}%"></i>`).join('')}</span>`).join('')}</div>
+      <div class="frow"><span class="m">Start</span><span class="spacer"></span><span class="m">Now, ${r.time}</span></div>`;
+  }
+  return `<div>${r.files.map(([f, a, d]) => `<div class="ovf"><code>${esc(f)}</code><span class="m">${a} added, ${d}
+    removed</span></div>`).join('')}</div>`;
+}
+function ovRunHtml(r) {
+  const [s, word, now] = ovStatus(r), n = ovNeeds(r).length, open = state.ovOpen.has(r.id);
+  const went = r.s === 'ask' && !n, done = r.phases.filter((p) => p.state === 'done').length;
+  const tab = state.ovTab[r.id] || (n ? 'needs' : 'flow');
+  const tabs = [['needs', 'Needs you', n], ['flow', 'Workflow'], ['track', 'Track'], ['files', 'Changes']];
+  const more = [['Open in Tracks', 'ov-run']].concat(r.s === 'review' ? [] : [['Message the agent', 'ov-more'],
+    ['Pause the run', 'ov-more'], ['Stop the run…', 'ov-more']]);
+  return `<div class="ovw"><button class="ovr" data-act="ov-toggle" data-id="${r.id}" aria-expanded="${open}">
+    <span class="tw">${svg.down}</span><span><span class="t">${esc(r.task)}</span> ${ovBadge(n)}<br><span class="m">${
+    esc(now)}</span></span><span class="ovs ${s}"><span class="dot"></span>${esc(word)}</span><span class="pr"><span
+    class="ovb" aria-hidden="true">${r.phases.map((p) => `<i class="${p.state === 'ask' && went ? 'run' : p.state}"></i>`)
+    .join('')}</span><span class="m">${done} of ${r.phases.length} phase${r.phases.length === 1 ? '' : 's'} done</span>
+    </span><span class="n">${r.time} · ${r.cost}<br><span class="m">${esc(r.line)}</span></span></button>${open
+    ? `<div class="ovx${state.ovJust === r.id ? ' just' : ''}"><div class="ovtabs">${tabs.map(([id, w, c]) => `<button class="btn sm" data-act="ov-tab"
+      data-id="${r.id}" data-v="${id}" aria-pressed="${tab === id}">${w}${ovBadge(c)}</button>`).join('')}<span
+      class="spacer"></span>${more.map(([w, act]) => `<button class="btn ghost sm" data-act="${act}" data-id="${r.id}"
+      data-v="${esc(w)}">${esc(w)}</button>`).join('')}</div>${ovTabHtml(r, tab, went)}</div>` : ''}</div>`;
+}
 function overviewHtml() {
-  const needs = ovNeeds(), bad = state.ovBad ? 'harbor' : '';
-  const n = OV_RUNS.reduce((a, g) => a + g.runs.length, 0);
-  const boards = new Set(OV_RUNS.map((g) => g.board)).size;
-  const where = (x) => `<b>${esc(x.board)}</b> · ${esc(x.line)}`;
-  const rows = needs.map((x) => `<div class="ovrow" role="group" aria-label="${esc(x.kind)}: ${esc(x.title)}"><div>
-    <div class="frow"><span class="chip ${x.kind === 'Review' ? 'info' : 'ask'}">${esc(x.kind)}</span><span
-      class="t">${esc(x.title)}</span></div><div>${x.what}</div><div class="m">${where(x)} · ${esc(x.run)} · waiting
-      ${esc(x.at)}</div></div><div class="acts">${x.acts.map(([w, k], i) => `<button class="btn sm ${i ? '' : 'main'}"
-      data-act="${k === 2 ? 'ov-open' : 'ov-answer'}" data-id="${x.id}" data-v="${esc(w)}">${esc(w)}</button>`).join('')}
-    </div></div>`).join('');
-  const groups = OV_RUNS.map((g) => {
-    const b = state.boards[g.board];
+  const waits = ovWaits();
+  const at = OV_RUNS.filter((r) => r.s !== 'review').length;
+  const rank = (r) => (ovNeeds(r).length ? 0 : r.s === 'quiet' ? 1 : 2);
+  const parts = OV_BOARDS.map((name) => {
+    const all = OV_RUNS.filter((r) => r.board === name), n = all.reduce((a, r) => a + ovNeeds(r).length, 0);
+    const runs = all.filter((r) => !state.ovOnly || ovNeeds(r).length).sort((a, b) => rank(a) - rank(b));
+    const bad = state.ovBad && name === 'harbor', shut = state.ovShut.has(name), b = state.boards[name];
+    if (state.ovOnly && !runs.length) return '';
     const ready = b ? b.tasks.filter((t) => catOf(t) === 'ready').length : 0;
-    const head = `<div class="ovhead"><button class="btn ghost sm" data-act="ov-board" data-id="${g.board}"><b>${
-      esc(g.board)}</b></button><span class="m">${esc(g.line)} · ${g.runs.length} running · ${ready} ready to
-      start</span></div>`;
-    if (g.board === bad) return `<div>${head}<div class="flag bad" role="alert"><span class="grow"><b>harbor could not be
-      read.</b> Its folder did not answer. The other boards are up to date.</span><button class="btn sm"
-      data-act="ov-retry">Retry</button></div></div>`;
-    return `<div>${head}${g.runs.map((r) => `<button class="ovrun" data-act="ov-run" data-id="${r.track || ''}"
-      data-v="${g.board}"><span><span class="t">${esc(r.task)}</span><br><span class="m">${esc(r.now)}</span></span>
-      <span><span class="ovph" aria-hidden="true">${r.phases.map((c) => `<i class="${c}"></i>`).join('')}</span><span
-      class="m">phase ${r.phases.filter((c) => c === 'done').length + 1} of ${r.phases.length} · ${esc(r.agent)}</span>
-      </span><span class="n">${r.time}<br><span class="m">${r.cost}</span></span></button>`).join('')
-      || '<p class="muted" style="margin:4px 0 0">Nothing is running.</p>'}</div>`;
+    const body = bad ? `<div class="flag bad" role="alert" style="margin-bottom:10px"><span class="grow"><b>harbor could
+        not be read.</b> Its folder did not answer. The other projects are up to date.</span><button class="btn sm"
+        data-act="ov-retry">Retry</button></div>`
+      : runs.map(ovRunHtml).join('') || `<div class="ovw frow" style="padding:10px 4px"><span class="muted">Nothing is
+        running. ${ready} task${ready === 1 ? ' is' : 's are'} ready.</span><button class="btn sm" data-act="ov-board"
+        data-id="${name}">Open the board</button></div>`;
+    return `<section class="card ovp" aria-label="${esc(name)}"><button class="ovph" data-act="ov-fold" data-id="${name}"
+      aria-expanded="${!shut}"><span class="tw">${svg.down}</span><b>${esc(name)}</b>${ovBadge(n)}<span class="m">${
+      bad ? 'not read' : `${all.length} run${all.length === 1 ? '' : 's'}`}</span></button>${shut ? '' : body}</section>`;
   }).join('');
-  const events = OV_EVENTS.map((e) => `<div class="ovev"><div class="m">${esc(e.at)} · <b>${esc(e.board)}</b> ·
-    ${esc(e.by)}</div><b>${esc(e.title)}</b><div>${e.text}</div>${e.link ? `<div><button class="btn sm"
-    data-act="ov-link">${esc(e.link)}</button></div>` : ''}</div>`).join('');
-  return `${titleBandHtml('Overview', `${boards} open boards · ${n} agents at work · ${needs.length} waiting on you`,
-    '', 110)}<div class="ov"><div class="ovmain">
-    <section class="card ovc" aria-label="Needs you"><h2>Needs you${needs.length ? ` <span class="qn">${needs.length}
-      </span>` : ''}</h2>${rows || `<div class="lstate"><b>Nothing waits on you.</b><small>A permission, a question or a
-      finished run on any open board shows here.</small></div>`}</section>
-    <section class="card ovc" aria-label="Running now"><h2>Running now</h2>${groups}</section></div>
-    <section class="card ovc" aria-label="Recent events"><h2>Recent events</h2>${events}</section></div>`;
+  const only = `<button class="btn sm" data-act="ov-only" aria-pressed="${state.ovOnly}">Only what needs you${
+    ovBadge(waits)}</button>`;
+  const events = OV_EVENTS.map((e) => `<div class="ovev"><span class="m">${esc(e.at)}<br>${esc(e.board)}</span><span><b>${
+    esc(e.title)}</b><br>${esc(e.text)} <span class="m">${esc(e.by)}</span></span>${e.link ? `<button class="btn sm"
+    data-act="ov-link">${esc(e.link)}</button>` : '<span></span>'}</div>`).join('');
+  return `${titleBandHtml('Overview', `${OV_BOARDS.length} open projects · ${at} agents at work · $4.82 today`, only,
+    110)}<div class="ov">${parts || `<section class="card ovp"><div class="lstate"><b>Nothing waits on you.</b><small>A
+    permission, a question or a finished run shows here.</small></div></section>`}
+    ${state.ovOnly ? '' : `<section class="card ovp" aria-label="Recent events"><div class="ovph" style="cursor:default"><b>Recent
+      events</b></div>${events}</section>`}</div>`;
 }
 function queueHtml() {
   const rows = board().tasks.flatMap((t) => openQs(t).map((q) => ({ t, q })));
@@ -7523,7 +7600,7 @@ const SCN = {
   's-unmapped': 'Project: a Status option not mapped', 's-unmapped-queue': 'Queue: a Status option not mapped',
   's-untrusted': 'Project: untrusted tasks',
   's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Field column',
-  ov: 'Overview', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read'
+  ov: 'Overview', 'ov-open': 'Overview: a run open', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -7553,7 +7630,7 @@ const NOTE_SCN = {
   102: ['s-cols-epic', 's-cols-label', 's-cols-source'], 103: ['s-net'], 104: ['g-panel'],
   105: ['d-fold', 'd-super', 'd-waits'], 106: ['s-states-queue', 's-states-column'], 107: ['queue', 'settings'],
   108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted'],
-  110: ['ov', 'ov-quiet', 'ov-bad']
+  110: ['ov', 'ov-open', 'ov-quiet', 'ov-bad']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -7852,9 +7929,11 @@ function scenario(v) {
       Object.assign(state, { layout: 'board', drawer: 'ts-0178-fw', dshut: new Set() });
       break;
     case 'queue': goBoard('collide'); state.surface = 'queue'; break;
-    case 'ov': case 'ov-quiet': case 'ov-bad':
+    case 'ov': case 'ov-open': case 'ov-quiet': case 'ov-bad':
       goBoard('collide');
-      Object.assign(state, { surface: 'overview', ov: v === 'ov-quiet' ? [] : null, ovBad: v === 'ov-bad' });
+      Object.assign(state, { surface: 'overview', ovBad: v === 'ov-bad', ovOnly: false, ovTab: {}, ovShut: new Set(),
+        ovOpen: new Set(v === 'ov-open' ? ['R-121'] : []),
+        ovSent: new Set(v === 'ov-quiet' ? OV_RUNS.flatMap((r) => r.needs.map((x) => x.id)) : []) });
       break;
     case 'hubs': goBoard('collide', 'hubs'); state.layout = 'board'; break;
     case 'auto-setup':
@@ -8381,20 +8460,30 @@ document.addEventListener('click', (e) => {
     case 'qkeep-set': Object.assign(state, { settings: true, stab: 'general', drawer: null }); break;
     case 'qopen': state.drawer = id; break;
     case 'ov-answer':
-      state.ov = ovNeeds().filter((x) => x.id !== id);
-      toast(`${v}: sent. It left this page and that board's Queue.`);
+      state.ovSent.add(id);
+      toast(`${v}: sent. It left this page and that project's Queue.`);
       break;
-    case 'ov-open': {
-      const x = ovNeeds().find((y) => y.id === id);
-      if (x.board === 'collide' && x.kind === 'Question') { goBoard('collide'); state.surface = 'queue'; break; }
-      toast(`In the app this opens ${x.run} in the Queue of ${x.board}. The mock has no sample for it.`);
+    case 'ov-toggle':
+      state.ovOpen.has(id) ? state.ovOpen.delete(id) : state.ovOpen.add(id);
+      state.ovJust = id; // the opening moves once, not at each draw
+      render();
+      state.ovJust = null;
+      return;
+    case 'ov-tab': state.ovTab[id] = v; break;
+    case 'ov-fold': state.ovShut.has(id) ? state.ovShut.delete(id) : state.ovShut.add(id); break;
+    case 'ov-only': state.ovOnly = !state.ovOnly; break;
+    case 'ov-more': toast(`${v}: the mock has no agent to tell. In the app this acts on ${id}.`); return;
+    case 'ov-board': goBoard(id); break;
+    case 'ov-run': {
+      const r = OV_RUNS.find((x) => x.id === id);
+      if (r.track) {
+        goBoard('collide');
+        Object.assign(state, { surface: 'tracks', track: r.track, tphase: null });
+        break;
+      }
+      toast(`In the app this opens ${id} in Tracks of ${r.board}. The mock has no sample for it.`);
       return;
     }
-    case 'ov-board': goBoard(id); break;
-    case 'ov-run':
-      if (id) { goBoard('collide'); Object.assign(state, { surface: 'tracks', track: id, tphase: null }); break; }
-      toast(`In the app this opens the run in Tracks of ${v}. The mock has no sample for it.`);
-      return;
     case 'ov-retry': state.ovBad = false; toast('harbor was read again.'); break;
     case 'ov-link': toast('In the app this opens the link the event carries.'); return;
     case 'lstate-retry': toast('The mock reads nothing. In the app, Retry reads the list again.'); return;
