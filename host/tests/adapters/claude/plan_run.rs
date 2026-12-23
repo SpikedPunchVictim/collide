@@ -141,7 +141,8 @@ fn a_root_busy_after_the_merge_holds_the_done_write_and_its_commit_in_the_queue(
     let mut planned = planned();
     let repo = planned.repo();
     fs::write(repo.join("notes.txt"), "mine\n").unwrap();
-    planned.after_merge("git rev-parse HEAD > \"$(git rev-parse --git-path MERGE_HEAD)\"");
+    // Not MERGE_HEAD: git removes that one itself as the merge ends.
+    planned.after_merge("mkdir \"$(git rev-parse --git-path rebase-merge)\"");
 
     planned.accept();
 
@@ -157,12 +158,12 @@ fn a_root_busy_after_the_merge_holds_the_done_write_and_its_commit_in_the_queue(
     );
     let item = waiting.items.first().expect("the write waits").clone();
     assert!(
-        item.title.contains("a merge is in progress"),
+        item.title.contains("a rebase is in progress"),
         "{}",
         item.title
     );
 
-    fs::remove_file(repo.join(".git/MERGE_HEAD")).unwrap();
+    fs::remove_dir(repo.join(".git/rebase-merge")).unwrap();
     answer(&mut planned.run.fx, &item, QueueAnswer::Retry {});
     wait_until("the task is committed as done", DEADLINE, || {
         git_out(&repo, &["log", "-n", "1", "--format=%s"]).starts_with("Mark ")
@@ -176,11 +177,14 @@ fn a_root_off_its_ref_after_the_merge_is_not_written() {
     let mut planned = planned();
     let repo = planned.repo();
     planned.after_merge("git switch -q -c elsewhere");
+    let file = repo.join(&planned.file);
+    // The run's own moves (active, then review) are in the file already, not committed.
+    let before = (status(&repo), fs::read_to_string(&file).unwrap());
 
     planned.accept();
 
     assert_eq!(planned.category(), Category::Review);
-    assert_eq!(status(&repo), "");
+    assert_eq!((status(&repo), fs::read_to_string(&file).unwrap()), before);
     assert_eq!(
         git_out(&repo, &["log", "-n", "1", "--format=%s"]),
         "Add added.txt"
