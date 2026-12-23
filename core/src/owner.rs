@@ -44,7 +44,7 @@
 //! | daemon | [`daemon`] | `daemon.status`, `daemon.recapture_environment`, `daemon.agent_versions`, `daemon.subscribe` |
 //! | board | [`board`] | `board.list`, `board.open`, `board.pick`, `board.checks`, `board.locate`, `board.remove`, `board.init`, `board.trust` |
 //! | task | [`task`] | `task.list`, `task.get`, `task.apply`, `task.create`, `task.reid`, `task.preview`, `task.views`, `task.save_view`, `task.save_snapshot`, `task.snapshots`, `task.snapshot`, `task.delete_snapshot`, `task.sections`, `task.changes`, `task.diff` |
-//! | run | [`run`] | `run.start`, `run.start_file`, `run.preview`, `run.guard`, `run.list`, `run.get`, `run.record`, `run.stop`, `run.revoke_host`, `run.diff`, `run.output`, `run.intervene`, and the take-over's six |
+//! | run | [`run`] | `run.start`, `run.start_file`, `run.preview`, `run.guard`, `run.list`, `run.get`, `run.record`, `run.stop`, `run.revoke_host`, `run.diff`, `run.output`, `run.calls`, `run.intervene`, and the take-over's six |
 //! | queue | [`queue`] | `queue.list`, `queue.context`, `queue.answer` |
 //! | workspace | [`workspace`] | `workspace.list`, `workspace.remove`, `workspace.resume` |
 //! | config | [`config`] | `config.get`, `config.set`, `config.pack_list`, `config.pack_add`, `config.pack_link`, `config.pack_enable`, `config.pack_update` |
@@ -652,6 +652,9 @@ methods! {
     RunOutput, "run.output", Run,
         "0.11, Agent output: a page of a phase's normalized stream",
         RunOutputParams, RunOutputResult;
+    RunCalls, "run.calls", Run,
+        "0.11, Tool-call time breakdown: a run's tool calls with their times, filtered",
+        RunCallsParams, RunCallsResult;
     RunIntervene, "run.intervene", Run,
         "0.11, sending a note to a running phase",
         RunIntervenParams, Ack;

@@ -382,6 +382,7 @@ fn a_tool_call_holds_its_name_kind_and_result_size_and_never_its_input() {
             AgentEvent::ToolResultSize {
                 tool_call_id: "c1".into(),
                 bytes: 2048,
+                failed: false,
             },
         ],
     );
@@ -460,7 +461,8 @@ fn content_has_no_place_in_any_table() {
                 id: "c1".into(),
                 tool: None,
                 kind: ToolKind::Execute,
-                input: Some(json!({"command": "SECRET-INPUT-MARKER"})),
+                // An argument: the executable's name is kept (0.13, Privacy).
+                input: Some(json!({"command": "echo SECRET-INPUT-MARKER"})),
             },
             AgentEvent::Other {
                 raw_type: "x".into(),

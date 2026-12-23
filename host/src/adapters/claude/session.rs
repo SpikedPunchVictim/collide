@@ -691,6 +691,7 @@ impl ClaudeSession {
                 events.push(AgentEvent::ToolResultSize {
                     tool_call_id: id.into(),
                     bytes,
+                    failed: is_error,
                 });
             }
             let listed = self

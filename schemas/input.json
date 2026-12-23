@@ -485,12 +485,15 @@
         },
         {
           "additionalProperties": false,
-          "description": "The size in bytes of a tool call's result, by the id of the [`AgentEvent::ToolCall`] (0.13, the token and context\nmetrics). It is given for every result, a refused call's included. The result's content is untrusted and may be\nlarge, so the event holds the size and nothing else.",
+          "description": "The size in bytes of a tool call's result, by the id of the [`AgentEvent::ToolCall`] (0.13, the token and context\nmetrics). It is given for every result, a refused call's included. The result's content is untrusted and may be\nlarge, so the event holds the size and nothing else of it. `failed` is true when the agent marked the result as\nan error.",
           "properties": {
             "bytes": {
               "format": "uint64",
               "minimum": 0,
               "type": "integer"
+            },
+            "failed": {
+              "type": "boolean"
             },
             "tool_call_id": {
               "type": "string"
@@ -10028,6 +10031,213 @@
       ],
       "type": "object"
     },
+    "RunCall": {
+      "additionalProperties": false,
+      "description": "One tool call. `ended_ms`, `duration_ms` and `counted_ms` are absent while no result has been seen, and for good\nwhen the agent sends none: not reported, never 0. `duration_ms` is the whole call and `counted_ms` the part of it\ninside the window. `command` is a command's executable, flag names and subcommand (0.13, Privacy), never the line.",
+      "properties": {
+        "call_id": {
+          "type": "string"
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "counted_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ended_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunCallResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tool": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "call_id",
+        "phase",
+        "started_ms"
+      ],
+      "type": "object"
+    },
+    "RunCallPhase": {
+      "additionalProperties": false,
+      "description": "When a phase ran, for the time axis. `ended_ms` is absent while it runs.",
+      "properties": {
+        "ended_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": "string"
+        },
+        "started_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "phase",
+        "started_ms"
+      ],
+      "type": "object"
+    },
+    "RunCallResult": {
+      "description": "How a tool call ended.",
+      "oneOf": [
+        {
+          "enum": [
+            "ok"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "The agent marked the result as an error.",
+          "type": "string"
+        },
+        {
+          "const": "refused",
+          "description": "The call did not run.",
+          "type": "string"
+        }
+      ]
+    },
+    "RunCallsParams": {
+      "additionalProperties": false,
+      "description": "`run.calls` params: the tool calls of a run, cut by every filter that is given. `min_duration_ms` compares a call's\nwhole length. `from_ms` and `to_ms` are a window of the wall clock, in milliseconds since the Unix epoch: a call is\nin it when it overlaps it.",
+      "properties": {
+        "from_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "min_duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run": {
+          "type": "string"
+        },
+        "to_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tool": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
+    "RunCallsResult": {
+      "additionalProperties": false,
+      "description": "`run.calls` result: the calls that match, in the order they started. `summed_ms` adds their `counted_ms`. `wall_ms`\nis the time inside the window with at least one of them running, so the two differ once calls run in parallel. A\ncall with no end is in neither, and `untimed` counts those. `phases` are the run's phases, or the one asked for.",
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/$defs/RunCall"
+          },
+          "type": "array"
+        },
+        "phases": {
+          "items": {
+            "$ref": "#/$defs/RunCallPhase"
+          },
+          "type": "array"
+        },
+        "summed_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "untimed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wall_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calls",
+        "summed_ms",
+        "wall_ms",
+        "untimed",
+        "phases"
+      ],
+      "type": "object"
+    },
     "RunChanges": {
       "additionalProperties": false,
       "description": "One run's changes for `task.changes`: the files from its first phase's start head to its last phase's end head, or\nto the working tree while a phase is active. A run with no heads has no files and says so in `note`. `files` and\n`collapsed` are capped as `run.diff`'s are, and `more` counts what they left out.",
@@ -15855,6 +16065,12 @@
     },
     "RunBudget": {
       "$ref": "#/$defs/RunBudget"
+    },
+    "RunCallsParams": {
+      "$ref": "#/$defs/RunCallsParams"
+    },
+    "RunCallsResult": {
+      "$ref": "#/$defs/RunCallsResult"
     },
     "RunDetachParams": {
       "$ref": "#/$defs/RunDetachParams"

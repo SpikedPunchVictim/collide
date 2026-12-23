@@ -320,6 +320,8 @@ pub fn registry() -> Registry {
     registry.add::<owner::RunDetachParams>();
     registry.add::<owner::RunRevokeHostParams>();
     registry.add::<owner::RunRevokeHostResult>();
+    registry.add::<owner::RunCallsParams>();
+    registry.add::<owner::RunCallsResult>();
     registry.add::<owner::RunDiffParams>();
     registry.add::<owner::RunDiffResult>();
     registry.add::<owner::RunEndTakeOverParams>();

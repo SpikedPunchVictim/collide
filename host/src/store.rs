@@ -70,7 +70,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 15] = [
+pub const MIGRATIONS: [Migration; 16] = [
     Migration {
         version: 1,
         name: "events",
@@ -176,7 +176,22 @@ pub const MIGRATIONS: [Migration; 15] = [
         name: "board_removed",
         sql: BOARD_REMOVED_SQL,
     },
+    Migration {
+        version: 16,
+        name: "tool_call_times",
+        sql: TOOL_CALL_TIMES_SQL,
+    },
 ];
+
+/// When each tool call started and ended (ts-0403-bm), in milliseconds of the wall clock, from the stream. `command`
+/// is a command's line as 0.13's privacy rule reduces it, never the line itself. `failed` is 1 for a result the agent
+/// marked as an error. All are NULL for a call recorded before this, and `ended_wall_ms` for a call with no result.
+const TOOL_CALL_TIMES_SQL: &str = "
+    ALTER TABLE tool_calls ADD COLUMN started_wall_ms INTEGER;
+    ALTER TABLE tool_calls ADD COLUMN ended_wall_ms INTEGER;
+    ALTER TABLE tool_calls ADD COLUMN command TEXT;
+    ALTER TABLE tool_calls ADD COLUMN failed INTEGER;
+";
 
 /// When a board was removed from Collide (ts-0222-gx), in milliseconds of the wall clock. NULL for a board that is
 /// listed. Removing hides a board and keeps its row, its scratch tasks and everything keyed by its name, so opening
@@ -300,7 +315,7 @@ const BOARDS_SQL: &str = "
 /// The tables of the always-recorded metrics (ts-0067-kw; 0.13). `spans` holds runs, phases, turns and waits, each
 /// with the continuous clock's nanoseconds (`started_ns`, `ended_ns`: what lengths are measured on) and the wall
 /// clock's milliseconds (for display). A span that has no end is open. Every figure an agent may not report is
-/// nullable: a missing value is NULL, never 0. Nothing here holds a message, a tool's input, a tool's result, a hook's
+/// nullable: a missing value is NULL, never 0. Nothing that migration made holds a message, a tool's input, a tool's result, a hook's
 /// output or an `Other` event's body.
 const METRICS_SQL: &str = "
     CREATE TABLE spans (

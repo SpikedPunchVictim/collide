@@ -344,6 +344,7 @@ fn a_refused_tool_call_round_trips_with_every_cause() {
 fn the_size_of_a_tool_result_round_trips_and_has_no_place_for_its_content() {
     round_trip(
         AgentEvent::ToolResultSize {
+            failed: false,
             tool_call_id: "c1".into(),
             bytes: 2048,
         },

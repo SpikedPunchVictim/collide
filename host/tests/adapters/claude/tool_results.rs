@@ -21,6 +21,7 @@ fn sizes(events: &[AgentEvent]) -> Vec<(String, u64)> {
             AgentEvent::ToolResultSize {
                 tool_call_id,
                 bytes,
+                ..
             } => Some((tool_call_id.clone(), *bytes)),
             _ => None,
         })
@@ -77,7 +78,11 @@ fn a_refused_calls_result_has_a_size_too_before_the_refusal() {
     assert!(matches!(
         &all[..],
         [
-            AgentEvent::ToolResultSize { bytes: 8, .. },
+            AgentEvent::ToolResultSize {
+                bytes: 8,
+                failed: true,
+                ..
+            },
             AgentEvent::ToolRefused { .. }
         ]
     ));

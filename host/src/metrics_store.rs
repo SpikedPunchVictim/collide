@@ -6,10 +6,12 @@
 //!   same [`Usage`] it was written from.
 //! - **A bounded whitelist, no content.** An agent event is recorded as the few figures and names the tables hold
 //!   ([`Store::record_agent_events`]); a message, a tool's input, a tool's result, a hook's output, a report's text and
-//!   an `Other` event's body have no place in a table.
+//!   an `Other` event's body have no place in a table. Of a command's input, only what 0.13's privacy rule keeps is
+//!   written ([`crate::tool_calls::reduce_command`]).
 //! - **One connection and one transaction for a batch of events**, so a poll that finds ten events writes once.
 
 use crate::store::{Store, StoreError, sql_error};
+use crate::tool_calls::ToolCallRow;
 use collide_core::agent::{
     AgentEvent, CompactionTrigger, HookDecision, HookFailure, HookOutcome, Money, RefusalCause,
     ToolKind, Usage, UsageQuality, UsageScope,
@@ -320,6 +322,35 @@ impl Store {
             .map_err(|e| sql_error("counting tool calls", e))
     }
 
+    /// The run's tool calls, in the order they started: those the stream announced and timed. A row that only a result
+    /// or a refusal made, and a call recorded before times were, are not among them.
+    pub fn tool_calls(&self, run: &str) -> Result<Vec<ToolCallRow>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT phase, call_id, tool, started_wall_ms, ended_wall_ms, command, failed, refused
+                 FROM tool_calls WHERE run = ?1 AND kind IS NOT NULL AND started_wall_ms IS NOT NULL
+                 ORDER BY started_wall_ms, rowid",
+            )
+            .map_err(|e| sql_error("reading tool calls", e))?;
+        let rows = statement
+            .query_map(params![run], |row| {
+                Ok(ToolCallRow {
+                    phase: row.get(0)?,
+                    call_id: row.get(1)?,
+                    tool: row.get(2)?,
+                    started_ms: row.get(3)?,
+                    ended_ms: row.get(4)?,
+                    command: row.get(5)?,
+                    failed: row.get::<_, Option<bool>>(6)?.unwrap_or(false),
+                    refused: row.get::<_, Option<String>>(7)?.is_some(),
+                })
+            })
+            .map_err(|e| sql_error("reading tool calls", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading tool calls", e))
+    }
+
     /// Records what the whitelist keeps of `events`, which came in `phase` of `run`, in one transaction. Each event
     /// carries the wall time it is recorded at.
     pub fn record_agent_events(
@@ -536,22 +567,46 @@ fn record_event(
                 ],
             )?;
         }
-        AgentEvent::ToolCall { id, tool, kind, .. } => {
+        AgentEvent::ToolCall {
+            id,
+            tool,
+            kind,
+            input,
+        } => {
+            let command = (*kind == ToolKind::Execute)
+                .then(|| input.as_ref()?.get("command")?.as_str())
+                .flatten()
+                .and_then(crate::tool_calls::reduce_command);
+            // A call seen again keeps the time it was first seen at.
             tx.execute(
-                "INSERT INTO tool_calls (run, phase, call_id, tool, kind) VALUES (?1, ?2, ?3, ?4, ?5)
+                "INSERT INTO tool_calls (run, phase, call_id, tool, kind, started_wall_ms, command)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT (run, phase, call_id) DO UPDATE SET
-                     tool = COALESCE(excluded.tool, tool), kind = excluded.kind",
-                params![run, phase, id, tool, tool_kind_text(*kind)],
+                     tool = COALESCE(excluded.tool, tool), kind = excluded.kind,
+                     started_wall_ms = COALESCE(started_wall_ms, excluded.started_wall_ms),
+                     command = COALESCE(excluded.command, command)",
+                params![
+                    run,
+                    phase,
+                    id,
+                    tool,
+                    tool_kind_text(*kind),
+                    wall_ms,
+                    command
+                ],
             )?;
         }
         AgentEvent::ToolResultSize {
             tool_call_id,
             bytes,
+            failed,
         } => {
             tx.execute(
-                "INSERT INTO tool_calls (run, phase, call_id, bytes) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT (run, phase, call_id) DO UPDATE SET bytes = excluded.bytes",
-                params![run, phase, tool_call_id, *bytes as i64],
+                "INSERT INTO tool_calls (run, phase, call_id, bytes, ended_wall_ms, failed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (run, phase, call_id) DO UPDATE SET
+                     bytes = excluded.bytes, ended_wall_ms = excluded.ended_wall_ms, failed = excluded.failed",
+                params![run, phase, tool_call_id, *bytes as i64, wall_ms, failed],
             )?;
         }
         AgentEvent::ToolRefused { id, cause, .. } => {

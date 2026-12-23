@@ -205,19 +205,19 @@ use collide_core::owner::{
     DaemonSubscribeResult, EnvCapture, FirstRunCheck, HeldHostRecord, MAX_MESSAGE_BYTES, Method,
     MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
     QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
-    Request, Response, Routed, RpcError, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams,
-    RunListParams, RunListResult, RunOutputNotice, RunOutputParams, RunPreviewParams,
-    RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult, RunScope,
-    RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary,
-    StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams,
-    TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams,
-    TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult,
-    TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
-    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
-    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
-    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
-    code, encode_line, parse_request, route, source_check_title, status_check_detail,
-    status_check_title,
+    Request, Response, Routed, RpcError, RunCallsParams, RunDiffParams, RunGetParams, RunGetResult,
+    RunGuardParams, RunListParams, RunListResult, RunOutputNotice, RunOutputParams,
+    RunPreviewParams, RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult,
+    RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
+    RunSummary, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult,
+    TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult,
+    TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams,
+    TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult,
+    TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult,
+    TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams,
+    TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport,
+    ViewTarget, WriteQueued, code, encode_line, parse_request, route, source_check_title,
+    status_check_detail, status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -2736,6 +2736,7 @@ fn defaults_serves(method: Method) -> bool {
             | Method::RunGet
             | Method::RunDiff
             | Method::RunOutput
+            | Method::RunCalls
             | Method::QueueList
             | Method::QueueContext
             | Method::WorkspaceList
@@ -2826,6 +2827,7 @@ fn call(
         Method::RunPreview => run_preview(shared, params),
         Method::RunDiff => run_diff(shared, params),
         Method::RunOutput => run_output(shared, params),
+        Method::RunCalls => run_calls(shared, params),
         Method::RunRecord => run_record(shared, params),
         Method::RunGuard => run_guard(shared, params),
         Method::RunList => run_list(shared, params),
@@ -3294,6 +3296,28 @@ fn run_list(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::V
 /// `run.get`: one run's summary and the phases' rounds. What `run.start` pins at launch (the snapshot, the fingerprint)
 /// is not recorded yet, so those are empty; a prompt run's workspace is the built-in one, and that is all its
 /// `implementations` say so far. A run the store has no row of is `NOT_FOUND`.
+/// `run.calls`: a run's tool calls with their times, from the store ([`crate::tool_calls`]).
+fn run_calls(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
+    let params: RunCallsParams = read_params("run.calls", params)?;
+    let run = &params.run;
+    if shared.phases.settled_run_state(run).is_none() {
+        return Err(RpcError::new(
+            code::NOT_FOUND,
+            format!("the daemon has no run {run:?}"),
+        ));
+    }
+    let unreadable = |error: crate::store::StoreError| {
+        RpcError::new(
+            code::INTERNAL_ERROR,
+            format!("the tool calls of run {run} could not be read: {error}"),
+        )
+    };
+    let calls = shared.store.tool_calls(run).map_err(unreadable)?;
+    let phases = shared.store.phase_spans(run).map_err(unreadable)?;
+    let result = crate::tool_calls::answer(&params, calls, &phases);
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
 /// `run.output`: a page of the output of one phase of a run, from the shim's journal ([`crate::run_output`]). It reads
 /// the same for a finished run.
 fn run_output(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
