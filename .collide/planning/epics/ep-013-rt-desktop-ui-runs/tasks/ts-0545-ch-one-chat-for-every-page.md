@@ -21,14 +21,20 @@ Planning. It is drawn in `docs/mockups/board.html` (`chatHtml`).
 - From the last message, down goes to the end of the conversation. A button with nowhere to go is off.
 - A reply that arrives while the person reads back does not move the text. The down button shows that it is there. A
   person at the end follows the conversation.
-- What is typed survives an update. Enter sends, and Shift with Enter starts a new line.
+- What is typed survives an update, and so does the cursor. Enter sends, and Shift with Enter starts a new line.
+- The message box opens to about five lines when it gains focus, then grows with the text to about a third of the
+  window. Left empty, it goes back to two lines. A draft keeps it open.
+- A button in its corner gives most of the chat to the box. There Enter starts a new line, Command with Enter sends, and
+  Escape goes back. The keys are written under the box.
+- As the box grows, a person at the end of the conversation stays at the end.
 - What the agent did is one line for each reply: the time, the steps and the cost. It opens to the steps.
 - Movement is short, happens once for each new message, and is off with reduced motion.
 
 ## Tests
 
 - Unit tests for which message is in view, and where each button goes.
-- Browser cases over a fake: hop to both ends; a reply while reading back; a draft kept; the keyboard; reduced motion.
+- Browser cases over a fake: hop to both ends; a reply while reading back; a draft kept; the box growing and going back;
+  the keyboard; reduced motion.
 
 ## Notes
 
