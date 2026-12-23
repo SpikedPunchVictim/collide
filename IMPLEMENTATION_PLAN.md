@@ -6811,9 +6811,6 @@ last write wins (revision 29).
 - `ts-0494-tf`: Put the Field's filters and epics in a side panel, so tasks come first.
 - `ts-0495-gm`: Ease the graph's highlight from one task to the next.
 - `ts-0496-pj`: Ease the changes between pages, panels and cards (after `ts-0495-gm`).
-- `ts-0498-hb`: Ask about the board from a pill on the Field, and keep talking (after `ts-0494-tf`).
-- `ts-0499-dk`: Schedule tasks by words, with a setup used once (after `ts-0498-hb`, `ts-0363-by`, `ts-0376-wj`,
-  `ts-0468-xa`).
 - `ts-0407-vs`: Mark sessions that finished since you looked (after `ts-0402-zz`).
 - `ts-0408-gp`: Run a terminal through the shim, with replay.
 - `ts-0409-wr`: Start an interactive session in a fresh worktree (after `ts-0408-gp`, `ts-0361-yk`).
@@ -7017,6 +7014,9 @@ provisional until `ts-0320-zv` has measured.
 **Goal**: One docked Claude Code session per board that coordinates work from the main checkout and edits no code (0.11;
 owner, 2026-11-18; revision 24).
 
+- **No use case is built in** (owner, 2026-12-23). A person may ask the Desk for anything they would ask an agent in a
+  terminal. The agent decides how; Collide gives it a command for everything the app does, runs the workflow it writes,
+  and limits what it can reach. What Collide judges is an effect, such as a push, and never the reason for it.
 - **The Desk** (0.11): the pane on every page, through the shim's terminal; its launch line (no `Edit`, `Write` or
   `NotebookEdit`; `Bash(collide:*)` allowed); the turn-end check of the main checkout; the Desk caller (0.2); "from the
   Desk" labels and the Tracks highlight; Discuss; the spend display, and the Queue's daily warning, whose default is set
@@ -7055,16 +7055,22 @@ provisional until `ts-0320-zv` has measured.
 **Items**:
 - `ts-0456-yu`: S12: resume a session from another folder (owner's OK) (after `ts-0320-zv`).
 - `ts-0457-up`: S13: carry a session's queue across compaction (owner's OK) (after `ts-0320-zv`).
-- `ts-0458-qm`: Tell the Desk from the CLI and from a run's agent (after `ts-0320-zv`).
-- `ts-0459-nj`: Keep one Desk session per board, on every page (after `ts-0458-qm`, `ts-0412-vj`, `ts-0456-yu`).
+- `ts-0458-qm`: Tell the Desk from the CLI and from a run's agent.
+- `ts-0459-nj`: Keep one Desk session per board, on every page (after `ts-0458-qm`, `ts-0408-gp`).
 - `ts-0460-db`: Flag files the Desk changed in the main checkout (after `ts-0459-nj`).
-- `ts-0461-sr`: Start runs from the Desk, and confirm what it asks (after `ts-0459-nj`, `ts-0389-zu`).
+- `ts-0461-sr`: Start runs from the Desk, and confirm what it asks (after `ts-0459-nj`).
 - `ts-0462-ap`: Discuss a run or a task with the Desk (after `ts-0459-nj`, `ts-0388-ex`).
 - `ts-0463-jg`: Keep a queue for each interactive session (after `ts-0458-qm`, `ts-0409-wr`).
 - `ts-0464-bs`: Show a session's queue beside it, and after a compaction (after `ts-0463-jg`, `ts-0411-kt`,
   `ts-0457-up`).
 - `ts-0465-ed`: Show the Desk's spend, and walk through it (owner) (after `ts-0460-db`, `ts-0461-sr`, `ts-0462-ap`,
   `ts-0464-bs`, `ts-0414-tn`).
+- `ts-0498-hb`: Open the Desk from anywhere, knowing what is on screen (after `ts-0459-nj`, `ts-0494-tf`).
+- `ts-0503-cp`: Give every action of the app a command.
+- `ts-0499-dk`: Turn a request into a workflow made for it (after `ts-0498-hb`, `ts-0361-yk`, `ts-0461-sr`, `ts-0467-ym`,
+  `ts-0503-cp`).
+- `ts-0504-sg`: Approve once what a plan may do outside the machine (after `ts-0461-sr`, `ts-0346-bt`).
+- `ts-0505-rw`: Save a workflow that worked, and use it again (after `ts-0499-dk`).
 
 ## Stage 10: Orchard loop end-to-end
 
@@ -7274,7 +7280,7 @@ provisional until `ts-0320-zv` has measured.
 
 **Items**:
 - `ts-0466-nq`: Outline Milestone C against the real loop (after `ts-0428-ys`).
-- `ts-0467-ym`: Start several tasks in dependency order under a cap (after `ts-0466-nq`, `ts-0372-qr`).
+- `ts-0467-ym`: Start several tasks in dependency order under a cap (after `ts-0361-yk`).
 - `ts-0468-xa`: Launch a group from a selection, a view or a lens (after `ts-0467-ym`, `ts-0385-hn`).
 - `ts-0469-gy`: Keep an Up next list in the daemon (after `ts-0467-ym`).
 - `ts-0470-sg`: Show Up next on the board (after `ts-0469-gy`, `ts-0468-xa`).

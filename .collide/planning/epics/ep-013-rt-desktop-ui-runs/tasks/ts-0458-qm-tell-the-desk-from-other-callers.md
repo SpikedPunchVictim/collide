@@ -4,8 +4,7 @@ kind: task
 status: ready
 title: "Tell the Desk from the CLI and from a run's agent"
 owners: []
-links:
-  - { type: blocked-by, to: ts-0320-zv }
+links: []
 ---
 
 ## Goal
@@ -26,3 +25,4 @@ Classify a caller as the Desk by its process tree (0.2).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9e: The Desk.
+- Moved up to follow Tracks (owner, 2026-12-23), so it no longer waits for the dogfood.

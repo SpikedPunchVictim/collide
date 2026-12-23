@@ -6,8 +6,7 @@ title: "Keep one Desk session per board, on every page"
 owners: []
 links:
   - { type: blocked-by, to: ts-0458-qm }
-  - { type: blocked-by, to: ts-0412-vj }
-  - { type: blocked-by, to: ts-0456-yu }
+  - { type: blocked-by, to: ts-0408-gp }
 ---
 
 ## Goal
@@ -19,7 +18,8 @@ Build the Desk's session and pane (0.11; revision 24).
 - Its launch line has no `Edit`, `Write` or `NotebookEdit`, allows `Bash(collide:*)`, gets the scrub, and records the
   names stripped.
 - It outlives the app and a daemon restart. Stopping every run leaves it running.
-- The dock opens on it on every page, and Comms lists the same session pinned.
+- A dock on every page opens on it, and Comms lists the same session pinned. It is one session wherever it is opened, and
+  what is typed in one place shows in the others.
 
 ## Tests
 
@@ -28,3 +28,5 @@ Build the Desk's session and pane (0.11; revision 24).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9e: The Desk.
+- Moved up to follow Tracks (owner, 2026-12-23): it waits only for what it runs on. `ts-0412-vj` later adds notes and pins
+  to its dock, and `ts-0456-yu` settles resuming an accepted run's own session, which Discuss needs and this does not.

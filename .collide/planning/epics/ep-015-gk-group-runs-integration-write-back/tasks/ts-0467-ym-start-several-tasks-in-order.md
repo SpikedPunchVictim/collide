@@ -5,8 +5,7 @@ status: ready
 title: "Start several tasks in dependency order under a cap"
 owners: []
 links:
-  - { type: blocked-by, to: ts-0466-nq }
-  - { type: blocked-by, to: ts-0372-qr }
+  - { type: blocked-by, to: ts-0361-yk }
 ---
 
 ## Goal
@@ -28,3 +27,5 @@ Run a group as one run per task (0.4).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 11: Group runs, integration, write-back.
+- Moved up (owner, 2026-12-23) for the one-off workflows of `ts-0499-dk`: it no longer waits for Stage 10's real task or
+  for `ts-0372-qr`. A task is started and moved as a single run does it today.

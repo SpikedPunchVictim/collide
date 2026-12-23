@@ -1,0 +1,31 @@
+---
+id: ts-0505-rw
+kind: task
+status: ready
+title: "Save a workflow that worked, and use it again"
+owners: []
+links:
+  - { type: blocked-by, to: ts-0499-dk }
+---
+
+## Goal
+
+A workflow made for one request can be kept and used again (owner, 2026-12-23: "I like the reusable workflow idea").
+
+## Success criteria
+
+- After a run, "Save this workflow" asks for a name and keeps it for the person or for the repository. What was special to
+  that request (the tasks, the feature's name, the branch) becomes a value to fill in, and the person sees which.
+- It is in the launch dialog, `collide run` and the Desk, with what it did last time: cost, time and how it ended.
+- "Do that again for <feature>" finds it, fills it in and shows the plan first.
+- Grants are not saved: what it does outside the machine is approved at each launch.
+- One kept in the repository is trusted as any other workflow of the repository is, and shows in a diff.
+
+## Tests
+
+- Host: save, load, fill in, and a value left out; one from the repository that changed since it was trusted.
+- Browser case: save after a run, and launch it on other tasks.
+
+## Notes
+
+- IMPLEMENTATION_PLAN.md: 0.5, 0.7, 0.9 (trust). Saved workflows are ordinary workflow files: no second format.

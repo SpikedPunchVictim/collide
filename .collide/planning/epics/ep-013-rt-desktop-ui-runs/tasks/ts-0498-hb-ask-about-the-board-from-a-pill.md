@@ -2,34 +2,35 @@
 id: ts-0498-hb
 kind: task
 status: ready
-title: "Ask about the board from a pill on the Field, and keep talking"
+title: "Open the Desk from anywhere, knowing what is on screen"
 owners: []
 links:
+  - { type: blocked-by, to: ts-0459-nj }
   - { type: blocked-by, to: ts-0494-tf }
 ---
 
 ## Goal
 
-A second pill on the Field opens a conversation about the board (owner, 2026-12-23). "Can we focus on this feature" leaves
-only that feature's tasks on the board, and the next words are about those tasks. Today "Describe what to show" answers
-one request and forgets it.
+The Desk is the agent behind every place a person can talk to Collide (owner, 2026-12-23). On the Field it is a pill:
+"Can we focus on this feature" leaves only that feature's tasks on the board, and the next words are about those tasks.
 
 ## Success criteria
 
-- The pill "Ask" is beside "Filters and epics", and opens a panel in the same place. One is open at a time.
-- "Focus on <feature>" shows only that feature's tasks, as chips a person can edit or undo, with the count. When no epic
-  or label says which tasks belong, the agent picks them, says why for each, and the person can add or take out one.
-- What follows is read with the tasks in view and what was said before. "Whole board" ends the focus.
-- What the words cannot do yet is said plainly, with the nearest thing that can be done.
-- The agent here reads and arranges the board. It writes no file and starts no run.
-- A conversation is kept for its board until the person clears it, and its cost shows.
+- The Desk opens from a pill on the Field, beside "Filters and epics", and from Tracks, the Queue, a task's drawer and
+  the plan. It is the same session and conversation everywhere.
+- With each message it can read what is on screen: the page, the view and its tasks, the task or run that is open. The
+  person sees what is shared, and can leave it out.
+- "Focus on <feature>" shows only that feature's tasks, as chips a person can edit or undo. When no epic or label says
+  which tasks belong, the agent picks them, says why for each, and the person can add or take out one.
+- "Whole board" ends the focus. What the agent changed on screen is marked, with Undo.
+- A simple request is done at once, with no plan card.
 
 ## Tests
 
-- Host: a second request holds the first one's words and the tasks in view; the tools stay the read-only ones.
-- Browser cases with a fake agent: focus, a follow-up on it, a task taken out, undo, whole board.
+- Host: what is shared from each page, and nothing more; a private item is left out where the plan says so.
+- Browser cases with a fake agent: open it in two places, focus, a follow-up on it, a task taken out, undo.
 
 ## Notes
 
-- IMPLEMENTATION_PLAN.md: 0.11 (the ask box; Describe what to show), Stage 6b. `app/src/ask/`.
-- When the Desk is built (Stage 9e, `ts-0459-nj`), the panel becomes the Desk's, so there is one place to talk.
+- IMPLEMENTATION_PLAN.md: 0.11 (the Desk; the ask box), Stage 9e. The board tools are Stage 6b's (`app/src/ask/`).
+- Discuss (`ts-0462-ap`) puts a line in the Desk's input from a run or a follow-up; use the same way in.

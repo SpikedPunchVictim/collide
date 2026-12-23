@@ -1,0 +1,37 @@
+---
+id: ts-0504-sg
+kind: task
+status: ready
+title: "Approve once what a plan may do outside the machine"
+owners: []
+links:
+  - { type: blocked-by, to: ts-0461-sr }
+  - { type: blocked-by, to: ts-0346-bt }
+---
+
+## Goal
+
+A step can use the person's sign-in for what they agreed to, and for nothing else (owner, 2026-12-23). Collide judges
+the effect, such as a push to this repository, and does not know why it is wanted.
+
+## Success criteria
+
+- A plan lists what it will do outside the machine: the host, the kind of effect (push, write through an API, a message)
+  and which sign-in. The person approves the list once, with Start.
+- A grant names its host, repository or account and effect, holds for that launch, and ends with it. Anything not on the
+  list asks in the Queue. A grant never becomes a standing setting by itself.
+- No agent or script in a run ever holds the sign-in: Collide performs the effect, or adds the sign-in outside the
+  sandbox. A test looks for it in the environment, the files and the process list.
+- A run's own files, output or task text cannot add to the list.
+- A branch the person did not name is never pushed to, and never with force. Each effect is in the run's record.
+
+## Tests
+
+- Host: an effect on the list, one off it, one for another repository, one after the launch ended; a script that tries to
+  push by itself; a task text that asks for a grant.
+
+## Notes
+
+- IMPLEMENTATION_PLAN.md: 0.2 (git signed out), 0.6, Stage 3f (the proxy). Write the design first and have the owner agree
+  to it: this decides how far an agent can reach with their name.
+- The Desk can already ask for `git push` in its own pane, as in a terminal. This is for steps that run unwatched.
