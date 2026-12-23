@@ -7090,6 +7090,7 @@ provisional until `ts-0320-zv` has measured.
   the place of the Tracks and Queue pages (owner, 2026-12-23): where a later item says Tracks or the Queue as a page, it
   means this one.
 - `ts-0542-wv`: Look at a run's phases three ways on the Overview (after `ts-0540-ov`).
+- `ts-0546-bw`: Move the border of a task or stage while an agent works on it (after `ts-0542-wv`).
 - `ts-0543-rt`: Retire the Tracks and Queue tabs (after `ts-0540-ov`, `ts-0542-wv`).
 - `ts-0541-im`: Go over every page's design (after `ts-0494-tf`, `ts-0543-rt`).
 - `ts-0524-cm`: Ease a task of the graph that moves to a new place.

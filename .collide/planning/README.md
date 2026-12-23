@@ -14,7 +14,7 @@ what each one waits for. The stages come in this order: the rest of 3f, 7, 8, 9a
 The owner moved some items to the front on 2026-12-23. After the Tracks items (`ts-0402-zz` to `ts-0405-fy`) and the
 last dogfood tasks come, in this order:
 
-1. The Overview: `ts-0531-qa`, `ts-0540-ov`, `ts-0542-wv`, `ts-0543-rt`.
+1. The Overview: `ts-0531-qa`, `ts-0540-ov`, `ts-0542-wv`, `ts-0546-bw`, `ts-0543-rt`.
 2. The Desk: `ts-0361-yk`, `ts-0503-cp`, `ts-0408-gp`, `ts-0458-qm`, `ts-0545-ch` (the
    shared chat), `ts-0459-nj`, `ts-0461-sr`.
 3. Planning as a conversation: `ts-0409-wr`, `ts-0407-vs`, `ts-0411-kt`, `ts-0433-fz`, `ts-0434-fh`, `ts-0544-pc`.
