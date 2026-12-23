@@ -115,7 +115,7 @@ export function Breakdown({
         {read === null ? (
           problem === null ? <ListState kind="loading" label="Loading the tool calls" /> : null
         ) : read.all.calls.length === 0 ? (
-          <ListState kind="empty" title="No tool calls" hint="They show here as the agent makes them." />
+          <ListState kind="empty" title="No timed tool calls" hint="They show here as the agent makes them. Runs from before Collide timed calls have none." />
         ) : (
           <BreakdownView
             all={read.all}
