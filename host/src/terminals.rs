@@ -74,6 +74,7 @@ impl Terminals {
         cols: u16,
         rows: u16,
     ) -> Result<Opened, TerminalError> {
+        wait_for_socket(socket);
         let ShimConnection {
             mut writer,
             mut reader,
@@ -143,7 +144,7 @@ impl Terminals {
     ) -> Result<(), TerminalError> {
         let view = self.view_of(connection, terminal)?;
         let mut writer = view.writer.lock().unwrap_or_else(|e| e.into_inner());
-        send(&mut *writer, message).map_err(|e| TerminalError::Gone(e.to_string()))
+        send(&mut writer, message).map_err(|e| TerminalError::Gone(e.to_string()))
     }
 
     fn view_of(&self, connection: u64, terminal: &str) -> Result<Arc<View>, TerminalError> {
@@ -189,7 +190,7 @@ impl Terminals {
             let data = match reader.read_next::<ShimMessage>() {
                 Ok(Next::Message(ShimMessage::TerminalOutput { data })) => data,
                 Ok(Next::Message(ShimMessage::TerminalReplay { data })) => after_reset(&data),
-                Ok(Next::Message(ShimMessage::Exit { .. })) => break,
+                Ok(Next::Message(ShimMessage::Exited { .. })) => break,
                 Ok(Next::Message(_) | Next::Idle) => continue,
                 Ok(Next::Closed { .. }) | Err(_) => break,
             };
@@ -209,6 +210,15 @@ fn after_reset(replay: &str) -> String {
     let mut bytes = RESET.to_vec();
     bytes.extend(BASE64.decode(replay).unwrap_or_default());
     BASE64.encode(bytes)
+}
+
+/// A phase is running as soon as its shim is started, which is a moment before the shim listens. A socket that does not
+/// come is the connection's error to tell.
+fn wait_for_socket(socket: &Path) {
+    let until = Instant::now() + ATTACH_WAIT;
+    while !socket.exists() && Instant::now() < until {
+        std::thread::sleep(POLL);
+    }
 }
 
 fn not_connected(error: ConnectError) -> TerminalError {
