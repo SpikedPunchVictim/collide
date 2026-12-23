@@ -14,7 +14,8 @@
     "check:deps": "cargo run --quiet --package collide-checks -- deps",
     "check:stubs": "cargo run --quiet --package collide-checks -- stubs",
     "check:drive-gate": "cargo run --quiet --package collide-checks -- drive-gate",
-    "drive": "node scripts/drive.ts"
+    "drive": "node scripts/drive.ts",
+    "dogfood": "node scripts/dogfood.ts"
   },
   "packageManager": "pnpm@11.17.0"
 }

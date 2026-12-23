@@ -11,6 +11,7 @@
     "browser",
     "../scripts/look.ts",
     "../scripts/drive.ts",
+    "../scripts/dogfood.ts",
     "vite.config.ts",
     "vite.bridge.config.ts",
     "vite.fake.config.ts",
