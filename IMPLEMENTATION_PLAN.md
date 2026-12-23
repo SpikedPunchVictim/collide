@@ -7079,6 +7079,7 @@ provisional until `ts-0320-zv` has measured.
 - `ts-0532-rf`: Filter Tracks by running or finished.
 - `ts-0533-fl`: List a review's changed files compactly.
 - `ts-0534-dm`: Choose light or dark.
+- `ts-0524-cm`: Ease a task of the graph that moves to a new place.
 
 ## Stage 10: Orchard loop end-to-end
 
