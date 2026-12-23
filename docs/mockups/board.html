@@ -592,9 +592,6 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .peekb h4{margin:10px 0 4px;font-size:var(--fs-sm)}
 .peekb p,.peekb ul{margin:0 0 6px}
 .peekf{display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--border);padding:8px 12px}
-.psess{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px;align-items:start}
-.psess .convo{max-height:calc(100vh - 190px - var(--dockb,0px))}
-.psess .turns{overflow:auto;min-height:0}
 .meter{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid
   var(--border);font-size:var(--fs-sm)}
 .meter .bar{width:120px}
@@ -609,7 +606,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   padding:3px 6px;margin:0 -6px}
 @media (max-width:1100px){.comms{grid-template-columns:230px minmax(0,1fr)}.comms .sidecard{grid-column:1 / -1}}
 @media (max-width:700px){.comms{grid-template-columns:1fr}.runrow{grid-template-columns:1fr}
-  .nwin{grid-template-columns:1fr}.psess{grid-template-columns:1fr}}
+  .nwin{grid-template-columns:1fr}}
 @media (max-width:900px){.drawer{position:fixed;inset:0 0 0 auto;width:min(460px,100%);z-index:35;
   box-shadow:var(--shadow-lg)}.tabs{margin-inline:0;order:3;width:100%;overflow-x:auto}}
 /* Round 5: fold the filters, fold and size the task panel, a task that needs you, autopilot and groups. */
@@ -961,16 +958,63 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .nowb > .nows:has(.lanes,table){max-width:none}
 .nowb{gap:28px}
 .nowb > .nowbar{margin-bottom:-8px}
-.plan{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:32px 40px;padding:8px 8px 24px;align-items:start}
-.plan > section{display:flex;flex-direction:column;gap:10px;min-width:0}
-.plan > .wide{grid-column:1 / -1}
-.plan > .main{grid-column:1;grid-row:2}
-.plan > .aside{grid-column:2;grid-row:2}
-.plan h2{font-size:var(--fs-lg);font-weight:600}
-.plan h3{font-size:var(--fs-base);font-weight:600;margin:14px 0 0}
-.plan .lk{flex-wrap:wrap;padding-inline:0}
-.plan .lk .grow{flex:1 1 200px}
-@media (max-width:1000px){.plan{grid-template-columns:minmax(0,1fr)}.plan > .main,.plan > .aside{grid-column:1;grid-row:auto}}
+/* Planning (round 22): the plans, the talk, and the plan it builds */
+.pln{flex:1;min-height:0;display:grid;grid-template-columns:224px minmax(0,1fr);gap:20px}
+.pln.split{grid-template-columns:224px minmax(0,1fr) minmax(0,1fr)}
+.content:has(> .pln){overflow:hidden;padding-bottom:16px}
+.pln > *{min-width:0;min-height:0}
+.plrail{display:flex;flex-direction:column;gap:12px;align-items:stretch;overflow:auto;padding:2px}
+.plrail h1{font-size:var(--fs-xl);font-weight:650;margin:0 8px}
+.plrows{display:flex;flex-direction:column;gap:2px}
+.plask,.plgap{color:var(--waiting)}
+.plask{font-weight:600}
+.plchat{overflow:hidden}
+.plchat .convh h2,.plhead h2{font-size:var(--fs-lg);font-weight:600;margin:0}
+.plchat .result{border-left:0;padding-left:0}
+.plchat .turns{gap:22px}
+.plchat .wrote{display:none} /* the plan beside the chat shows it */
+.pldoc{display:flex;flex-direction:column;overflow:hidden}
+.plbody{flex:1;min-height:0;overflow:auto;padding:14px 18px 24px;display:flex;flex-direction:column;gap:22px}
+.plhead{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}
+.plhead .muted{font-size:var(--fs-sm)}
+.plbody h3,.plall h3{font-size:var(--fs-base);font-weight:600;margin:0}
+.plbody section > p{margin:2px 0 0;font-size:var(--fs-sm)}
+.plbody ul,.plall ul{list-style:none;margin:4px 0 0;padding:0}
+.plbody li,.plall li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:7px 0;border-top:1px solid var(--border);max-width:none}
+.plbody li:first-child,.plall li:first-child{border-top:0}
+.plbody li .grow,.plall li .grow{flex:1 1 180px}
+.plbody li .m,.plall li .m{display:block;color:var(--muted-foreground);font-size:var(--fs-sm)}
+.pltask{font-size:var(--fs-sm);white-space:nowrap}
+.plnewtag{font-size:var(--fs-xs);color:var(--primary);font-weight:600}
+.plfresh{animation:plin .5s cubic-bezier(.16,1,.3,1)}
+@keyframes plin{from{opacity:0;transform:translateY(6px)}}
+.plopts{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.plopts .btn{white-space:normal;text-align:left;justify-content:flex-start;height:auto;padding-block:8px}
+.plrec{font-size:var(--fs-xs);font-weight:500}
+.pled{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pled input,.plagent{border:1px solid var(--input);border-radius:var(--radius-xs);padding:6px 10px;background:var(--card);color:inherit;font:inherit}
+.pled input{flex:1 1 180px;min-width:0}
+.plfoot .grow{flex:1 1 180px;font-size:var(--fs-sm)}
+.plnew{align-self:center;justify-self:center;width:min(640px,100%);display:flex;flex-direction:column;gap:14px;padding:16px;margin-top:-6vh}
+.plnew h2{font-size:calc(var(--fs-xl)*1.35);font-weight:650;margin:0;text-wrap:balance}
+.plnew p{margin:0;max-width:62ch}
+.plbox{border:1px solid var(--input);border-radius:var(--radius);background:var(--card);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.plbox:focus-within{outline:2px solid var(--ring);outline-offset:2px}
+.plbox textarea{border:0;outline:none;resize:none;background:transparent;color:inherit;font:inherit;width:100%}
+.pltry{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:var(--fs-sm)}
+.pltry .btn{white-space:normal;text-align:left;height:auto}
+.plall{overflow:auto;padding:2px 8px 32px;display:flex;flex-direction:column;gap:22px;max-width:900px}
+@media (max-width:1100px){
+.pln,.pln.split{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.pln.split{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.pln.split .plrail{grid-column:1 / -1}
+.plrail{flex-direction:row;align-items:center;gap:8px;overflow-x:auto}
+.plrail > *{flex:none}.plrows{flex-direction:row}.plrows .ovr{width:210px}.plrows .ovr .t{-webkit-line-clamp:1}.plrows .ovr .w span + span{display:none}}
+@media (max-width:760px){
+.content:has(> .pln){overflow:auto}
+.pln.split{flex:none;grid-template-columns:minmax(0,1fr);grid-template-rows:auto}
+.pln.split > .card{height:max(420px,calc(100dvh - 230px))}}
+@media (prefers-reduced-motion:reduce){.plfresh{animation:none}}
 .comms > *,.comms .turn > *{min-width:0}
 .you code,.result code{overflow-wrap:anywhere;white-space:normal}
 .convo > :not(.convh,.composer){flex:1;min-height:0;overflow:auto}
@@ -3937,7 +3981,7 @@ const state = {
   tphase: null, optCtx: null, optSel: new Set(), optCap: false, optTime: false, diffView: 'changes',
   dock: false, dockSess: 'desk', dview: 'chat', ddraft: '',
   // Round 4: the planning session open on the Planning page, its panel's tab, its view, and its draft.
-  psess: null, ptab: 'plan', pview: 'chat', pdraft: '',
+  psess: null, pview: 'chat', pdraft: '', plans: freshPlans(), pl: { sel: 'new', edit: '', gaps: false, agent: 'Claude Opus' },
   // Round 5: folded filters per board, shut panel parts, the panel's width, questions, autopilot, Up next.
   ffold: new Set(), dshut: new Set(), dw: 460, qa: clone(QA), qkeep: 'task', qdraft: {}, auto: clone(AUTO),
   dtrail: [], dtopen: false,
@@ -4095,11 +4139,10 @@ const NOTES = [
     + 'a small window: its state, title, what it waits on and its body, which scrolls. A click keeps it open; an id '
     + 'inside it opens in the same window, with Back. Esc or a click away closes it. Recommendation: hover, and '
     + 'click to keep.', 'Alternative: click only, no hover. Calmer, one more click each time.', 'new', 4],
-  ['Plan…: the session beside its proposal', 'The Planning page splits: the session on the left (Chat or '
-    + 'Terminal), the proposal on the right, following its file as the agent writes. Each reply lists what it '
-    + 'wrote. Writes need no approval: the proposal is a private draft until Share, and your own steps (answer, '
-    + 'keep, accept) stay yours. Recommendation: as drawn.', 'Alternative: the agent asks before each write. '
-    + 'Safer, much slower.', 'new', 4],
+  ['Planning is a conversation', 'Planning opens on one question: what do you want to build? An agent talks it through, and '
+    + 'the plan fills in beside the chat: its parts, what it needs you to answer, what was decided and what is not proven. '
+    + 'You answer, edit and accept there. Your plans in progress stay on the left. What we\'re building lists each part '
+    + 'and the task that builds it, over all plans.'],
   ['How the planning agent learns Collide', 'No skill today: the plan gives the workflow\'s prompt and the '
     + '`collide guide` paragraph. A long chat can compact the first prompt away. Decided: a short charter in '
     + 'the system prompt (it survives compaction), plus `collide guide plan`, built from the CLI\'s own tables so '
@@ -5663,56 +5706,222 @@ function crumbBack(i) {
   state.dtopen = false;
 }
 
-/* ---------- planning ---------- */
-function planningHtml() {
-  if (state.psess && planSess()) return planSessionHtml();
-  const tasks = visibleTasks();
-  const epics = [...new Set(tasks.map((t) => t.epic).filter(Boolean))];
-  const tiles = epics.map((e) => {
-    const mine = tasks.filter((t) => t.epic === e);
-    const done = mine.filter((t) => catOf(t) === 'done').length;
-    const next = mine.find((t) => isOpen(t) && !openBlockers(t).length);
-    return `<div class="tile"><b>${esc(EPICS[e].name)}</b><div class="bar"><i style="width:${
-      Math.round((100 * done) / mine.length)}%"></i></div><span class="muted" style="font-size:var(--fs-sm)">${done} of
-      ${mine.length} done${next ? ` · next: ${esc(next.title)}` : ''}</span></div>`;
-  }).join('');
-  const feats = [
-    ['Tasks', 'Columns from each source\'s statuses', 'Board UI first', 'in a task', 'ts-0179-fd', false],
-    ['Tasks', 'Saved views', 'Board UI first', 'in a task', 'ts-0180-fb', false],
-    ['Drawer', 'Each copy\'s state', 'Board UI first', 'in a task', 'ts-0181-dr', false],
-    ['Settings', 'Settings page', 'Board UI first', 'in a task', 'ts-0182-st', false],
-    ['Settings', 'Settings view', 'GitHub source', 'no task yet', '', true],
-    ['Sources', 'Issues as tasks', 'GitHub source', 'in a task', 'ts-0173-ku', false],
-  ];
-  const ps = state.comms.find((x) => x.id === PLAN_SESSION.id);
-  const psRow = ps ? `<div class="lk"><span class="dot cat-backlog"></span><span class="grow">${esc(
-      findItem(ps.proposal).title)} <span class="muted" style="font-size:var(--fs-xs)">· draft · private · 2 sections, 4
-      features · its session is ${ps.live ? 'live' : 'ended'}</span></span><button class="btn sm"
-      data-act="psess-open">Open session</button></div>` : '';
-  return `${titleBandHtml('Planning', 'What to build next, and the decisions to make first. Read only: change the files, or plan with an agent',
-    '<button class="btn sm main" data-act="plan">Plan with an agent…</button>')}<div class="plan" aria-label="Planning">
-    <section class="wide"><h2>Epics</h2><div class="tiles">${tiles}</div></section>
-    <section class="aside"><h2>Proposals</h2>
-    <div class="links">${psRow}
-      <div class="lk"><span class="dot cat-active"></span><span class="grow">Board UI before GitHub
-        <span class="muted" style="font-size:var(--fs-xs)">· draft · 3 sections, 4 features</span></span>
-        <span class="chip info">${svg.branch} only on branch plan/ui-first</span></div>
-      <div class="lk"><span class="dot cat-done"></span><span class="grow">GitHub source
-        <span class="muted" style="font-size:var(--fs-xs)">· accepted · 2 sections, 2 features</span></span></div>
+/* ---------- planning: talk on one side, the plan it builds on the other (round 22) ---------- */
+// Sample data. A plan's sections come from the plan itself; nothing here names a kind of plan.
+function plF(id, sec, t, task, extra = {}) { return { id, sec, t, task, ...extra }; }
+function freshPlans() { return { collide: [
+  { id: 'cm', title: 'Comms and the Desk', live: true, state: 'draft', agent: 'Claude Opus', spent: 0.84, turns: null,
+    feats: [plF('F1', 'Comms', 'Pins kept per session', 'ts-0190-pn'), plF('F2', 'Comms', 'Notes in a window, in Markdown', null),
+      plF('F3', 'Desk', 'One session at the foot of every page', 'ts-0191-dk', { fresh: true }),
+      plF('F4', 'Desk', 'Discuss a task or a run with one press', null, { fresh: true })],
+    qs: [{ q: 'Does the Desk\'s spend count toward the daily warning?', why: 'It decides whether a long talk can set off '
+      + 'the warning.', opts: ['Yes, count it with everything else', 'No, show it on its own'], rec: 0 }],
+    decs: [{ t: 'Pins are deleted when a session ends, after asking', over: 'Keep them until you unpin them' }],
+    asm: ['Claude Code keeps its tool limits in an interactive session'],
+    later: [{ t: 'Export a session as a Markdown file' }] },
+  { id: 'ui', title: 'Board UI before GitHub', state: 'draft', agent: 'Claude Sonnet', spent: 1.92, where: 'Only on branch plan/ui-first',
+    feats: [plF('F1', 'Tasks', 'Columns from each source\'s statuses', 'ts-0179-fd'), plF('F2', 'Tasks', 'Saved views', 'ts-0180-fb'),
+      plF('F3', 'Drawer', 'Each copy\'s state', 'ts-0181-dr'), plF('F4', 'Settings', 'Settings page', 'ts-0182-st')],
+    qs: [], decs: [{ t: 'Build the board first, over plan files', over: 'Read GitHub issues first' }], asm: [], later: [] },
+  { id: 'gh', title: 'GitHub source', state: 'accepted', agent: 'Claude Sonnet', spent: 0.61,
+    feats: [plF('F1', 'Sources', 'Issues as tasks', 'ts-0173-ku'),
+      plF('F2', 'Settings', 'Settings view', null, { same: 'Settings page, in Board UI before GitHub' })],
+    qs: [], decs: [{ t: 'Read issues through the gh sign-in', over: 'Ask for a token' }], asm: [], later: [] },
+] }; }
+const PLAN_TRY = [
+  { ask: 'Let runs carry on overnight, and tell me in the morning', title: 'Runs overnight', say: 'I read how runs start and '
+      + 'stop today. A run already outlives the window, so this is mostly about limits and a good summary. Here is a first '
+      + 'cut. One choice is yours.',
+    feats: [['Limits', 'A spending limit for the night'], ['Limits', 'Stop cleanly when the limit is near'],
+      ['Morning', 'One page: what finished, what waits, what it cost'], ['Morning', 'A question holds only its own run']],
+    qs: [{ q: 'What happens when a run asks for permission at night?', why: 'You are asleep, so it cannot be answered.',
+      opts: ['It waits, and the others go on', 'It is refused, and the run carries on without it'], rec: 0 }],
+    asm: ['The Mac stays awake while it is plugged in'], later: ['Send the summary to my phone'] },
+  { ask: 'Bring in my tasks from Linear', title: 'Tasks from Linear', say: 'A source is a pack, and GitHub is one already, so '
+      + 'most of this follows it. I listed what differs. One choice is yours.',
+    feats: [['Reading', 'Issues show as tasks'], ['Reading', 'Linear\'s own statuses become columns'],
+      ['Writing', 'Moving a card moves the issue'], ['Sign-in', 'Sign in once, kept in the keychain']],
+    qs: [{ q: 'Should Collide write back to Linear?', why: 'Your team sees every change it makes there.',
+      opts: ['Only when I move a card', 'Read only for now'], rec: 1 }],
+    asm: ['Linear reports a change within a minute'], later: ['Show who an issue is assigned to'] },
+];
+const plansHere = () => (state.plans[state.board] ||= []);
+const planSel = () => plansHere().find((x) => x.id === state.pl.sel);
+const plAsks = (x) => x.qs.filter((q) => !q.a).length;
+const plGaps = (x) => x.feats.filter((f) => !f.task);
+const plTurns = (x) => x.turns || (x.turns = JSON.parse(JSON.stringify(PLAN_SESSION.turns)).filter((t) => t.result));
+function plRowHtml(x) {
+  const n = plAsks(x), gaps = plGaps(x).length;
+  return `<button class="ovr" data-act="pl-sel" data-v="${x.id}" ${state.pl.sel === x.id ? 'aria-current="true"' : ''}>
+    <span class="t">${esc(x.title)}</span><span class="w muted">${x.busy ? '<span><span class="livedot"></span> Working</span>'
+      : n ? `<span class="plask">Asks you ${countOf(n, 'question')}</span>` : `<span>${x.state === 'accepted' ? 'Accepted' : 'Draft'}</span>`}
+      <span>${!x.feats.length ? 'nothing planned yet' : gaps ? `${gaps} of ${x.feats.length} parts have no task` : 'every part has a task'}</span>
+    </span></button>`;
+}
+function plNewHtml() {
+  const has = plansHere().length;
+  return `<section class="plnew" aria-label="Plan something new"><h2>What do you want to build?</h2>
+    <p class="muted">Say it as you would to a colleague. An agent reads your code and your board, talks it through with you, and
+      writes the plan beside the chat. Nothing runs until you accept it.</p>
+    <div class="plbox"><label class="sr" for="pmsg">What do you want to build?</label><textarea id="pmsg" rows="4"
+      placeholder="A rough idea is enough">${esc(state.pdraft)}</textarea>
+      <div class="frow"><label class="muted" for="plagent">Plan with</label><select id="plagent" class="plagent">${
+        ['Claude Opus', 'Gemini Pro', 'GPT-5'].map((a) => `<option ${state.pl.agent === a ? 'selected' : ''}>${a}</option>`).join('')}</select>
+        <span class="spacer"></span><button class="btn main" data-act="pl-send">Start planning</button></div></div>
+    <div class="pltry"><span class="muted">${has ? 'Or try one of these' : 'For example'}</span>${PLAN_TRY.map((t, i) => `<button class="btn sm"
+      data-act="pl-try" data-v="${i}">${esc(t.ask)}</button>`).join('')}</div></section>`;
+}
+function plChatHtml(x) {
+  const term = state.pview === 'term' && x.id === 'cm', s = PLAN_SESSION;
+  return `<section class="card convo plchat" aria-label="Conversation about ${esc(x.title)}">
+    <div class="convh"><h2>${esc(x.title)}</h2><span class="stamp">${esc(x.agent)} · $${x.spent.toFixed(2)} so far</span>
+      ${x.id === 'cm' ? `<span class="spacer"></span><span class="seg" role="group" aria-label="Show"><button data-act="pview"
+        data-v="chat" aria-pressed="${!term}">Chat</button><button data-act="pview" data-v="term"
+        aria-pressed="${term}">Terminal</button></span>` : ''}</div>
+    <div class="turns" ${term ? '' : 'aria-live="polite"'}>${term ? termHtml(s) : x.turns || x.id === 'cm' ? plTurns(x).map(planTurnHtml).join('')
+      : `<p class="muted">This plan was written in an earlier session. Ask anything, and it carries on from the plan as it
+      is now.</p>`}</div>
+    ${term ? '' : `<div class="composer"><label class="sr" for="pmsg">Message about this plan</label><textarea id="pmsg" rows="2"
+      placeholder="Change anything, ask why, or add an idea">${esc(state.pdraft)}</textarea><button class="btn main" data-act="pl-send">Send
+      it</button></div>`}</section>`;
+}
+function plTaskHtml(f) {
+  const t = f.task && findItem(f.task);
+  return f.task ? `${idLinks(esc(f.task))}${t && t.status ? ` <span class="muted">${esc(t.status)}</span>` : ''}`
+    : '<span class="plgap">No task yet</span>';
+}
+function plDocHtml(x) {
+  const secs = [...new Set(x.feats.map((f) => f.sec))], open = plAsks(x), gaps = plGaps(x).length, ed = state.pl.edit;
+  const row = (f) => (ed === f.id ? `<li class="pled"><label class="sr" for="pledit">Part of the plan</label><input id="pledit"
+      type="text" value="${esc(f.t)}"><button class="btn sm main" data-act="pl-save" data-v="${f.id}">Save the
+      change</button><button class="btn ghost sm" data-act="pl-edit" data-v="">Cancel the change</button></li>`
+    : `<li class="${f.fresh ? 'plfresh' : ''}"><span class="grow">${esc(f.t)}${f.fresh ? ' <span class="plnewtag">new</span>' : ''}${f.same
+      ? `<span class="m">May be the same as ${esc(f.same)}</span>` : ''}</span><span class="pltask">${plTaskHtml(f)}</span><button
+      class="btn ghost sm" data-act="pl-edit" data-v="${f.id}" aria-label="Edit: ${esc(f.t)}">Edit</button></li>`);
+  const qs = x.qs.map((q, i) => (q.a ? '' : `<div class="nowd"><h3>${esc(q.q)}</h3><p class="muted">${esc(q.why)}</p>
+    <div class="plopts">${q.opts.map((o, j) => `<button class="btn ${j === q.rec ? 'main' : ''}" data-act="pl-answer" data-v="${i}.${j}">${esc(o)}${
+      j === q.rec ? ' <span class="plrec">recommended</span>' : ''}</button>`).join('')}</div>
+    <p class="muted" style="font-size:var(--fs-sm)">Or answer in your own words in the chat.</p></div>`)).join('');
+  const list = (h, note, items) => (items.length ? `<section><h3>${h}</h3>${note ? `<p class="muted">${note}</p>` : ''}<ul>${items.join('')}</ul></section>` : '');
+  const left = [open ? `answer ${countOf(open, 'question')}` : '', gaps ? `${countOf(gaps, 'part')} ${gaps === 1 ? 'has' : 'have'} no task` : ''].filter(Boolean);
+  return `<section class="card pldoc" aria-label="The plan: ${esc(x.title)}"><div class="plbody">
+    <div class="plhead"><h2>The plan</h2><span class="muted">${x.state === 'accepted' ? 'Accepted' : 'Draft'} · ${x.where
+      ? esc(x.where) : 'only you can see it until you share it'}</span></div>${qs}
+    ${x.feats.length ? secs.map((sec) => `<section><h3>${esc(sec)}</h3><ul>${x.feats.filter((f) => f.sec === sec).map(row).join('')}</ul></section>`).join('')
+      : `<p class="muted">${x.busy ? 'The agent is reading your code and your board. The parts of the plan show here as it writes them.'
+        : 'Parts of the plan show here as you talk.'}</p>`}
+    ${x.feats.length ? `<div class="pled"><label class="sr" for="pladd">Add a part</label><input id="pladd" type="text" placeholder="Add a part yourself"><button
+      class="btn sm" data-act="pl-add">Add the part</button></div>` : ''}
+    ${list('Decided', '', x.decs.map((d) => `<li><span class="grow">${esc(d.t)}<span class="m">Instead of: ${esc(d.over)}</span></span></li>`))}
+    ${list('Not proven yet', 'The plan leans on these. Check one before you build on it.', x.asm.map((a, i) => `<li><span class="grow">${esc(a)}</span><button
+      class="btn ghost sm" data-act="pl-ask" data-v="How can we check this cheaply: ${esc(a)}?">Ask how to check it</button></li>`))}
+    ${list('Left out of this plan', '', x.later.map((l, i) => `<li><span class="grow">${esc(l.t)}</span>${l.task ? idLinks(esc(l.task)) : `<button class="btn ghost sm"
+      data-act="pl-keep" data-v="${i}">Keep as a task</button><button class="btn ghost sm" data-act="pl-dropidea" data-v="${i}">Drop the idea</button>`}</li>`))}
     </div>
-    <h3>Is Board UI before GitHub ready?</h3>
-    <div class="checks">${[['Every feature has a task', true], ['Decisions recorded with their alternatives', true],
-      ['The kill criterion is written', false]].map(([l, ok]) => `<label class="chk" style="grid-template-columns:24px
-      1fr"><input type="checkbox" ${ok ? 'checked' : ''} disabled><span>${esc(l)}</span></label>`).join('')}</div>
-    </section>
-    <section class="main"><h2>Features by section</h2>
-    <div style="overflow-x:auto"><table class="t"><thead><tr><th>Section</th><th>Feature</th><th>From</th>
-      <th>State</th><th>Task</th></tr></thead><tbody>${feats.map(([s, f, p, st, task, dup]) => `<tr><td>${esc(s)}</td>
-      <td>${esc(f)}${dup ? ' <span class="chip warn" title="Near-duplicate">looks like "Settings page"</span>' : ''}
-      </td><td>${esc(p)}</td><td>${esc(st)}</td><td class="mono">${task ? esc(shortId(task)) : '—'}</td></tr>`)
-      .join('')}
-      </tbody></table></div></section>
-  </div>`;
+    <div class="nowf plfoot">${x.state === 'accepted' ? `<span class="grow">${gaps ? `Accepted. ${countOf(gaps, 'part')} still ${gaps === 1 ? 'has' : 'have'} no task.`
+        : 'Accepted. Every part has a task.'}</span>` : `<span class="grow">${!x.feats.length ? 'Nothing to accept yet' : left.length
+        ? `Before you accept: ${left.join(', ')}` : 'Ready to accept'}</span>`}
+      ${gaps && !x.busy ? `<button class="btn sm" data-act="pl-tasks">Make ${gaps === 1 ? 'the missing task' : `the ${gaps} missing tasks`}</button>` : ''}
+      ${x.state === 'accepted' ? '<button class="btn sm main" data-act="pl-board">See the tasks</button>' : `<button class="btn sm main" data-act="pl-accept"
+        ${open || !x.feats.length || x.busy ? 'disabled' : ''}>Accept the plan</button>`}</div></section>`;
+}
+function plAllHtml() {
+  const all = plansHere(), n = all.reduce((k, x) => k + plGaps(x).length, 0), only = state.pl.gaps;
+  return `<section class="plall" aria-label="What we're building"><div class="plhead"><h2>What we're building</h2><span class="muted">What each plan
+      promises, and the task that builds it</span></div>
+    ${n ? `<div><button class="btn sm" data-act="pl-gaps" aria-pressed="${only}">${only ? 'Show every part' : `Show only the ${n} with no task`}</button></div>` : ''}
+    ${all.map((x) => { const fs = only ? plGaps(x) : x.feats; return fs.length ? `<section><h3><button class="tlink" data-act="pl-sel" data-v="${x.id}">${esc(x.title)}</button></h3>
+      <ul>${fs.map((f) => `<li><span class="grow">${esc(f.t)}<span class="m">${esc(f.sec)}${f.same ? ` · may be the same as ${esc(f.same)}` : ''}</span></span>
+      <span class="pltask">${plTaskHtml(f)}</span></li>`).join('')}</ul></section>` : ''; }).join('')}</section>`;
+}
+function planningHtml() {
+  // The old page is still drawn here: keep where the person was, and put it back after the new one is in.
+  const doc = $('.plbody')?.scrollTop || 0, was = document.activeElement?.id, same = $('.pln')?.dataset.sel === state.pl.sel;
+  queueMicrotask(() => {
+    const d = $('.plbody'), t = $('.plchat .turns');
+    if (d && same) d.scrollTop = doc;
+    if (t) t.scrollTop = t.scrollHeight;
+    if (same && (was === 'pmsg' || was === 'pladd')) $(`#${was}`)?.focus({ preventScroll: true });
+  });
+  const x = planSel(), all = state.pl.sel === 'all', ps = plansHere();
+  return `<div class="pln ${x ? 'split' : ''}" data-sel="${state.pl.sel}">
+    <nav class="plrail" aria-label="Plans"><h1>Planning ${nm(35)}</h1>
+      <button class="btn sm ${x || all ? 'main' : ''}" data-act="pl-sel" data-v="new" ${!x && !all ? 'aria-current="true"' : ''}>Plan something new</button>
+      <div class="plrows">${ps.map(plRowHtml).join('')}</div>
+      ${ps.length ? `<button class="btn ghost sm" data-act="pl-sel" data-v="all" ${all ? 'aria-current="true"' : ''}>What we're building</button>` : ''}</nav>
+    ${x ? plChatHtml(x) + plDocHtml(x) : all ? plAllHtml() : plNewHtml()}</div>`;
+}
+// The mock has no agent: a talk about an idea it does not know asks what any plan needs first.
+function plWork(x, you, done, wait = 1300) {
+  const t = { ...tl(clock(), you, 0, [['Read', 3]], null, 0), calls: [] };
+  if (x.id === 'cm') plTurns(x); else x.turns ||= [];
+  x.turns.push(t); x.busy = true; x.feats.forEach((f) => { f.fresh = false; });
+  setTimeout(() => {
+    Object.assign(t, { secs: 38, cost: 0.12, tools: [['Read', 6], ['Bash', 2]], calls: ['Read the board', 'Read the code it touches'], result: done() });
+    x.spent += 0.12; x.busy = false; render();
+  }, wait);
+}
+function plSay(text) {
+  text = text.trim();
+  if (!text) return;
+  state.pdraft = '';
+  let x = planSel();
+  if (x) {
+    if (x.busy) { toast('The agent is still working on your last message.'); state.pdraft = text; return; }
+    const q = x.qs.find((k) => !k.a);
+    plWork(x, text, () => {
+      if (q && !/\?$/.test(text)) { q.a = text; x.decs.push({ t: text, over: q.opts.join(', or ') }); return 'Noted as your answer, and it is under Decided.'; }
+      return 'This mockup has no agent, so nothing changed. In the app the answer comes here, and the plan changes beside it.';
+    });
+    return;
+  }
+  const c = PLAN_TRY.find((k) => k.ask === text), words = text.replace(/\s+/g, ' ');
+  x = { id: `n${plansHere().length}`, title: c ? c.title : words.length > 44 ? `${words.slice(0, 42).replace(/\s\S*$/, '')}…` : words, live: true, state: 'draft',
+    agent: state.pl.agent, spent: 0, turns: [], feats: [], qs: [], decs: [], asm: [], later: [] };
+  plansHere().unshift(x); state.pl.sel = x.id;
+  plWork(x, text, () => {
+    if (c) {
+      x.feats = c.feats.map(([sec, t], i) => plF(`F${i + 1}`, sec, t, null, { fresh: true }));
+      x.qs = c.qs.map((q) => ({ ...q })); x.asm = [...c.asm]; x.later = c.later.map((t) => ({ t }));
+      return c.say;
+    }
+    x.qs = [{ q: 'What should come first?', why: 'It sets what the first tasks are.', opts: ['The smallest version that works', 'The riskiest part, to learn early'], rec: 0 }];
+    return 'I would start by agreeing on what comes first. In the app I would also have read your code and proposed the parts by now; this mockup '
+      + 'has no agent.';
+  }, 1800);
+}
+function plAct(act, v) {
+  const x = planSel(), p = state.pl;
+  if (act === 'pl-sel') Object.assign(p, { sel: v, edit: '' }), Object.assign(state, { pdraft: '', pview: 'chat' });
+  else if (act === 'pl-try') plSay(PLAN_TRY[v].ask);
+  else if (act === 'pl-send') plSay($('#pmsg').value);
+  else if (act === 'pl-gaps') p.gaps = !p.gaps;
+  else if (act === 'pl-edit') p.edit = v;
+  else if (act === 'pl-save') { const t = $('#pledit').value.trim(); if (t) x.feats.find((f) => f.id === v).t = t; p.edit = ''; }
+  else if (act === 'pl-add') {
+    const t = $('#pladd').value.trim();
+    if (t) x.feats.push(plF(`F${x.feats.length + 1}`, x.feats.at(-1).sec, t, null, { fresh: true }));
+  } else if (act === 'pl-ask') state.pdraft = v;
+  else if (act === 'pl-answer') {
+    if (x.busy) { toast('The agent is still working. Answer when it is done.'); return; }
+    const [i, j] = v.split('.').map(Number), q = x.qs[i];
+    q.a = q.opts[j]; x.decs.push({ t: q.a, over: q.opts.filter((_, k) => k !== j).join(', or ') });
+    plWork(x, `${q.q} ${q.a}.`, () => (x.feats.length ? 'Thanks. It is under Decided, and nothing else in the plan had to change.' : 'Thanks, it is under Decided.'));
+  } else if (act === 'pl-tasks') plWork(x, 'Make a task for each part that has none.', () => {
+    const g = plGaps(x); g.forEach((f) => { f.task = fileTask(f.t, `## Goal\n\n${f.t}.\n\nFrom the plan "${x.title}".`); });
+    return `Done. ${countOf(g.length, 'task')} ${g.length === 1 ? 'is' : 'are'} in Backlog, linked to this plan.`;
+  });
+  else if (act === 'pl-keep') { const l = x.later[v]; l.task = fileTask(l.t, `## Goal\n\n${l.t}.\n\nLeft out of the plan "${x.title}".`); toast(`Kept as ${l.task}, in Backlog.`); }
+  else if (act === 'pl-dropidea') x.later.splice(v, 1);
+  else if (act === 'pl-accept') { x.state = 'accepted'; x.live = false; toast('Plan accepted. Its tasks are yours to start.'); }
+  else if (act === 'pl-board') { state.surface = 'tasks'; }
+  render();
+  if (act === 'pl-edit' && v) $('#pledit')?.select();
+  if (act === 'pl-ask' || (act === 'pl-sel' && v === 'new')) $('#pmsg')?.focus();
+}
+function openPlanning(sel = 'cm') {
+  Object.assign(state, { surface: 'planning', settings: false });
+  Object.assign(state.pl, { sel: plansHere().some((x) => x.id === sel) || sel === 'all' ? sel : 'new', edit: '' });
 }
 
 /* ---------- later surfaces ---------- */
@@ -6467,7 +6676,7 @@ const PLAN_SESSION = {
       { k: 'feature', id: 'F2', title: 'Notes in a window, in Markdown', section: 'Comms' },
       { k: 'task', id: 'ts-0190-pn' }] },
     { ...tl('10:09', 'Yes, delete them at End, but ask first. Unrelated idea: export a session as a Markdown file.',
-      41, [['Bash', 2], ['Edit', 1]], 'In the Decision log: pins go at End, after asking. Passed on: keep them '
+      41, [['Bash', 2], ['Edit', 1]], 'Decided: pins go at End, after asking. Passed on: keep them '
       + 'until you unpin them. Export is outside this plan, so it is a follow-up, ts-0192-ex, raised by this '
       + 'session. It waits in Follow-ups for you to keep or drop.', 0.12, [pc('task pr-0011-cm'),
       'Edit pr-0011-cm, Decision log · 1 s',
@@ -6477,8 +6686,8 @@ const PLAN_SESSION = {
     { ...tl('10:21', 'Now the Desk. It should be on every page.', 96, [['Bash', 7], ['Read', 4], ['Edit', 1]],
       'A new section, Desk: F3, docked at the foot of every page, with ts-0191-dk; F4, Discuss puts ids in its '
       + 'input, with no task yet. One choice is not mine to settle here: whether the Desk\'s spend counts toward '
-      + 'the Queue\'s daily warning. It is qu-0012-sp, in Decisions needed. I assumed Claude Code keeps '
-      + '`--disallowedTools` in an interactive session: unverified, so it is in the ledger.', 0.31,
+      + 'the Queue\'s daily warning. It is qu-0012-sp, for you to answer. I assumed Claude Code keeps '
+      + '`--disallowedTools` in an interactive session: not proven yet, so the plan says so.', 0.31,
       [pc('sections'),
         pc('task pr-0011-cm addFeature section=Desk title="Docked at the foot of every page" summary="…"'),
         pc('task pr-0011-cm addFeature section=Desk title="Discuss puts ids in the Desk\'s input" summary="…"'),
@@ -6511,92 +6720,10 @@ function planTurnHtml(t) {
       .join('')}</ul></details><div class="result"><div class="stamp">Result · ${addTime(t.at, t.secs)} ·
       $${t.cost.toFixed(2)}</div><div class="md">${mdInline(esc(t.result))}</div>${wroteHtml(t)}</div>`}</div>`;
 }
-function proposalPanel(s) {
-  const last = s.turns.length - 2;
-  const isNew = (w) => (w.turn === last ? ' isnew' : '');
-  const tag = (w) => (w.turn === last ? ' <span class="newtag">new</span>' : '');
-  const feats = wroteOf(s, 'feature'), tasks = wroteOf(s, 'task');
-  const taskOf = { F1: 'ts-0190-pn', F3: 'ts-0191-dk' };
-  const sections = [...new Set(feats.map((f) => f.section))];
-  const rows = (list, f) => list.map((w) => `<div class="row${isNew(w)}">${f(w)}${tag(w)}</div>`).join('');
-  const readiness = [
-    ['The Features part has no problems', true, 'enforced at proposed'],
-    ['No feature is Unsorted', true, ''],
-    ['Every feature has a task', false, `${feats.filter((f) => taskOf[f.id]).length} of ${feats.length}`],
-    ['No included question is open', false, 'qu-0012-sp; enforced at accepted'],
-    ['Each assumption is verified, or an accepted risk', false, 'A1 is unverified'],
-    ['A red-team pass has run', false, 'running now'],
-    ['Every decision names an alternative it passed on', true, ''],
-  ];
-  const plan = `${sections.map((sec) => `<div><h3>${esc(sec)}</h3>${rows(feats.filter((f) => f.section === sec),
-      (f) => `<span class="fid">${f.id}</span><span class="grow">${esc(f.title)}</span>${taskOf[f.id]
-        ? idLinks(esc(taskOf[f.id])) : '<span class="chip warn">no task yet</span>'}`)}</div>`).join('')}
-    <div><h3>Tasks · ${tasks.length}</h3>${rows(tasks, (w) => `${idLinks(esc(w.id))}<span class="grow">${esc(
-      findItem(w.id).title)}</span>`)}</div>
-    <div><h3>Questions · 1 open</h3>${rows(wroteOf(s, 'question'), (w) => `${idLinks(esc(w.id))}<span
-      class="grow">${esc(findItem(w.id).title)}</span><button class="btn ghost sm" data-act="toast" data-v="The Queue
-      opens on qu-0012-sp, under Decisions needed.">Answer in the Queue</button>`)}</div>
-    <div><h3>Follow-ups · not in this plan ${nm(37)}</h3>${rows(wroteOf(s, 'followup'), (w) => `${idLinks(esc(
-      w.id))}<span class="grow">${esc(findItem(w.id).title)}</span><button class="btn ghost sm" data-act="toast"
-      data-v="Kept: ts-0192-ex moves to the plan, private until Share.">Keep the follow-up</button><button
-      class="btn ghost sm"
-      data-act="toast" data-v="Dropped: ts-0192-ex is deleted.">Drop</button>`)}</div>
-    <div><h3>Readiness · advice</h3><div class="checks">${readiness.map(([l, ok, why]) => `<div class="row">
-      <span class="${ok ? 'add' : 'del'}">${ok ? svg.ok : '○'}</span><span class="grow">${esc(l)}${why
-      ? ` <span class="muted" style="font-size:var(--fs-xs)">· ${idLinks(esc(why))}</span>` : ''}</span></div>`).join('')}
-      </div></div>`;
-  const quality = `<div><h3>Decision log</h3>${rows(wroteOf(s, 'decision'), (w) => `<span class="fid">${w.id}</span>
-      <span class="grow">${esc(w.title)}. <span class="muted">Passed on: keep them until you unpin them.</span>
-      </span>`)}</div>
-    <div><h3>Assumption ledger</h3>${rows(wroteOf(s, 'assumption'), (w) => `<span class="fid">${w.id}</span><span
-      class="grow">${esc(w.title)} <span class="chip warn">unverified</span></span><button class="btn ghost sm"
-      data-act="ptype" data-v="Draft a spike for A1.">Spike…</button>`)}</div>
-    <div><h3>Coverage</h3>${feats.map((f) => `<div class="row"><span class="fid">${f.id}</span><span
-      class="grow">${esc(f.title)}</span>${taskOf[f.id] ? idLinks(esc(taskOf[f.id])) : '<span class="chip warn">no '
-      + 'task</span>'}</div>`).join('')}</div>
-    <div><h3>Findings</h3><p class="muted" style="margin:0;font-size:var(--fs-sm)"><span class="livedot"></span> The
-      red-team pass is reading the draft. It writes nothing; its report lands here.</p></div>`;
-  return `<section class="card ppanel" aria-label="Proposal ${esc(s.proposal)}">
-    <div class="frow"><b>${esc(findItem(s.proposal).title)}</b>${idLinks(esc(s.proposal))}<span class="chip">draft
-      </span><span class="chip">private</span><span class="spacer"></span><span class="seg" role="group"
-      aria-label="Show"><button data-act="ptab" data-v="plan" aria-pressed="${state.ptab === 'plan'}">Plan</button>
-      <button data-act="ptab" data-v="quality" aria-pressed="${state.ptab === 'quality'}">Quality</button></span></div>
-    <p class="muted" style="margin:0;font-size:var(--fs-sm)">Follows the proposal's file as the agent writes. The buttons
-      type a request into the session; only your own steps (answer, keep, accept) write. ${nm(35)}</p>
-    ${state.ptab === 'plan' ? plan : quality}
-    <div class="frow"><button class="btn sm" data-act="ptype" data-v="Draft tasks for F2 and F4.">Ask for tasks for
-      F2 and F4</button><span class="spacer"></span><button class="btn main sm" disabled title="The agent moves it
-      to proposed when it is ready">Accept the plan…</button></div></section>`;
-}
-function planSessionHtml() {
-  const s = planSess();
-  const spent = s.turns.reduce((a, t) => a + t.cost, 0);
-  const body = state.pview === 'term' ? `<div style="padding:12px 16px;overflow:auto">${termHtml(s)}</div>`
-    : `<div class="turns">${s.turns.map(planTurnHtml).join('')}</div>`;
-  return `<div class="banner"><span class="grow"><b>Plan… arrives in Stage 9d.</b> The session and its proposal are
-    made up. Everything it writes is private until Share. ${nm(36)}</span><button class="btn sm"
-    data-act="pclose">Back to Planning</button></div>
-    <div class="psess">
-      <section class="card convo" aria-label="${esc(s.title)}">
-        <div class="convh"><h1>${esc(s.title)}</h1><span class="chip info"><span class="livedot"></span>live</span>
-          <span class="stamp">${esc(s.agent)} · ${esc(s.where)}</span><span class="spacer"></span>
-          <span class="seg" role="group" aria-label="Show"><button data-act="pview" data-v="chat"
-          aria-pressed="${state.pview === 'chat'}">Chat</button><button data-act="pview" data-v="term"
-          aria-pressed="${state.pview === 'term'}">Terminal</button></span></div>
-        <div class="meter"><span>Spent $${spent.toFixed(2)} of the plan phase's $5.00</span><span class="bar"><i
-          style="width:${Math.round((100 * spent) / 5)}%"></i></span><span class="muted">29 min</span>
-          <span class="spacer"></span><button class="btn ghost sm" data-act="psess-comms">Open in Comms</button></div>
-        ${body}
-        ${state.pview === 'term' ? '' : `<div class="composer"><label class="sr" for="pmsg">Message</label><textarea
-          id="pmsg" placeholder="Message the planning session">${esc(state.pdraft)}</textarea><button class="btn main"
-          data-act="psend">Send the message</button></div>`}
-      </section>
-      ${proposalPanel(s)}
-    </div>`;
-}
 function startPlanSession() {
   if (!state.comms.some((x) => x.id === PLAN_SESSION.id)) state.comms.push(JSON.parse(JSON.stringify(PLAN_SESSION)));
-  Object.assign(state, { psess: PLAN_SESSION.id, surface: 'planning', settings: false, ptab: 'plan', pview: 'chat' });
+  Object.assign(state, { psess: PLAN_SESSION.id, pview: 'chat' });
+  openPlanning('cm');
 }
 
 /* ---------- round 5: what holds up the most, questions with their task, autopilot and Up next ---------- */
@@ -8151,8 +8278,9 @@ const SCN = {
   'tracks-phase': 'Tracks: one phase, and the task link', 'tracks-tl': 'Timeline: hover a bar',
   'opt-pick': 'Optimize: pick two', bake: 'Bake-off result', 'opt-comms': 'Comms from Optimize',
   whole: 'Diff: the whole file', cnotes: 'Session notes window', pins: 'Pins in a session', dock: 'The Desk, docked',
-  dockterm: 'The Desk as a terminal', peek: 'Peek at a task id', plansess: 'Plan…: the session',
-  'plansess-q': 'Plan…: the Quality tab', 'plansess-term': 'Plan…: as a terminal', fold: 'Filters folded: Collide',
+  dockterm: 'The Desk as a terminal', peek: 'Peek at a task id', 'plan-new': 'Planning: something new', plansess: 'Planning: a plan in progress',
+  'plan-all': 'Planning: what we\'re building',
+  'plansess-term': 'Planning: as a terminal', fold: 'Filters folded: Collide',
   dfold: 'Task drawer: folded, wide', needs: 'A task that needs you', queue: 'Queue: what waits on you',
   hubs: 'Bottlenecks', 'auto-setup': 'Autopilot: set up', 'auto-on': 'Autopilot: running', upnext: 'Up next',
   grouping: 'Group tasks', qkeep: 'Where answers are kept', 'ask-run': 'Ask: while it works',
@@ -8196,7 +8324,7 @@ const NOTE_SCN = {
   16: ['ask'], 17: ['changes', 'changes2'], 18: ['fields'], 19: ['comms', 'dock'], 20: ['dock', 'dockterm'],
   21: ['cnotes'], 22: ['comms'], 23: ['tracks'], 24: ['optimize', 'opt-pick'], 25: ['tracks-phase'],
   26: ['tracks-tl'], 27: ['optimize'], 28: ['opt-comms'], 29: ['whole'], 30: ['cnotes'], 31: ['pins'], 32: ['bake'],
-  33: ['dockterm', 'plansess-term'], 34: ['peek'], 35: ['plansess', 'plansess-q'], 36: ['plansess'], 37: ['plansess'],
+  33: ['dockterm', 'plansess-term'], 34: ['peek'], 35: ['plansess', 'plan-new'], 36: ['plansess'], 37: ['plansess'],
   38: ['fold', 'filters-shut'], 39: ['dfold'], 40: ['needs', 'queue'], 41: ['hubs'],
   42: ['auto-setup', 'auto-on', 'upnext'], 43: ['auto-on'], 44: ['qkeep'], 45: ['qkeep'], 46: ['grouping'],
   47: ['ask-run'], 48: ['ask-lens'], 49: ['ask-lens', 'ask-view'], 50: ['ask-noread'], 51: ['snap'], 52: ['ask-fail'],
@@ -8504,11 +8632,13 @@ function scenario(v) {
       goBoard('collide');
       Object.assign(state, { dock: 'open', dockSess: 'desk', dview: v === 'dock' ? 'chat' : 'term', ddraft: '' });
       break;
-    case 'plansess': case 'plansess-q': case 'plansess-term':
+    case 'plan-new': case 'plan-all':
+      goBoard('collide'); openPlanning(v === 'plan-all' ? 'all' : 'new');
+      break;
+    case 'plansess': case 'plansess-term':
       goBoard('collide');
       startPlanSession();
-      Object.assign(state, { ptab: v === 'plansess-q' ? 'quality' : 'plan', pview: v === 'plansess-term'
-        ? 'term' : 'chat', pdraft: '' });
+      Object.assign(state, { pview: v === 'plansess-term' ? 'term' : 'chat', pdraft: '' });
       break;
     case 'peek': {
       goBoard('collide', 'all');
@@ -8732,7 +8862,7 @@ function scenario(v) {
         comms: JSON.parse(JSON.stringify(COMMS)), comm: 'flaky', cview: 'convo', track: 'r121', ttab: 'table',
         minSecs: 0, toolType: 'all', cq: '', tphase: null, optCtx: null, optSel: new Set(), optCap: false,
         optTime: false, diffView: 'changes', dock: false, dockSess: 'desk', dview: 'chat', ddraft: '',
-        psess: null, ptab: 'plan', pview: 'chat', pdraft: '', ffold: new Set(), dshut: new Set(), dw: 460,
+        psess: null, pview: 'chat', pdraft: '', plans: freshPlans(), pl: { sel: 'new', edit: '', gaps: false, agent: 'Claude Opus' }, ffold: new Set(), dshut: new Set(), dw: 460,
         dtrail: [], dtopen: false,
         qa: clone(QA), qkeep: 'task', qdraft: {}, auto: clone(AUTO), unext: clone(UP_NEXT), overlap: false,
         ak: null, akUnread: false, snaps: [], askAgent: 'claude-haiku', agents: clone(AGENTS), atest: {},
@@ -9024,8 +9154,7 @@ document.addEventListener('click', (e) => {
       toast(`Filed ${tid} in Backlog. The task links back to this session.`);
       break;
     }
-    case 'plan': planModal(); return;
-    case 'plan-yes': closeModal(); startPlanSession(); break;
+    case 'plan': { const w = $('#newplan')?.value.trim() || ''; openPlanning('new'); state.pdraft = w; render(); $('#pmsg')?.focus(); return; }
     case 'peek':
       if (el.closest('#peek')) { PEEK.stack.push(id); PEEK.pinned = true; drawPeek(); } else showPeek(el, true);
       return;
@@ -9038,26 +9167,11 @@ document.addEventListener('click', (e) => {
         return;
       }
       state.drawer = id; break;
-    case 'ptab': state.ptab = v; break;
     case 'pview': state.pview = v; break;
-    case 'pclose': state.psess = null; break;
+    case 'pl-sel': case 'pl-try': case 'pl-send': case 'pl-gaps': case 'pl-edit': case 'pl-save': case 'pl-add': case 'pl-ask':
+    case 'pl-answer': case 'pl-tasks': case 'pl-keep': case 'pl-dropidea': case 'pl-accept': case 'pl-board': plAct(act, v); return;
     case 'psess-open': startPlanSession(); break;
     case 'psess-comms': Object.assign(state, { surface: 'comms', comm: state.psess, cview: 'convo' }); break;
-    case 'ptype':
-      Object.assign(state, { pview: 'chat', pdraft: `${state.pdraft ? `${state.pdraft} ` : ''}${v}` });
-      render();
-      { const m = $('#pmsg'); if (m) { m.focus(); m.setSelectionRange(m.value.length, m.value.length); } }
-      return;
-    case 'psend': {
-      const text = $('#pmsg').value.trim();
-      if (!text) return;
-      const s = planSess();
-      s.last = clock();
-      s.turns.push(tl(clock(), text, 4, [], 'The mock does not run an agent. In the app the answer arrives here, '
-        + 'and what it writes shows in the panel.', 0));
-      state.pdraft = '';
-      break;
-    }
     case 'ffold':
       if (state.ffold.has(state.board)) state.ffold.delete(state.board); else state.ffold.add(state.board);
       break;
@@ -9283,6 +9397,8 @@ document.addEventListener('input', (e) => {
   if (id.startsWith('qans-')) { state.qdraft[`${state.drawer}:${id.slice(5)}`] = e.target.value; return; }
   if (id === 'dmsg') { state.ddraft = e.target.value; return; }
   if (id === 'dkq') { state.dk.draft = e.target.value; return; }
+  if (id === 'pmsg') { state.pdraft = e.target.value; return; }
+  if (id === 'plagent') { state.pl.agent = e.target.value; return; }
   if (id !== 'ftext' && id !== 'cq' && id !== 'efind' && id !== 'mfind') return;
   if (id === 'ftext') state.filt.text = e.target.value;
   else if (id === 'efind') state.efind = e.target.value;
@@ -9332,6 +9448,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Enter' && document.activeElement.id === 'askq') { runAsk(document.activeElement.value); return; }
+  const plk = { pmsg: 'pl-send', pladd: 'pl-add', pledit: 'pl-save' }[document.activeElement.id];
+  if (plk && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $(`[data-act=${plk}]`).click(); return; }
   if (e.key === 'Enter' && document.activeElement.id === 'dkq') { $('[data-act=dk-send]').click(); return; }
   if (e.key === 'Enter' && document.activeElement.id === 'akq') { bigAsk(document.activeElement.value); return; }
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && document.activeElement.id === 'cmsg') {
@@ -9508,16 +9626,6 @@ function fileTurnModal(i) {
     and a link back to the session:</p><div class="result"><div class="md">${mdInline(esc(t.result))}</div></div>
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
       <button class="btn main" data-act="file-turn-yes" data-v="${i}">File it</button></div>`);
-}
-function planModal() {
-  const what = ($('#newplan') && $('#newplan').value.trim()) || 'what to build first';
-  modal(`<h2>Start a planning session <span class="newtag">9d</span></h2>
-    <p>Claude Code talks <b>${esc(what)}</b> through with you, beside the Planning page. It writes a private
-      proposal as it goes: the sections, the features in each, the decisions with their alternatives. When you
-      accept it, the features become tasks on this board.</p>
-    <p class="muted">The proposal stays on your machine until you share it. Planning sessions arrive in Stage 9d.</p>
-    <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
-      <button class="btn main" data-act="plan-yes">Start planning</button></div>`);
 }
 function openFresh() {
   const name = state.welcome.folder.split('/').pop();
