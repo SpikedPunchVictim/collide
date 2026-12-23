@@ -14,7 +14,9 @@ import {
   hashForNormalStart,
   hashWithoutReset,
   resetFolderFromHash,
+  useKeptStore,
 } from './defaults/mode.ts'
+import { followAppearance } from './lib/appearance.ts'
 import { EmptyBoard } from './firstrun/EmptyBoard.tsx'
 import { FieldPage } from './field/FieldPage.tsx'
 import { memoryStore } from './field/folds.ts'
@@ -153,6 +155,8 @@ function Window({
   readonly shell: boolean
   readonly defaults: boolean
 }) {
+  const kept = useKeptStore(null)
+  useEffect(() => followAppearance(kept), [kept])
   const { state, loop } = useLoop(owner, defaults)
   const board = state.boards.find((each) => each.id === state.boardId)
   const missing = board !== undefined && isMissing(board)

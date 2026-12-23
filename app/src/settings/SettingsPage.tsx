@@ -14,6 +14,7 @@ import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import { TitleBand } from '../frame/TitleBand.tsx'
 import { AddPackWindow } from './AddPackWindow.tsx'
 import { AgentsTab } from './AgentsTab.tsx'
+import { AppearanceChoice } from './AppearanceChoice.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
 import { NotificationsTab } from './NotificationsTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
@@ -141,6 +142,7 @@ export function SettingsPage({
               <TabsTrigger value="power">Power</TabsTrigger>
             </TabsList>
             <TabsContent value="general">
+              <AppearanceChoice />
               <Reading what={listing} name="the settings" retry={load} delayMs={loadingDelayMs}>
                 {(value) => <GeneralTab listing={value} />}
               </Reading>
