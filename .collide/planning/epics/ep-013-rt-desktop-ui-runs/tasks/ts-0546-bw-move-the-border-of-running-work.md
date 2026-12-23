@@ -16,6 +16,7 @@ Show at a glance where agents are working: a light goes round the border of a ru
 
 - A task's card on the Tasks page, in the columns and in the graph, has the moving border while a run is working on it.
   So does the running stage in a run's Workflow views.
+- On the Overview, the card of a run that is working has it too, and there it is slow: about nine seconds a turn.
 - It is still when the run is paused, waits for an answer, may be stuck, or is over.
 - An update to the page does not restart it, and every moving border keeps the same time.
 - With reduced motion the border is a plain colour. State is still written in words.

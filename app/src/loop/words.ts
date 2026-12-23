@@ -136,6 +136,9 @@ export const sourceDismissedWords = (source: string) =>
 /** The notice of Dismiss on the card of a status the board does not map (ts-0300-rw; mock note 108). */
 export const STATUS_DISMISSED_WORDS = 'Dismissed. It shows again after a restart, while the option stays unmapped.'
 export const DISCARDED_WORDS = 'Discarded. The work and its copy of the project are deleted.'
+/** What an answer to a permission request did. */
+export const ALLOWED_ONCE_WORDS = 'Allowed once. The agent carries on.'
+export const DENIED_WORDS = 'Denied. The agent is told no, and the run goes on.'
 export const NO_BOARD_WORDS = 'Choose a repository first.'
 
 /** The words of a Keep that found the item changed since the page read it (ts-0240-fu). */

@@ -79,6 +79,7 @@ describe('CacheCountdown', () => {
       keep: vi.fn(),
       pickFile: vi.fn(async () => {}),
       openItem: vi.fn(async () => {}),
+      dismissRefusal: vi.fn(),
     }
     const html = renderToString(
       <Queue

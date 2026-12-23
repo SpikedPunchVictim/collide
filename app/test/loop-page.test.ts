@@ -1271,6 +1271,56 @@ describe('discard (ts-0160-th)', () => {
     expect(loop.getState().items.map((i) => i.id)).toEqual(['q-1', 'q-2'])
   })
 
+  test('opening a run says so until its cards are read', async () => {
+    const { loop } = await twoReviews()
+    const seen: (string | null)[] = []
+    loop.subscribe(() => seen.push(loop.getState().opening))
+    const opened = loop.openItem('q-1')
+    expect(loop.getState().opening).toBe('q-1')
+    await opened
+    expect(seen.at(-1)).toBeNull()
+    expect(loop.getState().items.length).toBeGreaterThan(0)
+  })
+
+  test('a run that cannot be opened says why at its card, and trying again drops the words', async () => {
+    const { world, loop } = await twoReviews()
+    const real = world.owner.rpc.bind(world.owner)
+    world.owner.rpc = (async (method: string, ...rest: unknown[]) => {
+      if (method === 'run.get') throw new Error('the daemon did not answer')
+      return (real as (...all: unknown[]) => unknown)(method, ...rest)
+    }) as never
+    await loop.openItem('q-1')
+    expect(loop.getState()).toMatchObject({ opening: null, refusalItem: 'q-1' })
+    expect(loop.getState().refusal).toContain('the daemon did not answer')
+    world.owner.rpc = real
+    await loop.openItem('q-1')
+    expect(loop.getState()).toMatchObject({ opening: null, refusalItem: null, refusal: null })
+    expect(loop.getState().run?.id).toBe('r-1')
+  })
+
+  test('an answer to a request of a run that is not followed is sent, and its notice takes its place', async () => {
+    const { world, loop } = await twoReviews()
+    world.items = [...world.items, permissionItem('q-p', 'r-1', 'scratch:1')]
+    world.announce('r-1')
+    await loop.idle()
+    const sent = loop.allowOnce('q-p')
+    expect(loop.getState().answering).toBe('q-p')
+    await sent
+    expect(world.callsTo('queue.answer')).toMatchObject([{ item: 'q-p', answer: { type: 'permission' } }])
+    expect(loop.getState()).toMatchObject({ answering: null, noticeAfter: ['q-1', 'q-2'] })
+    expect(loop.getState().notice).toBe('Allowed once. The agent carries on.')
+  })
+
+  test('a refused answer to a request names its card', async () => {
+    const { world, loop } = await twoReviews()
+    world.items = [...world.items, permissionItem('q-p', 'r-1', 'scratch:1')]
+    world.announce('r-1')
+    await loop.idle()
+    world.answerResult = () => ({ outcome: 'refused', message: 'The agent is gone.' })
+    await loop.deny('q-p')
+    expect(loop.getState()).toMatchObject({ refusal: 'The agent is gone.', refusalItem: 'q-p', answering: null })
+  })
+
   test('a refused discard keeps its words when the card moves to another run', async () => {
     const { world, loop } = await twoReviews()
     world.answerResult = () => ({ outcome: 'refused', message: refusal })

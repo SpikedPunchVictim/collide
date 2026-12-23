@@ -1,7 +1,7 @@
 ---
 id: ts-0531-qa
 kind: task
-status: ready
+status: done
 title: "Answer a request in the Queue's list"
 owners: []
 links: []
@@ -27,3 +27,11 @@ sign that it was loading. In the dogfood the owner took the request for answered
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b. `app/src/runs/QueuePage.tsx`.
+
+### Built (2026-12-23)
+
+- A permission or host request of a run the page does not follow shows its whole card in the list, with its answers and
+  "Open the run". The card says that the answer is being sent, or why it was not taken. When the card has left, its
+  place says what the answer did; the page's banner says it when no card is there to say it.
+- Opening a run says so at once and until its cards are read. The page used to say that the Queue was clear meanwhile.
+- Allow and Deny said nothing after a press before this; they now have words of their own.

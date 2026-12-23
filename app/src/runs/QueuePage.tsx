@@ -4,14 +4,14 @@ import { Callout } from '@/components/callout'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { Queue, queueListState, type QueueActions } from '../loop/Queue.tsx'
+import { Queue, answersInList, queueListState, type QueueActions } from '../loop/Queue.tsx'
 import { parseBudget } from '../loop/budget.ts'
 import type { Loop } from '../loop/loop.ts'
 import type { LoopState } from '../loop/state.ts'
 
 export interface QueuePageProps {
   readonly state: LoopState
-  readonly actions: QueueActions & Pick<Loop, 'dismissRefusal' | 'refreshBoards'>
+  readonly actions: QueueActions & Pick<Loop, 'refreshBoards'>
   /** Opens the trust window of the board's packs; null when there is nothing to trust. */
   readonly onTrust?: (() => void) | null
   readonly onShowTracks?: () => void
@@ -26,7 +26,19 @@ export function QueuePage({ state, actions, onTrust = null, onShowTracks, onShow
   const open = state.run === null ? null : (state.items.find((item) => item.run === state.run?.id) ?? null)
   const others = state.items.filter((item) => item.id !== open?.id)
   const listState = queueListState(state, () => void actions.refreshBoards(), onTrust)
-  const clear = state.items.length === 0 && listState.kind === 'read'
+  // Opening a run empties the page until its cards are read, which is not a clear Queue.
+  const opening = state.opening !== null && state.items.length === 0
+  const clear = state.items.length === 0 && listState.kind === 'read' && !opening
+  // Words about a card are said at the card while it is on the page, else in the banner: they are never lost.
+  const about = state.items.find((item) => item.id === state.refusalItem)
+  const refusal =
+    state.refusal !== null && about !== undefined && (answersInList(about) || about.id !== open?.id)
+      ? { item: about.id, message: state.refusal }
+      : null
+  const answered =
+    state.notice !== null && state.noticeAfter !== null && !clear && !opening
+      ? { notice: state.notice, after: state.noticeAfter }
+      : null
 
   return (
     <TooltipProvider>
@@ -45,7 +57,7 @@ export function QueuePage({ state, actions, onTrust = null, onShowTracks, onShow
           )}
         </div>
 
-        {state.refusal === null ? null : (
+        {state.refusal === null || refusal !== null ? null : (
           <Callout tone="error" role="alert" className="flex items-center justify-between gap-3 p-3 text-sm">
             <span className="whitespace-pre-wrap">{state.refusal}</span>
             <Button variant="ghost" size="sm" onClick={actions.dismissRefusal}>
@@ -54,13 +66,17 @@ export function QueuePage({ state, actions, onTrust = null, onShowTracks, onShow
           </Callout>
         )}
 
-        {state.notice === null ? null : (
+        {state.notice === null || answered !== null ? null : (
           <Callout tone="info" role="status" className="p-3 text-sm">
             {state.notice}
           </Callout>
         )}
 
-        {clear ? (
+        {opening ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Opening the run…
+          </p>
+        ) : clear ? (
           <Card>
             <CardHeader>
               <CardTitle>Queue is clear</CardTitle>
@@ -93,6 +109,10 @@ export function QueuePage({ state, actions, onTrust = null, onShowTracks, onShow
             picked={state.picked}
             patch={state.patch}
             sending={state.sending}
+            answering={state.answering}
+            opening={state.opening}
+            refusal={refusal}
+            answered={answered}
             hostRefusal={state.hostRefusal}
             sourceFacts={state.sourceFacts}
             confirmingDiscard={state.confirmingDiscard}

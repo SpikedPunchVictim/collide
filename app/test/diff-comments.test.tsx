@@ -99,6 +99,7 @@ describe('diff-comments model and structured re-prompt formatting', () => {
       keep: vi.fn(),
       pickFile: vi.fn(async () => {}),
       openItem: vi.fn(async () => {}),
+      dismissRefusal: vi.fn(),
     }
     const html = renderToString(
       <Queue
