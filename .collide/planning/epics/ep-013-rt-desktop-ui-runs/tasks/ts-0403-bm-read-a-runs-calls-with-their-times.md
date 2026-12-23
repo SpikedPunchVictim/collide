@@ -1,7 +1,7 @@
 ---
 id: ts-0403-bm
 kind: task
-status: ready
+status: done
 title: "Read a run's tool calls with their times"
 owners: []
 links:
