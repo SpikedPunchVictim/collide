@@ -7079,9 +7079,9 @@ provisional until `ts-0320-zv` has measured.
 - `ts-0532-rf`: Filter Tracks by running or finished.
 - `ts-0533-fl`: List a review's changed files compactly.
 - `ts-0534-dm`: Choose light or dark.
-- `ts-0535-dc`: Tell added from removed lines in a diff at a glance.
-- `ts-0536-ov`: Show what runs and what waits, on every open board (after `ts-0531-qa`).
-- `ts-0537-im`: Go over every page's design (after `ts-0494-tf`, `ts-0536-ov`).
+- `ts-0539-dc`: Tell added from removed lines in a diff at a glance.
+- `ts-0540-ov`: Show what runs and what waits, on every open board (after `ts-0531-qa`).
+- `ts-0541-im`: Go over every page's design (after `ts-0494-tf`, `ts-0540-ov`).
 - `ts-0524-cm`: Ease a task of the graph that moves to a new place.
 
 ## Stage 10: Orchard loop end-to-end

@@ -1,12 +1,12 @@
 ---
-id: ts-0537-im
+id: ts-0541-im
 kind: task
 status: ready
 title: "Go over every page's design"
 owners: []
 links:
   - { type: blocked-by, to: ts-0494-tf }
-  - { type: blocked-by, to: ts-0536-ov }
+  - { type: blocked-by, to: ts-0540-ov }
 ---
 
 ## Goal
