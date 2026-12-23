@@ -1373,6 +1373,11 @@ impl Daemon {
         &self.shared.paths
     }
 
+    /// [`FileRuns::set_on_cold`], for a test: no pack's workflow is launched yet.
+    pub fn set_on_cold(&self, on_cold: collide_core::workflow::OnCold) {
+        self.shared.file_runs.set_on_cold(on_cold);
+    }
+
     /// The daemon's phases: start one, write to one, ask its state. Cloning it shares them.
     pub fn phases(&self) -> Phases {
         self.shared.phases.clone()
@@ -3148,6 +3153,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         presence: shared.file_runs.presence_of(&run),
         env_removed: shared.file_runs.env_removed_of(&run),
         env_blanked: shared.file_runs.env_blanked_of(&run),
+        sessions: shared.file_runs.sessions_of(&run),
         ref_findings: shared.file_runs.ref_findings_of(&run),
         allowed_hosts: hosts.hosts,
         allowed_hosts_problems: hosts.problems,

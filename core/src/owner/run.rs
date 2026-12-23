@@ -606,6 +606,8 @@ pub enum RefFinding {
 /// never a value; it is absent for a run that had none removed and for a run from before it was kept.
 /// `env_blanked` names the secret-shaped entries of the person's own Claude settings `env` that the run wrote blank
 /// (`ts-0256-jw`), sorted and never a value, with the same absences.
+/// `sessions` says, for each attempt after the first, whether the agent's session was resumed or replaced by a fresh
+/// one with a handoff note, and why; absent when there was none.
 /// `allowed_hosts` are the hosts the run's agent may reach without asking (the pack's and the board's, sorted), and
 /// `allowed_hosts_problems` say which hosts were left off the list and why; each is absent when empty and for a run
 /// from before they were kept. `tool_calls` is the number of tool calls the run's agent made, counted from its stream
@@ -642,6 +644,8 @@ pub struct RunRecordResult {
     pub env_removed: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_blanked: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_hosts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

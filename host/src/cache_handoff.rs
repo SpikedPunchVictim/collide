@@ -8,6 +8,7 @@
 //!    session with full task, diff, outcome, and owner-answer context instead of replaying a cold transcript.
 
 use collide_core::owner::{CacheWindow, QueueKind};
+use collide_core::workflow::OnCold;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -66,6 +67,15 @@ pub fn cache_window_since(written_ms: u64, now_ms: u64, ttl_secs: u64) -> CacheW
         warm_secs_left,
         resume_cost: None,
     }
+}
+
+/// Whether a later attempt starts a new session in place of resuming: `on_cold: fresh`, and the cache written at
+/// `written_ms` has expired at `now_ms`. A session with no known write is resumed.
+pub fn starts_fresh(on_cold: OnCold, written_ms: Option<u64>, now_ms: u64) -> bool {
+    on_cold == OnCold::Fresh
+        && written_ms.is_some_and(|written| {
+            cache_window_since(written, now_ms, PROMPT_CACHE_TTL_SECS).warm_secs_left == 0
+        })
 }
 
 /// True for Queue item kinds tied to a live/paused agent session whose prompt cache can expire while waiting.
@@ -160,6 +170,17 @@ mod tests {
         // Falls back to `since_ms` when untracked.
         let fallback = tracker.window_for("run-unknown", t0, t0 + 120_000);
         assert_eq!(fallback.warm_secs_left, 3480);
+    }
+
+    #[test]
+    fn a_session_is_replaced_only_for_on_cold_fresh_after_the_cache_expired() {
+        let written = 1_000_000_000u64;
+        let at = |secs: u64| written + secs * 1_000;
+        let ttl = PROMPT_CACHE_TTL_SECS;
+        assert!(!starts_fresh(OnCold::Fresh, Some(written), at(ttl - 1)));
+        assert!(starts_fresh(OnCold::Fresh, Some(written), at(ttl)));
+        assert!(!starts_fresh(OnCold::Resume, Some(written), at(ttl * 2)));
+        assert!(!starts_fresh(OnCold::Fresh, None, at(ttl * 2)));
     }
 
     #[test]
