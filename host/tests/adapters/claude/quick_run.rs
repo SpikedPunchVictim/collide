@@ -1123,6 +1123,96 @@ fn run_preview_resolves_workflow_phases_and_task_readiness() {
     assert!(err_msg.contains("collide/nope"), "{err_msg}");
 }
 
+/// Commits the board's own pack `mine`, whose `workflows:` is `workflows`.
+fn own_pack(fx: &Fixture, workflows: &str) {
+    let pack = fx.repo.join(".collide/packs/mine");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(
+        pack.join("pack.yaml"),
+        format!("apiVersion: collide/v0\nname: mine\nversion: 1.0.0\nworkflows:\n{workflows}"),
+    )
+    .unwrap();
+    std::fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/mine\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "a pack"]);
+}
+
+fn trust_the_line(fx: &mut Fixture, board: &str) {
+    let line = git_out(&fx.repo, &["symbolic-ref", "--short", "HEAD"])
+        .trim()
+        .to_string();
+    let review: Value = call(
+        fx,
+        "board.trust_review",
+        &json!({ "board": board, "line": line }),
+    );
+    let _: Value = call(
+        fx,
+        "board.trust",
+        &json!({ "board": board, "line": line, "hash": review["trust"]["hash"] }),
+    );
+}
+
+const ONE_PHASE: &str =
+    "  careful:\n    phases:\n      make: { role: collide/builder, prompt: make }\n";
+
+#[test]
+fn a_workflow_of_the_boards_own_pack_is_previewed_and_run_once_its_line_is_trusted() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    own_pack(&fx, ONE_PHASE);
+    let params = start_params(&board, &[&key], Some("mine/careful"));
+
+    let refused = refusal(start(&mut fx, &params));
+    assert!(refused[0].contains("not trusted"), "{refused:?}");
+
+    trust_the_line(&mut fx, &board);
+    let preview: RunPreviewResult = call(&mut fx, "run.preview", &params);
+    let names: Vec<&str> = preview.phases.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["make"]);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("the run starts");
+    };
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(run_get(&mut fx, &run).summary.workflow, "mine/careful");
+}
+
+#[test]
+fn a_workflow_that_starts_with_what_the_daemon_cannot_run_yet_is_refused_by_name() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    own_pack(
+        &fx,
+        "  odd:\n    phases:\n      look: { role: tester, prompt: look }\n",
+    );
+    trust_the_line(&mut fx, &board);
+
+    let refused = refusal(start(
+        &mut fx,
+        &start_params(&board, &[&key], Some("mine/odd")),
+    ));
+
+    assert!(refused[0].contains("tester"), "{refused:?}");
+}
+
+#[test]
+fn a_built_in_workflow_starts_on_a_board_whose_own_files_do_not_load() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    std::fs::create_dir_all(fx.repo.join(".collide")).unwrap();
+    std::fs::write(fx.repo.join(".collide/board.yaml"), "packs: 7\n").unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "a broken board"]);
+
+    let run = started(&mut fx, &board, &key);
+
+    wait_item(&mut fx, &run, QueueKind::Review);
+}
+
 #[test]
 fn collide_review_workflow_runs_and_records_its_workflow_name() {
     let root = TempRoot::new();

@@ -45,6 +45,7 @@ use collide_core::provider::{
     WatchParams,
 };
 use collide_core::roles::{check_roles, read_roles};
+use collide_core::workflow::Workflow;
 use serde_json::json;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, VecDeque};
@@ -160,6 +161,9 @@ pub fn plan(line: &LoadedLine) -> Plan {
     }
     plan
 }
+
+/// The built-in pack whose workflows every board has.
+const BUILTIN_WORKFLOWS: &str = "collide";
 
 /// The name of the planning source: the provider `collide/plan` declares, which a board's own pack may replace.
 pub const PLANNING_SOURCE: &str = "plan";
@@ -811,6 +815,60 @@ impl Sources {
             sources: planned.into_iter().map(|source| source.name).collect(),
             checkout_filter: current.line.board.checkout_filter.clone(),
         })
+    }
+
+    /// The workflow `name` (`<pack>/<workflow>`) as the packs of `board` declare it now. One of the built-in `collide`
+    /// pack is read from the bundle alone, so a board whose own files do not load can still start it. One of any other
+    /// pack comes from the line the checkout is on, and only while that line is trusted: a workflow says what runs.
+    pub fn workflow(
+        &self,
+        board: BoardRef,
+        name: &str,
+        tools: &OsStr,
+    ) -> Result<Workflow, SourceError> {
+        let (pack_name, workflow) = name.rsplit_once('/').ok_or_else(|| {
+            SourceError::Refused(format!(
+                "the workflow `{name}` is not named as `<pack>/<workflow>`"
+            ))
+        })?;
+        let lines = self.config.config.lines();
+        let current = if pack_name == BUILTIN_WORKFLOWS {
+            lines.for_defaults(tools)
+        } else {
+            lines.for_sources(board, tools)
+        }
+        .map_err(line_failed)?;
+        let found = current
+            .line
+            .packs
+            .iter()
+            .find(|pack| pack.name == pack_name);
+        let table = found.and_then(|pack| pack.manifest.workflows.get(workflow));
+        let (Some(pack), Some(table)) = (found, table) else {
+            let known: Vec<String> = current
+                .line
+                .packs
+                .iter()
+                .flat_map(|pack| {
+                    pack.manifest
+                        .workflows
+                        .keys()
+                        .map(move |workflow| format!("{}/{workflow}", pack.name))
+                })
+                .collect();
+            return Err(SourceError::Refused(format!(
+                "the workflow `{name}` is not known; the board has {}",
+                known.join(", ")
+            )));
+        };
+        if pack.origin != PackOrigin::Builtin && !trusted(&current) {
+            return Err(SourceError::Refused(format!(
+                "the line `{}` is not trusted, so the workflow `{name}` is not started: review it and trust it \
+                 (`collide trust`)",
+                current.ref_name
+            )));
+        }
+        Ok(table.clone())
     }
 
     /// Stops the providers of the pack a settings key belongs to (`<pack>.<setting>`), on `board` or, with `None`, on

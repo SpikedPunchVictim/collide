@@ -225,6 +225,7 @@ use collide_core::section::{ProposalFeatures, section_uses};
 use collide_core::settings::AgentKind;
 use collide_core::shim::ExitRecord;
 use collide_core::view_eval::view_report;
+use collide_core::workflow::Workflow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -2980,6 +2981,20 @@ fn run_preview(shared: &Shared, params: &serde_json::Value) -> Result<serde_json
 struct DaemonTaskOps(Weak<Shared>);
 
 impl BoardTaskOps for DaemonTaskOps {
+    fn read_workflow(&self, board: &str, root: &str, name: &str) -> Result<Workflow, String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let board = BoardRef {
+            id: board,
+            root: Path::new(root),
+        };
+        shared
+            .sources
+            .workflow(board, name, &tools_path(&shared))
+            .map_err(|error| source_failed(error).message)
+    }
+
     fn read_task(
         &self,
         board: &str,

@@ -42,13 +42,14 @@ use collide_core::change::{Actor, ActorKind};
 use collide_core::item::Category;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
-    AnswerKind, LaunchProblem, PhaseKindWire, PreviewPhase, PreviewSetting, PreviewTask, QueueItem,
-    QueueKind, RunDiffResult, RunMode, RunPreviewParams, RunPreviewResult, RunStartParams,
-    RunTaskRef, SettingLayer,
+    AnswerKind, LaunchProblem, PreviewPhase, PreviewSetting, PreviewTask, QueueItem, QueueKind,
+    RunDiffResult, RunMode, RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef,
+    SettingLayer,
 };
 use collide_core::ports::TaskProvider;
 use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause, GetParams, Task};
 use collide_core::state::RunState;
+use collide_core::workflow::{Phase, Workflow};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cell::RefCell;
@@ -92,6 +93,9 @@ fn default_workflow() -> String {
 
 /// Reads and moves tasks belonging to non-scratch board sources (`plan`, `github`, etc.) on behalf of [`FileRuns`].
 pub trait BoardTaskOps: Send + Sync {
+    /// The workflow `name` (`<pack>/<workflow>`) as the packs of `board`, whose checkout is `root`, declare it now.
+    fn read_workflow(&self, board: &str, root: &str, name: &str) -> Result<Workflow, String>;
+
     /// Reads one task by `<source>:<id>` key on `board`.
     fn read_task(&self, board: &str, key: &str) -> Result<Task, LaunchProblem>;
 
@@ -138,6 +142,10 @@ pub(super) struct QuickRun {
     /// Workflow name (`collide/quick` or `collide/review`). Defaults to `collide/quick` for older persisted contexts.
     #[serde(default = "default_workflow")]
     pub(super) workflow: String,
+    /// The workflow as it was when the run started, so a change to its pack does not change a run on the way. `None`
+    /// for a run from before it was kept.
+    #[serde(default)]
+    pub(super) table: Option<Workflow>,
     pub(super) base_branch: String,
     pub(super) base_commit: String,
     /// The run this one re-prompts, when it does: it took over that run's worktree and resumed its session.
@@ -206,12 +214,8 @@ impl FileRuns {
         board_root: &str,
     ) -> Result<RunPreviewResult, String> {
         let workflow = params.workflow.as_deref().unwrap_or(QUICK.workflow);
-        let phases = workflow_phases(workflow).ok_or_else(|| {
-            format!(
-                "unknown workflow `{workflow}`; available workflows are {} and {REVIEW_WORKFLOW}",
-                QUICK.workflow
-            )
-        })?;
+        let table = self.read_workflow(&params.board, board_root, workflow)?;
+        let phases = preview_phases(&table);
         let mut checkout_problems = Vec::new();
         let line = match self.checkout_base(board_root, &mut checkout_problems) {
             Some((_, branch, _)) => branch,
@@ -299,6 +303,13 @@ impl FileRuns {
         })
     }
 
+    fn read_workflow(&self, board: &str, root: &str, name: &str) -> Result<Workflow, String> {
+        self.task_ops
+            .get()
+            .ok_or_else(|| "the daemon has no board to read workflows from yet".to_string())?
+            .read_workflow(board, root, name)
+    }
+
     fn check_quick(
         &self,
         params: &RunStartParams,
@@ -316,12 +327,16 @@ impl FileRuns {
             }
         }
         let workflow = params.workflow.as_deref().unwrap_or(QUICK.workflow);
-        if workflow_phases(workflow).is_none() {
-            problems.push(problem(format!(
-                "the workflow {workflow} is not known; available workflows are {} and {REVIEW_WORKFLOW}",
-                QUICK.workflow
-            )));
-        }
+        let table = match self.read_workflow(&params.board, board_root, workflow) {
+            Ok(table) => {
+                problems.extend(not_startable(workflow, &table).map(problem));
+                Some(table)
+            }
+            Err(message) => {
+                problems.push(problem(message));
+                None
+            }
+        };
         let key = match params.tasks.as_slice() {
             [key] => Some(key.clone()),
             [] => {
@@ -368,6 +383,7 @@ impl FileRuns {
                 board: params.board.clone(),
                 task: task_key,
                 workflow: workflow.to_string(),
+                table,
                 base_branch,
                 base_commit,
                 follows: None,
@@ -697,28 +713,34 @@ impl FileRuns {
     }
 }
 
-/// The phases of a built-in workflow, or `None` when the workflow name is unknown.
-fn workflow_phases(workflow: &str) -> Option<Vec<PreviewPhase>> {
-    match workflow {
-        "collide/quick" => Some(vec![PreviewPhase {
-            name: "build".to_string(),
-            kind: PhaseKindWire::Agent,
-        }]),
-        REVIEW_WORKFLOW => Some(vec![
-            PreviewPhase {
-                name: "build".to_string(),
-                kind: PhaseKindWire::Agent,
-            },
-            PreviewPhase {
-                name: "review".to_string(),
-                kind: PhaseKindWire::Agent,
-            },
-            PreviewPhase {
-                name: "fix".to_string(),
-                kind: PhaseKindWire::Agent,
-            },
-        ]),
-        _ => None,
+/// The phases of `workflow`, as the preview lists them.
+fn preview_phases(workflow: &Workflow) -> Vec<PreviewPhase> {
+    workflow
+        .phases
+        .iter()
+        .map(|(name, phase)| PreviewPhase {
+            name: name.to_string(),
+            kind: phase.kind().into(),
+        })
+        .collect()
+}
+
+/// Why the daemon cannot start `workflow` yet, or `None` when it can: it runs one agent, as the built-in builder.
+fn not_startable(name: &str, workflow: &Workflow) -> Option<String> {
+    let start = workflow.start_phase()?;
+    match workflow.phases.get(start) {
+        Some(Phase::Agent(agent)) if agent.fanout.is_none() => {
+            let builder = BUILDER_ROLE_NAME.rsplit('/').next();
+            (agent.role != BUILDER_ROLE_NAME && Some(agent.role.as_str()) != builder).then(|| {
+                format!(
+                    "{name} starts with the role `{}`, and only `{BUILDER_ROLE_NAME}` can run yet",
+                    agent.role
+                )
+            })
+        }
+        _ => Some(format!(
+            "{name} starts with `{start}`, which is not a phase of one agent; no other kind can run yet"
+        )),
     }
 }
 
