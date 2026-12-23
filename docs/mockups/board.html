@@ -911,6 +911,7 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .ovr .w{grid-column:1 / -1}
 .ovr .l{grid-column:1 / -1;display:flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
 .ovr .ovb{width:84px;flex:none}
+.ovr .l span:not(.ovb){white-space:nowrap}
 .ovs{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);font-weight:600;white-space:nowrap;
   align-self:start;transition:color .2s}
 .ovs.run{color:var(--working)}.ovs.ask,.ovs.quiet,.ovs.review{color:var(--waiting)}
@@ -946,13 +947,38 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .nowv .dot{align-self:center}
 .nowfl .file[aria-expanded="true"]{background:var(--secondary)}
 .nowfl .diff{margin:4px 0 8px}
-.ovl{display:grid;grid-template-columns:70px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:var(--fs-sm)}
+.ovl{display:grid;grid-template-columns:84px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:var(--fs-sm)}
 .ovl span.l{position:relative;height:14px;background:var(--secondary);border-radius:3px;display:block;overflow:hidden}
 .ovl span.l i{position:absolute;top:0;bottom:0;border-radius:2px;background:var(--working);min-width:3px}
 .nowe{padding:8px 10px;display:grid;gap:2px}
 .nowback{display:none}
 .nowp.just .nowb,.nowp.just .nowh{animation:nowin .2s cubic-bezier(.2,.8,.2,1)}
 @keyframes nowin{from{opacity:.35;transform:translateX(8px)}}
+/* The delight pass: an answer sets work moving, accepted work lands. A bar that breathes means an agent is working; one that is still has gone quiet. */
+.ovr{position:relative;isolation:isolate}
+.ovr[aria-current="true"]{background:transparent}
+.ovr[aria-current="true"]::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:var(--radius-sm);
+  background:var(--primary-soft);transform-origin:top}
+.ovb i{position:relative;overflow:hidden}
+.ovb i.quiet{background:var(--waiting)}
+.ovb i.run::after{content:'';position:absolute;inset:0;background:var(--card);opacity:0;
+  animation:ovgo 1.6s ease-in-out infinite alternate}
+@keyframes ovgo{to{opacity:.5}}
+.land{width:34px;height:34px;flex:none;fill:none;stroke:var(--done);stroke-width:2}
+.land path{fill:var(--done);stroke:none}
+.land.go .b{animation:landin .52s cubic-bezier(.16,1,.3,1) backwards}
+.land.go path{animation:landon .24s ease-out .4s backwards}
+@keyframes landin{from{transform:translateX(8px);opacity:0}}
+@keyframes landon{from{opacity:0}}
+.nowland{display:flex;gap:12px;align-items:center}
+.nowundo{position:relative;overflow:hidden}
+.nowundo i{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--primary);transform-origin:left;
+  animation:undogo 6s linear forwards}
+@keyframes undogo{to{transform:scaleX(0)}}
+.btn kbd{margin-left:6px;opacity:.75;font-size:.85em}
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-group(startcard){animation-duration:.42s;animation-timing-function:cubic-bezier(.16,1,.3,1)}
+@media (prefers-reduced-motion:reduce){.nowundo i{display:none}}
 @media (max-width:1000px){.brand > span:last-child:not(.logo){display:none}}
 @media (max-width:900px){.now{grid-template-columns:minmax(0,1fr)}.nowback{display:inline-flex}
   .now:not(.one) .nowp,.now.one .nowl{display:none}.top{gap:8px}.tab{padding-inline:8px}}
@@ -2708,7 +2734,7 @@ const svg = {
 const CAT_ORDER = ['backlog', 'ready', 'active', 'review', 'done', 'dropped'];
 const CATS = {
   backlog: { word: 'Backlog', sub: 'not ready to start' },
-  ready: { word: 'Ready', sub: 'can start' },
+  ready: { word: 'Ready', sub: 'ready to pick up' },
   active: { word: 'Active', sub: 'being worked on' },
   review: { word: 'In review', sub: 'waiting on a review' },
   done: { word: 'Done', sub: 'finished' },
@@ -3806,10 +3832,10 @@ const AGENTS = {
 };
 // Round 11 (Stage 3e): what a run's guard says in words, where its mode came from, and the asks of the demo.
 const GMODE = {
-  contained: ['Contained', 'Commands run fenced in: they can change only this run\'s folder and reach only the hosts '
-    + 'on the list. You are asked only when the run wants more.'],
-  ask: ['Ask everything', 'The same fence, and you are also asked about each command that Claude does not clear for '
-    + 'itself.'],
+  contained: ['Contained', 'It can change only its own folder and reach only the sites you allow. It asks you before '
+    + 'anything else.'],
+  ask: ['Ask everything', 'The same limits, and it also asks before each command that Claude does not already treat as '
+    + 'safe.'],
 };
 const GSRC = { default: 'Your default', board: 'This board', launch: 'This launch',
   trust: 'The task\'s author is not trusted: every command asks' };
@@ -3875,7 +3901,7 @@ const state = {
   epic: null, eshut: new Set(), efind: '', egrid: false,
   mfind: '', // round 9: the Epic box's find words
   // Round 18: the Overview's picked run, its tab and open file, the answer held for a moment, runs started here.
-  nowSel: null, nowOne: false, nowJust: false, nowTab: {}, nowFile: null, nowHeld: null, nowNew: [], nowDraft: '',
+  nowSel: null, nowOne: false, nowJust: false, nowTab: {}, nowFile: null, nowHeld: null, nowFx: false, nowNew: [], nowDraft: '',
   ovShut: new Set(), ovOnly: false, ovSent: new Map(), ovBad: false,
   g: clone(GUARD), gl: null, // round 11: each run's guard, and the launch form's choice
 };
@@ -4501,7 +4527,8 @@ const NOTES = [
     + 'the left the runs, in a section for each project. At the right the run you pick: its decision first, then what it did, '
     + 'its changes, its workflow, its time and its limits. A finished run shows what you asked for, what to look at first, the '
     + 'checks, the cost and the diff, with Accept at the foot. An answer can be taken back for a moment, and the next thing that '
-    + 'waits is one press away, the longest wait first. A run that has gone quiet is counted apart. J and K move between runs.',
+    + 'waits is one press away, the longest wait first. A run that has gone quiet is counted apart. J and K move between runs, and N goes to '
+    + 'the next one that waits. A bar that breathes means an agent is working. Accepting closes the two rings of the logo.',
     'Alternative: keep Overview, Tracks and Queue as three pages. Each stays simple; the same run is then shown three ways, '
     + 'and the counts can disagree.', 'proposed', 18],
   ['The Field\'s pills', 'The tasks come first. Filters, Epics and Ask the Desk are pills in the board\'s own '
@@ -4655,7 +4682,7 @@ function deskPillHtml(tasks) {
     d.plan === 'on' ? '<button class="btn sm" data-act="now-run" data-id="R-126">See it in Overview</button>'
       : `<button class="btn sm main" data-act="dk-start">Start the plan</button>
       <button class="btn sm" data-act="dk-drop">Drop the plan</button>`}</div>` : '';
-  return `<p class="muted" style="font-size:var(--fs-sm)">It sees this page: ${tasks ? `${esc(view().name)}, ${
+  return `<p class="muted" style="font-size:var(--fs-sm)">It can see this page: ${tasks ? `${esc(view().name)}, ${
     countOf(tasks.length, 'task')}` : `every run of ${OV_BOARDS.length} projects`}.</p>${msgs}${plan}${d.prev
     ? '<button class="btn sm" data-act="dk-undo">Undo the focus</button>' : ''}
     <div class="dkask"><label class="sr" for="dkq">Ask the Desk</label><input id="dkq" type="text" autocomplete="off"
@@ -4765,7 +4792,7 @@ function filtersHtml(inView, shown) {
       <span class="spacer"></span>
       <button class="btn sm" data-act="clear" ${any ? '' : 'disabled'}>Clear filters</button>
       <button class="btn sm" data-act="save-view" ${any ? '' : 'disabled'}>Save as a view…</button></div>
-    <details class="adv"><summary>Advanced: this view as an expression (CEL, read only)</summary>
+    <details class="adv"><summary>This view as a CEL expression (read only)</summary>
       <div class="cel"><code>${esc(celOf())}</code></div></details>
   </div></section>`;
 }
@@ -4820,7 +4847,7 @@ function askHtml(inView) {
   return `<div class="ask"><label class="sr" for="askq">Describe what to show</label>
       <input id="askq" type="text" placeholder="Describe what to show, in your words" autocomplete="off"
         value="${esc(a ? a.q : '')}">
-      <button class="btn sm" data-act="ask">Show it</button><span class="newtag" title="The in-app agent, Stage 6b">6b
+      <button class="btn sm" data-act="ask">Show the tasks</button><span class="newtag" title="The in-app agent, Stage 6b">6b
       </span>${nm(16)}</div>
     ${a ? res : `<div class="fgroup"><span class="lbl">Try</span>${ex}</div>`}`;
 }
@@ -6691,10 +6718,10 @@ const ovP = (name, state, mins, cost, agent) => ({ name, state, mins, cost, agen
 const chFiles = (id) => CHANGES[id].files.map((f) => ({ ...f }));
 const OV_RUNS = [
   { id: 'R-119', board: 'collide', line: 'main', branch: 'collide/r-119', tid: 'ts-0160-th', track: 'r119', s: 'review',
-    word: 'Needs your review', now: 'Finished yesterday. All checks passed', time: '44 m', cost: '$2.31', cap: '$2.50',
+    word: 'Needs your review', now: 'Finished. All checks passed', time: '44 min', cost: '$2.31', cap: '$2.50',
     phases: [ovP('Plan', 'done', 4, '$0.22', 'Claude Sonnet'), ovP('Build', 'done', 31, '$1.64', 'Claude Sonnet'),
       ovP('Agent review', 'done', 9, '$0.45', 'Gemini Pro')], loop: 'A failed review goes back to Build, at most 3 times.',
-    needs: [{ id: 'n3', kind: 'Review', mins: 1080, at: 'since yesterday' }],
+    needs: [{ id: 'n3', kind: 'Review', mins: 1080, at: 'waiting 18 h' }],
     checks: [['Rust tests', '6,214 passed'], ['App tests', '2,664 passed'], ['Lint and formatting', 'passed']],
     asked: [['A refused discard says why, on the page', 'The refusal shows under the button, and stays until dismissed.',
       'app/test/loop-page.test.ts'],
@@ -6703,13 +6730,13 @@ const OV_RUNS = [
     ['A discard cut off by a restart can be tried again', 'It carries on from where it stopped.',
       'host/tests/adapters/claude/discard.rs']],
     why: ['Kept the branch until the worktree is removed, so a failed discard loses nothing.',
-      'You said to move the flaky timing test out of the default run. It is out, and its Built section says so.'],
-    look: [['Branch main moved while it worked', 'Someone committed twice to main. The work still merges cleanly.'],
-      ['It changed a shared file', 'host/src/workspace.rs is used by every run.']],
+      'Moved the flaky timing test out of the default test run, as you asked.'],
+    look: [['main has 2 newer commits', 'They came in while the agent worked. Its changes still merge cleanly.'],
+      ['It changed a shared file', 'host/src/workspace.rs is used by every run, so a mistake there would reach them all.']],
     lanes: { Model: [[0, 14], [44, 12]], Read: [[14, 10]], Edit: [[24, 8], [56, 6]], Bash: [[32, 12], [62, 38]] },
-    reach: 'Commands ran fenced in. It reached no site you had not allowed.' },
+    reach: 'It could change only its own folder. It reached only sites you allow.' },
   { id: 'R-121', board: 'collide', line: 'main', branch: 'collide/r-121', tid: 'ts-0178-fw', track: 'r121', s: 'ask',
-    word: 'Needs your answer', now: 'Two tests expect the old column order', time: '20 m', cost: '$1.12', cap: '$2.50',
+    word: 'Needs your answer', now: 'Two tests expect the old column order', time: '20 min', cost: '$1.12', cap: '$2.50',
     phases: [ovP('Plan', 'done', 3, '$0.14', 'Claude Sonnet'), ovP('Build', 'ask', 17, '$0.98', 'Claude Sonnet'),
       ovP('Agent review', '', 0, '', 'Gemini Pro')], loop: 'A failed review goes back to Build, at most 3 times.',
     needs: [{ id: 'n1', kind: 'Question', mins: 9, at: '9 min', q: 'Two tests expect the old column order. Update them, '
@@ -6722,14 +6749,14 @@ const OV_RUNS = [
       ['09:23', 'Planned: record the file with the run, pass it on, show it on the card.']],
     lanes: { Model: [[0, 9], [22, 11], [48, 8], [70, 6]], Read: [[9, 6], [34, 3]], Edit: [[33, 3], [56, 5]],
       Bash: [[15, 7], [37, 11], [61, 9], [76, 14]] },
-    reach: 'Commands run fenced in. You allowed pypi.org for this run, at 09:48.' },
+    reach: 'It can change only its own folder. You allowed pypi.org for this run at 09:48.' },
   { id: 'qu-0017', board: 'collide', line: '', tid: 'ts-0186', taskOnly: true, s: 'ask', word: 'Needs your answer',
     now: 'Does signing out of GitHub delete the token?', phases: [],
     needs: [{ id: 'n5', kind: 'Question', mins: 45, at: '45 min', q: 'Does Sign out of GitHub delete the token from the '
       + 'keychain, or only stop using it?', acts: ['Delete it', 'Keep it and stop using it'],
       why: 'People expect signing out to remove it, and signing in again is quick.' }] },
   { id: 'R-124', board: 'collide', line: 'main', branch: 'collide/r-124', tid: 'ts-0187-wa', s: 'run', word: 'Working',
-    now: 'Running the retry test on recorded replies', time: '31 m', cost: '$1.90', cap: '$2.50',
+    now: 'Running the retry test on recorded replies', time: '31 min', cost: '$1.90', cap: '$2.50',
     phases: [ovP('Plan', 'done', 4, '$0.20', 'Claude Sonnet'), ovP('Build', 'done', 19, '$1.31', 'Claude Sonnet'),
       ovP('Agent review, round 2', 'run', 8, '$0.39', 'Gemini Pro')], loop: 'A failed review goes back to Build, at most 3 times.',
     needs: [], did: [['10:09', 'Started the retry test on the recorded replies.'],
@@ -6737,28 +6764,28 @@ const OV_RUNS = [
       ['09:52', 'Added the wait after a rate limit, read from the reply.']],
     files: [{ path: 'packs/github/src/client.ts', add: 88, del: 14 }, { path: 'packs/github/test/wait.test.ts', add: 120, del: 0 }],
     lanes: { Model: [[0, 12], [30, 10], [64, 9], [86, 6]], Read: [[12, 5], [73, 13], [92, 8]],
-      Edit: [[40, 6]], Bash: [[17, 13], [46, 18]] }, reach: 'Commands run fenced in. No site was asked for.' },
+      Edit: [[40, 6]], Bash: [[17, 13], [46, 18]] }, reach: 'It can change only its own folder. It has not asked for any site.' },
   { id: 'R-31', board: 'pantry', line: 'main', branch: 'collide/r-31', task: 'Import recipes from a photo', s: 'ask',
-    word: 'Needs permission', now: 'Wants to run npm run db:migrate', time: '24 m', cost: '$0.74', cap: '$3.00',
+    word: 'Needs permission', now: 'Wants to run npm run db:migrate', time: '24 min', cost: '$0.74', cap: '$3.00',
     phases: [ovP('Plan', 'done', 2, '$0.08', 'Claude Haiku'), ovP('Build', 'ask', 22, '$0.66', 'Claude Sonnet'),
       ovP('Try it', '', 0, '', 'Claude Haiku'), ovP('Publish', '', 0, '', 'Claude Haiku')], loop: '',
     needs: [{ id: 'n4', kind: 'Permission', mins: 18, at: '18 min', cmd: 'npm run db:migrate',
       why: 'It writes to a database outside the run\'s own folder.',
       doing: 'Adding the photos table, so an import has somewhere to keep its picture.',
-      scope: 'This command, one time. The next one asks again.', acts: ['Allow once', 'Deny'] }],
+      scope: 'This command, once. It asks again next time.', acts: ['Allow once', 'Deny'] }],
     did: [['09:55', 'Asked to run the migration, and stopped.'], ['09:47', 'Wrote the migration for the photos table.'],
       ['09:34', 'Read the picture with the model and matched its lines to ingredients.']],
     files: [{ path: 'src/import/photo.ts', add: 140, del: 0 }, { path: 'db/012_photos.sql', add: 18, del: 0 }],
     lanes: { Model: [[0, 8], [18, 6]], Read: [[8, 5]], Edit: [[13, 5]], Bash: [[24, 3]] },
-    reach: 'Commands run fenced in: only the run\'s own folder may change.' },
+    reach: 'It can change only its own folder.' },
   { id: 'R-32', board: 'pantry', line: 'main', branch: 'collide/r-32', task: 'Speed up the search box', s: 'quiet',
-    word: 'May be stuck', now: 'Quiet for 6 min, in npm test', time: '11 m', cost: '$0.35', cap: '$3.00',
+    word: 'May be stuck', now: 'Quiet for 6 min, in npm test', time: '11 min', cost: '$0.35', cap: '$3.00',
     phases: [ovP('Build', 'run', 11, '$0.35', 'Claude Sonnet')], loop: '',
     needs: [{ id: 'n6', kind: 'Stuck', mins: 6, at: '6 min', acts: ['Keep waiting', 'Stop the run'] }],
     did: [['10:07', 'Started npm test. It has printed nothing since.'], ['10:01', 'Searches as you type, after a short rest.']],
     files: [{ path: 'src/search.ts', add: 22, del: 31 }],
     lanes: { Model: [[0, 10]], Read: [[10, 8]], Edit: [[18, 7]], Bash: [[25, 75]] },
-    reach: 'Commands run fenced in. No site was asked for.' },
+    reach: 'It can change only its own folder. It has not asked for any site.' },
 ];
 const OV_BOARDS = ['collide', 'pantry', 'harbor'];
 const OV_EVENTS = [
@@ -6784,7 +6811,7 @@ const NOW_HUNK = { 'host/src/file_run/discard.rs': `@@ -61,9 +61,14 @@ pub fn di
  }` };
 // A run started here is on the page at once.
 const nowStarted = (id, board, task, tid, cap, names) => ({ id, board, line: 'main', branch: `collide/${id.toLowerCase()}`,
-  task, tid, s: 'run', word: 'Working', now: 'Starting: its copy of the project is being made', time: '0 m', cost: '$0.00',
+  task, tid, s: 'run', word: 'Working', now: 'Starting: its copy of the project is being made', time: '0 min', cost: '$0.00',
   cap, phases: names.map((n, i) => ovP(n, i ? '' : 'run', 0, '', n === 'Agent review' ? 'Gemini Pro' : 'Claude Sonnet')),
   loop: '', needs: [], did: [], files: [], lanes: null });
 const ovRuns = () => state.nowNew.concat(OV_RUNS);
@@ -6817,25 +6844,66 @@ function ovSections() {
     .sort((a, b) => ovRank(a) - ovRank(b)) }));
 }
 function ovNext(not) { // the longest wait first, whichever project it is in
-  return ovRuns().filter((r) => r.id !== not && (ovNeeds(r).length || ovOf(r, true).length))
-    .sort((a, b) => ovRank(a) - ovRank(b) || b.needs[0].mins - a.needs[0].mins)[0];
+  return ovOrder().find((r) => r.id !== not);
 }
+const EASE = 'cubic-bezier(.16,1,.3,1)';
+const nowStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const nowRow = (id) => $(`.ovr[data-id="${id}"]`);
+// The picked row's highlight slides from the last one, so the eye follows it.
+function nowSlide(was) {
+  const to = nowRow(state.nowSel);
+  if (!was || !to || nowStill()) return;
+  const at = to.getBoundingClientRect();
+  if (at.top === was.top || !at.height) return;
+  to.animate([{ transform: `translateY(${was.top - at.top}px) scaleY(${was.height / at.height})` }, { transform: 'none' }],
+    { duration: 220, easing: EASE, pseudoElement: '::before' });
+}
+// After an answer: what is under the card eases up, the count changes, and the waiting phase goes back to work.
+function nowSettle(run, height) {
+  const card = $('.nowd'), still = nowStill();
+  if (card && !still) {
+    const gap = height - card.offsetHeight;
+    for (let el = card.nextElementSibling; el; el = el.nextElementSibling) {
+      el.animate([{ transform: `translateY(${gap}px)` }, { transform: 'none' }], { duration: 300, easing: EASE });
+    }
+  }
+  const row = nowRow(run);
+  [$('#crumb .qn'), row?.closest('section').querySelector('.qn')].forEach((el) => el?.animate([{ opacity: 0,
+    transform: still ? 'none' : 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE }));
+  row?.querySelector('.ovb i.run')?.animate([{ backgroundColor: 'var(--waiting)' }, { backgroundColor: 'var(--working)' }],
+    { duration: 500, easing: EASE });
+}
+// A card that starts a run glides to its new column.
+function glide(id, change) {
+  if (!document.startViewTransition || nowStill()) { change(); return; }
+  const name = (on) => { const el = $(`.tc[data-id="${id}"]`); if (el) el.style.viewTransitionName = on; };
+  name('startcard');
+  document.startViewTransition(() => { change(); name('startcard'); }).finished.finally(() => name(''));
+}
+const ovOrder = () => ovRuns().filter((r) => ovNeeds(r).length || ovOf(r, true).length)
+  .sort((a, b) => ovRank(a) - ovRank(b) || b.needs[0].mins - a.needs[0].mins);
 function nowPick(id, one = true) {
+  const was = nowRow(state.nowSel)?.getBoundingClientRect();
   Object.assign(state, { nowJust: id !== state.nowSel, nowSel: id, nowOne: one, nowFile: null, nowDraft: '',
     surface: 'overview', settings: false, menu: null });
   render();
+  nowSlide(was);
   state.nowJust = false;
 }
 let nowTimer = null;
 function nowAnswer(id, word) {
   const run = ovRuns().find((r) => r.needs.some((x) => x.id === id)), t = ovTask(run);
   state.ovSent.set(id, word);
-  state.nowHeld = { id, word, run: run.id, was: t && t.status };
+  const height = $('.nowd')?.offsetHeight || 0;
+  state.nowHeld = { id, word, run: run.id, was: t && t.status, at: Date.now() };
+  state.nowFx = true;
   if (id === 'n1') state.qa['ts-0178-fw'][1].a = word;
   if (t && word === 'Accept the run') t.status = 'done';
   clearTimeout(nowTimer);
   nowTimer = setTimeout(() => { state.nowHeld = null; $('.nowundo')?.remove(); }, NOW_HOLD);
   render();
+  state.nowFx = false;
+  nowSettle(run.id, height);
   ($('[data-act="now-next"]') || $('#nowt'))?.focus();
 }
 function nowUndo() {
@@ -6855,13 +6923,29 @@ const NOW_SAID = { 'Accept the run': (r) => `Accepted. Its work goes into ${r.li
   'Send it back': () => 'Sent back. It goes on in Build, with your note.', 'Allow once': (r) => `Allowed once. ${r.id} goes on.`,
   Deny: (r) => `Denied. ${r.id} was told no, and goes on without it.`, 'Stop the run': (r) => `${r.id} is stopped. What it `
     + 'changed is kept on its branch.', 'Keep waiting': () => 'You will hear again if it is still quiet in 10 minutes.' };
+const nowMins = (m) => (m < 60 ? `${m} min` : `${Math.round(m / 60)} h`);
+// The last answer says so, with what was cleared and what goes on.
+function nowClearHtml() {
+  const did = ovRuns().flatMap((r) => r.needs).filter((x) => state.ovSent.has(x.id));
+  const at = ovRuns().filter((r) => ovStatus(r)[0] === 'run').length;
+  return `<p><b>Nothing else needs you.</b> ${did.length > 1 ? `You answered ${did.length}. The longest had waited ${
+    nowMins(Math.max(...did.map((x) => x.mins)))}. ` : ''}${at ? `${countOf(at, 'agent')} ${at === 1 ? 'is' : 'are'} working.` : ''}</p>`;
+}
 function nowSentHtml(r, said) {
-  const next = ovNext(r.id), held = state.nowHeld && state.nowHeld.run === r.id;
-  return `<section class="nowd sent" role="status"><h3>${esc(NOW_SAID[said] ? NOW_SAID[said](r)
-    : `Answered: ${said}.`)}</h3><div class="acts">${next ? `<button class="btn sm main" data-act="now-next"
-      data-id="${next.id}">Next: ${esc(ovName(next).slice(0, 44))}${ovName(next).length > 44 ? '…' : ''}</button>`
-      : '<span>Nothing else needs you.</span>'}${held ? '<button class="btn sm nowundo" data-act="now-undo">Undo</button>'
-      : ''}</div></section>`;
+  const next = ovNext(r.id), held = state.nowHeld && state.nowHeld.run === r.id, landed = said === 'Accept the run';
+  const files = ovFiles(r), sum = (k) => files.reduce((n, f) => n + f[k], 0), t = ovTask(r);
+  const freed = landed && t ? state.boards.collide.tasks.filter((x) => x.blockedBy.includes(t.id) && isOpen(x)).length : 0;
+  const words = landed ? `<div class="nowland"><svg class="land ${state.nowFx ? 'go' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path
+      d="M12 8a5 5 0 0 1 0 8a5 5 0 0 1 0-8z"/><circle cx="9" cy="12" r="5"/><circle class="b" cx="15" cy="12" r="5"/></svg><div>
+      <h3>Merged into ${esc(r.line)}</h3><p>${countOf(files.length, 'file')}, <span class="add">+${sum('add')}</span> <span
+      class="del">−${sum('del')}</span>. The task is done${freed ? `, and ${countOf(freed, 'task')} no longer wait on it` : ''}.</p></div></div>`
+    : `<h3>${esc(NOW_SAID[said] ? NOW_SAID[said](r) : `Answered: ${said}`)}</h3>`;
+  const name = next && ovName(next);
+  const undo = held ? `<button class="btn sm nowundo" data-act="now-undo">Undo<i aria-hidden="true" style="animation-delay:${
+    state.nowHeld.at - Date.now()}ms"></i></button>` : '';
+  return `<section class="nowd sent" role="status">${words}${next ? '' : nowClearHtml()}<div class="acts">${next
+    ? `<button class="btn sm main" data-act="now-next" data-id="${next.id}" aria-keyshortcuts="n">Next: ${esc(name.slice(0, 44))}${
+      name.length > 44 ? '…' : ''}<kbd aria-hidden="true">N</kbd></button>` : ''}${undo}</div></section>`;
 }
 function nowAskHtml(r, x) {
   const acts = x.acts ? x.acts.map((w, i) => `<button class="btn sm ${x.kind === 'Question' && !i ? 'main' : ''}"
@@ -6869,14 +6953,14 @@ function nowAskHtml(r, x) {
     </button>`).join('') : '';
   if (x.kind === 'Question') {
     return `<section class="nowd" aria-label="A question for you"><h3>${esc(x.q)}</h3><p>The agent recommends
-      <b>${esc(x.acts[0])}</b>. ${esc(x.why)}</p><div class="acts">${acts}</div><div class="nowq"><label class="sr"
-      for="nowq">Another answer</label><input id="nowq" autocomplete="off" placeholder="Or say something else"
+      <b>${esc(x.acts[0])}</b>. ${esc(x.why)}</p><div class="acts">${acts}</div><div class="nowq"><label
+      for="nowq">Or in your own words</label><input id="nowq" autocomplete="off"
       value="${esc(state.nowDraft)}"><button class="btn sm" data-act="now-say" data-id="${x.id}">Send the answer</button></div>
       </section>`;
   }
   if (x.kind === 'Permission') {
     return `<section class="nowd" aria-label="A permission for you"><h3>May it run <code>${esc(x.cmd)}</code>?</h3>
-      <dl><dt>Why it asks</dt><dd>${esc(x.why)}</dd><dt>What for</dt><dd>${esc(x.doing)}</dd><dt>A yes covers</dt>
+      <dl><dt>Why it asks</dt><dd>${esc(x.why)}</dd><dt>What it is for</dt><dd>${esc(x.doing)}</dd><dt>What you allow</dt>
       <dd>${esc(x.scope)}</dd></dl><div class="acts">${acts}</div></section>`;
   }
   return `<section class="nowd" aria-label="This run may be stuck"><h3>It may be stuck</h3><p>It started <code>npm
@@ -6902,8 +6986,8 @@ function nowReviewHtml(r) {
   return `<section class="nows"><h3>Look here first</h3>${list(r.look.map(([a, b]) => `<li><b>${esc(a)}.</b> ${esc(b)}</li>`))}
     </section><section class="nows"><h3>What you asked for</h3>${list(r.asked.map(([a, b, f]) => `<li><b>${esc(a)}</b><br>${
       esc(b)} <button class="lk" style="display:inline;width:auto;padding:0" data-act="now-proof" data-v="${esc(f)}"><code>${
-      esc(f)}</code></button></li>`))}<p class="muted" style="font-size:var(--fs-sm)">The answers are the agent's words.
-    Each names the test that shows it.</p></section>
+      esc(f)}</code></button></li>`))}<p class="muted" style="font-size:var(--fs-sm)">In the agent's words. Open a
+    file to check one yourself.</p></section>
     <section class="nows"><h3>What it decided</h3>${list(r.why.map((w) => `<li>${esc(w)}</li>`))}</section>
     <section class="nows"><h3>Checks</h3>${list(r.checks.map(([a, b]) => `<li class="nowv"><span class="dot"
       style="color:var(--done)"></span><span>${esc(a)}</span><span class="m">${esc(b)}</span></li>`))}</section>${nowFilesHtml(r)}`;
@@ -6913,15 +6997,15 @@ function nowFlowHtml(r) {
   const c = { done: 'done', run: 'working', ask: 'waiting', bad: 'failed' };
   return `<section class="nows"><h3>Workflow</h3><ul>${r.phases.map((p) => { const st = ovPhase(r, p);
     return `<li class="nowv"><span class="dot" style="color:var(--${c[st] || 'border'})"></span><span><b>${esc(p.name)}</b>
-      <span class="m">${esc(p.agent)}</span></span><span class="m">${w[st] || 'Not started'}${p.mins ? ` · ${p.mins} m · ${
+      <span class="m">${esc(p.agent)}</span></span><span class="m">${w[st] || 'Not started'}${p.mins ? ` · ${p.mins} min · ${
       p.cost}` : ''}</span></li>`; }).join('')}</ul>${r.loop ? `<p class="muted">${esc(r.loop)}</p>` : ''}</section>`;
 }
 function nowTimeHtml(r) {
   return `<section class="nows"><h3>Where the time went</h3>${r.lanes ? `<div class="ovl" role="img" aria-label="What the
-    agent spent its time on, from start to now">${Object.entries(r.lanes).map(([k, bars]) => `<span>${k}</span><span
+    agent spent its time on, from start to now">${Object.entries(r.lanes).map(([k, bars]) => `<span>${{ Model: 'Thinking', Read: 'Reading', Edit: 'Editing', Bash: 'Commands' }[k]}</span><span
     class="l">${bars.map(([a, w]) => `<i style="left:${a}%;width:${w}%"></i>`).join('')}</span>`).join('')}</div>` : ''}
     ${r.track ? `<div><button class="btn sm" data-act="track" data-v="${r.track}">Show every tool call</button></div>` : ''}
-    </section><section class="nows"><h3>What it may reach</h3><p>${esc(r.reach || 'Commands run fenced in.')}</p></section>`;
+    </section><section class="nows"><h3>What it may reach</h3><p>${esc(r.reach || 'It can change only its own folder.')}</p></section>`;
 }
 function nowPaneHtml(r) {
   const [s, word, now] = ovStatus(r), said = ovSaid(r), ask = r.needs.find((x) => !state.ovSent.has(x.id));
@@ -6932,7 +7016,7 @@ function nowPaneHtml(r) {
   const body = tab === 'files' ? nowFilesHtml(r) : tab === 'flow' ? nowFlowHtml(r) : tab === 'time' ? nowTimeHtml(r)
     : review ? nowReviewHtml(r) : `<section class="nows"><h3>What it did</h3><ul>${(r.did || []).map(([at, w]) =>
       `<li><span class="m">${esc(at)}</span> ${esc(w)}</li>`).join('') || `<li class="m">${esc(now)}</li>`}</ul>
-      <p class="muted" style="font-size:var(--fs-sm)">The agent's words, newest first.</p>${r.note ? `<p>${esc(r.note)}</p>`
+      <p class="muted" style="font-size:var(--fs-sm)">In the agent's words, newest first.</p>${r.note ? `<p>${esc(r.note)}</p>`
       : ''}</section>`;
   const files = ovFiles(r);
   return `<article class="nowp${state.nowJust ? ' just' : ''}" aria-label="${esc(ovName(r))}"><header class="nowh">
@@ -6940,7 +7024,7 @@ function nowPaneHtml(r) {
       data-act="now-back">Back to the runs</button><h2 id="nowt" tabindex="-1" style="flex:1">${esc(ovName(r))}</h2><span
       class="ovs ${s}"><span class="dot"></span>${esc(word)}</span></div>
     <div class="nowm"><span>${esc(r.board)}${r.line ? ` · ${esc(r.line)}` : ''}</span><span class="mono">${esc(r.id)}</span>${
-      r.time ? `<span>${r.time} · ${r.cost} of ${r.cap}</span>` : ''}${review ? `<span>${files.length} files · all checks
+      r.time ? `<span>${r.time} · ${r.cost} of its ${r.cap} limit</span>` : ''}${review ? `<span>${files.length} files · all checks
       passed</span>` : ''}${t ? `<button class="btn ghost sm" data-act="now-task" data-id="${t.id}">Open the task</button>`
       : ''}${over || r.taskOnly ? '' : `<span class="spacer"></span>${['Message the agent', 'Pause the run', 'Stop the run…'].map((w) =>
       `<button class="btn ghost sm" data-act="ov-more" data-id="${r.id}" data-v="${w}">${w}</button>`).join('')}`}</div>
@@ -6950,10 +7034,9 @@ function nowPaneHtml(r) {
       r.taskOnly ? '<p class="muted">A task raised this, and no run is waiting on it.</p>' : body}</div>
     ${review && !said ? `<footer class="nowf"><button class="btn main" data-act="ov-answer" data-id="n3" data-v="Accept the run">
       Accept the run</button><button class="btn" data-act="now-back-note">Send it back…</button><button class="btn"
-      data-act="ov-answer" data-id="n3" data-v="Discard the run">Discard the run</button><span class="why">${r.look.length}
-      things to look at first</span>${state.nowBack ? `<div class="nowq" style="flex-basis:100%"><label class="sr" for="nown">What
-      to change</label><input id="nown" autocomplete="off" placeholder="What should it change?"><button class="btn sm main"
-      data-act="now-return" data-id="n3">Send the note</button></div>` : ''}</footer>` : ''}</article>`;
+      data-act="ov-answer" data-id="n3" data-v="Discard the run">Discard the run</button><span class="why">Look at ${r.look.length} things first</span>${state.nowBack ? `<div class="nowq" style="flex-basis:100%"><label for="nown">What
+      should it change?</label><input id="nown" autocomplete="off"><button class="btn sm main"
+      data-act="now-return" data-id="n3">Send it back with this note</button></div>` : ''}</footer>` : ''}</article>`;
 }
 function ovRowHtml(r) {
   const [s, word, now] = ovStatus(r), done = r.phases.filter((p) => p.state === 'done').length;
@@ -6961,8 +7044,9 @@ function ovRowHtml(r) {
   return `<button class="ovr" data-act="now-pick" data-id="${r.id}" aria-current="${state.nowSel === r.id}">
     <span class="t">${esc(ovName(r))}</span><span class="ovs ${s}"><span class="dot"></span>${esc(word)}</span>
     <span class="m w">${esc(now)}${x && x.kind !== 'Stuck' ? ` · ${esc(x.at)}` : ''}</span>${r.phases.length ? `<span class="m l"><span
-      class="ovb" aria-hidden="true">${r.phases.map((p) => `<i class="${ovPhase(r, p)}"></i>`).join('')}</span><span>${done}
-      of ${r.phases.length}</span><span>${r.time} · ${r.cost}</span><span>${esc(r.line)}</span></span>` : ''}</button>`;
+      class="ovb" aria-hidden="true">${r.phases.map((p) => `<i class="${s === 'quiet' && p.state === 'run' ? 'quiet' : ovPhase(r, p)}"></i>`).join('')}</span><span>${
+      done === r.phases.length ? `All ${done} phases done` : `${esc(r.phases[done].name.split(',')[0])}, phase ${done + 1} of ${r.phases.length}`
+      }</span><span>${r.time} · ${r.cost}</span><span>${esc(r.line)}</span></span>` : ''}</button>`;
 }
 function overviewHtml() {
   const waits = ovWaits(), stuck = ovStuck(), secs = ovSections(), shown = secs.flatMap((x) => x.runs);
@@ -6994,7 +7078,7 @@ function overviewHtml() {
   const r = ovRun(state.nowSel);
   const action = `${stuck ? `<span class="chip warn">${stuck} may be stuck</span>` : ''}<button class="btn sm" data-act="ov-only"
     aria-pressed="${state.ovOnly}">Only what needs you${ovBadge(waits)}</button>${pillsHtml({ desk: deskPillHtml(null) })}`;
-  return `${titleBandHtml('Overview', `${waits ? `${waits} need you` : 'Nothing needs you'} · ${at} working · $4.82 today`,
+  return `${titleBandHtml('Overview', `${waits ? `${waits} need you` : 'Nothing needs you'} · ${at} working · $4.82 spent today`,
     action, 110)}<div class="now${state.nowOne ? ' one' : ''}"><div class="nowl" data-keep="nowl">${list}${state.ovOnly ? ''
     : events}</div>${r ? nowPaneHtml(r) : `<article class="nowp"><div class="nowb"><div class="lstate"><b>Nothing needs
     you.</b><small>A permission, a question or a finished run shows here.</small></div></div></article>`}</div>`;
@@ -7758,7 +7842,7 @@ function rotateTok() {
 /* ---------- round 11: contained runs (Stage 3e; notes 64 to 74) ---------- */
 const openGuard = (t) => state.g.asks.filter((a) => a.task === t.id);
 const gSrcHtml = (src) => (src === 'trust' ? `<div class="gwarn" role="note">${esc(GSRC.trust)}</div>`
-  : `<small>Mode taken from: <b>${esc(GSRC[src])}</b></small>`);
+  : `<small>Set by: <b>${esc(GSRC[src])}</b></small>`);
 // What the person's own Claude settings hold that can change how a run asks (ts-0256), in words that follow the mode.
 const GFLAGS = [
   { kind: 'allow', name: 'Bash(git:*)' }, { kind: 'mode', name: 'acceptEdits' },
@@ -7876,7 +7960,7 @@ function launchModal(src, flags = false, task = 'ts-0178-fw') {
   const mode = src === 'board' || trust ? 'ask' : 'contained';
   state.gl = { mode, src, flags, task };
   const t = byId(task), waits = t.blockedBy.map(byId).filter((x) => x && isOpen(x));
-  modal(`<h2>Launch a run${nm(70)}</h2>
+  modal(`<h2>Start a run${nm(70)}</h2>
     <p>${trust ? '<code>gh:142</code>, an issue opened by someone you have not trusted'
       : `<code>${esc(shortId(t.id))}</code> ${esc(t.title)}`}. </p>
     ${waits.length ? `<div class="flag" role="note"><span class="grow"><b>It waits on ${countOf(waits.length, 'open task')}:</b>
@@ -7886,14 +7970,14 @@ function launchModal(src, flags = false, task = 'ts-0178-fw') {
       id="lag"><option>Claude Sonnet</option><option>Claude Haiku</option><option>Claude Opus</option></select></dd>
       <dt><label for="lcap">Stops at</label></dt><dd><select id="lcap"><option>$2.50</option><option>$5.00</option>
       <option>$10.00</option></select></dd><dt>Works on</dt><dd>its own copy of <b>${esc(board().line)}</b></dd></dl>
-    <div class="frow"><b id="glab">How much this run asks you</b></div>
+    <div class="frow"><b id="glab">How often it asks you</b></div>
     <div class="seg" id="gseg" role="group" aria-labelledby="glab">${['contained', 'ask'].map((k) => `<button
       data-act="g-mode" data-v="${k}" aria-pressed="${mode === k}" ${trust ? 'disabled' : ''}>${GMODE[k][0]}</button>`)
       .join('')}</div>
     <p id="gline">${esc(GMODE[mode][1])}</p><div id="gsrc">${gSrcHtml(src)}</div>
     <div id="gflags">${gFlagsHtml(flags, mode)}</div>
-    <div class="frow"><label><input type="checkbox" id="gaway"> Don't wait for me</label>${nm(75)}</div>
-    <p class="muted">Asks are refused and the run goes on.</p>
+    <div class="frow"><label><input type="checkbox" id="gaway"> Don't stop to ask me</label>${nm(75)}</div>
+    <p class="muted">Anything it would ask is refused, and it carries on without it.</p>
     <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>
     <button class="btn main" data-act="g-launch-go">Start the run</button></div>`);
 }
@@ -8950,15 +9034,14 @@ document.addEventListener('click', (e) => {
         const nr = nowStarted('R-125', state.board, lt.title, lt.id, $('#lcap').value, flow);
         nr.phases[0].agent = $('#lag').value;
         state.nowNew = [nr, ...state.nowNew.filter((r) => r.id !== 'R-125')];
-        lt.status = 'active';
         closeModal();
-        render();
+        glide(lt.id, () => { lt.status = 'active'; render(); });
         toast('Started R-125. Its card is in Active, and the run is in Overview.');
         return;
       }
       closeModal();
       toast((src === 'trust' ? 'Launched R-125. Ask everything: the task\'s author is not trusted.'
-        : `Launched R-125 as ${GMODE[mode][0]}. Mode taken from: ${GSRC[src]}.`) + away);
+        : `Started R-125 as ${GMODE[mode][0]}. Set by: ${GSRC[src]}.`) + away);
       return;
     }
     case 'ag-test': testAgent(id); break;
@@ -9108,6 +9191,10 @@ document.addEventListener('keydown', (e) => {
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   const tab = { 0: 'overview', 1: 'field', 2: 'planning', 3: 'comms' }[e.key];
   if (tab && state.screen === 'board') { state.surface = tab; state.settings = false; render(); }
+  if (e.key === 'n' && state.surface === 'overview' && !state.settings && state.screen === 'board') {
+    const waits = ovOrder(), to = waits[(waits.findIndex((r) => r.id === state.nowSel) + 1) % waits.length];
+    if (to) { nowPick(to.id); $('#nowt')?.focus(); }
+  }
   if (/^[jk]$/.test(e.key) && state.surface === 'overview' && !state.settings && state.screen === 'board') {
     const ids = [...document.querySelectorAll('.ovr')].map((x) => x.dataset.id);
     const to = ids[ids.indexOf(state.nowSel) + (e.key === 'j' ? 1 : -1)];
