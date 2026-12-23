@@ -3751,6 +3751,66 @@
         },
         {
           "additionalProperties": false,
+          "description": "Follow the child's terminal on this connection: a [`ShimMessage::TerminalReplay`], then output as it comes.\nClosing the connection ends it, and the child does not notice.",
+          "properties": {
+            "type": {
+              "const": "attach",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Keys for the child's terminal, as base64: journal first, then the child, as [`DaemonMessage::Write`].",
+          "properties": {
+            "data": {
+              "type": "string"
+            },
+            "type": {
+              "const": "terminal_input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The size of the child's terminal from now on. The kernel tells the child with `SIGWINCH`.",
+          "properties": {
+            "cols": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rows": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "resize",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cols",
+            "rows"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The daemon has the exit record. The shim may stop serving it.",
           "properties": {
             "type": {
@@ -12146,6 +12206,42 @@
           "required": [
             "type",
             "exit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The terminal's last output as base64, to draw on an empty screen: the answer to [`DaemonMessage::Attach`], and\nsent again when the connection fell behind by more than the shim keeps.",
+          "properties": {
+            "data": {
+              "type": "string"
+            },
+            "type": {
+              "const": "terminal_replay",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "What the terminal wrote after the last replay or output, as base64.",
+          "properties": {
+            "data": {
+              "type": "string"
+            },
+            "type": {
+              "const": "terminal_output",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
           ],
           "type": "object"
         },

@@ -26,6 +26,9 @@
 //! - It writes `exit.json` atomically (temp file, fsync, rename, fsync of the directory) when the child is reaped
 //!   with `wait4`, and sends [`ShimMessage::Exited`] with the same [`ExitRecord`]. On a full disk it keeps the record
 //!   in memory and serves it until the daemon sends [`DaemonMessage::AckExit`].
+//! - After a [`DaemonMessage::Attach`] it sends the terminal's output so far, then every byte after it, with no gap and
+//!   no repeat. A connection that reads too slowly to keep up is sent a new [`ShimMessage::TerminalReplay`] instead of
+//!   a queue that grows, so it always ends at what the terminal shows.
 //! - A shim that dies without writing `exit.json` makes its phase `lost`, whatever the agent's stream said.
 //!
 //! | what | type |
@@ -39,8 +42,12 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// The version of the shim protocol. It starts at 1 and is raised when a shim of the previous version could no
-/// longer read what a daemon writes or the reverse.
-pub const SHIM_PROTOCOL: u32 = 1;
+/// longer read what a daemon writes or the reverse. Version 2 added the terminal messages ([`TERMINAL_PROTOCOL`]).
+pub const SHIM_PROTOCOL: u32 = 2;
+
+/// The first version with [`DaemonMessage::Attach`] and what goes with it. A daemon sends none of them on a connection
+/// that speaks an older one.
+pub const TERMINAL_PROTOCOL: u32 = 2;
 
 /// A signal the daemon asks the shim to send to its child's process group (0.5, Stopping). The shim sends it; the
 /// daemon never signals a child it does not own.
@@ -91,6 +98,11 @@ pub enum ShimMessage {
     Wrote { seq: u64 },
     /// The child was reaped. The shim serves this until it gets [`DaemonMessage::AckExit`].
     Exited { exit: ExitRecord },
+    /// The terminal's last output as base64, to draw on an empty screen: the answer to [`DaemonMessage::Attach`], and
+    /// sent again when the connection fell behind by more than the shim keeps.
+    TerminalReplay { data: String },
+    /// What the terminal wrote after the last replay or output, as base64.
+    TerminalOutput { data: String },
     /// The shim could not do what it was asked, for example a journal write that failed. `message` says what and
     /// why, with context.
     Failed { message: String },
@@ -110,6 +122,13 @@ pub enum DaemonMessage {
     CloseStdin {},
     /// Send the signal to the child's process group.
     Signal { signal: StopSignal },
+    /// Follow the child's terminal on this connection: a [`ShimMessage::TerminalReplay`], then output as it comes.
+    /// Closing the connection ends it, and the child does not notice.
+    Attach {},
+    /// Keys for the child's terminal, as base64: journal first, then the child, as [`DaemonMessage::Write`].
+    TerminalInput { data: String },
+    /// The size of the child's terminal from now on. The kernel tells the child with `SIGWINCH`.
+    Resize { cols: u16, rows: u16 },
     /// The daemon has the exit record. The shim may stop serving it.
     AckExit {},
 }

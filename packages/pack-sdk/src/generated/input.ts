@@ -368,6 +368,18 @@ export type DaemonMessage =
       type: 'signal'
     }
   | {
+      type: 'attach'
+    }
+  | {
+      data: string
+      type: 'terminal_input'
+    }
+  | {
+      cols: number
+      rows: number
+      type: 'resize'
+    }
+  | {
       type: 'ack_exit'
     }
 /**
@@ -1170,6 +1182,14 @@ export type ShimMessage =
   | {
       exit: ExitRecord
       type: 'exited'
+    }
+  | {
+      data: string
+      type: 'terminal_replay'
+    }
+  | {
+      data: string
+      type: 'terminal_output'
     }
   | {
       message: string

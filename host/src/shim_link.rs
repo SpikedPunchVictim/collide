@@ -89,6 +89,11 @@ impl FrameReader {
         }
     }
 
+    /// Gives up each read after `poll` from now on.
+    pub fn set_poll(&mut self, poll: Duration) {
+        let _ = self.stream.set_read_timeout(Some(poll));
+    }
+
     /// The next message: a whole one, or the reason there is none yet.
     pub fn read_next<T: DeserializeOwned>(&mut self) -> Result<Next<T>, ReadError> {
         loop {

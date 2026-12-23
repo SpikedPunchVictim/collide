@@ -71,7 +71,7 @@
 //! | `shim: journal writer` | [`JournalWriter`] | one ordered file of records, journal first |
 //! | `shim: exit record` | [`write_exit_record`], [`ExitKeeper`] | the atomic `exit.json`, and the in-memory copy on a full disk |
 //! | `shim: pty ring` | [`PtyRing`] | the last 1 MiB of a PTY's output, and the replay on attach |
-//! | `shim: daemon link` | [`ShimLink`] | the shim's socket: handshake, `Write`, `CloseStdin`, `Signal`, `AckExit` |
+//! | `shim: daemon link` | [`ShimLink`] | the shim's socket: handshake, `Write`, `CloseStdin`, `Signal`, `AckExit`, and the terminal's `Attach`, `TerminalInput` and `Resize` |
 
 use crate::atomic_write::write_atomically;
 use crate::auth::{self, StdFs, UnixPeer};
@@ -81,6 +81,8 @@ use crate::egress_proxy::{EgressConfig, EgressDecision, EgressProxy};
 use crate::launch::{LAUNCHCTL_ENV, StartRequest, ensure_daemon, launchctl_from_env};
 use crate::shim_link::{FrameReader, Next, send};
 use crate::sysproc;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use collide_core::journal::{Direction, JournalRecord, MAX_RECORD_BYTES, encode_record};
 use collide_core::seatbelt::bind_proxy_port;
 use collide_core::shim::{
@@ -130,6 +132,9 @@ pub const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 
 /// How often a link's threads look at whether the shim is ending, and so how long a read waits.
 const LINK_POLL: Duration = Duration::from_millis(50);
+
+/// How often a connection that follows the terminal looks for new output: under one frame of a screen.
+const TERMINAL_POLL: Duration = Duration::from_millis(10);
 
 /// How long a write to one daemon connection may block. A daemon that does not read is dropped, not waited for.
 const LINK_WRITE_WAIT: Duration = Duration::from_secs(5);
@@ -1134,6 +1139,18 @@ impl ExitKeeper {
 pub struct PtyRing {
     capacity: usize,
     bytes: Vec<u8>,
+    /// How many bytes were ever pushed: the place just after the last one held.
+    end: u64,
+}
+
+/// What a reader of a [`PtyRing`] has not seen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PtyNews {
+    None,
+    /// The bytes after the ones it has.
+    Next(Vec<u8>),
+    /// It fell behind by more than the ring holds: everything the ring has, to start over from.
+    Replay(Vec<u8>),
 }
 
 impl PtyRing {
@@ -1142,11 +1159,13 @@ impl PtyRing {
         PtyRing {
             capacity,
             bytes: Vec::new(),
+            end: 0,
         }
     }
 
     /// Adds output, dropping the oldest bytes past the capacity.
     pub fn push(&mut self, output: &[u8]) {
+        self.end += output.len() as u64;
         if output.len() >= self.capacity {
             self.bytes.clear();
             self.bytes
@@ -1163,6 +1182,20 @@ impl PtyRing {
     /// What the ring holds, oldest first, for the replay on attach.
     pub fn snapshot(&self) -> Vec<u8> {
         self.bytes.clone()
+    }
+
+    /// What came after `seen` (a place an earlier call gave, or `None` for a reader that has nothing), and the place
+    /// to ask from next.
+    pub fn since(&self, seen: Option<u64>) -> (PtyNews, u64) {
+        let start = self.end - self.bytes.len() as u64;
+        let news = match seen {
+            Some(seen) if seen == self.end => PtyNews::None,
+            Some(seen) if seen >= start => {
+                PtyNews::Next(self.bytes[(seen - start) as usize..].to_vec())
+            }
+            _ => PtyNews::Replay(self.bytes.clone()),
+        };
+        (news, self.end)
     }
 }
 
@@ -1443,6 +1476,8 @@ fn start_pump(name: &str, body: impl FnOnce() + Send + 'static) -> Result<Pump, 
     })
 }
 
+const NO_TERMINAL: &str = "the child has no terminal";
+
 /// How the shim writes to the child.
 enum ChildInput {
     /// `None` once stdin is closed.
@@ -1651,6 +1686,44 @@ impl Shim {
     /// What the PTY ring holds, for the replay on attach. Empty for a pipe child.
     pub fn ring_snapshot(&self) -> Vec<u8> {
         locked(&self.ring).snapshot()
+    }
+
+    /// What the terminal wrote after `seen` ([`PtyRing::since`]).
+    pub fn terminal_since(&self, seen: Option<u64>) -> (PtyNews, u64) {
+        locked(&self.ring).since(seen)
+    }
+
+    /// Whether the child has a terminal to follow.
+    pub fn has_terminal(&self) -> bool {
+        matches!(*locked(&self.input), ChildInput::Pty(_))
+    }
+
+    /// Sets the size of the child's terminal. The kernel sends `SIGWINCH` to what runs in it.
+    pub fn resize(&self, cols: u16, rows: u16) -> Result<(), ShimError> {
+        let fail = |source| write_error("resizing the terminal", source);
+        let ChildInput::Pty(master) = &*locked(&self.input) else {
+            return Err(fail(io::Error::new(
+                io::ErrorKind::Unsupported,
+                NO_TERMINAL,
+            )));
+        };
+        if cols == 0 || rows == 0 {
+            return Err(fail(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a terminal has at least one column and one row",
+            )));
+        }
+        let size = libc::winsize {
+            ws_row: rows,
+            ws_col: cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        // SAFETY: the master is open for the call, and `size` is a live `winsize`, which `TIOCSWINSZ` reads.
+        if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ, &size) } == -1 {
+            return Err(fail(io::Error::last_os_error()));
+        }
+        Ok(())
     }
 
     /// The first failure of each sink so far, as `name: message`. The daemon link reports them as
@@ -1986,8 +2059,28 @@ fn serve_connection(shared: &LinkShared, stream: UnixStream) {
     let _welcomed = Counted::new(&shared.welcomed);
     let mut exit_sent = false;
     let mut problems_sent: Vec<String> = Vec::new();
+    // Where this connection is in the terminal's output, once it follows it.
+    let mut terminal: Option<Option<u64>> = None;
     loop {
-        if !exit_sent && let Some(message) = shared.pending_exit() {
+        // Read before the output: the record is there only when the output is complete, so what is sent below it is all.
+        let exit = shared.pending_exit().filter(|_| !exit_sent);
+        if let Some(seen) = &mut terminal {
+            let (news, now) = shared.shim.terminal_since(*seen);
+            *seen = Some(now);
+            let message = match news {
+                PtyNews::None => None,
+                PtyNews::Next(bytes) => Some(ShimMessage::TerminalOutput {
+                    data: BASE64.encode(bytes),
+                }),
+                PtyNews::Replay(bytes) => Some(ShimMessage::TerminalReplay {
+                    data: BASE64.encode(bytes),
+                }),
+            };
+            if message.is_some_and(|message| send(&mut writer, &message).is_err()) {
+                return;
+            }
+        }
+        if let Some(message) = exit {
             if send(&mut writer, &message).is_err() {
                 return;
             }
@@ -2005,6 +2098,10 @@ fn serve_connection(shared: &LinkShared, stream: UnixStream) {
             }
         }
         match reader.read_next::<DaemonMessage>() {
+            Ok(Next::Message(DaemonMessage::Attach {})) if shared.shim.has_terminal() => {
+                terminal = Some(None);
+                reader.set_poll(TERMINAL_POLL);
+            }
             Ok(Next::Message(message)) => {
                 if !serve_message(shared, &mut writer, message) {
                     return;
@@ -2069,6 +2166,20 @@ fn serve_message(shared: &LinkShared, writer: &mut UnixStream, message: DaemonMe
         DaemonMessage::Write { data } => Some(match shared.shim.write_to_child(data.as_bytes()) {
             Ok(seq) => ShimMessage::Wrote { seq },
             Err(error) => failed(error),
+        }),
+        DaemonMessage::TerminalInput { data } => match BASE64.decode(data) {
+            Ok(keys) => Some(match shared.shim.write_to_child(&keys) {
+                Ok(seq) => ShimMessage::Wrote { seq },
+                Err(error) => failed(error),
+            }),
+            Err(error) => Some(ShimMessage::Failed {
+                message: format!("the keys for the terminal are not base64: {error}"),
+            }),
+        },
+        DaemonMessage::Resize { cols, rows } => shared.shim.resize(cols, rows).err().map(failed),
+        // One with a terminal is served by the connection's own loop.
+        DaemonMessage::Attach {} => Some(ShimMessage::Failed {
+            message: NO_TERMINAL.to_string(),
         }),
         DaemonMessage::CloseStdin {} => shared.shim.close_stdin().err().map(failed),
         DaemonMessage::Signal { signal } => shared.shim.signal_child(signal).err().map(failed),

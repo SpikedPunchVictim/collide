@@ -13,8 +13,8 @@ use collide_core::journal::{
 use collide_core::schema;
 use collide_core::shim::{
     DaemonMessage, ExitEnd, ExitRecord, ExitRecordError, SHIM_PROTOCOL, ShimMessage, StopSignal,
-    VersionMatch, accept_shim, answer_hello, check_shim_version, exit_record_bytes,
-    parse_exit_record, parse_exit_record_for, previous_version,
+    TERMINAL_PROTOCOL, VersionMatch, accept_shim, answer_hello, check_shim_version,
+    exit_record_bytes, parse_exit_record, parse_exit_record_for, previous_version,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -104,13 +104,25 @@ fn every_shim_message_round_trips() {
         json!({
             "type": "exited",
             "exit": {
-                "protocol": 1,
+                "protocol": 2,
                 "end": { "type": "exited", "code": 3 },
                 "cpu_user_us": 379000,
                 "cpu_system_us": 21500,
                 "max_rss_bytes": 61000000
             }
         }),
+    );
+    round_trip(
+        ShimMessage::TerminalReplay {
+            data: "aGk=".into(),
+        },
+        json!({ "type": "terminal_replay", "data": "aGk=" }),
+    );
+    round_trip(
+        ShimMessage::TerminalOutput {
+            data: "aGk=".into(),
+        },
+        json!({ "type": "terminal_output", "data": "aGk=" }),
     );
     round_trip(
         ShimMessage::Failed {
@@ -138,6 +150,20 @@ fn every_daemon_message_round_trips() {
         },
         json!({ "type": "write", "data": "{\"a\":1}\n" }),
     );
+    round_trip(DaemonMessage::Attach {}, json!({ "type": "attach" }));
+    round_trip(
+        DaemonMessage::TerminalInput {
+            data: "Aw==".into(),
+        },
+        json!({ "type": "terminal_input", "data": "Aw==" }),
+    );
+    round_trip(
+        DaemonMessage::Resize {
+            cols: 120,
+            rows: 40,
+        },
+        json!({ "type": "resize", "cols": 120, "rows": 40 }),
+    );
     round_trip(
         DaemonMessage::CloseStdin {},
         json!({ "type": "close_stdin" }),
@@ -163,7 +189,7 @@ fn exit_json_round_trips_for_an_exit_and_for_a_signal() {
     round_trip(
         exit_record(),
         json!({
-            "protocol": 1,
+            "protocol": 2,
             "end": { "type": "exited", "code": 3 },
             "cpu_user_us": 379000,
             "cpu_system_us": 21500,
@@ -176,7 +202,7 @@ fn exit_json_round_trips_for_an_exit_and_for_a_signal() {
             ..exit_record()
         },
         json!({
-            "protocol": 1,
+            "protocol": 2,
             "end": { "type": "signaled", "signal": 9 },
             "cpu_user_us": 379000,
             "cpu_system_us": 21500,
@@ -555,8 +581,9 @@ fn the_journal_reader_never_panics_on_garbage() {
 // The handshake.
 
 #[test]
-fn the_shim_protocol_starts_at_version_one() {
-    assert_eq!(SHIM_PROTOCOL, 1);
+fn the_shim_protocol_is_at_version_two_which_has_the_terminal_messages() {
+    assert_eq!(SHIM_PROTOCOL, 2);
+    assert_eq!(TERMINAL_PROTOCOL, 2);
 }
 
 #[test]
