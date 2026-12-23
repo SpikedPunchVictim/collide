@@ -46,6 +46,9 @@ use std::path::{Path, PathBuf};
 /// How much of the end of the child's stderr the session is given as evidence (`ExitInfo::stderr_tail`).
 pub const STDERR_TAIL_BYTES: u64 = 4096;
 
+/// Told of each event of a feed, with its index in the phase's log.
+pub type FeedSink = Box<dyn Fn(u64, &StampedEvent) + Send>;
+
 /// What one read of the journal found.
 #[derive(Debug, Default, PartialEq)]
 pub struct Pumped {
@@ -115,6 +118,10 @@ pub fn failure_text(cause: &PhaseFailure) -> String {
 }
 
 pub struct AgentFeed {
+    /// How many events the session has given, which is the `index` of the next one.
+    events: u64,
+    /// Told of each new event with its index ([`AgentFeed::tell`]).
+    sink: Option<FeedSink>,
     session: Box<dyn AgentSession + Send>,
     journal: PathBuf,
     stderr_log: PathBuf,
@@ -160,7 +167,14 @@ impl AgentFeed {
             limited: None,
             spent_usd: None,
             taken: Vec::new(),
+            events: 0,
+            sink: None,
         }
+    }
+
+    /// Tells `sink` of each event from now on. A rebuilt feed counts the replayed events and does not tell of them.
+    pub fn tell(&mut self, sink: FeedSink) {
+        self.sink = Some(sink);
     }
 
     /// A feed for a phase whose shim outlived the daemon: the journal is replayed into `session`, so a request it was
@@ -381,6 +395,12 @@ impl AgentFeed {
     /// Takes what a step reported.
     fn take(&mut self, step: &Step) {
         self.taken.extend(step.events.iter().cloned());
+        for stamped in &step.events {
+            if let Some(sink) = &self.sink {
+                sink(self.events, stamped);
+            }
+            self.events += 1;
+        }
         for stamped in &step.events {
             match &stamped.event {
                 AgentEvent::Usage { usage } => {

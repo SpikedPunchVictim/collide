@@ -367,6 +367,7 @@ function Window({
         queueCount={state.items.length}
         tracks={
           <TracksPage
+            owner={owner}
             state={state}
             actions={loop}
             nowMs={Date.now()}

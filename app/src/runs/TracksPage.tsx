@@ -12,8 +12,10 @@ import { Chips } from '../loop/Chips.tsx'
 import { AllowedHosts } from '../loop/HostCard.tsx'
 import { PromptBox } from '../loop/PromptBox.tsx'
 import { RunCard } from '../loop/RunCard.tsx'
+import { OutputPane } from './OutputPane.tsx'
 import { PhaseCheckpoints } from './PhaseCheckpoints.tsx'
 import { shownFlags, shownGuard } from '../loop/guard.ts'
+import type { OwnerClient } from '../owner/index.ts'
 import type { Loop } from '../loop/loop.ts'
 import type { LoopState } from '../loop/state.ts'
 import type { RunSummary } from '../loop/types.ts'
@@ -32,6 +34,7 @@ export type TracksActions = Pick<
 >
 
 export interface TracksPageProps {
+  readonly owner?: OwnerClient
   readonly state: LoopState
   readonly actions: TracksActions
   readonly nowMs: number
@@ -49,7 +52,7 @@ function phaseBadgeText(run: RunSummary): string | null {
   return phase.round > 1 ? `${phase.name} · r${phase.round}` : phase.name
 }
 
-export function TracksPage({ state, actions, nowMs, onShowQueue, onShowField }: TracksPageProps) {
+export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowField }: TracksPageProps) {
   const [promptOpen, setPromptOpen] = useState(false)
   const chips = versionChips(state.versions, nowMs)
   const selectedId = state.run?.id ?? state.followed?.run ?? null
@@ -218,6 +221,7 @@ export function TracksPage({ state, actions, nowMs, onShowQueue, onShowField }: 
                   </div>
                   <RunCard run={state.run} followed={state.followed} record={state.record} />
                   <PhaseCheckpoints run={state.run} />
+                  {owner === undefined ? null : <OutputPane key={state.run.id} owner={owner} run={state.run} />}
                   <AllowedHosts
                     hosts={selectedLive ? (state.record?.held_hosts ?? []) : []}
                     sending={state.sending}

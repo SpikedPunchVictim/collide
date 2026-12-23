@@ -184,6 +184,7 @@ use crate::workspace::Git;
 use crate::write_guard::{
     self, Applied, Fate, LivePhases, QueuedWrite, WriteGuard, WriteGuardConfig,
 };
+use collide_core::adapter::StampedEvent;
 use collide_core::agent_layers::{AgentView, external_ask_agent_text};
 use collide_core::ask::{
     AskCancelParams, AskMethod, AskNotice, AskStartDaemonParams, AskStartResult,
@@ -205,13 +206,13 @@ use collide_core::owner::{
     MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
     QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
     Request, Response, Routed, RpcError, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams,
-    RunListParams, RunListResult, RunPreviewParams, RunRecordParams, RunRecordResult,
-    RunRevokeHostParams, RunRevokeHostResult, RunScope, RunStartFileParams, RunStartParams,
-    RunStartResult, RunStopParams, RunStopResult, RunSummary, StoreHealth, Survivor,
-    TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult,
-    TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
-    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
-    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    RunListParams, RunListResult, RunOutputNotice, RunOutputParams, RunPreviewParams,
+    RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult, RunScope,
+    RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary,
+    StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams,
+    TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams,
+    TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult,
+    TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
     TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
     TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
     TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
@@ -1208,6 +1209,19 @@ impl Daemon {
             on_event: {
                 let hub = hub.clone();
                 Some(Arc::new(move |event: &Event| hub.publish_event(event)))
+            },
+            on_output: {
+                let hub = hub.clone();
+                Some(Arc::new(
+                    move |key: &PhaseKey, index, event: &StampedEvent| {
+                        hub.publish_output(RunOutputNotice {
+                            run: key.run.clone(),
+                            phase: key.phase.clone(),
+                            instance: None,
+                            entry: crate::run_output::entry(index, event),
+                        });
+                    },
+                ))
             },
         })
         .map_err(SocketError::Store)?;
@@ -2811,6 +2825,7 @@ fn call(
         Method::RunStart => run_start(shared, session, params),
         Method::RunPreview => run_preview(shared, params),
         Method::RunDiff => run_diff(shared, params),
+        Method::RunOutput => run_output(shared, params),
         Method::RunRecord => run_record(shared, params),
         Method::RunGuard => run_guard(shared, params),
         Method::RunList => run_list(shared, params),
@@ -3279,6 +3294,28 @@ fn run_list(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::V
 /// `run.get`: one run's summary and the phases' rounds. What `run.start` pins at launch (the snapshot, the fingerprint)
 /// is not recorded yet, so those are empty; a prompt run's workspace is the built-in one, and that is all its
 /// `implementations` say so far. A run the store has no row of is `NOT_FOUND`.
+/// `run.output`: a page of the output of one phase of a run, from the shim's journal ([`crate::run_output`]). It reads
+/// the same for a finished run.
+fn run_output(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
+    let params: RunOutputParams = read_params("run.output", params)?;
+    if params.instance.is_some() {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            "no phase has more than one instance yet, so leave `instance` out",
+        ));
+    }
+    let key = PhaseKey::new(&params.run, &params.phase)
+        .map_err(|error| RpcError::new(code::INVALID_PARAMS, error.to_string()))?;
+    let page = crate::run_output::page(
+        &shared.phases.phase_dir(&key),
+        params.from,
+        params.before,
+        params.limit,
+    )
+    .map_err(|message| RpcError::new(code::INTERNAL_ERROR, message))?;
+    Ok(serde_json::to_value(page).expect("a result is JSON"))
+}
+
 fn run_get(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
     let params: RunGetParams = read_params("run.get", params)?;
     let row = shared

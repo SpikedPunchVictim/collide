@@ -304,6 +304,18 @@ pub struct PhasePause {
 /// so it is told in `seq` order: it must be quick, and must not append an event.
 pub type EventSink = Arc<dyn Fn(&Event) + Send + Sync>;
 
+/// Told of each new event of a phase's agent stream ([`PhasesConfig::on_output`]).
+pub type OutputSink = Arc<dyn Fn(&PhaseKey, u64, &StampedEvent) + Send + Sync>;
+
+/// `feed`, telling `sink` of its events as the phase `key`'s.
+fn told(mut feed: AgentFeed, key: &PhaseKey, sink: Option<&OutputSink>) -> Mutex<AgentFeed> {
+    if let Some(sink) = sink {
+        let (sink, key) = (sink.clone(), key.clone());
+        feed.tell(Box::new(move |index, event| sink(&key, index, event)));
+    }
+    Mutex::new(feed)
+}
+
 /// Called when a phase pauses, with no lock held, on the thread that noticed.
 pub type PhasePauseHook = Box<dyn Fn(&Phases, &PhasePause) + Send + Sync>;
 
@@ -486,6 +498,7 @@ pub struct PhasesConfig {
     pub read_guard_of: Option<ReadGuardOf>,
     /// Told of each event once the store has it (the event stream's hub in a running daemon).
     pub on_event: Option<EventSink>,
+    pub on_output: Option<OutputSink>,
 }
 
 /// A lock that a panicking thread poisoned is still a lock.
@@ -633,6 +646,7 @@ struct PhasesShared {
     /// The hosts a person allowed for a run, rebuilt from the event log at start ([`HeldHosts`]).
     held: Mutex<HeldHosts>,
     on_event: Option<EventSink>,
+    on_output: Option<OutputSink>,
     table: Mutex<HashMap<PhaseKey, Arc<Entry>>>,
     /// Held to take the next event number and write the event, so two threads never take the same one.
     events: Mutex<()>,
@@ -702,6 +716,7 @@ impl Phases {
             host_facts,
             read_guard_of,
             on_event,
+            on_output,
         } = config;
         let mut last: HashMap<PhaseKey, PhaseState> = HashMap::new();
         // The hosts a person allowed for a run are read back from the same events, in order.
@@ -752,7 +767,7 @@ impl Phases {
                     key: key.clone(),
                     dir,
                     inner: Mutex::new(EntryState::new(state)),
-                    feed: feed.map(Mutex::new),
+                    feed: feed.map(|feed| told(feed, &key, on_output.as_ref())),
                 });
                 (key, entry)
             })
@@ -778,6 +793,7 @@ impl Phases {
                 read_guard_of,
                 held: Mutex::new(held),
                 on_event,
+                on_output,
                 table: Mutex::new(table),
                 events: Mutex::new(()),
                 watchers: Mutex::new(Vec::new()),
@@ -1025,7 +1041,7 @@ impl Phases {
                 key: key.clone(),
                 dir: dir.clone(),
                 inner: Mutex::new(EntryState::starting(PhaseState::Pending {})),
-                feed: feed.map(Mutex::new),
+                feed: feed.map(|feed| told(feed, key, self.shared.on_output.as_ref())),
             });
             table.insert(key.clone(), entry.clone());
             entry

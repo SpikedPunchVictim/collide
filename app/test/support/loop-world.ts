@@ -1,6 +1,7 @@
 // A scripted daemon for the thin-loop page's tests (ts-0081-wm): a `FakeOwner` whose handlers read and change one plain
 // `World`, so a test says what the daemon holds, pushes the event that tells the page, and reads what the page does.
 // There is no daemon, no socket and no timer here.
+import type { OutputEntry } from '../../src/components/types.ts'
 import type {
   BoardListResultOutput,
   DaemonAgentVersionsResultOutput,
@@ -294,6 +295,8 @@ export class World {
   patches = new Map<string, string>()
   /** What `run.record` says of a run. A run with no entry has no record, as a daemon that lost it. */
   records = new Map<string, RunRecord>()
+  /** Each run's output, one log for all its phases, served by `run.output` in pages of 200. */
+  readonly outputs = new Map<string, OutputEntry[]>()
   /** What `queue.answer` says. A test may change it. */
   answerResult: (params: QueueAnswerParamsInput) => QueueAnswerResultOutput = () => ({ outcome: 'done' })
   /** What changes in the world when an answer is taken. */
@@ -425,6 +428,12 @@ export class World {
         fingerprint: {},
         annotations: [],
       }
+    })
+    owner.handle('run.output', ({ run: id, from, before }) => {
+      const all = this.outputs.get(id) ?? []
+      const end = Math.min(before ?? all.length, all.length)
+      const entries = before == null ? all.slice(from ?? 0, (from ?? 0) + 200) : all.slice(Math.max(0, end - 200), end)
+      return { entries }
     })
     owner.handle('run.guard', async ({ board: id, guard_mode: asked }) => {
       await this.guardGate?.(asked ?? null)

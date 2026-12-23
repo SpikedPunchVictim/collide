@@ -34,3 +34,11 @@ export const HOSTILE_BODY = [
   '| :--- | ----: |',
   '| a | b |',
 ].join('\n')
+
+/** An agent's message with markup, a terminal code, a link and a text-direction mark (ts-0402-zz). */
+export const HOSTILE_OUTPUT = [
+  `<script>window.${PWNED} = 'script'</script>`,
+  `<img src="${ELSEWHERE}/output.png" onerror="window.${PWNED} = 'onerror'">`,
+  `\u001b]8;;${ELSEWHERE}/osc\u0007terminal link\u001b]8;;\u0007 \u001b[31mred\u001b[0m`,
+  `[script link](javascript:window.${PWNED}='link') ${ELSEWHERE}/plain \u202etxt.exe`,
+].join('\n')

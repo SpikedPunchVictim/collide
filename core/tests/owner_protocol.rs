@@ -164,7 +164,7 @@ fn event() -> Value {
 }
 
 fn output_entry() -> Value {
-    json!({ "index": 4, "wall_ms": 1_700_000_000_500u64, "event": { "type": "message", "text": "hello" } })
+    json!({ "index": 4, "cut_bytes": 9, "wall_ms": 1_700_000_000_500u64, "event": { "type": "message", "text": "hello" } })
 }
 
 fn context_record() -> Value {

@@ -31,7 +31,7 @@ import {
   trustBoardHostsWorld,
   trustBoardWorld,
 } from './first-run-world.ts'
-import { HOSTILE_BODY } from './hostile.ts'
+import { HOSTILE_BODY, HOSTILE_OUTPUT } from './hostile.ts'
 import { askRedWorld, askUnacknowledgedWorld, askWorld, withAsk } from './ask-world.ts'
 import {
   World,
@@ -120,6 +120,16 @@ export function hostileText(): World {
   const item = permissionItem('q-1', 'r-1', 'scratch:1')
   item.permission!.reason = HOSTILE_BODY
   world.items = [item]
+  // 450 entries, so the pane opens short of the start: the first is hostile, and the last is a result that was cut.
+  world.outputs.set(
+    'r-1',
+    Array.from({ length: 450 }, (_, index) => ({
+      index,
+      wall_ms: index,
+      event: { type: 'message' as const, text: index === 449 ? HOSTILE_OUTPUT : `line ${index}` },
+      ...(index === 449 ? { cut_bytes: 10_000_000 } : {}),
+    })),
+  )
   return world
 }
 

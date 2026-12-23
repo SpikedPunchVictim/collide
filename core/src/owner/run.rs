@@ -741,10 +741,14 @@ pub struct OutputEntry {
     pub index: u64,
     pub wall_ms: u64,
     pub event: AgentEvent,
+    /// How many bytes of the event's text were cut off because it is too long to send, absent when none were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_bytes: Option<u64>,
 }
 
 /// `run.output` params: one page of a phase's normalized stream, for the Output pane (0.11, Agent output). `from` is
-/// the first `index`, or the start. `instance` picks one of a fan-out's instances, and is left out for a phase with
+/// the first `index`, or the start. With `before`, the page is instead the newest entries under that index, which is
+/// how older output is loaded. `instance` picks one of a fan-out's instances, and is left out for a phase with
 /// one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -755,6 +759,8 @@ pub struct RunOutputParams {
     pub instance: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
 }

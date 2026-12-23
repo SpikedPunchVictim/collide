@@ -78,6 +78,7 @@ pub mod rewind;
 pub mod run_cli;
 pub mod run_diff;
 pub mod run_hosts;
+pub mod run_output;
 pub mod run_record;
 pub mod run_store;
 pub mod run_summary;

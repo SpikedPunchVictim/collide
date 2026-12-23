@@ -3714,6 +3714,10 @@ export interface RunOutputNotice {
  * the journal's `wall_ns`, so a replayed log gives the same time). `index` counts from 0 in the phase instance's log.
  */
 export interface OutputEntry {
+  /**
+   * How many bytes of the event's text were cut off because it is too long to send, absent when none were.
+   */
+  cut_bytes?: number | null
   event: AgentEvent
   index: number
   wall_ms: number
@@ -4718,10 +4722,12 @@ export interface RunListResult {
 }
 /**
  * `run.output` params: one page of a phase's normalized stream, for the Output pane (0.11, Agent output). `from` is
- * the first `index`, or the start. `instance` picks one of a fan-out's instances, and is left out for a phase with
+ * the first `index`, or the start. With `before`, the page is instead the newest entries under that index, which is
+ * how older output is loaded. `instance` picks one of a fan-out's instances, and is left out for a phase with
  * one.
  */
 export interface RunOutputParams {
+  before?: number | null
   from?: number | null
   instance?: string | null
   limit?: number | null

@@ -6827,6 +6827,15 @@
       "additionalProperties": false,
       "description": "One normalized event of an agent's stream, with its place in the phase's log and the time the shim saw it (from\nthe journal's `wall_ns`, so a replayed log gives the same time). `index` counts from 0 in the phase instance's log.",
       "properties": {
+        "cut_bytes": {
+          "description": "How many bytes of the event's text were cut off because it is too long to send, absent when none were.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "event": {
           "$ref": "#/$defs/AgentEvent"
         },
@@ -10428,8 +10437,16 @@
     },
     "RunOutputParams": {
       "additionalProperties": false,
-      "description": "`run.output` params: one page of a phase's normalized stream, for the Output pane (0.11, Agent output). `from` is\nthe first `index`, or the start. `instance` picks one of a fan-out's instances, and is left out for a phase with\none.",
+      "description": "`run.output` params: one page of a phase's normalized stream, for the Output pane (0.11, Agent output). `from` is\nthe first `index`, or the start. With `before`, the page is instead the newest entries under that index, which is\nhow older output is loaded. `instance` picks one of a fan-out's instances, and is left out for a phase with\none.",
       "properties": {
+        "before": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "from": {
           "format": "uint64",
           "minimum": 0,
