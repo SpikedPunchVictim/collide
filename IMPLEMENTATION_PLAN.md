@@ -6801,6 +6801,7 @@ last write wins (revision 29).
 - `ts-0404-rf`: Draw the tool-call time breakdown (after `ts-0403-bm`).
 - `ts-0405-fy`: Draw live runs as phase tracks (after `ts-0361-yk`).
 - `ts-0406-nd`: Show a run's allowed hosts and its refusals on Tracks (after `ts-0346-bt`).
+- `ts-0486-hk`: Allow hosts for every run in Settings.
 - `ts-0407-vs`: Mark sessions that finished since you looked (after `ts-0402-zz`).
 - `ts-0408-gp`: Run a terminal through the shim, with replay.
 - `ts-0409-wr`: Start an interactive session in a fresh worktree (after `ts-0408-gp`, `ts-0361-yk`).
