@@ -7,7 +7,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Collide" }],
+    "windows": [{ "title": "Collide", "width": 1280, "height": 900 }],
     "security": {
       "csp": {
         "default-src": ["'none'"],
