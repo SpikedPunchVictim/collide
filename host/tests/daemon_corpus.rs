@@ -995,6 +995,95 @@ fn a_task_apply_write_is_one_event_with_the_connections_actor_and_the_watchers_n
 }
 
 #[test]
+fn a_write_the_watcher_reports_twice_is_one_event_and_a_change_back_by_another_is_its_own() {
+    let rig = rig();
+    let board = rig.board_with(&[&FILES], "");
+    let root = rig.root();
+    rig.task(&root, "1.json", "1", "todo", "v1");
+    rig.settled(&board);
+    rig.wait_watched(&board, &FILES);
+    let before = rig.last_seq();
+    let says = |version: &str, from: &str, to: &str| {
+        rig.notify(
+            &board,
+            &FILES,
+            "task.changed",
+            changed("files:1", version, Some(from), Some(to), &root),
+        );
+    };
+
+    let version = match rig.set_status(&board, "files", "files:1", "doing", None) {
+        ApplyResult::Ok { version, .. } => version,
+        other => panic!("expected ok: {other:?}"),
+    };
+    says(&version, "todo", "doing");
+    says(&version, "todo", "doing");
+    says("v9", "doing", "done");
+    // Another puts the file back as Collide wrote it: the same version, and a change all the same.
+    says(&version, "done", "doing");
+    says("v10", "doing", "todo");
+    rig.list_until(&board, "the last change is listed", |list| {
+        list.tasks[0].version == "v10"
+    });
+
+    let mut told = described(&rig.wait_events("files", before, 4));
+    told.sort();
+    assert_eq!(
+        told,
+        [
+            "changed files:1 Some(\"doing\")->Some(\"done\") worktree",
+            "changed files:1 Some(\"doing\")->Some(\"todo\") worktree",
+            "changed files:1 Some(\"done\")->Some(\"doing\") worktree",
+            "changed files:1 Some(\"todo\")->Some(\"doing\") worktree",
+        ]
+    );
+}
+
+#[test]
+fn a_change_a_listing_finds_before_the_watcher_reports_it_is_one_event() {
+    let rig = rig();
+    let board = rig.board_with(&[&FILES], "");
+    let root = rig.root();
+    rig.task(&root, "1.json", "1", "todo", "v1");
+    rig.settled(&board);
+    rig.wait_watched(&board, &FILES);
+    let before = rig.last_seq();
+
+    rig.task(&root, "1.json", "1", "doing", "v2");
+    // A collision is a hint to list the source again.
+    rig.notify(
+        &board,
+        &FILES,
+        "task.collision",
+        json!({ "shortId": "1", "locations": [] }),
+    );
+    rig.list_until(&board, "the listing found the change", |list| {
+        list.tasks[0].version == "v2"
+    });
+    for (version, from, to) in [("v2", "todo", "doing"), ("v3", "doing", "done")] {
+        rig.notify(
+            &board,
+            &FILES,
+            "task.changed",
+            changed("files:1", version, Some(from), Some(to), &root),
+        );
+    }
+    rig.list_until(&board, "the next change is listed", |list| {
+        list.tasks[0].version == "v3"
+    });
+
+    let mut told = described(&rig.wait_events("files", before, 2));
+    told.sort();
+    assert_eq!(
+        told,
+        [
+            "changed files:1 Some(\"doing\")->Some(\"done\") worktree",
+            "changed files:1 Some(\"todo\")->Some(\"doing\") worktree",
+        ]
+    );
+}
+
+#[test]
 fn an_unparseable_file_is_an_invalid_item_with_no_queue_item_and_a_repair_brings_the_task_back() {
     let rig = rig();
     let board = rig.board_with(&[&FILES], "");

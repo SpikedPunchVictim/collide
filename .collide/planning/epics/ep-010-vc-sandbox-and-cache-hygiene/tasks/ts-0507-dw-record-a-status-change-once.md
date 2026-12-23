@@ -1,7 +1,7 @@
 ---
 id: ts-0507-dw
 kind: task
-status: ready
+status: done
 title: "Record a status change once, also on a busy machine"
 owners: []
 links: []
@@ -28,3 +28,16 @@ after one discard (measured 2026-12-23, 2 of 1,603 tests, passed on every later 
 
 - Suspected, not proven: `changed` in `host/src/corpus_service.rs` skips the echo of an own write by finding it in
   `written` and taking it out, so it skips one report only, and only one that comes after the write was noted.
+
+### Built (2026-12-23)
+
+- `changed` in `host/src/corpus_service.rs` skips a report that moves a task to the state and version the board already
+  holds. A report with no move passes: what a plan task derives from others changes while its version does not.
+- That was two faults with one result: a write the watcher reported twice, and a change a listing found before the
+  watcher reported it. Each has a test in `host/tests/daemon_corpus.rs` that failed before the fix.
+- A change by someone else back to the version Collide wrote is still recorded.
+
+### Remaining
+
+- A change that leaves the status alone, such as a new title, may still be recorded twice.
+- Which of the two happened on 2026-12-23 is not known: the failure was not made again on purpose.

@@ -17,9 +17,11 @@
 //! **Notifications.** One pump thread for each provider that has `watch` applies each notification to the corpus and
 //! to the cache and records its event, with the source. A write that went through `task.apply` is noted first
 //! ([`BoardCorpus::note_write`]) with its (key, checkout, version), and the notification of the same triple is
-//! dropped, so a write is one event, with the actor of the connection that made it. `task.collision` is a hint to
-//! list the source again, since collisions come from the lists. `source.stale`, a provider that cannot be reached and
-//! a list that fails mark the source stale: its last tasks stay listed, and the next recheck lists it again.
+//! dropped, so a write is one event, with the actor of the connection that made it. So is one that moves
+//! a task to the state and version the corpus already holds: the same move told twice, or found by a listing first.
+//! `task.collision` is a hint to list the source again, since collisions come from the lists. `source.stale`, a
+//! provider that cannot be reached and a list that fails mark the source stale: its last tasks stay listed, and the
+//! next recheck lists it again.
 //!
 //! **Every `recheck`.** A source with no `watch` is listed again. So is one whose provider was started again (the
 //! supervisor restarted it, or a setting changed and the daemon stopped it), after the watch is told once more, and
@@ -1571,6 +1573,18 @@ impl Inner {
             let mut state = locked(&self.state);
             if let Some(at) = state.written.iter().position(|held| *held == triple) {
                 state.written.remove(at);
+                return;
+            }
+            // The second report of a move, or the report of one a listing found first: it was recorded then. A report
+            // with no move is let through: what a task derives from others changes with its version as it was.
+            let held = state
+                .corpus
+                .resolve_key(&changed.key)
+                .and_then(|key| state.corpus.copy(&key, changed.checkout.as_deref()));
+            let moves = changed.from != changed.to;
+            if held.is_some_and(|task| {
+                moves && task.version == changed.version && changed.to.as_ref() == Some(&task.state)
+            }) {
                 return;
             }
         }
