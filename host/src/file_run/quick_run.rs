@@ -104,6 +104,7 @@ pub trait BoardTaskOps: Send + Sync {
         key: &str,
         category: Category,
         run: &str,
+        line: &str,
     ) -> Result<(), String>;
 }
 
@@ -519,7 +520,8 @@ impl FileRuns {
         let (source, id) = scratch::split_id(&quick.task);
         if source != Some(scratch::SOURCE) {
             if let Some(ops) = self.task_ops.get() {
-                return ops.move_task(phases, &quick.board, &quick.task, category, run);
+                let line = &quick.base_branch;
+                return ops.move_task(phases, &quick.board, &quick.task, category, run, line);
             }
             return Err(format!(
                 "{} is not a scratch task, and no board source bridge is installed",

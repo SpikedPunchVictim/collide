@@ -342,6 +342,7 @@ impl GuardRig {
     /// Stores one `setStatus` write for the checkout, and returns the id of its Queue item.
     fn store_write(&self) -> String {
         let write = QueuedWrite {
+            commit: None,
             board: "board".to_string(),
             source: "plan".to_string(),
             apply: ApplyParams {
