@@ -5,6 +5,7 @@
 // (the content security policy, `style-src 'self'`).
 import { ListState } from '../components/list-state.tsx'
 import { Callout } from '@/components/callout'
+import { ChoiceGroup } from '@/components/choice-group'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { NativeSelect } from '@/components/ui/native-select'
 import { LIFT, cn } from '@/lib/utils'
@@ -18,23 +19,7 @@ import { GEOMETRY, type Goal, chainOf, edgeId, graphOf, walkWords } from './walk
 /** The switch between the layouts. The one shown is pressed. */
 export function LayoutSwitch({ layout, onChoose }: { layout: LayoutKind; onChoose: (layout: LayoutKind) => void }) {
   return (
-    <div role="group" aria-label="Layout" className="ml-auto inline-flex overflow-hidden rounded-md border">
-      {LAYOUTS.map((each) => (
-        <button
-          key={each.id}
-          type="button"
-          aria-pressed={each.id === layout}
-          onClick={() => onChoose(each.id)}
-          className={cn(
-            'cursor-pointer bg-card px-2.5 py-1 text-sm not-first:border-l',
-            'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-            each.id === layout && 'bg-primary/10 font-semibold text-primary',
-          )}
-        >
-          {each.word}
-        </button>
-      ))}
-    </div>
+    <ChoiceGroup label="Layout" choices={LAYOUTS} chosen={layout} onChoose={onChoose} className="ml-auto" />
   )
 }
 

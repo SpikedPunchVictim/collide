@@ -44,6 +44,7 @@ import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.
 import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
 import { QueuePage } from './runs/QueuePage.tsx'
+import type { RunFilter } from './runs/runFilter.ts'
 import { TracksPage } from './runs/TracksPage.tsx'
 import { createUiStore } from './ui/store.ts'
 import { useUiTools } from './ui/useUiTools.ts'
@@ -177,6 +178,7 @@ function Window({
     where: field.views.find((each) => each.view.name === field.view)?.view.where ?? null,
   }
   const [tab, setTab] = useState<TabId>('field')
+  const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // "Answer in the Queue" of a decision in the drawer: the frame's own action, not a second way to switch tabs.
   const showQueue = () => setTab(tabOfAction('show-queue') ?? 'queue')
   const showTracks = () => setTab(tabOfAction('show-tracks') ?? 'tracks')
@@ -371,6 +373,8 @@ function Window({
             state={state}
             actions={loop}
             nowMs={Date.now()}
+            filter={runFilter}
+            onFilter={setRunFilter}
             drawer={
               missing || state.boardId === null || field.data === null
                 ? null

@@ -171,7 +171,7 @@ describe('TracksPage', () => {
 
   test('shows an empty state when no runs exist', () => {
     const html = renderToString(
-      <TracksPage state={initialLoopState()} actions={noopActions} nowMs={1_000} onShowField={() => {}} />,
+      <TracksPage filter="all" onFilter={() => {}} state={initialLoopState()} actions={noopActions} nowMs={1_000} onShowField={() => {}} />,
     )
     expect(html).toContain('No runs on this board yet')
     expect(html).toContain('Go to Field')
@@ -189,7 +189,7 @@ describe('TracksPage', () => {
       items: [sampleReviewItem(run.id)],
     }
     const html = renderToString(
-      <TracksPage state={state} actions={noopActions} nowMs={1_000} onShowQueue={() => {}} />,
+      <TracksPage filter="all" onFilter={() => {}} state={state} actions={noopActions} nowMs={1_000} onShowQueue={() => {}} />,
     )
     expect(html).toContain('plan:ts-0319-wy')
     expect(html).toContain('collide/review')

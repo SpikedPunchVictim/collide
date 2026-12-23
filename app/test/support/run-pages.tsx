@@ -31,7 +31,7 @@ export function RunPages({ state, actions, nowMs, onTrust, loadingDelayMs }: Run
         onPresence={actions.setPresence}
         onStart={actions.startRun}
       />
-      <TracksPage state={state} actions={actions} nowMs={nowMs} />
+      <TracksPage filter="all" onFilter={() => {}} state={state} actions={actions} nowMs={nowMs} />
       <QueuePage state={state} actions={actions} onTrust={onTrust} loadingDelayMs={loadingDelayMs} />
     </>
   )

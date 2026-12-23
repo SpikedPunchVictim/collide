@@ -2,6 +2,7 @@
 // track (`Track`), with the selected run's detail, allowed hosts, stop control, and a collapsible quick-prompt launcher.
 import { useState } from 'react'
 import { Callout } from '@/components/callout'
+import { ChoiceGroup } from '@/components/choice-group'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -15,6 +16,7 @@ import { OutputPane } from './OutputPane.tsx'
 import { PhaseCheckpoints } from './PhaseCheckpoints.tsx'
 import { PhasePanel } from './PhasePanel.tsx'
 import { Track } from './Track.tsx'
+import { type RunFilter, runsShown } from './runFilter.ts'
 import { shownFlags, shownGuard } from '../loop/guard.ts'
 import type { OwnerClient } from '../owner/index.ts'
 import type { Loop } from '../loop/loop.ts'
@@ -39,6 +41,9 @@ export interface TracksPageProps {
   readonly state: LoopState
   readonly actions: TracksActions
   readonly nowMs: number
+  /** Which runs are listed. The app holds it, so it lasts when the person goes to another page and back. */
+  readonly filter: RunFilter
+  readonly onFilter: (filter: RunFilter) => void
   /** What the task drawer reads, for the board shown; with none, a row has no drawer to open. */
   readonly drawer?: Pick<DrawerProps, 'boardId' | 'data' | 'board' | 'stamp'> | null
   readonly onShowQueue?: () => void
@@ -49,7 +54,17 @@ function runIsLive(run: RunSummary): boolean {
   return run.state.state === 'running' || run.state.state === 'paused'
 }
 
-export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowField, drawer }: TracksPageProps) {
+export function TracksPage({
+  owner,
+  state,
+  actions,
+  nowMs,
+  filter,
+  onFilter,
+  onShowQueue,
+  onShowField,
+  drawer,
+}: TracksPageProps) {
   const [promptOpen, setPromptOpen] = useState(false)
   /** The one phase whose time is shown, of which run; with none, the whole run's. */
   const [picked, setPicked] = useState<{ run: string; phase: string } | null>(null)
@@ -68,6 +83,14 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
   const taskOf = (key: string | undefined) =>
     key === undefined ? undefined : drawer?.data.tasks.find((each) => each.key === key)
   const drawerTask = taskOf(drawerKey ?? undefined)
+
+  const shown = runsShown(state.runs, filter)
+  const count = (each: RunFilter) => runsShown(state.runs, each).length
+  const filters = [
+    { id: 'all', word: `All ${count('all')}` },
+    { id: 'running', word: `Running ${count('running')}` },
+    { id: 'finished', word: `Finished ${count('finished')}` },
+  ] as const
 
   return (
     <TooltipProvider>
@@ -162,9 +185,24 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
           </Card>
         ) : (
           <div className="flex flex-col gap-4">
+            <ChoiceGroup
+              label="Runs shown"
+              choices={filters}
+              chosen={filter}
+              onChoose={onFilter}
+              className="self-start"
+            />
+            {shown.length > 0 ? null : (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                {filter === 'running' ? 'No run is going.' : 'No run has finished.'}
+                <Button variant="outline" size="sm" onClick={() => onFilter('all')}>
+                  Show all runs
+                </Button>
+              </p>
+            )}
             {/* Its own scroll, so a long list keeps the picked run's detail in sight. */}
             <div aria-label="Run list" className="flex max-h-[40vh] flex-col gap-2 overflow-y-auto p-0.5">
-              {state.runs.map((run) => {
+              {shown.map((run) => {
                 const isSelected = run.id === selectedId
                 const task = taskOf(run.tasks[0]?.key)
                 return (
