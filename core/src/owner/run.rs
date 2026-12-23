@@ -746,6 +746,82 @@ pub struct OutputEntry {
     pub cut_bytes: Option<u64>,
 }
 
+/// `run.calls` params: the tool calls of a run, cut by every filter that is given. `min_duration_ms` compares a call's
+/// whole length. `from_ms` and `to_ms` are a window of the wall clock, in milliseconds since the Unix epoch: a call is
+/// in it when it overlaps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunCallsParams {
+    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_ms: Option<u64>,
+}
+
+/// How a tool call ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RunCallResult {
+    Ok,
+    /// The agent marked the result as an error.
+    Failed,
+    /// The call did not run.
+    Refused,
+}
+
+/// One tool call. `ended_ms`, `duration_ms` and `counted_ms` are absent while no result has been seen, and for good
+/// when the agent sends none: not reported, never 0. `duration_ms` is the whole call and `counted_ms` the part of it
+/// inside the window. `command` is a command's executable, flag names and subcommand (0.13, Privacy), never the line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunCall {
+    pub call_id: String,
+    pub phase: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    pub started_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<RunCallResult>,
+}
+
+/// When a phase ran, for the time axis. `ended_ms` is absent while it runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunCallPhase {
+    pub phase: String,
+    pub started_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_ms: Option<u64>,
+}
+
+/// `run.calls` result: the calls that match, in the order they started. `summed_ms` adds their `counted_ms`. `wall_ms`
+/// is the time inside the window with at least one of them running, so the two differ once calls run in parallel. A
+/// call with no end is in neither, and `untimed` counts those. `phases` are the run's phases, or the one asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunCallsResult {
+    pub calls: Vec<RunCall>,
+    pub summed_ms: u64,
+    pub wall_ms: u64,
+    pub untimed: u64,
+    pub phases: Vec<RunCallPhase>,
+}
+
 /// `run.output` params: one page of a phase's normalized stream, for the Output pane (0.11, Agent output). `from` is
 /// the first `index`, or the start. With `before`, the page is instead the newest entries under that index, which is
 /// how older output is loaded. `instance` picks one of a fan-out's instances, and is left out for a phase with

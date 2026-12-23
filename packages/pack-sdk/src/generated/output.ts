@@ -75,6 +75,7 @@ export type AgentEvent =
     }
   | {
       bytes: number
+      failed?: boolean
       tool_call_id: string
       type: 'tool_result_size'
     }
@@ -1037,6 +1038,10 @@ export type AnswerKind =
       | 'dismiss'
     )
   | 'host'
+/**
+ * How a tool call ended.
+ */
+export type RunCallResult = 'ok' | 'failed' | 'refused'
 export type DiffStatus = 'added' | 'modified' | 'deleted' | 'renamed'
 /**
  * A phase's kind: the five names of [`PhaseKind`]. That enum is written to JSON but not read from it, so this is the
@@ -1458,6 +1463,8 @@ export interface Schemas {
   ReportLine?: ReportLine
   RpcError?: RpcError
   RunBudget?: RunBudget
+  RunCallsParams?: RunCallsParams
+  RunCallsResult?: RunCallsResult
   RunDetachParams?: RunDetachParams
   RunDiffParams?: RunDiffParams
   RunDiffResult?: RunDiffResult
@@ -4488,6 +4495,55 @@ export interface HostAsk {
    * The role of the phase that asked. A held allow belongs to it.
    */
   role: string
+}
+/**
+ * `run.calls` params: the tool calls of a run, cut by every filter that is given. `min_duration_ms` compares a call's
+ * whole length. `from_ms` and `to_ms` are a window of the wall clock, in milliseconds since the Unix epoch: a call is
+ * in it when it overlaps it.
+ */
+export interface RunCallsParams {
+  from_ms?: number | null
+  min_duration_ms?: number | null
+  phase?: string | null
+  run: string
+  to_ms?: number | null
+  tool?: string | null
+}
+/**
+ * `run.calls` result: the calls that match, in the order they started. `summed_ms` adds their `counted_ms`. `wall_ms`
+ * is the time inside the window with at least one of them running, so the two differ once calls run in parallel. A
+ * call with no end is in neither, and `untimed` counts those. `phases` are the run's phases, or the one asked for.
+ */
+export interface RunCallsResult {
+  calls: RunCall[]
+  phases: RunCallPhase[]
+  summed_ms: number
+  untimed: number
+  wall_ms: number
+}
+/**
+ * One tool call. `ended_ms`, `duration_ms` and `counted_ms` are absent while no result has been seen, and for good
+ * when the agent sends none: not reported, never 0. `duration_ms` is the whole call and `counted_ms` the part of it
+ * inside the window. `command` is a command's executable, flag names and subcommand (0.13, Privacy), never the line.
+ */
+export interface RunCall {
+  call_id: string
+  command?: string | null
+  counted_ms?: number | null
+  duration_ms?: number | null
+  ended_ms?: number | null
+  phase: string
+  result?: RunCallResult | null
+  started_ms: number
+  tool?: string | null
+}
+/**
+ * When a phase ran, for the time axis. `ended_ms` is absent while it runs.
+ */
+export interface RunCallPhase {
+  ended_ms?: number | null
+  phase: string
+  started_ms: number
 }
 /**
  * `run.detach` params: close the terminal's view. The session goes on in its shim (0.11).

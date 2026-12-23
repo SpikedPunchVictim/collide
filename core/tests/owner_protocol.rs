@@ -509,6 +509,18 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({ "entries": [output_entry()], "next": 5 }),
         ),
         (
+            Method::RunCalls,
+            json!({ "run": "R-118", "phase": "build", "tool": "Bash", "min_duration_ms": 2000, "from_ms": 1, "to_ms": 9 }),
+            json!({
+                "calls": [{
+                    "call_id": "toolu_1", "phase": "build", "tool": "Bash", "command": "cargo test",
+                    "started_ms": 1, "ended_ms": 3, "duration_ms": 2, "counted_ms": 2, "result": "failed"
+                }],
+                "summed_ms": 2, "wall_ms": 2, "untimed": 0,
+                "phases": [{ "phase": "build", "started_ms": 1 }]
+            }),
+        ),
+        (
             Method::RunIntervene,
             json!({ "run": "R-118", "phase": "build", "note": "check the cache" }),
             json!({}),
