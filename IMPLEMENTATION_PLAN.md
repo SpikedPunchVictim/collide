@@ -6820,6 +6820,10 @@ last write wins (revision 29).
 - `ts-0409-wr`: Start an interactive session in a fresh worktree (after `ts-0408-gp`, `ts-0361-yk`).
 - `ts-0410-tx`: Take over a running phase in a terminal (after `ts-0409-wr`).
 - `ts-0545-ch`: Build one chat for every page, with arrows between your messages (waits for nothing).
+- `ts-0547-lp`: Fold a long paste in a chat message (after `ts-0545-ch`).
+- `ts-0548-at`: Add files and pictures to a chat message (after `ts-0545-ch`).
+- `ts-0549-mn`: Mention a task, run or file in a chat with @ (after `ts-0545-ch`).
+- `ts-0550-eb`: Bring back an earlier chat message with the up arrow key (after `ts-0545-ch`).
 - `ts-0411-kt`: List sessions in Comms, and chat with one (after `ts-0407-vs`, `ts-0409-wr`, `ts-0545-ch`).
 - `ts-0412-vj`: Keep notes and pins beside a session, in a dock on every page (after `ts-0411-kt`).
 - `ts-0413-sd`: Receive telemetry from interactive sessions.

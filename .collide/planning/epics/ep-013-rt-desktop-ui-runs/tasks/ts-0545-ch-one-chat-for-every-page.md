@@ -16,15 +16,17 @@ Planning. It is drawn in `docs/mockups/board.html` (`chatHtml`).
 
 - The component takes a conversation and what sending does. It knows nothing of the page it is on, nor of a vendor's
   agent. A page adds only its own actions under a reply.
-- Up and down buttons beside the message box go to the person's previous and next message, and mark it. A count says
-  which one is in view. Option with an arrow key does the same when the box is empty.
+- Up and down buttons at the foot of the message box go to the person's previous and next message, and mark it. A
+  count says which one is in view. Option with an arrow key does the same when the box is empty.
 - From the last message, down goes to the end of the conversation. A button with nowhere to go is off.
 - A reply that arrives while the person reads back does not move the text. The down button shows that it is there. A
   person at the end follows the conversation.
 - What is typed survives an update, and so does the cursor. Enter sends, and Shift with Enter starts a new line.
-- The message box opens to about five lines when it gains focus, then grows with the text to about a third of the
-  window. Left empty, it goes back to two lines. A draft keeps it open.
-- A button in its corner gives most of the chat to the box. There Enter starts a new line, Command with Enter sends, and
+- The message box is one frame: the text at its full width, and a row at the foot with the arrows at the left and an
+  icon at the right that sends. The icon has a spoken name and a tip. Sending keeps the cursor in the box.
+- The box opens when it gains focus, to about four lines and to the full width of the chat, then grows with the text
+  to about a third of the window. Left empty, it goes back. A draft keeps it open.
+- A button beside send gives most of the chat to the box. There Enter starts a new line, Command with Enter sends, and
   Escape goes back. The keys are written under the box.
 - As the box grows, a person at the end of the conversation stays at the end.
 - What the agent did is one line for each reply: the time, the steps and the cost. It opens to the steps.
