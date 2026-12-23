@@ -3088,6 +3088,8 @@ impl Phases {
     fn take_message(&self, entry: &Arc<Entry>, link: &Arc<Link>, message: ShimMessage) -> bool {
         match message {
             ShimMessage::Hello { .. } => {}
+            // A terminal is followed on a connection of its own; this one never attaches.
+            ShimMessage::TerminalReplay { .. } | ShimMessage::TerminalOutput { .. } => {}
             ShimMessage::Wrote { seq } => {
                 if let Some(waiting) = locked(&link.pending).pop_front() {
                     let _ = waiting.reply.send(Reply::Wrote(seq));
