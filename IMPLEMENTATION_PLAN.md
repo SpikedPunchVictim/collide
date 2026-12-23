@@ -6809,6 +6809,9 @@ last write wins (revision 29).
 - `ts-0494-tf`: Put the Field's filters and epics in a side panel, so tasks come first.
 - `ts-0495-gm`: Ease the graph's highlight from one task to the next.
 - `ts-0496-pj`: Ease the changes between pages, panels and cards (after `ts-0495-gm`).
+- `ts-0498-hb`: Ask about the board from a pill on the Field, and keep talking (after `ts-0494-tf`).
+- `ts-0499-dk`: Schedule tasks by words, with a setup used once (after `ts-0498-hb`, `ts-0363-by`, `ts-0376-wj`,
+  `ts-0468-xa`).
 - `ts-0407-vs`: Mark sessions that finished since you looked (after `ts-0402-zz`).
 - `ts-0408-gp`: Run a terminal through the shim, with replay.
 - `ts-0409-wr`: Start an interactive session in a fresh worktree (after `ts-0408-gp`, `ts-0361-yk`).
