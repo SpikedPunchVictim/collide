@@ -15,6 +15,7 @@ With several boards open, a person has to go to each one to see what its agents 
 
 ## Success criteria
 
+- Its button sits left of the project picker, with the count of what waits, and not among one project's pages.
 - A section for each open project holds its runs that are not over or wait for review. It folds. A project with nothing
   running says so in one line, and one that cannot be read says why while the others still show.
 - A run is one row: its task, status, what it does now, progress through its phases, time, spend and branch, and a badge
