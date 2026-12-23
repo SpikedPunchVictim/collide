@@ -5404,6 +5404,8 @@ provisional until `ts-0320-zv` has measured.
 - `ts-0453-ss`: Let a board add its own denies (after `ts-0452-gb`).
 - `ts-0454-br`: Check the paths an agent asks Collide to use (after `ts-0451-xe`).
 - `ts-0455-wg`: Measure whether a shell parser would save asks (after `ts-0452-gb`).
+- `ts-0500-kn`: Measure Gemini's agent tool as a builder.
+- `ts-0501-xw`: Let a Gemini agent build (after `ts-0500-kn`, `ts-0452-gb`).
 
 ## Stage 4: Pack loading, settings, plan adapter, corpus and views
 
@@ -7567,10 +7569,11 @@ what changed in time, resources and outcome, and nothing outside the experiment 
   has a sandbox of its own measured as S15 measured Claude's. Each adapter writes the never-list into its agent's
   config (Stage 3g's first part; open question 26) and declares `asks` (0.3), and an agent that never asks gets the
   per-board acknowledgement at launch and runs only inside a sandbox. A run uses one sandbox, never two (S15 E3, P6).
-  S14 design's order: Codex first (its own sandbox, its approval protocol, and whether Seatbelt nests, Q3 and Q12;
-  S15 measured that it does not), then opencode (Q5), then pi through a gate extension (Q6), then Gemini and goose.
+  The order: Gemini first (owner, 2026-12-23), as `ts-0500-kn`, which measures it, then `ts-0501-xw`, its adapter.
+  Then S14 design's: Codex (its own sandbox, its approval protocol, and whether Seatbelt nests, Q3 and Q12; S15
+  measured that it does not), opencode (Q5), pi through a gate extension (Q6), and goose.
   Each measurement runs before its adapter. S7 checked the traits against ACP, and Stage 3d builds the ACP engine
-  against a fake child. The first real agent is opencode: a profile in `host` and a probe of what it supports, so a
+  against a fake child. The first real agent on that engine is opencode, unless Gemini uses it: a profile in `host` and a probe of what it supports, so a
   capability that cannot be known is `Unknown`. The ask box already uses opencode from Stage 6b, with a read-only
   profile (0.3), and a run profile is still this item. Aliases and capabilities exist from Stage 3. With other
   endpoints, repeated endpoint failures pause the runs that use it, like a usage limit, rather than failing each

@@ -50,5 +50,5 @@ configuration, and does not change it.
 - A run's agent is signed out of git, so it cannot push. Proposed: the agent writes the PR, and Collide pushes the branch
   and opens it as the person, whose words asked for it. The card shows the repository and the branch first.
 - Helium and neon in the owner's example are Gemini models. Read-only reviewers of another vendor are built
-  (`ts-0330-hq`). Only Claude Code writes code today: a Gemini builder needs Stage 3g (`ts-0451-xe` to `ts-0454-br`) and
-  its adapter, which the plan has last, after opencode and pi. Schedule with Claude builders does not wait for it.
+  (`ts-0330-hq`). Only Claude Code writes code today: a Gemini builder is `ts-0501-xw`,
+  first among the other vendors. Schedule with Claude builders does not wait for it.
