@@ -7071,6 +7071,7 @@ provisional until `ts-0320-zv` has measured.
   `ts-0503-cp`).
 - `ts-0504-sg`: Approve once what a plan may do outside the machine (after `ts-0461-sr`, `ts-0346-bt`).
 - `ts-0505-rw`: Save a workflow that worked, and use it again (after `ts-0499-dk`).
+- `ts-0506-ev`: Keep an Events page the Desk posts to (after `ts-0461-sr`).
 
 ## Stage 10: Orchard loop end-to-end
 

@@ -12,8 +12,9 @@ For how items, ids, links, statuses, spike records and the plan fit together, re
 Every stage up to Stage 11 is split into items. The plan's **Items** list under each stage gives them in order, with
 what each one waits for. The stages come in this order: the rest of 3f, 7, 8, 9a and 9b; then 10; 9d; 9c; 3g; 9e; 11.
 The owner moved some items to the front on 2026-12-23. After the Tracks items (`ts-0402-zz` to `ts-0405-fy`) come
-`ts-0361-yk`, `ts-0503-cp`, `ts-0408-gp`, `ts-0458-qm`, `ts-0459-nj`, `ts-0461-sr`, `ts-0467-ym`, `ts-0494-tf`,
-`ts-0498-hb`, `ts-0499-dk`, `ts-0504-sg` and `ts-0505-rw`: the Desk, and workflows made for a request.
+`ts-0361-yk`, `ts-0503-cp`, `ts-0408-gp`, `ts-0458-qm`, `ts-0459-nj`, `ts-0461-sr`, `ts-0506-ev`, `ts-0467-ym`,
+`ts-0494-tf`, `ts-0498-hb`, `ts-0499-dk`, `ts-0504-sg` and `ts-0505-rw`: the Desk, its Events page, and workflows made for
+a request.
 The order is provisional until the dogfood, `ts-0320-zv`, has measured where time goes. Stages 12 to 15 are not split.
 
 To take an item: pick the first startable one, set it `active`, and read only that file and the sections it names. Items
