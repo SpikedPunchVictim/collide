@@ -1,13 +1,11 @@
-// Tracks surface (Stage 9a minimal slice; ts-0319-wy): lists active and recent runs on the board, shows the selected
-// run's phase progress, round badge, allowed hosts, stop control, and a collapsible quick-prompt launcher.
+// Tracks surface (Stage 9a minimal slice; ts-0319-wy): lists active and recent runs on the board, shows each as a phase
+// track (`Track`), with the selected run's detail, allowed hosts, stop control, and a collapsible quick-prompt launcher.
 import { useState } from 'react'
 import { Callout } from '@/components/callout'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
-import { runStateWords } from '../components/words.ts'
+import { Drawer, type DrawerProps } from '../drawer/Drawer.tsx'
 import { Chips } from '../loop/Chips.tsx'
 import { AllowedHosts } from '../loop/HostCard.tsx'
 import { PromptBox } from '../loop/PromptBox.tsx'
@@ -15,6 +13,8 @@ import { RunCard } from '../loop/RunCard.tsx'
 import { Breakdown, type CallRef } from './Breakdown.tsx'
 import { OutputPane } from './OutputPane.tsx'
 import { PhaseCheckpoints } from './PhaseCheckpoints.tsx'
+import { PhasePanel } from './PhasePanel.tsx'
+import { Track } from './Track.tsx'
 import { shownFlags, shownGuard } from '../loop/guard.ts'
 import type { OwnerClient } from '../owner/index.ts'
 import type { Loop } from '../loop/loop.ts'
@@ -39,6 +39,8 @@ export interface TracksPageProps {
   readonly state: LoopState
   readonly actions: TracksActions
   readonly nowMs: number
+  /** What the task drawer reads, for the board shown; with none, a row has no drawer to open. */
+  readonly drawer?: Pick<DrawerProps, 'boardId' | 'data' | 'board' | 'stamp'> | null
   readonly onShowQueue?: () => void
   readonly onShowField?: () => void
 }
@@ -47,13 +49,7 @@ function runIsLive(run: RunSummary): boolean {
   return run.state.state === 'running' || run.state.state === 'paused'
 }
 
-function phaseBadgeText(run: RunSummary): string | null {
-  const phase = run.phases[run.phases.length - 1]
-  if (phase === undefined) return null
-  return phase.round > 1 ? `${phase.name} · r${phase.round}` : phase.name
-}
-
-export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowField }: TracksPageProps) {
+export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowField, drawer }: TracksPageProps) {
   const [promptOpen, setPromptOpen] = useState(false)
   /** The one phase whose time is shown, of which run; with none, the whole run's. */
   const [picked, setPicked] = useState<{ run: string; phase: string } | null>(null)
@@ -63,11 +59,20 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
   const waitingForSelected =
     selectedId === null ? [] : state.items.filter((item) => item.run === selectedId)
   const selectedLive = state.run !== null && runIsLive(state.run)
-  const phase = picked !== null && picked.run === state.run?.id ? picked.phase : null
+  const step = picked !== null && picked.run === state.run?.id ? picked.phase : null
+  // Setup is a step of the track with no phase behind it, so it opens nothing of its own.
+  const openPhase = state.run?.phases.find((each) => each.name === step) ?? null
+  const phase = openPhase?.name ?? null
+  const [transcript, setTranscript] = useState(false)
+  const [drawerKey, setDrawerKey] = useState<string | null>(null)
+  const taskOf = (key: string | undefined) =>
+    key === undefined ? undefined : drawer?.data.tasks.find((each) => each.key === key)
+  const drawerTask = taskOf(drawerKey ?? undefined)
 
   return (
     <TooltipProvider>
-      <section aria-label="Tracks" className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <div className="flex items-start gap-4">
+      <section aria-label="Tracks" className="mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <h1 className="text-lg font-semibold">Tracks</h1>
@@ -156,71 +161,25 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
             </CardContent>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[20rem_1fr]">
+          <div className="flex flex-col gap-4">
             <div aria-label="Run list" className="flex flex-col gap-2">
               {state.runs.map((run) => {
                 const isSelected = run.id === selectedId
-                const taskKey = run.tasks[0]?.key ?? run.task_file ?? 'ad-hoc'
-                const phaseText = phaseBadgeText(run)
-                const pendingCount = state.items.filter((i) => i.run === run.id).length
+                const task = taskOf(run.tasks[0]?.key)
                 return (
-                  <div
+                  <Track
                     key={run.id}
-                    className={cn(
-                      'rounded-lg border bg-card transition-colors',
-                      isSelected && 'border-ring ring-1 ring-ring',
-                    )}
-                  >
-                    <button
-                      type="button"
-                      aria-current={isSelected ? 'true' : undefined}
-                      onClick={() => {
-                        setPicked(null)
-                        void actions.selectRun(run.id)
-                      }}
-                      className="flex w-full flex-col gap-1.5 rounded-lg p-3 text-left hover:bg-accent/50"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-mono text-xs font-medium">{taskKey}</span>
-                        <Badge variant={runIsLive(run) ? 'default' : 'secondary'} className="text-2xs">
-                          {runStateWords(run.state)}
-                        </Badge>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                        <span>{run.workflow}</span>
-                        {phaseText === null ? null : (
-                          <Badge variant="outline" className="text-2xs">
-                            {phaseText}
-                          </Badge>
-                        )}
-                        {pendingCount > 0 ? (
-                          <Badge variant="destructive" className="text-2xs">
-                            {`${pendingCount} waiting`}
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </button>
-                    {run.phases.length === 0 ? null : (
-                      <div className="flex flex-wrap gap-1 px-3 pb-2">
-                        {[...new Set(run.phases.map((each) => each.name))].map((name) => (
-                          <Button
-                            key={name}
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Time of phase ${name}`}
-                            aria-pressed={isSelected && phase === name}
-                            className={cn(isSelected && phase === name && 'bg-accent')}
-                            onClick={() => {
-                              setPicked({ run: run.id, phase: name })
-                              void actions.selectRun(run.id)
-                            }}
-                          >
-                            {name}
-                          </Button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                    run={run}
+                    nowMs={nowMs}
+                    selected={isSelected}
+                    openStep={isSelected ? step : null}
+                    needsYou={state.items.filter((i) => i.run === run.id).length}
+                    onPick={(name) => {
+                      setPicked(name === null ? null : { run: run.id, phase: name })
+                      void actions.selectRun(run.id)
+                    }}
+                    onOpenTask={task === undefined ? null : () => setDrawerKey(task.key)}
+                  />
                 )
               })}
             </div>
@@ -255,19 +214,46 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
                   <PhaseCheckpoints run={state.run} />
                   {owner === undefined ? null : (
                     <>
+                      {openPhase === null ? null : (
+                        <PhasePanel
+                          key={`${state.run.id}/${openPhase.name}`}
+                          owner={owner}
+                          run={state.run.id}
+                          phase={openPhase}
+                          // The record keeps one report, the single phase's; with more, it is not said to be any one's.
+                          report={state.run.phases.length === 1 ? (state.record?.report ?? null) : null}
+                          stamp={state.readAt}
+                        />
+                      )}
                       <Breakdown
                         key={`${state.run.id}/${phase ?? ''}`}
                         owner={owner}
                         run={state.run.id}
                         phase={phase}
-                        onOpenCall={(call) => setFocus({ ...call, run: state.run!.id })}
+                        onOpenCall={(call) => {
+                          setFocus({ ...call, run: state.run!.id })
+                          setTranscript(true)
+                        }}
                       />
-                      <OutputPane
-                        key={state.run.id}
-                        owner={owner}
-                        run={state.run}
-                        focus={focus?.run === state.run.id ? focus : null}
-                      />
+                      {openPhase === null ? null : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="self-start"
+                          aria-expanded={transcript}
+                          onClick={() => setTranscript((shown) => !shown)}
+                        >
+                          {transcript ? 'Hide transcript' : 'Show transcript'}
+                        </Button>
+                      )}
+                      {openPhase !== null && !transcript ? null : (
+                        <OutputPane
+                          key={state.run.id}
+                          owner={owner}
+                          run={state.run}
+                          focus={focus?.run === state.run.id ? focus : null}
+                        />
+                      )}
                     </>
                   )}
                   <AllowedHosts
@@ -282,6 +268,22 @@ export function TracksPage({ owner, state, actions, nowMs, onShowQueue, onShowFi
           </div>
         )}
       </section>
+      {owner === undefined || drawer == null || drawerTask === undefined ? null : (
+        <Drawer
+          owner={owner}
+          boardId={drawer.boardId}
+          shown={drawerTask}
+          data={drawer.data}
+          board={drawer.board}
+          stamp={drawer.stamp}
+          onShowQueue={onShowQueue}
+          onOpenTask={(key) => {
+            if (taskOf(key) !== undefined) setDrawerKey(key)
+          }}
+          onClose={() => setDrawerKey(null)}
+        />
+      )}
+      </div>
     </TooltipProvider>
   )
 }

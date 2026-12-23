@@ -10,7 +10,7 @@ test('a bar opens its call in the output pane', async ({ openFake }) => {
   const timeline = breakdown.getByRole('group', { name: 'Timeline' })
   await expect(timeline.getByRole('button')).toHaveCount(4)
 
-  await page.getByRole('button', { name: 'Time of phase implement' }).click()
+  await page.locator('[data-step="implement"]').click()
   await expect(timeline.getByRole('button')).toHaveCount(3)
 
   const bar = timeline.getByRole('button', { name: /^Bash: cargo test\. Call 1 of 1/ })

@@ -193,7 +193,7 @@ describe('TracksPage', () => {
     )
     expect(html).toContain('plan:ts-0319-wy')
     expect(html).toContain('collide/review')
-    expect(html).toContain('review · r2')
+    expect(html).toContain('review · round 2')
     expect(html).toContain('1 waiting')
     expect(html).toContain('Stop run')
     expect(html).toContain('Answer in Queue (1)')

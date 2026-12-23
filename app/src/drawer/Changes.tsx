@@ -124,7 +124,7 @@ interface FilesProps {
   readonly onOpen: (file: ChangedFile) => void
 }
 
-function Files({ files, collapsed, more, onOpen }: FilesProps) {
+export function Files({ files, collapsed, more, onOpen }: FilesProps) {
   if (files.length === 0 && collapsed.length === 0 && more === 0) return null
   return (
     <div className="flex flex-col gap-0.5">

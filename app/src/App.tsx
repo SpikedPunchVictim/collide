@@ -371,6 +371,16 @@ function Window({
             state={state}
             actions={loop}
             nowMs={Date.now()}
+            drawer={
+              missing || state.boardId === null || field.data === null
+                ? null
+                : {
+                    boardId: state.boardId,
+                    data: field.data,
+                    board: board === undefined ? null : { name: boardName(board), line: defaultLine(board) },
+                    stamp: field.updatedAt,
+                  }
+            }
             onShowQueue={showQueue}
             onShowField={showField}
           />
