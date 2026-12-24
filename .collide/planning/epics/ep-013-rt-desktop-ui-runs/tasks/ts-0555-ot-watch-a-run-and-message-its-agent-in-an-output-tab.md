@@ -1,0 +1,37 @@
+---
+id: ts-0555-ot
+kind: task
+status: ready
+title: "Watch a run and message its agent in an Output tab"
+owners: []
+links:
+  - { type: blocked-by, to: ts-0545-ch }
+---
+
+## Goal
+
+A run picked on the Overview has an **Output** tab: what its agent prints, as a terminal shows it, with the shared chat's
+message box at its foot (owner, 2026-12-23). There is no other "Message the agent" button.
+
+## Success criteria
+
+- The tab follows the newest line until the reader scrolls back. It shows what the agent says, each tool call and its
+  result's size, across the run's phases, with a line where a phase starts.
+- A message reaches the running agent in the same session, and the output shows it as sent, then as read. It is the
+  person's words and is never a permission answer.
+- While a question waits, the box answers the question. While a permission waits, its card is above the output.
+- A run that is over shows its output and no box. One waiting for review says to use Send it back.
+- A run's own agent cannot message any run.
+
+## Tests
+
+- Host, with a stand-in agent: a note to a working phase, to one that waits, to one that just ended; a refused caller.
+- One browser case: read, scroll back, send, see it read.
+
+## Notes
+
+- `run.intervene` is named in the protocol and not served. Claude is started with `--input-format stream-json`; measure
+  first that a message sent mid-turn is read, and when.
+- `OutputPane.tsx` draws one phase's stream today, inside the run's details. Move it, do not write a second one.
+  `ts-0508-vt` adds the text a call returned.
+- Drawn in `docs/mockups/board.html`: Overview, a run, Output.
