@@ -152,6 +152,9 @@ pub(super) struct QuickRun {
     /// The run a re-prompt of this one started, once it has started.
     #[serde(default)]
     pub(super) followed_by: Option<String>,
+    /// Whether the board's Desk started the run (ts-0461-sr).
+    #[serde(default)]
+    pub(super) from_desk: bool,
 }
 
 impl QuickRun {
@@ -186,13 +189,16 @@ impl FileRuns {
         phases: &crate::phases::Phases,
         params: &RunStartParams,
         board_root: &str,
+        from_desk: bool,
     ) -> Result<String, Vec<LaunchProblem>> {
         let mut problems = Vec::new();
         let checked = self.check_quick(params, board_root, &mut problems);
-        let Some(begin) = checked.filter(|_| problems.is_empty()) else {
+        let Some(mut begin) = checked.filter(|_| problems.is_empty()) else {
             return Err(problems);
         };
-        let quick = begin.quick.clone().expect("a prompt run has its record");
+        let quick = begin.quick.as_mut().expect("a prompt run has its record");
+        quick.from_desk = from_desk;
+        let quick = quick.clone();
         let claimed = RefCell::new(None);
         let result = self.begin(phases, begin, &|run| {
             self.claim(phases, run, &quick)?;
@@ -393,6 +399,7 @@ impl FileRuns {
                 base_commit,
                 follows: None,
                 followed_by: None,
+                from_desk: false,
             }),
             follows: None,
             config: None,

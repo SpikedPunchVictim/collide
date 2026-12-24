@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { runStateWords } from '../components/words.ts'
 import { dollarsWords } from '../loop/budget.ts'
 import { durationWords, segmentLabel, spendOf, trackOf } from '../runs/track.ts'
+import { runIsOver } from '../runs/runFilter.ts'
 import { runWorks } from '../runs/working.ts'
 import type { OverviewRun } from './model.ts'
 
@@ -34,6 +35,7 @@ export function RunRow({ entry, title, nowMs, picked, onPick }: RunRowProps) {
       onClick={onPick}
       className={cn(
         'flex w-full cursor-pointer flex-col gap-1 rounded-lg border bg-card p-3 text-left hover:border-ring',
+        run.from_desk === true && !runIsOver(run) && 'border-primary/50 bg-primary/5',
         picked && 'border-ring ring-1 ring-ring',
         // Slow here: the list can hold many at once.
         runWorks(run, needs, nowMs) && 'atwork [--orbit-time:9s]',
@@ -44,6 +46,11 @@ export function RunRow({ entry, title, nowMs, picked, onPick }: RunRowProps) {
         <Badge variant="secondary" className="text-2xs">
           {runStateWords(run.state)}
         </Badge>
+        {run.from_desk === true ? (
+          <Badge variant="outline" className="text-2xs">
+            From the Desk
+          </Badge>
+        ) : null}
         {needs.length === 0 ? null : (
           <Badge variant="destructive" className="text-2xs">{`${needs.length} waiting`}</Badge>
         )}

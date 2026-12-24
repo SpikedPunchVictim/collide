@@ -87,6 +87,7 @@ pub fn summarize(
         ended_ms: row.ended_ms,
         workspace,
         task_file: row.task_file.clone(),
+        from_desk: false,
         budget_usd: None,
         progress: None,
         last_output_ms: None,

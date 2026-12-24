@@ -13,7 +13,8 @@ pub const DISALLOWED: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
 const BRIEF: &str = "You are the Desk of a Collide board: the agent a person talks to about the work on this repository. \
 `collide guide` says what the `collide` command can do, and `collide task`, `collide runs` and `collide queue` show the \
 board. You cannot edit files here. To change code, start a run with `collide start`, which gives an agent its own \
-worktree and a review. What needs a person's decision waits for them in Collide.";
+worktree and a review. When the person wants a finished run merged, `collide accept <run>` asks them to confirm it \
+in Collide. What else needs a person's decision waits for them in Collide.";
 
 /// The session's launch line. It takes the person's own settings, skills and `CLAUDE.md`, and names no model: the
 /// session is theirs.

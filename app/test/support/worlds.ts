@@ -376,6 +376,16 @@ export function overviewReviewWorld(): World {
   return world
 }
 
+/** The Desk started both runs of the first board, and asks for the finished one to be accepted (ts-0461-sr). */
+export function overviewDeskWorld(): World {
+  const world = overviewReviewWorld()
+  world.setRun('r-1', { from_desk: true })
+  world.setRun('r-2', { from_desk: true })
+  const ask = confirmationItem('r-2-accept-asked', 'scratch:2', 'The Desk asks to accept run r-2 (scratch:2)')
+  world.items = [...world.items, { ...ask, run: 'r-2' }]
+  return world
+}
+
 /** A running run whose one phase is open in a terminal that echoes what is typed (ts-0408-gp). */
 export function terminalWorld(): World {
   const world = new TasksWorld()
@@ -785,6 +795,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'two-asks': twoAsksWorld,
   overview: overviewWorld,
   'overview-review': overviewReviewWorld,
+  'overview-desk': overviewDeskWorld,
   'run-rewind': rewindWorld,
   'run-terminal': terminalWorld,
   'source-check': () => sourceCheckWorld(),

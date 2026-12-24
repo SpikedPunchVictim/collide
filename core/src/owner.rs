@@ -676,6 +676,9 @@ methods! {
     DeskOpen, "desk.open", Run,
         "0.11, The Desk: starts the board's Desk session when none runs, and names the phase whose terminal shows it",
         DeskOpenParams, DeskOpenResult;
+    RunAskAccept, "run.ask_accept", Run,
+        "0.11, The Desk: an accept asked for outside the app, which waits for the person's click",
+        RunAskAcceptParams, RunAskAcceptResult;
     RunEndTakeOver, "run.end_take_over", Run,
         "0.11, End take-over: the phase's gates then run as usual",
         RunEndTakeOverParams, Ack;

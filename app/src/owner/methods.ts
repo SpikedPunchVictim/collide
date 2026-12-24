@@ -67,6 +67,7 @@ export const OWNER_METHODS = {
   'run.terminal_resize': call<G.RunTerminalResizeParamsInput, G.AckOutput>(),
   'run.detach': call<G.RunDetachParamsInput, G.AckOutput>(),
   'desk.open': call<G.DeskOpenParamsInput, G.DeskOpenResultOutput>(),
+  'run.ask_accept': call<G.RunAskAcceptParamsInput, G.RunAskAcceptResultOutput>(),
   'run.end_take_over': call<G.RunEndTakeOverParamsInput, G.AckOutput>(),
   'queue.list': call<G.QueueListParamsInput, G.QueueListResultOutput>(),
   'queue.context': call<G.QueueContextParamsInput, G.ContextRecordOutput>(),

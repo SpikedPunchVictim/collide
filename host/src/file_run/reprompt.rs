@@ -121,6 +121,7 @@ impl FileRuns {
         let next = QuickRun {
             follows: Some(run.clone()),
             followed_by: None,
+            from_desk: false,
             ..quick
         };
         let begin = Begin {

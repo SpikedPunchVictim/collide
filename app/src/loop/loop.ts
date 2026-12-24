@@ -683,11 +683,16 @@ class LoopController implements Loop {
 
   async accept(item: string): Promise<void> {
     // The run's follow-ups that are private are in no branch: Accept merges the branch and leaves them, so it asks.
-    const found = this.state.items.find((i) => i.id === item)
+    // An accept the Desk asked for is of the run's review, so it asks the same.
+    const clicked = this.state.items.find((i) => i.id === item)
+    const found =
+      clicked?.kind === 'confirmation' && clicked.run != null
+        ? this.state.items.find((i) => i.kind === 'review' && i.run === clicked.run)
+        : clicked
     if (found?.kind === 'review') {
       // The follow-ups held are the card's run's. A review of another run takes the card first, so its own are read.
       if (found.run != null && found.run !== this.state.followed?.run) {
-        await this.openItem(item)
+        await this.openItem(found.id)
         if (this.state.followed?.run !== found.run) return
       }
       if (unkept(this.state.followUps) > 0) {

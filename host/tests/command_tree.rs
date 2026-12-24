@@ -9,9 +9,9 @@ use std::process::{Command, Output};
 mod common;
 use common::{TempRoot, repo_root};
 
-const TREE: [&str; 18] = [
-    "run", "stop", "runs", "start", "queue", "view", "call", "tasks", "task", "schema", "report",
-    "config", "pack", "init", "trust", "board", "sections", "guide",
+const TREE: [&str; 19] = [
+    "run", "stop", "runs", "start", "accept", "queue", "view", "call", "tasks", "task", "schema",
+    "report", "config", "pack", "init", "trust", "board", "sections", "guide",
 ];
 
 /// The commands whose handler is a tagged stub (`stop` is built: `tests/stop_command.rs`; `run` is built:

@@ -541,6 +541,11 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({ "run": "desk-board-1", "phase": "s1", "session_id": "s-1" }),
         ),
         (
+            Method::RunAskAccept,
+            json!({ "run": "R-118" }),
+            json!({ "item": "R-118-accept-asked" }),
+        ),
+        (
             Method::RunTerminalInput,
             json!({ "terminal": "t-1", "data": "bHMK" }),
             json!({}),

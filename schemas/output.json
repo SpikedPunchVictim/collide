@@ -10274,6 +10274,32 @@
       ],
       "type": "object"
     },
+    "RunAskAcceptParams": {
+      "additionalProperties": false,
+      "description": "`run.ask_accept` params: the run whose work should be merged.",
+      "properties": {
+        "run": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
+    "RunAskAcceptResult": {
+      "additionalProperties": false,
+      "description": "`run.ask_accept` result: the confirmation that waits for the person's click. Nothing is merged yet.",
+      "properties": {
+        "item": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "type": "object"
+    },
     "RunBudget": {
       "additionalProperties": false,
       "description": "A budget in US dollars: a run's total (at the total, the run goes to `ask_human` with cause budget), or one\nrole's (0.7, `budget: { usd: 20 }`).",
@@ -11770,6 +11796,10 @@
             "integer",
             "null"
           ]
+        },
+        "from_desk": {
+          "description": "Whether the board's Desk started the run.",
+          "type": "boolean"
         },
         "id": {
           "type": "string"
@@ -16596,6 +16626,12 @@
     },
     "RpcError": {
       "$ref": "#/$defs/RpcError"
+    },
+    "RunAskAcceptParams": {
+      "$ref": "#/$defs/RunAskAcceptParams"
+    },
+    "RunAskAcceptResult": {
+      "$ref": "#/$defs/RunAskAcceptResult"
     },
     "RunBudget": {
       "$ref": "#/$defs/RunBudget"

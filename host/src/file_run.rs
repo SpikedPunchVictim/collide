@@ -51,6 +51,7 @@
 //!   the Queue, and resumes a limit that reset while no daemon ran.
 
 mod accept;
+mod accept_ask;
 pub mod collide_path;
 mod discard;
 mod next_phase;
@@ -2311,6 +2312,14 @@ impl FileRuns {
     pub fn budget_of(&self, run: &str) -> Option<f64> {
         let live = self.live_of(run)?;
         locked(&live).ctx.budget_usd
+    }
+
+    /// Whether the board's Desk started `run`.
+    pub fn is_from_desk(&self, run: &str) -> bool {
+        self.live_of(run).is_some_and(|live| {
+            let live = locked(&live);
+            live.ctx.quick.as_ref().is_some_and(|quick| quick.from_desk)
+        })
     }
 
     /// An ended run needs nothing from a restart, except a prompt run, which review, accept and discard still need.

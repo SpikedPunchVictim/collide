@@ -209,20 +209,21 @@ use collide_core::owner::{
     HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL,
     OwnerInitializeResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged,
     QueueItem, QueueKind, QueueListParams, QueueListResult, Request, Response, Routed, RpcError,
-    RunCallsParams, RunDetachParams, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams,
-    RunListParams, RunListResult, RunOutputNotice, RunOutputParams, RunPreviewParams,
-    RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult, RunRewindParams,
-    RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
-    RunSummary, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
-    RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
-    TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
-    TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult,
-    TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams,
-    TaskReidResult, TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams,
-    TaskSaveViewResult, TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult,
-    TaskSnapshotsParams, TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef,
-    ViewReport, ViewTarget, WriteQueued, code, encode_line, parse_request, route,
-    source_check_title, status_check_detail, status_check_title,
+    RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
+    RunGetParams, RunGetResult, RunGuardParams, RunListParams, RunListResult, RunOutputNotice,
+    RunOutputParams, RunPreviewParams, RunRecordParams, RunRecordResult, RunRevokeHostParams,
+    RunRevokeHostResult, RunRewindParams, RunScope, RunStartFileParams, RunStartParams,
+    RunStartResult, RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
+    RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX,
+    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
+    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
+    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
+    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
+    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
+    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
+    code, encode_line, parse_request, route, source_check_title, status_check_detail,
+    status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -3120,6 +3121,7 @@ fn call(
         Method::QueueAnswer => queue_answer(shared, session, params),
         Method::RunRevokeHost => run_revoke_host(shared, session, params),
         Method::RunRewind => run_rewind(shared, session, params),
+        Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
         Method::ConfigPackUpdate => config_pack_update(shared, session, params),
@@ -3241,7 +3243,12 @@ fn run_start(
         ));
     }
     let root = board_root(shared, &params.board)?;
-    let result = match shared.file_runs.start_quick(&shared.phases, &params, &root) {
+    let result = match shared.file_runs.start_quick(
+        &shared.phases,
+        &params,
+        &root,
+        matches!(session.caller(), Caller::Desk),
+    ) {
         Ok(run) => RunStartResult::Started { run },
         Err(problems) => RunStartResult::Refused { problems },
     };
@@ -3559,6 +3566,7 @@ fn summary_of(
         workspace,
     );
     summary.budget_usd = shared.file_runs.budget_of(&row.run);
+    summary.from_desk = shared.file_runs.is_from_desk(&row.run);
     if crate::run_store::is_live(&row.state) {
         summary.last_output_ms = summary
             .phases
@@ -3918,20 +3926,91 @@ fn queue_answer(
     if let Some(answered) = status_check_answer(shared, &params) {
         return answered;
     }
+    if shared.file_runs.is_accept_ask(&params.item) {
+        return accept_ask_answer(shared, session, &params);
+    }
     if shared.guard.is_confirmation(&params.item) {
         return confirmation_answer(shared, session, &params);
     }
     if shared.guard.is_queued_write(&params.item) || shared.guard.fate_of(&params.item).is_some() {
         return queued_write_answer(shared, &params);
     }
-    match shared
+    let reviewed = shared
         .file_runs
-        .answer(&shared.phases, &params.item, &params.answer)
+        .queue_items(None)
+        .into_iter()
+        .find(|item| item.id == params.item && item.kind == QueueKind::Review)
+        .and_then(|item| item.run);
+    let answered = shared
+        .file_runs
+        .answer(&shared.phases, &params.item, &params.answer);
+    // The run was decided on its own review, so an accept that was asked for it has nothing left to confirm.
+    if let (Some(run), Ok(result)) = (&reviewed, &answered)
+        && !matches!(result, QueueAnswerResult::Refused { .. })
     {
+        shared.file_runs.drop_accept_ask(run);
+    }
+    match answered {
         Ok(result) => Ok(serde_json::to_value(result).expect("a result is JSON")),
         Err(AnswerError::NotFound(message)) => Err(RpcError::new(code::NOT_FOUND, message)),
         Err(AnswerError::Invalid(message)) => Err(RpcError::new(code::INVALID_PARAMS, message)),
     }
+}
+
+/// `run.ask_accept` (ts-0461-sr): what `collide accept` calls, from the Desk or a terminal. It always waits for the
+/// person's click, whoever asks: a terminal may be another agent's.
+fn run_ask_accept(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: RunAskAcceptParams = read_params("run.ask_accept", params)?;
+    let by = match session.caller() {
+        Caller::RunAgent { run } => {
+            return Err(RpcError::new(
+                code::NOT_PERMITTED,
+                format!("the agent of run {run} may not accept a run"),
+            ));
+        }
+        Caller::Desk => "The Desk",
+        Caller::Cli => "A terminal",
+        Caller::App => "The app",
+    };
+    let item = shared
+        .file_runs
+        .ask_accept(&params.run, by)
+        .map_err(|message| RpcError::new(code::CONFLICT, message))?;
+    Ok(serde_json::to_value(RunAskAcceptResult { item }).expect("a result is JSON"))
+}
+
+/// The answer to an accept that was asked for ([`run_ask_accept`]). Only the app may say Accept.
+fn accept_ask_answer(
+    shared: &Shared,
+    session: &Session,
+    params: &QueueAnswerParams,
+) -> Result<serde_json::Value, RpcError> {
+    let result = match &params.answer {
+        QueueAnswer::Dismiss {} => {
+            shared.guard.dismiss(&params.item);
+            QueueAnswerResult::Done {}
+        }
+        QueueAnswer::Accept {} if matches!(session.caller(), Caller::App) => {
+            shared.file_runs.accept_asked(&shared.phases, &params.item)
+        }
+        QueueAnswer::Accept {} => {
+            return Err(RpcError::new(
+                code::NOT_PERMITTED,
+                "only a person in the app accepts a confirmation",
+            ));
+        }
+        _ => {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "a confirmation takes Accept or Dismiss",
+            ));
+        }
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
 /// `run.rewind` (ts-0399-wn). Only a person may: a run's agent is refused. A run that is not paused, and a commit that
