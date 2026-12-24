@@ -1,0 +1,190 @@
+//! The Desk's session (ts-0459-nj; 0.11, The Desk): one long-lived Claude Code session per board, in the board's own
+//! folder, that a person talks to. It coordinates work and edits no code.
+//!
+//! It runs as a phase, in a terminal its shim holds, so it outlives the app and a daemon that restarts, and
+//! `run.take_over` shows it like any other terminal. It is not a run: it has no task, no worktree, no row in the store
+//! and no run marker, so no stop finds it and nothing takes it for a run's agent.
+//!
+//! The daemon knows its calls by its process ([`Desks`]). What is registered is its shim, whose pid the daemon has
+//! before the session exists, and the list is held while the shim starts, so no call of the session can be judged
+//! before the session is known.
+//!
+//! A session that ended is started again by the next [`open`], with the same conversation when Claude still has it.
+
+use crate::adapters::claude::desk::{desk_argv, has_transcript};
+use crate::adapters::claude::launch::SUBPROCESS_SCRUB_VAR;
+use crate::adapters::claude::{PROGRAM, env_strip};
+use crate::ask_runner::BaseSource;
+use crate::auth::Desks;
+use crate::base_env::BaseEnvironment;
+use crate::env_keep;
+use crate::file_run::collide_path::{link_dir, path_with_first};
+use crate::file_run::{find_on_path, new_uuid};
+use crate::phases::{PhaseKey, PhaseSpec, Phases};
+use crate::shim::{ChildStdio, files as shim_files};
+use collide_core::state::PhaseState;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// What the folder of a board's Desk starts with, beside the runs' folders.
+const PREFIX: &str = "desk-";
+
+/// What the daemon lends the Desk.
+pub struct DeskHost {
+    pub phases: Phases,
+    pub desks: Arc<Desks>,
+    pub base: BaseSource,
+    pub home: Option<PathBuf>,
+    pub runs_dir: PathBuf,
+    /// The `collide` binary, put first on the session's `PATH`.
+    pub collide: Option<PathBuf>,
+    pub log: Arc<dyn Fn(&str) + Send + Sync>,
+}
+
+/// The session of a board's Desk that runs now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeskSession {
+    pub key: PhaseKey,
+    pub session_id: String,
+}
+
+/// Whether a phase is a Desk's session, and so no run's.
+pub fn is_desk(key: &PhaseKey) -> bool {
+    key.run.starts_with(PREFIX)
+}
+
+/// The Desk of `board`, whose folder is `root`. Starts its session when none runs. The error is Collide's own words.
+pub fn open(host: &DeskHost, board: &str, root: &Path) -> Result<DeskSession, String> {
+    let run = format!("{PREFIX}{board}");
+    // Read before the list is locked: the first capture waits for the person's login shell, and callers must not.
+    let base =
+        (host.base)().ok_or_else(|| "the base environment was not captured in time".to_string())?;
+    // One at a time: the list is locked until the session is in it, so two windows open one Desk.
+    host.desks.while_starting(|| {
+        if let Some(live) = live_session(&host.phases, &run)? {
+            return Ok((live, None));
+        }
+        let session = start(host, base, &run, board, root)?;
+        let shim = host.phases.shim_pid(&session.key);
+        Ok((session, shim))
+    })
+}
+
+/// Takes every Desk that a daemon before this one started, and that still runs, to be a Desk. Called before the daemon
+/// takes a connection.
+pub fn know_again(phases: &Phases, desks: &Desks) -> Vec<PhaseKey> {
+    let mut unknown = Vec::new();
+    for key in phases.live_keys().into_iter().filter(is_desk) {
+        if !phases.shim_pid(&key).is_some_and(|pid| desks.add(pid)) {
+            unknown.push(key);
+        }
+    }
+    unknown
+}
+
+fn live_session(phases: &Phases, run: &str) -> Result<Option<DeskSession>, String> {
+    for (phase, state) in phases.run_phases(run) {
+        if matches!(state, PhaseState::Pending {} | PhaseState::Running {}) {
+            let key = PhaseKey::new(run, &phase).map_err(|error| error.to_string())?;
+            let session_id = session_in(&phases.phase_dir(&key)).unwrap_or_default();
+            return Ok(Some(DeskSession { key, session_id }));
+        }
+    }
+    Ok(None)
+}
+
+fn start(
+    host: &DeskHost,
+    base: BaseEnvironment,
+    run: &str,
+    board: &str,
+    root: &Path,
+) -> Result<DeskSession, String> {
+    let program = find_on_path(PROGRAM, base.vars.get("PATH").map(String::as_str))
+        .ok_or_else(|| format!("{PROGRAM} was not found on PATH"))?;
+    let keep = env_keep::read(host.home.as_deref(), Some(board))
+        .map_err(|message| format!("the keep list of the scrub: {message}"))?;
+    let extra = BTreeMap::from([
+        (SUBPROCESS_SCRUB_VAR.to_string(), "1".to_string()),
+        ("TERM".to_string(), "xterm-256color".to_string()),
+    ]);
+    let mut scrubbed = base.for_scrubbed_child(&env_strip(), &keep, &extra);
+    // A daemon that was started by a run's agent would hand its marker on, and the Desk would be that run's agent.
+    scrubbed.env.remove(crate::stop::RUN_MARKER);
+
+    let run_dir = host.runs_dir.join(run);
+    let last = last_number(&run_dir);
+    let key = PhaseKey::new(run, &format!("s{}", last + 1)).map_err(|error| error.to_string())?;
+    let before = (last > 0)
+        .then(|| session_in(&run_dir.join(format!("s{last}"))))
+        .flatten()
+        .filter(|id| has_transcript(host.home.as_deref(), root, id));
+    let (flag, session_id) = match before {
+        Some(id) => ("--resume", id),
+        None => (
+            "--session-id",
+            new_uuid().map_err(|error| format!("making a session id: {error}"))?,
+        ),
+    };
+    if let Some(collide) = &host.collide {
+        fs::create_dir_all(&run_dir)
+            .map_err(|error| format!("making the Desk's folder: {error}"))?;
+        let first = link_dir(&run_dir, collide)
+            .map_err(|error| format!("putting `collide` on the Desk's PATH: {error}"))?;
+        let path = path_with_first(&first, scrubbed.env.get("PATH").map(String::as_str))
+            .map_err(|error| format!("putting `collide` on the Desk's PATH: {error}"))?;
+        scrubbed.env.insert("PATH".to_string(), path);
+    }
+    let spec = PhaseSpec {
+        program,
+        args: desk_argv(flag, &session_id),
+        env: scrubbed.env,
+        cwd: root.to_path_buf(),
+        stdio: ChildStdio::Pty { rows: 24, cols: 80 },
+    };
+    host.phases
+        .start_phase(&key, &spec)
+        .map_err(|error| format!("starting the Desk: {error}"))?;
+    (host.log)(&format!(
+        "the Desk of board {board} started as {key}; names stripped from its environment: {}",
+        if scrubbed.removed.is_empty() {
+            "none".to_string()
+        } else {
+            scrubbed.removed.join(", ")
+        }
+    ));
+    Ok(DeskSession { key, session_id })
+}
+
+/// The number of the last session in the Desk's folder, 0 when there was none.
+fn last_number(run_dir: &Path) -> u32 {
+    let Ok(entries) = fs::read_dir(run_dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.strip_prefix('s')?.parse().ok())
+        .max()
+        .unwrap_or(0)
+}
+
+/// The id a session was started with, from the launch line its shim was given.
+fn session_in(phase_dir: &Path) -> Option<String> {
+    let text = fs::read(phase_dir.join(shim_files::SPEC)).ok()?;
+    let spec: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    let args = spec.get("args")?.as_array()?;
+    Some(args.get(1)?.as_str()?.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_is_not_a_desk() {
+        assert!(is_desk(&PhaseKey::new("desk-board-3", "s1").unwrap()));
+        assert!(!is_desk(&PhaseKey::new("run-1-0", "build").unwrap()));
+    }
+}

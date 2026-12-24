@@ -285,6 +285,7 @@ describe('LaunchDialog and DrawerView launch entry', () => {
       onOpenFolder: async () => {},
       tasks: <p>field</p>,
       planning: <p>planning</p>,
+      comms: <p>comms</p>,
       settings: () => <p>settings</p>,
       overview: <p>the overview</p>,
       queueCount: 3,

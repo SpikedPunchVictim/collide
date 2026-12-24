@@ -1444,6 +1444,8 @@ export interface Schemas {
   DaemonSubscribeParams?: DaemonSubscribeParams
   DaemonSubscribeResult?: DaemonSubscribeResult
   Decision?: Decision
+  DeskOpenParams?: DeskOpenParams
+  DeskOpenResult?: DeskOpenResult
   Event?: Event
   Evidence?: Evidence
   ExitRecord?: ExitRecord
@@ -1494,6 +1496,8 @@ export interface Schemas {
   Rename?: Rename
   ReportLine?: ReportLine
   RpcError?: RpcError
+  RunAskAcceptParams?: RunAskAcceptParams
+  RunAskAcceptResult?: RunAskAcceptResult
   RunBudget?: RunBudget
   RunCallsParams?: RunCallsParams
   RunCallsResult?: RunCallsResult
@@ -3334,6 +3338,20 @@ export interface DaemonSubscribeResult {
   replayed: number
 }
 /**
+ * `desk.open` params: the board whose Desk is wanted.
+ */
+export interface DeskOpenParams {
+  board: string
+}
+/**
+ * `desk.open` result: the phase the Desk's session runs as. `run.take_over` opens its terminal.
+ */
+export interface DeskOpenResult {
+  phase: string
+  run: string
+  session_id: string
+}
+/**
  * One line of the event log. `wall_ms` is the wall clock in milliseconds since the Unix epoch. `experiment` is null
  * outside an experiment (0.4).
  */
@@ -4553,6 +4571,18 @@ export interface HostAsk {
   role: string
 }
 /**
+ * `run.ask_accept` params: the run whose work should be merged.
+ */
+export interface RunAskAcceptParams {
+  run: string
+}
+/**
+ * `run.ask_accept` result: the confirmation that waits for the person's click. Nothing is merged yet.
+ */
+export interface RunAskAcceptResult {
+  item: string
+}
+/**
  * `run.calls` params: the tool calls of a run, cut by every filter that is given. `min_duration_ms` compares a call's
  * whole length. `from_ms` and `to_ms` are a window of the wall clock, in milliseconds since the Unix epoch: a call is
  * in it when it overlaps it.
@@ -4703,6 +4733,10 @@ export interface RunSummary {
    */
   budget_usd?: number | null
   ended_ms?: number | null
+  /**
+   * Whether the board's Desk started the run.
+   */
+  from_desk?: boolean
   id: string
   /**
    * When an agent of a live run last wrote output. Absent when none has, and for a run that is over.

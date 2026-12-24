@@ -77,13 +77,12 @@ test('a key typed into a text box does not switch the tab', async ({ openFake })
   await expect(tab(page, 'Planning')).toHaveAttribute('aria-selected', 'true')
 })
 
-test('with nothing waiting the Overview says so, and Comms says what arrives and in which stage', async ({ openFake }) => {
+test('with nothing waiting the Overview says so, and Comms opens on the Desk', async ({ openFake }) => {
   const page = await openFake('two-boards')
   await page.keyboard.press('3')
   await expect(page.getByText('Nothing needs you', { exact: false }).first()).toBeVisible()
   await page.keyboard.press('5')
-  await expect(page.getByText(/Sessions with an agent that are not a task or a plan/)).toBeVisible()
-  await expect(page.getByText(/It arrives in Stage 9b/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'The Desk', level: 1 })).toBeVisible()
 })
 
 test('Tasks shows the board, and Planning the plan', async ({ openFake }) => {

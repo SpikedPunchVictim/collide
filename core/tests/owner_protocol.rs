@@ -547,9 +547,19 @@ fn samples() -> Vec<(Method, Value, Value)> {
         ),
         (Method::RunDetach, json!({ "terminal": "t-1" }), json!({})),
         (
+            Method::RunAskAccept,
+            json!({ "run": "R-118" }),
+            json!({ "item": "R-118-accept-asked" }),
+        ),
+        (
             Method::RunEndTakeOver,
             json!({ "run": "R-118", "phase": "build" }),
             json!({}),
+        ),
+        (
+            Method::DeskOpen,
+            json!({ "board": "board-1" }),
+            json!({ "run": "desk-board-1", "phase": "s1", "session_id": "s-1" }),
         ),
         (
             Method::QueueList,

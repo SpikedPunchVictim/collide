@@ -427,6 +427,7 @@ pub enum Family {
     Board,
     Task,
     Run,
+    Desk,
     Queue,
     Workspace,
     Config,
@@ -439,6 +440,7 @@ impl Family {
             Family::Board => "board",
             Family::Task => "task",
             Family::Run => "run",
+            Family::Desk => "desk",
             Family::Queue => "queue",
             Family::Workspace => "workspace",
             Family::Config => "config",
@@ -673,9 +675,15 @@ methods! {
     RunDetach, "run.detach", Run,
         "0.11, Talking to an agent: closing the view leaves the session running",
         RunDetachParams, Ack;
+    RunAskAccept, "run.ask_accept", Run,
+        "collide accept, 0.11, The Desk: an accept asked for outside the app, which waits for the person's click",
+        RunAskAcceptParams, RunAskAcceptResult;
     RunEndTakeOver, "run.end_take_over", Run,
         "0.11, End take-over: the phase's gates then run as usual",
         RunEndTakeOverParams, Ack;
+    DeskOpen, "desk.open", Desk,
+        "0.11, The Desk: starts the board's Desk session when none runs, and names the phase whose terminal shows it",
+        DeskOpenParams, DeskOpenResult;
     QueueList, "queue.list", Queue,
         "collide queue, 0.11, Queue: every decision waiting on the user",
         QueueListParams, QueueListResult;

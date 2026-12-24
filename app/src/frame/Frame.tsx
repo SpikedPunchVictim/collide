@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { BoardSummary } from '../loop/types.ts'
 import { BoardMenu } from './BoardMenu.tsx'
-import { LaterPage } from './LaterPage.tsx'
 import { actionForKey, keyOf, tabOfAction } from './actions.ts'
 import { TABS, type TabId, isTab, isTyping } from './tabs.ts'
 
@@ -41,6 +40,10 @@ export interface FrameProps {
   readonly queueCount?: number
   /** The page of the Planning tab (`ts-0195-ju`). */
   readonly planning: ReactNode
+  /** The page of the Comms tab (`ts-0459-nj`). */
+  readonly comms: ReactNode
+  /** The Desk at the foot of the window (`ts-0459-nj`). Comms shows the same session, so it is not drawn there. */
+  readonly dock?: ReactNode
   /** Every project's runs, with its button by the board menu (`ts-0540-ov`). No button shows until given. */
   readonly overview?: ReactNode
   /** The Settings page (`ts-0193-gk`), given the way back to the board. */
@@ -134,7 +137,7 @@ export function Frame(props: FrameProps) {
           </Button>
         </div>
       </header>
-      <main className="flex w-full flex-col gap-3 p-4">
+      <main className="flex w-full flex-1 flex-col gap-3 p-4">
         {settingsOpen ? (
           props.settings(() => onSettingsOpen(false))
         ) : (
@@ -144,10 +147,12 @@ export function Frame(props: FrameProps) {
               tasks={props.tasks}
               overview={props.overview}
               planning={props.planning}
+              comms={props.comms}
             />
           </TabsContent>
         )}
       </main>
+      {tab === 'comms' && !settingsOpen ? null : props.dock}
     </Tabs>
   )
 }
@@ -169,11 +174,11 @@ interface PageProps {
   readonly tab: TabId
   readonly tasks: ReactNode
   readonly planning: ReactNode
-  /** Every project's runs, with its button by the board menu (`ts-0540-ov`). No button shows until given. */
+  readonly comms: ReactNode
   readonly overview?: ReactNode
 }
 
-function Page({ tab, tasks, planning, overview }: PageProps) {
+function Page({ tab, tasks, planning, comms, overview }: PageProps) {
   switch (tab) {
     case 'overview':
       return overview
@@ -182,13 +187,7 @@ function Page({ tab, tasks, planning, overview }: PageProps) {
     case 'planning':
       return planning
     case 'comms':
-      return (
-        <LaterPage
-          title="Comms"
-          what="Sessions with an agent that are not a task or a plan."
-          arrives="It arrives in Stage 9b, with the run UI."
-        />
-      )
+      return comms
   }
 }
 

@@ -56,7 +56,7 @@ pub struct Command {
 }
 
 /// The tree, in the order `collide --help` lists it.
-pub const COMMANDS: [Command; 18] = [
+pub const COMMANDS: [Command; 19] = [
     Command {
         name: "run",
         summary: "start one agent phase on a task, in a new worktree, and record it",
@@ -75,6 +75,11 @@ pub const COMMANDS: [Command; 18] = [
     Command {
         name: "start",
         summary: "start a run for each of one or more tasks of the board",
+        build: Build::Built,
+    },
+    Command {
+        name: "accept",
+        summary: "ask for a finished run's work to be merged: a person confirms it in the app",
         build: Build::Built,
     },
     Command {
@@ -291,8 +296,9 @@ mod tests {
         assert_eq!(
             names,
             [
-                "run", "stop", "runs", "start", "queue", "view", "call", "tasks", "task", "schema",
-                "report", "config", "pack", "init", "trust", "board", "sections", "guide"
+                "run", "stop", "runs", "start", "accept", "queue", "view", "call", "tasks", "task",
+                "schema", "report", "config", "pack", "init", "trust", "board", "sections",
+                "guide"
             ]
         );
     }
@@ -301,7 +307,7 @@ mod tests {
     fn the_built_commands_are_not_run_as_stubs() {
         for name in [
             "run", "stop", "tasks", "task", "schema", "report", "sections", "config", "pack",
-            "init", "trust", "board", "guide", "runs", "start", "queue", "view", "call",
+            "init", "trust", "board", "guide", "runs", "start", "accept", "queue", "view", "call",
             "nonsense",
         ] {
             assert_eq!(execute_stub(name, &[]), None, "{name}");

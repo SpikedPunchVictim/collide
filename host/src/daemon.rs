@@ -117,7 +117,8 @@ use crate::ask_runner::{
 use crate::ask_test;
 use crate::ask_usage;
 use crate::auth::{
-    self, Admitted, Caller, ProcessTree, Session, StdFs, SystemProcessTree, UnixPeer, Verdict,
+    self, Admitted, Caller, Desks, ProcessTree, Session, StdFs, SystemProcessTree, UnixPeer,
+    Verdict,
 };
 use crate::base_env::{BaseEnvironment, CaptureOptions, CaptureSessions, EnvSource};
 use crate::board_lines::LineError;
@@ -130,6 +131,7 @@ use crate::config_get::{
     BoardRef, ConfigService, GetError, LoadContextFactory, SetError, system_load_context,
 };
 use crate::corpus_service::{Corpora, CorporaConfig, source_check_id, status_check_id};
+use crate::desk::DeskHost;
 use crate::disk::{FloorSource, FreeSpace, SystemFreeSpace};
 use crate::event_hub::{Hub, Subscription};
 use crate::file_run::quick_run::{BoardTaskOps, RunDiffError};
@@ -203,10 +205,11 @@ use collide_core::owner::{
     ConfigPackEnableParams, ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult,
     ConfigPackUpdateParams, ConfigResetParams, ConfigResetResult, ConfigSetParams,
     ConfigWriteLayer, DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
-    DaemonSubscribeResult, EnvCapture, FirstRunCheck, HeldHostRecord, MAX_MESSAGE_BYTES, Method,
-    MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
-    QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
-    Request, Response, Routed, RpcError, RunCallsParams, RunDetachParams, RunDiffParams,
+    DaemonSubscribeResult, DeskOpenParams, DeskOpenResult, EnvCapture, FirstRunCheck,
+    HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL,
+    OwnerInitializeResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged,
+    QueueItem, QueueKind, QueueListParams, QueueListResult, Request, Response, Routed, RpcError,
+    RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
     RunGetParams, RunGetResult, RunGuardParams, RunListParams, RunListResult, RunOutputNotice,
     RunOutputParams, RunPreviewParams, RunRecordParams, RunRecordResult, RunRevokeHostParams,
     RunRevokeHostResult, RunRewindParams, RunScope, RunStartFileParams, RunStartParams,
@@ -578,6 +581,8 @@ pub struct DaemonOptions {
     /// the test process is the peer's parent, and a test run inside a run of Collide has the run's `COLLIDE_RUN` in
     /// the environment it was started with, which no test can change (ts-0074-cu).
     pub process_tree: Option<Arc<dyn ProcessTree + Send + Sync>>,
+    /// The Desks this daemon starts or finds running. The system's own tree reads it; a test gives it to its tree too.
+    pub desks: Arc<Desks>,
     pub clocks: Arc<dyn Clocks + Send + Sync>,
     /// The zone, in seconds east of UTC, that dates the `at` of an actor ([`ApplyActor`]). `None`, the default, is the
     /// machine's own zone. A test gives one so its date does not depend on where it runs.
@@ -715,6 +720,7 @@ impl DaemonOptions {
             capture: CaptureOptions::default(),
             app_executable: None,
             process_tree: None,
+            desks: Arc::default(),
             clocks: Arc::new(SystemClocks),
             utc_offset_secs: None,
             log,
@@ -782,6 +788,10 @@ struct Shared {
     /// The sessions of the captures in flight; the daemon's stop ends them ([`CaptureSessions::end_all`]).
     captures: CaptureSessions,
     tree: Arc<dyn ProcessTree + Send + Sync>,
+    /// The Desks the daemon started or found running (ts-0459-nj).
+    desks: Arc<Desks>,
+    /// The `collide` binary a Desk finds first on its `PATH`.
+    collide_exe: Option<PathBuf>,
     uid: u32,
     clocks: Arc<dyn Clocks + Send + Sync>,
     /// [`DaemonOptions::utc_offset_secs`].
@@ -924,6 +934,7 @@ impl Daemon {
             capture,
             app_executable,
             process_tree,
+            desks,
             clocks,
             utc_offset_secs,
             log,
@@ -1121,6 +1132,7 @@ impl Daemon {
                 Arc::new(move |text: &str| log.line(text))
             },
         });
+        let collide_exe = shim_exe.clone();
         let file_runs = Arc::new(FileRuns::new(FileRunConfig {
             live,
             runs_dir: paths.runs_dir.clone(),
@@ -1148,7 +1160,7 @@ impl Daemon {
             limit_min_pause,
             metrics: metrics.clone(),
             claude: claude.clone(),
-            collide_exe: shim_exe.clone(),
+            collide_exe: collide_exe.clone(),
             daemon_socket: paths.socket.clone(),
             token_file: paths.token_file.clone(),
             guard_exe: guard_exe.or_else(|| {
@@ -1236,6 +1248,11 @@ impl Daemon {
             Ok(found) => {
                 log.line(&format!("adopting {} shim directories", found.len()));
                 phases.adopt(found);
+                for key in crate::desk::know_again(&phases, &desks) {
+                    log.line(&format!(
+                        "{key}: the Desk that ran before could not be found again, so its calls are not known as its own"
+                    ));
+                }
             }
             Err(error) => {
                 let text = format!("the runs could not be scanned for shims: {error}");
@@ -1265,8 +1282,9 @@ impl Daemon {
         }));
 
         let uid = auth::daemon_uid();
-        let tree =
-            process_tree.unwrap_or_else(|| Arc::new(system_process_tree(&paths, app_executable)));
+        let tree = process_tree.unwrap_or_else(|| {
+            Arc::new(system_process_tree(&paths, app_executable).with_desks(desks.clone()))
+        });
         let shared = Arc::new(Shared {
             paths,
             token,
@@ -1307,6 +1325,8 @@ impl Daemon {
             views: ViewCache::new(view_before_parse),
             asks: Arc::new(AskRegistry::default()),
             terminals: Arc::new(Terminals::default()),
+            desks,
+            collide_exe,
             secrets: ask_secrets,
             listener_check,
         });
@@ -2377,8 +2397,12 @@ fn route_owner(
                 value
             })
         }
+        Ok(Routed::Call(Method::DeskOpen)) => {
+            refuse_agent(session, "open the Desk")?;
+            desk_open(shared, session, &request.params)
+        }
         Ok(Routed::Call(Method::RunTerminalInput)) => {
-            refuse_run_agent(session, "type in a terminal")?;
+            refuse_agent(session, "type in a terminal")?;
             let params: RunTerminalInputParams =
                 read_params("run.terminal_input", &request.params)?;
             told(
@@ -2388,7 +2412,7 @@ fn route_owner(
             )
         }
         Ok(Routed::Call(Method::RunTerminalResize)) => {
-            refuse_run_agent(session, "resize a terminal")?;
+            refuse_agent(session, "resize a terminal")?;
             let params: RunTerminalResizeParams =
                 read_params("run.terminal_resize", &request.params)?;
             check_size(params.cols, params.rows)?;
@@ -2399,7 +2423,7 @@ fn route_owner(
             )
         }
         Ok(Routed::Call(Method::RunDetach)) => {
-            refuse_run_agent(session, "close a terminal's view")?;
+            refuse_agent(session, "close a terminal's view")?;
             let params: RunDetachParams = read_params("run.detach", &request.params)?;
             told(shared.terminals.detach(conn.id, &params.terminal))
         }
@@ -2416,7 +2440,7 @@ fn run_take_over(
     params: &serde_json::Value,
 ) -> Result<(serde_json::Value, Opened), RpcError> {
     let params: RunTakeOverParams = read_params("run.take_over", params)?;
-    refuse_run_agent(session, "open a terminal")?;
+    refuse_agent(session, "open a terminal")?;
     if session.defaults() {
         return Err(refused_in_defaults("run.take_over"));
     }
@@ -2460,6 +2484,37 @@ fn run_take_over(
         serde_json::to_value(result).expect("a result is JSON"),
         opened,
     ))
+}
+
+/// `desk.open` (ts-0459-nj): the board's Desk, started when none runs. `run.take_over` then shows its terminal.
+fn desk_open(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: DeskOpenParams = read_params("desk.open", params)?;
+    if session.defaults() {
+        return Err(refused_in_defaults("desk.open"));
+    }
+    let root = std::path::PathBuf::from(board_root(shared, &params.board)?);
+    let ask = ask_host(shared, std::path::PathBuf::new());
+    let host = DeskHost {
+        phases: ask.phases,
+        desks: shared.desks.clone(),
+        base: ask.base,
+        home: ask.home,
+        runs_dir: shared.paths.runs_dir.clone(),
+        collide: shared.collide_exe.clone(),
+        log: ask.log,
+    };
+    let opened = crate::desk::open(&host, &params.board, &root)
+        .map_err(|why| RpcError::new(code::UNAVAILABLE, why))?;
+    let result = DeskOpenResult {
+        run: opened.key.run,
+        phase: opened.key.phase,
+        session_id: opened.session_id,
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
 /// The agent session of the phase's last round, empty while none is bound.
@@ -3066,6 +3121,7 @@ fn call(
         Method::QueueAnswer => queue_answer(shared, session, params),
         Method::RunRevokeHost => run_revoke_host(shared, session, params),
         Method::RunRewind => run_rewind(shared, session, params),
+        Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
         Method::ConfigPackUpdate => config_pack_update(shared, session, params),
@@ -3187,7 +3243,12 @@ fn run_start(
         ));
     }
     let root = board_root(shared, &params.board)?;
-    let result = match shared.file_runs.start_quick(&shared.phases, &params, &root) {
+    let result = match shared.file_runs.start_quick(
+        &shared.phases,
+        &params,
+        &root,
+        matches!(session.caller(), Caller::Desk),
+    ) {
         Ok(run) => RunStartResult::Started { run },
         Err(problems) => RunStartResult::Refused { problems },
     };
@@ -3505,6 +3566,7 @@ fn summary_of(
         workspace,
     );
     summary.budget_usd = shared.file_runs.budget_of(&row.run);
+    summary.from_desk = shared.file_runs.is_from_desk(&row.run);
     if crate::run_store::is_live(&row.state) {
         summary.last_output_ms = summary
             .phases
@@ -3863,12 +3925,7 @@ fn queue_answer(
             format!("the params of queue.answer are not readable: {e}"),
         )
     })?;
-    if let Caller::RunAgent { run } = session.caller() {
-        return Err(RpcError::new(
-            code::NOT_PERMITTED,
-            format!("the agent of run {run} may not answer the Queue"),
-        ));
-    }
+    refuse_agent(session, "answer the Queue")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -3881,20 +3938,91 @@ fn queue_answer(
     if let Some(answered) = status_check_answer(shared, &params) {
         return answered;
     }
+    if shared.file_runs.is_accept_ask(&params.item) {
+        return accept_ask_answer(shared, session, &params);
+    }
     if shared.guard.is_confirmation(&params.item) {
         return confirmation_answer(shared, session, &params);
     }
     if shared.guard.is_queued_write(&params.item) || shared.guard.fate_of(&params.item).is_some() {
         return queued_write_answer(shared, &params);
     }
-    match shared
+    let reviewed = shared
         .file_runs
-        .answer(&shared.phases, &params.item, &params.answer)
+        .queue_items(None)
+        .into_iter()
+        .find(|item| item.id == params.item && item.kind == QueueKind::Review)
+        .and_then(|item| item.run);
+    let answered = shared
+        .file_runs
+        .answer(&shared.phases, &params.item, &params.answer);
+    // The run was decided on its own review, so an accept that was asked for it has nothing left to confirm.
+    if let (Some(run), Ok(result)) = (&reviewed, &answered)
+        && !matches!(result, QueueAnswerResult::Refused { .. })
     {
+        shared.file_runs.drop_accept_ask(run);
+    }
+    match answered {
         Ok(result) => Ok(serde_json::to_value(result).expect("a result is JSON")),
         Err(AnswerError::NotFound(message)) => Err(RpcError::new(code::NOT_FOUND, message)),
         Err(AnswerError::Invalid(message)) => Err(RpcError::new(code::INVALID_PARAMS, message)),
     }
+}
+
+/// `run.ask_accept` (ts-0461-sr): what `collide accept` calls, from the Desk or a terminal. It always waits for the
+/// person's click, whoever asks: a terminal may be another agent's.
+fn run_ask_accept(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: RunAskAcceptParams = read_params("run.ask_accept", params)?;
+    let by = match session.caller() {
+        Caller::RunAgent { run } => {
+            return Err(RpcError::new(
+                code::NOT_PERMITTED,
+                format!("the agent of run {run} may not accept a run"),
+            ));
+        }
+        Caller::Desk => "The Desk",
+        Caller::Cli => "A terminal",
+        Caller::App => "The app",
+    };
+    let item = shared
+        .file_runs
+        .ask_accept(&params.run, by)
+        .map_err(|message| RpcError::new(code::CONFLICT, message))?;
+    Ok(serde_json::to_value(RunAskAcceptResult { item }).expect("a result is JSON"))
+}
+
+/// The answer to an accept that was asked for ([`run_ask_accept`]). Only the app may say Accept.
+fn accept_ask_answer(
+    shared: &Shared,
+    session: &Session,
+    params: &QueueAnswerParams,
+) -> Result<serde_json::Value, RpcError> {
+    let result = match &params.answer {
+        QueueAnswer::Dismiss {} => {
+            shared.guard.dismiss(&params.item);
+            QueueAnswerResult::Done {}
+        }
+        QueueAnswer::Accept {} if matches!(session.caller(), Caller::App) => {
+            shared.file_runs.accept_asked(&shared.phases, &params.item)
+        }
+        QueueAnswer::Accept {} => {
+            return Err(RpcError::new(
+                code::NOT_PERMITTED,
+                "only a person in the app accepts a confirmation",
+            ));
+        }
+        _ => {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "a confirmation takes Accept or Dismiss",
+            ));
+        }
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
 /// `run.rewind` (ts-0399-wn). Only a person may: a run's agent is refused. A run that is not paused, and a commit that
@@ -4144,7 +4272,7 @@ fn config_pack_update(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigPackUpdateParams = read_params("config.pack_update", params)?;
-    refuse_run_agent(session, "move a pack")?;
+    refuse_agent(session, "move a pack")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4218,7 +4346,7 @@ fn config_reset(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigResetParams = read_params("config.reset", params)?;
-    refuse_run_agent(session, "move the user's files aside")?;
+    refuse_agent(session, "move the user's files aside")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4265,7 +4393,7 @@ fn config_pack_add(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigPackAddParams = read_params("config.pack_add", params)?;
-    refuse_run_agent(session, "add a pack")?;
+    refuse_agent(session, "add a pack")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4286,7 +4414,7 @@ fn config_pack_link(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigPackLinkParams = read_params("config.pack_link", params)?;
-    refuse_run_agent(session, "link a pack")?;
+    refuse_agent(session, "link a pack")?;
     let root = pack_board(shared, &params.board)?;
     let board = BoardRef {
         id: &params.board,
@@ -4306,7 +4434,7 @@ fn config_pack_enable(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigPackEnableParams = read_params("config.pack_enable", params)?;
-    refuse_run_agent(session, "switch a pack on or off")?;
+    refuse_agent(session, "switch a pack on or off")?;
     let root = pack_board(shared, &params.board)?;
     let board = BoardRef {
         id: &params.board,
@@ -4335,7 +4463,7 @@ fn config_set(
              and `secret`",
         )
     })?;
-    refuse_run_agent(session, "change the person's settings")?;
+    refuse_agent(session, "change the person's settings")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4409,7 +4537,7 @@ fn board_open(
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardOpenParams = read_params("board.open", params)?;
     if params.init_git {
-        refuse_run_agent(session, "make a folder a git repository")?;
+        refuse_agent(session, "make a folder a git repository")?;
         if session.defaults() {
             return Err(refused_in_defaults("board.open` with `init_git"));
         }
@@ -4505,7 +4633,7 @@ fn board_remove(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardRemoveParams = read_params("board.remove", params)?;
-    refuse_run_agent(session, "remove a board")?;
+    refuse_agent(session, "remove a board")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4738,7 +4866,7 @@ fn board_locate(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardLocateParams = read_params("board.locate", params)?;
-    refuse_run_agent(session, "move a board")?;
+    refuse_agent(session, "move a board")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4838,7 +4966,7 @@ fn board_locate(
 
 /// A run's agent may not change what the person trusts, what the repo holds or the person's settings (0.9: trust is
 /// the person's act, and adding a user pack or linking a folder trusts it). So `board.init`, `board.trust`,
-/// `config.set` and the `config.pack_*` writes are refused to it; the reads are not.
+/// `config.set` and the `config.pack_*` writes are refused to it ([`refuse_agent`]); the reads are not.
 fn refuse_run_agent(session: &Session, what: &str) -> Result<(), RpcError> {
     match session.caller() {
         Caller::RunAgent { run } => Err(RpcError::new(
@@ -4846,6 +4974,18 @@ fn refuse_run_agent(session: &Session, what: &str) -> Result<(), RpcError> {
             format!("the agent of run {run} may not {what}"),
         )),
         _ => Ok(()),
+    }
+}
+
+/// As [`refuse_run_agent`], and the Desk is refused too. The Desk does what a person could do from a terminal, but not
+/// what decides what an agent may do: it would then widen its own limits.
+fn refuse_agent(session: &Session, what: &str) -> Result<(), RpcError> {
+    match session.caller().agent() {
+        Some(agent) => Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("{agent} may not {what}"),
+        )),
+        None => Ok(()),
     }
 }
 
@@ -4858,7 +4998,7 @@ fn board_init(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardInitParams = read_params("board.init", params)?;
-    refuse_run_agent(session, "write a board's files")?;
+    refuse_agent(session, "write a board's files")?;
     let root = pack_board(shared, &params.board)?;
     let lines = shared.config.lines();
     let views = match lines.home() {
@@ -4917,7 +5057,7 @@ fn board_trust(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardTrustParams = read_params("board.trust", params)?;
-    refuse_run_agent(session, "trust a line's packs")?;
+    refuse_agent(session, "trust a line's packs")?;
     let root = pack_board(shared, &params.board)?;
     let board = BoardRef {
         id: &params.board,
@@ -6420,14 +6560,12 @@ fn task_diff(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
 /// checkout, so only a person writes it (ts-0175-gz). One place to widen the rule to another source or narrow it.
 const PERSON_ONLY_SOURCES: &[&str] = &["github"];
 
-/// The refusal of a write by a run's agent to a source in `PERSON_ONLY_SOURCES`, whatever the op, and whether or not it
-/// names a task (a create names none); `None` for every other caller and source. The app and the CLI write directly.
-/// The fake API of a test sees no request at all. The owner chose it (2026-12-07): a run's agent does not write to
-/// GitHub, where a write is public and under the owner's account, until Stage 9 decides otherwise.
-fn run_agent_on_issue(caller: &Caller, source: &Source, apply: &ApplyParams) -> Option<RpcError> {
-    let Caller::RunAgent { run } = caller else {
-        return None;
-    };
+/// The refusal of a write by an agent, a run's or the Desk, to a source in `PERSON_ONLY_SOURCES`, whatever the op, and
+/// whether or not it names a task (a create names none); `None` for every other caller and source. The app and the CLI
+/// write directly. The fake API of a test sees no request at all. The owner chose it (2026-12-07): an agent does not
+/// write to GitHub, where a write is public and under the owner's account, until Stage 9 decides otherwise.
+fn agent_on_issue(caller: &Caller, source: &Source, apply: &ApplyParams) -> Option<RpcError> {
+    let agent = caller.agent()?;
     if !PERSON_ONLY_SOURCES.contains(&source.name()) {
         return None;
     }
@@ -6438,11 +6576,11 @@ fn run_agent_on_issue(caller: &Caller, source: &Source, apply: &ApplyParams) -> 
     Some(
         RpcError::new(
             code::NOT_PERMITTED,
-            format!(
-                "run {run} may not write {what}: only a person does that, in the app or the CLI"
-            ),
+            format!("{agent} may not write {what}: only a person does that, in the app or the CLI"),
         )
-        .with_data(serde_json::json!({"run": run, "op": apply.op, "item": apply.id})),
+        .with_data(
+            serde_json::json!({"run": caller.actor().run, "op": apply.op, "item": apply.id}),
+        ),
     )
 }
 
@@ -6458,7 +6596,7 @@ fn judge_write(
     source: &Source,
     apply: &ApplyParams,
 ) -> Verdict {
-    if let Some(refusal) = run_agent_on_issue(session.caller(), source, apply) {
+    if let Some(refusal) = agent_on_issue(session.caller(), source, apply) {
         return Verdict::Refuse(refusal);
     }
     let Some(id) = apply.id.as_deref() else {
@@ -6468,22 +6606,22 @@ fn judge_write(
         return Verdict::Allow;
     }
     // `move` is Share's op, and Keep's for one item; `fold` is Fold into's (0.10, Task flow). The app and the CLI may
-    // make either, and a run's agent may not, on any source, since any provider may declare them. Neither is a
+    // make either, and an agent may not, on any source, since any provider may declare them. Neither is a
     // `PersonOnlyOp`: a person at a terminal is not asked to confirm.
     let verb = match apply.op.as_str() {
         "move" => Some("keep"),
         "fold" => Some("fold"),
         _ => None,
     };
-    if let (Caller::RunAgent { run }, Some(verb)) = (session.caller(), verb) {
+    if let (Some(agent), Some(verb)) = (session.caller().agent(), verb) {
         return Verdict::Refuse(
             RpcError::new(
                 code::NOT_PERMITTED,
                 format!(
-                    "run {run} may not {verb} {id}: only a person does that, in the app or the CLI"
+                    "{agent} may not {verb} {id}: only a person does that, in the app or the CLI"
                 ),
             )
-            .with_data(serde_json::json!({"run": run, "op": apply.op, "item": id})),
+            .with_data(serde_json::json!({"run": session.actor().run, "op": apply.op, "item": id})),
         );
     }
     // The app may do all of it, and most ops are never person-only: neither asks the corpus or the provider anything.

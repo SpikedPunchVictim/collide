@@ -1,7 +1,7 @@
 ---
 id: ts-0545-ch
 kind: task
-status: ready
+status: done
 title: "Build one chat for every page, with arrows between your messages"
 owners: []
 links: []
@@ -42,3 +42,14 @@ Planning. It is drawn in `docs/mockups/board.html` (`chatHtml`).
 
 - IMPLEMENTATION_PLAN.md, Stage 9b (Comms) and Stage 9e (the Desk). Asked for by the owner, 2026-12-23.
 - A long conversation must stay quick: hopping has to work when only the messages in view are drawn.
+
+### Built (2026-12-23)
+
+- `app/src/chat/Chat.tsx` is the component and `turns.ts` holds what a conversation is and where the arrows go. It
+  takes the turns, the draft, what sending does and a page's own actions under a reply. No page uses it yet: the Desk
+  (`ts-0459-nj`) is the first.
+- The chat follows the end until the person moves up. A move down never counts as leaving it, because the end moves
+  away by itself while messages get their real heights.
+- Messages out of view are skipped by the browser (`content-visibility`), so all of them stay in the page for an arrow
+  to find. With 400 messages, an arrow lands on its message, and each key typed draws in under 50 ms.
+- The browser tests load it alone, with `chat=<count>` on the fake page's address.

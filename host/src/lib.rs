@@ -31,6 +31,7 @@ pub mod config_set_cli;
 pub mod corpus_service;
 pub mod corpus_store;
 pub mod daemon;
+pub mod desk;
 pub mod disk;
 pub mod egress_proxy;
 pub mod env_keep;

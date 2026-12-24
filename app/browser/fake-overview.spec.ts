@@ -65,6 +65,20 @@ test('a finished run is discarded here, on the second press', async ({ openFake 
   await expect.poll(() => callsTo(page, 'queue.answer')).toMatchObject([{ item: 'q-review', answer: { type: 'discard' } }])
 })
 
+test('a run the Desk started says so, and an accept it asks for waits for the click', async ({ openFake }) => {
+  const page = await openFake('overview-desk')
+  await show(page)
+  await expect(row(page, 'Fix the typo')).toContainText('From the Desk')
+  await expect(page.getByText('From the Desk')).toHaveCount(2)
+  await row(page, 'Fix the typo').click()
+  await expect(page.getByText('The Desk asks to accept run r-2')).toBeVisible()
+  expect(await callsTo(page, 'queue.answer')).toEqual([])
+  await page.getByRole('button', { name: 'Confirm the accept' }).click()
+  await expect
+    .poll(() => callsTo(page, 'queue.answer'))
+    .toMatchObject([{ item: 'r-2-accept-asked', answer: { type: 'accept' } }])
+})
+
 test('what belongs to no run is listed and opens at the right', async ({ openFake }) => {
   const page = await openFake('overview-review')
   await show(page)

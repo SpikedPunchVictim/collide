@@ -890,12 +890,22 @@ impl Phases {
         self.entry(key).and_then(|e| locked(&e.inner).shim_exit)
     }
 
-    /// How many phases have not reached a final state.
+    /// How many phases of runs and asks have not reached a final state. A Desk is not work that goes on by itself, so
+    /// it keeps no Mac awake and is no live run.
     pub fn live(&self) -> usize {
+        self.live_keys()
+            .iter()
+            .filter(|key| !crate::desk::is_desk(key))
+            .count()
+    }
+
+    /// The phases that have not reached a final state, a Desk's session included.
+    pub fn live_keys(&self) -> Vec<PhaseKey> {
         locked(&self.shared.table)
             .values()
             .filter(|e| !is_final(&locked(&e.inner).state))
-            .count()
+            .map(|e| e.key.clone())
+            .collect()
     }
 
     /// The phases whose shim is unresponsive, as `run/phase`, in order.

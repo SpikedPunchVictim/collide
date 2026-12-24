@@ -30,6 +30,7 @@ struct FakeProc {
     parent: Option<u32>,
     collide_run: Option<String>,
     is_app: bool,
+    is_desk: bool,
 }
 
 impl FakeTree {
@@ -40,6 +41,11 @@ impl FakeTree {
 
     fn run(mut self, pid: u32, run: &str) -> Self {
         self.procs.entry(pid).or_default().collide_run = Some(run.to_string());
+        self
+    }
+
+    fn desk(mut self, pid: u32) -> Self {
+        self.procs.entry(pid).or_default().is_desk = true;
         self
     }
 
@@ -56,6 +62,10 @@ impl ProcessTree for FakeTree {
 
     fn run_marker(&self, pid: u32) -> Option<String> {
         self.procs.get(&pid).and_then(|p| p.collide_run.clone())
+    }
+
+    fn is_desk(&self, pid: u32) -> bool {
+        self.procs.get(&pid).is_some_and(|p| p.is_desk)
     }
 
     fn is_app(&self, pid: u32) -> bool {
@@ -236,6 +246,34 @@ fn the_actor_classification_table_over_a_fake_process_tree() {
             Caller::RunAgent { run: "".into() },
         ),
         (
+            "a process under a Desk is the Desk",
+            the_machine().desk(201).with(202, Some(201)),
+            202,
+            Caller::Desk,
+        ),
+        (
+            "a Desk under the app is the Desk",
+            the_machine().desk(101),
+            102,
+            Caller::Desk,
+        ),
+        (
+            "a run's marker wins over the Desk above it",
+            the_machine().desk(200).with(300, Some(200)),
+            400,
+            Caller::RunAgent {
+                run: "r-0007".into(),
+            },
+        ),
+        (
+            "a run's marker wins over a Desk below it",
+            the_machine().desk(310),
+            400,
+            Caller::RunAgent {
+                run: "r-0007".into(),
+            },
+        ),
+        (
             "a pid the table does not know is the cli",
             the_machine(),
             999,
@@ -269,6 +307,8 @@ fn the_actor_a_caller_is_recorded_as() {
     let person = Caller::App.actor();
     assert_eq!(person.kind, ActorKind::Person);
     assert_eq!(Caller::Cli.actor().kind, ActorKind::Person);
+    assert_eq!(Caller::Desk.actor().kind, ActorKind::Agent);
+    assert_eq!(Caller::Desk.actor().run, None);
     let agent = Caller::RunAgent { run: "r-1".into() }.actor();
     assert_eq!(agent.kind, ActorKind::Agent);
     assert_eq!(agent.run.as_deref(), Some("r-1"));
@@ -307,16 +347,18 @@ fn the_person_only_table_per_actor() {
                 matches!(auth::judge(&Caller::App, &req), Verdict::Allow),
                 "app: {label}"
             );
-            match auth::judge(&Caller::Cli, &req) {
-                Verdict::Confirm(confirmation) => {
-                    assert_eq!(confirmation.request, req, "cli: {label}");
-                    assert!(
-                        confirmation.title.contains("pr-0003-km"),
-                        "{}",
-                        confirmation.title
-                    );
+            for caller in [Caller::Cli, Caller::Desk] {
+                match auth::judge(&caller, &req) {
+                    Verdict::Confirm(confirmation) => {
+                        assert_eq!(confirmation.request, req, "{caller:?}: {label}");
+                        assert!(
+                            confirmation.title.contains("pr-0003-km"),
+                            "{}",
+                            confirmation.title
+                        );
+                    }
+                    other => panic!("{caller:?}: {label} should be a confirmation, was {other:?}"),
                 }
-                other => panic!("cli: {label} should be a confirmation, was {other:?}"),
             }
             match auth::judge(&agent, &req) {
                 Verdict::Refuse(error) => {
