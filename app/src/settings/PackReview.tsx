@@ -19,6 +19,7 @@ export function PackReview({ source, dev, review }: PackReviewProps) {
     ...review.observers.map((line) => ({ kind: 'observer', ...line })),
   ]
   const hosts = review.hosts ?? []
+  const declares = review.declares ?? []
   return (
     <div className="flex flex-col gap-2">
       <p>
@@ -49,6 +50,18 @@ export function PackReview({ source, dev, review }: PackReviewProps) {
           )}
         </li>
         {review.requires.length === 0 ? null : <li>It needs: {review.requires.join(', ')}</li>}
+        {declares.length === 0 ? null : (
+          <li>
+            It declares:{' '}
+            <ul className="ml-4 list-disc">
+              {declares.map((line) => (
+                <li key={line}>
+                  <code>{line}</code>
+                </li>
+              ))}
+            </ul>
+          </li>
+        )}
         {hosts.length === 0 ? null : (
           <li>
             Runs may reach these hosts without asking:{' '}

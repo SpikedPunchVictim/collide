@@ -175,6 +175,9 @@ pub struct PackReviewData {
     /// The hosts a run of the pack's roles may reach without asking. Absent for a pack that lists none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
+    /// What the pack adds to the board, each named `<pack>/<name>`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declares: Vec<String>,
 }
 
 /// One pack of a board. `dev` is a pack run from a folder (`dev:`), which is badged everywhere (0.7). `working_copy`

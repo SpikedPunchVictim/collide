@@ -157,6 +157,12 @@ pub enum ManifestError {
     ZeroTimeout {
         at: String,
     },
+    /// A `{{ }}` or `{% %}` template that puts task text into an environment value or a label (0.5: task text never
+    /// reaches a template).
+    TaskText {
+        at: String,
+        tag: String,
+    },
     /// A `hosts` entry that is not a host name as the manifest writes one.
     BadHost {
         at: String,
@@ -240,6 +246,11 @@ impl fmt::Display for ManifestError {
             ManifestError::BadPath { at, path, problem } => {
                 write!(f, "`{at}`: the path `{path}` {problem}")
             }
+            ManifestError::TaskText { at, tag } => write!(
+                f,
+                "`{at}`: `{tag}` puts task text into a template; of a task only `{{{{ task.<field> }}}}` may be \
+                 used, with a template field the provider declares"
+            ),
             ManifestError::ZeroTimeout { at } => {
                 write!(f, "`{at}`: `timeout:` is zero, so the hook ends at once")
             }
@@ -420,6 +431,15 @@ impl Check {
         }
     }
 
+    fn template(&mut self, at: &str, text: &str) {
+        if let Some(tag) = task_text_tag(text) {
+            self.errors.push(ManifestError::TaskText {
+                at: at.to_string(),
+                tag: tag.to_string(),
+            });
+        }
+    }
+
     /// A role's `require` and `allow_tools`.
     fn role_lists(&mut self, name: &str, role: &Role) {
         let capabilities = Capabilities::default();
@@ -504,6 +524,9 @@ impl Check {
             let at = format!("{at}.phases.{phase_name}");
             match phase {
                 Phase::Agent(agent) => {
+                    if let Some(label) = &agent.label {
+                        self.template(&format!("{at}.label"), label);
+                    }
                     self.empty(&format!("{at}.role"), &agent.role);
                     match &agent.prompt {
                         Prompt::Name(prompt) => self.empty(&format!("{at}.prompt"), prompt),
@@ -520,6 +543,72 @@ impl Check {
                 self.path(&format!("{at}.then.script"), &decision.script);
             }
         }
+    }
+}
+
+/// The members of a task that hold its text or content (`provider::Task` and the plan's fields), none of which is a
+/// template field.
+const TASK_TEXT: &[&str] = &[
+    "title",
+    "body",
+    "goal",
+    "criteria",
+    "notes",
+    "tests",
+    "description",
+    "text",
+    "summary",
+    "question",
+    "options",
+    "aliases",
+    "links",
+    "owners",
+    "checklist",
+    "labels",
+    "collections",
+    "fields",
+    "templateFields",
+    "path",
+    "kind",
+    "checkout",
+    "state",
+    "version",
+    "features",
+];
+
+/// The first tag of `template` that uses the task in any way but `{{ task.<field> }}` with a field that is not task
+/// text. A filter, an index, a statement or the whole task are refused too, since each can carry text through.
+fn task_text_tag(template: &str) -> Option<&str> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut rest = template;
+    loop {
+        let start = [rest.find("{{"), rest.find("{%")]
+            .into_iter()
+            .flatten()
+            .min()?;
+        let close = if rest[start..].starts_with("{{") {
+            "}}"
+        } else {
+            "%}"
+        };
+        let body_start = start + 2;
+        let end = rest[body_start..]
+            .find(close)
+            .map_or(rest.len(), |found| body_start + found);
+        let body = &rest[body_start..end.max(body_start)];
+        let uses_task = body.match_indices("task").any(|(at, found)| {
+            !body[..at].ends_with(|c: char| word(c) || c == '.')
+                && !body[at + found.len()..].starts_with(word)
+        });
+        let plain_field = close == "}}"
+            && body.trim().strip_prefix("task.").is_some_and(|field| {
+                !field.is_empty() && field.chars().all(word) && !TASK_TEXT.contains(&field)
+            });
+        let tag_end = (end + 2).min(rest.len());
+        if uses_task && !plain_field {
+            return Some(&rest[start..tag_end]);
+        }
+        rest = &rest[tag_end..];
     }
 }
 
@@ -646,6 +735,9 @@ pub fn check_manifest(manifest: &PackManifest) -> Result<(), Vec<ManifestError>>
     }
 
     for (name, role) in &manifest.roles {
+        for (key, value) in &role.env {
+            check.template(&format!("roles.{name}.env.{key}"), value);
+        }
         check.name("role", name);
         check.empty(&format!("roles.{name}.agent"), &role.agent);
         if let Some(definition) = &role.definition {
@@ -660,6 +752,19 @@ pub fn check_manifest(manifest: &PackManifest) -> Result<(), Vec<ManifestError>>
             });
         }
         check.role_lists(name, role);
+    }
+    if let Some(experiment) = &manifest.experiment {
+        for (key, value) in &experiment.env {
+            check.template(&format!("experiment.env.{key}"), value);
+        }
+        for (list, values) in [
+            ("appendOnly", &experiment.append_only),
+            ("unchanged", &experiment.unchanged),
+        ] {
+            for (index, value) in values.iter().enumerate() {
+                check.template(&format!("experiment.{list}[{index}]"), value);
+            }
+        }
     }
     for (name, path) in &manifest.prompts {
         check.name("prompt", name);

@@ -134,6 +134,7 @@ pub(crate) fn review_data(
         observers: lines(review.observers),
         requires: review.requires,
         hosts: review.hosts,
+        declares: review.declares,
     }
 }
 

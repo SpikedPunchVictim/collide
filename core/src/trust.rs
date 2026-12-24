@@ -5,7 +5,7 @@
 //! ([`canonical_text`]), the difference of two such lists ([`diff_inputs`]) and the shapes the prompt shows
 //! ([`InputDiff`], [`PackReview`]). Reading the repo, hashing and writing the file are in `host`.
 
-use crate::pack::{HookEntry, PackManifest};
+use crate::pack::{HookEntry, PackManifest, ProtectedPaths};
 use crate::workflow::{Phase, Then};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -352,6 +352,9 @@ pub struct PackReview {
     pub requires: Vec<String>,
     /// The hosts a run of the pack's roles may reach without asking (0.7).
     pub hosts: Vec<String>,
+    /// What the pack adds to the board, each named `<pack>/<name>`: roles, prompts, gates, launch parameters,
+    /// workspaces and integrations, then what `record` may commit and the protected paths.
+    pub declares: Vec<String>,
 }
 
 /// What a person is told about a pack's `hosts`, here and in the app's trust screen.
@@ -377,7 +380,41 @@ pub fn pack_review(manifest: &PackManifest) -> PackReview {
             .collect(),
         requires: requires_of(manifest),
         hosts: manifest.hosts.clone(),
+        declares: declares_of(manifest),
     }
+}
+
+/// `metrics` and `experiment` are not listed: they are checked and not yet used.
+fn declares_of(manifest: &PackManifest) -> Vec<String> {
+    let pack = &manifest.name;
+    let mut lines = Vec::new();
+    let mut named = |kind: &str, names: Vec<&String>| {
+        lines.extend(
+            names
+                .into_iter()
+                .map(|name| format!("{kind} {pack}/{name}")),
+        );
+    };
+    named("role", manifest.roles.keys().collect());
+    named("prompt", manifest.prompts.keys().collect());
+    named("gate", manifest.gates.keys().collect());
+    named("launch parameter", manifest.launch.keys().collect());
+    named("workspace", manifest.workspaces.keys().collect());
+    named("integration", manifest.integrations.keys().collect());
+    if let Some(record) = &manifest.record {
+        lines.push(format!("{pack} records: {}", record.paths.join(", ")));
+    }
+    if let Some(protected) = &manifest.protected_paths {
+        let effect = match protected {
+            ProtectedPaths::Paths(_) => "flagged in review",
+            ProtectedPaths::AtPhaseEnd(_) => "fails the phase",
+        };
+        lines.push(format!(
+            "{pack} protects ({effect}): {}",
+            protected.paths().join(", ")
+        ));
+    }
+    lines
 }
 
 fn entry(key: String, script: &str) -> ReviewEntry {
@@ -528,6 +565,9 @@ impl PackReview {
         list(&mut text, "Providers it runs", scripts(&self.providers));
         list(&mut text, "Observers it runs", scripts(&self.observers));
         list(&mut text, "Requires", self.requires.clone());
+        if !self.declares.is_empty() {
+            list(&mut text, "Declares", self.declares.clone());
+        }
         if !self.hosts.is_empty() {
             list(&mut text, HOSTS_WORDS, self.hosts.clone());
         }
