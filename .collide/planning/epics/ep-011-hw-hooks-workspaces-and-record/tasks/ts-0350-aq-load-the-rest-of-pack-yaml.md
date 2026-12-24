@@ -1,7 +1,7 @@
 ---
 id: ts-0350-aq
 kind: task
-status: ready
+status: done
 title: "Load the rest of `pack.yaml`, with namespaced names"
 owners: []
 links: []
