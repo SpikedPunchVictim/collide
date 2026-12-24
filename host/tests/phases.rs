@@ -1276,6 +1276,8 @@ fn what_one_client_types_shows_in_the_others_view_and_only_the_opener_may_use_a_
     let mut one = Screen::open(daemon.paths(), &k);
     let mut two = Screen::open(daemon.paths(), &k);
 
+    // Before its first words the program has not set the terminal up, and it drops what was typed.
+    one.until("ready;");
     one.say("hello");
     one.until("<hello>;");
     two.until("<hello>;");

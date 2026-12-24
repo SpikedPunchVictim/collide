@@ -383,7 +383,7 @@ fn main() -> ExitCode {
         )
         .with_terminals(Terminals::new(
             Arc::clone(&asks_access),
-            Arc::clone(&asks_hub),
+            asks_hub.clone(),
         ))
         .with_asks(Box::new(SocketAskConnector::new(asks_access)), asks_hub)
     }));

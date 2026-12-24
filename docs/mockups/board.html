@@ -1123,6 +1123,9 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .atwork::after{content:'';position:absolute;inset:-1px;padding:2px;border-radius:inherit;pointer-events:none;
   background:conic-gradient(from var(--orbit),transparent 55%,var(--working) 92%,transparent);
   mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:orbit 3.2s linear infinite}
+/* The Overview can hold many at once, so there the light goes round slowly. */
+.ovr.atwork{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--working) 30%,var(--card))}
+.ovr.atwork::after{inset:0;padding:1.5px;animation-duration:9s}
 @media (prefers-reduced-motion:reduce){.atwork::after{background:var(--working)}}
 .land{width:34px;height:34px;flex:none;fill:none;stroke:var(--done);stroke-width:2}
 .land path{fill:var(--done);stroke:none}
@@ -4207,8 +4210,8 @@ const NOTES = [
     + 'a small window: its state, title, what it waits on and its body, which scrolls. A click keeps it open; an id '
     + 'inside it opens in the same window, with Back. Esc or a click away closes it. Recommendation: hover, and '
     + 'click to keep.', 'Alternative: click only, no hover. Calmer, one more click each time.', 'new', 4],
-  ['A moving border means an agent is working', 'A light goes round the border of a task or a stage while an agent works on it. '
-    + 'It is still when the run waits for you or has gone quiet, so movement never says more than is true. With reduced '
+  ['A moving border means an agent is working', 'A light goes round the border of a task or a stage while an agent works on it, '
+    + 'and slowly round a run on the Overview. It is still when the run waits for you or has gone quiet, so movement never says more than is true. With reduced '
     + 'motion the border is a plain colour.'],
   ['The message box grows', 'It opens when you click in, then grows with what you write, up to about a third of the window. The '
     + 'button beside send gives most of the chat to the box: there Enter starts a new line and Command Enter sends. Empty and left '
@@ -7449,7 +7452,7 @@ function nowPaneHtml(r) {
 function ovRowHtml(r) {
   const [s, word, now] = ovStatus(r), done = r.phases.filter((p) => p.state === 'done').length;
   const x = r.needs.find((n) => !state.ovSent.has(n.id));
-  return `<button class="ovr" data-act="now-pick" data-id="${r.id}" aria-current="${state.nowSel === r.id}">
+  return `<button class="ovr ${ovWorks(r) ? 'atwork' : ''}" data-act="now-pick" data-id="${r.id}" aria-current="${state.nowSel === r.id}">
     <span class="t">${esc(ovName(r))}</span><span class="m w"><span class="ovs ${s}"><span class="dot"></span>${esc(word)}</span>
     <span>${esc(now)}${x && x.kind !== 'Stuck' ? ` · ${esc(x.at)}` : ''}</span></span>${r.phases.length ? `<span class="m l"><span
       class="ovb" aria-hidden="true">${r.phases.map((p) => `<i class="${s === 'quiet' && p.state === 'run' ? 'quiet' : ovPhase(r, p)}"></i>`).join('')}</span><span>${
