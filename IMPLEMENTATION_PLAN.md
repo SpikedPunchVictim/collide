@@ -6808,6 +6808,7 @@ last write wins (revision 29).
 - `ts-0508-vt`: Show what a tool call returned (after `ts-0403-bm`).
 - `ts-0555-ot`: Watch a run and message its agent in an Output tab (after `ts-0545-ch`).
 - `ts-0556-pz`: Pause a run and carry on, with icon buttons (after `ts-0555-ot`).
+- `ts-0557-pn`: One side panel, over every page (after `ts-0540-ov`).
 - `ts-0523-cl`: Name a combined command by more than its first part.
 - `ts-0530-sh`: Let an agent read the files it made in its own temporary folder.
 - `ts-0405-fy`: Draw live runs as phase tracks.

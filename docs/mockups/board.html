@@ -282,8 +282,9 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 @media (max-width:640px){.step{grid-template-columns:1fr}}
 
 /* Drawer */
-.drawer{flex:0 0 460px;max-width:100%;border-left:1px solid var(--border);background:var(--card);overflow:auto;
-  display:flex;flex-direction:column}
+/* One panel, over every page the same way. */
+.drawer{position:fixed;inset:52px 0 0 auto;width:min(var(--dw,460px),100%);z-index:35;box-shadow:var(--shadow-lg);
+  border-left:1px solid var(--border);background:var(--card);overflow:auto;display:flex;flex-direction:column}
 .drawer[hidden]{display:none}
 .dh{position:sticky;top:0;background:var(--card);padding:14px 18px 10px;border-bottom:1px solid var(--border);
   display:flex;flex-direction:column;gap:8px;z-index:2}
@@ -598,11 +599,11 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 @media (max-width:1100px){.comms .sidecard{grid-column:1 / -1}}
 @media (max-width:700px){.runrow{grid-template-columns:1fr}
   .nwin{grid-template-columns:1fr}}
-@media (max-width:900px){.drawer{position:fixed;inset:0 0 0 auto;width:min(460px,100%);z-index:35;
-  box-shadow:var(--shadow-lg)}.tabs{margin-inline:0;order:3;width:100%;overflow-x:auto}}
+@media (max-width:900px){.drawer{width:min(460px,100%)}.tabs{margin-inline:0;order:3;width:100%;overflow-x:auto}}
 /* Round 5: fold the filters, fold and size the task panel, a task that needs you, autopilot and groups. */
 .filters.fold{flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 14px}
-.dgrip{flex:0 0 6px;cursor:col-resize;touch-action:none}
+.dgrip{position:fixed;inset:52px calc(var(--dw,460px) - 3px) 0 auto;width:6px;z-index:36;cursor:col-resize;touch-action:none}
+.dgrip[hidden]{display:none}
 .dgrip:hover,.dgrip:focus-visible,.dgrip.drag{background:var(--primary-soft);outline:none}
 /* A part of the task panel: the whole bar is the button that folds it, darker than what it holds (note 39) */
 .db > .ds{border-bottom:1px solid var(--border)}
@@ -1115,7 +1116,6 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .comms > .convo{overflow:hidden}
 }
 /* A run's workflow: the phases to pick from, and three ways to look. */
-.drawer.ontop{position:fixed;inset:52px 0 0 auto;width:min(480px,100%);z-index:35;box-shadow:var(--shadow-lg)}
 .nowbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .nowbar .segs{flex:1 1 380px;height:32px}
 .nowbar .sg{gap:6px;min-width:64px;font-size:var(--fs-xs);cursor:pointer}
@@ -4839,6 +4839,17 @@ function pillsHtml(panels) {
 }
 // Pointing at a pill opens its panel, and leaving both closes it after a moment. A click, there or in the panel, keeps
 // it open until Escape or a click elsewhere, so a slip of the pointer never takes away what is being typed.
+/* A click outside the task panel closes it, unless that click showed another task in it. The Desk stays usable beside it. */
+let outside = false;
+document.addEventListener('pointerdown', (e) => {
+  outside = e.button === 0 && !!state.drawer && $('#overlay').hidden && !e.target.closest('#drawer,#dgrip,#dock,#mock,#mockbtn,#toast');
+}, true);
+document.addEventListener('click', () => {
+  const was = outside && state.drawer;
+  outside = false;
+  if (was) setTimeout(() => { if (state.drawer === was) { state.drawer = null; state.dtrail = []; render(); } });
+}, true);
+
 let pillTimer = null, pillNext;
 function setPill(id, pin = false) {
   clearTimeout(pillTimer); pillTimer = null; pillNext = undefined;
@@ -7785,7 +7796,7 @@ function grpModal(pre = ['ts-0181-dr', 'ts-0182-st']) {
   const setW = (w) => {
     const max = Math.max(360, Math.round(innerWidth * 0.7));
     state.dw = Math.min(max, Math.max(360, Math.round(w)));
-    $('#drawer').style.flexBasis = `${state.dw}px`;
+    $('.stage').style.setProperty('--dw', `${state.dw}px`);
     g.setAttribute('aria-valuenow', String(state.dw));
   };
   g.addEventListener('pointerdown', (e) => {
@@ -8633,14 +8644,11 @@ function render() {
   else if (t) d.innerHTML = foldSections(drawerHtml(t));
   if (!d.hidden) d.querySelector('.dh')?.insertAdjacentHTML('afterbegin', crumbsHtml());
   $('#dgrip').hidden = d.hidden;
-  const over = state.surface === 'overview' && !state.settings;
-  if (over) $('#dgrip').hidden = true;
-  d.classList.toggle('ontop', over);
-  if (!d.hidden && over && !drawerWas && !nowStill()) {
+  if (!d.hidden && !drawerWas && !nowStill()) {
     d.animate([{ transform: 'translateX(32px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: EASE });
   }
   drawerWas = !d.hidden;
-  d.style.flexBasis = `${state.dw}px`;
+  $('.stage').style.setProperty('--dw', `${state.dw}px`);
   for (const [k, x, y] of kept) { // round 9: a pick leaves the epic row where it was (note 61)
     const back = $(`[data-keep="${k}"]`);
     if (back) Object.assign(back, { scrollLeft: x, scrollTop: y });
