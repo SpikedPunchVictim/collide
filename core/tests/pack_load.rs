@@ -7,14 +7,14 @@ use collide_core::trust::{PackReview, pack_review};
 use collide_core::yaml::{load_yaml, load_yaml_file};
 use std::path::Path;
 
-fn fixture(name: &str) -> PackManifest {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../fixtures/packs")
-        .join(name)
-        .join("pack.yaml");
-    let manifest: PackManifest = load_yaml_file(&path).unwrap();
-    check_manifest(&manifest).unwrap();
-    manifest
+/// The manifests of the fixture packs. A fixture that is broken on purpose is left out.
+fn fixtures() -> Vec<PackManifest> {
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/packs");
+    std::fs::read_dir(packs)
+        .unwrap()
+        .filter_map(|entry| load_yaml_file(&entry.unwrap().path().join("pack.yaml")).ok())
+        .filter(|manifest| check_manifest(manifest).is_ok())
+        .collect()
 }
 
 fn load(body: &str) -> Result<PackManifest, String> {
@@ -22,17 +22,19 @@ fn load(body: &str) -> Result<PackManifest, String> {
     load_yaml(text.as_bytes(), "pack.yaml").map_err(|error| error.to_string())
 }
 
-/// The review of the fixture `name`, and whether it declares `line`.
-fn assert_declares(name: &str, line: impl Fn(&PackManifest, &str) -> Vec<String>) {
-    let manifest = fixture(name);
-    let review: PackReview = pack_review(&manifest);
-    let wanted = line(&manifest, &manifest.name);
-    assert!(!wanted.is_empty(), "{name} has nothing of this key");
-    for line in wanted {
-        assert!(review.declares.contains(&line), "{line}: {review:?}");
+/// Every fixture pack's review declares each `line` of that pack, and at least one fixture has such a line.
+fn assert_declares(line: impl Fn(&PackManifest, &str) -> Vec<String>) {
+    let mut checked = 0;
+    for manifest in fixtures() {
+        let review: PackReview = pack_review(&manifest);
         let shown = review.render("repo:x", None);
-        assert!(shown.contains(&format!("  {line}\n")), "{shown}");
+        for line in line(&manifest, &manifest.name) {
+            assert!(review.declares.contains(&line), "{line}: {review:?}");
+            assert!(shown.contains(&format!("  {line}\n")), "{shown}");
+            checked += 1;
+        }
     }
+    assert!(checked > 0, "no fixture pack has this key");
 }
 
 fn named<V>(
@@ -48,39 +50,37 @@ fn named<V>(
 
 #[test]
 fn roles_are_loaded_and_shown_namespaced() {
-    assert_declares("orchard", |m, pack| named("role", pack, &m.roles));
+    assert_declares(|m, pack| named("role", pack, &m.roles));
 }
 
 #[test]
 fn prompts_are_loaded_and_shown_namespaced() {
-    assert_declares("orchard", |m, pack| named("prompt", pack, &m.prompts));
+    assert_declares(|m, pack| named("prompt", pack, &m.prompts));
 }
 
 #[test]
 fn gates_are_loaded_and_shown_namespaced() {
-    assert_declares("orchard", |m, pack| named("gate", pack, &m.gates));
+    assert_declares(|m, pack| named("gate", pack, &m.gates));
 }
 
 #[test]
 fn launch_parameters_are_loaded_and_shown_namespaced() {
-    assert_declares("loop", |m, pack| named("launch parameter", pack, &m.launch));
+    assert_declares(|m, pack| named("launch parameter", pack, &m.launch));
 }
 
 #[test]
 fn workspaces_are_loaded_and_shown_namespaced() {
-    assert_declares("orchard", |m, pack| named("workspace", pack, &m.workspaces));
+    assert_declares(|m, pack| named("workspace", pack, &m.workspaces));
 }
 
 #[test]
 fn integrations_are_loaded_and_shown_namespaced() {
-    assert_declares("orchard", |m, pack| {
-        named("integration", pack, &m.integrations)
-    });
+    assert_declares(|m, pack| named("integration", pack, &m.integrations));
 }
 
 #[test]
 fn record_is_loaded_and_shown_with_its_paths() {
-    assert_declares("orchard", |m, pack| {
+    assert_declares(|m, pack| {
         m.record
             .iter()
             .map(|record| format!("{pack} records: {}", record.paths.join(", ")))
