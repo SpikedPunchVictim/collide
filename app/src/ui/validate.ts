@@ -137,7 +137,7 @@ export function surfaceOf<S extends SurfaceId>(
 ): Parsed<S> {
   if (typeof raw === 'string' && (built as readonly string[]).includes(raw)) return pass(raw as S)
   if (typeof raw === 'string' && (known as readonly string[]).includes(raw)) {
-    return fail('invalid_input', `surface "${raw}" is not built yet for ${tool}; supported: ${list(built)}`)
+    return fail('invalid_input', `surface "${raw}" is not one ${tool} takes: runs are on the Overview, which the person opens; supported: ${list(built)}`)
   }
   return fail('invalid_input', `unknown surface "${shown(raw)}" for ${tool}; supported: ${list(built)}`)
 }

@@ -1,7 +1,6 @@
-// One run's row on Tracks (0.11): its steps in order, each a button that opens it, with its state named in words, and
-// the run's time and spend. The row itself opens the whole run; the task opens its drawer.
+// The bar of a run (0.11): its steps in order, each a button that opens it, with its state named in words, and the run's
+// time and spend.
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { runStateWords } from '../components/words.ts'
 import { DOT, TEXT } from '../tasks/colours.ts'
@@ -22,44 +21,24 @@ const TONE: Record<SegmentStatus, keyof typeof DOT | null> = {
 export interface TrackProps {
   readonly run: RunSummary
   readonly nowMs: number
-  readonly selected: boolean
-  /** The step that is open, when this run is the selected one. */
+  /** The step that is open. */
   readonly openStep: string | null
   readonly needsYou: number
   /** An agent works on the run now, so the step it is on moves its border. */
   readonly works?: boolean
-  /** A step was pressed, or with null the row. */
-  readonly onPick: (step: string | null) => void
-  /** Null when the task is not on the board shown, so there is no drawer to open. */
-  readonly onOpenTask: (() => void) | null
+  readonly onPick: (step: string) => void
 }
 
-export function Track({ run, nowMs, selected, openStep, needsYou, works = false, onPick, onOpenTask }: TrackProps) {
+export function Track({ run, nowMs, openStep, needsYou, works = false, onPick }: TrackProps) {
   const segments = trackOf(run, nowMs)
-  const taskKey = run.tasks[0]?.key ?? run.task_file ?? 'ad-hoc'
   const spent = spendOf(segments)
   const budget = run.budget_usd ?? null
   return (
     <article
       aria-label={`Run ${run.id}`}
-      className={cn('rounded-lg border bg-card p-3', selected && 'border-ring ring-1 ring-ring')}
+      className="rounded-lg border bg-card p-3"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          aria-current={selected ? 'true' : undefined}
-          onClick={() => onPick(null)}
-          className="cursor-pointer font-mono text-xs font-medium underline-offset-2 hover:underline"
-        >
-          {run.id}
-        </button>
-        {onOpenTask === null ? (
-          <span className="text-sm">{taskKey}</span>
-        ) : (
-          <Button variant="link" size="sm" className="h-auto p-0" onClick={onOpenTask}>
-            {taskKey}
-          </Button>
-        )}
         <span className="text-xs text-muted-foreground">{run.workflow}</span>
         <Badge variant="secondary" className="text-2xs">
           {runStateWords(run.state)}

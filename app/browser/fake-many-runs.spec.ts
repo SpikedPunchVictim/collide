@@ -1,19 +1,24 @@
-// Tracks over a fake owner with many runs (ts-0405-fy): the detail of the picked run stays within reach.
+// The Overview over a fake owner with many runs (ts-0405-fy): the detail of the picked run stays within reach.
+import type { Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { showTracks } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
+
+/** The runs of the list: every button of it but the ones that fold a project. */
+const rows = (page: Page) =>
+  page.getByRole('navigation', { name: 'Runs by project' }).locator('button:not([aria-expanded])')
 
 test('a long run list scrolls by itself and leaves the picked run in sight', async ({ openFake }) => {
   const page = await openFake('many-runs')
   await page.setViewportSize({ width: 1280, height: 900 })
-  await showTracks(page)
-  await expect(page.getByRole('article', { name: /^Run r-/ })).toHaveCount(24)
+  await showOverview(page)
+  await expect(rows(page)).toHaveCount(24)
   await expect(page.getByRole('heading', { name: 'The run' })).toBeInViewport()
 })
 
 test('the buttons above the list pick the runs that are going or over', async ({ openFake }) => {
   const page = await openFake('many-runs')
-  await showTracks(page)
-  const runs = page.getByRole('article', { name: /^Run r-/ })
+  await showOverview(page)
+  const runs = rows(page)
   const group = page.getByRole('group', { name: 'Runs shown' })
   const total = await runs.count()
   const counts: number[] = []
@@ -32,12 +37,13 @@ test('the buttons above the list pick the runs that are going or over', async ({
 
   // The choice is kept when the person goes away and comes back.
   await page.getByRole('tab', { name: /Tasks/ }).click()
-  await showTracks(page)
+  await showOverview(page)
   await expect(group.getByRole('button', { name: /^Finished/ })).toHaveAttribute('aria-pressed', 'true')
 
   if (counts.includes(0)) {
     await group.getByRole('button', { name: / 0$/ }).click()
-    await page.getByRole('button', { name: 'Show all runs' }).click()
+    await expect(runs).toHaveCount(0)
+    await group.getByRole('button', { name: /^All \d+$/ }).click()
     await expect(runs).toHaveCount(total)
   }
 })

@@ -7,8 +7,6 @@ import { openQuickPrompt } from './support/pages.ts'
 
 const TABS = [
   ['Tasks', 'the whole board'],
-  ['Tracks', "what's running now"],
-  ['Queue', 'what needs you'],
   ['Planning', 'what to build next'],
   ['Comms', 'sessions with an agent'],
 ] as const
@@ -38,9 +36,9 @@ async function openBoardMenu(page: Page) {
 
 // ---- the tabs -------------------------------------------------------------------------------------------------------
 
-test('the window shows the five tabs with their subtitles, in order', async ({ openFake }) => {
+test('the window shows the three tabs with their subtitles, in order', async ({ openFake }) => {
   const page = await openFake('two-boards')
-  await expect(page.getByRole('tab')).toHaveCount(5)
+  await expect(page.getByRole('tab')).toHaveCount(3)
   for (const [index, [name, subtitle]] of TABS.entries()) {
     const shown = page.getByRole('tab').nth(index)
     await expect(shown).toContainText(name)
@@ -49,11 +47,16 @@ test('the window shows the five tabs with their subtitles, in order', async ({ o
   await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
 })
 
-test('keys 1 to 5 switch the tabs', async ({ openFake }) => {
+test('keys 1, 4 and 5 switch the tabs, and 0, 2 and 3 show the Overview', async ({ openFake }) => {
   const page = await openFake('two-boards')
   await expect(tab(page, 'Tasks')).toHaveAttribute('aria-selected', 'true')
-  for (const [index, [name]] of [...TABS.entries()].reverse()) {
-    await page.keyboard.press(String(index + 1))
+  for (const [key, name] of [['5', 'Comms'], ['4', 'Planning'], ['1', 'Tasks']] as const) {
+    for (const overview of ['0', '2', '3']) {
+      await page.keyboard.press(overview)
+      await expect(page.getByRole('region', { name: 'Overview' })).toBeVisible()
+      await expect(page.getByRole('tab', { selected: true })).toHaveCount(0)
+    }
+    await page.keyboard.press(key)
     await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('tab', { selected: true })).toHaveCount(1)
   }
@@ -74,10 +77,10 @@ test('a key typed into a text box does not switch the tab', async ({ openFake })
   await expect(tab(page, 'Planning')).toHaveAttribute('aria-selected', 'true')
 })
 
-test('an empty Queue says so, and Comms says what arrives and in which stage', async ({ openFake }) => {
+test('with nothing waiting the Overview says so, and Comms says what arrives and in which stage', async ({ openFake }) => {
   const page = await openFake('two-boards')
   await page.keyboard.press('3')
-  await expect(page.getByText('Queue is clear')).toBeVisible()
+  await expect(page.getByText('Nothing needs you', { exact: false }).first()).toBeVisible()
   await page.keyboard.press('5')
   await expect(page.getByText(/Sessions with an agent that are not a task or a plan/)).toBeVisible()
   await expect(page.getByText(/It arrives in Stage 9b/)).toBeVisible()
@@ -91,14 +94,14 @@ test('Tasks shows the board, and Planning the plan', async ({ openFake }) => {
   await expect(page.getByRole('heading', { name: 'Planning', level: 1 })).toBeVisible()
 })
 
-test('Tracks with no run says how to start one, and showing it calls nothing', async ({ openFake }) => {
+test('the Overview with no run says how to start one, and showing it calls nothing', async ({ openFake }) => {
   const page = await openFake('two-boards')
   // The first load is done once the board menu names a board and the Tasks page has read it.
   await expect(boardButton(page, /alpha/)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
   const before = await calls(page)
   await page.keyboard.press('2')
-  await expect(page.getByText('No runs on this board yet')).toBeVisible()
+  await expect(page.getByText(/^Nothing has run yet/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'New quick prompt' }).first()).toBeVisible()
   expect(await calls(page)).toEqual(before)
 })

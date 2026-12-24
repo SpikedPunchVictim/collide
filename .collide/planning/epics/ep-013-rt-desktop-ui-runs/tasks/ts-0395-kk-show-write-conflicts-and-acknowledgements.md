@@ -2,7 +2,7 @@
 id: ts-0395-kk
 kind: task
 status: ready
-title: "Show write conflicts, waiting writes and acknowledgements in the Queue"
+title: "Show write conflicts, waiting writes and acknowledgements on the Overview"
 owners: []
 links:
   - { type: blocked-by, to: ts-0389-zu }

@@ -37,11 +37,7 @@ export interface FrameProps {
   readonly ask?: ReactNode
   /** The page of the Tasks tab. */
   readonly tasks: ReactNode
-  /** The page of the Tracks tab (Stage 9a). */
-  readonly tracks: ReactNode
-  /** The page of the Queue tab (Stage 9a). */
-  readonly queue: ReactNode
-  /** Number of items waiting in Queue, shown as a badge on the Queue tab when > 0. */
+  /** How many items wait for the person on every board, shown on the Overview's button when more than none. */
   readonly queueCount?: number
   /** The page of the Planning tab (`ts-0195-ju`). */
   readonly planning: ReactNode
@@ -115,22 +111,12 @@ export function Frame(props: FrameProps) {
               value={entry.id}
               title={`${entry.name}: ${entry.subtitle} (key ${keyOf(`show-${entry.id}`)})`}
               aria-keyshortcuts={keyOf(`show-${entry.id}`)}
-              className={
-                'h-auto flex-none flex-col items-start justify-start gap-0 px-3 py-1.5 leading-tight max-[1439px]:flex-row max-[1439px]:items-center max-[1439px]:gap-1.5 ' +
-                (entry.id === 'queue' && props.queue === undefined && (props.queueCount ?? 0) === 0
-                  ? 'opacity-60 data-active:opacity-100'
-                  : '')
-              }
+              className="h-auto flex-none flex-col items-start justify-start gap-0 px-3 py-1.5 leading-tight max-[1439px]:flex-row max-[1439px]:items-center max-[1439px]:gap-1.5"
             >
               <span className="font-semibold">{entry.name}</span>
               <small className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
                 {/* In a narrower window the words would push the bar onto a second row. */}
                 <span className="max-[1439px]:sr-only">{entry.subtitle}</span>
-                {entry.id === 'queue' && (props.queueCount ?? 0) > 0 ? (
-                  <Badge variant="destructive" className="h-4 px-1.5 text-2xs">
-                    {props.queueCount}
-                  </Badge>
-                ) : null}
               </small>
             </TabsTrigger>
           ))}
@@ -156,8 +142,6 @@ export function Frame(props: FrameProps) {
             <Page
               tab={tab}
               tasks={props.tasks}
-              tracks={props.tracks}
-              queue={props.queue}
               overview={props.overview}
               planning={props.planning}
             />
@@ -184,23 +168,17 @@ function useTabKeys(show: (tab: TabId) => void) {
 interface PageProps {
   readonly tab: TabId
   readonly tasks: ReactNode
-  readonly tracks: ReactNode
-  readonly queue: ReactNode
   readonly planning: ReactNode
   /** Every project's runs, with its button by the board menu (`ts-0540-ov`). No button shows until given. */
   readonly overview?: ReactNode
 }
 
-function Page({ tab, tasks, tracks, queue, planning, overview }: PageProps) {
+function Page({ tab, tasks, planning, overview }: PageProps) {
   switch (tab) {
     case 'overview':
       return overview
     case 'tasks':
       return tasks
-    case 'tracks':
-      return tracks
-    case 'queue':
-      return queue
     case 'planning':
       return planning
     case 'comms':

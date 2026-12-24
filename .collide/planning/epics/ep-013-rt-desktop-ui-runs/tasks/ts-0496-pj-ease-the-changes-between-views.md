@@ -16,7 +16,8 @@ hard transition between user visuals").
 ## Success criteria
 
 - These ease: a change of page and of the Tasks page's layout; the drawer and the side panels; dialogs, menus and
-  popovers; a section that folds; a card that moves column, or comes or goes; a run's change of state on Tracks and in
+    popovers; a section that folds; a card that moves column, or comes or goes; a run's change of state on the Overview
+  and in
   the Queue.
 - Each uses the motion tokens, is 300 ms or less, and answers the press at once: nothing waits for a motion to end, and
   a second press in the middle of one is not lost.

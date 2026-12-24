@@ -2,7 +2,7 @@
 id: ts-0406-nd
 kind: task
 status: ready
-title: "Show a run's allowed hosts and its refusals on Tracks"
+title: "Show a run's allowed hosts and its refusals on the Overview"
 owners: []
 links:
   - { type: blocked-by, to: ts-0346-bt }

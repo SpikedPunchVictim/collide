@@ -3,7 +3,7 @@
 // daemon's answers (`sourceCheckWorld`); the daemon's own rules are the host tests'.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { showQueue } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 /** Replaces the clipboard's write with a recorder, before the page loads. */
 async function recordClipboard(page: Page) {
@@ -25,7 +25,7 @@ type OpenFake = (world: string, watch?: (page: Page) => void | Promise<void>) =>
 
 async function openQueue(openFake: OpenFake, world: string) {
   const page = await openFake(world, recordClipboard)
-  await showQueue(page)
+  await showOverview(page)
   await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible()
   return page
 }

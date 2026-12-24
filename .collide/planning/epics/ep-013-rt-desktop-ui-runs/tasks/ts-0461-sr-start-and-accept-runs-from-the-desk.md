@@ -14,7 +14,7 @@ Let the Desk act through the CLI, with the person's click where one is needed.
 
 ## Success criteria
 
-- `collide run` from the Desk starts a run labelled "from the Desk" and highlighted on Tracks.
+- `collide run` from the Desk starts a run labelled "from the Desk" and highlighted on the Overview.
 - `accept` from the Desk waits as a one-click Queue confirmation, names the run, and applies only on the click.
 - A confirmation whose run changed since is refused, not applied.
 
@@ -25,4 +25,5 @@ Let the Desk act through the CLI, with the person's click where one is needed.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9e: The Desk.
-- Moved up to follow Tracks (owner, 2026-12-23). It confirms today's accept; `ts-0389-zu` later changes what accept does.
+- Moved up to follow Tracks (owner, 2026-12-23). It confirms today's accept; `ts-0389-zu` later changes what accept
+  does.

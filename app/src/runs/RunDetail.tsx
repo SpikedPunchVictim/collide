@@ -1,5 +1,5 @@
 // One run in full: its card, its checkpoints, the step that is open, its tool calls, its output and the hosts it may
-// reach. Tracks and the Overview both show it. Give it the run's id as its key: what is open belongs to one run.
+// reach. The Overview shows it. Give it the run's id as its key: what is open belongs to one run.
 import { Suspense, lazy, useState } from 'react'
 import { ChoiceGroup } from '@/components/choice-group'
 import { Button } from '@/components/ui/button'
@@ -27,7 +27,7 @@ export interface RunDetailProps {
   readonly followed: Followed
   /** The step that is open, or null for the whole run. */
   readonly step: string | null
-  /** Set to show one view of the run at a time, each over the step that is open. Tracks shows all of them. */
+  /** Set to show one view of the run at a time, each over the step that is open. Left out, all of them show. */
   readonly onStep?: (step: string | null) => void
   readonly nowMs?: number
   readonly actions: Pick<Loop, 'rewind' | 'revokeHost'>

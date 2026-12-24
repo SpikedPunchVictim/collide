@@ -21,8 +21,9 @@ export interface NamedAction {
 export const ACTIONS = [
   { name: 'show-overview', label: 'Show the Overview', key: '0', scope: 'window' },
   { name: 'show-tasks', label: 'Show the Tasks page', key: '1', scope: 'window' },
-  { name: 'show-tracks', label: 'Show Tracks', key: '2', scope: 'window' },
-  { name: 'show-queue', label: 'Show the Queue', key: '3', scope: 'window' },
+  // The keys of the two tabs the Overview took over (ts-0543-rt), which hands still know.
+  { name: 'show-runs', label: 'Show the runs, on the Overview', key: '2', scope: 'window' },
+  { name: 'show-waiting', label: 'Show what waits for you, on the Overview', key: '3', scope: 'window' },
   { name: 'show-planning', label: 'Show Planning', key: '4', scope: 'window' },
   { name: 'show-comms', label: 'Show Comms', key: '5', scope: 'window' },
   { name: 'filter-search', label: 'Search the board', key: '/', scope: 'window' },
@@ -81,5 +82,6 @@ export function keyOf(name: ActionName): string {
 
 /** The tab an action shows, or null for an action that shows none. */
 export function tabOfAction(name: ActionName | null): TabId | null {
+  if (name === 'show-runs' || name === 'show-waiting') return 'overview'
   return name !== null && name.startsWith(SHOW) ? (name.slice(SHOW.length) as TabId) : null
 }

@@ -65,11 +65,11 @@ describe('the error state', () => {
 
   test('is a red alert with the words in bold, the reason, and Retry', () => {
     const html = renderToString(
-      <ListState kind="error" title="The Queue could not be read." reason="The daemon did not answer." onRetry={noop} />,
+      <ListState kind="error" title="What waits for you could not be read." reason="The daemon did not answer." onRetry={noop} />,
     )
     expect(html).toContain('role="alert"')
     expect(html).toContain('data-tone="error"')
-    expect(html).toContain('<b class="font-semibold">The Queue could not be read.</b>')
+    expect(html).toContain('<b class="font-semibold">What waits for you could not be read.</b>')
     expect(html).toContain('The daemon did not answer.')
     expect(html).toMatch(/<button[^>]*>Retry<\/button>/)
     expect(html).not.toContain('As of')
@@ -77,7 +77,7 @@ describe('the error state', () => {
 
   test('keeps the rows it was given and marks them as of the last read', () => {
     const html = renderToString(
-      <ListState kind="error" title="The Queue could not be read." reason="No answer." onRetry={noop} asOf={at}>
+      <ListState kind="error" title="What waits for you could not be read." reason="No answer." onRetry={noop} asOf={at}>
         <p>card one</p>
       </ListState>,
     )

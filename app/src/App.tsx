@@ -46,20 +46,18 @@ import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.
 import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
 import { OverviewPage } from './overview/OverviewPage.tsx'
-import { QueuePage } from './runs/QueuePage.tsx'
 import { runIsOver } from './runs/runFilter.ts'
 import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.ts'
 import type { RunFilter } from './runs/runFilter.ts'
-import { TracksPage } from './runs/TracksPage.tsx'
 import { createUiStore } from './ui/store.ts'
 import { useUiTools } from './ui/useUiTools.ts'
 import { PlanningPage } from './planning/PlanningPage.tsx'
 import { AddPackWindow } from './settings/AddPackWindow.tsx'
 import { SettingsPage, type SettingsTabId } from './settings/SettingsPage.tsx'
 
-// The window is the board's frame (Stage 6a): the top bar and the five tabs. One loop serves Tracks and Queue, so the
-// board chosen in the frame's menu is the board a quick prompt runs on, and nothing about a run resets when the tab
-// changes.
+// The window is the board's frame (Stage 6a): the top bar and the tabs. One loop serves the Overview and its count,
+// so the board chosen in the frame's menu is the board a quick prompt runs on, and nothing about a run resets when the
+// tab changes.
 const shellOwner = createTauriOwner()
 const NO_SOURCES: readonly SourceDecl[] = []
 
@@ -201,9 +199,8 @@ function Window({
   }
   const [tab, setTab] = useState<TabId>('tasks')
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
-  // "Answer in the Queue" of a decision in the drawer: the frame's own action, not a second way to switch tabs.
-  const showQueue = () => setTab(tabOfAction('show-queue') ?? 'queue')
-  const showTracks = () => setTab(tabOfAction('show-tracks') ?? 'tracks')
+  // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.
+  const showOverview = () => setTab(tabOfAction('show-overview') ?? 'overview')
   const showTasks = () => setTab(tabOfAction('show-tasks') ?? 'tasks')
   const [launching, setLaunching] = useState<LaunchTaskTarget | null>(null)
   // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
@@ -265,7 +262,7 @@ function Window({
     setFirst(null)
     return null
   }
-  // What a run's task opens in, on Tracks and on the Overview.
+  // What a run's task opens in, on the Overview.
   const drawerOfRun =
     missing || state.boardId === null || tasksPage.data === null
       ? null
@@ -406,31 +403,11 @@ function Window({
               state={state}
               actions={loop}
               nowMs={Date.now()}
+              filter={runFilter}
+              onFilter={setRunFilter}
               onTrust={trust.prompt === null ? null : trust.show}
               onShowTasks={showTasks}
               drawer={drawerOfRun}
-            />
-          }
-          tracks={
-            <TracksPage
-              owner={owner}
-              state={state}
-              actions={loop}
-              nowMs={Date.now()}
-              filter={runFilter}
-              onFilter={setRunFilter}
-              drawer={drawerOfRun}
-              onShowQueue={showQueue}
-              onShowField={showTasks}
-            />
-          }
-          queue={
-            <QueuePage
-              state={state}
-              actions={loop}
-              onTrust={trust.prompt === null ? null : trust.show}
-              onShowTracks={showTracks}
-              onShowField={showTasks}
             />
           }
           planning={
@@ -439,7 +416,7 @@ function Window({
               boardId={missing ? null : state.boardId}
               board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
               tasksPage={tasksPage}
-              onShowQueue={showQueue}
+              onShowQueue={showOverview}
             />
           }
           tasks={
@@ -473,7 +450,7 @@ function Window({
                 boardId={state.boardId}
                 board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
                 tasksPage={tasksPage}
-                onShowQueue={showQueue}
+                onShowQueue={showOverview}
                 onLaunchTask={(task) => setLaunching(task)}
                 describe={
                   <DescribeBox
@@ -584,7 +561,7 @@ function Window({
               const outcome = await loop.launchTask(request)
               if (outcome.started !== null) {
                 tasksPage.reload()
-                showTracks()
+                showOverview()
               }
               return outcome
             }}

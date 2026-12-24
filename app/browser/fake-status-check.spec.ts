@@ -4,7 +4,7 @@
 // daemon's own rules are the host tests'.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { showQueue } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 /** Replaces the clipboard's write with a recorder, before the page loads. */
 async function recordClipboard(page: Page) {
@@ -26,7 +26,7 @@ type OpenFake = (world: string, watch?: (page: Page) => void | Promise<void>) =>
 
 async function openQueue(openFake: OpenFake) {
   const page = await openFake('unmapped-status', recordClipboard)
-  await showQueue(page)
+  await showOverview(page)
   await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible()
   return page
 }
@@ -68,7 +68,7 @@ test('Dismiss the card removes it and says the column stays marked and the card 
     page.getByText('Dismissed. It shows again after a restart, while the option stays unmapped.'),
   ).toBeVisible()
   expect(await answers(page)).toEqual([{ item: 'status-check:b-alpha:github:Review', answer: { type: 'dismiss' } }])
-  await expect(page.getByText('Queue is clear')).toBeVisible()
+  await expect(page.getByText(/^Nothing needs you/).first()).toBeVisible()
 })
 
 test('the buttons are reached by keyboard in order, and Enter on Dismiss answers it', async ({ openFake }) => {

@@ -55,6 +55,7 @@ const actions: RunActions = {
   reprompt: none,
   discard: none,
   keep: () => {},
+  holdChosen: () => {},
   dismissRefusal: () => {},
   pickFile: none,
   openItem: none,
@@ -96,16 +97,16 @@ describe('the page before there is a run', () => {
   test("a load that failed is the Queue's error, in an alert, with its reason and Retry", () => {
     const html = show(stateOf({ problem: 'Could not reach Collide: the daemon is not running' }))
     expect(html).toMatch(/role="alert"/)
-    expect(html).toContain('The Queue could not be read.')
+    expect(html).toContain('What waits for you could not be read.')
     expect(html).toContain('Could not reach Collide: the daemon is not running')
     expect(html).toMatch(/<button[^>]*>Retry<\/button>/)
-    expect(count(html, 'role="alert"')).toBe(2) // Tracks says it once, and the Queue once.
+    expect(count(html, 'role="alert"')).toBe(2) // The page says it once, and the list of what waits once.
   })
 
   test('a stream that is down is the error state, and the cards of the last read stay, as of its time', () => {
     const at = new Date(2026, 11, 20, 10, 12).getTime()
     const html = show(stateOf({ connection: 'lost', readAt: at, items: [permissionItem('q-1', 'r-1', 'scratch:1')] }))
-    expect(html).toContain('The Queue could not be read.')
+    expect(html).toContain('What waits for you could not be read.')
     expect(html).toContain('The daemon did not answer. Nothing was changed, and the last cards stay below.')
     expect(html).toContain('As of 10:12')
     expect(html).not.toContain('Lost contact with Collide')
@@ -140,7 +141,7 @@ describe('the run, named in words', () => {
     const disclosure = html.indexOf('<details')
     expect(disclosure).toBeGreaterThan(-1)
     // The run's id, its branch and folder, and the session id are all after the disclosure opens, and none before.
-    for (const detail of ['r-1</', '/tmp/work/r-1', 'session-r-1', 'scratch:1']) {
+    for (const detail of ['r-1</', '/tmp/work/r-1', 'session-r-1']) {
       const at = html.indexOf(detail)
       expect(at, detail).toBeGreaterThan(disclosure)
     }
@@ -746,30 +747,15 @@ describe('the review item', () => {
   test('words about a listed card are said at the card, and in the banner once it has left', () => {
     const asked = permissionItem('q-p', 'r-2', 'scratch:2')
     const words = { refusal: 'The agent is gone.', refusalItem: 'q-p' }
-    const queue = (state: LoopState) => show(state).split('aria-label="Queue"')[1]!
-    const at = queue(reviewing({ items: [reviewItem('q-review', 'r-1', 'scratch:1'), asked], ...words }))
+    const at = show(reviewing({ items: [reviewItem('q-review', 'r-1', 'scratch:1'), asked], ...words }))
     expect(count(at, 'The agent is gone.')).toBe(1)
     expect(at.indexOf('The agent is gone.')).toBeGreaterThan(at.indexOf('Deny the request'))
-    const left = queue(reviewing(words))
-    expect(count(left, 'The agent is gone.')).toBe(1)
-    expect(left.indexOf('The agent is gone.')).toBeLessThan(left.indexOf('Accept the run'))
+    expect(count(show(reviewing(words)), 'The agent is gone.')).toBe(1)
   })
 
-  test('what an answer did stands where its card stood', () => {
-    const items = [reviewItem('q-1', 'r-2', 'scratch:2'), reviewItem('q-2', 'r-3', 'scratch:3')]
-    const html = show(stateOf({ ...withBoard, items, notice: 'Allowed once.', noticeAfter: ['q-1'] }))
-    const parts = html.split('aria-label="Queue"')[1]!.split('Allowed once.')
-    expect(parts).toHaveLength(2)
-    expect(count(parts[0]!, 'Open the run')).toBe(1)
-    expect(count(parts[1]!, 'Open the run')).toBe(1)
-  })
-
-  test('opening a run is said at once, and an emptied page is not a clear Queue', () => {
+  test('opening a run is said at once', () => {
     const items = [reviewItem('q-1', 'r-2', 'scratch:2')]
     expect(show(stateOf({ ...withBoard, items, opening: 'q-1' }))).toMatch(/<button[^>]*disabled[^>]*>Opening the run…/)
-    const html = show(stateOf({ ...withBoard, items: [], opening: 'q-1' }))
-    expect(html).toContain('Opening the run…')
-    expect(html).not.toContain('Queue is clear')
   })
 
   test('an item the page cannot answer says so and offers no answer', () => {

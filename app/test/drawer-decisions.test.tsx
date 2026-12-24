@@ -139,13 +139,13 @@ describe('an open decision', () => {
     const row = rowsOf(await drawer('ts-9016-pp')).get('qu-0012-aa')!
     // The id of the question is a button too, which opens the task: it is not a control of the decision.
     const buttons = [...row.matchAll(/<button(?![^>]*data-open)[^>]*>(.*?)<\/button>/g)].map((each) => words(each[1]!))
-    expect(buttons).toEqual(['Answer in the Queue'])
+    expect(buttons).toEqual(['Answer on the Overview'])
     expect(row).not.toMatch(/<(input|textarea|select|form)/)
   })
 
   test('has no button when the page gave none to show the Queue by', async () => {
     const row = rowsOf(await drawer('ts-9016-pp', flowWorld(), null)).get('qu-0012-aa')!
-    expect(row).not.toContain('Answer in the Queue')
+    expect(row).not.toContain('Answer on the Overview')
   })
 })
 
@@ -226,7 +226,7 @@ describe('a dropped decision', () => {
     const row = rowsOf(await drawer('ts-9016-pp')).get('qu-0007-gg')!
     expect(words(row)).toContain('Dropped')
     expect(row).not.toContain('data-option')
-    expect(row).not.toContain('Answer in the Queue')
+    expect(row).not.toContain('Answer on the Overview')
   })
 })
 

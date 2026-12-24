@@ -127,8 +127,8 @@ test('the eight-status source gives its own columns in its own order, each sayin
 
 /** Cancel, Close and Retry stay as they are, since the dialog or the failed step is the noun (note 103). */
 const EXEMPT = ['Cancel', 'Close', 'Retry']
-/** One word that is a noun and names a choice or a heading that folds: a layout, Settings, a part of a drawer. */
-const NOUNS = ['Board', 'Graph', 'Settings', 'Filters', 'Unblocks', 'Changes', 'Description', 'Decisions']
+/** One word that is a noun and names a page, a choice or a heading that folds: a layout, Settings, a part of a drawer. */
+const NOUNS = ['Overview', 'Board', 'Graph', 'Settings', 'Filters', 'Unblocks', 'Changes', 'Description', 'Decisions']
 
 /** The name of every button that an app word names. A card, an epic, a path step and a tab are named by data. */
 function buttonNames(page: Page) {

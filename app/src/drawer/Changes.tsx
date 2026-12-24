@@ -1,7 +1,7 @@
 // The drawer's Changes part, drawn from what `task.changes` gave (ts-0189-fg; 0.11, Task drawer, Changes; note 17 of
 // the board mock): each run with where it ran and its files, then the commits made by hand. A file is a button that
 // opens its diff (`DiffWindow`). It reads nothing: `changes` is what `useChanges` holds, so a test draws it from a
-// scripted read. A run's entry only names the run; the link to its place in Tracks waits for Stage 9b.
+// scripted read. A run's entry only names the run; the link to its place on the Overview waits for Stage 9b.
 import { ListState } from '../components/list-state.tsx'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'

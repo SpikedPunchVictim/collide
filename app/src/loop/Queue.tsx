@@ -2,7 +2,7 @@
 // a host the run wants (`HostCard.tsx`), a run that is ready to review, and a confirmation the CLI asked for (a
 // person-only write, 0.10). An item of another kind is listed and not answered here (Stage 9a).
 import { Callout } from '@/components/callout'
-import { type FormEvent, Fragment, useMemo, useState } from 'react'
+import { type FormEvent, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
@@ -80,8 +80,6 @@ export interface QueueProps {
   readonly opening?: LoopState['opening']
   /** Why an answer to a card, or opening its run, failed: the card says so. */
   readonly refusal?: { readonly item: string; readonly message: string } | null
-  /** What the last answer did, shown where its card stood: after the last of these items that still waits. */
-  readonly answered?: { readonly notice: string; readonly after: readonly string[] } | null
   /** The daemon's refusal of a host answer, which the card it came from shows (ts-0254-dc). */
   readonly hostRefusal: LoopState['hostRefusal']
   /** What the board says of each source card, by item id (ts-0289-fe). */
@@ -117,7 +115,7 @@ export const QUEUE_WORDS = {
   loading: 'Loading the queue',
   empty: 'Nothing waits on you.',
   hint: 'A question, a host or a source check shows here when a run or a source needs you.',
-  error: 'The Queue could not be read.',
+  error: 'What waits for you could not be read.',
   deniedTitle: "This board's packs are not trusted yet",
   deniedWhy: 'A pack runs code on this Mac, so Collide asks nothing of it until you trust it.',
   deniedAction: 'Review and trust…',
@@ -217,7 +215,7 @@ export function Queue(props: QueueProps) {
   const isCard = (item: QueueItem) => item.kind === 'source_check' || item.kind === 'status_check'
   const cards = props.others.filter(isCard)
   const others = props.others.filter((item) => !isCard(item))
-  const nothing = open === null && others.length === 0 && cards.length === 0 && props.answered == null
+  const nothing = open === null && others.length === 0 && cards.length === 0
   const state = props.listState ?? { kind: 'read' }
   const rows = nothing ? null : <QueueRows {...props} cards={cards} rest={others} />
   return (
@@ -259,15 +257,6 @@ function QueueRows(
   props: QueueProps & { readonly cards: readonly QueueItem[]; readonly rest: readonly QueueItem[] },
 ) {
   const { open, cards, rest: others } = props
-  const taken = props.answered ?? null
-  const note =
-    taken === null ? null : (
-      <Callout tone="info" role="status" className="p-3 text-sm">
-        {taken.notice}
-      </Callout>
-    )
-  // The notice stands where the answered card stood, or first when nothing listed was before it.
-  const noteAfter = taken === null ? null : others.findLast((item) => taken.after.includes(item.id))?.id
   return (
     <div className="flex flex-col gap-3">
       {open === null ? null : <Item {...props} item={open} />}
@@ -283,36 +272,35 @@ function QueueRows(
           />
         )
       })}
-      {noteAfter == null ? note : null}
       {others.length === 0 ? null : (
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium text-muted-foreground">Also waiting</h3>
           <ul className="flex flex-col gap-2">
-            {others.map((item) => (
-              <Fragment key={item.id}>
-                {answersInList(item) ? (
-                  <li>
-                    <Item {...props} item={item} listed />
-                  </li>
-                ) : (
-                  <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-base">
-                    {item.kind === 'confirmation' ? (
-                      <ConfirmationRow item={item} sending={props.sending} actions={props.actions} />
-                    ) : (
-                      <>
-                        <span>
-                          <span className="block font-medium">{item.title}</span>
-                          <span className="block text-muted-foreground">{QUEUE_KIND_WORDS[item.kind]}</span>
-                        </span>
-                        {item.run == null ? null : <OpenRun {...props} item={item} />}
-                      </>
-                    )}
-                    <CardRefusal {...props} item={item} />
-                  </li>
-                )}
-                {noteAfter === item.id ? <li>{note}</li> : null}
-              </Fragment>
-            ))}
+            {others.map((item) =>
+              answersInList(item) ? (
+                <li key={item.id}>
+                  <Item {...props} item={item} listed />
+                </li>
+              ) : (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-base"
+                >
+                  {item.kind === 'confirmation' ? (
+                    <ConfirmationRow item={item} sending={props.sending} actions={props.actions} />
+                  ) : (
+                    <>
+                      <span>
+                        <span className="block font-medium">{item.title}</span>
+                        <span className="block text-muted-foreground">{QUEUE_KIND_WORDS[item.kind]}</span>
+                      </span>
+                      {item.run == null ? null : <OpenRun {...props} item={item} />}
+                    </>
+                  )}
+                  <CardRefusal {...props} item={item} />
+                </li>
+              ),
+            )}
           </ul>
         </div>
       )}

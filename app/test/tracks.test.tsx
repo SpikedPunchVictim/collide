@@ -114,14 +114,12 @@ describe('the drawn track', () => {
       <Track
         run={summary}
         nowMs={4_000}
-        selected={false}
         openStep={null}
         needsYou={0}
         onPick={() => {}}
-        onOpenTask={() => {}}
       />,
     )
-    for (const words of ['R-118', 'plan:a', 'setup', 'build', '$1.50 of $5.00', '2 of 4', 'Working']) {
+    for (const words of ['R-118', 'setup', 'build', '$1.50 of $5.00', '2 of 4', 'Working']) {
       expect(html).toContain(words)
     }
   })

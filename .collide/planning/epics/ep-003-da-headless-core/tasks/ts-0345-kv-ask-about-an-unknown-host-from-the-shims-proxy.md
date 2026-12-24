@@ -18,7 +18,7 @@ so this adds one message to the shim protocol.
 - With a person present, an unknown host waits on the card; Allow for this run lets the next connection through, for
   every shim of that run.
 - With presence absent, it is refused with a 403 that names the host and the rule, and is recorded.
-- Revoke on Tracks applies to a live shim.
+- Revoke on the Overview applies to a live shim.
 
 ## Tests
 

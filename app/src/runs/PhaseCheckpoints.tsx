@@ -1,4 +1,4 @@
-// Phase checkpoints and one-click rewind controls for Tracks (ts-0328-ev): exposes each phase's `start_head..end_head`
+// Phase checkpoints and one-click rewind controls (ts-0328-ev): exposes each phase's `start_head..end_head`
 // commit range and offers two-step rewind confirmation while the run is paused (ts-0399-wn).
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'

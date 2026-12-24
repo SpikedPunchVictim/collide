@@ -1,4 +1,4 @@
-// What Tracks and Queue do (ts-0081-wm): it calls the owner and dispatches the reducer's actions (`state.ts`). It
+// What the Overview does (ts-0081-wm): it calls the owner and dispatches the reducer's actions (`state.ts`). It
 // is plain code over an `OwnerClient`, so a test drives it with a `FakeOwner` and no browser, and the React page
 // (`useLoop.ts`) only reads its state and calls its methods.
 //
@@ -146,7 +146,7 @@ export interface Loop {
   pickFile(path: string | null): Promise<void>
   /** Follows the run of another item of the Queue. */
   openItem(item: string): Promise<void>
-  /** Follows a specific run in the Tracks list (Stage 9a). */
+  /** Follows a specific run in the Overview's list. */
   selectRun(runId: string): Promise<void>
   /** Keeps the run the person chose on the page: a run that starts does not take its place. */
   holdChosen(hold: boolean): void
@@ -336,7 +336,7 @@ class LoopController implements Loop {
       full ? this.owner.rpc('board.list').then((r) => r.boards) : undefined,
       full ? this.readVersions() : undefined,
       this.owner.rpc('queue.list', {}),
-      // Recent runs across the daemon, newest first: the Tracks list shows them all and `runs[0]` is the newest.
+      // Recent runs across the daemon, newest first: the Overview shows them all and `runs[0]` is the newest.
       this.owner.rpc('run.list', { limit: 50 }),
     ])
     const items = queue.items
@@ -782,10 +782,6 @@ class LoopController implements Loop {
   private async deliver(item: string, answer: ItemAnswer): Promise<void> {
     // The item is read before the answer takes it out of the Queue: a host answer's notice names its host and phase.
     const asked = this.state.items.find((i) => i.id === item)
-    const answeredWhereListed = asked?.kind === 'permission' || asked?.kind === 'network_host'
-    const before = answeredWhereListed
-      ? this.state.items.slice(0, this.state.items.indexOf(asked)).map((i) => i.id)
-      : undefined
     try {
       const result = await this.owner.rpc('queue.answer', { item, answer })
       if (result.outcome === 'refused') {
@@ -797,7 +793,6 @@ class LoopController implements Loop {
           type: 'answered',
           notice: noticeFor(answer, result, asked),
           sentBack: answer.type === 'reprompt' && result.outcome === 'done',
-          after: before,
         })
     } catch (failure) {
       // A failed call may have taken effect, and the shell's message says so; the reload below shows what is true.
@@ -835,6 +830,8 @@ class LoopController implements Loop {
   }
 
   async selectRun(run: string): Promise<void> {
+    // Words about the last thing tried do not stay over the run picked now.
+    if (this.state.refusal !== null) this.dismissRefusal()
     await this.follow(run)
   }
 

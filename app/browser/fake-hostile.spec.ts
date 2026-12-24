@@ -6,7 +6,7 @@
 import { type Page } from '@playwright/test'
 import { ELSEWHERE, PWNED } from '../test/support/hostile.ts'
 import { expect, test } from './support/fixtures.ts'
-import { showQueue } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 /** What a page did, collected from the moment it is made. */
 interface Watched {
@@ -37,7 +37,7 @@ async function openHostile(openFake: (world: string, watch: (page: Page) => void
   const seen: Watched = { requests: [], failed: new Map(), dialogs: [], policyErrors: [] }
   const page = await openFake('hostile-text', watch(seen))
   await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
-  await showQueue(page)
+  await showOverview(page)
   await expect(page.getByRole('heading', { name: 'Steps' }).first()).toBeVisible()
   return { page, seen }
 }

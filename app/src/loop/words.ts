@@ -1,5 +1,5 @@
-// The words of Tracks and Queue (0.11, "Who it is for": plain words before ids and terms of art, a state in words as
-// well as in colour). The words of a run's state, a Queue kind and an answer are in `../components/words.ts`, and are
+// The words of runs and of what waits (0.11, "Who it is for": plain words before ids and terms of art, a state in words
+// as well as in colour). The words of a run's state, a Queue kind and an answer are in `../components/words.ts`, and are
 // used as they are. Each function here is total over its type, so a new tag fails `pnpm typecheck` until it has words.
 import { durationWords } from '../components/words.ts'
 import { countOf, countWords as digits, dayWords } from '../lib/format.ts'
@@ -121,7 +121,7 @@ export function versionChips(agent: AgentVersions | null, nowMs: number): Versio
 
 /** The notice after an answer that worked, in words. */
 export const ACCEPTED_WORDS = 'Accepted. The work is merged into your checkout.'
-export const QUEUED_WORDS = 'Collide could not finish this and put another item in the Queue.'
+export const QUEUED_WORDS = 'Collide could not finish this and added another item that needs you.'
 export const INTEGRATING_WORDS = 'Accepted. The pull request is open and not merged yet.'
 export const SENT_BACK_WORDS = 'Sent back. The agent is working on it again.'
 export const DISMISSED_WORDS = 'Dismissed. Nothing was written.'

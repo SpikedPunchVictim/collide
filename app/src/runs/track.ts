@@ -1,4 +1,4 @@
-// A run as a track (0.11, Tracks; ts-0405-fy): its segments in order, setup first, each with its state, round, time and
+// A run as a track (0.11; ts-0405-fy): its segments in order, setup first, each with its state, round, time and
 // spend. It is a plain function of the summary the daemon gave last, so a test drives it with a stream of summaries.
 // The daemon keeps no span for setup, so that segment is the time from the run's start to its first phase's.
 import type { PhaseSummary } from '../components/types.ts'

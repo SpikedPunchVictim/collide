@@ -210,6 +210,7 @@ const actions: RunActions = {
   reprompt: none,
   discard: none,
   keep: noop,
+  holdChosen: () => {},
   dismissRefusal: noop,
   pickFile: none,
   openItem: none,
@@ -218,10 +219,12 @@ const actions: RunActions = {
   setPresence: noop,
 }
 const NOW = 10_000_000
+// Without the buttons that are named by what they stand for: the projects and runs of the list, a run's steps and its views.
 const loopOf = (over: Partial<LoopState> = {}) =>
-  renderToString(
-    <RunPages state={{ ...initialLoopState(), loading: false, ...over }} actions={actions} nowMs={NOW} />,
-  )
+  renderToString(<RunPages state={{ ...initialLoopState(), loading: false, ...over }} actions={actions} nowMs={NOW} />)
+    .replace(/<nav aria-label="Runs by project".*?<\/nav>/s, '')
+    .replace(/<article aria-label="Run .*?<\/article>/s, '')
+    .replace(/<div role="group" aria-label="Ways to look at the run".*?<\/div>/s, '')
 const withBoard = { boards: [board('b-1', '/work/repo')], boardId: 'b-1' }
 const followed = { board: 'b-1', task: 'scratch:1', prompt: 'Fix the typo in the readme', run: 'r-1' }
 const ended = run('r-1', 'scratch:1', { state: { state: 'ended', outcome: 'done' } })
@@ -245,10 +248,17 @@ const reviewing = (over: Partial<LoopState> = {}) =>
     ...over,
   })
 
-describe('the buttons of Tracks and Queue', () => {
-  test('the prompt box has Start the run, and Tracks New quick prompt', () => {
+describe('the buttons of a run and of what waits', () => {
+  test('the prompt box has Start the run, and the Overview New quick prompt and Open Tasks', () => {
     const html = loopOf(withBoard)
-    expect([...new Set(buttons(html))]).toEqual(['Start the run', 'New quick prompt'])
+    expect([...new Set(buttons(html))]).toEqual([
+      'Start the run',
+      'All 0',
+      'Running 0',
+      'Finished 0',
+      'New quick prompt',
+      'Open Tasks',
+    ])
   })
 
   test('a confirmation has Accept the request and Dismiss the card', () => {
@@ -536,7 +546,7 @@ describe('the buttons of the defaults banner', () => {
 // The four list states (ts-0309-ga): Retry is exempt, and the denied button is the mock's "Review and trust…".
 describe('the list states', () => {
   test('the error and the denied buttons name a verb and a noun, or are exempt', () => {
-    const error = renderToString(<ListState kind="error" title="The Queue could not be read." reason="x" onRetry={noop} />)
+    const error = renderToString(<ListState kind="error" title="What waits for you could not be read." reason="x" onRetry={noop} />)
     const denied = renderToString(
       <ListState kind="denied" title="Who acts" why="Why" action="Review and trust…" onAction={noop} />,
     )

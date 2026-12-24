@@ -8,7 +8,7 @@ import { task } from './support/tasks-world.ts'
 import { LARDER_AMBIGUOUS, LARDER_EPIC, LARDER_GROUPS, LARDER_TASKS, larder } from './support/larder.ts'
 
 // S6's reducer and tool tests (sp-0009-bb, `test/agent.test.ts`) over the real window: a tool call goes through
-// `answerToolCall` to the reducer on the Tasks page's real state. What S6 drew on Tracks is a refusal until Stage 9.
+// `answerToolCall` to the reducer on the Tasks page's real state. What S6 drew on Tracks is a refusal: runs are on the Overview.
 
 const at = '2026-11-15T10:00:00Z'
 const SCOPE = 'b-larder\nnull'
@@ -242,7 +242,7 @@ describe('lens', () => {
       rest: 'hide',
       groups: [{ name: 'long', ids: ['R-102'], reason: 'over 20 min of build' }],
     })
-    expect(message).toContain('surface "tracks" is not built yet for show_groups; supported: tasks')
+    expect(message).toContain('surface "tracks" is not one show_groups takes: runs are on the Overview, which the person opens; supported: tasks')
   })
 })
 
@@ -270,7 +270,7 @@ describe('highlight and open', () => {
 
   test('open of a run on Tracks is a refusal that lists the surfaces that are built', () => {
     expect(refusal(window(), 'open', { surface: 'tracks', id: 'R-102' })).toContain(
-      'surface "tracks" is not built yet for open; supported: tasks, queue, experiments',
+      'surface "tracks" is not one open takes: runs are on the Overview, which the person opens; supported: tasks, queue, experiments',
     )
   })
 })
@@ -441,8 +441,8 @@ describe('tool input errors', () => {
   })
 })
 
-describe('Tracks is refused until Stage 9, with the supported surfaces listed', () => {
-  const refused = 'surface "tracks" is not built yet for set_view; supported: tasks'
+describe('Tracks is refused, with the supported surfaces listed', () => {
+  const refused = 'surface "tracks" is not one set_view takes: runs are on the Overview, which the person opens; supported: tasks'
 
   test('S6: sort the runs by build time, longest first', () => {
     const store = window()

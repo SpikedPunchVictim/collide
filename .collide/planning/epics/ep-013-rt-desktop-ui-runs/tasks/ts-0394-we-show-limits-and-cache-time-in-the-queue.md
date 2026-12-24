@@ -2,7 +2,7 @@
 id: ts-0394-we
 kind: task
 status: ready
-title: "Show usage limits, cache time and blocked prompts in the Queue"
+title: "Show usage limits, cache time and blocked prompts on the Overview"
 owners: []
 links:
   - { type: blocked-by, to: ts-0388-ex }

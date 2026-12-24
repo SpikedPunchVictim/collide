@@ -78,7 +78,7 @@ describe('the window answers a tools/call', () => {
   test('a call for Tracks is refused with the supported surfaces', async () => {
     const { send } = await served()
     const reply = send('ask-1', 'set_view', { ...SET_VIEW, surface: 'tracks' }) as { content: Array<{ text: string }> }
-    expect(reply.content[0]?.text).toContain('surface "tracks" is not built yet for set_view; supported: tasks')
+    expect(reply.content[0]?.text).toContain('surface "tracks" is not one set_view takes: runs are on the Overview, which the person opens; supported: tasks')
   })
 
   test('a query reads the tasks the window holds and changes no state', async () => {

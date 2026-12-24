@@ -55,7 +55,7 @@ test('tools/list names the five tools, and a tools/call gets the reducer answer 
     arguments: { surface: 'tracks', title: 'Runs', sort: { by: 'total', dir: 'desc' } },
   })
   expect(refused.isError).toBe(true)
-  expect(text(refused)).toBe('Error: surface "tracks" is not built yet for set_view; supported: tasks')
+  expect(text(refused)).toBe('Error: surface "tracks" is not one set_view takes: runs are on the Overview, which the person opens; supported: tasks')
   await expect(page.getByRole('button', { name: 'Status: ready. Remove this filter' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Write the parser/ })).toBeVisible()
 })

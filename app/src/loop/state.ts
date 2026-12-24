@@ -1,5 +1,5 @@
-// The state Tracks and Queue share, and its reducer (ts-0081-wm). It sits beside the calls that feed it, and the board
-// UI's (`../ui/`) is its own. The reducer is plain functions over plain data, so its tests need no browser (0.15). What
+// The state of the runs and of what waits, and its reducer (ts-0081-wm). It sits beside the calls that feed it, and the
+// board UI's (`../ui/`) is its own. The reducer is plain functions over plain data, so its tests need no browser (0.15). What
 // calls the owner is in `loop.ts`, which dispatches these actions.
 import type {
   AgentVersions,
@@ -49,7 +49,7 @@ export interface LoopState {
   /** What the daemon says a launch on `boardId` would get, or null before it has answered or when it could not. */
   readonly guard: GuardRead | null
   readonly run: RunSummary | null
-  /** Recent runs across the daemon, newest first (Stage 9a Tracks list). */
+  /** Recent runs across the daemon, newest first (the Overview's list). */
   readonly runs: readonly RunSummary[]
   /** The record of the run on the card, or null when the daemon has none to give. */
   readonly record: RunRecord | null
@@ -86,8 +86,6 @@ export interface LoopState {
   readonly hostRefusal: { readonly item: string | null; readonly message: string } | null
   /** What the last answer did, in words. */
   readonly notice: string | null
-  /** The items that stood before the one the notice is about, so the notice takes its place. Null: the page's banner. */
-  readonly noticeAfter: readonly string[] | null
   /**
    * A re-prompt went through. Its notice outlives the run change to the new run, until that run needs the person or
    * ends. `from` is the run that was sent back.
@@ -132,7 +130,6 @@ export function initialLoopState(): LoopState {
     opening: null,
     hostRefusal: null,
     notice: null,
-    noticeAfter: null,
     sentBack: null,
     confirmingDiscard: false,
     askingAccept: false,
@@ -177,7 +174,7 @@ export type LoopAction =
   | { type: 'run_started'; followed: Followed }
   | { type: 'refused'; message: string; item?: string }
   | { type: 'host_refused'; item: string | null; message: string }
-  | { type: 'answered'; notice: string | null; sentBack: boolean; after?: readonly string[] }
+  | { type: 'answered'; notice: string | null; sentBack: boolean }
   | { type: 'file_picked'; path: string | null }
   | { type: 'patch_loaded'; patch: FilePatch }
   | { type: 'discard_asked' }
@@ -228,7 +225,6 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
         answering: action.item ?? null,
         hostRefusal: null,
         notice: null,
-        noticeAfter: null,
         sentBack: null,
         problem: null,
         confirmingDiscard: false,
@@ -261,7 +257,6 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
         answering: null,
         hostRefusal: null,
         notice: action.notice,
-        noticeAfter: action.after ?? null,
         sentBack: action.sentBack ? { from: state.run?.id ?? null } : null,
       }
     case 'file_picked':
