@@ -62,7 +62,10 @@ export function overviewSections(
   ]
 }
 
-/** What has waited longest, which an answer goes on to. */
+/**
+ * What has waited longest on a run, which an answer goes on to. A card of no run, such as a source that could not be
+ * checked, stays in the list: it is no reason to leave the run the person is on.
+ */
 export function longestWaiting(items: readonly QueueItem[]): QueueItem | null {
-  return [...items].sort((a, b) => a.since_ms - b.since_ms)[0] ?? null
+  return items.filter((item) => item.run != null).sort((a, b) => a.since_ms - b.since_ms)[0] ?? null
 }

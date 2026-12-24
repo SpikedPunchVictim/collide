@@ -788,12 +788,12 @@ class LoopController implements Loop {
         // A host answer's refusal sits in its card; every other refusal is shown in the page's banner.
         if (answer.type === 'host') this.dispatch({ type: 'host_refused', item, message: result.message })
         else this.dispatch({ type: 'refused', message: result.message, item })
-      } else
-        this.dispatch({
-          type: 'answered',
-          notice: noticeFor(answer, result, asked),
-          sentBack: answer.type === 'reprompt' && result.outcome === 'done',
-        })
+      } else {
+        const sentBack = answer.type === 'reprompt' && result.outcome === 'done'
+        // The run that goes on with the work takes the place of the one sent back, which the person was on.
+        if (sentBack) this.chosen = null
+        this.dispatch({ type: 'answered', notice: noticeFor(answer, result, asked), sentBack })
+      }
     } catch (failure) {
       // A failed call may have taken effect, and the shell's message says so; the reload below shows what is true.
       this.dispatch({ type: 'refused', message: toOwnerError(failure).message, item })
