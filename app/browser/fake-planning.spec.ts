@@ -113,6 +113,7 @@ test('nothing on the tab or in the drawer writes', async ({ openFake }) => {
   // Walk the tab and the drawer's planning parts: a proposal, a task with a checklist, a spike with claims.
   await proposal(page, 'Board UI before GitHub').click()
   await expect(drawerOf(page).locator('[data-part="coverage"]')).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.locator('tr[data-feature="plan:pr-0001-aa#F3"]').getByRole('button', { name: '0003-cc' }).click()
   await expect(drawerOf(page).locator('[data-part="checklist"]')).toBeVisible()
   expect(await liveFields(page), 'no box, menu or field is on').toEqual([])

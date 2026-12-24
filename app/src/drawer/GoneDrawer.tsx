@@ -22,10 +22,7 @@ export function GoneView({ kind, short, onClose, crumbs }: GoneViewProps) {
   return (
     <aside
       aria-label={kind === 'epic' ? 'Epic drawer' : 'Task drawer'}
-      className={cn(
-        'flex h-full max-h-[calc(100vh-1.5rem)] w-full min-w-0 flex-col rounded-lg border bg-card',
-        'max-[900px]:max-h-none max-[900px]:rounded-none max-[900px]:shadow-pop',
-      )}
+      className="flex h-full w-full min-w-0 flex-col border-l bg-card"
     >
       <header className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-3">
         {crumbs}
@@ -57,7 +54,7 @@ export interface GoneDrawerProps extends GoneViewProps {
 export function GoneDrawer({ store, ...view }: GoneDrawerProps) {
   const kept = useKeptStore(store)
   return (
-    <DrawerShell store={kept} onClose={view.onClose}>
+    <DrawerShell shown={`gone:${view.short}`} store={kept} onClose={view.onClose}>
       <GoneView {...view} />
     </DrawerShell>
   )

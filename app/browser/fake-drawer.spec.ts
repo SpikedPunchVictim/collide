@@ -28,10 +28,18 @@ async function widthOf(drawer: Locator): Promise<number> {
   return Math.round(box!.width)
 }
 
+/** It slides in when it opens, so it is measured once it is still. */
+async function still(drawer: Locator) {
+  await drawer
+    .locator('xpath=..')
+    .evaluate((box) => Promise.all(box.getAnimations().map((each) => each.finished)).then(() => undefined))
+}
+
 async function open(openFake: (world: string) => Promise<Page>, title = 'Design the board') {
   const page = await openFake(WORLD)
   await card(page, title).click()
   await expect(drawerOf(page).getByRole('heading', { level: 2, name: title })).toBeVisible()
+  await still(drawerOf(page))
   return page
 }
 
@@ -237,11 +245,16 @@ test('the arrow keys on the edge move it by 40 px, or 120 px with Shift, and a d
   expect(await widthOf(drawer)).toBe(460)
 })
 
-test('below 900 px the drawer lies over the board', async ({ openFake }) => {
-  const page = await open(openFake)
+test('the drawer lies over the board at every width, and the board does not move', async ({ openFake }) => {
+  const page = await openFake(WORLD)
+  const first = card(page, 'Design the board')
+  const before = await first.boundingBox()
+  await first.click()
   const drawer = drawerOf(page)
+  await still(drawer)
   const wrap = drawer.locator('xpath=..')
-  await expect(wrap).not.toHaveCSS('position', 'fixed')
+  await expect(wrap).toHaveCSS('position', 'fixed')
+  expect(await first.boundingBox()).toEqual(before)
   await page.setViewportSize({ width: 800, height: 700 })
   await expect(wrap).toHaveCSS('position', 'fixed')
   const box = (await drawer.boundingBox())!
@@ -250,8 +263,23 @@ test('below 900 px the drawer lies over the board', async ({ openFake }) => {
   // It fills the window's height, whatever the task's length, so its own parts scroll and the last is in reach.
   expect([Math.round(box.y), Math.round(box.height)]).toEqual([0, 700])
   await expect(edgeOf(page)).toBeHidden()
-  await page.setViewportSize({ width: 1280, height: 720 })
-  await expect(wrap).not.toHaveCSS('position', 'fixed')
+})
+
+test('a click outside closes the drawer, and one on another card shows that card in it', async ({ openFake }) => {
+  const page = await open(openFake)
+  const drawer = drawerOf(page)
+  await page.locator('[data-card]').filter({ hasNotText: 'Design the board' }).first().click()
+  await expect(drawer).toBeVisible()
+  await expect(drawer.getByRole('heading', { level: 2, name: 'Design the board' })).toHaveCount(0)
+  // A press that starts inside and ends outside, as selecting its text does, leaves it open.
+  const box = (await drawer.boundingBox())!
+  await page.mouse.move(box.x + 60, box.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(box.x - 60, box.y + 200)
+  await page.mouse.up()
+  await expect(drawer).toBeVisible()
+  await page.getByText('Collide', { exact: true }).first().click()
+  await expect(drawer).toBeHidden()
 })
 
 test('a window made narrower holds the width within its limit, and wider gives it back', async ({ openFake }) => {

@@ -86,10 +86,7 @@ export function DrawerView(props: DrawerViewProps) {
   return (
     <aside
       aria-label="Task drawer"
-      className={cn(
-        'flex h-full max-h-[calc(100vh-1.5rem)] w-full min-w-0 flex-col rounded-lg border bg-card',
-        'max-[900px]:max-h-none max-[900px]:rounded-none max-[900px]:shadow-pop',
-      )}
+      className="flex h-full w-full min-w-0 flex-col border-l bg-card"
     >
       <header className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-3">
         {props.crumbs}

@@ -362,9 +362,7 @@ export function OverviewPage(props: OverviewPageProps) {
             )}
           </div>
           {!taskOpen || drawer === null || task === undefined ? null : (
-            <div className="fixed inset-y-0 right-0 z-30 overflow-y-auto bg-background shadow-modal">
-              <Drawer {...drawer} owner={owner} shown={task} onOpenTask={() => {}} onClose={() => setTaskOpen(false)} />
-            </div>
+            <Drawer {...drawer} owner={owner} shown={task} onOpenTask={() => {}} onClose={() => setTaskOpen(false)} />
           )}
         </div>
       </section>

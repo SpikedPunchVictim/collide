@@ -317,6 +317,20 @@
   }
 }
 
+/* The task drawer comes in from the right, once, when it opens (ts-0557-pn). */
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawer-in {
+    animation: drawer-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
 /* The glow of the graph's lit chain swells and eases (ts-0495-gm). With reduced motion it does not. */
 @keyframes graph-glow {
   from {
