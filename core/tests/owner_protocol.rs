@@ -488,6 +488,8 @@ fn samples() -> Vec<(Method, Value, Value)> {
                 "survivors": [{ "pid": 99, "command": "/bin/sleep 600" }]
             }),
         ),
+        (Method::RunPause, json!({ "run": "R-118" }), json!({})),
+        (Method::RunResume, json!({ "run": "R-118" }), json!({})),
         (
             Method::RunRevokeHost,
             json!({ "run": "R-118", "host": "registry.example.com" }),

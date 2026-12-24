@@ -645,6 +645,12 @@ methods! {
     RunStop, "run.stop", Run,
         "collide stop",
         RunStopParams, RunStopResult;
+    RunPause, "run.pause", Run,
+        "0.11, Overview: hold a run once the agent's current step has ended",
+        RunPauseParams, Ack;
+    RunResume, "run.resume", Run,
+        "0.11, Overview: carry on a run that a person paused, in the same session",
+        RunPauseParams, Ack;
     RunRevokeHost, "run.revoke_host", Run,
         "0.11, Queue and the run's allowed hosts: Revoke, and the Undo of an allow for this run",
         RunRevokeHostParams, RunRevokeHostResult;

@@ -761,7 +761,7 @@ fn paused_for_limit(rig: &mut Rig, run: &str) -> QueueItem {
     item
 }
 
-fn value_after<'a>(argv: &'a [String], flag: &str) -> &'a str {
+pub(crate) fn value_after<'a>(argv: &'a [String], flag: &str) -> &'a str {
     let at = argv
         .iter()
         .position(|word| word == flag)
@@ -1273,7 +1273,7 @@ fn agent_client_child() {
 
 /// Makes `calls` (`(method, params)`) from a process whose environment has the run marker, as a run's agent has, and
 /// returns what each came back as: the error code, or `"ok"`.
-fn as_a_run_agent(rig: &Rig, run: &str, calls: &[(&str, Value)]) -> Vec<Value> {
+pub(crate) fn as_a_run_agent(rig: &Rig, run: &str, calls: &[(&str, Value)]) -> Vec<Value> {
     let spec = json!({
         "root": rig.root.path(),
         "calls": calls.iter().map(|(method, params)| json!({"method": method, "params": params})).collect::<Vec<_>>(),

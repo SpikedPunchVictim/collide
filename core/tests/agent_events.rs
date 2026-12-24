@@ -698,7 +698,7 @@ fn every_known_event_type_in_the_schema_reads_as_itself_not_as_other() {
                 .to_string()
         })
         .collect();
-    assert_eq!(tags.len(), 15);
+    assert_eq!(tags.len(), 16);
     for tag in &tags {
         let bare = json!({ "type": tag });
         if let Ok(AgentEvent::Other { raw_type, .. }) = serde_json::from_value::<AgentEvent>(bare) {

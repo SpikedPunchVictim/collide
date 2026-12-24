@@ -210,7 +210,7 @@ use collide_core::owner::{
     OwnerInitializeResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged,
     QueueItem, QueueKind, QueueListParams, QueueListResult, Request, Response, Routed, RpcError,
     RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
-    RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult,
+    RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult, RunPauseParams,
     RunOutputNotice, RunOutputParams, RunPreviewParams, RunRecordParams, RunRecordResult,
     RunRevokeHostParams, RunRevokeHostResult, RunRewindParams, RunScope, RunStartFileParams,
     RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary, RunTakeOverParams,
@@ -3121,6 +3121,8 @@ fn call(
         Method::QueueAnswer => queue_answer(shared, session, params),
         Method::RunRevokeHost => run_revoke_host(shared, session, params),
         Method::RunRewind => run_rewind(shared, session, params),
+        Method::RunPause => run_pause(shared, session, params, true),
+        Method::RunResume => run_pause(shared, session, params, false),
         Method::RunIntervene => run_intervene(shared, session, params),
         Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
@@ -4081,6 +4083,36 @@ fn run_intervene(
         .phases
         .send_note(&key, &params.note)
         .map_err(|message| RpcError::new(code::UNAVAILABLE, message))?;
+    Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
+}
+
+/// `run.pause` and `run.resume` (ts-0556-pz): a person holds a run, or carries it on. A run's agent is refused.
+fn run_pause(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+    pause: bool,
+) -> Result<serde_json::Value, RpcError> {
+    let method = if pause { "run.pause" } else { "run.resume" };
+    let params: RunPauseParams = read_params(method, params)?;
+    if let Caller::RunAgent { run } = session.caller() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("the agent of run {run} may not pause or resume a run"),
+        ));
+    }
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    let done = if pause {
+        shared.file_runs.pause(&shared.phases, &params.run)
+    } else {
+        shared.file_runs.resume(&shared.phases, &params.run)
+    };
+    done.map_err(|message| RpcError::new(code::UNAVAILABLE, message))?;
     Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
 }
 

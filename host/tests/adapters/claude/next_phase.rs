@@ -7,8 +7,10 @@ use super::quick_run::{
     call, own_pack, quick, run_get, start, start_params, trust_the_line, wait_item, write_file,
 };
 use collide_core::owner::{PhaseSummary, QueueKind, RunStartResult, RunStopResult};
-use collide_core::state::RunState;
+use collide_core::journal::read_journal_from;
+use collide_core::state::{PauseCause, RunState};
 use collide_host::phases::PhaseKey;
+use collide_host::shim::files;
 use collide_host::store::Store;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -176,6 +178,57 @@ fn a_run_can_be_stopped_between_two_phases() {
     assert_eq!(stopped.state, RunState::Stopped {});
     wait_item(&mut fx, &run, QueueKind::Review);
     assert_eq!(names(&phases(&mut fx, &run)), ["make"]);
+}
+
+fn wait_held(fx: &mut Fixture, run: &str) {
+    wait_until("the run is held", Duration::from_secs(30), || {
+        run_get(fx, run).summary.state
+            == RunState::Paused {
+                cause: PauseCause::Person,
+            }
+    });
+}
+
+#[test]
+fn a_run_paused_between_two_phases_starts_the_next_one_only_when_it_is_carried_on() {
+    let root = TempRoot::new();
+    let (mut fx, run) = between_phases(&root);
+    let script = std::fs::read_to_string(&fx.shell).unwrap();
+    std::fs::write(&fx.shell, script.replacen("sleep ", "sleep 3\nsleep ", 1)).unwrap();
+    fx.start_daemon();
+
+    let _: Value = call(&mut fx, "run.pause", &json!({ "run": run }));
+    wait_held(&mut fx, &run);
+    fx.stop_daemon();
+    fx.start_daemon();
+    wait_held(&mut fx, &run);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make"]);
+
+    let _: Value = call(&mut fx, "run.resume", &json!({ "run": run }));
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make", "verify"]);
+}
+
+#[test]
+fn a_phase_that_ends_before_its_pause_comes_is_followed_by_the_hold() {
+    let root = TempRoot::new();
+    let (mut fx, run, release) = held(&root, "two", TWO);
+    edit_context(&fx, &run, |context| context["pause_asked"] = json!(true));
+    std::fs::write(release, "").unwrap();
+    let journal = fx.paths().runs_dir.join(&run).join("make").join(files::JOURNAL);
+    wait_until("the agent ends its turn", Duration::from_secs(30), || {
+        let bytes = std::fs::read(&journal).unwrap();
+        read_journal_from(&bytes, 0).records.iter().any(|record| {
+            String::from_utf8_lossy(&record.bytes).contains("\"type\":\"result\"")
+        })
+    });
+
+    fx.start_daemon();
+
+    wait_held(&mut fx, &run);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make"]);
+    let _: Value = call(&mut fx, "run.resume", &json!({ "run": run }));
+    wait_item(&mut fx, &run, QueueKind::Review);
 }
 
 #[test]

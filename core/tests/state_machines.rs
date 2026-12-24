@@ -93,6 +93,7 @@ fn a_run_pauses_with_each_cause_and_resumes_to_running() {
         PauseCause::AskHuman,
         PauseCause::UsageLimit,
         PauseCause::Disk,
+        PauseCause::Person,
     ] {
         let paused = RunState::Paused { cause };
         assert!(run_transition(&run("running"), &paused, RunVia::Engine).is_ok());

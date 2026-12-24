@@ -40,6 +40,10 @@ impl FileRuns {
                 return false;
             }
         }
+        if std::mem::take(&mut live.ctx.pause_asked) {
+            self.hold_between_phases(phases, live);
+            return true;
+        }
         self.sync(live);
         if let Some(own) = self.live_of(&run) {
             self.start_due_phase(phases, own);
@@ -129,7 +133,7 @@ impl FileRuns {
     /// Starts the phase the run is at, on a thread: a phase's end is told while a daemon starts too, before it answers
     /// and before the base environment is captured. The wait for that holds no lock, so the run can be read and stopped
     /// meanwhile. The run's caller is long answered, so a start that is refused sends the run to its review as failed.
-    fn start_due_phase(self: &Arc<Self>, phases: &Phases, own: Arc<Mutex<Live>>) {
+    pub(super) fn start_due_phase(self: &Arc<Self>, phases: &Phases, own: Arc<Mutex<Live>>) {
         let (runs, phases) = (self.clone(), phases.clone());
         std::thread::spawn(move || {
             let base = (runs.config.base_env)(runs.config.capture_wait);

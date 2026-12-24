@@ -41,6 +41,7 @@ mod limits;
 mod metrics;
 mod next_phase;
 mod pause;
+mod person_pause;
 mod phase_hosts;
 mod plan_run;
 mod presence;

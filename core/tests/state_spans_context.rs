@@ -59,6 +59,7 @@ fn a_run_pauses_with_each_cause() {
         (PauseCause::AskHuman, "ask_human"),
         (PauseCause::UsageLimit, "usage_limit"),
         (PauseCause::Disk, "disk"),
+        (PauseCause::Person, "person"),
     ] {
         round_trip(
             RunState::Paused { cause },
