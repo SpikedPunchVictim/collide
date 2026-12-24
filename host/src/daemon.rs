@@ -2378,7 +2378,7 @@ fn route_owner(
             })
         }
         Ok(Routed::Call(Method::RunTerminalInput)) => {
-            refuse_run_agent(session, "type in a terminal")?;
+            refuse_agent(session, "type in a terminal")?;
             let params: RunTerminalInputParams =
                 read_params("run.terminal_input", &request.params)?;
             told(
@@ -2388,7 +2388,7 @@ fn route_owner(
             )
         }
         Ok(Routed::Call(Method::RunTerminalResize)) => {
-            refuse_run_agent(session, "resize a terminal")?;
+            refuse_agent(session, "resize a terminal")?;
             let params: RunTerminalResizeParams =
                 read_params("run.terminal_resize", &request.params)?;
             check_size(params.cols, params.rows)?;
@@ -2399,7 +2399,7 @@ fn route_owner(
             )
         }
         Ok(Routed::Call(Method::RunDetach)) => {
-            refuse_run_agent(session, "close a terminal's view")?;
+            refuse_agent(session, "close a terminal's view")?;
             let params: RunDetachParams = read_params("run.detach", &request.params)?;
             told(shared.terminals.detach(conn.id, &params.terminal))
         }
@@ -2416,7 +2416,7 @@ fn run_take_over(
     params: &serde_json::Value,
 ) -> Result<(serde_json::Value, Opened), RpcError> {
     let params: RunTakeOverParams = read_params("run.take_over", params)?;
-    refuse_run_agent(session, "open a terminal")?;
+    refuse_agent(session, "open a terminal")?;
     if session.defaults() {
         return Err(refused_in_defaults("run.take_over"));
     }
@@ -3851,12 +3851,7 @@ fn queue_answer(
             format!("the params of queue.answer are not readable: {e}"),
         )
     })?;
-    if let Caller::RunAgent { run } = session.caller() {
-        return Err(RpcError::new(
-            code::NOT_PERMITTED,
-            format!("the agent of run {run} may not answer the Queue"),
-        ));
-    }
+    refuse_agent(session, "answer the Queue")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4132,7 +4127,7 @@ fn config_pack_update(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigPackUpdateParams = read_params("config.pack_update", params)?;
-    refuse_run_agent(session, "move a pack")?;
+    refuse_agent(session, "move a pack")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4206,7 +4201,7 @@ fn config_reset(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigResetParams = read_params("config.reset", params)?;
-    refuse_run_agent(session, "move the user's files aside")?;
+    refuse_agent(session, "move the user's files aside")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4253,7 +4248,7 @@ fn config_pack_add(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigPackAddParams = read_params("config.pack_add", params)?;
-    refuse_run_agent(session, "add a pack")?;
+    refuse_agent(session, "add a pack")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4274,7 +4269,7 @@ fn config_pack_link(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigPackLinkParams = read_params("config.pack_link", params)?;
-    refuse_run_agent(session, "link a pack")?;
+    refuse_agent(session, "link a pack")?;
     let root = pack_board(shared, &params.board)?;
     let board = BoardRef {
         id: &params.board,
@@ -4294,7 +4289,7 @@ fn config_pack_enable(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: ConfigPackEnableParams = read_params("config.pack_enable", params)?;
-    refuse_run_agent(session, "switch a pack on or off")?;
+    refuse_agent(session, "switch a pack on or off")?;
     let root = pack_board(shared, &params.board)?;
     let board = BoardRef {
         id: &params.board,
@@ -4323,7 +4318,7 @@ fn config_set(
              and `secret`",
         )
     })?;
-    refuse_run_agent(session, "change the person's settings")?;
+    refuse_agent(session, "change the person's settings")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4397,7 +4392,7 @@ fn board_open(
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardOpenParams = read_params("board.open", params)?;
     if params.init_git {
-        refuse_run_agent(session, "make a folder a git repository")?;
+        refuse_agent(session, "make a folder a git repository")?;
         if session.defaults() {
             return Err(refused_in_defaults("board.open` with `init_git"));
         }
@@ -4493,7 +4488,7 @@ fn board_remove(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardRemoveParams = read_params("board.remove", params)?;
-    refuse_run_agent(session, "remove a board")?;
+    refuse_agent(session, "remove a board")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4726,7 +4721,7 @@ fn board_locate(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardLocateParams = read_params("board.locate", params)?;
-    refuse_run_agent(session, "move a board")?;
+    refuse_agent(session, "move a board")?;
     if shared.stopping() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -4826,7 +4821,7 @@ fn board_locate(
 
 /// A run's agent may not change what the person trusts, what the repo holds or the person's settings (0.9: trust is
 /// the person's act, and adding a user pack or linking a folder trusts it). So `board.init`, `board.trust`,
-/// `config.set` and the `config.pack_*` writes are refused to it; the reads are not.
+/// `config.set` and the `config.pack_*` writes are refused to it ([`refuse_agent`]); the reads are not.
 fn refuse_run_agent(session: &Session, what: &str) -> Result<(), RpcError> {
     match session.caller() {
         Caller::RunAgent { run } => Err(RpcError::new(
@@ -4834,6 +4829,18 @@ fn refuse_run_agent(session: &Session, what: &str) -> Result<(), RpcError> {
             format!("the agent of run {run} may not {what}"),
         )),
         _ => Ok(()),
+    }
+}
+
+/// As [`refuse_run_agent`], and the Desk is refused too. The Desk does what a person could do from a terminal, but not
+/// what decides what an agent may do: it would then widen its own limits.
+fn refuse_agent(session: &Session, what: &str) -> Result<(), RpcError> {
+    match session.caller().agent() {
+        Some(agent) => Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("{agent} may not {what}"),
+        )),
+        None => Ok(()),
     }
 }
 
@@ -4846,7 +4853,7 @@ fn board_init(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardInitParams = read_params("board.init", params)?;
-    refuse_run_agent(session, "write a board's files")?;
+    refuse_agent(session, "write a board's files")?;
     let root = pack_board(shared, &params.board)?;
     let lines = shared.config.lines();
     let views = match lines.home() {
@@ -4905,7 +4912,7 @@ fn board_trust(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardTrustParams = read_params("board.trust", params)?;
-    refuse_run_agent(session, "trust a line's packs")?;
+    refuse_agent(session, "trust a line's packs")?;
     let root = pack_board(shared, &params.board)?;
     let board = BoardRef {
         id: &params.board,
@@ -6408,14 +6415,12 @@ fn task_diff(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
 /// checkout, so only a person writes it (ts-0175-gz). One place to widen the rule to another source or narrow it.
 const PERSON_ONLY_SOURCES: &[&str] = &["github"];
 
-/// The refusal of a write by a run's agent to a source in `PERSON_ONLY_SOURCES`, whatever the op, and whether or not it
-/// names a task (a create names none); `None` for every other caller and source. The app and the CLI write directly.
-/// The fake API of a test sees no request at all. The owner chose it (2026-12-07): a run's agent does not write to
-/// GitHub, where a write is public and under the owner's account, until Stage 9 decides otherwise.
-fn run_agent_on_issue(caller: &Caller, source: &Source, apply: &ApplyParams) -> Option<RpcError> {
-    let Caller::RunAgent { run } = caller else {
-        return None;
-    };
+/// The refusal of a write by an agent, a run's or the Desk, to a source in `PERSON_ONLY_SOURCES`, whatever the op, and
+/// whether or not it names a task (a create names none); `None` for every other caller and source. The app and the CLI
+/// write directly. The fake API of a test sees no request at all. The owner chose it (2026-12-07): an agent does not
+/// write to GitHub, where a write is public and under the owner's account, until Stage 9 decides otherwise.
+fn agent_on_issue(caller: &Caller, source: &Source, apply: &ApplyParams) -> Option<RpcError> {
+    let agent = caller.agent()?;
     if !PERSON_ONLY_SOURCES.contains(&source.name()) {
         return None;
     }
@@ -6426,11 +6431,11 @@ fn run_agent_on_issue(caller: &Caller, source: &Source, apply: &ApplyParams) -> 
     Some(
         RpcError::new(
             code::NOT_PERMITTED,
-            format!(
-                "run {run} may not write {what}: only a person does that, in the app or the CLI"
-            ),
+            format!("{agent} may not write {what}: only a person does that, in the app or the CLI"),
         )
-        .with_data(serde_json::json!({"run": run, "op": apply.op, "item": apply.id})),
+        .with_data(
+            serde_json::json!({"run": caller.actor().run, "op": apply.op, "item": apply.id}),
+        ),
     )
 }
 
@@ -6446,7 +6451,7 @@ fn judge_write(
     source: &Source,
     apply: &ApplyParams,
 ) -> Verdict {
-    if let Some(refusal) = run_agent_on_issue(session.caller(), source, apply) {
+    if let Some(refusal) = agent_on_issue(session.caller(), source, apply) {
         return Verdict::Refuse(refusal);
     }
     let Some(id) = apply.id.as_deref() else {
@@ -6456,22 +6461,22 @@ fn judge_write(
         return Verdict::Allow;
     }
     // `move` is Share's op, and Keep's for one item; `fold` is Fold into's (0.10, Task flow). The app and the CLI may
-    // make either, and a run's agent may not, on any source, since any provider may declare them. Neither is a
+    // make either, and an agent may not, on any source, since any provider may declare them. Neither is a
     // `PersonOnlyOp`: a person at a terminal is not asked to confirm.
     let verb = match apply.op.as_str() {
         "move" => Some("keep"),
         "fold" => Some("fold"),
         _ => None,
     };
-    if let (Caller::RunAgent { run }, Some(verb)) = (session.caller(), verb) {
+    if let (Some(agent), Some(verb)) = (session.caller().agent(), verb) {
         return Verdict::Refuse(
             RpcError::new(
                 code::NOT_PERMITTED,
                 format!(
-                    "run {run} may not {verb} {id}: only a person does that, in the app or the CLI"
+                    "{agent} may not {verb} {id}: only a person does that, in the app or the CLI"
                 ),
             )
-            .with_data(serde_json::json!({"run": run, "op": apply.op, "item": id})),
+            .with_data(serde_json::json!({"run": session.actor().run, "op": apply.op, "item": id})),
         );
     }
     // The app may do all of it, and most ops are never person-only: neither asks the corpus or the provider anything.

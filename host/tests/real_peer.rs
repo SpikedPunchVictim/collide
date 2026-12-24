@@ -12,8 +12,8 @@ mod common;
 
 use collide_core::owner::{OwnerInitializeParams, code};
 use collide_host::auth::{
-    self, Caller, PeerCredentials, PersonOnlyItem, PersonOnlyOp, PersonOnlyRequest, ProcessTree,
-    RUN_MARKER, SystemProcessTree, UnixPeer, Verdict,
+    self, Caller, Desks, PeerCredentials, PersonOnlyItem, PersonOnlyOp, PersonOnlyRequest,
+    ProcessTree, RUN_MARKER, SystemProcessTree, UnixPeer, Verdict,
 };
 use collide_host::daemon::{DaemonPaths, SOCKET_DIR_MODE, SocketError};
 use common::procs::integrity_protection_on;
@@ -24,6 +24,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -172,6 +173,10 @@ impl ProcessTree for CutAtThisProcess<'_> {
         } else {
             self.inner.run_marker(pid)
         }
+    }
+
+    fn is_desk(&self, pid: u32) -> bool {
+        self.inner.is_desk(pid)
     }
 
     fn is_app(&self, pid: u32) -> bool {
@@ -350,6 +355,38 @@ fn a_process_whose_tree_holds_the_apps_process_is_the_app() {
 #[test]
 fn the_same_tree_is_the_cli_when_the_daemon_knows_no_app() {
     let connection = connect(|s, c, _| sh_then_python_client(s, c));
+    assert_eq!(caller_of(&connection, &no_app()), Caller::Cli);
+    connection.finish();
+}
+
+#[test]
+fn a_process_below_one_the_daemon_started_as_a_desk_is_the_desk_until_the_daemon_drops_it() {
+    let connection = connect(|s, c, _| sh_then_python_client(s, c));
+    let peer = UnixPeer {
+        stream: &connection.stream,
+    };
+    let shell = SystemProcessTree::new(None)
+        .parent(peer.pid().unwrap())
+        .unwrap();
+    let desks = Arc::new(Desks::default());
+    let tree = SystemProcessTree::new(None).with_desks(desks.clone());
+    assert_eq!(caller_of(&connection, &tree), Caller::Cli);
+
+    assert!(desks.add(shell));
+    assert_eq!(caller_of(&connection, &tree), Caller::Desk);
+
+    desks.remove(shell);
+    assert_eq!(caller_of(&connection, &tree), Caller::Cli);
+    connection.finish();
+}
+
+#[test]
+fn a_marker_set_by_hand_does_not_make_the_desk() {
+    let connection = connect(|s, c, _| {
+        let mut command = python_client(s, c);
+        command.env("COLLIDE_DESK", "desk-1");
+        command
+    });
     assert_eq!(caller_of(&connection, &no_app()), Caller::Cli);
     connection.finish();
 }

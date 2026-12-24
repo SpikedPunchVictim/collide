@@ -254,6 +254,10 @@ impl ProcessTree for StopsAtThisTest {
         }
     }
 
+    fn is_desk(&self, pid: u32) -> bool {
+        self.0.is_desk(pid)
+    }
+
     fn is_app(&self, pid: u32) -> bool {
         self.0.is_app(pid)
     }

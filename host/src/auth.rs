@@ -19,19 +19,19 @@
 //! ## Who is asking
 //!
 //! [`classify_peer`] walks the peer's process and its parents, at most [`MAX_TREE_DEPTH`] of them, and looks for the
-//! markers: `COLLIDE_RUN` in a process's environment makes a run's agent, a process that is the app makes the app,
-//! and anything else is the CLI from a terminal ([`Caller`]). When both markers are in one tree the run wins, so the
-//! result is the one with the least power. A process that cannot be looked up ends the walk and the answer is the
-//! CLI, which can only ask for a Queue confirmation, never do a person-only operation. A process that left its
-//! parent (a daemonized child of a run) is not found by its tree; that is the same-user rule (0.1), and this is a
-//! guardrail, not a boundary.
+//! markers: `COLLIDE_RUN` in a process's environment makes a run's agent, a process that the daemon started as a Desk
+//! makes the Desk ([`Desks`]), a process that is the app makes the app, and anything else is the CLI from a terminal
+//! ([`Caller`]). When a tree has several, the run wins, then the Desk, so the result is the one with the least power.
+//! A process that cannot be looked up ends the walk and the answer is the CLI, which can only ask for a Queue confirmation, never do a person-only operation. A process that left its parent (a
+//! daemonized child of a run) is not found by its tree; that is the same-user rule (0.1), and this is a guardrail, not
+//! a boundary.
 //!
 //! ## Person-only operations
 //!
 //! Accept, defer, reject and resolve, of proposals and of questions, a status write to `accepted`, `deferred` or
 //! `rejected` on a proposal, and the return of a deferred proposal to `proposed` ([`person_only_request`]).
-//! [`judge`] allows the app, turns the CLI's into a [`QueueConfirmation`] that a person answers in the app, and
-//! refuses a run agent with [`collide_core::owner::code::NOT_PERMITTED`].
+//! [`judge`] allows the app, turns the CLI's and the Desk's into a [`QueueConfirmation`] that a person answers in the
+//! app, and refuses a run agent with [`collide_core::owner::code::NOT_PERMITTED`].
 //!
 //! ## The socket's files
 //!
@@ -55,13 +55,14 @@ use crate::shim;
 use crate::sysproc;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::owner::{OwnerInitializeParams, RpcError, check_initialize, code};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// The environment variable that marks a run's agent and everything it starts (0.2, Who is asking).
 pub const RUN_MARKER: &str = "COLLIDE_RUN";
@@ -89,17 +90,26 @@ pub enum Caller {
     App,
     /// The CLI from a terminal: no marker was found.
     Cli,
+    /// The Desk (0.11): a process the daemon started as one is among the peer's parents. It asks for what the CLI
+    /// asks for, and is an agent and never a person.
+    Desk,
     /// A run's agent: `COLLIDE_RUN` is in the peer's tree, and `run` is its value.
     RunAgent { run: String },
 }
 
 impl Caller {
     /// The `actor` the daemon records on every event this connection causes. The app and the CLI are a person (the
-    /// CLI's person-only operations wait for a confirmation first); a run's agent is an agent of that run.
+    /// CLI's person-only operations wait for a confirmation first); the Desk is an agent of no run; a run's agent is an
+    /// agent of that run.
     pub fn actor(&self) -> Actor {
         match self {
             Caller::App | Caller::Cli => Actor {
                 kind: ActorKind::Person,
+                run: None,
+                phase: None,
+            },
+            Caller::Desk => Actor {
+                kind: ActorKind::Agent,
                 run: None,
                 phase: None,
             },
@@ -108,6 +118,15 @@ impl Caller {
                 run: Some(run.clone()),
                 phase: None,
             },
+        }
+    }
+
+    /// The agent that is asking, as a refusal names it, or `None` for a person.
+    pub fn agent(&self) -> Option<String> {
+        match self {
+            Caller::App | Caller::Cli => None,
+            Caller::Desk => Some("the Desk".to_string()),
+            Caller::RunAgent { run } => Some(format!("the agent of run {run}")),
         }
     }
 }
@@ -120,6 +139,9 @@ pub trait ProcessTree {
     /// The value of `COLLIDE_RUN` in `pid`'s own environment. `None` when it is not there or macOS hides the
     /// environment, in which case the walk finds the marker through the parents.
     fn run_marker(&self, pid: u32) -> Option<String>;
+    /// Whether `pid` is a process the daemon started as a Desk. No environment variable says so, since any process can
+    /// set one.
+    fn is_desk(&self, pid: u32) -> bool;
     /// Whether `pid` is the app's process.
     fn is_app(&self, pid: u32) -> bool;
 }
@@ -127,7 +149,7 @@ pub trait ProcessTree {
 /// Reads who is asking from `peer_pid` by the walk of its parents (see the module doc).
 pub fn classify_peer(tree: &dyn ProcessTree, peer_pid: u32) -> Caller {
     let mut seen = HashSet::new();
-    let mut found_app = false;
+    let (mut found_desk, mut found_app) = (false, false);
     let mut next = Some(peer_pid);
     while let Some(pid) = next {
         if seen.len() >= MAX_TREE_DEPTH || !seen.insert(pid) {
@@ -136,10 +158,15 @@ pub fn classify_peer(tree: &dyn ProcessTree, peer_pid: u32) -> Caller {
         if let Some(run) = tree.run_marker(pid) {
             return Caller::RunAgent { run };
         }
+        found_desk |= tree.is_desk(pid);
         found_app |= tree.is_app(pid);
         next = tree.parent(pid);
     }
-    if found_app { Caller::App } else { Caller::Cli }
+    match (found_desk, found_app) {
+        (true, _) => Caller::Desk,
+        (false, true) => Caller::App,
+        (false, false) => Caller::Cli,
+    }
 }
 
 // ---- the peer and the checks on a connection --------------------------------------------------------------------
@@ -379,11 +406,11 @@ pub fn person_only_request(
     })
 }
 
-/// Allows the app, turns the CLI's request into a Queue confirmation, and refuses a run's agent (0.10).
+/// Allows the app, turns the CLI's and the Desk's request into a Queue confirmation, and refuses a run's agent (0.10).
 pub fn judge(caller: &Caller, request: &PersonOnlyRequest) -> Verdict {
     match caller {
         Caller::App => Verdict::Allow,
-        Caller::Cli => Verdict::Confirm(QueueConfirmation {
+        Caller::Cli | Caller::Desk => Verdict::Confirm(QueueConfirmation {
             request: request.clone(),
             title: format!("Confirm: {}", request.describe()),
         }),
@@ -610,6 +637,39 @@ pub fn daemon_uid() -> u32 {
 pub struct SystemProcessTree {
     app_executable: Option<PathBuf>,
     app_file: Option<DaemonPaths>,
+    desks: Arc<Desks>,
+}
+
+/// The processes the daemon started as Desks. Each is kept with its `p_uniqueid`, which macOS never gives to a second
+/// process, so one that gets the pid of a Desk that ended is not the Desk.
+#[derive(Debug, Default)]
+pub struct Desks(Mutex<HashMap<u32, u64>>);
+
+impl Desks {
+    /// Takes the running process `pid` to be a Desk. `false` when the system does not know the pid.
+    #[must_use = "a Desk that is not known is taken for a person at a terminal"]
+    pub fn add(&self, pid: u32) -> bool {
+        let Some(record) = sysproc::record_of(pid) else {
+            return false;
+        };
+        self.known().insert(pid, record.unique_id);
+        true
+    }
+
+    pub fn remove(&self, pid: u32) {
+        self.known().remove(&pid);
+    }
+
+    pub fn has(&self, pid: u32) -> bool {
+        let known = self.known().get(&pid).copied();
+        known.is_some_and(|id| sysproc::record_of(pid).is_some_and(|now| now.unique_id == id))
+    }
+
+    fn known(&self) -> std::sync::MutexGuard<'_, HashMap<u32, u64>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 impl SystemProcessTree {
@@ -620,7 +680,14 @@ impl SystemProcessTree {
         SystemProcessTree {
             app_executable: app_executable.map(|path| fs::canonicalize(&path).unwrap_or(path)),
             app_file: None,
+            desks: Arc::default(),
         }
+    }
+
+    /// Takes the processes in `desks` to be Desks, those added later included.
+    pub fn with_desks(mut self, desks: Arc<Desks>) -> SystemProcessTree {
+        self.desks = desks;
+        self
     }
 
     /// Also takes the app to be the executable that the app wrote to its file in `paths`' run folder
@@ -686,6 +753,10 @@ impl ProcessTree for SystemProcessTree {
         sysproc::env_var_of(pid, RUN_MARKER)
     }
 
+    fn is_desk(&self, pid: u32) -> bool {
+        self.desks.has(pid)
+    }
+
     fn is_app(&self, pid: u32) -> bool {
         let app = self.app_executable.clone().or_else(|| {
             // Read at each check, so a daemon the CLI started first knows an app that came later.
@@ -707,5 +778,21 @@ mod tests {
     #[test]
     fn the_run_marker_is_the_variable_the_plan_names() {
         assert_eq!(RUN_MARKER, "COLLIDE_RUN");
+    }
+
+    #[test]
+    fn a_process_that_got_the_pid_of_a_desk_that_ended_is_not_the_desk() {
+        let desks = Desks::default();
+        let pid = std::process::id();
+        assert!(desks.add(pid));
+        assert!(desks.has(pid));
+
+        *desks.known().get_mut(&pid).unwrap() += 1;
+        assert!(!desks.has(pid));
+    }
+
+    #[test]
+    fn a_pid_that_is_not_there_cannot_be_a_desk() {
+        assert!(!Desks::default().add(u32::MAX));
     }
 }

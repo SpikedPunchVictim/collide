@@ -66,6 +66,10 @@ impl ProcessTree for CallerTree {
         self.inner.run_marker(pid)
     }
 
+    fn is_desk(&self, pid: u32) -> bool {
+        self.inner.is_desk(pid)
+    }
+
     fn is_app(&self, pid: u32) -> bool {
         (pid == std::process::id() && self.app.load(Ordering::SeqCst)) || self.inner.is_app(pid)
     }
