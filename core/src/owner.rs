@@ -673,6 +673,9 @@ methods! {
     RunDetach, "run.detach", Run,
         "0.11, Talking to an agent: closing the view leaves the session running",
         RunDetachParams, Ack;
+    DeskOpen, "desk.open", Run,
+        "0.11, The Desk: starts the board's Desk session when none runs, and names the phase whose terminal shows it",
+        DeskOpenParams, DeskOpenResult;
     RunEndTakeOver, "run.end_take_over", Run,
         "0.11, End take-over: the phase's gates then run as usual",
         RunEndTakeOverParams, Ack;

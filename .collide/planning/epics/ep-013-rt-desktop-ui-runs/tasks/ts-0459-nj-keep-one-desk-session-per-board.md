@@ -36,3 +36,17 @@ Build the Desk's session and pane (0.11; revision 24).
   restarted daemon finds it running. Until then the daemon takes it for a person at a terminal, who may answer the
   Queue. Test both starts.
 - Its chat is the shared one, `ts-0545-ch`. Do not build another.
+
+### Built (2026-12-23)
+
+- `desk.open` (`host/src/desk.rs`) starts the board's session when none runs, and names the phase it runs as. Everything
+  after that is the terminal every agent has: `run.take_over`, typing, resizing and detaching.
+- The session is a phase named `desk-<board>`, `s1`, `s2` and on. It has no row among the runs and no run marker, so no
+  stop finds it, and it does not count as a live run or keep the Mac awake.
+- The daemon knows it by its shim. The list of Desks is held while the shim starts, and a restarted daemon fills it
+  again before it takes a connection, so no call of the session is ever judged as a person's.
+- A session that ended goes on with the same conversation the next time it is opened, when Claude kept one.
+- The dock and Comms show it in its terminal. The chat drawn from its transcript, on the shared chat, comes with
+  `ts-0411-kt`, which reads transcripts for every session.
+- The Desk's button is not shown on Comms, which shows the same session.
+- Not measured: the launch line with the real Claude. The tests use a script in its place.

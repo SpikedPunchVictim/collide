@@ -33,6 +33,7 @@ use collide_core::agent::{
 
 pub mod ask;
 pub mod auth_status;
+pub mod desk;
 pub mod instructions;
 pub mod launch;
 pub mod sandbox_settings;

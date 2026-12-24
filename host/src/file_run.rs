@@ -3038,7 +3038,7 @@ pub(crate) fn find_on_path(program: &str, path: Option<&str>) -> Option<PathBuf>
 }
 
 /// A random version 4 UUID, from the system's random source.
-fn new_uuid() -> std::io::Result<String> {
+pub(crate) fn new_uuid() -> std::io::Result<String> {
     let mut bytes = [0u8; 16];
     fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;

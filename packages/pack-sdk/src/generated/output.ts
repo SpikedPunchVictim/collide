@@ -1444,6 +1444,8 @@ export interface Schemas {
   DaemonSubscribeParams?: DaemonSubscribeParams
   DaemonSubscribeResult?: DaemonSubscribeResult
   Decision?: Decision
+  DeskOpenParams?: DeskOpenParams
+  DeskOpenResult?: DeskOpenResult
   Event?: Event
   Evidence?: Evidence
   ExitRecord?: ExitRecord
@@ -3328,6 +3330,20 @@ export interface DaemonSubscribeResult {
   head_seq: number
   oldest_seq: number
   replayed: number
+}
+/**
+ * `desk.open` params: the board whose Desk is wanted.
+ */
+export interface DeskOpenParams {
+  board: string
+}
+/**
+ * `desk.open` result: the phase the Desk's session runs as. `run.take_over` opens its terminal.
+ */
+export interface DeskOpenResult {
+  phase: string
+  run: string
+  session_id: string
 }
 /**
  * One line of the event log. `wall_ms` is the wall clock in milliseconds since the Unix epoch. `experiment` is null

@@ -973,6 +973,22 @@ pub struct RunDetachParams {
     pub terminal: String,
 }
 
+/// `desk.open` params: the board whose Desk is wanted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskOpenParams {
+    pub board: String,
+}
+
+/// `desk.open` result: the phase the Desk's session runs as. `run.take_over` opens its terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskOpenResult {
+    pub run: String,
+    pub phase: String,
+    pub session_id: String,
+}
+
 /// `run.end_take_over` params: End take-over. The phase's gates then run as usual (0.11).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

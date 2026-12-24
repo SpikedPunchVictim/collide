@@ -117,7 +117,8 @@ use crate::ask_runner::{
 use crate::ask_test;
 use crate::ask_usage;
 use crate::auth::{
-    self, Admitted, Caller, ProcessTree, Session, StdFs, SystemProcessTree, UnixPeer, Verdict,
+    self, Admitted, Caller, Desks, ProcessTree, Session, StdFs, SystemProcessTree, UnixPeer,
+    Verdict,
 };
 use crate::base_env::{BaseEnvironment, CaptureOptions, CaptureSessions, EnvSource};
 use crate::board_lines::LineError;
@@ -130,6 +131,7 @@ use crate::config_get::{
     BoardRef, ConfigService, GetError, LoadContextFactory, SetError, system_load_context,
 };
 use crate::corpus_service::{Corpora, CorporaConfig, source_check_id, status_check_id};
+use crate::desk::DeskHost;
 use crate::disk::{FloorSource, FreeSpace, SystemFreeSpace};
 use crate::event_hub::{Hub, Subscription};
 use crate::file_run::quick_run::{BoardTaskOps, RunDiffError};
@@ -203,24 +205,24 @@ use collide_core::owner::{
     ConfigPackEnableParams, ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult,
     ConfigPackUpdateParams, ConfigResetParams, ConfigResetResult, ConfigSetParams,
     ConfigWriteLayer, DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
-    DaemonSubscribeResult, EnvCapture, FirstRunCheck, HeldHostRecord, MAX_MESSAGE_BYTES, Method,
-    MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult, QueueAnswer, QueueAnswerParams,
-    QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
-    Request, Response, Routed, RpcError, RunCallsParams, RunDetachParams, RunDiffParams,
-    RunGetParams, RunGetResult, RunGuardParams, RunListParams, RunListResult, RunOutputNotice,
-    RunOutputParams, RunPreviewParams, RunRecordParams, RunRecordResult, RunRevokeHostParams,
-    RunRevokeHostResult, RunRewindParams, RunScope, RunStartFileParams, RunStartParams,
-    RunStartResult, RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
-    RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX,
-    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
-    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
-    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
-    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
-    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
-    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
-    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
-    code, encode_line, parse_request, route, source_check_title, status_check_detail,
-    status_check_title,
+    DaemonSubscribeResult, DeskOpenParams, DeskOpenResult, EnvCapture, FirstRunCheck,
+    HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL,
+    OwnerInitializeResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged,
+    QueueItem, QueueKind, QueueListParams, QueueListResult, Request, Response, Routed, RpcError,
+    RunCallsParams, RunDetachParams, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams,
+    RunListParams, RunListResult, RunOutputNotice, RunOutputParams, RunPreviewParams,
+    RunRecordParams, RunRecordResult, RunRevokeHostParams, RunRevokeHostResult, RunRewindParams,
+    RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
+    RunSummary, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
+    RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
+    TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
+    TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult,
+    TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams,
+    TaskReidResult, TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams,
+    TaskSaveViewResult, TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult,
+    TaskSnapshotsParams, TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef,
+    ViewReport, ViewTarget, WriteQueued, code, encode_line, parse_request, route,
+    source_check_title, status_check_detail, status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -578,6 +580,8 @@ pub struct DaemonOptions {
     /// the test process is the peer's parent, and a test run inside a run of Collide has the run's `COLLIDE_RUN` in
     /// the environment it was started with, which no test can change (ts-0074-cu).
     pub process_tree: Option<Arc<dyn ProcessTree + Send + Sync>>,
+    /// The Desks this daemon starts or finds running. The system's own tree reads it; a test gives it to its tree too.
+    pub desks: Arc<Desks>,
     pub clocks: Arc<dyn Clocks + Send + Sync>,
     /// The zone, in seconds east of UTC, that dates the `at` of an actor ([`ApplyActor`]). `None`, the default, is the
     /// machine's own zone. A test gives one so its date does not depend on where it runs.
@@ -715,6 +719,7 @@ impl DaemonOptions {
             capture: CaptureOptions::default(),
             app_executable: None,
             process_tree: None,
+            desks: Arc::default(),
             clocks: Arc::new(SystemClocks),
             utc_offset_secs: None,
             log,
@@ -782,6 +787,10 @@ struct Shared {
     /// The sessions of the captures in flight; the daemon's stop ends them ([`CaptureSessions::end_all`]).
     captures: CaptureSessions,
     tree: Arc<dyn ProcessTree + Send + Sync>,
+    /// The Desks the daemon started or found running (ts-0459-nj).
+    desks: Arc<Desks>,
+    /// The `collide` binary a Desk finds first on its `PATH`.
+    collide_exe: Option<PathBuf>,
     uid: u32,
     clocks: Arc<dyn Clocks + Send + Sync>,
     /// [`DaemonOptions::utc_offset_secs`].
@@ -924,6 +933,7 @@ impl Daemon {
             capture,
             app_executable,
             process_tree,
+            desks,
             clocks,
             utc_offset_secs,
             log,
@@ -1121,6 +1131,7 @@ impl Daemon {
                 Arc::new(move |text: &str| log.line(text))
             },
         });
+        let collide_exe = shim_exe.clone();
         let file_runs = Arc::new(FileRuns::new(FileRunConfig {
             live,
             runs_dir: paths.runs_dir.clone(),
@@ -1148,7 +1159,7 @@ impl Daemon {
             limit_min_pause,
             metrics: metrics.clone(),
             claude: claude.clone(),
-            collide_exe: shim_exe.clone(),
+            collide_exe: collide_exe.clone(),
             daemon_socket: paths.socket.clone(),
             token_file: paths.token_file.clone(),
             guard_exe: guard_exe.or_else(|| {
@@ -1236,6 +1247,11 @@ impl Daemon {
             Ok(found) => {
                 log.line(&format!("adopting {} shim directories", found.len()));
                 phases.adopt(found);
+                for key in crate::desk::know_again(&phases, &desks) {
+                    log.line(&format!(
+                        "{key}: the Desk that ran before could not be found again, so its calls are not known as its own"
+                    ));
+                }
             }
             Err(error) => {
                 let text = format!("the runs could not be scanned for shims: {error}");
@@ -1265,8 +1281,9 @@ impl Daemon {
         }));
 
         let uid = auth::daemon_uid();
-        let tree =
-            process_tree.unwrap_or_else(|| Arc::new(system_process_tree(&paths, app_executable)));
+        let tree = process_tree.unwrap_or_else(|| {
+            Arc::new(system_process_tree(&paths, app_executable).with_desks(desks.clone()))
+        });
         let shared = Arc::new(Shared {
             paths,
             token,
@@ -1307,6 +1324,8 @@ impl Daemon {
             views: ViewCache::new(view_before_parse),
             asks: Arc::new(AskRegistry::default()),
             terminals: Arc::new(Terminals::default()),
+            desks,
+            collide_exe,
             secrets: ask_secrets,
             listener_check,
         });
@@ -2377,6 +2396,10 @@ fn route_owner(
                 value
             })
         }
+        Ok(Routed::Call(Method::DeskOpen)) => {
+            refuse_agent(session, "open the Desk")?;
+            desk_open(shared, session, &request.params)
+        }
         Ok(Routed::Call(Method::RunTerminalInput)) => {
             refuse_agent(session, "type in a terminal")?;
             let params: RunTerminalInputParams =
@@ -2460,6 +2483,37 @@ fn run_take_over(
         serde_json::to_value(result).expect("a result is JSON"),
         opened,
     ))
+}
+
+/// `desk.open` (ts-0459-nj): the board's Desk, started when none runs. `run.take_over` then shows its terminal.
+fn desk_open(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: DeskOpenParams = read_params("desk.open", params)?;
+    if session.defaults() {
+        return Err(refused_in_defaults("desk.open"));
+    }
+    let root = std::path::PathBuf::from(board_root(shared, &params.board)?);
+    let ask = ask_host(shared, std::path::PathBuf::new());
+    let host = DeskHost {
+        phases: ask.phases,
+        desks: shared.desks.clone(),
+        base: ask.base,
+        home: ask.home,
+        runs_dir: shared.paths.runs_dir.clone(),
+        collide: shared.collide_exe.clone(),
+        log: ask.log,
+    };
+    let opened = crate::desk::open(&host, &params.board, &root)
+        .map_err(|why| RpcError::new(code::UNAVAILABLE, why))?;
+    let result = DeskOpenResult {
+        run: opened.key.run,
+        phase: opened.key.phase,
+        session_id: opened.session_id,
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
 /// The agent session of the phase's last round, empty while none is bound.

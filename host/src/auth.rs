@@ -656,6 +656,22 @@ impl Desks {
         true
     }
 
+    /// Runs `start` with the list held, then takes the process it names to be a Desk. Every caller is judged against the
+    /// list, so none that `start` made is judged before it is in it.
+    pub fn while_starting<T>(
+        &self,
+        start: impl FnOnce() -> Result<(T, Option<u32>), String>,
+    ) -> Result<T, String> {
+        let mut known = self.known();
+        let (started, pid) = start()?;
+        if let Some(pid) = pid {
+            let record = sysproc::record_of(pid)
+                .ok_or_else(|| "the Desk ended as it started".to_string())?;
+            known.insert(pid, record.unique_id);
+        }
+        Ok(started)
+    }
+
     pub fn remove(&self, pid: u32) {
         self.known().remove(&pid);
     }

@@ -146,7 +146,7 @@ pub fn read_lists(settings: &Value) -> Option<ReadLists> {
 /// The name Claude gives a project's transcript folder: the working folder with every character that is not a letter
 /// or a digit written as `-` (inferred from the folder names under `~/.claude/projects`; a wrong guess leaves the
 /// run's own transcripts denied, which is the safe side).
-fn transcript_folder(cwd: &Path) -> String {
+pub fn transcript_folder(cwd: &Path) -> String {
     cwd.to_string_lossy()
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })

@@ -4069,6 +4069,40 @@
       ],
       "type": "object"
     },
+    "DeskOpenParams": {
+      "additionalProperties": false,
+      "description": "`desk.open` params: the board whose Desk is wanted.",
+      "properties": {
+        "board": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "DeskOpenResult": {
+      "additionalProperties": false,
+      "description": "`desk.open` result: the phase the Desk's session runs as. `run.take_over` opens its terminal.",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "phase",
+        "session_id"
+      ],
+      "type": "object"
+    },
     "DiffFile": {
       "additionalProperties": false,
       "description": "One changed file. The counts are absent for a binary file.",
@@ -16406,6 +16440,12 @@
     },
     "Decision": {
       "$ref": "#/$defs/Decision"
+    },
+    "DeskOpenParams": {
+      "$ref": "#/$defs/DeskOpenParams"
+    },
+    "DeskOpenResult": {
+      "$ref": "#/$defs/DeskOpenResult"
     },
     "Event": {
       "$ref": "#/$defs/Event"
