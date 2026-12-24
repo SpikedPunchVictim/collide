@@ -120,6 +120,7 @@ mod tests {
             tasks: vec![RunTaskRef {
                 key: "scratch:1".to_string(),
                 status: "status-a".to_string(),
+                title: None,
             }],
             task_file: None,
         }

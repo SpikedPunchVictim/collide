@@ -290,6 +290,9 @@ pub struct RunPreviewResult {
 pub struct RunTaskRef {
     pub key: String,
     pub status: String,
+    /// The task's title now, from the board's corpus as it stands. Absent while that is not loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// Whether a take-over's terminal is open (0.11, Talking to an agent): closing the view detaches, and the session

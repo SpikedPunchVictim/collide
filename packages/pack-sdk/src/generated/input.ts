@@ -4764,6 +4764,10 @@ export interface StepProgress {
 export interface RunTaskRef {
   key: string
   status: string
+  /**
+   * The task's title now, from the board's corpus as it stands. Absent while that is not loaded.
+   */
+  title?: string | null
 }
 /**
  * A warning on a run: a phase and the instruction files it started after the run changed.

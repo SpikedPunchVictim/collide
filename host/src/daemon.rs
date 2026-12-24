@@ -3513,6 +3513,18 @@ fn summary_of(
             .max();
     }
     summary.warnings = shared.store.run_warnings(&row.run).map_err(store_failed)?;
+    // Only from a corpus that is loaded: a list of runs never waits for a board's sources.
+    let corpus = summary
+        .board
+        .as_deref()
+        .and_then(|board| shared.corpora.get()?.get(board));
+    if let Some(corpus) = corpus {
+        corpus.read(|corpus| {
+            for task in &mut summary.tasks {
+                task.title = corpus.get(&task.key).task.map(|found| found.title);
+            }
+        });
+    }
     Ok((summary, rounds))
 }
 

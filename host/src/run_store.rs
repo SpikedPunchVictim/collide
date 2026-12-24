@@ -319,6 +319,7 @@ fn finish(conn: &Connection, (mut row, state): (RunRow, String)) -> Result<RunRo
             Ok(RunTaskRef {
                 key: task.get(0)?,
                 status: task.get(1)?,
+                title: None,
             })
         })
         .map_err(|e| sql_error(context, e))?
@@ -446,6 +447,7 @@ mod tests {
                 .map(|key| RunTaskRef {
                     key: key.to_string(),
                     status: "status-a".to_string(),
+                    title: None,
                 })
                 .collect(),
             line: "main".to_string(),

@@ -1,4 +1,5 @@
-// The titles of the listed runs' tasks. A run's summary holds the task's key only, so each is read once and kept.
+// The titles of the listed runs' tasks. A run's summary has its task's title once the board's tasks are loaded; one that
+// has none is read here, which is slow, so each is read once and kept.
 import { useEffect, useRef, useState } from 'react'
 import type { RunSummary } from '../loop/types.ts'
 import type { OwnerClient } from '../owner/index.ts'
@@ -10,7 +11,7 @@ export function useTitles(owner: OwnerClient, runs: readonly RunSummary[]): (run
   useEffect(() => {
     for (const run of runs) {
       const key = keyOf(run)
-      if (key === null || asked.current.has(key)) continue
+      if (key === null || run.tasks[0]!.title != null || asked.current.has(key)) continue
       asked.current.add(key)
       owner.rpc('task.get', { board: run.board!, id: run.tasks[0]!.key }).then(
         ({ task }) => task != null && setTitles((now) => ({ ...now, [key]: task.title })),
@@ -19,5 +20,5 @@ export function useTitles(owner: OwnerClient, runs: readonly RunSummary[]): (run
       )
     }
   }, [owner, runs])
-  return (run) => titles[keyOf(run) ?? ''] ?? null
+  return (run) => run.tasks[0]?.title ?? titles[keyOf(run) ?? ''] ?? null
 }

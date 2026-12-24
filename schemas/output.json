@@ -11889,6 +11889,13 @@
         },
         "status": {
           "type": "string"
+        },
+        "title": {
+          "description": "The task's title now, from the board's corpus as it stands. Absent while that is not loaded.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

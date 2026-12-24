@@ -146,6 +146,7 @@ impl World {
                     tasks: vec![collide_core::owner::RunTaskRef {
                         key: key.to_string(),
                         status: "doing".to_string(),
+                        title: None,
                     }],
                     line: "main".to_string(),
                     workflow: "collide/quick".to_string(),

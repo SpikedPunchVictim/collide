@@ -496,6 +496,7 @@ impl FileRuns {
             tasks: vec![RunTaskRef {
                 key: quick.task.clone(),
                 status: task.state.status,
+                title: None,
             }],
             line: quick.base_branch.clone(),
             workflow: quick.workflow.clone(),

@@ -82,6 +82,7 @@ fn launch(daemon: &Daemon, run: &str, board: &str, tasks: &[(&str, &str)]) {
                     .map(|(key, status)| RunTaskRef {
                         key: key.to_string(),
                         status: status.to_string(),
+                        title: None,
                     })
                     .collect(),
                 line: "main".to_string(),
@@ -297,7 +298,8 @@ fn a_summary_has_the_tasks_the_state_the_times_and_the_line_and_workflow_the_run
         r1.tasks,
         [RunTaskRef {
             key: "scratch:1".into(),
-            status: "status-a".into()
+            status: "status-a".into(),
+            title: None
         }]
     );
     assert!(r1.ended_ms.is_some_and(|end| end >= r1.started_ms));

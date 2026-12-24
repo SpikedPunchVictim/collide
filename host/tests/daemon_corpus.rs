@@ -19,9 +19,9 @@ use collide_core::owner::{
     AnswerKind, BoardListParams, BoardListResult, BoardOpenParams, BoardOpenResult,
     BoardTrustParams, BoardTrustResult, BoardTrustReviewParams, BoardTrustReviewResult, Notice,
     QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged, QueueItem, QueueKind,
-    QueueListResult, RpcError, TaskApplyParams, TaskApplyResult, TaskGetParams, TaskGetResult,
-    TaskListResult, TaskSaveViewResult, TaskViewsParams, TaskViewsResult, TrustState, ViewEntry,
-    ViewSource,
+    QueueListResult, RpcError, RunGetResult, RunListResult, RunSummary, TaskApplyParams,
+    TaskApplyResult, TaskGetParams, TaskGetResult, TaskListResult, TaskSaveViewResult,
+    TaskViewsParams, TaskViewsResult, TrustState, ViewEntry, ViewSource,
 };
 use collide_core::provider::{ApplyParams, ApplyResult, StaleCause};
 use collide_core::state::RunState;
@@ -455,6 +455,7 @@ impl Rig {
                         .map(|key| collide_core::owner::RunTaskRef {
                             key: key.to_string(),
                             status: "doing".to_string(),
+                            title: None,
                         })
                         .collect(),
                     line: "main".to_string(),
@@ -1285,6 +1286,30 @@ fn a_tasks_runs_come_newest_first_and_its_latest_run_is_the_newest_that_ended() 
         "the body comes from the source"
     );
     assert_eq!(got.copies.len(), 1);
+}
+
+#[test]
+fn a_run_is_listed_and_read_with_its_tasks_title() {
+    let rig = rig();
+    let board = rig.board_with(&[&FILES], "");
+    rig.task(&rig.root(), "1.json", "1", "todo", "v1");
+    rig.settled(&board);
+    rig.run("r1", &board, &["files:1", "files:gone"], ended("done"));
+    let title = rig.get(&board, "files:1").task.unwrap().title;
+    let titles = |run: &RunSummary| -> Vec<Option<String>> {
+        run.tasks.iter().map(|task| task.title.clone()).collect()
+    };
+
+    let list: RunListResult = rpc(&rig, "run.list", &json!({})).unwrap();
+    let got: RunGetResult = rpc(&rig, "run.get", &json!({ "run": "r1" })).unwrap();
+
+    let expected = [Some(title), None];
+    assert_eq!(
+        titles(&list.runs[0]),
+        expected,
+        "a task that is gone has none"
+    );
+    assert_eq!(titles(&got.summary), expected);
 }
 
 // ---- scratch ------------------------------------------------------------------------------------------------------
