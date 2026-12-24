@@ -84,6 +84,7 @@ use crate::disk::{Before, DiskError, DiskGuard, DiskPause, FloorSource, FreeSpac
 use crate::env_keep;
 use crate::guard_mode;
 use crate::instruction_warning::{instruction_warning, not_yet_warned};
+use crate::leaving::Leaving;
 use crate::metrics::Metrics;
 use crate::metrics_store::WaitKind;
 use crate::models::load_user_models;
@@ -486,6 +487,8 @@ pub struct FileRuns {
     claims: Mutex<()>,
     /// Held while accept merges into a checkout, so two accepts never meet in git's own lock.
     merging: Mutex<()>,
+    /// The worktrees accept and discard remove, which the corpus reads.
+    leaving: Arc<Leaving>,
     /// Reads and moves non-scratch board tasks (e.g. `plan:`, `github:`), wired by the daemon once sources are up.
     task_ops: std::sync::OnceLock<Arc<dyn quick_run::BoardTaskOps>>,
 }
@@ -610,6 +613,11 @@ fn run_order(run: &str) -> (u64, u64) {
 impl FileRuns {
     /// The runs of an earlier daemon are read back from the store, so the end of a phase that finished while no daemon
     /// ran still ends its run. A context that cannot be read is logged and left out.
+    /// The worktrees this service is removing or has removed.
+    pub fn leaving(&self) -> Arc<Leaving> {
+        self.leaving.clone()
+    }
+
     pub fn new(config: FileRunConfig) -> FileRuns {
         let mut live = HashMap::new();
         let mut presences = HashMap::new();
@@ -653,6 +661,7 @@ impl FileRuns {
             cache_waits: Mutex::new(HashMap::new()),
             claims: Mutex::new(()),
             merging: Mutex::new(()),
+            leaving: Arc::default(),
             task_ops: std::sync::OnceLock::new(),
         }
     }

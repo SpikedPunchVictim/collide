@@ -203,7 +203,7 @@ impl FileRuns {
         })?;
 
         let before = live.workspace.state();
-        let discarded = live.workspace.discard();
+        let discarded = self.leaving.during(&folder, || live.workspace.discard());
         self.record_removal(phases, live, before);
         let (result, detail) = match &discarded {
             Ok(()) => (StepResult::Succeeded, head.unwrap_or_default()),

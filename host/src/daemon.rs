@@ -1776,6 +1776,7 @@ fn make_corpora(
         },
         stopping: Arc::new(move || weak.upgrade().is_none_or(|shared| shared.stopping())),
         recheck,
+        leaving: shared.file_runs.leaving(),
         now_ms: Arc::new(move || clocks.read(Clock::Wall).nanos / 1_000_000),
         checks_changed: Arc::new(move |_board: &str, added: &[String], removed: &[String]| {
             let Some(shared) = told.upgrade() else {

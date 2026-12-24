@@ -341,7 +341,8 @@ impl FileRuns {
         let before = live.workspace.state();
         live.workspace
             .set_base(&format!("refs/heads/{}", quick.base_branch));
-        let removed = live.workspace.remove();
+        let path = live.ctx.workspace_path.clone();
+        let removed = self.leaving.during(&path, || live.workspace.remove());
         self.record_removal(phases, live, before);
         if let Err(error) = removed {
             self.log(&format!(

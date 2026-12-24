@@ -10,6 +10,7 @@ use collide_core::owner::{
     BoardTrustParams, BoardTrustResult, BoardTrustReviewParams, BoardTrustReviewResult,
     TaskListParams, TaskListResult, TrustState,
 };
+use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -47,15 +48,18 @@ fn listed(fx: &mut Fixture, board: &str) -> TaskListResult {
     )
 }
 
-#[test]
-fn a_task_file_changed_in_a_runs_worktree_is_a_divergent_copy_that_names_the_run() {
-    let root = TempRoot::new();
-    let agent = [write_file("tasks/1.json", &task_file("doing"))];
+/// A trusted board with one task in the source `files`, whose provider the test drives through its data folder.
+pub(super) fn files_board(
+    root: &TempRoot,
+    agent: &[Value],
+    watch: bool,
+    recheck: Duration,
+) -> (Fixture, String) {
     let mut fx = Fixture::new(
-        &report_with(&root, &agent),
+        &report_with(root, agent),
         Setup {
             profile: format!("export PATH=\"$PATH:{}\"", node_dir()),
-            corpus_recheck: Some(Duration::from_millis(200)),
+            corpus_recheck: Some(recheck),
             ..Setup::default()
         },
     );
@@ -72,7 +76,7 @@ fn a_task_file_changed_in_a_runs_worktree_is_a_divergent_copy_that_names_the_run
         repo.join(".collide/packs/quay/providers/files.mjs"),
         PROVIDER
             .replace("__SOURCE__", "files")
-            .replace("__WATCH__", "false")
+            .replace("__WATCH__", if watch { "true" } else { "false" })
             .replace("__PAGE__", "100"),
     )
     .unwrap();
@@ -93,6 +97,14 @@ fn a_task_file_changed_in_a_runs_worktree_is_a_divergent_copy_that_names_the_run
             .iter()
             .any(|task| task.key == "files:1")
     });
+    (fx, board)
+}
+
+#[test]
+fn a_task_file_changed_in_a_runs_worktree_is_a_divergent_copy_that_names_the_run() {
+    let root = TempRoot::new();
+    let agent = [write_file("tasks/1.json", &task_file("doing"))];
+    let (mut fx, board) = files_board(&root, &agent, false, Duration::from_millis(200));
 
     // A scratch task is what the run is about; the file task is what its agent changes in the worktree.
     let key = create(&mut fx, &board, "Rename the widget");
