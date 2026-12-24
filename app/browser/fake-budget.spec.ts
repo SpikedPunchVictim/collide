@@ -3,7 +3,7 @@
 // client called is read back from the fake (`window.collideFake`), as `fake-first-run.spec.ts` does.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { openQuickPrompt, showQueue } from './support/pages.ts'
+import { openQuickPrompt, showOverview } from './support/pages.ts'
 
 function callsTo(page: Page, method: string): Promise<unknown[]> {
   return page.evaluate((name) => window.collideFake.callsTo(name), method)
@@ -50,7 +50,7 @@ test('an amount that is not above zero says why beside the field, and Start stay
 
 test('a finished run shows what it cost, from its record', async ({ openFake }) => {
   const page = await openPrompt(openFake, 'run-cost')
-  await showQueue(page)
+  await showOverview(page)
   await expect(page.getByText('Cost $0.84')).toBeVisible()
   await expect(page.getByText('The send-back stops at $2.50.')).toBeVisible()
   await expect(page.getByText('Stopped at its budget')).toHaveCount(0)
@@ -59,7 +59,7 @@ test('a finished run shows what it cost, from its record', async ({ openFake }) 
 test('a run that stopped at its budget says so, and its work is left to review or discard', async ({ openFake }) => {
   const page = await openPrompt(openFake, 'run-budget-stop')
   await expect(page.getByText('Stopped at its budget of $2.50.')).toBeVisible()
-  await showQueue(page)
+  await showOverview(page)
   await expect(page.getByRole('button', { name: 'Accept the run' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Discard the run' })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Changed files' })).toBeVisible()
@@ -68,7 +68,7 @@ test('a run that stopped at its budget says so, and its work is left to review o
 test('a send-back goes with the amount in the field', async ({ openFake }) => {
   const page = await openPrompt(openFake, 'run-cost')
   await field(page).fill('0.75')
-  await showQueue(page)
+  await showOverview(page)
   await page.getByLabel('What should change?').fill('Also fix the title.')
   await page.getByRole('button', { name: 'Send back' }).click()
   await expect.poll(() => callsTo(page, 'queue.answer')).toEqual([

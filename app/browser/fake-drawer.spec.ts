@@ -402,10 +402,10 @@ test('the Decisions part lists the questions of a task, newest first, with the o
   await expect(drawer.locator('[data-decision="qu-0007-gg"]')).toContainText('Dropped')
 })
 
-test('Answer in the Queue shows the Queue tab', async ({ openFake }) => {
+test('Answer on the Overview shows the Overview', async ({ openFake }) => {
   const { page, drawer } = await openFlowTask(openFake, 'Has decisions')
-  await drawer.getByRole('button', { name: 'Answer in the Queue' }).click()
-  await expect(page.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true')
+  await drawer.getByRole('button', { name: 'Answer on the Overview' }).click()
+  await expect(page.getByRole('region', { name: 'Overview' })).toBeVisible()
 })
 
 test('the id of a question opens its task, and a ruling and the one it replaces name each other', async ({

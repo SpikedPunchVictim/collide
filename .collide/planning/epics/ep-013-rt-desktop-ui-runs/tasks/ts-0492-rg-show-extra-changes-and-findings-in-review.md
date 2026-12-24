@@ -20,14 +20,15 @@ Today both are only prose in its report, and follow-ups are first presented at t
   do is a follow-up, a decision for the owner is a question, and anything else worth knowing is a finding.
 - The review has the sections "Also changed" and "Findings". Neither is there when it would be empty.
 - One press turns a finding into a follow-up with its text and a `raised-by` link. A second press makes no second one.
-- Tracks shows follow-ups, questions, extra changes and findings while the run works, as they are recorded.
+- The Overview shows follow-ups, questions, extra changes and findings while the run works, as they are recorded.
 - The text is shown as text only, is limited in length, and only the agent of the run can record for it.
 
 ## Tests
 
 - Host: each kind is recorded for its own run and refused for another; the limits; still there after a restart.
 - View tests: the two sections, none, and the press that makes a follow-up.
-- A browser case with a fake agent: a finding shows on Tracks before the run ends, and becomes a task at the review.
+- A browser case with a fake agent: a finding shows on the Overview before the run ends, and becomes a task at the
+  review.
 
 ## Notes
 

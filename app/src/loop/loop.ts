@@ -1,4 +1,4 @@
-// What Tracks and Queue do (ts-0081-wm): it calls the owner and dispatches the reducer's actions (`state.ts`). It
+// What the Overview does (ts-0081-wm): it calls the owner and dispatches the reducer's actions (`state.ts`). It
 // is plain code over an `OwnerClient`, so a test drives it with a `FakeOwner` and no browser, and the React page
 // (`useLoop.ts`) only reads its state and calls its methods.
 //
@@ -146,8 +146,12 @@ export interface Loop {
   pickFile(path: string | null): Promise<void>
   /** Follows the run of another item of the Queue. */
   openItem(item: string): Promise<void>
-  /** Follows a specific run in the Tracks list (Stage 9a). */
+  /** Follows a specific run in the Overview's list. */
   selectRun(runId: string): Promise<void>
+  /** Keeps the run the person chose on the page: a run that starts does not take its place. */
+  holdChosen(hold: boolean): void
+  /** Reads the runs and the Queue again. An agent's output sends no event for it, and `last_output_ms` moves with it. */
+  refreshRuns(): Promise<void>
   /** Stops a live run (Stage 9a). */
   stopRun(runId: string): Promise<void>
   /** Starts a workflow run for an existing board task (Stage 9a). */
@@ -201,6 +205,8 @@ class LoopController implements Loop {
   private newestSeen: string | null = null
   /** The run the person chose, by "Open" or by starting it. Only its own waiting item holds the card. */
   private chosen: string | null = null
+  /** The page shown keeps the run the person chose, whatever starts: the Overview does. */
+  private holding = false
 
   constructor(
     private readonly owner: OwnerClient,
@@ -238,6 +244,8 @@ class LoopController implements Loop {
     this.pickFile = this.pickFile.bind(this)
     this.openItem = this.openItem.bind(this)
     this.selectRun = this.selectRun.bind(this)
+    this.holdChosen = this.holdChosen.bind(this)
+    this.refreshRuns = this.refreshRuns.bind(this)
     this.stopRun = this.stopRun.bind(this)
     this.launchTask = this.launchTask.bind(this)
   }
@@ -328,7 +336,7 @@ class LoopController implements Loop {
       full ? this.owner.rpc('board.list').then((r) => r.boards) : undefined,
       full ? this.readVersions() : undefined,
       this.owner.rpc('queue.list', {}),
-      // Recent runs across the daemon, newest first: the Tracks list shows them all and `runs[0]` is the newest.
+      // Recent runs across the daemon, newest first: the Overview shows them all and `runs[0]` is the newest.
       this.owner.rpc('run.list', { limit: 50 }),
     ])
     const items = queue.items
@@ -337,7 +345,7 @@ class LoopController implements Loop {
     // A run the page has not seen takes the card, unless the person chose the run followed and its own item waits: they
     // are answering it. Otherwise the run followed stays, which keeps the person's choice.
     const waits = followed !== null && items.some((i) => i.run === followed.run && FOLLOWED_KINDS.has(i.kind))
-    const held = waits && followed?.run === this.chosen
+    const held = followed !== null && followed.run === this.chosen && (waits || this.holding)
     const takesCard = followed === null || (newest !== this.newestSeen && !held)
     const runId = takesCard ? (newest ?? followed?.run ?? null) : followed.run
     const target = runId === null ? null : await this.targetOf(runId, boards ?? this.state.boards, followed)
@@ -774,23 +782,18 @@ class LoopController implements Loop {
   private async deliver(item: string, answer: ItemAnswer): Promise<void> {
     // The item is read before the answer takes it out of the Queue: a host answer's notice names its host and phase.
     const asked = this.state.items.find((i) => i.id === item)
-    const answeredWhereListed = asked?.kind === 'permission' || asked?.kind === 'network_host'
-    const before = answeredWhereListed
-      ? this.state.items.slice(0, this.state.items.indexOf(asked)).map((i) => i.id)
-      : undefined
     try {
       const result = await this.owner.rpc('queue.answer', { item, answer })
       if (result.outcome === 'refused') {
         // A host answer's refusal sits in its card; every other refusal is shown in the page's banner.
         if (answer.type === 'host') this.dispatch({ type: 'host_refused', item, message: result.message })
         else this.dispatch({ type: 'refused', message: result.message, item })
-      } else
-        this.dispatch({
-          type: 'answered',
-          notice: noticeFor(answer, result, asked),
-          sentBack: answer.type === 'reprompt' && result.outcome === 'done',
-          after: before,
-        })
+      } else {
+        const sentBack = answer.type === 'reprompt' && result.outcome === 'done'
+        // The run that goes on with the work takes the place of the one sent back, which the person was on.
+        if (sentBack) this.chosen = null
+        this.dispatch({ type: 'answered', notice: noticeFor(answer, result, asked), sentBack })
+      }
     } catch (failure) {
       // A failed call may have taken effect, and the shell's message says so; the reload below shows what is true.
       this.dispatch({ type: 'refused', message: toOwnerError(failure).message, item })
@@ -817,7 +820,18 @@ class LoopController implements Loop {
     if (await this.follow(run, item)) this.dispatch({ type: 'opened' })
   }
 
+  /** Keeps the run the person chose on the page until `hold` is false: a run that starts does not take its place. */
+  refreshRuns(): Promise<void> {
+    return this.reload(false)
+  }
+
+  holdChosen(hold: boolean): void {
+    this.holding = hold
+  }
+
   async selectRun(run: string): Promise<void> {
+    // Words about the last thing tried do not stay over the run picked now.
+    if (this.state.refusal !== null) this.dismissRefusal()
     await this.follow(run)
   }
 

@@ -277,6 +277,46 @@
   }
 }
 
+/* A light goes round the border of what an agent works on now (ts-0546-bw): a task's card, a run's step, a run. What
+   waits for the person, may be stuck or is over is still. `keepBordersInTime` gives them all the same clock. With
+   reduced motion the border is a plain colour. */
+@property --orbit {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes orbit {
+  to {
+    --orbit: 360deg;
+  }
+}
+
+.atwork:not(.absolute) {
+  position: relative;
+}
+
+.atwork::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 2px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(from var(--orbit), transparent 55%, var(--working) 92%, transparent);
+  mask:
+    linear-gradient(black 0 0) content-box exclude,
+    linear-gradient(black 0 0);
+  animation: orbit var(--orbit-time, 3.2s) linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atwork::after {
+    background: var(--working);
+    animation: none;
+  }
+}
+
 /* The glow of the graph's lit chain swells and eases (ts-0495-gm). With reduced motion it does not. */
 @keyframes graph-glow {
   from {

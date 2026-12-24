@@ -1,5 +1,6 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
+import { WorkingContext } from '../src/runs/working.ts'
 import { TasksPage } from '../src/tasks/TasksPage.tsx'
 import { memoryStore } from '../src/tasks/folds.ts'
 import { type LayoutKind, writeLayout } from '../src/tasks/layout.ts'
@@ -21,10 +22,11 @@ interface Shown {
   readonly goal?: string | null
   readonly world?: TasksWorld
   readonly over?: Partial<TasksState>
+  readonly working?: ReadonlySet<string>
 }
 
 /** The Tasks page as the page draws it: what `useTasks` would have read for the view and the goal, in the layout kept. */
-async function page({ view = null, layout, goal = null, world = walkWorld(), over = {} }: Shown = {}) {
+async function page({ view = null, layout, goal = null, world = walkWorld(), over = {}, working = new Set() }: Shown = {}) {
   const views = await loadViews(world.owner, 'b-alpha')
   const walk = goal === null ? null : inlineView(views.find((each) => each.view.name === view), goal)
   const data = await loadTasks(world.owner, 'b-alpha', view, walk)
@@ -50,7 +52,11 @@ async function page({ view = null, layout, goal = null, world = walkWorld(), ove
     updatedAt: null,
     ...over,
   }
-  return renderToString(<TasksPage owner={OWNER} boardId="b-alpha" tasksPage={tasksPage} store={store} />)
+  return renderToString(
+    <WorkingContext.Provider value={working}>
+      <TasksPage owner={OWNER} boardId="b-alpha" tasksPage={tasksPage} store={store} />
+    </WorkingContext.Provider>,
+  )
 }
 
 const pressed = (html: string) =>
@@ -242,5 +248,15 @@ describe('the graph', () => {
     const html = await page({ view: 'everything', layout: 'graph', goal: EPIC_LATER })
     expect(lines(html)).toEqual([])
     expect(html).toContain('Plan the drawer')
+  })
+})
+
+describe('the border of a task an agent works on', () => {
+  test.each(['run-order', 'graph'] as const)('moves in the %s, and no other does', async (layout) => {
+    const world = walkWorld()
+    const [first] = world.walks.get(EPIC_FIELD)!.keys
+    const html = await page({ view: 'everything', layout, goal: EPIC_FIELD, world, working: new Set([first!]) })
+    expect(html.match(/<button[^>]*data-card[^>]*\batwork\b/g)).toHaveLength(1)
+    expect(await page({ view: 'everything', layout, goal: EPIC_FIELD })).not.toContain('atwork')
   })
 })

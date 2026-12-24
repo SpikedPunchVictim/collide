@@ -1,11 +1,11 @@
 // The changed files of a run that waits for review, over a fake owner (ts-0533-fl).
 import { expect, test } from './support/fixtures.ts'
-import { showQueue } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 test('a long list of changed files is compact and scrolls by itself', async ({ openFake }, info) => {
   const page = await openFake('run-many-files')
   await page.setViewportSize({ width: 1280, height: 900 })
-  await showQueue(page)
+  await showOverview(page)
   const list = page.getByRole('list', { name: 'Changed files' })
   await expect(list.getByRole('listitem')).toHaveCount(200)
   const box = (await list.boundingBox())!

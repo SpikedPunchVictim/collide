@@ -5,7 +5,7 @@
 use super::common::TempRoot;
 use super::fake::recording;
 use super::file_run::{Fixture, Setup};
-use super::quick_run::{create, open, quick, started, wait_ended, wait_item, write_file};
+use super::quick_run::{create, open, quick, run_get, started, wait_ended, wait_item, write_file};
 use collide_core::owner::QueueKind;
 use collide_host::auth::RUN_MARKER;
 use collide_host::task_cli::exit;
@@ -85,6 +85,26 @@ fn wait_ends_when_the_run_needs_a_person_and_says_what_for() {
     let said = collide(&fx, None, &["runs", &run, "wait", "--json"]);
     assert_eq!(said.code, exit::WAITING, "{}", said.err);
     assert_eq!(said.json()["queue"][0]["kind"], json!("permission"));
+}
+
+#[test]
+fn a_run_that_goes_on_says_when_its_agent_last_wrote_and_one_that_is_over_does_not() {
+    let (mut fx, run) = waiting();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let wrote = run_get(&mut fx, &run).summary.last_output_ms;
+    assert!(
+        wrote.is_some_and(|at| at <= now && now - at < 120_000),
+        "{wrote:?} at {now}"
+    );
+
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    let run = started(&mut fx, &board, &key);
+    wait_ended(&mut fx, &run);
+    assert_eq!(run_get(&mut fx, &run).summary.last_output_ms, None);
 }
 
 #[test]

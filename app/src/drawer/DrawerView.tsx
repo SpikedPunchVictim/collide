@@ -60,7 +60,7 @@ export interface DrawerViewProps {
   readonly changes: ChangesRead | null
   /** What the Decisions part shows the answers from: the bodies read for it, or null before they were. */
   readonly bodies?: Bodies | null
-  /** "Answer in the Queue" shows the Queue tab. With none given the part has no such button. */
+  /** "Answer on the Overview" shows the Queue tab. With none given the part has no such button. */
   readonly onShowQueue?: () => void
   /** "Launch the task…" opens the Run Preview dialog for a ready task (Stage 9a). */
   readonly onLaunch?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
@@ -443,7 +443,7 @@ function DecisionRowView({
           ))}
           {onShowQueue === undefined ? null : (
             <Button variant="outline" size="sm" onClick={onShowQueue}>
-              Answer in the Queue
+              Answer on the Overview
             </Button>
           )}
         </div>

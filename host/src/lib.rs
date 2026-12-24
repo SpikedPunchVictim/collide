@@ -50,6 +50,7 @@ pub mod hosts;
 pub mod http_get;
 pub mod instruction_warning;
 pub mod launch;
+pub mod leaving;
 pub mod listeners;
 pub mod log_cap;
 pub mod login;

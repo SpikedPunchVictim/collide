@@ -1,11 +1,11 @@
 // Rewind of a paused run from its checkpoints on Tracks, in Chrome over a fake owner (ts-0399-wn). The real daemon's
 // rules are its own tests (`host/tests/adapters/claude/pause.rs`).
 import { expect, test } from './support/fixtures.ts'
-import { showTracks } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 test('rewind asks first, names what is undone, and then says how to get back', async ({ openFake }) => {
   const page = await openFake('run-rewind')
-  await showTracks(page)
+  await showOverview(page)
   await page.getByRole('button', { name: 'Rewind here' }).click()
   const confirm = page.getByRole('group', { name: 'Confirm checkpoint rewind' })
   await expect(confirm).toContainText('the end of plan')

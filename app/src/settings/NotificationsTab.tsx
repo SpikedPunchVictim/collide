@@ -19,7 +19,7 @@ export const NOTIFICATION_EVENTS: readonly {
   {
     key: 'needs_human_input',
     label: 'Needs human input',
-    description: 'Permission requests, host asks, and ask_human decisions waiting in the Queue.',
+    description: 'Permission requests, host asks, and ask_human decisions waiting for you.',
   },
   {
     key: 'cache_expiring',
@@ -34,7 +34,7 @@ export const NOTIFICATION_EVENTS: readonly {
   {
     key: 'ready_to_review',
     label: 'Ready to review',
-    description: 'A run finished and its diff is waiting in the Queue to accept or re-prompt.',
+    description: 'A run finished and its diff is waiting for you to accept or send back.',
   },
   {
     key: 'run_failed',

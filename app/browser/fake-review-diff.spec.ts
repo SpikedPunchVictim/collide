@@ -2,11 +2,11 @@
 // the diff window's lines, an added line marked as added, a long line wrapped so the page does not scroll sideways.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { showQueue } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 async function openQueue(openFake: (world: string) => Promise<Page>) {
   const page = await openFake('run-follow-ups')
-  await showQueue(page)
+  await showOverview(page)
   await expect(page.getByRole('heading', { name: 'What changed' })).toBeVisible()
   return page
 }

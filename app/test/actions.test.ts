@@ -16,22 +16,23 @@ describe('the list of named actions', () => {
     for (const action of ACTIONS) expect(action.label.length).toBeGreaterThan(3)
   })
 
-  test('the five tabs are shown by the keys 1 to 5, in the order of the tabs', () => {
-    expect(TABS.map((tab) => keyOf(`show-${tab.id}` as never))).toEqual(['1', '2', '3', '4', '5'])
+  test('the three tabs are shown by the keys 1, 4 and 5, in the order of the tabs', () => {
+    expect(TABS.map((tab) => keyOf(`show-${tab.id}` as never))).toEqual(['1', '4', '5'])
     expect(TABS.map((tab) => tabOfAction(`show-${tab.id}` as never))).toEqual(TABS.map((tab) => tab.id))
   })
 
   test.each([
+    ['0', 'show-overview'],
     ['1', 'show-tasks'],
-    ['2', 'show-tracks'],
-    ['3', 'show-queue'],
+    ['2', 'show-runs'],
+    ['3', 'show-waiting'],
     ['4', 'show-planning'],
     ['5', 'show-comms'],
   ])('the key %s does %s in the window', (key, name) => {
     expect(actionForKey(key, 'window')).toBe(name)
   })
 
-  test.each(['0', '6', '12', 'a', ''])('the key %j does nothing in the window', (key) => {
+  test.each(['6', '12', 'a', ''])('the key %j does nothing in the window', (key) => {
     expect(actionForKey(key, 'window')).toBeNull()
   })
 

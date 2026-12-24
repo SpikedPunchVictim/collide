@@ -3,7 +3,7 @@
 // from the fake (`window.collideFake`), as `fake-budget.spec.ts` does.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { showQueue } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 function callsTo(page: Page, method: string): Promise<unknown[]> {
   return page.evaluate((name) => window.collideFake.callsTo(name), method)
@@ -11,7 +11,7 @@ function callsTo(page: Page, method: string): Promise<unknown[]> {
 
 async function openQueue(openFake: (world: string) => Promise<Page>) {
   const page = await openFake('run-follow-ups')
-  await showQueue(page)
+  await showOverview(page)
   await expect(page.getByRole('heading', { name: 'Follow-ups (3)' })).toBeVisible()
   return page
 }

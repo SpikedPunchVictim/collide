@@ -373,6 +373,9 @@ pub struct RunWarning {
 #[serde(deny_unknown_fields)]
 pub struct RunSummary {
     pub id: String,
+    /// The board the run belongs to. Absent for a run that has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
     pub tasks: Vec<RunTaskRef>,
     pub line: String,
     /// `pack/workflow`.
@@ -393,6 +396,9 @@ pub struct RunSummary {
     /// How far the step the run is on has come, setup included, from its `progress` report lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<StepProgress>,
+    /// When an agent of a live run last wrote output. Absent when none has, and for a run that is over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_output_ms: Option<u64>,
     pub phases: Vec<PhaseSummary>,
     /// What the run did that the person should look at, oldest first. Empty for most runs.
     #[serde(default)]

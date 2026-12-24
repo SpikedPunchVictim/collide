@@ -1,7 +1,7 @@
 ---
 id: ts-0540-ov
 kind: task
-status: ready
+status: done
 title: "See every project's runs on one Overview page, and decide there"
 owners: []
 links:
@@ -41,3 +41,13 @@ takes the place of the Tracks and Queue tabs, which `ts-0543-rt` removes once th
 - IMPLEMENTATION_PLAN.md, Stage 9b. `run.list` and `queue.list` already take no board for every board.
 - Drawn in `docs/mockups/board.html`, Overview. The mock's undo of an answer needs a held answer in the daemon, so it is
   not part of this item. Recent events join the page with `ts-0506-ev`.
+
+### Built (2026-12-23)
+
+- `app/src/overview/`: the sections and their order (`model.ts`), a run's row and the page. The decision is the Queue's
+  own card, and the rest is the run's detail that Tracks shows, now in `app/src/runs/RunDetail.tsx`.
+- `RunSummary` names the run's board and, for a run that is not over, when its agent last wrote (`last_output_ms`). A
+  run that works with no output for 10 minutes is marked as one that may be stuck.
+- While the page is shown, a run that starts does not take the place of the one picked.
+- Below 1440 wide the tabs drop their second line, so the bar stays on one row at 1280.
+- Tested in a browser with the fake owner, and the two fields with the daemon.

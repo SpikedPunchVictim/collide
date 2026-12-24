@@ -1,5 +1,5 @@
-// The ways a person gets around the frame in the browser tests: Tracks, where a quick prompt is written and a run is
-// watched, and Queue, where what waits is answered.
+// The ways a person gets around the frame in the browser tests: the Overview, where a quick prompt is written, a run is
+// watched and what waits is answered.
 import { type Page } from '@playwright/test'
 import { expect } from './fixtures.ts'
 import type { World } from './world.ts'
@@ -9,22 +9,17 @@ export async function openRepository(page: Page, world: World) {
   await page.getByLabel('Folder to look at').fill(world.repo)
   await page.getByRole('button', { name: 'Check this folder' }).click()
   await page.getByRole('button', { name: 'Open the board' }).click()
-  await expect(page.getByRole('tab', { name: /^Tracks/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Tasks/ })).toBeVisible()
 }
 
-export async function showTracks(page: Page) {
-  await page.getByRole('tab', { name: /^Tracks/ }).click()
-  await expect(page.getByRole('region', { name: 'Tracks' })).toBeVisible()
+export async function showOverview(page: Page) {
+  await page.getByRole('button', { name: /^Overview/ }).click()
+  await expect(page.getByRole('navigation', { name: 'Runs by project' })).toBeVisible()
 }
 
-export async function showQueue(page: Page) {
-  await page.getByRole('tab', { name: /^Queue/ }).click()
-  await expect(page.getByRole('region', { name: 'Queue', exact: true })).toBeVisible()
-}
-
-/** Tracks with the quick prompt open: what the agent should do, its budget, its guard and whether to wait. */
+/** The Overview with the quick prompt open: what the agent should do, its budget, its guard and whether to wait. */
 export async function openQuickPrompt(page: Page) {
-  await showTracks(page)
+  await showOverview(page)
   await page.getByRole('button', { name: 'New quick prompt' }).first().click()
   await expect(page.getByLabel('What should the agent do?')).toBeVisible()
 }

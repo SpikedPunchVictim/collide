@@ -1,5 +1,5 @@
-// Unit tests for Stage 9a/9b run UI surfaces (ts-0319-wy): LoopController multi-run/launch actions, TracksPage,
-// QueuePage, LaunchDialog, DrawerView launch button, and Frame tracks/queue wiring.
+// Unit tests for the run pages (ts-0319-wy, ts-0543-rt): the loop's multi-run and launch actions, the Overview drawn to
+// text, LaunchDialog, DrawerView's launch button, and the count on the Overview's button.
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test, vi } from 'vitest'
 import { DrawerView } from '../src/drawer/DrawerView.tsx'
@@ -10,8 +10,7 @@ import { initialLoopState, type LoopState } from '../src/loop/state.ts'
 import type { QueueItem, RunSummary } from '../src/loop/types.ts'
 import { FakeOwner } from '../src/owner/fake.ts'
 import { LaunchDialog } from '../src/runs/LaunchDialog.tsx'
-import { QueuePage } from '../src/runs/QueuePage.tsx'
-import { TracksPage } from '../src/runs/TracksPage.tsx'
+import { Overview, type RunActions } from './support/run-pages.tsx'
 import { drawerWorld, task } from './support/tasks-world.ts'
 import { twoBoards } from './support/worlds.ts'
 
@@ -157,141 +156,61 @@ describe('LoopController Stage 9a actions', () => {
   })
 })
 
-describe('TracksPage', () => {
-  const noopActions = {
-    setBudget: vi.fn(),
-    setGuardMode: vi.fn(),
-    setPresence: vi.fn(),
-    startRun: vi.fn(async () => true),
-    selectRun: vi.fn(async () => {}),
-    stopRun: vi.fn(async () => {}),
-    revokeHost: vi.fn(async () => {}),
-    rewind: vi.fn(async () => {}),
-    dismissRefusal: vi.fn(),
-  }
-
-  test('shows an empty state when no runs exist', () => {
-    const html = renderToString(
-      <TracksPage filter="all" onFilter={() => {}} state={initialLoopState()} actions={noopActions} nowMs={1_000} onShowField={() => {}} />,
-    )
-    expect(html).toContain('No runs on this board yet')
-    expect(html).toContain('Go to Tasks')
+describe('the Overview', () => {
+  // Drawn to text, so no action is called.
+  const actions = {} as RunActions
+  const read: LoopState = { ...initialLoopState(), loading: false }
+  const show = (state: LoopState, onTrust: (() => void) | null = null) =>
+    renderToString(<Overview state={state} actions={actions} nowMs={1_000} onTrust={onTrust} />)
+  const following = (run: RunSummary, items: readonly QueueItem[]): LoopState => ({
+    ...read,
+    boardId: 'b-1',
+    runs: [run],
+    run,
+    followed: { run: run.id, board: 'b-1', task: 'plan:ts-0319-wy', prompt: 'Wire Stage 9a' },
+    items: [...items],
   })
 
-  test('lists runs with workflow, round badge, waiting badge and stop control for live runs', () => {
-    const run = sampleRun()
-    const state: LoopState = {
-      ...initialLoopState(),
-      loading: false,
-      boardId: 'b-1',
-      runs: [run],
-      run,
-      followed: { run: run.id, board: 'b-1', task: 'plan:ts-0319-wy', prompt: 'Wire Stage 9a' },
-      items: [sampleReviewItem(run.id)],
-    }
-    const html = renderToString(
-      <TracksPage filter="all" onFilter={() => {}} state={state} actions={noopActions} nowMs={1_000} onShowQueue={() => {}} />,
-    )
-    expect(html).toContain('plan:ts-0319-wy')
-    expect(html).toContain('collide/review')
-    expect(html).toContain('review · round 2')
-    expect(html).toContain('1 waiting')
-    expect(html).toContain('Stop run')
-    expect(html).toContain('Answer in Queue (1)')
-  })
-})
-
-describe('QueuePage', () => {
-  const noopActions = {
-    allowOnce: vi.fn(async () => {}),
-    deny: vi.fn(async () => {}),
-    allowHostForRun: vi.fn(async () => {}),
-    allowHostForPhase: vi.fn(async () => {}),
-    denyHost: vi.fn(async () => {}),
-    revokeHost: vi.fn(async () => {}),
-    rewind: vi.fn(async () => {}),
-    accept: vi.fn(async () => {}),
-    acceptLeavingPrivate: vi.fn(async () => {}),
-    keepAndAccept: vi.fn(async () => {}),
-    cancelAccept: vi.fn(),
-    keepFollowUp: vi.fn(async () => {}),
-    dismiss: vi.fn(async () => {}),
-    retry: vi.fn(async () => {}),
-    reprompt: vi.fn(async () => {}),
-    discard: vi.fn(async () => {}),
-    keep: vi.fn(),
-    pickFile: vi.fn(async () => {}),
-    openItem: vi.fn(async () => {}),
-    dismissRefusal: vi.fn(),
-    refreshBoards: vi.fn(async () => {}),
-  }
-
-  test('renders clear empty state when queue has no items', () => {
-    const html = renderToString(
-      <QueuePage
-        state={{ ...initialLoopState(), loading: false }}
-        actions={noopActions}
-        onShowTracks={() => {}}
-        onShowField={() => {}}
-      />,
-    )
-    expect(html).toContain('Queue is clear')
+  test('with no run it says how to start one, on the Tasks page or here', () => {
+    const html = show(read)
+    expect(html).toContain('Nothing needs you')
+    expect(html).toContain('Nothing has run yet.')
     expect(html).toContain('Open Tasks')
-    expect(html).toContain('Open Tracks')
+    expect(html).toContain('New quick prompt')
   })
 
-  test('an empty queue is only called clear once it was read', () => {
-    const read: LoopState = { ...initialLoopState(), loading: false }
-    const show = (state: LoopState, onTrust: (() => void) | null = null) =>
-      renderToString(<QueuePage state={state} actions={noopActions} onTrust={onTrust} />)
+  test('nothing is said to be clear before it was read', () => {
     for (const html of [
       show({ ...read, loading: true }),
       show({ ...read, connection: 'lost' }),
       show({ ...read, problem: 'the daemon did not answer' }),
       show(read, () => {}),
     ]) {
-      expect(html).not.toContain('Queue is clear')
-      expect(html).not.toContain('Nothing waiting on you')
+      expect(html).not.toContain('Nothing needs you')
     }
     expect(show({ ...read, problem: 'the daemon did not answer' })).toContain('the daemon did not answer')
     expect(show(read, () => {})).toContain('Review and trust')
   })
 
-  test("a review of a run that is not the one followed is listed, not opened: its changes were not read", () => {
-    const working = sampleRun({ id: 'r-new' })
-    const state: LoopState = {
-      ...initialLoopState(),
-      loading: false,
-      run: working,
-      followed: { run: working.id, board: 'b-1', task: 'plan:ts-0319-wy', prompt: null },
-      items: [sampleReviewItem('r-old')],
+  test('a live run shows its workflow, its round, what waits and a way to stop it', () => {
+    const run = sampleRun()
+    const html = show(following(run, [sampleReviewItem(run.id)]))
+    for (const words of ['collide/review', 'review · round 2', '1 waiting for you', 'Stop run']) {
+      expect(html).toContain(words)
     }
-    const html = renderToString(<QueuePage state={state} actions={noopActions} />)
-    expect(html).toContain('Open the run')
+  })
+
+  test('a review of another run is counted, and not opened: its changes were not read', () => {
+    const html = show(following(sampleRun({ id: 'r-new' }), [sampleReviewItem('r-old')]))
+    expect(html).toContain('1 waiting for you')
     expect(html).not.toContain('Accept the run')
   })
 
-  test('renders waiting review item with accept, reprompt and discard actions', () => {
+  test('the review of the run that is followed has Accept, Send back and Discard', () => {
     const run = sampleRun({ state: { state: 'ended', outcome: 'done' } })
-    const state: LoopState = {
-      ...initialLoopState(),
-      loading: false,
-      run,
-      followed: { run: run.id, board: 'b-1', task: 'plan:ts-0319-wy', prompt: 'Wire Stage 9a' },
-      items: [sampleReviewItem(run.id)],
-      diff: {
-        base: 'abc1234',
-        head: 'def5678',
-        files: [{ path: 'app/src/App.tsx', status: 'modified', additions: 10, deletions: 2 }],
-        collapsed: [],
-        more: 0,
-      },
-    }
-    const html = renderToString(<QueuePage state={state} actions={noopActions} />)
-    expect(html).toContain('The agent finished and its changes are ready to review')
-    expect(html).toContain('app/src/App.tsx')
-    expect(html).toContain('Accept')
-    expect(html).toContain('Discard')
+    const html = show(following(run, [sampleReviewItem(run.id)]))
+    for (const words of ['Accept the run', 'Send back', 'Discard the run']) expect(html).toContain(words)
+    expect(html).not.toContain('Stop run')
   })
 })
 
@@ -345,7 +264,7 @@ describe('LaunchDialog and DrawerView launch entry', () => {
     expect(withoutHandler).not.toContain('Launch the task…')
   })
 
-  test('Frame renders live tracks, queue and queueCount badge when provided', async () => {
+  test('the button of the Overview has the count of what waits on every page', async () => {
     const { boards } = await twoBoards().owner.rpc('board.list')
     const base = {
       onTab: () => {},
@@ -359,15 +278,12 @@ describe('LaunchDialog and DrawerView launch entry', () => {
       tasks: <p>field</p>,
       planning: <p>planning</p>,
       settings: () => <p>settings</p>,
-      tracks: <p>live tracks surface</p>,
-      queue: <p>live queue surface</p>,
+      overview: <p>the overview</p>,
       queueCount: 3,
     }
-    const tracksHtml = renderToString(<Frame {...base} tab="tracks" />)
-    expect(tracksHtml).toContain('live tracks surface')
-    expect(tracksHtml).toContain('>3<')
-
-    const queueHtml = renderToString(<Frame {...base} tab="queue" />)
-    expect(queueHtml).toContain('live queue surface')
+    const tasksHtml = renderToString(<Frame {...base} tab="tasks" />)
+    expect(tasksHtml).toContain('>3<')
+    expect(tasksHtml).not.toContain('the overview')
+    expect(renderToString(<Frame {...base} tab="overview" />)).toContain('the overview')
   })
 })

@@ -6702,12 +6702,12 @@ CI, like the contract test); one Playwright smoke run of the scenarios above.
 - `ts-0390-zc`: Answer a run's follow-ups with Keep, Fold, Carry or Dismiss (after `ts-0383-ud`).
 - `ts-0491-fd`: Make a run's follow-ups carry their details.
 - `ts-0492-rg`: Show a run's extra changes and findings in its review (after `ts-0491-fd`).
-- `ts-0497-qv`: Show the agent's recommendations in the Queue, and take them all with one press.
+- `ts-0497-qv`: Show the agent's recommendations on the Overview, and take them all with one press.
 - `ts-0391-ep`: Show a run's question first on its task (after `ts-0367-jn`).
 - `ts-0392-wd`: Keep a run's questions where the board says (after `ts-0391-ep`).
 - `ts-0393-nn`: Answer decisions, human phases and unverified gates from the Queue (after `ts-0363-by`, `ts-0367-jn`).
-- `ts-0394-we`: Show usage limits, cache time and blocked prompts in the Queue (after `ts-0388-ex`).
-- `ts-0395-kk`: Show write conflicts, waiting writes and acknowledgements in the Queue (after `ts-0389-zu`,
+- `ts-0394-we`: Show usage limits, cache time and blocked prompts on the Overview (after `ts-0388-ex`).
+- `ts-0395-kk`: Show write conflicts, waiting writes and acknowledgements on the Overview (after `ts-0389-zu`,
   `ts-0358-tu`).
 - `ts-0396-da`: Work through the Queue by keyboard (after `ts-0393-nn`).
 - `ts-0397-yv`: Explain a Queue item with `i`, with no model call (after `ts-0393-nn`).
@@ -6809,7 +6809,7 @@ last write wins (revision 29).
 - `ts-0523-cl`: Name a combined command by more than its first part.
 - `ts-0530-sh`: Let an agent read the files it made in its own temporary folder.
 - `ts-0405-fy`: Draw live runs as phase tracks.
-- `ts-0406-nd`: Show a run's allowed hosts and its refusals on Tracks (after `ts-0346-bt`).
+- `ts-0406-nd`: Show a run's allowed hosts and its refusals on the Overview (after `ts-0346-bt`).
 - `ts-0486-hk`: Allow hosts for every run in Settings.
 - `ts-0493-wz`: Open the window larger (done).
 - `ts-0494-tf`: Put the Tasks page's filters and epics in a side panel, so tasks come first.

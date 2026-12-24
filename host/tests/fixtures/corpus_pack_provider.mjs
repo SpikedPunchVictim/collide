@@ -22,7 +22,8 @@
 //   notify.jsonl  each line a test appends is sent to the daemon as a notification, `{ "method", "params" }`
 //   hold-list     while it exists, `list` waits (30 s at most) before it answers
 //   holding       made by a `list` that starts to wait for `hold-list`, so a test knows one is in flight
-//   fail-list     when it exists, `list` answers a JSON-RPC error
+//   fail-list     when it exists, `list` answers a JSON-RPC error; with text in it, only for a checkout whose path
+//                 ends with that text
 //   die-on-list   when it exists, `list` ends the process with no reply
 //   fail-get      when it exists, `get` answers a JSON-RPC error
 //   redeclare-on-start  when it exists, each `initialize` is followed at once by a `source.redeclare` notification
@@ -118,7 +119,10 @@ const list = (params) => {
   log(`list ${checkout} ${params.cursor ?? ''}`)
   holdList()
   if (existsSync(join(DATA, 'die-on-list'))) process.exit(3)
-  if (existsSync(join(DATA, 'fail-list'))) return [null, { code: -32000, message: 'the list was refused' }]
+  // An empty file ends every path.
+  if (existsSync(join(DATA, 'fail-list')) && checkout.endsWith(readFileSync(join(DATA, 'fail-list'), 'utf8'))) {
+    return [null, { code: -32000, message: 'the list was refused' }]
+  }
   const all = files(checkout)
   const from = params.cursor ? Number(params.cursor) : 0
   const page = all.slice(from, from + PAGE).map((file) => read(checkout, file))

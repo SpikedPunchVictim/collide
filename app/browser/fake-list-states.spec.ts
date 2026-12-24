@@ -4,7 +4,7 @@
 // (`collideFake.fail`, or `fail=` in the address for the first read).
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { showQueue } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 const WHY = 'the daemon said no'
 
@@ -100,12 +100,12 @@ test('the epics have no match for words that no epic has, in the strip and in th
 
 test('the Queue that cannot be read says so, and Retry reads it', async ({ openFake }) => {
   const page = await openFake('source-check&fail=queue.list')
-  await showQueue(page)
-  const alert = await failed(page, 'The Queue could not be read.')
+  await showOverview(page)
+  const alert = await failed(page, 'What waits for you could not be read.')
   await fail(page, 'queue.list', null)
   await alert.getByRole('button', { name: 'Retry' }).click()
   await expect(page.getByRole('group', { name: 'A source that could not be checked' })).toBeVisible()
-  await expect(page.getByText('The Queue could not be read.')).toHaveCount(0)
+  await expect(page.getByText('What waits for you could not be read.')).toHaveCount(0)
 })
 
 for (const [tab, method, words] of [

@@ -2,20 +2,21 @@
 id: ts-0497-qv
 kind: task
 status: ready
-title: "Show the agent's recommendations in the Queue, and take them all with one press"
+title: "Show the agent's recommendations on the Overview, and take them all with one press"
 owners: []
 links: []
 ---
 
 ## Goal
 
-A question a run's agent filed is answered in the Queue, with the agent's recommendation in view, and all of them can be
+A question a run's agent filed is answered on the Overview, with the agent's recommendation in view, and all of them can
+be
 taken at once (owner, 2026-12-23). Today a question's options and its recommended one are only in the task's drawer: the
 Queue shows the run's review and says nothing of what it asked.
 
 ## Success criteria
 
-- An open question of a run is in the Queue, under its run's review while there is one and as its own item after. It
+- An open question of a run is on the Overview, under its run's review while there is one and as its own item after. It
   lists its options with the recommended one first, tagged "(Recommended)", and one press answers it.
 - The question says why the agent recommends that option. `collide task create` takes the reason, the builder is told to
   give it, and a question filed without one shows none.

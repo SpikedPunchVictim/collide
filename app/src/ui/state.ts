@@ -16,7 +16,8 @@ export type ViewSurface = (typeof VIEW_SURFACES)[number]
 
 /**
  * The surfaces a tool call may reach today. A call for another one is refused with these listed (0.11: a surface a
- * stage has not built is refused). The Tracks code of the reducer stays behind this list, and Stage 9 adds `tracks`.
+ * stage has not built is refused). `tracks` stays refused: runs are on the Overview, which the
+ * person opens (ts-0543-rt).
  */
 export const BUILT_VIEW_SURFACES: readonly ViewSurface[] = ['tasks']
 export const BUILT_SURFACES: readonly SurfaceId[] = ['tasks', 'queue', 'experiments']

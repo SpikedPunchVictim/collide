@@ -1,8 +1,8 @@
-// The output pane on Tracks over a fake owner (ts-0402-zz): an agent's hostile output shows as text and loads, runs and
+// The output pane on the Overview over a fake owner (ts-0402-zz): an agent's hostile output shows as text and loads, runs and
 // opens nothing, and a long log opens at its newest page and loads the older ones on request.
 import { ELSEWHERE, PWNED } from '../test/support/hostile.ts'
 import { expect, test } from './support/fixtures.ts'
-import { showTracks } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 test('hostile output is text, and the log pages back', async ({ openFake }) => {
   const requests: string[] = []
@@ -14,7 +14,8 @@ test('hostile output is text, and the log pages back', async ({ openFake }) => {
       void dialog.dismiss()
     })
   })
-  await showTracks(page)
+  await showOverview(page)
+  await page.getByRole('button', { name: 'Tool calls', exact: true }).click()
   const output = page.getByRole('list', { name: 'Agent output' })
   const newest = output.getByRole('listitem').last()
   await expect(newest).toContainText(`<script>window.${PWNED} = 'script'</script>`)
@@ -44,7 +45,8 @@ test('hostile output is text, and the log pages back', async ({ openFake }) => {
 
 test('the pane stays at the newest line while the agent writes fast', async ({ openFake }) => {
   const page = await openFake('live-output')
-  await showTracks(page)
+  await showOverview(page)
+  await page.getByRole('button', { name: 'Tool calls', exact: true }).click()
   const output = page.getByRole('list', { name: 'Agent output' })
   await expect(output.getByRole('listitem').last()).toContainText('line 599')
   expect(await output.evaluate((list) => list.scrollHeight - list.scrollTop - list.clientHeight)).toBeLessThan(8)

@@ -37,6 +37,7 @@
 use crate::boards;
 use crate::config_get::BoardRef;
 use crate::corpus_store::CorpusCache;
+use crate::leaving::Leaving;
 use crate::scratch;
 use crate::sources::{REDECLARE_LIMIT, REDECLARE_WINDOW, Redeclared, Source, SourceError, Sources};
 use crate::store::Store;
@@ -107,6 +108,8 @@ pub struct CorporaConfig {
     pub stopping: Arc<dyn Fn() -> bool + Send + Sync>,
     /// How often the checkout set and the sources that need it are looked at again (10 s).
     pub recheck: Duration,
+    /// The worktrees Collide itself removes: a source that cannot read one of them has not failed.
+    pub leaving: Arc<Leaving>,
     /// The wall clock in ms, for when a source was first seen unable to check ([`SourceCheck::since_ms`]).
     pub now_ms: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// Told of the checks of a board that came to have a Queue item and those that stopped having one, as the service
@@ -624,6 +627,9 @@ impl Inner {
         let mut found = Vec::new();
         for worktree in listed {
             let path = worktree.path.display().to_string();
+            if self.config.leaving.has(&path) {
+                continue;
+            }
             let kind = if worktree.path == root {
                 CheckoutKind::Line { default: true }
             } else if boards::checkout_excluded(exclude, &worktree) {
@@ -708,13 +714,20 @@ impl Inner {
         source: &Source,
         targets: &[Option<String>],
     ) -> Result<Vec<(Option<String>, ListResult)>, SourceError> {
-        targets
-            .iter()
-            .map(|target| {
-                self.list_all(source, target.as_deref())
-                    .map(|list| (target.clone(), list))
-            })
-            .collect()
+        let mut lists = Vec::new();
+        for target in targets {
+            match self.list_all(source, target.as_deref()) {
+                Ok(list) => lists.push((target.clone(), list)),
+                // Its worktree was removed while it was listed. The next look finds the set without it.
+                Err(_) if self.is_leaving(target.as_deref()) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(lists)
+    }
+
+    fn is_leaving(&self, checkout: Option<&str>) -> bool {
+        checkout.is_some_and(|path| self.config.leaving.has(path))
     }
 
     fn keep(&self, source: &str, checkout: Option<&str>, list: &ListResult) {
@@ -1416,7 +1429,10 @@ impl Inner {
                 let notices = source.take_stale_notices();
                 {
                     let mut state = locked(&self.state);
-                    for notice in notices {
+                    for notice in notices
+                        .into_iter()
+                        .filter(|notice| !self.is_leaving(notice.checkout.as_deref()))
+                    {
                         apply_stale(&mut state, name, notice);
                     }
                 }
@@ -1552,6 +1568,7 @@ impl Inner {
                 locked(&self.state).wanted.insert(name.to_string());
             }
             ProviderEvent::Collections(change) => self.collections_changed(name, &change),
+            ProviderEvent::Stale(stale) if self.is_leaving(stale.checkout.as_deref()) => {}
             ProviderEvent::Stale(stale) => apply_stale(&mut locked(&self.state), name, stale),
             // Taken by `handle`, which is outside the gate.
             ProviderEvent::Redeclare(_) => {}

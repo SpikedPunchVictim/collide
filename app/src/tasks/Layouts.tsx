@@ -6,9 +6,10 @@
 import { ListState } from '../components/list-state.tsx'
 import { Callout } from '@/components/callout'
 import { ChoiceGroup } from '@/components/choice-group'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useContext } from 'react'
 import { NativeSelect } from '@/components/ui/native-select'
 import { LIFT, cn } from '@/lib/utils'
+import { WorkingContext } from '../runs/working.ts'
 import { CardButton } from './CardButton.tsx'
 import { DOT } from './colours.ts'
 import { LAYOUTS, type LayoutKind } from './layout.ts'
@@ -233,6 +234,7 @@ function Graph({ data, steps, cycle, selected, lit: picked, onSelect }: WalkView
   const { lit, light, clear, clearSoon } = useLitTask()
   const { hot, near } = useMemo(() => chainOf(graph, lit), [graph, lit])
   const lighting = near.size > 0
+  const working = useContext(WorkingContext)
   const inSight = useFadeInSight(graph)
   const { left, W, nw, nh } = GEOMETRY
   const knotted = steps.flat().filter((task) => cycle.includes(task.key))
@@ -325,6 +327,7 @@ function Graph({ data, steps, cycle, selected, lit: picked, onSelect }: WalkView
                   NODE,
                   'data-[lit=true]:border-primary/60 data-[lit=true]:bg-primary/10',
                   node.task.state.category === 'active' && 'border-c-active ring-1 ring-c-active',
+                  working.has(node.task.key) && 'atwork border-c-active/30 ring-0',
                   id === selected && 'outline-2 outline-offset-1 outline-ring',
                 )}
               >

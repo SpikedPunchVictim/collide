@@ -1158,7 +1158,7 @@ describe('the review item', () => {
     const { world, loop } = await inReview()
     world.answerResult = () => ({ outcome: 'queued', item: 'q-2' })
     await loop.accept('q-review')
-    expect(loop.getState().notice).toBe('Collide could not finish this and put another item in the Queue.')
+    expect(loop.getState().notice).toBe('Collide could not finish this and added another item that needs you.')
   })
 
   test('an answer that fails shows the failure and the item stays', async () => {
@@ -1298,7 +1298,7 @@ describe('discard (ts-0160-th)', () => {
     expect(loop.getState().run?.id).toBe('r-1')
   })
 
-  test('an answer to a request of a run that is not followed is sent, and its notice takes its place', async () => {
+  test('an answer to a request of a run that is not followed is sent, and says what it did', async () => {
     const { world, loop } = await twoReviews()
     world.items = [...world.items, permissionItem('q-p', 'r-1', 'scratch:1')]
     world.announce('r-1')
@@ -1307,7 +1307,7 @@ describe('discard (ts-0160-th)', () => {
     expect(loop.getState().answering).toBe('q-p')
     await sent
     expect(world.callsTo('queue.answer')).toMatchObject([{ item: 'q-p', answer: { type: 'permission' } }])
-    expect(loop.getState()).toMatchObject({ answering: null, noticeAfter: ['q-1', 'q-2'] })
+    expect(loop.getState()).toMatchObject({ answering: null })
     expect(loop.getState().notice).toBe('Allowed once. The agent carries on.')
   })
 
@@ -1398,6 +1398,40 @@ describe('the notice after a re-prompt', () => {
     await loop.reprompt('q-review', 'Also fix the title.')
     return { world, loop }
   }
+
+  test('the runs are read again when asked, for what no event tells', async () => {
+    const { world, loop } = await inReview()
+    world.setRun('r-1', { last_output_ms: 7_000 })
+    await loop.refreshRuns()
+    expect(loop.getState().runs.find((each) => each.id === 'r-1')?.last_output_ms).toBe(7_000)
+  })
+
+  test('a run chosen on the Overview keeps its place when another starts, until the page is left', async () => {
+    const { world, loop } = await inReview()
+    world.addRun('b-1', run('r-0', 'scratch:1', { started_ms: 1 }))
+    await loop.selectRun('r-0')
+    loop.holdChosen(true)
+    world.addRun('b-1', run('r-9', 'scratch:1', { started_ms: 9_000 }))
+    world.announce('r-9')
+    await loop.idle()
+    expect(loop.getState().run?.id).toBe('r-0')
+    loop.holdChosen(false)
+    world.announce('r-9')
+    await loop.idle()
+    expect(loop.getState().run?.id).toBe('r-9')
+  })
+
+  test('a run the page holds gives its place to the run that goes on with the work sent back', async () => {
+    const { world, loop } = await inReview()
+    const held = loop.getState().run!.id
+    await loop.selectRun(held)
+    loop.holdChosen(true)
+    await loop.reprompt('q-review', 'Also fix the title.')
+    world.addRun('b-1', run('r-9', 'scratch:1', { started_ms: 9_000 }))
+    world.announce('r-9')
+    await loop.idle()
+    expect(loop.getState().run?.id).toBe('r-9')
+  })
 
   test('a re-prompt followed by the first events of the new run keeps the notice', async () => {
     const { world, loop } = await reprompted()

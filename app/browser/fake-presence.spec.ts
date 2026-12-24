@@ -3,7 +3,7 @@
 // read back from the fake (`window.collideFake`), as `fake-budget.spec.ts` does.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { openQuickPrompt, showQueue } from './support/pages.ts'
+import { openQuickPrompt, showOverview } from './support/pages.ts'
 
 function callsTo(page: Page, method: string): Promise<unknown[]> {
   return page.evaluate((name) => window.collideFake.callsTo(name), method)
@@ -43,7 +43,7 @@ test("choosing Don't wait for me makes the start request carry absent", async ({
 test('a send-back goes with the choice', async ({ openFake }) => {
   const page = await openPrompt(openFake, 'run-cost')
   await choice(page).check()
-  await showQueue(page)
+  await showOverview(page)
   await page.getByLabel('What should change?').fill('Also fix the title.')
   await page.getByRole('button', { name: 'Send back' }).click()
   await expect.poll(() => callsTo(page, 'queue.answer')).toEqual([

@@ -78,6 +78,7 @@ pub fn summarize(
     summaries.sort_by(|a, b| (a.started_ms, &a.name).cmp(&(b.started_ms, &b.name)));
     let summary = RunSummary {
         id: row.run.clone(),
+        board: row.board.clone(),
         tasks: row.tasks.clone(),
         line: row.line.clone(),
         workflow: row.workflow.clone(),
@@ -88,6 +89,7 @@ pub fn summarize(
         task_file: row.task_file.clone(),
         budget_usd: None,
         progress: None,
+        last_output_ms: None,
         phases: summaries,
         warnings: Vec::new(),
     };
@@ -121,6 +123,12 @@ mod tests {
             }],
             task_file: None,
         }
+    }
+
+    #[test]
+    fn a_summary_names_the_board_of_its_run() {
+        let (summary, _) = summarize(&row(), &[], &[], &[], &[], None);
+        assert_eq!(summary.board.as_deref(), Some("board-1"));
     }
 
     fn phase_span(phase: &str, started: i64, ended: Option<i64>) -> Span {

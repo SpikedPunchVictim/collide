@@ -25,9 +25,8 @@ async function frameProps(over: Partial<FrameProps> = {}): Promise<FrameProps> {
     onChooseBoard: noop,
     onOpenFolder: async () => {},
     tasks: <p>the tasks page</p>,
-    tracks: <p>the tracks page</p>,
-    queue: <p>the queue page</p>,
     planning: <p>the planning page</p>,
+    overview: <p>the overview page</p>,
     settings: () => <p>the settings page</p>,
     ...over,
   }
@@ -37,25 +36,23 @@ async function show(over: Partial<FrameProps> = {}): Promise<string> {
   return renderToString(<Frame {...await frameProps(over)} />)
 }
 
-describe('the five tabs', () => {
+describe('the three tabs', () => {
   test('are named in order, each with its subtitle', async () => {
     const html = await show()
     const escaped = (words: string) => words.replaceAll("'", '&#x27;')
     const places = TABS.flatMap((tab) => [
       html.indexOf(`>${tab.name}</span>`),
-      html.indexOf(`>${escaped(tab.subtitle)}</small>`),
+      html.indexOf(`>${escaped(tab.subtitle)}</span>`),
     ])
-    expect(places).toHaveLength(10)
+    expect(places).toHaveLength(6)
     expect(places.every((place) => place >= 0)).toBe(true)
     expect(places).toEqual([...places].sort((a, b) => a - b))
   })
 
-  test('are the five of the window, in the order of the keys', () => {
-    expect(TABS.map((tab) => tab.name)).toEqual(['Tasks', 'Tracks', 'Queue', 'Planning', 'Comms'])
+  test('are the three of the window, in the order of the keys', () => {
+    expect(TABS.map((tab) => tab.name)).toEqual(['Tasks', 'Planning', 'Comms'])
     expect(TABS.map((tab) => tab.subtitle)).toEqual([
       'the whole board',
-      "what's running now",
-      'what needs you',
       'what to build next',
       'sessions with an agent',
     ])
@@ -70,16 +67,18 @@ describe('the five tabs', () => {
 
 describe('keys', () => {
   test.each([
+    ['0', 'overview'],
     ['1', 'tasks'],
-    ['2', 'tracks'],
-    ['3', 'queue'],
+    // The keys of the tabs the Overview took over still lead to what they showed.
+    ['2', 'overview'],
+    ['3', 'overview'],
     ['4', 'planning'],
     ['5', 'comms'],
   ] as const)('%s shows %s', (key, tab) => {
     expect(tabOfAction(actionForKey(key, 'window'))).toBe(tab)
   })
 
-  test.each(['0', '6', '12', 'a', '/', 'Enter', ''])('%j shows no tab', (key) => {
+  test.each(['6', '12', 'a', '/', 'Enter', ''])('%j shows no tab', (key) => {
     expect(tabOfAction(actionForKey(key, 'window'))).toBeNull()
   })
 
@@ -229,11 +228,10 @@ describe('the board menu lists', () => {
 describe('what each tab shows', () => {
   const shown = async (tab: TabId) => show({ tab })
 
-  test('Tasks, Tracks, Queue and Planning show the pages they are given', async () => {
+  test('Tasks, Planning and the Overview show the pages they are given', async () => {
     expect(await shown('tasks')).toContain('the tasks page')
-    expect(await shown('tracks')).toContain('the tracks page')
-    expect(await shown('queue')).toContain('the queue page')
     expect(await shown('planning')).toContain('the planning page')
+    expect(await shown('overview')).toContain('the overview page')
   })
 
   test('Comms says what arrives and in which stage', async () => {

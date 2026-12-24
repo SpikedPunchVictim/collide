@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 
-/** Buttons side by side of which one is pressed: the Tasks page's layouts, and which runs Tracks lists. */
+/** Buttons side by side of which one is pressed: the Tasks page's layouts, and which runs the Overview lists. */
 export function ChoiceGroup<Id extends string>({
   label,
   choices,

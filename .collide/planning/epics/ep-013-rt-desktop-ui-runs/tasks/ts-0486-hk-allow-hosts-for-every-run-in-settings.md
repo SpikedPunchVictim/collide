@@ -24,7 +24,8 @@ board or for every board. Only `collide config set` and a text editor reach it, 
 - The asked-for hosts come from the decisions already recorded, so they include runs from before this was built. A host
   that serves git is shown with the reason it cannot be added.
 - The list is kept when Collide is closed and opened again.
-- A host's card in the Queue still allows for the run or the phase only (0.11, "No key means always allow"), and links
+- A host's card on the Overview still allows for the run or the phase only (0.11, "No key means always allow"), and
+  links
   to this list.
 
 ## Tests

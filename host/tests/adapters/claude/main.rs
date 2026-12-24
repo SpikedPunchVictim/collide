@@ -35,6 +35,7 @@ mod instruction_warnings;
 mod instructions;
 mod launch;
 mod launchd_run;
+mod leaving_run;
 mod limits;
 mod metrics;
 mod next_phase;

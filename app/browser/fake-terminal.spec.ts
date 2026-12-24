@@ -1,7 +1,7 @@
-// An agent's terminal on Tracks, in Chrome over a fake owner and the built app's content policy (ts-0408-gp). The real
+// An agent's terminal on the Overview, in Chrome over a fake owner and the built app's content policy (ts-0408-gp). The real
 // daemon and shim are `host/tests/phases.rs`.
 import { expect, test } from './support/fixtures.ts'
-import { showQueue, showTracks } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 test('a terminal shows its colours under the strict policy, takes keys, and lets the keyboard out', async ({
   openFake,
@@ -11,7 +11,7 @@ test('a terminal shows its colours under the strict policy, takes keys, and lets
   page.on('console', (message) => {
     if (message.text().includes('Content Security Policy')) refused.push(message.text())
   })
-  await showTracks(page)
+  await showOverview(page)
   await page.locator('[data-step="build"]').click()
   const pane = page.getByRole('region', { name: 'Terminal' })
   const red = pane.getByText('red words')
@@ -26,7 +26,7 @@ test('a terminal shows its colours under the strict policy, takes keys, and lets
   await page.screenshot({ path: test.info().outputPath('terminal.png') })
   expect(refused).toEqual([])
 
-  await showQueue(page)
+  await page.getByRole('tab', { name: /^Tasks/ }).click()
   await expect
     .poll(() => page.evaluate(() => window.collideFake.callsTo('run.detach')))
     .toEqual([{ terminal: 't-1' }])

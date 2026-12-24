@@ -4,13 +4,13 @@
 // daemon's are the bridge spec's (`bridge-hosts.spec.ts`).
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { showQueue, showTracks } from './support/pages.ts'
+import { showOverview } from './support/pages.ts'
 
 const HOST = 'registry.example.test'
 
 async function openQueue(openFake: (world: string) => Promise<Page>) {
   const page = await openFake('host-asks')
-  await showQueue(page)
+  await showOverview(page)
   return page
 }
 
@@ -41,7 +41,6 @@ test('Allow for this run clears the card and lists the host, and a second reques
   await ask(page, HOST)
   await allowForRun(page).click()
   await expect(card(page)).toHaveCount(0)
-  await showTracks(page)
   await expect(listed(page)).toBeVisible()
   await expect(page.getByRole('cell', { name: HOST, exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'collide/builder role', exact: true })).toBeVisible()
@@ -54,10 +53,8 @@ test('Allow for this run clears the card and lists the host, and a second reques
   // The daemon answers a held host, so nothing asks. A request for another host does, which shows the page is live.
   await ask(page, 'cdn.example.test')
   await expect(page.locator('code', { hasText: HOST })).toHaveCount(1) // the row of the list
-  await showQueue(page)
   await expect(page.getByText('cdn.example.test', { exact: true }).first()).toBeVisible()
   await expect(card(page)).toHaveCount(1)
-  await expect(page.locator('code', { hasText: HOST })).toHaveCount(0)
 })
 
 test('Revoke ends the row, says the phase running keeps the host, and the next request shows a card again', async ({
@@ -66,7 +63,6 @@ test('Revoke ends the row, says the phase running keeps the host, and the next r
   const page = await openQueue(openFake)
   await ask(page, HOST)
   await allowForRun(page).click()
-  await showTracks(page)
   await page.getByRole('button', { name: `Revoke ${HOST}` }).click()
   await expect(listed(page)).toHaveCount(0)
   await expect(page.getByText(`Revoked. ${HOST} stays reachable until the current phase ends.`)).toBeVisible()
@@ -75,7 +71,6 @@ test('Revoke ends the row, says the phase running keeps the host, and the next r
   ])
 
   await ask(page, HOST)
-  await showQueue(page)
   await expect(card(page)).toBeVisible()
   await expect(allowForRun(page)).toBeVisible()
 })
@@ -91,7 +86,6 @@ test('a git host has Allow for this phase and Deny, the warning, and no Allow fo
 
   await page.getByRole('button', { name: 'Allow for this phase' }).click()
   await expect(card(page)).toHaveCount(0)
-  await showTracks(page)
   await expect(page.getByRole('heading', { name: 'The run' })).toBeVisible()
   await expect(listed(page)).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('queue.answer'))).toEqual([
@@ -105,7 +99,6 @@ test('Deny clears the card, holds nothing, and says the run goes on', async ({ o
   await page.getByRole('button', { name: 'Deny the host' }).click()
   await expect(card(page)).toHaveCount(0)
   await expect(page.getByText('Denied. r-1 was told no, and goes on.')).toBeVisible()
-  await showTracks(page)
   await expect(page.getByRole('heading', { name: 'The run' })).toBeVisible()
   await expect(listed(page)).toHaveCount(0)
 })

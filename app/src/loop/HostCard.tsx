@@ -1,7 +1,7 @@
 // What the page shows of a guarded run (Stage 3e; ts-0254-dc): why a call asks, the card for a host the run wants, and
 // the hosts the person allowed for the run. The daemon decides what a card offers (`HostAsk.git`) and what a Revoke
 // does; this file only says it in plain words, as `guard.ts` names the mode. Stage 9a replaces the card with the Queue
-// and Stage 9b moves the list of hosts to Tracks.
+// and Stage 9b moves the list of hosts to the run's detail.
 import { Callout } from '@/components/callout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'

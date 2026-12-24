@@ -18,7 +18,7 @@ pub enum By {
     Window(&'static str),
 }
 
-const TERMINAL: By = By::Person("a person types in a run's terminal, in Tracks");
+const TERMINAL: By = By::Person("a person types in a run's terminal, on the Overview");
 const ENDPOINT: By = By::Window("the shell and its window settle it between them");
 
 /// The table, in the order of `methods.ts`.
@@ -65,11 +65,11 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("run.stop", By::Command("stop")),
     (
         "run.revoke_host",
-        By::Person("the person takes back what they allowed, in the Queue"),
+        By::Person("the person takes back what they allowed, on the Overview"),
     ),
     (
         "run.rewind",
-        By::Person("a person rewinds a run in the app, in Tracks"),
+        By::Person("a person rewinds a run in the app, on the Overview"),
     ),
     ("run.diff", By::Command("runs")),
     ("run.output", By::Command("runs")),
@@ -84,7 +84,7 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("queue.context", By::Call),
     (
         "queue.answer",
-        By::Person("the person answers in the Queue"),
+        By::Person("the person answers on the Overview"),
     ),
     ("workspace.list", By::Call),
     ("workspace.remove", By::Call),

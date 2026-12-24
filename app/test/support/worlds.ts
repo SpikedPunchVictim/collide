@@ -39,6 +39,7 @@ import {
   World,
   board,
   diff,
+  confirmationItem,
   missingBoard,
   permissionItem,
   reviewItem,
@@ -321,6 +322,57 @@ export function twoAsksWorld(): World {
   world.onAnswer = ({ item }) => {
     world.items = world.items.filter((each) => each.id !== item)
   }
+  return world
+}
+
+/** Two boards with a waiting, a working, a quiet and a failed run, one with none and one that is gone (ts-0540-ov). */
+export function overviewWorld(): World {
+  const world = new TasksWorld()
+  world.sources = [{ ...PLAN, name: 'scratch' }]
+  const now = Date.now()
+  const min = 60_000
+  world.boards = [
+    board('b-alpha', '/work/alpha'),
+    board('b-beta', '/work/beta'),
+    board('b-gamma', '/work/gamma'),
+    missingBoard('b-gone', '/work/gone'),
+  ]
+  const paused = { state: 'paused', cause: 'ask_human' } as const
+  const going = { state: 'running' } as const
+  const seed = (on: string, n: number, title: string, over: Partial<ReturnType<typeof run>>) => {
+    const made = run(`r-${n}`, `scratch:${n}`, { board: on, ...over })
+    const phases = made.phases.map((phase) => ({ ...phase, started_ms: made.started_ms + 5_000 }))
+    world.seed(on, `scratch:${n}`, title, { ...made, phases })
+    world.listing.push(task(`scratch:${n}`, title, 'active', 'active'))
+  }
+  seed('b-alpha', 1, 'Fetch the crate', { state: { state: 'failed' }, started_ms: now - 90 * min, ended_ms: now - 80 * min })
+  seed('b-alpha', 2, 'Fix the typo on the start page', { state: paused, started_ms: now - 30 * min })
+  seed('b-alpha', 3, 'Load the rest of the pack', { state: going, started_ms: now - 5 * min, last_output_ms: now - 1_000 })
+  seed('b-beta', 4, 'Move the harbor list', { state: going, started_ms: now - 40 * min, last_output_ms: now - 25 * min })
+  seed('b-beta', 5, 'Sort the berths', { state: paused, started_ms: now - 20 * min })
+  world.items = [
+    { ...permissionItem('q-2', 'r-2', 'scratch:2', { command: 'pnpm test' }), since_ms: now - 10 * min },
+    { ...permissionItem('q-5', 'r-5', 'scratch:5', { command: 'cargo fetch --locked' }), since_ms: now - 15 * min },
+  ]
+  world.owner.handle('run.stop', ({ run: id }) => {
+    const state = { state: 'stopped' } as const
+    world.setRun(id, { state, ended_ms: Date.now() })
+    return { signalled: 1, state, survivors: [] }
+  })
+  world.onAnswer = ({ item }) => {
+    // The agent carries on once it has its answer.
+    const run = world.items.find((each) => each.id === item)?.run
+    if (run != null) world.setRun(run, { state: going, last_output_ms: Date.now() })
+    world.items = world.items.filter((each) => each.id !== item)
+  }
+  return world
+}
+
+/** The Overview's boards with a run to review and a confirmation that belongs to no run. */
+export function overviewReviewWorld(): World {
+  const world = overviewWorld()
+  world.finish('r-2')
+  world.items = [...world.items, confirmationItem('q-plan', 'plan:pr-1')]
   return world
 }
 
@@ -731,6 +783,8 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-many-files': manyFilesWorld,
   'host-asks': hostAsksWorld,
   'two-asks': twoAsksWorld,
+  overview: overviewWorld,
+  'overview-review': overviewReviewWorld,
   'run-rewind': rewindWorld,
   'run-terminal': terminalWorld,
   'source-check': () => sourceCheckWorld(),

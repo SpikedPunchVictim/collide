@@ -6,7 +6,7 @@
 // frame's Tasks page (ts-0179-ke), so each test goes where a person goes: a quick prompt on Tracks, then the Queue.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { openQuickPrompt, openRepository, showQueue, showTracks } from './support/pages.ts'
+import { openQuickPrompt, openRepository, showOverview } from './support/pages.ts'
 import { adds, firstPhase, permissionPhase, resumedPhase } from './support/recordings.ts'
 import { type World, git } from './support/world.ts'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -26,7 +26,7 @@ async function prompted(page: Page, world: World) {
   await openQuickPrompt(page)
   await page.getByLabel('What should the agent do?').fill(PROMPT)
   await page.getByRole('button', { name: 'Start the run', exact: true }).click()
-  await showQueue(page)
+  await showOverview(page)
 }
 
 function changedFiles(page: Page) {
@@ -35,9 +35,9 @@ function changedFiles(page: Page) {
 
 /** The run Tracks shows, by the id in its Details. The Queue is in view again afterwards. */
 async function runOnPage(page: Page): Promise<string> {
-  await showTracks(page)
+  await showOverview(page)
   const run = (await page.locator('details dd').first().textContent()) ?? ''
-  await showQueue(page)
+  await showOverview(page)
   return run
 }
 
@@ -118,7 +118,7 @@ test('a prompt runs in a fresh worktree and ends in a review that accept merges'
   expect(branches(world)).toEqual([])
   expect(workspaceFolders(world)).toEqual([])
   expect(await taskCategory(world, item.task!)).toBe('done')
-  await expect(page.getByText('Queue is clear')).toBeVisible()
+  await expect(page.getByText(/^Nothing needs you/).first()).toBeVisible()
 })
 
 test('a re-prompt continues the same session and a second review follows', async ({ startWorld, openPage }) => {
@@ -189,9 +189,9 @@ test('a permission request shows what the agent would use, and allowing it lets 
   await expect(page.getByText('touch out.txt').first()).toBeVisible()
   await expect(page.getByRole('button', { name: /always/i })).toHaveCount(0)
 
-  await showTracks(page)
+  await showOverview(page)
   await expect(page.getByText('Working', { exact: true }).first()).toBeVisible()
-  await showQueue(page)
+  await showOverview(page)
   await page.getByRole('button', { name: 'Allow the request once' }).click()
   await expect(page.getByText(REVIEW).first()).toBeVisible()
   await expect(page.getByText('Wants to run a command')).toHaveCount(0)
@@ -215,7 +215,7 @@ test('a page loaded again mid-run and at review shows the same run and the same 
 
   // Mid-run: the agent waits for an answer.
   await page.reload()
-  await showQueue(page)
+  await showOverview(page)
   await expect(page.getByText('Wants to run a command')).toBeVisible()
   await expect(page.getByText('touch out.txt').first()).toBeVisible()
   expect(await runOnPage(page)).toBe(run)
@@ -230,7 +230,7 @@ test('a page loaded again mid-run and at review shows the same run and the same 
 
   // At review.
   await page.reload()
-  await showQueue(page)
+  await showOverview(page)
   await expect(page.getByText(REVIEW).first()).toBeVisible()
   expect(await page.getByText(REVIEW).first().textContent()).toBe(shown)
   expect(await runOnPage(page)).toBe(run)

@@ -15,7 +15,7 @@ import { NO_FILTERS } from '../src/filters/model.ts'
 // The reducer is plain functions over plain data, so these tests need no browser and no React (0.15: reducer tests
 // need no browser). Agent tool calls arrive as untrusted input (0.9), so an agent action's `input` is written here as
 // the raw object an agent might send, not as a typed value. The Tracks code of the reducer is behind the list of built
-// surfaces (Stage 9), so a call for Tracks is a refusal here.
+// surfaces, so a call for Tracks is a refusal here.
 
 const agent: ActionSource = { kind: 'agent', agent: 'claude', model: 'haiku' }
 const at = '2026-11-15T10:00:00Z'
@@ -348,10 +348,10 @@ describe('a rejected payload leaves the state unchanged', () => {
     ['input that is not an object', call('agent/open', 'tracks'), 'invalid_input', 'object'],
     ['an invented task id', call('agent/highlight', { surface: 'tasks', ids: ['T-01', 'T-20'] }), 'unknown_id', 'unknown task id T-20; nothing was shown. Call query for real ids.'],
     [
-      'Tracks, which is not built yet',
+      'Tracks, which is not a page',
       call('agent/highlight', { surface: 'tracks', ids: ['R-1'] }),
       'invalid_input',
-      'surface "tracks" is not built yet for highlight; supported: tasks',
+      'surface "tracks" is not one highlight takes: runs are on the Overview, which the person opens; supported: tasks',
     ],
     ['an invented id in a filter', call('agent/set_view', { ...setView, filter: { ids: ['T-20'] } }), 'unknown_id', 'T-20'],
     ['an id in two groups', call('agent/show_groups', { ...showGroups, groups: [{ name: 'A', ids: ['T-01'], reason: 'r' }, { name: 'B', ids: ['T-01'], reason: 'r' }] }), 'duplicate_id', 'T-01'],
