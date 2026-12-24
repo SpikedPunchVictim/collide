@@ -1,7 +1,7 @@
 ---
 id: ts-0356-kf
 kind: task
-status: review
+status: done
 title: "Build a hook's and a phase's environment from validated templates"
 owners: []
 links:
