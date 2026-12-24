@@ -1,7 +1,7 @@
 ---
 id: ts-0408-gp
 kind: task
-status: ready
+status: done
 title: "Run a terminal through the shim, with replay"
 owners: []
 links: []
@@ -26,3 +26,10 @@ names `run.terminal_input`, `run.terminal_resize` and `run.detach`; none is serv
 
 - IMPLEMENTATION_PLAN.md, Stage 9b: Tracks, output, take-over and the menu bar.
 - The app draws it with xterm's DOM renderer. A PTY crate is a new dependency: name it and why.
+
+### Built (2026-12-23)
+
+- A shim holds the PTY and its ring; the daemon serves input, resize and detach, and the app draws it with xterm.
+- Checked against the criteria by its tests: `host/tests/shim_link.rs` (replay once, resize, two views, a flood),
+  `host/tests/desk.rs` (a daemon restart), `app/src-tauri/tests/terminals.rs` and `app/test/terminal.test.ts`.
+- A run's agent is refused in the daemon (`refuse_agent`). Taking over a headless phase is `ts-0410-tx`.
