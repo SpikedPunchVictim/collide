@@ -30,8 +30,9 @@ message box at its foot (owner, 2026-12-23). There is no other "Message the agen
 
 ## Notes
 
-- `run.intervene` is named in the protocol and not served. Claude is started with `--input-format stream-json`; measure
-  first that a message sent mid-turn is read, and when.
+- `run.intervene` is named in the protocol and not served. Measured in `sp-0014-mt`: Claude
+  reads a message after the tool call that is running, and one sent as it finishes gets a second `result`. Pass
+  `--replay-user-messages` for the "read" mark, and take the phase's outcome from the last `result`.
 - `OutputPane.tsx` draws one phase's stream today, inside the run's details. Move it, do not write a second one.
   `ts-0508-vt` adds the text a call returned.
 - Drawn in `docs/mockups/board.html`: Overview, a run, Output.
