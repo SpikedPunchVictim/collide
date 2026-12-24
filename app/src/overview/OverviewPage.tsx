@@ -101,7 +101,7 @@ export function OverviewPage(props: OverviewPageProps) {
   // With no run to show, what waits is shown without being picked.
   const item = items.find((each) => each.id === loose) ?? (run === null ? (items[0] ?? null) : null)
 
-  // An answer that leaves nothing on the run goes on to what has waited longest.
+  // An answer that leaves nothing on the run goes on to the run that has waited longest.
   const waited = useRef<string | null>(null)
   const next = longestWaiting(state.items)
   const shownId = run?.id ?? null

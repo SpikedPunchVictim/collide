@@ -7551,6 +7551,13 @@
             "null"
           ]
         },
+        "declares": {
+          "description": "What the pack adds to the board, each named `<pack>/<name>`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "hooks": {
           "items": {
             "$ref": "#/$defs/PackReviewLine"

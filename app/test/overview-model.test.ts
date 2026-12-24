@@ -57,6 +57,12 @@ test('the item that has waited longest is next, and with none there is none', ()
   expect(longestWaiting([])).toBeNull()
 })
 
+test('a card of no run is never next', () => {
+  const card = { ...ask('source-check:b-2:github', '', 1), run: undefined, kind: 'source_check' as const }
+  expect(longestWaiting([card])).toBeNull()
+  expect(longestWaiting([card, ask('q-1', 'r', 9)])?.id).toBe('q-1')
+})
+
 describe('what moves its border', () => {
   test('a run that works, and not one that waits, asks, is quiet or is over', () => {
     const works = going('r-1', 'b-1', NOW)

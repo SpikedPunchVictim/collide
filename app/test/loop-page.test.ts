@@ -1421,6 +1421,18 @@ describe('the notice after a re-prompt', () => {
     expect(loop.getState().run?.id).toBe('r-9')
   })
 
+  test('a run the page holds gives its place to the run that goes on with the work sent back', async () => {
+    const { world, loop } = await inReview()
+    const held = loop.getState().run!.id
+    await loop.selectRun(held)
+    loop.holdChosen(true)
+    await loop.reprompt('q-review', 'Also fix the title.')
+    world.addRun('b-1', run('r-9', 'scratch:1', { started_ms: 9_000 }))
+    world.announce('r-9')
+    await loop.idle()
+    expect(loop.getState().run?.id).toBe('r-9')
+  })
+
   test('a re-prompt followed by the first events of the new run keeps the notice', async () => {
     const { world, loop } = await reprompted()
     world.announce('r-2')
