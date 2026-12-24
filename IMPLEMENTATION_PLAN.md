@@ -6366,6 +6366,8 @@ has measured.
 - `ts-0354-dn`: Give workspaces their kinds and states, `discard` and a reaper (after `ts-0353-vr`).
 - `ts-0355-vk`: End every process a hook started, however the hook ends (after `ts-0351-ky`).
 - `ts-0356-kf`: Build a hook's and a phase's environment from validated templates (after `ts-0350-aq`).
+- `ts-0554-cy`: Render role and phase env templates where hooks and agents start (after `ts-0356-kf`).
+- `ts-0555-ae`: Refuse COLLIDE_ names in a role or phase env (after `ts-0356-kf`).
 - `ts-0357-rk`: Store the spans, progress and metrics hooks and gates report (after `ts-0351-ky`).
 - `ts-0358-tu`: Finish `record`: the busy root, the wait and the exact files.
 - `ts-0359-pv`: Prepare a new worktree with the repo's own tools (after `ts-0351-ky`).
