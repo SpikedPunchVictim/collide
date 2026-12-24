@@ -481,3 +481,70 @@
   font-family: var(--font-mono);
   font-size: 0.9em;
 }
+
+/* The chat (ts-0545-ch). Its message box opens when it gains focus, both ways where there is room, then grows with the
+   words to about a third of the window. The large box takes most of the chat. */
+.chat-foot {
+  flex: 0 0 auto;
+  padding-inline: max(12px, calc((100% - 760px) / 2));
+  transition:
+    flex-grow var(--dur-slow) var(--ease-out),
+    padding var(--dur-slow) var(--ease-out);
+}
+
+.chat-input {
+  field-sizing: content;
+  min-height: 36px;
+  max-height: min(38vh, 340px);
+  transition: min-height var(--dur-normal) var(--ease-out);
+}
+
+[data-chat='open'] > .chat-foot,
+[data-chat='large'] > .chat-foot {
+  padding-inline: 12px;
+}
+
+[data-chat='open'] .chat-input {
+  min-height: min(98px, 24vh);
+}
+
+[data-chat='large'] > .chat-foot {
+  flex-grow: 3;
+  flex-basis: 0;
+}
+
+[data-chat='large'] .chat-input {
+  max-height: none;
+}
+
+/* A long conversation draws only the messages in view. */
+.chat-turn {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+}
+
+@keyframes chat-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.chat-in {
+  animation: chat-in var(--dur-slow) var(--ease-out);
+}
+
+@keyframes chat-lit {
+  0%,
+  35% {
+    outline-color: var(--primary);
+  }
+  100% {
+    outline-color: transparent;
+  }
+}
+
+.chat-lit {
+  outline: 2px solid transparent;
+  animation: chat-lit 1.1s var(--ease-out);
+}
