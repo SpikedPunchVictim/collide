@@ -659,7 +659,7 @@ function Copies({ rows }: { rows: readonly CopyRow[] }) {
       </thead>
       <tbody>
         {rows.map((row) => (
-          <tr key={row.id} className={cn('border-t align-top', row.note === 'differs' && 'bg-waiting/10')}>
+          <tr key={row.id} className={cn('border-t align-top', row.note === 'differs' && 'bg-ask-tint')}>
             <td className="py-1.5 pr-2">
               <b className="font-semibold">{row.label}</b>
               <br />

@@ -47,6 +47,25 @@ test('the derived roles follow the switch: the page and a selected tint are draw
   expect(await soft()).not.toBe(dark)
 })
 
+test('a waiting box is ocean over the card, in light and in dark, with no orange in it', async ({ openFake }) => {
+  const page = await openFake('tasks-one-source')
+  const tint = () =>
+    page.evaluate(() => {
+      const probe = document.createElement('i')
+      probe.style.backgroundColor = 'var(--ask-tint)'
+      document.body.append(probe)
+      // A mix is given back as fractions of one.
+      const parts = getComputedStyle(probe).backgroundColor.match(/[\d.]+(?= |\)|,)/g)!.map(Number)
+      probe.remove()
+      return parts
+    })
+  for (const dark of [false, true]) {
+    await setDark(page, dark)
+    const [red, , blue] = await tint()
+    expect(blue).toBeGreaterThan(red!)
+  }
+})
+
 test('the board is set in Source Sans 3, loaded from the page itself, with ligatures off', async ({ openFake }) => {
   const foreign: string[] = []
   const page = await openFake('tasks-one-source', (opened) => {

@@ -450,7 +450,7 @@ describe('the chip', () => {
     expect(none).toContain('These groups come from task text alone.')
     expect(none).toContain('role="note"')
     expect(none).toContain('data-tone="warning"')
-    expect(none).toContain('border-warning-edge')
+    expect(none).toContain('border-ask-edge')
     const read = drawn(chip, { ...ranState().runs[0]!, reads: 1 })
     expect(read).not.toContain('No files were read in this ask.')
   })

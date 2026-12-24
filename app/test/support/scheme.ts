@@ -176,7 +176,7 @@ const tint = (tone: string) => `var(--${tone}-tint)`
 const TONES = ['primary', 'info', 'success', 'warning', 'error'] as const
 
 /**
- * The 38 pairs of the board mock's contrast table (`contrastRows` in `docs/mockups/board.html`, note 79). The list is
+ * The pairs of the board mock's contrast table, and those of the waiting box (`contrastRows` in `docs/mockups/board.html`, note 79). The list is
  * written out here and not read from anywhere, so a pair that fails cannot be taken out by editing the CSS.
  */
 export const PAIRS: readonly Pair[] = (() => {
@@ -195,7 +195,12 @@ export const PAIRS: readonly Pair[] = (() => {
   pairs.push({ name: 'Primary on a selected row, hovered', fg: v('primary'), bg: v('primary-soft-hover'), min: 4.5 })
   pairs.push({ name: 'Text on the top bar', fg: v('foreground'), bg: v('chrome'), min: 4.5 })
   pairs.push({ name: 'Secondary text on the top bar', fg: v('muted-foreground'), bg: v('chrome'), min: 4.5 })
-  for (const tone of ['info', 'warning', 'error']) {
+  // The box that waits for the person, which the mock turned ocean after its table was made (ts-0559-oc).
+  pairs.push({ name: 'Text on a waiting box', fg: v('foreground'), bg: v('ask-tint'), min: 4.5 })
+  pairs.push({ name: 'Secondary text on a waiting box', fg: v('muted-foreground'), bg: v('ask-tint'), min: 4.5 })
+  pairs.push({ name: 'The waiting label on a waiting box', fg: v('warning'), bg: v('ask-tint'), min: 4.5 })
+  pairs.push({ name: 'Secondary text on the Review column', fg: v('muted-foreground'), bg: v('review-column'), min: 4.5 })
+  for (const tone of ['info', 'error']) {
     pairs.push({ name: `Text on a ${tone} callout`, fg: v('foreground'), bg: tint(tone), min: 4.5 })
   }
   return pairs
