@@ -24,6 +24,8 @@ pub enum PauseCause {
     UsageLimit,
     Disk,
     Cache,
+    /// A person paused the run, and only a person carries it on.
+    Person,
 }
 
 /// Why a phase failed when the cause is known. A phase that ends with no `result` on a full volume fails with cause

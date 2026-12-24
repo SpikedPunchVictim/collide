@@ -159,22 +159,27 @@ describe('the Queue (note 85)', () => {
 describe('callouts (note 87)', () => {
   const TONES: readonly CalloutTone[] = ['info', 'warning', 'error']
 
+  // A warning is drawn as the box that waits for the person: ocean, a little stronger than the other tints.
+  const ROLE = { info: 'info', warning: 'ask', error: 'error' } as const
+
   test.each(TONES)('a %s callout has a border and a fill in its tone, and its text stays the body colour', (tone) => {
     const html = renderToString(<Callout tone={tone}>Words</Callout>)
     expect(html).toContain(`data-tone="${tone}"`)
-    expect(html).toContain(`border-${tone}-edge`)
-    expect(html).toContain(`bg-${tone}-tint`)
+    expect(html).toContain(`border-${ROLE[tone]}-edge`)
+    expect(html).toContain(`bg-${ROLE[tone]}-tint`)
     expect(html).not.toMatch(/(?:^|[\s"])(?:[a-z-]+:)*text-(?:info|warning|error|waiting|working|destructive|failed)/)
   })
 
-  test.each(TONES)('the %s fill and edge are roles of the scheme, a mix of the tone over the card', (tone) => {
+  test.each(TONES)('the %s fill and edge are roles of the scheme, a mix over the card', (tone) => {
+    const role = ROLE[tone]
+    const [colour, mix, edge] = role === 'ask' ? ['ocean', 'ask-mix', 60] : [role, 'tint-mix', 55]
     for (const mode of ['light', 'dark'] as const) {
       const vars = schemeVars(css, mode)
-      expect(vars.get(`--${tone}-tint`)).toBe(`color-mix(in srgb, var(--${tone}) var(--tint-mix), var(--card))`)
-      expect(vars.get(`--${tone}-edge`)).toBe(`color-mix(in srgb, var(--${tone}) 55%, var(--card))`)
+      expect(vars.get(`--${role}-tint`)).toBe(`color-mix(in srgb, var(--${colour}) var(--${mix}), var(--card))`)
+      expect(vars.get(`--${role}-edge`)).toBe(`color-mix(in srgb, var(--${colour}) ${edge}%, var(--card))`)
     }
-    expect(css).toContain(`--color-${tone}-tint: var(--${tone}-tint)`)
-    expect(css).toContain(`--color-${tone}-edge: var(--${tone}-edge)`)
+    expect(css).toContain(`--color-${role}-tint: var(--${role}-tint)`)
+    expect(css).toContain(`--color-${role}-edge: var(--${role}-edge)`)
   })
 })
 

@@ -1,7 +1,7 @@
 ---
 id: ts-0559-oc
 kind: task
-status: ready
+status: done
 title: "What needs you sits on ocean blue"
 owners: []
 links:
@@ -26,3 +26,8 @@ turns olive in dark mode. The mock has it, in both modes.
 - `test/contrast.test.ts` measures text, secondary text and the waiting label on `--ask-tint`, and secondary text on
   the Review column, in both modes.
 - `fake-theme.spec.ts`: a waiting box is drawn in the role's colour in light and dark.
+
+### Built (2026-12-24)
+
+- As designed, for each box that waits for the user, for a Queue card that asks for an answer, and for the Review column.
+- Not built: "Look here first". The app has no such list, since nothing supplies it. It is `ts-0561-lk`.

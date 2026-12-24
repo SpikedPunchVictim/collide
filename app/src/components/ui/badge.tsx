@@ -16,7 +16,7 @@ const badgeVariants = cva(
         outline:
           "border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
         // A state that needs you, in words and in the warning colour (note 84): the host chip of the Queue.
-        warning: "border-warning-edge bg-warning-tint font-semibold text-warning",
+        warning: "border-ask-edge bg-ask-tint font-semibold text-warning",
         ghost:
           "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",

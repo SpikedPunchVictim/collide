@@ -1,4 +1,4 @@
-// The colours the app ships read (ts-0268-wz, note 79 of the board mock): the 38 pairs of the mock's contrast table,
+// The colours the app ships read (ts-0268-wz, note 79 of the board mock): the pairs of the mock's contrast table,
 // for palette B in light and in dark, measured from `src/index.css` itself. Text needs 4.5:1, a field border and
 // disabled text 3:1. The pair list is fixed in `support/scheme.ts`, and a pair whose role is not in the CSS fails.
 import { describe, expect, test } from 'vitest'
@@ -8,9 +8,9 @@ const css = readIndexCss()
 const MODES: readonly Mode[] = ['light', 'dark']
 
 describe('the contrast of the shipped colours', () => {
-  test("the pair list is the mock's 38", () => {
-    expect(PAIRS).toHaveLength(38)
-    expect(new Set(PAIRS.map((pair) => pair.name)).size).toBe(38)
+  test("the pair list is whole", () => {
+    expect(PAIRS).toHaveLength(41)
+    expect(new Set(PAIRS.map((pair) => pair.name)).size).toBe(41)
   })
 
   test.each(MODES)('every pair reads in %s', (mode) => {

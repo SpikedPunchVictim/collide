@@ -100,7 +100,7 @@ export function spendOf(segments: readonly Segment[]): number | null {
 const STATUS_WORDS: Record<SegmentStatus, string> = {
   pending: 'Not started',
   running: 'Working',
-  paused: 'Waiting',
+  paused: 'Paused',
   done: 'Done',
   failed: 'Failed',
   stopped: 'Stopped',

@@ -216,6 +216,24 @@
         },
         {
           "additionalProperties": false,
+          "description": "A message of the person that the agent has taken up: the phase's first turn, or a note sent while it worked\n(`run.intervene`). It is the \"read\" mark; a sent message the agent has not reached yet has no event.",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "user_message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A tool call. `input` is `None` while the agent has not sent it.",
           "properties": {
             "id": {
@@ -7663,13 +7681,22 @@
     },
     "PauseCause": {
       "description": "Why a run or a phase is paused (0.2, 0.3, 0.8). `ask_human` waits in the Queue, `usage_limit` waits for the\naccount's reset time, and `disk` is the free-space floor: nothing is started until space comes back (0.2).\n`cache` is a run that waits for its board's toolchain cache to be made (ts-0260-rt): only a run has it, never a\nphase, and it ends by itself when the cache is there.",
-      "enum": [
-        "ask_human",
-        "usage_limit",
-        "disk",
-        "cache"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "ask_human",
+            "usage_limit",
+            "disk",
+            "cache"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "person",
+          "description": "A person paused the run, and only a person carries it on.",
+          "type": "string"
+        }
+      ]
     },
     "PermissionAnswer": {
       "description": "The answer to a permission request (0.3, S7).",
@@ -10858,6 +10885,19 @@
       ],
       "type": "object"
     },
+    "RunPauseParams": {
+      "additionalProperties": false,
+      "description": "`run.pause` params: hold a run once its agent's step has ended (ts-0556-pz). Only a person.",
+      "properties": {
+        "run": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
     "RunPreviewResult": {
       "additionalProperties": false,
       "description": "`run.preview` result: what 0.11 lists before anything starts. `implementations` maps `workspace` and `integrate`\nto `builtin` or `pack/name`; a workflow with no `integrate` has no such key, so it cannot be accepted. The\nexpected duration is absent until three earlier runs of the workflow have timings, and the UI says \"unknown\".\n`model_endpoint_host` is the host of a redirected model endpoint, and never a path, a query or a key (0.3).",
@@ -11124,6 +11164,19 @@
       "required": [
         "run",
         "state"
+      ],
+      "type": "object"
+    },
+    "RunResumeParams": {
+      "additionalProperties": false,
+      "description": "`run.resume` params: carry on a run that `run.pause` held (ts-0556-pz). Only a person.",
+      "properties": {
+        "run": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run"
       ],
       "type": "object"
     },
@@ -16474,6 +16527,9 @@
     "RunOutputResult": {
       "$ref": "#/$defs/RunOutputResult"
     },
+    "RunPauseParams": {
+      "$ref": "#/$defs/RunPauseParams"
+    },
     "RunPreviewResult": {
       "$ref": "#/$defs/RunPreviewResult"
     },
@@ -16482,6 +16538,9 @@
     },
     "RunRecordResult": {
       "$ref": "#/$defs/RunRecordResult"
+    },
+    "RunResumeParams": {
+      "$ref": "#/$defs/RunResumeParams"
     },
     "RunRevokeHostParams": {
       "$ref": "#/$defs/RunRevokeHostParams"

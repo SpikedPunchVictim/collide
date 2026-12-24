@@ -89,8 +89,9 @@
   --color-error: var(--error);
   --color-info-tint: var(--info-tint);
   --color-info-edge: var(--info-edge);
-  --color-warning-tint: var(--warning-tint);
-  --color-warning-edge: var(--warning-edge);
+  --color-ask-tint: var(--ask-tint);
+  --color-ask-edge: var(--ask-edge);
+  --color-review-column: var(--review-column);
   --color-error-tint: var(--error-tint);
   --color-error-edge: var(--error-edge);
   --color-text-disabled: var(--text-disabled);
@@ -131,6 +132,7 @@
   --info: #1b66c0;
   --success: #1d7337;
   --warning: #9a4700;
+  --ocean: #006a94;
   --error: #c1272d;
   --on-fill: #ffffff;
   --term-bg: #10151d;
@@ -145,6 +147,7 @@
   --soft-mix: 14%;
   --soft-hover-mix: 20%;
   --tint-mix: 14%;
+  --ask-mix: 18%;
   --field-mix: 62%;
   --chrome-mix: 6%;
   color-scheme: light;
@@ -163,6 +166,7 @@
   --info: #6cb2f7;
   --success: #5ccf7e;
   --warning: #f5a54a;
+  --ocean: #1690c4;
   --error: #ff8585;
   --on-fill: #101013;
   --overlay: rgb(0 0 0 / 0.62);
@@ -171,6 +175,7 @@
   --soft-mix: 20%;
   --soft-hover-mix: 28%;
   --tint-mix: 20%;
+  --ask-mix: 24%;
   --field-mix: 40%;
   --chrome-mix: 12%;
   color-scheme: dark;
@@ -200,8 +205,11 @@
   /* A callout: a pale fill and a border in its tone, over the card (note 87). Its text stays the body colour. */
   --info-tint: color-mix(in srgb, var(--info) var(--tint-mix), var(--card));
   --info-edge: color-mix(in srgb, var(--info) 55%, var(--card));
-  --warning-tint: color-mix(in srgb, var(--warning) var(--tint-mix), var(--card));
-  --warning-edge: color-mix(in srgb, var(--warning) 55%, var(--card));
+  /* A box that waits for the person, or warns them, is ocean. The orange is for its dot, label and count: mixed into a
+     dark card it turns olive. */
+  --ask-tint: color-mix(in srgb, var(--ocean) var(--ask-mix), var(--card));
+  --ask-edge: color-mix(in srgb, var(--ocean) 60%, var(--card));
+  --review-column: color-mix(in srgb, var(--ocean) 9%, var(--muted));
   --error-tint: color-mix(in srgb, var(--error) var(--tint-mix), var(--card));
   --error-edge: color-mix(in srgb, var(--error) 55%, var(--card));
   /* The shadows of what floats. A card under the pointer takes the small one, a popover the larger. */
@@ -513,8 +521,8 @@
   transition: min-height var(--dur-normal) var(--ease-out);
 }
 
-[data-chat='open'] > .chat-foot,
-[data-chat='large'] > .chat-foot {
+.chat-foot[data-chat='open'],
+.chat-foot[data-chat='large'] {
   padding-inline: 12px;
 }
 
@@ -522,7 +530,7 @@
   min-height: min(98px, 24vh);
 }
 
-[data-chat='large'] > .chat-foot {
+.chat-foot[data-chat='large'] {
   flex-grow: 3;
   flex-basis: 0;
 }

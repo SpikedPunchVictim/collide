@@ -19,6 +19,7 @@
 //! | `system/informational` with `hook_no_verdict` | nothing after a `cancelled` `hook_response`, which it names the call of; else the `HookCall` itself |
 //! | `system/informational` with `prompt_submit_outcome` | nothing: the turn's `result` ends `Blocked` with the hook's reason |
 //! | `user` with `tool_result` | a `ToolResultSize` for each result; a `ToolRefused` for a call that did not run, by the `tool_result_meta` entry with its id (never its text); a `HookFailedOpen` for a failed tool hook whose tool ran |
+//! | `user` with `isReplay` | a `UserMessage`: the agent has taken up a message written to its stdin |
 //! | `system/compact_boundary` | a `Compaction` (trigger, tokens before, duration, mid-task); the turn's `result` then reads the compaction call from its model usage |
 //! | `result` | a `FinalReport` from `result.result` (never for an error result), the `Usage` events below, a `Limited` for a limit, then a `TurnEnd`; a 429 error result is a limit signal |
 //! | anything else | an `Other` named by the line's `type`, and its `subtype` when it has one; no content is kept |
@@ -670,7 +671,11 @@ impl ClaudeSession {
             })
             .unwrap_or_default();
         if results.is_empty() {
-            return vec![other("user", wall_ns)];
+            let replayed = value.get("isReplay").and_then(Value::as_bool) == Some(true);
+            return match user_text(value).filter(|_| replayed) {
+                Some(text) => vec![stamped(Some(wall_ns), AgentEvent::UserMessage { text })],
+                None => vec![other("user", wall_ns)],
+            };
         }
         let metas = value.get("tool_result_meta").and_then(Value::as_array);
         let mut events = Vec::new();
@@ -939,6 +944,20 @@ impl ClaudeSession {
             .map(|event| stamped(Some(wall_ns), event))
             .collect()
     }
+}
+
+/// The text blocks of a `user` line, joined; `None` when it has none.
+fn user_text(value: &Value) -> Option<String> {
+    let content = value.pointer("/message/content")?;
+    if let Some(text) = content.as_str() {
+        return Some(text.to_string());
+    }
+    let texts: Vec<&str> = content
+        .as_array()?
+        .iter()
+        .filter_map(|block| block.get("text").and_then(Value::as_str))
+        .collect();
+    (!texts.is_empty()).then(|| texts.join("\n"))
 }
 
 impl AgentSession for ClaudeSession {

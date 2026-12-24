@@ -39,6 +39,7 @@ use collide_core::journal::{Direction, JournalEnd, read_journal_from};
 use collide_core::replay::replay_journal_bytes;
 use collide_core::shim::ExitRecord;
 use collide_core::state::PauseCause;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -139,6 +140,18 @@ pub struct AgentFeed {
     report: Option<String>,
     /// A turn has ended (in the stream read, or in a journal replayed).
     turn_ended: bool,
+    /// A person's messages the agent has not said it read. One that is unread when a turn ends gets a turn of its own.
+    unread: Vec<String>,
+    /// The agent says which messages it read. One that never does has its messages taken as read.
+    says_read: bool,
+    /// The tool calls with no result yet: the step a pause lets end.
+    open_tools: BTreeSet<String>,
+    /// The agent has said or done something, so its session is kept and can be resumed.
+    began: bool,
+    /// A person asked to pause ([`AgentFeed::ask_pause`]).
+    pausing: bool,
+    /// The interrupt of that pause was written.
+    pause_sent: bool,
     /// The turn hit a usage limit, with the reset time when the stream gave one. A new turn clears it.
     limited: Option<Option<u64>>,
     /// The running total's cost, the last time the session gave one.
@@ -164,6 +177,12 @@ impl AgentFeed {
             usage: None,
             report: None,
             turn_ended: false,
+            unread: Vec::new(),
+            says_read: false,
+            open_tools: BTreeSet::new(),
+            began: false,
+            pausing: false,
+            pause_sent: false,
             limited: None,
             spent_usd: None,
             taken: Vec::new(),
@@ -227,8 +246,28 @@ impl AgentFeed {
         step
     }
 
+    /// A person pauses the run: the turn is interrupted once the step it is in has ended, now or in a later
+    /// [`AgentFeed::pump`]. The bytes to write now.
+    pub fn ask_pause(&mut self) -> Vec<Vec<u8>> {
+        self.pausing = true;
+        self.interrupt_for_pause()
+    }
+
+    /// A tool call that waits for a permission does not run, so it is not waited for. A message the agent has not read
+    /// is, or the interrupt would end this turn and start one for the message.
+    fn interrupt_for_pause(&mut self) -> Vec<Vec<u8>> {
+        let running = self.open_tools.len() > self.session.pending_permissions().len();
+        let unread = self.says_read && !self.unread.is_empty();
+        let over = self.turn_ended || self.stdin_closed;
+        if !self.pausing || self.pause_sent || !self.began || running || unread || over {
+            return Vec::new();
+        }
+        self.pause_sent = true;
+        self.interrupt().writes
+    }
+
     /// Why the phase pauses, once it has settled with `outcome`: a turn that hit a usage limit and failed, or one that
-    /// ran out of budget. `None` for any other end.
+    /// ran out of budget, or one that a person's pause interrupted. `None` for any other end.
     pub fn pause(&self, outcome: &PhaseOutcome) -> Option<Pause> {
         let cause = match (outcome, self.limited) {
             (
@@ -238,6 +277,7 @@ impl AgentFeed {
                 _,
             ) => PauseCause::AskHuman {},
             (PhaseOutcome::Failed { .. }, Some(_)) => PauseCause::UsageLimit {},
+            (PhaseOutcome::Stopped, _) if self.pausing => PauseCause::Person {},
             _ => return None,
         };
         Some(Pause {
@@ -262,6 +302,13 @@ impl AgentFeed {
     /// stdin to close before it exits.
     pub fn close_after_turn(mut self) -> AgentFeed {
         self.close_after_turn = true;
+        self
+    }
+
+    /// For a feed rebuilt after a restart, whether a person had asked to pause: a turn the pause interrupted while no
+    /// daemon ran is a pause, not a stop.
+    pub fn pausing(mut self, pausing: bool) -> AgentFeed {
+        self.pausing = pausing;
         self
     }
 
@@ -304,6 +351,18 @@ impl AgentFeed {
         let step = self.session.send_turn(text);
         self.take(&step);
         step
+    }
+
+    /// A person's message for the turn that runs (`run.intervene`): the bytes to write. `None` once the last turn has
+    /// ended and stdin is closed: the agent reads nothing more.
+    pub fn send_note(&mut self, text: &str) -> Option<Step> {
+        if self.stdin_closed || (self.close_after_turn && self.turn_ended) {
+            return None;
+        }
+        let step = self.session.send_turn(text);
+        self.take(&step);
+        self.unread.push(text.to_string());
+        Some(step)
     }
 
     /// The record of the phase as far as the session has reported.
@@ -356,6 +415,7 @@ impl AgentFeed {
                 "the journal holds a record that cannot be read ({error}); the rest is not fed"
             ));
         }
+        pumped.writes.extend(self.interrupt_for_pause());
         self.ask_to_close(&mut pumped);
         pumped.record_changed = self.usage != usage_before || self.report != report_before;
         pumped
@@ -412,7 +472,24 @@ impl AgentFeed {
                     self.usage = Some(usage.clone());
                 }
                 AgentEvent::FinalReport { text, .. } => self.report = Some(text.clone()),
-                AgentEvent::TurnEnd { .. } => self.turn_ended = true,
+                // An unread message starts another turn, which needs stdin for its permission answers.
+                AgentEvent::TurnEnd { .. } => {
+                    self.turn_ended = self.pause_sent || !self.says_read || self.unread.is_empty();
+                }
+                AgentEvent::UserMessage { text } => {
+                    self.says_read = true;
+                    if let Some(at) = self.unread.iter().position(|unread| unread == text) {
+                        self.unread.remove(at);
+                    }
+                }
+                AgentEvent::Message { .. } => self.began = true,
+                AgentEvent::ToolCall { id, .. } => {
+                    self.began = true;
+                    self.open_tools.insert(id.clone());
+                }
+                AgentEvent::ToolResultSize { tool_call_id, .. } => {
+                    self.open_tools.remove(tool_call_id);
+                }
                 AgentEvent::Limited { reset_at_ms } => self.limited = Some(*reset_at_ms),
                 _ => {}
             }
@@ -566,6 +643,35 @@ mod tests {
         }
         assert!(feed.pump().close_stdin);
         assert!(!feed.pump().close_stdin, "asked once");
+    }
+
+    #[test]
+    fn a_note_that_is_unread_when_a_turn_ends_keeps_stdin_open_for_the_turn_it_gets() {
+        let read = |text: &str| {
+            format!(
+                "{{\"type\":\"user\",\"isReplay\":true,\"message\":{{\"role\":\"user\",\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}}}\n"
+            )
+        };
+        let dir = Dir::new();
+        let mut feed = feed_in(&dir);
+        feed.send_turn("go");
+        assert!(feed.send_note("one more thing").is_some());
+        let turn = report_lines();
+        let mut lines = vec![read("go").into_bytes()];
+        lines.extend(turn.iter().cloned());
+        for (seq, line) in lines.iter().enumerate() {
+            dir.append(&out(seq as u64, line));
+        }
+        assert!(!feed.pump().close_stdin, "the note has a turn to come");
+
+        let next = lines.len() as u64;
+        let mut lines = vec![read("one more thing").into_bytes()];
+        lines.extend(turn);
+        for (seq, line) in lines.iter().enumerate() {
+            dir.append(&out(next + seq as u64, line));
+        }
+        assert!(feed.pump().close_stdin);
+        assert!(feed.send_note("too late").is_none());
     }
 
     #[test]

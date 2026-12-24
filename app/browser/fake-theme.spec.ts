@@ -2,6 +2,7 @@
 // the three bundled typefaces loaded from the page's own origin, and the sizes of controls and corners.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { showOverview } from './support/pages.ts'
 
 /** The value of a custom property on the root, as the page computes it. */
 function rootVar(page: Page, name: string): Promise<string> {
@@ -45,6 +46,46 @@ test('the derived roles follow the switch: the page and a selected tint are draw
   const dark = await soft()
   await setDark(page, false)
   expect(await soft()).not.toBe(dark)
+})
+
+test('a waiting box is ocean over the card, in light and in dark, with no orange in it', async ({ openFake }) => {
+  const page = await openFake('tasks-one-source')
+  const tint = () =>
+    page.evaluate(() => {
+      const probe = document.createElement('i')
+      probe.style.backgroundColor = 'var(--ask-tint)'
+      document.body.append(probe)
+      // A mix is given back as fractions of one.
+      const parts = getComputedStyle(probe).backgroundColor.match(/[\d.]+(?= |\)|,)/g)!.map(Number)
+      probe.remove()
+      return parts
+    })
+  for (const dark of [false, true]) {
+    await setDark(page, dark)
+    const [red, , blue] = await tint()
+    expect(blue).toBeGreaterThan(red!)
+  }
+})
+
+test('a card that asks for an answer is drawn as a waiting box', async ({ openFake }) => {
+  const page = await openFake('overview')
+  await showOverview(page)
+  await page.getByRole('navigation', { name: 'Runs by project' }).getByRole('button', { name: /Fix the typo/ }).click()
+  const card = page.locator('[data-slot="card"]', { hasText: 'Wants to run a command' }).first()
+  await expect(card).toBeVisible()
+  for (const dark of [false, true]) {
+    await setDark(page, dark)
+    const [drawn, role] = await card.evaluate((el) => {
+      const probe = document.createElement('i')
+      probe.style.backgroundColor = 'var(--ask-tint)'
+      document.body.append(probe)
+      const colours = [el, probe].map((each) => getComputedStyle(each).backgroundColor)
+      probe.remove()
+      return colours
+    })
+    expect(drawn).toBe(role)
+    if (process.env['OV_SHOT']) await page.screenshot({ path: `${process.env['OV_SHOT']}/ask-${dark ? 'dark' : 'light'}.png` })
+  }
 })
 
 test('the board is set in Source Sans 3, loaded from the page itself, with ligatures off', async ({ openFake }) => {

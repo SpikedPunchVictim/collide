@@ -761,7 +761,7 @@ fn paused_for_limit(rig: &mut Rig, run: &str) -> QueueItem {
     item
 }
 
-fn value_after<'a>(argv: &'a [String], flag: &str) -> &'a str {
+pub(crate) fn value_after<'a>(argv: &'a [String], flag: &str) -> &'a str {
     let at = argv
         .iter()
         .position(|word| word == flag)
@@ -1273,7 +1273,7 @@ fn agent_client_child() {
 
 /// Makes `calls` (`(method, params)`) from a process whose environment has the run marker, as a run's agent has, and
 /// returns what each came back as: the error code, or `"ok"`.
-fn as_a_run_agent(rig: &Rig, run: &str, calls: &[(&str, Value)]) -> Vec<Value> {
+pub(crate) fn as_a_run_agent(rig: &Rig, run: &str, calls: &[(&str, Value)]) -> Vec<Value> {
     let spec = json!({
         "root": rig.root.path(),
         "calls": calls.iter().map(|(method, params)| json!({"method": method, "params": params})).collect::<Vec<_>>(),
@@ -1477,4 +1477,102 @@ fn a_session_is_resumed_within_the_cache_time_and_with_on_cold_resume() {
         let sessions = record(&mut rig, &run).sessions;
         assert!(sessions[0].contains("resumed session"), "{sessions:?}");
     }
+}
+
+const NOTE: &str = "Use the shorter name.";
+
+/// A recording in which the agent hears `NOTE` while it waits for a permission, says it read it, and goes on.
+fn hears_a_note(root: &TempRoot) -> PathBuf {
+    let mut lines: Vec<Value> = fs::read_to_string(recording("permission-request"))
+        .unwrap()
+        .lines()
+        .filter(|line| line.starts_with('{'))
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let asked = lines
+        .iter()
+        .position(|line| line["say"]["type"] == "control_request")
+        .unwrap();
+    let message = json!({"role": "user", "content": [{"type": "text", "text": NOTE}]});
+    lines.insert(
+        asked + 1,
+        json!({"expect": {"type": "user", "message": message}}),
+    );
+    lines.insert(
+        asked + 2,
+        json!({"say": {"type": "user", "isReplay": true, "message": message}}),
+    );
+    written(root, "hears-a-note.jsonl", &lines)
+}
+
+fn note(run: &str, text: &str) -> Value {
+    json!({"run": run, "phase": PHASE_NAME, "note": text})
+}
+
+/// What `run.intervene` was refused with.
+fn refused_note(rig: &mut Rig, params: &Value) -> collide_core::owner::RpcError {
+    let client = rig.client.as_mut().expect("a daemon runs");
+    match client.call::<_, Value>("run.intervene", params, Some(Duration::from_secs(60))) {
+        Err(collide_host::owner_client::ClientError::Rpc(error)) => error,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn a_note_reaches_the_agent_in_its_session_and_is_never_an_answer_to_a_permission() {
+    let scripts = TempRoot::new();
+    let mut rig = Rig::new(
+        &hears_a_note(&scripts),
+        &recording("report"),
+        Settings::default(),
+    );
+    let run = rig.started(None);
+    let item = permission_item(&mut rig, &run);
+
+    let _: Value = rig.call("run.intervene", &note(&run, NOTE));
+    wait_until("the note is read", Duration::from_secs(30), || {
+        let page: Value = rig.call("run.output", &json!({"run": run, "phase": PHASE_NAME}));
+        page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["event"] == json!({"type": "user_message", "text": NOTE}))
+    });
+    assert_eq!(
+        rig.queue(&run),
+        std::slice::from_ref(&item),
+        "the permission still waits"
+    );
+
+    rig.answer(
+        &item,
+        QueueAnswer::Permission {
+            reply: PermissionReply::Allow {},
+        },
+    );
+    assert_eq!(rig.wait_final(&run), PhaseState::Ended {});
+    assert_eq!(rig.launches().len(), 1, "it is one session");
+    let refused = refused_note(&mut rig, &note(&run, NOTE));
+    assert!(refused.message.contains("is over"), "{}", refused.message);
+}
+
+#[test]
+fn a_run_agent_may_not_message_a_run_and_an_empty_note_is_refused() {
+    use collide_core::owner::code::{INVALID_PARAMS, NOT_PERMITTED};
+    let mut rig = Rig::new(
+        &recording("permission-request"),
+        &recording("report"),
+        Settings::default(),
+    );
+    let run = rig.started(None);
+    permission_item(&mut rig, &run);
+    assert_eq!(
+        as_a_run_agent(&rig, &run, &[("run.intervene", note(&run, NOTE))]),
+        [json!(NOT_PERMITTED)]
+    );
+    assert_eq!(
+        refused_note(&mut rig, &note(&run, " \n")).code,
+        INVALID_PARAMS
+    );
+    rig.stop(&run);
 }

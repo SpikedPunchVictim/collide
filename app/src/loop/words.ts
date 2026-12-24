@@ -16,6 +16,7 @@ export function phaseWords(state: PhaseState): string {
     case 'running':
       return 'The agent is working'
     case 'paused':
+      if (state.cause === 'person') return 'You paused the run'
       return state.cause === 'ask_human' ? 'The agent is waiting for your answer' : 'The agent is paused'
     case 'ended':
       return 'The agent has finished'

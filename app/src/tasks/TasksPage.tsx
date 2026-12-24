@@ -737,7 +737,10 @@ function OpenColumn({ lane, state, updatedAt, onRetry, selected, flashed, lit, o
     <section
       data-column
       aria-label={column.label}
-      className="flex w-[280px] shrink-0 flex-col gap-2 rounded-lg border bg-muted p-2.5"
+      className={cn(
+        'flex w-[280px] shrink-0 flex-col gap-2 rounded-lg border p-2.5',
+        column.category === 'review' ? 'bg-review-column' : 'bg-muted',
+      )}
     >
       <div className={cn('flex items-start gap-2 px-1 pb-1', column.unmapped === true && 'border-b border-dashed')}>
         <div className="min-w-0 flex-1">

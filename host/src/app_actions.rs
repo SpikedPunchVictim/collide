@@ -64,6 +64,14 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("run.record", By::Call),
     ("run.stop", By::Command("stop")),
     (
+        "run.pause",
+        By::Person("a person pauses a run, on the Overview"),
+    ),
+    (
+        "run.resume",
+        By::Person("a person carries on a run they paused, on the Overview"),
+    ),
+    (
         "run.revoke_host",
         By::Person("the person takes back what they allowed, on the Overview"),
     ),
@@ -74,7 +82,10 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("run.diff", By::Command("runs")),
     ("run.output", By::Command("runs")),
     ("run.calls", By::Call),
-    ("run.intervene", TERMINAL),
+    (
+        "run.intervene",
+        By::Person("a person writes to a working agent, on the Overview"),
+    ),
     ("run.take_over", TERMINAL),
     ("run.terminal_input", TERMINAL),
     ("run.terminal_resize", TERMINAL),

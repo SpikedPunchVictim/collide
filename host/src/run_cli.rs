@@ -329,6 +329,7 @@ pub(crate) fn state_words(state: &RunState) -> String {
                 PauseCause::Disk => "disk full",
                 PauseCause::AskHuman => "waiting for a person",
                 PauseCause::Cache => "making the board's toolchain cache",
+                PauseCause::Person => "paused by you",
             }
         ),
         RunState::Integrating {} => "integrating".to_string(),

@@ -1,7 +1,7 @@
 ---
 id: ts-0555-ot
 kind: task
-status: ready
+status: done
 title: "Watch a run and message its agent in an Output tab"
 owners: []
 links:
@@ -36,3 +36,10 @@ message box at its foot (owner, 2026-12-23). There is no other "Message the agen
 - `OutputPane.tsx` draws one phase's stream today, inside the run's details. Move it, do not write a second one.
   `ts-0508-vt` adds the text a call returned.
 - Drawn in `docs/mockups/board.html`: Overview, a run, Output.
+
+### Built (2026-12-24)
+
+- `run.intervene` is served: the note goes to the agent's session between two of its steps, and the replay of it is the
+  event `user_message`, which is the "read" mark. A phase that is over refuses it, and the box keeps the words.
+- The outcome of a phase is that of its last turn, so a note that came as the agent finished is still answered.
+- `src/runs/OutputTab.tsx` draws the phases' streams with the one that `OutputPane.tsx` had, moved and not copied.

@@ -62,6 +62,8 @@ pub enum WaitKind {
     Budget,
     /// The disk was too full to go on.
     Disk,
+    /// A person paused the run.
+    Person,
     /// The machine slept: the sampler found a gap over its threshold.
     Sleep,
 }
@@ -73,6 +75,7 @@ impl WaitKind {
             WaitKind::UsageLimit => "usage_limit",
             WaitKind::Budget => "budget",
             WaitKind::Disk => "disk",
+            WaitKind::Person => "person",
             WaitKind::Sleep => "sleep",
         }
     }
@@ -83,6 +86,7 @@ impl WaitKind {
             WaitKind::UsageLimit,
             WaitKind::Budget,
             WaitKind::Disk,
+            WaitKind::Person,
             WaitKind::Sleep,
         ]
         .into_iter()
@@ -696,6 +700,7 @@ fn record_event(
         // Not recorded: a message, a permission's input, a report and the like are content, and the rest is in the
         // event log or is another table's.
         AgentEvent::Message { .. }
+        | AgentEvent::UserMessage { .. }
         | AgentEvent::PermissionRequest { .. }
         | AgentEvent::PermissionUnanswerable { .. }
         | AgentEvent::SessionBound { .. }

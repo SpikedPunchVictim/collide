@@ -55,6 +55,7 @@ mod accept_ask;
 pub mod collide_path;
 mod discard;
 mod next_phase;
+mod pausing;
 pub mod quick_run;
 mod ref_check;
 mod reprompt;
@@ -233,6 +234,9 @@ struct RunContext {
     /// `phase` was chosen when the one before it ended, and has not started: a daemon that finds it so starts it.
     #[serde(default)]
     phase_due: bool,
+    /// A person asked to pause, and the run has not been held yet.
+    #[serde(default)]
+    pause_asked: bool,
     model: Option<ModelRef>,
     /// The session's id, which the first attempt assigns and every later one resumes.
     session_id: String,
@@ -366,6 +370,7 @@ impl RunContext {
             phase: prior.phase.clone(),
             rounds: BTreeMap::from([(prior.phase.clone(), 1)]),
             phase_due: false,
+            pause_asked: false,
             model: prior.model.clone(),
             session_id: prior.session_id.clone(),
             on_cold: prior.on_cold,
@@ -853,6 +858,7 @@ impl FileRuns {
                 rounds: BTreeMap::from([(phase.clone(), 1)]),
                 phase,
                 phase_due: false,
+                pause_asked: false,
                 model: begin.model,
                 session_id,
                 on_cold: *locked(&self.on_cold),
@@ -2348,7 +2354,11 @@ impl FileRuns {
             live.ctx.spent_usd = live.ctx.replaced_spent_usd + spent;
         }
         live.ctx.cache_written_ms = Some(self.now_ms());
-        let cause = paused.pause.cause;
+        let mut cause = paused.pause.cause;
+        // A limit that came while the pause was on its way: a run its person paused is not resumed by a timer.
+        if std::mem::take(&mut live.ctx.pause_asked) && cause == PauseCause::UsageLimit {
+            cause = PauseCause::Person;
+        }
         self.record_run_state(phases, &mut live, RunState::Paused { cause });
         self.sync(&mut live);
         let since_ms = self.now_ms();
@@ -2433,6 +2443,7 @@ impl FileRuns {
                 self.log(&format!("run {run}: paused, its phase used its budget"));
             }
             // A phase never pauses for the cache: only a run waits for it, before it has a phase.
+            PauseCause::Person => self.held_by_person(run, &paused.key.phase),
             PauseCause::Disk | PauseCause::Cache => {}
         }
         // A prompt run has no step to go on to, so Stop is the only answer its budget item takes: the run stops here
@@ -2509,6 +2520,7 @@ impl FileRuns {
                 self.arm_timer(phases, &run, reset_ms, Duration::ZERO);
             }
         }
+        self.recover_pauses(phases);
         self.recover_due_phases(phases);
         self.recover_cache_waits(phases);
         self.recover_accepts(phases);
@@ -2665,13 +2677,24 @@ impl FileRuns {
                 "the base environment was not captured in time, so no phase can resume".to_string(),
             ));
         };
-        let mut live = locked(&live);
+        self.resume_session(phases, &mut locked(&live), &base)
+            .map_err(restore)
+    }
+
+    /// Goes on in the session of a run whose phase paused. One that could not start leaves the run paused as it was.
+    fn resume_session(
+        &self,
+        phases: &Phases,
+        live: &mut Live,
+        base: &BaseEnvironment,
+    ) -> Result<(), String> {
+        let run = live.ctx.run.clone();
         let paused = live.ctx.run_state.clone();
-        self.record_run_state(phases, &mut live, RunState::Running {});
+        self.record_run_state(phases, live, RunState::Running {});
         live.ctx.attempt += 1;
         let first_turn = RESUME_TURN;
-        let Live { workspace, ctx } = &mut *live;
-        let started = self.start_attempt(phases, &run, workspace, ctx, &base, first_turn, true);
+        let Live { workspace, ctx } = live;
+        let started = self.start_attempt(phases, &run, workspace, ctx, base, first_turn, true);
         if let Err(halt) = started {
             let message = match halt {
                 Halt::Refused(problems) => problems
@@ -2682,11 +2705,11 @@ impl FileRuns {
                 Halt::Disk(pause) => pause.queue_item().title,
             };
             live.ctx.attempt -= 1;
-            self.record_run_state(phases, &mut live, paused);
-            self.sync(&mut live);
-            return Err(restore(message));
+            self.record_run_state(phases, live, paused);
+            self.sync(live);
+            return Err(message);
         }
-        self.sync(&mut live);
+        self.sync(live);
         self.log(&format!(
             "run {run}: resumed (attempt {})",
             live.ctx.attempt + 1
@@ -2758,7 +2781,11 @@ impl FileRuns {
         }
         let unstarted = |cause| live.ctx.run_state == RunState::Paused { cause };
         let between_phases = next_phase::is_due(&live);
-        if !unstarted(PauseCause::Disk) && !unstarted(PauseCause::Cache) && !between_phases {
+        if !unstarted(PauseCause::Disk)
+            && !unstarted(PauseCause::Cache)
+            && !unstarted(PauseCause::Person)
+            && !between_phases
+        {
             return false;
         }
         live.ctx.phase_due = false;
@@ -2928,9 +2955,12 @@ impl FileRuns {
     /// session starts as the run's attempt did, so a permission request asked before a restart is pending again.
     pub fn rebuild_feed(&self, key: &PhaseKey, dir: &Path) -> Option<AgentFeed> {
         let live = self.live_of(&key.run)?;
-        let start = locked(&live).ctx.session_start();
+        let (start, pausing) = {
+            let live = locked(&live);
+            (live.ctx.session_start(), live.ctx.pause_asked)
+        };
         match AgentFeed::rebuild(Box::new(ClaudeSession::new(start).expecting_canary()), dir) {
-            Ok(feed) => Some(feed.close_after_turn()),
+            Ok(feed) => Some(feed.close_after_turn().pausing(pausing)),
             Err(error) => {
                 self.log(&format!(
                     "phase {key}: its session could not be rebuilt from the journal: {error}"

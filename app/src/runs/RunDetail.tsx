@@ -11,6 +11,7 @@ import type { Followed, RunSummary } from '../loop/types.ts'
 import type { OwnerClient } from '../owner/index.ts'
 import { Breakdown, type CallRef } from './Breakdown.tsx'
 import { OutputPane } from './OutputPane.tsx'
+import { OutputTab } from './OutputTab.tsx'
 import { PhaseCheckpoints } from './PhaseCheckpoints.tsx'
 import { PhaseList } from './PhaseList.tsx'
 import { PhasePanel } from './PhasePanel.tsx'
@@ -30,13 +31,14 @@ export interface RunDetailProps {
   /** Set to show one view of the run at a time, each over the step that is open. Left out, all of them show. */
   readonly onStep?: (step: string | null) => void
   readonly nowMs?: number
-  readonly actions: Pick<Loop, 'rewind' | 'revokeHost'>
+  readonly actions: Pick<Loop, 'rewind' | 'revokeHost' | 'messageAgent' | 'answerText'>
 }
 
 const VIEWS = [
   { id: 'phases', word: 'Phases' },
   { id: 'timeline', word: 'Timeline' },
   { id: 'calls', word: 'Tool calls' },
+  { id: 'output', word: 'Output' },
 ] as const
 type View = (typeof VIEWS)[number]['id']
 
@@ -86,13 +88,16 @@ export function RunDetail({ owner, state, run, followed, step, onStep, nowMs = D
               stamp={state.readAt}
             />
           )}
-          {onStep !== undefined && view === 'phases' ? null : (
+          {onStep === undefined || view !== 'output' ? null : (
+            <OutputTab key={`${run.id}/output`} owner={owner} run={run} items={state.items} actions={actions} />
+          )}
+          {onStep !== undefined && (view === 'phases' || view === 'output') ? null : (
             <Breakdown
               key={`${run.id}/${phase ?? ''}`}
               owner={owner}
               run={run.id}
               phase={phase}
-              part={onStep === undefined || view === 'phases' ? undefined : view}
+              part={onStep === undefined || view === 'phases' || view === 'output' ? undefined : view}
               onOpenCall={(call) => {
                 setFocus(call)
                 setTranscript(true)

@@ -203,7 +203,7 @@ describe('the Overview', () => {
   test('a live run shows its workflow, its round, what waits and a way to stop it', () => {
     const run = sampleRun()
     const html = show(following(run, [sampleReviewItem(run.id)]))
-    for (const words of ['collide/review', 'review · round 2', '1 waiting for you', 'Stop run']) {
+    for (const words of ['collide/review', 'review · round 2', '1 waiting for you', 'Stop the run']) {
       expect(html).toContain(words)
     }
   })
@@ -218,7 +218,7 @@ describe('the Overview', () => {
     const run = sampleRun({ state: { state: 'ended', outcome: 'done' } })
     const html = show(following(run, [sampleReviewItem(run.id)]))
     for (const words of ['Accept the run', 'Send back', 'Discard the run']) expect(html).toContain(words)
-    expect(html).not.toContain('Stop run')
+    expect(html).not.toContain('Stop the run')
   })
 })
 

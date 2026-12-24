@@ -54,6 +54,7 @@ fn pause_name(cause: PauseCause) -> &'static str {
         PauseCause::UsageLimit => "usage_limit",
         PauseCause::Disk => "disk",
         PauseCause::Cache => "cache",
+        PauseCause::Person => "person",
     }
 }
 

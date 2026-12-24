@@ -210,20 +210,20 @@ use collide_core::owner::{
     OwnerInitializeResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged,
     QueueItem, QueueKind, QueueListParams, QueueListResult, Request, Response, Routed, RpcError,
     RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
-    RunGetParams, RunGetResult, RunGuardParams, RunListParams, RunListResult, RunOutputNotice,
-    RunOutputParams, RunPreviewParams, RunRecordParams, RunRecordResult, RunRevokeHostParams,
-    RunRevokeHostResult, RunRewindParams, RunScope, RunStartFileParams, RunStartParams,
-    RunStartResult, RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
-    RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX,
-    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
-    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
-    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
-    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
-    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
-    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
-    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
-    code, encode_line, parse_request, route, source_check_title, status_check_detail,
-    status_check_title,
+    RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult,
+    RunOutputNotice, RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams,
+    RunRecordResult, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult, RunRewindParams,
+    RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
+    RunSummary, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
+    RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
+    TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
+    TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult,
+    TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams,
+    TaskReidResult, TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams,
+    TaskSaveViewResult, TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult,
+    TaskSnapshotsParams, TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef,
+    ViewReport, ViewTarget, WriteQueued, code, encode_line, parse_request, route,
+    source_check_title, status_check_detail, status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -3121,6 +3121,9 @@ fn call(
         Method::QueueAnswer => queue_answer(shared, session, params),
         Method::RunRevokeHost => run_revoke_host(shared, session, params),
         Method::RunRewind => run_rewind(shared, session, params),
+        Method::RunPause => run_pause(shared, session, params, true),
+        Method::RunResume => run_pause(shared, session, params, false),
+        Method::RunIntervene => run_intervene(shared, session, params),
         Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
@@ -4049,6 +4052,71 @@ fn run_rewind(
         .file_runs
         .rewind(&shared.phases, &params.run, &params.commit);
     Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `run.intervene` (ts-0555-ot): a person's message to the agent of a running phase. Only a person may: a run's agent
+/// is refused, for its own run too. It is never an answer to a permission.
+fn run_intervene(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: RunIntervenParams = read_params("run.intervene", params)?;
+    if let Caller::RunAgent { run } = session.caller() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("the agent of run {run} may not message a run's agent"),
+        ));
+    }
+    if params.note.trim().is_empty() {
+        return Err(RpcError::new(code::INVALID_PARAMS, "the message is empty"));
+    }
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    let key = PhaseKey::new(&params.run, &params.phase)
+        .map_err(|error| RpcError::new(code::INVALID_PARAMS, error.to_string()))?;
+    shared
+        .phases
+        .send_note(&key, &params.note)
+        .map_err(|message| RpcError::new(code::UNAVAILABLE, message))?;
+    Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
+}
+
+/// `run.pause` and `run.resume` (ts-0556-pz): a person holds a run, or carries it on. A run's agent is refused.
+fn run_pause(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+    pause: bool,
+) -> Result<serde_json::Value, RpcError> {
+    let run = if pause {
+        read_params::<RunPauseParams>("run.pause", params)?.run
+    } else {
+        read_params::<RunResumeParams>("run.resume", params)?.run
+    };
+    if let Caller::RunAgent { run: caller } = session.caller() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("the agent of run {caller} may not pause or resume a run"),
+        ));
+    }
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    let done = if pause {
+        shared.file_runs.pause(&shared.phases, &run)
+    } else {
+        shared.file_runs.resume(&shared.phases, &run)
+    };
+    done.map_err(|message| RpcError::new(code::UNAVAILABLE, message))?;
+    Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
 }
 
 /// `run.revoke_host` (ts-0253-et): ends a held allow of one host in a run. Only a person may: a run's agent is refused,

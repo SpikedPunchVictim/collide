@@ -63,18 +63,21 @@ export function OutputPane({
   )
 }
 
-function PhaseOutput({
+export function PhaseOutput({
   owner,
   run,
   phase,
-  callId,
-  focus,
+  callId = null,
+  focus = null,
+  onShown,
 }: {
   owner: OwnerClient
   run: string
   phase: string
-  callId: string | null
-  focus: CallRef | null
+  /** Told once, when the first page is drawn. */
+  onShown?: () => void
+  callId?: string | null
+  focus?: CallRef | null
 }) {
   const [state, dispatch] = useReducer(reduceOutput, emptyOutput)
   const [problem, setProblem] = useState<string | null>(null)
@@ -187,6 +190,12 @@ function PhaseOutput({
     if (following && list.current !== null) list.current.scrollTop = list.current.scrollHeight
   }, [following, last])
 
+  const drawn = state.entries !== null
+  const shown = useRef(onShown)
+  useLayoutEffect(() => {
+    if (drawn) shown.current?.()
+  }, [drawn])
+
   return (
     <div className="flex flex-col gap-2">
       {problem === null ? null : (
@@ -275,6 +284,8 @@ function Entry({ entry }: { readonly entry: OutputEntry }) {
 
 function described(event: OutputEntry['event']): { label: string; text: string } {
   switch (event.type) {
+    case 'user_message':
+      return { label: 'You, read by the agent', text: event.text }
     case 'message':
       return { label: 'Agent', text: event.text }
     case 'final_report':

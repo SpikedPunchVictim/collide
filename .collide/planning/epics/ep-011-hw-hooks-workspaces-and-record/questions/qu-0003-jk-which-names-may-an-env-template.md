@@ -2,6 +2,7 @@
 id: qu-0003-jk
 kind: question
 status: resolved
+resolved_by: ts-0356-kf
 run: "run-1798086793449-0"
 options: ["as-0.5","three-only"]
 recommended: "as-0.5"

@@ -15,6 +15,10 @@ export type AgentEvent =
       type: 'message'
     }
   | {
+      text: string
+      type: 'user_message'
+    }
+  | {
       id: string
       input?: unknown
       kind: ToolKind
@@ -575,7 +579,7 @@ export type RunState =
  * `cache` is a run that waits for its board's toolchain cache to be made (ts-0260-rt): only a run has it, never a
  * phase, and it ends by itself when the cache is there.
  */
-export type PauseCause = 'ask_human' | 'usage_limit' | 'disk' | 'cache'
+export type PauseCause = ('ask_human' | 'usage_limit' | 'disk' | 'cache') | 'person'
 /**
  * Where a phase is (0.8, Phase). A shim that dies without an `exit.json` makes its phase `lost`, whatever the agent's
  * stream said (0.2).
@@ -1514,9 +1518,11 @@ export interface Schemas {
   RunListResult?: RunListResult
   RunOutputParams?: RunOutputParams
   RunOutputResult?: RunOutputResult
+  RunPauseParams?: RunPauseParams
   RunPreviewResult?: RunPreviewResult
   RunRecordParams?: RunRecordParams
   RunRecordResult?: RunRecordResult
+  RunResumeParams?: RunResumeParams
   RunRevokeHostParams?: RunRevokeHostParams
   RunRevokeHostResult?: RunRevokeHostResult
   RunRewindParams?: RunRewindParams
@@ -4920,6 +4926,12 @@ export interface RunOutputResult {
   next?: number | null
 }
 /**
+ * `run.pause` params: hold a run once its agent's step has ended (ts-0556-pz). Only a person.
+ */
+export interface RunPauseParams {
+  run: string
+}
+/**
  * `run.preview` result: what 0.11 lists before anything starts. `implementations` maps `workspace` and `integrate`
  * to `builtin` or `pack/name`; a workflow with no `integrate` has no such key, so it cannot be accepted. The
  * expected duration is absent until three earlier runs of the workflow have timings, and the UI says "unknown".
@@ -5101,6 +5113,12 @@ export interface RunRewound {
   commit: string
   restore: string
   safety_ref: string
+}
+/**
+ * `run.resume` params: carry on a run that `run.pause` held (ts-0556-pz). Only a person.
+ */
+export interface RunResumeParams {
+  run: string
 }
 /**
  * `run.revoke_host` params: end the allow for one host that a person gave for this run (ts-0253-et). The page's Revoke

@@ -202,6 +202,8 @@ fn none_is_the_line_of_ts_0104_gx_and_the_collide_rule_word_for_word() {
         "stream-json",
         "--verbose",
         "--include-hook-events",
+        // The "read" mark of a message to the agent (ts-0555-ot).
+        "--replay-user-messages",
         "--permission-prompts",
         "host",
         "--permission-prompt-tool",

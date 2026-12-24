@@ -325,7 +325,9 @@ impl Metrics {
                 && span.phase.as_deref() == Some(phase)
                 && matches!(
                     span.wait,
-                    Some(WaitKind::UsageLimit | WaitKind::Budget | WaitKind::Disk)
+                    Some(
+                        WaitKind::UsageLimit | WaitKind::Budget | WaitKind::Disk | WaitKind::Person
+                    )
                 )
         }) {
             self.end_wait(wait, phase);
@@ -437,7 +439,9 @@ impl Metrics {
         };
         let cause = match wait.wait {
             Some(WaitKind::UsageLimit) => "usage_limit",
-            Some(WaitKind::Permission | WaitKind::Budget | WaitKind::Disk) => "queue_wait",
+            Some(WaitKind::Permission | WaitKind::Budget | WaitKind::Disk | WaitKind::Person) => {
+                "queue_wait"
+            }
             Some(WaitKind::Sleep) | None => return,
         };
         if idle > CACHE_TTL {

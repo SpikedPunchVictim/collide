@@ -24,6 +24,7 @@ import { RunDetail } from '../runs/RunDetail.tsx'
 import { Track } from '../runs/Track.tsx'
 import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
 import { runWorks } from '../runs/working.ts'
+import { RunControls } from './RunControls.tsx'
 import { RunRow } from './RunRow.tsx'
 import { type OverviewSection, longestWaiting, overviewSections } from './model.ts'
 import { useTitles } from './useTitles.ts'
@@ -37,6 +38,10 @@ export interface OverviewPageProps {
       | 'refreshBoards'
       | 'selectRun'
       | 'stopRun'
+      | 'pauseRun'
+      | 'resumeRun'
+      | 'messageAgent'
+      | 'answerText'
       | 'rewind'
       | 'revokeHost'
       | 'holdChosen'
@@ -320,21 +325,14 @@ export function OverviewPage(props: OverviewPageProps) {
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="min-w-0 text-base font-semibold">{titleOf(run) ?? run.tasks[0]?.key ?? run.id}</h2>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {task === undefined ? null : (
                       <Button variant="outline" size="sm" onClick={() => setTaskOpen(true)}>
                         Open the task
                       </Button>
                     )}
                     {runIsOver(run) ? null : (
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        disabled={state.sending}
-                        onClick={() => void actions.stopRun(run.id)}
-                      >
-                        Stop run
-                      </Button>
+                      <RunControls key={run.id} run={run} sending={state.sending} actions={actions} />
                     )}
                   </div>
                 </div>

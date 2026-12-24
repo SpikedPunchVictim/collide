@@ -522,6 +522,20 @@ pub enum RunRevokeHostResult {
     Refused { message: String },
 }
 
+/// `run.pause` params: hold a run once its agent's step has ended (ts-0556-pz). Only a person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunPauseParams {
+    pub run: String,
+}
+
+/// `run.resume` params: carry on a run that `run.pause` held (ts-0556-pz). Only a person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunResumeParams {
+    pub run: String,
+}
+
 /// `run.rewind` params: put a paused run's branch back at one of its phase checkpoints (ts-0399-wn). Only a person.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
