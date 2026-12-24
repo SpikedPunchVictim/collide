@@ -217,7 +217,9 @@ test('switching modes keeps the selection, the open drawer and the filter', asyn
   await expect(card(page, 'Write the parser')).toBeVisible()
   await card(page, 'Plan the drawer').click()
   await expect(page.getByRole('complementary').first()).toBeVisible()
-  await pick(page, /^Epic/)
+  // The panel lies over the Columns button, and a click outside would close it, so the keyboard picks here.
+  await columnsButton(page).press('Enter')
+  await menu(page).getByRole('menuitemradio', { name: /^Epic/ }).press('Enter')
   await expect.poll(() => columnNames(page)).toEqual(['The drawer', 'The Tasks page', 'No epic'])
   await expect(card(page, 'Plan the drawer')).toHaveAttribute('aria-current', 'true')
   await expect(page.getByRole('complementary').first()).toBeVisible()
