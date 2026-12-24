@@ -328,6 +328,7 @@ export function twoAsksWorld(): World {
 /** Two boards with a waiting, a working, a quiet and a failed run, one with none and one that is gone (ts-0540-ov). */
 export function overviewWorld(): World {
   const world = new TasksWorld()
+  world.sources = [{ ...PLAN, name: 'scratch' }]
   const now = Date.now()
   const min = 60_000
   world.boards = [
@@ -353,7 +354,15 @@ export function overviewWorld(): World {
     { ...permissionItem('q-2', 'r-2', 'scratch:2', { command: 'pnpm test' }), since_ms: now - 10 * min },
     { ...permissionItem('q-5', 'r-5', 'scratch:5', { command: 'cargo fetch --locked' }), since_ms: now - 15 * min },
   ]
+  world.owner.handle('run.stop', ({ run: id }) => {
+    const state = { state: 'stopped' } as const
+    world.setRun(id, { state, ended_ms: Date.now() })
+    return { signalled: 1, state, survivors: [] }
+  })
   world.onAnswer = ({ item }) => {
+    // The agent carries on once it has its answer.
+    const run = world.items.find((each) => each.id === item)?.run
+    if (run != null) world.setRun(run, { state: going, last_output_ms: Date.now() })
     world.items = world.items.filter((each) => each.id !== item)
   }
   return world

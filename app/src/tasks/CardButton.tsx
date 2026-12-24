@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { UntrustedMark } from '@/components/untrusted-mark'
 import { LIFT, cn } from '@/lib/utils'
 import { DOT, TEXT, chipTone } from './colours.ts'
+import { WorkingContext } from '../runs/working.ts'
 import { MarkedContext } from './marked.ts'
 import type { Card, Chip } from './model.ts'
 
@@ -20,6 +21,7 @@ export interface CardButtonProps {
 
 export function CardButton({ card, selected, flash, lit = false, onSelect }: CardButtonProps) {
   const marked = useContext(MarkedContext).has(card.key)
+  const works = useContext(WorkingContext).has(card.key)
   return (
     <button
       type="button"
@@ -38,6 +40,8 @@ export function CardButton({ card, selected, flash, lit = false, onSelect }: Car
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         // A card being worked on has the lit border (note 5).
         card.category === 'active' && 'border-c-active ring-1 ring-c-active',
+        // The light that goes round needs a faint border to show against.
+        works && 'atwork border-c-active/30 ring-0',
         selected && 'outline-2 outline-offset-1 outline-ring',
         lit && 'border-primary/60 bg-primary/10',
         // Marked by an agent: a ring, and nothing is hidden (note 53).

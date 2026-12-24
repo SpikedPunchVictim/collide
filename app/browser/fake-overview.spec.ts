@@ -95,6 +95,91 @@ test('the task of a run in another project opens over the page, and Escape close
   await expect(page.getByRole('region', { name: 'Overview' })).toBeVisible()
 })
 
+test('the run is looked at three ways, and the phase picked holds over them', async ({ openFake }) => {
+  const page = await openFake('run-calls')
+  await show(page)
+  const phases = page.getByRole('list', { name: 'Phases' })
+  await expect(phases.getByRole('listitem')).toHaveCount(2)
+  await expect(page.getByRole('table', { name: 'Time by tool' })).toHaveCount(0)
+  await phases.getByRole('button', { name: 'Open the phase' }).last().click()
+  await expect(page.getByRole('region', { name: 'Phase digest' })).toContainText('pnpm test')
+
+  await page.getByRole('button', { name: 'Timeline', exact: true }).click()
+  await expect(page.getByText('Only the phase review')).toBeVisible()
+  const bars = page.getByRole('group', { name: 'Timeline' }).getByRole('button')
+  await expect(bars).toHaveCount(1)
+  await expect(bars).toHaveText('✕')
+  await page.getByRole('button', { name: 'Show the whole run' }).click()
+  await expect(bars).toHaveCount(4)
+  if (process.env['OV_SHOT']) await page.screenshot({ path: `${process.env['OV_SHOT']}/ovreal-timeline.png`, fullPage: true })
+
+  await page.getByRole('button', { name: 'Tool calls', exact: true }).click()
+  await expect(page.getByRole('table', { name: 'Time by tool' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Timeline' })).toHaveCount(0)
+
+  // A filter holds over the views, and the timeline says so.
+  await page.getByRole('region', { name: 'Time breakdown' }).getByRole('combobox').selectOption('Bash')
+  await page.getByRole('button', { name: 'Timeline', exact: true }).click()
+  await expect(bars).toHaveCount(2)
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(bars).toHaveCount(4)
+})
+
+test('a bar of the timeline opens its call in the output', async ({ openFake }) => {
+  const page = await openFake('run-calls')
+  await show(page)
+  await page.getByRole('button', { name: 'Timeline', exact: true }).click()
+  await page.getByRole('group', { name: 'Timeline' }).getByRole('button').first().click()
+  await expect(page.getByText('implement call c1')).toBeVisible()
+})
+
+test('only what an agent works on moves its border, and all keep one time', async ({ openFake }) => {
+  const page = await openFake('overview')
+  await show(page)
+  const moving = list(page).locator('.atwork')
+  await expect(moving).toHaveCount(1)
+  await expect(moving).toContainText('Load the rest of the pack')
+  const turns = () =>
+    page.evaluate(() =>
+      document.getAnimations().flatMap((each) =>
+        each instanceof CSSAnimation && each.animationName === 'orbit' ? [[each.startTime, each.playState]] : [],
+      ),
+    )
+  // The row, the step in the bar and the phase in the list.
+  await expect.poll(turns).toEqual(Array(3).fill([0, 'running']))
+  // On the Tasks page its card has it too, in the columns and in the graph.
+  await page.keyboard.press('1')
+  await expect(page.locator('[data-card].atwork')).toHaveCount(1)
+  await expect(page.locator('[data-card].atwork')).toContainText('Load the rest of the pack')
+  if (process.env['OV_SHOT']) await page.screenshot({ path: `${process.env['OV_SHOT']}/ovreal-tasks.png` })
+})
+
+test('a border is still while the run asks, moves once it is answered, and is still when it is stopped', async ({
+  openFake,
+}) => {
+  const page = await openFake('overview')
+  await show(page)
+  const asking = row(page, 'Fix the typo')
+  await asking.click()
+  await expect(asking).not.toHaveClass(/atwork/)
+  await page.getByRole('button', { name: 'Allow the request once' }).click()
+  await expect(asking).toHaveClass(/atwork/)
+  await asking.click()
+  await page.getByRole('button', { name: 'Stop run' }).click()
+  await expect(asking).not.toHaveClass(/atwork/)
+})
+
+test('with reduced motion the border is a plain colour', async ({ openFake }) => {
+  const page = await openFake('overview')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await show(page)
+  const style = await list(page).locator('.atwork').evaluate((row) => {
+    const { animationName, backgroundImage } = getComputedStyle(row, '::after')
+    return { animationName, backgroundImage }
+  })
+  expect(style).toEqual({ animationName: 'none', backgroundImage: 'none' })
+})
+
 for (const width of [1280, 1000, 800]) {
   test(`nothing is cut off at ${width} wide`, async ({ openFake }) => {
     const page = await openFake('overview')

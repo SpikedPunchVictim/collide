@@ -1399,6 +1399,13 @@ describe('the notice after a re-prompt', () => {
     return { world, loop }
   }
 
+  test('the runs are read again when asked, for what no event tells', async () => {
+    const { world, loop } = await inReview()
+    world.setRun('r-1', { last_output_ms: 7_000 })
+    await loop.refreshRuns()
+    expect(loop.getState().runs.find((each) => each.id === 'r-1')?.last_output_ms).toBe(7_000)
+  })
+
   test('a run chosen on the Overview keeps its place when another starts, until the page is left', async () => {
     const { world, loop } = await inReview()
     world.addRun('b-1', run('r-0', 'scratch:1', { started_ms: 1 }))

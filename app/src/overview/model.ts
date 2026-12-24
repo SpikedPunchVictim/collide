@@ -4,9 +4,7 @@ import { boardName, isMissing } from '../frame/boards.ts'
 import { boardOfSourceCheck, boardOfStatusCheck } from '../loop/source-facts.ts'
 import type { BoardSummary, QueueItem, RunSummary } from '../loop/types.ts'
 import { runIsOver } from '../runs/runFilter.ts'
-
-/** An agent that has written nothing for this long may be stuck. */
-export const QUIET_MS = 10 * 60_000
+import { isQuiet } from '../runs/working.ts'
 
 export interface OverviewRun {
   readonly run: RunSummary
@@ -23,11 +21,6 @@ export interface OverviewSection {
   /** What waits and belongs to no run. */
   readonly items: readonly QueueItem[]
   readonly waiting: number
-}
-
-/** Whether the run says it works and its agent has been silent. A run with no output yet is counted from its start. */
-export function isQuiet(run: RunSummary, nowMs: number): boolean {
-  return run.state.state === 'running' && nowMs - (run.last_output_ms ?? run.started_ms) >= QUIET_MS
 }
 
 /** Runs that need the person first, the longest wait at the top; then those going; then those over, newest first. */

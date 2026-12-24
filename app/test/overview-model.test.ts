@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { QUIET_MS, isQuiet, longestWaiting, overviewSections } from '../src/overview/model.ts'
+import { longestWaiting, overviewSections } from '../src/overview/model.ts'
+import { QUIET_MS, isQuiet, runWorks, workingTasks } from '../src/runs/working.ts'
 import { board, permissionItem, run } from './support/loop-world.ts'
 
 const NOW = 100 * 60_000
@@ -54,4 +55,22 @@ describe('a quiet run', () => {
 test('the item that has waited longest is next, and with none there is none', () => {
   expect(longestWaiting([ask('q-1', 'r', 9), ask('q-2', 'r', 3)])?.id).toBe('q-2')
   expect(longestWaiting([])).toBeNull()
+})
+
+describe('what moves its border', () => {
+  test('a run that works, and not one that waits, asks, is quiet or is over', () => {
+    const works = going('r-1', 'b-1', NOW)
+    expect(runWorks(works, [], NOW)).toBe(true)
+    expect(runWorks(works, [permissionItem('q-1', 'r-1', 'plan:a')], NOW)).toBe(false)
+    expect(runWorks({ ...works, state: paused }, [], NOW)).toBe(false)
+    expect(runWorks({ ...works, last_output_ms: NOW - QUIET_MS }, [], NOW)).toBe(false)
+    expect(runWorks(over('r-2', 'b-1', 1), [], NOW)).toBe(false)
+  })
+
+  test("the task of a run on the board shown, and not of another board's", () => {
+    const runs = [going('r-1', 'b-1', NOW)]
+    expect([...workingTasks('b-1', runs, [], NOW)]).toEqual(['plan:a'])
+    expect([...workingTasks('b-2', runs, [], NOW)]).toEqual([])
+    expect([...workingTasks(null, runs, [], NOW)]).toEqual([])
+  })
 })

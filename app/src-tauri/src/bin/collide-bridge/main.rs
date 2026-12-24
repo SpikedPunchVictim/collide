@@ -381,10 +381,7 @@ fn main() -> ExitCode {
             Box::new(SocketLink::new(shell_access)),
             Box::new(shell_opener),
         )
-        .with_terminals(Terminals::new(
-            Arc::clone(&asks_access),
-            asks_hub.clone(),
-        ))
+        .with_terminals(Terminals::new(Arc::clone(&asks_access), asks_hub.clone()))
         .with_asks(Box::new(SocketAskConnector::new(asks_access)), asks_hub)
     }));
     // The same listener as the app's, on a port the system picks, kept in memory for this run.

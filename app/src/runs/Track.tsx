@@ -26,13 +26,15 @@ export interface TrackProps {
   /** The step that is open, when this run is the selected one. */
   readonly openStep: string | null
   readonly needsYou: number
+  /** An agent works on the run now, so the step it is on moves its border. */
+  readonly works?: boolean
   /** A step was pressed, or with null the row. */
   readonly onPick: (step: string | null) => void
   /** Null when the task is not on the board shown, so there is no drawer to open. */
   readonly onOpenTask: (() => void) | null
 }
 
-export function Track({ run, nowMs, selected, openStep, needsYou, onPick, onOpenTask }: TrackProps) {
+export function Track({ run, nowMs, selected, openStep, needsYou, works = false, onPick, onOpenTask }: TrackProps) {
   const segments = trackOf(run, nowMs)
   const taskKey = run.tasks[0]?.key ?? run.task_file ?? 'ad-hoc'
   const spent = spendOf(segments)
@@ -96,6 +98,7 @@ export function Track({ run, nowMs, selected, openStep, needsYou, onPick, onOpen
                   'hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring',
                   step.status === 'pending' && 'border-dashed text-muted-foreground',
                   openStep === step.name && 'border-ring bg-accent/50',
+                  works && step.status === 'running' && 'atwork',
                 )}
               >
                 <span className="flex items-center gap-1.5 font-medium">

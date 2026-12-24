@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { runStateWords } from '../components/words.ts'
 import { dollarsWords } from '../loop/budget.ts'
 import { durationWords, segmentLabel, spendOf, trackOf } from '../runs/track.ts'
+import { runWorks } from '../runs/working.ts'
 import type { OverviewRun } from './model.ts'
 
 export interface RunRowProps {
@@ -34,6 +35,8 @@ export function RunRow({ entry, title, nowMs, picked, onPick }: RunRowProps) {
       className={cn(
         'flex w-full cursor-pointer flex-col gap-1 rounded-lg border bg-card p-3 text-left hover:border-ring',
         picked && 'border-ring ring-1 ring-ring',
+        // Slow here: the list can hold many at once.
+        runWorks(run, needs, nowMs) && 'atwork [--orbit-time:9s]',
       )}
     >
       <span className="line-clamp-2 text-sm font-medium">{title ?? run.tasks[0]?.key ?? run.task_file ?? run.id}</span>

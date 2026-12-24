@@ -17,6 +17,7 @@ import type { OwnerClient } from '../owner/index.ts'
 import { RunDetail } from '../runs/RunDetail.tsx'
 import { Track } from '../runs/Track.tsx'
 import { runIsOver } from '../runs/runFilter.ts'
+import { runWorks } from '../runs/working.ts'
 import { RunRow } from './RunRow.tsx'
 import { type OverviewSection, longestWaiting, overviewSections } from './model.ts'
 import { useTitles } from './useTitles.ts'
@@ -247,6 +248,7 @@ export function OverviewPage(props: OverviewPageProps) {
                   selected={false}
                   openStep={step?.run === run.id ? step.name : null}
                   needsYou={needs.length}
+                  works={runWorks(run, needs, nowMs)}
                   onPick={(name) => setStep({ run: run.id, name })}
                   onOpenTask={task === undefined ? null : () => setTaskOpen(true)}
                 />
@@ -257,6 +259,8 @@ export function OverviewPage(props: OverviewPageProps) {
                   run={run}
                   followed={state.followed}
                   step={step?.run === run.id ? step.name : null}
+                  onStep={(name) => setStep({ run: run.id, name })}
+                  nowMs={nowMs}
                   actions={actions}
                 />
               </>

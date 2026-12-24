@@ -47,6 +47,8 @@ import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
 import { OverviewPage } from './overview/OverviewPage.tsx'
 import { QueuePage } from './runs/QueuePage.tsx'
+import { runIsOver } from './runs/runFilter.ts'
+import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.ts'
 import type { RunFilter } from './runs/runFilter.ts'
 import { TracksPage } from './runs/TracksPage.tsx'
 import { createUiStore } from './ui/store.ts'
@@ -102,6 +104,9 @@ export function App({ owner = shellOwner, shell = inShell(), defaults = startedW
     </ExternalLinks>
   )
 }
+
+/** How often the runs are read again while one goes on: a quiet run is told from a busy one by it. */
+const RUNS_REREAD_MS = 30_000
 
 /**
  * Tells the shell the window is in defaults mode before the window asks the daemon for anything, so the shell's
@@ -159,6 +164,18 @@ function Window({
   const kept = useKeptStore(null)
   useEffect(() => followAppearance(kept), [kept])
   const { state, loop } = useLoop(owner, defaults)
+  useEffect(() => keepBordersInTime(document), [])
+  const going = state.runs.some((run) => !runIsOver(run))
+  useEffect(() => {
+    if (!going) return
+    const timer = setInterval(() => void loop.refreshRuns(), RUNS_REREAD_MS)
+    return () => clearInterval(timer)
+  }, [going, loop])
+  // Each read of the runs gives a new list, so this is as fresh as they are.
+  const working = useMemo(
+    () => workingTasks(state.boardId, state.runs, state.items, Date.now()),
+    [state.boardId, state.runs, state.items],
+  )
   const board = state.boards.find((each) => each.id === state.boardId)
   const missing = board !== undefined && isMissing(board)
   // A missing board has nothing to read: its page is the missing page, and no view or task is asked for.
@@ -318,261 +335,263 @@ function Window({
       sources={tasksPage.data?.sources ?? NO_SOURCES}
       stamp={tasksPage.updatedAt}
     >
-      {top}
-      <Frame
-        tab={tab}
-        onTab={setTab}
-        settingsOpen={settingsOpen}
-        onSettingsOpen={openSettings}
-        boards={state.boards}
-        boardId={state.boardId}
-        folderProblems={state.folderProblems}
-        onChooseBoard={(id) => {
-          setFirst(null)
-          setSettingsOpen(false)
-          loop.chooseBoard(id)
-        }}
-        onOpenFolder={look}
-        pickFolder={pickFolder}
-        onMenuOpen={loop.refreshBoards}
-        onRemoveBoard={board === undefined ? undefined : () => setRemoving(true)}
-        ask={
-          board === undefined || missing ? null : (
-            <AskButton
-              state={ask.state}
-              onOpen={() => void ask.controller.open()}
-              onClose={ask.controller.close}
-              onAsk={(request) => void ask.controller.start(request)}
-              onCancel={() => void ask.controller.cancel()}
-              onOpenAgents={openAgents}
-            />
-          )
-        }
-        viewPicker={
-          board === undefined || missing ? null : (
-            <ViewPicker
-              boardName={boardName(board)}
-              views={tasksPage.views}
-              view={tasksPage.view}
-              filters={tasksPage.filters}
-              onChoose={tasksPage.select}
-              shared={tasksPage.shared}
-              onShare={tasksPage.shareView}
-              onOpen={() => {
-                tasksPage.reloadViews()
-                snapshots.reload()
-              }}
-              snapshots={snapshots.entries}
-              snapshotProblems={snapshots.problems}
-              snapshotWhy={snapshots.why}
-              onOpenSnapshot={(name) => void snapshots.open(name).catch(() => snapshots.reload())}
-              onDeleteSnapshot={snapshots.remove}
-            />
-          )
-        }
-        settings={(back) => (
-          <SettingsPage
-            key={`${state.boardId ?? ''}:${settingsRequest?.n ?? 0}`}
-            initialTab={settingsRequest?.tab}
-            owner={owner}
-            boardId={state.boardId}
-            boardName={board === undefined ? null : boardName(board)}
-            sources={tasksPage.data?.sources ?? NO_SOURCES}
-            onBack={back}
-          />
-        )}
-        queueCount={state.items.length}
-        overview={
-          <OverviewPage
-            owner={owner}
-            state={state}
-            actions={loop}
-            nowMs={Date.now()}
-            onTrust={trust.prompt === null ? null : trust.show}
-            onShowTasks={showTasks}
-            drawer={drawerOfRun}
-          />
-        }
-        tracks={
-          <TracksPage
-            owner={owner}
-            state={state}
-            actions={loop}
-            nowMs={Date.now()}
-            filter={runFilter}
-            onFilter={setRunFilter}
-            drawer={drawerOfRun}
-            onShowQueue={showQueue}
-            onShowField={showTasks}
-          />
-        }
-        queue={
-          <QueuePage
-            state={state}
-            actions={loop}
-            onTrust={trust.prompt === null ? null : trust.show}
-            onShowTracks={showTracks}
-            onShowField={showTasks}
-          />
-        }
-        planning={
-          <PlanningPage
-            owner={owner}
-            boardId={missing ? null : state.boardId}
-            board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
-            tasksPage={tasksPage}
-            onShowQueue={showQueue}
-          />
-        }
-        tasks={
-          first !== null || noBoards ? (
-            <FirstRunPage
-              folder={first?.folder ?? null}
-              checks={first?.checks ?? null}
-              problem={first?.problem ?? null}
-              busy={first?.busy ?? false}
-              onFolder={(path) => void look(path)}
-              pickFolder={pickFolder}
-              onOpen={() => void openFirst()}
-              onCheckAgain={() => first?.folder != null && void look(first.folder)}
-              onMakeRepo={() => setMakingRepo(true)}
-            />
-          ) : state.loading ? (
-            <section aria-label="Tasks">
-              <ListState kind="loading" label="Loading the boards" />
-            </section>
-          ) : board !== undefined && missing ? (
-            <MissingBoard
-              name={boardName(board)}
-              folder={board.root}
-              reason={missingReason(board)}
-              onLocate={() => setLocating(true)}
-              onRemove={() => setRemoving(true)}
-            />
-          ) : (
-            <TasksPage
+      <WorkingContext.Provider value={working}>
+        {top}
+        <Frame
+          tab={tab}
+          onTab={setTab}
+          settingsOpen={settingsOpen}
+          onSettingsOpen={openSettings}
+          boards={state.boards}
+          boardId={state.boardId}
+          folderProblems={state.folderProblems}
+          onChooseBoard={(id) => {
+            setFirst(null)
+            setSettingsOpen(false)
+            loop.chooseBoard(id)
+          }}
+          onOpenFolder={look}
+          pickFolder={pickFolder}
+          onMenuOpen={loop.refreshBoards}
+          onRemoveBoard={board === undefined ? undefined : () => setRemoving(true)}
+          ask={
+            board === undefined || missing ? null : (
+              <AskButton
+                state={ask.state}
+                onOpen={() => void ask.controller.open()}
+                onClose={ask.controller.close}
+                onAsk={(request) => void ask.controller.start(request)}
+                onCancel={() => void ask.controller.cancel()}
+                onOpenAgents={openAgents}
+              />
+            )
+          }
+          viewPicker={
+            board === undefined || missing ? null : (
+              <ViewPicker
+                boardName={boardName(board)}
+                views={tasksPage.views}
+                view={tasksPage.view}
+                filters={tasksPage.filters}
+                onChoose={tasksPage.select}
+                shared={tasksPage.shared}
+                onShare={tasksPage.shareView}
+                onOpen={() => {
+                  tasksPage.reloadViews()
+                  snapshots.reload()
+                }}
+                snapshots={snapshots.entries}
+                snapshotProblems={snapshots.problems}
+                snapshotWhy={snapshots.why}
+                onOpenSnapshot={(name) => void snapshots.open(name).catch(() => snapshots.reload())}
+                onDeleteSnapshot={snapshots.remove}
+              />
+            )
+          }
+          settings={(back) => (
+            <SettingsPage
+              key={`${state.boardId ?? ''}:${settingsRequest?.n ?? 0}`}
+              initialTab={settingsRequest?.tab}
               owner={owner}
               boardId={state.boardId}
+              boardName={board === undefined ? null : boardName(board)}
+              sources={tasksPage.data?.sources ?? NO_SOURCES}
+              onBack={back}
+            />
+          )}
+          queueCount={state.items.length}
+          overview={
+            <OverviewPage
+              owner={owner}
+              state={state}
+              actions={loop}
+              nowMs={Date.now()}
+              onTrust={trust.prompt === null ? null : trust.show}
+              onShowTasks={showTasks}
+              drawer={drawerOfRun}
+            />
+          }
+          tracks={
+            <TracksPage
+              owner={owner}
+              state={state}
+              actions={loop}
+              nowMs={Date.now()}
+              filter={runFilter}
+              onFilter={setRunFilter}
+              drawer={drawerOfRun}
+              onShowQueue={showQueue}
+              onShowField={showTasks}
+            />
+          }
+          queue={
+            <QueuePage
+              state={state}
+              actions={loop}
+              onTrust={trust.prompt === null ? null : trust.show}
+              onShowTracks={showTracks}
+              onShowField={showTasks}
+            />
+          }
+          planning={
+            <PlanningPage
+              owner={owner}
+              boardId={missing ? null : state.boardId}
               board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
               tasksPage={tasksPage}
               onShowQueue={showQueue}
-              onLaunchTask={(task) => setLaunching(task)}
-              describe={
-                <DescribeBox
-                  state={ask.state}
-                  onDescribe={(words) => void ask.controller.describe(words, describedView)}
-                  onCancel={() => void ask.controller.cancel()}
-                />
-              }
-              notices={
-                <>
-                  <AskChipSlot
-                    ui={ui}
-                    ask={ask.state}
-                    controller={ask.controller}
-                    tasksPage={tasksPage}
-                    snapshots={snapshots}
-                  />
-                  <ShareBanner
-                    notice={shareNotice({
-                      sharedRead: tasksPage.sharedRead,
-                      shared: tasksPage.shared,
-                      written: state.boardId !== null && written.includes(state.boardId),
-                    })}
-                    onShare={() => setSharing(true)}
-                  />
-                  {trust.prompt === null ? null : <TrustBanner brought={trust.prompt.brought} onReview={trust.show} />}
-                </>
-              }
-              empty={
-                board === undefined ? undefined : (
-                  <EmptyBoard
-                    folder={board.root}
-                    sources={tasksPage.data?.sources ?? NO_SOURCES}
-                    githubSignedOut={githubSignedOutQuietly(tasksPage.data?.staleSources ?? [])}
-                    githubOrigin={board.github_origin ?? undefined}
-                    onScratch={async (prompt) => {
-                      const failed = await makeScratch(owner, board.id, prompt)
-                      if (failed === null) tasksPage.reload()
-                      return failed
-                    }}
-                    onAddPack={() => setAddingPack(true)}
-                  />
-                )
-              }
             />
-          )
-        }
-      />
-      {makingRepo && first?.folder != null ? (
-        <GitInitWindow folder={first.folder} onRun={makeRepo} onClosed={() => setMakingRepo(false)} />
-      ) : null}
-      {sharing && state.boardId !== null ? (
-        <ShareWindow
-          owner={owner}
-          boardId={state.boardId}
-          onWritten={() => {
-            const id = state.boardId
-            if (id !== null) setWritten((now) => [...now, id])
-            tasksPage.reloadViews()
-          }}
-          onClosed={() => setSharing(false)}
+          }
+          tasks={
+            first !== null || noBoards ? (
+              <FirstRunPage
+                folder={first?.folder ?? null}
+                checks={first?.checks ?? null}
+                problem={first?.problem ?? null}
+                busy={first?.busy ?? false}
+                onFolder={(path) => void look(path)}
+                pickFolder={pickFolder}
+                onOpen={() => void openFirst()}
+                onCheckAgain={() => first?.folder != null && void look(first.folder)}
+                onMakeRepo={() => setMakingRepo(true)}
+              />
+            ) : state.loading ? (
+              <section aria-label="Tasks">
+                <ListState kind="loading" label="Loading the boards" />
+              </section>
+            ) : board !== undefined && missing ? (
+              <MissingBoard
+                name={boardName(board)}
+                folder={board.root}
+                reason={missingReason(board)}
+                onLocate={() => setLocating(true)}
+                onRemove={() => setRemoving(true)}
+              />
+            ) : (
+              <TasksPage
+                owner={owner}
+                boardId={state.boardId}
+                board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
+                tasksPage={tasksPage}
+                onShowQueue={showQueue}
+                onLaunchTask={(task) => setLaunching(task)}
+                describe={
+                  <DescribeBox
+                    state={ask.state}
+                    onDescribe={(words) => void ask.controller.describe(words, describedView)}
+                    onCancel={() => void ask.controller.cancel()}
+                  />
+                }
+                notices={
+                  <>
+                    <AskChipSlot
+                      ui={ui}
+                      ask={ask.state}
+                      controller={ask.controller}
+                      tasksPage={tasksPage}
+                      snapshots={snapshots}
+                    />
+                    <ShareBanner
+                      notice={shareNotice({
+                        sharedRead: tasksPage.sharedRead,
+                        shared: tasksPage.shared,
+                        written: state.boardId !== null && written.includes(state.boardId),
+                      })}
+                      onShare={() => setSharing(true)}
+                    />
+                    {trust.prompt === null ? null : <TrustBanner brought={trust.prompt.brought} onReview={trust.show} />}
+                  </>
+                }
+                empty={
+                  board === undefined ? undefined : (
+                    <EmptyBoard
+                      folder={board.root}
+                      sources={tasksPage.data?.sources ?? NO_SOURCES}
+                      githubSignedOut={githubSignedOutQuietly(tasksPage.data?.staleSources ?? [])}
+                      githubOrigin={board.github_origin ?? undefined}
+                      onScratch={async (prompt) => {
+                        const failed = await makeScratch(owner, board.id, prompt)
+                        if (failed === null) tasksPage.reload()
+                        return failed
+                      }}
+                      onAddPack={() => setAddingPack(true)}
+                    />
+                  )
+                }
+              />
+            )
+          }
         />
-      ) : null}
-      {addingPack ? (
-        <AddPackWindow owner={owner} onAdded={tasksPage.reload} onClosed={() => setAddingPack(false)} />
-      ) : null}
-      {resetting ? (
-        <ResetWindow
-          boardName={board === undefined ? null : boardName(board)}
-          onConfirm={reset}
-          onClosed={() => setResetting(false)}
-        />
-      ) : null}
-      {trust.open && trust.prompt !== null && board !== undefined ? (
-        <TrustWindow
-          boardName={boardName(board)}
-          review={trust.prompt.review}
-          brought={trust.prompt.brought}
-          onTrust={trust.trust}
-          onWithout={trust.without}
-        />
-      ) : null}
-      {removing && board !== undefined ? (
-        <RemoveBoardWindow
-          boardName={boardName(board)}
-          folder={board.root}
-          onRemove={() => loop.removeBoard(board.id)}
-          onClosed={() => setRemoving(false)}
-        />
-      ) : null}
-      {locating && board !== undefined ? (
-        <LocateWindow
-          boardName={boardName(board)}
-          {...(pickFolder === null ? {} : { pick: pickFolder })}
-          onLocate={(path) => loop.locateBoard(board.id, path)}
-          onClosed={() => setLocating(false)}
-        />
-      ) : null}
-      {launching !== null && state.boardId !== null ? (
-        <LaunchDialog
-          owner={owner}
-          boardId={state.boardId}
-          task={launching}
-          defaultBudget={state.budget}
-          defaultGuardMode={shownGuard(state.guardChoice, state.guard, state.boardId).mode}
-          defaultPresence={state.presence}
-          onLaunch={async (request) => {
-            const outcome = await loop.launchTask(request)
-            if (outcome.started !== null) {
-              tasksPage.reload()
-              showTracks()
-            }
-            return outcome
-          }}
-          onClosed={() => setLaunching(null)}
-        />
-      ) : null}
+        {makingRepo && first?.folder != null ? (
+          <GitInitWindow folder={first.folder} onRun={makeRepo} onClosed={() => setMakingRepo(false)} />
+        ) : null}
+        {sharing && state.boardId !== null ? (
+          <ShareWindow
+            owner={owner}
+            boardId={state.boardId}
+            onWritten={() => {
+              const id = state.boardId
+              if (id !== null) setWritten((now) => [...now, id])
+              tasksPage.reloadViews()
+            }}
+            onClosed={() => setSharing(false)}
+          />
+        ) : null}
+        {addingPack ? (
+          <AddPackWindow owner={owner} onAdded={tasksPage.reload} onClosed={() => setAddingPack(false)} />
+        ) : null}
+        {resetting ? (
+          <ResetWindow
+            boardName={board === undefined ? null : boardName(board)}
+            onConfirm={reset}
+            onClosed={() => setResetting(false)}
+          />
+        ) : null}
+        {trust.open && trust.prompt !== null && board !== undefined ? (
+          <TrustWindow
+            boardName={boardName(board)}
+            review={trust.prompt.review}
+            brought={trust.prompt.brought}
+            onTrust={trust.trust}
+            onWithout={trust.without}
+          />
+        ) : null}
+        {removing && board !== undefined ? (
+          <RemoveBoardWindow
+            boardName={boardName(board)}
+            folder={board.root}
+            onRemove={() => loop.removeBoard(board.id)}
+            onClosed={() => setRemoving(false)}
+          />
+        ) : null}
+        {locating && board !== undefined ? (
+          <LocateWindow
+            boardName={boardName(board)}
+            {...(pickFolder === null ? {} : { pick: pickFolder })}
+            onLocate={(path) => loop.locateBoard(board.id, path)}
+            onClosed={() => setLocating(false)}
+          />
+        ) : null}
+        {launching !== null && state.boardId !== null ? (
+          <LaunchDialog
+            owner={owner}
+            boardId={state.boardId}
+            task={launching}
+            defaultBudget={state.budget}
+            defaultGuardMode={shownGuard(state.guardChoice, state.guard, state.boardId).mode}
+            defaultPresence={state.presence}
+            onLaunch={async (request) => {
+              const outcome = await loop.launchTask(request)
+              if (outcome.started !== null) {
+                tasksPage.reload()
+                showTracks()
+              }
+              return outcome
+            }}
+            onClosed={() => setLaunching(null)}
+          />
+        ) : null}
+      </WorkingContext.Provider>
     </Peek>
   )
 }

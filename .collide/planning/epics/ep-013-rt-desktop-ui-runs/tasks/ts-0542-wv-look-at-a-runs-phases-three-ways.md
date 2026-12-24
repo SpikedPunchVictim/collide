@@ -1,7 +1,7 @@
 ---
 id: ts-0542-wv
 kind: task
-status: ready
+status: done
 title: "Look at a run's phases three ways on the Overview"
 owners: []
 links:
@@ -30,3 +30,12 @@ The Workflow tab of a run answers what happened, when, and with which tools, wit
 
 - IMPLEMENTATION_PLAN.md, Stage 9b. Drawn in `docs/mockups/board.html`, Overview, Workflow. It moves the parts of
   `app/src/runs/`, and does not copy them.
+
+### Built (2026-12-23)
+
+- The Overview shows one view of the run at a time (`RunDetail`'s `onStep`): Phases, Timeline or Tool calls. The phase
+  picked in the bar holds over them, and "Show the whole run" lets it go. Tracks still shows all of it at once.
+- Phases with none picked lists each phase's state, model, time, cost and gate verdicts (`PhaseList`). A phase picked
+  shows its commands, its report and the diff. What a phase was told is not held by the daemon, so it is left out.
+- Timeline and Tool calls are the two halves of `Breakdown`, so a filter set in one holds in the other, and the
+  timeline says so. A bar opens its call in the output, under Tool calls.
