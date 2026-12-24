@@ -18,8 +18,8 @@ last dogfood tasks come, in this order:
 2. The Desk: `ts-0361-yk`, `ts-0503-cp`, `ts-0408-gp`, `ts-0458-qm`, `ts-0545-ch` (the
    shared chat), `ts-0459-nj`, `ts-0461-sr`. Then the run's Output tab and its pause: `ts-0555-ot`, `ts-0556-pz`.
 3. Planning as a conversation: `ts-0409-wr`, `ts-0407-vs`, `ts-0411-kt`, `ts-0433-fz`, `ts-0434-fh`, `ts-0544-pc`.
-4. Events, pills, and workflows made for a request: `ts-0506-ev`, `ts-0467-ym`, `ts-0494-tf`, `ts-0498-hb`,
-   `ts-0499-dk`, `ts-0504-sg`, `ts-0505-rw`.
+4. Events, pills, and workflows made for a request: `ts-0506-ev`, `ts-0467-ym`, `ts-0558-ms`, `ts-0494-tf`,
+   `ts-0498-hb`, `ts-0499-dk`, `ts-0504-sg`, `ts-0505-rw`.
 
 The order is provisional until the dogfood, `ts-0320-zv`, has measured where time goes. Stages 12 to 15 are not split.
 
