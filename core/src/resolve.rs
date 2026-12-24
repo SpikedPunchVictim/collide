@@ -112,10 +112,20 @@ pub fn resolve_model_alias(
         .ok_or_else(|| ResolveError::UnmappedAlias {
             alias: alias.to_string(),
         })?;
-    if !is_safe_token(&model.name) {
+    check_model_name(alias, &model.name, required_pattern)?;
+    Ok(model.clone())
+}
+
+/// Refuses a `model.name` that is not a safe token, then one that fails the pack's `requires.modelName`.
+pub fn check_model_name(
+    alias: &str,
+    name: &str,
+    required_pattern: Option<&str>,
+) -> Result<(), ResolveError> {
+    if !is_safe_token(name) {
         return Err(ResolveError::UnsafeModelName {
             alias: alias.to_string(),
-            name: model.name.clone(),
+            name: name.to_string(),
         });
     }
     if let Some(pattern) = required_pattern {
@@ -123,15 +133,15 @@ pub fn resolve_model_alias(
             pattern: pattern.to_string(),
             message: error.to_string(),
         })?;
-        if !regex.is_match(&model.name) {
+        if !regex.is_match(name) {
             return Err(ResolveError::ModelNameFailsPattern {
                 alias: alias.to_string(),
-                name: model.name.clone(),
+                name: name.to_string(),
                 pattern: pattern.to_string(),
             });
         }
     }
-    Ok(model.clone())
+    Ok(())
 }
 
 /// Resolves the `workspace:` and `integrate:` of `workflow` (named `workflow_name` in messages) against the loaded packs (0.4). A name is `pack/name`

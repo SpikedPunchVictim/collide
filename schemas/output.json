@@ -588,6 +588,13 @@
       "additionalProperties": false,
       "description": "An `agent` phase: one role. With `fanout:` it is a `fanout` phase.",
       "properties": {
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Environment variables for what the phase runs, as `{{ }}` templates; a value wins over its role's (0.5).",
+          "type": "object"
+        },
         "fanout": {
           "anyOf": [
             {
@@ -12027,6 +12034,13 @@
         "agentWork": {
           "type": "boolean"
         },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Environment variables for what the phase runs, as `{{ }}` templates; a value wins over its role's (0.5).",
+          "type": "object"
+        },
         "gates": {
           "items": {
             "type": "string"
@@ -15759,6 +15773,13 @@
       "additionalProperties": false,
       "description": "A `wait` phase: a hook polled every `interval` until it answers `ok` or `fail`, or `timeout` passes (0.7).\n`timeout` is required.",
       "properties": {
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Environment variables for what the phase runs, as `{{ }}` templates; a value wins over its role's (0.5).",
+          "type": "object"
+        },
         "interval": {
           "$ref": "#/$defs/Duration",
           "default": "30s"
