@@ -11533,6 +11533,13 @@
       "additionalProperties": false,
       "description": "A run for a track and for a list: the domain record's wire form (the record is plain Rust). Times are on the wall\nclock; the spans and metrics of a run are Stage 9c's.",
       "properties": {
+        "board": {
+          "description": "The board the run belongs to. Absent for a run that has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "budget_usd": {
           "description": "The run's spend cap in USD, when it has one.",
           "format": "double",
@@ -11551,6 +11558,15 @@
         },
         "id": {
           "type": "string"
+        },
+        "last_output_ms": {
+          "description": "When an agent of a live run last wrote output. Absent when none has, and for a run that is over.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "line": {
           "type": "string"

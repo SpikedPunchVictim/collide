@@ -22,6 +22,7 @@ describe('the list of named actions', () => {
   })
 
   test.each([
+    ['0', 'show-overview'],
     ['1', 'show-tasks'],
     ['2', 'show-tracks'],
     ['3', 'show-queue'],
@@ -31,7 +32,7 @@ describe('the list of named actions', () => {
     expect(actionForKey(key, 'window')).toBe(name)
   })
 
-  test.each(['0', '6', '12', 'a', ''])('the key %j does nothing in the window', (key) => {
+  test.each(['6', '12', 'a', ''])('the key %j does nothing in the window', (key) => {
     expect(actionForKey(key, 'window')).toBeNull()
   })
 

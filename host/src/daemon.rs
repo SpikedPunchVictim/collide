@@ -3461,6 +3461,25 @@ fn run_guard(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
 const RUN_PAGE: u32 = 50;
 const RUN_PAGE_MAX: u32 = 200;
 
+/// When the phase's agent last wrote output: the time of its log. `None` before the first line.
+fn last_output(shared: &Shared, run: &str, phase: &str) -> Option<u64> {
+    let key = PhaseKey::new(run, phase).ok()?;
+    let log = shared
+        .phases
+        .phase_dir(&key)
+        .join(crate::shim::files::STDOUT_LOG);
+    let wrote = std::fs::metadata(log).ok()?;
+    if wrote.len() == 0 {
+        return None;
+    }
+    let since = wrote
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    u64::try_from(since.as_millis()).ok()
+}
+
 /// The run as `run.list` and `run.get` give it: its row, its phases from the daemon, the times of their spans from the
 /// store, and its workspace folder when it has one.
 fn summary_of(
@@ -3485,6 +3504,13 @@ fn summary_of(
         workspace,
     );
     summary.budget_usd = shared.file_runs.budget_of(&row.run);
+    if crate::run_store::is_live(&row.state) {
+        summary.last_output_ms = summary
+            .phases
+            .iter()
+            .filter_map(|phase| last_output(shared, &row.run, &phase.name))
+            .max();
+    }
     summary.warnings = shared.store.run_warnings(&row.run).map_err(store_failed)?;
     Ok((summary, rounds))
 }

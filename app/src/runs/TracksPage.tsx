@@ -1,6 +1,6 @@
 // Tracks surface (Stage 9a minimal slice; ts-0319-wy): lists active and recent runs on the board, shows each as a phase
 // track (`Track`), with the selected run's detail, allowed hosts, stop control, and a collapsible quick-prompt launcher.
-import { Suspense, lazy, useState } from 'react'
+import { useState } from 'react'
 import { Callout } from '@/components/callout'
 import { ChoiceGroup } from '@/components/choice-group'
 import { Button } from '@/components/ui/button'
@@ -8,13 +8,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Drawer, type DrawerProps } from '../drawer/Drawer.tsx'
 import { Chips } from '../loop/Chips.tsx'
-import { AllowedHosts } from '../loop/HostCard.tsx'
 import { PromptBox } from '../loop/PromptBox.tsx'
-import { RunCard } from '../loop/RunCard.tsx'
-import { Breakdown, type CallRef } from './Breakdown.tsx'
-import { OutputPane } from './OutputPane.tsx'
-import { PhaseCheckpoints } from './PhaseCheckpoints.tsx'
-import { PhasePanel } from './PhasePanel.tsx'
+import { RunDetail } from './RunDetail.tsx'
 import { Track } from './Track.tsx'
 import { type RunFilter, runsShown } from './runFilter.ts'
 import { shownFlags, shownGuard } from '../loop/guard.ts'
@@ -36,9 +31,6 @@ export type TracksActions = Pick<
   | 'rewind'
   | 'dismissRefusal'
 >
-
-/** Loaded when a terminal is first shown: xterm is a third of a megabyte. */
-const TerminalPane = lazy(() => import('./TerminalPane.tsx'))
 
 export interface TracksPageProps {
   readonly owner?: OwnerClient
@@ -72,17 +64,12 @@ export function TracksPage({
   const [promptOpen, setPromptOpen] = useState(false)
   /** The one phase whose time is shown, of which run; with none, the whole run's. */
   const [picked, setPicked] = useState<{ run: string; phase: string } | null>(null)
-  const [focus, setFocus] = useState<(CallRef & { run: string }) | null>(null)
   const chips = versionChips(state.versions, nowMs)
   const selectedId = state.run?.id ?? state.followed?.run ?? null
   const waitingForSelected =
     selectedId === null ? [] : state.items.filter((item) => item.run === selectedId)
   const selectedLive = state.run !== null && runIsLive(state.run)
   const step = picked !== null && picked.run === state.run?.id ? picked.phase : null
-  // Setup is a step of the track with no phase behind it, so it opens nothing of its own.
-  const openPhase = state.run?.phases.find((each) => each.name === step) ?? null
-  const phase = openPhase?.name ?? null
-  const [transcript, setTranscript] = useState(false)
   const [drawerKey, setDrawerKey] = useState<string | null>(null)
   const taskOf = (key: string | undefined) =>
     key === undefined ? undefined : drawer?.data.tasks.find((each) => each.key === key)
@@ -253,72 +240,14 @@ export function TracksPage({
                       </Button>
                     ) : null}
                   </div>
-                  <RunCard run={state.run} followed={state.followed} record={state.record} />
-                  <PhaseCheckpoints
+                  <RunDetail
                     key={state.run.id}
+                    owner={owner}
+                    state={state}
                     run={state.run}
-                    rewound={state.record?.rewound ?? null}
-                    onRewind={(commit) => actions.rewind(state.run!.id, commit)}
-                  />
-                  {owner === undefined ? null : (
-                    <>
-                      {openPhase === null ? null : (
-                        <PhasePanel
-                          key={`${state.run.id}/${openPhase.name}`}
-                          owner={owner}
-                          run={state.run.id}
-                          phase={openPhase}
-                          // The record keeps one report, the single phase's; with more, it is not said to be any one's.
-                          report={state.run.phases.length === 1 ? (state.record?.report ?? null) : null}
-                          stamp={state.readAt}
-                        />
-                      )}
-                      <Breakdown
-                        key={`${state.run.id}/${phase ?? ''}`}
-                        owner={owner}
-                        run={state.run.id}
-                        phase={phase}
-                        onOpenCall={(call) => {
-                          setFocus({ ...call, run: state.run!.id })
-                          setTranscript(true)
-                        }}
-                      />
-                      {openPhase?.take_over == null ? null : (
-                        <Suspense fallback={<p className="text-sm text-muted-foreground">Opening the terminal…</p>}>
-                          <TerminalPane
-                            key={`${state.run.id}/${openPhase.name}/terminal`}
-                            owner={owner}
-                            run={state.run.id}
-                            phase={openPhase.name}
-                          />
-                        </Suspense>
-                      )}
-                      {openPhase === null ? null : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="self-start"
-                          aria-expanded={transcript}
-                          onClick={() => setTranscript((shown) => !shown)}
-                        >
-                          {transcript ? 'Hide transcript' : 'Show transcript'}
-                        </Button>
-                      )}
-                      {openPhase !== null && !transcript ? null : (
-                        <OutputPane
-                          key={state.run.id}
-                          owner={owner}
-                          run={state.run}
-                          focus={focus?.run === state.run.id ? focus : null}
-                        />
-                      )}
-                    </>
-                  )}
-                  <AllowedHosts
-                    hosts={selectedLive ? (state.record?.held_hosts ?? []) : []}
-                    sending={state.sending}
-                    onRevoke={actions.revokeHost}
-                    refusal={state.hostRefusal?.item === null ? state.hostRefusal.message : null}
+                    followed={state.followed}
+                    step={step}
+                    actions={actions}
                   />
                 </>
               )}

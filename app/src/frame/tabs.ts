@@ -10,10 +10,11 @@ export const TABS = [
   { id: 'comms', name: 'Comms', subtitle: 'sessions with an agent' },
 ] as const
 
-export type TabId = (typeof TABS)[number]['id']
+/** The Overview is of every board, so its button is by the board menu and not among the tabs (ts-0540-ov). */
+export type TabId = (typeof TABS)[number]['id'] | 'overview'
 
 export function isTab(value: string): value is TabId {
-  return TABS.some((tab) => tab.id === value)
+  return value === 'overview' || TABS.some((tab) => tab.id === value)
 }
 
 /** Whether a key press at `target` is typing into a text box, which the tab keys leave alone. */

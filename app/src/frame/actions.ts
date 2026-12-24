@@ -19,6 +19,7 @@ export interface NamedAction {
 }
 
 export const ACTIONS = [
+  { name: 'show-overview', label: 'Show the Overview', key: '0', scope: 'window' },
   { name: 'show-tasks', label: 'Show the Tasks page', key: '1', scope: 'window' },
   { name: 'show-tracks', label: 'Show Tracks', key: '2', scope: 'window' },
   { name: 'show-queue', label: 'Show the Queue', key: '3', scope: 'window' },

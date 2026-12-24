@@ -148,6 +148,8 @@ export interface Loop {
   openItem(item: string): Promise<void>
   /** Follows a specific run in the Tracks list (Stage 9a). */
   selectRun(runId: string): Promise<void>
+  /** Keeps the run the person chose on the page: a run that starts does not take its place. */
+  holdChosen(hold: boolean): void
   /** Stops a live run (Stage 9a). */
   stopRun(runId: string): Promise<void>
   /** Starts a workflow run for an existing board task (Stage 9a). */
@@ -201,6 +203,8 @@ class LoopController implements Loop {
   private newestSeen: string | null = null
   /** The run the person chose, by "Open" or by starting it. Only its own waiting item holds the card. */
   private chosen: string | null = null
+  /** The page shown keeps the run the person chose, whatever starts: the Overview does. */
+  private holding = false
 
   constructor(
     private readonly owner: OwnerClient,
@@ -238,6 +242,7 @@ class LoopController implements Loop {
     this.pickFile = this.pickFile.bind(this)
     this.openItem = this.openItem.bind(this)
     this.selectRun = this.selectRun.bind(this)
+    this.holdChosen = this.holdChosen.bind(this)
     this.stopRun = this.stopRun.bind(this)
     this.launchTask = this.launchTask.bind(this)
   }
@@ -337,7 +342,7 @@ class LoopController implements Loop {
     // A run the page has not seen takes the card, unless the person chose the run followed and its own item waits: they
     // are answering it. Otherwise the run followed stays, which keeps the person's choice.
     const waits = followed !== null && items.some((i) => i.run === followed.run && FOLLOWED_KINDS.has(i.kind))
-    const held = waits && followed?.run === this.chosen
+    const held = followed !== null && followed.run === this.chosen && (waits || this.holding)
     const takesCard = followed === null || (newest !== this.newestSeen && !held)
     const runId = takesCard ? (newest ?? followed?.run ?? null) : followed.run
     const target = runId === null ? null : await this.targetOf(runId, boards ?? this.state.boards, followed)
@@ -815,6 +820,11 @@ class LoopController implements Loop {
     if (run == null || this.state.opening !== null) return
     this.dispatch({ type: 'opening', item })
     if (await this.follow(run, item)) this.dispatch({ type: 'opened' })
+  }
+
+  /** Keeps the run the person chose on the page until `hold` is false: a run that starts does not take its place. */
+  holdChosen(hold: boolean): void {
+    this.holding = hold
   }
 
   async selectRun(run: string): Promise<void> {

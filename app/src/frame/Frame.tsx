@@ -45,6 +45,8 @@ export interface FrameProps {
   readonly queueCount?: number
   /** The page of the Planning tab (`ts-0195-ju`). */
   readonly planning: ReactNode
+  /** Every project's runs, with its button by the board menu (`ts-0540-ov`). No button shows until given. */
+  readonly overview?: ReactNode
   /** The Settings page (`ts-0193-gk`), given the way back to the board. */
   readonly settings: (back: () => void) => ReactNode
 }
@@ -71,6 +73,23 @@ export function Frame(props: FrameProps) {
           <Logo />
           Collide
         </span>
+        {props.overview === undefined ? null : (
+          <Button
+            variant={!settingsOpen && tab === 'overview' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={!settingsOpen && tab === 'overview'}
+            aria-keyshortcuts={keyOf('show-overview')}
+            title={`Overview: every project's runs (key ${keyOf('show-overview')})`}
+            onClick={() => show('overview')}
+          >
+            Overview
+            {(props.queueCount ?? 0) > 0 ? (
+              <Badge variant="destructive" className="h-4 px-1.5 text-2xs">
+                {props.queueCount}
+              </Badge>
+            ) : null}
+          </Button>
+        )}
         <nav aria-label="Board, line and view" className="flex items-center gap-1">
           <BoardMenu
             boards={props.boards}
@@ -97,7 +116,7 @@ export function Frame(props: FrameProps) {
               title={`${entry.name}: ${entry.subtitle} (key ${keyOf(`show-${entry.id}`)})`}
               aria-keyshortcuts={keyOf(`show-${entry.id}`)}
               className={
-                'h-auto flex-none flex-col items-start justify-start gap-0 px-3 py-1.5 leading-tight ' +
+                'h-auto flex-none flex-col items-start justify-start gap-0 px-3 py-1.5 leading-tight max-[1439px]:flex-row max-[1439px]:items-center max-[1439px]:gap-1.5 ' +
                 (entry.id === 'queue' && props.queue === undefined && (props.queueCount ?? 0) === 0
                   ? 'opacity-60 data-active:opacity-100'
                   : '')
@@ -105,7 +124,8 @@ export function Frame(props: FrameProps) {
             >
               <span className="font-semibold">{entry.name}</span>
               <small className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
-                {entry.subtitle}
+                {/* In a narrower window the words would push the bar onto a second row. */}
+                <span className="max-[1439px]:sr-only">{entry.subtitle}</span>
                 {entry.id === 'queue' && (props.queueCount ?? 0) > 0 ? (
                   <Badge variant="destructive" className="h-4 px-1.5 text-2xs">
                     {props.queueCount}
@@ -138,6 +158,7 @@ export function Frame(props: FrameProps) {
               tasks={props.tasks}
               tracks={props.tracks}
               queue={props.queue}
+              overview={props.overview}
               planning={props.planning}
             />
           </TabsContent>
@@ -166,10 +187,14 @@ interface PageProps {
   readonly tracks: ReactNode
   readonly queue: ReactNode
   readonly planning: ReactNode
+  /** Every project's runs, with its button by the board menu (`ts-0540-ov`). No button shows until given. */
+  readonly overview?: ReactNode
 }
 
-function Page({ tab, tasks, tracks, queue, planning }: PageProps) {
+function Page({ tab, tasks, tracks, queue, planning, overview }: PageProps) {
   switch (tab) {
+    case 'overview':
+      return overview
     case 'tasks':
       return tasks
     case 'tracks':

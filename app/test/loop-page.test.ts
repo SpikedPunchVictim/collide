@@ -1399,6 +1399,21 @@ describe('the notice after a re-prompt', () => {
     return { world, loop }
   }
 
+  test('a run chosen on the Overview keeps its place when another starts, until the page is left', async () => {
+    const { world, loop } = await inReview()
+    world.addRun('b-1', run('r-0', 'scratch:1', { started_ms: 1 }))
+    await loop.selectRun('r-0')
+    loop.holdChosen(true)
+    world.addRun('b-1', run('r-9', 'scratch:1', { started_ms: 9_000 }))
+    world.announce('r-9')
+    await loop.idle()
+    expect(loop.getState().run?.id).toBe('r-0')
+    loop.holdChosen(false)
+    world.announce('r-9')
+    await loop.idle()
+    expect(loop.getState().run?.id).toBe('r-9')
+  })
+
   test('a re-prompt followed by the first events of the new run keeps the notice', async () => {
     const { world, loop } = await reprompted()
     world.announce('r-2')

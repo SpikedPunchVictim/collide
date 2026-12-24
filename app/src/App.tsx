@@ -45,6 +45,7 @@ import { useLoop } from './loop/useLoop.ts'
 import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.ts'
 import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
+import { OverviewPage } from './overview/OverviewPage.tsx'
 import { QueuePage } from './runs/QueuePage.tsx'
 import type { RunFilter } from './runs/runFilter.ts'
 import { TracksPage } from './runs/TracksPage.tsx'
@@ -247,6 +248,16 @@ function Window({
     setFirst(null)
     return null
   }
+  // What a run's task opens in, on Tracks and on the Overview.
+  const drawerOfRun =
+    missing || state.boardId === null || tasksPage.data === null
+      ? null
+      : {
+          boardId: state.boardId,
+          data: tasksPage.data,
+          board: board === undefined ? null : { name: boardName(board), line: defaultLine(board) },
+          stamp: tasksPage.updatedAt,
+        }
   const noBoards = !state.loading && state.boards.length === 0
   // Leaves defaults mode: the shell is told first, so the connection the next start makes is a normal one.
   const startNormally = async (folder: string | null): Promise<string | null> => {
@@ -371,6 +382,17 @@ function Window({
           />
         )}
         queueCount={state.items.length}
+        overview={
+          <OverviewPage
+            owner={owner}
+            state={state}
+            actions={loop}
+            nowMs={Date.now()}
+            onTrust={trust.prompt === null ? null : trust.show}
+            onShowTasks={showTasks}
+            drawer={drawerOfRun}
+          />
+        }
         tracks={
           <TracksPage
             owner={owner}
@@ -379,16 +401,7 @@ function Window({
             nowMs={Date.now()}
             filter={runFilter}
             onFilter={setRunFilter}
-            drawer={
-              missing || state.boardId === null || tasksPage.data === null
-                ? null
-                : {
-                    boardId: state.boardId,
-                    data: tasksPage.data,
-                    board: board === undefined ? null : { name: boardName(board), line: defaultLine(board) },
-                    stamp: tasksPage.updatedAt,
-                  }
-            }
+            drawer={drawerOfRun}
             onShowQueue={showQueue}
             onShowField={showTasks}
           />

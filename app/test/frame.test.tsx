@@ -43,7 +43,7 @@ describe('the five tabs', () => {
     const escaped = (words: string) => words.replaceAll("'", '&#x27;')
     const places = TABS.flatMap((tab) => [
       html.indexOf(`>${tab.name}</span>`),
-      html.indexOf(`>${escaped(tab.subtitle)}</small>`),
+      html.indexOf(`>${escaped(tab.subtitle)}</span>`),
     ])
     expect(places).toHaveLength(10)
     expect(places.every((place) => place >= 0)).toBe(true)
@@ -70,6 +70,7 @@ describe('the five tabs', () => {
 
 describe('keys', () => {
   test.each([
+    ['0', 'overview'],
     ['1', 'tasks'],
     ['2', 'tracks'],
     ['3', 'queue'],
@@ -79,7 +80,7 @@ describe('keys', () => {
     expect(tabOfAction(actionForKey(key, 'window'))).toBe(tab)
   })
 
-  test.each(['0', '6', '12', 'a', '/', 'Enter', ''])('%j shows no tab', (key) => {
+  test.each(['6', '12', 'a', '/', 'Enter', ''])('%j shows no tab', (key) => {
     expect(tabOfAction(actionForKey(key, 'window'))).toBeNull()
   })
 

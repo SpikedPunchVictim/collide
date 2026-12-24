@@ -4673,11 +4673,19 @@ export interface RunGetResult {
  */
 export interface RunSummary {
   /**
+   * The board the run belongs to. Absent for a run that has none.
+   */
+  board?: string | null
+  /**
    * The run's spend cap in USD, when it has one.
    */
   budget_usd?: number | null
   ended_ms?: number | null
   id: string
+  /**
+   * When an agent of a live run last wrote output. Absent when none has, and for a run that is over.
+   */
+  last_output_ms?: number | null
   line: string
   phases: PhaseSummary[]
   /**
