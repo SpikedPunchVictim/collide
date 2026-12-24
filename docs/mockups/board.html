@@ -264,6 +264,15 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .tc:hover{border-color:var(--input);box-shadow:var(--shadow-card)}
 .tc.lit{border-color:var(--c-active);box-shadow:0 0 0 1px var(--c-active),var(--shadow)}
 .tc.sel{outline:2px solid var(--ring);outline-offset:1px}
+/* Tasks picked together with Shift or Command, and the bar that builds them. */
+#content .picked{outline:2px solid var(--primary);outline-offset:1px;background:var(--primary-soft)}
+.stage{position:relative}
+.pickbar{position:absolute;inset:auto 0 18px;margin-inline:auto;width:fit-content;max-width:calc(100% - 32px);z-index:30;display:flex;
+  gap:10px;align-items:center;flex-wrap:wrap;padding:8px 10px 8px 16px;background:var(--card);border:1px solid var(--border);
+  border-radius:var(--radius);box-shadow:var(--shadow-lg)}
+.pickbar[hidden]{display:none}
+.picklist{margin:0;padding-left:22px;display:grid;gap:6px;max-height:30vh;overflow:auto}
+.picklist small{display:block;color:var(--muted-foreground)}
 .tc.flash{animation:flash 2s ease-out}
 @keyframes flash{0%{background:var(--primary-soft);transform:scale(1.02)}100%{background:var(--card)}}
 .tc-t{font-weight:500;line-height:1.35}
@@ -1192,6 +1201,7 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
   <div class="dgrip" id="dgrip" hidden role="separator" aria-orientation="vertical" aria-label="Task drawer width"
     aria-valuemin="360" tabindex="0" title="Drag to resize; double-click for 460 px"></div>
   <aside class="drawer" id="drawer" hidden aria-label="Task drawer"></aside>
+  <div class="pickbar" id="pickbar" role="region" aria-label="Selected tasks" hidden></div>
 </div>
 <section class="dock" id="dock" hidden aria-label="Docked session"></section>
 <div class="tip" id="tip" hidden role="tooltip"></div>
@@ -4849,6 +4859,74 @@ document.addEventListener('click', () => {
   outside = false;
   if (was) setTimeout(() => { if (state.drawer === was) { state.drawer = null; state.dtrail = []; render(); } });
 }, true);
+
+/* Several tasks at once: Command-click adds or drops one, Shift-click takes all from the last one to this. */
+let picked = new Set(), pickFrom = null;
+const pickNodes = () => [...document.querySelectorAll('#content [data-act="open"][data-id]')].filter((x) => byId(x.dataset.id));
+function pickTask(id, range) {
+  const ids = pickNodes().map((x) => x.dataset.id);
+  const a = ids.indexOf(pickFrom), z = ids.indexOf(id);
+  if (range && a >= 0 && z >= 0) ids.slice(Math.min(a, z), Math.max(a, z) + 1).forEach((x) => picked.add(x));
+  else { if (picked.has(id)) picked.delete(id); else picked.add(id); pickFrom = id; }
+  state.drawer = null;
+}
+const pickDrop = () => { picked = new Set(); pickFrom = null; };
+function pickDraw() {
+  if (state.surface !== 'tasks' || state.settings || state.screen !== 'board') pickDrop();
+  picked = new Set([...picked].filter(byId));
+  for (const x of pickNodes()) x.classList.toggle('picked', picked.has(x.dataset.id));
+  const n = picked.size, bar = $('#pickbar');
+  bar.hidden = !n;
+  bar.innerHTML = !n ? '' : `<span role="status">${countOf(n, 'task')} selected</span><button class="btn main" data-act="pick-build">${
+    n === 1 ? 'Build this task…' : `Build these ${n} tasks…`}</button><button class="btn ghost" data-act="pick-clear">Clear the selection</button>`;
+}
+/* What can start, in an order that respects what waits on what; and what cannot, with why. */
+function pickPlan() {
+  const all = [...picked].map(byId), go = [], no = [];
+  for (const t of all) {
+    if (!isOpen(t)) no.push([t, 'already done']);
+    else if (catOf(t) === 'active') no.push([t, 'already being worked on']);
+  }
+  let left = all.filter((t) => !no.some(([x]) => x === t));
+  for (let again = true; again && left.length;) {
+    again = false;
+    for (const t of left) {
+      const waits = t.blockedBy.map(byId).filter((x) => x && isOpen(x));
+      if (!waits.every((x) => catOf(x) === 'active' || go.some(([y]) => y === x))) continue;
+      go.push([t, waits]); left = left.filter((x) => x !== t); again = true;
+    }
+  }
+  // What the rest wait on that nobody selected, all the way back.
+  const need = new Set(), seen = new Set(), look = [...left];
+  while (look.length) {
+    const t = look.pop();
+    if (seen.has(t)) continue;
+    seen.add(t);
+    for (const x of t.blockedBy.map(byId)) if (x && isOpen(x) && catOf(x) !== 'active') { if (!picked.has(x.id)) need.add(x); look.push(x); }
+  }
+  return { go, no, left, need: [...need] };
+}
+function pickModal() {
+  const { go, no, left, need } = pickPlan(), n = go.length;
+  modal(`<h2>${!n ? 'Nothing can start yet' : n === 1 ? 'Build this task' : `Build ${countOf(n, 'task')}`}</h2>
+    ${n ? `<p>One run for each, in its own copy of <b>${esc(board().line)}</b>, in this order.</p><ol class="picklist">${go.map(([t, w]) => `<li>${esc(t.title)}${
+      w.length ? `<small>Starts once “${w.map((x) => esc(x.title)).join('”, “')}” is accepted</small>` : ''}</li>`).join('')}</ol>`
+      : ''}
+    ${no.length ? `<div class="flag" role="note"><span class="grow"><b>${countOf(no.length, 'task')} left out:</b> ${
+      no.map(([t, why]) => `${esc(t.title)} (${esc(why)})`).join('; ')}</span></div>` : ''}
+    ${need.length ? `<div class="flag" role="note"><span class="grow"><b>${countOf(left.length, 'task')} can't start yet.</b> ${
+      left.length === 1 ? 'It waits' : 'They wait'} on ${need.length === 1 ? 'a task' : `${need.length} tasks`} you haven't selected: ${
+      need.map((x) => esc(x.title)).join('; ')}.</span><button class="btn sm" data-act="pick-need">Add ${need.length === 1 ? 'it' : 'them'} too</button></div>` : ''}
+    ${n ? `<dl class="kv"><dt><label for="pwf">Workflow</label></dt><dd><select id="pwf"><option>Quick: build, then your review</option>
+      <option>Review: build, agent review, fix</option></select></dd><dt><label for="pag">Who builds</label></dt><dd><select id="pag">
+      <option>Claude Sonnet</option><option>Claude Haiku</option><option>Claude Opus</option></select></dd>
+      ${n > 1 ? `<dt><label for="pat">At the same time</label></dt><dd><select id="pat"><option value="2">Up to 2</option><option value="1">One at a time</option>
+      <option value="3">Up to 3</option></select></dd>` : ''}<dt><label for="pcap">${n > 1 ? 'All together stop at' : 'Stops at'}</label></dt><dd><select id="pcap">
+      <option>$${(2.5 * n).toFixed(2)}</option><option>$${(5 * n).toFixed(2)}</option></select></dd></dl>` : ''}
+    <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>${n ? `<button class="btn main" data-act="pick-go">${
+      n === 1 ? 'Start the run' : `Start ${n} runs`}</button>` : ''}</div>`);
+}
+document.addEventListener('mousedown', (e) => { if (e.shiftKey && e.target.closest('#content [data-act="open"]')) e.preventDefault(); });
 
 let pillTimer = null, pillNext;
 function setPill(id, pin = false) {
@@ -8644,6 +8722,7 @@ function render() {
   else if (t) d.innerHTML = foldSections(drawerHtml(t));
   if (!d.hidden) d.querySelector('.dh')?.insertAdjacentHTML('afterbegin', crumbsHtml());
   $('#dgrip').hidden = d.hidden;
+  pickDraw();
   if (!d.hidden && !drawerWas && !nowStill()) {
     d.animate([{ transform: 'translateX(32px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: EASE });
   }
@@ -9197,7 +9276,22 @@ document.addEventListener('click', (e) => {
       state.dk.plan = 'on'; state.dk.msgs.push(['', 'Started. I will tell you when the PR is open.']); break;
     case 'dk-drop': state.dk.plan = null; break;
     case 'dk-undo': state.filt = state.dk.prev; Object.assign(state.dk, { prev: null, plan: null }); break;
-    case 'open': state.drawer = id; break;
+    case 'open':
+      if ((e.shiftKey || e.metaKey || e.ctrlKey) && state.surface === 'tasks' && !fromPanel && byId(id)) { pickTask(id, e.shiftKey); render(); return; }
+      pickDrop();
+      state.drawer = id; break;
+    case 'pick-clear': pickDrop(); render(); return;
+    case 'pick-build': pickModal(); return;
+    case 'pick-need': pickPlan().need.forEach((x) => picked.add(x.id)); render(); pickModal(); return;
+    case 'pick-go': {
+      const { go } = pickPlan(), at = Number($('#pat')?.value || 1);
+      const now = go.filter(([, w]) => !w.length).slice(0, at);
+      now.forEach(([t]) => { t.status = 'active'; });
+      const rest = go.length - now.length;
+      pickDrop(); closeModal(); render();
+      toast(`${countOf(now.length, 'run')} started.${rest ? ` ${rest} more will start as these are accepted.` : ''}`);
+      return;
+    }
     case 'close': state.drawer = null; break;
     case 'crumb': crumbBack(Number(v)); break;
     case 'crumb-all': state.dtopen = true; break;
@@ -9698,6 +9792,7 @@ document.addEventListener('keydown', (e) => {
     if (!$('#overlay').hidden) closeModal();
     else if (state.menu) { const m = state.menu; state.menu = null; render(); $(`[data-menu="${m}"]`)?.focus(); }
     else if (state.drawer) { state.drawer = null; state.dtrail = []; render(); }
+    else if (picked.size) { pickDrop(); render(); }
     else if (state.settings) { state.settings = false; render(); }
     else if (state.pill) {
       const was = state.pill; setPill(null); $(`.pill[data-v="${was}"]`)?.focus();
