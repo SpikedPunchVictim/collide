@@ -34,6 +34,9 @@ const ANSWER: Duration = Duration::from_secs(30);
 /// as Claude does, and echoes each line. `quit` ends it.
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/python3 -u
 import json, os, re, sys, tty
+if sys.argv[1:] == ["--version"]:
+    print("2.1.0 (Claude Code)")
+    sys.exit(0)
 home = os.environ["HOME"]
 n = len([f for f in os.listdir(home) if f.startswith("started-")]) + 1
 with open(f"{home}/writing", "w") as f:

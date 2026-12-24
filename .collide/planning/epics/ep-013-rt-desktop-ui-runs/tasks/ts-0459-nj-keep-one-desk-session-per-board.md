@@ -1,7 +1,7 @@
 ---
 id: ts-0459-nj
 kind: task
-status: ready
+status: done
 title: "Keep one Desk session per board, on every page"
 owners: []
 links:

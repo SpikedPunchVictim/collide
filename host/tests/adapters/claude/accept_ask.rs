@@ -7,6 +7,7 @@ use super::file_run::{Fixture, Setup};
 use super::quick_run::{answer, git_out, quick_in, report_with, rpc_error, run_get, wait_item};
 use collide_core::owner::{QueueAnswer, QueueAnswerResult, QueueItem, QueueKind, code};
 use collide_host::auth::ProcessTree;
+use collide_host::owner_client::OwnerClient;
 use collide_host::store::Store;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -58,9 +59,15 @@ fn run_from(root: &TempRoot, starter: u8) -> (Reviewed, Arc<AtomicU8>) {
     (run, now)
 }
 
+/// Goes on as `who`, over a connection of its own: the daemon settles who calls when a client connects.
+fn act_as(run: &mut Reviewed, now: &AtomicU8, who: u8) {
+    now.store(who, Ordering::SeqCst);
+    run.fx.client = OwnerClient::connect(&run.fx.paths(), "accept-ask-test").expect("connects");
+}
+
 /// The confirmation `run` waits with, asked for by the Desk.
 fn asked(run: &mut Reviewed, now: &AtomicU8) -> QueueItem {
-    now.store(DESK, Ordering::SeqCst);
+    act_as(run, now, DESK);
     let id = run.run.clone();
     let _: Value = run
         .fx
@@ -107,7 +114,7 @@ fn an_accept_the_desk_asks_for_names_the_run_and_merges_only_on_the_click() {
     assert!(!merged(&run));
 
     for caller in [DESK, CLI] {
-        now.store(caller, Ordering::SeqCst);
+        act_as(&mut run, &now, caller);
         let error = rpc_error(
             &mut run.fx,
             "queue.answer",
@@ -117,7 +124,7 @@ fn an_accept_the_desk_asks_for_names_the_run_and_merges_only_on_the_click() {
         assert!(!merged(&run), "caller {caller}");
     }
 
-    now.store(APP, Ordering::SeqCst);
+    act_as(&mut run, &now, APP);
     let result = answer(&mut run.fx, &ask, QueueAnswer::Accept {});
     assert!(
         matches!(result, QueueAnswerResult::Merged { .. }),
@@ -132,7 +139,7 @@ fn a_dismissed_ask_leaves_the_review() {
     let root = TempRoot::new();
     let (mut run, now) = run_from(&root, CLI);
     let ask = asked(&mut run, &now);
-    now.store(APP, Ordering::SeqCst);
+    act_as(&mut run, &now, APP);
     answer(&mut run.fx, &ask, QueueAnswer::Dismiss {});
     assert_eq!(waiting(&mut run), [QueueKind::Review]);
     assert!(!merged(&run));
@@ -143,7 +150,7 @@ fn an_ask_goes_when_the_run_is_decided_on_its_own_review() {
     let root = TempRoot::new();
     let (mut run, now) = run_from(&root, CLI);
     asked(&mut run, &now);
-    now.store(APP, Ordering::SeqCst);
+    act_as(&mut run, &now, APP);
     run.accept();
     assert_eq!(waiting(&mut run), []);
 }
@@ -163,7 +170,7 @@ fn an_ask_for_a_run_that_ended_elsewhere_since_is_refused_and_goes() {
             &kept.to_string(),
         )
         .unwrap();
-    now.store(APP, Ordering::SeqCst);
+    act_as(&mut run, &now, APP);
     let result = answer(&mut run.fx, &ask, QueueAnswer::Accept {});
     let QueueAnswerResult::Refused { message } = result else {
         panic!("{result:?}");
@@ -183,7 +190,7 @@ fn an_ask_whose_branch_moved_is_refused() {
     let ask = asked(&mut run, &now);
     let worktree = run.fx.workspace_dir(&run.run);
     git_out(&worktree, &["commit", "-q", "--allow-empty", "-m", "later"]);
-    now.store(APP, Ordering::SeqCst);
+    act_as(&mut run, &now, APP);
     let result = answer(&mut run.fx, &ask, QueueAnswer::Accept {});
     assert!(
         matches!(result, QueueAnswerResult::Refused { .. }),
@@ -196,9 +203,9 @@ fn an_ask_whose_branch_moved_is_refused() {
 fn a_run_with_no_review_has_nothing_to_accept() {
     let root = TempRoot::new();
     let (mut run, now) = run_from(&root, CLI);
-    now.store(APP, Ordering::SeqCst);
+    act_as(&mut run, &now, APP);
     run.accept();
-    now.store(DESK, Ordering::SeqCst);
+    act_as(&mut run, &now, DESK);
     let id = run.run.clone();
     let error = rpc_error(&mut run.fx, "run.ask_accept", &json!({"run": id}));
     assert_eq!(error.0, code::CONFLICT);
