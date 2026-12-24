@@ -1,7 +1,7 @@
 ---
 id: ts-0557-pn
 kind: task
-status: ready
+status: done
 title: "One side panel, over every page"
 owners: []
 links:
@@ -30,3 +30,8 @@ it narrower; on the Overview it lay over it.
 
 - `DrawerShell` in `app/src/drawer/Drawer.tsx` is the one box. No page places it.
 - Drawn in `docs/mockups/board.html`.
+
+### Built (2026-12-23)
+
+- `DrawerShell` is fixed over every page and closes on an outside click. The Dock, dialogs and menus keep it open.
+- Every check passed on the merged code, the real-daemon browser specs included.
