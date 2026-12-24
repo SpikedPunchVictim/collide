@@ -37,7 +37,7 @@
   --card:#ffffff;--background:#f1f4f8;--band:#e4e9f0;--border:#d5dce6;
   --foreground:#18202c;--muted-foreground:#465265;--text-disabled:#77839a;
   --primary:#1c4fd6;--info:#0a6b80;--success:#1d7337;--warning:#9a4700;--error:#c1272d;--on-fill:#ffffff;
-  --term-bg:#10151d;--term-fg:#e3e8ef;--term-dim:#9aa4b2;--term-acc:#9bb8ff;--term-ok:#6ee7a0;
+  --term-bg:#10151d;--term-fg:#e3e8ef;--term-dim:#9aa4b2;--term-acc:#9bb8ff;--term-ok:#6ee7a0;--term-bad:#ff9d94;
   --cold:#a21caf;--overlay:rgb(10 16 28 / .45);
   /* Mixes the guide sets per mode: selected tint, tone tint, field border, chrome. */
   --soft-mix:14%;--soft-hover-mix:20%;--tint-mix:14%;--field-mix:62%;--chrome-mix:6%;
@@ -264,6 +264,15 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .tc:hover{border-color:var(--input);box-shadow:var(--shadow-card)}
 .tc.lit{border-color:var(--c-active);box-shadow:0 0 0 1px var(--c-active),var(--shadow)}
 .tc.sel{outline:2px solid var(--ring);outline-offset:1px}
+/* Tasks picked together with Shift or Command, and the bar that builds them. */
+#content .picked{outline:2px solid var(--primary);outline-offset:1px;background:var(--primary-soft)}
+.stage{position:relative}
+.pickbar{position:absolute;inset:auto 0 18px;margin-inline:auto;width:fit-content;max-width:calc(100% - 32px);z-index:30;display:flex;
+  gap:10px;align-items:center;flex-wrap:wrap;padding:8px 10px 8px 16px;background:var(--card);border:1px solid var(--border);
+  border-radius:var(--radius);box-shadow:var(--shadow-lg)}
+.pickbar[hidden]{display:none}
+.picklist{margin:0;padding-left:22px;display:grid;gap:6px;max-height:30vh;overflow:auto}
+.picklist small{display:block;color:var(--muted-foreground)}
 .tc.flash{animation:flash 2s ease-out}
 @keyframes flash{0%{background:var(--primary-soft);transform:scale(1.02)}100%{background:var(--card)}}
 .tc-t{font-weight:500;line-height:1.35}
@@ -282,8 +291,9 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 @media (max-width:640px){.step{grid-template-columns:1fr}}
 
 /* Drawer */
-.drawer{flex:0 0 460px;max-width:100%;border-left:1px solid var(--border);background:var(--card);overflow:auto;
-  display:flex;flex-direction:column}
+/* One panel, over every page the same way. */
+.drawer{position:fixed;inset:52px 0 0 auto;width:min(var(--dw,460px),100%);z-index:35;box-shadow:var(--shadow-lg);
+  border-left:1px solid var(--border);background:var(--card);overflow:auto;display:flex;flex-direction:column}
 .drawer[hidden]{display:none}
 .dh{position:sticky;top:0;background:var(--card);padding:14px 18px 10px;border-bottom:1px solid var(--border);
   display:flex;flex-direction:column;gap:8px;z-index:2}
@@ -598,11 +608,11 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 @media (max-width:1100px){.comms .sidecard{grid-column:1 / -1}}
 @media (max-width:700px){.runrow{grid-template-columns:1fr}
   .nwin{grid-template-columns:1fr}}
-@media (max-width:900px){.drawer{position:fixed;inset:0 0 0 auto;width:min(460px,100%);z-index:35;
-  box-shadow:var(--shadow-lg)}.tabs{margin-inline:0;order:3;width:100%;overflow-x:auto}}
+@media (max-width:900px){.drawer{width:min(460px,100%)}.tabs{margin-inline:0;order:3;width:100%;overflow-x:auto}}
 /* Round 5: fold the filters, fold and size the task panel, a task that needs you, autopilot and groups. */
 .filters.fold{flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 14px}
-.dgrip{flex:0 0 6px;cursor:col-resize;touch-action:none}
+.dgrip{position:fixed;inset:52px calc(var(--dw,460px) - 3px) 0 auto;width:6px;z-index:36;cursor:col-resize;touch-action:none}
+.dgrip[hidden]{display:none}
 .dgrip:hover,.dgrip:focus-visible,.dgrip.drag{background:var(--primary-soft);outline:none}
 /* A part of the task panel: the whole bar is the button that folds it, darker than what it holds (note 39) */
 .db > .ds{border-bottom:1px solid var(--border)}
@@ -944,6 +954,35 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .nowb > .nows:has(.lanes,table){max-width:none}
 .nowb{gap:28px}
 .nowb > .nowbar{margin-bottom:-8px}
+.icb{position:relative;padding-inline:7px}
+.icb .ic{width:18px;height:18px}
+.icb + .icb{margin-left:-8px}
+.icb[data-word]::after{content:attr(data-word);position:absolute;top:calc(100% + 6px);right:0;z-index:5;padding:4px 8px;border-radius:6px;
+  background:var(--foreground);color:var(--background);font-size:var(--fs-xs);line-height:1.4;white-space:nowrap;pointer-events:none;
+  opacity:0;transition:opacity .12s}
+.icb:hover::after,.icb:focus-visible::after{opacity:1;transition-delay:.25s}
+.nowb.out{padding:0;gap:0;overflow:hidden}
+.nowb.out > :not(.chat){flex:0 1 auto;max-height:45%;overflow:auto;margin:14px 20px;max-width:none}
+.nowb.out .nowq{display:none}
+.nowb.out .chat{min-height:180px}
+.nowb.out .chatb{background:var(--term-bg);color:var(--term-fg);font:12.5px/1.6 var(--font-mono);padding:14px 20px}
+.outl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+.outl li{max-width:none}
+.outl .ph{margin-top:10px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--term-dim) 35%,transparent);color:var(--term-dim)}
+.outl .ph:first-child{margin-top:0;padding-top:0;border-top:0}
+.outl .sy{font-family:var(--font-sans);font-size:var(--fs-md,14px);padding:2px 0}
+.outl .p{color:var(--term-acc)}
+.outl .d,.outl summary{color:var(--term-dim)}
+.outl li > .d{margin-left:8px}
+.outl summary{cursor:pointer;width:fit-content}
+.outl summary:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.outl .bd summary{color:var(--term-bad)}
+.outl details{padding-left:16px}
+.outl pre{margin:4px 0 6px;font:inherit;white-space:pre-wrap;color:var(--term-fg)}
+.outl .me{display:flex;flex-direction:column;align-items:flex-end;gap:2px;padding:6px 0;font-family:var(--font-sans)}
+.outl .livedot{background:var(--term-acc)}
+.outl .me .you{color:var(--foreground)}
+.outl .me .d{font-size:var(--fs-sm)}
 /* Planning (round 22): the plans, the talk, and the plan it builds */
 .pln{flex:1;min-height:0;display:grid;grid-template-columns:224px minmax(0,1fr);gap:20px}
 .pln.split{grid-template-columns:224px minmax(0,1fr) minmax(0,1fr)}
@@ -1086,7 +1125,6 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .comms > .convo{overflow:hidden}
 }
 /* A run's workflow: the phases to pick from, and three ways to look. */
-.drawer.ontop{position:fixed;inset:52px 0 0 auto;width:min(480px,100%);z-index:35;box-shadow:var(--shadow-lg)}
 .nowbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .nowbar .segs{flex:1 1 380px;height:32px}
 .nowbar .sg{gap:6px;min-width:64px;font-size:var(--fs-xs);cursor:pointer}
@@ -1163,6 +1201,7 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
   <div class="dgrip" id="dgrip" hidden role="separator" aria-orientation="vertical" aria-label="Task drawer width"
     aria-valuemin="360" tabindex="0" title="Drag to resize; double-click for 460 px"></div>
   <aside class="drawer" id="drawer" hidden aria-label="Task drawer"></aside>
+  <div class="pickbar" id="pickbar" role="region" aria-label="Selected tasks" hidden></div>
 </div>
 <section class="dock" id="dock" hidden aria-label="Docked session"></section>
 <div class="tip" id="tip" hidden role="tooltip"></div>
@@ -4065,7 +4104,7 @@ const state = {
   mfind: '', // round 9: the Epic box's find words
   // Round 18: the Overview's picked run, its tab and open file, the answer held for a moment, runs started here.
   nowSel: null, nowOne: false, nowJust: false, nowTab: {}, nowFile: null, nowHeld: null, nowFx: false, nowNew: [], nowView: 'phases', nowPhase: null, nowDraft: '',
-  ovShut: new Set(), ovOnly: false, ovSent: new Map(), ovBad: false,
+  nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(), ovOnly: false, ovSent: new Map(), ovBad: false,
   g: clone(GUARD), gl: null, // round 11: each run's guard, and the launch form's choice
 };
 const board = () => state.boards[state.board];
@@ -4810,6 +4849,85 @@ function pillsHtml(panels) {
 }
 // Pointing at a pill opens its panel, and leaving both closes it after a moment. A click, there or in the panel, keeps
 // it open until Escape or a click elsewhere, so a slip of the pointer never takes away what is being typed.
+/* A click outside the task panel closes it, unless that click showed another task in it. The Desk stays usable beside it. */
+let outside = false;
+document.addEventListener('pointerdown', (e) => {
+  outside = e.button === 0 && !!state.drawer && $('#overlay').hidden && !e.target.closest('#drawer,#dgrip,#dock,#mock,#mockbtn,#toast');
+}, true);
+document.addEventListener('click', () => {
+  const was = outside && state.drawer;
+  outside = false;
+  if (was) setTimeout(() => { if (state.drawer === was) { state.drawer = null; state.dtrail = []; render(); } });
+}, true);
+
+/* Several tasks at once: Command-click adds or drops one, Shift-click takes all from the last one to this. */
+let picked = new Set(), pickFrom = null;
+const pickNodes = () => [...document.querySelectorAll('#content [data-act="open"][data-id]')].filter((x) => byId(x.dataset.id));
+function pickTask(id, range) {
+  const ids = pickNodes().map((x) => x.dataset.id);
+  const a = ids.indexOf(pickFrom), z = ids.indexOf(id);
+  if (range && a >= 0 && z >= 0) ids.slice(Math.min(a, z), Math.max(a, z) + 1).forEach((x) => picked.add(x));
+  else { if (picked.has(id)) picked.delete(id); else picked.add(id); pickFrom = id; }
+  state.drawer = null;
+}
+const pickDrop = () => { picked = new Set(); pickFrom = null; };
+function pickDraw() {
+  if (state.surface !== 'tasks' || state.settings || state.screen !== 'board') pickDrop();
+  picked = new Set([...picked].filter(byId));
+  for (const x of pickNodes()) x.classList.toggle('picked', picked.has(x.dataset.id));
+  const n = picked.size, bar = $('#pickbar');
+  bar.hidden = !n;
+  bar.innerHTML = !n ? '' : `<span role="status">${countOf(n, 'task')} selected</span><button class="btn main" data-act="pick-build">${
+    n === 1 ? 'Build this task…' : `Build these ${n} tasks…`}</button><button class="btn ghost" data-act="pick-clear">Clear the selection</button>`;
+}
+/* What can start, in an order that respects what waits on what; and what cannot, with why. */
+function pickPlan() {
+  const all = [...picked].map(byId), go = [], no = [];
+  for (const t of all) {
+    if (!isOpen(t)) no.push([t, 'already done']);
+    else if (catOf(t) === 'active') no.push([t, 'already being worked on']);
+  }
+  let left = all.filter((t) => !no.some(([x]) => x === t));
+  for (let again = true; again && left.length;) {
+    again = false;
+    for (const t of left) {
+      const waits = t.blockedBy.map(byId).filter((x) => x && isOpen(x));
+      if (!waits.every((x) => catOf(x) === 'active' || go.some(([y]) => y === x))) continue;
+      go.push([t, waits]); left = left.filter((x) => x !== t); again = true;
+    }
+  }
+  // What the rest wait on that nobody selected, all the way back.
+  const need = new Set(), seen = new Set(), look = [...left];
+  while (look.length) {
+    const t = look.pop();
+    if (seen.has(t)) continue;
+    seen.add(t);
+    for (const x of t.blockedBy.map(byId)) if (x && isOpen(x) && catOf(x) !== 'active') { if (!picked.has(x.id)) need.add(x); look.push(x); }
+  }
+  return { go, no, left, need: [...need] };
+}
+function pickModal() {
+  const { go, no, left, need } = pickPlan(), n = go.length;
+  modal(`<h2>${!n ? 'Nothing can start yet' : n === 1 ? 'Build this task' : `Build ${countOf(n, 'task')}`}</h2>
+    ${n ? `<p>One run for each, in its own copy of <b>${esc(board().line)}</b>, in this order.</p><ol class="picklist">${go.map(([t, w]) => `<li>${esc(t.title)}${
+      w.length ? `<small>Starts once “${w.map((x) => esc(x.title)).join('”, “')}” is accepted</small>` : ''}</li>`).join('')}</ol>`
+      : ''}
+    ${no.length ? `<div class="flag" role="note"><span class="grow"><b>${countOf(no.length, 'task')} left out:</b> ${
+      no.map(([t, why]) => `${esc(t.title)} (${esc(why)})`).join('; ')}</span></div>` : ''}
+    ${need.length ? `<div class="flag" role="note"><span class="grow"><b>${countOf(left.length, 'task')} can't start yet.</b> ${
+      left.length === 1 ? 'It waits' : 'They wait'} on ${need.length === 1 ? 'a task' : `${need.length} tasks`} you haven't selected: ${
+      need.map((x) => esc(x.title)).join('; ')}.</span><button class="btn sm" data-act="pick-need">Add ${need.length === 1 ? 'it' : 'them'} too</button></div>` : ''}
+    ${n ? `<dl class="kv"><dt><label for="pwf">Workflow</label></dt><dd><select id="pwf"><option>Quick: build, then your review</option>
+      <option>Review: build, agent review, fix</option></select></dd><dt><label for="pag">Who builds</label></dt><dd><select id="pag">
+      <option>Claude Sonnet</option><option>Claude Haiku</option><option>Claude Opus</option></select></dd>
+      ${n > 1 ? `<dt><label for="pat">At the same time</label></dt><dd><select id="pat"><option value="2">Up to 2</option><option value="1">One at a time</option>
+      <option value="3">Up to 3</option></select></dd>` : ''}<dt><label for="pcap">${n > 1 ? 'All together stop at' : 'Stops at'}</label></dt><dd><select id="pcap">
+      <option>$${(2.5 * n).toFixed(2)}</option><option>$${(5 * n).toFixed(2)}</option></select></dd></dl>` : ''}
+    <div class="acts"><button class="btn" data-act="modal-close">Cancel</button>${n ? `<button class="btn main" data-act="pick-go">${
+      n === 1 ? 'Start the run' : `Start ${n} runs`}</button>` : ''}</div>`);
+}
+document.addEventListener('mousedown', (e) => { if (e.shiftKey && e.target.closest('#content [data-act="open"]')) e.preventDefault(); });
+
 let pillTimer = null, pillNext;
 function setPill(id, pin = false) {
   clearTimeout(pillTimer); pillTimer = null; pillNext = undefined;
@@ -6422,6 +6540,9 @@ svg.hopUp = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"
 svg.send = '<svg class="ic" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.500L3 9.500 21 3z"/></svg>';
 svg.grow = '<svg class="ic" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>';
 svg.shrink = '<svg class="ic" viewBox="0 0 24 24"><path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg>';
+svg.pause = '<svg class="ic" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg>';
+svg.stop = '<svg class="ic" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>';
+svg.go = '<svg class="ic" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>';
 svg.hopDown = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg>';
 const CHATS = {}; // by chat: where the person is reading, and which of their messages they hopped to
 const spell = (n) => (n < 60 ? `${n} s` : `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ''}`);
@@ -6441,18 +6562,18 @@ function chatTurnHtml(t, i, c) {
 // c: key, turns, input, send, draft, say (the label), hint (the placeholder); and maybe acts, wrote, extra, empty, term.
 function chatHtml(c) {
   if (c.term) return `<div class="chat"><div class="chatb">${termHtml(c.term)}</div><p class="chatf muted">This is the agent's own terminal. Type in it directly.</p></div>`;
-  const mine = c.turns.filter((t) => t.you).length, k = CHATS[c.key] ||= { at: null };
+  const mine = c.mine ?? c.turns.filter((t) => t.you).length, k = CHATS[c.key] ||= { at: null };
   if ((c.draft || '').trim()) k.big = true;
-  return `<div class="chat ${k.big ? 'big' : ''} ${k.write ? 'write' : ''}" data-chat="${c.key}"><div class="chatb" tabindex="0" role="log" aria-label="${esc(c.say)}"><div class="turns">${
-      c.turns.map((t, i) => chatTurnHtml(t, i, c)).join('') || (c.empty || '')}</div>${c.extra || ''}</div>
-    <div class="composer"><label class="sr" for="${c.input}">${esc(c.say)}</label><div class="cbox"><textarea id="${c.input}" rows="1" data-send="${c.send}"
+  return `<div class="chat ${k.big ? 'big' : ''} ${k.write ? 'write' : ''}" data-chat="${c.key}"><div class="chatb" tabindex="0" role="log" aria-label="${esc(c.logName || c.say)}">${c.log ?? `<div class="turns">${
+      c.turns.map((t, i) => chatTurnHtml(t, i, c)).join('') || (c.empty || '')}</div>`}${c.extra || ''}</div>
+    ${c.shut ? `<p class="chatf muted">${esc(c.shut)}</p></div>` : `<div class="composer"><label class="sr" for="${c.input}">${esc(c.say)}</label><div class="cbox"><textarea id="${c.input}" rows="1" data-send="${c.send}"
       placeholder="${esc(c.hint)}">${esc(c.draft || '')}</textarea><div class="cbar">${mine ? `<div class="hop" role="group" aria-label="Your messages"><button
         class="btn ghost sm" data-act="hop" data-v="-1" aria-label="Go to your previous message" title="Your previous message (Option ↑)">${svg.hopUp}</button><span
         class="hopn"></span><button class="btn ghost sm" data-act="hop" data-v="1" aria-label="Go to your next message"
         title="Your next message (Option ↓)">${svg.hopDown}<i></i></button></div>` : ''}<button class="btn ghost sm cgrow" data-act="c-write" aria-pressed="${
       !!k.write}" aria-label="Write in a larger box" title="Write in a larger box">${k.write ? svg.shrink : svg.grow}</button><button
       class="btn sm csend ${(c.draft || '').trim() ? 'main' : ''}" data-act="${c.send}" aria-label="Send the message" title="Send the message (${
-      k.write ? '⌘ Enter' : 'Enter'})">${svg.send}</button></div></div></div><p class="ckeys">Enter starts a new line. ⌘ Enter sends. Esc makes the box small again.</p></div>`;
+      k.write ? '⌘ Enter' : 'Enter'})">${svg.send}</button></div></div></div><p class="ckeys">Enter starts a new line. ⌘ Enter sends. Esc makes the box small again.</p></div>`}`;
 }
 const chatOf = (el) => { const box = el.closest('.chat'), b = box && box.querySelector('.chatb'); return b && { box, b, k: CHATS[box.dataset.chat] ||= { at: null } }; };
 const chatMine = (b) => [...b.querySelectorAll('[data-mine]')].map((m) => Math.max(0, m.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12));
@@ -7180,6 +7301,7 @@ const ovBadge = (n) => (n ? `<span class="qn" aria-label="${n} need you">${n}</s
 const ovSaid = (r) => r.needs.map((x) => state.ovSent.get(x.id)).find(Boolean);
 function ovStatus(r) { // once answered, a run goes on, or is over
   const said = ovSaid(r);
+  if (state.nowPause.has(r.id) && said !== 'Stop the run') return ['quiet', 'Paused', 'Paused by you'];
   if (!said) return [r.s, r.word, r.now];
   if (said === 'Accept the run') return ['done', 'Accepted', `Merged into ${r.line}`];
   if (said === 'Discard the run') return ['bad', 'Discarded', 'Its branch is kept for 7 days'];
@@ -7325,8 +7447,7 @@ function nowAskHtml(r, x) {
   }
   return `<section class="nowd" aria-label="This run may be stuck"><h3>It may be stuck</h3><p>It started <code>npm
     test</code> 6 minutes ago, and nothing has been printed since. The same tests took 40 seconds before.</p>
-    <div class="acts"><button class="btn sm" data-act="ov-more" data-id="${r.id}" data-v="Message the agent">Message the
-    agent</button>${acts}</div></section>`;
+    <div class="acts"><button class="btn sm" data-act="now-out" data-id="${r.id}">See its output</button>${acts}</div></section>`;
 }
 function nowFilesHtml(r) {
   const files = ovFiles(r), add = files.reduce((n, f) => n + f.add, 0), del = files.reduce((n, f) => n + f.del, 0);
@@ -7417,13 +7538,61 @@ function nowTimeHtml(r) {
     class="share" style="max-width:360px"><span class="bar"><i style="width:${pct}%"></i></span>${pct}%</span></section>
     <section class="nows"><h3>What it may reach</h3><p>${esc(r.reach || 'It can change only its own folder.')}</p></section>`;
 }
+// What the agent printed, oldest first: ['phase', name], ['say', words], ['run', tool, what, result, lines, 'bad'?],
+// ['you', words, state]. The words are samples; a run with none here shows its own notes.
+const NOW_OUT = {
+  'R-121': [['phase', 'Plan'], ['say', 'I will record the file with the run, pass it on, and show it on the card.'],
+    ['run', 'Read', 'host/src/file_run.rs', '412 lines'], ['run', 'Read', 'app/src/tasks/Card.tsx', '188 lines'],
+    ['phase', 'Build'], ['run', 'Edit', 'host/src/file_run.rs', '+24 −3'], ['run', 'Edit', 'app/src/tasks/Card.tsx', '+11 −2'],
+    ['say', 'The card can name its file now. Running the host tests.'],
+    ['run', 'Bash', 'cargo nextest run -p collide-host', '212 passed, 2 failed in 3 min 8 s', ['FAIL board_view columns_keep_their_order',
+      'FAIL board_view a_new_column_goes_last', '  left: ["Ready", "File", "Active"]', ' right: ["Ready", "Active", "File"]',
+      'Summary: 214 tests run, 212 passed, 2 failed'], 'bad'],
+    ['say', 'Both failures expect the old column order. Changing them is your choice, so I am asking.']],
+  'R-124': [['phase', 'Plan'], ['run', 'Read', 'packs/github/src/client.ts', '304 lines'],
+    ['say', 'GitHub says how long to wait. I will hold every call until then, and try again.'],
+    ['phase', 'Build'], ['run', 'Edit', 'packs/github/src/client.ts', '+88 −14'],
+    ['run', 'Bash', 'pnpm exec vitest run', '61 passed in 9 s', ['✓ test/client.test.ts (38 tests)', '✓ test/pages.test.ts (23 tests)',
+      'Tests  61 passed (61)']],
+    ['phase', 'Agent review, round 2'], ['say', 'Round 1 asked for a test of the wait itself. Reading the one that was added.'],
+    ['run', 'Read', 'packs/github/test/wait.test.ts', '120 lines'], ['now', 'Bash', 'pnpm exec vitest run test/wait.test.ts', '1 min 12 s']],
+  'R-31': [['phase', 'Build'], ['run', 'Write', 'src/import/photo.ts', '+140'],
+    ['run', 'Bash', 'npm test -- photo', '9 passed in 14 s', ['ok 9 of 9 sample photos']], ['run', 'Write', 'db/012_photos.sql', '+18'],
+    ['say', 'The photos table is written. The migration reaches a database outside my folder, so it needs your permission.'],
+    ['now', 'Bash', 'npm run db:migrate', 'waits for you']],
+  'R-32': [['phase', 'Build'], ['run', 'Edit', 'src/search.ts', '+22 −31'], ['say', 'It searches as you type now. Running the tests.'],
+    ['now', 'Bash', 'npm test', 'nothing printed for 6 min']],
+};
+function nowMsgSend(id) {
+  const words = (state.nowMsg[id] || '').trim();
+  if (!words) return;
+  const asked = ovNeeds(ovRuns().find((r) => r.id === id)).find((x) => x.kind === 'Question');
+  if (asked) { state.nowMsg[id] = ''; (state.nowSaid[id] ||= []).push(['you', words, 'Your answer']); chatSent(`out-${id}`); nowAnswer(asked.id, words); return; }
+  const mine = ['you', words, 'Sent. The agent reads it after its current step.'], all = state.nowSaid[id] ||= [];
+  all.push(mine); state.nowMsg[id] = ''; chatSent(`out-${id}`); render(); $('#nmsg')?.focus();
+  setTimeout(() => { if (state.nowSaid[id] !== all) return; mine[2] = 'Read by the agent';
+    all.push(['say', 'The mock does not run an agent. In the app its answer is printed here, and it carries on.']); render(); }, 1800);
+}
+function nowOutHtml(r, over) {
+  const lines = [...(NOW_OUT[r.id] || [...(r.did || [])].reverse().map(([, w]) => ['say', w])), ...(state.nowSaid[r.id] || [])];
+  const one = ([k, a, b, c, more, bad]) => k === 'phase' ? `<li class="ph">${esc(a)}</li>`
+    : k === 'you' ? `<li class="me" data-mine><div class="you">${esc(a)}</div><span class="d">${esc(b)}</span></li>`
+    : k === 'say' ? `<li class="sy">${esc(a)}</li>`
+    : `<li class="${k === 'now' ? 'nw' : bad ? 'bd' : ''}"><span class="p">${esc(a)}</span> ${esc(b)}${more ? `<details><summary>${esc(c)}</summary><pre>${
+      esc(more.join('\n'))}</pre></details>` : `<span class="d">${k === 'now' && ovWorks(r) ? '<span class="livedot"></span> ' : ''}${esc(c)}</span>`}</li>`;
+  return chatHtml({ key: `out-${r.id}`, turns: [], mine: (state.nowSaid[r.id] || []).filter((x) => x[0] === 'you').length,
+    log: lines.length ? `<ol class="outl">${lines.map(one).join('')}</ol>` : '<p class="muted">The agent has printed nothing yet.</p>',
+    logName: 'What the agent printed', input: 'nmsg', send: 'now-msg', draft: state.nowMsg[r.id] || '', say: 'Message the agent',
+    hint: ovNeeds(r).some((x) => x.kind === 'Question') ? 'Answer in your own words' : 'Message the agent', shut: over ? (r.s === 'review' ? 'The agent has finished. To ask for changes, use Send it back.'
+      : 'This run is over, so nobody is here to answer.') : '' });
+}
 function nowPaneHtml(r) {
   const [s, word, now] = ovStatus(r), said = ovSaid(r), ask = r.needs.find((x) => !state.ovSent.has(x.id));
   const review = r.s === 'review', t = ovTask(r), tab = state.nowTab[r.id] || 'story';
-  const tabs = [['story', review ? 'Review' : 'What it did'], ...(review ? [] : [['files', 'Changes']]), ['flow', 'Workflow'],
+  const tabs = [['story', review ? 'Review' : 'What it did'], ['out', 'Output'], ...(review ? [] : [['files', 'Changes']]), ['flow', 'Workflow'],
     ['time', 'Limits']];
   const over = review || s === 'done' || s === 'bad';
-  const body = tab === 'files' ? nowFilesHtml(r) : tab === 'flow' ? nowFlowHtml(r) : tab === 'time' ? nowTimeHtml(r)
+  const body = tab === 'out' ? nowOutHtml(r, over) : tab === 'files' ? nowFilesHtml(r) : tab === 'flow' ? nowFlowHtml(r) : tab === 'time' ? nowTimeHtml(r)
     : review ? nowReviewHtml(r) : `<section class="nows"><h3>What it did</h3><ul>${(r.did || []).map(([at, w]) =>
       `<li><span class="m">${esc(at)}</span> ${esc(w)}</li>`).join('') || `<li class="m">${esc(now)}</li>`}</ul>
       <p class="muted" style="font-size:var(--fs-sm)">In the agent's words, newest first.</p>${r.note ? `<p>${esc(r.note)}</p>`
@@ -7437,11 +7606,12 @@ function nowPaneHtml(r) {
       r.time ? `<span>${r.time} · ${r.cost} of its ${r.cap} limit</span>` : ''}${review ? `<span>${files.length} files · all checks
       passed</span>` : ''}${t ? `<button class="btn ghost sm" data-act="now-task" data-id="${t.id}"
         aria-expanded="${state.drawer === t.id}">${state.drawer === t.id ? 'Close the task' : 'Open the task'}</button>`
-      : ''}${over || r.taskOnly ? '' : `<span class="spacer"></span>${['Message the agent', 'Pause the run', 'Stop the run…'].map((w) =>
-      `<button class="btn ghost sm" data-act="ov-more" data-id="${r.id}" data-v="${w}">${w}</button>`).join('')}`}</div>
+      : ''}${over || r.taskOnly ? '' : `<span class="spacer"></span>${[state.nowPause.has(r.id) ? ['now-pause', 'Carry on', svg.go] : ['now-pause', 'Pause the run', svg.pause],
+      ['now-stop', 'Stop the run', svg.stop]].map(([act, w, icon]) => `<button class="btn ghost sm icb" data-act="${act}" data-id="${r.id}"
+      aria-label="${w}" data-word="${w}">${icon}</button>`).join('')}`}</div>
     ${r.taskOnly ? '' : `<div class="nowt" role="group" aria-label="Parts of this run">${tabs.map(([id, w]) => `<button data-act="now-tab" data-id="${r.id}"
       data-v="${id}" aria-pressed="${tab === id}">${w}</button>`).join('')}</div>`}</header>
-    <div class="nowb" data-keep="now:${r.id}:${tab}">${said ? nowSentHtml(r, said) : ask && !review ? nowAskHtml(r, ask) : ''}${
+    <div class="nowb ${tab === 'out' ? 'out' : ''}" data-keep="now:${r.id}:${tab}">${said ? nowSentHtml(r, said) : ask && !review ? nowAskHtml(r, ask) : ''}${
       r.taskOnly ? '<p class="muted">A task raised this, and no run is waiting on it.</p>' : body}</div>
     ${review && !said ? `<footer class="nowf"><button class="btn main" data-act="ov-answer" data-id="n3" data-v="Accept the run">
       Accept the run</button><button class="btn" data-act="now-back-note">Send it back…</button><button class="btn"
@@ -7704,7 +7874,7 @@ function grpModal(pre = ['ts-0181-dr', 'ts-0182-st']) {
   const setW = (w) => {
     const max = Math.max(360, Math.round(innerWidth * 0.7));
     state.dw = Math.min(max, Math.max(360, Math.round(w)));
-    $('#drawer').style.flexBasis = `${state.dw}px`;
+    $('.stage').style.setProperty('--dw', `${state.dw}px`);
     g.setAttribute('aria-valuenow', String(state.dw));
   };
   g.addEventListener('pointerdown', (e) => {
@@ -8552,14 +8722,12 @@ function render() {
   else if (t) d.innerHTML = foldSections(drawerHtml(t));
   if (!d.hidden) d.querySelector('.dh')?.insertAdjacentHTML('afterbegin', crumbsHtml());
   $('#dgrip').hidden = d.hidden;
-  const over = state.surface === 'overview' && !state.settings;
-  if (over) $('#dgrip').hidden = true;
-  d.classList.toggle('ontop', over);
-  if (!d.hidden && over && !drawerWas && !nowStill()) {
+  pickDraw();
+  if (!d.hidden && !drawerWas && !nowStill()) {
     d.animate([{ transform: 'translateX(32px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: EASE });
   }
   drawerWas = !d.hidden;
-  d.style.flexBasis = `${state.dw}px`;
+  $('.stage').style.setProperty('--dw', `${state.dw}px`);
   for (const [k, x, y] of kept) { // round 9: a pick leaves the epic row where it was (note 61)
     const back = $(`[data-keep="${k}"]`);
     if (back) Object.assign(back, { scrollLeft: x, scrollTop: y });
@@ -8821,7 +8989,7 @@ function scenario(v) {
     case 'queue': goBoard('collide'); state.surface = 'queue'; break;
     case 'ov': case 'ov-open': case 'ov-quiet': case 'ov-bad': case 'ov-review': case 'ov-stuck':
       goBoard('collide');
-      Object.assign(state, { surface: 'overview', ovBad: v === 'ov-bad', ovOnly: false, nowTab: {}, ovShut: new Set(),
+      Object.assign(state, { surface: 'overview', ovBad: v === 'ov-bad', ovOnly: false, nowTab: {}, nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(),
         nowNew: [], nowHeld: null, nowBack: false, nowFile: null, nowView: 'phases', nowPhase: null, drawer: null, nowOne: v === 'ov-open' || v === 'ov-review',
         nowSel: { ov: 'R-31', 'ov-open': 'R-121', 'ov-review': 'R-119', 'ov-stuck': 'R-32', 'ov-quiet': 'R-124' }[v] || null,
         ovSent: new Map(v === 'ov-quiet' ? [['n1', 'Update the two tests'], ['n3', 'Accept the run'], ['n4', 'Allow once'],
@@ -9108,7 +9276,22 @@ document.addEventListener('click', (e) => {
       state.dk.plan = 'on'; state.dk.msgs.push(['', 'Started. I will tell you when the PR is open.']); break;
     case 'dk-drop': state.dk.plan = null; break;
     case 'dk-undo': state.filt = state.dk.prev; Object.assign(state.dk, { prev: null, plan: null }); break;
-    case 'open': state.drawer = id; break;
+    case 'open':
+      if ((e.shiftKey || e.metaKey || e.ctrlKey) && state.surface === 'tasks' && !fromPanel && byId(id)) { pickTask(id, e.shiftKey); render(); return; }
+      pickDrop();
+      state.drawer = id; break;
+    case 'pick-clear': pickDrop(); render(); return;
+    case 'pick-build': pickModal(); return;
+    case 'pick-need': pickPlan().need.forEach((x) => picked.add(x.id)); render(); pickModal(); return;
+    case 'pick-go': {
+      const { go } = pickPlan(), at = Number($('#pat')?.value || 1);
+      const now = go.filter(([, w]) => !w.length).slice(0, at);
+      now.forEach(([t]) => { t.status = 'active'; });
+      const rest = go.length - now.length;
+      pickDrop(); closeModal(); render();
+      toast(`${countOf(now.length, 'run')} started.${rest ? ` ${rest} more will start as these are accepted.` : ''}`);
+      return;
+    }
     case 'close': state.drawer = null; break;
     case 'crumb': crumbBack(Number(v)); break;
     case 'crumb-all': state.dtopen = true; break;
@@ -9374,6 +9557,12 @@ document.addEventListener('click', (e) => {
     }
     case 'now-back': state.nowOne = false; render(); $(`.ovr[data-id="${state.nowSel}"]`)?.focus(); return;
     case 'now-tab': state.nowTab[id] = v; break;
+    case 'now-pause':
+      if (!state.nowPause.delete(id)) state.nowPause.add(id);
+      render(); $('[data-act=now-pause]')?.focus(); return;
+    case 'now-stop': toast(`Stop the run: in the app this asks once, then stops ${id} and keeps its changes for you to look at.`); return;
+    case 'now-out': state.nowTab[id] = 'out'; render(); $('#nmsg')?.focus(); return;
+    case 'now-msg': nowMsgSend(state.nowSel); return;
     case 'now-file': state.nowFile = state.nowFile === Number(v) ? null : Number(v); break;
     case 'now-proof': {
       const i = ovFiles(ovRun(state.nowSel)).findIndex((f) => f.path === v);
@@ -9558,6 +9747,7 @@ document.addEventListener('input', (e) => {
   if (id === 'cmsg') { state.cdraft = e.target.value; return; }
   if (id === 'dkq') { state.dk.draft = e.target.value; return; }
   if (id === 'pmsg') { state.pdraft = e.target.value; return; }
+  if (id === 'nmsg') { state.nowMsg[state.nowSel] = e.target.value; return; }
   if (id === 'plagent') { state.pl.agent = e.target.value; return; }
   if (id !== 'ftext' && id !== 'cq' && id !== 'efind' && id !== 'mfind') return;
   if (id === 'ftext') state.filt.text = e.target.value;
@@ -9602,6 +9792,7 @@ document.addEventListener('keydown', (e) => {
     if (!$('#overlay').hidden) closeModal();
     else if (state.menu) { const m = state.menu; state.menu = null; render(); $(`[data-menu="${m}"]`)?.focus(); }
     else if (state.drawer) { state.drawer = null; state.dtrail = []; render(); }
+    else if (picked.size) { pickDrop(); render(); }
     else if (state.settings) { state.settings = false; render(); }
     else if (state.pill) {
       const was = state.pill; setPill(null); $(`.pill[data-v="${was}"]`)?.focus();
