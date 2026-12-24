@@ -154,6 +154,10 @@ export interface Loop {
   refreshRuns(): Promise<void>
   /** Stops a live run (Stage 9a). */
   stopRun(runId: string): Promise<void>
+  /** Writes to the agent of a running phase. Resolves to why it was not sent, or null. */
+  messageAgent(run: string, phase: string, note: string): Promise<string | null>
+  /** Answers a question in the person's own words. Resolves to why it was not taken, or null. */
+  answerText(item: string, text: string): Promise<string | null>
   /** Starts a workflow run for an existing board task (Stage 9a). */
   launchTask(params: LaunchTaskRequest): Promise<LaunchTaskOutcome>
 }
@@ -247,6 +251,8 @@ class LoopController implements Loop {
     this.holdChosen = this.holdChosen.bind(this)
     this.refreshRuns = this.refreshRuns.bind(this)
     this.stopRun = this.stopRun.bind(this)
+    this.messageAgent = this.messageAgent.bind(this)
+    this.answerText = this.answerText.bind(this)
     this.launchTask = this.launchTask.bind(this)
   }
 
@@ -866,6 +872,22 @@ class LoopController implements Loop {
       this.dispatch({ type: 'refused', message: toOwnerError(failure).message })
     }
     await this.reload(false)
+  }
+
+  async messageAgent(run: string, phase: string, note: string): Promise<string | null> {
+    try {
+      await this.owner.rpc('run.intervene', { run, phase, note })
+      return null
+    } catch (failure) {
+      return toOwnerError(failure).message
+    }
+  }
+
+  async answerText(item: string, text: string): Promise<string | null> {
+    if (this.state.sending) return 'Another answer is being sent.'
+    this.dispatch({ type: 'sending', item })
+    await this.deliver(item, { type: 'text', text })
+    return this.state.items.some((each) => each.id === item) ? 'The answer was not taken.' : null
   }
 
   async launchTask(request: LaunchTaskRequest): Promise<LaunchTaskOutcome> {

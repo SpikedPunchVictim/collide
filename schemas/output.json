@@ -216,6 +216,24 @@
         },
         {
           "additionalProperties": false,
+          "description": "A message of the person that the agent has taken up: the phase's first turn, or a note sent while it worked\n(`run.intervene`). It is the \"read\" mark; a sent message the agent has not reached yet has no event.",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "user_message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A tool call. `input` is `None` while the agent has not sent it.",
           "properties": {
             "id": {

@@ -7,7 +7,6 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -18,6 +17,8 @@ import { countOf } from '@/lib/format.ts'
 import { cn } from '@/lib/utils'
 import { dollarsWords } from '../loop/budget.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
+import { Icon } from './Icon.tsx'
+import { MessageBox } from './MessageBox.tsx'
 import { type ChatHops, type ChatTurn, type ChatWork, hopsOf } from './turns.ts'
 
 export interface ChatProps {
@@ -56,10 +57,8 @@ const topIn = (log: HTMLElement, message: HTMLElement) =>
 const isStill = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empty, className }: ChatProps) {
-  const inputId = useId()
   const logRef = useRef<HTMLDivElement>(null)
   const talkRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLTextAreaElement>(null)
   // Where the person reads. Refs, because a scroll must not draw the conversation again.
   const following = useRef(true)
   const lastTop = useRef(0)
@@ -68,8 +67,6 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const [hops, setHops] = useState(NO_HOPS)
   const [lit, setLit] = useState<{ index: number; time: number } | null>(null)
   const [unread, setUnread] = useState(false)
-  const [focused, setFocused] = useState(false)
-  const [large, setLarge] = useState(false)
   // Only what comes after the first draw moves into place.
   const [first] = useState(
     () => new Set(turns.flatMap((turn) => (turn.reply === null ? [turn.id] : [turn.id, `${turn.id} reply`]))),
@@ -161,44 +158,21 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     scrolled()
   }
 
-  const words = draft.trim()
-  const send = () => {
-    if (words === '') return
+  const send = (text: string) => {
     hoppedTo.current = null
     following.current = true
-    setLarge(false)
-    onSend(words)
-    inputRef.current?.focus()
+    onSend(text)
   }
 
-  const setBox = (to: boolean) => {
-    setLarge(to)
-    inputRef.current?.focus()
+  const hopKeys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!event.altKey || draft !== '' || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+    event.preventDefault()
+    hop(event.key === 'ArrowUp' ? hops.up : hops.down)
   }
 
-  const typed = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return
-    const { key } = event
-    if (event.altKey && draft === '' && (key === 'ArrowUp' || key === 'ArrowDown')) {
-      event.preventDefault()
-      hop(key === 'ArrowUp' ? hops.up : hops.down)
-    } else if (key === 'Escape' && large) {
-      event.preventDefault()
-      event.stopPropagation()
-      setBox(false)
-    } else if (key === 'Enter' && (event.metaKey || event.ctrlKey || (!large && !event.shiftKey))) {
-      event.preventDefault()
-      send()
-    }
-  }
-
-  const open = focused || large || words !== ''
   let mine = -1
   return (
-    <div
-      data-chat={large ? 'large' : open ? 'open' : 'small'}
-      className={cn('flex min-h-0 flex-1 flex-col', className)}
-    >
+    <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
       <div
         ref={logRef}
         role="log"
@@ -228,95 +202,32 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
           })}
         </div>
       </div>
-      <div className="chat-foot flex flex-col gap-1.5 p-3">
-        <label htmlFor={inputId} className="sr-only">
-          {label}
-        </label>
-        {/* The frame is the box: a press beside the buttons types too. */}
-        <div
-          className="flex min-h-0 flex-1 cursor-text flex-col rounded-md border border-input bg-card focus-within:border-primary focus-within:ring-3 focus-within:ring-focus-glow"
-          onFocus={() => setFocused(true)}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
-          }}
-          onMouseDown={(event) => {
-            if (event.target instanceof Element && event.target.closest('button, textarea') !== null) return
-            event.preventDefault()
-            inputRef.current?.focus()
-          }}
-        >
-          <textarea
-            ref={inputRef}
-            id={inputId}
-            rows={1}
-            value={draft}
-            placeholder={hint}
-            onChange={(event) => onDraft(event.target.value)}
-            onKeyDown={typed}
-            className="chat-input w-full min-w-0 flex-auto resize-none bg-transparent px-3 pt-2 pb-0.5 text-base outline-none placeholder:text-muted-foreground"
-          />
-          <div className="flex items-center gap-1 px-1.5 py-1">
-            {hops.count > 0 && (
-              <div role="group" aria-label="Your messages" className="flex items-center">
-                <HopButton
-                  to={hops.up}
-                  name="Go to your previous message"
-                  tip="Your previous message (Option ↑)"
-                  onHop={hop}
-                >
-                  <Icon path="M12 19V5M5 12l7-7 7 7" />
-                </HopButton>
-                <span className="min-w-12 text-center text-xs text-muted-foreground tabular-nums">
-                  {hops.now} of {hops.count}
-                </span>
-                <HopButton
-                  to={hops.down}
-                  name={unread ? 'Go to your next message. A new reply is below' : 'Go to your next message'}
-                  tip={unread ? 'A new reply is below' : 'Your next message (Option ↓)'}
-                  onHop={hop}
-                >
-                  <Icon path="M12 5v14M5 12l7 7 7-7" />
-                  {unread && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />}
-                </HopButton>
-              </div>
-            )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-pressed={large}
-              aria-label="Write in a larger box"
-              title={large ? 'Make the box small again (Esc)' : 'Write in a larger box'}
-              onClick={() => setBox(!large)}
-              className={cn('ml-auto transition-opacity', !open && 'opacity-0 focus-visible:opacity-100')}
+      <MessageBox label={label} hint={hint} draft={draft} onDraft={onDraft} onSend={send} onKeyDown={hopKeys}>
+        {hops.count > 0 && (
+          <div role="group" aria-label="Your messages" className="flex items-center">
+            <HopButton
+              to={hops.up}
+              name="Go to your previous message"
+              tip="Your previous message (Option ↑)"
+              onHop={hop}
             >
-              <Icon
-                path={
-                  large
-                    ? 'M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7'
-                    : 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'
-                }
-              />
-            </Button>
-            <Button
-              variant={words === '' ? 'outline' : 'default'}
-              size="icon-sm"
-              aria-label="Send the message"
-              aria-disabled={words === ''}
-              title={`Send the message (${large ? '⌘ Enter' : 'Enter'})`}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={send}
-              className="rounded-full"
+              <Icon path="M12 19V5M5 12l7-7 7 7" />
+            </HopButton>
+            <span className="min-w-12 text-center text-xs text-muted-foreground tabular-nums">
+              {hops.now} of {hops.count}
+            </span>
+            <HopButton
+              to={hops.down}
+              name={unread ? 'Go to your next message. A new reply is below' : 'Go to your next message'}
+              tip={unread ? 'A new reply is below' : 'Your next message (Option ↓)'}
+              onHop={hop}
             >
-              <Icon path="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5 21 3z" />
-            </Button>
+              <Icon path="M12 5v14M5 12l7 7 7-7" />
+              {unread && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />}
+            </HopButton>
           </div>
-        </div>
-        {large && (
-          <p className="text-center text-sm text-muted-foreground">
-            Enter starts a new line. ⌘ Enter sends. Esc makes the box small again.
-          </p>
         )}
-      </div>
+      </MessageBox>
     </div>
   )
 }
@@ -350,22 +261,6 @@ function HopButton({
   )
 }
 
-function Icon({ path }: { path: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="size-4"
-    >
-      <path d={path} />
-    </svg>
-  )
-}
 
 const Turn = memo(function Turn({
   turn,

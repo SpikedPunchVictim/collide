@@ -329,8 +329,9 @@ pub enum FinalReportSource {
 
 /// The `type` of every event but one that [`AgentEvent`] knows, as written in JSON. A test pins this list to the
 /// schema. A `type` outside it reads as [`AgentEvent::Other`].
-const KNOWN_EVENT_TYPES: [&str; 15] = [
+const KNOWN_EVENT_TYPES: [&str; 16] = [
     "message",
+    "user_message",
     "tool_call",
     "permission_request",
     "permission_unanswerable",
@@ -364,6 +365,11 @@ const KNOWN_EVENT_TYPES: [&str; 15] = [
 pub enum AgentEvent {
     /// A message of the agent, or one chunk of it.
     Message {
+        text: String,
+    },
+    /// A message of the person that the agent has taken up: the phase's first turn, or a note sent while it worked
+    /// (`run.intervene`). It is the "read" mark; a sent message the agent has not reached yet has no event.
+    UserMessage {
         text: String,
     },
     /// A tool call. `input` is `None` while the agent has not sent it.

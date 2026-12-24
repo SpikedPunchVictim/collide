@@ -52,3 +52,28 @@ test('the pane stays at the newest line while the agent writes fast', async ({ o
   expect(await output.evaluate((list) => list.scrollHeight - list.scrollTop - list.clientHeight)).toBeLessThan(8)
   await expect(page.getByRole('button', { name: 'Jump to the newest output' })).toHaveCount(0)
 })
+
+test('a message goes to the working agent, and shows as sent and then as read', async ({ openFake }) => {
+  const page = await openFake('talking-agent')
+  await showOverview(page)
+  await page.getByRole('button', { name: 'Output', exact: true }).click()
+  const output = page.getByRole('list', { name: 'Agent output' })
+  await expect(output.getByText('line 119')).toBeInViewport()
+  await output.evaluate((list) => list.scrollTo({ top: 0 }))
+  await expect(page.getByRole('button', { name: 'Jump to the newest output' })).toBeVisible()
+
+  const box = page.getByRole('textbox', { name: 'Message the agent' })
+  await box.fill('Use the shorter name.')
+  await box.press('Enter')
+  const unread = page.getByRole('list', { name: 'Messages the agent has not read yet' })
+  await expect(unread).toContainText('Use the shorter name.')
+  await expect(box).toHaveValue('')
+  await page.getByRole('button', { name: 'Jump to the newest output' }).click()
+  await expect(output.getByRole('listitem').last()).toContainText('You, read by the agent Use the shorter name.')
+  await expect(unread).toHaveCount(0)
+
+  await box.fill('too late')
+  await box.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('is over')
+  await expect(box).toHaveValue('too late')
+})

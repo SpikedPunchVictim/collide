@@ -139,6 +139,10 @@ pub struct AgentFeed {
     report: Option<String>,
     /// A turn has ended (in the stream read, or in a journal replayed).
     turn_ended: bool,
+    /// A person's messages the agent has not said it read. One that is unread when a turn ends gets a turn of its own.
+    unread: Vec<String>,
+    /// The agent says which messages it read. One that never does has its messages taken as read.
+    says_read: bool,
     /// The turn hit a usage limit, with the reset time when the stream gave one. A new turn clears it.
     limited: Option<Option<u64>>,
     /// The running total's cost, the last time the session gave one.
@@ -164,6 +168,8 @@ impl AgentFeed {
             usage: None,
             report: None,
             turn_ended: false,
+            unread: Vec::new(),
+            says_read: false,
             limited: None,
             spent_usd: None,
             taken: Vec::new(),
@@ -306,6 +312,18 @@ impl AgentFeed {
         step
     }
 
+    /// A person's message for the turn that runs (`run.intervene`): the bytes to write. `None` once the last turn has
+    /// ended and stdin is closed: the agent reads nothing more.
+    pub fn send_note(&mut self, text: &str) -> Option<Step> {
+        if self.stdin_closed || (self.close_after_turn && self.turn_ended) {
+            return None;
+        }
+        let step = self.session.send_turn(text);
+        self.take(&step);
+        self.unread.push(text.to_string());
+        Some(step)
+    }
+
     /// The record of the phase as far as the session has reported.
     pub fn record(&self, failure: Option<&PhaseFailure>) -> PhaseRecord {
         PhaseRecord {
@@ -412,7 +430,16 @@ impl AgentFeed {
                     self.usage = Some(usage.clone());
                 }
                 AgentEvent::FinalReport { text, .. } => self.report = Some(text.clone()),
-                AgentEvent::TurnEnd { .. } => self.turn_ended = true,
+                // An unread message starts another turn, which needs stdin for its permission answers.
+                AgentEvent::TurnEnd { .. } => {
+                    self.turn_ended = !self.says_read || self.unread.is_empty();
+                }
+                AgentEvent::UserMessage { text } => {
+                    self.says_read = true;
+                    if let Some(at) = self.unread.iter().position(|unread| unread == text) {
+                        self.unread.remove(at);
+                    }
+                }
                 AgentEvent::Limited { reset_at_ms } => self.limited = Some(*reset_at_ms),
                 _ => {}
             }
@@ -566,6 +593,35 @@ mod tests {
         }
         assert!(feed.pump().close_stdin);
         assert!(!feed.pump().close_stdin, "asked once");
+    }
+
+    #[test]
+    fn a_note_that_is_unread_when_a_turn_ends_keeps_stdin_open_for_the_turn_it_gets() {
+        let read = |text: &str| {
+            format!(
+                "{{\"type\":\"user\",\"isReplay\":true,\"message\":{{\"role\":\"user\",\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}}}\n"
+            )
+        };
+        let dir = Dir::new();
+        let mut feed = feed_in(&dir);
+        feed.send_turn("go");
+        assert!(feed.send_note("one more thing").is_some());
+        let turn = report_lines();
+        let mut lines = vec![read("go").into_bytes()];
+        lines.extend(turn.iter().cloned());
+        for (seq, line) in lines.iter().enumerate() {
+            dir.append(&out(seq as u64, line));
+        }
+        assert!(!feed.pump().close_stdin, "the note has a turn to come");
+
+        let next = lines.len() as u64;
+        let mut lines = vec![read("one more thing").into_bytes()];
+        lines.extend(turn);
+        for (seq, line) in lines.iter().enumerate() {
+            dir.append(&out(next + seq as u64, line));
+        }
+        assert!(feed.pump().close_stdin);
+        assert!(feed.send_note("too late").is_none());
     }
 
     #[test]

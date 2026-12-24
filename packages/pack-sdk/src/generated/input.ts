@@ -15,6 +15,10 @@ export type AgentEvent =
       type: 'message'
     }
   | {
+      text: string
+      type: 'user_message'
+    }
+  | {
       id: string
       input?: unknown
       kind: ToolKind

@@ -192,6 +192,8 @@ const actions: RunActions = {
   refreshBoards: none,
   selectRun: none,
   stopRun: none,
+  messageAgent: () => Promise.resolve(null),
+  answerText: () => Promise.resolve(null),
   startRun: async () => true,
   allowOnce: none,
   deny: none,

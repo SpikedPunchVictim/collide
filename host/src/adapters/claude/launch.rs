@@ -37,11 +37,12 @@ use collide_core::resolve::is_safe_token;
 use std::collections::BTreeMap;
 
 /// The words of the line that never change, in order: `-p`, the stream formats, `--verbose` (without it `-p` with
-/// stream-json output exits 1), `--include-hook-events` (without it a failed hook leaves no event), the host as the
+/// stream-json output exits 1), `--include-hook-events` (without it a failed hook leaves no event), `--replay-user-messages` (the line that
+/// says a message was read, `sp-0014-mt`), the host as the
 /// permission prompter (`--permission-prompt-tool stdio` is the Agent SDK's own protocol: without it every prompt is
 /// denied), `--permission-mode default` and `--strict-mcp-config`. The mode is on every launch: it beat a
 /// `defaultMode: auto` in settings (S15 P3, measured), and Collide never passes `auto` or `bypassPermissions` (0.3).
-pub const FIXED_ARGV: [&str; 14] = [
+pub const FIXED_ARGV: [&str; 15] = [
     "-p",
     "--input-format",
     "stream-json",
@@ -49,6 +50,7 @@ pub const FIXED_ARGV: [&str; 14] = [
     "stream-json",
     "--verbose",
     "--include-hook-events",
+    "--replay-user-messages",
     "--permission-prompts",
     "host",
     "--permission-prompt-tool",

@@ -521,8 +521,8 @@
   transition: min-height var(--dur-normal) var(--ease-out);
 }
 
-[data-chat='open'] > .chat-foot,
-[data-chat='large'] > .chat-foot {
+.chat-foot[data-chat='open'],
+.chat-foot[data-chat='large'] {
   padding-inline: 12px;
 }
 
@@ -530,7 +530,7 @@
   min-height: min(98px, 24vh);
 }
 
-[data-chat='large'] > .chat-foot {
+.chat-foot[data-chat='large'] {
   flex-grow: 3;
   flex-basis: 0;
 }

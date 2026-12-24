@@ -696,6 +696,7 @@ fn record_event(
         // Not recorded: a message, a permission's input, a report and the like are content, and the rest is in the
         // event log or is another table's.
         AgentEvent::Message { .. }
+        | AgentEvent::UserMessage { .. }
         | AgentEvent::PermissionRequest { .. }
         | AgentEvent::PermissionUnanswerable { .. }
         | AgentEvent::SessionBound { .. }

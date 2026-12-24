@@ -2543,6 +2543,39 @@ impl Phases {
         Ok(())
     }
 
+    /// Writes a person's message to the agent of a running phase (`run.intervene`), in the session it is in. The agent
+    /// takes it up after the tool call that runs, or as a turn of its own when it is finishing (`sp-0014-mt`). `Err`
+    /// says in words why it was not sent.
+    pub fn send_note(&self, key: &PhaseKey, text: &str) -> Result<(), String> {
+        let over = || format!("phase {key} is over, so its agent reads no more messages");
+        let entry = self
+            .entry(key)
+            .ok_or_else(|| format!("there is no phase {key}"))?;
+        if !matches!(locked(&entry.inner).state, PhaseState::Running {}) {
+            return Err(over());
+        }
+        let feed = entry
+            .feed
+            .as_ref()
+            .ok_or_else(|| format!("phase {key} has no agent to message"))?;
+        let (step, events) = {
+            let mut feed = locked(feed);
+            let step = feed.send_note(text).ok_or_else(over)?;
+            (step, feed.take_events())
+        };
+        self.record_events(key, &events);
+        if step.writes.is_empty() {
+            return Err(format!(
+                "the agent of phase {key} takes no message while it works"
+            ));
+        }
+        for bytes in step.writes {
+            self.write(key, &String::from_utf8_lossy(&bytes))
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
     /// The phase's shim is gone. A record on disk ends the phase as it says; none makes it `lost`, whatever the agent
     /// reported (0.2), and a child that still runs is stopped. A phase that never ran fails. Returns whether the
     /// phase reached a final state now.

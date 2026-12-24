@@ -37,6 +37,8 @@ export interface OverviewPageProps {
       | 'refreshBoards'
       | 'selectRun'
       | 'stopRun'
+      | 'messageAgent'
+      | 'answerText'
       | 'rewind'
       | 'revokeHost'
       | 'holdChosen'

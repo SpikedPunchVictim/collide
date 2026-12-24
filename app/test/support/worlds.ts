@@ -1,6 +1,7 @@
 // The scripted worlds the frame's tests and the fake-owner page share (ts-0179-ke). A world is a `World` of
 // `loop-world.ts`: a `FakeOwner` over plain data. The page names one in its address (`#world=two-boards`), and a vitest
 // test calls the same function, so a test in Node and a spec in Chrome see the same daemon.
+import { OwnerError } from '../../src/owner/index.ts'
 import type { OutputEntry } from '../../src/components/types.ts'
 import { callsWorld } from './calls-world.ts'
 import { changesWorld, peekWorld } from './changes-world.ts'
@@ -164,6 +165,29 @@ export function liveOutput(): World {
     world.owner.push({ method: 'run.output', params: { run: 'r-1', phase: 'agent', entry } })
     if (log.length === 600) clearInterval(timer)
   }, 5)
+  return world
+}
+
+/** A run whose agent reads what it is sent half a second later (ts-0555-ot). The message `too late` is refused. */
+export function talkingAgent(): World {
+  const world = new TasksWorld()
+  const phases = [{ name: 'agent', kind: 'agent' as const, round: 1, instances: [], gate_results: {}, started_ms: 1 }]
+  world.seed('b-alpha', 'scratch:1', 'A long task', run('r-1', 'scratch:1', { phases }))
+  const log: OutputEntry[] = Array.from({ length: 120 }, (_, index) => ({
+    index,
+    wall_ms: index,
+    event: { type: 'message', text: `line ${index}` },
+  }))
+  world.outputs.set('r-1', log)
+  world.owner.handle('run.intervene', ({ note }) => {
+    if (note === 'too late') throw new OwnerError(-32000, 'phase r-1/agent is over, so its agent reads no more messages')
+    setTimeout(() => {
+      const entry: OutputEntry = { index: log.length, wall_ms: log.length, event: { type: 'user_message', text: note } }
+      log.push(entry)
+      world.owner.push({ method: 'run.output', params: { run: 'r-1', phase: 'agent', entry } })
+    }, 500)
+    return {}
+  })
   return world
 }
 
@@ -783,6 +807,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'missing-board': missingBoardWorld,
   'hostile-text': hostileText,
   'live-output': liveOutput,
+  'talking-agent': talkingAgent,
   'many-runs': manyRuns,
   'run-calls': callsWorld,
   'github-hostile': githubHostileWorld,
