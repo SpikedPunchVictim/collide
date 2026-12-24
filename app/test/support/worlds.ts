@@ -383,21 +383,23 @@ export function overviewWorld(): World {
     world.setRun(id, { state, ended_ms: Date.now() })
     return { signalled: 1, state, survivors: [] }
   })
+  /** The run and the agent of its last phase, which have one state here. */
+  const setAgent = (id: string, state: { state: 'paused'; cause: 'person' } | typeof going) => {
+    const phases = world.runs.get(id)!.phases.map((phase, at, all) =>
+      at < all.length - 1 ? phase : { ...phase, instances: phase.instances.map((each) => ({ ...each, state })) },
+    )
+    world.setRun(id, { state, phases, last_output_ms: Date.now() })
+  }
   world.owner.handle('run.pause', ({ run: id }) => {
     // The step ends a little after it was asked.
     setTimeout(() => {
-      const state = { state: 'paused', cause: 'person' } as const
-      const phases = world.runs.get(id)!.phases.map((phase) => ({
-        ...phase,
-        instances: phase.instances.map((each) => (each.state.state === 'running' ? { ...each, state } : each)),
-      }))
-      world.setRun(id, { state, phases })
+      setAgent(id, { state: 'paused', cause: 'person' })
       world.announce(id)
     }, 700)
     return {}
   })
   world.owner.handle('run.resume', ({ run: id }) => {
-    world.setRun(id, { state: going, last_output_ms: Date.now() })
+    setAgent(id, going)
     return {}
   })
   world.onAnswer = ({ item }) => {
