@@ -87,6 +87,9 @@ test('the task of a run in another project opens over the page, and Escape close
   await row(page, 'Sort the berths').click()
   await page.getByRole('button', { name: 'Open the task' }).click()
   await expect(page.getByRole('complementary').getByText('Sort the berths').first()).toBeVisible()
+  // It follows the run picked.
+  await row(page, 'Fix the typo').click()
+  await expect(page.getByRole('complementary').getByText('Fix the typo on the start page').first()).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('complementary')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Overview' })).toBeVisible()
