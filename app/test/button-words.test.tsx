@@ -76,8 +76,9 @@ function shown(html: string): string[] {
     .map((el) => textOf(el).trim().replace(/\s+/g, ' '))
 }
 
-/** The shown words that are one word and not an exception. A name is carried by `buttons`, the words by this. */
-const oneShown = (html: string) => shown(html).filter((name) => !name.includes(' ') && !EXEMPT.includes(name))
+/** The shown words that are one word and not an exception. A name is carried by `buttons`, the words by this. A button
+ * that shows no words is an icon, and its name and tooltip say what it does. */
+const oneShown = (html: string) => shown(html).filter((name) => name !== '' && !name.includes(' ') && !EXEMPT.includes(name))
 
 /** The names that are one word and not an exception: the ones that are wrong. */
 const oneWord = (html: string) => buttons(html).filter((name) => !name.includes(' ') && !EXEMPT.includes(name))
@@ -192,6 +193,8 @@ const actions: RunActions = {
   refreshBoards: none,
   selectRun: none,
   stopRun: none,
+  pauseRun: () => Promise.resolve(null),
+  resumeRun: () => Promise.resolve(null),
   messageAgent: () => Promise.resolve(null),
   answerText: () => Promise.resolve(null),
   startRun: async () => true,

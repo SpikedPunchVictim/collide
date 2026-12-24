@@ -125,6 +125,9 @@ export const QUEUE_WORDS = {
 export const QUEUE_LOST_REASON = 'The daemon did not answer. Nothing was changed, and the last cards stay below.'
 
 /** The red line for a branch or tag the run changed: one sentence a finding, the names as text and as code. */
+/** A card that waits for the person's answer. A review is not one: it is long, and is read before it is answered. */
+const ASKS = 'border-ask-edge bg-ask-tint'
+
 function RefFindings({ findings }: { readonly findings: readonly RefFinding[] }) {
   return (
     <div role="note" aria-label="Branches the run changed" className="flex flex-col gap-1">
@@ -381,7 +384,7 @@ function Item(props: QueueProps & { readonly item: QueueItem; readonly listed?: 
     )
   }
   return (
-    <Card>
+    <Card className={ASKS}>
       <CardHeader>
         <CardTitle>{item.title}</CardTitle>
         <CardDescription>{QUEUE_KIND_WORDS[item.kind]}</CardDescription>
@@ -396,7 +399,7 @@ function PermissionItem(props: QueueProps & { readonly item: QueueItem; readonly
   const request = item.permission!
   const input = request.input
   return (
-    <Card>
+    <Card className={ASKS}>
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>{REQUEST_WORDS[request.kind]}</CardTitle>

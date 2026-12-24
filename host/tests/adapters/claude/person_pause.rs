@@ -4,8 +4,8 @@
 use super::common::{TempRoot, wait_until};
 use super::fake::recording;
 use super::pause::{Rig, Settings, as_a_run_agent, permission_item, value_after, written};
-use collide_core::owner::RpcError;
 use collide_core::owner::code::{NOT_PERMITTED, UNAVAILABLE};
+use collide_core::owner::{RpcError, RunGetResult};
 use collide_core::state::{PauseCause, PhaseState, RunState};
 use collide_host::file_run::PHASE_NAME;
 use collide_host::owner_client::ClientError;
@@ -63,6 +63,14 @@ fn working(root: &TempRoot) -> (Rig, String, PathBuf) {
     (rig, run, release)
 }
 
+/// The recorded state, which is what the app shows: the phase counts as paused a moment before its run does.
+fn wait_held(rig: &mut Rig, run: &str) {
+    wait_until("the run is held", Duration::from_secs(30), || {
+        let got: RunGetResult = rig.call("run.get", &json!({ "run": run }));
+        got.summary.state == HELD
+    });
+}
+
 fn ask(rig: &mut Rig, method: &str, run: &str) {
     let _: Value = rig.call(method, &json!({ "run": run }));
 }
@@ -98,8 +106,11 @@ fn a_pause_lets_the_step_end_holds_the_run_and_carries_on_in_the_same_session() 
     assert!(early.message.contains("still ending its step"), "{early:?}");
 
     fs::write(release, "").unwrap();
-    rig.wait_run(&run, |state| *state == HELD);
-    assert!(rig.queue(&run).is_empty(), "it does not wait for the person");
+    wait_held(&mut rig, &run);
+    assert!(
+        rig.queue(&run).is_empty(),
+        "it does not wait for the person"
+    );
     // A second pause changes nothing.
     ask(&mut rig, "run.pause", &run);
     assert_eq!(rig.phases.run_state(&run), Some(HELD));
@@ -113,7 +124,7 @@ fn a_held_run_is_still_held_after_a_restart_and_carries_on() {
     let (mut rig, run, release) = working(&root);
     ask(&mut rig, "run.pause", &run);
     fs::write(release, "").unwrap();
-    rig.wait_run(&run, |state| *state == HELD);
+    wait_held(&mut rig, &run);
 
     rig.restart();
 
@@ -131,7 +142,7 @@ fn a_pause_that_had_not_come_when_the_daemon_stopped_still_comes() {
 
     rig.start_daemon();
 
-    rig.wait_run(&run, |state| *state == HELD);
+    wait_held(&mut rig, &run);
     carries_on_in_its_session(&mut rig, &run);
 }
 
@@ -141,7 +152,7 @@ fn a_held_run_can_be_stopped() {
     let (mut rig, run, release) = working(&root);
     ask(&mut rig, "run.pause", &run);
     fs::write(release, "").unwrap();
-    rig.wait_run(&run, |state| *state == HELD);
+    wait_held(&mut rig, &run);
 
     assert_eq!(rig.stop(&run).state, RunState::Stopped {});
     assert_eq!(refused(&mut rig, "run.resume", &run).code, UNAVAILABLE);

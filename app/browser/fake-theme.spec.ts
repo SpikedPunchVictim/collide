@@ -2,6 +2,7 @@
 // the three bundled typefaces loaded from the page's own origin, and the sizes of controls and corners.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { showOverview } from './support/pages.ts'
 
 /** The value of a custom property on the root, as the page computes it. */
 function rootVar(page: Page, name: string): Promise<string> {
@@ -63,6 +64,27 @@ test('a waiting box is ocean over the card, in light and in dark, with no orange
     await setDark(page, dark)
     const [red, , blue] = await tint()
     expect(blue).toBeGreaterThan(red!)
+  }
+})
+
+test('a card that asks for an answer is drawn as a waiting box', async ({ openFake }) => {
+  const page = await openFake('overview')
+  await showOverview(page)
+  await page.getByRole('navigation', { name: 'Runs by project' }).getByRole('button', { name: /Fix the typo/ }).click()
+  const card = page.locator('[data-slot="card"]', { hasText: 'Wants to run a command' }).first()
+  await expect(card).toBeVisible()
+  for (const dark of [false, true]) {
+    await setDark(page, dark)
+    const [drawn, role] = await card.evaluate((el) => {
+      const probe = document.createElement('i')
+      probe.style.backgroundColor = 'var(--ask-tint)'
+      document.body.append(probe)
+      const colours = [el, probe].map((each) => getComputedStyle(each).backgroundColor)
+      probe.remove()
+      return colours
+    })
+    expect(drawn).toBe(role)
+    if (process.env['OV_SHOT']) await page.screenshot({ path: `${process.env['OV_SHOT']}/ask-${dark ? 'dark' : 'light'}.png` })
   }
 })
 

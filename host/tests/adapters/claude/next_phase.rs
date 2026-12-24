@@ -6,8 +6,8 @@ use super::file_run::Fixture;
 use super::quick_run::{
     call, own_pack, quick, run_get, start, start_params, trust_the_line, wait_item, write_file,
 };
-use collide_core::owner::{PhaseSummary, QueueKind, RunStartResult, RunStopResult};
 use collide_core::journal::read_journal_from;
+use collide_core::owner::{PhaseSummary, QueueKind, RunStartResult, RunStopResult};
 use collide_core::state::{PauseCause, RunState};
 use collide_host::phases::PhaseKey;
 use collide_host::shim::files;
@@ -215,12 +215,18 @@ fn a_phase_that_ends_before_its_pause_comes_is_followed_by_the_hold() {
     let (mut fx, run, release) = held(&root, "two", TWO);
     edit_context(&fx, &run, |context| context["pause_asked"] = json!(true));
     std::fs::write(release, "").unwrap();
-    let journal = fx.paths().runs_dir.join(&run).join("make").join(files::JOURNAL);
+    let journal = fx
+        .paths()
+        .runs_dir
+        .join(&run)
+        .join("make")
+        .join(files::JOURNAL);
     wait_until("the agent ends its turn", Duration::from_secs(30), || {
         let bytes = std::fs::read(&journal).unwrap();
-        read_journal_from(&bytes, 0).records.iter().any(|record| {
-            String::from_utf8_lossy(&record.bytes).contains("\"type\":\"result\"")
-        })
+        read_journal_from(&bytes, 0)
+            .records
+            .iter()
+            .any(|record| String::from_utf8_lossy(&record.bytes).contains("\"type\":\"result\""))
     });
 
     fx.start_daemon();

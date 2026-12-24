@@ -6815,6 +6815,7 @@ last write wins (revision 29).
 - `ts-0557-pn`: One side panel, over every page (after `ts-0540-ov`).
 - `ts-0558-ms`: Select several tasks and build them (after `ts-0467-ym`).
 - `ts-0559-oc`: What needs you sits on ocean blue (after `ts-0557-pn`).
+- `ts-0561-lk`: A review says where to look first (after `ts-0559-oc`).
 - `ts-0523-cl`: Name a combined command by more than its first part.
 - `ts-0530-sh`: Let an agent read the files it made in its own temporary folder.
 - `ts-0405-fy`: Draw live runs as phase tracks.

@@ -1,7 +1,7 @@
 ---
 id: ts-0556-pz
 kind: task
-status: ready
+status: done
 title: "Pause a run and carry on, with icon buttons"
 owners: []
 links:
@@ -29,3 +29,12 @@ A run has a pause and a stop button on the Overview, drawn as icons with tooltip
 - No protocol method pauses a run, and the state `paused` has causes that a person's own pause must join. Design that
   first. Stop's icon can come before the pause.
 - Drawn in `docs/mockups/board.html`: Overview, a run's header.
+
+### Built (2026-12-24)
+
+- `run.pause` and `run.resume`, for a person only. The pause is kept in the run's context (`pause_asked`), so a daemon
+  that starts asks for it again. The turn is interrupted once no tool runs, and carrying on is `--resume` of the session.
+- A run between two phases is held there, and carrying on starts the phase that was due.
+- `PauseCause::Person` makes no Queue item, so the run is not counted as waiting. Its time counts as a wait of the person.
+- A usage limit that comes while a pause is on its way counts as the person's pause: no timer resumes the run.
+- `src/overview/RunControls.tsx` has the icons.

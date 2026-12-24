@@ -154,6 +154,10 @@ export interface Loop {
   refreshRuns(): Promise<void>
   /** Stops a live run (Stage 9a). */
   stopRun(runId: string): Promise<void>
+  /** Holds a run once its agent's step has ended. Resolves to why it was not held, or null. */
+  pauseRun(run: string): Promise<string | null>
+  /** Carries on a run the person paused. Resolves to why it did not, or null. */
+  resumeRun(run: string): Promise<string | null>
   /** Writes to the agent of a running phase. Resolves to why it was not sent, or null. */
   messageAgent(run: string, phase: string, note: string): Promise<string | null>
   /** Answers a question in the person's own words. Resolves to why it was not taken, or null. */
@@ -251,6 +255,8 @@ class LoopController implements Loop {
     this.holdChosen = this.holdChosen.bind(this)
     this.refreshRuns = this.refreshRuns.bind(this)
     this.stopRun = this.stopRun.bind(this)
+    this.pauseRun = this.pauseRun.bind(this)
+    this.resumeRun = this.resumeRun.bind(this)
     this.messageAgent = this.messageAgent.bind(this)
     this.answerText = this.answerText.bind(this)
     this.launchTask = this.launchTask.bind(this)
@@ -872,6 +878,24 @@ class LoopController implements Loop {
       this.dispatch({ type: 'refused', message: toOwnerError(failure).message })
     }
     await this.reload(false)
+  }
+
+  pauseRun(run: string): Promise<string | null> {
+    return this.hold('run.pause', run)
+  }
+
+  resumeRun(run: string): Promise<string | null> {
+    return this.hold('run.resume', run)
+  }
+
+  private async hold(method: 'run.pause' | 'run.resume', run: string): Promise<string | null> {
+    try {
+      await this.owner.rpc(method, { run })
+    } catch (failure) {
+      return toOwnerError(failure).message
+    }
+    await this.reload(false)
+    return null
   }
 
   async messageAgent(run: string, phase: string, note: string): Promise<string | null> {

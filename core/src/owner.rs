@@ -650,7 +650,7 @@ methods! {
         RunPauseParams, Ack;
     RunResume, "run.resume", Run,
         "0.11, Overview: carry on a run that a person paused, in the same session",
-        RunPauseParams, Ack;
+        RunResumeParams, Ack;
     RunRevokeHost, "run.revoke_host", Run,
         "0.11, Queue and the run's allowed hosts: Revoke, and the Undo of an allow for this run",
         RunRevokeHostParams, RunRevokeHostResult;

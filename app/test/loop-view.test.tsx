@@ -37,6 +37,8 @@ const actions: RunActions = {
   },
   selectRun: none,
   stopRun: none,
+  pauseRun: () => Promise.resolve(null),
+  resumeRun: () => Promise.resolve(null),
   messageAgent: () => Promise.resolve(null),
   answerText: () => Promise.resolve(null),
   startRun: async () => true,

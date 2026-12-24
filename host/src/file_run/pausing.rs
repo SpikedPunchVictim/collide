@@ -27,7 +27,9 @@ impl FileRuns {
             RunState::Running {} => {}
             state if *state == HELD => return Ok(()),
             RunState::Paused { .. } => {
-                return Err(format!("run {run} is already paused and waits for something else"));
+                return Err(format!(
+                    "run {run} is already paused and waits for something else"
+                ));
             }
             _ => return Err(format!("run {run} is over")),
         }

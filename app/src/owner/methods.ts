@@ -61,6 +61,8 @@ export const OWNER_METHODS = {
   'run.diff': call<G.RunDiffParamsInput, G.RunDiffResultOutput>(),
   'run.output': call<G.RunOutputParamsInput, G.RunOutputResultOutput>(),
   'run.calls': call<G.RunCallsParamsInput, G.RunCallsResultOutput>(),
+  'run.pause': call<G.RunPauseParamsInput, G.AckOutput>(),
+  'run.resume': call<G.RunResumeParamsInput, G.AckOutput>(),
   'run.intervene': call<G.RunIntervenParamsInput, G.AckOutput>(),
   'run.take_over': call<G.RunTakeOverParamsInput, G.RunTakeOverResultOutput>(),
   'run.terminal_input': call<G.RunTerminalInputParamsInput, G.AckOutput>(),

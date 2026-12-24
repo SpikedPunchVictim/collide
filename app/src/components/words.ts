@@ -8,6 +8,7 @@ const PAUSE_WORDS: Record<PauseCause, string> = {
   usage_limit: 'Waiting for the usage limit to reset',
   disk: 'Paused: the disk is nearly full',
   cache: "Making this board's toolchain cache: once per board, a few minutes",
+  person: 'Paused by you',
 }
 
 export function runStateWords(state: RunState): string {

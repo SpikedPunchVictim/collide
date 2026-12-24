@@ -474,8 +474,7 @@ impl AgentFeed {
                 AgentEvent::FinalReport { text, .. } => self.report = Some(text.clone()),
                 // An unread message starts another turn, which needs stdin for its permission answers.
                 AgentEvent::TurnEnd { .. } => {
-                    self.turn_ended =
-                        self.pause_sent || !self.says_read || self.unread.is_empty();
+                    self.turn_ended = self.pause_sent || !self.says_read || self.unread.is_empty();
                 }
                 AgentEvent::UserMessage { text } => {
                     self.says_read = true;

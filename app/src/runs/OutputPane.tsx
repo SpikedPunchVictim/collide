@@ -69,10 +69,13 @@ export function PhaseOutput({
   phase,
   callId = null,
   focus = null,
+  onShown,
 }: {
   owner: OwnerClient
   run: string
   phase: string
+  /** Told once, when the first page is drawn. */
+  onShown?: () => void
   callId?: string | null
   focus?: CallRef | null
 }) {
@@ -186,6 +189,12 @@ export function PhaseOutput({
   useLayoutEffect(() => {
     if (following && list.current !== null) list.current.scrollTop = list.current.scrollHeight
   }, [following, last])
+
+  const drawn = state.entries !== null
+  const shown = useRef(onShown)
+  useLayoutEffect(() => {
+    if (drawn) shown.current?.()
+  }, [drawn])
 
   return (
     <div className="flex flex-col gap-2">

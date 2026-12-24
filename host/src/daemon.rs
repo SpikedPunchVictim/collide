@@ -210,20 +210,20 @@ use collide_core::owner::{
     OwnerInitializeResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged,
     QueueItem, QueueKind, QueueListParams, QueueListResult, Request, Response, Routed, RpcError,
     RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
-    RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult, RunPauseParams,
-    RunOutputNotice, RunOutputParams, RunPreviewParams, RunRecordParams, RunRecordResult,
-    RunRevokeHostParams, RunRevokeHostResult, RunRewindParams, RunScope, RunStartFileParams,
-    RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary, RunTakeOverParams,
-    RunTakeOverResult, RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor,
-    TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult,
-    TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
-    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
-    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
-    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
-    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
-    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget, WriteQueued,
-    code, encode_line, parse_request, route, source_check_title, status_check_detail,
-    status_check_title,
+    RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult,
+    RunOutputNotice, RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams,
+    RunRecordResult, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult, RunRewindParams,
+    RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
+    RunSummary, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
+    RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
+    TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
+    TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult,
+    TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams,
+    TaskReidResult, TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams,
+    TaskSaveViewResult, TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult,
+    TaskSnapshotsParams, TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef,
+    ViewReport, ViewTarget, WriteQueued, code, encode_line, parse_request, route,
+    source_check_title, status_check_detail, status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -4093,12 +4093,15 @@ fn run_pause(
     params: &serde_json::Value,
     pause: bool,
 ) -> Result<serde_json::Value, RpcError> {
-    let method = if pause { "run.pause" } else { "run.resume" };
-    let params: RunPauseParams = read_params(method, params)?;
-    if let Caller::RunAgent { run } = session.caller() {
+    let run = if pause {
+        read_params::<RunPauseParams>("run.pause", params)?.run
+    } else {
+        read_params::<RunResumeParams>("run.resume", params)?.run
+    };
+    if let Caller::RunAgent { run: caller } = session.caller() {
         return Err(RpcError::new(
             code::NOT_PERMITTED,
-            format!("the agent of run {run} may not pause or resume a run"),
+            format!("the agent of run {caller} may not pause or resume a run"),
         ));
     }
     if shared.stopping() {
@@ -4108,9 +4111,9 @@ fn run_pause(
         ));
     }
     let done = if pause {
-        shared.file_runs.pause(&shared.phases, &params.run)
+        shared.file_runs.pause(&shared.phases, &run)
     } else {
-        shared.file_runs.resume(&shared.phases, &params.run)
+        shared.file_runs.resume(&shared.phases, &run)
     };
     done.map_err(|message| RpcError::new(code::UNAVAILABLE, message))?;
     Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))

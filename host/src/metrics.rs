@@ -439,9 +439,9 @@ impl Metrics {
         };
         let cause = match wait.wait {
             Some(WaitKind::UsageLimit) => "usage_limit",
-            Some(
-                WaitKind::Permission | WaitKind::Budget | WaitKind::Disk | WaitKind::Person,
-            ) => "queue_wait",
+            Some(WaitKind::Permission | WaitKind::Budget | WaitKind::Disk | WaitKind::Person) => {
+                "queue_wait"
+            }
             Some(WaitKind::Sleep) | None => return,
         };
         if idle > CACHE_TTL {

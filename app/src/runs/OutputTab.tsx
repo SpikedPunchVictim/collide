@@ -1,6 +1,6 @@
 // What the run's agents wrote, phase after phase, and the box to write to the one that works (ts-0555-ot). The box also
 // answers a question the run waits on, so there is one place to type.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Callout } from '@/components/callout'
 import { MessageBox } from '../chat/MessageBox.tsx'
 import type { Loop } from '../loop/loop.ts'
@@ -19,6 +19,7 @@ export interface OutputTabProps {
 }
 
 export function OutputTab({ owner, run, items, actions }: OutputTabProps) {
+  const foot = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   /** Sent, and not yet taken up by the agent. */
@@ -74,7 +75,15 @@ export function OutputTab({ owner, run, items, actions }: OutputTabProps) {
         <details key={phase} open={index === phases.length - 1 || undefined} className="group">
           <summary className="border-b pb-1 text-sm text-muted-foreground">Phase {phase}</summary>
           <div className="pt-2">
-            <PhaseOutput owner={owner} run={run.id} phase={phase} />
+            <PhaseOutput
+              owner={owner}
+              run={run.id}
+              phase={phase}
+              // The newest line and the box, unless something waits above that must be seen first.
+              onShown={() => {
+                if (phase === now && mine.length === 0) foot.current?.scrollIntoView({ block: 'end' })
+              }}
+            />
           </div>
         </details>
       ))}
@@ -106,6 +115,7 @@ export function OutputTab({ owner, run, items, actions }: OutputTabProps) {
           The agent has finished. To ask for changes, use “Send back” in the review above.
         </p>
       ) : null}
+      <div ref={foot} />
     </section>
   )
 }
