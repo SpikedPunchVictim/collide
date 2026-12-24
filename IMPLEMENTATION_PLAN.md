@@ -595,14 +595,17 @@ React UI ──one `rpc` command + one event channel──▶ Tauri shell (thin:
   - **A shim's socket follows the same rules:** a directory of mode `0700` under the run directory, the same uid
     check, and no token, because only the daemon talks to it.
 - **Who is asking** (R5). A connection's peer pid is read with `LOCAL_PEERPID`. The daemon walks that process's parents
-  and looks for the markers below. A process with `COLLIDE_RUN` in its tree is a **run's agent**; from Stage 9e, one
-  with `COLLIDE_DESK` in its tree is the **Desk** (0.11; revision 24); one whose tree holds the app's process is the
-  **app**; anything else is the **CLI from a terminal**. A process with both markers is a run's agent. The result is the
+  and looks for the markers below. A process with `COLLIDE_RUN` in its tree is a **run's agent**; one whose tree holds a
+  process that the daemon started as a Desk is the **Desk** (0.11; revision 24), known by its pid and `p_uniqueid`,
+  since any process can set a variable (ts-0458-qm); one whose tree holds the app's process is the **app**; anything
+  else is the **CLI from a terminal**. A run's agent wins over the Desk, and the Desk over the app. The result is the
   `actor` the daemon records on every event: `app`, `cli`, `run agent` or, from Stage 9e, `desk`. Only the app may do
   the person-only operations (0.10); the CLI and the Desk ask for them as a Queue confirmation instead, and the Desk
-  never counts as a person. Processes whose environment macOS hides are found through their parents, as in the sweep
-  (below). This is a guardrail (0.1). From Stage 9e the same walk names the caller's session, an interactive run
-  or the Desk, and `collide queue` works only on that session's queue (0.11, Session queues; revision 35).
+  never counts as a person: it may not answer the Queue, nor change trust, settings, packs or boards, nor use a
+  terminal, nor write to GitHub through `collide`. Processes whose environment macOS hides are found through their
+  parents, as in the sweep (below). This is a guardrail (0.1). From Stage 9e the same walk names the caller's session,
+  an interactive run or the Desk, and `collide queue` works only on that session's queue (0.11, Session queues;
+  revision 35).
   The app names itself: before it connects, it writes its executable path to `app-executable` in the daemon's run
   folder (mode 0600), and the daemon reads that file at each check, so a daemon the CLI started first still knows
   the app. The run marker is checked first, so the file never makes a run's agent the app (ts-0077-ws).
@@ -667,8 +670,7 @@ React UI ──one `rpc` command + one event channel──▶ Tauri shell (thin:
   - Inside a run (`COLLIDE_RUN` set) the CLI never starts a daemon: it uses the one that answers, and says so when
     none does (Stage 3e). A start looks at the socket before it takes the lock, so a run's sandbox, which gives back
     the socket and not the lock file, still reaches the daemon. A start from a run's tree (a shim's) strips
-    `COLLIDE_RUN`, `COLLIDE_RUN_START` and `COLLIDE_SPAN` first, so that run's stop cannot kill the daemon. From the
-    Desk the CLI strips `COLLIDE_DESK` too (Stage 9e), so the daemon is never taken for the Desk.
+    `COLLIDE_RUN`, `COLLIDE_RUN_START` and `COLLIDE_SPAN` first, so that run's stop cannot kill the daemon.
 - The socket requires a per-client token. The token is never put in an agent's or hook's environment. A run's agent
   has the token of its own run only (0.2). From revision 24 it may call the CLI on purpose, to file follow-ups (0.10):
   every run has `collide` first on its `PATH` (a `bin/` in its run folder, holding a link to the daemon's own

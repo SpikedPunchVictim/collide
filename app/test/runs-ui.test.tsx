@@ -157,6 +157,14 @@ describe('LoopController Stage 9a actions', () => {
 })
 
 describe('the Overview', () => {
+  test("a run that comes with its task's title shows it from the first draw", () => {
+    const run = sampleRun({ tasks: [{ key: 'plan:ts-0319-wy', status: 'active', title: 'Show many runs at once' }] })
+    const state = { ...initialLoopState(), runs: [run] }
+    const html = renderToString(<Overview state={state} actions={{} as RunActions} nowMs={1_000} />)
+    expect(html).toContain('Show many runs at once')
+    expect(html).not.toContain('plan:ts-0319-wy')
+  })
+
   // Drawn to text, so no action is called.
   const actions = {} as RunActions
   const read: LoopState = { ...initialLoopState(), loading: false }
@@ -277,6 +285,7 @@ describe('LaunchDialog and DrawerView launch entry', () => {
       onOpenFolder: async () => {},
       tasks: <p>field</p>,
       planning: <p>planning</p>,
+      comms: <p>comms</p>,
       settings: () => <p>settings</p>,
       overview: <p>the overview</p>,
       queueCount: 3,

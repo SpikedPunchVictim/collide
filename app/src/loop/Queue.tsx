@@ -179,7 +179,7 @@ function ConfirmationRow({
       <span className="flex gap-2">
         {takes('accept') ? (
           <Button size="sm" disabled={sending} onClick={() => void actions.accept(item.id)}>
-            Accept the request
+            {item.run == null ? 'Accept the request' : 'Confirm the accept'}
           </Button>
         ) : null}
         {takes('dismiss') ? (

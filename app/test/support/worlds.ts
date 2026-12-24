@@ -376,6 +376,16 @@ export function overviewReviewWorld(): World {
   return world
 }
 
+/** The Desk started both runs of the first board, and asks for the finished one to be accepted (ts-0461-sr). */
+export function overviewDeskWorld(): World {
+  const world = overviewReviewWorld()
+  world.setRun('r-1', { from_desk: true })
+  world.setRun('r-2', { from_desk: true })
+  const ask = confirmationItem('r-2-accept-asked', 'scratch:2', 'The Desk asks to accept run r-2 (scratch:2)')
+  world.items = [...world.items, { ...ask, run: 'r-2' }]
+  return world
+}
+
 /** A running run whose one phase is open in a terminal that echoes what is typed (ts-0408-gp). */
 export function terminalWorld(): World {
   const world = new TasksWorld()
@@ -399,12 +409,12 @@ export function terminalWorld(): World {
     }),
   )
   world.records.set('r-1', runRecord('r-1'))
-  world.owner.handle('run.take_over', () => ({
-    terminal: 't-1',
-    session_id: 's-1',
-    replay: btoa('\x1b[38;2;200;30;40mred words\x1b[0m\r\n> '),
-  }))
+  // The replay is what the terminal showed so far, so a view opened later shows it too.
+  let shown = '\x1b[38;2;200;30;40mred words\x1b[0m\r\n> '
+  world.owner.handle('desk.open', ({ board: id }) => ({ run: `desk-${id}`, phase: 's1', session_id: 's-1' }))
+  world.owner.handle('run.take_over', () => ({ terminal: 't-1', session_id: 's-1', replay: btoa(shown) }))
   world.owner.handle('run.terminal_input', ({ terminal, data }) => {
+    shown += atob(data)
     world.owner.push({ method: 'run.terminal_output', params: { terminal, data } })
     return {}
   })
@@ -785,6 +795,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'two-asks': twoAsksWorld,
   overview: overviewWorld,
   'overview-review': overviewReviewWorld,
+  'overview-desk': overviewDeskWorld,
   'run-rewind': rewindWorld,
   'run-terminal': terminalWorld,
   'source-check': () => sourceCheckWorld(),

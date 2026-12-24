@@ -11,8 +11,8 @@ use crate::commands;
 use crate::task_cli::{Command as Parsed, exit};
 
 /// The commands the guide lists, in order. Each is looked up in [`crate::commands::COMMANDS`].
-pub const LISTED_COMMANDS: [&str; 8] = [
-    "run", "tasks", "task", "runs", "start", "queue", "view", "call",
+pub const LISTED_COMMANDS: [&str; 9] = [
+    "run", "tasks", "task", "runs", "start", "accept", "queue", "view", "call",
 ];
 
 /// One form of `collide task`: the line the guide prints, words after `collide task` that the parser reads as that
@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(
             LISTED_COMMANDS,
             [
-                "run", "tasks", "task", "runs", "start", "queue", "view", "call"
+                "run", "tasks", "task", "runs", "start", "accept", "queue", "view", "call"
             ]
         );
     }

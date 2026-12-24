@@ -1,6 +1,6 @@
-// The task drawer beside the board (ts-0184-hv; 0.11, Task drawer; note 8 of the board mock): it reads the selected
-// task, keeps which parts are folded and how wide it is across tasks, and closes on Escape. Below 900 px it lies over
-// the board. Its edge is dragged, or moved by the arrow keys (named in `../frame/actions.ts`), or reset by a
+// The task drawer, which lies over the page's right side on every page (ts-0184-hv, ts-0557-pn; 0.11, Task drawer): it
+// reads the selected task, keeps which parts are folded and how wide it is across tasks, and closes on Escape or on a
+// click outside it. Its edge is dragged, or moved by the arrow keys (named in `../frame/actions.ts`), or reset by a
 // double-click. The width is set with a CSS variable, which the content security policy allows; the drawing itself is
 // `DrawerView`.
 import {
@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useRef,
   useState,
@@ -90,7 +91,52 @@ function useEscape(onClose: () => void) {
   }, [onClose])
 }
 
+/** What an outside click may land on and leave the drawer open: the Desk, which a person talks to about the task. */
+const KEEPS = '[aria-label="Dock"]'
+/** What lies above the drawer. While one is open, a click is its own. */
+const ABOVE = 'dialog[open], [role="dialog"], [role="menu"], [role="listbox"]'
+
+/**
+ * A click outside the drawer closes it, unless that same click showed something else in it: another card, or another
+ * run. So it looks once the click has been handled. A press that began inside, as a text selection does, is not one.
+ */
+function useOutsideClick(box: RefObject<HTMLElement | null>, shown: string, onClose: () => void) {
+  const now = useRef({ shown, onClose })
+  useEffect(() => {
+    now.current = { shown, onClose }
+  })
+  useEffect(() => {
+    let outside = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onDown = (event: globalThis.PointerEvent) => {
+      const at = event.target as Element
+      outside =
+        event.button === 0 &&
+        box.current?.contains(at) === false &&
+        at.closest(KEEPS) === null &&
+        document.querySelector(ABOVE) === null
+    }
+    const onClick = () => {
+      if (!outside) return
+      outside = false
+      const was = now.current.shown
+      timer = setTimeout(() => {
+        if (now.current.shown === was) now.current.onClose()
+      })
+    }
+    document.addEventListener('pointerdown', onDown, true)
+    document.addEventListener('click', onClick, true)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('pointerdown', onDown, true)
+      document.removeEventListener('click', onClick, true)
+    }
+  }, [box])
+}
+
 export interface DrawerShellProps {
+  /** What it shows, by a name of its own: a click that changes it leaves the drawer open. */
+  readonly shown: string
   /** Where the width is kept. */
   readonly store: FoldStore
   readonly onClose: () => void
@@ -98,21 +144,20 @@ export interface DrawerShellProps {
 }
 
 /**
- * The box the drawer sits in, whichever it shows (a task, or a picked epic): beside the board, over it below 900 px,
- * with its edge to drag and Escape to close.
+ * The box the drawer sits in, whichever it shows (a task, or a picked epic): over the right side of the page, with its
+ * edge to drag, and Escape or a click outside it to close.
  */
-export function DrawerShell({ store, onClose, children }: DrawerShellProps) {
+export function DrawerShell({ shown, store, onClose, children }: DrawerShellProps) {
   const { width, room, set } = useWidth(store)
+  const box = useRef<HTMLDivElement>(null)
   useEscape(onClose)
+  useOutsideClick(box, shown, onClose)
   return (
-    // Below 900 px it is fixed, and a fixed box follows `align-self` too: left at `start`, it would be as tall as its
-    // text, not as the window, and the end of a long task would be out of reach.
     <div
+      ref={box}
       style={{ '--drawer-w': `${width}px` } as CSSProperties}
       className={
-        'sticky top-3 z-40 w-(--drawer-w) shrink-0 self-start ' +
-        'max-[900px]:fixed max-[900px]:inset-y-0 max-[900px]:top-0 max-[900px]:right-0 max-[900px]:self-stretch ' +
-        'max-[900px]:w-[min(460px,100vw)]'
+        'drawer-in fixed inset-y-0 right-0 z-40 w-(--drawer-w) shadow-modal max-[900px]:w-[min(460px,100vw)]'
       }
     >
       <Edge width={width} room={room} onSet={set} />
@@ -148,7 +193,7 @@ export function Drawer({
   // The diff window is for one task: another task shown closes it.
   const [diff, setDiff] = useState<{ key: string; target: DiffTarget } | null>(null)
   return (
-    <DrawerShell store={kept} onClose={onClose}>
+    <DrawerShell shown={shown.key} store={kept} onClose={onClose}>
       <DrawerView
         shown={shown}
         got={got}

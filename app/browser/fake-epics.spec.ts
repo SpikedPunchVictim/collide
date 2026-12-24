@@ -163,6 +163,8 @@ test('Clear ends the pick, and Close leaves the epic picked with a way to open i
   await litLine(page).getByRole('button', { name: 'Open the epic' }).click()
   await expect(epicDrawer(page)).toBeVisible()
   await expect(litLine(page).getByRole('button', { name: 'Open the epic' })).toHaveCount(0)
+  // The drawer lies over the line, so it is closed first.
+  await page.keyboard.press('Escape')
   await litLine(page).getByRole('button', { name: 'Clear the epic', exact: true }).click()
   await expect(litLine(page)).toHaveCount(0)
   await expect(epicDrawer(page)).toHaveCount(0)
@@ -271,6 +273,7 @@ test('a task opened from the epic leaves the epic picked, and the epic can be op
   await expect(epicDrawer(page)).toHaveCount(0)
   await expect(pick(page, 'ep-001-aa')).toHaveAttribute('aria-pressed', 'true')
   await expect(lit(page)).toHaveCount(2)
+  await page.keyboard.press('Escape')
   await litLine(page).getByRole('button', { name: 'Open the epic' }).click()
   await expect(epicDrawer(page)).toBeVisible()
   await expect(taskDrawer(page)).toHaveCount(0)
@@ -287,6 +290,7 @@ test('a task of another epic that the pick waits on opens in the drawer too', as
 test('a pick makes the epic the goal of the run order and the graph, and lights its tasks', async ({ openFake }) => {
   const { page } = await open(openFake)
   await pick(page, 'ep-001-aa').click()
+  await page.keyboard.press('Escape')
   await layout(page, 'Run order').click()
   await expect(page.getByLabel('Toward')).toHaveValue('plan:ep-001-aa')
   await expect(litLine(page)).toContainText('2 open tasks lit · 1 of other epics they wait on')

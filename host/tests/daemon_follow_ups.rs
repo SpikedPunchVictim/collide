@@ -61,6 +61,10 @@ impl ProcessTree for AskerTree {
         self.inner.run_marker(pid)
     }
 
+    fn is_desk(&self, pid: u32) -> bool {
+        self.inner.is_desk(pid)
+    }
+
     fn is_app(&self, pid: u32) -> bool {
         (pid == std::process::id() && self.app.load(Ordering::SeqCst)) || self.inner.is_app(pid)
     }
@@ -146,6 +150,7 @@ impl World {
                     tasks: vec![collide_core::owner::RunTaskRef {
                         key: key.to_string(),
                         status: "doing".to_string(),
+                        title: None,
                     }],
                     line: "main".to_string(),
                     workflow: "collide/quick".to_string(),

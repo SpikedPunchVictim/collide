@@ -2014,6 +2014,15 @@ describe('the follow-ups of a run on the review card (ts-0240-fu)', () => {
     const ownerOf = (id: string, run: string) =>
       privateOne(id, `Follow-up ${id}`, run, '## Goal\n\nDo it.\n')
 
+    test('an accept the Desk asked for asks about the private follow-ups of its run first', async () => {
+      const { world, loop, card } = await twoReviews((run) => [ownerOf('ts-0401-aa', run)])
+      world.items = [...world.items, { ...confirmationItem('ask', 'scratch:1'), run: card }]
+      await loop.refreshRuns()
+      await loop.accept('ask')
+      expect(loop.getState().askingAccept).toBe(true)
+      expect(world.callsTo('queue.answer')).toEqual([])
+    })
+
     test('Accept on another run\'s review ignores the card\'s private follow-ups and accepts it', async () => {
       const { world, loop, otherItem } = await twoReviews((card) => [ownerOf('ts-0401-aa', card)])
       expect(unkeptOf(loop)).toBe(1)

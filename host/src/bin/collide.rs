@@ -135,7 +135,7 @@ fn main() -> ExitCode {
                 }
             };
         }
-        Some(word @ ("runs" | "start" | "queue" | "view" | "call")) => {
+        Some(word @ ("runs" | "start" | "accept" | "queue" | "view" | "call")) => {
             let paths = match DaemonPaths::from_env(
                 std::env::var(ROOT_ENV).ok().as_deref(),
                 std::env::var("HOME").ok().as_deref(),

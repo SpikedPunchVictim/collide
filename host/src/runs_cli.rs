@@ -5,11 +5,13 @@
 //! collide runs [--live | --finished] [--json]
 //! collide runs <run> [show | output | diff [<path>] | wait [--timeout <secs>]] [--json]
 //! collide start <task>... [--workflow <pack/name>] [--budget <usd>] [--away] [--json]
+//! collide accept <run> [--json]
 //! collide queue [<run>] [--json]
 //! ```
 //!
 //! `--json` prints the daemon's own answer, whose shape is in `schemas/`. A run's agent may read all of this and start
-//! nothing: the daemon refuses it. Nothing here answers the Queue.
+//! nothing: the daemon refuses it. Nothing here answers the Queue: `accept` asks, and the person's click in the app
+//! merges. It exits with 12, as a person-only op of `collide task` does.
 //!
 //! **`wait`** ends with the run's own exit code: 0 it ended, 7 it failed, 8 it was stopped, 9 it waits for a person, and
 //! 13 the time ran out with the run still going.
@@ -27,9 +29,9 @@ use crate::task_cli::ambiguous_message;
 use crate::task_cli::exit;
 use collide_core::agent::AgentEvent;
 use collide_core::owner::{
-    QueueItem, QueueListParams, QueueListResult, RunDiffParams, RunDiffResult, RunGetParams,
-    RunGetResult, RunListParams, RunListResult, RunOutputParams, RunOutputResult, RunScope,
-    RunStartResult, RunSummary, TaskListResult,
+    QueueItem, QueueListParams, QueueListResult, RunAskAcceptParams, RunAskAcceptResult,
+    RunDiffParams, RunDiffResult, RunGetParams, RunGetResult, RunListParams, RunListResult,
+    RunOutputParams, RunOutputResult, RunScope, RunStartResult, RunSummary, TaskListResult,
 };
 use collide_core::short_id::{Lookup, resolve};
 use collide_core::state::RunState;
@@ -44,6 +46,7 @@ pub const USAGE: &str = "\
 usage: collide runs [--live | --finished] [--json]
        collide runs <run> [show | output | diff [<path>] | wait [--timeout <secs>]] [--json]
        collide start <task>... [--workflow <pack/name>] [--budget <usd>] [--away] [--json]
+       collide accept <run> [--json]
        collide queue [<run>] [--json]";
 
 /// How often `wait` asks for the run.
@@ -59,6 +62,7 @@ enum Asked {
     Diff(String, Option<String>),
     Wait(String, Option<Duration>),
     Start(Vec<String>, Value),
+    Accept(String),
     Queue(Option<String>),
 }
 
@@ -87,6 +91,10 @@ fn parse(word: &str, args: &[String]) -> Result<(Asked, bool), String> {
     let as_json = take(&mut words, "--json");
     let asked = match word {
         "start" => parse_start(&mut words)?,
+        "accept" => match &words[..] {
+            [run] => Asked::Accept(run.clone()),
+            _ => return Err("name one run".to_string()),
+        },
         "queue" => match &words[..] {
             [] => Asked::Queue(None),
             [run] => Asked::Queue(Some(run.clone())),
@@ -494,6 +502,15 @@ fn answer(session: &mut Session, board: Option<String>, asked: Asked) -> Result<
             ))?;
             start(session, &board, &tasks, &options)?;
         }
+        Asked::Accept(run) => {
+            let asked: RunAskAcceptResult =
+                session.call("run.ask_accept", &RunAskAcceptParams { run })?;
+            session.print(&asked, |_| {
+                "Nothing is merged yet: a confirmation waits for the person in Collide.\n"
+                    .to_string()
+            });
+            return Ok(exit::CONFIRMATION);
+        }
         Asked::Queue(run) => {
             let board = board.filter(|_| run.is_none());
             let listed = session.queue(board, run)?;
@@ -607,6 +624,8 @@ mod tests {
             ("start", &["1", "--budget", "lots"]),
             ("start", &["1", "--force"]),
             ("queue", &["a", "b"]),
+            ("accept", &[]),
+            ("accept", &["a", "b"]),
         ] {
             assert!(read(word, words).is_err(), "{word} {words:?}");
         }

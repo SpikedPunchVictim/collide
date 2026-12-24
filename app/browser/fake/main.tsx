@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from '../../src/App.tsx'
 import { OwnerError } from '../../src/owner/index.ts'
 import '../../src/index.css'
+import { ChatPage } from './ChatPage.tsx'
 import { TasksWorld } from '../../test/support/tasks-world.ts'
 import { FirstRunWorld } from '../../test/support/first-run-world.ts'
 import { AgentsWorld } from '../../test/support/settings-world.ts'
@@ -133,8 +134,14 @@ window.collideFake = {
   },
 }
 
+// `chat=<count>` shows the shared chat alone, with that many messages (ts-0545-ch).
+const chat = new URLSearchParams(window.location.hash.slice(1)).get('chat')
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App owner={world.owner} shell={new URLSearchParams(window.location.hash.slice(1)).get('shell') === '1'} />
+    {chat === null ? (
+      <App owner={world.owner} shell={new URLSearchParams(window.location.hash.slice(1)).get('shell') === '1'} />
+    ) : (
+      <ChatPage count={Number(chat)} />
+    )}
   </StrictMode>,
 )

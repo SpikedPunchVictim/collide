@@ -45,6 +45,8 @@ import { useLoop } from './loop/useLoop.ts'
 import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.ts'
 import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
+import { CommsPage } from './comms/CommsPage.tsx'
+import { DeskDock } from './desk/DeskDock.tsx'
 import { OverviewPage } from './overview/OverviewPage.tsx'
 import { runIsOver } from './runs/runFilter.ts'
 import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.ts'
@@ -198,6 +200,7 @@ function Window({
     where: tasksPage.views.find((each) => each.view.name === tasksPage.view)?.view.where ?? null,
   }
   const [tab, setTab] = useState<TabId>('tasks')
+  const [dockOpen, setDockOpen] = useState(false)
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.
   const showOverview = () => setTab(tabOfAction('show-overview') ?? 'overview')
@@ -353,14 +356,28 @@ function Window({
           onRemoveBoard={board === undefined ? undefined : () => setRemoving(true)}
           ask={
             board === undefined || missing ? null : (
-              <AskButton
-                state={ask.state}
-                onOpen={() => void ask.controller.open()}
-                onClose={ask.controller.close}
-                onAsk={(request) => void ask.controller.start(request)}
-                onCancel={() => void ask.controller.cancel()}
-                onOpenAgents={openAgents}
-              />
+              <>
+                {/* Comms shows the Desk itself, so there the button would do nothing that shows. */}
+                {tab === 'comms' && !settingsOpen ? null : (
+                  <Button
+                    variant={dockOpen ? 'secondary' : 'ghost'}
+                    size="sm"
+                    aria-expanded={dockOpen}
+                    title="Talk to the agent that coordinates this board"
+                    onClick={() => setDockOpen(!dockOpen)}
+                  >
+                    The Desk
+                  </Button>
+                )}
+                <AskButton
+                  state={ask.state}
+                  onOpen={() => void ask.controller.open()}
+                  onClose={ask.controller.close}
+                  onAsk={(request) => void ask.controller.start(request)}
+                  onCancel={() => void ask.controller.cancel()}
+                  onOpenAgents={openAgents}
+                />
+              </>
             )
           }
           viewPicker={
@@ -410,6 +427,20 @@ function Window({
               drawer={drawerOfRun}
             />
           }
+          dock={
+            !dockOpen || board === undefined || missing ? null : (
+              <DeskDock
+                owner={owner}
+                boardId={board.id}
+                onOpenComms={() => {
+                  setSettingsOpen(false)
+                  setTab('comms')
+                }}
+                onClose={() => setDockOpen(false)}
+              />
+            )
+          }
+          comms={<CommsPage owner={owner} boardId={board === undefined || missing ? null : board.id} />}
           planning={
             <PlanningPage
               owner={owner}

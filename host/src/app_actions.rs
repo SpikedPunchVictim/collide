@@ -79,7 +79,9 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("run.terminal_input", TERMINAL),
     ("run.terminal_resize", TERMINAL),
     ("run.detach", TERMINAL),
+    ("run.ask_accept", By::Command("accept")),
     ("run.end_take_over", TERMINAL),
+    ("desk.open", TERMINAL),
     ("queue.list", By::Command("queue")),
     ("queue.context", By::Call),
     (

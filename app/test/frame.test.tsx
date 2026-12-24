@@ -26,6 +26,7 @@ async function frameProps(over: Partial<FrameProps> = {}): Promise<FrameProps> {
     onOpenFolder: async () => {},
     tasks: <p>the tasks page</p>,
     planning: <p>the planning page</p>,
+    comms: <p>the Comms page</p>,
     overview: <p>the overview page</p>,
     settings: () => <p>the settings page</p>,
     ...over,
@@ -228,15 +229,19 @@ describe('the board menu lists', () => {
 describe('what each tab shows', () => {
   const shown = async (tab: TabId) => show({ tab })
 
-  test('Tasks, Planning and the Overview show the pages they are given', async () => {
+  test('Tasks, Planning, Comms and the Overview show the pages they are given', async () => {
     expect(await shown('tasks')).toContain('the tasks page')
     expect(await shown('planning')).toContain('the planning page')
+    expect(await shown('comms')).toContain('the Comms page')
     expect(await shown('overview')).toContain('the overview page')
   })
 
-  test('Comms says what arrives and in which stage', async () => {
-    const html = await shown('comms')
-    expect(html).toContain('Sessions with an agent that are not a task or a plan.')
-    expect(html).toContain('It arrives in Stage 9b')
+  test('the dock is at the foot of every page but Comms, which shows the same session', async () => {
+    const dock = <p>the dock</p>
+    for (const tab of ['tasks', 'planning', 'overview'] as const) {
+      expect(await show({ tab, dock })).toContain('the dock')
+    }
+    expect(await show({ tab: 'comms', dock })).not.toContain('the dock')
+    expect(await show({ tab: 'comms', dock, settingsOpen: true })).toContain('the dock')
   })
 })

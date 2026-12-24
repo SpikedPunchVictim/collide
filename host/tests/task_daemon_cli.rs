@@ -545,6 +545,7 @@ impl Rig {
                         .map(|key| collide_core::owner::RunTaskRef {
                             key: key.to_string(),
                             status: "doing".to_string(),
+                            title: None,
                         })
                         .collect(),
                     line: "main".to_string(),

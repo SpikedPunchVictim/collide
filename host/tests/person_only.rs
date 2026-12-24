@@ -67,10 +67,12 @@ impl Clocks for MiddayClocks {
 }
 
 /// The tree the other daemon tests use, which stops at this test's process (so the test reads as the CLI), except
-/// that this test's process is the app while `app` is set. A child process is read as the system reads it.
+/// that this test's process is the app while `app` is set, and the Desk while `desk` is.
+/// A child process is read as the system reads it.
 struct CallerTree {
     inner: StopsAtThisTest,
     app: Arc<AtomicBool>,
+    desk: Arc<AtomicBool>,
 }
 
 impl ProcessTree for CallerTree {
@@ -80,6 +82,10 @@ impl ProcessTree for CallerTree {
 
     fn run_marker(&self, pid: u32) -> Option<String> {
         self.inner.run_marker(pid)
+    }
+
+    fn is_desk(&self, pid: u32) -> bool {
+        pid == std::process::id() && self.desk.load(Ordering::SeqCst)
     }
 
     fn is_app(&self, pid: u32) -> bool {
@@ -95,17 +101,23 @@ struct Rig {
     fixture: Fixture,
     /// Whether this test's process is read as the app, for the connections made from now on.
     app: Arc<AtomicBool>,
+    /// Whether it is read as the Desk.
+    desk: Arc<AtomicBool>,
     board: String,
 }
 
-fn configure(app: &Arc<AtomicBool>) -> impl FnOnce(&mut DaemonOptions) + use<> {
-    let app = app.clone();
+fn configure(
+    app: &Arc<AtomicBool>,
+    desk: &Arc<AtomicBool>,
+) -> impl FnOnce(&mut DaemonOptions) + use<> {
+    let (app, desk) = (app.clone(), desk.clone());
     move |options| {
         let root = PathBuf::from(options.home.clone().expect("the fixture sets a home"));
         options.shell = clean_shell(&root);
         options.process_tree = Some(Arc::new(CallerTree {
             inner: StopsAtThisTest::new(),
             app,
+            desk,
         }));
         options.clocks = Arc::new(MiddayClocks);
         options.utc_offset_secs = Some(0);
@@ -117,7 +129,8 @@ fn rig() -> Rig {
         panic!("{message}");
     }
     let app = Arc::new(AtomicBool::new(false));
-    let fixture = Fixture::with_options(configure(&app));
+    let desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure(&app, &desk));
     fixture.write(".collide/packs/ferry/pack.yaml", pack_yaml());
     fixture.write(".collide/packs/ferry/providers/fake.mjs", PROVIDER);
     fixture.write(
@@ -129,6 +142,7 @@ fn rig() -> Rig {
     let rig = Rig {
         fixture,
         app,
+        desk,
         board,
     };
     rig.trust();
@@ -137,7 +151,14 @@ fn rig() -> Rig {
 
 impl Rig {
     fn as_the_app(&self) {
+        self.desk.store(false, Ordering::SeqCst);
         self.app.store(true, Ordering::SeqCst);
+    }
+
+    /// The Desk runs below the app, so both are in its tree.
+    fn as_the_desk(&self) {
+        self.app.store(true, Ordering::SeqCst);
+        self.desk.store(true, Ordering::SeqCst);
     }
 
     /// Records trust in the line `main` at the hash it has now, as the owner does in the app.
@@ -285,13 +306,15 @@ impl Rig {
         let Rig {
             fixture,
             app,
+            desk,
             board,
         } = self;
         app.store(false, Ordering::SeqCst);
-        let fixture = fixture.restart(configure(&app));
+        let fixture = fixture.restart(configure(&app, &desk));
         let rig = Rig {
             fixture,
             app,
+            desk,
             board,
         };
         assert_eq!(rig.fixture.board(), rig.board, "the board has the same id");
@@ -548,6 +571,75 @@ fn a_run_agents_write_that_is_not_person_only_reaches_the_provider_as_an_agent_o
             Some("run-7".to_string())
         )]
     );
+}
+
+// ---- the Desk -------------------------------------------------------------------------------------------------
+
+#[test]
+fn from_the_desk_accept_waits_for_a_person_and_the_desk_cannot_confirm_it() {
+    let rig = rig();
+    rig.as_the_desk();
+
+    let item = confirmation_item(&rig.apply("setStatus", "p1", Some("accepted")).unwrap());
+    let refused = rig.answer(&item, QueueAnswer::Accept {}).unwrap_err();
+
+    assert_eq!(refused.code, code::NOT_PERMITTED);
+    assert!(refused.message.contains("the Desk"), "{}", refused.message);
+    assert!(rig.applies().is_empty());
+
+    rig.as_the_app();
+    rig.answer(&item, QueueAnswer::Accept {}).unwrap();
+    assert_eq!(rig.written("p1").as_deref(), Some("accepted"));
+    assert_eq!(rig.changes()[0].1, ActorKind::Person);
+}
+
+#[test]
+fn a_write_of_the_desk_that_is_not_person_only_is_made_as_an_agent_of_no_run() {
+    let rig = rig();
+    rig.as_the_desk();
+
+    rig.apply("setStatus", "t1", Some("doing")).unwrap();
+
+    assert_eq!(
+        actor(&rig.applies()[0]),
+        ApplyActor {
+            kind: ApplyActorKind::Agent,
+            at: TODAY.to_string(),
+            run: None,
+        }
+    );
+    assert_eq!(
+        rig.changes(),
+        [("fake:t1".to_string(), ActorKind::Agent, None)]
+    );
+}
+
+#[test]
+fn the_desk_may_not_change_what_an_agent_may_do() {
+    let rig = rig();
+    rig.as_the_desk();
+
+    for (method, params) in [
+        (
+            "board.trust",
+            json!({"board": rig.board, "line": "main", "hash": "x"}),
+        ),
+        (
+            "config.set",
+            json!({"key": "run.hosts", "value": ["example.com"], "layer": "user"}),
+        ),
+        (
+            "queue.answer",
+            json!({"item": "x", "answer": {"type": "dismiss"}}),
+        ),
+    ] {
+        let refused = rig.call::<Value>(method, &params).unwrap_err();
+        assert_eq!(refused.code, code::NOT_PERMITTED, "{method}: {refused:?}");
+        assert!(
+            refused.message.contains("the Desk"),
+            "{method}: {refused:?}"
+        );
+    }
 }
 
 // ---- a run's agent --------------------------------------------------------------------------------------------

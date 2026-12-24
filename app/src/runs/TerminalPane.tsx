@@ -4,6 +4,7 @@ import '@xterm/xterm/css/xterm.css'
 import { FitAddon } from '@xterm/addon-fit'
 import { type ITheme, Terminal } from '@xterm/xterm'
 import { useEffect, useRef, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { ListState } from '../components/list-state.tsx'
 import type { OwnerClient } from '../owner/index.ts'
 import { strictDocument } from './strictDocument.ts'
@@ -13,6 +14,12 @@ export interface TerminalPaneProps {
   readonly owner: OwnerClient
   readonly run: string
   readonly phase: string
+  /** What a screen reader calls it: "Terminal" when left out. */
+  readonly name?: string
+  /** The class of its height. */
+  readonly height?: string
+  /** Opens it again after a problem. */
+  readonly onRetry?: () => void
 }
 
 /** The page's own colours. xterm needs plain values, so they are read from the element. */
@@ -37,7 +44,8 @@ function openWith(terminal: Terminal, own: Document, element: HTMLElement) {
   ;(terminal as unknown as Inside)._core._renderService._renderer.value._rowFactory._document = own
 }
 
-export default function TerminalPane({ owner, run, phase }: TerminalPaneProps) {
+export default function TerminalPane(props: TerminalPaneProps) {
+  const { owner, run, phase, name = 'Terminal', height = 'h-96', onRetry } = props
   const pane = useRef<HTMLElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -86,13 +94,18 @@ export default function TerminalPane({ owner, run, phase }: TerminalPaneProps) {
     <section
       ref={pane}
       tabIndex={-1}
-      aria-label="Terminal"
+      aria-label={name}
       className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm"
     >
       {problem === null ? null : (
-        <ListState kind="error" title="The terminal is not connected." reason={problem} />
+        <ListState
+          kind="error"
+          title="The terminal is not connected."
+          reason={problem}
+          {...(onRetry === undefined ? {} : { onRetry })}
+        />
       )}
-      <div ref={box} className="h-96 w-full overflow-hidden bg-card font-mono text-foreground" />
+      <div ref={box} className={cn('w-full overflow-hidden bg-card font-mono text-foreground', height)} />
       <p className="text-xs text-muted-foreground">
         Closing this leaves the session running. Shift+Escape takes the keyboard out of the terminal.
       </p>

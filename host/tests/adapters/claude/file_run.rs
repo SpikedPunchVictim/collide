@@ -84,6 +84,8 @@ pub(super) struct Setup {
     pub(super) start_wait: Option<Duration>,
     /// The built bundle whose packs the daemon runs, for a board with plan tasks (none when not set).
     pub(super) bundle: Option<PathBuf>,
+    /// Who the daemon takes a caller for (the test's own tree when not set).
+    pub(super) process_tree: Option<Arc<dyn collide_host::auth::ProcessTree + Send + Sync>>,
 }
 
 pub(super) struct Fixture {
@@ -137,7 +139,10 @@ pub(super) fn daemon_options(
         shell.to_str().unwrap().to_string(),
         Box::new(io::sink()),
     );
-    options.process_tree = super::common::test_process_tree();
+    options.process_tree = setup
+        .process_tree
+        .clone()
+        .or_else(super::common::test_process_tree);
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,

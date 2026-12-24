@@ -317,6 +317,10 @@ pub fn registry() -> Registry {
     registry.add::<owner::QueueContextParams>();
     registry.add::<owner::QueueListParams>();
     registry.add::<owner::QueueListResult>();
+    registry.add::<owner::DeskOpenParams>();
+    registry.add::<owner::DeskOpenResult>();
+    registry.add::<owner::RunAskAcceptParams>();
+    registry.add::<owner::RunAskAcceptResult>();
     registry.add::<owner::RunDetachParams>();
     registry.add::<owner::RunRevokeHostParams>();
     registry.add::<owner::RunRevokeHostResult>();

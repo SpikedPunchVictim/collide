@@ -51,6 +51,7 @@
 //!   the Queue, and resumes a limit that reset while no daemon ran.
 
 mod accept;
+mod accept_ask;
 pub mod collide_path;
 mod discard;
 mod next_phase;
@@ -2314,6 +2315,14 @@ impl FileRuns {
         locked(&live).ctx.budget_usd
     }
 
+    /// Whether the board's Desk started `run`.
+    pub fn is_from_desk(&self, run: &str) -> bool {
+        self.live_of(run).is_some_and(|live| {
+            let live = locked(&live);
+            live.ctx.quick.as_ref().is_some_and(|quick| quick.from_desk)
+        })
+    }
+
     /// An ended run needs nothing from a restart, except a prompt run, which review, accept and discard still need.
     fn forget_context(&self, live: &Live) {
         if live.ctx.quick.is_some() {
@@ -3039,7 +3048,7 @@ pub(crate) fn find_on_path(program: &str, path: Option<&str>) -> Option<PathBuf>
 }
 
 /// A random version 4 UUID, from the system's random source.
-fn new_uuid() -> std::io::Result<String> {
+pub(crate) fn new_uuid() -> std::io::Result<String> {
     let mut bytes = [0u8; 16];
     fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;

@@ -290,6 +290,9 @@ pub struct RunPreviewResult {
 pub struct RunTaskRef {
     pub key: String,
     pub status: String,
+    /// The task's title now, from the board's corpus as it stands. Absent while that is not loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// Whether a take-over's terminal is open (0.11, Talking to an agent): closing the view detaches, and the session
@@ -390,6 +393,9 @@ pub struct RunSummary {
     /// every other run, and for a file run an older daemon recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_file: Option<String>,
+    /// Whether the board's Desk started the run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_desk: bool,
     /// The run's spend cap in USD, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_usd: Option<f64>,
@@ -971,6 +977,36 @@ pub struct RunTerminalResizeParams {
 #[serde(deny_unknown_fields)]
 pub struct RunDetachParams {
     pub terminal: String,
+}
+
+/// `desk.open` params: the board whose Desk is wanted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskOpenParams {
+    pub board: String,
+}
+
+/// `desk.open` result: the phase the Desk's session runs as. `run.take_over` opens its terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskOpenResult {
+    pub run: String,
+    pub phase: String,
+    pub session_id: String,
+}
+
+/// `run.ask_accept` params: the run whose work should be merged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunAskAcceptParams {
+    pub run: String,
+}
+
+/// `run.ask_accept` result: the confirmation that waits for the person's click. Nothing is merged yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunAskAcceptResult {
+    pub item: String,
 }
 
 /// `run.end_take_over` params: End take-over. The phase's gates then run as usual (0.11).

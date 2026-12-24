@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 mod common;
 
 mod accept;
+mod accept_ask;
 mod agent_setup;
 mod ask;
 mod ask_run;
