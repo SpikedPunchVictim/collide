@@ -36,7 +36,7 @@
   /* Scheme A, Slate and volt, light: cool blue-grey surfaces, the icon's electric blue; running is cyan. */
   --card:#ffffff;--background:#f1f4f8;--band:#e4e9f0;--border:#d5dce6;
   --foreground:#18202c;--muted-foreground:#465265;--text-disabled:#77839a;
-  --primary:#1c4fd6;--info:#0a6b80;--success:#1d7337;--warning:#9a4700;--error:#c1272d;--on-fill:#ffffff;
+  --primary:#1c4fd6;--info:#0a6b80;--success:#1d7337;--warning:#9a4700;--ocean:#006a94;--error:#c1272d;--on-fill:#ffffff;
   --term-bg:#10151d;--term-fg:#e3e8ef;--term-dim:#9aa4b2;--term-acc:#9bb8ff;--term-ok:#6ee7a0;--term-bad:#ff9d94;
   --cold:#a21caf;--overlay:rgb(10 16 28 / .45);
   /* Mixes the guide sets per mode: selected tint, tone tint, field border, chrome. */
@@ -54,7 +54,7 @@
   :root:not([data-theme="light"]){
     --card:#1a2230;--background:#131a24;--band:#0d1219;--border:#2a3445;
     --foreground:#e6ebf2;--muted-foreground:#a7b2c2;--text-disabled:#6c788a;
-    --primary:#a8c1ff;--info:#4cc9e0;--success:#5ccf7e;--warning:#f5a54a;--error:#ff8585;--on-fill:#0b1017;
+    --primary:#a8c1ff;--info:#4cc9e0;--success:#5ccf7e;--warning:#f5a54a;--ocean:#1690c4;--error:#ff8585;--on-fill:#0b1017;
     --cold:#e879f9;--overlay:rgb(0 0 0 / .62);
     --soft-mix:20%;--soft-hover-mix:28%;--tint-mix:20%;--field-mix:40%;--chrome-mix:12%;
     --shadow-float:0 4px 16px 0 rgb(0 0 0 / .5);--shadow-dialog:0 8px 32px 0 rgb(0 0 0 / .6);color-scheme:dark}
@@ -66,7 +66,7 @@
 :root[data-theme="dark"]{
   --card:#1a2230;--background:#131a24;--band:#0d1219;--border:#2a3445;
   --foreground:#e6ebf2;--muted-foreground:#a7b2c2;--text-disabled:#6c788a;
-  --primary:#a8c1ff;--info:#4cc9e0;--success:#5ccf7e;--warning:#f5a54a;--error:#ff8585;--on-fill:#0b1017;
+  --primary:#a8c1ff;--info:#4cc9e0;--success:#5ccf7e;--warning:#f5a54a;--ocean:#1690c4;--error:#ff8585;--on-fill:#0b1017;
   --cold:#e879f9;--overlay:rgb(0 0 0 / .62);
   --soft-mix:20%;--soft-hover-mix:28%;--tint-mix:20%;--field-mix:40%;--chrome-mix:12%;
   --shadow-float:0 4px 16px 0 rgb(0 0 0 / .5);--shadow-dialog:0 8px 32px 0 rgb(0 0 0 / .6);color-scheme:dark}
@@ -84,6 +84,10 @@
   --chrome:color-mix(in srgb,var(--primary) var(--chrome-mix),var(--background));
   --focus-glow:color-mix(in srgb,var(--primary) 12%,transparent);
   --code-bg:var(--band);--code-fg:var(--foreground);
+  /* What waits for you sits on ocean; its dot, label and count stay in the waiting orange. Orange mixed into a dark
+     card turns olive, so it is never a fill. */
+  --ask-tint:color-mix(in srgb,var(--ocean) calc(var(--tint-mix) + 4%),var(--card));
+  --ask-edge:color-mix(in srgb,var(--ocean) 60%,var(--card));
   /* State tones by the guide's map: running is info, waiting is warning, red only for faults, blocked neutral. */
   --working:var(--info);--waiting:var(--warning);--failed:var(--error);--destructive:var(--error);
   --done:var(--success);--blocked:var(--muted-foreground);
@@ -197,8 +201,8 @@ body.notes .nm{display:inline-flex}
 .banner{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:var(--radius-sm);
   background:color-mix(in srgb,var(--info) var(--tint-mix),var(--card));
   border:1px solid color-mix(in srgb,var(--info) 55%,var(--card));flex-wrap:wrap}
-.banner.warn{background:color-mix(in srgb,var(--waiting) var(--tint-mix),var(--card));
-  border-color:color-mix(in srgb,var(--waiting) 55%,var(--card))}
+.banner.warn{background:var(--ask-tint);
+  border-color:var(--ask-edge)}
 .banner .grow{flex:1;min-width:220px}
 
 /* Filter bar */
@@ -249,7 +253,7 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 .col .empty{font-size:var(--fs-sm);color:var(--muted-foreground);padding:6px 4px}
 /* Round 16: a title band (note 107) and the four list states (note 106). */
 .tband{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:-16px -16px 4px;padding:12px 24px;
-  background:var(--band);border-bottom:1px solid var(--border)}
+  background:var(--background);border-bottom:1px solid var(--border)}
 .tband h1{font-size:var(--fs-xl);font-weight:650;margin:0}
 .tband .scope{color:var(--muted-foreground);font-size:var(--fs-sm)}
 .lstate{display:flex;flex-direction:column;gap:8px;padding:8px 4px;font-size:var(--fs-sm)}
@@ -327,7 +331,7 @@ table.t th{text-align:left;font-weight:600;color:var(--muted-foreground);font-si
   text-transform:uppercase;letter-spacing:.06em;line-height:1.66;
   border-bottom:1px solid var(--border)}
 table.t td{padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}
-table.t tr.diff td{background:color-mix(in srgb,var(--waiting) 8%,transparent)}
+table.t tr.diff td{background:var(--ask-tint)}
 table.t tr.coll td{background:color-mix(in srgb,var(--failed) 7%,transparent)}
 details.eng summary{cursor:pointer;font-size:var(--fs-sm);color:var(--muted-foreground)}
 details.eng pre{background:var(--code-bg);padding:8px 10px;border-radius:var(--radius-xs);overflow-x:auto;
@@ -416,8 +420,8 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
   border-radius:var(--radius-sm);padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:var(--fs-sm)}
 .askres pre{margin:0;background:var(--code-bg);padding:6px 8px;border-radius:var(--radius-xs);overflow-x:auto;
   font-size:var(--fs-xs)}
-.askres.miss{background:color-mix(in srgb,var(--waiting) 10%,var(--card));
-  border-color:color-mix(in srgb,var(--waiting) 35%,var(--border))}
+.askres.miss{background:var(--ask-tint);
+  border-color:var(--ask-edge)}
 
 /* Graph */
 .graphwrap{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius);background:var(--muted)}
@@ -634,8 +638,8 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .db details.eng summary::-webkit-details-marker{display:none}
 .db details.eng[open] summary{border-bottom:1px solid var(--border)}
 .db details.eng > :not(summary){margin:14px 18px}
-.chip.ask{color:var(--waiting);border-color:color-mix(in srgb,var(--waiting) 45%,var(--border));font-weight:600;
-  background:color-mix(in srgb,var(--waiting) 10%,transparent)}
+.chip.ask{color:var(--waiting);border-color:var(--ask-edge);font-weight:600;
+  background:var(--ask-tint)}
 .chip.hub{color:var(--foreground);font-weight:500}
 .chip .ic{width:13px;height:13px}
 .tc.needs{border-color:var(--waiting);}
@@ -798,8 +802,8 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .calls li.change{font-weight:600}
 .calls li.end{color:var(--muted-foreground);font-style:italic}
 .flag{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-radius:var(--radius-sm);
-  font-size:var(--fs-sm);line-height:1.45;background:color-mix(in srgb,var(--waiting) var(--tint-mix),var(--card));
-  border:1px solid color-mix(in srgb,var(--waiting) 55%,var(--card))}
+  font-size:var(--fs-sm);line-height:1.45;background:var(--ask-tint);
+  border:1px solid var(--ask-edge)}
 .flag.bad{background:color-mix(in srgb,var(--failed) var(--tint-mix),var(--card));
   border-color:color-mix(in srgb,var(--failed) 55%,var(--card))}
 .flag .grow{flex:1;min-width:200px}
@@ -859,8 +863,8 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .ghosts h4{margin:4px 0 0;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;
   color:var(--muted-foreground);font-weight:600}
 .gflags{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
-.gwarn{border-radius:var(--radius-xs);border:1px solid var(--waiting);padding:6px 10px;margin:6px 0 0;
-  background:color-mix(in srgb,var(--waiting) 10%,var(--card));font-size:var(--fs-sm);line-height:1.45}
+.gwarn{border-radius:var(--radius-xs);border:1px solid var(--ask-edge);padding:6px 10px;margin:6px 0 0;
+  background:var(--ask-tint);font-size:var(--fs-sm);line-height:1.45}
 .qlist{display:flex;flex-direction:column;gap:10px}
 /* A narrow window: settings' column shrinks to fit, and a wide table or snippet scrolls inside it */
 .setgrid > *{min-width:0}
@@ -914,8 +918,8 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .ovb i.done{background:var(--done)}.ovb i.run{background:var(--working)}.ovb i.ask{background:var(--waiting)}
 .ovb i.bad{background:var(--failed)}
 .nowd{border-radius:var(--radius-sm);padding:14px 16px;display:flex;flex-direction:column;gap:10px;
-  background:color-mix(in srgb,var(--waiting) var(--tint-mix),var(--card));
-  border:1px solid color-mix(in srgb,var(--waiting) 45%,var(--card))}
+  background:var(--ask-tint);
+  border:1px solid var(--ask-edge)}
 .nowd.sent{background:var(--secondary);border-color:var(--border)}
 .nowd h3,.nows h3{margin:0;font-size:var(--fs-base)}
 .nowd p,.nows p{margin:0;max-width:72ch}
@@ -926,6 +930,10 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .nowq input{flex:1 1 200px;min-width:0;border:1px solid var(--input);border-radius:var(--radius-xs);padding:6px 10px;
   background:var(--card);color:inherit;font:inherit;min-height:32px;box-sizing:border-box}
 .nows{display:flex;flex-direction:column;gap:8px}
+.nows.first{background:var(--ask-tint);border:1px solid var(--ask-edge);border-radius:var(--radius-sm);padding:14px 16px}
+.nows.first > ul > li{border-color:var(--ask-edge)}
+.chip.wait.ask .clip{color:var(--foreground)}
+.col.asks{background:color-mix(in srgb,var(--ocean) 10%,var(--band));border-color:color-mix(in srgb,var(--ocean) 28%,var(--border))}
 .nows > ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column}
 .nows > ul > li{padding:8px 0;border-top:1px solid var(--border);max-width:none}
 .nows > ul > li:first-child{border-top:0;padding-top:2px}
@@ -1131,7 +1139,7 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .nowbar .sg span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nowbar .sg small{white-space:nowrap;opacity:.8}
 .nowbar .sg.all{flex:none;background:transparent;box-shadow:inset 0 0 0 1px var(--border);color:inherit;padding:0 10px}
-.nowbar .sg.ask{background:color-mix(in srgb,var(--waiting) 25%,var(--card));box-shadow:inset 0 0 0 1px var(--waiting)}
+.nowbar .sg.ask{background:var(--ask-tint);box-shadow:inset 0 0 0 1px var(--waiting)}
 .nowsteps{list-style:none;margin:0;padding:0}
 .nowsteps li{position:relative;padding-left:26px}
 .nowsteps li::before{content:'';position:absolute;left:4px;top:15px;width:10px;height:10px;border-radius:50%;background:var(--c)}
@@ -5289,7 +5297,7 @@ function boardHtml(tasks) {
         title="Show ${esc(col.label)}"><span class="vert"><span class="dot cat-${col.cat}"></span>${esc(col.label)}
         <span class="muted">${num(mine.length)}</span>${litOf(mine)}</span>${i === cols.length - 2 ? nm(4) : ''}</div>`;
     }
-    return `<section class="col ${col.unm ? 'unm' : ''}" aria-label="${esc(col.label)}"><div class="colh"><div
+    return `<section class="col ${col.unm ? 'unm' : ''}${col.cat === 'review' ? ' asks' : ''}" aria-label="${esc(col.label)}"><div class="colh"><div
       class="grow">
       <div class="name cat-${col.cat}"><span class="dot"></span><span style="color:var(--foreground)">
       ${esc(col.label)}</span>${col.unm ? `<span class="chip unm" title="board.yaml does not list this Status
@@ -7464,7 +7472,7 @@ function nowFilesHtml(r) {
 }
 function nowReviewHtml(r) {
   const list = (rows) => `<ul>${rows.join('')}</ul>`;
-  return `<section class="nows"><h3>Look here first</h3>${list(r.look.map(([a, b]) => `<li><b>${esc(a)}.</b> ${esc(b)}</li>`))}
+  return `<section class="nows first"><h3>Look here first</h3>${list(r.look.map(([a, b]) => `<li><b>${esc(a)}.</b> ${esc(b)}</li>`))}
     </section><section class="nows"><h3>What you asked for</h3>${list(r.asked.map(([a, b, f]) => `<li><b>${esc(a)}</b><br>${
       esc(b)} <button class="lk" style="display:inline;width:auto;padding:0" data-act="now-proof" data-v="${esc(f)}"><code>${
       esc(f)}</code></button></li>`))}<p class="muted" style="font-size:var(--fs-sm)">In the agent's words. Open a
@@ -8804,7 +8812,11 @@ function contrastRows() {
   add('Primary on a selected row, hovered', v('primary'), v('primary-soft-hover'), 4.5);
   add('Text on the top bar', v('foreground'), v('chrome'), 4.5);
   add('Secondary text on the top bar', v('muted-foreground'), v('chrome'), 4.5);
-  for (const t of ['info', 'warning', 'error']) add(`Text on a ${t} callout`, v('foreground'), tint(t), 4.5);
+  for (const t of ['info', 'error']) add(`Text on a ${t} callout`, v('foreground'), tint(t), 4.5);
+  add('Text on a box that needs you', v('foreground'), v('ask-tint'), 4.5);
+  add('Secondary text on a box that needs you', v('muted-foreground'), v('ask-tint'), 4.5);
+  add('Secondary text on the Review column', v('muted-foreground'), 'color-mix(in srgb,var(--ocean) 10%,var(--band))', 4.5);
+  add('Waiting label on a box that needs you', v('waiting'), v('ask-tint'), 4.5);
   return rows;
 }
 function contrastHtml() {
