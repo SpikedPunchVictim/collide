@@ -1663,6 +1663,7 @@ impl FileRuns {
                 sandbox: None,
                 on_cold: ctx.on_cold,
                 fanout: None,
+                env: Default::default(),
                 then: None,
             },
             model: ctx.model.clone(),

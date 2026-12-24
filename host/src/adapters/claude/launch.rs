@@ -367,6 +367,7 @@ mod tests {
                 sandbox: None,
                 on_cold: collide_core::workflow::OnCold::default(),
                 fanout: None,
+                env: Default::default(),
                 then: None,
             },
             model: None,

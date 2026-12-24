@@ -289,6 +289,9 @@ pub struct AgentPhase {
     pub on_cold: OnCold,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fanout: Option<Fanout>,
+    /// Environment variables for what the phase runs, as `{{ }}` templates; a value wins over its role's (0.5).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub then: Option<Then>,
 }
@@ -315,6 +318,9 @@ pub struct ScriptPhase {
     pub outputs: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record: bool,
+    /// Environment variables for what the phase runs, as `{{ }}` templates; a value wins over its role's (0.5).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub then: Option<Then>,
 }
@@ -331,6 +337,9 @@ pub struct WaitPhase {
     pub timeout: Duration,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Environment variables for what the phase runs, as `{{ }}` templates; a value wins over its role's (0.5).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub then: Option<Then>,
 }
@@ -449,11 +458,13 @@ struct RawPhase {
     human: Option<String>,
     on: Option<BTreeMap<String, Target>>,
     show: Option<Vec<String>>,
+    env: Option<BTreeMap<String, String>>,
     then: Option<Then>,
 }
 
 const AGENT_KEYS: &[&str] = &[
-    "role", "prompt", "label", "gates", "outputs", "record", "sandbox", "on_cold", "fanout", "then",
+    "role", "prompt", "label", "gates", "outputs", "record", "sandbox", "on_cold", "fanout", "env",
+    "then",
 ];
 const SCRIPT_KEYS: &[&str] = &[
     "script",
@@ -463,9 +474,10 @@ const SCRIPT_KEYS: &[&str] = &[
     "gates",
     "outputs",
     "record",
+    "env",
     "then",
 ];
-const WAIT_KEYS: &[&str] = &["wait", "interval", "timeout", "label", "then"];
+const WAIT_KEYS: &[&str] = &["wait", "interval", "timeout", "label", "env", "then"];
 const HUMAN_KEYS: &[&str] = &["human", "on", "show", "label"];
 
 impl RawPhase {
@@ -489,6 +501,7 @@ impl RawPhase {
             ("human", self.human.is_some()),
             ("on", self.on.is_some()),
             ("show", self.show.is_some()),
+            ("env", self.env.is_some()),
             ("then", self.then.is_some()),
         ];
         all.into_iter()
@@ -537,6 +550,7 @@ impl RawPhase {
                 sandbox: self.sandbox,
                 on_cold: self.on_cold.unwrap_or_default(),
                 fanout: self.fanout,
+                env: self.env.unwrap_or_default(),
                 then: self.then,
             }),
             "script" => Phase::Script(ScriptPhase {
@@ -547,6 +561,7 @@ impl RawPhase {
                 gates: self.gates.unwrap_or_default(),
                 outputs: self.outputs.unwrap_or_default(),
                 record: self.record.unwrap_or_default(),
+                env: self.env.unwrap_or_default(),
                 then: self.then,
             }),
             "wait" => Phase::Wait(WaitPhase {
@@ -554,6 +569,7 @@ impl RawPhase {
                 interval: self.interval.unwrap_or(DEFAULT_WAIT_INTERVAL),
                 timeout: self.timeout.ok_or_else(|| missing("timeout"))?,
                 label: self.label,
+                env: self.env.unwrap_or_default(),
                 then: self.then,
             }),
             _ => Phase::Human(HumanPhase {

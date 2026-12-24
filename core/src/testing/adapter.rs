@@ -149,6 +149,7 @@ pub fn sample_launch_request() -> LaunchRequest {
             sandbox: None,
             on_cold: OnCold::default(),
             fanout: None,
+            env: Default::default(),
             then: None,
         },
         model: None::<ModelRef>,

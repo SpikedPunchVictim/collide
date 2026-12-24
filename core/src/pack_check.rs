@@ -539,6 +539,15 @@ impl Check {
                 Phase::Wait(wait) => self.path(&format!("{at}.wait"), &wait.wait),
                 Phase::Human(human) => self.empty(&format!("{at}.human"), &human.human),
             }
+            let env = match phase {
+                Phase::Agent(agent) => Some(&agent.env),
+                Phase::Script(script) => Some(&script.env),
+                Phase::Wait(wait) => Some(&wait.env),
+                Phase::Human(_) => None,
+            };
+            for (key, value) in env.into_iter().flatten() {
+                self.template(&format!("{at}.env.{key}"), value);
+            }
             if let Some(Then::Decision(decision)) = phase.then() {
                 self.path(&format!("{at}.then.script"), &decision.script);
             }

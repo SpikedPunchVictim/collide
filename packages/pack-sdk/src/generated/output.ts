@@ -4318,6 +4318,12 @@ export interface PhaseTable {
  * An `agent` phase: one role. With `fanout:` it is a `fanout` phase.
  */
 export interface AgentPhase {
+  /**
+   * Environment variables for what the phase runs, as `{{ }}` templates; a value wins over its role's (0.5).
+   */
+  env?: {
+    [k: string]: string
+  }
   fanout?: Fanout | null
   gates?: string[]
   label?: string | null
@@ -4390,6 +4396,12 @@ export interface EndTarget {
  */
 export interface ScriptPhase {
   agentWork?: boolean
+  /**
+   * Environment variables for what the phase runs, as `{{ }}` templates; a value wins over its role's (0.5).
+   */
+  env?: {
+    [k: string]: string
+  }
   gates?: string[]
   label?: string | null
   outputs?: string[]
@@ -4403,6 +4415,12 @@ export interface ScriptPhase {
  * `timeout` is required.
  */
 export interface WaitPhase {
+  /**
+   * Environment variables for what the phase runs, as `{{ }}` templates; a value wins over its role's (0.5).
+   */
+  env?: {
+    [k: string]: string
+  }
   /**
    * A whole number and a unit: 30s, 120m, 2h, 1d.
    */
