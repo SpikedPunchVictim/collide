@@ -2488,6 +2488,10 @@ export interface PackReviewData {
    * The commit a `git:` source resolved to. Absent for a `dev:` folder.
    */
   commit?: string | null
+  /**
+   * What the pack adds to the board, each named `<pack>/<name>`.
+   */
+  declares?: string[]
   hooks: PackReviewLine[]
   /**
    * The hosts a run of the pack's roles may reach without asking. Absent for a pack that lists none.
