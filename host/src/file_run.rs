@@ -90,6 +90,7 @@ use crate::leaving::Leaving;
 use crate::metrics::Metrics;
 use crate::metrics_store::WaitKind;
 use crate::models::load_user_models;
+use crate::os::fs::DirBuilderExt;
 use crate::phases::{HostFacts, PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases};
 use crate::queue::Queue;
 use crate::read_guard::ReadGuard;
@@ -130,7 +131,6 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, Read};
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -210,6 +210,25 @@ pub struct FileRunConfig {
 
 /// The name of the folder in a run's own folder that the agent's `TMPDIR` names.
 pub const RUN_TEMP_DIR: &str = "tmp";
+
+/// The most bytes the path of a run's temp folder may have on Linux. Claude's sandbox puts its sockets there, named
+/// `claude-http-<16 hex>.sock` (measured with 2.1.358), and a socket's path has at most 107 bytes. With a longer one
+/// the sandbox does not start and every command of the agent is refused.
+pub const MAX_RUN_TEMP_BYTES: usize = 107 - "/claude-socks-0123456789abcdef.sock".len();
+
+/// Why Claude's sandbox cannot start with `run_temp` as the agent's temp folder, or `Ok`.
+fn check_run_temp(run_temp: &Path) -> Result<(), String> {
+    let len = run_temp.as_os_str().len();
+    if !cfg!(target_os = "linux") || len <= MAX_RUN_TEMP_BYTES {
+        return Ok(());
+    }
+    Err(format!(
+        "the run's temp folder {} is {len} bytes long, and Claude's sandbox needs at most {MAX_RUN_TEMP_BYTES}: set {} to \
+         a shorter folder and restart the daemon",
+        run_temp.display(),
+        crate::daemon::ROOT_ENV
+    ))
+}
 
 /// The text of the turn that goes first to a session that was resumed: the stream ended mid-work, and the tool waits for
 /// a user turn before it goes on (S1).
@@ -616,6 +635,16 @@ fn run_order(run: &str) -> (u64, u64) {
     (next(), next())
 }
 
+/// Where this daemon's count of runs begins. Two daemons can start a run in the same millisecond, and a stop finds a
+/// run's processes by its id: with one id for both, the stop of one would reach the other's agent. It is a short number,
+/// because the id is part of a socket's path ([`crate::daemon::MAX_SOCKET_PATH_BYTES`]).
+fn first_count() -> u64 {
+    let mut bytes = [0u8; 2];
+    // Without randomness the ids are still this daemon's own.
+    let _ = crate::os::random_bytes(&mut bytes);
+    u64::from(u16::from_be_bytes(bytes)) % 1000
+}
+
 impl FileRuns {
     /// The runs of an earlier daemon are read back from the store, so the end of a phase that finished while no daemon
     /// ran still ends its run. A context that cannot be read is logged and left out.
@@ -661,7 +690,7 @@ impl FileRuns {
             timers: Mutex::new(HashMap::new()),
             timer_threads: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
-            counter: AtomicU64::new(0),
+            counter: AtomicU64::new(first_count()),
             presences: Mutex::new(presences),
             git_hosts: Mutex::new(git_hosts),
             cache_waits: Mutex::new(HashMap::new()),
@@ -709,7 +738,7 @@ impl FileRuns {
     /// workspace, so a worktree someone else made has no run). When a re-prompt took over a worktree, several runs
     /// share it and the newest is named: the run that most recently worked in it.
     pub fn run_of_workspace(&self, path: &Path) -> Option<String> {
-        let wanted = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let wanted = crate::os::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         // The table's lock is let go before any run's is taken: a start holds its run's lock and then takes the
         // table's, so taking them the other way round could deadlock. `recover` does the same.
         let runs: Vec<(String, Arc<Mutex<Live>>)> = locked(&self.live)
@@ -722,7 +751,7 @@ impl FileRuns {
                     .config
                     .workspaces_dir
                     .join(locked(live).ctx.workspace_name());
-                std::fs::canonicalize(&folder).unwrap_or(folder) == wanted
+                crate::os::fs::canonicalize(&folder).unwrap_or(folder) == wanted
             })
             .map(|(run, _)| run)
             .max_by_key(|run| run_order(run))
@@ -1607,6 +1636,7 @@ impl FileRuns {
             token_file: &self.config.token_file,
         })
         .map_err(|message| problem(format!("the sandbox plan: {message}")))?;
+        check_run_temp(&plan.run_temp).map_err(problem)?;
         Ok(plan)
     }
 
@@ -1698,10 +1728,19 @@ impl FileRuns {
         let mut env = scrubbed.env;
         ctx.env_removed = scrubbed.removed;
         // The agent's temp folder is the run's own, which the sandbox lets it write in.
-        env.insert(
-            "TMPDIR".to_string(),
-            request.sandbox.run_temp.to_string_lossy().into_owned(),
-        );
+        let names: &[&str] = if cfg!(windows) {
+            // Programs of Windows read the last two, and those of a Unix shell there the first.
+            &["TMPDIR", "TEMP", "TMP"]
+        } else {
+            &["TMPDIR"]
+        };
+        for name in names {
+            env.retain(|known, _| !(cfg!(windows) && known.eq_ignore_ascii_case(name)));
+            env.insert(
+                name.to_string(),
+                request.sandbox.run_temp.to_string_lossy().into_owned(),
+            );
+        }
         // The toolchains write the board's own cache, never the person's.
         if let Some(toolchain) = &request.sandbox.toolchain {
             env.extend(
@@ -1948,6 +1987,11 @@ impl FileRuns {
         };
         started.map_err(|error| problem(format!("starting the phase: {error}")))?;
         if let Err(error) = phases.send_turn(&key, first_turn) {
+            // A person who stopped the run as it started closed the agent's input: that is a stop, not a failure, and
+            // the phase's end records it ([`FileRuns::on_phase_end`]).
+            if phases.stop_requested(&key) {
+                return Ok(());
+            }
             // A phase that was never told its task would wait for it for good.
             let _ = phases.stop_run(run, Some(Duration::from_secs(2)));
             return Err(problem(format!("sending the task to the phase: {error}")).into());
@@ -3066,21 +3110,15 @@ fn write_snapshot(request: &LaunchRequest, dir: &Path) -> Result<(), Halt> {
 
 /// The first file called `program` in a folder of `path` that is a file with an execute bit.
 pub(crate) fn find_on_path(program: &str, path: Option<&str>) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    path?
-        .split(':')
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| Path::new(dir).join(program))
-        .find(|candidate| {
-            fs::metadata(candidate)
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        })
+    std::env::split_paths(path?)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .find_map(|dir| crate::os::program_in(&dir, program))
 }
 
 /// A random version 4 UUID, from the system's random source.
 pub(crate) fn new_uuid() -> std::io::Result<String> {
     let mut bytes = [0u8; 16];
-    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    crate::os::random_bytes(&mut bytes)?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -3107,6 +3145,20 @@ mod tests {
         assert_ne!(uuid, new_uuid().unwrap());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_temp_folder_too_long_for_the_sandboxs_sockets_is_refused_and_an_ordinary_homes_is_not() {
+        let of = |home: &str| {
+            crate::daemon::DaemonPaths::for_home(Path::new(home))
+                .runs_dir
+                .join("run-1798143957048-1587")
+                .join(RUN_TEMP_DIR)
+        };
+        assert_eq!(check_run_temp(&of("/home/twelve-chars")), Ok(()));
+        let message = check_run_temp(&of("/home/someone-with-a-much-longer-name")).unwrap_err();
+        assert!(message.contains("COLLIDE_DAEMON_ROOT"), "{message}");
+    }
+
     #[test]
     fn run_ids_order_by_the_time_and_then_the_count_not_by_their_text() {
         let mut ids = [
@@ -3125,6 +3177,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_is_found_in_the_first_folder_that_holds_an_executable_of_that_name() {
         assert_eq!(
@@ -3133,5 +3186,15 @@ mod tests {
         );
         assert_eq!(find_on_path("sh", Some("/nonexistent")), None);
         assert_eq!(find_on_path("sh", None), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_is_found_by_its_name_with_no_exe() {
+        assert_eq!(
+            find_on_path("cmd", Some(r"C:\nonexistent;C:\Windows\System32")),
+            Some(PathBuf::from(r"C:\Windows\System32\cmd.exe"))
+        );
+        assert_eq!(find_on_path("cmd", Some(r"C:\nonexistent")), None);
     }
 }

@@ -11,7 +11,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { parseArgs as nodeParseArgs } from 'node:util'
 import { RECORDINGS } from '../app/browser/support/ask-recordings.ts'
 
@@ -196,7 +196,7 @@ export function assertLookRoot(root: string): void {
 
 /** The first executable file called `name` in the folders of `path`, or null. Nothing is run. */
 export function findOnPath(name: string, path: string): string | null {
-  for (const dir of path.split(':')) {
+  for (const dir of path.split(delimiter)) {
     if (dir === '') continue
     const file = join(dir, name)
     try {

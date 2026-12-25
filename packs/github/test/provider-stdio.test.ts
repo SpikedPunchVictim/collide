@@ -47,7 +47,7 @@ type Message = Record<string, any>
  */
 async function run(
   requests: object[],
-  path: string = `${gh.bin}:/usr/bin:/bin`,
+  path: string = gh.path,
 ): Promise<{ messages: Message[]; stderr: string }> {
   const child = spawn(process.execPath, [main], {
     cwd: folder,
@@ -622,7 +622,7 @@ test('watch with pollSeconds 1 tells an edit, keeps its time in the data folder,
   fake.repos.set('acme/edge', repo)
   const child = spawn(process.execPath, [main], {
     cwd: folder,
-    env: { PATH: `${gh.bin}:/usr/bin:/bin`, HOME: folder, COLLIDE_PACK_DATA: data },
+    env: { PATH: gh.path, HOME: folder, COLLIDE_PACK_DATA: data },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   let stdout = ''
@@ -1441,7 +1441,7 @@ test('watch with projectsPollSeconds 1 tells a Status change of a project item, 
   fake.repos.set('acme/edge', repo)
   const child = spawn(process.execPath, [main], {
     cwd: folder,
-    env: { PATH: `${gh.bin}:/usr/bin:/bin`, HOME: folder, COLLIDE_PACK_DATA: join(folder, 'pack-data') },
+    env: { PATH: gh.path, HOME: folder, COLLIDE_PACK_DATA: join(folder, 'pack-data') },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   let stdout = ''

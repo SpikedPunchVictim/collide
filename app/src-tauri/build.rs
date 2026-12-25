@@ -23,8 +23,27 @@ fn make_writable(path: &Path) {
     }
 }
 
+/// The same on Windows, where only a file is read-only.
 #[cfg(not(unix))]
-fn make_writable(_path: &Path) {}
+fn make_writable(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    let mut permissions = meta.permissions();
+    if meta.is_file() && permissions.readonly() {
+        #[allow(clippy::permissions_set_readonly_false)] // Windows only, where it is one flag.
+        permissions.set_readonly(false);
+        let _ = fs::set_permissions(path, permissions);
+    }
+    if meta.is_dir() {
+        for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+            make_writable(&entry.path());
+        }
+    }
+}
 
 fn main() {
     // The window embeds the built front end. Create the folder if `pnpm build` has not run yet,

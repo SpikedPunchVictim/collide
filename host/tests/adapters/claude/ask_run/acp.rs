@@ -117,8 +117,11 @@ fn env_of(launch: &Value) -> BTreeMap<String, String> {
 /// then python, as the child is, so what they add on their own (`PWD`, and on macOS the interpreter's variables) is in
 /// it. A variable the daemon added or left out shows as a difference from the environment the child saw.
 fn child_sees(env: &BTreeMap<String, String>, cwd: &Path) -> BTreeMap<String, String> {
-    let script = format!("exec {PYTHON} -c 'import os, json; print(json.dumps(dict(os.environ)))'");
-    let output = Command::new("/bin/sh")
+    let script = format!(
+        "exec '{}' -c 'import os, json; print(json.dumps(dict(os.environ)))'",
+        super::common::python()
+    );
+    let output = Command::new(super::common::SH)
         .args(["-c", &script])
         .env_clear()
         .envs(env)
@@ -127,6 +130,21 @@ fn child_sees(env: &BTreeMap<String, String>, cwd: &Path) -> BTreeMap<String, St
         .output()
         .expect("sh starts");
     serde_json::from_slice(&output.stdout).expect("python printed the environment")
+}
+
+/// Checks that the agent saw `env` and what any child of the shell sees, and nothing else.
+fn assert_sees(seen: &BTreeMap<String, String>, env: &BTreeMap<String, String>, cwd: &Path) {
+    if cfg!(windows) {
+        // The launcher and the shell of Windows add names of their own, and change the form of `PATH`. What must not
+        // be there is something of the daemon's, which is this test's process.
+        for (name, value) in env.iter().filter(|(name, _)| *name != "PATH") {
+            assert_eq!(seen.get(name), Some(value), "{name}");
+        }
+        let own = |name: &&String| name.starts_with("CARGO") || name.starts_with("NEXTEST");
+        assert_eq!(seen.keys().find(own), None);
+        return;
+    }
+    assert_eq!(*seen, child_sees(env, cwd));
 }
 
 // ---- the run -----------------------------------------------------------------------------------------------------
@@ -484,7 +502,7 @@ fn the_child_gets_path_home_the_env_lines_the_secrets_the_run_markers_and_git_si
         ),
         ("GIT_CONFIG_VALUE_0".to_string(), String::new()),
     ]);
-    assert_eq!(seen, child_sees(&expected, &rig.folder));
+    assert_sees(&seen, &expected, &rig.folder);
     assert!(!seen.contains_key(OPENCODE_CONFIG_VAR));
     assert_eq!(launch["argv"], json!(["acp", "--x"]));
     assert_eq!(launch["cwd"], rig.folder.display().to_string());
@@ -522,7 +540,7 @@ fn for_opencode_the_child_gets_path_home_the_env_lines_the_secrets_and_the_permi
         ),
         ("GIT_CONFIG_VALUE_0".to_string(), String::new()),
     ]);
-    assert_eq!(seen, child_sees(&expected, &rig.folder));
+    assert_sees(&seen, &expected, &rig.folder);
 }
 
 #[test]
@@ -584,7 +602,12 @@ fn the_listener_check_runs_after_the_start_and_at_the_end_by_the_childs_pid_and_
     let mut stream = rig.start(rig.id(), "acp", "go");
     assert_eq!(stream.end(), AskEnd::Finished {});
     let pid = rig.child_pid();
-    assert_eq!(*asked.lock().unwrap(), vec![pid, pid]);
+    let asked = asked.lock().unwrap().clone();
+    #[cfg(unix)]
+    assert_eq!(asked, vec![pid, pid]);
+    // On Windows the child is the launcher of the script, whose python has a pid of its own.
+    #[cfg(windows)]
+    assert!(asked.len() == 2 && asked[0] == asked[1], "{asked:?} {pid}");
     let found = json!([{ "address": "127.0.0.1", "port": 4096 }]);
     assert_eq!(
         rig.record(rig.id())["listeners"],
@@ -662,6 +685,10 @@ fn an_agent_that_ended_before_the_end_check_says_so_and_is_not_reported_as_liste
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "the script launcher is between the daemon and the program that listens"
+)]
 fn the_real_lsof_reports_the_port_the_child_opened_in_the_record() {
     let mut system = ListenerCheck::system();
     system.first_after = Duration::ZERO;

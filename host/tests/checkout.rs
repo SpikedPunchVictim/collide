@@ -42,7 +42,7 @@ fn fresh_in(dir: PathBuf) -> (PathBuf, Cleanup) {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     // The temp folder may sit behind a symbolic link (macOS /var); git reports the real path.
-    let dir = fs::canonicalize(dir).unwrap();
+    let dir = collide_host::os::fs::canonicalize(dir).unwrap();
     (dir.clone(), Cleanup(dir))
 }
 
@@ -122,7 +122,7 @@ fn a_worktree_of_the_repository_is_a_checkout_and_so_is_the_main_one() {
 fn a_symbolic_link_to_a_worktree_is_that_checkout() {
     let (main, linked, _cleanup) = repo_with_a_worktree("resolve-link");
     let alias = main.parent().unwrap().join("alias");
-    std::os::unix::fs::symlink(&linked, &alias).unwrap();
+    collide_host::os::fs::symlink(&linked, &alias).unwrap();
     assert_eq!(
         resolve_checkout(&main, &main, alias.to_str().unwrap()).unwrap(),
         linked

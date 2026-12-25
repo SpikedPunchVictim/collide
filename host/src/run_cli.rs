@@ -270,7 +270,7 @@ pub fn run_with(
 /// command was run in.
 fn locate(env: &Env, given: &str) -> Result<(PathBuf, PathBuf), (u8, String)> {
     let cwd = env.cwd.as_path();
-    let file = std::fs::canonicalize(cwd.join(given))
+    let file = crate::os::fs::canonicalize(cwd.join(given))
         .ok()
         .filter(|path| path.is_file())
         .ok_or_else(|| (exit::ID, format!("no task file at {given:?}")))?;
@@ -300,7 +300,7 @@ pub fn toplevel(dir: &Path) -> Option<PathBuf> {
         return None;
     }
     let text = String::from_utf8(output.stdout).ok()?;
-    std::fs::canonicalize(text.trim_end_matches('\n')).ok()
+    crate::os::fs::canonicalize(text.trim_end_matches('\n')).ok()
 }
 
 pub(crate) fn is_final(state: &RunState) -> bool {
@@ -1329,7 +1329,8 @@ mod tests {
     fn the_models_hint_says_where_the_file_goes_and_maps_the_alias() {
         let hint = models_hint(Some("/home/u"), "fast", false);
         assert!(
-            hint.contains("/home/u/.config/collide/models.yaml"),
+            hint.replace('\\', "/")
+                .contains("/home/u/.config/collide/models.yaml"),
             "{hint}"
         );
         assert!(hint.contains("fast: { name: haiku }"), "{hint}");

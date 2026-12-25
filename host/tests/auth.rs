@@ -527,8 +527,11 @@ fn a_socket_path_over_103_bytes_fails_naming_the_path_and_the_limit() {
     assert_eq!(long.as_os_str().len(), MAX_SOCKET_PATH_BYTES + 1);
     let text = message(&auth::check_socket_path(&long).unwrap_err());
     assert!(text.contains(long.to_str().unwrap()), "{text}");
-    assert!(text.contains("104"), "{text}");
-    assert!(text.contains("103"), "{text}");
+    assert!(
+        text.contains(&(MAX_SOCKET_PATH_BYTES + 1).to_string()),
+        "{text}"
+    );
+    assert!(text.contains(&MAX_SOCKET_PATH_BYTES.to_string()), "{text}");
 }
 
 #[test]
@@ -857,7 +860,6 @@ fn a_shims_peer_is_checked_for_uid_and_nothing_else() {
 mod real_files {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     fn fresh(name: &str) -> PathBuf {
         let dir = common::scratch(name);
@@ -868,7 +870,7 @@ mod real_files {
 
     /// The uid that owns a file this process just made: the daemon's own, without a system call.
     fn own_uid(dir: &Path) -> u32 {
-        fs::metadata(dir).unwrap().uid()
+        common::owner_of(dir)
     }
 
     #[test]
@@ -876,7 +878,7 @@ mod real_files {
         let dir = fresh("auth-token-mode");
         let path = dir.join("token");
         auth::create_token_file(&path, "abc123").unwrap();
-        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+        let mode = common::mode_of(&path) & 0o7777;
         assert_eq!(mode, 0o600, "mode {mode:o}");
         assert_eq!(fs::read_to_string(&path).unwrap(), "abc123");
         let _ = fs::remove_dir_all(&dir);
@@ -907,7 +909,7 @@ mod real_files {
         let dir = fresh("auth-token-open");
         let path = dir.join("token");
         auth::create_token_file(&path, "abc123").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        common::open_to_others(&path);
         let text = message(&auth::read_token_file(&path).unwrap_err());
         assert!(
             text.contains(path.to_str().unwrap()) && text.contains("0644"),
@@ -932,7 +934,7 @@ mod real_files {
         let uid = own_uid(&root);
         let dir = root.join("sock");
         auth::check_socket_dir(&auth::StdFs, uid, &dir).unwrap();
-        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o7777;
+        let mode = common::mode_of(&dir) & 0o7777;
         assert_eq!(mode, 0o700, "mode {mode:o}");
         auth::check_socket_dir(&auth::StdFs, uid, &dir).unwrap();
         let _ = fs::remove_dir_all(&root);
@@ -945,11 +947,7 @@ mod real_files {
         let paths = DaemonPaths::for_home(&home);
         assert!(!paths.socket_dir.parent().unwrap().exists());
         auth::check_socket_dir(&auth::StdFs, uid, &paths.socket_dir).unwrap();
-        let mode = fs::metadata(&paths.socket_dir)
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o7777;
+        let mode = common::mode_of(&paths.socket_dir) & 0o7777;
         assert_eq!(mode, 0o700, "mode {mode:o}");
         auth::check_socket_dir(&auth::StdFs, uid, &paths.socket_dir).unwrap();
         let _ = fs::remove_dir_all(&home);
@@ -961,13 +959,18 @@ mod real_files {
         let uid = own_uid(&root);
         let dir = root.join("sock");
         auth::check_socket_dir(&auth::StdFs, uid, &dir).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o750)).unwrap();
+        #[cfg(unix)]
+        collide_host::os::fs::set_mode(&dir, 0o750).unwrap();
+        #[cfg(windows)]
+        common::open_to_others(&dir);
+        // Windows has no group bits: a folder that others can open reads as 0755.
+        let found = if cfg!(windows) { "0755" } else { "0750" };
         let text = message(&auth::check_socket_dir(&auth::StdFs, uid, &dir).unwrap_err());
         assert!(
-            text.contains(dir.to_str().unwrap()) && text.contains("0750"),
+            text.contains(dir.to_str().unwrap()) && text.contains(found),
             "{text}"
         );
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        collide_host::os::fs::set_mode(&dir, 0o700).unwrap();
         let text = message(&auth::check_socket_dir(&auth::StdFs, uid + 1, &dir).unwrap_err());
         assert!(text.contains(dir.to_str().unwrap()), "{text}");
         let _ = fs::remove_dir_all(&root);
@@ -980,7 +983,7 @@ mod real_files {
         let target = root.join("elsewhere");
         auth::check_socket_dir(&auth::StdFs, uid, &target).unwrap();
         let link = root.join("sock");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
+        collide_host::os::fs::symlink(&target, &link).unwrap();
         let text = message(&auth::check_socket_dir(&auth::StdFs, uid, &link).unwrap_err());
         assert!(text.contains(link.to_str().unwrap()), "{text}");
         let _ = fs::remove_dir_all(&root);

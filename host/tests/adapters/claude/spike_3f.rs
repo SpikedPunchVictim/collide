@@ -91,7 +91,7 @@ impl Root {
         let path = PathBuf::from(format!("/tmp/s16-{}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
-        Root(fs::canonicalize(&path).unwrap())
+        Root(collide_host::os::fs::canonicalize(&path).unwrap())
     }
 }
 
@@ -182,7 +182,7 @@ fn spike_3f() {
     );
     fs::create_dir_all(&out_dir).unwrap();
     let real_home = PathBuf::from(std::env::var("HOME").unwrap());
-    let config_dir = fs::canonicalize(
+    let config_dir = collide_host::os::fs::canonicalize(
         std::env::var("SPIKE_CONFIG").expect("SPIKE_CONFIG names a signed-in Claude config folder"),
     )
     .unwrap();

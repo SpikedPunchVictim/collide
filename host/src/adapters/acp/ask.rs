@@ -53,8 +53,6 @@ use collide_core::adapter::LaunchError;
 use collide_core::agent::{PermissionOptionKind, PermissionReply, PermissionRequest, ToolKind};
 use collide_core::settings::refused_acp_args;
 use std::collections::BTreeMap;
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// Collide's fixed ask prompt for an ACP agent: Claude's ([`crate::adapters::claude::ask::ASK_PROMPT`]) with its second
@@ -221,7 +219,7 @@ fn find_program(command: &str, path: Option<&str>) -> Result<PathBuf, LaunchErro
     if command.is_empty() {
         return invalid("the entry has no `command`".into());
     }
-    if !command.contains('/') {
+    if !command.contains(std::path::is_separator) {
         return find_on_path(command, path)
             .map_or_else(|| invalid(format!("`{command}` was not found on PATH")), Ok);
     }
@@ -231,8 +229,7 @@ fn find_program(command: &str, path: Option<&str>) -> Result<PathBuf, LaunchErro
             "`{command}` must be an absolute path, or a name that is found on PATH"
         ));
     }
-    let executable = fs::metadata(program)
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
+    let executable = crate::os::fs::is_executable_file(program);
     if !executable {
         return invalid(format!("`{command}` is not an executable file"));
     }
@@ -278,14 +275,14 @@ impl AskPermissions {
         let roots: Vec<PathBuf> = self
             .read
             .iter()
-            .filter_map(|root| fs::canonicalize(root).ok())
+            .filter_map(|root| crate::os::fs::canonicalize(root).ok())
             .collect();
         for path in &request.paths {
             let given = Path::new(path);
             if !given.is_absolute() {
                 return refuse(format!("`{path}` is not an absolute path"));
             }
-            match fs::canonicalize(given) {
+            match crate::os::fs::canonicalize(given) {
                 Err(error) => return refuse(format!("`{path}` cannot be resolved: {error}")),
                 Ok(real) if roots.iter().any(|root| real.starts_with(root)) => {}
                 Ok(real) => {

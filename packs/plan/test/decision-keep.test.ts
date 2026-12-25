@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { commitAll, connect, EPIC_FILE, frontmatter, git, spawnProvider, tempDir } from './helpers.ts'
+import { KILLED } from './killed.ts'
 
 const SHARED = '.collide/planning'
 const EPIC = 'ep-001-aa'
@@ -338,7 +339,7 @@ describe('resolve and keep are both files or neither', () => {
         actor: PERSON,
       })
     await expect(send(doomed)).rejects.toThrow('before it answered')
-    expect(await doomed.exited).toEqual({ code: null, signal: 'SIGKILL' })
+    expect(await doomed.exited).toEqual(KILLED)
 
     // The shared copy is written first, whole and resolved; the private one is as it was, open.
     const path = join(w.repo, EPIC_DIR, 'questions', `${id}-which-sample.md`)

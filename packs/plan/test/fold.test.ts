@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { FOLD_LINE } from '../src/fold.ts'
 import { BODY_CAP } from '../src/read-file.ts'
 import { call, connect, EPIC_FILE, fileVersion, makeRepo, spawnProvider, tempDir } from './helpers.ts'
+import { KILLED } from './killed.ts'
 
 // Stage 6d, 0.10 Task flow: `fold { into }` appends one dated line naming the source to the target's
 // `## Success criteria`, links the source `folded-into` the target, and drops the source with a reason. A run's agent
@@ -319,7 +320,7 @@ describe('fold is both files or neither', () => {
     const send = (client: { request: (method: string, params: unknown) => Promise<Row> }) =>
       client.request('apply', { op: 'fold', id: SOURCE, version, args: { into: TARGET }, actor: person })
     await expect(send(doomed)).rejects.toThrow('before it answered')
-    expect(await doomed.exited).toEqual({ code: null, signal: 'SIGKILL' })
+    expect(await doomed.exited).toEqual(KILLED)
 
     // The target is written first: it has its line, and the source is as it was. Both read, with no temp file left.
     expect(read(root, SOURCE_FILE)).toBe(source())
@@ -336,7 +337,8 @@ describe('fold is both files or neither', () => {
     expect(read(root, SOURCE_FILE)).toContain('  - { type: folded-into, to: ts-0002-bb }\n')
   }, 30_000)
 
-  test.skipIf(process.getuid?.() === 0)('a source that cannot be written puts the target back as it was', async () => {
+  // A read-only folder on Windows still takes files.
+  test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('a source that cannot be written puts the target back as it was', async () => {
     const root = world()
     const folder = join(root, EPICS, FIRST, 'tasks')
     const [sourceBefore, targetBefore] = [read(root, SOURCE_FILE), read(root, TARGET_FILE)]

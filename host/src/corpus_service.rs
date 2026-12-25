@@ -621,8 +621,8 @@ impl Inner {
     /// The board's checkouts now, from git, with the board's `checkout_filter` applied. `Err` says why not.
     fn discover(&self, exclude: &[String]) -> Result<Vec<CheckoutInfo>, String> {
         let listed = boards::worktrees(&self.root, &self.config.git_env)?;
-        let root = std::fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
-        let workspaces = std::fs::canonicalize(&self.config.workspaces_dir)
+        let root = crate::os::fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
+        let workspaces = crate::os::fs::canonicalize(&self.config.workspaces_dir)
             .unwrap_or_else(|_| self.config.workspaces_dir.clone());
         let mut found = Vec::new();
         for worktree in listed {

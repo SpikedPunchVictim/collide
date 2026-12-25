@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { mkdir, readdir, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, toNamespacedPath } from 'node:path'
 import type { ApplyResultInput } from '@collide/pack-sdk'
 import { replaceFile, syncDirectory } from './atomic.ts'
 import { drawFreeId, IdSourceError, KIND_IDS, nextNumber, seededGenerator, takenIds } from './ids.ts'
@@ -219,9 +219,11 @@ async function noEpic(root: string, layout: Layout, epic: string, into: RootName
 export async function makeDirectory(dir: string): Promise<void> {
   const first = await mkdir(dir, { recursive: true })
   if (first === undefined) return
+  // On Windows `mkdir` answers with the `\\?\` form of the path, so both sides are compared in that form.
+  const last = toNamespacedPath(first)
   for (let made = dir; ; made = dirname(made)) {
     await syncDirectory(dirname(made))
-    if (made === first) return
+    if (toNamespacedPath(made) === last) return
   }
 }
 

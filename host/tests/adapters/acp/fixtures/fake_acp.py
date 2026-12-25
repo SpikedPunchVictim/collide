@@ -70,6 +70,10 @@ import time
 import urllib.error
 import urllib.request
 
+# Windows' python would write "\r\n" for "\n", and in a code page of its own.
+for _stream in (sys.stdin, sys.stdout, sys.stderr):
+    _stream.reconfigure(encoding="utf-8", newline="\n")
+
 FILE_WAIT_SECONDS = 30
 EXIT_FILE_NEVER = 95
 EXIT_STEP_UNKNOWN = 96

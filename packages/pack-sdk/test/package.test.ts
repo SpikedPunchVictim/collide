@@ -13,10 +13,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 const pkgDir = join(import.meta.dirname, '..')
-const tsc = join(pkgDir, 'node_modules', '.bin', 'tsc')
+// Run by Node: the `.bin` entry is a shell script, which Windows cannot start.
+const tsc = join(pkgDir, 'node_modules', 'typescript', 'bin', 'tsc')
 const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'))
 
 /** The module specifiers a compiled JavaScript file imports, re-exports, `import()`s or `require`s. */
@@ -48,7 +50,7 @@ function jsFiles(dir: string): string[] {
 let out: string
 beforeAll(() => {
   out = mkdtempSync(join(tmpdir(), 'pack-sdk-build-'))
-  execFileSync(tsc, ['-p', join(pkgDir, 'tsconfig.build.json'), '--outDir', out], { cwd: pkgDir })
+  execFileSync(process.execPath, [tsc, '-p', join(pkgDir, 'tsconfig.build.json'), '--outDir', out], { cwd: pkgDir })
   writeFileSync(join(out, 'package.json'), '{"private": true, "type": "module"}')
 })
 afterAll(() => rmSync(out, { recursive: true, force: true }))
@@ -88,7 +90,7 @@ beforeAll(() => {
     mkdirSync(join(entry, 'node_modules', '@collide'), { recursive: true })
     mkdirSync(join(entry, 'pack'))
     writeFileSync(join(entry, 'package.json'), '{"private": true, "type": "module"}')
-    symlinkSync(sdk, join(entry, 'node_modules', '@collide', 'pack-sdk'))
+    symlinkSync(sdk, join(entry, 'node_modules', '@collide', 'pack-sdk'), 'junction')
     writeFileSync(join(entry, 'pack', 'hook.ts'), hookSource)
     const resultPath = join(root, 'result.json')
     let code: number | null = 0
@@ -167,7 +169,7 @@ test('the compiled output has declarations, no .ts specifiers, and loads under N
   }
   const names = execFileSync(
     process.execPath,
-    ['--input-type=module', '-e', `import * as sdk from ${JSON.stringify(join(out, 'index.js'))}; console.log(Object.keys(sdk).sort().join())`],
+    ['--input-type=module', '-e', `import * as sdk from ${JSON.stringify(pathToFileURL(join(out, 'index.js')).href)}; console.log(Object.keys(sdk).sort().join())`],
     { encoding: 'utf8' },
   ).trim()
   expect(names).toBe('defineHook,defineObserver,defineProvider,name')
@@ -198,7 +200,7 @@ test('only erasable syntax compiles: an enum is refused under the package config
     )
     let output = ''
     try {
-      execFileSync(tsc, ['-p', dir, '--noEmit'], { encoding: 'utf8', stdio: 'pipe' })
+      execFileSync(process.execPath, [tsc, '-p', dir, '--noEmit'], { encoding: 'utf8', stdio: 'pipe' })
     } catch (error) {
       output = String((error as { stdout?: string }).stdout)
     }

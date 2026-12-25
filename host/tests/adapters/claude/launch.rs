@@ -13,7 +13,7 @@ use collide_host::base_env::EnvSource;
 use collide_host::clock::{Clock, Reading};
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn refusal_message(role: serde_json::Value) -> String {
     match ClaudeAdapter.launch(&request(role)) {
@@ -58,7 +58,7 @@ fn the_output_caps_become_variables_and_an_unset_option_sets_nothing() {
         plain.env,
         BTreeMap::from([(
             "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
-            "1".to_string()
+            collide_host::adapters::claude::launch::RUN_SUBPROCESS_SCRUB.to_string()
         )]),
         "only the subprocess scrub: nothing a role did not ask for"
     );
@@ -98,9 +98,18 @@ fn an_assigned_session_passes_session_id_and_never_resume() {
     assert_eq!(value_of(argv, "--model"), Some("sonnet"));
     assert_eq!(value_of(argv, "--max-budget-usd"), Some("0.5"));
     assert_eq!(value_of(argv, "--agent"), Some("collide-demo-builder"));
-    assert_eq!(value_of(argv, "--agents"), Some("/snap/agents.json"));
-    assert_eq!(value_of(argv, "--settings"), Some("/snap/settings.json"));
-    assert_eq!(value_of(argv, "--mcp-config"), Some("/snap/mcp.json"));
+    assert_eq!(
+        value_of(argv, "--agents").map(Path::new),
+        Some(Path::new("/snap/agents.json"))
+    );
+    assert_eq!(
+        value_of(argv, "--settings").map(Path::new),
+        Some(Path::new("/snap/settings.json"))
+    );
+    assert_eq!(
+        value_of(argv, "--mcp-config").map(Path::new),
+        Some(Path::new("/snap/mcp.json"))
+    );
     assert_eq!(value_of(argv, "--setting-sources"), Some("user"));
     assert_eq!(value_of(argv, "--permission-prompt-tool"), Some("stdio"));
     assert_eq!(value_of(argv, "--input-format"), Some("stream-json"));

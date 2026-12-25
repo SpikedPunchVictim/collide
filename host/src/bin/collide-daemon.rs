@@ -24,6 +24,7 @@ fn fail(message: &str) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    collide_host::os::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // An argument it does not know is refused before anything is read or made.
     if let Some(other) = args.first().filter(|a| a.as_str() != "start") {
@@ -45,7 +46,19 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         None => {
             // A login shell's path when the environment names none: macOS's default shell.
-            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
+            let shell = std::env::var("SHELL").ok();
+            // Windows has no login shell: an empty name takes the person's variables from the system. (`SHELL` is there
+            // under Git Bash, and names nothing of the person's.) Only a daemon under a root of its own takes one, and
+            // only from inside that root: it is how a test gives its daemon an environment.
+            #[cfg(windows)]
+            let shell = shell
+                .filter(|shell| {
+                    std::env::var(ROOT_ENV).is_ok_and(|root| {
+                        !root.is_empty() && std::path::Path::new(shell).starts_with(root)
+                    })
+                })
+                .or_else(|| Some(String::new()));
+            let shell = shell.unwrap_or_else(|| "/bin/zsh".to_string());
             // The log is written through a file of its own with a size cap and one rotated file. A log that cannot be
             // opened leaves the daemon on standard error, which a launch has pointed at the same file.
             // Standard error follows each rotation when a launch has pointed it at the log.
@@ -90,11 +103,13 @@ fn main() -> ExitCode {
                 std::env::var(ROOT_ENV).ok().as_deref(),
                 std::process::id(),
             );
-            let exe = std::env::current_exe().and_then(std::fs::canonicalize);
+            let exe = std::env::current_exe().and_then(collide_host::os::fs::canonicalize);
             // The shim is `collide shim`, the binary next to this one; a shim that finds no daemon starts this one,
             // with the same root and home, so it finds the same files.
             if let Ok(exe) = exe {
-                options.shim_exe = exe.parent().map(|dir| dir.join("collide"));
+                options.shim_exe = exe
+                    .parent()
+                    .map(|dir| dir.join(collide_host::os::exe_name("collide")));
                 let env = FORWARDED_ENV
                     .into_iter()
                     .chain([LAUNCHCTL_ENV])
@@ -112,7 +127,7 @@ fn main() -> ExitCode {
 }
 
 fn start(paths: &DaemonPaths) -> ExitCode {
-    let exe = match std::env::current_exe().and_then(std::fs::canonicalize) {
+    let exe = match std::env::current_exe().and_then(collide_host::os::fs::canonicalize) {
         Ok(exe) => exe,
         Err(error) => return fail(&format!("cannot find its own executable: {error}")),
     };
@@ -132,7 +147,7 @@ fn start(paths: &DaemonPaths) -> ExitCode {
             println!("already running");
             ExitCode::SUCCESS
         }
-        Ok(StartKind::Launchd) => {
+        Ok(StartKind::Launchd | StartKind::Detached) => {
             println!("started");
             ExitCode::SUCCESS
         }

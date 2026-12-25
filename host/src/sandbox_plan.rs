@@ -123,6 +123,40 @@ pub const HOME_ROWS: [HomeRow; 30] = [
     folder(".config/BraveSoftware", "a browser profile (Brave, Linux)"),
 ];
 
+/// The rows of [`HOME_ROWS`] for the places Windows has instead. They count only there, so the settings of the other
+/// systems do not name them.
+pub const WINDOWS_HOME_ROWS: [HomeRow; 13] = [
+    folder("AppData/Roaming/GitHub CLI", "the GitHub CLI's login"),
+    folder("AppData/Roaming/gcloud", "Google Cloud credentials"),
+    folder("AppData/Roaming/gnupg", "GPG keys"),
+    folder("AppData/Roaming/Microsoft/Credentials", "saved logins"),
+    folder("AppData/Local/Microsoft/Credentials", "saved logins"),
+    folder(
+        "AppData/Roaming/Microsoft/Protect",
+        "the keys of saved logins",
+    ),
+    folder("AppData/Local/Google/Chrome", "a browser profile (Chrome)"),
+    folder("AppData/Local/Chromium", "a browser profile (Chromium)"),
+    folder("AppData/Roaming/Mozilla", "a browser profile (Firefox)"),
+    folder("AppData/Local/Mozilla", "a browser profile (Firefox)"),
+    folder("AppData/Local/BraveSoftware", "a browser profile (Brave)"),
+    folder("AppData/Local/Microsoft/Edge", "a browser profile (Edge)"),
+    folder(
+        "AppData/Roaming/Opera Software",
+        "a browser profile (Opera)",
+    ),
+];
+
+/// Every row under the home that counts on this system.
+fn home_rows() -> impl Iterator<Item = HomeRow> {
+    let more: &[HomeRow] = if cfg!(windows) {
+        &WINDOWS_HOME_ROWS
+    } else {
+        &[]
+    };
+    HOME_ROWS.into_iter().chain(more.iter().copied())
+}
+
 /// One entry of the read-deny list with its resolved real path and reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadDeny {
@@ -135,7 +169,7 @@ pub struct ReadDeny {
 /// data folder, the workspaces folder (when outside `data_dir`), and the owner's CLI token file.
 pub fn resolve_read_deny_rows(plan: &SandboxPlan) -> Result<Vec<ReadDeny>, String> {
     let mut rows = Vec::new();
-    for row in HOME_ROWS {
+    for row in home_rows() {
         let path = real_path(&plan.home.join(row.path)).map_err(|error| {
             format!(
                 "the read-deny path `~/{}` cannot be resolved: {error}",
@@ -301,7 +335,7 @@ pub fn real_path(path: &Path) -> io::Result<PathBuf> {
     let mut rest: Vec<&OsStr> = Vec::new();
     let mut at = path;
     loop {
-        match std::fs::canonicalize(at) {
+        match crate::os::fs::canonicalize(at) {
             Ok(mut real) => {
                 real.extend(rest.iter().rev());
                 return Ok(real);

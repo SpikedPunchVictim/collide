@@ -102,7 +102,7 @@ fn board_open_answers_the_same_line_as_board_list() {
         &fixture,
         "board.open",
         &BoardOpenParams {
-            root: fs::canonicalize(fixture.repo.work())
+            root: collide_host::os::fs::canonicalize(fixture.repo.work())
                 .unwrap()
                 .to_str()
                 .unwrap()
@@ -209,7 +209,7 @@ fn a_checkout_with_no_commit_has_no_line() {
         &fixture,
         "board.open",
         &BoardOpenParams {
-            root: fs::canonicalize(empty.work())
+            root: collide_host::os::fs::canonicalize(empty.work())
                 .unwrap()
                 .to_str()
                 .unwrap()
@@ -454,13 +454,12 @@ fn a_review_of_a_ref_that_does_not_exist_is_not_found() {
 
 /// A `git` on its own `PATH` that records each run and fails. Returns the `PATH` and the file it records in.
 fn recording_git(root: &std::path::Path) -> (std::ffi::OsString, std::path::PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let dir = root.join("fake-git");
     fs::create_dir(&dir).unwrap();
     let ran = root.join("fake-git-ran");
     let body = format!("#!/bin/sh\necho ran >> '{}'\nexit 1\n", ran.display());
     fs::write(dir.join("git"), body).unwrap();
-    fs::set_permissions(dir.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(dir.join("git")).unwrap();
     (dir.into_os_string(), ran)
 }
 

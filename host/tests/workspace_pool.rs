@@ -1,13 +1,13 @@
 //! Integration tests for APFS `clonefile` template worktree seeding and warm standby pool (ts-0321-cf).
 
 use collide_host::disk::{DiskError, DiskGuard, Floor, FreeSpace};
+use collide_host::os::fs::symlink;
 use collide_host::toolchain_cache::{CloneTree, SystemClone};
 use collide_host::workspace_pool::{
     PoolError, SeedOutcome, WarmPool, ensure_template, seed_artifacts, validate_seed_path,
 };
 use std::fs;
 use std::io;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,7 +22,7 @@ impl TempDir {
             std::env::temp_dir().join(format!("collide-wpool-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        Self(fs::canonicalize(&dir).unwrap_or(dir))
+        Self(collide_host::os::fs::canonicalize(&dir).unwrap_or(dir))
     }
 }
 
@@ -43,11 +43,20 @@ impl FreeSpace for FixedFree {
 static PLENTY_FREE: FixedFree = FixedFree(50 * 1024 * 1024 * 1024);
 static LOW_FREE: FixedFree = FixedFree(1024);
 
+/// What the system says for a volume that clones nothing.
+fn unsupported() -> io::Error {
+    #[cfg(unix)]
+    let code = libc::ENOTSUP;
+    #[cfg(windows)]
+    let code = 50; // ERROR_NOT_SUPPORTED
+    io::Error::from_raw_os_error(code)
+}
+
 struct UnsupportedClone;
 
 impl CloneTree for UnsupportedClone {
     fn clone_tree(&self, _from: &Path, _to: &Path) -> io::Result<()> {
-        Err(io::Error::from_raw_os_error(libc::ENOTSUP))
+        Err(unsupported())
     }
 }
 

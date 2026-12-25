@@ -172,7 +172,7 @@ fn collide(rig: &Rig, args: &[&str], env: &[(&str, &str)]) -> Output {
             .args(args)
             .current_dir(rig.repo.work())
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", common::SYSTEM_PATH)
             .env("HOME", root)
             .env("COLLIDE_DAEMON_ROOT", root)
             .envs(env.iter().copied()),

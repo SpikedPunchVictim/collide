@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { call, connect, EPIC_FILE, fileVersion, makeRepo, spawnProvider, tempDir } from './helpers.ts'
+import { KILLED } from './killed.ts'
 
 const EPICS = '.collide/planning/epics'
 const FOLDER = 'ep-001-aa-alpha'
@@ -530,7 +531,7 @@ describe('renameSection', () => {
     await expect(doomed.request('apply', { op: 'renameSection', args: { from: 'Pack', to: 'packs' } })).rejects.toThrow(
       'before it answered',
     )
-    expect(await doomed.exited).toEqual({ code: null, signal: 'SIGKILL' })
+    expect(await doomed.exited).toEqual(KILLED)
 
     // Scan order: the first file is renamed, the others are as they were, and every one of them reads.
     expect(read(root, ids[0]!)).not.toBe(before[0])

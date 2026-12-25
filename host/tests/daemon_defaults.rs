@@ -593,8 +593,8 @@ fn reset_moves_the_listed_files_aside_and_deletes_nothing() {
     for (path, bytes) in &before {
         let relative = path.strip_prefix(&dir);
         let moved = relative.as_ref().is_ok_and(|relative| {
-            let name = relative.to_string_lossy();
-            moved_files.iter().any(|file| *file == name) || name.starts_with(&board_folder)
+            let name = common::with_slashes(&relative.to_string_lossy());
+            moved_files.contains(&name) || name.starts_with(&board_folder)
         });
         if moved {
             assert!(!path.exists(), "{} was moved", path.display());

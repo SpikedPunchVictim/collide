@@ -36,7 +36,7 @@ function materialize(): string {
   const dir = mkdtempSync(join(temp, 'pack-'))
   cpSync(PACK, dir, { recursive: true })
   mkdirSync(join(dir, 'node_modules', '@collide'), { recursive: true })
-  symlinkSync(shim, join(dir, 'node_modules', '@collide', 'pack-sdk'))
+  symlinkSync(shim, join(dir, 'node_modules', '@collide', 'pack-sdk'), 'junction')
   return dir
 }
 

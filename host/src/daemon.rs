@@ -145,6 +145,8 @@ use crate::launch::{Launchctl, boot_out_recorded_job};
 use crate::listeners::ListenerCheck;
 use crate::login::{self, LoginSessions, SystemLoginSession};
 use crate::metrics::Metrics;
+use crate::os::net::{UnixListener, UnixStream, wait_for_connection};
+use crate::os::process;
 use crate::pack_location::Inputs;
 use crate::pack_update::PackError;
 use crate::phases::{
@@ -236,9 +238,6 @@ use collide_core::workflow::Workflow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-use std::os::unix::io::AsRawFd;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -246,7 +245,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The longest an `AF_UNIX` socket path may be on macOS, in bytes, without the terminating NUL (measured S3).
+#[cfg(unix)]
 pub const MAX_SOCKET_PATH_BYTES: usize = 103;
+/// The most bytes a socket path may have on Windows.
+#[cfg(windows)]
+pub const MAX_SOCKET_PATH_BYTES: usize = 107;
 
 /// The open-file soft limit the daemon raises itself to. The plan names launchd's 256 as too low and gives no target;
 /// this is room for the three files of each of about a hundred children.
@@ -317,15 +320,21 @@ impl DaemonPaths {
         }
     }
 
-    /// The user's own locations, which a real daemon uses: everything in `~/Library/Application Support/Collide`, so
-    /// that Collide makes no folder of its own in the home directory. The socket, the token and the lock file are in
+    /// The user's own locations, which a real daemon uses: everything in `~/Library/Application Support/Collide`
+    /// (`%USERPROFILE%\AppData\Local\Collide` on Windows, `~/.local/share/collide` on Linux, where the sandbox also needs
+    /// a short path: [`crate::file_run::MAX_RUN_TEMP_BYTES`]), so that Collide makes no folder of its own in the home directory. The socket, the token and the lock file are in
     /// its `run` folder (short enough for [`MAX_SOCKET_PATH_BYTES`] for an ordinary home); the runs, the store and the
     /// log are beside it.
     pub fn for_home(home: &Path) -> DaemonPaths {
-        let data = home
-            .join("Library")
-            .join("Application Support")
-            .join("Collide");
+        let data = if cfg!(windows) {
+            home.join("AppData").join("Local").join("Collide")
+        } else if cfg!(target_os = "linux") {
+            home.join(".local").join("share").join("collide")
+        } else {
+            home.join("Library")
+                .join("Application Support")
+                .join("Collide")
+        };
         let run = data.join("run");
         DaemonPaths {
             socket: run.join("d.sock"),
@@ -419,7 +428,7 @@ impl fmt::Display for SocketError {
         match self {
             SocketError::PathTooLong { path, len } => write!(
                 f,
-                "the socket path {} is {len} bytes, over the {MAX_SOCKET_PATH_BYTES}-byte limit of a macOS socket path",
+                "the socket path {} is {len} bytes, over the {MAX_SOCKET_PATH_BYTES}-byte limit of a socket path",
                 path.display()
             ),
             SocketError::UnsafeDir {
@@ -506,7 +515,18 @@ pub fn open_file_target(soft: u64, hard: u64, want: u64) -> Option<u64> {
     (target > soft).then_some(target)
 }
 
+/// Windows has no such limit to raise: a process opens as many handles as memory holds.
+#[cfg(windows)]
+pub fn raise_open_file_limit(want: u64) -> io::Result<OpenFileLimit> {
+    Ok(OpenFileLimit {
+        soft_before: want,
+        soft_after: want,
+        hard: want,
+    })
+}
+
 /// Raises the soft open-file limit to `want`, as far as the hard limit allows (`getrlimit`, `setrlimit`).
+#[cfg(unix)]
 pub fn raise_open_file_limit(want: u64) -> io::Result<OpenFileLimit> {
     let mut limit = libc::rlimit {
         rlim_cur: 0,
@@ -1361,6 +1381,17 @@ impl Daemon {
                 context: "could not start the accept thread".to_string(),
                 source,
             })?;
+        #[cfg(target_os = "linux")]
+        {
+            // It ends with the daemon's stop flag, and holds nothing that a stop waits for.
+            let calls = shared.clone();
+            spawn_named("collide-run-calls", move || mailbox_loop(&calls)).map_err(|source| {
+                SocketError::Io {
+                    context: "could not start the thread of the runs' calls".to_string(),
+                    source,
+                }
+            })?;
+        }
         let sampling = shared.clone();
         let sampler = spawn_named("collide-sampler", move || {
             sampler_loop(&sampling, &metrics, sampler_tick);
@@ -1898,7 +1929,7 @@ pub fn bind_socket(paths: &DaemonPaths) -> Result<UnixListener, SocketError> {
     auth::prepare_daemon_socket(&StdFs, auth::daemon_uid(), paths)?;
     let io_error = |context: String| move |source| SocketError::Io { context, source };
     match std::fs::symlink_metadata(&paths.socket) {
-        Ok(meta) if meta.file_type().is_socket() => {
+        Ok(meta) if crate::os::fs::is_socket(&meta) => {
             if UnixStream::connect(&paths.socket).is_ok() {
                 return Err(SocketError::AlreadyRunning {
                     socket: paths.socket.clone(),
@@ -1931,12 +1962,10 @@ pub fn bind_socket(paths: &DaemonPaths) -> Result<UnixListener, SocketError> {
         paths.socket.display()
     )))?;
     // The directory is `0700` already; the socket file is made private as well.
-    std::fs::set_permissions(&paths.socket, std::fs::Permissions::from_mode(0o600)).map_err(
-        io_error(format!(
-            "could not set the mode of the socket {}",
-            paths.socket.display()
-        )),
-    )?;
+    crate::os::fs::set_mode(&paths.socket, 0o600).map_err(io_error(format!(
+        "could not set the mode of the socket {}",
+        paths.socket.display()
+    )))?;
     listener.set_nonblocking(true).map_err(io_error(
         "could not make the listener non-blocking".to_string(),
     ))?;
@@ -1946,18 +1975,11 @@ pub fn bind_socket(paths: &DaemonPaths) -> Result<UnixListener, SocketError> {
 /// Accepts until the daemon stops, a thread for each connection, and removes the socket at the end.
 fn accept_loop(shared: &Arc<Shared>, listener: &UnixListener) {
     while !shared.stopping() {
-        let mut poll = libc::pollfd {
-            fd: listener.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: `poll` points at one `pollfd` that lives for the call, and the count says so.
-        let ready = unsafe { libc::poll(&mut poll, 1, STOP_CHECK.as_millis() as i32) };
-        if ready <= 0 {
+        if !wait_for_connection(listener, STOP_CHECK) {
             continue;
         }
         match listener.accept() {
-            Ok((stream, _)) => admit_connection(shared, stream),
+            Ok((stream, _)) => admit_connection(shared, stream, None),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
             Err(e) => {
                 shared.log.line(&format!("accept failed: {e}"));
@@ -1969,7 +1991,21 @@ fn accept_loop(shared: &Arc<Shared>, listener: &UnixListener) {
     shared.log.line("daemon stopped");
 }
 
-fn admit_connection(shared: &Arc<Shared>, stream: UnixStream) {
+/// Takes the calls of the live runs' commands until the daemon stops (`crate::run_mailbox`).
+#[cfg(target_os = "linux")]
+fn mailbox_loop(shared: &Arc<Shared>) {
+    const LOOK: Duration = Duration::from_millis(50);
+    let mut boxes = crate::run_mailbox::Mailboxes::new(shared.paths.runs_dir.clone());
+    while !shared.stopping() {
+        for (run, stream) in boxes.take() {
+            admit_connection(shared, stream, Some(run));
+        }
+        std::thread::sleep(LOOK);
+    }
+}
+
+/// Serves `stream` on a thread of its own. `run` is the run whose temp folder it came through, if it did.
+fn admit_connection(shared: &Arc<Shared>, stream: UnixStream, run: Option<String>) {
     if shared.connections.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
         shared.connections.fetch_sub(1, Ordering::SeqCst);
         shared.log.line(&format!(
@@ -1979,7 +2015,7 @@ fn admit_connection(shared: &Arc<Shared>, stream: UnixStream) {
     }
     let serving = shared.clone();
     let started = spawn_named("collide-connection", move || {
-        serve_connection(&serving, stream);
+        serve_connection(&serving, stream, run);
         serving.connections.fetch_sub(1, Ordering::SeqCst);
     });
     if let Err(e) = started {
@@ -2110,13 +2146,21 @@ fn log_refusal(log: &DaemonLog, refused: &SocketError) {
     log.line(&format!("a connection was refused: {refused}"));
 }
 
-fn serve_connection(shared: &Shared, mut stream: UnixStream) {
-    let pid = crate::sysproc::peer_pid(&stream).ok();
-    let admitted = match auth::admit(
-        shared.uid,
-        &UnixPeer { stream: &stream },
-        shared.tree.as_ref(),
-    ) {
+fn serve_connection(shared: &Shared, mut stream: UnixStream, through_run: Option<String>) {
+    // The peer of a call through a run's folder is this process, which copies it.
+    let pid = match through_run {
+        Some(_) => None,
+        None => crate::sysproc::peer_pid(&stream).ok(),
+    };
+    let admitted = match &through_run {
+        Some(run) => Ok(Admitted::of_run(run.clone())),
+        None => auth::admit(
+            shared.uid,
+            &UnixPeer { stream: &stream },
+            shared.tree.as_ref(),
+        ),
+    };
+    let admitted = match admitted {
         Ok(admitted) => admitted,
         Err(refused) => {
             log_refusal(&shared.log, &refused);
@@ -2143,6 +2187,16 @@ fn serve_connection(shared: &Shared, mut stream: UnixStream) {
     let Some(session) = handshake(shared, &mut lines, &mut stream, admitted, pid) else {
         return;
     };
+    // Another run's token does not make it that run.
+    if let Some(run) = &through_run
+        && !matches!(session.caller(), Caller::RunAgent { run: signed_in } if signed_in == run)
+    {
+        shared.log.line(&format!(
+            "a call from run {run} signed in as {:?} and was closed",
+            session.caller()
+        ));
+        return;
+    }
     shared.log.line(&format!(
         "pid {} connected as {:?}",
         pid.map_or("?".to_string(), |p| p.to_string()),
@@ -3087,6 +3141,11 @@ fn call(
             let capture = match captured.source {
                 EnvSource::LoginShell { shell } => EnvCapture::Captured {
                     shell,
+                    variables: captured.vars.len() as u32,
+                },
+                #[cfg(windows)]
+                EnvSource::System => EnvCapture::Captured {
+                    shell: "Windows".to_string(),
                     variables: captured.vars.len() as u32,
                 },
                 EnvSource::Minimal { shell, reason } => EnvCapture::FellBack {
@@ -6943,20 +7002,10 @@ fn run_stop(
 
 // ---- running ----------------------------------------------------------------------------------------------------
 
-extern "C" fn on_signal(_: libc::c_int) {
-    SIGNALED.store(true, Ordering::SeqCst);
-}
-
 /// Runs the daemon until `SIGTERM` or `SIGINT`: the start sequence in the module doc, then the serve loop. `SIGHUP` is
 /// left alone: a daemon that is in its launcher's session by mistake should end with it, and the start test says so.
 pub fn run(options: DaemonOptions) -> Result<(), SocketError> {
-    // SAFETY: `on_signal` only stores to an atomic, which is async-signal-safe, and `signal` takes the handler's
-    // address as `sighandler_t`.
-    unsafe {
-        let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
-        libc::signal(libc::SIGTERM, handler);
-        libc::signal(libc::SIGINT, handler);
-    }
+    process::on_stop_request(&SIGNALED);
     Daemon::start(options)?.wait();
     Ok(())
 }
@@ -7071,7 +7120,10 @@ mod tests {
         }
         .to_string();
         assert!(message.contains("/very/long/path.sock"), "{message}");
-        assert!(message.contains("103"), "{message}");
+        assert!(
+            message.contains(&MAX_SOCKET_PATH_BYTES.to_string()),
+            "{message}"
+        );
     }
 
     #[test]
@@ -7177,6 +7229,15 @@ mod tests {
         assert!(paths.token_file.starts_with(&paths.socket_dir));
     }
 
+    /// Where a home keeps the daemon's files.
+    const SUPPORT: &str = if cfg!(windows) {
+        "AppData/Local/Collide"
+    } else if cfg!(target_os = "linux") {
+        ".local/share/collide"
+    } else {
+        "Library/Application Support/Collide"
+    };
+
     #[test]
     fn the_root_variable_wins_over_home_and_neither_is_an_error() {
         let paths = DaemonPaths::from_env(Some("/tmp/x"), Some("/Users/someone")).unwrap();
@@ -7185,7 +7246,7 @@ mod tests {
         assert!(
             paths
                 .socket
-                .starts_with("/Users/someone/Library/Application Support/Collide/run")
+                .starts_with(Path::new("/Users/someone").join(SUPPORT).join("run"))
         );
         assert!(DaemonPaths::from_env(None, None).is_err());
         assert!(DaemonPaths::from_env(Some(""), Some("")).is_err());
@@ -7194,7 +7255,7 @@ mod tests {
     #[test]
     fn a_home_gives_the_run_files_in_application_support_and_the_data_where_it_was() {
         let paths = DaemonPaths::for_home(Path::new("/Users/someone"));
-        let support = "/Users/someone/Library/Application Support/Collide";
+        let support = &Path::new("/Users/someone").join(SUPPORT);
         assert_eq!(paths.socket_dir, Path::new(support).join("run"));
         assert_eq!(paths.socket, Path::new(support).join("run/d.sock"));
         assert_eq!(paths.token_file, Path::new(support).join("run/token"));

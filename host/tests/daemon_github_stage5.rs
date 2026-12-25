@@ -165,7 +165,7 @@ fn collide(rig: &Rig, args: &[&str], env: &[(&str, &str)]) -> Output {
             .args(args)
             .current_dir(rig.repo.work())
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", common::SYSTEM_PATH)
             .env("HOME", root)
             .env("COLLIDE_DAEMON_ROOT", root)
             .envs(env.iter().copied()),
@@ -541,7 +541,7 @@ fn a_clone_with_a_github_origin_and_no_collide_folder_opens_with_a_quiet_hint_wh
         &rig,
         "board.open",
         &BoardOpenParams {
-            root: std::fs::canonicalize(rig.repo.work())
+            root: collide_host::os::fs::canonicalize(rig.repo.work())
                 .unwrap()
                 .to_str()
                 .unwrap()
@@ -569,7 +569,7 @@ fn a_clone_with_a_github_origin_and_no_collide_folder_opens_with_a_quiet_hint_wh
         &rig,
         "board.checks",
         &BoardChecksParams {
-            root: std::fs::canonicalize(rig.repo.work())
+            root: collide_host::os::fs::canonicalize(rig.repo.work())
                 .unwrap()
                 .to_str()
                 .unwrap()
@@ -718,7 +718,7 @@ fn a_runs_environment_holds_no_github_token_and_the_gh_token_is_in_no_event_log_
         &CaptureOptions {
             timeout: Duration::from_secs(10),
             cap_bytes: CAPTURE_CAP_BYTES,
-            fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+            fallback: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
         },
     );
     assert_eq!(

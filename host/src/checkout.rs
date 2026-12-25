@@ -106,14 +106,14 @@ fn checkouts(root: &Path) -> Result<Vec<PathBuf>, CheckoutError> {
     Ok(String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| line.strip_prefix("worktree "))
-        .filter_map(|path| std::fs::canonicalize(path).ok())
+        .filter_map(|path| crate::os::fs::canonicalize(path).ok())
         .collect())
 }
 
 /// The checkout that `given` names: a path (relative to `cwd`) that is an entry of `git worktree list` for the
 /// repository whose main checkout is `root`, compared with symbolic links resolved. Anything else is refused.
 pub fn resolve_checkout(root: &Path, cwd: &Path, given: &str) -> Result<PathBuf, CheckoutError> {
-    let path = std::fs::canonicalize(cwd.join(given)).map_err(|error| {
+    let path = crate::os::fs::canonicalize(cwd.join(given)).map_err(|error| {
         CheckoutError::UnreadableCheckout {
             given: given.to_string(),
             detail: error.to_string(),

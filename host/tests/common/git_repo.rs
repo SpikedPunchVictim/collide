@@ -5,7 +5,6 @@
 use super::TempRoot;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -82,6 +81,12 @@ impl GitRepo {
             &work,
             &["init", "--quiet", "--initial-branch=main"],
         );
+        // Git for Windows turns it on for the system, and the tests compare bytes.
+        #[cfg(windows)]
+        git_text(root.path(), &work, &["config", "core.autocrlf", "false"]);
+        // The launcher beside a script is no part of the repository.
+        #[cfg(windows)]
+        fs::write(work.join(".git/info/exclude"), "*.exe\n").unwrap();
         GitRepo { root, work }
     }
 
@@ -115,13 +120,16 @@ impl GitRepo {
 
     pub fn write_executable(&self, rel: &str, bytes: &[u8]) {
         self.write(rel, bytes);
-        fs::set_permissions(self.work.join(rel), fs::Permissions::from_mode(0o755)).unwrap();
+        super::make_executable(self.work.join(rel)).unwrap();
+        // Windows keeps no such bit with a file, so git is told.
+        #[cfg(windows)]
+        self.git(&["update-index", "--add", "--chmod=+x", rel]);
     }
 
     pub fn symlink(&self, rel: &str, target: &str) {
         let path = self.work.join(rel);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(target, path).unwrap();
+        collide_host::os::fs::symlink(target, path).unwrap();
     }
 
     pub fn remove(&self, rel: &str) {

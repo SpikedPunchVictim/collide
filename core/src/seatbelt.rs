@@ -356,6 +356,8 @@ mod tests {
         }
     }
 
+    // The profile is for macOS, and `Path::join` writes `\` on Windows.
+    #[cfg(unix)]
     #[test]
     fn renders_default_deny_reads_writes_git_protections_and_proxy() {
         let plan = sample_plan();

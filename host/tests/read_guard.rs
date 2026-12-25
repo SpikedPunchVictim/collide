@@ -4,11 +4,11 @@
 mod common;
 
 use collide_core::agent::{PermissionRequest, ToolKind};
+use collide_host::os::fs::symlink;
 use collide_host::read_guard::ReadGuard;
 use common::TempRoot;
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 /// A data folder with another run's file, a worktree the run keeps and a home, under a root. The rows are the data
@@ -22,7 +22,7 @@ struct Rig {
 impl Rig {
     fn new() -> Rig {
         let root = TempRoot::new();
-        let base = fs::canonicalize(root.path()).unwrap();
+        let base = collide_host::os::fs::canonicalize(root.path()).unwrap();
         for folder in [
             "data/runs/mine",
             "data/runs/other",
@@ -56,7 +56,9 @@ impl Rig {
     }
 
     fn at(&self, below: &str) -> PathBuf {
-        fs::canonicalize(self.root.path()).unwrap().join(below)
+        collide_host::os::fs::canonicalize(self.root.path())
+            .unwrap()
+            .join(below)
     }
 }
 

@@ -25,6 +25,7 @@ use super::launch::{MCP_FILE, SETTINGS_FILE, SUBPROCESS_SCRUB_VAR, invalid, safe
 use super::{PROGRAM, env_strip};
 use crate::atomic_write::{AtomicError, write_atomically};
 use crate::file_run::find_on_path;
+use crate::os::fs::DirBuilderExt;
 use collide_core::adapter::{LaunchError, LaunchSpec, refuse_unmet_capabilities};
 use collide_core::agent::{Capabilities, Support};
 use collide_core::profile::RoleConfig;
@@ -33,7 +34,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, DirBuilder};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// The tools the ask can use on files, and the whole of `--tools`: Bash, Edit and Write are not there.
@@ -210,7 +210,7 @@ pub fn write_ask_folder(dir: &Path, endpoint: &str, token: &str) -> Result<(), A
         .recursive(true)
         .mode(DIR_MODE)
         .create(dir)
-        .and_then(|()| fs::set_permissions(dir, fs::Permissions::from_mode(DIR_MODE)))
+        .and_then(|()| crate::os::fs::set_mode(dir, DIR_MODE))
         .map_err(folder)?;
     let settings = json!({ "autoMemoryEnabled": false });
     let mcp = json!({

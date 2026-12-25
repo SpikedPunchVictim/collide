@@ -48,10 +48,10 @@ use http::{Policy, Refusal, Request};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -121,8 +121,7 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<Args, Strin
 /// 16 random bytes as hex, from the system.
 fn make_token() -> Result<String, String> {
     let mut bytes = [0u8; 16];
-    fs::File::open("/dev/urandom")
-        .and_then(|mut random| random.read_exact(&mut bytes))
+    collide_host::os::random_bytes(&mut bytes)
         .map_err(|error| format!("could not read a random token: {error}"))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
@@ -314,14 +313,12 @@ impl Bridge {
 }
 
 fn parent_alive(pid: &str) -> bool {
-    Command::new("/bin/kill")
-        .args(["-0", pid])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    pid.parse()
+        .is_ok_and(|pid| collide_host::os::process::send_signal(pid, 0).is_ok())
 }
 
 fn main() -> ExitCode {
+    collide_host::os::init();
     let args = match parse_args() {
         Ok(args) => args,
         Err(message) => return fail(&message),
@@ -336,7 +333,7 @@ fn main() -> ExitCode {
     };
     let port = listener.local_addr().map(|addr| addr.port()).unwrap_or(0);
 
-    let exe = match std::env::current_exe().and_then(fs::canonicalize) {
+    let exe = match std::env::current_exe().and_then(collide_host::os::fs::canonicalize) {
         Ok(exe) => exe,
         Err(error) => return fail(&format!("could not find its own executable: {error}")),
     };
@@ -344,7 +341,7 @@ fn main() -> ExitCode {
         return fail("its executable has no folder");
     };
     let daemon = Arc::new(ChildDaemon::new(
-        beside.join("collide-daemon"),
+        beside.join(collide_host::os::exe_name("collide-daemon")),
         &args.root,
         args.shell,
         args.packs,

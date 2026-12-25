@@ -273,7 +273,9 @@ fn a_read_through_dot_dot_from_the_worktree_into_the_data_folder_is_denied() {
     let up = "../".repeat(30);
     let path = format!(
         "{{{{cwd}}}}/{up}{}",
-        rig.data(OTHER_TOKEN).trim_start_matches('/')
+        rig.data(OTHER_TOKEN)
+            .trim_start_matches(|c: char| cfg!(windows) && c != '\\' && c != '/')
+            .trim_start_matches(['/', '\\'])
     );
     assert_refused(rig, None, "Read", &read(&path), READ_REFUSAL);
 }

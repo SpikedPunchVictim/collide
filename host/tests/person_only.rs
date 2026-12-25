@@ -256,7 +256,7 @@ impl Rig {
     }
 
     fn checkout(&self) -> PathBuf {
-        fs::canonicalize(self.fixture.repo.work()).unwrap()
+        collide_host::os::fs::canonicalize(self.fixture.repo.work()).unwrap()
     }
 
     /// What the provider wrote for `id`, or `None` when it wrote nothing.
@@ -409,6 +409,7 @@ fn agent_client_child() {
     let Ok(text) = std::env::var(AGENT_CALLS) else {
         return;
     };
+    collide_host::os::init();
     let spec: Value = serde_json::from_str(&text).unwrap();
     let paths = collide_host::daemon::DaemonPaths::under(Path::new(spec["root"].as_str().unwrap()));
     let mut client = collide_host::owner_client::OwnerClient::connect(&paths, "agent-child")

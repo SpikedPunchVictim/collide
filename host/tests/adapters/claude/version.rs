@@ -14,7 +14,7 @@ use std::time::Duration;
 
 fn env(root: &TempRoot) -> BTreeMap<String, String> {
     BTreeMap::from([
-        ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+        ("PATH".to_string(), super::common::SYSTEM_PATH.to_string()),
         (
             "HOME".to_string(),
             root.path().to_str().unwrap().to_string(),
@@ -79,7 +79,7 @@ fn the_binary_gets_exactly_the_environment_it_is_given() {
     let dump = root.join("env.txt");
     let path = root.script(
         "claude",
-        &format!("#!/bin/sh\nenv > {}\necho 2.1.325\n", dump.display()),
+        &format!("#!/bin/sh\nenv > '{}'\necho 2.1.325\n", dump.display()),
     );
     read_version(
         &path,
@@ -88,7 +88,9 @@ fn the_binary_gets_exactly_the_environment_it_is_given() {
     .unwrap();
     let seen = fs::read_to_string(dump).unwrap();
     assert!(seen.contains("ONLY=this"), "{seen}");
-    assert!(!seen.contains("HOME="), "{seen}");
+    // Windows' own variables and the `HOME` of the shell there are no part of what it is given.
+    let not_given = if cfg!(windows) { "CARGO_" } else { "HOME=" };
+    assert!(!seen.contains(not_given), "{seen}");
 }
 
 #[test]

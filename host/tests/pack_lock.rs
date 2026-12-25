@@ -12,7 +12,6 @@ use collide_host::pack_lock::{read_lock, resolve_pin, set_pin};
 use common::TempRoot;
 use common::remote::Remote;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 struct Mirrored {
@@ -206,8 +205,9 @@ fn the_file_gets_the_mode_asked_for_and_no_temp_file_is_left() {
         let file = root.join(name);
         set_pin(&file, SOURCE, &a_pin('a', 'b'), mode).unwrap();
         assert_eq!(
-            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-            mode,
+            common::mode_of(&file) & 0o777,
+            // A folder that is private makes private files on Windows.
+            if cfg!(windows) { 0o600 } else { mode },
             "{name}"
         );
     }

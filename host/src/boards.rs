@@ -21,7 +21,7 @@ pub fn board_checkout(checkout: &Checkout, env: &[(String, String)]) -> Result<C
         Err(CheckoutError::NoMainCheckout { .. }) => return Ok(checkout.clone()),
         Err(other) => return Err(other.to_string()),
     };
-    let main = std::fs::canonicalize(&main).map_err(|error| {
+    let main = crate::os::fs::canonicalize(&main).map_err(|error| {
         format!(
             "the main checkout `{}` of `{}` cannot be read ({error}); check that the folder is still there",
             main.display(),
@@ -219,7 +219,7 @@ pub fn checkout_or_why(folder: &Path, env: &[(String, String)]) -> Result<Checko
             folder.display()
         )));
     };
-    let root = std::fs::canonicalize(&top).map_err(|error| {
+    let root = crate::os::fs::canonicalize(&top).map_err(|error| {
         NotACheckout::Unknown(format!(
             "the checkout at `{top}` cannot be read ({error}); check that the folder is still there"
         ))
@@ -349,7 +349,7 @@ pub fn worktrees(root: &Path, env: &[(String, String)]) -> Result<Vec<Worktree>,
             }
         }
         if let (Some(path), false) = (path, bare)
-            && let Ok(path) = std::fs::canonicalize(&path)
+            && let Ok(path) = crate::os::fs::canonicalize(&path)
         {
             found.push(Worktree { path, branch });
         }

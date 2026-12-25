@@ -125,7 +125,7 @@ impl FakeClaude {
             .args(words)
             .current_dir(cwd)
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", crate::common::SYSTEM_PATH)
             .env("HOME", root.path())
             .envs(env)
             .stdin(Stdio::piped())
@@ -211,8 +211,7 @@ impl Drop for Running {
     fn drop(&mut self) {
         if let Some(shim) = self.0.take() {
             let pid = shim.identity().pid;
-            // SAFETY: `kill` takes two integers; the pid is the child this test's shim started and has not reaped.
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
             let _ = shim::reap(pid);
         }
     }
@@ -264,13 +263,13 @@ pub fn play(
     let run_dir = root.join("run");
     fs::create_dir(&run_dir).unwrap();
     let spec = ShimSpec {
-        program: PYTHON.into(),
+        program: common::python().into(),
         args: vec![
             fake_claude_script().display().to_string(),
             recording(name).display().to_string(),
         ],
         env: BTreeMap::from([
-            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("PATH".to_string(), crate::common::SYSTEM_PATH.to_string()),
             ("HOME".to_string(), root.path().display().to_string()),
         ]),
         cwd: root.path().to_path_buf(),
@@ -403,7 +402,6 @@ impl<'a> BinarySpec<'a> {
 impl ClaudeBinary {
     /// Writes the file `claude` in `dir`, a folder the test owns.
     pub fn write(dir: &std::path::Path, spec: &BinarySpec) -> ClaudeBinary {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("claude");
         let log = dir.join("claude-calls.log");
         let hooks = if spec.emulate_hooks {
@@ -440,8 +438,12 @@ impl ClaudeBinary {
         // A new file renamed over the old one: on macOS an executable rewritten in place is killed when it runs again.
         let fresh = dir.join(".claude.new");
         fs::write(&fresh, script).unwrap();
-        fs::set_permissions(&fresh, fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        crate::common::make_executable(&fresh).unwrap();
         fs::rename(&fresh, &path).unwrap();
+        // The launcher that Windows starts is beside the script and has its name.
+        #[cfg(windows)]
+        crate::common::make_executable(&path).unwrap();
         ClaudeBinary { path, log }
     }
 

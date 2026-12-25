@@ -15,7 +15,6 @@ use collide_host::base_env::{BaseEnvironment, EnvSource};
 use collide_host::clock::{Clock, Reading};
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 const TOKEN: &str = "ask-token-7f3a91c2d4e65b08";
@@ -45,7 +44,7 @@ fn text(path: &Path) -> &str {
 }
 
 fn mode_of(path: &Path) -> u32 {
-    fs::metadata(path).unwrap().permissions().mode() & 0o777
+    crate::common::mode_of(path) & 0o777
 }
 
 fn refusal(result: Result<impl std::fmt::Debug, LaunchError>) -> String {
@@ -71,9 +70,9 @@ fn the_argv_is_the_pinned_line_word_for_word_for_the_default_entry() {
         "--setting-sources".into(),
         "".into(),
         "--settings".into(),
-        format!("{}/settings.json", ask.display()),
+        ask.join("settings.json").display().to_string(),
         "--mcp-config".into(),
-        format!("{}/mcp.json", ask.display()),
+        ask.join("mcp.json").display().to_string(),
         "--strict-mcp-config".into(),
         "--permission-prompts".into(),
         "none".into(),
@@ -268,8 +267,8 @@ fn it_uses_only_the_collide_mcp_server_and_the_cheap_model() {
     };
     assert!(argv.iter().any(|word| word == "--strict-mcp-config"));
     assert_eq!(
-        after("--mcp-config"),
-        format!("{}/mcp.json", root.join("ask").display())
+        std::path::PathBuf::from(after("--mcp-config")),
+        root.join("ask").join("mcp.json")
     );
     assert_eq!(after("--model"), "haiku");
     assert!(argv.iter().any(|word| word == "--no-session-persistence"));
@@ -569,7 +568,7 @@ fn a_symlink_is_not_followed_by_the_remove() {
     let real = root.join("real");
     write_ask_folder(&real, ENDPOINT, TOKEN).unwrap();
     let link = root.join("link");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
+    collide_host::os::fs::symlink(&real, &link).unwrap();
     assert!(remove_ask_folder(&link).is_err());
     assert!(
         real.join("mcp.json").exists(),

@@ -1,6 +1,7 @@
 //! Runs a process to its end, within a time (ts-0068-wx): the version read, the smoke check, the proxy lookup and the
 //! published-version fetch each run one short process of the daemon's own and must not wait on it for ever.
 
+use crate::os::process;
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -29,7 +30,7 @@ pub struct GroupSessions {
 #[derive(Debug, Default)]
 struct GroupState {
     /// The pid of each leader that has not been waited for. It is the id of the leader's process group.
-    live: BTreeSet<libc::pid_t>,
+    live: BTreeSet<u32>,
     /// Set by [`GroupSessions::end_all`]; no run starts after it.
     ended: bool,
 }
@@ -40,7 +41,7 @@ impl GroupSessions {
         let mut state = self.lock();
         state.ended = true;
         for pid in &state.live {
-            kill_group(*pid);
+            process::kill_group(*pid);
         }
     }
 
@@ -58,7 +59,7 @@ impl GroupSessions {
         if state.ended {
             return false;
         }
-        state.live.insert(pid as libc::pid_t);
+        state.live.insert(pid);
         true
     }
 
@@ -69,7 +70,8 @@ impl GroupSessions {
         let mut state = self.lock();
         let status = child.try_wait();
         if !matches!(status, Ok(None)) {
-            state.live.remove(&(child.id() as libc::pid_t));
+            state.live.remove(&child.id());
+            process::forget_group(child.id());
         }
         status
     }
@@ -77,10 +79,11 @@ impl GroupSessions {
     /// Ends the child's group, waits for the child and forgets it, all under the lock (see `try_wait`).
     fn end_and_wait(&self, child: &mut Child) {
         let mut state = self.lock();
-        kill_group(child.id() as libc::pid_t);
+        process::kill_group(child.id());
         let _ = child.kill();
         let _ = child.wait();
-        state.live.remove(&(child.id() as libc::pid_t));
+        state.live.remove(&child.id());
+        process::forget_group(child.id());
     }
 }
 
@@ -144,11 +147,10 @@ fn run(
     timeout: Duration,
     group: Option<&GroupSessions>,
 ) -> Result<Captured, String> {
-    if let Some(sessions) = group {
-        if sessions.is_ended() {
-            return Err(ENDED_REASON.to_string());
-        }
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    if let Some(sessions) = group
+        && sessions.is_ended()
+    {
+        return Err(ENDED_REASON.to_string());
     }
     command
         .stdin(if stdin.is_some() {
@@ -158,14 +160,19 @@ fn run(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    let mut child = match group {
+        Some(_) => process::spawn_in_group(&mut command),
+        None => process::keep_system_env(&mut command).spawn(),
+    }
+    .map_err(|error| error.to_string())?;
     // The sessions can have ended between the check above and the start.
     if let Some(sessions) = group
         && !sessions.add(child.id())
     {
-        kill_group(child.id() as libc::pid_t);
+        process::kill_group(child.id());
         let _ = child.kill();
         let _ = child.wait();
+        process::forget_group(child.id());
         return Err(ENDED_REASON.to_string());
     }
     if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
@@ -211,7 +218,7 @@ fn run(
     };
     // A run that the end of the sessions killed says so, not that a signal ended it.
     if let (Some(sessions), Ok(status)) = (group, &status)
-        && status.code().is_none()
+        && process::ending_signal(status).is_some()
         && sessions.is_ended()
     {
         return Err(ENDED_REASON.to_string());
@@ -229,14 +236,4 @@ fn run(
         stdout: stdout.unwrap_or_default(),
         stderr: stderr.unwrap_or_default(),
     })
-}
-
-/// Ends the process group `leader` leads, which `process_group(0)` made for it: its id is the group's. The leader is
-/// the caller's own child, not yet waited for, so its pid cannot name another group.
-fn kill_group(leader: libc::pid_t) {
-    // SAFETY: `killpg` takes two integers. The group is the one this run's child leads, and the child has not been
-    // waited for, so the id still names that group.
-    unsafe {
-        libc::killpg(leader, libc::SIGKILL);
-    }
 }

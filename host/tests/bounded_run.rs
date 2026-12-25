@@ -11,6 +11,13 @@ mod common;
 use common::{Grandchild, TempRoot};
 
 /// Runs `run_bounded` on a thread, so a run that never returns fails the test instead of hanging it.
+/// The `PATH` with `cat`, `sleep` and `sh`.
+const UNIX_TOOLS: &str = if cfg!(windows) {
+    r"C:\Program Files\Git\usr\bin"
+} else {
+    "/bin:/usr/bin"
+};
+
 fn within(
     limit: Duration,
     run: impl FnOnce() -> Result<usize, String> + Send + 'static,
@@ -26,7 +33,7 @@ fn within(
 
 fn cat() -> Command {
     let mut command = Command::new("cat");
-    command.env_clear().env("PATH", "/bin:/usr/bin");
+    command.env_clear().env("PATH", UNIX_TOOLS);
     command
 }
 
@@ -44,7 +51,7 @@ fn input_larger_than_a_pipe_is_echoed_back_whole() {
 #[test]
 fn a_process_that_never_reads_its_input_is_ended_at_the_timeout() {
     let mut sleeper = Command::new("sleep");
-    sleeper.env_clear().env("PATH", "/bin:/usr/bin").arg("60");
+    sleeper.env_clear().env("PATH", UNIX_TOOLS).arg("60");
     let input = vec![b'x'; 4 * 1024 * 1024];
     let result = within(Duration::from_secs(20), move || {
         run_bounded(sleeper, Some(&input), Duration::from_secs(1))
@@ -56,10 +63,15 @@ fn a_process_that_never_reads_its_input_is_ended_at_the_timeout() {
 
 /// A shell that runs `body`, with the pid of its background sleeper written to `pid_file` by the body.
 fn shell(body: &str) -> Command {
-    let mut command = Command::new("/bin/sh");
+    // The shell of Git for Windows takes a `\\` away and has pids of its own.
+    #[cfg(windows)]
+    let body = &body
+        .replace('\\', "/")
+        .replace("echo $! ", "echo $(cat /proc/$!/winpid) ");
+    let mut command = Command::new(common::SH);
     command
         .env_clear()
-        .env("PATH", "/bin:/usr/bin")
+        .env("PATH", UNIX_TOOLS)
         .arg("-c")
         .arg(body);
     command

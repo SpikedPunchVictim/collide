@@ -498,13 +498,9 @@ fn a_plain_setting_is_written_to_the_users_file_and_read_back_as_the_users() {
 
 #[test]
 fn the_users_file_is_private_to_the_user() {
-    use std::os::unix::fs::PermissionsExt;
     let rig = rig();
     rig.user(None, "disk.floor_gib", json!(7)).unwrap();
-    let mode = fs::metadata(rig.fixture.home().join(".config/collide/config.yaml"))
-        .unwrap()
-        .permissions()
-        .mode();
+    let mode = common::mode_of(rig.fixture.home().join(".config/collide/config.yaml"));
     assert_eq!(mode & 0o777, 0o600);
 }
 

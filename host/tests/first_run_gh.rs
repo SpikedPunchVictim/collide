@@ -43,7 +43,7 @@ fn fixture(
             Some(mode) => fake_gh::install(&root, mode),
             None => fake_gh::folder(&root),
         };
-        options.shell = clean_shell_printing(&root, &format!("{}:/usr/bin:/bin", dir.display()));
+        options.shell = clean_shell_printing(&root, &common::system_path_after(&dir));
         options.gh_login = Arc::new(GhAuthStatus);
         options.log = Box::new(kept);
     });
@@ -58,7 +58,7 @@ fn fixture(
 }
 
 fn folder(fixture: &Fixture) -> String {
-    fs::canonicalize(fixture.repo.work())
+    collide_host::os::fs::canonicalize(fixture.repo.work())
         .unwrap()
         .to_str()
         .unwrap()
@@ -314,7 +314,7 @@ fn a_daemon_given_no_probe_never_runs_gh() {
     let fixture = Fixture::with_options(|options| {
         let root = PathBuf::from(options.home.clone().expect("the fixture sets a home"));
         let dir = fake_gh::install(&root, Gh::SignedIn);
-        options.shell = clean_shell_printing(&root, &format!("{}:/usr/bin:/bin", dir.display()));
+        options.shell = clean_shell_printing(&root, &common::system_path_after(&dir));
     });
     fixture.repo.git(&["remote", "add", "origin", ORIGIN]);
 

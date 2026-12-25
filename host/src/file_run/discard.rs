@@ -148,8 +148,10 @@ impl FileRuns {
                 "the run's folder name {name:?} is not a plain name"
             ));
         }
-        let (Ok(folder), Ok(inside)) = (fs::canonicalize(recorded), fs::canonicalize(workspaces))
-        else {
+        let (Ok(folder), Ok(inside)) = (
+            crate::os::fs::canonicalize(recorded),
+            crate::os::fs::canonicalize(workspaces),
+        ) else {
             return refuse(format!(
                 "it or the daemon's workspaces folder {} could not be resolved",
                 workspaces.display()

@@ -9,7 +9,6 @@ use collide_host::git_objects::{
 };
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -42,7 +41,7 @@ fn fake_git(root: &TempRoot, body: &str) -> OsPath {
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("git");
     fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(&script).unwrap();
     OsPath(dir)
 }
 
@@ -227,6 +226,10 @@ fn list_gives_a_blob_its_id_and_size() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a file name on Windows holds none of these characters"
+)]
 fn list_returns_a_name_with_a_space_a_newline_or_a_quote_whole() {
     let repo = GitRepo::new();
     for name in ["with space.txt", "line\nbreak.txt", "quote\"d.txt"] {
@@ -604,6 +607,7 @@ fn a_folder_of_plain_files_has_the_id_git_gives() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "a file has no executable bit on Windows")]
 fn an_executable_file_changes_the_id_and_matches_git() {
     let repo = GitRepo::new();
     repo.write("run.sh", b"#!/bin/sh\n");
@@ -657,6 +661,7 @@ fn a_folder_with_no_files_has_the_empty_tree_id() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "a file has no executable bit on Windows")]
 fn two_folders_with_equal_files_have_the_same_id_with_or_without_a_repository() {
     let one = GitRepo::new();
     let two = GitRepo::new();
@@ -668,7 +673,7 @@ fn two_folders_with_equal_files_have_the_same_id_with_or_without_a_repository() 
     fs::create_dir_all(plain.join("bin")).unwrap();
     fs::write(plain.join("pack.yaml"), b"name: x\n").unwrap();
     fs::write(plain.join("bin/run"), b"#!/bin/sh\n").unwrap();
-    fs::set_permissions(plain.join("bin/run"), fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(plain.join("bin/run")).unwrap();
     let id = reader().tree_of_folder(one.work()).unwrap();
     assert_eq!(reader().tree_of_folder(two.work()).unwrap(), id);
     assert_eq!(reader().tree_of_folder(&plain).unwrap(), id);
@@ -705,9 +710,10 @@ fn a_repository_config_that_names_an_fsmonitor_is_never_run_when_a_folder_is_has
     let marker = repo.root().join("fsmonitor-ran");
     let script = repo.root().script(
         "fsmonitor.sh",
-        &format!("touch {}\nprintf '\\0'\n", marker.display()),
+        &format!("#!/bin/sh\ntouch '{}'\nprintf '\\0'\n", marker.display()),
     );
-    repo.git(&["config", "core.fsmonitor", script.to_str().unwrap()]);
+    let script = common::with_slashes(script.to_str().unwrap());
+    repo.git(&["config", "core.fsmonitor", &script]);
     repo.git(&["status", "--short"]);
     assert!(
         marker.exists(),
@@ -725,9 +731,10 @@ fn a_repository_config_that_names_an_fsmonitor_is_never_run_when_objects_are_rea
     let marker = repo.root().join("fsmonitor-ran");
     let script = repo.root().script(
         "fsmonitor.sh",
-        &format!("touch {}\nprintf '\\0'\n", marker.display()),
+        &format!("#!/bin/sh\ntouch '{}'\nprintf '\\0'\n", marker.display()),
     );
-    repo.git(&["config", "core.fsmonitor", script.to_str().unwrap()]);
+    let script = common::with_slashes(script.to_str().unwrap());
+    repo.git(&["config", "core.fsmonitor", &script]);
     repo.git(&["status", "--short"]);
     assert!(marker.exists());
     fs::remove_file(&marker).unwrap();
@@ -791,7 +798,7 @@ fn tree_of_folder_removes_its_scratch_folder_when_git_fails() {
     let fake = fake_git(
         repo.root(),
         &format!(
-            "case \"$*\" in *' add '*) echo 'add failed' >&2; exit 2;; esac\nexec {} \"$@\"",
+            "case \"$*\" in *' add '*) echo 'add failed' >&2; exit 2;; esac\nexec '{}' \"$@\"",
             real.display()
         ),
     );
@@ -839,7 +846,7 @@ fn recording_git(root: &TempRoot) -> (OsPath, PathBuf) {
     let fake = fake_git(
         root,
         &format!(
-            "{{ echo \"ARGS $*\"; /usr/bin/env; echo END; }} >> {}\nexec {} \"$@\"",
+            "{{ echo \"ARGS $*\"; /usr/bin/env; echo END; }} >> '{}'\nexec '{}' \"$@\"",
             log.display(),
             real.display()
         ),
@@ -854,6 +861,10 @@ fn names(env: &[String]) -> BTreeSet<&str> {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "the shell that records the environment changes it on Windows"
+)]
 fn git_is_run_with_a_clean_environment_and_the_hardening_variables() {
     let repo = nested();
     let (fake, log) = recording_git(repo.root());
@@ -919,10 +930,17 @@ fn the_add_of_a_folder_hash_names_the_private_repository_and_the_folder() {
     let git_dir = value("GIT_DIR");
     assert!(git_dir.starts_with(scratch.to_str().unwrap()), "{git_dir}");
     assert_eq!(value("GIT_WORK_TREE"), repo.work().display().to_string());
-    assert_eq!(value("GIT_INDEX_FILE"), format!("{git_dir}/index"));
+    assert_eq!(
+        Path::new(&value("GIT_INDEX_FILE")),
+        Path::new(&git_dir).join("index")
+    );
     assert_eq!(value("GIT_NO_REPLACE_OBJECTS"), "1");
     for (args, env) in &calls {
-        assert!(!names(env).contains("HOME"), "`git {args}` has HOME");
+        // The shell that records the environment makes a `HOME` on Windows.
+        assert!(
+            cfg!(windows) || !names(env).contains("HOME"),
+            "`git {args}` has HOME"
+        );
     }
 }
 
@@ -1038,6 +1056,10 @@ fn a_git_that_exits_non_zero_gives_the_command_the_code_and_the_stderr_tail() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows also looks for git on the PATH of the process that starts it"
+)]
 fn a_missing_git_is_an_error_naming_the_command() {
     let repo = nested();
     let empty = repo.root().join("empty-bin");
@@ -1180,6 +1202,10 @@ fn entry_at_refuses_a_path_that_could_be_read_as_an_option_a_pathspec_or_the_com
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a file name on Windows holds none of these characters"
+)]
 fn entry_at_takes_a_name_with_a_glob_character_literally() {
     let repo = GitRepo::new();
     repo.write("dir/a*b.txt", b"star\n");

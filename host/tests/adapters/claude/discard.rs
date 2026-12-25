@@ -22,7 +22,6 @@ use collide_core::owner::{QueueAnswer, QueueAnswerParams, QueueAnswerResult, Que
 use collide_core::state::{RunState, WorkspaceState};
 use collide_host::store::Store;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 // ---- helpers ------------------------------------------------------------------------------------------------------
@@ -354,12 +353,33 @@ fn lock(tree: &Path) -> PathBuf {
     let folder = tree.join("locked");
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("file"), "held\n").unwrap();
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    #[cfg(unix)]
+    collide_host::os::fs::set_mode(&folder, 0o500).unwrap();
+    // Windows has no such mode; a file that a program holds open there cannot be deleted.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ: u32 = 1;
+        let mut open = fs::OpenOptions::new();
+        let held = open
+            .read(true)
+            .share_mode(SHARE_READ)
+            .open(folder.join("file"));
+        HELD.lock().unwrap().insert(folder.clone(), held.unwrap());
+    }
     folder
 }
 
+/// The files [`lock`] holds open.
+#[cfg(windows)]
+static HELD: std::sync::Mutex<std::collections::BTreeMap<PathBuf, fs::File>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 fn unlock(folder: &Path) {
-    fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+    #[cfg(unix)]
+    collide_host::os::fs::set_mode(folder, 0o700).unwrap();
+    #[cfg(windows)]
+    drop(HELD.lock().unwrap().remove(folder));
 }
 
 #[test]
@@ -700,7 +720,11 @@ fn a_discard_with_the_repository_gone_writes_its_intent_and_outcome() {
             EventBody::StepIntent { action, .. },
             EventBody::StepOutcome { result, .. },
         ] => {
-            assert!(action.contains(folder.to_str().unwrap()), "{action}");
+            let slashed = super::common::with_slashes;
+            assert!(
+                slashed(action).contains(&slashed(folder.to_str().unwrap())),
+                "{action}"
+            );
             assert!(
                 action.contains("repository") && action.contains("gone"),
                 "{action}"
@@ -744,7 +768,14 @@ fn a_run_of_an_earlier_daemon_is_discarded_after_a_restart_with_the_repository_i
 
     run.assert_removed();
     assert_eq!(run.category(), Category::Dropped);
-    assert!(run.fx.queue_all().is_empty());
+    // Checks of the board's own sources (`node` is not on the test's `PATH`) are no items of the run.
+    let left: Vec<_> = run
+        .fx
+        .queue_all()
+        .into_iter()
+        .filter(|item| item.run.is_some())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 #[test]
@@ -814,10 +845,9 @@ fn the_workspaces_folder_itself_and_another_runs_folder_are_refused() {
     assert!(run.tree().is_dir());
 }
 
-#[cfg(unix)]
 fn link_the_folder_to(run: &Reviewed, target: &Path) {
     fs::remove_dir_all(run.tree()).unwrap();
-    std::os::unix::fs::symlink(target, run.tree()).unwrap();
+    collide_host::os::fs::symlink(target, run.tree()).unwrap();
 }
 
 #[test]
@@ -832,7 +862,8 @@ fn a_run_folder_that_is_a_symlink_out_of_the_workspaces_folder_is_refused_and_no
 
     let message = run.refused_at_the_door();
 
-    assert!(message.contains(run.tree().to_str().unwrap()), "{message}");
+    let name = run.tree().file_name().unwrap().to_owned();
+    assert!(message.contains(name.to_str().unwrap()), "{message}");
     assert!(file.is_file(), "the link was followed");
     assert!(fs::symlink_metadata(run.tree()).unwrap().is_symlink());
 }
@@ -849,7 +880,8 @@ fn a_run_folder_that_is_a_symlink_out_of_the_workspaces_folder_is_refused_with_t
 
     let message = run.refused_at_the_door();
 
-    assert!(message.contains(run.tree().to_str().unwrap()), "{message}");
+    let name = run.tree().file_name().unwrap().to_owned();
+    assert!(message.contains(name.to_str().unwrap()), "{message}");
     assert!(file.is_file(), "the link was followed");
     assert!(fs::symlink_metadata(run.tree()).unwrap().is_symlink());
 }
@@ -859,7 +891,7 @@ fn a_symlink_inside_the_worktree_that_points_out_is_removed_and_not_followed() {
     let root = TempRoot::new();
     let mut run = reviewed(&root, &adds("a.txt"));
     let (elsewhere, file) = run.somewhere_else();
-    std::os::unix::fs::symlink(&elsewhere, run.tree().join("out")).unwrap();
+    collide_host::os::fs::symlink(&elsewhere, run.tree().join("out")).unwrap();
     run.delete_the_repository();
 
     let result = run.discard();

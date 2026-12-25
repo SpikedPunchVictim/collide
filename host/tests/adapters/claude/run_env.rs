@@ -22,12 +22,13 @@ const PHASE_VARIABLES: [(&str, &str); 4] = [
 
 /// Runs the test `name` of this binary as a child inside a phase's environment.
 fn run_inside_a_phase(name: &str) -> Output {
-    Command::new(std::env::current_exe().expect("the test binary's own path"))
-        .args(["--exact", name, "--test-threads=1"])
+    let mut test = Command::new(std::env::current_exe().expect("the test binary's own path"));
+    test.args(["--exact", name, "--test-threads=1"])
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .envs(PHASE_VARIABLES)
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    collide_host::os::process::keep_system_env(&mut test)
         .output()
         .expect("the test binary runs")
 }

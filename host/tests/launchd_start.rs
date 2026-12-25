@@ -27,8 +27,7 @@ const REAL_LAUNCHCTL: &str = "/bin/launchctl";
 const USER: &str = "collide-test";
 
 fn uid() -> u32 {
-    // SAFETY: `getuid` takes no arguments and cannot fail.
-    unsafe { libc::getuid() }
+    collide_host::auth::daemon_uid()
 }
 
 /// A login shell for the daemon's environment capture that records what it was started with, then prints the
@@ -79,13 +78,12 @@ impl Drop for DaemonGuard {
 }
 
 fn stop_pid(pid: i32) {
-    // SAFETY: `kill` takes two integers; the pid is a daemon this test started, from its own socket.
-    unsafe { libc::kill(pid, libc::SIGTERM) };
+    let _ = collide_host::os::process::send_signal(pid as u32, collide_host::os::process::SIGTERM);
     let gone = |within: Duration| {
         let until = std::time::Instant::now() + within;
         while std::time::Instant::now() < until {
             // SAFETY: signal 0 sends nothing; it asks whether the pid exists.
-            if unsafe { libc::kill(pid, 0) } != 0 {
+            if !common::pid_alive(pid as u32) {
                 return true;
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -94,7 +92,8 @@ fn stop_pid(pid: i32) {
     };
     if !gone(Duration::from_secs(5)) {
         // SAFETY: as above.
-        unsafe { libc::kill(pid, libc::SIGKILL) };
+        let _ =
+            collide_host::os::process::send_signal(pid as u32, collide_host::os::process::SIGKILL);
         gone(Duration::from_secs(5));
     }
 }
@@ -126,6 +125,10 @@ fn refusing_launchctl(root: &TempRoot) -> PathBuf {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "the start warns that launchd did not take the daemon, and only macOS has launchd"
+)]
 fn a_refused_bootstrap_starts_the_daemon_with_setsid_and_warns() {
     let root = TempRoot::new();
     let shell = recording_shell(&root);
@@ -149,6 +152,7 @@ fn a_refused_bootstrap_starts_the_daemon_with_setsid_and_warns() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "launchd is macOS's")]
 fn the_bootstrap_that_was_refused_named_the_gui_domain_and_a_plist_under_the_root() {
     let root = TempRoot::new();
     let shell = recording_shell(&root);
@@ -158,7 +162,9 @@ fn the_bootstrap_that_was_refused_named_the_gui_domain_and_a_plist_under_the_roo
     let output = start(&root, &shell, Some(&launchctl));
     assert!(output.status.success(), "{output:?}");
 
-    let run = fs::canonicalize(root.path()).unwrap().join("run");
+    let run = collide_host::os::fs::canonicalize(root.path())
+        .unwrap()
+        .join("run");
     let calls = fs::read_to_string(root.join("launchctl.log")).unwrap();
     let lines: Vec<&str> = calls.lines().collect();
     assert_eq!(lines.len(), 1, "{calls}");
@@ -171,9 +177,9 @@ fn the_bootstrap_that_was_refused_named_the_gui_domain_and_a_plist_under_the_roo
 
     // The plist launchctl was handed had the daemon, the three variables and the forwarded root, and it is gone now.
     let seen = fs::read_to_string(root.join("seen.plist")).unwrap();
-    let exe = fs::canonicalize(DAEMON).unwrap();
+    let exe = collide_host::os::fs::canonicalize(DAEMON).unwrap();
     assert!(seen.contains(exe.to_str().unwrap()), "{seen}");
-    let canonical_root = fs::canonicalize(root.path()).unwrap();
+    let canonical_root = collide_host::os::fs::canonicalize(root.path()).unwrap();
     for (name, value) in [
         ("USER", USER),
         ("HOME", canonical_root.to_str().unwrap()),
@@ -194,6 +200,10 @@ fn the_bootstrap_that_was_refused_named_the_gui_domain_and_a_plist_under_the_roo
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "the start warns that launchd did not take the daemon, and only macOS has launchd"
+)]
 fn a_start_under_an_overridden_root_does_not_try_launchd_unless_asked() {
     let root = TempRoot::new();
     let shell = recording_shell(&root);
@@ -322,7 +332,12 @@ fn a_real_launchd_job_starts_the_daemon_with_its_environment_and_a_python_child(
     println!("daemon environment (ps -E): {environment}");
     for expected in [
         format!("USER={USER}"),
-        format!("HOME={}", fs::canonicalize(root.path()).unwrap().display()),
+        format!(
+            "HOME={}",
+            collide_host::os::fs::canonicalize(root.path())
+                .unwrap()
+                .display()
+        ),
         "PATH=/usr/bin:/bin".to_string(),
     ] {
         assert!(
@@ -348,7 +363,10 @@ fn a_real_launchd_job_starts_the_daemon_with_its_environment_and_a_python_child(
     assert_eq!(saw["PATH"], "/usr/bin:/bin");
     assert_eq!(
         saw["HOME"],
-        fs::canonicalize(root.path()).unwrap().to_str().unwrap()
+        collide_host::os::fs::canonicalize(root.path())
+            .unwrap()
+            .to_str()
+            .unwrap()
     );
 
     // Ending the test's job leaves nothing loaded under its label.

@@ -6,14 +6,14 @@
 mod common;
 
 use collide_core::guard_mode::GuardMode;
+use collide_host::os::fs::symlink;
 use collide_host::sandbox_plan::{PlanInputs, build, read_write_paths, real_path};
 use common::TempRoot;
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 fn real(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap()
+    collide_host::os::fs::canonicalize(path).unwrap()
 }
 
 /// A repository with a linked worktree under `root`, and the daemon's folders.
@@ -90,6 +90,7 @@ fn a_worktree_under_a_temp_folder_reached_through_a_link_is_found_in_its_resolve
         "{:?}",
         plan.worktree
     );
+    #[cfg(target_os = "macos")]
     assert_ne!(
         plan.worktree, given.worktree,
         "the temp root is reached through a link, so the real form differs"
@@ -153,6 +154,10 @@ fn a_link_in_the_middle_of_a_path_is_followed() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows takes `..` out of a path before it looks at a folder, so nothing is guessed"
+)]
 fn a_dot_dot_after_the_part_that_does_not_exist_is_not_resolved_by_guessing() {
     let root = TempRoot::new();
     assert!(real_path(&root.join("nope/..")).is_err());
@@ -166,7 +171,10 @@ fn a_worktree_git_folder_that_is_not_a_linked_one_is_refused_naming_it() {
     let mut given = paths(&root);
     given.git_dir = root.join("plain/.git");
     let error = build(&inputs(&[], &given)).unwrap_err();
-    assert!(error.contains("plain/.git"), "{error}");
+    assert!(
+        common::with_slashes(&error).contains("plain/.git"),
+        "{error}"
+    );
     assert!(error.contains("worktrees"), "{error}");
 }
 
@@ -262,7 +270,8 @@ fn a_bad_entry_in_the_users_file_is_an_error_naming_the_file_the_key_and_the_ent
         "run:\n  write_paths: ['/tmp/cdt-*']\n",
     );
     let error = read_write_paths(Some(&root.join("home")), None).unwrap_err();
-    assert!(error.contains(path.to_str().unwrap()), "{error}");
+    let named = common::with_slashes(path.to_str().unwrap());
+    assert!(common::with_slashes(&error).contains(&named), "{error}");
     assert!(error.contains("run.write_paths"), "{error}");
     assert!(error.contains("/tmp/cdt-*"), "{error}");
 }

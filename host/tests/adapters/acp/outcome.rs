@@ -642,7 +642,12 @@ fn the_exit_a_lost_child_leaves_is_what_the_recording_did() {
         Step::default()
     });
     let record = played.exit.record.expect("a record");
-    assert_eq!(record.end, ExitEnd::Signaled { signal: 9 });
+    let expected = if cfg!(windows) {
+        ExitEnd::Exited { code: 9 } // no signals: python ends the process with the number as its code
+    } else {
+        ExitEnd::Signaled { signal: 9 }
+    };
+    assert_eq!(record.end, expected);
 }
 
 #[test]

@@ -34,7 +34,7 @@ describe('appEnv', () => {
 
   test('has cargo and rustup from the person, or the defaults below the person home', () => {
     expect(env.CARGO_HOME).toBe('/home/someone/.cargo')
-    expect(env.RUSTUP_HOME).toBe('/home/someone/.rustup')
+    expect(env.RUSTUP_HOME).toBe(join('/home/someone', '.rustup'))
     const set = appEnv({
       root: ROOT,
       shell: 's',
@@ -79,13 +79,13 @@ describe('appPath', () => {
   const base = { root: ROOT, personPath: '/opt/bin:/usr/bin', nodeDir: '/n', pnpmDir: '/p', cargoHome: '/c' }
 
   test('puts fake Claude first for the fake agent, then node, pnpm and cargo, and leaves the person path out', () => {
-    expect(appPath({ ...base, agent: 'fake' })).toEqual([`${ROOT}/bin`, '/n', '/p', '/c/bin', '/usr/bin', '/bin'])
+    expect(appPath({ ...base, agent: 'fake' })).toEqual([join(ROOT, 'bin'), '/n', '/p', join('/c', 'bin'), '/usr/bin', '/bin'])
   })
 
   test('keeps the person path for the real agent, with no fake Claude', () => {
     const path = appPath({ ...base, agent: 'real' })
-    expect(path).toEqual(['/n', '/p', '/c/bin', '/opt/bin', '/usr/bin', '/bin'])
-    expect(path).not.toContain(`${ROOT}/bin`)
+    expect(path).toEqual(['/n', '/p', join('/c', 'bin'), '/opt/bin', '/usr/bin', '/bin'])
+    expect(path).not.toContain(join(ROOT, 'bin'))
   })
 })
 

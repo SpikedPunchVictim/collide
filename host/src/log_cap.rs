@@ -12,10 +12,10 @@
 //!
 //! A single write over the cap is cut to the cap, so a line cannot take the file past it.
 
-use std::fs::{self, File, OpenOptions};
+pub use crate::os::fs::fd_is_file;
+use crate::os::fs::{OpenOptionsExt, RawFd, redirect_fd};
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The cap of `daemon.log`, in bytes. The plan sets none: ten megabytes is some tens of thousands of lines, enough to
@@ -56,30 +56,14 @@ impl CappedLog {
     }
 
     fn rotate(&mut self) -> io::Result<()> {
-        fs::rename(&self.path, &self.rotated)?;
+        crate::os::fs::rename(&self.path, &self.rotated)?;
         self.file = open_append(&self.path)?;
         self.size = 0;
         if let Some(fd) = self.follow {
-            // SAFETY: both descriptors are open: `file` is ours and `fd` was given to us as one that is.
-            if unsafe { libc::dup2(self.file.as_raw_fd(), fd) } < 0 {
-                return Err(io::Error::last_os_error());
-            }
+            redirect_fd(&self.file, fd)?;
         }
         Ok(())
     }
-}
-
-/// Whether descriptor `fd` is open on the file at `path` (the same device and inode).
-pub fn fd_is_file(fd: RawFd, path: &Path) -> bool {
-    let Ok(wanted) = fs::metadata(path) else {
-        return false;
-    };
-    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-    // SAFETY: `stat` is a valid, writable `stat`.
-    if unsafe { libc::fstat(fd, &mut stat) } != 0 {
-        return false;
-    }
-    stat.st_ino as u64 == wanted.ino() && stat.st_dev as u64 == wanted.dev()
 }
 
 fn open_append(path: &Path) -> io::Result<File> {
@@ -109,7 +93,13 @@ impl Write for CappedLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[cfg(unix)]
+    fn raw(file: &File) -> RawFd {
+        std::os::fd::AsRawFd::as_raw_fd(file)
+    }
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -191,6 +181,7 @@ mod tests {
         assert_eq!(len(&log_path), 10);
     }
 
+    #[cfg(unix)] // Windows has only standard error there, which a test cannot take.
     #[test]
     fn a_followed_descriptor_writes_to_the_current_log_after_two_rotations() {
         let dir = Dir::new();
@@ -201,26 +192,27 @@ mod tests {
             .append(true)
             .open(&log_path)
             .unwrap();
-        assert!(fd_is_file(followed.as_raw_fd(), &log_path));
-        let mut log = CappedLog::open_following(&log_path, 40, Some(followed.as_raw_fd())).unwrap();
+        assert!(fd_is_file(raw(&followed), &log_path));
+        let mut log = CappedLog::open_following(&log_path, 40, Some(raw(&followed))).unwrap();
         for n in 0..30 {
             writeln!(log, "entry {n:03}").unwrap();
         }
         writeln!(followed, "panic message").unwrap();
         let current = fs::read_to_string(&log_path).unwrap();
         assert!(current.contains("panic message"), "{current}");
-        assert!(fd_is_file(followed.as_raw_fd(), &log_path));
+        assert!(fd_is_file(raw(&followed), &log_path));
     }
 
+    #[cfg(unix)] // Windows has only standard error there, which a test cannot take.
     #[test]
     fn a_descriptor_on_another_file_is_not_the_log() {
         let dir = Dir::new();
         let log_path = dir.0.join("daemon.log");
         fs::write(&log_path, "").unwrap();
         let other = File::open(dir.0.join("daemon.log")).unwrap();
-        assert!(fd_is_file(other.as_raw_fd(), &log_path));
+        assert!(fd_is_file(raw(&other), &log_path));
         fs::write(dir.0.join("daemon.log.1"), "").unwrap();
         let elsewhere = File::open(dir.0.join("daemon.log.1")).unwrap();
-        assert!(!fd_is_file(elsewhere.as_raw_fd(), &log_path));
+        assert!(!fd_is_file(raw(&elsewhere), &log_path));
     }
 }

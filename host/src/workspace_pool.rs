@@ -238,10 +238,15 @@ fn reject_symlinks_under(root: &Path, rel: &Path) -> Result<(), PoolError> {
 
 /// Returns true when a clone error indicates the filesystem or cross-volume setup cannot CoW-clone.
 fn is_unsupported_clone_error(err: &io::Error) -> bool {
-    matches!(
-        err.raw_os_error(),
-        Some(libc::ENOTSUP | libc::EXDEV | libc::ENOSYS | libc::EOPNOTSUPP)
-    ) || err.kind() == io::ErrorKind::Unsupported
+    #[cfg(unix)]
+    let refused = err.raw_os_error().is_some_and(|code| {
+        // The first two are one number on Linux.
+        [libc::ENOTSUP, libc::EOPNOTSUPP, libc::EXDEV, libc::ENOSYS].contains(&code)
+    });
+    // ERROR_INVALID_FUNCTION, ERROR_NOT_SAME_DEVICE and ERROR_NOT_SUPPORTED.
+    #[cfg(windows)]
+    let refused = matches!(err.raw_os_error(), Some(1 | 17 | 50));
+    refused || err.kind() == io::ErrorKind::Unsupported
 }
 
 /// Clones declared ignored build-artifact directories strictly one-way from `template_root` into `dest_worktree`

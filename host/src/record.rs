@@ -12,8 +12,6 @@
 use crate::checkout::root_busy;
 use crate::commit::commit_files;
 use std::fs::{File, OpenOptions};
-use std::io;
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -77,13 +75,10 @@ impl LineLock {
                     lock_path.display()
                 ))
             })?;
-        // SAFETY: valid file descriptor owned by `file`.
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-        if rc != 0 {
+        if let Err(error) = file.lock() {
             return Err(RecordError::Failed(format!(
-                "could not acquire line lock `{}`: {}",
+                "could not acquire line lock `{}`: {error}",
                 lock_path.display(),
-                io::Error::last_os_error()
             )));
         }
         Ok(Self { _file: file })

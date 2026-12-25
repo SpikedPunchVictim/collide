@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import {
   ASK_CAP_USD,
@@ -82,7 +82,7 @@ describe('the opt-in', () => {
   })
 
   test('opted in, a missing claude is a skip that names where it looked', () => {
-    expect(skipReason(OPTED, () => false)).toBe('there is no `claude` at /home/someone/.local/bin/claude')
+    expect(skipReason(OPTED, () => false)).toBe(`there is no \`claude\` at ${join('/home/someone', '.local', 'bin', 'claude')}`)
   })
 
   test('opted in with claude there, nothing is skipped', () => {
@@ -90,7 +90,7 @@ describe('the opt-in', () => {
   })
 
   test('the binary is the one COLLIDE_REAL_CLAUDE_BIN names, else ~/.local/bin/claude, as in Stage 3', () => {
-    expect(claudeBinary({ HOME: '/h' })).toBe('/h/.local/bin/claude')
+    expect(claudeBinary({ HOME: '/h' })).toBe(join('/h', '.local', 'bin', 'claude'))
     expect(claudeBinary({ HOME: '/h', [BIN_ENV]: '/opt/claude' })).toBe('/opt/claude')
     expect(BIN_ENV).toBe('COLLIDE_REAL_CLAUDE_BIN')
   })
@@ -417,13 +417,13 @@ describe('the Claude snippet check', () => {
 describe('the opencode check', () => {
   test('onPath finds the first folder that holds the file, and null when none does', () => {
     writeFileSync(join(dir, 'opencode'), '')
-    expect(onPath('opencode', `/nonexistent-a::${dir}:/usr/bin`)).toBe(join(dir, 'opencode'))
-    expect(onPath('opencode', '/nonexistent-a:/nonexistent-b')).toBeNull()
+    expect(onPath('opencode', ['/nonexistent-a', '', dir, '/usr/bin'].join(delimiter))).toBe(join(dir, 'opencode'))
+    expect(onPath('opencode', ['/nonexistent-a', '/nonexistent-b'].join(delimiter))).toBeNull()
     expect(onPath('opencode', '')).toBeNull()
   })
 
   test('onPath skips a folder where the name is a folder, not a file', () => {
-    expect(onPath('x', '/a:/b', (file) => file === '/b/x')).toBe('/b/x')
+    expect(onPath('x', ['/a', '/b'].join(delimiter), (file) => file === join('/b', 'x'))).toBe(join('/b', 'x'))
   })
 
   test('the environment is a temp home and its four XDG folders, and nothing of the owner\'s', () => {
@@ -432,10 +432,10 @@ describe('the opencode check', () => {
       PATH: '/opt/bin:/usr/bin:/bin',
       LANG: 'en_US.UTF-8',
       HOME: '/tmp/h',
-      XDG_CONFIG_HOME: '/tmp/h/config',
-      XDG_DATA_HOME: '/tmp/h/data',
-      XDG_STATE_HOME: '/tmp/h/state',
-      XDG_CACHE_HOME: '/tmp/h/cache',
+      XDG_CONFIG_HOME: join('/tmp/h', 'config'),
+      XDG_DATA_HOME: join('/tmp/h', 'data'),
+      XDG_STATE_HOME: join('/tmp/h', 'state'),
+      XDG_CACHE_HOME: join('/tmp/h', 'cache'),
     })
     expect(Object.keys(env)).not.toContain('USER')
   })

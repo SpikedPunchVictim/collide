@@ -11,18 +11,18 @@ use collide_host::adapters::claude::version::{ClaudeVersion, PublishedTags};
 use collide_host::base_env::{CaptureOptions, EnvSource};
 use collide_host::claude_versions::{NO_SOURCE, PublishedChoice, PublishedSource};
 use collide_host::daemon::{Daemon, DaemonOptions, DaemonPaths, SocketError};
+use collide_host::os::fs::DirBuilderExt;
+use collide_host::os::net::{UnixListener, UnixStream};
 use common::TempRoot;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const PYTHON: &str = "/usr/bin/python3";
+const PYTHON: &str = common::PYTHON;
 /// ENOSPC is 28 on macOS and on Linux.
 const ENOSPC: i32 = 28;
 
@@ -77,7 +77,7 @@ fn options(root: &TempRoot, log: Box<dyn Write + Send>) -> DaemonOptions {
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
     };
     options
 }
@@ -396,14 +396,13 @@ fn a_method_that_another_item_serves_answers_method_not_found() {
 fn a_client_inside_a_run_is_an_agent_of_that_run() {
     let root = TempRoot::new();
     let (daemon, _) = start(&root);
-    let script = "import socket, sys, json\n\
-s = socket.socket(socket.AF_UNIX)\n\
-s.connect(sys.argv[1])\n\
+    let script = "import sys, json\n\
+s = connect_unix(sys.argv[1])\n\
 req = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocol': 1, 'token': sys.argv[2]}}\n\
 s.sendall((json.dumps(req) + '\\n').encode())\n\
 print(s.makefile().readline())\n";
     let output = std::process::Command::new(PYTHON)
-        .args(["-c", script])
+        .args(["-c", &format!("{}{script}", common::CONNECT_UNIX_PY)])
         .arg(&daemon.paths().socket)
         .arg(token_of(daemon.paths()))
         .env("COLLIDE_RUN", "run-from-test")
@@ -434,8 +433,7 @@ fn status_names_the_daemon_its_protocol_and_a_store_that_is_well() {
 fn the_token_file_is_made_at_the_first_start_with_mode_0600() {
     let root = TempRoot::new();
     let (daemon, _) = start(&root);
-    let meta = fs::metadata(&daemon.paths().token_file).unwrap();
-    assert_eq!(meta.permissions().mode() & 0o7777, 0o600);
+    assert_eq!(common::mode_of(&daemon.paths().token_file) & 0o7777, 0o600);
     let token = token_of(daemon.paths());
     assert_eq!(token.len(), 64);
     assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -445,10 +443,8 @@ fn the_token_file_is_made_at_the_first_start_with_mode_0600() {
 fn the_socket_directory_is_0700_and_the_socket_is_private() {
     let root = TempRoot::new();
     let (daemon, _) = start(&root);
-    let dir = fs::metadata(&daemon.paths().socket_dir).unwrap();
-    assert_eq!(dir.permissions().mode() & 0o7777, 0o700);
-    let socket = fs::metadata(&daemon.paths().socket).unwrap();
-    assert_eq!(socket.permissions().mode() & 0o777, 0o600);
+    assert_eq!(common::mode_of(&daemon.paths().socket_dir) & 0o7777, 0o700);
+    assert_eq!(common::mode_of(&daemon.paths().socket) & 0o777, 0o600);
 }
 
 #[test]
@@ -472,7 +468,7 @@ fn a_token_file_that_others_can_read_stops_the_start() {
         .create(&paths.socket_dir)
         .unwrap();
     fs::write(&paths.token_file, "secret").unwrap();
-    fs::set_permissions(&paths.token_file, fs::Permissions::from_mode(0o644)).unwrap();
+    common::open_to_others(&paths.token_file);
     let error = Daemon::start(options(&root, Box::new(LogBuf::default())))
         .err()
         .unwrap();
@@ -496,7 +492,7 @@ fn an_empty_token_file_stops_the_start() {
         .create(&paths.socket_dir)
         .unwrap();
     fs::write(&paths.token_file, "").unwrap();
-    fs::set_permissions(&paths.token_file, fs::Permissions::from_mode(0o600)).unwrap();
+    collide_host::os::fs::set_mode(&paths.token_file, 0o600).unwrap();
     let error = Daemon::start(options(&root, Box::new(LogBuf::default())))
         .err()
         .unwrap();
@@ -511,7 +507,7 @@ fn a_socket_directory_open_to_others_stops_the_start_naming_the_directory() {
         .mode(0o755)
         .create(&paths.socket_dir)
         .unwrap();
-    fs::set_permissions(&paths.socket_dir, fs::Permissions::from_mode(0o755)).unwrap();
+    common::open_to_others(&paths.socket_dir);
     let error = Daemon::start(options(&root, Box::new(LogBuf::default())))
         .err()
         .unwrap();
@@ -548,7 +544,10 @@ fn a_socket_path_over_103_bytes_fails_fast_naming_the_path_and_the_limit() {
         message.contains(paths.socket.to_str().unwrap()),
         "{message}"
     );
-    assert!(message.contains("103"), "{message}");
+    assert!(
+        message.contains(if cfg!(windows) { "107" } else { "103" }),
+        "{message}"
+    );
     // Fast means before anything is made: not even the folders.
     assert!(!paths.socket_dir.exists());
     assert!(!paths.store_dir.exists());
@@ -728,7 +727,7 @@ fn daemon_reading_claude_slowly(root: &TempRoot, published: PublishedChoice) -> 
         release = release.display()
     );
     fs::write(bin.join("claude"), claude).unwrap();
-    fs::set_permissions(bin.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(bin.join("claude")).unwrap();
     let shell = root.script(
         "path-shell",
         &format!(
@@ -859,7 +858,7 @@ fn the_socket_answers_while_the_base_environment_is_still_being_captured() {
     assert!(reason.contains("did not finish"), "{reason}");
     assert_eq!(
         env.vars.get("PATH").map(String::as_str),
-        Some("/usr/bin:/bin")
+        Some(common::SYSTEM_PATH)
     );
     assert_eq!(
         env.vars.get("LANG").map(String::as_str),
@@ -939,10 +938,10 @@ struct KillListed(std::path::PathBuf);
 impl Drop for KillListed {
     fn drop(&mut self) {
         for pid in pids_in(&self.0) {
-            // SAFETY: `killpg` takes two integers; each shell made its own session, so its pid is its group's id.
-            unsafe {
-                libc::killpg(pid, libc::SIGKILL);
-            }
+            let _ = collide_host::os::process::signal_group(
+                pid as u32,
+                collide_host::os::process::SIGKILL,
+            );
         }
     }
 }
@@ -1005,7 +1004,7 @@ fn the_captures_in_flight_are_ended_when_the_daemon_stops() {
 
 fn process_alive(pid: i32) -> bool {
     // SAFETY: `kill` with signal 0 sends nothing; it only asks whether the pid exists.
-    unsafe { libc::kill(pid, 0) == 0 }
+    common::pid_alive(pid as u32)
 }
 
 // ---- the log -----------------------------------------------------------------------------------------------------
@@ -1088,8 +1087,7 @@ fn stopping_the_daemon_boots_out_the_launchd_job_its_start_recorded() {
     let label_file = paths.lock_file.parent().unwrap().join("launchd.label");
     fs::write(&label_file, "dev.collide.test.daemon-1\n").unwrap();
     daemon.stop();
-    // SAFETY: `getuid` takes no arguments and cannot fail.
-    let uid = unsafe { libc::getuid() };
+    let uid = collide_host::auth::daemon_uid();
     assert_eq!(
         launchctl.calls.lock().unwrap().clone(),
         vec![format!("bootout gui/{uid}/dev.collide.test.daemon-1")]

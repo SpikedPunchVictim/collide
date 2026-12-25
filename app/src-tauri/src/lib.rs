@@ -13,6 +13,7 @@ use collide_host::clock::SystemClocks;
 use collide_host::daemon::{DaemonPaths, ROOT_ENV};
 use collide_host::secret_store::{SecretStore, secret_store_for_root};
 use collide_host::ui_tools::{SecretStoreTokens, UiToolsEndpoint};
+use collide_host::wsl;
 use endpoint::{DaemonPortStore, EndpointServer, Log, stderr_log};
 use menu::{
     Reloader, START_WITH_DEFAULTS, START_WITH_DEFAULTS_KEY, START_WITH_DEFAULTS_LABEL,
@@ -103,16 +104,28 @@ async fn rpc(
 /// The system's folder picker (ts-0191-nv). It is called only from the shell's thread, never the main one, because a
 /// blocking dialog on the main thread would never return. The window cannot reach the plugin: its capability allows the
 /// one `rpc` command and the event channel, so the only way to the picker is `shell.pick_folder`.
-struct DialogPicker(tauri::AppHandle);
+struct DialogPicker {
+    app: tauri::AppHandle,
+    /// The WSL distribution the daemon is in, if it is in one: the folder is then one of Linux.
+    distro: Option<String>,
+}
 
 impl FolderPicker for DialogPicker {
     fn pick(&mut self) -> Result<Option<PathBuf>, String> {
-        match self.0.dialog().file().blocking_pick_folder() {
-            None => Ok(None),
-            Some(chosen) => chosen
-                .into_path()
-                .map(Some)
-                .map_err(|error| format!("the chosen folder has no path: {error}")),
+        let mut dialog = self.app.dialog().file();
+        if let Some(distro) = &self.distro {
+            dialog = dialog.set_directory(format!(r"\\wsl.localhost\{distro}\home"));
+        }
+        let Some(chosen) = dialog.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let folder = chosen
+            .into_path()
+            .map_err(|error| format!("the chosen folder has no path: {error}"))?;
+        match &self.distro {
+            Some(distro) => wsl::linux_path(distro, &folder.to_string_lossy())
+                .map(|path| Some(PathBuf::from(path))),
+            None => Ok(Some(folder)),
         }
     }
 }
@@ -210,23 +223,35 @@ fn build_shell(
     .with_asks(Box::new(SocketAskConnector::new(access)), asks_channel)
 }
 
-/// The files of the daemon and the way to start it, from this process's environment (0.2, Starting the daemon).
-fn daemon_access() -> Result<Arc<DaemonAccess>, String> {
+/// The files of the daemon and the way to start it, from this process's environment (0.2, Starting the daemon), with
+/// the WSL distribution the daemon is in, if the person chose one (`collide wsl use`; Windows).
+fn daemon_access() -> Result<(Arc<DaemonAccess>, Option<String>), String> {
     let root = std::env::var(ROOT_ENV).ok();
     let home = std::env::var("HOME").ok();
     let paths = DaemonPaths::from_env(root.as_deref(), home.as_deref())?;
     let exe = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
+        .and_then(collide_host::os::fs::canonicalize)
         .map_err(|error| format!("could not find the app's own executable: {error}"))?;
-    Ok(Arc::new(
+    let chosen = if cfg!(windows) {
+        wsl::read_settings(&paths)
+    } else {
+        Ok(None)
+    };
+    let distro = chosen
+        .as_ref()
+        .ok()
+        .and_then(|settings| Some(settings.as_ref()?.distro.clone()));
+    let access = Arc::new(
         DaemonAccess::new(
             paths.clone(),
             Box::new(LaunchStarter::new(paths)),
             Arc::new(SystemClocks),
             exe,
         )
-        .with_home(home),
-    ))
+        .with_home(home)
+        .with_wsl(chosen),
+    );
+    Ok((access, distro))
 }
 
 /// Tells the shell that the main window's page is gone ([`ShellHandle::window_gone`]), and, in a dev-drive build, the
@@ -264,10 +289,13 @@ pub fn run() {
         })
         .setup(|app| {
             let channel: Arc<dyn EventChannel> = Arc::new(WebviewChannel(app.handle().clone()));
-            let access = daemon_access()?;
+            let (access, distro) = daemon_access()?;
             let shell_access = Arc::clone(&access);
             let shell_channel = Arc::clone(&channel);
-            let picker = DialogPicker(app.handle().clone());
+            let picker = DialogPicker {
+                app: app.handle().clone(),
+                distro,
+            };
             // The only place the keychain is chosen: a daemon root that is overridden gets a store in memory.
             let secrets = secret_store_for_root(std::env::var(ROOT_ENV).ok().as_deref());
             let shell = Arc::new(ShellHandle::spawn(move || {

@@ -34,7 +34,7 @@ impl Remote {
     }
 
     pub fn file_url(&self) -> String {
-        format!("file://{}", self.bare.display())
+        file_url(&self.bare)
     }
 
     /// Makes the bare repository's refs the working repository's: branches and tags, new, moved and removed.
@@ -47,4 +47,14 @@ impl Remote {
             self.bare.to_str().unwrap(),
         ]);
     }
+}
+
+/// The `file://` URL of `path`: `file:///C:/x` for a path with a drive.
+pub fn file_url(path: &Path) -> String {
+    let path = path
+        .to_str()
+        .unwrap()
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    let slash = if path.starts_with('/') { "" } else { "/" };
+    format!("file://{slash}{path}")
 }

@@ -51,7 +51,7 @@ impl Env {
 
     /// `collide <args>` through `binary`, in the checkout, with an environment of the test's own.
     fn run_with(&self, binary: &str, args: &[&str]) -> Output {
-        self.run_on(binary, "/usr/bin:/bin", args)
+        self.run_on(binary, common::SYSTEM_PATH, args)
     }
 
     /// As `run_with`, with the given `PATH`.

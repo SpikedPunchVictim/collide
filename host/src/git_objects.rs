@@ -21,10 +21,10 @@
 //! environment.
 
 use crate::bounded_run::{Captured, cut_message, run_bounded, tail};
+use crate::os::fs::DirBuilderExt;
 use collide_core::yaml::MAX_YAML_BYTES;
 use std::ffi::OsString;
 use std::fmt;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -463,6 +463,16 @@ impl GitObjects {
     /// an ignored file or a `node_modules` folder is counted. Empty folders are absent, as git has them. The id is a
     /// SHA-1 id.
     pub fn tree_of_folder(&self, folder: &Path) -> Result<String, GitError> {
+        self.tree_of_folder_with(folder, &[])
+    }
+
+    /// [`GitObjects::tree_of_folder`], with the files `executable` (paths below `folder`, with `/`) counted as
+    /// executable whatever the file system says. For Windows, which keeps no such bit with a file.
+    pub fn tree_of_folder_with(
+        &self,
+        folder: &Path,
+        executable: &[&str],
+    ) -> Result<String, GitError> {
         let folder_error = |reason: String| GitError::Folder {
             folder: folder.display().to_string(),
             reason,
@@ -477,7 +487,7 @@ impl GitObjects {
         })?;
         let bare = scratch.path().join("bare");
         self.init_bare(&bare)?;
-        self.write_folder_tree(folder, &bare, &bare.join("index"))
+        self.write_folder_tree(folder, &bare, &bare.join("index"), executable)
     }
 
     /// [`GitObjects::tree_of_folder`], keeping the objects: the folder's files are written into the bare repository
@@ -506,7 +516,7 @@ impl GitObjects {
                 parent.display()
             ),
         })?;
-        self.write_folder_tree(folder, store, &scratch.path().join("index"))
+        self.write_folder_tree(folder, store, &scratch.path().join("index"), &[])
     }
 
     fn init_bare(&self, bare: &Path) -> Result<(), GitError> {
@@ -530,31 +540,41 @@ impl GitObjects {
         folder: &Path,
         bare: &Path,
         index: &Path,
+        executable: &[&str],
     ) -> Result<String, GitError> {
         // The settings that decide what an add stores are given here, so the answer never depends on what `init`
         // found about the file system. `--attr-source` names an empty tree as the place attributes come from, so a
         // `.gitattributes` in the folder (an `eol` rule, `ident`, an encoding) cannot change a byte that is hashed.
-        let mut add = self.command(bare);
-        add.env("GIT_WORK_TREE", folder)
-            .env("GIT_INDEX_FILE", index)
-            .args([
-                "-c",
-                "core.filemode=true",
-                "-c",
-                "core.symlinks=true",
-                "-c",
-                "core.ignorecase=false",
-                "-c",
-                "core.precomposeunicode=false",
-                "-c",
-                "core.autocrlf=false",
-                "--attr-source",
-                EMPTY_TREE_SHA1,
-                "add",
-                "--all",
-                "--force",
-            ]);
+        let on_folder = || {
+            let mut command = self.command(bare);
+            command
+                .env("GIT_WORK_TREE", folder)
+                .env("GIT_INDEX_FILE", index)
+                .args([
+                    "-c",
+                    "core.filemode=true",
+                    "-c",
+                    "core.symlinks=true",
+                    "-c",
+                    "core.ignorecase=false",
+                    "-c",
+                    "core.precomposeunicode=false",
+                    "-c",
+                    "core.autocrlf=false",
+                    "--attr-source",
+                    EMPTY_TREE_SHA1,
+                ]);
+            command
+        };
+        let mut add = on_folder();
+        add.args(["add", "--all", "--force"]);
         self.run_ok_unread(add, "git add", None)?;
+        if !executable.is_empty() {
+            let mut mark = on_folder();
+            mark.args(["update-index", "--chmod=+x", "-z", "--stdin"]);
+            let paths = executable.join("\0") + "\0";
+            self.run_ok_unread(mark, "git update-index", Some(paths.as_bytes()))?;
+        }
 
         let mut write_tree = self.command(bare);
         write_tree.env("GIT_INDEX_FILE", index).arg("write-tree");

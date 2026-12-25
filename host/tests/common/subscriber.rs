@@ -6,12 +6,12 @@ use collide_core::owner::{
     DaemonSubscribeParams, DaemonSubscribeResult, Notice, Notification, OWNER_PROTOCOL,
 };
 use collide_host::daemon::DaemonPaths;
+use collide_host::os::net::UnixStream;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 /// What waiting for the next notice found.

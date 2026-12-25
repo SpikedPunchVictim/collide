@@ -51,16 +51,15 @@
 use crate::daemon::{
     DaemonPaths, MAX_SOCKET_PATH_BYTES, SOCKET_DIR_MODE, SocketError, TOKEN_FILE_MODE,
 };
+use crate::os::fs::{DirBuilderExt, OpenOptionsExt};
+use crate::os::net::UnixStream;
 use crate::shim;
 use crate::sysproc;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::owner::{OwnerInitializeParams, RpcError, check_initialize, code};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{self, Read, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::UnixStream;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -76,10 +75,6 @@ const APP_FILE_MODE: u32 = 0o600;
 
 /// The bytes of randomness in a token ([`mint_token`]): 256 bits.
 pub const TOKEN_BYTES: usize = 32;
-
-/// The permission bits of a mode that matter to a check: the nine of owner, group and other, and setuid, setgid and
-/// sticky.
-const MODE_MASK: u32 = 0o7777;
 
 // ---- who is asking ----------------------------------------------------------------------------------------------
 
@@ -225,6 +220,14 @@ pub fn admit_shim(daemon_uid: u32, peer: &dyn PeerCredentials) -> Result<(), Soc
 }
 
 impl Admitted {
+    /// A connection that came through the temp folder of the run `run` (`crate::run_mailbox`): that run's agent, and
+    /// no one else, whatever it signs in with.
+    pub fn of_run(run: String) -> Admitted {
+        Admitted {
+            caller: Caller::RunAgent { run },
+        }
+    }
+
     pub fn caller(&self) -> &Caller {
         &self.caller
     }
@@ -456,11 +459,14 @@ pub struct StdFs;
 impl DirFs for StdFs {
     fn stat(&self, path: &Path) -> io::Result<Option<DirStat>> {
         match fs::symlink_metadata(path) {
-            Ok(meta) => Ok(Some(DirStat {
-                is_dir: meta.is_dir(),
-                uid: meta.uid(),
-                mode: meta.mode() & MODE_MASK,
-            })),
+            Ok(meta) => {
+                let (uid, mode) = crate::os::fs::owner_and_mode(path, &meta)?;
+                Ok(Some(DirStat {
+                    is_dir: meta.is_dir(),
+                    uid,
+                    mode,
+                }))
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
@@ -470,13 +476,18 @@ impl DirFs for StdFs {
         fs::DirBuilder::new()
             .recursive(true)
             .mode(SOCKET_DIR_MODE)
-            .create(path)
+            .create(path)?;
+        // On Windows the folder has its parent's access list until this. On Unix it is made with the mode.
+        if cfg!(windows) {
+            crate::os::fs::set_mode(path, SOCKET_DIR_MODE)?;
+        }
+        Ok(())
     }
 }
 
 /// Refuses a socket path over [`MAX_SOCKET_PATH_BYTES`] bytes, naming the path and the limit.
 pub fn check_socket_path(socket: &Path) -> Result<(), SocketError> {
-    let len = socket.as_os_str().as_bytes().len();
+    let len = socket.as_os_str().as_encoded_bytes().len();
     if len > MAX_SOCKET_PATH_BYTES {
         return Err(SocketError::PathTooLong {
             path: socket.to_path_buf(),
@@ -572,7 +583,7 @@ pub fn create_token_file(path: &Path, token: &str) -> Result<(), SocketError> {
         .mode(TOKEN_FILE_MODE)
         .open(path)
         .map_err(|e| token_io(path, "create", e))?;
-    file.set_permissions(fs::Permissions::from_mode(TOKEN_FILE_MODE))
+    crate::os::fs::set_file_mode(&file, TOKEN_FILE_MODE)
         .map_err(|e| token_io(path, "set the mode of", e))?;
     file.write_all(token.as_bytes())
         .map_err(|e| token_io(path, "write", e))
@@ -582,7 +593,8 @@ pub fn create_token_file(path: &Path, token: &str) -> Result<(), SocketError> {
 /// unread, naming the path and the mode.
 pub fn read_token_file(path: &Path) -> Result<String, SocketError> {
     let meta = fs::symlink_metadata(path).map_err(|e| token_io(path, "read", e))?;
-    let mode = meta.mode() & MODE_MASK;
+    let (_, mode) =
+        crate::os::fs::owner_and_mode(path, &meta).map_err(|e| token_io(path, "read", e))?;
     if !meta.is_file() || mode != TOKEN_FILE_MODE {
         return Err(SocketError::UnsafeTokenFile {
             path: path.to_path_buf(),
@@ -595,13 +607,10 @@ pub fn read_token_file(path: &Path) -> Result<String, SocketError> {
 /// A new token: [`TOKEN_BYTES`] bytes from the system's random source, as hex.
 pub fn mint_token() -> Result<String, SocketError> {
     let mut bytes = [0u8; TOKEN_BYTES];
-    let source = Path::new("/dev/urandom");
-    fs::File::open(source)
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| SocketError::Io {
-            context: format!("could not read random bytes from {}", source.display()),
-            source: e,
-        })?;
+    crate::os::random_bytes(&mut bytes).map_err(|source| SocketError::Io {
+        context: "could not read random bytes from the system".to_string(),
+        source,
+    })?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -694,7 +703,8 @@ impl SystemProcessTree {
     /// the system's answer for a process is.
     pub fn new(app_executable: Option<PathBuf>) -> SystemProcessTree {
         SystemProcessTree {
-            app_executable: app_executable.map(|path| fs::canonicalize(&path).unwrap_or(path)),
+            app_executable: app_executable
+                .map(|path| crate::os::fs::canonicalize(&path).unwrap_or(path)),
             app_file: None,
             desks: Arc::default(),
         }
@@ -736,11 +746,12 @@ pub fn write_app_executable(paths: &DaemonPaths, executable: &Path) -> Result<()
         .mode(APP_FILE_MODE)
         .open(&temporary)
         .map_err(io_error("write", &temporary))?;
-    let written = open
-        .set_permissions(fs::Permissions::from_mode(APP_FILE_MODE))
-        .and_then(|()| open.write_all(executable.as_os_str().as_bytes()))
+    let written = crate::os::fs::set_file_mode(&open, APP_FILE_MODE)
+        .and_then(|()| open.write_all(crate::os::fs::path_bytes(executable)))
         .map_err(io_error("write", &temporary))
-        .and_then(|()| fs::rename(&temporary, &file).map_err(io_error("replace", &file)));
+        .and_then(|()| {
+            crate::os::fs::rename(&temporary, &file).map_err(io_error("replace", &file))
+        });
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
     }
@@ -753,11 +764,15 @@ pub fn write_app_executable(paths: &DaemonPaths, executable: &Path) -> Result<()
 pub fn read_app_executable(paths: &DaemonPaths, daemon_uid: u32) -> Option<PathBuf> {
     let file = paths.app_executable_file();
     let meta = fs::symlink_metadata(&file).ok()?;
-    if !meta.is_file() || meta.mode() & MODE_MASK != APP_FILE_MODE || meta.uid() != daemon_uid {
+    let (uid, mode) = crate::os::fs::owner_and_mode(&file, &meta).ok()?;
+    if !meta.is_file() || mode != APP_FILE_MODE || uid != daemon_uid {
         return None;
     }
     let bytes = fs::read(&file).ok()?;
-    (!bytes.is_empty()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(&bytes)))
+    if bytes.is_empty() {
+        return None;
+    }
+    crate::os::fs::path_from_bytes(bytes)
 }
 
 impl ProcessTree for SystemProcessTree {
@@ -778,7 +793,7 @@ impl ProcessTree for SystemProcessTree {
             // Read at each check, so a daemon the CLI started first knows an app that came later.
             let paths = self.app_file.as_ref()?;
             let path = read_app_executable(paths, daemon_uid())?;
-            Some(fs::canonicalize(&path).unwrap_or(path))
+            Some(crate::os::fs::canonicalize(&path).unwrap_or(path))
         });
         match app {
             Some(app) => sysproc::executable_of(pid).is_some_and(|exe| exe == app),

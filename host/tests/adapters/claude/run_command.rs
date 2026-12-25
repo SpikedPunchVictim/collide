@@ -51,7 +51,7 @@ fn clean_toplevel(dir: &Path) -> Option<PathBuf> {
         .arg(dir)
         .args(["rev-parse", "--show-toplevel"])
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", super::common::SYSTEM_PATH)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -61,7 +61,7 @@ fn clean_toplevel(dir: &Path) -> Option<PathBuf> {
         return None;
     }
     let text = String::from_utf8(output.stdout).ok()?;
-    fs::canonicalize(text.trim_end_matches('\n')).ok()
+    collide_host::os::fs::canonicalize(text.trim_end_matches('\n')).ok()
 }
 
 /// What a command needs to find a test's daemon.
@@ -734,14 +734,17 @@ fn an_alias_with_no_mapping_is_refused_and_the_message_shows_the_mapping_to_add(
 #[test]
 fn with_no_models_file_the_message_says_where_it_goes_and_maps_fast() {
     let fx = Fixture::new(&recording("report"), Setup::default());
-    fs::remove_file(fx.root.join("home/.config/collide/models.yaml")).unwrap();
+    fs::remove_file(fx.root.join("home").join(".config/collide/models.yaml")).unwrap();
     let outcome = Cli::of(&fx).run(&[&task_arg(&fx)], "");
     assert_eq!(outcome.code, 5, "{outcome:?}");
     let home = fx.root.join("home");
     assert!(
-        outcome
-            .err
-            .contains(&format!("{}/.config/collide/models.yaml", home.display())),
+        outcome.err.contains(
+            &home
+                .join(".config/collide/models.yaml")
+                .display()
+                .to_string()
+        ),
         "{}",
         outcome.err
     );
@@ -760,7 +763,7 @@ fn with_no_models_file_the_message_says_where_it_goes_and_maps_fast() {
 #[test]
 fn a_models_file_that_does_not_load_is_named_once_and_no_mapping_is_offered() {
     let fx = Fixture::new(&recording("report"), Setup::default());
-    let file = fx.root.join("home/.config/collide/models.yaml");
+    let file = fx.root.join("home").join(".config/collide/models.yaml");
     fs::write(
         &file,
         "tools:\n  claude:\n    fast: { name: haiku }\nagents: {}\n",
@@ -794,7 +797,7 @@ fn a_models_file_that_does_not_load_is_named_once_and_no_mapping_is_offered() {
 #[test]
 fn a_models_path_that_cannot_be_read_is_named_and_no_mapping_is_offered() {
     let fx = Fixture::new(&recording("report"), Setup::default());
-    let file = fx.root.join("home/.config/collide/models.yaml");
+    let file = fx.root.join("home").join(".config/collide/models.yaml");
     fs::remove_file(&file).unwrap();
     fs::create_dir(&file).unwrap();
     let outcome = Cli::of(&fx).run(&[&task_arg(&fx)], "");

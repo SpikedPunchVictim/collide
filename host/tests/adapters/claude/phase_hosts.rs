@@ -8,7 +8,7 @@
 //! the shims and children the test started.
 
 use super::common::procs::Guarded;
-use super::common::{PYTHON, TempRoot, kill_child_of, signal_if_same, wait_until};
+use super::common::{TempRoot, kill_child_of, signal_if_same, wait_until};
 use super::fake::fake_claude_script;
 use super::host_allows::{HOST, OTHER, allowed, asks, denied, stream_named};
 use collide_core::adapter::AgentSession;
@@ -53,8 +53,8 @@ struct Cleanup {
 impl Drop for Cleanup {
     fn drop(&mut self) {
         for (pid, started) in &self.shims {
-            signal_if_same(*pid, *started, libc::SIGCONT);
-            signal_if_same(*pid, *started, libc::SIGKILL);
+            signal_if_same(*pid, *started, collide_host::os::process::SIGCONT);
+            signal_if_same(*pid, *started, collide_host::os::process::SIGKILL);
         }
         for dir in &self.dirs {
             kill_child_of(dir);
@@ -92,7 +92,10 @@ impl Rig {
         options.capture = CaptureOptions {
             timeout: Duration::from_secs(10),
             cap_bytes: 1024 * 1024,
-            fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+            fallback: BTreeMap::from([(
+                "PATH".to_string(),
+                super::common::SYSTEM_PATH.to_string(),
+            )]),
         };
         options.shim_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_collide")));
         options.processes = Arc::new(Guarded::under(paths.runs_dir, Vec::new()));
@@ -125,13 +128,13 @@ impl Rig {
         let session: Box<dyn AgentSession + Send> = Box::new(session);
         let feed = AgentFeed::new(session, &dir).close_after_turn();
         let spec = PhaseSpec {
-            program: PYTHON.into(),
+            program: super::common::python().into(),
             args: vec![
                 fake_claude_script().display().to_string(),
                 recording.display().to_string(),
             ],
             env: BTreeMap::from([
-                ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+                ("PATH".to_string(), super::common::SYSTEM_PATH.to_string()),
                 ("HOME".to_string(), self.root.path().display().to_string()),
                 (
                     "COLLIDE_DAEMON_ROOT".to_string(),

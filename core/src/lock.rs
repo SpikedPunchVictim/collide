@@ -376,6 +376,13 @@ fn path_problem(path: &str) -> Option<&'static str> {
 
 /// What `url` (a URL as written, not a whole locator) would contact.
 pub fn url_target(url: &str) -> UrlTarget {
+    // Git for Windows reads `C:/x` and `C:\x` as a path, and git elsewhere as the path `/x` of the host `C`.
+    if cfg!(windows)
+        && let [drive, b':', b'/' | b'\\', ..] = url.as_bytes()
+        && drive.is_ascii_alphabetic()
+    {
+        return UrlTarget::Path(url.to_string());
+    }
     if let Some(at) = url.find("::")
         && !url[..at].contains('/')
     {

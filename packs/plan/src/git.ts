@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { resolve } from 'node:path'
 
 /** A git call may run this long. The calls here read a few refs and one tree diff. */
 const GIT_TIMEOUT_MS = 20_000
@@ -38,7 +39,8 @@ export async function gitHead(cwd: string, env: NodeJS.ProcessEnv): Promise<stri
 export async function gitDir(cwd: string, env: NodeJS.ProcessEnv): Promise<string | null> {
   const out = await git(cwd, ['rev-parse', '--absolute-git-dir'], env)
   const dir = out?.trim() ?? ''
-  return dir === '' ? null : dir
+  // Git answers with `/` on Windows too; `resolve` makes it the path every other module writes.
+  return dir === '' ? null : resolve(dir)
 }
 
 /**

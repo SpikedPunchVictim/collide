@@ -35,8 +35,7 @@ const USER: &str = "collide-test";
 static JOBS: AtomicU32 = AtomicU32::new(0);
 
 fn uid() -> u32 {
-    // SAFETY: `getuid` takes no arguments and cannot fail.
-    unsafe { libc::getuid() }
+    collide_host::auth::daemon_uid()
 }
 
 /// Why a launchd test cannot run here, or `None` when it can.
@@ -202,8 +201,10 @@ fn a_phase_outlives_a_daemon_that_is_killed_and_the_next_daemon_adopts_it() {
     assert!(pid_alive(shim_pid), "the phase's child runs");
 
     // The daemon is killed hard, as a crash would: launchd ends the job, and `AbandonProcessGroup` leaves the shim.
-    // SAFETY: `kill` takes two integers; the pid is the daemon this test started, from its own socket.
-    unsafe { libc::kill(first_daemon, libc::SIGKILL) };
+    let _ = collide_host::os::process::send_signal(
+        first_daemon as u32,
+        collide_host::os::process::SIGKILL,
+    );
     common_wait("the daemon is gone", || daemon_status(&paths).is_none());
     std::thread::sleep(Duration::from_secs(1));
     assert!(

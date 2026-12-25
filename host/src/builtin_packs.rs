@@ -44,11 +44,9 @@ impl Environment {
         if !is_plain_file_name(tool) {
             return None;
         }
-        let name = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
         path_dirs(&self.path)
             .into_iter()
-            .map(|dir| dir.join(&name))
-            .find(|candidate| is_executable_file(candidate))
+            .find_map(|dir| crate::os::program_in(&dir, tool))
     }
 }
 
@@ -334,16 +332,4 @@ fn path_dirs(path: &OsString) -> Vec<PathBuf> {
     std::env::split_paths(path)
         .filter(|dir| dir.is_absolute())
         .collect()
-}
-
-#[cfg(unix)]
-fn is_executable_file(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    path.metadata()
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn is_executable_file(path: &Path) -> bool {
-    path.is_file()
 }

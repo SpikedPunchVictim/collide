@@ -10,10 +10,10 @@
 //! ([`crate::config_set`]) use it. Each keeps its own error type: [`AtomicError`] says which step failed and on which
 //! path, and the caller words it.
 
+use crate::os::fs::OpenOptionsExt;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -98,7 +98,7 @@ pub fn write_atomically<W: Write>(
         .mode(mode)
         .open(&temp)
         .and_then(|file| {
-            file.set_permissions(fs::Permissions::from_mode(mode))?;
+            crate::os::fs::set_file_mode(&file, mode)?;
             Ok(file)
         })
         .map_err(|source| failed(Step::CreateTemp, &temp, source))?;
@@ -115,11 +115,9 @@ pub fn write_atomically<W: Write>(
         let _ = fs::remove_file(&temp);
         return Err(failed(Step::WriteTemp, &temp, source));
     }
-    if let Err(source) = fs::rename(&temp, &target) {
+    if let Err(source) = crate::os::fs::rename(&temp, &target) {
         let _ = fs::remove_file(&temp);
         return Err(failed(Step::Rename, &target, source));
     }
-    File::open(dir)
-        .and_then(|directory| directory.sync_all())
-        .map_err(|source| failed(Step::SyncDir, dir, source))
+    crate::os::fs::sync_dir(dir).map_err(|source| failed(Step::SyncDir, dir, source))
 }

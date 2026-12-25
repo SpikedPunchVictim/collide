@@ -33,7 +33,7 @@ use collide_host::daemon::{Daemon, DaemonOptions, DaemonPaths};
 use collide_host::phases::{FeedRebuilder, PhaseKey, PhaseOptions, PhaseSpec, Phases};
 use collide_host::shim::{ChildStdio, files};
 use common::procs::Guarded;
-use common::{PYTHON, TempRoot, kill_child_of, signal_if_same, wait_until};
+use common::{TempRoot, kill_child_of, signal_if_same, wait_until};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -78,7 +78,7 @@ fn unique_run(name: &str) -> String {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        format!("test-{}-{nanos}", std::process::id())
+        format!("t-{:x}-{:x}", std::process::id(), nanos & 0xff_ffff_ffff)
     });
     format!("{prefix}-{name}")
 }
@@ -92,8 +92,8 @@ struct Cleanup {
 impl Drop for Cleanup {
     fn drop(&mut self) {
         for (pid, started) in &self.shims {
-            signal_if_same(*pid, *started, libc::SIGCONT);
-            signal_if_same(*pid, *started, libc::SIGKILL);
+            signal_if_same(*pid, *started, collide_host::os::process::SIGCONT);
+            signal_if_same(*pid, *started, collide_host::os::process::SIGKILL);
         }
         for dir in &self.dirs {
             kill_child_of(dir);
@@ -163,7 +163,7 @@ impl Rig {
         options.capture = CaptureOptions {
             timeout: Duration::from_secs(10),
             cap_bytes: 1024 * 1024,
-            fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+            fallback: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
         };
         options.shim_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_collide")));
         options.phases = fast_phases();
@@ -318,14 +318,14 @@ impl Rig {
 
 fn spec_of(cwd: &Path, recording: &Path) -> PhaseSpec {
     PhaseSpec {
-        program: PYTHON.into(),
+        program: common::python().into(),
         args: vec![
             "-u".into(),
             fixtures().join("fake_acp.py").display().to_string(),
             recording.display().to_string(),
         ],
         env: BTreeMap::from([
-            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("PATH".to_string(), common::SYSTEM_PATH.to_string()),
             ("HOME".to_string(), cwd.display().to_string()),
             ("COLLIDE_DAEMON_ROOT".to_string(), cwd.display().to_string()),
         ]),
@@ -392,7 +392,8 @@ fn a_send_turn_after_the_first_turn_ended_is_a_second_turn_and_an_unanswered_one
 // ---- a permission answer ---------------------------------------------------------------------------------------
 
 fn answered(name: &str, reply: PermissionReply) -> Rig {
-    let mut rig = Rig::new(name);
+    // The run's name is in the path of a socket, which is short.
+    let mut rig = Rig::new(name.trim_start_matches("permission-"));
     rig.start(name);
     let item = rig.permission_item();
     let request: PermissionRequest = item.permission.expect("the item holds the request");
@@ -807,7 +808,7 @@ fn a_probe_of_an_agent_that_never_answers_ends_within_its_wait_and_stops_the_chi
     let rig = Rig::new("probe-silent");
     let mut spec = rig.spec("handshake-bare");
     // It reads nothing and ignores the close of stdin, so only a signal stops it.
-    spec.program = PYTHON.into();
+    spec.program = common::python().into();
     spec.args = vec!["-c".into(), "import time; time.sleep(60)".into()];
     let started = std::time::Instant::now();
     let error = probe_through_shim(&rig.phases(), &spec, Duration::from_millis(800))

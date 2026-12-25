@@ -50,8 +50,6 @@ use collide_host::ui_tools::HttpResponse;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -151,8 +149,7 @@ pub fn write_drive_file(paths: &DaemonPaths, file: &DriveFile) -> Result<(), Str
 /// 32 random bytes as hex, from the system.
 fn make_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
-    File::open("/dev/urandom")
-        .and_then(|mut random| random.read_exact(&mut bytes))
+    collide_host::os::random_bytes(&mut bytes)
         .map_err(|error| format!("could not read a random token: {error}"))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }

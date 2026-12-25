@@ -17,7 +17,6 @@ use crate::git_objects::GitObjects;
 use crate::pack_update::tree_changes;
 use crate::trust::{Trust, TrustError, TrustStore};
 use collide_core::owner::{PackFileChange, PackFileChangeKind};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// A working copy that waits for an acknowledgement.
@@ -85,7 +84,8 @@ impl WorkingCopies {
             folder: folder.to_path_buf(),
             reason,
         };
-        let real = fs::canonicalize(folder).map_err(|error| refused(error.to_string()))?;
+        let real =
+            crate::os::fs::canonicalize(folder).map_err(|error| refused(error.to_string()))?;
         real.to_str()
             .map(str::to_string)
             .ok_or_else(|| refused("its path is not UTF-8".to_string()))

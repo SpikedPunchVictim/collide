@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { RECORDINGS, keysNamedBy } from '../browser/support/ask-recordings.ts'
 import { parseStartLines, writeLoginShell } from '../browser/support/bridge-host.ts'
@@ -148,7 +148,8 @@ describe('the settings file', () => {
     expect(settingsText(DEFAULT_BUDGET, '/home/someone', 'someone')).not.toContain('#')
   })
 
-  test('the file is readable by its owner only', () => {
+  // `pnpm look` does not run on Windows yet (`docs/windows.md`).
+  test.skipIf(process.platform === 'win32')('the file is readable by its owner only', () => {
     writeSettings(scratch, { agent: 'real', budget: DEFAULT_BUDGET }, { HOME: scratch, USER: 'someone' })
     expect(statSync(FILE(scratch)).mode & 0o777).toBe(0o600)
   })
@@ -316,19 +317,21 @@ describe('the claude on the PATH', () => {
   test('the first executable of that name is found, and a missing folder is skipped', () => {
     const first = program(join(scratch, 'a'), 0o755)
     program(join(scratch, 'b'), 0o755)
-    expect(findOnPath('claude', [join(scratch, 'none'), '', join(scratch, 'a'), join(scratch, 'b')].join(':'))).toBe(
+    expect(findOnPath('claude', [join(scratch, 'none'), '', join(scratch, 'a'), join(scratch, 'b')].join(delimiter))).toBe(
       first,
     )
   })
 
-  test('a file that is not executable is not found', () => {
+  // `pnpm look` does not run on Windows yet (`docs/windows.md`).
+  test.skipIf(process.platform === 'win32')('a file that is not executable is not found', () => {
     program(join(scratch, 'a'), 0o644)
     expect(findOnPath('claude', join(scratch, 'a'))).toBeNull()
   })
 })
 
 describe('the fake login shell', () => {
-  test('hands out the PATH it was given, as one string, and runs the script it is given', () => {
+  // `pnpm look` does not run on Windows yet (`docs/windows.md`).
+  test.skipIf(process.platform === 'win32')('hands out the PATH it was given, as one string, and runs the script it is given', () => {
     const path = [join(scratch, "it's here"), '/usr/bin', '/bin']
     const shell = writeLoginShell(scratch, path)
     const printed = execFileSync(shell, ['-l', '-i', '-c', 'echo "$PATH"'], { env: {}, encoding: 'utf8' })

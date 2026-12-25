@@ -5,6 +5,7 @@
 
 use crate::auth;
 use crate::daemon::DaemonPaths;
+use crate::os::net::UnixStream;
 use crate::run_token;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::owner::{
@@ -16,7 +17,6 @@ use serde::de::DeserializeOwned;
 use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 /// Why a call to the daemon did not give a result.
@@ -159,11 +159,21 @@ impl OwnerClient {
         defaults: bool,
         token: &str,
     ) -> Result<OwnerClient, ClientError> {
+        let stream = open_stream(paths).map_err(|source| ClientError::Io {
+            context: format!("connecting to {}", paths.socket.display()),
+            source,
+        })?;
+        OwnerClient::connect_over(stream, client, defaults, token)
+    }
+
+    /// Initializes over `stream`, which reaches the daemon some other way than its socket here ([`crate::wsl`]).
+    pub fn connect_over(
+        stream: UnixStream,
+        client: &str,
+        defaults: bool,
+        token: &str,
+    ) -> Result<OwnerClient, ClientError> {
         let io_error = |context: String| move |source| ClientError::Io { context, source };
-        let stream = UnixStream::connect(&paths.socket).map_err(io_error(format!(
-            "connecting to {}",
-            paths.socket.display()
-        )))?;
         let reader = stream
             .try_clone()
             .map_err(io_error("setting up the connection".to_string()))?;
@@ -352,6 +362,20 @@ fn read_message(
             source,
         }),
     }
+}
+
+/// The stream to the daemon: its socket, or, for a run whose sandbox refuses every socket, the run's temp folder
+/// (`crate::run_mailbox`; Linux).
+fn open_stream(paths: &DaemonPaths) -> io::Result<UnixStream> {
+    let stream = UnixStream::connect(&paths.socket);
+    #[cfg(target_os = "linux")]
+    if let Err(refused) = &stream
+        && crate::run_mailbox::is_needed(refused)
+        && let Some(run) = std::env::var_os(auth::RUN_MARKER)
+    {
+        return crate::run_mailbox::call(&paths.runs_dir, &run.to_string_lossy());
+    }
+    stream
 }
 
 /// The token a command signs in with. Outside a run it is the owner's token file. Inside a run (`run` is its

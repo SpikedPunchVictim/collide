@@ -21,6 +21,19 @@ use std::path::PathBuf;
 const DEFINITION: &str = "---\nname: builder\ndescription: Builds the thing\n---\nYou build.\n";
 
 /// One golden file per guard mode (ts-0249-zx): the two modes write different permissions.
+/// Linux has its own, for its sandbox is told more ([`collide_host::adapters::claude::sandbox_settings::DENIED_ENV`]).
+#[cfg(target_os = "linux")]
+const GOLDENS: [(GuardMode, &str); 2] = [
+    (
+        GuardMode::Contained,
+        "generated-settings.contained.linux.golden.json",
+    ),
+    (
+        GuardMode::AskEverything,
+        "generated-settings.ask-everything.linux.golden.json",
+    ),
+];
+#[cfg(not(target_os = "linux"))]
 const GOLDENS: [(GuardMode, &str); 2] = [
     (
         GuardMode::Contained,
@@ -43,7 +56,7 @@ fn golden_settings(mode: GuardMode) -> collide_host::adapters::claude::snapshot:
     let mut request = request(plain_role());
     request.sandbox = plan;
     let mut files = snapshot_files(&request, DEFINITION, &Map::new()).expect("files");
-    let real = fs::canonicalize(tree.root.path()).unwrap();
+    let real = collide_host::os::fs::canonicalize(tree.root.path()).unwrap();
     // The run's own transcript folder is named from its path with every other character made a `-`.
     let encoded: String = real
         .to_str()
@@ -66,6 +79,10 @@ fn golden_path(name: &str) -> PathBuf {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "the golden files hold the paths and the read-deny rows of Unix"
+)]
 fn settings_golden_is_what_the_adapter_generates_in_both_modes() {
     let mut changed = Vec::new();
     for (mode, name) in GOLDENS {

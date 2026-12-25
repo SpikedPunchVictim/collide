@@ -85,7 +85,7 @@ fn parsed(words: &[&str]) -> Command {
 /// `collide task <words>` from the checkout: the exit code, standard output and standard error.
 fn cli(rig: &Rig, words: &[&str]) -> (u8, String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let cwd = std::fs::canonicalize(rig.repo.work()).unwrap();
+    let cwd = collide_host::os::fs::canonicalize(rig.repo.work()).unwrap();
     let code = run_noticing_after(
         rig.daemon.paths(),
         &parsed(words),
@@ -172,7 +172,7 @@ fn a_second_write_on_a_version_github_has_moved_past_is_a_conflict_that_exits_4_
 fn checkout_and_commit_are_refused_for_an_issue_with_exit_2_and_nothing_is_written() {
     let api = FakeApi::start();
     let (rig, _) = board(&api);
-    let checkout = std::fs::canonicalize(rig.repo.work()).unwrap();
+    let checkout = collide_host::os::fs::canonicalize(rig.repo.work()).unwrap();
     let checkout = checkout.to_str().unwrap();
 
     for extra in [["--commit"], ["--checkout"]] {

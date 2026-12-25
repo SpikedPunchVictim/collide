@@ -12,7 +12,6 @@ use collide_host::disk::{DiskGuard, Floor, FreeSpace};
 use collide_host::workspace::{BuiltinWorkspace, WorkspaceError, WorkspaceSpec};
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 mod common;
@@ -129,7 +128,7 @@ impl Rig {
         fs::create_dir(&hooks).unwrap();
         for name in ["pre-commit", "post-checkout"] {
             fs::copy(&script, hooks.join(name)).unwrap();
-            fs::set_permissions(hooks.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+            common::make_executable(hooks.join(name)).unwrap();
         }
         (hooks, marker)
     }
@@ -165,7 +164,10 @@ fn is_dirty(result: Result<(), WorkspaceError>) -> bool {
 fn a_planted_fsmonitor_is_not_run_by_collide_s_status_head_commit_or_removal() {
     let mut rig = Rig::new();
     let (script, marker) = rig.marker_script("fsmonitor");
-    rig.plant(&[("core.fsmonitor", script.to_string_lossy().into_owned())]);
+    rig.plant(&[(
+        "core.fsmonitor",
+        common::with_slashes(&script.to_string_lossy()),
+    )]);
     rig.leave_a_change();
     rig.plain_git(&["status", "--short"]);
     assert!(
@@ -200,7 +202,10 @@ fn a_planted_fsmonitor_is_not_run_by_collide_s_status_head_commit_or_removal() {
 fn a_planted_hooks_path_is_not_run_by_collide_s_commit() {
     let rig = Rig::new();
     let (hooks, marker) = rig.marker_hooks();
-    rig.plant(&[("core.hooksPath", hooks.to_string_lossy().into_owned())]);
+    rig.plant(&[(
+        "core.hooksPath",
+        common::with_slashes(&hooks.to_string_lossy()),
+    )]);
     rig.plain_git(&["commit", "--allow-empty", "--quiet", "-m", "control"]);
     assert!(
         marker.exists(),
@@ -223,7 +228,7 @@ fn a_hook_in_the_repository_s_own_hooks_folder_does_not_run_on_collide_s_commit(
     let hook = rig.repo.work().join(".git/hooks/pre-commit");
     let body = format!("#!/bin/sh\necho ran >> '{}'\n", marker.display());
     fs::write(&hook, body).unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(&hook).unwrap();
     rig.plain_git(&["commit", "--allow-empty", "--quiet", "-m", "control"]);
     assert!(
         marker.exists(),
@@ -304,7 +309,10 @@ fn a_git_file_that_is_gone_is_reported() {
 fn a_workspace_restored_from_its_record_uses_the_recorded_folder() {
     let rig = Rig::new();
     let (script, marker) = rig.marker_script("restored");
-    rig.plant(&[("core.fsmonitor", script.to_string_lossy().into_owned())]);
+    rig.plant(&[(
+        "core.fsmonitor",
+        common::with_slashes(&script.to_string_lossy()),
+    )]);
     let spec = WorkspaceSpec {
         kind: WorkspaceKind::Task,
         repo: rig.repo.work().to_path_buf(),

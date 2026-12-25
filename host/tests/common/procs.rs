@@ -33,6 +33,7 @@ pub fn unique_run_id() -> String {
 
 /// The root of a hostile tree. It ignores SIGHUP and SIGTERM, and starts a grandchild in a session of its own
 /// (ignoring both too) and a double-forked orphan (ignoring both too, since the signal dispositions are inherited).
+#[cfg(unix)]
 pub const HOSTILE: &str = r#"
 import os, signal, subprocess, sys, time
 signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -57,6 +58,33 @@ if os.fork() == 0:
         time.sleep(120)
     os._exit(0)
 os.wait()
+note('root')
+time.sleep(120)
+"#;
+
+/// The same tree on Windows, which has no `fork`: the grandchild has no console and a process group of its own, and the
+/// orphan is started by a process that has ended.
+#[cfg(windows)]
+pub const HOSTILE: &str = r#"
+import os, signal, subprocess, sys, time
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+signal.signal(signal.SIGBREAK, signal.SIG_IGN)
+pidfile = sys.argv[1]
+def note(tag):
+    with open(pidfile, 'a') as f:
+        f.write('%s %d\n' % (tag, os.getpid()))
+sleeper = (
+    "import os, sys, time\n"
+    "with open(sys.argv[1], 'a') as f:\n"
+    "    f.write(sys.argv[2] + ' %d\\n' % os.getpid())\n"
+    "time.sleep(120)\n"
+)
+starter = (
+    "import subprocess, sys\n"
+    "subprocess.Popen([sys.executable, '-c', sys.argv[3], sys.argv[1], sys.argv[2]], creationflags=0x208)\n"
+)
+subprocess.Popen([sys.executable, '-c', sleeper, pidfile, 'setsid'], creationflags=0x208)
+subprocess.run([sys.executable, '-c', starter, pidfile, 'orphan', sleeper])
 note('root')
 time.sleep(120)
 "#;
@@ -139,9 +167,8 @@ impl Owned {
     pub fn kill_all(&self) {
         for (pid, started) in self.all() {
             if sysproc::start_time_us(pid) == Some(started) {
-                // SAFETY: `kill` takes two integers; the pid is one the test recorded about its own fixture, and its
-                // start time still matches, so it is that process and not a reused pid.
-                unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+                let _ =
+                    collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
             }
         }
     }
@@ -245,7 +272,10 @@ impl Guarded {
     /// What can be told of `pid` and its ancestry, for a refusal's message: the record, the command and the parents.
     fn describe(&self, pid: u32) -> String {
         let seen = self.seen.lock().unwrap().get(&pid).cloned();
-        let mut parts = vec![format!("as the stop's scan read it: {seen:?}")];
+        let mut parts = vec![
+            format!("as the stop's scan read it: {seen:?}"),
+            format!("the recorded children: {:?}", self.recorded_children()),
+        ];
         let mut at = pid;
         for _ in 0..8 {
             let record = sysproc::record_of(at);
@@ -345,9 +375,16 @@ impl Processes for Guarded {
             // A process of the test's that is ending cannot be read, so it looks like a stranger for a moment. A pid
             // that cannot be read at all gets nothing sent (it is gone, as `kill` would say); one that can be read and
             // is not the test's is refused.
-            if sysproc::record_of(pid).is_none() && sysproc::start_time_us(pid).is_none() {
+            // On Windows one that has ended is there for as long as something holds it.
+            let ended =
+                cfg!(windows) && sysproc::record_of(pid).is_some_and(|record| record.zombie);
+            if ended || sysproc::record_of(pid).is_none() && sysproc::start_time_us(pid).is_none() {
                 self.vanished.lock().unwrap().push(pid);
-                return Err(io::Error::from_raw_os_error(libc::ESRCH));
+                return Err(io::Error::from_raw_os_error(if cfg!(windows) {
+                    87
+                } else {
+                    3
+                }));
             }
             self.refused.lock().unwrap().push(pid);
             panic!(
@@ -386,6 +423,13 @@ pub fn read_pids(pidfile: &PathBuf, tags: &[&str]) -> Option<BTreeMap<String, u3
 
 /// The pids `ps` still lists out of `pids`.
 pub fn listed_by_ps(pids: &[u32]) -> Vec<u32> {
+    if cfg!(windows) {
+        return pids
+            .iter()
+            .copied()
+            .filter(|&pid| sysproc::record_of(pid).is_some_and(|record| !record.zombie))
+            .collect();
+    }
     let list: Vec<String> = pids.iter().map(u32::to_string).collect();
     let output = Command::new("/bin/ps")
         .args(["-o", "pid=", "-p", &list.join(",")])
@@ -401,6 +445,9 @@ pub fn listed_by_ps(pids: &[u32]) -> Vec<u32> {
 /// `/bin/bash`): with it on, a scan cannot read their run marker. CI's macOS runner has it off, as a machine can. A
 /// status the tool does not report plainly counts as on.
 pub fn integrity_protection_on() -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
     let status = Command::new("/usr/bin/csrutil")
         .arg("status")
         .env_clear()

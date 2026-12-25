@@ -39,17 +39,22 @@ impl Drop for Guards {
                     && let Ok(value) = serde_json::from_str::<Value>(&text)
                     && let Some(identity) = collide_host::shim::ChildIdentity::from_json(&value)
                 {
-                    signal_if_same(identity.pid, identity.started_unix_us, libc::SIGKILL);
+                    signal_if_same(
+                        identity.pid,
+                        identity.started_unix_us,
+                        collide_host::os::process::SIGKILL,
+                    );
                 }
                 kill_child_of(&phase_dir);
             }
         }
         if let Some(pid) = daemon_status(&self.paths).and_then(|s| s["pid"].as_i64()) {
-            // SAFETY: `kill` takes two integers; the pid is the one the daemon on this test's own socket reports.
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+            let _ = collide_host::os::process::send_signal(
+                pid as u32,
+                collide_host::os::process::SIGTERM,
+            );
             wait_until("the daemon ends", Duration::from_secs(10), || {
-                // SAFETY: signal 0 sends nothing.
-                unsafe { libc::kill(pid as libc::pid_t, 0) != 0 }
+                !crate::common::pid_alive(pid as u32)
             });
         }
     }
@@ -97,7 +102,7 @@ impl Proc {
             _guards: Guards {
                 paths: DaemonPaths::under(root.path()),
             },
-            repo: fs::canonicalize(repo).unwrap(),
+            repo: collide_host::os::fs::canonicalize(repo).unwrap(),
             task,
             shell,
             root,
@@ -110,7 +115,7 @@ impl Proc {
             .args(args)
             .current_dir(cwd)
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", super::common::SYSTEM_PATH)
             .env("HOME", self.root.join("home"))
             .env("SHELL", &self.shell)
             .env("COLLIDE_DAEMON_ROOT", self.root.path())

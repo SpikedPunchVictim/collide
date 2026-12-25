@@ -3,8 +3,8 @@
 //! so the agent runs the same `collide` as its owner and nothing else in the daemon's own folder reaches the `PATH`.
 //! The folder is the run's `bin`, so it goes with the run.
 
+use crate::os::fs::{remove_link, symlink};
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 /// The run folder's subfolder that holds the link.
@@ -23,10 +23,10 @@ pub fn link_dir(run_dir: &Path, exe: &Path) -> Result<PathBuf, String> {
         ));
     }
     let dir = run_dir.join(DIR_NAME);
-    let link = dir.join(LINK_NAME);
+    let link = dir.join(crate::os::exe_name(LINK_NAME));
     let failed = |what: &str, error: std::io::Error| format!("{what} {}: {error}", dir.display());
     fs::create_dir_all(&dir).map_err(|error| failed("making", error))?;
-    match fs::remove_file(&link) {
+    match remove_link(&link) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(failed("replacing the link in", error)),
@@ -35,13 +35,16 @@ pub fn link_dir(run_dir: &Path, exe: &Path) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// What stands between two folders of a `PATH`.
+const PATH_SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
+
 /// `dir` first, then `path` as the base environment gave it. Without a `path` (or an empty one) it is `dir` alone.
 pub fn path_with_first(dir: &Path, path: Option<&str>) -> Result<String, String> {
     let Some(dir) = dir.to_str() else {
         return Err(format!("the folder {} is not valid UTF-8", dir.display()));
     };
     Ok(match path {
-        Some(path) if !path.is_empty() => format!("{dir}:{path}"),
+        Some(path) if !path.is_empty() => format!("{dir}{PATH_SEPARATOR}{path}"),
         _ => dir.to_string(),
     })
 }

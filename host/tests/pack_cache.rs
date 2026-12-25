@@ -3,7 +3,7 @@
 //! reads the real home, the real cache or the real git config. The reader clears the environment of its own git calls.
 //! A child process of the race test gets a cleared environment with `HOME` and `COLLIDE_DAEMON_ROOT` set to the root.
 
-use collide_host::git_objects::{GitObjects, MAX_TREE_ENTRIES, TreeEntry, tree_of_folder};
+use collide_host::git_objects::{GitObjects, MAX_TREE_ENTRIES, TreeEntry};
 use collide_host::pack_cache::{
     CacheError, FsWriter, MARKER, Materializer, PackWriter, cached_entry, check_entries,
     ensure_sdk, entry_name, materialize, sdk_version,
@@ -12,7 +12,6 @@ use collide_host::pack_location::bundle_sdk;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
@@ -115,7 +114,7 @@ fn write_ordinary(repo: &GitRepo) {
     repo.write_executable("hooks/run.sh", b"#!/bin/sh\necho hi\n");
     repo.write("hooks/lib/deep/util.ts", b"export const util = 1\n");
     repo.write("empty.txt", b"");
-    repo.write("data/nul.bin", NUL_BYTES);
+    repo.write("data/zeros.bin", NUL_BYTES);
     repo.write("a name with spaces.md", b"words\n");
 }
 
@@ -132,10 +131,10 @@ fn files_under(dir: &Path) -> BTreeMap<String, (Vec<u8>, u32)> {
                     .strip_prefix(base)
                     .unwrap()
                     .to_string_lossy()
-                    .to_string();
+                    .replace(std::path::MAIN_SEPARATOR, "/");
                 found.insert(
                     rel,
-                    (fs::read(&path).unwrap(), meta.permissions().mode() & 0o777),
+                    (fs::read(&path).unwrap(), common::mode_of(&path) & 0o777),
                 );
             }
         }
@@ -146,7 +145,7 @@ fn files_under(dir: &Path) -> BTreeMap<String, (Vec<u8>, u32)> {
 }
 
 fn mode_of(path: &Path) -> u32 {
-    fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+    common::mode_of(path) & 0o777
 }
 
 /// A tree object of `(mode, kind, id, name)` entries, names as raw bytes. `--missing` lets a submodule's commit id name
@@ -194,16 +193,17 @@ fn an_ordinary_tree_materializes_with_its_bytes_and_its_executable_bits() {
         paths,
         [
             "a name with spaces.md",
-            "data/nul.bin",
+            "data/zeros.bin",
             "empty.txt",
             "hooks/lib/deep/util.ts",
             "hooks/run.sh",
             "pack.yaml"
         ]
     );
-    assert_eq!(found["data/nul.bin"].0, NUL_BYTES);
+    assert_eq!(found["data/zeros.bin"].0, NUL_BYTES);
     assert_eq!(found["empty.txt"].0, b"");
     assert_eq!(found["hooks/run.sh"].0, b"#!/bin/sh\necho hi\n");
+    #[cfg(unix)]
     assert_eq!(
         found["hooks/run.sh"].1 & 0o111,
         0o111,
@@ -244,10 +244,14 @@ fn the_entry_holds_collides_package_json_the_sdk_link_and_the_marker() {
 fn the_entry_hashes_to_its_tree_id() {
     let fixture = Fixture::ordinary();
     let entry = fixture.materialize(&fixture.tree()).unwrap();
-    assert_eq!(tree_of_folder(&entry.join("pack")).unwrap(), fixture.tree());
+    assert_eq!(tree_of_pack(&entry.join("pack")), fixture.tree());
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a file has no executable bit on Windows, and a read-only folder still takes files"
+)]
 fn the_entry_is_read_only_down_to_the_top_folder() {
     let fixture = Fixture::ordinary();
     let entry = fixture.materialize(&fixture.tree()).unwrap();
@@ -255,9 +259,9 @@ fn the_entry_is_read_only_down_to_the_top_folder() {
     assert_eq!(mode_of(&entry.join("pack")), 0o555);
     assert_eq!(mode_of(&entry.join("pack/hooks/lib/deep")), 0o555);
     assert_eq!(mode_of(&entry.join("pack/hooks/run.sh")), 0o555);
-    assert_eq!(mode_of(&entry.join("pack/pack.yaml")), 0o444);
-    assert_eq!(mode_of(&entry.join("package.json")), 0o444);
-    assert_eq!(mode_of(&entry.join(MARKER)), 0o444);
+    assert_read_only(&entry.join("pack/pack.yaml"));
+    assert_read_only(&entry.join("package.json"));
+    assert_read_only(&entry.join(MARKER));
     assert_eq!(mode_of(&entry.join("node_modules/@collide")), 0o555);
     assert!(fs::write(entry.join("pack/pack.yaml"), "x").is_err());
     assert!(fs::write(entry.join("pack/new.txt"), "x").is_err());
@@ -557,7 +561,7 @@ impl PackWriter for Altering {
                 let name = path.file_name().unwrap().to_string_lossy().to_lowercase();
                 let folded = path.with_file_name(name);
                 fs::write(&folded, bytes)?;
-                fs::set_permissions(&folded, fs::Permissions::from_mode(mode))
+                collide_host::os::fs::set_mode(&folded, mode)
             }
             _ => FsWriter.write_file(path, bytes, mode),
         }
@@ -590,6 +594,10 @@ fn a_writer_that_changes_one_byte_is_a_mismatch_naming_both_ids_and_leaves_no_en
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a file has no executable bit on Windows, and a read-only folder still takes files"
+)]
 fn a_writer_that_changes_a_mode_is_a_mismatch_and_leaves_no_entry() {
     let fixture = Fixture::ordinary();
     let materializer =
@@ -724,6 +732,18 @@ fn two_trees_make_two_entries_and_share_nothing() {
 }
 
 fn age(path: &Path, by: Duration) {
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000; // opens a folder
+        fs::OpenOptions::new()
+            .access_mode(FILE_WRITE_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+            .unwrap()
+    };
+    #[cfg(unix)]
     let file = fs::File::open(path).unwrap();
     file.set_modified(SystemTime::now() - by).unwrap();
 }
@@ -734,8 +754,8 @@ fn dead_staging(fixture: &Fixture, name: &str, locked: bool) -> PathBuf {
     fs::create_dir_all(dir.join("pack/sub")).unwrap();
     fs::write(dir.join("pack/sub/half.txt"), "half").unwrap();
     if locked {
-        fs::set_permissions(dir.join("pack/sub"), fs::Permissions::from_mode(0o555)).unwrap();
-        fs::set_permissions(dir.join("pack"), fs::Permissions::from_mode(0o555)).unwrap();
+        collide_host::os::fs::set_mode(dir.join("pack/sub"), 0o555).unwrap();
+        collide_host::os::fs::set_mode(dir.join("pack"), 0o555).unwrap();
     }
     dir
 }
@@ -820,7 +840,7 @@ fn eight_threads_on_one_tree_all_get_a_complete_entry_and_no_staging_is_left() {
     for entry in &entries {
         assert_eq!(entry, &fixture.entry(&tree));
         assert!(entry.join(MARKER).is_file());
-        assert_eq!(tree_of_folder(&entry.join("pack")).unwrap(), tree);
+        assert_eq!(tree_of_pack(&entry.join("pack")), tree);
     }
     assert_eq!(fixture.packs(), [entry_name(&tree, "0.1.0")]);
 }
@@ -869,6 +889,12 @@ fn two_processes_on_one_tree_both_get_a_complete_entry_and_no_staging_is_left() 
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", root.path())
             .env("COLLIDE_DAEMON_ROOT", root.path())
+            // Nothing of the system starts without it on Windows.
+            .env(
+                "SystemRoot",
+                std::env::var_os("SystemRoot").unwrap_or_default(),
+            )
+            .env("TEMP", root.path())
             .env(CHILD_CACHE, &fixture.cache)
             .env(CHILD_SDK, &fixture.sdk)
             .env(CHILD_REPO, fixture.git_dir())
@@ -879,6 +905,7 @@ fn two_processes_on_one_tree_both_get_a_complete_entry_and_no_staging_is_left() 
                 "--exact",
                 "race_child_materializes_when_started_as_a_child",
                 "--test-threads=1",
+                "--nocapture",
             ])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped());
@@ -897,10 +924,7 @@ fn two_processes_on_one_tree_both_get_a_complete_entry_and_no_staging_is_left() 
             fixture.entry(&tree).to_string_lossy()
         );
     }
-    assert_eq!(
-        tree_of_folder(&fixture.entry(&tree).join("pack")).unwrap(),
-        tree
-    );
+    assert_eq!(tree_of_pack(&fixture.entry(&tree).join("pack")), tree);
     assert_eq!(fixture.packs(), [entry_name(&tree, "0.1.0")]);
 }
 
@@ -924,6 +948,11 @@ fn a_hook_that_imports_the_sdk_runs_from_the_entry() {
     let entry = materialize(&fixture.cache, &sdk, &fixture.git_dir(), &fixture.tree()).unwrap();
     let output = Command::new("node")
         .env_clear()
+        // `node` does not start without it on Windows.
+        .env(
+            "SystemRoot",
+            std::env::var_os("SystemRoot").unwrap_or_default(),
+        )
         .env("PATH", &path)
         .env("HOME", fixture.repo.root().path())
         .env("COLLIDE_DAEMON_ROOT", fixture.repo.root().path())
@@ -965,6 +994,11 @@ fn a_pack_script_that_imports_the_sdk_yaml_export_parses_a_document() {
     assert!(!entry.join("node_modules/yaml").exists());
     let output = Command::new("node")
         .env_clear()
+        // `node` does not start without it on Windows.
+        .env(
+            "SystemRoot",
+            std::env::var_os("SystemRoot").unwrap_or_default(),
+        )
         .env("PATH", &path)
         .env("HOME", fixture.repo.root().path())
         .env("COLLIDE_DAEMON_ROOT", fixture.repo.root().path())
@@ -992,8 +1026,9 @@ fn the_sdk_copy_carries_its_own_node_modules_read_only_and_the_entry_link_reache
     fs::write(bundled.join("node_modules/yaml/package.json"), "{}\n").unwrap();
     let sdk = ensure_sdk(&fixture.cache, &bundled).unwrap();
     assert!(sdk.join("node_modules/yaml/package.json").is_file());
+    #[cfg(unix)]
     assert_eq!(mode_of(&sdk.join("node_modules/yaml")), 0o555);
-    assert_eq!(mode_of(&sdk.join("node_modules/yaml/package.json")), 0o444);
+    assert_read_only(&sdk.join("node_modules/yaml/package.json"));
     let entry = materialize(&fixture.cache, &sdk, &fixture.git_dir(), &fixture.tree()).unwrap();
     assert!(
         entry
@@ -1035,10 +1070,14 @@ fn the_first_ensure_sdk_copies_the_sdk_read_only_under_its_version() {
         fs::read(copy.join("dist/index.js")).unwrap(),
         fs::read(bundled.join("dist/index.js")).unwrap()
     );
-    assert_eq!(mode_of(&copy), 0o555);
-    assert_eq!(mode_of(&copy.join("dist")), 0o555);
-    assert_eq!(mode_of(&copy.join("dist/index.js")), 0o444);
-    assert_eq!(mode_of(&copy.join(MARKER)), 0o444);
+    // A folder has no read-only state on Windows.
+    #[cfg(unix)]
+    assert_eq!(
+        [mode_of(&copy), mode_of(&copy.join("dist"))],
+        [0o555, 0o555]
+    );
+    assert_read_only(&copy.join("dist/index.js"));
+    assert_read_only(&copy.join(MARKER));
     assert!(fs::write(copy.join("dist/index.js"), "x").is_err());
     assert_eq!(names_in(&fixture.cache.join("sdk")), ["1.2.3"]);
 }
@@ -1093,10 +1132,17 @@ fn a_new_sdk_version_makes_a_new_entry_for_the_same_tree_and_links_the_new_sdk()
         old, new,
         "an entry made with one SDK is not reused with another"
     );
-    let link =
-        |entry: &Path| fs::canonicalize(entry.join("node_modules/@collide/pack-sdk")).unwrap();
-    assert_eq!(link(&old), fs::canonicalize(&old_sdk).unwrap());
-    assert_eq!(link(&new), fs::canonicalize(&new_sdk).unwrap());
+    let link = |entry: &Path| {
+        collide_host::os::fs::canonicalize(entry.join("node_modules/@collide/pack-sdk")).unwrap()
+    };
+    assert_eq!(
+        link(&old),
+        collide_host::os::fs::canonicalize(&old_sdk).unwrap()
+    );
+    assert_eq!(
+        link(&new),
+        collide_host::os::fs::canonicalize(&new_sdk).unwrap()
+    );
     assert_eq!(
         fixture.packs(),
         [format!("{tree}-1.2.3"), format!("{tree}-1.3.0")]
@@ -1166,9 +1212,12 @@ fn a_symlink_in_the_bundled_sdk_is_refused_and_nothing_is_left() {
     let fixture = Fixture::new();
     let bundled = fixture.repo.root().join("bundled-sdk");
     make_sdk(&bundled, "1.2.3");
-    std::os::unix::fs::symlink("/etc/passwd", bundled.join("dist/link")).unwrap();
+    collide_host::os::fs::symlink(fixture.repo.root().path(), bundled.join("dist/link")).unwrap();
     let error = text(ensure_sdk(&fixture.cache, &bundled).unwrap_err());
-    assert!(error.contains("dist/link"), "{error}");
+    assert!(
+        common::with_slashes(&error).contains("dist/link"),
+        "{error}"
+    );
     assert_eq!(names_in(&fixture.cache.join("sdk")), Vec::<String>::new());
 }
 
@@ -1231,4 +1280,21 @@ fn cached_entry_refuses_a_tree_id_that_is_not_hex_so_it_cannot_climb_out_of_the_
 fn sdk_version_reads_the_version_of_the_sdk_folder() {
     let fixture = Fixture::new();
     assert_eq!(sdk_version(&fixture.sdk).unwrap(), "0.1.0");
+}
+
+/// The id of the files in `pack`, with the bit of the fixture's one executable, which Windows does not keep.
+fn tree_of_pack(pack: &Path) -> String {
+    let run = pack.join("hooks/run.sh").is_file() && cfg!(windows);
+    let executable: &[&str] = if run { &["hooks/run.sh"] } else { &[] };
+    GitObjects::new()
+        .tree_of_folder_with(pack, executable)
+        .unwrap()
+}
+
+fn assert_read_only(file: &Path) {
+    if cfg!(windows) {
+        assert!(fs::metadata(file).unwrap().permissions().readonly());
+    } else {
+        assert_eq!(mode_of(file), 0o444);
+    }
 }

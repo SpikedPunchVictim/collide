@@ -20,9 +20,9 @@ pub const BOARD_ROOT: &str = "<board root>";
 /// that starts at the board's root when there is no board.
 pub fn read_folder(entry: &str, board_root: Option<&Path>) -> Option<PathBuf> {
     match entry.strip_prefix(BOARD_ROOT) {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            Some(board_root?.join(rest.trim_start_matches('/')))
-        }
+        // `join` of nothing would add a separator.
+        Some("") => board_root.map(Path::to_path_buf),
+        Some(rest) if rest.starts_with('/') => Some(board_root?.join(rest.trim_start_matches('/'))),
         _ => Some(PathBuf::from(entry)),
     }
 }

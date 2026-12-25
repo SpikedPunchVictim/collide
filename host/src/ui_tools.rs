@@ -89,7 +89,7 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
-use std::io::{self, Read};
+use std::io;
 use std::sync::Arc;
 
 /// The largest body the handler reads, in bytes: 1 MB (0.2).
@@ -266,7 +266,7 @@ const TOKEN_BYTES: usize = 32;
 /// A token of [`TOKEN_BYTES`] random bytes from the system, as lower-case hex.
 pub fn random_token() -> io::Result<String> {
     let mut bytes = [0u8; TOKEN_BYTES];
-    std::fs::File::open("/dev/urandom").and_then(|mut random| random.read_exact(&mut bytes))?;
+    crate::os::random_bytes(&mut bytes)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 

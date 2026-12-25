@@ -12,7 +12,9 @@ while (Date.now() < Number(endAt)) {
     held++
     if (!/^[0-9]+\n$/.test(text)) bad.add(text)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    // On Windows a lock that is being removed while another process reads it cannot be opened: `EPERM`.
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'ENOENT' && !(process.platform === 'win32' && code === 'EPERM')) throw error
   }
 }
 console.log(JSON.stringify({ held, bad: [...bad] }))

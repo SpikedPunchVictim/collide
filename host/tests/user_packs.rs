@@ -25,7 +25,6 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -285,10 +284,7 @@ fn add_with_confirm_writes_packs_yaml_the_lock_and_trust_at_the_tree() {
     let lock_file = config_dir(&w).join("packs.lock");
     let lock = read(&lock_file);
     assert!(lock.contains(&w.commit) && lock.contains(&w.tree), "{lock}");
-    assert_eq!(
-        fs::metadata(&lock_file).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    assert_eq!(common::mode_of(&lock_file) & 0o777, 0o600);
     let trust = Trust::new(TrustStore::new(config_dir(&w)));
     assert_eq!(
         trust.pack_state(&w.source, &w.tree),
@@ -337,8 +333,13 @@ fn add_of_a_dev_folder_trusts_the_folder_and_shows_its_review() {
     assert!(result.pack.dev);
     assert_eq!(result.pack.review.unwrap().commit, None);
     let trust = read(&config_dir(&w).join("trust.yaml"));
-    let real = fs::canonicalize(&folder).unwrap();
-    assert!(trust.contains(real.to_str().unwrap()), "{trust}");
+    let real = collide_host::os::fs::canonicalize(&folder).unwrap();
+    // YAML writes a `\` in quotes as two.
+    let named = real.to_str().unwrap();
+    assert!(
+        trust.contains(named) || trust.contains(&named.replace('\\', "\\\\")),
+        "{trust}"
+    );
     assert!(
         !config_dir(&w).join("packs.lock").exists(),
         "a dev: pack is never locked"
@@ -496,7 +497,7 @@ fn hand_written_dev_pack(w: &World) -> PathBuf {
     );
     fs::create_dir_all(board_folder(w)).unwrap();
     fs::write(board_folder(w).join("packs.yaml"), "on: [mine]\n").unwrap();
-    fs::canonicalize(folder).unwrap()
+    collide_host::os::fs::canonicalize(folder).unwrap()
 }
 
 fn approve_dev(w: &World, folders: &[&Path]) -> Result<BoardTrustResult, RpcError> {
@@ -564,7 +565,7 @@ fn approving_a_folder_the_line_does_not_need_trusts_nothing() {
     let w = world();
     let real = hand_written_dev_pack(&w);
     let other = pack_folder(&w, "devs/other", "other");
-    approve_dev(&w, &[&fs::canonicalize(other).unwrap()]).unwrap();
+    approve_dev(&w, &[&collide_host::os::fs::canonicalize(other).unwrap()]).unwrap();
     assert!(list(&w).is_err());
     let trust = fs::read_to_string(config_dir(&w).join("trust.yaml")).unwrap_or_default();
     assert!(!trust.contains(real.to_str().unwrap()), "{trust}");
@@ -614,7 +615,7 @@ fn a_dev_pack_is_hashed_at_every_load_and_its_tree_id_is_git_write_tree() {
         Vec::new(),
     ));
     // The folder is the person's own and has been trusted (an edit after that needs no new trust).
-    approve_dev(&w, &[&fs::canonicalize(&folder).unwrap()]).unwrap();
+    approve_dev(&w, &[&collide_host::os::fs::canonicalize(&folder).unwrap()]).unwrap();
     let git_dir = w.fixture.repo.git_dir();
     let first = load_line(&git_dir, "HEAD", &context).unwrap();
     let mine = first.packs.iter().find(|pack| pack.name == "mine").unwrap();
@@ -682,7 +683,7 @@ fn a_link_is_this_boards_and_this_users_alone() {
         &w,
         "board.open",
         &BoardOpenParams {
-            root: fs::canonicalize(other.work())
+            root: collide_host::os::fs::canonicalize(other.work())
                 .unwrap()
                 .to_str()
                 .unwrap()

@@ -15,7 +15,6 @@ use collide_host::owner_client::ClientError;
 use common::config_fixture::Fixture;
 use common::git_repo::git_command;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 fn init(fixture: &Fixture, board: &str, dry_run: bool) -> Result<BoardInitResult, RpcError> {
@@ -125,21 +124,25 @@ fn a_board_the_daemon_does_not_know_is_not_found() {
 }
 
 /// Puts the folder's mode back, so the temp root can be removed.
+#[cfg(unix)]
 struct Restore(std::path::PathBuf);
 
+#[cfg(unix)]
 impl Drop for Restore {
     fn drop(&mut self) {
-        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        let _ = common::make_executable(&self.0);
     }
 }
 
+// A read-only folder can still be written into on Windows.
+#[cfg(unix)]
 #[test]
 fn a_root_that_cannot_be_written_is_an_error_that_names_the_path() {
     let fixture = Fixture::new();
     let board = fixture.board();
     let work = fixture.repo.work().to_path_buf();
     let _restore = Restore(work.clone());
-    fs::set_permissions(&work, fs::Permissions::from_mode(0o555)).unwrap();
+    collide_host::os::fs::set_mode(&work, 0o555).unwrap();
     let error = init(&fixture, &board, false).unwrap_err();
     assert_eq!(error.code, code::INTERNAL_ERROR);
     assert!(error.message.contains(".collide"), "{}", error.message);
@@ -194,10 +197,8 @@ fn init_copies_the_saved_views_of_this_board_byte_for_byte_and_leaves_the_origin
     assert_eq!(result.files.len(), 2, "{:?}", result.files);
     let copy = fixture.repo.work().join(".collide/views/mine.yaml");
     assert_eq!(fs::read_to_string(&copy).unwrap(), MINE);
-    assert_eq!(
-        fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
-        0o644
-    );
+    #[cfg(unix)]
+    assert_eq!(common::mode_of(&copy) & 0o777, 0o644);
     let original = fixture
         .home()
         .join(format!(".config/collide/boards/{board}/views/mine.yaml"));
@@ -235,7 +236,7 @@ fn another_boards_views_a_note_and_a_link_are_not_copied() {
     let folder = fixture
         .home()
         .join(format!(".config/collide/boards/{board}/views"));
-    std::os::unix::fs::symlink(&elsewhere, folder.join("link.yaml")).unwrap();
+    collide_host::os::fs::symlink(&elsewhere, folder.join("link.yaml")).unwrap();
     let result = init(&fixture, &board, false).unwrap();
     assert_eq!(
         result.files,
@@ -274,7 +275,7 @@ fn trust_of(fixture: &Fixture, root: &std::path::Path) -> TrustState {
             Some(Duration::from_secs(20)),
         )
         .unwrap();
-    let root = fs::canonicalize(root)
+    let root = collide_host::os::fs::canonicalize(root)
         .unwrap()
         .to_str()
         .unwrap()
@@ -366,7 +367,7 @@ fn a_clone_of_the_shared_repo_is_not_trusted() {
         .call(
             "board.open",
             &BoardOpenParams {
-                root: fs::canonicalize(&clone)
+                root: collide_host::os::fs::canonicalize(&clone)
                     .unwrap()
                     .to_str()
                     .unwrap()
@@ -436,7 +437,7 @@ fn what_was_trusted_before_is_replaced_for_this_line_only() {
         .call(
             "board.open",
             &BoardOpenParams {
-                root: fs::canonicalize(&other)
+                root: collide_host::os::fs::canonicalize(&other)
                     .unwrap()
                     .to_str()
                     .unwrap()

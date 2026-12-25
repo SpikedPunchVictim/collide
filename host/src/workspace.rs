@@ -96,7 +96,6 @@ use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -575,9 +574,10 @@ impl BuiltinWorkspace {
         };
         let resolve = |dir: &str| {
             let dir = self.spec.path.join(dir);
-            fs::canonicalize(&dir).unwrap_or(dir)
+            crate::os::fs::canonicalize(&dir).unwrap_or(dir)
         };
-        let recorded_real = fs::canonicalize(recorded).unwrap_or_else(|_| recorded.clone());
+        let recorded_real =
+            crate::os::fs::canonicalize(recorded).unwrap_or_else(|_| recorded.clone());
         match said {
             Some(dir) if resolve(&dir) == recorded_real => None,
             other => Some(format!(
@@ -640,7 +640,8 @@ impl BuiltinWorkspace {
             ],
         )?;
         // Git reports real paths, and the temp folder may sit behind a symbolic link.
-        self.spec.path = fs::canonicalize(&self.spec.path).map_err(WorkspaceError::Io)?;
+        self.spec.path =
+            crate::os::fs::canonicalize(&self.spec.path).map_err(WorkspaceError::Io)?;
         let git_dir = self
             .git
             .text(&self.spec.path, &["rev-parse", "--absolute-git-dir"])?;
@@ -848,10 +849,10 @@ pub fn disk_use(root: &Path) -> io::Result<u64> {
     let mut pending = vec![root.to_path_buf()];
     while let Some(path) = pending.pop() {
         let meta = fs::symlink_metadata(&path).map_err(|e| named(&path, e))?;
-        if meta.nlink() > 1 && !seen.insert((meta.dev(), meta.ino())) {
+        if crate::os::fs::shared_identity(&path, &meta).is_some_and(|id| !seen.insert(id)) {
             continue;
         }
-        total = total.saturating_add(meta.blocks().saturating_mul(512));
+        total = total.saturating_add(crate::os::fs::allocated_bytes(&path, &meta));
         if meta.is_dir() {
             for entry in fs::read_dir(&path).map_err(|e| named(&path, e))? {
                 pending.push(entry.map_err(|e| named(&path, e))?.path());

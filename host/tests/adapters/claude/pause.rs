@@ -200,8 +200,7 @@ impl Rig {
         let wrapper_path = bin.join("claude");
         fs::write(&wrapper_path, wrapper).unwrap();
         {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&wrapper_path, fs::Permissions::from_mode(0o755)).unwrap();
+            crate::common::make_executable(&wrapper_path).unwrap();
         }
         let shell = root.script(
             "fake-shell",
@@ -232,7 +231,7 @@ impl Rig {
         });
         let (daemon, phases, client) = start_daemon(&root, &shell, &clocks, &login, &settings);
         Rig {
-            repo: fs::canonicalize(repo).unwrap(),
+            repo: collide_host::os::fs::canonicalize(repo).unwrap(),
             root,
             daemon: Some(daemon),
             phases,
@@ -429,7 +428,7 @@ pub(crate) fn start_daemon(
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), super::common::SYSTEM_PATH.to_string())]),
     };
     options.shim_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_collide")));
     options.phases = PhaseOptions {
@@ -473,7 +472,11 @@ impl Drop for Rig {
                     && let Ok(value) = serde_json::from_str::<Value>(&text)
                     && let Some(identity) = collide_host::shim::ChildIdentity::from_json(&value)
                 {
-                    signal_if_same(identity.pid, identity.started_unix_us, libc::SIGKILL);
+                    signal_if_same(
+                        identity.pid,
+                        identity.started_unix_us,
+                        collide_host::os::process::SIGKILL,
+                    );
                 }
                 kill_child_of(&phase_dir);
             }
@@ -822,8 +825,9 @@ fn a_paused_run_is_rewound_to_a_checkpoint_and_the_safety_ref_keeps_what_was_the
     let back = Command::new("sh")
         .args(["-c", &rewound.restore])
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", super::common::SYSTEM_PATH)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .status()
         .unwrap();
     assert!(back.success());
@@ -846,8 +850,9 @@ fn git_text(dir: &Path, args: &[&str]) -> String {
         .args(args)
         .current_dir(dir)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", super::common::SYSTEM_PATH)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
     assert!(output.status.success(), "git {args:?}: {output:?}");
@@ -1278,7 +1283,8 @@ pub(crate) fn as_a_run_agent(rig: &Rig, run: &str, calls: &[(&str, Value)]) -> V
         "root": rig.root.path(),
         "calls": calls.iter().map(|(method, params)| json!({"method": method, "params": params})).collect::<Vec<_>>(),
     });
-    let output = Command::new(std::env::current_exe().unwrap())
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child
         .args([
             "pause::agent_client_child",
             "--exact",
@@ -1290,7 +1296,8 @@ pub(crate) fn as_a_run_agent(rig: &Rig, run: &str, calls: &[(&str, Value)]) -> V
         .env("COLLIDE_DAEMON_ROOT", rig.root.path())
         .env(collide_host::auth::RUN_MARKER, run)
         .env(AGENT_CALLS, spec.to_string())
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    let output = collide_host::os::process::keep_system_env(&mut child)
         .output()
         .expect("the child runs");
     let stdout = String::from_utf8_lossy(&output.stdout);

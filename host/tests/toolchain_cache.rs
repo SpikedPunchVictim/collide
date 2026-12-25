@@ -101,7 +101,7 @@ impl Person {
 }
 
 fn real(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap()
+    collide_host::os::fs::canonicalize(path).unwrap()
 }
 
 fn entries(dir: &Path) -> Vec<String> {
@@ -120,7 +120,7 @@ fn the_cache_is_a_folder_of_the_data_folder_for_the_board_id_with_a_real_path() 
     let person = Person::new();
     fs::create_dir_all(person.data()).unwrap();
     let linked = person.root.join("linked-data");
-    std::os::unix::fs::symlink(person.data(), &linked).unwrap();
+    collide_host::os::fs::symlink(person.data(), &linked).unwrap();
     let free = Free(50 * GIB);
     let guard = DiskGuard::new(&free, Floor::from_gib(5));
     let home = person.home();
@@ -346,28 +346,35 @@ fn the_persons_caches_are_at_the_tools_own_defaults_under_the_home() {
 #[test]
 fn a_variable_in_the_base_environment_names_the_cache_when_it_is_an_absolute_path() {
     let home = Path::new("/home/person");
+    // A path with no drive is not absolute on Windows.
+    let elsewhere = if cfg!(windows) {
+        "C:/elsewhere"
+    } else {
+        "/elsewhere"
+    };
+    let under = |name: &str| format!("{elsewhere}/{name}");
     let env: BTreeMap<String, String> = [
-        ("CARGO_HOME", "/elsewhere/cargo"),
-        ("PNPM_HOME", "/elsewhere/pnpm"),
-        ("npm_config_store_dir", "/elsewhere/old-store"),
-        ("pnpm_config_cache_dir", "relative/ignored"),
+        ("CARGO_HOME", under("cargo")),
+        ("PNPM_HOME", under("pnpm")),
+        ("npm_config_store_dir", under("old-store")),
+        ("pnpm_config_cache_dir", "relative/ignored".to_string()),
     ]
     .iter()
-    .map(|(name, value)| (name.to_string(), value.to_string()))
+    .map(|(name, value)| (name.to_string(), value.clone()))
     .collect();
     let person = PersonCaches { home, env: &env };
     assert_eq!(
         person.source(Source::CargoRegistry),
-        Path::new("/elsewhere/cargo/registry")
+        PathBuf::from(under("cargo/registry"))
     );
     assert_eq!(
         person.source(Source::PnpmEngine),
-        Path::new("/elsewhere/pnpm/package-manager-store")
+        PathBuf::from(under("pnpm/package-manager-store"))
     );
     // pnpm 11 ignores `npm_config_store_dir` (`ts-0243-zv`, measured), so the store is the one under `PNPM_HOME`.
     assert_eq!(
         person.source(Source::PnpmStore),
-        Path::new("/elsewhere/pnpm/store")
+        PathBuf::from(under("pnpm/store"))
     );
     assert_ne!(
         person.source(Source::PnpmMetadata),
@@ -523,7 +530,7 @@ fn the_environment_names_the_four_toolchain_variables_each_in_the_cache() {
     );
     for (name, value) in &env {
         assert!(
-            value.starts_with("/data/toolchains/board-a/"),
+            Path::new(value).starts_with(cache) && Path::new(value) != cache,
             "{name}={value}"
         );
     }
@@ -567,7 +574,7 @@ fn a_lock_folder_that_is_a_link_is_refused_so_the_write_list_never_follows_it() 
     fs::create_dir_all(&tmp).unwrap();
     fs::create_dir_all(&elsewhere).unwrap();
     let link = tmp.join("pnpm-dir-locks-501");
-    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+    collide_host::os::fs::symlink(&elsewhere, &link).unwrap();
     let refused = real_lock_folder(&link).unwrap_err();
     assert!(refused.contains("is a link"), "{refused}");
 }
@@ -577,7 +584,7 @@ fn a_lock_folder_that_is_missing_or_a_real_folder_is_its_real_path() {
     let root = TempRoot::new();
     let tmp = root.join("tmp");
     fs::create_dir_all(tmp.join("pnpm-dir-locks-501")).unwrap();
-    let real_tmp = fs::canonicalize(&tmp).unwrap();
+    let real_tmp = collide_host::os::fs::canonicalize(&tmp).unwrap();
     assert_eq!(
         real_lock_folder(&tmp.join("pnpm-dir-locks-501")),
         Ok(real_tmp.join("pnpm-dir-locks-501"))

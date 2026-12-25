@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
-import { DEBOUNCE_MS, RECHECK_MS } from '../src/watch.ts'
+import { DEBOUNCE_MS, nodeWatchFs, RECHECK_MS } from '../src/watch.ts'
 import { fakeClock, fakeFs } from './fakes.ts'
 import { commitAll, EPIC_FILE, fileVersion, git, makeRepo, spawnProvider, tempDir, connect } from './helpers.ts'
 
@@ -691,4 +691,22 @@ describe('watch: real file watchers', () => {
       expect(await child.close()).toEqual({ code: 0, signal: null })
     }
   })
+})
+
+test('a watched folder that is deleted sends a few events and not a flood of them', async () => {
+  const folder = join(realpathSync(tempDir()), 'watched')
+  mkdirSync(folder)
+  let events = 0
+  const handle = nodeWatchFs(folder, { recursive: true }, () => events++, () => {})
+  try {
+    rmSync(folder, { recursive: true })
+    const until = Date.now() + 10_000
+    while (events === 0 && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 20))
+    // Time for a flood: without the guard Windows sends thousands in this long.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(events).toBeGreaterThan(0)
+    expect(events).toBeLessThan(20)
+  } finally {
+    handle.close()
+  }
 })

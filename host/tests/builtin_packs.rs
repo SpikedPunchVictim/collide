@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -31,7 +30,7 @@ fn fake_path(name: &str) -> (OsString, PathBuf, PathBuf) {
     fs::create_dir_all(&without).unwrap();
     let node = with_node.join("node");
     fs::write(&node, "#!/bin/sh\n").unwrap();
-    fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(&node).unwrap();
     let path = std::env::join_paths([&without, &with_node]).unwrap();
     (path, without, with_node)
 }
@@ -49,7 +48,7 @@ fn the_loader_returns_the_pack_directory_and_node_from_the_given_path_with_the_c
     assert_eq!(launch.program, with_node.join("node"));
     assert_eq!(
         launch.args,
-        vec![bundle.join("plan/src/main.js").into_os_string()]
+        vec![bundle.join("plan").join("src/main.js").into_os_string()]
     );
 }
 
@@ -60,7 +59,7 @@ fn a_node_that_is_not_executable_is_not_found() {
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(&base).unwrap();
     fs::write(base.join("node"), "#!/bin/sh\n").unwrap();
-    fs::set_permissions(base.join("node"), fs::Permissions::from_mode(0o644)).unwrap();
+    collide_host::os::fs::set_mode(base.join("node"), 0o644).unwrap();
     let path = std::env::join_paths([&base]).unwrap();
     let error = packs(&bundle)
         .provider("collide/plan", "plan", &Environment { path })
@@ -248,10 +247,13 @@ fn no_typescript_file_is_in_the_bundle_and_the_sdk_copy_has_none_either() {
 #[test]
 fn the_bundle_has_no_write_bit_and_the_test_process_cannot_write_into_it() {
     let bundle = bundle();
-    for path in everything_under(&bundle) {
-        let mode = fs::symlink_metadata(&path).unwrap().permissions().mode();
+    // A folder has no write bit on Windows, where only the files are read-only.
+    let kept = |path: &PathBuf| !cfg!(windows) || path.is_file();
+    for path in everything_under(&bundle).into_iter().filter(kept) {
+        let mode = common::mode_of(&path);
         assert_eq!(mode & 0o222, 0, "{} is writable ({mode:o})", path.display());
     }
+    #[cfg(unix)]
     assert!(fs::write(bundle.join("plan/new.txt"), "x").is_err());
     assert!(fs::write(bundle.join("plan/pack.yaml"), "x").is_err());
 }
@@ -262,10 +264,8 @@ fn a_rebuild_replaces_a_read_only_previous_output() {
     build_packs(&out);
     build_packs(&out);
     assert!(out.join("plan/src/main.js").is_file());
-    assert_eq!(
-        fs::metadata(out.join("plan")).unwrap().permissions().mode() & 0o222,
-        0
-    );
+    #[cfg(unix)]
+    assert_eq!(common::mode_of(out.join("plan")) & 0o222, 0);
     assert!(!out.with_extension("staging").exists());
 }
 
@@ -273,9 +273,20 @@ fn a_rebuild_replaces_a_read_only_previous_output() {
 
 const SHARED: &str = "builtin-packs-processes";
 
+#[cfg(unix)]
+fn file_id(file: &fs::File) -> u64 {
+    std::os::unix::fs::MetadataExt::ino(&file.metadata().unwrap())
+}
+
+/// When it was made: a rebuild makes a new file.
+#[cfg(windows)]
+fn file_id(file: &fs::File) -> u64 {
+    std::os::windows::fs::MetadataExt::creation_time(&file.metadata().unwrap())
+}
+
 /// The inode of a file the build writes, which a rebuild replaces.
 fn built_inode(bundle: &Path) -> u64 {
-    fs::metadata(bundle.join("plan/src/main.js")).unwrap().ino()
+    file_id(&fs::File::open(bundle.join("plan/src/main.js")).unwrap())
 }
 
 /// Holds the shared bundle until the file `COLLIDE_TEST_RELEASE` names appears. Only the test below runs it, in a
@@ -533,7 +544,11 @@ fn tool_in(root: &common::TempRoot, folder: &str, name: &str, mode: u32) -> Path
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     fs::write(&path, "#!/bin/sh\n").unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+    collide_host::os::fs::set_mode(&path, mode).unwrap();
+    #[cfg(windows)]
+    if mode & 0o111 != 0 {
+        common::make_executable(&path).unwrap();
+    }
     path
 }
 
@@ -581,8 +596,14 @@ fn a_relative_path_entry_is_skipped_even_when_it_leads_to_the_tool() {
     let root = common::TempRoot::new();
     let tool = tool_in(&root, "bin", "mytool", 0o755);
     let cwd = std::env::current_dir().unwrap();
-    let up = "../".repeat(cwd.components().count() - 1);
-    let relative = PathBuf::from(up).join(root.join("bin").strip_prefix("/").unwrap());
+    let below_root = |part: &std::path::Component| matches!(part, std::path::Component::Normal(_));
+    let up = "../".repeat(cwd.components().filter(below_root).count());
+    let relative = PathBuf::from(up).join(
+        root.join("bin")
+            .components()
+            .skip_while(|part| !matches!(part, std::path::Component::Normal(_)))
+            .collect::<PathBuf>(),
+    );
     assert!(
         relative.join("mytool").is_file(),
         "the relative entry reaches {}",
@@ -633,10 +654,7 @@ fn a_command_for_a_pack_on_a_board_sets_the_pack_data_variable_to_a_private_fold
         .unwrap();
     let dir = data_of(&launch.command()).expect("the variable is set");
     assert!(dir.is_dir(), "{}", dir.display());
-    assert_eq!(
-        fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
-        0o700
-    );
+    assert_eq!(common::mode_of(&dir) & 0o777, 0o700);
 }
 
 #[test]

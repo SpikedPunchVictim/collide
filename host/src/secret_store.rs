@@ -137,10 +137,10 @@ impl SecretStore for MemorySecretStore {
 }
 
 /// The store of a platform with no secret store yet: every call says so.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub struct UnavailableSecretStore;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 impl UnavailableSecretStore {
     fn unavailable() -> SecretStoreError {
         SecretStoreError::Unavailable {
@@ -149,7 +149,7 @@ impl UnavailableSecretStore {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 impl SecretStore for UnavailableSecretStore {
     fn set(&self, _: &str, _: &Secret) -> Result<(), SecretStoreError> {
         Err(UnavailableSecretStore::unavailable())
@@ -178,16 +178,78 @@ pub fn secret_store_for_root(root_override: Option<&str>) -> Arc<dyn SecretStore
     }
 }
 
-/// The store a daemon uses when it runs for a person: the macOS keychain under [`SERVICE`]. Nothing else calls it,
+/// The store a daemon uses when it runs for a person: the macOS keychain, or the Windows Credential Manager,
+/// under [`SERVICE`]. Nothing else calls it,
 /// and no test does ([`crate::daemon::DaemonOptions::new`] starts with a memory store).
 pub fn system_secret_store() -> Arc<dyn SecretStore> {
     #[cfg(target_os = "macos")]
     {
         Arc::new(MacKeychain::with_service(SERVICE))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        Arc::new(CredentialManager::with_service(SERVICE))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Arc::new(UnavailableSecretStore)
+    }
+}
+
+/// The Windows Credential Manager, as generic credentials named `<service>/<item>`.
+#[cfg(windows)]
+pub struct CredentialManager {
+    service: String,
+}
+
+#[cfg(windows)]
+impl CredentialManager {
+    pub fn with_service(service: &str) -> CredentialManager {
+        CredentialManager {
+            service: service.to_string(),
+        }
+    }
+
+    fn target(&self, item: &str) -> String {
+        format!("{}/{item}", self.service)
+    }
+
+    fn failed(item: &str, what: &'static str, reason: impl fmt::Display) -> SecretStoreError {
+        SecretStoreError::Failed {
+            item: item.to_string(),
+            what,
+            reason: reason.to_string(),
+        }
+    }
+}
+
+#[cfg(windows)]
+impl SecretStore for CredentialManager {
+    fn set(&self, item: &str, secret: &Secret) -> Result<(), SecretStoreError> {
+        crate::os::system::write_credential(&self.target(item), secret.expose().as_bytes())
+            .map_err(|error| Self::failed(item, "store", error))
+    }
+
+    fn contains(&self, item: &str) -> Result<bool, SecretStoreError> {
+        crate::os::system::read_credential(&self.target(item))
+            .map(|found| found.is_some())
+            .map_err(|error| Self::failed(item, "look up", error))
+    }
+
+    fn get(&self, item: &str) -> Result<Secret, SecretStoreError> {
+        let bytes = crate::os::system::read_credential(&self.target(item))
+            .map_err(|error| Self::failed(item, "read", error))?
+            .ok_or_else(|| SecretStoreError::NotFound {
+                item: item.to_string(),
+            })?;
+        String::from_utf8(bytes)
+            .map(Secret::new)
+            .map_err(|_| Self::failed(item, "read", "the stored value is not text"))
+    }
+
+    fn delete(&self, item: &str) -> Result<(), SecretStoreError> {
+        crate::os::system::delete_credential(&self.target(item))
+            .map_err(|error| Self::failed(item, "delete", error))
     }
 }
 

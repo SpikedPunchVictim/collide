@@ -11,10 +11,10 @@ use collide_core::agent::{AgentEvent, PermissionReply, PermissionRequest, ToolKi
 use collide_core::journal::{Direction, read_journal};
 use collide_host::adapters::acp::ask::AskPermissions;
 use collide_host::adapters::acp::options::AcpOptions;
+use collide_host::os::fs::symlink;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 const STANDARD: [(&str, &str); 3] = [

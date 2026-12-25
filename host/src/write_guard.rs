@@ -41,7 +41,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The path a checkout is kept under: symbolic links resolved when the folder exists, as given when it does not.
 pub fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    crate::os::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 // ---- the line lock ------------------------------------------------------------------------------------------------

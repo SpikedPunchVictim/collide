@@ -86,7 +86,7 @@ impl Fixture {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         // The temp folder may sit behind a symbolic link (macOS /var); git reports the real path.
-        let root = fs::canonicalize(root).unwrap();
+        let root = collide_host::os::fs::canonicalize(root).unwrap();
         let repo = root.join("repo");
         fs::create_dir_all(&repo).unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
@@ -690,8 +690,8 @@ fn a_symbolic_link_is_not_followed() {
     let dir = fx.root.join("plain");
     fs::create_dir_all(&dir).unwrap();
     let empty = disk_use(&dir).unwrap();
-    std::os::unix::fs::symlink(outside.join("huge"), dir.join("to-file")).unwrap();
-    std::os::unix::fs::symlink(&outside, dir.join("to-dir")).unwrap();
+    collide_host::os::fs::symlink(outside.join("huge"), dir.join("to-file")).unwrap();
+    collide_host::os::fs::symlink(&outside, dir.join("to-dir")).unwrap();
     let linked = disk_use(&dir).unwrap();
     assert!(linked < empty + 100_000, "{empty} then {linked}");
 }

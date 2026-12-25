@@ -26,7 +26,7 @@ fn collide(repo: &GitRepo, args: &[&str]) -> Output {
         .args(args)
         .current_dir(repo.work())
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("SHELL", shell)
         .env("COLLIDE_DAEMON_ROOT", root.path())
@@ -50,11 +50,12 @@ impl Drop for DaemonGuard {
     fn drop(&mut self) {
         let pid = daemon_status(&self.0).and_then(|s| s["pid"].as_i64());
         if let Some(pid) = pid {
-            // SAFETY: `kill` takes two integers; the pid is the one the daemon on this test's own socket reports.
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+            let _ = collide_host::os::process::send_signal(
+                pid as u32,
+                collide_host::os::process::SIGTERM,
+            );
             wait_until("the daemon ends", Duration::from_secs(10), || {
-                // SAFETY: signal 0 sends nothing.
-                unsafe { libc::kill(pid as libc::pid_t, 0) != 0 }
+                !common::pid_alive(pid as u32)
             });
         }
     }
@@ -149,7 +150,7 @@ fn a_bad_command_line_exits_2_with_the_usage_and_starts_no_daemon() {
                 .args(args)
                 .current_dir(root.path())
                 .env_clear()
-                .env("PATH", "/usr/bin:/bin")
+                .env("PATH", common::SYSTEM_PATH)
                 .env("HOME", root.path())
                 .env("COLLIDE_DAEMON_ROOT", root.path())
                 .stdin(Stdio::null());
@@ -186,7 +187,7 @@ fn help_lists_init_and_trust_with_their_usage() {
     command
         .arg("--help")
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("COLLIDE_DAEMON_ROOT", root.path());
     let help = text(&command.output().unwrap().stdout);
@@ -209,7 +210,7 @@ fn collide_in_a_run(repo: &GitRepo, args: &[&str]) -> Output {
         .args(args)
         .current_dir(repo.work())
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("COLLIDE_DAEMON_ROOT", root.path())
         .env("COLLIDE_BUILTIN_PACKS", common::scratch(PACKS))

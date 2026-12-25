@@ -68,7 +68,7 @@ fn start(root: &TempRoot) -> Daemon {
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
     };
     options.home = Some(root.path().to_str().unwrap().to_string());
     options.git_env = git_env(root);
@@ -90,7 +90,7 @@ fn git(root: &TempRoot, dir: &Path, args: &[&str]) -> String {
         .args(args)
         .current_dir(dir)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -113,7 +113,7 @@ fn checkout(root: &TempRoot, name: &str) -> PathBuf {
     fs::write(dir.join("src/lib.rs"), "fn main() {}\n").unwrap();
     git(root, &dir, &["add", "."]);
     git(root, &dir, &["commit", "-q", "-m", "start"]);
-    fs::canonicalize(dir).unwrap()
+    collide_host::os::fs::canonicalize(dir).unwrap()
 }
 
 fn connect(daemon: &Daemon) -> OwnerClient {
@@ -789,7 +789,7 @@ fn init_git_makes_the_repository_and_opens_it() {
     let root = TempRoot::new();
     let plain = root.join("plain");
     fs::create_dir(&plain).unwrap();
-    let plain = fs::canonicalize(plain).unwrap();
+    let plain = collide_host::os::fs::canonicalize(plain).unwrap();
     let daemon = start(&root);
     let mut client = connect(&daemon);
 

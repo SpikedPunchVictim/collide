@@ -228,7 +228,9 @@ pub fn instruction_text(dir: &Path) -> String {
             if path.is_dir() {
                 find(root, &path, found);
             } else if entry.file_name() == "CLAUDE.md" {
-                found.push(path.strip_prefix(root).unwrap().display().to_string());
+                found.push(super::common::with_slashes(
+                    path.strip_prefix(root).unwrap().to_str().unwrap(),
+                ));
             }
         }
     }
@@ -345,7 +347,7 @@ pub fn write_skills_plugin(snapshot: &Path, start_dir: &Path) -> PathBuf {
         manifest.to_string(),
     )
     .unwrap();
-    std::os::unix::fs::symlink(start_dir.join(".claude/skills"), folder.join("skills")).unwrap();
+    collide_host::os::fs::symlink(start_dir.join(".claude/skills"), folder.join("skills")).unwrap();
     folder
 }
 
@@ -401,7 +403,10 @@ pub fn holds_only_the_skills_link(folder: &Path, start_dir: &Path) -> Result<(),
         return Err("`skills` is not a link".into());
     }
     let wanted = start_dir.join(".claude/skills");
-    match (fs::canonicalize(&skills), fs::canonicalize(&wanted)) {
+    match (
+        collide_host::os::fs::canonicalize(&skills),
+        collide_host::os::fs::canonicalize(&wanted),
+    ) {
         (Ok(linked), Ok(wanted)) if linked == wanted => Ok(()),
         (Ok(linked), _) => Err(format!(
             "`skills` resolves to {}, not the start folder's skills",
@@ -495,7 +500,7 @@ pub fn through_the_fake(root: &TempRoot, line: &Line) -> Seen {
 }
 
 fn same_folder(a: &Path, b: &Path) -> bool {
-    fs::canonicalize(a).unwrap() == fs::canonicalize(b).unwrap()
+    collide_host::os::fs::canonicalize(a).unwrap() == collide_host::os::fs::canonicalize(b).unwrap()
 }
 
 /// What every candidate's test checks of what fake Claude saw: the words, the variables and the folder the line
@@ -595,10 +600,10 @@ fn the_markers_are_made_by_the_hooks_and_the_server_and_cleared_one_by_one() {
         let command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
             .as_str()
             .unwrap();
-        let ran = std::process::Command::new("/bin/sh")
+        let ran = std::process::Command::new(super::common::SH)
             .args(["-c", command])
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", super::common::SYSTEM_PATH)
             .output()
             .unwrap();
         assert!(ran.status.success());
@@ -646,7 +651,7 @@ fn candidate_1_is_the_current_line_started_in_the_worktree() {
         line.env,
         BTreeMap::from([(
             "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
-            "1".to_string()
+            collide_host::adapters::claude::launch::RUN_SUBPROCESS_SCRUB.to_string()
         )]),
         "only the subprocess scrub: nothing a role did not ask for"
     );
@@ -686,7 +691,7 @@ fn candidate_2_adds_the_worktree_and_the_variable_and_keeps_the_snapshot_flags()
             (ADD_DIR_VAR.to_string(), "1".to_string()),
             (
                 "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
-                "1".to_string()
+                collide_host::adapters::claude::launch::RUN_SUBPROCESS_SCRUB.to_string()
             ),
         ])
     );
@@ -724,7 +729,7 @@ fn candidate_3_passes_the_claude_md_text_as_an_appended_prompt_file_and_keeps_th
         line.env,
         BTreeMap::from([(
             "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
-            "1".to_string()
+            collide_host::adapters::claude::launch::RUN_SUBPROCESS_SCRUB.to_string()
         )]),
         "only the subprocess scrub: nothing a role did not ask for"
     );
@@ -869,8 +874,8 @@ fn the_skills_plugin_folder_holds_only_the_manifest_and_the_link_to_the_worktree
             .is_symlink()
     );
     assert_eq!(
-        fs::canonicalize(&link).unwrap(),
-        fs::canonicalize(worktree.join(".claude/skills")).unwrap()
+        collide_host::os::fs::canonicalize(&link).unwrap(),
+        collide_host::os::fs::canonicalize(worktree.join(".claude/skills")).unwrap()
     );
     let skill = fs::read_to_string(link.join("repo-canary-skill/SKILL.md")).unwrap();
     assert!(
@@ -945,14 +950,14 @@ fn the_plugin_check_refuses_more_than_the_manifest_and_the_link() {
     }
 
     let (plugin, _) = fresh("c");
-    fs::remove_file(plugin.join("skills")).unwrap();
+    remove_link(&plugin.join("skills"));
     fs::create_dir(plugin.join("skills")).unwrap();
     let refusal = holds_only_the_skills_link(&plugin, &worktree).unwrap_err();
     assert!(refusal.contains("not a link"), "{refusal}");
 
     let (plugin, _) = fresh("d");
-    fs::remove_file(plugin.join("skills")).unwrap();
-    std::os::unix::fs::symlink(worktree.join("sub"), plugin.join("skills")).unwrap();
+    remove_link(&plugin.join("skills"));
+    collide_host::os::fs::symlink(worktree.join("sub"), plugin.join("skills")).unwrap();
     let refusal = holds_only_the_skills_link(&plugin, &worktree).unwrap_err();
     assert!(
         refusal.contains("not the start folder's skills"),
@@ -1076,4 +1081,13 @@ fn the_rule_accepts_config_none_which_is_an_empty_setting_sources() {
         keeps_the_snapshot_line(&line, &fixture.snapshot, &worktree),
         Ok(())
     );
+}
+
+/// Removes a link to a folder, which is a folder itself to Windows.
+fn remove_link(link: &Path) {
+    if cfg!(windows) {
+        fs::remove_dir(link).unwrap();
+    } else {
+        fs::remove_file(link).unwrap();
+    }
 }

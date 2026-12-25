@@ -57,7 +57,10 @@ fn a_proposal_only_on_a_branch_worktree_is_branch_only_with_its_branch() {
                 .any(|task| task.key == format!("plan:{PROPOSAL}"))
     });
 
-    let checkout = fs::canonicalize(&worktree).unwrap().display().to_string();
+    let checkout = collide_host::os::fs::canonicalize(&worktree)
+        .unwrap()
+        .display()
+        .to_string();
     assert_eq!(
         list.branch_only,
         [TaskBranchOnly {

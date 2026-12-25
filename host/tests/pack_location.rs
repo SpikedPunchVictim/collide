@@ -152,17 +152,14 @@ fn when_nothing_is_found_the_error_names_each_place_and_what_to_do() {
     })
     .unwrap_err()
     .to_string();
+    let error = error.replace('\\', "/");
+    let slashed = |path: PathBuf| path.display().to_string().replace('\\', "/");
     assert!(
-        error.contains(&base.join("bin/builtin-packs").display().to_string()),
+        error.contains(&slashed(base.join("bin/builtin-packs"))),
         "{error}"
     );
     assert!(
-        error.contains(
-            &base
-                .join("app/src-tauri/resources/builtin-packs")
-                .display()
-                .to_string()
-        ),
+        error.contains(&slashed(base.join("app/src-tauri/resources/builtin-packs"))),
         "{error}"
     );
     assert!(error.contains("pnpm build:packs"), "{error}");

@@ -18,15 +18,14 @@ use collide_core::shim::{
     DaemonMessage, ExitEnd, ExitRecord, SHIM_PROTOCOL, ShimMessage, StopSignal, parse_exit_record,
 };
 use collide_host::daemon::DaemonPaths;
+use collide_host::os::net::UnixStream;
 use collide_host::shim::{ChildStdio, DaemonStart, ShimSpec, files};
 use collide_host::shim_link::{FrameReader, Next};
-use common::{PYTHON, ShimProc, TempRoot, wait_until};
+use common::{ShimProc, TempRoot, wait_until};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -38,9 +37,9 @@ const WAIT_STDIN: &str = "import sys; sys.stdin.read()";
 
 fn spec(dir: &Path, script: &str, daemon: Option<DaemonStart>) -> ShimSpec {
     ShimSpec {
-        program: PYTHON.into(),
+        program: common::python().into(),
         args: vec!["-u".into(), "-c".into(), script.into()],
-        env: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        env: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
         cwd: dir.to_path_buf(),
         run_dir: dir.to_path_buf(),
         stdio: ChildStdio::Pipes,
@@ -185,10 +184,12 @@ fn the_shim_speaks_first_and_its_socket_follows_the_daemons_rules() {
         })
     );
     let directory = fs::metadata(shim.dir.join(files::SOCKET_DIR)).unwrap();
-    assert_eq!(directory.permissions().mode() & 0o7777, 0o700);
-    assert_eq!(directory.uid(), unsafe { libc::geteuid() });
-    let socket = fs::metadata(socket_of(&shim.dir)).unwrap();
-    assert_eq!(socket.permissions().mode() & 0o7777, 0o600);
+    assert_eq!(common::mode_of(shim.dir.join(files::SOCKET_DIR)), 0o700);
+    let (owner, _) =
+        collide_host::os::fs::owner_and_mode(&shim.dir.join(files::SOCKET_DIR), &directory)
+            .unwrap();
+    assert_eq!(owner, collide_host::auth::daemon_uid());
+    assert_eq!(common::mode_of(socket_of(&shim.dir)), 0o600);
     assert!(socket_of(&shim.dir).as_os_str().len() <= 103);
 }
 
@@ -247,7 +248,9 @@ fn a_write_is_journaled_before_the_child_sees_it_and_answered_with_its_sequence(
     assert_eq!(exit.end, ExitEnd::Exited { code: 0 });
     assert_eq!(journal_in_records(&shim.dir), vec![b"hello\n".to_vec()]);
     assert_eq!(
-        fs::read_to_string(shim.dir.join(files::STDOUT_LOG)).unwrap(),
+        fs::read_to_string(shim.dir.join(files::STDOUT_LOG))
+            .unwrap()
+            .replace("\r\n", "\n"),
         "got:hello\n"
     );
     raw.send(&DaemonMessage::AckExit {});
@@ -286,7 +289,7 @@ fn a_signal_reaches_the_childs_process_group() {
     assert_eq!(
         exit.end,
         ExitEnd::Signaled {
-            signal: libc::SIGTERM
+            signal: collide_host::os::process::SIGTERM
         }
     );
 }
@@ -352,7 +355,9 @@ fn a_message_cut_in_half_and_then_dropped_is_never_read_as_whole() {
     next.send(&DaemonMessage::CloseStdin {});
     next.until(|m| matches!(m, ShimMessage::Exited { .. }).then_some(()));
     assert_eq!(
-        fs::read_to_string(shim.dir.join(files::STDOUT_LOG)).unwrap(),
+        fs::read_to_string(shim.dir.join(files::STDOUT_LOG))
+            .unwrap()
+            .replace("\r\n", "\n"),
         "read:''\n",
         "the child got nothing from the half message"
     );
@@ -471,7 +476,7 @@ fn fake_shell(root: &TempRoot) -> String {
 /// The environment of a daemon of this test, and of the shims that start one.
 fn daemon_env(root: &TempRoot, shell: &str) -> BTreeMap<String, String> {
     BTreeMap::from([
-        ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+        ("PATH".to_string(), common::SYSTEM_PATH.to_string()),
         ("HOME".to_string(), root.path().display().to_string()),
         ("SHELL".to_string(), shell.to_string()),
         (
@@ -540,8 +545,7 @@ impl Daemons {
     }
 
     fn kill(&self, pid: i32, signal: i32) {
-        // SAFETY: `kill` takes two integers; the pid is a daemon this test started, from its own socket.
-        unsafe { libc::kill(pid, signal) };
+        let _ = collide_host::os::process::send_signal(pid as u32, signal);
     }
 
     fn wait_gone(pid: i32, within: Duration) -> bool {
@@ -557,9 +561,9 @@ impl Daemons {
 
     /// Ends a daemon the way an operator does: `SIGTERM`, then `SIGKILL` if it stays.
     fn stop(&self, pid: i32) {
-        self.kill(pid, libc::SIGTERM);
+        self.kill(pid, collide_host::os::process::SIGTERM);
         if !Daemons::wait_gone(pid, Duration::from_secs(5)) {
-            self.kill(pid, libc::SIGKILL);
+            self.kill(pid, collide_host::os::process::SIGKILL);
             Daemons::wait_gone(pid, Duration::from_secs(5));
         }
     }
@@ -615,7 +619,7 @@ fn a_phase_that_ends_while_the_daemon_is_down_starts_the_daemon_which_adopts_it_
     let dir = paths.runs_dir.join("r1").join("p1");
     fs::create_dir_all(&dir).unwrap();
     let script = "import time, sys\ntime.sleep(2.5)\nt = time.time()\nwhile time.time() - t < 0.3:\n    pass\nsys.exit(7)";
-    let daemon_exe = fs::canonicalize(DAEMON).unwrap();
+    let daemon_exe = collide_host::os::fs::canonicalize(DAEMON).unwrap();
     let start = DaemonStart {
         exe: daemon_exe,
         env: env.clone(),
@@ -638,7 +642,7 @@ fn a_phase_that_ends_while_the_daemon_is_down_starts_the_daemon_which_adopts_it_
     );
 
     // The daemon is killed in the middle of the phase.
-    daemons.kill(first, libc::SIGKILL);
+    daemons.kill(first, collide_host::os::process::SIGKILL);
     assert!(Daemons::wait_gone(first, Duration::from_secs(5)));
     assert!(
         status(&paths).is_none(),

@@ -21,6 +21,38 @@ rusqlite = { version = "0.42", features = ["bundled"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The Windows side of the same (host/src/os/windows): `windows-sys` for the system calls, `socket2` for `AF_UNIX` stream
+# sockets, which `std` does not have on Windows, and `dunce` for paths without the `\\?\` that Git and Node do not take.
+[target.'cfg(windows)'.dependencies]
+dunce = "1"
+socket2 = { version = "0.6", features = ["all"] }
+windows-sys = { version = "0.61", features = [
+  "Wdk_System_Threading",
+  "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
+  "Win32_Security_Authorization",
+  "Win32_Security_Credentials",
+  "Win32_Security_Cryptography",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Environment",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+  "Win32_System_JobObjects",
+  "Win32_System_Kernel",
+  "Win32_System_Pipes",
+  "Win32_System_Power",
+  "Win32_System_ProcessStatus",
+  "Win32_System_SystemServices",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_Time",
+  "Win32_System_WindowsProgramming",
+] }
+
 # The macOS keychain behind `host/src/secret_store.rs` (ts-0099-bw; owner, 2026-11-16): macOS only, in `host` only, and
 # never named outside the one store that implements the trait. The tests use the memory double.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -33,6 +65,12 @@ collide-core = { path = "../core", features = ["testing"] }
 [[bin]]
 name = "collide"
 path = "src/bin/collide.rs"
+
+# The Linux end of the app of Windows, which `wsl.exe` starts (`src/app_link.rs`). It is a binary of its own because the
+# daemon knows the app by its executable.
+[[bin]]
+name = "collide-app-link"
+path = "src/bin/collide-app-link.rs"
 
 [[bin]]
 name = "collide-daemon"

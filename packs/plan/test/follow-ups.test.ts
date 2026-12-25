@@ -173,7 +173,10 @@ describe('move (Keep)', () => {
     expect(kept).toMatchObject({ outcome: 'ok' })
     expect([...(kept?.files as string[])].sort()).toEqual([`${folder}/record.md`, `${folder}/scripts/probe.sh`])
     expect(kept?.task.path).toBe(`${folder}/record.md`)
-    expect(statSync(join(w.repo, folder, 'scripts', 'probe.sh')).mode & 0o111).not.toBe(0)
+    // Windows keeps no executable bit with a file.
+    if (process.platform !== 'win32') {
+      expect(statSync(join(w.repo, folder, 'scripts', 'probe.sh')).mode & 0o111).not.toBe(0)
+    }
     expect(readdirSync(join(w.planning, 'spikes'))).toEqual([])
     expect(status(w)).toBe(`?? ${folder}/record.md\n?? ${folder}/scripts/probe.sh\n`)
   })

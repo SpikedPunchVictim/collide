@@ -74,11 +74,10 @@ fn the_answer_has_the_id_of_the_request() {
 
 #[test]
 fn a_token_file_of_the_wrong_mode_is_refused_and_says_why() {
-    use std::os::unix::fs::PermissionsExt;
     let root = TempRoot::new();
     let daemon = start_daemon(&root, Box::new(std::io::sink()), None);
     let token_file = daemon.paths().token_file.clone();
-    std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    common::scripts::open_to_others(&token_file);
     let token = std::fs::read_to_string(&token_file).unwrap();
     let mut link = link(&root, AlreadyThere);
     let error = call(&mut link, 1, "daemon.status").expect_err("the file is not trusted");
@@ -824,4 +823,33 @@ fn a_link_told_defaults_makes_a_defaults_connection_and_a_link_told_not_makes_a_
     link.set_defaults(false);
     let again = enable(&mut link, 3).expect_err("there is no such board");
     assert_eq!(again.code, code::NOT_FOUND, "{again:?}");
+}
+
+#[test]
+fn a_choice_of_wsl_that_cannot_be_read_or_reached_starts_no_other_daemon() {
+    use collide_host::wsl::Settings;
+    let nowhere = Settings {
+        distro: "collide-no-such-distribution".to_string(),
+        link: "/no/such/collide-app-link".to_string(),
+    };
+    for (chosen, says) in [
+        (Err("wsl.json is not readable".to_string()), "wsl.json"),
+        (Ok(Some(nowhere)), "could not be started"),
+    ] {
+        let root = TempRoot::new();
+        let starter = FailingStarter::default();
+        let access = DaemonAccess::new(
+            DaemonPaths::under(&root.path().join("daemon")),
+            Box::new(starter.clone()),
+            Arc::new(TestClocks::default()),
+            common::this_executable(),
+        )
+        .with_wsl(chosen);
+        let mut link = SocketLink::new(Arc::new(access));
+        let error = call(&mut link, 1, "daemon.status").expect_err("there is no way to a daemon");
+        assert_eq!(error.code, code::UNAVAILABLE);
+        assert!(error.message.contains(says), "{}", error.message);
+        assert_eq!(starter.asked(), 0, "the daemon of Windows is not started");
+        assert!(!root.path().join("daemon").exists());
+    }
 }

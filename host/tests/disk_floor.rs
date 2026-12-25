@@ -42,14 +42,14 @@ fn world() -> World {
 impl World {
     /// The floor in GiB for the board, and the problems that were reported.
     fn floor(&self) -> (u64, Vec<String>) {
-        let root = std::fs::canonicalize(self.fixture.repo.work()).unwrap();
+        let root = collide_host::os::fs::canonicalize(self.fixture.repo.work()).unwrap();
         let board = BoardRef {
             id: &self.board,
             root: &root,
         };
         let read = self
             .service
-            .floor(Some(board), &OsString::from("/usr/bin:/bin"));
+            .floor(Some(board), &OsString::from(common::SYSTEM_PATH));
         (read.floor.min_free_bytes / GIB, read.problems)
     }
 
@@ -136,7 +136,7 @@ fn with_no_board_only_the_users_layers_count() {
     let w = world();
     w.repo_sets("9");
     w.user_sets("3");
-    let read = w.service.floor(None, &OsString::from("/usr/bin:/bin"));
+    let read = w.service.floor(None, &OsString::from(common::SYSTEM_PATH));
     assert_eq!(read.floor.min_free_bytes, 3 * GIB);
     assert!(read.problems.is_empty());
 }

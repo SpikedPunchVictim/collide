@@ -24,6 +24,7 @@
 
 use crate::auth::{self, UnixPeer};
 use crate::daemon::SocketError;
+use crate::os::net::UnixStream;
 use crate::sysproc;
 use collide_core::frame::{FrameError, decode_message, encode_message};
 use collide_core::shim::{DaemonMessage, SHIM_PROTOCOL, ShimMessage, answer_hello};
@@ -31,7 +32,6 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 

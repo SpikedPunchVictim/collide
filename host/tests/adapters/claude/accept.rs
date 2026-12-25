@@ -22,7 +22,6 @@ use collide_core::state::{RunState, WorkspaceState};
 use collide_host::store::Store;
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -50,7 +49,7 @@ pub(super) fn git_stops(dir: &Path, args: &[&str]) -> bool {
         .args(args)
         .current_dir(dir)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", super::common::SYSTEM_PATH)
         .env("HOME", "/nonexistent")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -470,7 +469,7 @@ fn a_hook_of_the_repository_that_refuses_the_merge_is_a_refusal_and_the_checkout
     commit_file(&run.fx.repo, "b.txt", "later\n", "later");
     let hook = run.fx.repo.join(".git/hooks/pre-merge-commit");
     fs::write(&hook, "#!/bin/sh\necho 'no merges today' >&2\nexit 1\n").unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    crate::common::make_executable(&hook).unwrap();
     let head = run.head();
 
     let message = run.refused();
@@ -718,7 +717,7 @@ fn a_board_whose_root_is_a_linked_worktree_merges_into_the_branch_it_is_on() {
             linked.to_str().unwrap(),
         ],
     );
-    let linked = fs::canonicalize(linked).unwrap();
+    let linked = collide_host::os::fs::canonicalize(linked).unwrap();
     let main = git_out(&fx.repo, &["rev-parse", "main"]);
 
     let board = stored_board(&fx, &linked);

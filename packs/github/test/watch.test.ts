@@ -84,7 +84,7 @@ async function boot(options: Boot = {}): Promise<FakeRepo> {
   const last = options.last === undefined ? Date.now() : options.last
   if (last !== null) writeFileSync(join(dataDir, LAST_FILE), String(last))
   source = githubSource({
-    env: { PATH: `${gh.bin}:/usr/bin:/bin` },
+    env: { PATH: gh.path },
     now: () => Date.now(),
     packData: options.noData === true ? null : dataDir,
   })
@@ -867,7 +867,7 @@ const addReviewOption = () => {
 }
 /** A pack started with the fake as it is now, as a new process would be: what it declares. */
 const declaredBy = async () => {
-  const again = githubSource({ env: { PATH: `${gh.bin}:/usr/bin:/bin` }, now: () => Date.now(), packData: dataDir })
+  const again = githubSource({ env: { PATH: gh.path }, now: () => Date.now(), packData: dataDir })
   try {
     const result = await again.handlers.initialize(
       {
@@ -889,7 +889,7 @@ test('a pack started while GitHub fails asks to be declared again at the first p
   fake.owners.set('acme', projectOwner('organization', { 3: projectOf() }))
   addReviewOption()
   fake.failWith = { status: 500 }
-  source = githubSource({ env: { PATH: `${gh.bin}:/usr/bin:/bin` }, now: () => Date.now(), packData: dataDir })
+  source = githubSource({ env: { PATH: gh.path }, now: () => Date.now(), packData: dataDir })
   const config = { apiUrl: fake.url, pollSeconds: POLL, reconcileSeconds: RECONCILE, projectsPollSeconds: PROJECTS }
   const board = { origin: null, repos: [EDGE], projects: [EDGE_BOARD] }
   const first = await source.handlers.initialize({ config, root: folder, board }, notify)

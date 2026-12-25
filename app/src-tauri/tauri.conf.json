@@ -38,6 +38,6 @@
   "bundle": {
     "active": false,
     "resources": { "resources/builtin-packs/": "builtin-packs/" },
-    "icon": ["icons/icon.png"]
+    "icon": ["icons/icon.png", "icons/icon.ico"]
   }
 }

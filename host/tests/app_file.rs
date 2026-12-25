@@ -11,17 +11,17 @@ use collide_host::auth::{
     ProcessTree, SystemProcessTree, daemon_uid, read_app_executable, write_app_executable,
 };
 use collide_host::daemon::DaemonPaths;
+use collide_host::os::fs::symlink;
 use common::TempRoot;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 fn this_executable() -> PathBuf {
-    fs::canonicalize(std::env::current_exe().unwrap()).unwrap()
+    collide_host::os::fs::canonicalize(std::env::current_exe().unwrap()).unwrap()
 }
 
 fn mode(path: &Path) -> u32 {
-    fs::metadata(path).unwrap().mode() & 0o7777
+    common::mode_of(path) & 0o7777
 }
 
 fn this_process_is_the_app(tree: &SystemProcessTree) -> bool {
@@ -121,7 +121,7 @@ fn a_folder_of_the_wrong_mode_is_not_made_safe_by_the_write_and_the_write_says_s
     let root = TempRoot::new();
     let paths = DaemonPaths::under(root.path());
     fs::create_dir(&paths.socket_dir).unwrap();
-    fs::set_permissions(&paths.socket_dir, fs::Permissions::from_mode(0o755)).unwrap();
+    common::open_to_others(&paths.socket_dir);
     let error = write_app_executable(&paths, Path::new("/app")).unwrap_err();
     assert!(
         error.to_string().contains("0755"),
@@ -146,27 +146,27 @@ fn a_file_the_daemon_does_not_trust_names_no_app() {
     let root = TempRoot::new();
     let paths = DaemonPaths::under(root.path());
     fs::create_dir(&paths.socket_dir).unwrap();
-    fs::set_permissions(&paths.socket_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    collide_host::os::fs::set_mode(&paths.socket_dir, 0o700).unwrap();
     let file = paths.app_executable_file();
 
     assert_eq!(read_app_executable(&paths, daemon_uid()), None, "no file");
 
     fs::write(&file, "/app").unwrap();
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    common::open_to_others(&file);
     assert_eq!(
         read_app_executable(&paths, daemon_uid()),
         None,
         "others can read it"
     );
 
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    collide_host::os::fs::set_mode(&file, 0o600).unwrap();
     fs::write(&file, "").unwrap();
     assert_eq!(read_app_executable(&paths, daemon_uid()), None, "empty");
 
     fs::remove_file(&file).unwrap();
     let target = root.join("elsewhere");
     fs::write(&target, "/app").unwrap();
-    fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+    collide_host::os::fs::set_mode(&target, 0o600).unwrap();
     symlink(&target, &file).unwrap();
     assert_eq!(read_app_executable(&paths, daemon_uid()), None, "a link");
 }
@@ -176,7 +176,7 @@ fn a_file_of_another_owner_names_no_app() {
     let root = TempRoot::new();
     let paths = DaemonPaths::under(root.path());
     write_app_executable(&paths, Path::new("/app")).unwrap();
-    let mine = fs::metadata(paths.app_executable_file()).unwrap().uid();
+    let mine = common::owner_of(paths.app_executable_file());
     assert_eq!(read_app_executable(&paths, mine), Some("/app".into()));
     assert_eq!(read_app_executable(&paths, mine + 1), None);
 }
@@ -207,11 +207,7 @@ fn a_file_of_the_wrong_mode_does_not_make_this_process_the_app() {
     let root = TempRoot::new();
     let paths = DaemonPaths::under(root.path());
     write_app_executable(&paths, &this_executable()).unwrap();
-    fs::set_permissions(
-        paths.app_executable_file(),
-        fs::Permissions::from_mode(0o666),
-    )
-    .unwrap();
+    common::open_to_others(paths.app_executable_file());
     let tree = SystemProcessTree::new(None).with_app_file(&paths);
     assert!(!this_process_is_the_app(&tree));
 }

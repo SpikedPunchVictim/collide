@@ -81,8 +81,7 @@ pub fn plain_factory(root: &Path) -> LoadContextFactory {
 /// over its own cache and SDK stand-in. `configure` is run on them last.
 fn options_for(root: &Path, configure: impl FnOnce(&mut DaemonOptions)) -> DaemonOptions {
     let shell = root.join("fake-shell");
-    fs::write(&shell, "#!/bin/sh\neval \"$4\"\n").unwrap();
-    fs::set_permissions(&shell, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    super::write_executable(&shell, "#!/bin/sh\neval \"$4\"\n");
     let mut options = DaemonOptions::new(
         DaemonPaths::under(root),
         shell.to_str().unwrap().to_string(),
@@ -92,7 +91,7 @@ fn options_for(root: &Path, configure: impl FnOnce(&mut DaemonOptions)) -> Daemo
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), super::SYSTEM_PATH.to_string())]),
     };
     options.home = Some(root.to_str().unwrap().to_string());
     options.git_env = vec![
@@ -200,7 +199,7 @@ impl Fixture {
             .call(
                 "board.open",
                 &BoardOpenParams {
-                    root: fs::canonicalize(self.repo.work())
+                    root: collide_host::os::fs::canonicalize(self.repo.work())
                         .unwrap()
                         .to_str()
                         .unwrap()

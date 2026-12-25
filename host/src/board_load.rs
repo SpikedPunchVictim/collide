@@ -30,6 +30,7 @@ use crate::builtin_packs::{BuiltinPacks, Environment, is_plain_file_name};
 use crate::git_fetch::{FetchError, GitFetch, mirror_path};
 use crate::git_objects::{GitObjects, ObjectKind, TreeEntry};
 use crate::hosts::KnownHosts;
+use crate::os::fs::DirBuilderExt;
 use crate::pack_cache::{Materializer, cached_entry, sdk_version};
 use crate::trust::{Trust, check_dev_folder};
 use crate::user_packs::{PACKS_FILE, UserScope};
@@ -48,7 +49,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -1553,7 +1553,7 @@ impl Load<'_> {
             .arg("--version")
             .env_clear()
             .env("PATH", &self.context.env.path)
-            .current_dir("/");
+            .current_dir(crate::os::fs::root_dir());
         let captured = run_bounded(command, None, self.context.tool_timeout)
             .map_err(|detail| format!("running `{name} --version`: {detail}"))?;
         if captured.code != Some(0) {

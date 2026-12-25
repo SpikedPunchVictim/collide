@@ -36,14 +36,13 @@
 //! | `daemon: setsid start` | [`start_with_setsid`] | the fallback start, with its warning |
 
 use crate::daemon::{DaemonPaths, ROOT_ENV, check_home};
+use crate::os::fs::{DirBuilderExt, OpenOptionsExt};
+use crate::os::net::UnixStream;
+use crate::os::process;
 use crate::stop::RUNTIME_MARKER;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -91,6 +90,9 @@ pub enum StartKind {
     /// launchd could not start it, so `setsid` did. `warning` is for the person: the daemon may end with its
     /// launcher.
     SetsidFallback { warning: String },
+    /// The daemon was started on its own, and does not end with its launcher: every start but
+    /// those of macOS.
+    Detached,
 }
 
 /// Why a start failed. The message names the path, the command or the limit it hit.
@@ -217,17 +219,15 @@ fn lock(lock_file: &Path, wait: Duration) -> Result<fs::File, StartError> {
         )))?;
     let until = Instant::now() + wait;
     loop {
-        // SAFETY: `flock` takes a descriptor this function holds open and an operation; it touches no memory.
-        let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        if taken == 0 {
-            return Ok(file);
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::WouldBlock {
-            return Err(StartError::Io {
-                context: format!("could not lock {}", lock_file.display()),
-                source: error,
-            });
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(fs::TryLockError::WouldBlock) => {}
+            Err(fs::TryLockError::Error(source)) => {
+                return Err(StartError::Io {
+                    context: format!("could not lock {}", lock_file.display()),
+                    source,
+                });
+            }
         }
         if Instant::now() >= until {
             return Err(StartError::LockTimeout {
@@ -297,11 +297,14 @@ pub fn ensure_daemon(request: &StartRequest) -> Result<StartKind, StartError> {
             Err(error) => warning = format!("{SETSID_WARNING} (launchd said: {error})"),
         }
     }
-    let pid = start_with_setsid(request).map_err(|source| StartError::Io {
+    let mut child = start_detached(request).map_err(|source| StartError::Io {
         context: format!("could not start {}", request.daemon_exe.display()),
         source,
     })?;
-    wait_for_answer(request, || reap_if_ended(pid))?;
+    wait_for_answer(request, || how_it_ended(&mut child))?;
+    if !cfg!(target_os = "macos") {
+        return Ok(StartKind::Detached);
+    }
     Ok(StartKind::SetsidFallback { warning })
 }
 
@@ -331,21 +334,13 @@ fn wait_for_answer(
     }
 }
 
-/// Whether the child `pid` has ended, and if it has, how, reaping it. It is this process's own child, started by
-/// [`start_with_setsid`], so the wait is on a pid this process made.
-fn reap_if_ended(pid: u32) -> Option<String> {
-    let mut status: libc::c_int = 0;
-    // SAFETY: `waitpid` writes one `c_int` through the pointer, which is to a value that lives for the call.
-    let ended = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
-    if ended != pid as libc::pid_t {
-        return None;
-    }
-    Some(if libc::WIFEXITED(status) {
-        format!("exit status {}", libc::WEXITSTATUS(status))
-    } else if libc::WIFSIGNALED(status) {
-        format!("signal {}", libc::WTERMSIG(status))
-    } else {
-        "ended".to_string()
+/// How the daemon this process started has ended, reaping it; `None` while it runs.
+fn how_it_ended(child: &mut std::process::Child) -> Option<String> {
+    let status = child.try_wait().ok()??;
+    Some(match (process::ending_signal(&status), status.code()) {
+        (Some(signal), _) => format!("signal {signal}"),
+        (None, Some(code)) => format!("exit status {code}"),
+        (None, None) => "ended".to_string(),
     })
 }
 
@@ -409,17 +404,17 @@ pub fn ensure_running_from_cli_kind(paths: &DaemonPaths) -> Result<StartKind, St
 /// child, and a run's sandbox cannot make the lock file. It uses the one that answers, and when none does it says so.
 pub fn start_from_cli(paths: &DaemonPaths, in_run: bool) -> Result<StartKind, String> {
     if in_run {
-        return if answers(&paths.socket) {
+        return if answers(&paths.socket) || refused_by_a_sandbox(&paths.socket) {
             Ok(StartKind::AlreadyRunning)
         } else {
             Err(NO_START_IN_A_RUN.to_string())
         };
     }
-    let exe = std::fs::canonicalize(std::env::current_exe().map_err(|e| e.to_string())?)
+    let exe = crate::os::fs::canonicalize(std::env::current_exe().map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
         .and_then(|exe| {
             exe.parent()
-                .map(|dir| dir.join("collide-daemon"))
+                .map(|dir| dir.join(crate::os::exe_name("collide-daemon")))
                 .ok_or_else(|| "the collide binary has no folder".to_string())
         })
         .map_err(|e| format!("cannot find collide-daemon: {e}"))?;
@@ -434,6 +429,14 @@ pub fn start_from_cli(paths: &DaemonPaths, in_run: bool) -> Result<StartKind, St
         std::env::var(LAUNCHCTL_ENV).ok().as_deref(),
     );
     ensure_daemon(&request).map_err(|e| e.to_string())
+}
+
+/// Whether the run's sandbox refuses every socket, as Claude's does on Linux: the command then calls through the run's
+/// temp folder (`crate::run_mailbox`), and that says it when no daemon answers.
+fn refused_by_a_sandbox(socket: &Path) -> bool {
+    cfg!(target_os = "linux")
+        && UnixStream::connect(socket)
+            .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
 }
 
 /// What a run's `collide` says when no daemon answers: it does not start one.
@@ -644,8 +647,7 @@ struct LaunchedJob {
 }
 
 fn current_uid() -> u32 {
-    // SAFETY: `getuid` takes no arguments, cannot fail and touches no memory.
-    unsafe { libc::getuid() }
+    crate::sysproc::daemon_uid()
 }
 
 /// A label for one start: the prefix, this process's pid and the time in nanoseconds.
@@ -665,7 +667,7 @@ fn canonical_if_exists(path: &str) -> String {
     if !Path::new(path).is_absolute() {
         return path.to_string();
     }
-    fs::canonicalize(path).map_or_else(|_| path.to_string(), |p| p.display().to_string())
+    crate::os::fs::canonicalize(path).map_or_else(|_| path.to_string(), |p| p.display().to_string())
 }
 
 /// The job for a start: the daemon and the log made canonical, and the environment from the request, then the
@@ -677,7 +679,7 @@ pub fn launchd_job(
     label: String,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> io::Result<LaunchdJob> {
-    let daemon_exe = fs::canonicalize(&request.daemon_exe).map_err(|e| {
+    let daemon_exe = crate::os::fs::canonicalize(&request.daemon_exe).map_err(|e| {
         io::Error::new(
             e.kind(),
             format!("cannot find {}: {e}", request.daemon_exe.display()),
@@ -690,7 +692,7 @@ pub fn launchd_job(
         .filter(|u| !u.is_empty())
         .ok_or_else(|| invalid("neither USER nor LOGNAME is set".to_string()))?;
     let home = value("HOME")
-        .filter(|h| Path::new(h).is_absolute())
+        .filter(|h| crate::os::fs::is_rooted(h))
         .ok_or_else(|| invalid("HOME is not set to an absolute path".to_string()))?;
     let path = value("PATH")
         .filter(|p| !p.is_empty())
@@ -728,7 +730,7 @@ fn canonical_log_file(log_file: &Path) -> io::Result<PathBuf> {
         .append(true)
         .mode(0o600)
         .open(log_file)?;
-    Ok(fs::canonicalize(dir)?.join(name))
+    Ok(crate::os::fs::canonicalize(dir)?.join(name))
 }
 
 /// Starts the daemon as a one-shot launchd job and returns the loaded job; the caller waits for the daemon's answer.
@@ -751,7 +753,7 @@ fn start_launchd_job(
         .lock_file
         .parent()
         .ok_or_else(|| invalid(format!("{} has no folder", request.lock_file.display())))
-        .and_then(fs::canonicalize)?;
+        .and_then(crate::os::fs::canonicalize)?;
     let label_file = dir.join(LABEL_FILE);
     if let Ok(old) = fs::read_to_string(&label_file) {
         let old = old.trim();
@@ -828,6 +830,10 @@ fn is_loaded(launchctl: &dyn Launchctl, target: &str) -> bool {
 /// The daemon is this process's child until this process ends: a caller that lives on reaps it with `waitpid`
 /// ([`ensure_daemon`] does when the daemon ends during the start).
 pub fn start_with_setsid(request: &StartRequest) -> io::Result<u32> {
+    Ok(start_detached(request)?.id())
+}
+
+fn start_detached(request: &StartRequest) -> io::Result<std::process::Child> {
     if let Some(dir) = request.log_file.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -838,7 +844,7 @@ pub fn start_with_setsid(request: &StartRequest) -> io::Result<u32> {
         .open(&request.log_file)?;
     let mut command = Command::new(&request.daemon_exe);
     command
-        .current_dir("/")
+        .current_dir(crate::os::fs::root_dir())
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log)
@@ -848,23 +854,14 @@ pub fn start_with_setsid(request: &StartRequest) -> io::Result<u32> {
         command.env_remove(name);
     }
     command.env(RUNTIME_MARKER, "1");
-    // SAFETY: `setsid` takes no arguments and is async-signal-safe, which `pre_exec` requires. The daemon becomes the
-    // leader of a session with no controlling terminal, so closing the starter's terminal does not hang it up.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() == -1 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    Ok(command.spawn()?.id())
+    // The daemon becomes the leader of a session with no controlling terminal, so closing the starter's terminal does
+    // not hang it up. On Windows it gets a console of its own that is not shown, and is outside the starter's job.
+    process::spawn_detached(&mut command)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn a_start_waits_fifteen_seconds() {
@@ -1055,10 +1052,10 @@ mod tests {
     #[test]
     fn a_job_makes_its_paths_canonical_and_carries_the_three_variables() {
         let dir = Dir::new();
-        let canonical = fs::canonicalize(&dir.0).unwrap();
+        let canonical = crate::os::fs::canonicalize(&dir.0).unwrap();
         // A symlink to the folder: the job names the folder, not the link.
         let link = dir.0.join("link");
-        std::os::unix::fs::symlink(&canonical, &link).unwrap();
+        crate::os::fs::symlink(&canonical, &link).unwrap();
         let exe = canonical.join("collide-daemon");
         fs::write(&exe, "").unwrap();
         let mut request =
@@ -1148,13 +1145,13 @@ mod tests {
         let lookup = env_of(&[("USER", "x"), ("HOME", "/h")]);
         let job = start_launchd_job(&request, &fake, &lookup).unwrap();
 
-        let run = fs::canonicalize(request.lock_file.parent().unwrap()).unwrap();
+        let run = crate::os::fs::canonicalize(request.lock_file.parent().unwrap()).unwrap();
         let calls = fake.calls.lock().unwrap().clone();
         assert_eq!(calls.len(), 1, "{calls:?}");
         let uid = current_uid();
         let expected_start = format!(
-            "bootstrap gui/{uid} {}/dev.collide.test.unit.",
-            run.display()
+            "bootstrap gui/{uid} {}",
+            run.join("dev.collide.test.unit.").display()
         );
         assert!(calls[0].starts_with(&expected_start), "{calls:?}");
         assert!(calls[0].ends_with(".plist"), "{calls:?}");
@@ -1357,20 +1354,27 @@ mod tests {
         assert_eq!(job.env.get(RUNTIME_MARKER).map(String::as_str), Some("1"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_setsid_start_strips_the_run_variables_and_sets_the_runtime_marker() {
         let dir = Dir::new();
         let out = dir.0.join("env.out");
         let exe = dir.0.join("collide-daemon");
         fs::write(&exe, format!("#!/bin/sh\nenv > '{}'\n", out.display())).unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::os::fs::set_mode(&exe, 0o755).unwrap();
         let mut request = StartRequest::new(exe, &DaemonPaths::under(&dir.0));
         for name in STRIPPED_ENV {
             request.env.insert(name.to_string(), "x".to_string());
         }
         let pid = start_with_setsid(&request).unwrap();
         let until = Instant::now() + Duration::from_secs(10);
-        while reap_if_ended(pid).is_none() {
+        let ended = || {
+            // SAFETY: the pid is this test's own child, and a null pointer asks for no status.
+            let reaped =
+                unsafe { libc::waitpid(pid as libc::pid_t, std::ptr::null_mut(), libc::WNOHANG) };
+            reaped == pid as libc::pid_t
+        };
+        while !ended() {
             assert!(Instant::now() < until, "the script did not end");
             std::thread::sleep(Duration::from_millis(10));
         }

@@ -94,9 +94,9 @@ impl Rig {
         let recording_path = recording(recording_name);
         let claude = ClaudeBinary::write(&bin, &BinarySpec::new("2.1.325", &recording_path));
         let path = if claude_on_path {
-            format!("{}:/usr/bin:/bin", bin.display())
+            super::common::system_path_after(&bin)
         } else {
-            "/usr/bin:/bin".to_string()
+            super::common::SYSTEM_PATH.to_string()
         };
         let shell = root.join("fake-shell");
         let seeds: String = seeds
@@ -115,7 +115,7 @@ impl Rig {
         fs::create_dir_all(home.join(".config/collide")).unwrap();
         let folder = root.join("read");
         fs::create_dir(&folder).unwrap();
-        let folder = fs::canonicalize(folder).unwrap();
+        let folder = collide_host::os::fs::canonicalize(folder).unwrap();
         let yaml = agents.replace("$FOLDER", folder.to_str().unwrap());
         fs::write(home.join(".config/collide/config.yaml"), yaml).unwrap();
         let secrets = Arc::new(MemorySecretStore::new());
@@ -232,7 +232,11 @@ impl Drop for Rig {
                     && let Ok(value) = serde_json::from_str::<Value>(&text)
                     && let Some(identity) = collide_host::shim::ChildIdentity::from_json(&value)
                 {
-                    signal_if_same(identity.pid, identity.started_unix_us, libc::SIGKILL);
+                    signal_if_same(
+                        identity.pid,
+                        identity.started_unix_us,
+                        collide_host::os::process::SIGKILL,
+                    );
                 }
                 common::kill_child_of(&phase_dir);
             }
@@ -324,7 +328,7 @@ fn open_board(paths: &DaemonPaths, repo: &GitRepo) -> BoardSummary {
         .call(
             "board.open",
             &BoardOpenParams {
-                root: fs::canonicalize(repo.work())
+                root: collide_host::os::fs::canonicalize(repo.work())
                     .unwrap()
                     .to_str()
                     .unwrap()
@@ -581,7 +585,7 @@ fn a_killed_shim_ends_the_ask_lost() {
     let key = Rig::key(rig.id());
     let pid = rig.phases.shim_pid(&key).expect("the shim's pid is known");
     let started = collide_host::sysproc::start_time_us(pid).expect("the shim is running");
-    signal_if_same(pid, started, libc::SIGKILL);
+    signal_if_same(pid, started, collide_host::os::process::SIGKILL);
     assert_eq!(stream.outcome().outcome.end, AskEnd::Lost {});
     rig.assert_child_gone();
 }
@@ -674,7 +678,9 @@ fn neither_the_token_nor_the_secret_is_in_the_argv_or_the_environment_the_child_
     let words: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
     let mcp_file = format!("/{}/mcp.json", rig.id());
     assert!(
-        words.iter().any(|word| word.ends_with(&mcp_file)),
+        words
+            .iter()
+            .any(|word| super::common::with_slashes(word).ends_with(&mcp_file)),
         "{words:?}"
     );
     assert!(

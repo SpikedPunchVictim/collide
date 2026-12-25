@@ -6,6 +6,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    collide_host::os::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rest = args.get(1..).unwrap_or_default();
     // The per-child shim (`collide shim <run-dir>`): the daemon starts it, and nobody types it, so it is not listed.
@@ -27,6 +28,14 @@ fn main() -> ExitCode {
         }
         print!("{}", collide_host::guide::text());
         return ExitCode::SUCCESS;
+    }
+    // Only Windows has WSL, so elsewhere the word is an unknown command like any other.
+    if cfg!(windows) && args.first().map(String::as_str) == Some("wsl") {
+        return ExitCode::from(collide_host::wsl_cli::run(
+            rest,
+            &mut std::io::stdout().lock(),
+            &mut std::io::stderr().lock(),
+        ));
     }
     if args.first().map(String::as_str) == Some("pack") {
         return match std::env::current_dir() {
@@ -110,6 +119,9 @@ fn main() -> ExitCode {
                 collide_host::view_cli::USAGE,
                 collide_host::call_cli::USAGE
             );
+            if cfg!(windows) {
+                println!("{}", collide_host::wsl_cli::USAGE);
+            }
             return ExitCode::SUCCESS;
         }
         Some("run") => {

@@ -19,7 +19,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true, maxRetries: 20 })\" && tsc -p tsconfig.build.json",
     "gen": "node scripts/gen.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

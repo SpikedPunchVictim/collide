@@ -74,7 +74,7 @@ pub fn binary() -> PathBuf {
 pub fn child_env() -> BTreeMap<String, String> {
     let var = |name: &str| std::env::var(name).unwrap_or_default();
     BTreeMap::from([
-        ("PATH".into(), "/usr/bin:/bin".into()),
+        ("PATH".into(), super::common::SYSTEM_PATH.into()),
         ("LANG".into(), "en_US.UTF-8".into()),
         ("HOME".into(), var("HOME")),
         ("USER".into(), var("USER")),
@@ -543,7 +543,9 @@ pub struct Redactor {
 
 impl Redactor {
     pub fn new(live: &Live) -> Redactor {
-        let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let canonical = |path: &Path| {
+            collide_host::os::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        };
         let text = |path: PathBuf| path.display().to_string();
         let mut paths = Vec::new();
         for (from, to) in [
@@ -553,7 +555,7 @@ impl Redactor {
             paths.push((text(canonical(&from)), to.to_string()));
             paths.push((text(from), to.to_string()));
         }
-        if let Some(dir) = fs::canonicalize(binary())
+        if let Some(dir) = collide_host::os::fs::canonicalize(binary())
             .ok()
             .and_then(|b| b.parent().map(Path::to_path_buf))
         {

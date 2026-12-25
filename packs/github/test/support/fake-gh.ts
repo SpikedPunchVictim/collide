@@ -3,6 +3,7 @@
 // real `gh` is never run.
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { makeScriptRunnable } from '../../../../scripts/script-launcher.ts'
 
 /** The only token the fake `gh` prints. It is not a real token. */
 export const FAKE_TOKEN = 'fake-token-for-tests-0001'
@@ -13,6 +14,8 @@ export type GhMode = 'ok' | 'expired' | 'leaky'
 export interface FakeGh {
   /** The folder that holds the `gh` script: put it first on the PATH. */
   bin: string
+  /** A PATH with the fake first, and then the system's own programs. */
+  path: string
   /** The accounts it knows. A `--user` for another one exits 1. */
   accounts: string[]
   /** Each call's arguments, one line per call, in order. */
@@ -54,8 +57,10 @@ echo '${FAKE_TOKEN}'
   const path = join(bin, 'gh')
   writeFileSync(path, script)
   chmodSync(path, 0o755)
+  makeScriptRunnable(path)
   return {
     bin,
+    path: process.platform === 'win32' ? `${bin};C:\\Program Files\\Git\\usr\\bin;C:\\Windows\\System32` : `${bin}:/usr/bin:/bin`,
     accounts,
     calls: () => readFileSync(log, 'utf8').split('\n').filter((line) => line !== ''),
     setMode: (next) => writeFileSync(mode, next),

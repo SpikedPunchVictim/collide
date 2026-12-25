@@ -11,7 +11,6 @@ use collide_host::snapshots::{
 };
 use common::TempRoot;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 
 fn lens() -> SnapshotLens {
     SnapshotLens {
@@ -62,10 +61,7 @@ fn a_snapshot_is_one_file_in_the_snapshots_folder_of_the_board_and_readable_by_t
         .path()
         .join(".config/collide/boards/board-1/snapshots/Related code.json");
     assert_eq!(path, expected);
-    assert_eq!(
-        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    assert_eq!(common::mode_of(&path) & 0o777, 0o600);
     let held: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(held["saved_at_ms"], 1_000);
@@ -295,7 +291,7 @@ fn a_file_that_is_not_a_snapshot_is_named_in_the_problems_and_never_drawn() {
     fs::write(folder.join("over.json"), over.to_string()).unwrap();
     let outside = root.path().join("elsewhere.json");
     fs::write(&outside, "{}").unwrap();
-    std::os::unix::fs::symlink(&outside, folder.join("link.json")).unwrap();
+    collide_host::os::fs::symlink(&outside, folder.join("link.json")).unwrap();
 
     let (listed, problems) = list_snapshots(root.path(), "board-1").unwrap();
 
@@ -328,7 +324,7 @@ fn a_snapshot_is_not_written_through_a_link_to_the_folder_or_the_file() {
     fs::create_dir_all(&board).unwrap();
     let elsewhere = root.path().join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, board.join("snapshots")).unwrap();
+    collide_host::os::fs::symlink(&elsewhere, board.join("snapshots")).unwrap();
 
     let result = save_snapshot(root.path(), "board-1", "x", &lens(), 1, false);
 

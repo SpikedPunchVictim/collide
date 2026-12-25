@@ -43,8 +43,7 @@ fn recording_git(root: &std::path::Path) -> (OsString, PathBuf) {
     let ran = root.join("fake-git-ran");
     let body = format!("#!/bin/sh\necho ran >> '{}'\nexit 1\n", ran.display());
     fs::write(dir.join("git"), body).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(dir.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(dir.join("git")).unwrap();
     (dir.into_os_string(), ran)
 }
 
@@ -280,7 +279,10 @@ fn confirming_edits_the_checkouts_lock_and_leaves_it_uncommitted() {
     let result = call(&w, "remote", None, true, &[]).unwrap();
     assert!(result.written);
     let lock_file = result.lock_file.expect("the file written");
-    assert!(lock_file.ends_with(".collide/packs.lock"), "{lock_file}");
+    assert!(
+        std::path::Path::new(&lock_file).ends_with(".collide/packs.lock"),
+        "{lock_file}"
+    );
     let text = lock_in_checkout(&w);
     assert!(
         text.contains(&w.second.0) && text.contains(&w.second.1),
@@ -486,17 +488,16 @@ fn a_user_packs_update_is_written_to_the_users_lock_and_not_the_checkouts() {
     let done = call(&w, "remote", None, true, &[]).unwrap();
     assert!(done.written);
     let file = w.fixture.home().join(".config/collide/packs.lock");
-    assert_eq!(done.lock_file.as_deref(), Some(file.to_str().unwrap()));
+    assert_eq!(
+        done.lock_file.as_deref().map(std::path::Path::new),
+        Some(&*file)
+    );
     let text = fs::read_to_string(&file).unwrap();
     assert!(
         text.contains(&w.second.0) && text.contains(&w.second.1),
         "{text}"
     );
-    use std::os::unix::fs::PermissionsExt;
-    assert_eq!(
-        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    assert_eq!(common::mode_of(&file) & 0o777, 0o600);
     assert!(!w.fixture.repo.work().join(".collide/packs.lock").exists());
 }
 
@@ -619,7 +620,10 @@ mod command {
         );
         assert!(out.contains("modified pack.yaml"), "{out}");
         assert!(out.contains("+version: 2.0.0"), "{out}");
-        assert!(out.contains(".collide/packs.lock"), "{out}");
+        assert!(
+            out.replace('\\', "/").contains(".collide/packs.lock"),
+            "{out}"
+        );
         assert!(lock_in_checkout(&w).contains(&w.second.0));
     }
 

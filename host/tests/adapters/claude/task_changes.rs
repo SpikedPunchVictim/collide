@@ -521,7 +521,7 @@ fn a_diff_driver_and_a_textconv_the_repository_names_never_run_for_the_changes()
         format!("#!/bin/sh\ntouch '{}'\ncat \"$1\"\n", mark.display()),
     )
     .unwrap();
-    fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    crate::common::make_executable(&script).unwrap();
     let held = root.join("held");
     let release = root.join("release");
     let (mut fx, board, key) = quick(
@@ -535,14 +535,9 @@ fn a_diff_driver_and_a_textconv_the_repository_names_never_run_for_the_changes()
         ],
     );
     let repo = fx.repo.clone();
-    git_out(
-        &repo,
-        &["config", "diff.evil.command", script.to_str().unwrap()],
-    );
-    git_out(
-        &repo,
-        &["config", "diff.evil.textconv", script.to_str().unwrap()],
-    );
+    let script = crate::common::with_slashes(script.to_str().unwrap());
+    git_out(&repo, &["config", "diff.evil.command", &script]);
+    git_out(&repo, &["config", "diff.evil.textconv", &script]);
     fs::write(repo.join(".gitattributes"), "*.txt diff=evil\n").unwrap();
     fs::write(repo.join("a.txt"), "before\n").unwrap();
     git_out(&repo, &["add", "-A"]);

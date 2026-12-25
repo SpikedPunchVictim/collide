@@ -197,7 +197,7 @@ impl Rig {
 
     /// The board's root as the daemon keeps it.
     fn root(&self) -> PathBuf {
-        fs::canonicalize(self.f().repo.work()).unwrap()
+        collide_host::os::fs::canonicalize(self.f().repo.work()).unwrap()
     }
 
     fn trust(&self, board: &str) {
@@ -487,7 +487,7 @@ impl Rig {
             branch,
             path.to_str().unwrap(),
         ]);
-        fs::canonicalize(path).unwrap()
+        collide_host::os::fs::canonicalize(path).unwrap()
     }
 
     /// What the store holds as the board's corpus cache, read through a handle of its own.
@@ -523,7 +523,10 @@ fn a_list_reads_every_page_of_the_provider_and_names_what_it_could_not_read() {
         ["files:1", "files:2", "files:3", "files:4", "files:5"]
     );
     assert_eq!(list.invalid.len(), 1, "{:?}", list.invalid);
-    assert_eq!(list.invalid[0].path, "tasks/bad.json");
+    assert_eq!(
+        common::with_slashes(&list.invalid[0].path),
+        "tasks/bad.json"
+    );
     assert!(list.stale_sources.is_empty(), "{:?}", list.stale_sources);
     let lists: Vec<String> = rig
         .calls(&board, &paged)
@@ -663,7 +666,9 @@ fn describe(event: &Event) -> String {
         ),
         EventBody::TaskRemoved { task, .. } => format!("removed {}", task.key),
         EventBody::TaskRenamed { rename, .. } => format!("renamed {} {}", rename.from, rename.to),
-        EventBody::TaskInvalid { invalid, .. } => format!("invalid {}", invalid.path),
+        EventBody::TaskInvalid { invalid, .. } => {
+            format!("invalid {}", common::with_slashes(&invalid.path))
+        }
         other => panic!("not a task event: {other:?}"),
     }
 }
@@ -1324,7 +1329,10 @@ impl Rig {
             self,
             "board.open",
             &BoardOpenParams {
-                root: fs::canonicalize(repo.work()).unwrap().display().to_string(),
+                root: collide_host::os::fs::canonicalize(repo.work())
+                    .unwrap()
+                    .display()
+                    .to_string(),
                 init_git: false,
             },
         )
@@ -2332,6 +2340,10 @@ fn a_board_whose_folder_is_gone_is_logged_once_over_many_looks_and_again_when_it
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows does not move a folder that a program works in"
+)]
 fn board_list_keeps_a_board_whose_folder_is_gone_with_its_reason_until_it_is_read_again() {
     let rig = rig_with(|options| options.corpus_recheck = QUICK);
     let board = rig.board_with(&[&FILES], "");
@@ -2473,10 +2485,12 @@ fn a_new_worktree_is_listed_and_watched_at_the_next_look_and_a_removed_one_leave
     rig.list_until(&board, "the new checkout is listed", |list| {
         Rig::keys(list) == ["files:1", "files:9"]
     });
+    // The provider notes the call as JSON, where a `\` is two.
+    let named = other.to_str().unwrap().replace('\\', "\\\\");
     wait_until("the new set is watched", DEADLINE, || {
         rig.calls(&board, &FILES)
             .iter()
-            .any(|line| line.starts_with("watch ") && line.contains(other.to_str().unwrap()))
+            .any(|line| line.starts_with("watch ") && line.contains(&named))
     });
     let events = rig.wait_events("files", before, 1);
     assert_eq!(
@@ -3654,13 +3668,13 @@ fn save_view_to_the_repo_refuses_a_views_folder_that_is_a_link_and_writes_nothin
     let outside = rig.f().repo.root().path().join("outside");
     fs::create_dir_all(&outside).unwrap();
     fs::create_dir_all(rig.root().join(".collide")).unwrap();
-    std::os::unix::fs::symlink(&outside, rig.root().join(".collide/views")).unwrap();
+    collide_host::os::fs::symlink(&outside, rig.root().join(".collide/views")).unwrap();
 
     let refused = rig.save_view(&board, saved(), "repo", true).unwrap_err();
 
     assert_eq!(refused.code, -32011, "{}", refused.message);
     assert!(
-        refused.message.contains(".collide/views"),
+        common::with_slashes(&refused.message).contains(".collide/views"),
         "{}",
         refused.message
     );
@@ -3705,7 +3719,8 @@ fn as_a_run_agent(rig: &Rig, run: &str, calls: &[(&str, Value)]) -> Vec<Value> {
         "root": root,
         "calls": calls.iter().map(|(method, params)| json!({"method": method, "params": params})).collect::<Vec<_>>(),
     });
-    let output = Command::new(std::env::current_exe().unwrap())
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child
         .args([
             "agent_client_child",
             "--exact",
@@ -3717,7 +3732,8 @@ fn as_a_run_agent(rig: &Rig, run: &str, calls: &[(&str, Value)]) -> Vec<Value> {
         .env("COLLIDE_DAEMON_ROOT", root)
         .env(collide_host::auth::RUN_MARKER, run)
         .env(AGENT_CALLS, spec.to_string())
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    let output = collide_host::os::process::keep_system_env(&mut child)
         .output()
         .expect("the child runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -4762,7 +4778,9 @@ impl Rig {
     fn snapshot_dir(&self, board: &str) -> PathBuf {
         self.f()
             .home()
-            .join(".config/collide/boards")
+            .join(".config")
+            .join("collide")
+            .join("boards")
             .join(board)
             .join("snapshots")
     }

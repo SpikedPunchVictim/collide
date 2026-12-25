@@ -8,7 +8,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { parseArgs } from 'node:util'
 
 const { values } = parseArgs({ options: { root: { type: 'string' }, since: { type: 'string' } } })
-const root = values.root ?? join(homedir(), 'Library', 'Application Support', 'Collide')
+// As `DaemonPaths::for_home` (host/src/daemon.rs) names it.
+const DATA: Partial<Record<NodeJS.Platform, string[]>> = {
+  win32: ['AppData', 'Local', 'Collide'],
+  linux: ['.local', 'share', 'collide'],
+}
+const root = values.root ?? join(homedir(), ...(DATA[process.platform] ?? ['Library', 'Application Support', 'Collide']))
 const file = join(root, 'store', 'store.db')
 const since = values.since === undefined ? 0 : new Date(`${values.since}T00:00:00`).getTime()
 

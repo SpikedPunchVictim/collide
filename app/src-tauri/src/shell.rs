@@ -87,6 +87,7 @@ use collide_host::ui_tools::{
     AskRegistration, Completed, ENDPOINT_PATH, Handled, HttpRequest, HttpResponse, Rpc,
     UiToolsEndpoint, Window, random_token,
 };
+use collide_host::wsl::{Settings, Wsl};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -213,6 +214,9 @@ pub struct DaemonAccess {
     app_executable: PathBuf,
     policy: launch::RestartPolicy,
     failed_starts: Mutex<Vec<FailedStart>>,
+    /// The daemon inside WSL, when the person chose one (`collide wsl use`). The files above are then not its files. An
+    /// error is a choice that could not be read: no daemon is used, rather than one with other boards.
+    wsl: Result<Option<Wsl>, String>,
     /// The app's `HOME`, when it has one. A `HOME` that names no folder is refused ([`check_home`]).
     home: Option<String>,
 }
@@ -232,7 +236,15 @@ impl DaemonAccess {
             policy: launch::RestartPolicy::default(),
             failed_starts: Mutex::new(Vec::new()),
             home: None,
+            wsl: Ok(None),
         }
+    }
+
+    /// The daemon in WSL instead of the one here, when `chosen` names one
+    /// ([`collide_host::wsl::read_settings`]).
+    pub fn with_wsl(mut self, chosen: Result<Option<Settings>, String>) -> Self {
+        self.wsl = chosen.map(|settings| settings.map(Wsl::new));
+        self
     }
 
     /// The app's `HOME`, which every connection checks before it makes or starts anything.
@@ -254,6 +266,15 @@ impl DaemonAccess {
     /// [`DaemonAccess::connect`] with the defaults flag on `initialize` when `defaults` is set (ts-0215-gt): the daemon
     /// reads only the Default layer and the built-in packs and views for that connection, and refuses its writes.
     pub fn connect_as(&self, defaults: bool) -> Result<OwnerClient, RpcError> {
+        if let Some(wsl) = self.wsl.as_ref().map_err(|why| unavailable(why.clone()))? {
+            if let Some(why) = self.stopped_trying() {
+                return Err(unavailable(why));
+            }
+            // The link there says where the app is, starts the daemon, and reads the token.
+            let (stream, token) = wsl.connect().map_err(|reason| self.start_failed(reason))?;
+            return OwnerClient::connect_over(stream, CLIENT_NAME, defaults, &token)
+                .map_err(|error| unavailable(format!("could not connect to the daemon: {error}")));
+        }
         // First, before the app's file below the run folder is written: that folder can be below the home.
         check_home(self.home.as_deref())
             .map_err(|reason| unavailable(format!("the daemon could not be started: {reason}")))?;
@@ -289,13 +310,16 @@ impl DaemonAccess {
         let failed = self.recent_failures();
         let last = failed.last()?;
         (failed.len() as u32 >= self.policy.max_failed_starts).then(|| {
+            let log = match &self.wsl {
+                Ok(Some(wsl)) => format!("in the WSL distribution {}", wsl.settings().distro),
+                _ => self.paths.log_file.display().to_string(),
+            };
             format!(
                 "the daemon did not start {} times in {} minutes, so the app has stopped trying. The last error: {}. \
-                 The daemon's log is {}",
+                 The daemon's log is {log}",
                 self.policy.max_failed_starts,
                 self.policy.window.as_secs() / 60,
                 last.reason,
-                self.paths.log_file.display()
             )
         })
     }
@@ -567,13 +591,20 @@ pub trait Opener {
 }
 
 /// The program that opens a link in the person's default browser (or mail program) on macOS.
+#[cfg(not(windows))]
 const OPEN_PROGRAM: &str = "/usr/bin/open";
+
+/// The same on Windows: it hands one URL to its handler, with no shell that would read `&` or `%` in it.
+#[cfg(windows)]
+const OPEN_PROGRAM: &str = r"C:\Windows\System32\rundll32.exe";
 
 /// The command that opens `url`: [`OPEN_PROGRAM`] with the URL as its one argument, and nothing else. It is made, not
 /// run, so a test can read it. Its caller has checked that `url` starts with a scheme, so `open` cannot take it for a
 /// flag or a path.
 pub fn open_command(url: &str) -> Command {
     let mut command = Command::new(OPEN_PROGRAM);
+    #[cfg(windows)]
+    command.arg("url.dll,FileProtocolHandler");
     command.arg(url);
     command
 }
@@ -1623,12 +1654,16 @@ mod tests {
     }
 
     #[test]
-    fn the_real_opener_runs_usr_bin_open_with_the_link_as_its_one_argument() {
+    fn the_real_opener_runs_the_systems_program_with_the_link_as_one_argument() {
         // The command is made and read, never run: a test opens nothing.
         let url = "https://example.com/a?b=1&c=2";
         let command = open_command(url);
-        assert_eq!(command.get_program(), "/usr/bin/open");
+        assert_eq!(command.get_program(), OPEN_PROGRAM);
         let args: Vec<_> = command.get_args().collect();
-        assert_eq!(args, [url]);
+        if cfg!(windows) {
+            assert_eq!(args, ["url.dll,FileProtocolHandler", url]);
+        } else {
+            assert_eq!(args, [url]);
+        }
     }
 }

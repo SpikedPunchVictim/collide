@@ -23,7 +23,7 @@ fn repo_with_commit() -> GitRepo {
 }
 
 fn canonical(path: &std::path::Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap()
+    collide_host::os::fs::canonicalize(path).unwrap()
 }
 
 #[test]
@@ -131,6 +131,10 @@ fn the_worktree_list_of_a_folder_that_is_gone_says_so_and_does_not_say_to_instal
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows also looks for git on the PATH of the process that starts it"
+)]
 fn git_that_is_not_on_the_path_still_says_to_install_git() {
     let root = common::TempRoot::new();
     let no_tools = root.join("no-tools");

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { makeRepo, plan } from './repo.ts'
+import { makeRepo, plan, removePlan } from './repo.ts'
 import type { Repo } from './repo.ts'
 
 // The human queue: the open questions that need a person. The provider does not decide which they are. It runs the
@@ -159,7 +159,7 @@ describe('when the plan CLI cannot say', () => {
 
   test('it is not there: no queue, every item lists, and a line says why', async () => {
     const repo = makeRepo('kinds')
-    rmSync(join(repo.root, 'plan'))
+    removePlan(repo)
     const list = await listing(repo)
     expect(queueOf(list)).toBeUndefined()
     expect(list.tasks).toHaveLength(KEYS_OF_TREE)

@@ -300,7 +300,7 @@ fn a_checkout_is_the_same_one_by_a_link_to_it() {
     let real = root.join("real");
     fs::create_dir(&real).unwrap();
     let link = root.join("link");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
+    collide_host::os::fs::symlink(&real, &link).unwrap();
     let live = LivePhases::new();
     live.started("R-1", &real, false);
     assert_eq!(live.blocking(&link).as_deref(), Some("R-1"));
@@ -523,7 +523,7 @@ impl Rig {
 
     /// The board's root as the daemon keeps it.
     fn work(&self) -> PathBuf {
-        fs::canonicalize(self.repo.work()).unwrap()
+        collide_host::os::fs::canonicalize(self.repo.work()).unwrap()
     }
 
     fn options(&self) -> DaemonOptions {
@@ -1019,7 +1019,7 @@ fn a_phase_in_one_checkout_does_not_hold_back_a_write_to_another() {
         "-b",
         "other",
     ]);
-    let other = fs::canonicalize(other).unwrap();
+    let other = collide_host::os::fs::canonicalize(other).unwrap();
     rig.daemon().live_phases().started("R-7", &other, false);
 
     let answer = rig.set_status(SECOND, "active", None);

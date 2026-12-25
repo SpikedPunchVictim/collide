@@ -227,8 +227,8 @@ fn a_dump_launch_step_writes_the_words_the_environment_and_the_working_folder_it
     assert_eq!(seen["env"]["A_MARKER"], "1");
     assert_eq!(seen["env"]["HOME"], json!(root.path()));
     assert_eq!(
-        fs::canonicalize(seen["cwd"].as_str().unwrap()).unwrap(),
-        fs::canonicalize(&cwd).unwrap()
+        collide_host::os::fs::canonicalize(seen["cwd"].as_str().unwrap()).unwrap(),
+        collide_host::os::fs::canonicalize(&cwd).unwrap()
     );
 }
 

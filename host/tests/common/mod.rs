@@ -16,12 +16,18 @@ pub mod git_repo;
 pub mod plan_rig;
 pub mod procs;
 pub mod remote;
+pub mod scripts;
 pub mod subscriber;
+
+#[allow(unused_imports)]
+pub use scripts::{
+    PATH_SEPARATOR, PYTHON, SH, SYSTEM_PATH, make_executable, mode_of, open_to_others, owner_of,
+    python, system_path_after, temp_base,
+};
 
 use collide_host::auth::{ProcessTree, SystemProcessTree};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -45,8 +51,8 @@ pub fn write_executable(path: &Path, contents: &str) {
     let name = path.file_name().expect("an executable has a file name");
     let fresh = path.with_file_name(format!(".{}.new", name.to_string_lossy()));
     fs::write(&fresh, contents).unwrap();
-    fs::set_permissions(&fresh, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::rename(&fresh, path).unwrap();
+    collide_host::os::fs::rename(&fresh, path).unwrap();
+    make_executable(path).unwrap();
 }
 
 /// A login shell that prints a cleared environment, as the capture asks: `HOME` and `COLLIDE_DAEMON_ROOT` of the
@@ -60,7 +66,24 @@ pub fn clean_shell(root: &Path) -> String {
 /// instead of the real one (ts-0172-xc: a `gh` that logs its calls).
 pub fn clean_shell_with_path(root: &Path, first: &Path) -> String {
     let path = std::env::var("PATH").expect("the tests run with a PATH");
-    clean_shell_printing(root, &format!("{}:{path}", first.display()))
+    clean_shell_printing(root, &format!("{}{PATH_SEPARATOR}{path}", first.display()))
+}
+
+/// `text` with `/` between the folders of its paths, where Windows writes `\\`.
+pub fn with_slashes(text: &str) -> String {
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.to_string()
+    }
+}
+
+/// `path` as a permission rule names it after the first `/`: `/c/Users/a` for `C:/Users/a`.
+pub fn in_a_rule(path: &str) -> String {
+    match path.split_once(":/") {
+        Some((drive, rest)) if cfg!(windows) => format!("/{}/{rest}", drive.to_lowercase()),
+        _ => path.to_string(),
+    }
 }
 
 /// As [`clean_shell`], with exactly `path` as the printed `PATH`.
@@ -76,12 +99,7 @@ pub fn clean_shell_printing(root: &Path, path: &str) -> String {
 
 /// The first executable file called `program` in a folder of `path`, as a shell finds it.
 pub fn find_on_path(program: &str, path: &OsStr) -> Option<PathBuf> {
-    std::env::split_paths(path)
-        .map(|dir| dir.join(program))
-        .find(|candidate| {
-            fs::metadata(candidate)
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        })
+    std::env::split_paths(path).find_map(|dir| collide_host::os::program_in(&dir, program))
 }
 
 /// What a test that needs `node` says when `path` has none: it names `node` and every folder searched. `None` when
@@ -123,7 +141,14 @@ pub fn make_writable(path: &Path) {
         return;
     };
     let mut permissions = meta.permissions();
-    permissions.set_mode(permissions.mode() | 0o200);
+    #[cfg(unix)]
+    std::os::unix::fs::PermissionsExt::set_mode(
+        &mut permissions,
+        std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) | 0o200,
+    );
+    #[cfg(windows)]
+    #[allow(clippy::permissions_set_readonly_false)] // One flag there.
+    permissions.set_readonly(false);
     fs::set_permissions(path, permissions).unwrap();
     if meta.is_dir() {
         for entry in fs::read_dir(path).unwrap() {
@@ -280,10 +305,10 @@ impl TempRoot {
         // A folder an earlier run left under this pid (pids are reused) is not ours: skip its name and take the next.
         loop {
             let n = TEMP_COUNTER.fetch_add(1, Ordering::SeqCst);
-            let dir = PathBuf::from(format!("/tmp/cdt-{}-{n}", std::process::id()));
+            let dir = temp_base().join(format!("cdt-{}-{n}", std::process::id()));
             match fs::create_dir(&dir) {
                 Ok(()) => {
-                    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+                    collide_host::os::fs::set_mode(&dir, 0o700).unwrap();
                     return TempRoot(dir);
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -304,7 +329,7 @@ impl TempRoot {
     pub fn script(&self, name: &str, body: &str) -> PathBuf {
         let path = self.0.join(name);
         fs::write(&path, body).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        make_executable(&path).unwrap();
         path
     }
 }
@@ -312,7 +337,9 @@ impl TempRoot {
 impl Drop for TempRoot {
     fn drop(&mut self) {
         assert!(
-            self.0.to_str().unwrap().starts_with("/tmp/cdt-"),
+            self.0
+                .strip_prefix(temp_base())
+                .is_ok_and(|name| name.to_str().unwrap().starts_with("cdt-")),
             "a test folder"
         );
         open_up(&self.0);
@@ -328,7 +355,7 @@ fn open_up(dir: &Path) {
     if !meta.is_dir() {
         return;
     }
-    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    let _ = collide_host::os::fs::set_mode(dir, 0o700);
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             open_up(&entry.path());
@@ -338,7 +365,40 @@ fn open_up(dir: &Path) {
 
 // ---- processes the link tests start ------------------------------------------------------------------------------
 
-pub const PYTHON: &str = "/usr/bin/python3";
+/// Python that defines `connect_unix(path)`, a connected `AF_UNIX` socket. Python has no such sockets on Windows, so
+/// there it asks Winsock for one.
+pub const CONNECT_UNIX_PY: &str = if cfg!(windows) {
+    r"
+import ctypes, socket
+def connect_unix(path):
+    winsock = ctypes.WinDLL('ws2_32')
+    winsock.socket.restype = ctypes.c_size_t
+    made = winsock.socket(1, 1, 0)
+    address = (1).to_bytes(2, 'little') + path.encode().ljust(108, b'\0')
+    if winsock.connect(ctypes.c_size_t(made), address, len(address)):
+        raise OSError(winsock.WSAGetLastError(), 'connect')
+    return socket.socket(1, 1, 0, fileno=made)
+"
+} else {
+    r"
+import socket
+def connect_unix(path):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(path)
+    return s
+"
+};
+
+/// `script` for a python child whose output a test reads byte by byte: on Windows python would write `\r\n` for `\n`.
+pub fn python_script(script: &str) -> String {
+    if cfg!(windows) {
+        format!(
+            "import sys\nfor _s in (sys.stdin, sys.stdout, sys.stderr): _s.reconfigure(newline='\\n', encoding='utf-8')\n{script}"
+        )
+    } else {
+        script.to_string()
+    }
+}
 
 /// Polls `done` every 20 ms for up to `within`, and panics naming `what` when it never holds.
 pub fn wait_until(what: &str, within: std::time::Duration, mut done: impl FnMut() -> bool) {
@@ -354,8 +414,8 @@ pub fn wait_until(what: &str, within: std::time::Duration, mut done: impl FnMut(
 
 /// Whether the pid names a live process (a zombie counts: it has not been reaped).
 pub fn pid_alive(pid: u32) -> bool {
-    // SAFETY: signal 0 sends nothing; it only asks whether the pid exists.
-    unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    // Signal 0 sends nothing; it only asks whether the pid exists.
+    collide_host::os::process::send_signal(pid, 0).is_ok()
 }
 
 /// A grandchild a test's child starts in the background and writes the pid of to `pid_file` (`sleep 30 & echo $! >
@@ -388,14 +448,13 @@ impl Grandchild {
 impl Drop for Grandchild {
     fn drop(&mut self) {
         if let Some((pid, started)) = self.started {
-            signal_if_same(pid, started, libc::SIGKILL);
+            signal_if_same(pid, started, collide_host::os::process::SIGKILL);
         } else if let Some(pid) = fs::read_to_string(&self.pid_file)
             .ok()
             .and_then(|text| text.trim().parse::<u32>().ok())
         {
             // The test ended before it read the pid: the file is its own child's, written a moment ago.
-            // SAFETY: `kill` takes two integers; the pid is the one this test's own child wrote for its sleeper.
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
         }
     }
 }
@@ -412,18 +471,25 @@ pub fn claude_waiting_for_release(dir: &Path) {
         pid = dir.join("version.pid").display(),
         release = dir.join("release").display(),
     );
-    let path = dir.join("claude");
-    fs::write(&path, body).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    write_executable(&dir.join("claude"), &body);
 }
 
 /// The command lines of the processes whose command line names `root`, from the process table (read only).
 pub fn processes_naming(root: &Path) -> Vec<String> {
-    let listing = Command::new("/bin/ps")
-        .env_clear()
-        .args(["-axo", "pid=,command="])
-        .output()
-        .expect("ps runs");
+    let mut ps = Command::new("/bin/ps");
+    ps.env_clear().args(["-axo", "pid=,command="]);
+    #[cfg(windows)]
+    let mut ps = {
+        drop(ps);
+        let mut shell = Command::new("powershell.exe");
+        shell.args([
+            "-NoProfile",
+            "-Command",
+            "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }",
+        ]);
+        shell
+    };
+    let listing = ps.output().expect("ps runs");
     String::from_utf8_lossy(&listing.stdout)
         .lines()
         .filter(|line| line.contains(root.to_str().unwrap()))
@@ -434,8 +500,7 @@ pub fn processes_naming(root: &Path) -> Vec<String> {
 /// Sends `signal` to `pid` only when the process there started at `started_us`, so a pid that was reused is never hit.
 pub fn signal_if_same(pid: u32, started_us: u64, signal: i32) {
     if collide_host::sysproc::start_time_us(pid) == Some(started_us) {
-        // SAFETY: `kill` takes two integers; the pid was checked against the start time this test recorded.
-        unsafe { libc::kill(pid as libc::pid_t, signal) };
+        let _ = collide_host::os::process::send_signal(pid, signal);
     }
 }
 
@@ -452,12 +517,16 @@ pub fn kill_child_of(run_dir: &Path) {
         return;
     };
     if collide_host::sysproc::start_time_us(identity.pid) == Some(identity.started_unix_us) {
-        // SAFETY: the pid's start time matched the one the shim recorded, so it is that child, and it is a session
-        // leader (the shim made it one), so its group id is its pid.
-        unsafe {
-            libc::kill(-(identity.pid as libc::pid_t), libc::SIGKILL);
-            libc::kill(identity.pid as libc::pid_t, libc::SIGKILL);
-        }
+        // The pid's start time matched the one the shim recorded, so it is that child, and it is a session leader (the
+        // shim made it one), so its group id is its pid.
+        let _ = collide_host::os::process::signal_group(
+            identity.pid,
+            collide_host::os::process::SIGKILL,
+        );
+        let _ = collide_host::os::process::send_signal(
+            identity.pid,
+            collide_host::os::process::SIGKILL,
+        );
     }
 }
 
@@ -472,20 +541,22 @@ impl ShimProc {
     /// Starts `collide shim <dir>` with an environment of the test's own (`HOME` and `COLLIDE_DAEMON_ROOT` in `root`).
     /// `spec.json` is already in `dir`.
     pub fn start(root: &TempRoot, dir: &Path) -> ShimProc {
-        let child = Command::new(env!("CARGO_BIN_EXE_collide"))
-            .arg("shim")
-            .arg(dir)
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("HOME", root.path())
-            .env("COLLIDE_DAEMON_ROOT", root.path())
-            // What a daemon gives each shim it starts: a stop never sweeps a runtime process.
-            .env("COLLIDE_RUNTIME", "1")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("collide shim starts");
+        let child = collide_host::os::process::keep_system_env(
+            Command::new(env!("CARGO_BIN_EXE_collide"))
+                .env_clear()
+                .arg("shim")
+                .arg(dir)
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", root.path())
+                .env("COLLIDE_DAEMON_ROOT", root.path())
+                // What a daemon gives each shim it starts: a stop never sweeps a runtime process.
+                .env("COLLIDE_RUNTIME", "1")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null()),
+        )
+        .spawn()
+        .expect("collide shim starts");
         ShimProc {
             dir: dir.to_path_buf(),
             child: Some(child),
@@ -512,18 +583,15 @@ impl ShimProc {
 
     /// Sends `signal` to this shim.
     pub fn signal(&self, signal: i32) {
-        // SAFETY: `kill` takes two integers; the pid is this test's own, not yet reaped child.
-        unsafe { libc::kill(self.pid() as libc::pid_t, signal) };
+        let _ = collide_host::os::process::send_signal(self.pid(), signal);
     }
 }
 
 impl Drop for ShimProc {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            // SAFETY: the pid is this test's own child, which has not been reaped (`take` leaves nothing to reap twice).
-            unsafe {
-                libc::kill(child.id() as libc::pid_t, libc::SIGCONT);
-            }
+            #[cfg(unix)]
+            let _ = collide_host::os::process::send_signal(child.id(), libc::SIGCONT);
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -536,7 +604,7 @@ impl Drop for ShimProc {
 /// The daemon's `daemon.status` over its real socket, with the token from its token file. `None` when nothing answers.
 pub fn daemon_status(paths: &collide_host::daemon::DaemonPaths) -> Option<serde_json::Value> {
     use std::io::{BufRead, BufReader, Write};
-    let stream = std::os::unix::net::UnixStream::connect(&paths.socket).ok()?;
+    let stream = collide_host::os::net::UnixStream::connect(&paths.socket).ok()?;
     stream
         .set_read_timeout(Some(std::time::Duration::from_secs(5)))
         .ok()?;
@@ -565,17 +633,15 @@ pub struct DaemonStop(pub collide_host::daemon::DaemonPaths);
 
 impl Drop for DaemonStop {
     fn drop(&mut self) {
-        let pid = daemon_status(&self.0).and_then(|status| status["pid"].as_i64());
+        let pid = daemon_status(&self.0)
+            .and_then(|status| status["pid"].as_u64())
+            .map(|pid| pid as u32);
         if let Some(pid) = pid {
-            // SAFETY: `kill` takes two integers; the pid is the one the daemon on this test's own socket reports.
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+            let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGTERM);
             wait_until(
                 "the daemon ends",
                 std::time::Duration::from_secs(10),
-                || {
-                    // SAFETY: signal 0 sends nothing.
-                    unsafe { libc::kill(pid as libc::pid_t, 0) != 0 }
-                },
+                || !pid_alive(pid),
             );
         }
     }

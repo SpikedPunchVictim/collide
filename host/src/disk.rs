@@ -71,14 +71,13 @@ pub trait FreeSpace {
     fn free_bytes(&self, path: &Path) -> io::Result<u64>;
 }
 
-/// The real reader: `statvfs` on `path`, or on its nearest ancestor that exists, because a workspace's folder is
+/// The real reader: `statvfs` (`GetDiskFreeSpaceEx` on Windows) on `path`, or on its nearest ancestor that exists, because a workspace's folder is
 /// read before it is made. It counts `f_bavail`, the space an ordinary user can use, and not `f_bfree`, which
 /// includes the part the system keeps back.
 pub struct SystemFreeSpace;
 
 impl FreeSpace for SystemFreeSpace {
     fn free_bytes(&self, path: &Path) -> io::Result<u64> {
-        use std::os::unix::ffi::OsStrExt;
         let existing = path
             .ancestors()
             .find(|candidate| candidate.exists())
@@ -88,22 +87,7 @@ impl FreeSpace for SystemFreeSpace {
                     format!("no part of {} exists", path.display()),
                 )
             })?;
-        let c_path = std::ffi::CString::new(existing.as_os_str().as_bytes()).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidInput, "the path holds a NUL byte")
-        })?;
-        let mut stats = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
-        // SAFETY: `c_path` is a NUL-terminated string that outlives the call, and `stats` is a valid, writable
-        // `statvfs` that the call fills in when it returns 0.
-        let rc = unsafe { libc::statvfs(c_path.as_ptr(), stats.as_mut_ptr()) };
-        if rc != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: `statvfs` returned 0, so it filled in the struct.
-        let stats = unsafe { stats.assume_init() };
-        // The fields are `u32` on some platforms and `u64` on others, so the conversion is not always a no-op.
-        #[allow(clippy::useless_conversion)]
-        let free = u64::from(stats.f_bavail).saturating_mul(u64::from(stats.f_frsize));
-        Ok(free)
+        crate::os::fs::free_bytes(existing)
     }
 }
 

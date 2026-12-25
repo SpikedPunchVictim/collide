@@ -14,7 +14,7 @@ fn collide(root: &TempRoot, args: &[&str]) -> Output {
         .args(args)
         .current_dir(root.path())
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("COLLIDE_DAEMON_ROOT", root.path())
         .output()

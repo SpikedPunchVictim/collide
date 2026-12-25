@@ -1553,7 +1553,7 @@ fn a_commit_that_fails_is_reported_leaves_the_file_written_and_exits_1() {
     let (bundle, repo) = (bundle(), Repo::new("commit-fails"));
     let hook = repo.dir.join(".git/hooks/pre-commit");
     fs::write(&hook, "#!/bin/sh\necho 'the hook says no' >&2\nexit 1\n").unwrap();
-    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    common::make_executable(&hook).unwrap();
     let before = git(&repo.dir, &["rev-parse", "HEAD"]);
     let run = collide_in(
         &repo.dir,
@@ -2669,6 +2669,11 @@ fn rename_section(repo: &Repo, from: &str, to: &str) -> Value {
             .current_dir(root.path())
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            // `node` does not start without it on Windows.
+            .env(
+                "SystemRoot",
+                std::env::var_os("SystemRoot").unwrap_or_default(),
+            )
             .env("HOME", root.path())
             .env("COLLIDE_DAEMON_ROOT", root.path())
             .stdin(Stdio::piped())

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
@@ -8,13 +8,13 @@ import { FAKE_PARAMS, makeFakeRoot } from '../../orchard-arch/contract/fake-root
 import { diffRuns, runShape } from '../../orchard-arch/contract/shape.ts'
 import type { RunShape, Shape } from '../../orchard-arch/contract/shape.ts'
 import { REPO } from './helpers.ts'
+import { makeScriptRunnable } from '../../../scripts/script-launcher.ts'
 
 // The fake plan CLI (fixtures/orchard-arch/plan) is held to the shapes recorded in fixtures/orchard-arch/contract
 // (ts-0153-kp). The shape files are the real CLI's, once it has been recorded; until then they are the fake's own.
 
 const CONTRACT = join(REPO, 'fixtures', 'orchard-arch', 'contract')
 const SHAPES = join(CONTRACT, 'shapes')
-const FAKE = join(REPO, 'fixtures', 'orchard-arch', 'plan')
 const RECORD = join(CONTRACT, 'record.ts')
 const DEADLINE_MS = 120_000
 
@@ -31,6 +31,18 @@ const readShape = (dir: string, name: string): Recorded =>
 
 const temps: string[] = []
 afterAll(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
+
+/** The fake plan CLI; on Windows a copy of it, with the launcher that starts it. */
+const FAKE = ((): string => {
+  const plan = join(REPO, 'fixtures', 'orchard-arch', 'plan')
+  if (process.platform !== 'win32') return plan
+  const folder = mkdtempSync(join(tmpdir(), 'arch-plan-cli-'))
+  temps.push(folder)
+  const copy = join(folder, 'plan')
+  copyFileSync(plan, copy)
+  makeScriptRunnable(copy)
+  return copy
+})()
 
 /** A temp folder with a `home`, an empty git config and the fake's root in `root`. */
 function scratch(): { base: string; root: string; env: NodeJS.ProcessEnv } {

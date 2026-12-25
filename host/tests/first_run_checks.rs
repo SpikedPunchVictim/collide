@@ -84,11 +84,7 @@ fn fake_claude(root: &TempRoot, bin: &Path, status: &str) {
         status = status
     );
     fs::write(bin.join("claude"), body).unwrap();
-    fs::set_permissions(
-        bin.join("claude"),
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
+    common::make_executable(bin.join("claude")).unwrap();
 }
 
 /// A fake `claude` whose `auth status` never ends: it starts a sleeper of its own, writes the sleeper's pid to
@@ -141,7 +137,7 @@ fn start_with(
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
     };
     options.home = Some(root.path().to_str().unwrap().to_string());
     options.git_env = git_env(root);
@@ -180,7 +176,7 @@ fn git(root: &TempRoot, dir: &Path, args: &[&str]) {
         .args(args)
         .current_dir(dir)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -202,14 +198,14 @@ fn checkout(root: &TempRoot, name: &str) -> PathBuf {
     fs::write(dir.join("src/lib.rs"), "fn main() {}\n").unwrap();
     git(root, &dir, &["add", "."]);
     git(root, &dir, &["commit", "-q", "-m", "start"]);
-    fs::canonicalize(dir).unwrap()
+    collide_host::os::fs::canonicalize(dir).unwrap()
 }
 
 /// A folder named `name` below the root that is no checkout. The root itself is under `/tmp`, which is no checkout.
 fn plain(root: &TempRoot, name: &str) -> PathBuf {
     let dir = root.join(name);
     fs::create_dir_all(&dir).unwrap();
-    fs::canonicalize(dir).unwrap()
+    collide_host::os::fs::canonicalize(dir).unwrap()
 }
 
 fn connect(daemon: &Daemon) -> OwnerClient {
@@ -427,7 +423,12 @@ fn the_checks_run_only_the_version_and_auth_status_with_the_daemons_own_environm
     open(&mut client, &repo);
     checks(&mut client, &repo);
 
-    let home = format!("HOME={}", root.path().display());
+    // The shell of Git for Windows writes the folder in its own form, with the same name at its end.
+    let home = if cfg!(windows) {
+        format!("/{}", root.path().file_name().unwrap().display())
+    } else {
+        format!("HOME={}", root.path().display())
+    };
     let seen = calls(&root);
     assert!(!seen.is_empty());
     for line in &seen {
@@ -563,11 +564,7 @@ fn a_claude_that_prints_no_version_is_still_installed_and_says_so() {
         "#!/bin/sh\necho 'no version here'\nexit 0\n",
     )
     .unwrap();
-    fs::set_permissions(
-        bin.join("claude"),
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
+    common::make_executable(bin.join("claude")).unwrap();
     let (daemon, _log) = start(&root, &bin, LONG);
     let mut client = connect(&daemon);
 
@@ -675,11 +672,11 @@ fn init_git_on_a_folder_in_a_checkout_does_nothing_more() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "a read-only folder still takes files on Windows")]
 fn init_git_that_git_refuses_is_an_error_naming_git_init_and_opens_nothing() {
-    use std::os::unix::fs::PermissionsExt;
     let root = TempRoot::new();
     let folder = plain(&root, "locked");
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    collide_host::os::fs::set_mode(&folder, 0o500).unwrap();
     let (daemon, _log) = start(&root, &bin(&root), LONG);
     let mut client = connect(&daemon);
 

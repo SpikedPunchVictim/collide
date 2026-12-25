@@ -8,6 +8,9 @@
 
 #![allow(dead_code)]
 
+#[path = "../../../../host/tests/common/scripts.rs"]
+pub mod scripts;
+
 use collide_app::shell::{
     ChannelEvent, DaemonAccess, DaemonStarter, EventChannel, pump_daemon_events,
 };
@@ -20,12 +23,11 @@ use collide_host::auth::{self, Caller, ProcessTree, SystemProcessTree};
 use collide_host::base_env::CaptureOptions;
 use collide_host::clock::{Clock, Clocks, Reading};
 use collide_host::daemon::{Daemon, DaemonOptions, DaemonPaths, system_process_tree};
+use collide_host::os::net::{UnixListener, UnixStream};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -46,10 +48,10 @@ impl TempRoot {
     pub fn new() -> TempRoot {
         loop {
             let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let dir = PathBuf::from(format!("/tmp/cda-{}-{n}", std::process::id()));
+            let dir = scripts::temp_base().join(format!("cda-{}-{n}", std::process::id()));
             match fs::create_dir(&dir) {
                 Ok(()) => {
-                    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+                    collide_host::os::fs::set_mode(&dir, 0o700).unwrap();
                     return TempRoot(dir);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -70,14 +72,14 @@ impl TempRoot {
     pub fn script(&self, name: &str, body: &str) -> PathBuf {
         let path = self.0.join(name);
         fs::write(&path, body).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        scripts::make_executable(&path).unwrap();
         path
     }
 }
 
 impl Drop for TempRoot {
     fn drop(&mut self) {
-        assert!(self.0.to_str().unwrap().starts_with("/tmp/cda-"));
+        assert!(self.0.to_str().unwrap().contains("cda-"));
         let _ = fs::remove_dir_all(&self.0);
     }
 }
@@ -168,7 +170,7 @@ pub fn start_daemon(
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), scripts::SYSTEM_PATH.to_string())]),
     };
     Daemon::start(options).expect("the daemon starts")
 }
@@ -238,15 +240,14 @@ impl DaemonStarter for InProcessStarter {
         self.0.starts.fetch_add(1, Ordering::SeqCst);
         let shell = format!("{}/fake-shell", self.0.root.display());
         fs::write(&shell, "#!/bin/sh\neval \"$4\"\n").map_err(|e| e.to_string())?;
-        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755))
-            .map_err(|e| e.to_string())?;
+        scripts::make_executable(&shell).map_err(|e| e.to_string())?;
         let mut options = DaemonOptions::new(paths.clone(), shell, Box::new(std::io::sink()));
         options.process_tree = Some(Arc::new(StopsAtThisTest(system_process_tree(&paths, None))));
         options.home = Some(self.0.root.display().to_string());
         options.capture = CaptureOptions {
             timeout: Duration::from_secs(10),
             cap_bytes: 1024 * 1024,
-            fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+            fallback: BTreeMap::from([("PATH".to_string(), scripts::SYSTEM_PATH.to_string())]),
         };
         *slot = Some(Daemon::start(options).map_err(|e| e.to_string())?);
         Ok(())
@@ -280,6 +281,7 @@ impl DaemonStarter for AlreadyThere {
 }
 
 /// Whether a process with this pid is alive (a zombie is not), read with `ps`, as the crate has no `libc`.
+#[cfg(unix)]
 pub fn pid_alive(pid: u32) -> bool {
     let out = std::process::Command::new("/bin/ps")
         .args(["-o", "stat=", "-p", &pid.to_string()])
@@ -288,6 +290,11 @@ pub fn pid_alive(pid: u32) -> bool {
     let state = String::from_utf8_lossy(&out.stdout);
     let state = state.trim();
     !state.is_empty() && !state.starts_with('Z')
+}
+
+#[cfg(windows)]
+pub fn pid_alive(pid: u32) -> bool {
+    collide_host::os::process::send_signal(pid, 0).is_ok()
 }
 
 // ---- clocks, the access and the channel -------------------------------------------------------------------------
@@ -314,7 +321,7 @@ impl Clocks for TestClocks {
 /// The path the tests give as the app's executable: this test's own binary, which is what the daemon's check finds when
 /// this process connects.
 pub fn this_executable() -> PathBuf {
-    fs::canonicalize(std::env::current_exe().unwrap()).unwrap()
+    collide_host::os::fs::canonicalize(std::env::current_exe().unwrap()).unwrap()
 }
 
 pub fn access(

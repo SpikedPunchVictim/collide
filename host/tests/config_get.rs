@@ -1009,8 +1009,8 @@ fn a_file_that_does_not_read_still_refuses_with_the_flag() {
 }
 
 fn same_path(found: &str, expected: &std::path::Path) -> bool {
-    let found = std::fs::canonicalize(found).unwrap_or_else(|_| found.into());
-    let expected = std::fs::canonicalize(expected).unwrap_or_else(|_| expected.into());
+    let found = collide_host::os::fs::canonicalize(found).unwrap_or_else(|_| found.into());
+    let expected = collide_host::os::fs::canonicalize(expected).unwrap_or_else(|_| expected.into());
     found == expected
 }
 

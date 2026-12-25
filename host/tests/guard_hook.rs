@@ -293,8 +293,11 @@ fn a_panic_under_the_hook_ends_the_process_with_the_block_code() {
 #[test]
 fn the_guard_is_found_beside_a_binary_of_the_same_build() {
     let beside = guard_beside(Path::new("/some/target/debug/collide-daemon")).unwrap();
-    assert_eq!(beside, Path::new("/some/target/debug/collide-guard"));
-    assert_eq!(Path::new(GUARD).file_name().unwrap(), "collide-guard");
+    assert_eq!(
+        beside,
+        Path::new("/some/target/debug").join(&*collide_host::os::exe_name("collide-guard"))
+    );
+    assert_eq!(Path::new(GUARD).file_stem().unwrap(), "collide-guard");
     assert!(guard_beside(Path::new("/")).is_none());
 }
 

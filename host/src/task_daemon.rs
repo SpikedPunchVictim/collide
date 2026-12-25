@@ -270,7 +270,7 @@ fn open(
 fn start_daemon(paths: &DaemonPaths, err: &mut dyn Write) -> Result<(), CliError> {
     match ensure_running_from_cli_kind(paths) {
         Ok(StartKind::AlreadyRunning) => {}
-        Ok(StartKind::Launchd) => {
+        Ok(StartKind::Launchd | StartKind::Detached) => {
             let _ = writeln!(err, "collide: the daemon was not running; started it");
         }
         Ok(StartKind::SetsidFallback { warning }) => {

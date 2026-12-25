@@ -143,7 +143,11 @@ fn task_create_for_a_board_the_daemon_does_not_have_is_an_error() {
 fn task_create_in_a_busy_checkout_is_queued_with_the_reason_and_applies_when_the_phase_ends() {
     let (rig, board) = board("daemon-plan-write");
     let live = rig.daemon.live_phases();
-    live.started("R-1", &rig.repo.work().canonicalize().unwrap(), false);
+    live.started(
+        "R-1",
+        &collide_host::os::fs::canonicalize(rig.repo.work()).unwrap(),
+        false,
+    );
 
     let answer: TaskApplyResult = rpc(
         &rig,
@@ -229,7 +233,11 @@ fn task_reid_of_an_id_nobody_has_is_refused_and_rewrites_nothing() {
 fn task_reid_in_a_busy_checkout_is_queued_and_renames_nothing_until_the_phase_ends() {
     let (rig, board) = board("daemon-plan-write");
     let live = rig.daemon.live_phases();
-    live.started("R-2", &rig.repo.work().canonicalize().unwrap(), false);
+    live.started(
+        "R-2",
+        &collide_host::os::fs::canonicalize(rig.repo.work()).unwrap(),
+        false,
+    );
 
     let answer: TaskReidResult = rpc(&rig, "task.reid", &reid("plan:ts-0001-aa", &board)).unwrap();
 

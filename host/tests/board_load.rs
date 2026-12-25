@@ -11,7 +11,6 @@ use collide_host::git_fetch::{FetchEnv, GitFetch};
 use collide_host::hosts::KnownHosts;
 use collide_host::pack_cache::{entry_name, materialize};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -145,7 +144,7 @@ impl Line {
     fn tool(&self, name: &str, body: &str) {
         let path = self.bin.join(name);
         fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        common::make_executable(&path).unwrap();
     }
 
     fn rev_parse(&self, spec: &str) -> String {
@@ -1588,6 +1587,12 @@ fn a_tool_is_run_with_a_cleared_environment() {
     let env = fs::read_to_string(&seen).unwrap();
     assert!(env.lines().any(|entry| entry.starts_with("PATH=")), "{env}");
     assert!(
+        !env.lines().any(|entry| entry.starts_with("CARGO_")),
+        "{env}"
+    );
+    // The shell of Git for Windows sets a `HOME` of its own.
+    #[cfg(unix)]
+    assert!(
         !env.lines().any(|entry| entry.starts_with("HOME=")),
         "{env}"
     );
@@ -1612,7 +1617,7 @@ fn a_tool_whose_stdout_a_grandchild_holds_open_is_a_problem_not_a_missing_versio
     line.tool(
         "odd",
         &format!(
-            "/bin/sleep 30 2>/dev/null &\necho $! > {}\necho v1.2.0",
+            "/bin/sleep 30 2>/dev/null &\necho $! > '{}'\necho v1.2.0",
             pid_file.display()
         ),
     );
@@ -1779,7 +1784,7 @@ fn a_pointer_problem_and_a_built_in_pack_problem_are_both_returned() {
 // ---- pack data ----
 
 fn mode_of(path: &Path) -> u32 {
-    fs::metadata(path).unwrap().permissions().mode() & 0o777
+    common::mode_of(path) & 0o777
 }
 
 #[test]
@@ -1867,7 +1872,7 @@ fn pack_data_where_a_symlink_or_a_file_stands_is_refused() {
     fs::create_dir(&elsewhere).unwrap();
     let board = data.join("board-1");
     fs::create_dir_all(&board).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, board.join("linked")).unwrap();
+    collide_host::os::fs::symlink(&elsewhere, board.join("linked")).unwrap();
     fs::write(board.join("a-file"), "x").unwrap();
     assert!(pack_data_dir(&data, "board-1", "linked").is_err());
     assert!(pack_data_dir(&data, "board-1", "a-file").is_err());

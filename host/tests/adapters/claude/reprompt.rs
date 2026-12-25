@@ -86,6 +86,13 @@ pub(super) fn stopped_run(root: &TempRoot, resumed: Option<PathBuf>) -> Reviewed
         std::time::Duration::from_secs(30),
         || fx.phases.state(&Fixture::key(&run)).is_some(),
     );
+    // The guard of the process table knows the agent by this file, and refuses a stop that comes before it.
+    let child = fx.paths().runs_dir.join(&run).join("build/child.json");
+    wait_until(
+        "the agent is recorded",
+        std::time::Duration::from_secs(30),
+        || child.is_file(),
+    );
     let _: RunStopResult = call(
         &mut fx,
         "run.stop",

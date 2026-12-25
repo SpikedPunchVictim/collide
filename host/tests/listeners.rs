@@ -63,6 +63,7 @@ node 1 me 23u IPv4 0x4 0t0 TCP 127.0.0.1:99999 (LISTEN)
 // ---- the real lsof -----------------------------------------------------------------------------------------------
 
 #[test]
+#[cfg_attr(windows, ignore = "there is no lsof on Windows")]
 fn the_real_lsof_reports_the_loopback_port_a_process_listens_on() {
     let socket = TcpListener::bind("127.0.0.1:0").expect("a loopback socket");
     let port = socket.local_addr().unwrap().port();
@@ -75,6 +76,7 @@ fn the_real_lsof_reports_the_loopback_port_a_process_listens_on() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "there is no lsof on Windows")]
 fn the_real_lsof_reports_none_for_a_process_that_listens_on_nothing() {
     let mut child = Command::new("/bin/sleep")
         .arg("30")

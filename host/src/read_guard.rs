@@ -109,7 +109,41 @@ impl ReadGuard {
         {
             return home.join(rest);
         }
+        #[cfg(windows)]
+        let raw = &windows_path(raw);
         self.cwd.join(raw)
+    }
+}
+
+/// `raw` in the form the rows have: a tool may also name `C:\a` as `/c/a`, as the shell of Git for Windows does, and
+/// `a` as `a::$DATA`, the stream that is the file's content.
+#[cfg(windows)]
+fn windows_path(raw: &str) -> String {
+    let raw = match raw.as_bytes() {
+        [b'/', drive, b'/', ..] if drive.is_ascii_alphabetic() => {
+            format!("{}:{}", char::from(*drive), &raw[2..])
+        }
+        _ => raw.to_string(),
+    };
+    let name = raw.rfind(['/', '\\']).map_or(0, |at| at + 1);
+    let drive_only = name == 0 && raw.as_bytes().get(1) == Some(&b':');
+    match raw[name..].find(':') {
+        Some(stream) if !drive_only => raw[..name + stream].to_string(),
+        _ => raw,
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::windows_path;
+
+    #[test]
+    fn every_way_to_name_a_file_is_the_one_the_rows_have() {
+        assert_eq!(windows_path("/c/Users/a/.npmrc"), "c:/Users/a/.npmrc");
+        assert_eq!(windows_path(r"C:\a\.npmrc::$DATA"), r"C:\a\.npmrc");
+        assert_eq!(windows_path(r"C:\a\b"), r"C:\a\b");
+        assert_eq!(windows_path("notes/a.txt"), "notes/a.txt");
+        assert_eq!(windows_path("C:"), "C:");
     }
 }
 
@@ -124,6 +158,7 @@ fn home_relative(raw: &str) -> Option<&str> {
         Some("")
     } else {
         raw.strip_prefix("~/")
+            .or_else(|| raw.strip_prefix("~\\").filter(|_| cfg!(windows)))
     }
 }
 
@@ -156,7 +191,7 @@ fn paths_of(request: &PermissionRequest) -> Vec<String> {
     }
     if request.tool.as_deref() == Some("Glob")
         && let Some(pattern) = input.get("pattern").and_then(|value| value.as_str())
-        && (pattern.starts_with('/') || pattern.starts_with('~'))
+        && (crate::os::fs::is_rooted(pattern) || pattern.starts_with('~'))
     {
         paths.push(literal_start(pattern));
     }
@@ -166,7 +201,7 @@ fn paths_of(request: &PermissionRequest) -> Vec<String> {
 /// The leading words of a glob pattern that hold none of its characters: the folder it looks in.
 fn literal_start(pattern: &str) -> String {
     let literal: Vec<&str> = pattern
-        .split('/')
+        .split(std::path::is_separator)
         .take_while(|word| !word.contains(['*', '?', '[', '{']))
         .collect();
     let joined = literal.join("/");

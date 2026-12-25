@@ -141,7 +141,7 @@ fn a_repo_packs_provider_runs_from_the_snapshot_and_not_the_working_copy() {
         launch.args,
         vec![pack.dir.join("providers/main.ts").into_os_string()]
     );
-    assert_eq!(launch.program.file_name().unwrap(), "node");
+    assert_eq!(launch.program.file_stem().unwrap(), "node");
     assert_eq!(id_pattern_of(launch, repo.root()), "committed");
 }
 
@@ -286,7 +286,7 @@ fn a_built_in_pack_keeps_the_launch_of_the_built_in_loader() {
     assert_eq!(launch, want);
     assert_eq!(
         launch.args,
-        vec![bundle.join("plan/src/main.js").into_os_string()]
+        vec![bundle.join("plan").join("src/main.js").into_os_string()]
     );
 }
 

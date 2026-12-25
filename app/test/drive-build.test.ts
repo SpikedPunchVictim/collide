@@ -10,7 +10,8 @@ import { DRIVE_MARKER } from '../src/dev/drive/index.ts'
 // variable, and the bridge page without it, do not. Each build runs vite for real and reads its output.
 
 const APP = join(import.meta.dirname, '..')
-const VITE = join(APP, 'node_modules', '.bin', 'vite')
+// Run by Node: the `.bin` entry is a shell script, which Windows cannot start.
+const VITE = join(APP, 'node_modules', 'vite', 'bin', 'vite.js')
 const made: string[] = []
 afterAll(() => {
   for (const dir of made) rmSync(dir, { recursive: true, force: true })
@@ -30,8 +31,8 @@ function marked(config: string, variable: string | undefined): boolean {
   delete env.COLLIDE_DEV_DRIVE
   if (variable !== undefined) env.COLLIDE_DEV_DRIVE = variable
   const done = spawnSync(
-    VITE,
-    ['build', '--config', config, '--outDir', out, '--emptyOutDir', '--logLevel', 'silent'],
+    process.execPath,
+    [VITE, 'build', '--config', config, '--outDir', out, '--emptyOutDir', '--logLevel', 'silent'],
     { cwd: APP, env, encoding: 'utf8' },
   )
   expect(done.status, `${done.stdout}${done.stderr}`).toBe(0)

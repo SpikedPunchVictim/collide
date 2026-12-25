@@ -26,7 +26,7 @@
 
 use collide_core::run_rules::Uptime;
 use std::fmt;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 use std::time::Instant;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -116,7 +116,9 @@ pub trait Clocks {
 /// The real clocks. On macOS the uptime clock is `CLOCK_UPTIME_RAW` (the one `mach_absolute_time` counts, without the
 /// timebase to convert), the continuous clock is `CLOCK_MONOTONIC_RAW`, and the wall clock is `SystemTime`.
 ///
-/// Other systems are not a target (the plan ships macOS first). They compile, and give the uptime and the
+/// On Windows they are the unbiased interrupt time, which stops in sleep, and the interrupt time, which does not.
+///
+/// Other systems compile, and give the uptime and the
 /// continuous clock from the same monotonic counter, which cannot tell sleep apart, so [`sleep_gap`] is always zero
 /// there. A real second implementation is its own item when a second platform is.
 pub struct SystemClocks;
@@ -167,18 +169,51 @@ fn monotonic_nanos(clock_id: libc::clockid_t) -> u64 {
     spec.tv_sec as u64 * 1_000_000_000 + spec.tv_nsec as u64
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn uptime_nanos() -> u64 {
+    crate::os::system::awake_nanos()
+}
+
+#[cfg(windows)]
+fn continuous_nanos() -> u64 {
+    crate::os::system::continuous_nanos()
+}
+
+/// Linux stops `CLOCK_MONOTONIC` while the machine sleeps and keeps `CLOCK_BOOTTIME` going.
+#[cfg(target_os = "linux")]
+fn uptime_nanos() -> u64 {
+    linux_nanos(libc::CLOCK_MONOTONIC)
+}
+
+#[cfg(target_os = "linux")]
+fn continuous_nanos() -> u64 {
+    linux_nanos(libc::CLOCK_BOOTTIME)
+}
+
+/// One `clock_gettime` reading of `clock_id`, in nanoseconds.
+#[cfg(target_os = "linux")]
+pub(crate) fn linux_nanos(clock_id: libc::clockid_t) -> u64 {
+    // SAFETY: zeroed is a valid `timespec`.
+    let mut spec: libc::timespec = unsafe { std::mem::zeroed() };
+    // SAFETY: `spec` is a live, writable `timespec` for the whole call.
+    let status = unsafe { libc::clock_gettime(clock_id, &mut spec) };
+    // As on macOS: a reading of zero that a timeout would trust is worse than stopping here.
+    assert_eq!(status, 0, "clock_gettime({clock_id}) failed");
+    spec.tv_sec as u64 * 1_000_000_000 + spec.tv_nsec as u64
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn uptime_nanos() -> u64 {
     fallback_monotonic_nanos()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn continuous_nanos() -> u64 {
     fallback_monotonic_nanos()
 }
 
 /// Nanoseconds since the first reading in this process, from `Instant`.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn fallback_monotonic_nanos() -> u64 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     let nanos = START.get_or_init(Instant::now).elapsed().as_nanos();
@@ -300,6 +335,13 @@ pub fn civil_date(wall_nanos: u64, utc_offset_secs: i64) -> String {
 }
 
 /// How many seconds east of UTC the machine's own time zone is at `wall_nanos`. A zone that cannot be read is UTC.
+#[cfg(windows)]
+pub fn local_utc_offset(wall_nanos: u64) -> i64 {
+    crate::os::system::local_utc_offset_secs(wall_nanos)
+}
+
+/// How many seconds east of UTC the machine's own time zone is at `wall_nanos`. A zone that cannot be read is UTC.
+#[cfg(unix)]
 pub fn local_utc_offset(wall_nanos: u64) -> i64 {
     let secs = libc::time_t::try_from(wall_nanos / 1_000_000_000).unwrap_or(libc::time_t::MAX);
     // SAFETY: `localtime_r` writes only to the `tm` it is given, and reads `secs` by reference.

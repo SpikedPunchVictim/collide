@@ -17,6 +17,8 @@
 //!   each phase gets its own XDG roots and an empty working directory; the Seatbelt profile forbids git-dir writes.
 //!   The opt-in `opt_in_real_cli_neutral_cwd_reads_the_worktree` checks a real CLI reads the worktree from there.
 
+mod common;
+
 use collide_core::adapter::{
     AgentAdapter, ExitInfo, LaunchError, LaunchRequest, PhaseFailure, PhaseOutcome,
 };
@@ -39,7 +41,6 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -156,9 +157,7 @@ fn snapshot_dir_files(dir: &Path) -> WorkspaceSnapshot {
 fn write_fake_cli(dir: &Path, name: &str, script_body: &str) -> PathBuf {
     let path = dir.join(name);
     fs::write(&path, format!("#!/bin/sh\nset -eu\n{script_body}\n")).unwrap();
-    let mut perms = fs::metadata(&path).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&path, perms).unwrap();
+    common::make_executable(&path).unwrap();
     path
 }
 
@@ -223,6 +222,7 @@ fn refuses_mutating_roles_and_unsupported_capabilities() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the profile is for macOS, with its paths")]
 fn seatbelt_profile_forbids_worktree_writes_and_routes_through_egress_proxy() {
     let root = PathBuf::from("/private/tmp/collide-ro-sbpl");
     let config = SeatbeltConfig {
@@ -488,6 +488,13 @@ fn setup_env() -> BTreeMap<String, String> {
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
+    // Git for Windows and the shell agree on where `/tmp` is only with it.
+    .chain(
+        std::env::var("TEMP")
+            .ok()
+            .filter(|_| cfg!(windows))
+            .map(|dir| ("TEMP".to_string(), dir)),
+    )
     .collect()
 }
 
@@ -535,7 +542,7 @@ fn plant_hostile_repo(root: &Path) -> (PathBuf, PathBuf) {
             &format!("touch '{}'/MARK_hook_{hook}", markers.display()),
         );
     }
-    let evil = evil.display().to_string();
+    let evil = evil.display().to_string().replace('\\', "/");
     for (key, value) in [
         ("core.hooksPath", hooks.display().to_string()),
         ("diff.external", format!("{evil} external")),
@@ -869,6 +876,7 @@ fn a_launch_whose_git_config_cannot_be_read_is_refused() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the profile is for macOS, with its paths")]
 fn seatbelt_profile_forbids_git_dir_writes() {
     let root = PathBuf::from("/private/tmp/collide-ro-sbpl");
     let config = SeatbeltConfig {
@@ -896,7 +904,7 @@ fn seatbelt_profile_forbids_git_dir_writes() {
 #[test]
 fn seatbelt_denies_a_real_git_dir_write_under_the_reviewer_profile() {
     let temp = TestTempDir::new("sbpl-git");
-    let root = fs::canonicalize(temp.path()).unwrap();
+    let root = collide_host::os::fs::canonicalize(temp.path()).unwrap();
     let mut plan = sample_plan(&root);
     plan.worktree = root.join("worktree");
     plan.git_dir = root.join("repo/.git");
@@ -947,7 +955,7 @@ fn opt_in_real_cli_neutral_cwd_reads_the_worktree() {
         _ => return,
     };
     let temp = TestTempDir::new("real-neutral");
-    let root = fs::canonicalize(temp.path()).unwrap();
+    let root = collide_host::os::fs::canonicalize(temp.path()).unwrap();
     let worktree = root.join("worktree");
     fs::create_dir_all(&worktree).unwrap();
     git_ok(&worktree, &setup_env(), &["init", "-q"]);

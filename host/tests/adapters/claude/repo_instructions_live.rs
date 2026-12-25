@@ -1279,7 +1279,7 @@ fn the_frontmatter_session_is_the_built_worktree_line_haiku_five_cents_config_no
         Some("1")
     );
     let plugin = fixture.snapshot.join("plugins").join(PLUGIN_NAME);
-    assert_eq!(line.value_of("--plugin-dir"), plugin.to_str());
+    assert_eq!(line.value_of("--plugin-dir").map(Path::new), Some(&*plugin));
     assert_eq!(holds_only_the_skills_link(&plugin, &worktree), Ok(()));
     assert!(
         plugin
@@ -1617,7 +1617,7 @@ fn the_answering_session_is_the_built_line_haiku_five_cents_config_none_the_plug
     assert_eq!(line.value_of("--add-dir"), worktree.to_str());
     assert_eq!(line.value_of("--permission-prompt-tool"), Some("stdio"));
     let plugin = fixture.snapshot.join("plugins").join(PLUGIN_NAME);
-    assert_eq!(line.value_of("--plugin-dir"), plugin.to_str());
+    assert_eq!(line.value_of("--plugin-dir").map(Path::new), Some(&*plugin));
     assert_eq!(
         line.env
             .get("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD")

@@ -99,6 +99,13 @@ pub const MCP_OUTPUT_MAX_VAR: &str = "MAX_MCP_OUTPUT_TOKENS";
 /// and `GH_TOKEN`, which Collide's own scrub removes before `claude` starts. A run's line and an ask's both set it.
 pub const SUBPROCESS_SCRUB_VAR: &str = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
 
+/// The value a run gives [`SUBPROCESS_SCRUB_VAR`]. On Linux it is `0`, said out loud in the settings too, so that the
+/// person's own settings cannot set it: with `1`, Claude Code 2.1.358 drops its sandbox's write limits there, and a
+/// sandboxed command wrote to the home, to `/tmp` and to the main checkout (measured on WSL 2 with
+/// [`super::sandbox_settings`]'s settings; with `0` each was refused). The names it would have removed are denied to the
+/// sandboxed commands one by one instead ([`super::sandbox_settings::DENIED_ENV`]).
+pub const RUN_SUBPROCESS_SCRUB: &str = if cfg!(target_os = "linux") { "0" } else { "1" };
+
 /// The smallest `compact_at` (0.3, Context options). A role below it is refused with a message that names this floor.
 pub const COMPACT_AT_FLOOR: u64 = 100_000;
 
@@ -117,7 +124,10 @@ pub const COMPACT_AT_FLOOR: u64 = 100_000;
 pub fn launch_spec(request: &LaunchRequest) -> Result<LaunchSpec, LaunchError> {
     let role = &request.role;
     let mut env = context_env(role)?;
-    env.insert(SUBPROCESS_SCRUB_VAR.to_string(), "1".to_string());
+    env.insert(
+        SUBPROCESS_SCRUB_VAR.to_string(),
+        RUN_SUBPROCESS_SCRUB.to_string(),
+    );
 
     let mut argv: Vec<String> = FIXED_ARGV.map(String::from).to_vec();
     argv.extend(session_args(&request.session)?);
@@ -175,7 +185,10 @@ pub fn launch_spec(request: &LaunchRequest) -> Result<LaunchSpec, LaunchError> {
         if PLUGIN_ON_THE_LINE && plugin.is_dir() {
             argv.extend([
                 "--plugin-dir".into(),
-                snapshot(&format!("{PLUGINS_DIR}/{PLUGIN_NAME}"))?,
+                snapshot(&format!(
+                    "{PLUGINS_DIR}{}{PLUGIN_NAME}",
+                    std::path::MAIN_SEPARATOR
+                ))?,
             ]);
         }
         env.insert(ADD_DIR_VAR.to_string(), "1".to_string());
@@ -415,14 +428,12 @@ mod tests {
         assert_eq!(spec.argv[idx + 1], "");
         // Snapshot settings (guard hooks, sandbox, canary) and strict MCP config remain active.
         assert!(spec.argv.contains(&"--settings".to_string()));
-        assert!(
-            spec.argv
-                .contains(&"/tmp/snapshot/settings.json".to_string())
-        );
+        assert!(spec.argv.iter().any(|word| std::path::Path::new(word)
+            == std::path::Path::new("/tmp/snapshot/settings.json")));
         assert!(spec.argv.contains(&"--strict-mcp-config".to_string()));
         assert_eq!(
             spec.env.get(SUBPROCESS_SCRUB_VAR).map(String::as_str),
-            Some("1")
+            Some(RUN_SUBPROCESS_SCRUB)
         );
 
         let explicit_user: Role = serde_json::from_value(serde_json::json!({

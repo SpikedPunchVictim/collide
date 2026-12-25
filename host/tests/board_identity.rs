@@ -67,7 +67,7 @@ fn start_with_git_env(root: &TempRoot, git_env: Vec<(String, String)>) -> Daemon
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
     };
     options.home = Some(root.path().to_str().unwrap().to_string());
     options.git_env = git_env;
@@ -87,7 +87,7 @@ fn git(root: &TempRoot, dir: &Path, args: &[&str]) -> String {
         .args(args)
         .current_dir(dir)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -111,7 +111,7 @@ fn checkout(root: &TempRoot, name: &str, content: &str) -> PathBuf {
     fs::write(dir.join("file.txt"), content).unwrap();
     git(root, &dir, &["add", "."]);
     git(root, &dir, &["commit", "-q", "-m", "start"]);
-    fs::canonicalize(dir).unwrap()
+    collide_host::os::fs::canonicalize(dir).unwrap()
 }
 
 fn connect(daemon: &Daemon) -> OwnerClient {
@@ -320,7 +320,7 @@ fn worktree(root: &TempRoot, main: &Path, name: &str, branch: &str) -> PathBuf {
         main,
         &["worktree", "add", "-q", "-b", branch, dir.to_str().unwrap()],
     );
-    fs::canonicalize(dir).unwrap()
+    collide_host::os::fs::canonicalize(dir).unwrap()
 }
 
 #[test]
@@ -453,7 +453,7 @@ fn moved_and_made_again(root: &TempRoot, repo: &Path) -> PathBuf {
     let moved = root.join("moved");
     fs::rename(repo, &moved).unwrap();
     fs::create_dir_all(repo.join("Library")).unwrap();
-    fs::canonicalize(moved).unwrap()
+    collide_host::os::fs::canonicalize(moved).unwrap()
 }
 
 #[test]
@@ -526,7 +526,7 @@ fn another_repository_in_the_folder_is_missing_because_it_is_another_repository_
     let board = board_of(&mut client, &repo);
     let moved = root.join("moved");
     fs::rename(&repo, &moved).unwrap();
-    let moved = fs::canonicalize(moved).unwrap();
+    let moved = collide_host::os::fs::canonicalize(moved).unwrap();
     checkout(&root, "repo", "something else entirely\n");
 
     let found = listed(&mut client, &board.id);
@@ -635,6 +635,10 @@ fn a_repository_with_no_commit_yet_in_the_folder_is_not_marked_another_repositor
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows also looks for git on the PATH of the process that starts it"
+)]
 fn with_no_git_on_the_path_a_folder_that_is_there_is_not_marked_missing() {
     let root = TempRoot::new();
     let repo = checkout(&root, "repo", "one\n");
@@ -691,6 +695,10 @@ fn with_no_git_on_the_path_a_folder_that_is_gone_is_still_gone() {
 // ---- locate -------------------------------------------------------------------------------------------------------
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows does not move a folder that a program works in"
+)]
 fn locate_keeps_the_name_the_tasks_the_trust_the_views_and_the_pack_data() {
     let root = TempRoot::new();
     let repo = checkout(&root, "repo", "one\n");
@@ -719,7 +727,7 @@ fn locate_keeps_the_name_the_tasks_the_trust_the_views_and_the_pack_data() {
     fs::write(data.join("state.json"), "{}").unwrap();
     let moved = root.join("moved");
     fs::rename(&repo, &moved).unwrap();
-    let moved = fs::canonicalize(moved).unwrap();
+    let moved = collide_host::os::fs::canonicalize(moved).unwrap();
     assert!(listed(&mut client, &board.id).missing);
 
     let located = locate(&mut client, &board.id, &moved);
@@ -760,7 +768,7 @@ fn locate_survives_a_daemon_restart() {
         let mut client = connect(&daemon);
         let board = board_of(&mut client, &repo);
         fs::rename(&repo, &moved).unwrap();
-        let moved = fs::canonicalize(&moved).unwrap();
+        let moved = collide_host::os::fs::canonicalize(&moved).unwrap();
         locate(&mut client, &board.id, &moved);
         drop(client);
         daemon.stop();
@@ -773,7 +781,10 @@ fn locate_survives_a_daemon_restart() {
 
     assert_eq!(
         found.root,
-        fs::canonicalize(&moved).unwrap().to_str().unwrap()
+        collide_host::os::fs::canonicalize(&moved)
+            .unwrap()
+            .to_str()
+            .unwrap()
     );
     assert!(!found.missing);
     daemon.stop();
@@ -815,7 +826,7 @@ fn locate_refuses_a_folder_that_is_another_boards_root() {
     let first = board_of(&mut client, &repo);
     let moved = root.join("moved");
     fs::rename(&repo, &moved).unwrap();
-    let moved = fs::canonicalize(moved).unwrap();
+    let moved = collide_host::os::fs::canonicalize(moved).unwrap();
     let second = board_of(&mut client, &moved);
     assert_ne!(first.id, second.id);
 
@@ -872,7 +883,7 @@ fn locate_to_a_folder_inside_the_moved_checkout_roots_the_board_at_its_top_level
     let board = board_of(&mut client, &repo);
     let moved = root.join("moved");
     fs::rename(&repo, &moved).unwrap();
-    let moved = fs::canonicalize(moved).unwrap();
+    let moved = collide_host::os::fs::canonicalize(moved).unwrap();
     fs::create_dir_all(moved.join("sub")).unwrap();
 
     let located = locate(&mut client, &board.id, &moved.join("sub"));
@@ -887,7 +898,7 @@ fn a_board_with_no_record_of_its_repository_is_located_with_a_note_that_the_chec
     let repo = checkout(&root, "repo", "one\n");
     let moved = root.join("moved");
     fs::rename(&repo, &moved).unwrap();
-    let moved = fs::canonicalize(moved).unwrap();
+    let moved = collide_host::os::fs::canonicalize(moved).unwrap();
     // The board was opened by a build before records were kept, and its folder is gone before the daemon sees it.
     let id = old_board(&root, &repo);
     let daemon = start(&root);
@@ -952,7 +963,7 @@ fn the_record_of_a_repository_with_two_root_commits_is_both_and_sharing_one_is_t
     // The moved checkout is on the branch that has only the second root commit: it shares one, so it is the same.
     let moved = root.join("moved");
     fs::rename(&repo, &moved).unwrap();
-    let moved = fs::canonicalize(moved).unwrap();
+    let moved = collide_host::os::fs::canonicalize(moved).unwrap();
     git(&root, &moved, &["checkout", "-q", "other"]);
 
     let located = locate(&mut client, &board.id, &moved);
@@ -968,7 +979,7 @@ fn a_repository_with_no_commit_records_nothing_and_is_not_taken_as_the_same_repo
     let empty = root.join("empty");
     fs::create_dir_all(&empty).unwrap();
     git(&root, &empty, &["init", "-q", "-b", "main"]);
-    let empty = fs::canonicalize(empty).unwrap();
+    let empty = collide_host::os::fs::canonicalize(empty).unwrap();
     let daemon = start(&root);
     let mut client = connect(&daemon);
     let board = board_of(&mut client, &repo);

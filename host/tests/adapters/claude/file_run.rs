@@ -113,7 +113,7 @@ pub(super) fn git(dir: &Path, args: &[&str]) {
         .args(args)
         .current_dir(dir)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", super::common::SYSTEM_PATH)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -146,7 +146,7 @@ pub(super) fn daemon_options(
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), super::common::SYSTEM_PATH.to_string())]),
     };
     options.shim_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_collide")));
     options.guard_exe = Some(root.join("bin/collide-guard"));
@@ -241,7 +241,7 @@ impl Fixture {
             daemon: Some(daemon),
             phases,
             client,
-            repo: fs::canonicalize(repo).unwrap(),
+            repo: collide_host::os::fs::canonicalize(repo).unwrap(),
             task,
             shell,
             home,
@@ -384,7 +384,11 @@ impl Drop for Fixture {
                     && let Ok(value) = serde_json::from_str::<Value>(&text)
                     && let Some(identity) = collide_host::shim::ChildIdentity::from_json(&value)
                 {
-                    signal_if_same(identity.pid, identity.started_unix_us, libc::SIGKILL);
+                    signal_if_same(
+                        identity.pid,
+                        identity.started_unix_us,
+                        collide_host::os::process::SIGKILL,
+                    );
                 }
                 kill_child_of(&phase_dir);
             }
@@ -654,7 +658,7 @@ fn a_phase_whose_process_exits_before_its_output_ends_settles_with_its_last_line
     // A grandchild keeps stdout open for a second after the child has exited.
     let script = claude_ending(
         &root,
-        "subprocess.Popen(['/bin/sleep', '1'])\nfor line in LINES:\n    sys.stdout.write(line + '\\n')\nsys.stdout.flush()",
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(1)'])\nfor line in LINES:\n    sys.stdout.write(line + '\\n')\nsys.stdout.flush()",
     );
     let mut fx = fixture_running(&script);
     let run = fx.started();
@@ -730,10 +734,17 @@ fn a_run_has_the_collide_folder_first_on_its_path_and_the_allow_rule_on_its_line
         .flatten()
         .map(|entry| entry.file_name())
         .collect();
-    assert_eq!(names, ["collide"]);
+    assert_eq!(names, [&*collide_host::os::exe_name("collide")]);
+    // The link is a hard link on Windows.
+    #[cfg(windows)]
     assert_eq!(
-        fs::canonicalize(own.join("collide")).unwrap(),
-        fs::canonicalize(env!("CARGO_BIN_EXE_collide")).unwrap()
+        fs::read(own.join("collide.exe")).unwrap(),
+        fs::read(env!("CARGO_BIN_EXE_collide")).unwrap()
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        collide_host::os::fs::canonicalize(own.join("collide")).unwrap(),
+        collide_host::os::fs::canonicalize(env!("CARGO_BIN_EXE_collide")).unwrap()
     );
     assert!(
         folders.contains(&fx.root.join("bin")),

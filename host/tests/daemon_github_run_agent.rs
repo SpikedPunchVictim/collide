@@ -192,6 +192,7 @@ fn agent_client_child() {
     let Ok(text) = std::env::var(AGENT_CALLS) else {
         return;
     };
+    collide_host::os::init();
     let spec: Value = serde_json::from_str(&text).unwrap();
     let paths = DaemonPaths::under(Path::new(spec["root"].as_str().unwrap()));
     let mut client = OwnerClient::connect(&paths, "agent-child").expect("the child connects");

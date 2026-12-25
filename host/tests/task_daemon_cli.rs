@@ -384,7 +384,7 @@ impl Rig {
 
     /// The board's root as the daemon keeps it.
     fn work(&self) -> PathBuf {
-        fs::canonicalize(self.repo.work()).unwrap()
+        collide_host::os::fs::canonicalize(self.repo.work()).unwrap()
     }
 
     fn paths(&self) -> DaemonPaths {
@@ -568,7 +568,7 @@ impl Rig {
             branch,
             path.to_str().unwrap(),
         ]);
-        fs::canonicalize(path).unwrap()
+        collide_host::os::fs::canonicalize(path).unwrap()
     }
 }
 
@@ -591,7 +591,7 @@ fn task_new_prints_the_key_and_the_task_is_in_a_view_of_that_board_only() {
     other.write("README.md", b"second\n");
     other.write(".collide/views/ready-now.yaml", READY_NOW.as_bytes());
     other.commit_all("second board");
-    let second = rig.open_board(&fs::canonicalize(other.work()).unwrap());
+    let second = rig.open_board(&collide_host::os::fs::canonicalize(other.work()).unwrap());
     rig.trust(&second);
 
     let (code, out, err) = rig.cli(&["task", "new", "try the cache"]);
@@ -2315,10 +2315,12 @@ fn a_listing_says_why_the_line_cannot_be_read_still_lists_what_it_holds_and_exit
         out.contains("plan:ts-0001-aa"),
         "so is what the plan source last listed: {out}"
     );
-    // With the line broken, the plan source may also fail to refresh and be named out of date; that line is its own.
+    // With the line broken, a source may also fail to refresh and be named out of date; that line is its own.
     let unread: Vec<&str> = err
         .lines()
-        .filter(|line| !line.starts_with("collide: source plan may be out of date: "))
+        .filter(|line| {
+            !(line.starts_with("collide: source ") && line.contains(" may be out of date: "))
+        })
         .collect();
     assert_eq!(unread.len(), 1, "{err}");
     assert!(unread[0].len() > UNREAD_LINE.len() + 1, "{err}");

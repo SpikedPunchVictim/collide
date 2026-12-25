@@ -23,7 +23,7 @@ use common::procs::{
     Guarded, HOSTILE, Owned, SLEEP_ORPHANS, assert_the_kill_set_is_ours, integrity_protection_on,
     listed_by_ps, read_pids, unique_run_id,
 };
-use common::{PYTHON, ShimProc, TempRoot, daemon_status, wait_until};
+use common::{ShimProc, TempRoot, daemon_status, wait_until};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,7 +50,7 @@ fn collide(root: &TempRoot, args: &[&str], extra: &[(&str, &str)]) -> Output {
     command
         .args(args)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("SHELL", fake_shell(root))
         .env("COLLIDE_DAEMON_ROOT", root.path())
@@ -76,11 +76,12 @@ impl Drop for Guards {
         self.owned.kill_all();
         let pid = daemon_status(&self.paths).and_then(|s| s["pid"].as_i64());
         if let Some(pid) = pid {
-            // SAFETY: `kill` takes two integers; the pid is the one the daemon on this test's own socket reports.
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+            let _ = collide_host::os::process::send_signal(
+                pid as u32,
+                collide_host::os::process::SIGTERM,
+            );
             wait_until("the daemon ends", Duration::from_secs(10), || {
-                // SAFETY: signal 0 sends nothing.
-                unsafe { libc::kill(pid as libc::pid_t, 0) != 0 }
+                !common::pid_alive(pid as u32)
             });
         }
     }
@@ -97,13 +98,13 @@ fn start_shim(root: &TempRoot, run: &str, script: &str) -> (ShimProc, PathBuf) {
     let pidfile = root.join(&format!("{run}.pids"));
     fs::write(&pidfile, "").unwrap();
     let spec = ShimSpec {
-        program: PYTHON.into(),
+        program: common::python().into(),
         args: vec![
             script_path.to_str().unwrap().into(),
             pidfile.to_str().unwrap().into(),
         ],
         env: BTreeMap::from([
-            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("PATH".to_string(), common::SYSTEM_PATH.to_string()),
             ("COLLIDE_RUN".to_string(), run.to_string()),
         ]),
         cwd: root.path().to_path_buf(),
@@ -182,7 +183,9 @@ fn collide_stop_stops_a_run_through_the_daemon_and_prints_the_survivor_report() 
         text(&output.stderr)
     );
     assert!(
-        stdout.contains(&format!("run {run}: stopped; 3 process(es) signalled")),
+        stdout.contains(&format!("run {run}: stopped; 3 process(es) signalled"))
+            // With the console host of the tree.
+            || cfg!(windows) && stdout.contains("; 4 process(es) signalled"),
         "{stdout}"
     );
     // Another test's orphans, or any other process that looks like one, may be listed as suspects: the report is
@@ -202,6 +205,10 @@ fn collide_stop_stops_a_run_through_the_daemon_and_prints_the_survivor_report() 
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "no process hides its environment from its own user on Windows"
+)]
 fn collide_stop_lists_an_unrecorded_double_forked_orphan_as_a_survivor() {
     let root = TempRoot::new();
     let owned = Arc::new(Owned::default());

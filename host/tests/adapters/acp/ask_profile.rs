@@ -274,7 +274,7 @@ fn a_command_is_looked_up_on_the_base_path_and_nowhere_else() {
     let launch = launched(&world.profile("other"));
     assert_eq!(launch.program, world.root.join("bin/other"));
     let mut profile = world.profile("other");
-    profile.path = Some("/usr/bin:/bin".into());
+    profile.path = Some(super::common::SYSTEM_PATH.into());
     let message = refusal(acp_ask_launch(&profile, "go"));
     assert_eq!(message, "`other` was not found on PATH");
     profile.path = None;

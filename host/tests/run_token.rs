@@ -9,7 +9,6 @@ use collide_host::owner_client::sign_in_token;
 use collide_host::run_token::{run_of_token, token_path};
 use common::TempRoot;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -19,7 +18,7 @@ fn write_token(runs: &Path, run: &str, text: &str, mode: u32) {
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("token");
     fs::write(&file, text).unwrap();
-    fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+    collide_host::os::fs::set_mode(&file, mode).unwrap();
 }
 
 #[test]
@@ -61,6 +60,7 @@ fn an_empty_token_matches_no_run_even_when_a_file_is_empty() {
 fn a_token_file_others_can_read_is_not_taken() {
     let root = TempRoot::new();
     write_token(root.path(), "run-1", TOKEN, 0o644);
+    common::open_to_others(root.join("run-1/token"));
 
     assert_eq!(run_of_token(root.path(), TOKEN), None);
 }
@@ -71,7 +71,7 @@ fn a_token_file_that_is_a_link_is_not_followed() {
     let runs = root.join("runs");
     write_token(root.path(), "outside", TOKEN, 0o600);
     fs::create_dir_all(runs.join("run-1")).unwrap();
-    std::os::unix::fs::symlink(root.join("outside/token"), runs.join("run-1/token")).unwrap();
+    collide_host::os::fs::symlink(root.join("outside/token"), runs.join("run-1/token")).unwrap();
 
     assert_eq!(run_of_token(&runs, TOKEN), None);
 }
@@ -94,7 +94,7 @@ fn paths_with_both_tokens(root: &TempRoot) -> DaemonPaths {
     let paths = DaemonPaths::under(root.path());
     fs::create_dir_all(&paths.socket_dir).unwrap();
     fs::write(&paths.token_file, "owner-token").unwrap();
-    fs::set_permissions(&paths.token_file, fs::Permissions::from_mode(0o600)).unwrap();
+    collide_host::os::fs::set_mode(&paths.token_file, 0o600).unwrap();
     write_token(&paths.runs_dir, "run-1", TOKEN, 0o600);
     paths
 }
@@ -104,7 +104,7 @@ fn a_command_in_a_run_signs_in_with_the_runs_token_and_does_not_read_the_owners_
     let root = TempRoot::new();
     let paths = paths_with_both_tokens(&root);
     // The owner's file is out of reach, as the run's sandbox makes it.
-    fs::set_permissions(&paths.token_file, fs::Permissions::from_mode(0o000)).unwrap();
+    collide_host::os::fs::set_mode(&paths.token_file, 0o000).unwrap();
 
     let token = sign_in_token(&paths, Some("run-1")).unwrap();
 
@@ -137,12 +137,13 @@ fn a_run_id_that_is_not_safe_fails_in_plain_words_and_reads_nothing() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "a mode of 0 closes no file to its owner on Windows")]
 fn a_run_whose_token_file_is_gone_says_the_run_has_no_token() {
     let root = TempRoot::new();
     let paths = paths_with_both_tokens(&root);
     fs::remove_file(paths.runs_dir.join("run-1/token")).unwrap();
     // Nothing to fall back to either: the owner's file is out of reach, as the run's sandbox makes it.
-    fs::set_permissions(&paths.token_file, fs::Permissions::from_mode(0o000)).unwrap();
+    collide_host::os::fs::set_mode(&paths.token_file, 0o000).unwrap();
 
     let message = sign_in_token(&paths, Some("run-1"))
         .unwrap_err()

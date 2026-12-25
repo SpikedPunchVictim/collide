@@ -26,7 +26,8 @@ pub const GUARD_BIN: &str = "collide-guard";
 
 /// Where `collide-guard` is, given the path of a binary of this build (`collide-daemon`, `collide`): beside it.
 pub fn guard_beside(exe: &Path) -> Option<PathBuf> {
-    exe.parent().map(|dir| dir.join(GUARD_BIN))
+    exe.parent()
+        .map(|dir| dir.join(crate::os::exe_name(GUARD_BIN)))
 }
 
 /// The rule name of a refusal for input that is not a JSON object with a `tool_name`.

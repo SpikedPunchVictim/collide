@@ -72,6 +72,13 @@ import sys
 import time
 import urllib.request
 
+# The shell a hook runs in: Git for Windows has one where the system has none.
+SH = "/bin/sh" if os.name != "nt" else os.path.join(os.environ.get("ProgramFiles", "C:\\Program Files"), "Git", "usr", "bin", "sh.exe")
+
+# Windows' python would write "\r\n" for "\n", and in a code page of its own.
+for _stream in (sys.stdin, sys.stdout, sys.stderr):
+    _stream.reconfigure(encoding="utf-8", newline="\n")
+
 EXIT_STEP_UNKNOWN = 96
 EXIT_MISMATCH = 97
 EXIT_STDIN_CLOSED = 98
@@ -133,7 +140,7 @@ def emulate_session_start_hooks(words):
     for number, command in enumerate(session_start_commands(words), 1):
         base = {"hook_id": "hook-%d" % number, "hook_name": "SessionStart:startup", "hook_event": "SessionStart"}
         write_line(sys.stdout, json.dumps(dict(base, type="system", subtype="hook_started"), separators=(",", ":")))
-        ran = subprocess.run(["/bin/sh", "-c", command], capture_output=True, text=True)
+        ran = subprocess.run([SH, "-c", command], capture_output=True, text=True)
         response = dict(
             base,
             type="system",
@@ -152,7 +159,7 @@ def write_file(path, text):
     if os.path.isabs(path) or ".." in path.split("/"):
         stop(EXIT_STEP_UNKNOWN, "write_file takes a path below the working folder, not %s" % path)
     os.makedirs(os.path.dirname(os.path.join(os.getcwd(), path)), exist_ok=True)
-    with open(path, "w") as out:
+    with open(path, "w", encoding="utf-8", newline="\n") as out:
         out.write(text)
 
 
@@ -190,6 +197,18 @@ def git_run(args):
     subprocess.run(["git"] + IDENTITY + args, env=git_env(), capture_output=True, text=True)
 
 
+def make_link(target, link):
+    """A symbolic link, or a junction on Windows, which anyone may make there."""
+    try:
+        os.symlink(target, link)
+    except OSError:
+        if os.name != "nt" or not os.path.isdir(target):
+            raise
+        import _winapi
+
+        _winapi.CreateJunction(os.path.abspath(target), link)
+
+
 def below_cwd(path):
     if os.path.isabs(path) or ".." in path.split("/"):
         stop(EXIT_STEP_UNKNOWN, "a file below the working folder is wanted, not %s" % path)
@@ -205,15 +224,20 @@ def mcp_server(words):
     return next(iter(servers.values()))
 
 
+def slashed(path):
+    """`path` with `/`: a `\\` of Windows would be an escape in the JSON it goes into."""
+    return path.replace(os.sep, "/")
+
+
 def substitute_paths(text, words):
     """`{{cwd}}`, `{{cwd_slug}}` and `{{run_dir}}` in `text`."""
     if "{{cwd" in text:
-        text = text.replace("{{cwd_slug}}", re.sub("[^A-Za-z0-9]", "-", os.getcwd())).replace("{{cwd}}", os.getcwd())
+        text = text.replace("{{cwd_slug}}", re.sub("[^A-Za-z0-9]", "-", os.getcwd())).replace("{{cwd}}", slashed(os.getcwd()))
     if "{{run_dir}}" in text:
         if "--settings" not in words or words.index("--settings") + 1 >= len(words):
             stop(EXIT_STEP_UNKNOWN, "there is no --settings in claude's line")
         settings = words[words.index("--settings") + 1]
-        text = text.replace("{{run_dir}}", os.path.dirname(os.path.dirname(settings)))
+        text = text.replace("{{run_dir}}", slashed(os.path.dirname(os.path.dirname(settings))))
     return text
 
 
@@ -350,7 +374,7 @@ def main():
         elif "symlink" in step:
             link = below_cwd(step["symlink"]["path"])
             os.makedirs(os.path.dirname(os.path.join(os.getcwd(), link)), exist_ok=True)
-            os.symlink(step["symlink"]["target"], link)
+            make_link(step["symlink"]["target"], link)
         elif "git_commit" in step:
             git_commit(step["git_commit"])
         elif "git" in step:

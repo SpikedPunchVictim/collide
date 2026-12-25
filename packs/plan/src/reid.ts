@@ -1,4 +1,4 @@
-import { readdir, readFile, rename, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { ApplyResultInput } from '@collide/pack-sdk'
@@ -16,6 +16,7 @@ import { onlyKeys, refused } from './op-util.ts'
 import { findFence, parseFrontmatter, versionOf } from './read-file.ts'
 import { pathOf, PRIVATE_PREFIX, readEpicFiles, toTask } from './scan.ts'
 import type { FoundItem } from './scan.ts'
+import { rename } from './rename.ts'
 
 export const REID = 'reid'
 

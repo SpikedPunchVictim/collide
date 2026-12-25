@@ -79,7 +79,7 @@ fn folder_of(scope: &UserScope, text: &str) -> Result<PathBuf, PackError> {
     if text.is_empty() {
         return Err(refused("the folder is empty"));
     }
-    if !text.starts_with('/') && !text.starts_with("~/") {
+    if !crate::os::fs::is_rooted(text) && !text.starts_with("~/") {
         return Err(refused(format!(
             "`{text}` is not an absolute folder: write it from `/` or `~/`"
         )));

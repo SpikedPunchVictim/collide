@@ -29,7 +29,12 @@ pub trait HttpGet: Send + Sync {
 /// The answer is a few hundred bytes; a registry that sends more than this is not the one we asked.
 pub const MAX_BODY_BYTES: u64 = 1024 * 1024;
 
-pub const CURL: &str = "/usr/bin/curl";
+pub const CURL: &str = if cfg!(windows) {
+    // Windows 10 1803 and later have it.
+    r"C:\Windows\System32\curl.exe"
+} else {
+    "/usr/bin/curl"
+};
 pub const SCUTIL: &str = "/usr/sbin/scutil";
 const USER_AGENT: &str = "collide";
 

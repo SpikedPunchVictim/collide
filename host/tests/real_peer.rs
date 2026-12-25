@@ -16,38 +16,49 @@ use collide_host::auth::{
     ProcessTree, RUN_MARKER, SystemProcessTree, UnixPeer, Verdict,
 };
 use collide_host::daemon::{DaemonPaths, SOCKET_DIR_MODE, SocketError};
+use collide_host::os::net::{UnixListener, UnixStream};
+#[cfg(target_os = "macos")]
 use common::procs::integrity_protection_on;
 use std::cell::Cell;
 use std::fs;
 use std::io;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-const PYTHON: &str = "/usr/bin/python3";
 /// The platform shell the tests use as a platform binary in the tree, and as the app's stand-in. It is `/bin/bash`
 /// and not `/bin/sh`: `/bin/sh` starts as one executable and the system reports it as `/bin/bash` a moment later.
+#[cfg(unix)]
 const SH: &str = "/bin/bash";
+/// Windows hides no program's environment; the shell is only the process between, and the app's stand-in.
+#[cfg(windows)]
+const SH: &str = r"C:\Windows\System32\cmd.exe";
 
 /// Connects to the socket in `argv[1]`, says one byte, then waits for the daemon's side to close.
-const CLIENT_PY: &str = "import socket, sys\n\
-s = socket.socket(socket.AF_UNIX)\n\
-s.connect(sys.argv[1])\n\
+const CLIENT_PY: &str = "import sys\n\
+s = connect_unix(sys.argv[1])\n\
 s.sendall(b'x')\n\
 s.recv(1)\n";
 
 /// A python3 that has `COLLIDE_RUN` in its own environment and starts `/bin/bash`, without the marker, to start the
 /// client: the marker is in the tree only above a platform binary.
+#[cfg(unix)]
 const MARKED_PARENT_PY: &str = "import os, subprocess, sys\n\
 env = {k: v for k, v in os.environ.items() if k != 'COLLIDE_RUN'}\n\
 cmd = '/usr/bin/python3 \"$0\" \"$1\"; rc=$?; exit $rc'\n\
 sys.exit(subprocess.call(['/bin/bash', '-c', cmd, sys.argv[1], sys.argv[2]], env=env))\n";
 
+#[cfg(windows)]
+const MARKED_PARENT_PY: &str = r#"import os, subprocess, sys
+env = {k: v for k, v in os.environ.items() if k != 'COLLIDE_RUN'}
+cmd = 'cmd.exe /d /s /c ""%s" "%s" "%s" & exit"' % (sys.executable, sys.argv[1], sys.argv[2])
+sys.exit(subprocess.call(cmd, env=env))
+"#;
+
 /// The shell line that starts the client under `/bin/bash` and keeps the shell alive until it ends.
+#[cfg(unix)]
 const SH_LINE: &str = "/usr/bin/python3 \"$0\" \"$1\"; rc=$?; exit $rc";
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -64,9 +75,9 @@ struct Short {
 impl Short {
     fn new() -> Short {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let dir = PathBuf::from(format!("/tmp/clp-{}-{n}", std::process::id()));
+        let dir = common::temp_base().join(format!("clp-{}-{n}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        collide_host::os::fs::set_mode(&dir, 0o700).unwrap();
         Short {
             dir,
             files: Vec::new(),
@@ -203,7 +214,10 @@ impl Connection {
 fn connect(start: impl FnOnce(&Path, &Path, &mut Short) -> Command) -> Connection {
     let mut short = Short::new();
     let socket = short.path("s");
-    let client = short.file("client.py", CLIENT_PY);
+    let client = short.file(
+        "client.py",
+        &format!("{}{CLIENT_PY}", common::CONNECT_UNIX_PY),
+    );
     let listener = UnixListener::bind(&socket).unwrap();
     let child = Spawned(start(&socket, &client, &mut short).spawn().unwrap());
     let stream = accept(&listener);
@@ -216,13 +230,22 @@ fn connect(start: impl FnOnce(&Path, &Path, &mut Short) -> Command) -> Connectio
 }
 
 fn python_client(socket: &Path, client: &Path) -> Command {
-    let mut command = clean(PYTHON);
+    let mut command = clean(common::python());
     command.arg(client).arg(socket);
     command
 }
 
 fn sh_then_python_client(socket: &Path, client: &Path) -> Command {
     let mut command = clean(SH);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let (python, client, socket) = (common::python(), client.display(), socket.display());
+        command.raw_arg(format!(
+            r#"/d /s /c ""{python}" "{client}" "{socket}" & exit""#
+        ));
+    }
+    #[cfg(unix)]
     command.args(["-c", SH_LINE]).arg(client).arg(socket);
     command
 }
@@ -259,7 +282,7 @@ fn the_peers_pid_is_the_connecting_childs_and_its_uid_is_this_users() {
 fn the_daemons_uid_is_the_owner_of_a_file_this_process_makes() {
     let mut short = Short::new();
     let file = short.file("owned", "x");
-    assert_eq!(auth::daemon_uid(), fs::metadata(&file).unwrap().uid());
+    assert_eq!(auth::daemon_uid(), common::owner_of(&file));
 }
 
 // ---- who is asking, over real processes --------------------------------------------------------------------------
@@ -401,6 +424,7 @@ fn a_process_that_is_not_the_apps_executable_is_not_the_app() {
 
 // ---- a platform binary in the tree ------------------------------------------------------------------------------
 
+#[cfg(target_os = "macos")]
 #[test]
 fn macos_hides_the_environment_of_a_platform_binary() {
     // The premise of the next test, checked here so a macOS that stops hiding it is noticed: with System Integrity
@@ -431,7 +455,7 @@ fn a_marker_above_a_platform_binary_is_found_through_the_parents() {
     // client (no marker) <- /bin/bash (hidden, and no marker) <- python3 with COLLIDE_RUN <- this test.
     let connection = connect(|s, c, short| {
         let parent = short.file("parent.py", MARKED_PARENT_PY);
-        let mut command = clean(PYTHON);
+        let mut command = clean(common::python());
         command
             .env(RUN_MARKER, "run-0009-cd")
             .arg(parent)
@@ -460,7 +484,7 @@ fn a_run_marker_wins_over_the_app_below_it() {
     // client <- /bin/bash (the app's stand-in) <- python3 with COLLIDE_RUN: the least power wins.
     let connection = connect(|s, c, short| {
         let parent = short.file("parent.py", MARKED_PARENT_PY);
-        let mut command = clean(PYTHON);
+        let mut command = clean(common::python());
         command
             .env(RUN_MARKER, "run-0009-cd")
             .arg(parent)
@@ -480,6 +504,7 @@ fn a_run_marker_wins_over_the_app_below_it() {
 
 // ---- the readers on their own ----------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn the_parent_of_this_process_is_the_one_the_system_names() {
     let tree = no_app();
@@ -492,8 +517,8 @@ fn the_parent_of_this_process_is_the_one_the_system_names() {
 #[test]
 fn a_child_started_here_has_this_process_as_its_parent() {
     let mut shell = Spawned(
-        clean(SH)
-            .args(["-c", "read line"])
+        clean(common::python())
+            .args(["-c", "input()"])
             .stdin(Stdio::piped())
             .spawn()
             .unwrap(),
@@ -529,7 +554,7 @@ fn this_process_is_the_app_when_the_daemon_is_told_its_executable() {
 fn an_app_path_given_through_a_symlink_names_the_same_executable() {
     let mut short = Short::new();
     let link = short.path("app-link");
-    std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &link).unwrap();
+    collide_host::os::fs::symlink(std::env::current_exe().unwrap(), &link).unwrap();
     assert!(SystemProcessTree::new(Some(link)).is_app(std::process::id()));
 }
 
@@ -590,7 +615,7 @@ fn the_socket_directory_checks_pass_against_the_real_uid() {
     let mut short = Short::new();
     let paths = paths_in(&mut short);
     auth::prepare_daemon_socket(&auth::StdFs, auth::daemon_uid(), &paths).unwrap();
-    let mode = fs::metadata(&paths.socket_dir).unwrap().mode() & 0o7777;
+    let mode = common::mode_of(&paths.socket_dir) & 0o7777;
     assert_eq!(mode, SOCKET_DIR_MODE);
     // A second time the directory is there, and still passes.
     auth::prepare_daemon_socket(&auth::StdFs, auth::daemon_uid(), &paths).unwrap();
@@ -601,10 +626,16 @@ fn a_socket_directory_open_to_the_group_is_refused_against_the_real_uid() {
     let mut short = Short::new();
     let paths = paths_in(&mut short);
     auth::prepare_daemon_socket(&auth::StdFs, auth::daemon_uid(), &paths).unwrap();
-    fs::set_permissions(&paths.socket_dir, fs::Permissions::from_mode(0o750)).unwrap();
+    common::open_to_others(&paths.socket_dir);
     let error = auth::prepare_daemon_socket(&auth::StdFs, auth::daemon_uid(), &paths).unwrap_err();
     assert!(
-        matches!(error, SocketError::UnsafeDir { mode: 0o750, .. }),
+        matches!(
+            error,
+            SocketError::UnsafeDir {
+                mode: 0o750 | 0o755,
+                ..
+            }
+        ),
         "{error}"
     );
 }
@@ -625,9 +656,9 @@ fn a_symlink_in_place_of_the_socket_directory_is_refused_against_the_real_uid() 
     let mut short = Short::new();
     let real = short.path("real");
     fs::create_dir(&real).unwrap();
-    fs::set_permissions(&real, fs::Permissions::from_mode(0o700)).unwrap();
+    collide_host::os::fs::set_mode(&real, 0o700).unwrap();
     let paths = paths_in(&mut short);
-    std::os::unix::fs::symlink(&real, &paths.socket_dir).unwrap();
+    collide_host::os::fs::symlink(&real, &paths.socket_dir).unwrap();
     let error = auth::prepare_daemon_socket(&auth::StdFs, auth::daemon_uid(), &paths).unwrap_err();
     assert!(
         matches!(error, SocketError::NotADirectory { .. }),

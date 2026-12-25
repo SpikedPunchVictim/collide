@@ -57,7 +57,7 @@ pub const STRIPPED_PREFIXES: [&str; 1] = ["CLAUDE_"];
 /// The variables the scrub of a run's agent child leaves although their names look secret (ts-0247-vb): every
 /// `ANTHROPIC_*`, because `ANTHROPIC_API_KEY` is how `claude` signs in to the person's account or gateway. The agent's
 /// Bash does not see `ANTHROPIC_API_KEY`: with [`launch::SUBPROCESS_SCRUB_VAR`] set, `claude` removes it from what its
-/// Bash starts (measured by `ts-0243-zv`).
+/// Bash starts (measured by `ts-0243-zv`); on Linux [`sandbox_settings::DENIED_ENV`] does.
 pub const KEPT_PREFIXES: [&str; 1] = ["ANTHROPIC_"];
 
 /// What the adapter strips, as core's [`EnvStrip`] takes it.

@@ -37,7 +37,7 @@ fn setup(cloner: &Arc<RecordingClone>) -> Setup {
 }
 
 fn real(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap()
+    collide_host::os::fs::canonicalize(path).unwrap()
 }
 
 /// Where the fixture's person has each cache: the tools' defaults under the fixture's home.
@@ -125,7 +125,12 @@ fn the_agents_environment_names_the_four_toolchain_variables_in_the_boards_cache
     for row in ROWS {
         let want = cache.join(row.folder);
         assert_eq!(
-            env.get(row.variable),
+            // The names of variables have no case on Windows, and python gives them in capitals.
+            env.get(&if cfg!(windows) {
+                row.variable.to_uppercase()
+            } else {
+                row.variable.to_string()
+            }),
             Some(&json!(want.to_str().unwrap())),
             "{}",
             row.variable
@@ -168,6 +173,11 @@ fn the_snapshots_write_list_holds_the_cache_and_pnpms_lock_folders_and_nothing_o
     let tmp = real(Path::new("/tmp"));
     for name in ["pnpm-store-operation-locks", "pnpm-dir-locks"] {
         let folder = format!("{}/{name}-{}", tmp.display(), daemon_uid());
+        let written: Vec<String> = written
+            .iter()
+            .map(|path| super::common::with_slashes(path))
+            .collect();
+        let folder = super::common::with_slashes(&folder);
         assert!(written.contains(&folder), "{folder} not in {written:?}");
     }
     let home = real(&first.fx.root.join("home"));

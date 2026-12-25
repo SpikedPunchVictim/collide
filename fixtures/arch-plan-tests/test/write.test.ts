@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { describe, expect, test } from 'vitest'
 import { REPO } from './helpers.ts'
-import { makeRepo, plan, versionOf } from './repo.ts'
+import { makeRepo, plan, versionOf, removePlan } from './repo.ts'
 import type { Repo } from './repo.ts'
 
 // The write side of the adapter: `apply` and `preview` for `setStatus` and `create`, run through the repository's own
@@ -550,7 +550,7 @@ describe('when the plan CLI misbehaves', () => {
 
   test('an error reply when ./plan is not there', async () => {
     const repo = makeRepo()
-    rmSync(join(repo.root, 'plan'))
+    removePlan(repo)
     const reply = await using(repo, (client) => apply(client, repo, SET))
     expect(reply.error?.message).toMatch(/cannot run \.\/plan/)
   })

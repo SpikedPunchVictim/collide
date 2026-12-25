@@ -686,21 +686,25 @@ fn the_child_starts_in_the_packs_own_folder() {
     let cwd = rig.echo()["cwd"].as_str().unwrap().to_string();
     let pack = rig.root.join("pack");
     assert_eq!(
-        std::fs::canonicalize(cwd).unwrap(),
-        std::fs::canonicalize(pack).unwrap()
+        collide_host::os::fs::canonicalize(cwd).unwrap(),
+        collide_host::os::fs::canonicalize(pack).unwrap()
     );
 }
 
 /// The names a child of `python3` has when it is given nothing: the system adds a few of its own.
 fn names_of_an_empty_environment() -> Vec<String> {
-    let output = std::process::Command::new(common::PYTHON)
+    let mut command = std::process::Command::new(common::python());
+    command
         .args(["-c", "import os; print(chr(10).join(sorted(os.environ)))"])
-        .env_clear()
+        .env_clear();
+    // Windows' own few are in every child.
+    let output = collide_host::os::process::keep_system_env(&mut command)
         .output()
         .unwrap();
     String::from_utf8(output.stdout)
         .unwrap()
         .lines()
+        .filter(|name| !name.is_empty())
         .map(str::to_string)
         .collect()
 }

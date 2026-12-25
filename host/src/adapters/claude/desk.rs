@@ -3,7 +3,6 @@
 
 use super::launch::ALLOWED_TOOLS;
 use super::sandbox_settings::transcript_folder;
-use std::fs;
 use std::path::Path;
 
 /// The tools a session may not use: code is changed by a run, which has a worktree and a review.
@@ -30,7 +29,7 @@ pub fn desk_argv(session_flag: &str, session_id: &str) -> Vec<String> {
 /// Whether Claude kept the conversation. One that ended before its first message has none, and cannot be resumed.
 pub fn has_transcript(home: Option<&Path>, root: &Path, session_id: &str) -> bool {
     // Claude names the folder after the path with its links resolved.
-    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let root = crate::os::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     home.is_some_and(|home| {
         home.join(".claude/projects")
             .join(transcript_folder(&root))

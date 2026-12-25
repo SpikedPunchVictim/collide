@@ -29,7 +29,7 @@ use collide_host::phases::{
 use collide_host::shim::{ChildStdio, files};
 use collide_host::stop::{RUN_MARKER, RUNTIME_MARKER, SurvivorKind};
 use common::procs::{Guarded, Owned};
-use common::{PYTHON, TempRoot, kill_child_of, signal_if_same, wait_until};
+use common::{TempRoot, kill_child_of, signal_if_same, wait_until};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
@@ -98,7 +98,7 @@ fn options(root: &TempRoot, log: &LogBuf) -> DaemonOptions {
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
     };
     options.shim_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_collide")));
     options.phases = quick();
@@ -132,9 +132,9 @@ fn unique_run(name: &str) -> String {
 
 fn python(script: &str, cwd: &Path) -> PhaseSpec {
     PhaseSpec {
-        program: PYTHON.into(),
-        args: vec!["-u".into(), "-c".into(), script.into()],
-        env: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        program: common::python().into(),
+        args: vec!["-u".into(), "-c".into(), common::python_script(script)],
+        env: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
         cwd: cwd.to_path_buf(),
         stdio: ChildStdio::Pipes,
     }
@@ -176,8 +176,8 @@ impl Cleanup {
 impl Drop for Cleanup {
     fn drop(&mut self) {
         for (pid, started) in &self.shims {
-            signal_if_same(*pid, *started, libc::SIGCONT);
-            signal_if_same(*pid, *started, libc::SIGKILL);
+            signal_if_same(*pid, *started, collide_host::os::process::SIGCONT);
+            signal_if_same(*pid, *started, collide_host::os::process::SIGKILL);
         }
         for dir in &self.dirs {
             kill_child_of(dir);
@@ -346,7 +346,10 @@ fn a_phase_whose_socket_path_is_too_long_is_refused_before_anything_starts() {
         .start_phase(&k, &python(WAIT_STDIN, root.path()))
         .expect_err("a path over 103 bytes");
     let message = error.to_string();
-    assert!(message.contains("103"), "{message}");
+    assert!(
+        message.contains(if cfg!(windows) { "107" } else { "103" }),
+        "{message}"
+    );
     assert!(!dir_of(daemon.paths(), &k).join(files::SPEC).exists());
     assert!(phases.state(&k).is_none());
 }
@@ -395,8 +398,7 @@ fn a_shim_killed_with_sigkill_makes_its_phase_lost_even_after_a_result() {
 
     let pid = phases.shim_pid(&k).unwrap();
     let started = Instant::now();
-    // SAFETY: `kill` takes two integers; the pid is the shim this test's daemon started.
-    unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
     wait_state(&phases, &k, "the phase is lost", lost);
     assert!(
         started.elapsed() < Duration::from_secs(5),
@@ -432,7 +434,7 @@ fn a_shim_that_died_while_the_daemon_was_down_makes_its_phase_lost_when_a_daemon
         let pid = phases.shim_pid(&k).unwrap();
         daemon.stop();
         // SAFETY: as above.
-        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
         wait_until("the shim is gone", Duration::from_secs(5), || {
             !common::pid_alive(pid) || phases.shim_exit(&k).is_some()
         });
@@ -611,6 +613,7 @@ fn adopting_the_same_ended_phase_again_records_nothing_more() {
 
 // ---- a shim that stops answering ----------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_stopped_shim_is_reported_unresponsive_and_a_second_run_is_not_stalled() {
     let root = TempRoot::new();
@@ -632,8 +635,7 @@ fn a_stopped_shim_is_reported_unresponsive_and_a_second_run_is_not_stalled() {
 
     // SIGSTOP the first shim. The second run's shim and child go on.
     let pid = phases.shim_pid(&stalled).unwrap();
-    // SAFETY: `kill` takes two integers; the pid is a shim this test's daemon started.
-    unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) };
+    let _ = collide_host::os::process::send_signal(pid, libc::SIGSTOP);
 
     // A write to the stopped shim waits for its answer for the reply wait, and then says the shim is not answering.
     let blocked = {
@@ -686,7 +688,7 @@ fn a_stopped_shim_is_reported_unresponsive_and_a_second_run_is_not_stalled() {
 
     // SIGCONT, and the shim answers again.
     // SAFETY: as above.
-    unsafe { libc::kill(pid as libc::pid_t, libc::SIGCONT) };
+    let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGCONT);
     wait_until("the shim answers again", Duration::from_secs(10), || {
         matches!(phases.health(&stalled), Some(Health::Responsive))
     });
@@ -700,6 +702,7 @@ fn a_stopped_shim_is_reported_unresponsive_and_a_second_run_is_not_stalled() {
     wait_state(&phases, &other, "the second ends", ended);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_stopped_shim_is_unresponsive_to_a_daemon_that_adopts_it_and_the_daemon_still_binds() {
     let root = TempRoot::new();
@@ -717,7 +720,7 @@ fn a_stopped_shim_is_unresponsive_to_a_daemon_that_adopts_it_and_the_daemon_stil
         daemon.stop();
     }
     // SAFETY: as above.
-    unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) };
+    let _ = collide_host::os::process::send_signal(pid, libc::SIGSTOP);
     let started = Instant::now();
     let (daemon, _log) = start(&root);
     assert!(
@@ -733,7 +736,7 @@ fn a_stopped_shim_is_unresponsive_to_a_daemon_that_adopts_it_and_the_daemon_stil
         || matches!(phases.health(&k), Some(Health::Unresponsive { .. })),
     );
     // SAFETY: as above.
-    unsafe { libc::kill(pid as libc::pid_t, libc::SIGCONT) };
+    let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGCONT);
     wait_until("it answers again", Duration::from_secs(15), || {
         matches!(phases.health(&k), Some(Health::Responsive))
     });
@@ -777,13 +780,13 @@ fn hostile_spec_of(root: &TempRoot, run: &str, source: &str) -> (PhaseSpec, Path
     let pidfile = root.join(&format!("{run}.pids"));
     fs::write(&pidfile, "").unwrap();
     let spec = PhaseSpec {
-        program: PYTHON.into(),
+        program: common::python().into(),
         args: vec![
             script.to_str().unwrap().into(),
             pidfile.to_str().unwrap().into(),
         ],
         env: BTreeMap::from([
-            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("PATH".to_string(), common::SYSTEM_PATH.to_string()),
             ("COLLIDE_RUN".to_string(), run.to_string()),
         ]),
         cwd: root.path().to_path_buf(),
@@ -842,8 +845,7 @@ fn a_killed_shim_has_its_hostile_child_stopped_as_its_phase_turns_lost() {
     );
 
     let shim = phases.shim_pid(&k).unwrap();
-    // SAFETY: `kill` takes two integers; the pid is the shim this test's daemon started.
-    unsafe { libc::kill(shim as libc::pid_t, libc::SIGKILL) };
+    let _ = collide_host::os::process::send_signal(shim, collide_host::os::process::SIGKILL);
     wait_state(&phases, &k, "the phase is lost", lost);
     gone_by_ps(&pids);
     guard.assert_nothing_refused();
@@ -882,7 +884,7 @@ fn a_lost_phase_does_not_stop_the_live_phase_of_the_same_run() {
 
     let shim = phases.shim_pid(&lost_key).unwrap();
     // SAFETY: as above.
-    unsafe { libc::kill(shim as libc::pid_t, libc::SIGKILL) };
+    let _ = collide_host::os::process::send_signal(shim, collide_host::os::process::SIGKILL);
     wait_state(&phases, &lost_key, "the phase is lost", lost);
     // With the marker scan off the stop reaches the child and what is below it: the root and its setsid child. The
     // double-forked orphan has parent pid 1 and is found only by the marker, so it stays until the test's guard ends it.
@@ -924,6 +926,9 @@ fn stopping_a_run_leaves_zero_processes_and_the_phase_stopped() {
     signalled.sort();
     let mut wanted = pids.clone();
     wanted.sort();
+    // A process of a console program has a console host on Windows, which the first scan finds too.
+    #[cfg(windows)]
+    signalled.retain(|pid| wanted.contains(pid));
     assert_eq!(signalled, wanted, "the first scan found the whole tree");
     // What else runs on the machine is not the test's to judge: suspects are machine-wide, and a stop's report may
     // list some that are not the test's. What must hold is that nothing of the tree is a survivor.
@@ -1037,8 +1042,9 @@ fn daemon_shell(root: &TempRoot) -> String {
 /// given before it writes its pid.
 const DEAF_AGENT: &str = r#"
 import json, os, signal, sys, time
-for s in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
-    signal.signal(s, signal.SIG_IGN)
+for name in ('SIGINT', 'SIGHUP', 'SIGTERM'):
+    if hasattr(signal, name):
+        signal.signal(getattr(signal, name), signal.SIG_IGN)
 names = ['COLLIDE_RUNTIME', 'COLLIDE_RUN', 'COLLIDE_DAEMON_ROOT', 'HOME']
 with open(sys.argv[2], 'w') as f:
     json.dump({n: os.environ.get(n) for n in names}, f)
@@ -1095,7 +1101,7 @@ fn a_stop_signals_an_agent_started_with_the_environment_a_marked_daemon_captured
     fs::write(&pidfile, "").unwrap();
     let seen = root.join("deaf-agent.env");
     let spec = PhaseSpec {
-        program: PYTHON.into(),
+        program: common::python().into(),
         args: vec![
             script.to_str().unwrap().into(),
             pidfile.to_str().unwrap().into(),
@@ -1119,10 +1125,11 @@ fn a_stop_signals_an_agent_started_with_the_environment_a_marked_daemon_captured
         .stop_run(&k.run, Some(Duration::from_millis(300)))
         .expect("the run is known");
     guard.assert_nothing_refused();
-    assert_eq!(
-        report.signalled,
-        vec![agent],
-        "the stop signalled the agent"
+    // On Windows the console host of the agent is in its job too.
+    assert!(
+        report.signalled.contains(&agent) && (cfg!(windows) || report.signalled.len() == 1),
+        "the stop signalled the agent: {:?}",
+        report.signalled
     );
     gone_by_ps(&[agent]);
     assert!(
@@ -1140,7 +1147,12 @@ fn a_stop_signals_an_agent_started_with_the_environment_a_marked_daemon_captured
     let root_dir = root.path().display().to_string();
     assert_eq!(given["COLLIDE_RUNTIME"], serde_json::Value::Null, "{given}");
     assert_eq!(given["COLLIDE_RUN"], k.run.as_str(), "{given}");
-    assert_eq!(given["COLLIDE_DAEMON_ROOT"], root_dir.as_str(), "{given}");
+    // The shell that captured it may write it with `/` on Windows.
+    assert_eq!(
+        common::with_slashes(given["COLLIDE_DAEMON_ROOT"].as_str().unwrap()),
+        common::with_slashes(&root_dir),
+        "{given}"
+    );
     assert_eq!(given["HOME"], root_dir.as_str(), "{given}");
 }
 
@@ -1229,9 +1241,18 @@ fn take_over(key: &PhaseKey) -> RunTakeOverParams {
 }
 
 fn terminal_phase(root: &TempRoot, daemon: &Daemon, cleanup: &mut Cleanup) -> PhaseKey {
+    terminal_phase_of(root, daemon, cleanup, TERMINAL_ECHO)
+}
+
+fn terminal_phase_of(
+    root: &TempRoot,
+    daemon: &Daemon,
+    cleanup: &mut Cleanup,
+    script: &str,
+) -> PhaseKey {
     let phases = daemon.phases();
     let k = key("term", "p1");
-    let mut spec = python(TERMINAL_ECHO, root.path());
+    let mut spec = python(script, root.path());
     spec.stdio = ChildStdio::Pty { rows: 24, cols: 80 };
     phases.start_phase(&k, &spec).expect("the phase starts");
     cleanup.track(&phases, daemon.paths(), &k);
@@ -1240,6 +1261,10 @@ fn terminal_phase(root: &TempRoot, daemon: &Daemon, cleanup: &mut Cleanup) -> Ph
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a raw terminal is of Unix; a_console_of_windows_... below has the same promises"
+)]
 fn a_terminal_goes_on_over_a_client_that_leaves_and_a_daemon_that_restarts() {
     let root = TempRoot::new();
     let (daemon, _log) = start(&root);
@@ -1268,6 +1293,10 @@ fn a_terminal_goes_on_over_a_client_that_leaves_and_a_daemon_that_restarts() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a raw terminal is of Unix; a_console_of_windows_... below has the same promises"
+)]
 fn what_one_client_types_shows_in_the_others_view_and_only_the_opener_may_use_a_view() {
     let root = TempRoot::new();
     let (daemon, _log) = start(&root);
@@ -1308,6 +1337,69 @@ fn what_one_client_types_shows_in_the_others_view_and_only_the_opener_may_use_a_
     assert!(after.is_err(), "{after:?}");
     two.say("still");
     two.until("<still>;");
+}
+
+/// The two tests above for a console, which draws what is typed and more with its own sequences, so only words are
+/// looked for.
+#[cfg(windows)]
+#[test]
+fn a_console_of_windows_is_resized_shared_and_goes_on_over_a_daemon_that_restarts() {
+    const ANSWERS: &str = r#"
+import os
+print("ready;", flush=True)
+while True:
+    line = input()
+    size = os.get_terminal_size()
+    print("%dx%d" % size if line == "size" else "<" + line + ">", flush=True)
+"#;
+    fn until(screen: &mut Screen, text: &str) {
+        let wait = Some(Duration::from_millis(200));
+        screen.client.set_read_wait(wait).unwrap();
+        let limit = Instant::now() + ANSWER;
+        while !screen.shown.contains(text) {
+            assert!(Instant::now() < limit, "{:?} has no {text}", screen.shown);
+            if let Incoming::Notice(notice) = screen.client.next_notice().unwrap() {
+                let data = BASE64.decode(notice.params["data"].as_str().unwrap());
+                screen
+                    .shown
+                    .push_str(&String::from_utf8_lossy(&data.unwrap()));
+            }
+        }
+    }
+    fn enter(screen: &mut Screen, line: &str) {
+        let params = RunTerminalInputParams {
+            terminal: screen.terminal.clone(),
+            data: BASE64.encode(format!("{line}\r")),
+        };
+        let _: Ack = screen
+            .client
+            .call("run.terminal_input", &params, Some(ANSWER))
+            .unwrap();
+    }
+    let root = TempRoot::new();
+    let (daemon, _log) = start(&root);
+    let mut cleanup = Cleanup::new();
+    let k = terminal_phase_of(&root, &daemon, &mut cleanup, ANSWERS);
+
+    let mut first = Screen::open(daemon.paths(), &k);
+    let mut second = Screen::open(daemon.paths(), &k);
+    until(&mut first, "ready;");
+    enter(&mut first, "size");
+    until(&mut first, "90x30");
+    until(&mut second, "90x30");
+    // The app quits: its connection ends with the view open.
+    drop(first);
+    enter(&mut second, "two");
+    until(&mut second, "<two>");
+    drop(second);
+
+    drop(daemon);
+    let (daemon, _log) = start(&root);
+    wait_state(&daemon.phases(), &k, "running again", running);
+    let mut third = Screen::open(daemon.paths(), &k);
+    enter(&mut third, "three");
+    until(&mut third, "<three>");
+    assert!(third.shown.contains("<two>"), "{:?}", third.shown);
 }
 
 #[test]

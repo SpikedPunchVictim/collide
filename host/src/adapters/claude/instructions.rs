@@ -61,7 +61,7 @@ pub fn write_skills_plugin(snapshot_dir: &Path, start_dir: &Path) -> io::Result<
     fs::create_dir_all(folder.join(MANIFEST_DIR))?;
     let manifest = format!("{{\"name\":\"{PLUGIN_NAME}\",\"description\":\"{DESCRIPTION}\"}}");
     fs::write(folder.join(MANIFEST_DIR).join(MANIFEST_FILE), manifest)?;
-    std::os::unix::fs::symlink(&skills, folder.join(SKILLS_LINK))?;
+    crate::os::fs::symlink(&skills, folder.join(SKILLS_LINK))?;
     Ok(true)
 }
 

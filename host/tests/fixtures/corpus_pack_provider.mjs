@@ -77,7 +77,7 @@ const files = (checkout) => {
 }
 
 const read = (checkout, file) => {
-  const path = relative(checkout, file)
+  const path = relative(checkout, file).replaceAll('\\', '/')
   try {
     const data = JSON.parse(readFileSync(file, 'utf8'))
     if (typeof data.short !== 'string') return { invalid: { path, checkout, reason: 'no short id' } }

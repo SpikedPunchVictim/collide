@@ -1208,8 +1208,8 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    /// ENOSPC is 28 on macOS and on Linux.
-    const ENOSPC: i32 = 28;
+    /// ENOSPC is 28 on macOS and on Linux; Windows says ERROR_DISK_FULL.
+    const ENOSPC: i32 = if cfg!(windows) { 112 } else { 28 };
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
 

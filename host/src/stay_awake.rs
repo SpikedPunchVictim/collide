@@ -376,7 +376,55 @@ impl Drop for Caffeinate {
     }
 }
 
-/// A system with no backend yet (Linux `systemd-inhibit`, Windows `SetThreadExecutionState`): every request is
+/// Windows: each request is a power request of this process (`PowerCreateRequest`), which keeps the system from
+/// sleeping and lets the display go off. It ends with the daemon, whose handle it is, and at the first look after its
+/// lease.
+#[cfg(windows)]
+#[derive(Default)]
+pub struct PowerRequests {
+    held: BTreeMap<WakeId, (crate::os::system::StayAwake, std::time::Instant)>,
+    next: u64,
+}
+
+#[cfg(windows)]
+impl WakeBackend for PowerRequests {
+    fn acquire(&mut self, lease: Duration) -> Result<WakeId, WakeError> {
+        let request = crate::os::system::StayAwake::new("Collide has a run in progress")
+            .map_err(|error| WakeError::Spawn(format!("the power request: {error}")))?;
+        self.next += 1;
+        let id = WakeId(self.next);
+        self.held
+            .insert(id, (request, std::time::Instant::now() + lease));
+        Ok(id)
+    }
+
+    fn alive(&mut self, id: WakeId) -> bool {
+        let now = std::time::Instant::now();
+        self.held.retain(|_, (_, until)| *until > now);
+        self.held.contains_key(&id)
+    }
+
+    fn release(&mut self, id: WakeId) {
+        self.held.remove(&id);
+    }
+}
+
+/// Battery readings from Windows.
+#[cfg(windows)]
+pub struct PowerStatus;
+
+#[cfg(windows)]
+impl BatteryProbe for PowerStatus {
+    fn read(&mut self) -> Option<BatteryState> {
+        let (on_battery, percent) = crate::os::system::battery()?;
+        Some(BatteryState {
+            percent,
+            on_battery,
+        })
+    }
+}
+
+/// A system with no backend yet (Linux `systemd-inhibit`): every request is
 /// refused, so the manager reports it and holds nothing.
 pub struct Unsupported {
     pub os: &'static str,
@@ -442,15 +490,20 @@ pub fn parse_pmset_batt(text: &str) -> Option<BatteryState> {
     })
 }
 
+/// The system's backend and battery probe: a power request and the power status.
+#[cfg(windows)]
+pub fn system_backend(_daemon_pid: u32) -> (Box<dyn WakeBackend>, Box<dyn BatteryProbe>) {
+    (Box::new(PowerRequests::default()), Box::new(PowerStatus))
+}
+
 /// The system's backend and battery probe: `caffeinate` and `pmset` on macOS, [`Unsupported`] and [`NoBattery`]
 /// elsewhere.
+#[cfg(unix)]
 pub fn system_backend(daemon_pid: u32) -> (Box<dyn WakeBackend>, Box<dyn BatteryProbe>) {
     if cfg!(target_os = "macos") {
         (Box::new(Caffeinate::new(daemon_pid)), Box::new(Pmset))
     } else if cfg!(target_os = "linux") {
         (Box::new(Unsupported { os: "Linux" }), Box::new(NoBattery))
-    } else if cfg!(target_os = "windows") {
-        (Box::new(Unsupported { os: "Windows" }), Box::new(NoBattery))
     } else {
         (
             Box::new(Unsupported { os: "this system" }),
@@ -784,17 +837,26 @@ mod tests {
         assert_eq!(caffeinate.args(LEASE), ["-i", "-t", "60", "-w", "4242"]);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_power_request_is_held_until_it_is_released_or_its_lease_ends() {
+        let mut backend = PowerRequests::default();
+        let id = backend.acquire(LEASE).unwrap();
+        let short = backend.acquire(Duration::ZERO).unwrap();
+        assert!(backend.alive(id));
+        assert!(!backend.alive(short), "its lease is over");
+        backend.release(id);
+        assert!(!backend.alive(id));
+    }
+
+    #[cfg(unix)]
     #[test]
     fn caffeinate_children_are_released_and_reaped() {
         // `sleep` stands in for `caffeinate`: it takes the arguments and lives until killed.
         let script =
             std::env::temp_dir().join(format!("collide-fake-caffeinate-{}", std::process::id()));
         std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        crate::os::fs::set_mode(&script, 0o755).unwrap();
         let mut backend = Caffeinate::with_program(script.clone(), std::process::id());
         let id = backend.acquire(LEASE).unwrap();
         assert!(backend.alive(id));

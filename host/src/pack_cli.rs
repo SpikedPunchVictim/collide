@@ -368,7 +368,7 @@ pub fn run_with(
 
 /// A folder as the daemon wants it: from `/` or `~/`. A relative one is from the folder the person is in.
 fn absolute(cwd: &Path, folder: &str) -> String {
-    if folder.starts_with('/') || folder.starts_with("~/") {
+    if crate::os::fs::is_rooted(folder) || folder.starts_with("~/") {
         folder.to_string()
     } else {
         cwd.join(folder).display().to_string()

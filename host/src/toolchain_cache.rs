@@ -21,13 +21,13 @@
 //! and a clone is whole before it is a cache folder: it lands under a temporary name and is renamed into place.
 
 use crate::disk::{Before, DiskError, DiskGuard, DiskPause};
+use crate::os::fs::DirBuilderExt;
 use crate::sandbox_plan::real_path;
 use collide_core::resolve::is_safe_token;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 /// The folder of the data folder that holds one cache folder for each board.
@@ -417,7 +417,7 @@ fn start_folder(dir: &Path, row: &Row, source: &Path, cloner: &dyn CloneTree) ->
     };
     match cloner.clone_tree(source, &target) {
         Ok(()) => {
-            fs::rename(&making, &folder)?;
+            crate::os::fs::rename(&making, &folder)?;
             Ok(Start::Cloned)
         }
         Err(error) => {
@@ -569,14 +569,14 @@ pub fn refresh(
 
     let had_existing = dir.exists();
     if had_existing {
-        fs::rename(&dir, &old).map_err(|e| {
+        crate::os::fs::rename(&dir, &old).map_err(|e| {
             let _ = delete_folder(&staging);
             failed(format!("moving old cache {}", dir.display()), e)
         })?;
     }
-    if let Err(error) = fs::rename(&staging, &dir) {
+    if let Err(error) = crate::os::fs::rename(&staging, &dir) {
         if had_existing {
-            let _ = fs::rename(&old, &dir);
+            let _ = crate::os::fs::rename(&old, &dir);
         }
         let _ = delete_folder(&staging);
         return Err(failed(

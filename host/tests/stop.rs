@@ -50,7 +50,7 @@ with open(pidfile, 'a') as f:
     f.write('%s %d\n' % (tag, os.getpid()))
 following = {'root': 'a', 'a': 'b'}.get(tag)
 if following:
-    subprocess.Popen([sys.executable, __file__, pidfile, following], env={'PATH': '/usr/bin:/bin'})
+    subprocess.Popen([sys.executable, __file__, pidfile, following], env={'PATH': '/usr/bin:/bin', **{k: v for k, v in os.environ.items() if k.upper() == 'SYSTEMROOT'}})
 time.sleep(120)
 "#;
 
@@ -79,7 +79,7 @@ impl Tree {
             .arg(&script_path)
             .arg(&pidfile)
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", common::SYSTEM_PATH)
             .env("HOME", root.path())
             .env("COLLIDE_RUN", run_id)
             .stdin(Stdio::null())
@@ -146,9 +146,8 @@ impl Drop for Tree {
         for (pid, started) in self.owned.all() {
             // Only a process the test recorded, only while it is still the same one.
             if sysproc::start_time_us(pid) == Some(started) {
-                // SAFETY: `kill` takes two integers; the pid is one this test's fixture wrote down about itself, and
-                // its start time still matches the one recorded, so it is that process and not a reused pid.
-                unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+                let _ =
+                    collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
             }
         }
         self.reap_root();
@@ -184,7 +183,7 @@ fn the_guard_panics_before_it_signals_a_process_the_test_did_not_start() {
     let table = guarded(&[&tree]);
     // This test's own pid is not one the tree recorded. SIGCONT is harmless, and the panic comes before it anyway.
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _ = table.signal(std::process::id(), libc::SIGCONT);
+        let _ = table.signal(std::process::id(), collide_host::os::process::SIGCONT);
     }));
     assert!(outcome.is_err(), "the guard refused");
     assert!(
@@ -207,6 +206,8 @@ fn a_stop_leaves_zero_processes_of_a_hostile_tree_found_by_the_marker_alone() {
 
     let all = tree.all_pids();
     assert_eq!(sorted(report.signalled.clone()), sorted(all.clone()));
+    // The first signal ends a process on Windows, so none is left for the second.
+    #[cfg(unix)]
     assert_eq!(
         sorted(report.killed.clone()),
         sorted(all.clone()),
@@ -324,6 +325,10 @@ fn a_root_whose_start_time_is_not_the_recorded_one_is_never_signalled() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "no process hides its environment from its own user on Windows"
+)]
 fn a_recorded_sleep_orphan_is_stopped_by_the_cleanup_hook_and_an_unrecorded_one_is_reported() {
     let root = TempRoot::new();
     let id = unique_run_id();
@@ -345,7 +350,12 @@ fn a_recorded_sleep_orphan_is_stopped_by_the_cleanup_hook_and_an_unrecorded_one_
             Duration::from_secs(10),
             || {
                 sysproc::env_vars_of(pid, &["COLLIDE_RUN"]) == shown
-                    && sysproc::parent_pid(pid) == Some(1)
+                    && if cfg!(target_os = "linux") {
+                        // An orphan goes to the nearest process that takes them, which need not be the first one.
+                        sysproc::parent_pid(pid) != Some(tree.pid("root"))
+                    } else {
+                        sysproc::parent_pid(pid) == Some(1)
+                    }
             },
         );
     }
@@ -376,7 +386,7 @@ fn a_recorded_sleep_orphan_is_stopped_by_the_cleanup_hook_and_an_unrecorded_one_
             } = item
                 && sysproc::start_time_us(*pid) == Some(*started_unix_us)
             {
-                table.signal(*pid, libc::SIGKILL)?;
+                table.signal(*pid, collide_host::os::process::SIGKILL)?;
             }
         }
         Ok(())
@@ -433,7 +443,8 @@ fn a_recorded_sleep_orphan_is_stopped_by_the_cleanup_hook_and_an_unrecorded_one_
     // SAFETY: `kill` takes two integers; the pid is the unrecorded orphan this test's fixture started, and its start
     // time is the one recorded when the fixture reported it.
     if tree.alive(unrecorded) {
-        unsafe { libc::kill(unrecorded as libc::pid_t, libc::SIGKILL) };
+        let _ =
+            collide_host::os::process::send_signal(unrecorded, collide_host::os::process::SIGKILL);
     }
     tree.reap_root();
 }
@@ -460,7 +471,7 @@ fn the_guard_refuses_a_stranger_and_lets_an_ending_process_of_the_tests_pass() {
     let mut child = Command::new(PYTHON)
         .args(["-c", "import time; time.sleep(60)"])
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -482,7 +493,11 @@ fn the_guard_refuses_a_stranger_and_lets_an_ending_process_of_the_tests_pass() {
     child.kill().expect("the test's own child ends");
     child.wait().expect("and is reaped");
     let error = guard.signal(child.id(), 0).expect_err("it is gone");
-    assert_eq!(error.raw_os_error(), Some(libc::ESRCH), "{seen:?}");
+    assert_eq!(
+        error.raw_os_error(),
+        Some(if cfg!(windows) { 87 } else { 3 }),
+        "{seen:?}"
+    );
     // The one refusal above is the stranger's, and it is the only one.
     assert_eq!(guard.refused_pids(), [stranger]);
     guard.assert_vanished_were_ours();

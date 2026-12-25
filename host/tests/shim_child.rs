@@ -9,6 +9,8 @@
 //! Each test makes a folder of its own under the system temp folder and removes exactly the files in it. A child is
 //! killed and reaped by a guard if its test fails before it finished; nothing else is signalled.
 
+mod common;
+
 use collide_core::adapter::{AgentSession, StampedEvent};
 use collide_core::agent::PermissionReply;
 use collide_core::journal::{Direction, JournalEnd, JournalRead, read_journal};
@@ -23,15 +25,13 @@ use collide_host::shim::{
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const PYTHON: &str = "/usr/bin/python3";
-/// ENOSPC is 28 on macOS and on Linux.
-const ENOSPC: i32 = 28;
+/// ENOSPC is 28 on macOS and on Linux; Windows says ERROR_DISK_FULL.
+const ENOSPC: i32 = if cfg!(windows) { 112 } else { 28 };
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -54,9 +54,9 @@ impl RunDir {
     /// A spec for a python3 child that runs `script`, with a complete environment of just `PATH`.
     fn spec(&self, script: &str) -> ShimSpec {
         ShimSpec {
-            program: PYTHON.into(),
-            args: vec!["-u".into(), "-c".into(), script.into()],
-            env: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+            program: common::python().into(),
+            args: vec!["-u".into(), "-c".into(), common::python_script(script)],
+            env: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
             cwd: self.0.clone(),
             run_dir: self.0.clone(),
             stdio: ChildStdio::Pipes,
@@ -84,7 +84,7 @@ impl RunDir {
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        let _ = collide_host::os::fs::set_mode(&self.0, 0o700);
         if let Ok(entries) = fs::read_dir(&self.0) {
             for entry in entries.flatten() {
                 let _ = fs::remove_file(entry.path());
@@ -127,9 +127,8 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         if let Some(shim) = self.0.take() {
-            let pid = shim.identity().pid as libc::pid_t;
-            // SAFETY: `kill` takes two integers, and the pid is the child this test's shim started and has not reaped.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
+            let pid = shim.identity().pid;
+            let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
             let _ = shim::reap(shim.identity().pid);
         }
     }
@@ -232,6 +231,10 @@ fn a_child_that_exits_with_a_known_code_is_recorded_with_that_code() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a program has no signal to end itself with on Windows"
+)]
 fn a_child_ended_by_a_signal_is_recorded_with_the_signal() {
     let (dir, outcome) = run_to_end("import os, signal; os.kill(os.getpid(), signal.SIGKILL)");
     assert_eq!(outcome.keeper.record().end, ExitEnd::Signaled { signal: 9 });
@@ -288,6 +291,10 @@ fn the_child_has_exactly_the_environment_it_was_given() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows has no sessions: a job holds the tree, which `windows_platform.rs` tests"
+)]
 fn the_child_leads_a_session_of_its_own() {
     let script = "import os; print(os.getsid(0) == os.getpid(), os.getpgrp() == os.getpid())";
     let (dir, _) = run_to_end(script);
@@ -338,10 +345,7 @@ fn the_files_the_shim_makes_are_private() {
         files::EXIT_RECORD,
         files::CHILD,
     ] {
-        let mode = fs::metadata(dir.path().join(name))
-            .unwrap()
-            .permissions()
-            .mode();
+        let mode = common::mode_of(dir.path().join(name));
         assert_eq!(mode & 0o777, 0o600, "{name}");
     }
 }
@@ -454,21 +458,20 @@ fn a_grandchild_that_keeps_the_pipe_open_does_not_hold_back_the_exit_record() {
         drain_after_exit: Duration::from_millis(200),
         ..Limits::default()
     };
-    let script = "import subprocess\n\
-        p = subprocess.Popen(['/bin/sleep', '30'])\n\
+    let script = "import subprocess, sys\n\
+        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n\
         print(p.pid, flush=True)\n";
     let running = Running::start_with(&dir.spec(script), limits, Sinks::files(dir.path()).unwrap());
     let started = Instant::now();
     let outcome = running.finish();
     let waited = started.elapsed();
-    let pid: libc::pid_t = dir
+    let pid: u32 = dir
         .text(files::STDOUT_LOG)
         .trim()
         .parse()
         .expect("the sleeper's pid");
     // The sleeper is this test's own grandchild, started just above; stopping it lets its pipe close.
-    // SAFETY: `kill` takes two integers, and the pid is the one the child printed for the process it started.
-    unsafe { libc::kill(pid, libc::SIGKILL) };
+    let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
     assert!(waited < Duration::from_secs(10), "waited {waited:?}");
     assert_eq!(outcome.keeper.record().end, ExitEnd::Exited { code: 0 });
     assert!(dir.path().join(files::EXIT_RECORD).exists());
@@ -800,6 +803,7 @@ fn a_stderr_log_that_fills_up_is_reported_and_stdout_goes_on() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "a read-only folder still takes files on Windows")]
 fn a_shim_that_cannot_write_exit_json_keeps_the_record_and_leaves_no_file() {
     let dir = RunDir::new();
     // The child takes the write permission off the run directory, so the files the shim holds open still take
@@ -815,7 +819,7 @@ fn a_shim_that_cannot_write_exit_json_keeps_the_record_and_leaves_no_file() {
     spec.args.push(dir.path().display().to_string());
     let running = Running::start(&spec);
     let mut outcome = running.finish();
-    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    collide_host::os::fs::set_mode(dir.path(), 0o700).unwrap();
 
     assert!(outcome.write_error.is_some(), "the write was refused");
     assert!(!dir.path().join(files::EXIT_RECORD).exists());
@@ -851,7 +855,7 @@ fn a_pty_child_has_a_terminal_and_its_output_is_in_the_ring_and_the_log() {
     let mut spec = dir.spec(script);
     spec.stdio = ChildStdio::Pty { rows: 24, cols: 80 };
     let running = Running::start(&spec);
-    running.shim().write_to_child(b"hello\n").unwrap();
+    running.shim().write_to_child(b"hello\r").unwrap();
     let outcome = running.finish();
     assert_eq!(outcome.keeper.record().end, ExitEnd::Exited { code: 0 });
     let log = dir.text(files::STDOUT_LOG);
@@ -879,7 +883,7 @@ fn a_pty_ring_replays_what_the_session_printed_so_far() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    running.shim().write_to_child(b"\n").unwrap();
+    running.shim().write_to_child(b"\r").unwrap();
     running.finish();
 }
 
@@ -890,7 +894,7 @@ fn a_pty_has_no_stdin_to_close() {
     spec.stdio = ChildStdio::Pty { rows: 24, cols: 80 };
     let running = Running::start(&spec);
     assert!(running.shim().close_stdin().is_err());
-    running.shim().write_to_child(b"\n").unwrap();
+    running.shim().write_to_child(b"\r").unwrap();
     running.finish();
 }
 

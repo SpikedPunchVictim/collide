@@ -11,7 +11,6 @@
 
 use super::{TempRoot, wait_until};
 use std::fs;
-use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -21,6 +20,7 @@ use std::time::Duration;
 /// `$1` is the folder for the files, the rest is the command. The outer shell ends at once; the subshell it leaves
 /// waits for it to be gone (`$$` is the outer shell's pid in a subshell) before it starts the command, so the command
 /// never has the test among its parents, then records the command's pid and, when it ends, its exit code.
+#[cfg(unix)]
 const LAUNCHER: &str = r#"dir=$1; shift
 (
   while kill -0 $$ 2>/dev/null; do sleep 0.01; done
@@ -37,6 +37,16 @@ const WAIT: Duration = Duration::from_secs(120);
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
+#[cfg(unix)]
+fn exit_status(code: i32) -> ExitStatus {
+    std::os::unix::process::ExitStatusExt::from_raw(code << 8)
+}
+
+#[cfg(windows)]
+fn exit_status(code: i32) -> ExitStatus {
+    std::os::windows::process::ExitStatusExt::from_raw(code as u32)
+}
+
 pub struct Detached {
     dir: PathBuf,
 }
@@ -49,11 +59,19 @@ impl Detached {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
         let dir = root.join(&format!("detached-{n}"));
         fs::create_dir(&dir).unwrap();
-        let mut launcher = Command::new("/bin/sh");
+        #[cfg(unix)]
+        let mut launcher = {
+            let mut shell = Command::new("/bin/sh");
+            shell.arg("-c").arg(LAUNCHER).arg("sh");
+            shell
+        };
+        #[cfg(windows)]
+        let mut launcher = {
+            let mut runner = Command::new(super::scripts::script_runner());
+            runner.arg("--detach");
+            runner
+        };
         launcher
-            .arg("-c")
-            .arg(LAUNCHER)
-            .arg("sh")
             .arg(&dir)
             .arg(command.get_program())
             .args(command.get_args())
@@ -66,6 +84,7 @@ impl Detached {
                 launcher.env(name, value);
             }
         }
+        collide_host::os::process::keep_system_env(&mut launcher);
         if let Some(cwd) = command.get_current_dir() {
             launcher.current_dir(cwd);
         }
@@ -87,8 +106,8 @@ impl Detached {
 
     /// Kills the command, as a closed terminal does.
     pub fn kill(&self) {
-        // SAFETY: `kill` takes two integers; the pid is the one the launcher recorded for this test's own command.
-        unsafe { libc::kill(self.pid() as libc::pid_t, libc::SIGKILL) };
+        let _ =
+            collide_host::os::process::send_signal(self.pid(), collide_host::os::process::SIGKILL);
     }
 
     fn ended(&self) -> bool {
@@ -130,7 +149,7 @@ impl Detached {
         let code: i32 = self.read("code").unwrap().trim().parse().unwrap();
         let bytes = |name| fs::read(self.dir.join(name)).unwrap_or_default();
         Output {
-            status: ExitStatus::from_raw(code << 8),
+            status: exit_status(code),
             stdout: bytes("out"),
             stderr: bytes("err"),
         }
@@ -143,11 +162,9 @@ impl Drop for Detached {
         if !self.ended()
             && let Some(pid) = self
                 .read("pid")
-                .and_then(|text| text.trim().parse::<i32>().ok())
+                .and_then(|text| text.trim().parse::<u32>().ok())
         {
-            // SAFETY: `kill` takes two integers; the pid is the one the launcher recorded for this test's command,
-            // which has not ended.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
+            let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
         }
     }
 }

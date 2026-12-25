@@ -62,7 +62,7 @@ fn a_personal_folder_lists_its_yaml_files_and_names_the_one_that_is_not_a_regula
     write(&folder.join("fine.yaml"), "name: fine\ninclude: [plan:1]\n");
     write(&folder.join("notes.txt"), "not a view\n");
     write(&root.path().join("elsewhere.yaml"), "name: elsewhere\n");
-    std::os::unix::fs::symlink(root.path().join("elsewhere.yaml"), folder.join("link.yaml"))
+    collide_host::os::fs::symlink(root.path().join("elsewhere.yaml"), folder.join("link.yaml"))
         .unwrap();
 
     let found = personal_candidates(root.path(), "board-1").unwrap();
@@ -168,7 +168,7 @@ fn a_views_folder_that_is_a_link_is_refused_and_nothing_appears_in_the_folder_it
     fs::create_dir_all(&outside).unwrap();
     let base = root.path().join("repo");
     fs::create_dir_all(base.join(".collide")).unwrap();
-    std::os::unix::fs::symlink(&outside, base.join(".collide/views")).unwrap();
+    collide_host::os::fs::symlink(&outside, base.join(".collide/views")).unwrap();
 
     let refused = save_view(
         &view("mine"),
@@ -182,7 +182,7 @@ fn a_views_folder_that_is_a_link_is_refused_and_nothing_appears_in_the_folder_it
         panic!("a link is refused: {refused:?}");
     };
     assert!(
-        message.contains(".collide/views"),
+        message.replace('\\', "/").contains(".collide/views"),
         "names the folder: {message}"
     );
     assert!(message.contains("link"), "{message}");
@@ -196,7 +196,7 @@ fn a_collide_folder_that_is_a_link_is_refused_and_nothing_appears_in_the_folder_
     fs::create_dir_all(&outside).unwrap();
     let base = root.path().join("repo");
     fs::create_dir_all(&base).unwrap();
-    std::os::unix::fs::symlink(&outside, base.join(".collide")).unwrap();
+    collide_host::os::fs::symlink(&outside, base.join(".collide")).unwrap();
 
     let refused = save_view(
         &view("mine"),
@@ -223,7 +223,7 @@ fn a_view_file_that_is_a_link_is_refused_even_with_overwrite_and_its_target_is_n
     fs::create_dir_all(&folder).unwrap();
     let target = root.path().join("elsewhere.yaml");
     fs::write(&target, "name: elsewhere\n").unwrap();
-    std::os::unix::fs::symlink(&target, folder.join("mine.yaml")).unwrap();
+    collide_host::os::fs::symlink(&target, folder.join("mine.yaml")).unwrap();
 
     for overwrite in [false, true] {
         let refused = save_view(
@@ -480,7 +480,7 @@ fn a_link_at_the_made_file_name_is_refused_even_with_overwrite_and_its_target_is
     fs::create_dir_all(&folder).unwrap();
     let target = root.path().join("elsewhere.yaml");
     fs::write(&target, "name: Slow spots\n").unwrap();
-    std::os::unix::fs::symlink(&target, folder.join("slow-spots.yaml")).unwrap();
+    collide_host::os::fs::symlink(&target, folder.join("slow-spots.yaml")).unwrap();
 
     for overwrite in [false, true] {
         let refused = save_view(&view("Slow spots"), &base, &folder, overwrite, 0o600);

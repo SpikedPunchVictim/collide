@@ -21,7 +21,7 @@ const PROVIDER: &str = include_str!("../../fixtures/corpus_pack_provider.mjs");
 fn node_dir() -> String {
     let path = std::env::var_os("PATH").expect("the tests run with a PATH");
     std::env::split_paths(&path)
-        .find(|dir| dir.join("node").is_file())
+        .find(|dir| collide_host::os::program_in(dir, "node").is_some())
         .expect("node is on the PATH")
         .display()
         .to_string()
@@ -58,7 +58,10 @@ pub(super) fn files_board(
     let mut fx = Fixture::new(
         &report_with(root, agent),
         Setup {
-            profile: format!("export PATH=\"$PATH:{}\"", node_dir()),
+            profile: format!(
+                "NODE_DIR_PATH='{}'\nexport PATH=\"$PATH:$NODE_DIR_PATH\"",
+                node_dir()
+            ),
             corpus_recheck: Some(recheck),
             ..Setup::default()
         },

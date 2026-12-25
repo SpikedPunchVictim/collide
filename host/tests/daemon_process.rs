@@ -13,20 +13,19 @@ mod common;
 
 use collide_host::daemon::DaemonPaths;
 use collide_host::launch::{StartError, StartKind, StartRequest, ensure_daemon, start_from_cli};
+use collide_host::os::net::{UnixListener, UnixStream};
 use common::TempRoot;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_collide-daemon");
 const COLLIDE: &str = env!("CARGO_BIN_EXE_collide");
-const PYTHON: &str = "/usr/bin/python3";
+#[cfg(unix)]
+const PYTHON: &str = common::PYTHON;
 
 /// A login shell that prints its environment, so the daemon's capture never runs the user's own shell.
 fn fake_shell(root: &TempRoot) -> String {
@@ -41,7 +40,7 @@ fn daemon_command(root: &TempRoot, shell: &str) -> Command {
     let mut command = Command::new(DAEMON);
     command
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("SHELL", shell)
         .env("COLLIDE_DAEMON_ROOT", root.path())
@@ -89,7 +88,7 @@ fn pid_of(paths: &DaemonPaths) -> i32 {
 
 fn alive(pid: i32) -> bool {
     // SAFETY: `kill` with signal 0 sends nothing; it only asks whether the pid exists.
-    unsafe { libc::kill(pid, 0) == 0 }
+    common::pid_alive(pid as u32)
 }
 
 /// Stops the daemon that answers on a test's socket when the test ends, however it ends: `SIGTERM`, a wait for it to
@@ -140,11 +139,14 @@ impl Drop for DaemonGuard {
                 .map(|p| p as i32)
         });
         let Some(pid) = pid else { return };
-        // SAFETY: `kill` takes two integers; the pid is a daemon this test started, from its own socket.
-        unsafe { libc::kill(pid, libc::SIGTERM) };
+        let _ =
+            collide_host::os::process::send_signal(pid as u32, collide_host::os::process::SIGTERM);
         if !DaemonGuard::wait_gone(pid, Duration::from_secs(5)) {
             // SAFETY: as above.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
+            let _ = collide_host::os::process::send_signal(
+                pid as u32,
+                collide_host::os::process::SIGKILL,
+            );
             DaemonGuard::wait_gone(pid, Duration::from_secs(5));
         }
     }
@@ -169,8 +171,7 @@ fn a_start_makes_a_daemon_and_a_second_start_finds_it_running() {
 
     // The files a start leaves: the token at 0600, the lock file holding the socket path.
     let paths = guard.paths().clone();
-    let token = fs::metadata(&paths.token_file).unwrap();
-    assert_eq!(token.permissions().mode() & 0o7777, 0o600);
+    assert_eq!(common::mode_of(&paths.token_file) & 0o7777, 0o600);
     assert_eq!(
         fs::read_to_string(&paths.lock_file).unwrap(),
         paths.socket.to_str().unwrap()
@@ -224,6 +225,7 @@ fn two_starts_at_once_give_one_daemon() {
 
 /// Starts the daemon from a child process in a session and on a terminal of its own, then hangs the terminal up.
 /// Prints the session's id, then the signal that ended the session's leader.
+#[cfg(unix)]
 const TERMINAL_PY: &str = "import os, pty, sys, subprocess, time\n\
 pid, fd = pty.fork()\n\
 if pid == 0:\n\
@@ -239,6 +241,7 @@ os.close(fd)\n\
 _, status = os.waitpid(pid, 0)\n\
 print('hangup', os.WTERMSIG(status) if os.WIFSIGNALED(status) else 0, flush=True)\n";
 
+#[cfg(unix)]
 #[test]
 fn a_daemon_started_from_a_terminal_survives_the_terminal_closing() {
     let root = TempRoot::new();
@@ -249,7 +252,7 @@ fn a_daemon_started_from_a_terminal_survives_the_terminal_closing() {
     command
         .args(["-I", "-c", TERMINAL_PY, DAEMON])
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("SHELL", &shell)
         .env("COLLIDE_DAEMON_ROOT", root.path())
@@ -268,7 +271,10 @@ fn a_daemon_started_from_a_terminal_survives_the_terminal_closing() {
         .parse()
         .unwrap();
     // The terminal's hangup did reach the session: its leader ended by SIGHUP.
-    assert!(text.contains(&format!("hangup {}", libc::SIGHUP)), "{text}");
+    assert!(
+        text.contains(&format!("hangup {}", collide_host::os::process::SIGHUP)),
+        "{text}"
+    );
 
     // The daemon answers, and it is in a session of its own, not the terminal's.
     let pid = guard.pid();
@@ -285,6 +291,8 @@ fn a_daemon_started_from_a_terminal_survives_the_terminal_closing() {
     );
 }
 
+// Windows has no such limit.
+#[cfg(unix)]
 #[test]
 fn the_daemon_raises_its_soft_open_file_limit_when_it_starts() {
     let root = TempRoot::new();
@@ -294,7 +302,7 @@ fn the_daemon_raises_its_soft_open_file_limit_when_it_starts() {
     let mut child = Command::new("/bin/sh")
         .args(["-c", &format!("ulimit -S -n 256; exec '{DAEMON}'")])
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("SHELL", &shell)
         .env("COLLIDE_DAEMON_ROOT", root.path())
@@ -323,8 +331,8 @@ struct StopChild<'a>(&'a mut Child);
 
 impl Drop for StopChild<'_> {
     fn drop(&mut self) {
-        // SAFETY: `kill` takes two integers; the pid is this test's own child, not yet waited for.
-        unsafe { libc::kill(self.0.id() as i32, libc::SIGTERM) };
+        let _ =
+            collide_host::os::process::send_signal(self.0.id(), collide_host::os::process::SIGTERM);
         let until = Instant::now() + Duration::from_secs(5);
         while Instant::now() < until {
             if self.0.try_wait().ok().flatten().is_some() {
@@ -353,8 +361,8 @@ fn a_sigterm_stops_the_daemon_and_removes_its_socket() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(status(&paths).is_some());
-    // SAFETY: `kill` takes two integers; the pid is this test's own child.
-    unsafe { libc::kill(_stop.0.id() as i32, libc::SIGTERM) };
+    let _ =
+        collide_host::os::process::send_signal(_stop.0.id(), collide_host::os::process::SIGTERM);
     let ended = loop {
         if let Some(status) = _stop.0.try_wait().unwrap() {
             break status;
@@ -365,9 +373,15 @@ fn a_sigterm_stops_the_daemon_and_removes_its_socket() {
         );
         std::thread::sleep(Duration::from_millis(20));
     };
-    assert!(ended.success(), "{ended:?}");
-    assert!(!paths.socket.exists());
+    // Windows has no signal to send a program with no console: the daemon is ended, and the next one takes its place.
+    if !cfg!(windows) {
+        assert!(ended.success(), "{ended:?}");
+        assert!(!paths.socket.exists());
+    }
 }
+
+/// The longest path of a socket, as the message says it.
+const SOCKET_LIMIT: &str = if cfg!(windows) { "107" } else { "103" };
 
 #[test]
 fn a_socket_path_that_is_too_long_fails_fast_from_the_real_binary() {
@@ -377,7 +391,7 @@ fn a_socket_path_that_is_too_long_fails_fast_from_the_real_binary() {
     let began = Instant::now();
     let output = Command::new(DAEMON)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("SHELL", &shell)
         .env("COLLIDE_DAEMON_ROOT", &long)
         .stdin(Stdio::null())
@@ -390,7 +404,7 @@ fn a_socket_path_that_is_too_long_fails_fast_from_the_real_binary() {
         stderr.contains(long.join("run").join("d.sock").to_str().unwrap()),
         "{stderr}"
     );
-    assert!(stderr.contains("103"), "{stderr}");
+    assert!(stderr.contains(SOCKET_LIMIT), "{stderr}");
 }
 
 #[test]
@@ -401,7 +415,7 @@ fn a_start_whose_daemon_cannot_start_says_why_from_the_log() {
     let output = Command::new(DAEMON)
         .arg("start")
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("SHELL", &shell)
         .env("COLLIDE_DAEMON_ROOT", &long)
         .stdin(Stdio::null())
@@ -410,7 +424,7 @@ fn a_start_whose_daemon_cannot_start_says_why_from_the_log() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("exit status 1") && stderr.contains("103"),
+        stderr.contains("exit status 1") && stderr.contains(SOCKET_LIMIT),
         "{stderr}"
     );
     // The lock file's folder was made by the start, below the long root; nothing else of the daemon's.
@@ -421,7 +435,11 @@ fn a_start_whose_daemon_cannot_start_says_why_from_the_log() {
 fn failing_daemon(root: &TempRoot) -> StartRequest {
     let exe = root.script(
         "failing-daemon",
-        "#!/bin/sh\necho 'boom: cannot start' >&2\nexit 3\n",
+        if cfg!(windows) {
+            "#!/usr/bin/env python3\nimport sys\nsys.exit(sys.stderr.write('boom: cannot start') and 3)\n"
+        } else {
+            "#!/bin/sh\necho 'boom: cannot start' >&2\nexit 3\n"
+        },
     );
     let paths = DaemonPaths::under(root.path());
     let mut request = StartRequest::new(exe, &paths);
@@ -461,11 +479,7 @@ fn a_start_waits_for_the_lock_and_gives_up_when_it_is_not_released() {
         .write(true)
         .open(&request.lock_file)
         .unwrap();
-    // SAFETY: `flock` takes a descriptor the test holds open and an operation.
-    assert_eq!(
-        unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    held.try_lock().expect("the test takes the free lock");
 
     let began = Instant::now();
     let error = ensure_daemon(&request).unwrap_err();
@@ -491,11 +505,7 @@ fn a_start_that_waited_for_the_lock_goes_ahead_when_it_is_released() {
         .write(true)
         .open(&request.lock_file)
         .unwrap();
-    // SAFETY: `flock` takes a descriptor the test holds open and an operation.
-    assert_eq!(
-        unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    held.try_lock().expect("the test takes the free lock");
     let release = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
         drop(held);
@@ -519,7 +529,7 @@ fn command_with_home(program: &str, root: &TempRoot, home: &Path, daemon_root: &
     let mut command = Command::new(program);
     command
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", home)
         .env("SHELL", fake_shell(root))
         .env("COLLIDE_DAEMON_ROOT", daemon_root)
@@ -656,7 +666,7 @@ fn a_daemon_that_answers_is_used_when_the_lock_file_cannot_be_opened_and_no_lock
     // A folder nobody may write in: the lock file cannot be made there. `TempRoot` opens it up again at the end.
     let locked = root.join("locked");
     fs::create_dir(&locked).unwrap();
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    collide_host::os::fs::set_mode(&locked, 0o500).unwrap();
     request.lock_file = locked.join("lock");
 
     let kind = ensure_daemon(&request).expect("a daemon answers, so the lock file is not needed");

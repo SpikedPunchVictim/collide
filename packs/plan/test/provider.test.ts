@@ -391,7 +391,7 @@ describe("Collide's own items", () => {
   /** Every `epic.md` and every `.md` file directly in a `tasks/`, `questions/` or `proposals/` folder under this repository's epics/. */
   const expectedFiles = (): string[] =>
     readdirSync(join(root, '.collide/planning/epics'), { recursive: true, encoding: 'utf8' }).filter((path) =>
-      /^[^/]+\/(epic\.md|(tasks|questions|proposals)\/[^/]+\.md)$/.test(path),
+      /^[^/]+\/(epic\.md|(tasks|questions|proposals)\/[^/]+\.md)$/.test(path.replaceAll('\\', '/')),
     )
 
   /** The spike folders of this repository's spikes/, listed one level down and never inside. */

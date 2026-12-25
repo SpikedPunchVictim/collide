@@ -7,13 +7,13 @@
 //! A view belongs to the client connection that opened it. Only that one may type through it, and it closes with it.
 //! Every view of a terminal shows what any of them types, because the terminal's program echoes it to all.
 
+use crate::os::net::UnixStream;
 use crate::shim_link::{ConnectError, FrameReader, Next, ShimConnection, connect_shim, send};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use collide_core::owner::RunTerminalOutput;
 use collide_core::shim::{DaemonMessage, ShimMessage, TERMINAL_PROTOCOL};
 use std::collections::HashMap;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};

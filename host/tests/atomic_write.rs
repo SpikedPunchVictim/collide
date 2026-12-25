@@ -7,10 +7,9 @@ use collide_host::atomic_write::{Step, write_atomically};
 use common::TempRoot;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
 
 fn mode_of(path: &std::path::Path) -> u32 {
-    fs::metadata(path).unwrap().permissions().mode() & 0o777
+    common::mode_of(path) & 0o777
 }
 
 /// The names in `dir`, sorted.
@@ -50,6 +49,8 @@ fn the_bytes_land_in_the_target_with_the_mode_asked_for() {
     assert_eq!(mode_of(&root.join("a.yaml")), 0o600);
 }
 
+// Windows has no mode for it: the file takes the access list of its folder.
+#[cfg(unix)]
 #[test]
 fn a_wider_mode_is_given_as_asked() {
     let root = TempRoot::new();
@@ -76,7 +77,7 @@ fn no_temp_file_is_left_after_a_write() {
 fn a_file_a_crash_left_at_the_old_temp_name_is_not_written_through() {
     let root = TempRoot::new();
     fs::write(root.join("a.yaml.tmp"), "stale").unwrap();
-    fs::set_permissions(root.join("a.yaml.tmp"), fs::Permissions::from_mode(0o666)).unwrap();
+    collide_host::os::fs::set_mode(root.join("a.yaml.tmp"), 0o666).unwrap();
     write_atomically(root.path(), "a.yaml", b"fresh", 0o600, |file| file).unwrap();
     assert_eq!(fs::read(root.join("a.yaml")).unwrap(), b"fresh");
     assert_eq!(mode_of(&root.join("a.yaml")), 0o600);

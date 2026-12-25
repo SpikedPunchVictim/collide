@@ -5,17 +5,18 @@
 //!
 //! On macOS they are `getpeereid` and `getsockopt(LOCAL_PEERPID)` for a connection, `geteuid` for the daemon,
 //! `proc_pidinfo(PROC_PIDTBSDINFO)` for the parent, `sysctl(KERN_PROCARGS2)` for the environment and `proc_pidpath` for
-//! the executable. Every process reader answers `None` for a process it cannot look up (it is gone, it is another
-//! user's, or macOS hides it), and never panics. Off macOS nothing is read: the peer's credentials are an
+//! the executable. On Linux they are `SO_PEERCRED` and `/proc`. Every process reader answers `None` for a process it
+//! cannot look up (it is gone, it is another user's, or macOS hides it), and never panics. On any other system
+//! nothing is read: the peer's credentials are an
 //! `Unsupported` error, the daemon's uid is [`NO_UID`] (which no peer has), and every process lookup is `None`, so
 //! a connection is refused and not guessed at.
 //!
 //! The stop (ts-0059-xs, [`crate::stop`]) reads the same way: every pid the system lists ([`all_pids`]), one record per
-//! process ([`record_of`]) that carries `p_uniqueid`, the id macOS never gives to a second process, and the variables of
+//! process ([`record_of`]) that carries `p_uniqueid`, the id macOS never gives to a second process (on Linux, the pid with the tick it started in), and the variables of
 //! a process's environment ([`env_vars_of`]). Nothing here sends a signal.
 
+use crate::os::net::UnixStream;
 use std::io;
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
 /// The daemon's uid where it cannot be read: not a uid a process has, so a uid check against it never passes.
@@ -56,6 +57,7 @@ pub fn parent_pid(pid: u32) -> Option<u32> {
 
 /// When `pid` started, in microseconds since the Unix epoch, as the kernel records it (`p_starttime`); `None` when
 /// `pid` cannot be looked up. The start time with the pid names one process for good, where a pid alone can be reused.
+/// On Linux it is only that, a number for the start that never changes, and no time of day.
 pub fn start_time_us(pid: u32) -> Option<u64> {
     imp::start_time_us(pid)
 }
@@ -82,8 +84,11 @@ pub struct ProcRecord {
     pub uid: u32,
     pub unique_id: u64,
     pub parent_unique_id: u64,
-    /// When the process started, in microseconds since the Unix epoch (`p_starttime`).
+    /// When the process started, as [`start_time_us`] gives it: what a recorded start is compared with.
     pub started_us: u64,
+    /// When the process started, in microseconds since the Unix epoch: what a time of day is compared with. It is
+    /// `started_us` but on Linux, where it moves when the clock is set.
+    pub started_wall_us: u64,
     /// The process has ended and has not been waited for.
     pub zombie: bool,
 }
@@ -170,11 +175,11 @@ fn environment_in(args: &[u8]) -> Option<&[u8]> {
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use crate::os::net::UnixStream;
     use std::ffi::{c_int, c_void};
     use std::io;
     use std::mem::{MaybeUninit, size_of};
     use std::os::fd::AsRawFd;
-    use std::os::unix::net::UnixStream;
     use std::path::PathBuf;
 
     /// How many times a read of the process arguments is tried again when the buffer was too small: the arguments
@@ -312,16 +317,18 @@ mod imp {
         if info.pbi_pid != pid || unique_ids(pid)?.0 != unique_id {
             return None;
         }
+        let started_us = info
+            .pbi_start_tvsec
+            .checked_mul(1_000_000)?
+            .checked_add(info.pbi_start_tvusec)?;
         Some(super::ProcRecord {
             pid,
             parent: info.pbi_ppid,
             uid: info.pbi_uid,
             unique_id,
             parent_unique_id,
-            started_us: info
-                .pbi_start_tvsec
-                .checked_mul(1_000_000)?
-                .checked_add(info.pbi_start_tvusec)?,
+            started_us,
+            started_wall_us: started_us,
             zombie: info.pbi_status == SZOMB,
         })
     }
@@ -410,16 +417,243 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+use crate::os::system as imp;
+
+/// Linux: `SO_PEERCRED` for a connection and `/proc` for a process.
+#[cfg(target_os = "linux")]
 mod imp {
+    use crate::os::net::UnixStream;
+    use std::ffi::c_void;
     use std::io;
-    use std::os::unix::net::UnixStream;
+    use std::mem::size_of;
+    use std::os::fd::AsRawFd;
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    /// The bits a pid takes: `PID_MAX_LIMIT` is 2^22 on 64-bit Linux.
+    const PID_BITS: u32 = 22;
+    /// Where the boot's tag starts in a start time: 2^46 microseconds is more than two years of uptime.
+    const BOOT_TAG_BIT: u32 = 46;
+
+    pub fn daemon_uid() -> u32 {
+        // SAFETY: `geteuid` takes no arguments and cannot fail.
+        unsafe { libc::geteuid() }
+    }
+
+    fn peer(stream: &UnixStream) -> io::Result<libc::ucred> {
+        let mut peer = libc::ucred {
+            pid: 0,
+            uid: super::NO_UID,
+            gid: super::NO_UID,
+        };
+        let mut len = size_of::<libc::ucred>() as libc::socklen_t;
+        // SAFETY: the descriptor is open for as long as the borrow of `stream`; the value pointer is to a local
+        // `ucred` and `len` is its size, both alive through the call.
+        let rc = unsafe {
+            libc::getsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                (&raw mut peer).cast::<c_void>(),
+                &mut len,
+            )
+        };
+        if rc == 0 {
+            Ok(peer)
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    pub fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+        peer(stream).map(|peer| peer.uid)
+    }
+
+    /// The kernel gives the pid as this process's namespace numbers it, so a peer in a sandbox with pids of its own is
+    /// named by the pid it has here. It gives 0 for a peer this namespace has no pid for.
+    pub fn peer_pid(stream: &UnixStream) -> io::Result<u32> {
+        let pid = peer(stream)?.pid;
+        u32::try_from(pid)
+            .ok()
+            .filter(|&p| p > 0)
+            .ok_or_else(|| io::Error::other(format!("the peer's pid is {pid}")))
+    }
+
+    /// What `/proc/<pid>/stat` says.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct Stat {
+        state: u8,
+        parent: u32,
+        /// When the process started, in clock ticks since the machine did.
+        start_ticks: u64,
+    }
+
+    /// Reads a line of `/proc/<pid>/stat`. The second field is the program's name in brackets and may itself hold
+    /// spaces and brackets, so the fields are counted from the last `)`.
+    fn stat_in(text: &[u8]) -> Option<Stat> {
+        let after = text.iter().rposition(|&b| b == b')')? + 1;
+        let mut fields = std::str::from_utf8(&text[after..])
+            .ok()?
+            .split_ascii_whitespace();
+        Some(Stat {
+            state: *fields.next()?.as_bytes().first()?,
+            parent: fields.next()?.parse().ok()?,
+            // Field 22 of the line; the parent was the fourth.
+            start_ticks: fields.nth(17)?.parse().ok()?,
+        })
+    }
+
+    fn stat(pid: u32) -> Option<Stat> {
+        stat_in(&std::fs::read(format!("/proc/{pid}/stat")).ok()?)
+    }
+
+    fn ticks_to_us(ticks: u64) -> Option<u64> {
+        static PER_SECOND: OnceLock<u64> = OnceLock::new();
+        let per_second = *PER_SECOND.get_or_init(|| {
+            // SAFETY: `sysconf` takes a plain value.
+            let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+            u64::try_from(ticks).ok().filter(|&t| t > 0).unwrap_or(100)
+        });
+        ticks.checked_mul(1_000_000 / per_second)
+    }
+
+    /// A number for this boot of the machine, so that a pid and a tick of an earlier boot name another process.
+    fn boot_tag() -> u64 {
+        static TAG: OnceLock<u64> = OnceLock::new();
+        *TAG.get_or_init(|| {
+            let id = std::fs::read("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+            // FNV-1a, folded to 16 bits.
+            let hash = id.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, &byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            });
+            (hash ^ (hash >> 16) ^ (hash >> 32) ^ (hash >> 48)) & 0xffff
+        })
+    }
+
+    /// The start as an identity: this boot's tag and the microseconds since the boot. It is not a wall time, because
+    /// the only one Linux has is the boot's, which moves each time the clock is set (in WSL, whenever the PC wakes):
+    /// the daemon would then take a run it left for another process.
+    fn start_id(stat: &Stat) -> Option<u64> {
+        let us = ticks_to_us(stat.start_ticks)?;
+        (us < 1 << BOOT_TAG_BIT).then_some((boot_tag() << BOOT_TAG_BIT) | us)
+    }
+
+    /// The start as a wall time by the clock as it is set now, rounded up to the end of its tick, so that a process
+    /// is never put before the moment it was started in.
+    fn started_wall_us(stat: &Stat) -> Option<u64> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        let boot = u64::try_from(now.as_micros())
+            .ok()?
+            .checked_sub(crate::clock::linux_nanos(libc::CLOCK_BOOTTIME) / 1000)?;
+        boot.checked_add(ticks_to_us(stat.start_ticks.checked_add(1)?)?)
+    }
+
+    pub fn parent_pid(pid: u32) -> Option<u32> {
+        let parent = stat(pid)?.parent;
+        (parent != 0 && parent != pid).then_some(parent)
+    }
+
+    pub fn is_stopped(pid: u32) -> Option<bool> {
+        Some(matches!(stat(pid)?.state, b'T' | b't'))
+    }
+
+    pub fn is_zombie(pid: u32) -> Option<bool> {
+        Some(is_ended(stat(pid)?.state))
+    }
+
+    fn is_ended(state: u8) -> bool {
+        matches!(state, b'Z' | b'X' | b'x')
+    }
+
+    pub fn start_time_us(pid: u32) -> Option<u64> {
+        start_id(&stat(pid)?)
+    }
+
+    /// The pid and the tick it started in. Linux hands out pids in turn, so one is not given twice within a tick.
+    fn unique_id(pid: u32, stat: &Stat) -> u64 {
+        (stat.start_ticks << PID_BITS) | u64::from(pid)
+    }
+
+    pub fn record_of(pid: u32) -> Option<super::ProcRecord> {
+        use std::os::unix::fs::MetadataExt;
+        let before = stat(pid)?;
+        let uid = std::fs::metadata(format!("/proc/{pid}")).ok()?.uid();
+        // The parent the kernel names now: a process whose parent ended has been given another.
+        let parent_unique_id = match before.parent {
+            0 => 0,
+            parent => stat(parent).map_or(0, |stat| unique_id(parent, &stat)),
+        };
+        let after = stat(pid)?;
+        if after.start_ticks != before.start_ticks || after.parent != before.parent {
+            return None;
+        }
+        Some(super::ProcRecord {
+            pid,
+            parent: after.parent,
+            uid,
+            unique_id: unique_id(pid, &after),
+            parent_unique_id,
+            started_us: start_id(&after)?,
+            started_wall_us: started_wall_us(&after)?,
+            zombie: is_ended(after.state),
+        })
+    }
+
+    pub fn all_pids() -> io::Result<Vec<u32>> {
+        Ok(std::fs::read_dir("/proc")?
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+            .collect())
+    }
+
+    /// The environment in the form `KERN_PROCARGS2` has, with a program and one argument that say nothing.
+    pub fn procargs(pid: u32) -> Option<Vec<u8>> {
+        let environment = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+        let mut args = 1i32.to_ne_bytes().to_vec();
+        args.extend_from_slice(b"-\0-\0");
+        args.extend_from_slice(&environment);
+        args.push(0);
+        Some(args)
+    }
+
+    pub fn executable_of(pid: u32) -> Option<PathBuf> {
+        std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::stat_in;
+
+        #[test]
+        fn a_program_name_with_brackets_and_spaces_does_not_move_the_fields() {
+            let line = b"42 (a) Z 1 (b) S 7 42 42 0 -1 4194304 1 0 0 0 0 0 0 0 20 0 1 0 98765 1 1 18446744073709551615";
+            let stat = stat_in(line).unwrap();
+            assert_eq!(
+                (stat.state, stat.parent, stat.start_ticks),
+                (b'S', 7, 98765)
+            );
+        }
+
+        #[test]
+        fn a_line_cut_short_is_none() {
+            assert!(stat_in(b"42 (a) S 7 42").is_none());
+            assert!(stat_in(b"").is_none());
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+mod imp {
+    use crate::os::net::UnixStream;
+    use std::io;
     use std::path::PathBuf;
 
     fn unsupported() -> io::Error {
         io::Error::new(
             io::ErrorKind::Unsupported,
-            "peer credentials are read on macOS only",
+            "peer credentials cannot be read on this system",
         )
     }
 
@@ -639,7 +873,7 @@ mod tests {
         assert_eq!(env_vars_in(&[1, 0], &["A"]), EnvRead::Unreadable);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
     fn this_process_has_one_record_that_a_second_look_confirms() {
         let me = std::process::id();
@@ -649,10 +883,15 @@ mod tests {
         assert!(!first.zombie);
         assert_eq!(first.parent, parent_pid(me).unwrap());
         assert_eq!(Some(first.started_us), start_time_us(me));
-        assert_eq!(record_of(me), Some(first));
+        // The wall time is worked out from the clock at each look on Linux.
+        let second = record_of(me).map(|record| ProcRecord {
+            started_wall_us: first.started_wall_us,
+            ..record
+        });
+        assert_eq!(second, Some(first));
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
     fn a_child_has_its_own_unique_id_and_names_its_parent_by_it() {
         use std::process::Command;
@@ -668,7 +907,7 @@ mod tests {
         assert_eq!(record_of(record.pid), None, "reaped, so there is no record");
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
     fn the_pid_list_holds_this_process_and_no_zero() {
         let pids = all_pids().unwrap();
@@ -737,7 +976,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
     fn a_stopped_child_is_stopped_and_an_unreaped_one_is_not_live() {
         use std::process::Command;
@@ -754,7 +993,7 @@ mod tests {
         };
         assert_eq!(is_stopped(pid), Some(false));
         assert_eq!(is_zombie(pid), Some(false));
-        // SAFETY: `kill` takes two integers, and the pid is the child started above, not yet waited for.
+        // SAFETY: `kill` takes two integers, and the pid is this test's own child, not reaped yet.
         unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) };
         wait_for("the child to stop", &|| is_stopped(pid) == Some(true));
         // SAFETY: as above.

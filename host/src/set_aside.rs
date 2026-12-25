@@ -11,10 +11,10 @@
 //! (`…-2`, `…-3`) and neither takes the other's.
 
 use crate::clock::civil_date;
+use crate::os::fs::DirBuilderExt;
 use crate::user_packs::{LOCK_FILE, PACKS_FILE};
 use collide_core::resolve::is_safe_token;
 use std::fs;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 /// The folder under `~/.config/collide/` that holds what was moved.
@@ -69,7 +69,7 @@ pub fn reset(config_dir: &Path, board: Option<&str>, stamp: &str) -> Result<SetA
         if let Some(parent) = to.parent() {
             make_dirs(parent)?;
         }
-        fs::rename(&from, &to).map_err(|error| {
+        crate::os::fs::rename(&from, &to).map_err(|error| {
             format!(
                 "{} was not moved to {}: {error}{}",
                 from.display(),

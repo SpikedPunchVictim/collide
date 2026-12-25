@@ -50,7 +50,10 @@ function lock(path: string) {
   chmodSync(path, stat.mode & ~0o222)
 }
 
-const run = (cwd: string, command: string, args: string[]) => execFileSync(command, args, { cwd, stdio: 'inherit' })
+// `tsc` is run by Node from the package that depends on it, not through `pnpm exec`: on Windows `pnpm` is a `.cmd` file,
+// which `execFileSync` cannot start.
+const tsc = (cwd: string, args: string[]) =>
+  execFileSync(process.execPath, [join(cwd, 'node_modules', 'typescript', 'bin', 'tsc'), ...args], { cwd, stdio: 'inherit' })
 
 // Skipped: sources and declarations, source maps, and the `node_modules/.bin` shims that pnpm leaves inside a package.
 const skipped = (path: string) => path.endsWith('.ts') || path.endsWith('.map') || basename(path) === 'node_modules'
@@ -91,12 +94,15 @@ function stagePack(name: string, to: string) {
     copyTree(join(packDir, entry), join(to, entry))
   }
   if (!existsSync(join(packDir, 'package.json'))) return
-  run(packDir, 'pnpm', ['exec', 'tsc', '-p', 'tsconfig.build.json', '--outDir', join(to, 'src')])
+  tsc(packDir, ['-p', 'tsconfig.build.json', '--outDir', join(to, 'src')])
   writeFileSync(join(to, 'package.json'), '{"private": true, "type": "module"}\n')
   copyOwnDependencies(packDir, to)
 }
 
-run(root, 'pnpm', ['--filter', SDK, 'build'])
+// The SDK's own `build` script, step by step.
+const sdkDir = join(root, 'packages', 'pack-sdk')
+rmSync(join(sdkDir, 'dist'), { recursive: true, force: true })
+tsc(sdkDir, ['-p', 'tsconfig.build.json'])
 
 const staging = `${out}.staging`
 remove(staging)

@@ -132,7 +132,7 @@ impl Rig {
 
     /// The board's root as the daemon keeps it.
     fn root(&self) -> String {
-        fs::canonicalize(self.fixture.repo.work())
+        collide_host::os::fs::canonicalize(self.fixture.repo.work())
             .unwrap()
             .to_str()
             .unwrap()
@@ -835,7 +835,11 @@ struct KillOnDrop {
 
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
-        common::signal_if_same(self.pid, self.started_us, libc::SIGKILL);
+        common::signal_if_same(
+            self.pid,
+            self.started_us,
+            collide_host::os::process::SIGKILL,
+        );
     }
 }
 
@@ -925,7 +929,7 @@ fn writes_to_one_root_run_one_at_a_time_and_writes_to_two_roots_do_not_wait_for_
         "-b",
         "side",
     ]);
-    let side = fs::canonicalize(side).unwrap();
+    let side = collide_host::os::fs::canonicalize(side).unwrap();
     let (log, held, free) = (
         rig.fixture.home().join("gate.log"),
         rig.fixture.home().join("held"),
@@ -1500,7 +1504,7 @@ fn the_reference_adapter_starts_under_the_supervisor_from_a_fixture_repo_and_lis
         b"packs:\n  - source: repo:.collide/packs/reference\n",
     );
     repo.commit_all("a reference board");
-    let work = fs::canonicalize(repo.work()).unwrap();
+    let work = collide_host::os::fs::canonicalize(repo.work()).unwrap();
 
     let config = ConfigService::new(
         Some(root.path().display().to_string()),

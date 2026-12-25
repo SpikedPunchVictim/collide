@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { EPIC_FILE, fileVersion, makeRepo, spawnProvider } from './helpers.ts'
+import { KILLED } from './killed.ts'
 
 const PLANNING = '.collide/planning'
 const TASKS = join(PLANNING, 'epics/ep-001-aa/tasks')
@@ -104,7 +105,7 @@ test('a writer killed between the temp write and the rename leaves the old file 
 
   const doomed = await spawnProvider(root, { COLLIDE_FAILPOINT: 'before-rename' })
   await expect(doomed.request('apply', { op: 'setStatus', id: 'ts-0001-aa', args: { category: 'done' }, version: fileVersion(file) })).rejects.toThrow('before it answered')
-  expect(await doomed.exited).toEqual({ code: null, signal: 'SIGKILL' })
+  expect(await doomed.exited).toEqual(KILLED)
 
   expect(readFileSync(file).equals(before)).toBe(true)
   expect(statSync(file).mode).toBe(mode)

@@ -293,7 +293,7 @@ fn repos_the_board_names_with_gh_signed_out_are_stale_with_cause_auth_and_not_qu
 
 #[test]
 fn no_node_on_the_login_shells_path_leaves_the_board_open_and_github_stale_with_cause_other() {
-    let path = "/usr/bin:/bin";
+    let path = common::SYSTEM_PATH;
     assert!(
         find_on_path("node", path.as_ref()).is_none(),
         "this test needs a PATH with no node, and {path} has one"

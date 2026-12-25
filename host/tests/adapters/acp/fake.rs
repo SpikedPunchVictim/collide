@@ -98,7 +98,7 @@ impl FakeAcp {
             .arg(path)
             .current_dir(root.path())
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", super::common::SYSTEM_PATH)
             .env("HOME", root.path())
             .env("COLLIDE_DAEMON_ROOT", root.path())
             .stdin(Stdio::piped())
@@ -213,8 +213,7 @@ impl Drop for Running {
     fn drop(&mut self) {
         if let Some(shim) = self.0.take() {
             let pid = shim.identity().pid;
-            // SAFETY: `kill` takes two integers; the pid is the child this test's shim started and has not reaped.
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            let _ = collide_host::os::process::send_signal(pid, collide_host::os::process::SIGKILL);
             let _ = shim::reap(pid);
         }
     }
@@ -311,13 +310,13 @@ fn run(
     fs::create_dir(&run_dir).unwrap();
     prepare(root.path());
     let spec = ShimSpec {
-        program: PYTHON.into(),
+        program: super::common::python().into(),
         args: vec![
             fake_acp_script().display().to_string(),
             recording.display().to_string(),
         ],
         env: BTreeMap::from([
-            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("PATH".to_string(), super::common::SYSTEM_PATH.to_string()),
             ("HOME".to_string(), root.path().display().to_string()),
             (
                 "COLLIDE_DAEMON_ROOT".to_string(),

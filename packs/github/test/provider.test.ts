@@ -30,7 +30,7 @@ const later = () => new Promise((resolve) => setImmediate(resolve))
 
 const open = () => {
   sent.length = 0
-  const handlers = githubProvider({ env: { PATH: `${gh.bin}:/usr/bin:/bin` } })
+  const handlers = githubProvider({ env: { PATH: gh.path } })
   const initialize = (board: { origin: string | null; repos: string[] } = { origin: null, repos: ['acme/edge'] }) =>
     handlers.initialize({ config: { apiUrl: fake.url }, root: folder, board }, notify)
   return { handlers, initialize }
@@ -86,7 +86,7 @@ test('the notice of a board known only by its origin is quiet, and the later wat
 })
 
 test('with no repository nothing is checked again by list, watch or get', async () => {
-  const handlers = githubProvider({ env: { PATH: `${gh.bin}:/usr/bin:/bin` } })
+  const handlers = githubProvider({ env: { PATH: gh.path } })
   await handlers.initialize({ config: { apiUrl: fake.url }, root: folder, board: { origin: null, repos: [] } }, notify)
   await handlers.watch?.({ checkouts: [] }, notify)
   await handlers.list({}, notify)
@@ -127,7 +127,7 @@ test('a rate limit seen by one list is refused by the next without asking, until
   sent.length = 0
   fake.remaining = 0
   const clock = { now: Date.UTC(2029, 11, 31) }
-  const handlers = githubProvider({ env: { PATH: `${gh.bin}:/usr/bin:/bin` }, now: () => clock.now })
+  const handlers = githubProvider({ env: { PATH: gh.path }, now: () => clock.now })
   const board = { origin: null, repos: ['acme/edge'] }
   await handlers.initialize({ config: { apiUrl: fake.url }, root: folder, board }, notify)
   const asked = fake.requests.length
@@ -154,7 +154,7 @@ test('the closed window starts closedDays before the clock of the provider, on c
     issueOf('acme/edge', 2, { state: 'closed', closed_at: at(29), updated_at: at(29) }),
     issueOf('acme/edge', 1, { state: 'closed', closed_at: at(31), updated_at: at(31) }),
   ]))
-  const handlers = githubProvider({ env: { PATH: `${gh.bin}:/usr/bin:/bin` }, now: () => clock })
+  const handlers = githubProvider({ env: { PATH: gh.path }, now: () => clock })
   const board = { origin: 'acme/edge', repos: [] }
   await handlers.initialize({ config: { apiUrl: fake.url }, root: folder, board }, notify)
   expect((await handlers.list({}, notify)).tasks.map((task) => task.id)).toEqual(['acme/edge#2'])
@@ -187,7 +187,7 @@ test('the effective set with projects: the origin is not added when projects are
 
 const projectSource = () => {
   sent.length = 0
-  const source = githubSource({ env: { PATH: `${gh.bin}:/usr/bin:/bin` } })
+  const source = githubSource({ env: { PATH: gh.path } })
   const initialize = (projects: Array<{ owner: string; number: number }>, extra: object = {}) =>
     source.handlers.initialize(
       { config: { apiUrl: fake.url }, root: folder, board: { origin: null, repos: [], projects, ...extra } },

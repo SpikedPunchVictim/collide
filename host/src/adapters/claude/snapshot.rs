@@ -9,7 +9,9 @@
 //! | `agents.json` | the role's definition, under `collide-<pack>-<role>`, with the run's rules ending its prompt |
 //! | `mcp.json` | the MCP servers the daemon passes, none by default |
 
-use super::launch::{AGENTS_FILE, MCP_FILE, SETTINGS_FILE, agent_name};
+use super::launch::{
+    AGENTS_FILE, MCP_FILE, RUN_SUBPROCESS_SCRUB, SETTINGS_FILE, SUBPROCESS_SCRUB_VAR, agent_name,
+};
 use super::sandbox_settings::{sandbox_settings, session_start};
 use collide_core::adapter::{LaunchError, LaunchRequest};
 use collide_core::rules_block::rules_block;
@@ -71,13 +73,17 @@ fn settings(plan: &SandboxPlan) -> Result<Value, LaunchError> {
     settings.insert("autoMemoryEnabled".into(), json!(false));
     // The person's secret-shaped `env` names, each written blank. Claude applies this file over the user's settings,
     // so the agent's Bash gets the blank (`ts-0243-zv`, measured).
-    if !plan.blank_env.is_empty() {
-        let blank: Map<String, Value> = plan
-            .blank_env
-            .iter()
-            .map(|name| (name.clone(), Value::String(String::new())))
-            .collect();
-        settings.insert("env".into(), Value::Object(blank));
+    let mut env: Map<String, Value> = plan
+        .blank_env
+        .iter()
+        .map(|name| (name.clone(), Value::String(String::new())))
+        .collect();
+    // Over the person's settings as well: their `1` would take the sandbox's write limits away on Linux.
+    if cfg!(target_os = "linux") {
+        env.insert(SUBPROCESS_SCRUB_VAR.into(), RUN_SUBPROCESS_SCRUB.into());
+    }
+    if !env.is_empty() {
+        settings.insert("env".into(), Value::Object(env));
     }
     let hooks = settings
         .get_mut("hooks")

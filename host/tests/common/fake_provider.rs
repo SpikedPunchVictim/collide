@@ -3,7 +3,7 @@
 //! clears the environment: the child gets only the variables named here, a `HOME` and `COLLIDE_DAEMON_ROOT` of the
 //! test's own root, and `COLLIDE_PACK_DATA`.
 
-use super::{PYTHON, TempRoot};
+use super::TempRoot;
 use collide_host::builtin_packs::ProviderLaunch;
 use std::collections::BTreeMap;
 use std::fs;
@@ -17,7 +17,7 @@ pub fn fake_provider_script() -> PathBuf {
 pub fn base_env(root: &TempRoot) -> BTreeMap<String, String> {
     let root = root.path().display().to_string();
     BTreeMap::from([
-        ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+        ("PATH".to_string(), super::SYSTEM_PATH.to_string()),
         ("HOME".to_string(), root.clone()),
         ("COLLIDE_DAEMON_ROOT".to_string(), root),
     ])
@@ -33,7 +33,7 @@ pub fn fake_launch(root: &TempRoot, modes: &[&str]) -> ProviderLaunch {
     args.extend(modes.iter().map(|mode| mode.into()));
     ProviderLaunch {
         pack_dir,
-        program: PathBuf::from(PYTHON),
+        program: PathBuf::from(super::python()),
         args,
         data: Some(data),
         env: Some(base_env(root)),

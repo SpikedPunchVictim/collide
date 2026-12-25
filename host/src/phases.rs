@@ -104,6 +104,9 @@ use crate::disk::{DiskGuard, FloorSource, FreeSpace};
 use crate::held_hosts::{HeldHost, HeldHosts, is_over};
 use crate::metrics::Metrics;
 use crate::metrics_store::WaitKind;
+use crate::os::fs::{DirBuilderExt, OpenOptionsExt};
+use crate::os::net::UnixStream;
+use crate::os::process;
 use crate::queue::Queue;
 use crate::read_guard::{self, ReadGuard};
 use crate::shim::{
@@ -135,9 +138,6 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -857,6 +857,12 @@ impl Phases {
         self.entry(key).map(|e| locked(&e.inner).state.clone())
     }
 
+    /// Whether a person asked for the phase to stop, whether or not it has yet.
+    pub fn stop_requested(&self, key: &PhaseKey) -> bool {
+        self.entry(key)
+            .is_some_and(|e| locked(&e.inner).stop_requested)
+    }
+
     /// Whether the phase's shim answers; `None` for an unknown phase.
     pub fn health(&self, key: &PhaseKey) -> Option<Health> {
         self.entry(key).map(|e| locked(&e.inner).health.clone())
@@ -1301,18 +1307,7 @@ impl Phases {
         command.env(RUNTIME_MARKER, "1");
         // The values a spec names but does not hold: the shim passes them to its child.
         command.envs(secrets);
-        // SAFETY: the closure runs between fork and exec and calls only `setsid`, which is async-signal-safe and
-        // allocates nothing.
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() == -1 {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let mut child = command
-            .spawn()
+        let mut child = process::spawn_detached(&mut command)
             .map_err(io_error(format!("starting {} shim", exe.display())))?;
         let pid = child.id();
         {
@@ -3240,7 +3235,7 @@ fn archive_attempt(dir: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(&target)?;
     for path in moving {
         if let Some(name) = path.file_name() {
-            fs::rename(&path, target.join(name))?;
+            crate::os::fs::rename(&path, target.join(name))?;
         }
     }
     Ok(())
@@ -3439,7 +3434,7 @@ pub fn move_damaged_exit(dir: &Path, wall_ms: u64) -> io::Result<PathBuf> {
         };
         let to = dir.join(name);
         if !to.exists() {
-            fs::rename(&from, &to)?;
+            crate::os::fs::rename(&from, &to)?;
             return Ok(to);
         }
     }

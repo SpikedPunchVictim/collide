@@ -260,8 +260,7 @@ fn recording_git(root: &TempRoot, dir_name: &str) -> (OsString, PathBuf) {
     let ran = root.join(&format!("{dir_name}-ran"));
     let body = format!("#!/bin/sh\necho ran >> '{}'\nexit 1\n", ran.display());
     fs::write(dir.join("git"), body).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(dir.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(dir.join("git")).unwrap();
     (dir.into_os_string(), ran)
 }
 
@@ -331,8 +330,7 @@ fn tracing_git(root: &TempRoot) -> (OsString, PathBuf, PathBuf) {
         env.display()
     );
     fs::write(dir.join("git"), body).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(dir.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(dir.join("git")).unwrap();
     (dir.into_os_string(), args, env)
 }
 
@@ -399,8 +397,14 @@ fn git_gets_the_fetchs_own_home_and_path_and_the_ssh_agent_and_config_home_only_
         ..env_of(&root, real_path())
     };
     let (_, env) = traced_fetch(&root, given);
+    // The shell of Git for Windows writes the folder in its own form.
+    let home = root.path().file_name().unwrap().to_str().unwrap();
     assert!(
-        env.contains(&format!("HOME={}", root.path().display())),
+        env.contains(&format!("HOME={}", root.path().display()))
+            || cfg!(windows)
+                && env
+                    .iter()
+                    .any(|line| line.starts_with("HOME=") && line.ends_with(home)),
         "{env:?}"
     );
     assert!(
@@ -444,7 +448,11 @@ fn nothing_else_of_the_callers_environment_reaches_git() {
     ];
     for line in &env {
         let name = line.split('=').next().unwrap();
-        assert!(ALLOWED.contains(&name), "{name} reached git: {env:?}");
+        // The shell that prints them adds Windows' own.
+        assert!(
+            cfg!(windows) || ALLOWED.contains(&name),
+            "{name} reached git: {env:?}"
+        );
     }
     for never in [
         "GIT_SSH_COMMAND",

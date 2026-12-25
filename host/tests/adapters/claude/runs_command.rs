@@ -30,7 +30,7 @@ fn collide(fx: &Fixture, agent_of: Option<&str>, words: &[&str]) -> Said {
         .args(words)
         .current_dir(&fx.repo)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", super::common::SYSTEM_PATH)
         .env("HOME", fx.root.path())
         .env("COLLIDE_DAEMON_ROOT", fx.root.path())
         .envs(agent_of.map(|run| (RUN_MARKER, run)))

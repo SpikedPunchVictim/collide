@@ -224,7 +224,8 @@ describe('list reads each spike record', () => {
     expect(invalid).toEqual([])
   })
 
-  test('a spike folder that cannot be opened is a task.invalid for that folder, and the scan goes on', async () => {
+  // Windows has no mode that takes the right to read from the owner.
+  test.skipIf(process.platform === 'win32')('a spike folder that cannot be opened is a task.invalid for that folder, and the scan goes on', async () => {
     const root = repoOf(
       {
         [`${SPIKES}/${SPIKE}-shut/record.md`]: record(SPIKE),

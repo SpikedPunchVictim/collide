@@ -165,15 +165,21 @@ fn each_blanked_env_name_is_an_empty_string_in_the_settings_in_both_modes() {
         request.sandbox.mode = mode;
         request.sandbox.blank_env = vec!["MY_API_KEY".into(), "ZED_TOKEN".into()];
         let files = snapshot_files(&request, DEFINITION, &Map::new()).unwrap();
-        assert_eq!(
-            parse(&files.settings)["env"],
-            json!({ "MY_API_KEY": "", "ZED_TOKEN": "" }),
-            "{mode:?}"
-        );
+        let mut env = json!({ "MY_API_KEY": "", "ZED_TOKEN": "" });
+        // Every run on Linux sets this one too.
+        if cfg!(target_os = "linux") {
+            env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = json!("0");
+        }
+        assert_eq!(parse(&files.settings)["env"], env, "{mode:?}");
     }
 }
 
 #[test]
 fn a_plan_with_nothing_to_blank_writes_no_env_key() {
-    assert!(parse(&files(DEFINITION).settings).get("env").is_none());
+    let settings = parse(&files(DEFINITION).settings);
+    let expected = json!({ "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "0" });
+    assert_eq!(
+        settings.get("env"),
+        cfg!(target_os = "linux").then_some(&expected)
+    );
 }

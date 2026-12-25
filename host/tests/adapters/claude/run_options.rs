@@ -83,13 +83,14 @@ fn the_default_role_adds_the_worktree_and_the_variable_and_no_plugin_when_there_
     let (run, seen) = launched(&mut fx, None, &launch);
     let tree = fx.workspace_dir(&run);
     assert_eq!(
-        value_of(&seen.argv, "--add-dir").map(|dir| fs::canonicalize(dir).unwrap()),
-        Some(fs::canonicalize(&tree).unwrap())
+        value_of(&seen.argv, "--add-dir")
+            .map(|dir| collide_host::os::fs::canonicalize(dir).unwrap()),
+        Some(collide_host::os::fs::canonicalize(&tree).unwrap())
     );
     assert_eq!(seen.env[ADD_DIR_VAR], "1");
     assert_eq!(
-        fs::canonicalize(&seen.cwd).unwrap(),
-        fs::canonicalize(&tree).unwrap()
+        collide_host::os::fs::canonicalize(&seen.cwd).unwrap(),
+        collide_host::os::fs::canonicalize(&tree).unwrap()
     );
     assert!(!seen.argv.iter().any(|word| word == "--plugin-dir"));
     for flag in [

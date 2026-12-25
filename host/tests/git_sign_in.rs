@@ -58,7 +58,7 @@ impl Setup {
             home.join(".gitconfig"),
             format!(
                 "[credential]\n\thelper = !{}\n",
-                root.join("global-helper").display()
+                common::with_slashes(root.join("global-helper").to_str().unwrap())
             ),
         )
         .unwrap();
@@ -66,7 +66,7 @@ impl Setup {
             root.join("system.gitconfig"),
             format!(
                 "[credential]\n\thelper = !{}\n",
-                root.join("system-helper").display()
+                common::with_slashes(root.join("system-helper").to_str().unwrap())
             ),
         )
         .unwrap();

@@ -85,8 +85,7 @@ fn board_over(answer: Option<&str>, files: &[(&str, &str)]) -> (Rig, String) {
         None => drop(fs::copy(fixtures().join(format!("{}-arch/plan", name())), &fake).unwrap()),
         Some(json) => {
             fs::write(&fake, format!("#!/bin/sh\ncat <<'EOF'\n{json}\nEOF\n")).unwrap();
-            fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-                .unwrap();
+            common::make_executable(&fake).unwrap();
         }
     }
     let pack = format!(".collide/packs/{}", name());
@@ -152,8 +151,7 @@ fn get(rig: &Rig, board: &str, id: &str) -> TaskGetResult {
 /// over the same tree.
 fn fakes_queue(rig: &Rig) -> Vec<String> {
     let home = rig.home();
-    let run = Command::new("node")
-        .env_clear()
+    let run = collide_host::os::process::keep_system_env(Command::new("node").env_clear())
         .env("PATH", std::env::var_os("PATH").unwrap())
         .env("HOME", home)
         .current_dir(rig.repo.work())

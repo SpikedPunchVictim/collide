@@ -225,8 +225,7 @@ impl ProviderClient {
         options: ClientOptions,
         events: Sender<ProviderEvent>,
     ) -> Result<Self, ClientError> {
-        let mut child = launch
-            .command()
+        let mut child = crate::os::process::keep_system_env(&mut launch.command())
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

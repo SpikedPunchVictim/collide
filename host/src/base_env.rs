@@ -25,15 +25,15 @@
 //! | `daemon: base environment` | [`BaseEnvironment::for_scrubbed_child`] | an agent's child's scrubbed environment |
 
 use crate::clock::{Clock, Clocks, Reading, Timer};
+use crate::os::process;
 use crate::stop::RUNTIME_MARKER;
 use collide_core::adapter::EnvStrip;
 use collide_core::env_scrub::is_secret_shaped;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
-use std::os::unix::io::AsRawFd;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
+use std::sync::mpsc;
 use std::time::Duration;
 
 /// The most output the capture reads, in bytes (0.2: 1 MiB).
@@ -63,6 +63,10 @@ pub const FALLBACK_LANG: &str = "en_US.UTF-8";
 pub enum EnvSource {
     /// The login shell `shell` printed it.
     LoginShell { shell: String },
+    /// Windows gave it: there is no login shell there, and a person's variables are the system's to hand out
+    /// ([`crate::os::system::user_environment`]).
+    #[cfg(windows)]
+    System,
     /// The capture failed, so this is the minimal environment. `shell` is the shell that was tried, when there was
     /// one, and `reason` is why it failed, for the log.
     Minimal {
@@ -90,7 +94,16 @@ impl Default for CaptureOptions {
             timeout: CAPTURE_TIMEOUT,
             cap_bytes: CAPTURE_CAP_BYTES,
             fallback: std::env::vars_os()
-                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                .filter_map(|(k, v)| {
+                    let name = k.into_string().ok()?;
+                    // Windows spells it `Path` and takes any case; the crate looks it up as `PATH`.
+                    let name = if cfg!(windows) && name.eq_ignore_ascii_case("PATH") {
+                        "PATH".to_string()
+                    } else {
+                        name
+                    };
+                    Some((name, v.into_string().ok()?))
+                })
                 .collect(),
         }
     }
@@ -129,7 +142,15 @@ impl BaseEnvironment {
         options: &CaptureOptions,
         sessions: &CaptureSessions,
     ) -> BaseEnvironment {
-        let (mut vars, source) = match run_login_shell(shell, clocks, options, sessions) {
+        #[cfg(windows)]
+        if shell.is_empty() {
+            return BaseEnvironment {
+                vars: with_lang(crate::os::system::user_environment(&options.fallback)),
+                source: EnvSource::System,
+                captured_at: clocks.read(Clock::Wall),
+            };
+        }
+        let (vars, source) = match run_login_shell(shell, clocks, options, sessions) {
             Ok(vars) => (
                 vars,
                 EnvSource::LoginShell {
@@ -144,11 +165,8 @@ impl BaseEnvironment {
                 },
             ),
         };
-        if vars.get("LANG").is_none_or(|lang| lang.is_empty()) {
-            vars.insert("LANG".to_string(), FALLBACK_LANG.to_string());
-        }
         BaseEnvironment {
-            vars,
+            vars: with_lang(vars),
             source,
             captured_at: clocks.read(Clock::Wall),
         }
@@ -224,6 +242,13 @@ impl BaseEnvironment {
     }
 }
 
+fn with_lang(mut vars: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    if vars.get("LANG").is_none_or(|lang| lang.is_empty()) {
+        vars.insert("LANG".to_string(), FALLBACK_LANG.to_string());
+    }
+    vars
+}
+
 /// What a scrubbed child gets, and the names the scrub took out ([`BaseEnvironment::for_scrubbed_child`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScrubbedEnv {
@@ -284,6 +309,8 @@ impl EnvSource {
     /// One line for the daemon's log: the shell, and the reason when the capture fell back.
     pub fn describe(&self) -> String {
         match self {
+            #[cfg(windows)]
+            EnvSource::System => "base environment taken from Windows".to_string(),
             EnvSource::LoginShell { shell } => format!("base environment captured from {shell}"),
             EnvSource::Minimal { shell, reason } => format!(
                 "base environment fell back to the minimal one: shell {}: {reason}",
@@ -306,7 +333,7 @@ pub struct CaptureSessions {
 #[derive(Default)]
 struct SessionsState {
     /// The pid of each shell that has not been waited for. It is the id of the shell's process group.
-    live: BTreeSet<libc::pid_t>,
+    live: BTreeSet<u32>,
     /// Set by [`CaptureSessions::end_all`]; no capture starts after it.
     ended: bool,
 }
@@ -317,7 +344,7 @@ impl CaptureSessions {
         let mut state = self.lock();
         state.ended = true;
         for pid in &state.live {
-            kill_session(*pid);
+            process::kill_group(*pid);
         }
     }
 
@@ -335,7 +362,7 @@ impl CaptureSessions {
         if state.ended {
             return false;
         }
-        state.live.insert(pid as libc::pid_t);
+        state.live.insert(pid);
         true
     }
 
@@ -343,13 +370,14 @@ impl CaptureSessions {
     /// [`CaptureSessions::end_all`] takes: a pid in `live` is therefore always one that nothing else can have taken.
     fn release(&self, pid: u32) {
         let mut state = self.lock();
-        kill_session(pid as libc::pid_t);
-        state.live.remove(&(pid as libc::pid_t));
+        process::kill_group(pid);
+        process::forget_group(pid);
+        state.live.remove(&pid);
     }
 }
 
-/// How far a poll waits before the loop looks at the timer again, in milliseconds.
-const POLL_SLICE_MS: i32 = 50;
+/// How long the loop waits for output before it looks at the timer again.
+const POLL_SLICE: Duration = Duration::from_millis(50);
 
 /// The bytes read from the shell, and why reading stopped.
 enum ReadEnd {
@@ -368,10 +396,7 @@ fn marker(kind: &str, nonce: &str) -> String {
 /// 64 bits from the system's random source, as hex, so a profile that prints something cannot print a marker.
 fn nonce() -> String {
     let mut bytes = [0u8; 8];
-    let from_system = std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .is_ok();
-    if !from_system {
+    if crate::os::random_bytes(&mut bytes).is_err() {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64);
@@ -399,30 +424,21 @@ fn run_login_shell(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    // SAFETY: `setsid` takes no arguments and is async-signal-safe, which `pre_exec` requires. The shell becomes the
-    // leader of a session and of a process group of its own, whose id is its pid.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    let mut child = command
-        .spawn()
+    // The shell becomes the leader of a session and of a process group of its own, whose id is its pid.
+    let mut child = process::spawn_in_session(&mut command)
         .map_err(|e| format!("could not start {shell}: {e}"))?;
     // The sessions can have ended between the check above and the start.
     if !sessions.add(child.id()) {
-        kill_session(child.id() as libc::pid_t);
+        process::kill_group(child.id());
+        process::forget_group(child.id());
         let _ = child.wait();
         return Err(ENDED_REASON.to_string());
     }
     let timer = Timer::start(Clock::Uptime, options.timeout, clocks.read(Clock::Uptime))
         .map_err(|e| e.to_string())?;
-    let mut stdout = child.stdout.take().expect("stdout is piped");
+    let stdout = child.stdout.take().expect("stdout is piped");
     let mut buf = Vec::new();
-    let outcome = read_output(&mut stdout, &mut buf, &end, options.cap_bytes, || {
+    let outcome = read_output(stdout, &mut buf, &end, options.cap_bytes, || {
         timer.is_over(clocks.read(Clock::Uptime)).unwrap_or(true)
     });
     // The session is killed after reading, whatever was read, and before the shell is waited for: the shell's pid is
@@ -454,63 +470,52 @@ fn run_login_shell(
 
 fn describe_status(status: std::io::Result<std::process::ExitStatus>) -> String {
     match status {
-        Ok(status) => match (status.code(), status.signal()) {
-            (Some(code), _) => format!("exit status {code}"),
-            (None, Some(signal)) => format!("ended by signal {signal}"),
+        Ok(status) => match (status.code(), process::ending_signal(&status)) {
+            (_, Some(signal)) => format!("ended by signal {signal}"),
+            (Some(code), None) => format!("exit status {code}"),
             _ => "ended".to_string(),
         },
         Err(e) => format!("its status could not be read: {e}"),
     }
 }
 
-/// Kills the shell's session: its process group, which has the shell's pid as its id because the shell called `setsid`.
-/// The caller holds the pid of a shell it has not waited for.
-fn kill_session(pid: libc::pid_t) {
-    // SAFETY: `killpg` takes two integers. The group is the one `setsid` made for this child, which has not been
-    // waited for, so its id is still this child's.
-    unsafe {
-        libc::killpg(pid, libc::SIGKILL);
-    }
-}
-
 /// Reads `stdout` into `buf` until `end` is in it, the shell closes its output, the cap is passed or `over` says the
-/// time is up. It polls, so that the timer is looked at while the shell prints nothing.
+/// time is up. The reads are on a thread of their own, so that the timer is looked at while the shell prints nothing.
+/// The thread ends with the shell's session, which the caller kills, or at its first piece that nobody takes.
 fn read_output(
-    stdout: &mut std::process::ChildStdout,
+    mut stdout: std::process::ChildStdout,
     buf: &mut Vec<u8>,
     end: &str,
     cap: usize,
     over: impl Fn() -> bool,
 ) -> std::io::Result<ReadEnd> {
-    let fd = stdout.as_raw_fd();
-    let mut chunk = [0u8; 8192];
+    let (send, pieces) = mpsc::sync_channel::<std::io::Result<Vec<u8>>>(4);
+    std::thread::Builder::new()
+        .name("collide-env-read".to_string())
+        .spawn(move || {
+            let mut chunk = [0u8; 8192];
+            loop {
+                let piece = match stdout.read(&mut chunk) {
+                    Ok(0) => return,
+                    Ok(n) => Ok(chunk[..n].to_vec()),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => Err(e),
+                };
+                let failed = piece.is_err();
+                if send.send(piece).is_err() || failed {
+                    return;
+                }
+            }
+        })?;
     loop {
         if over() {
             return Ok(ReadEnd::TimedOut);
         }
-        let mut poll = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: `poll` points at one `pollfd` that lives for the call, and the count says so.
-        let ready = unsafe { libc::poll(&mut poll, 1, POLL_SLICE_MS) };
-        if ready < 0 {
-            let error = std::io::Error::last_os_error();
-            if error.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
-        if ready == 0 {
-            continue;
-        }
         let before = buf.len();
-        match stdout.read(&mut chunk) {
-            Ok(0) => return Ok(ReadEnd::Closed),
-            Ok(n) => buf.extend_from_slice(&chunk[..n]),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
+        match pieces.recv_timeout(POLL_SLICE) {
+            Ok(piece) => buf.extend_from_slice(&piece?),
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(ReadEnd::Closed),
         }
         if buf.len() > cap {
             return Ok(ReadEnd::OverCap);

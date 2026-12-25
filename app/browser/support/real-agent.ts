@@ -7,7 +7,7 @@
 // Nothing here runs unless `COLLIDE_REAL_AGENT=1` is set, and a check that is not opted in is skipped before any world,
 // daemon or child starts. The ledger is required: a run that cannot be added up is not run.
 import { appendFileSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 
 export type Env = Readonly<Record<string, string | undefined>>
 
@@ -192,7 +192,7 @@ export const SNIPPET_REQUEST =
 
 /** The first file called `name` in the folders of `path` (colon separated), or null. Nothing is run. */
 export function onPath(name: string, path: string, isFileAt: (file: string) => boolean = isFile): string | null {
-  for (const folder of path.split(':')) {
+  for (const folder of path.split(delimiter)) {
     if (folder === '') continue
     const file = join(folder, name)
     if (isFileAt(file)) return file

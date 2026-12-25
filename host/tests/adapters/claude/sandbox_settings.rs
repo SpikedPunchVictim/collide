@@ -87,11 +87,8 @@ impl Tree {
 }
 
 fn real(path: &Path) -> String {
-    fs::canonicalize(path)
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string()
+    let path = collide_host::os::fs::canonicalize(path).unwrap();
+    super::common::with_slashes(path.to_str().unwrap())
 }
 
 fn request_with(plan: SandboxPlan) -> LaunchRequest {
@@ -118,7 +115,7 @@ fn strings(value: &Value) -> Vec<String> {
         .as_array()
         .unwrap_or_else(|| panic!("not a list: {value}"))
         .iter()
-        .map(|item| item.as_str().expect("text").to_string())
+        .map(|item| super::common::with_slashes(item.as_str().expect("text")))
         .collect()
 }
 
@@ -129,6 +126,13 @@ fn launch(mode: GuardMode, tree: &Tree) -> LaunchSpec {
 }
 
 // ---- the launch line ---------------------------------------------------------------------------------------------
+
+/// The folder that holds Claude's shared temp folder.
+const CLAUDE_TMP: &str = if cfg!(target_os = "linux") {
+    "/tmp"
+} else {
+    "/private/tmp"
+};
 
 #[test]
 fn the_launch_line_carries_permission_mode_default_in_both_modes() {
@@ -289,13 +293,13 @@ fn the_other_claude_sessions_temp_folders_are_denied_for_reads_and_writes_and_th
  {
     let tree = Tree::new();
     let plan = tree.plan(GuardMode::Contained, &[], &[]);
-    let glob = format!("/private/tmp/claude-{}/-**", plan.uid);
+    let glob = format!("{CLAUDE_TMP}/claude-{}/-**", plan.uid);
     assert_eq!(other_sessions_glob(plan.uid), glob);
     let settings = settings_of(plan.clone());
     let filesystem = &settings["sandbox"]["filesystem"];
     assert!(strings(&filesystem["denyWrite"]).contains(&glob));
     assert!(strings(&filesystem["denyRead"]).contains(&glob));
-    let whole = format!("/private/tmp/claude-{}", plan.uid);
+    let whole = format!("{CLAUDE_TMP}/claude-{}", plan.uid);
     for list in ["denyWrite", "denyRead", "allowWrite"] {
         let held = strings(&filesystem[list]);
         assert!(
@@ -312,7 +316,7 @@ fn the_other_claude_sessions_temp_folders_are_denied_for_reads_and_writes_and_th
 #[test]
 fn contained_allows_bash_and_edit_and_write_in_the_worktree() {
     let tree = Tree::new();
-    let work = real(&tree.path("work"));
+    let work = super::common::in_a_rule(&real(&tree.path("work")));
     let allow = strings(&contained(&tree)["permissions"]["allow"]);
     assert_eq!(
         allow,
@@ -337,7 +341,7 @@ fn ask_everything_allows_neither_bash_nor_edit_nor_write() {
 #[test]
 fn both_modes_deny_edit_and_write_on_the_worktrees_git_file() {
     let tree = Tree::new();
-    let work = real(&tree.path("work"));
+    let work = super::common::in_a_rule(&real(&tree.path("work")));
     for settings in [contained(&tree), ask_everything(&tree)] {
         let deny = strings(&settings["permissions"]["deny"]);
         assert!(deny.contains(&format!("Edit(/{work}/.git)")), "{deny:?}");
@@ -346,6 +350,11 @@ fn both_modes_deny_edit_and_write_on_the_worktrees_git_file() {
 }
 
 // ---- the hook ---------------------------------------------------------------------------------------------------
+
+/// The command of a hook as a path with `/`: a path of Windows is quoted, for the shell that runs it.
+fn unquoted(command: &Value) -> String {
+    super::common::with_slashes(command.as_str().unwrap().trim_matches('\''))
+}
 
 #[test]
 fn both_modes_run_the_guard_on_bash_calls_and_block_when_it_fails() {
@@ -358,7 +367,7 @@ fn both_modes_run_the_guard_on_bash_calls_and_block_when_it_fails() {
         let hooks = entries[0]["hooks"].as_array().unwrap();
         assert_eq!(hooks.len(), 1);
         assert_eq!(hooks[0]["type"], "command");
-        assert_eq!(hooks[0]["command"], json!(guard));
+        assert_eq!(unquoted(&hooks[0]["command"]), guard);
         assert_eq!(hooks[0]["onFailure"], "block");
         assert!(hooks[0]["timeout"].as_u64().unwrap() >= 10);
         assert_eq!(hooks[0]["timeout"], json!(HOOK_TIMEOUT_S));
@@ -427,7 +436,7 @@ fn an_extra_write_path_reached_through_a_link_is_written_resolved() {
     let tree = Tree::new();
     let plan = tree.plan(GuardMode::Contained, &["/tmp/cdt-**"], &[]);
     assert_eq!(
-        plan.write_paths,
+        strings(&json!(plan.write_paths)),
         [format!("{}/cdt-**", real(Path::new("/tmp")))]
     );
     #[cfg(target_os = "macos")]
@@ -437,17 +446,22 @@ fn an_extra_write_path_reached_through_a_link_is_written_resolved() {
         allowed.contains(&format!("{}/cdt-**", real(Path::new("/tmp")))),
         "{allowed:?}"
     );
+    // `/tmp` is a link on macOS only.
+    #[cfg(target_os = "macos")]
     assert!(!allowed.iter().any(|path| path == "/tmp/cdt-**"));
 }
 
 #[test]
 fn an_extra_write_path_through_a_linked_folder_of_the_temp_root_is_resolved_too() {
     let tree = Tree::new();
-    std::os::unix::fs::symlink(tree.path("data"), tree.path("via-link")).unwrap();
+    collide_host::os::fs::symlink(tree.path("data"), tree.path("via-link")).unwrap();
     let entry = format!("{}/via-link/cache-**", tree.root.path().display());
     let plan = tree.plan(GuardMode::Contained, &[&entry], &[]);
     assert_eq!(
-        plan.write_paths,
+        plan.write_paths
+            .iter()
+            .map(|path| super::common::with_slashes(path))
+            .collect::<Vec<_>>(),
         [format!("{}/cache-**", real(&tree.path("data")))]
     );
 }
@@ -517,7 +531,7 @@ fn the_extra_write_paths_come_after_the_fixed_ones_in_allow_write() {
 fn home_with_a_linked_row(tree: &Tree) {
     let elsewhere = tree.path("dotfiles/aws");
     fs::create_dir_all(&elsewhere).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, tree.path("home/.aws")).unwrap();
+    collide_host::os::fs::symlink(&elsewhere, tree.path("home/.aws")).unwrap();
 }
 
 #[test]
@@ -539,6 +553,7 @@ fn every_home_row_is_denied_for_reads_as_a_real_path_with_its_rule() {
             "{} -> {expected} in {denied:?}",
             row.path
         );
+        let expected = super::common::in_a_rule(&expected);
         let rule = match row.kind {
             Kind::Folder => format!("Read(/{expected}/**)"),
             Kind::File => format!("Read(/{expected})"),
@@ -610,7 +625,10 @@ fn every_read_deny_row_is_absolute_and_has_no_tilde() {
     }
     let settings = settings_of(plan);
     for path in strings(&settings["sandbox"]["filesystem"]["denyRead"]) {
-        assert!(path.starts_with('/') && !path.contains('~'), "{path}");
+        assert!(
+            collide_host::os::fs::is_rooted(&path) && !path.contains('~'),
+            "{path}"
+        );
     }
 }
 
@@ -633,7 +651,7 @@ fn the_read_lists_of_the_settings_are_the_rows_the_kept_paths_and_the_other_sess
     assert_eq!(lists.keep, kept);
     assert_eq!(
         lists.sessions,
-        [PathBuf::from(format!("/private/tmp/claude-{}", plan.uid))],
+        [PathBuf::from(format!("{CLAUDE_TMP}/claude-{}", plan.uid))],
         "the guard is given the folder that holds the sessions' folders, from the snapshot's glob"
     );
 }
@@ -658,7 +676,13 @@ fn the_runs_own_temp_folder_in_claudes_is_read_again_by_the_transcript_folders_n
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
     // The folder is not there (Claude makes it at session start), and the path is still the real `/private/tmp` one.
-    let own = format!("/private/tmp/claude-{}/{encoded}", plan.uid);
+    let own = format!("{CLAUDE_TMP}/claude-{}/{encoded}", plan.uid);
+    // `/private` is on the current drive on Windows, where Claude has no sandbox that reads the list.
+    let own = if cfg!(windows) {
+        format!("C:{own}")
+    } else {
+        own
+    };
     assert!(read_allow(&plan).unwrap().contains(&PathBuf::from(&own)));
     let settings = settings_of(plan);
     let filesystem = &settings["sandbox"]["filesystem"];
@@ -702,7 +726,8 @@ fn a_workspaces_folder_outside_the_data_folder_is_denied_for_reads_on_its_own() 
     let tree = Tree::new();
     fs::create_dir_all(tree.path("elsewhere/workspaces")).unwrap();
     let mut plan = tree.plan(GuardMode::Contained, &[], &[]);
-    plan.workspaces_dir = fs::canonicalize(tree.path("elsewhere/workspaces")).unwrap();
+    plan.workspaces_dir =
+        collide_host::os::fs::canonicalize(tree.path("elsewhere/workspaces")).unwrap();
     let denied = strings(&settings_of(plan.clone())["sandbox"]["filesystem"]["denyRead"]);
     assert!(denied.contains(&real(&tree.path("elsewhere/workspaces"))));
     let inside = tree.plan(GuardMode::Contained, &[], &[]);
@@ -716,7 +741,7 @@ fn a_workspaces_folder_outside_the_data_folder_is_denied_for_reads_on_its_own() 
 #[test]
 fn the_rule_for_the_data_folder_is_left_to_the_sandbox_because_the_run_keeps_reading_in_it() {
     let tree = Tree::new();
-    let data = real(&tree.path("data"));
+    let data = super::common::in_a_rule(&real(&tree.path("data")));
     let rules = strings(&contained(&tree)["permissions"]["deny"]);
     assert!(!rules.contains(&format!("Read(/{data}/**)")));
     assert!(rules.contains(&format!("Read(/{data}/run/token)")));
@@ -742,6 +767,7 @@ fn two_calls_with_the_same_plan_give_the_same_settings() {
     assert_eq!(first, second);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_that_is_not_utf8_is_refused_naming_it() {
     use std::os::unix::ffi::OsStringExt;
@@ -817,8 +843,8 @@ fn the_snapshot_of_a_run_names_the_runs_real_worktree_temp_folder_and_the_guard_
     let (settings, _) = prompt_run_in(&mut fx, &board, &key, GuardMode::Contained);
     let guard = real(fx.root.path()) + "/bin/collide-guard";
     assert_eq!(
-        settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
-        json!(guard)
+        unquoted(&settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]),
+        guard
     );
     let allowed = strings(&settings["sandbox"]["filesystem"]["allowWrite"]);
     let temps: Vec<&String> = allowed
@@ -892,7 +918,7 @@ fn block_spans(block: &str, label: &str) -> Vec<String> {
         .split('`')
         .skip(1)
         .step_by(2)
-        .map(String::from)
+        .map(super::common::with_slashes)
         .collect();
     spans.sort();
     spans
@@ -948,8 +974,8 @@ fn every_path_in_allow_write_and_every_host_in_allowed_domains_is_in_the_block_a
             .split('`')
             .skip(1)
             .step_by(2)
-            .filter(|span| span.starts_with('/'))
-            .map(String::from)
+            .filter(|span| collide_host::os::fs::is_rooted(span))
+            .map(super::common::with_slashes)
             .collect();
         assert_eq!(
             sorted(paths_anywhere),
@@ -962,6 +988,23 @@ fn every_path_in_allow_write_and_every_host_in_allowed_domains_is_in_the_block_a
 fn snapshot_file(fx: &Fixture, run: &str, name: &str) -> Value {
     let path = fx.paths().runs_dir.join(run).join("snapshot").join(name);
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The `env` of the snapshot's settings without the scrub switch that every run on Linux has
+/// ([`collide_host::adapters::claude::launch::RUN_SUBPROCESS_SCRUB`]). `Null` where nothing else is set.
+fn snapshot_env(fx: &Fixture, run: &str) -> Value {
+    let mut env = snapshot_file(fx, run, "settings.json")["env"].clone();
+    if cfg!(target_os = "linux") {
+        let names = env.as_object_mut().expect("Linux always sets the scrub");
+        assert_eq!(
+            names.remove("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"),
+            Some(json!("0"))
+        );
+        if names.is_empty() {
+            return Value::Null;
+        }
+    }
+    env
 }
 
 fn write_user_settings(fx: &Fixture, text: &str) -> PathBuf {
@@ -991,7 +1034,7 @@ fn a_secret_shaped_env_name_in_the_users_settings_is_blank_in_the_snapshot_and_n
         let path = write_user_settings(&fx, GUARD_FIXTURE);
         let run = run_in(&mut fx, &board, &key, mode);
         assert_eq!(
-            snapshot_file(&fx, &run, "settings.json")["env"],
+            snapshot_env(&fx, &run),
             json!({ "MY_API_KEY": "" }),
             "{mode:?}"
         );
@@ -1013,11 +1056,7 @@ fn a_run_whose_users_settings_have_no_secret_env_name_writes_no_env_and_names_no
     let (mut fx, board, key) = quick(&root, &[]);
     write_user_settings(&fx, r#"{ "env": { "EDITOR": "vi" } }"#);
     let run = run_in(&mut fx, &board, &key, GuardMode::Contained);
-    assert!(
-        snapshot_file(&fx, &run, "settings.json")
-            .get("env")
-            .is_none()
-    );
+    assert!(snapshot_env(&fx, &run).is_null());
     assert!(record_of(&mut fx, &run).env_blanked.is_empty());
 }
 
@@ -1027,11 +1066,7 @@ fn a_users_settings_file_that_cannot_be_read_leaves_the_blanking_out_and_the_run
     let (mut fx, board, key) = quick(&root, &[]);
     write_user_settings(&fx, "{ \"env\": ");
     let run = run_in(&mut fx, &board, &key, GuardMode::Contained);
-    assert!(
-        snapshot_file(&fx, &run, "settings.json")
-            .get("env")
-            .is_none()
-    );
+    assert!(snapshot_env(&fx, &run).is_null());
     assert!(record_of(&mut fx, &run).env_blanked.is_empty());
 }
 
@@ -1099,7 +1134,7 @@ fn a_wrong_shape_elsewhere_in_the_users_settings_does_not_stop_the_blanking() {
             write_user_settings(&fx, text);
             let run = run_in(&mut fx, &board, &key, mode);
             assert_eq!(
-                snapshot_file(&fx, &run, "settings.json")["env"],
+                snapshot_env(&fx, &run),
                 json!({ "MY_API_KEY": "" }),
                 "{what}, {mode:?}"
             );
@@ -1118,11 +1153,7 @@ fn an_env_that_is_not_an_object_blanks_nothing_and_the_run_still_starts() {
     let (mut fx, board, key) = quick(&root, &[]);
     write_user_settings(&fx, r#"{ "env": ["MY_API_KEY"] }"#);
     let run = run_in(&mut fx, &board, &key, GuardMode::Contained);
-    assert!(
-        snapshot_file(&fx, &run, "settings.json")
-            .get("env")
-            .is_none()
-    );
+    assert!(snapshot_env(&fx, &run).is_null());
     assert!(record_of(&mut fx, &run).env_blanked.is_empty());
 }
 
@@ -1152,4 +1183,33 @@ fn the_ask_everything_line_holds_only_the_one_exception_the_launch_line_grants_f
         line.contains("except commands that start with collide"),
         "{line}"
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn the_places_windows_keeps_logins_and_browsers_in_are_denied_for_reads() {
+    let tree = Tree::new();
+    let rules = strings(&ask_everything(&tree)["permissions"]["deny"]);
+    let home = super::common::in_a_rule(&real(&tree.path("home")));
+    for row in collide_host::sandbox_plan::WINDOWS_HOME_ROWS {
+        let rule = format!("Read(/{home}/{}/**)", row.path);
+        assert!(rules.contains(&rule), "{rule} in {rules:?}");
+    }
+}
+
+// ---- Linux ------------------------------------------------------------------------------------------------------
+
+/// Measured on WSL 2 with Claude Code 2.1.358: with the subprocess scrub on, its sandbox let a command write to the home,
+/// `/tmp` and the main checkout, and the switch for sockets opened every one.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_the_settings_keep_the_scrub_and_the_sockets_off_and_deny_the_sign_in_by_name() {
+    let tree = Tree::new();
+    for settings in [contained(&tree), ask_everything(&tree)] {
+        let sandbox = &settings["sandbox"];
+        assert_eq!(sandbox["network"]["allowAllUnixSockets"], json!(false));
+        let denied = sandbox["credentials"]["envVars"].as_array().unwrap();
+        assert!(denied.contains(&json!({ "name": "ANTHROPIC_API_KEY", "mode": "deny" })));
+        assert!(denied.iter().all(|entry| entry["mode"] == "deny"));
+    }
 }

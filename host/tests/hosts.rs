@@ -6,7 +6,6 @@ mod common;
 use collide_host::hosts::KnownHosts;
 use common::TempRoot;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 
 #[test]
 fn a_home_with_no_file_knows_no_host() {
@@ -69,7 +68,7 @@ fn the_file_is_private_and_no_temp_file_is_left() {
     let root = TempRoot::new();
     let hosts = KnownHosts::for_home(root.path());
     hosts.record("github.com").unwrap();
-    let mode = fs::metadata(hosts.file()).unwrap().permissions().mode() & 0o777;
+    let mode = common::mode_of(hosts.file()) & 0o777;
     assert_eq!(mode, 0o600);
     let names: Vec<_> = fs::read_dir(hosts.file().parent().unwrap())
         .unwrap()

@@ -9,9 +9,10 @@
 
 use collide_app::shell::DaemonStarter;
 use collide_host::daemon::DaemonPaths;
+use collide_host::os::net::UnixStream;
+use collide_host::os::process::{SIGTERM, keep_system_env, send_signal};
 use collide_host::pack_location::OVERRIDE_VAR;
 use std::fs::File;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -24,6 +25,13 @@ const START_WAIT: Duration = Duration::from_secs(30);
 
 /// How long the daemon is given to end after `SIGTERM` before it is killed.
 const END_WAIT: Duration = Duration::from_secs(10);
+
+/// The folders of the system's own programs, and of git.
+const SYSTEM_PATH: &str = if cfg!(windows) {
+    r"C:\Program Files\Git\cmd;C:\Program Files\Git\usr\bin;C:\Windows\System32"
+} else {
+    "/usr/bin:/bin"
+};
 
 pub struct ChildDaemon {
     exe: PathBuf,
@@ -61,7 +69,7 @@ impl ChildDaemon {
         let mut command = Command::new(&self.exe);
         command
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", SYSTEM_PATH)
             .env("HOME", &self.root)
             .env("COLLIDE_DAEMON_ROOT", &self.root)
             .env("SHELL", &self.shell);
@@ -75,7 +83,8 @@ impl ChildDaemon {
         // What the daemon says is kept in a file of the root, for a failure's report.
         let err = File::create(self.root.join("daemon.err"))
             .map_err(|error| format!("could not make the daemon's error file: {error}"))?;
-        self.command()
+        // Windows starts no program without its own few variables.
+        keep_system_env(&mut self.command())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(err)
@@ -93,9 +102,7 @@ impl ChildDaemon {
         let Some(mut child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
         };
-        let _ = Command::new("/bin/kill")
-            .args(["-TERM", &child.id().to_string()])
-            .status();
+        let _ = send_signal(child.id(), SIGTERM);
         let until = Instant::now() + END_WAIT;
         while Instant::now() < until {
             if matches!(child.try_wait(), Ok(Some(_))) {

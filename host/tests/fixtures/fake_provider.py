@@ -34,6 +34,10 @@ import os
 import sys
 import time
 
+# Windows' python would write "\r\n" for "\n", and in a code page of its own.
+for _stream in (sys.stdin, sys.stdout, sys.stderr):
+    _stream.reconfigure(encoding="utf-8", newline="\n")
+
 HANG_SECONDS = 30
 REFUSED_MESSAGE = "illegal transition"
 BOOM_MESSAGE = "disk on fire"

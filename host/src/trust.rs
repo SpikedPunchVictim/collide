@@ -13,6 +13,7 @@ use crate::atomic_write::{Step, write_atomically};
 use crate::board_load::LoadedLine;
 use crate::git_fetch::mirror_path;
 use crate::git_objects::{GitError, GitObjects, ObjectKind, TreeChangeKind, check_id};
+use crate::os::fs::DirBuilderExt;
 use collide_core::lock::GitLocator;
 use collide_core::owner::TrustState;
 use collide_core::trust::{
@@ -25,7 +26,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 const FILE_MODE: u32 = 0o600;
@@ -209,7 +209,7 @@ impl TrustStore {
             .recursive(true)
             .mode(DIR_MODE)
             .create(&self.dir)
-            .and_then(|()| fs::set_permissions(&self.dir, fs::Permissions::from_mode(DIR_MODE)))
+            .and_then(|()| crate::os::fs::set_mode(&self.dir, DIR_MODE))
             .map_err(|source| failed("prepare its folder", source))?;
 
         write_atomically(&self.dir, TRUST_FILE, text.as_bytes(), FILE_MODE, wrap).map_err(|error| {
@@ -722,12 +722,12 @@ pub fn check_dev_folder(folder: &Path, workspaces: &[PathBuf]) -> Result<PathBuf
         folder: folder.to_path_buf(),
         reason,
     };
-    let real = fs::canonicalize(folder).map_err(|error| refused(error.to_string()))?;
+    let real = crate::os::fs::canonicalize(folder).map_err(|error| refused(error.to_string()))?;
     if !real.is_dir() {
         return Err(refused("it is not a folder".to_string()));
     }
     for workspace in workspaces {
-        let root = fs::canonicalize(workspace).unwrap_or_else(|_| workspace.clone());
+        let root = crate::os::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.clone());
         if real.starts_with(&root) {
             return Err(TrustError::DevInWorkspace {
                 folder: real,

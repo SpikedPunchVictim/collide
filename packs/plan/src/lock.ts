@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { link, open, readdir, rename, unlink } from 'node:fs/promises'
+import { link, open, readdir, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { rename } from './rename.ts'
 
 /** The lock file's name, in the shared root (`<root>/.collide/planning`). The scan never reads it, and `.gitignore` lists it. */
 export const LOCK_FILE = '.write-lock'
@@ -29,6 +30,13 @@ interface Holder {
 
 const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT'
 
+/**
+ * On Windows a file that is deleted while another process has it open stays in its folder until that one closes it, and
+ * until then an open of it, or a link to its name, fails with `EPERM`. It is a lock that is being released.
+ */
+const isBeingDeleted = (error: unknown): boolean =>
+  process.platform === 'win32' && ['EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')
+
 /** A process is alive unless the system says there is no such process (`EPERM` is a live process that is not ours). */
 function isAlive(pid: number): boolean {
   try {
@@ -50,7 +58,7 @@ async function readHolder(path: string): Promise<Holder | null> {
       await handle.close()
     }
   } catch (error) {
-    if (isMissing(error)) return null
+    if (isMissing(error) || isBeingDeleted(error)) return null
     throw error
   }
   const match = /^([0-9]+)\n$/.exec(text)
@@ -80,7 +88,7 @@ async function placeWithPid(path: string): Promise<boolean> {
     await link(temp, path)
     return true
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST' || isBeingDeleted(error)) return false
     throw error
   } finally {
     await unlink(temp)

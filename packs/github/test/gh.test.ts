@@ -14,7 +14,7 @@ let env: NodeJS.ProcessEnv
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'github-gh-'))
   gh = writeFakeGh(folder, ['octocat', 'hubot'])
-  env = { PATH: `${gh.bin}:/usr/bin:/bin` }
+  env = { PATH: gh.path }
 })
 
 afterEach(() => rmSync(folder, { recursive: true, force: true }))

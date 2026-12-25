@@ -123,7 +123,7 @@ fn write(path: &Path, record: &Record) -> io::Result<()> {
     let text = serde_json::to_string(record).map_err(io::Error::other)?;
     let temp = path.with_extension("json.tmp");
     fs::write(&temp, text)?;
-    fs::rename(&temp, path)
+    crate::os::fs::rename(&temp, path)
 }
 
 /// The audit session id of this process, which macOS gives each login. Anywhere else there is none.

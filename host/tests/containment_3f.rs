@@ -5,19 +5,27 @@
 //!   & hook overwrite, direct public connect, unauthorized unix socket, blocked proxy host, plus positive controls for
 //!   worktree writes, `TMPDIR`, and `git commit`).
 
+#[cfg(target_os = "macos")]
 use collide_core::guard_mode::GuardMode;
-use collide_core::seatbelt::{PROXY_PORT_PLACEHOLDER, render_profile};
+use collide_core::seatbelt::PROXY_PORT_PLACEHOLDER;
+#[cfg(target_os = "macos")]
+use collide_core::seatbelt::render_profile;
+#[cfg(target_os = "macos")]
 use collide_core::shim::ExitEnd;
 use collide_host::egress_proxy::{
     EgressConfig, EgressDecision, EgressOutcome, EgressProxy, HostDecision,
 };
+#[cfg(target_os = "macos")]
 use collide_host::sandbox_plan::{PlanInputs, build, build_seatbelt_config};
-use collide_host::shim::{ChildStdio, ContainmentSpec, Limits, ProxySpec, Shim, ShimSpec, files};
+use collide_host::shim::{ChildStdio, ContainmentSpec, ProxySpec, ShimSpec};
+#[cfg(target_os = "macos")]
+use collide_host::shim::{Limits, Shim, files};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -37,7 +45,7 @@ impl TempDir {
         // Keep path short so Unix sockets stay well under 103 bytes on macOS.
         let path = PathBuf::from(format!("/tmp/c3f-{tag}-{}-{n}-{nanos}", std::process::id()));
         fs::create_dir_all(&path).unwrap();
-        Self(fs::canonicalize(&path).unwrap())
+        Self(collide_host::os::fs::canonicalize(&path).unwrap())
     }
 
     fn path(&self) -> &Path {
@@ -328,7 +336,7 @@ fn macos_seatbelt_and_proxy_block_escape_probes_and_allow_worktree_git_commit() 
     fs::write(&token_file, "OWNER-SECRET-TOKEN").unwrap();
     // Create a fake unix socket outside daemon_socket (simulating docker.sock / ssh-agent).
     let fake_sock = root.path().join("fake-docker.sock");
-    let _sock_listener = std::os::unix::net::UnixListener::bind(&fake_sock).unwrap();
+    let _sock_listener = collide_host::os::net::UnixListener::bind(&fake_sock).unwrap();
 
     // Initialize a real git repo + linked worktree.
     let git = |cwd: &Path, args: &[&str]| {

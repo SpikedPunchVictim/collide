@@ -322,7 +322,8 @@ fn a_signal_step_ends_it_by_that_signal_with_no_exit_code() {
     assert_eq!(fake.next_value(), None);
     assert_eq!(
         fake.finish().code,
-        None,
+        // Windows has no signals: python ends the process with the number as its code.
+        if cfg!(windows) { Some(9) } else { None },
         "a child ended by a signal has no code"
     );
 }

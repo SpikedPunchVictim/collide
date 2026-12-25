@@ -48,12 +48,32 @@ impl fmt::Display for WritePathProblem {
     }
 }
 
+/// `entry` with `/` between its folders: Windows writes either.
+fn with_slashes(entry: &str) -> String {
+    if cfg!(windows) {
+        entry.replace('\\', "/")
+    } else {
+        entry.to_string()
+    }
+}
+
+/// `entry` after the `C:` that an absolute path starts with on Windows.
+fn after_disk(entry: &str) -> &str {
+    match entry.as_bytes() {
+        [disk, b':', ..] if cfg!(windows) && disk.is_ascii_alphabetic() => &entry[2..],
+        _ => entry,
+    }
+}
+
 /// Whether `entry` is a write path as `run.write_paths` takes one.
 pub fn check_write_path(entry: &str) -> Result<(), WritePathProblem> {
     if entry.is_empty() {
         return Err(WritePathProblem::Empty);
     }
-    if !entry.starts_with('/') {
+    let written = with_slashes(entry);
+    let entry = written.as_str();
+    let below_disk = after_disk(entry);
+    if !below_disk.starts_with('/') {
         return Err(WritePathProblem::NotAbsolute);
     }
     let Some(prefix) = entry.strip_suffix("**") else {
@@ -65,7 +85,7 @@ pub fn check_write_path(entry: &str) -> Result<(), WritePathProblem> {
     if entry.split('/').any(|part| part == "..") {
         return Err(WritePathProblem::DotDot);
     }
-    if prefix == "/" {
+    if after_disk(prefix) == "/" {
         return Err(WritePathProblem::TooBroad);
     }
     Ok(())
@@ -76,6 +96,7 @@ pub fn check_write_path(entry: &str) -> Result<(), WritePathProblem> {
 /// [`check_write_path`].
 pub fn split_write_path(entry: &str) -> Option<(String, String)> {
     check_write_path(entry).ok()?;
+    let entry = with_slashes(entry);
     let at = entry.rfind('/')? + 1;
     Some((entry[..at].to_string(), entry[at..].to_string()))
 }

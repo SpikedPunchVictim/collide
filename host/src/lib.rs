@@ -3,6 +3,8 @@ pub mod adapters;
 pub mod agent_checks;
 pub mod agent_feed;
 pub mod app_actions;
+#[cfg(target_os = "linux")]
+pub mod app_link;
 mod ask_prompt;
 pub mod ask_runner;
 pub mod ask_test;
@@ -59,6 +61,7 @@ pub mod metrics;
 pub mod metrics_store;
 pub mod models;
 pub mod notifications;
+pub mod os;
 pub mod otlp;
 pub mod owner_client;
 pub mod pack_cache;
@@ -82,6 +85,8 @@ pub mod rewind;
 pub mod run_cli;
 pub mod run_diff;
 pub mod run_hosts;
+#[cfg(target_os = "linux")]
+pub mod run_mailbox;
 pub mod run_output;
 pub mod run_record;
 pub mod run_store;
@@ -125,5 +130,7 @@ pub mod working_copy;
 pub mod workspace;
 pub mod workspace_pool;
 pub mod write_guard;
+pub mod wsl;
+pub mod wsl_cli;
 
 pub const NAME: &str = "collide-host";

@@ -267,8 +267,7 @@ impl GitFetch {
     /// `git`, found on the fetch's `PATH` and not the process's.
     fn git(&self) -> PathBuf {
         std::env::split_paths(&self.env.path)
-            .map(|dir| dir.join("git"))
-            .find(|candidate| candidate.is_file())
+            .find_map(|dir| crate::os::program_in(&dir, "git"))
             .unwrap_or_else(|| PathBuf::from("git-not-found-on-the-fetch-path"))
     }
 
@@ -289,7 +288,11 @@ impl GitFetch {
         command
             .args(["init", "--bare", "--quiet", "--"])
             .arg(mirror)
-            .current_dir(mirror.parent().unwrap_or(Path::new("/")));
+            .current_dir(
+                mirror
+                    .parent()
+                    .map_or_else(crate::os::fs::root_dir, Path::to_path_buf),
+            );
         match run_bounded(command, None, self.timeout) {
             Ok(done) if done.code == Some(0) => Ok(()),
             Ok(done) => Err(io(format!(

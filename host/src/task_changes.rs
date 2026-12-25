@@ -363,8 +363,8 @@ fn read_inside(cwd: &Path, path: &str, limit: u64) -> std::io::Result<(Vec<u8>, 
         let size = bytes.len() as u64;
         return Ok((bytes, size));
     }
-    let real = std::fs::canonicalize(&target)?;
-    if !real.starts_with(std::fs::canonicalize(cwd)?) {
+    let real = crate::os::fs::canonicalize(&target)?;
+    if !real.starts_with(crate::os::fs::canonicalize(cwd)?) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             format!("{path} is outside the folder"),
@@ -676,7 +676,6 @@ pub(crate) fn commits_in(
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -1073,7 +1072,7 @@ mod tests {
         let outside = repo.dir.join("outside");
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("secret.txt"), "secret\n").unwrap();
-        std::os::unix::fs::symlink(&outside, repo.root().join("linked")).unwrap();
+        crate::os::fs::symlink(&outside, repo.root().join("linked")).unwrap();
         let span = Span::WorkingTree { base };
 
         // Git lists the link itself, which is one entry; a path through it names no file git knows.
@@ -1156,9 +1155,17 @@ mod tests {
             format!("#!/bin/sh\ntouch '{}'\ncat \"$1\"\n", mark.display()),
         )
         .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        repo.git(&["config", "diff.evil.command", &script.to_string_lossy()]);
-        repo.git(&["config", "diff.evil.textconv", &script.to_string_lossy()]);
+        crate::os::fs::set_mode(&script, 0o755).unwrap();
+        repo.git(&[
+            "config",
+            "diff.evil.command",
+            &script.to_string_lossy().replace('\\', "/"),
+        ]);
+        repo.git(&[
+            "config",
+            "diff.evil.textconv",
+            &script.to_string_lossy().replace('\\', "/"),
+        ]);
         repo.write(".gitattributes", "*.txt diff=evil\n");
         repo.write("a.txt", "one\n");
         (repo, mark)
@@ -1370,7 +1377,7 @@ mod tests {
                 format!("#!/bin/sh\necho ran >> '{}'\n", marker.display()),
             )
             .unwrap();
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            crate::os::fs::set_mode(&file, 0o755).unwrap();
             (file, marker)
         };
         let (external, external_marker) = script("external");
@@ -1386,8 +1393,14 @@ mod tests {
         let config = own.join("config");
         for (key, value) in [
             ("core.bare", "false".to_string()),
-            ("diff.external", external.display().to_string()),
-            ("core.fsmonitor", monitor.display().to_string()),
+            (
+                "diff.external",
+                external.display().to_string().replace('\\', "/"),
+            ),
+            (
+                "core.fsmonitor",
+                monitor.display().to_string().replace('\\', "/"),
+            ),
         ] {
             repo.git(&["config", "-f", config.to_str().unwrap(), key, &value]);
         }

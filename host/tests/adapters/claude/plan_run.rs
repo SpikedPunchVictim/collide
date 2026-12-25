@@ -14,7 +14,6 @@ use collide_core::owner::{
     QueueAnswer, QueueAnswerResult, QueueListParams, QueueListResult, TrustState,
 };
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 const EPIC_DIR: &str = ".collide/planning/epics/ep-001-aa-alpha";
@@ -97,7 +96,7 @@ impl Planned {
     fn after_merge(&self, script: &str) {
         let hook = self.repo().join(".git/hooks/post-merge");
         fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::common::make_executable(&hook).unwrap();
     }
 
     fn accept(&mut self) {

@@ -9,7 +9,7 @@ use super::repo_instructions::{
     holds_only_the_skills_link, keeps_the_snapshot_line, through_the_fake,
 };
 use super::{default_role, plain_role, request, value_of};
-use collide_core::adapter::{AgentAdapter, LaunchError};
+use collide_core::adapter::AgentAdapter;
 use collide_host::adapters::claude::ClaudeAdapter;
 use collide_host::adapters::claude::instructions::{
     PLUGIN_ON_THE_LINE, is_instruction_path, skills_plugin_dir, write_skills_plugin,
@@ -239,12 +239,17 @@ fn none_is_the_line_of_ts_0104_gx_and_the_collide_rule_word_for_word() {
     ]
     .map(String::from)
     .to_vec();
-    assert_eq!(line.argv, expected);
+    let argv: Vec<String> = line
+        .argv
+        .iter()
+        .map(|word| super::common::with_slashes(word))
+        .collect();
+    assert_eq!(argv, expected);
     assert_eq!(
         line.env,
         BTreeMap::from([(
             "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB".to_string(),
-            "1".to_string()
+            collide_host::adapters::claude::launch::RUN_SUBPROCESS_SCRUB.to_string()
         )]),
         "only the subprocess scrub: nothing a role did not ask for"
     );
@@ -282,13 +287,16 @@ fn the_snapshot_flags_are_on_the_line_for_both_values_and_with_config_none() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_start_folder_that_is_not_utf8_is_refused_on_the_worktree_line() {
     use std::os::unix::ffi::OsStringExt;
     let mut req = request(default_role());
     req.cwd = PathBuf::from(std::ffi::OsString::from_vec(vec![b'/', 0xff, b'x']));
     match ClaudeAdapter.launch(&req) {
-        Err(LaunchError::Invalid { message }) => assert!(message.contains("UTF-8"), "{message}"),
+        Err(collide_core::adapter::LaunchError::Invalid { message }) => {
+            assert!(message.contains("UTF-8"), "{message}")
+        }
         other => panic!("expected an invalid request, got {other:?}"),
     }
 }
@@ -321,8 +329,8 @@ fn the_default_line_is_the_chosen_candidate_and_fake_claude_sees_it() {
             Some(start.clone())
         );
         assert_eq!(
-            fs::canonicalize(&seen.cwd).unwrap(),
-            fs::canonicalize(&start).unwrap()
+            collide_host::os::fs::canonicalize(&seen.cwd).unwrap(),
+            collide_host::os::fs::canonicalize(&start).unwrap()
         );
     }
 }

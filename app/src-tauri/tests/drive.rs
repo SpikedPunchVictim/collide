@@ -18,7 +18,6 @@ use common::{TempRoot, wait_until};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -291,14 +290,8 @@ fn the_file_is_in_the_run_folder_with_the_port_and_a_token_and_mode_0600() {
     let world = world(silent());
     let dir = world.root.paths().socket_dir;
     let file = dir.join("drive.json");
-    assert_eq!(
-        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-    assert_eq!(
-        std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
-        0o700
-    );
+    assert_eq!(common::scripts::mode_of(&file) & 0o777, 0o600);
+    assert_eq!(common::scripts::mode_of(&dir) & 0o777, 0o700);
     let value: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let mut keys: Vec<&String> = value.as_object().unwrap().keys().collect();
     keys.sort();
@@ -320,7 +313,7 @@ fn a_run_folder_that_is_not_private_refuses_the_start_and_writes_nothing() {
     let root = TempRoot::new();
     let dir = root.paths().socket_dir;
     std::fs::create_dir(&dir).unwrap();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::scripts::open_to_others(&dir);
     let (hop, _page) = hop_with(silent());
     let drive = Arc::new(Drive::new(
         hop,
@@ -798,17 +791,10 @@ fn a_screenshot_is_written_under_the_root_with_mode_0600_and_its_path_is_returne
         assert!(file.starts_with(world.root.path()), "{}", file.display());
         assert_eq!(file.extension().unwrap(), "png");
         assert_eq!(std::fs::read(file).unwrap(), image);
-        assert_eq!(
-            std::fs::metadata(file).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
+        assert_eq!(common::scripts::mode_of(file) & 0o777, 0o600);
     }
     assert_eq!(
-        std::fs::metadata(one.parent().unwrap())
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777,
+        common::scripts::mode_of(one.parent().unwrap()) & 0o777,
         0o700
     );
     let result = &first.body["result"];

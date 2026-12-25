@@ -8,16 +8,15 @@ mod common;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use collide_core::shim::{DaemonMessage, SHIM_PROTOCOL, ShimMessage};
+use collide_host::os::net::UnixStream;
 use collide_host::shim::{
     ChildStdio, Limits, LinkOptions, Shim, ShimError, ShimLink, ShimSpec, files,
 };
 use collide_host::shim_link::{FrameReader, Next, ShimConnection, connect_shim, send};
 use collide_host::sysproc;
-use common::{PYTHON, TempRoot, kill_child_of};
+use common::{TempRoot, kill_child_of};
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,9 +35,9 @@ impl InProcess {
     fn with(dir: &Path, stdio: ChildStdio, script: &str) -> InProcess {
         fs::create_dir_all(dir).unwrap();
         let spec = ShimSpec {
-            program: PYTHON.into(),
+            program: common::python().into(),
             args: vec!["-c".into(), script.into()],
-            env: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+            env: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
             cwd: dir.to_path_buf(),
             run_dir: dir.to_path_buf(),
             stdio,
@@ -121,7 +120,7 @@ fn a_socket_directory_that_is_not_private_is_refused() {
     let run = InProcess::start(&root.join("d1"));
     let dir = run.dir.join(files::SOCKET_DIR);
     fs::create_dir(&dir).unwrap();
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    common::open_to_others(&dir);
     let Err(error) = ShimLink::start(run.shim.clone(), &run.dir, LinkOptions::default()) else {
         panic!("a directory of mode 0755 is not taken");
     };
@@ -142,7 +141,10 @@ fn a_socket_path_over_the_limit_is_refused_naming_the_path() {
         panic!("a path over 103 bytes is not taken");
     };
     let message = error.to_string();
-    assert!(message.contains("103"), "{message}");
+    assert!(
+        message.contains(if cfg!(windows) { "107" } else { "103" }),
+        "{message}"
+    );
 }
 
 #[test]
@@ -266,6 +268,10 @@ fn terminal(root: &TempRoot) -> (InProcess, ShimLink) {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a raw terminal is of Unix, and a console draws with its own sequences; tests/windows_platform.rs has its size"
+)]
 fn a_view_opened_again_shows_all_of_the_session_once_and_goes_on() {
     let root = TempRoot::new();
     let (_run, link) = terminal(&root);
@@ -283,6 +289,10 @@ fn a_view_opened_again_shows_all_of_the_session_once_and_goes_on() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a raw terminal is of Unix, and a console draws with its own sequences; tests/windows_platform.rs has its size"
+)]
 fn two_views_see_the_same_output() {
     let root = TempRoot::new();
     let (_run, link) = terminal(&root);
@@ -295,6 +305,10 @@ fn two_views_see_the_same_output() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a raw terminal is of Unix, and a console draws with its own sequences; tests/windows_platform.rs has its size"
+)]
 fn a_resize_reaches_the_program() {
     let root = TempRoot::new();
     let (_run, link) = terminal(&root);
@@ -310,6 +324,10 @@ fn a_resize_reaches_the_program() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a raw terminal is of Unix, and a console draws with its own sequences; tests/windows_platform.rs has its size"
+)]
 fn a_view_that_does_not_read_through_a_flood_ends_at_what_the_terminal_shows() {
     let root = TempRoot::new();
     let (run, link) = terminal(&root);
@@ -335,6 +353,10 @@ fn a_view_that_does_not_read_through_a_flood_ends_at_what_the_terminal_shows() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "a raw terminal is of Unix, and a console draws with its own sequences; tests/windows_platform.rs has its size"
+)]
 fn the_last_output_comes_before_the_exit() {
     let root = TempRoot::new();
     let (run, link) = terminal(&root);

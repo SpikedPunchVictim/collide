@@ -369,7 +369,6 @@ fn a_checkout_that_is_no_board_is_said_so() {
 
 mod cold {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     const SOURCE: &str = "git:https://example.invalid/o/r//pack@v1";
 
@@ -382,7 +381,7 @@ mod cold {
             root.join("git-ran").display()
         );
         fs::write(dir.join("git"), body).unwrap();
-        fs::set_permissions(dir.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+        common::make_executable(dir.join("git")).unwrap();
         dir.into_os_string()
     }
 
@@ -484,7 +483,7 @@ fn hand_written_dev_pack(fixture: &Fixture) -> PathBuf {
     let boards = fixture.home().join(".config/collide/boards").join(board);
     fs::create_dir_all(&boards).unwrap();
     fs::write(boards.join("packs.yaml"), "on: [mine]\n").unwrap();
-    fs::canonicalize(folder).unwrap()
+    collide_host::os::fs::canonicalize(folder).unwrap()
 }
 
 #[test]
@@ -669,7 +668,7 @@ fn second_board(fixture: &Fixture) -> (String, GitRepo, String) {
     let repo = GitRepo::new();
     repo.write("other.txt", b"other\n");
     repo.commit_all("a second board");
-    let root = fs::canonicalize(repo.work())
+    let root = collide_host::os::fs::canonicalize(repo.work())
         .unwrap()
         .to_str()
         .unwrap()

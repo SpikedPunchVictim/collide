@@ -153,7 +153,8 @@ describe('get from the read of a watched checkout', () => {
     expect(await get(watch.client, SURVEY)).toEqual({})
   })
 
-  test('a checkout that the watcher could not read is read from the files', async () => {
+  // Windows has no mode that takes the right to read from the owner.
+  test.skipIf(process.platform === 'win32')('a checkout that the watcher could not read is read from the files', async () => {
     const repo = makeRepo('kinds', COUNTING)
     const watch = await watching(repo)
     const unreadable = join(repo.root, repo.taskPath(SURVEY))

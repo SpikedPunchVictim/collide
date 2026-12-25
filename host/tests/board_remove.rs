@@ -50,7 +50,7 @@ fn start(root: &TempRoot) -> Daemon {
     options.capture = CaptureOptions {
         timeout: Duration::from_secs(10),
         cap_bytes: 1024 * 1024,
-        fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        fallback: BTreeMap::from([("PATH".to_string(), common::SYSTEM_PATH.to_string())]),
     };
     options.home = Some(root.path().to_str().unwrap().to_string());
     options.git_env = vec![
@@ -78,7 +78,7 @@ fn git(root: &TempRoot, dir: &Path, args: &[&str]) {
         .args(args)
         .current_dir(dir)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", common::SYSTEM_PATH)
         .env("HOME", root.path())
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -100,7 +100,7 @@ fn checkout(root: &TempRoot, name: &str, content: &str) -> PathBuf {
     fs::write(dir.join("file.txt"), content).unwrap();
     git(root, &dir, &["add", "."]);
     git(root, &dir, &["commit", "-q", "-m", "start"]);
-    fs::canonicalize(dir).unwrap()
+    collide_host::os::fs::canonicalize(dir).unwrap()
 }
 
 fn connect(daemon: &Daemon) -> OwnerClient {

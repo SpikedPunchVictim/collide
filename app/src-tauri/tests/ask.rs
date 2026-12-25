@@ -29,14 +29,13 @@ use common::{AlreadyThere, SharedLog, StopsAtThisTest, TempRoot, TestClocks, acc
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const WAIT: Duration = Duration::from_secs(30);
-const PYTHON: &str = "/usr/bin/python3";
+const PYTHON: &str = common::scripts::PYTHON;
 const REPLY_TEXT: &str = "the field is empty";
 
 // ---- the pieces -------------------------------------------------------------------------------------------------
@@ -136,7 +135,7 @@ fn make_checkout(root: &TempRoot) -> PathBuf {
             .args(args)
             .current_dir(&work)
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", common::scripts::SYSTEM_PATH)
             .env("HOME", root.path())
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -149,17 +148,17 @@ fn make_checkout(root: &TempRoot) -> PathBuf {
             .expect("git runs");
         assert!(status.success(), "git {args:?}");
     }
-    fs::canonicalize(work).unwrap()
+    collide_host::os::fs::canonicalize(work).unwrap()
 }
 
 /// The path of the shim: the `collide` binary beside the test's own `deps` folder.
 fn collide_binary() -> PathBuf {
-    let exe = fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
+    let exe = collide_host::os::fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
     let path = exe
         .parent()
         .and_then(Path::parent)
         .expect("the test executable is in target/<profile>/deps")
-        .join("collide");
+        .join(&*collide_host::os::exe_name("collide"));
     assert!(
         path.is_file(),
         "{} is not built: run `cargo build --workspace` first",
@@ -176,8 +175,9 @@ fn fixtures() -> PathBuf {
 fn write_executable(file: &Path, text: &str) {
     let fresh = file.with_extension("new");
     fs::write(&fresh, text).unwrap();
-    fs::set_permissions(&fresh, fs::Permissions::from_mode(0o755)).unwrap();
+    collide_host::os::fs::set_mode(&fresh, 0o755).unwrap();
     fs::rename(&fresh, file).unwrap();
+    common::scripts::make_executable(file).unwrap();
 }
 
 impl World {
@@ -189,7 +189,7 @@ impl World {
             &bin.join("claude"),
             &format!(
                 "#!/bin/sh\nif [ \"$*\" = \"--version\" ]; then echo \"2.1.325 (Claude Code)\"; exit 0; fi\n\
-                 exec {PYTHON} {} {} \"$@\"\n",
+                 exec {PYTHON} '{}' '{}' \"$@\"\n",
                 fixtures().join("fake_claude.py").display(),
                 fixtures()
                     .join("recordings")
@@ -211,7 +211,7 @@ impl World {
         let folder = |name: &str| {
             let dir = root.path().join(name);
             fs::create_dir(&dir).unwrap();
-            fs::canonicalize(dir).unwrap()
+            collide_host::os::fs::canonicalize(dir).unwrap()
         };
         let (mine, other) = (folder("read-mine"), folder("read-other"));
         fs::create_dir_all(home.join(".config/collide")).unwrap();
@@ -241,7 +241,10 @@ impl World {
         options.capture = CaptureOptions {
             timeout: Duration::from_secs(10),
             cap_bytes: 1024 * 1024,
-            fallback: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+            fallback: BTreeMap::from([(
+                "PATH".to_string(),
+                common::scripts::SYSTEM_PATH.to_string(),
+            )]),
         };
         options.shim_exe = Some(collide_binary());
         options.secret_store = secrets.clone();

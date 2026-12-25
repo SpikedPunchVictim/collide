@@ -1,6 +1,6 @@
 import { watch as fsWatch } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep, toNamespacedPath } from 'node:path'
 import type { ListResultInput, Notify, TaskInput, TaskInvalidOutput } from '@collide/pack-sdk'
 import { collectionsChanged, compare, emptySnapshot, idsChanged, snapshotOf } from './changes.ts'
 import type { Notification, Snapshot } from './changes.ts'
@@ -51,10 +51,23 @@ const nodeTimers: Timers = {
   clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout),
 }
 
-const nodeWatchFs: WatchFs = (target, options, onEvent, onError) => {
-  const watcher = fsWatch(target, { recursive: options.recursive }, (_event, name) =>
-    onEvent(name === null ? null : String(name)),
-  )
+/**
+ * The real watcher. When the watched folder itself is deleted, Windows sends its full path as an event again and again
+ * without end, so there the watcher is closed at the first one and the folder is reported as gone.
+ */
+export const nodeWatchFs: WatchFs = (target, options, onEvent, onError) => {
+  let gone = false
+  const watcher = fsWatch(target, { recursive: options.recursive }, (_event, name) => {
+    if (gone) return
+    if (process.platform === 'win32' && name !== null && String(name) === toNamespacedPath(target)) {
+      gone = true
+      watcher.close()
+      onEvent(null)
+      onError(new Error('the folder was deleted'))
+      return
+    }
+    onEvent(name === null ? null : String(name))
+  })
   watcher.on('error', onError)
   return watcher
 }

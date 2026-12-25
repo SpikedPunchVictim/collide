@@ -79,6 +79,9 @@ use crate::clock::{Clock, Clocks, SystemClocks};
 use crate::daemon::{DaemonPaths, ROOT_ENV};
 use crate::egress_proxy::{EgressConfig, EgressDecision, EgressProxy};
 use crate::launch::{LAUNCHCTL_ENV, StartRequest, ensure_daemon, launchctl_from_env};
+use crate::os::fs::OpenOptionsExt;
+use crate::os::net::{UnixListener, UnixStream, wait_for_connection};
+use crate::os::{process, pty};
 use crate::shim_link::{FrameReader, Next, send};
 use crate::sysproc;
 use base64::Engine;
@@ -93,10 +96,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -710,7 +709,7 @@ pub enum ChildIo {
         stderr: ChildStderr,
     },
     Pty {
-        master: File,
+        master: pty::Master,
     },
 }
 
@@ -722,6 +721,10 @@ pub struct SpawnedChild {
 
 /// Applies Stage 3f whole-process containment to `spec`, returning the effective spec to spawn and any running
 /// per-run [`EgressProxy`] the shim must keep alive alongside the child.
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(unused_variables, unused_mut, unreachable_code)
+)]
 fn prepare_containment(spec: &ShimSpec) -> Result<(ShimSpec, Option<EgressProxy>), ShimError> {
     let Some(containment) = &spec.containment else {
         return Ok((spec.clone(), None));
@@ -795,71 +798,43 @@ pub fn spawn_child(spec: &ShimSpec) -> Result<SpawnedChild, ShimError> {
         .env_clear()
         .envs(&spec.env)
         .current_dir(&spec.cwd);
-    let mut master = None;
-    match spec.stdio {
+    let (pid, io) = match spec.stdio {
         ChildStdio::Pipes => {
             command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            // SAFETY: the closure runs between fork and exec and calls only `setsid`, which is async-signal-safe and
-            // allocates nothing.
-            unsafe {
-                command.pre_exec(|| {
-                    if libc::setsid() == -1 {
-                        return Err(io::Error::last_os_error());
-                    }
-                    Ok(())
-                });
+            let mut child = process::spawn_in_session(&mut command).map_err(spawn_error)?;
+            let pid = child.id();
+            match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
+                (Some(stdin), Some(stdout), Some(stderr)) => (
+                    pid,
+                    ChildIo::Pipes {
+                        stdin,
+                        stdout,
+                        stderr,
+                    },
+                ),
+                _ => {
+                    kill_and_reap(pid);
+                    return Err(spawn_error(io::Error::other(
+                        "a pipe of the child is missing",
+                    )));
+                }
             }
         }
         ChildStdio::Pty { rows, cols } => {
-            let (parent, slave) = open_pty(rows, cols).map_err(spawn_error)?;
-            let slave_for = |fd: &OwnedFd| fd.try_clone().map(Stdio::from);
-            command
-                .stdin(slave_for(&slave).map_err(spawn_error)?)
-                .stdout(slave_for(&slave).map_err(spawn_error)?)
-                .stderr(Stdio::from(slave));
-            // SAFETY: as above, with `ioctl` on descriptor 0, the slave that `Command` made stdin: it makes the PTY
-            // the new session's controlling terminal, as a login shell's has.
-            unsafe {
-                command.pre_exec(|| {
-                    if libc::setsid() == -1 {
-                        return Err(io::Error::last_os_error());
-                    }
-                    if libc::ioctl(0, libc::TIOCSCTTY as _, 0) == -1 {
-                        return Err(io::Error::last_os_error());
-                    }
-                    Ok(())
-                });
-            }
-            master = Some(parent);
+            let (pid, master) = pty::spawn(
+                &spec.program,
+                &spec.args,
+                &spec.env,
+                &spec.cwd,
+                (rows, cols),
+            )
+            .map_err(spawn_error)?;
+            (pid, ChildIo::Pty { master })
         }
-    }
-    let mut child = command.spawn().map_err(spawn_error)?;
-    // The `Command` holds the slave in the parent; the child has its own. Dropping it closes the parent's copy, so
-    // the master sees the child's hangup.
-    drop(command);
-    let pid = child.id();
-    let io = match master {
-        Some(master) => ChildIo::Pty {
-            master: File::from(master),
-        },
-        None => match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
-            (Some(stdin), Some(stdout), Some(stderr)) => ChildIo::Pipes {
-                stdin,
-                stdout,
-                stderr,
-            },
-            _ => {
-                kill_and_reap(pid);
-                return Err(spawn_error(io::Error::other(
-                    "a pipe of the child is missing",
-                )));
-            }
-        },
     };
-    drop(child);
     let started_unix_us =
         sysproc::start_time_us(pid).unwrap_or_else(|| SystemClocks.read(Clock::Wall).nanos / 1000);
     let identity = ChildIdentity {
@@ -882,52 +857,36 @@ pub fn spawn_child(spec: &ShimSpec) -> Result<SpawnedChild, ShimError> {
     Ok(SpawnedChild { identity, io })
 }
 
-/// A PTY of `rows` by `cols`: the master the shim holds and the slave the child gets. Neither is inherited by what
-/// the child starts, except as `Command` makes the slave descriptors 0, 1 and 2.
-fn open_pty(rows: u16, cols: u16) -> io::Result<(OwnedFd, OwnedFd)> {
-    let mut size = libc::winsize {
-        ws_row: rows,
-        ws_col: cols,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    let (mut master, mut slave) = (-1, -1);
-    // SAFETY: `master` and `slave` are live `c_int`s for the call, the name and termios arguments are null (the
-    // defaults), and `size` is a live `winsize`.
-    let status = unsafe {
-        libc::openpty(
-            &mut master,
-            &mut slave,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            &mut size,
-        )
-    };
-    if status == -1 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `openpty` succeeded, so both are open descriptors that nothing else owns.
-    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
-    for fd in [&master, &slave] {
-        // SAFETY: `fd` is open for the call.
-        if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok((master, slave))
-}
-
 /// Ends a child the shim cannot use and takes its exit, so nothing is left running or unreaped.
 fn kill_and_reap(pid: u32) {
-    if let Ok(pid) = libc::pid_t::try_from(pid) {
-        // SAFETY: `kill` takes two integers. The pid is the shim's own child, not yet reaped, so it names that child.
-        unsafe { libc::kill(pid, libc::SIGKILL) };
-    }
+    let _ = process::send_signal(pid, process::SIGKILL);
     let _ = reap(pid);
+}
+
+/// Waits for `pid` and returns what `exit.json` holds, from what the system counted for a job on Windows.
+#[cfg(windows)]
+pub fn reap(pid: u32) -> Result<ExitRecord, ShimError> {
+    let ended = process::wait_for_end(pid).map_err(|source| ShimError::Reap { pid, source })?;
+    // The terminal's output ends when its console is closed, not when the last process on it has gone.
+    pty::hang_up(pid);
+    Ok(ExitRecord {
+        protocol: SHIM_PROTOCOL,
+        end: match process::signal_in_code(ended.code) {
+            Some(signal) => ExitEnd::Signaled { signal },
+            // As the system and `std` give it: an `i32`, which a crash's code is negative in.
+            None => ExitEnd::Exited {
+                code: ended.code as i32,
+            },
+        },
+        cpu_user_us: ended.cpu_user_us,
+        cpu_system_us: ended.cpu_system_us,
+        max_rss_bytes: ended.max_rss_bytes,
+    })
 }
 
 /// Waits for `pid` with `wait4` and returns what `exit.json` holds: how it ended, and the CPU time and largest
 /// resident set of it and its waited-for descendants.
+#[cfg(unix)]
 pub fn reap(pid: u32) -> Result<ExitRecord, ShimError> {
     let reap_error = |source| ShimError::Reap { pid, source };
     let raw_pid = libc::pid_t::try_from(pid)
@@ -970,6 +929,7 @@ pub fn reap(pid: u32) -> Result<ExitRecord, ShimError> {
     }
 }
 
+#[cfg(unix)]
 fn micros(time: libc::timeval) -> u64 {
     let seconds = u64::try_from(time.tv_sec).unwrap_or(0);
     let micros = u64::try_from(time.tv_usec).unwrap_or(0);
@@ -977,6 +937,7 @@ fn micros(time: libc::timeval) -> u64 {
 }
 
 /// `ru_maxrss` is in bytes on macOS and in KiB on Linux.
+#[cfg(unix)]
 fn max_rss_bytes(ru_maxrss: libc::c_long) -> u64 {
     let raw = u64::try_from(ru_maxrss).unwrap_or(0);
     if cfg!(target_os = "macos") {
@@ -1426,7 +1387,7 @@ impl<R: Read> LinePump<R> {
 
 /// Reads a PTY's master into the ring and the log.
 fn pump_pty(
-    mut master: File,
+    mut master: pty::Master,
     ring: Arc<Mutex<PtyRing>>,
     mut log: CappedLog<Box<dyn Write + Send>>,
     problems: Problems,
@@ -1438,7 +1399,7 @@ fn pump_pty(
             Ok(read) => read,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             // Once the child and everything holding the slave have gone, the master reads `EIO`: the end.
-            Err(error) if error.raw_os_error() == Some(libc::EIO) => break,
+            Err(error) if pty::is_hang_up(&error) => break,
             Err(source) => {
                 let error = write_error("reading the PTY", source);
                 note_problem(&problems, "pty", &error);
@@ -1482,7 +1443,7 @@ const NO_TERMINAL: &str = "the child has no terminal";
 enum ChildInput {
     /// `None` once stdin is closed.
     Pipe(Option<ChildStdin>),
-    Pty(File),
+    Pty(pty::Master),
 }
 
 /// A running shim: the child, and what the shim does with its traffic until [`Shim::finish`].
@@ -1669,18 +1630,11 @@ impl Shim {
             return Err(fail(io::Error::other("the child has ended")));
         }
         let number = match signal {
-            StopSignal::Hup => libc::SIGHUP,
-            StopSignal::Term => libc::SIGTERM,
-            StopSignal::Kill => libc::SIGKILL,
+            StopSignal::Hup => process::SIGHUP,
+            StopSignal::Term => process::SIGTERM,
+            StopSignal::Kill => process::SIGKILL,
         };
-        let group = libc::pid_t::try_from(self.identity.pid)
-            .map_err(|_| fail(io::Error::new(io::ErrorKind::InvalidInput, "not a pid")))?;
-        // SAFETY: `kill` takes two integers. A negative pid names the process group with that id, which is the
-        // child's own group.
-        if unsafe { libc::kill(-group, number) } == -1 {
-            return Err(fail(io::Error::last_os_error()));
-        }
-        Ok(())
+        process::signal_group(self.identity.pid, number).map_err(fail)
     }
 
     /// What the PTY ring holds, for the replay on attach. Empty for a pipe child.
@@ -1713,17 +1667,7 @@ impl Shim {
                 "a terminal has at least one column and one row",
             )));
         }
-        let size = libc::winsize {
-            ws_row: rows,
-            ws_col: cols,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        };
-        // SAFETY: the master is open for the call, and `size` is a live `winsize`, which `TIOCSWINSZ` reads.
-        if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ, &size) } == -1 {
-            return Err(fail(io::Error::last_os_error()));
-        }
-        Ok(())
+        pty::resize(self.identity.pid, master, (rows, cols)).map_err(fail)
     }
 
     /// The first failure of each sink so far, as `name: message`. The daemon link reports them as
@@ -1896,7 +1840,7 @@ impl ShimLink {
         }
         let listener =
             UnixListener::bind(&socket).map_err(|source| bind("binding the socket", source))?;
-        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))
+        crate::os::fs::set_mode(&socket, 0o600)
             .map_err(|source| bind("setting the mode of the socket", source))?;
         listener
             .set_nonblocking(true)
@@ -1986,15 +1930,7 @@ impl Drop for ShimLink {
 /// Accepts until the link stops, a thread for each connection.
 fn accept_connections(shared: &Arc<LinkShared>, listener: &UnixListener) {
     while !shared.stopping.load(Ordering::SeqCst) {
-        let mut poll = libc::pollfd {
-            fd: listener.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let wait_ms = i32::try_from(shared.options.poll.as_millis()).unwrap_or(i32::MAX);
-        // SAFETY: `poll` points at one `pollfd` that lives for the call, and the count says so.
-        let ready = unsafe { libc::poll(&mut poll, 1, wait_ms) };
-        if ready <= 0 {
+        if !wait_for_connection(listener, shared.options.poll) {
             continue;
         }
         match listener.accept() {
@@ -2206,8 +2142,8 @@ fn serve_message(shared: &LinkShared, writer: &mut UnixStream, message: DaemonMe
 mod tests {
     use super::*;
 
-    /// ENOSPC is 28 on macOS and on Linux.
-    const ENOSPC: i32 = 28;
+    /// ENOSPC is 28 on macOS and on Linux; Windows says ERROR_DISK_FULL.
+    const ENOSPC: i32 = if cfg!(windows) { 112 } else { 28 };
 
     fn enospc() -> io::Error {
         io::Error::from_raw_os_error(ENOSPC)
@@ -2383,6 +2319,7 @@ mod tests {
 
     // ---- wait4 and the child that is not usable --------------------------------------------------------------
 
+    #[cfg(unix)]
     #[test]
     fn a_pid_that_is_not_the_shims_child_is_a_reap_error() {
         // Pid 1 is nobody's child but the kernel's: `wait4` says there is no such child.
@@ -2393,6 +2330,7 @@ mod tests {
         assert_eq!(source.raw_os_error(), Some(libc::ECHILD));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_child_the_shim_cannot_use_is_killed_and_taken_so_nothing_is_left() {
         let child = Command::new("/usr/bin/python3")
@@ -2733,13 +2671,11 @@ mod tests {
 
     #[test]
     fn exit_json_is_private_to_the_user() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = TempDir::new();
         write_exit_record(dir.path(), &record(0)).unwrap();
-        let mode = fs::metadata(dir.path().join(files::EXIT_RECORD))
-            .unwrap()
-            .permissions()
-            .mode();
+        let path = dir.path().join(files::EXIT_RECORD);
+        let meta = fs::metadata(&path).unwrap();
+        let (_, mode) = crate::os::fs::owner_and_mode(&path, &meta).unwrap();
         assert_eq!(mode & 0o777, 0o600);
     }
 

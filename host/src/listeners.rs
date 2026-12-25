@@ -14,8 +14,12 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The `lsof` of macOS, by its full path: the daemon's `PATH` is not the person's.
-pub const LSOF: &str = "/usr/sbin/lsof";
+/// `lsof` by its full path, which is not the same on macOS and Linux: the daemon's `PATH` is not the person's.
+pub const LSOF: &str = if cfg!(target_os = "linux") {
+    "/usr/bin/lsof"
+} else {
+    "/usr/sbin/lsof"
+};
 
 /// How long one `lsof` may run.
 const LSOF_WAIT: Duration = Duration::from_secs(10);
@@ -45,10 +49,32 @@ impl ListenerCheck {
     /// The real check: [`lsof_listeners`], first looking [`FIRST_CHECK_AFTER`] after the start.
     pub fn system() -> Self {
         Self {
+            #[cfg(unix)]
             source: Arc::new(lsof_listeners),
+            #[cfg(windows)]
+            source: Arc::new(table_listeners),
             first_after: FIRST_CHECK_AFTER,
         }
     }
+}
+
+/// The listening sockets of `pid` in the system's own table: `lsof` is not on Windows.
+#[cfg(windows)]
+pub fn table_listeners(pid: u32) -> Result<Vec<Listener>, String> {
+    let ports = crate::os::system::listening_ports(pid)
+        .map_err(|error| format!("the table of listening sockets was not read: {error}"))?;
+    let found: BTreeSet<Listener> = ports
+        .into_iter()
+        .map(|(address, port)| Listener {
+            address: match address {
+                address if address.is_unspecified() => "*".to_string(),
+                std::net::IpAddr::V6(address) => format!("[{address}]"),
+                address => address.to_string(),
+            },
+            port,
+        })
+        .collect();
+    Ok(found.into_iter().collect())
 }
 
 /// Runs `lsof` for the process `pid` and reads what it prints. `lsof` exits 1 when it finds nothing to list, so that

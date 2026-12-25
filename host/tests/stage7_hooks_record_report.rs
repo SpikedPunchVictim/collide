@@ -10,6 +10,8 @@
 //! - `record_touched` committing exact touched files, leaving unrelated edits untouched, refusing wrong/detached ref,
 //!   and serializing concurrent calls via the per-line `flock`.
 
+mod common;
+
 use collide_core::duration::Duration as CoreDuration;
 use collide_core::hook::{
     HOOK_PROTOCOL, HookInput, HookKind, HookState, HookStatus, HookWorkspace, WorkspaceKind,
@@ -22,7 +24,6 @@ use collide_host::record::{LineLock, RecordError, record_touched};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -42,7 +43,7 @@ impl TempDir {
             .as_nanos();
         let path = PathBuf::from(format!("/tmp/c7-{tag}-{}-{n}-{nanos}", std::process::id()));
         fs::create_dir_all(&path).unwrap();
-        Self(fs::canonicalize(&path).unwrap())
+        Self(collide_host::os::fs::canonicalize(&path).unwrap())
     }
 
     fn path(&self) -> &Path {
@@ -59,7 +60,7 @@ impl Drop for TempDir {
 fn write_exec(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
     fs::write(&path, body).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(&path).unwrap();
     path
 }
 
@@ -244,7 +245,15 @@ fn collide_report_cli_nests_spans_via_collide_report_parent_and_records_metrics(
         "\"{bin}\" report span inner --attr k=v -- \"{bin}\" report metric tests.passed 7 --unit count"
     );
     let out = Command::new(bin)
-        .args(["report", "span", "outer", "--", "/bin/sh", "-c", &inner_cmd])
+        .args([
+            "report",
+            "span",
+            "outer",
+            "--",
+            common::SH,
+            "-c",
+            &inner_cmd,
+        ])
         .env("COLLIDE_REPORT", &report_file)
         .output()
         .unwrap();

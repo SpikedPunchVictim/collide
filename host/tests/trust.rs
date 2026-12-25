@@ -14,7 +14,6 @@ use collide_host::git_objects::GitObjects;
 use collide_host::trust::{LineSite, MAX_DIFF_LINES, MAX_FILES_WITH_LINES, StoreError};
 use collide_host::trust::{Trust, TrustError, TrustStore};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 mod common;
@@ -28,7 +27,7 @@ fn manifest(name: &str, extra: &str) -> String {
 }
 
 fn mode(path: &Path) -> u32 {
-    fs::metadata(path).unwrap().permissions().mode() & 0o777
+    common::mode_of(path) & 0o777
 }
 
 /// A line's repository with the cache and an SDK stand-in beside it, and a store in a folder of the same temp root
@@ -713,7 +712,7 @@ fn the_store_makes_its_folder_0700_and_the_file_0600_and_tightens_a_folder_that_
     let open = TempRoot::new();
     let dir = open.join("collide");
     fs::create_dir(&dir).unwrap();
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    common::make_executable(&dir).unwrap();
     TrustStore::new(&dir).save(&sample()).unwrap();
     assert_eq!(mode(&dir), 0o700);
 }
@@ -723,7 +722,7 @@ fn a_file_made_0644_by_hand_is_read_and_rewritten_0600() {
     let root = TempRoot::new();
     let store = store_in(&root);
     store.save(&sample()).unwrap();
-    fs::set_permissions(store.file(), fs::Permissions::from_mode(0o644)).unwrap();
+    common::open_to_others(store.file());
     assert_eq!(store.load().unwrap(), sample());
     store.save(&sample()).unwrap();
     assert_eq!(mode(&store.file()), 0o600);
@@ -736,7 +735,7 @@ fn a_temp_file_left_by_a_crash_with_open_permissions_does_not_leak_into_the_file
     store.save(&TrustFile::default()).unwrap();
     let leftover = root.join("config/collide/trust.yaml.tmp");
     fs::write(&leftover, "half a file").unwrap();
-    fs::set_permissions(&leftover, fs::Permissions::from_mode(0o644)).unwrap();
+    common::open_to_others(&leftover);
     store.save(&sample()).unwrap();
     assert_eq!(mode(&store.file()), 0o600);
     assert_eq!(store.load().unwrap(), sample());
@@ -1239,7 +1238,7 @@ fn a_dev_folder_is_trusted_per_folder_and_a_change_inside_it_does_not_ask_again(
     );
 
     let stored = trust.store().load().unwrap();
-    let real = fs::canonicalize(&folder).unwrap();
+    let real = collide_host::os::fs::canonicalize(&folder).unwrap();
     assert_eq!(stored.dev, vec![real.display().to_string()]);
 }
 
@@ -1249,7 +1248,7 @@ fn a_dev_folder_is_trusted_by_its_real_path() {
     let trust = Trust::new(store_in(&root));
     let folder = dev_folder(&root, "dev-pack");
     let link = root.join("link-to-dev-pack");
-    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    collide_host::os::fs::symlink(&folder, &link).unwrap();
     trust.trust_dev(&link, &[]).unwrap();
     assert!(trust.dev_trusted(&folder, &[]).unwrap());
 }
@@ -1263,7 +1262,7 @@ fn a_dev_folder_inside_a_workspace_is_refused_also_through_a_link() {
     let inside = dev_folder(&root, "workspaces/run-1/packs/mine");
     let outside = dev_folder(&root, "elsewhere");
     let link = root.join("link-into-workspace");
-    std::os::unix::fs::symlink(&inside, &link).unwrap();
+    collide_host::os::fs::symlink(&inside, &link).unwrap();
     let workspaces = vec![workspace.clone()];
 
     for folder in [&inside, &link, &workspace] {
@@ -1334,6 +1333,10 @@ fn forgetting_a_board_with_no_entries_writes_nothing() {
 // ---- no real home, no real git config ----
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows also looks for git on the PATH of the process that starts it"
+)]
 fn the_reader_given_to_trust_is_the_one_that_runs_git() {
     // A `git` that fails shows that the hash goes through the injected reader, not through a fixed command.
     let fx = Fx::basic();

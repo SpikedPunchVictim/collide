@@ -3,6 +3,7 @@
 //! daemon client and cannot reach either. See `collide_host::guard_hook`.
 
 fn main() {
+    collide_host::os::init();
     collide_host::guard_hook::install_panic_hook();
     let code =
         collide_host::guard_hook::run(&mut std::io::stdin().lock(), &mut std::io::stdout().lock());

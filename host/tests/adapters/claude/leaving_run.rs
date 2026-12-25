@@ -39,7 +39,7 @@ impl Reviewed {
     }
 
     fn worktree(&self) -> String {
-        fs::canonicalize(self.fx.workspace_dir(&self.run))
+        collide_host::os::fs::canonicalize(self.fx.workspace_dir(&self.run))
             .unwrap()
             .display()
             .to_string()

@@ -17,6 +17,7 @@
 use crate::atomic_write::write_atomically;
 use crate::git_fetch::mirror_path;
 use crate::git_objects::GitObjects;
+use crate::os::fs::DirBuilderExt;
 use crate::pack_cache::{cached_entry, sdk_version};
 use crate::pack_lock::read_lock;
 use crate::settings_files::user_config_dir;
@@ -32,7 +33,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 pub const PACKS_FILE: &str = "packs.yaml";

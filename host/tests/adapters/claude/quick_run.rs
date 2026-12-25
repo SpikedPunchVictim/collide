@@ -48,7 +48,7 @@ pub(super) fn git_out(dir: &Path, args: &[&str]) -> String {
         .args(args)
         .current_dir(dir)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", super::common::SYSTEM_PATH)
         .env("HOME", "/nonexistent")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -1019,7 +1019,7 @@ fn a_board_whose_root_is_a_linked_worktree_runs_from_the_branch_it_is_on() {
     git_out(&linked, &["add", "."]);
     git_out(&linked, &["commit", "-q", "-m", "feature work"]);
     let feature_head = git_out(&linked, &["rev-parse", "HEAD"]);
-    let linked = fs::canonicalize(linked).unwrap();
+    let linked = collide_host::os::fs::canonicalize(linked).unwrap();
 
     let board = stored_board(&fx, &linked);
     let key = create(&mut fx, &board, PROMPT);

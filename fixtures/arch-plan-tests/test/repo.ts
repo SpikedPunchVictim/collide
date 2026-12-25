@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll } from 'vitest'
+import { makeScriptRunnable } from '../../../scripts/script-launcher.ts'
 import { REPO, start, tree } from './helpers.ts'
 import type { ProviderOptions } from './helpers.ts'
 
@@ -60,6 +61,7 @@ export function makeRepo(treeName = 'basic', script: string | null = null): Repo
   if (script === null) copyFileSync(FAKE_PLAN, join(root, 'plan'))
   else writeFileSync(join(root, 'plan'), script)
   chmodSync(join(root, 'plan'), 0o755)
+  makeScriptRunnable(join(root, 'plan'))
 
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH ?? '',
@@ -69,6 +71,8 @@ export function makeRepo(treeName = 'basic', script: string | null = null): Repo
   }
   const first = repoAt(root, env)
   first.git('init', '--quiet', '--initial-branch=main')
+  // The launcher of `plan` on Windows is no part of the repository.
+  writeFileSync(join(root, '.git', 'info', 'exclude'), 'plan.exe\n')
   first.git('add', '-A')
   first.git('commit', '--quiet', '-m', 'fixture')
   return first
@@ -90,7 +94,7 @@ function repoAt(root: string, env: NodeJS.ProcessEnv): Repo {
       withFileTypes: true,
     })) {
       if (!entry.isFile()) continue
-      const path = join(entry.parentPath, entry.name).slice(root.length + 1)
+      const path = join(entry.parentPath, entry.name).slice(root.length + 1).replaceAll('\\', '/')
       files[path] = sha256(readFileSync(join(root, path)))
     }
     return files
@@ -107,9 +111,9 @@ function repoAt(root: string, env: NodeJS.ProcessEnv): Repo {
     taskPath: (shortId) => {
       const folders = readdirSync(join(root, 'arch', 'proposals'))
       for (const folder of folders) {
-        const dir = join('arch', 'proposals', folder, 'tasks')
+        const dir = `arch/proposals/${folder}/tasks`
         const name = readdirSync(join(root, dir)).find((file) => file.startsWith(`${shortId}-`))
-        if (name !== undefined) return join(dir, name)
+        if (name !== undefined) return `${dir}/${name}`
       }
       throw new Error(`no task file for ${shortId}`)
     },
@@ -117,6 +121,7 @@ function repoAt(root: string, env: NodeJS.ProcessEnv): Repo {
     worktree: (name) => {
       const path = join(dirname(root), name)
       git('worktree', 'add', '--quiet', '-b', name, path)
+      makeScriptRunnable(join(path, 'plan'))
       return repoAt(path, env)
     },
   }
@@ -129,6 +134,12 @@ export interface Run {
   code: number | null
   stdout: string
   stderr: string
+}
+
+/** Takes the plan CLI out of the repository, with its launcher on Windows. */
+export function removePlan(repo: Repo): void {
+  rmSync(join(repo.root, 'plan'))
+  rmSync(join(repo.root, 'plan.exe'), { force: true })
 }
 
 /** Runs the repository's own `plan` with the repository's environment. */

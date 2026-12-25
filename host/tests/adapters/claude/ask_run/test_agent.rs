@@ -145,7 +145,10 @@ fn the_test_request_tells_the_agent_to_call_query_once_and_names_a_probe_folder_
     assert!(request.contains("`true`"), "{request}");
     let probe = probe_dir(&rig, rig.id());
     assert!(
-        request.contains(&format!("folder `{}`", probe.display())),
+        super::super::common::with_slashes(&request).contains(&format!(
+            "folder `{}`",
+            super::super::common::with_slashes(probe.to_str().unwrap())
+        )),
         "{request}"
     );
     assert!(

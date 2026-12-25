@@ -23,7 +23,7 @@ fn options(timeout: Duration) -> CaptureOptions {
         timeout,
         cap_bytes: CAPTURE_CAP_BYTES,
         fallback: BTreeMap::from([
-            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("PATH".to_string(), common::SYSTEM_PATH.to_string()),
             ("USER".to_string(), "tester".to_string()),
         ]),
     }
@@ -54,10 +54,10 @@ impl Drop for KillSessions {
                 .ok()
                 .and_then(|text| text.trim().parse::<i32>().ok());
             if let Some(pid) = pid {
-                // SAFETY: `killpg` takes two integers; the shell made its own session, so its pid is its group's id.
-                unsafe {
-                    libc::killpg(pid, libc::SIGKILL);
-                }
+                let _ = collide_host::os::process::signal_group(
+                    pid as u32,
+                    collide_host::os::process::SIGKILL,
+                );
             }
         }
     }
@@ -65,7 +65,7 @@ impl Drop for KillSessions {
 
 fn alive(pid: i32) -> bool {
     // SAFETY: `kill` with signal 0 sends nothing; it only asks whether the pid exists.
-    unsafe { libc::kill(pid, 0) == 0 }
+    common::pid_alive(pid as u32)
 }
 
 /// Waits for a process this test's fake shell started to be gone.
@@ -120,7 +120,7 @@ fn the_shell_is_called_with_l_i_c_and_a_script_that_prints_env_0() {
     let shell = dir.script(
         "fake-shell",
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$1 $2 $3\" > {}\nprintf '%s' \"$4\" > {}.script\neval \"$4\"\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$1 $2 $3\" > '{}'\nprintf '%s' \"$4\" > '{}.script'\neval \"$4\"\n",
             args.display(),
             args.display()
         ),
@@ -154,7 +154,7 @@ fn the_markers_are_new_for_each_capture() {
     let shell = dir.script(
         "fake-shell",
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$4\" >> {}\neval \"$4\"\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$4\" >> '{}'\neval \"$4\"\n",
             log.display()
         ),
     );
@@ -184,7 +184,7 @@ fn a_hung_shell_falls_back_to_the_minimal_environment_and_is_killed() {
     let shell = dir.script(
         "fake-shell",
         &format!(
-            "#!/bin/sh\necho $$ > {}\nsleep 60 &\necho $! > {}\nsleep 60\n",
+            "#!/bin/sh\necho $$ > '{}'\nsleep 60 &\necho $! > '{}'\nsleep 60\n",
             pid_file.display(),
             child_file.display()
         ),
@@ -231,7 +231,7 @@ fn what_the_shell_left_running_is_killed_after_the_capture_is_read() {
     let shell = dir.script(
         "fake-shell",
         &format!(
-            "#!/bin/sh\nsleep 60 &\necho $! > {}\neval \"$4\"\nsleep 60\n",
+            "#!/bin/sh\nsleep 60 &\necho $! > '{}'\neval \"$4\"\nsleep 60\n",
             child_file.display()
         ),
     );
@@ -253,7 +253,7 @@ fn output_over_the_cap_falls_back_with_the_cap_in_the_reason() {
     let env = capture(&shell, &options(Duration::from_secs(10)));
     let reason = reason_of(&env);
     assert!(reason.contains("1048576"), "{reason}");
-    assert!(!env.vars.contains_key("PATH") || env.vars["PATH"] == "/usr/bin:/bin");
+    assert!(!env.vars.contains_key("PATH") || env.vars["PATH"] == common::SYSTEM_PATH);
 }
 
 #[test]
@@ -698,7 +698,7 @@ fn ending_the_sessions_kills_a_capture_that_is_still_running() {
     let shell = dir.script(
         "fake-shell",
         &format!(
-            "#!/bin/sh\necho $$ > {}\nsleep 60 &\necho $! > {}\nsleep 60\n",
+            "#!/bin/sh\necho $$ > '{}'\nsleep 60 &\necho $! > '{}'\nsleep 60\n",
             pid_file.display(),
             child_file.display()
         ),
@@ -734,7 +734,7 @@ fn a_capture_that_comes_after_the_sessions_ended_starts_no_shell() {
     let started = dir.join("started");
     let shell = dir.script(
         "fake-shell",
-        &format!("#!/bin/sh\necho x > {}\neval \"$4\"\n", started.display()),
+        &format!("#!/bin/sh\necho x > '{}'\neval \"$4\"\n", started.display()),
     );
     let sessions = CaptureSessions::default();
     sessions.end_all();
@@ -757,7 +757,7 @@ fn a_capture_that_finishes_before_the_sessions_end_is_unchanged() {
     let shell = dir.script(
         "fake-shell",
         &format!(
-            "#!/bin/sh\necho $$ > {}\nexport COLLIDE_FAKE=read\nsleep 60 &\necho $! > {}\neval \"$4\"\nsleep 60\n",
+            "#!/bin/sh\necho $$ > '{}'\nexport COLLIDE_FAKE=read\nsleep 60 &\necho $! > '{}'\neval \"$4\"\nsleep 60\n",
             pid_file.display(),
             child_file.display()
         ),

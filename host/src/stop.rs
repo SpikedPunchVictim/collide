@@ -45,6 +45,7 @@
 //! | `stop: find tree` | [`find_tree`] | the ppid walk, the marker scan and their descendants |
 //! | `stop: escalation` | [`stop_tree`] | the steps of [`ORDER`] and the [`StopReport`] |
 
+use crate::os::process;
 use crate::sysproc::{self, EnvRead, ProcRecord};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -187,7 +188,7 @@ pub fn record_detached(run_dir: &Path, item: &Detached) -> io::Result<()> {
     let mut file = fs::File::create(&temporary)?;
     file.write_all(body.to_string().as_bytes())?;
     file.sync_all()?;
-    fs::rename(&temporary, run_dir.join(DETACHED_FILE))
+    crate::os::fs::rename(&temporary, run_dir.join(DETACHED_FILE))
 }
 
 /// What a stop is asked to stop.
@@ -358,7 +359,12 @@ impl Processes for SystemProcesses {
     }
 
     fn environment(&self, pid: u32) -> EnvRead {
-        sysproc::env_vars_of(pid, &[RUN_MARKER, RUNTIME_MARKER])
+        match sysproc::env_vars_of(pid, &[RUN_MARKER, RUNTIME_MARKER]) {
+            // Linux hides no program's environment. One of the person's own that cannot be read has closed itself to
+            // others, as the `(sd-pam)` of each login has, and no orphan of a run is that: it is not a suspect.
+            EnvRead::Unreadable if cfg!(target_os = "linux") => EnvRead::Read(vec![None, None]),
+            read => read,
+        }
     }
 
     fn command(&self, pid: u32) -> String {
@@ -369,18 +375,9 @@ impl Processes for SystemProcesses {
     }
 
     fn signal(&self, pid: u32, signal: i32) -> io::Result<()> {
-        let pid = libc::pid_t::try_from(pid)
-            .ok()
-            .filter(|&p| p > 1)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("pid {pid}")))?;
-        // SAFETY: `kill` takes two integers. The pid is above 1, so it is no group, no broadcast and not the init
-        // process (`kill` of a negative pid or 0 would signal a group or everything), and the caller looked the
-        // process up by pid and `p_uniqueid` just before this call ([`signal_if_same`]).
-        if unsafe { libc::kill(pid, signal) } == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        }
+        // The pid is above 1, so it is no group, no broadcast and not the init process (`send_signal` refuses the rest),
+        // and the caller looked the process up by pid and `p_uniqueid` just before this call ([`signal_if_same`]).
+        process::send_signal(pid, signal)
     }
 }
 
@@ -402,7 +399,7 @@ pub fn signal_if_same(table: &dyn Processes, id: ProcId, signal: i32) -> io::Res
     }
     match table.signal(id.pid, signal) {
         Ok(()) => Ok(true),
-        Err(error) if error.raw_os_error() == Some(libc::ESRCH) => Ok(false),
+        Err(error) if process::is_gone(&error) => Ok(false),
         Err(error) => Err(error),
     }
 }
@@ -481,7 +478,7 @@ pub fn find_tree(table: &dyn Processes, request: &StopRequest) -> io::Result<Vec
         }
         if request
             .run_start_us
-            .is_some_and(|start| record.started_us < start)
+            .is_some_and(|start| record.started_wall_us < start)
         {
             continue;
         }
@@ -523,7 +520,7 @@ pub fn find_tree(table: &dyn Processes, request: &StopRequest) -> io::Result<Vec
 /// it. Failures other than a process being gone go to `problems`.
 fn signal_all(table: &dyn Processes, ids: &[ProcId], signal: i32, problems: &mut Vec<String>) {
     for &id in ids {
-        for sig in [signal, libc::SIGCONT] {
+        for sig in [signal, process::SIGCONT] {
             if let Err(error) = signal_if_same(table, id, sig) {
                 problems.push(format!("signal {sig} to {}: {error}", id.pid));
             }
@@ -581,7 +578,7 @@ fn suspects(table: &dyn Processes, request: &StopRequest, known: &BTreeSet<u32>)
                 && !r.zombie
                 && r.pid > 1
                 && r.pid != table.own_pid()
-                && r.started_us >= start
+                && r.started_wall_us >= start
                 && !known.contains(&r.pid)
         })
         .filter(|r| matches!(marks(table, r.pid), Marks::Unknown))
@@ -619,7 +616,7 @@ pub fn stop_tree(
             StopStep::Terminate => {
                 first = find_tree(table, request)?;
                 report.signalled = first.iter().map(|id| id.pid).collect();
-                signal_all(table, &first, libc::SIGTERM, &mut report.problems);
+                signal_all(table, &first, process::SIGTERM, &mut report.problems);
             }
             StopStep::Grace => {
                 wait_gone(table, &first, request.grace, request.poll);
@@ -627,7 +624,7 @@ pub fn stop_tree(
             StopStep::Kill => {
                 let rescanned = find_tree(table, request)?;
                 report.killed = rescanned.iter().map(|id| id.pid).collect();
-                signal_all(table, &rescanned, libc::SIGKILL, &mut report.problems);
+                signal_all(table, &rescanned, process::SIGKILL, &mut report.problems);
                 wait_gone(table, &rescanned, request.settle, request.poll);
             }
             StopStep::Cleanup => {
@@ -719,6 +716,7 @@ mod tests {
             unique_id,
             parent_unique_id,
             started_us,
+            started_wall_us: started_us,
             zombie: false,
         }
     }
@@ -973,10 +971,10 @@ mod tests {
         // The process ended and another one got its pid before the signal.
         table.add(rec(100, 99, 1, 1, 50), env(Some("someone-else"), false));
         let mut problems = Vec::new();
-        signal_all(&table, &found, libc::SIGKILL, &mut problems);
+        signal_all(&table, &found, process::SIGKILL, &mut problems);
         assert!(table.sent().is_empty(), "{:?}", table.sent());
         assert!(problems.is_empty());
-        assert!(!signal_if_same(&table, found[0], libc::SIGTERM).unwrap());
+        assert!(!signal_if_same(&table, found[0], process::SIGTERM).unwrap());
     }
 
     #[test]
@@ -985,7 +983,7 @@ mod tests {
         table.add(rec(100, 1, 1, 1, 10), env(Some("run-7"), false));
         let found = find_tree(&table, &request("run-7")).unwrap();
         table.procs.borrow_mut().clear();
-        assert!(!signal_if_same(&table, found[0], libc::SIGTERM).unwrap());
+        assert!(!signal_if_same(&table, found[0], process::SIGTERM).unwrap());
         assert!(table.sent().is_empty());
     }
 
@@ -994,16 +992,16 @@ mod tests {
         let table = Fake::new();
         table.add(rec(100, 1, 1, 1, 10), env(Some("run-7"), false));
         table.add(rec(101, 2, 1, 1, 10), env(Some("run-7"), false));
-        table.mortal(100, &[libc::SIGTERM, libc::SIGKILL]);
-        table.mortal(101, &[libc::SIGKILL]);
+        table.mortal(100, &[process::SIGTERM, process::SIGKILL]);
+        table.mortal(101, &[process::SIGKILL]);
         let report = stop_tree(&table, &request("run-7"), None).unwrap();
         assert_eq!(report.signalled, [100, 101]);
         assert_eq!(report.killed, [101]);
         assert!(report.survivors.is_empty(), "{:?}", report.survivors);
         let sent = table.sent();
-        assert!(sent.contains(&(100, libc::SIGTERM)));
-        assert!(!sent.contains(&(100, libc::SIGKILL)));
-        assert!(sent.contains(&(101, libc::SIGKILL)));
+        assert!(sent.contains(&(100, process::SIGTERM)));
+        assert!(!sent.contains(&(100, process::SIGKILL)));
+        assert!(sent.contains(&(101, process::SIGKILL)));
     }
 
     #[test]
@@ -1033,8 +1031,8 @@ mod tests {
         };
         let report = stop_tree(&table, &request("run-7"), Some(&hook)).unwrap();
         let sent = table.sent();
-        let term = sent.iter().position(|s| s.1 == libc::SIGTERM).unwrap();
-        let kill = sent.iter().position(|s| s.1 == libc::SIGKILL).unwrap();
+        let term = sent.iter().position(|s| s.1 == process::SIGTERM).unwrap();
+        let kill = sent.iter().position(|s| s.1 == process::SIGKILL).unwrap();
         assert!(term < kill);
         assert_eq!(table.events.borrow().as_slice(), ["cleanup"]);
         assert_eq!(report.cleanup, CleanupOutcome::Ran);
@@ -1046,9 +1044,9 @@ mod tests {
     fn a_stopped_process_is_continued_so_that_it_can_take_the_signal() {
         let table = Fake::new();
         table.add(rec(100, 1, 1, 1, 10), env(Some("run-7"), false));
-        table.mortal(100, &[libc::SIGKILL]);
+        table.mortal(100, &[process::SIGKILL]);
         stop_tree(&table, &request("run-7"), None).unwrap();
-        assert!(table.sent().contains(&(100, libc::SIGCONT)));
+        assert!(table.sent().contains(&(100, process::SIGCONT)));
     }
 
     #[test]
@@ -1102,10 +1100,10 @@ mod tests {
             },
         ];
         table.add(rec(302, 3, 1, 1, 555), EnvRead::Hidden);
-        table.mortal(301, &[libc::SIGKILL]);
+        table.mortal(301, &[process::SIGKILL]);
         let hook = |detached: &[Detached]| -> io::Result<()> {
             if let Some(Detached::Process { pid, .. }) = detached.get(1) {
-                table.signal(*pid, libc::SIGKILL)?;
+                table.signal(*pid, process::SIGKILL)?;
             }
             Ok(())
         };

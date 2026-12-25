@@ -27,7 +27,6 @@ use common::StopsAtThisTest;
 use common::plan_rig::{EPIC, Rig, list_until, rig_with, rpc, task, trust};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -527,8 +526,7 @@ impl World {
     fn give_run_a_token(&self) {
         std::fs::create_dir_all(self.token_file().parent().unwrap()).unwrap();
         std::fs::write(self.token_file(), RUN_TOKEN).unwrap();
-        std::fs::set_permissions(self.token_file(), std::fs::Permissions::from_mode(0o600))
-            .unwrap();
+        collide_host::os::fs::set_mode(self.token_file(), 0o600).unwrap();
     }
 
     /// A connection signed in with the run's token. Its process tree reads as the CLI, because `ask_as` says none.
@@ -619,7 +617,7 @@ fn create_as_a_runs_process(world: &World, words: &[&str]) -> std::process::Outp
     world.ask_as(None);
     world.give_run_a_token();
     let paths = world.rig.daemon.paths().clone();
-    std::fs::set_permissions(&paths.token_file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    collide_host::os::fs::set_mode(&paths.token_file, 0o000).unwrap();
     std::fs::create_dir(&paths.lock_file).unwrap();
     let root = world.rig.repo.root();
     let output = common::detached::Detached::start(
@@ -629,14 +627,14 @@ fn create_as_a_runs_process(world: &World, words: &[&str]) -> std::process::Outp
             .args(words)
             .current_dir(world.rig.repo.work())
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", common::SYSTEM_PATH)
             .env("HOME", root.path())
             .env("COLLIDE_DAEMON_ROOT", root.path())
             .env("COLLIDE_RUN", RUN),
     )
     .wait();
     // Give the folders back, so the root is removed.
-    std::fs::set_permissions(&paths.token_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    collide_host::os::fs::set_mode(&paths.token_file, 0o600).unwrap();
     output
 }
 
@@ -860,7 +858,11 @@ fn a_fold_into_the_task_of_a_live_run_changes_nothing_in_the_run() {
     std::fs::create_dir_all(&checkout).unwrap();
     std::fs::write(checkout.join("work.txt"), "the run's work\n").unwrap();
     let live = world.rig.daemon.live_phases();
-    live.started(RUN, &checkout.canonicalize().unwrap(), false);
+    live.started(
+        RUN,
+        &collide_host::os::fs::canonicalize(&checkout).unwrap(),
+        false,
+    );
     let store = world.rig.daemon.store();
     let run_before = store.run(RUN).unwrap();
     let state_before = world.rig.daemon.phases().run_state(RUN);

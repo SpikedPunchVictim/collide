@@ -55,7 +55,7 @@ type Message = Record<string, any>
 async function run(requests: object[]): Promise<Message[]> {
   const child = spawn(process.execPath, [main], {
     cwd: folder,
-    env: { PATH: `${gh.bin}:/usr/bin:/bin`, HOME: folder },
+    env: { PATH: gh.path, HOME: folder },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   let stdout = ''

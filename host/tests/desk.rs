@@ -30,10 +30,13 @@ use std::time::{Duration, Instant};
 
 const ANSWER: Duration = Duration::from_secs(30);
 
+/// What the Enter key types.
+const ENTER: &str = if cfg!(windows) { "\r" } else { "\n" };
+
 /// Writes its arguments and environment to `started-<n>.json` in the home, keeps a transcript once something is typed,
 /// as Claude does, and echoes each line. `quit` ends it.
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/python3 -u
-import json, os, re, sys, tty
+import json, os, re, sys
 if sys.argv[1:] == ["--version"]:
     print("2.1.0 (Claude Code)")
     sys.exit(0)
@@ -43,20 +46,29 @@ with open(f"{home}/writing", "w") as f:
     json.dump({"argv": sys.argv[1:], "env": dict(os.environ), "cwd": os.getcwd()}, f)
 os.rename(f"{home}/writing", f"{home}/started-{n}.json")
 folder = f"{home}/.claude/projects/" + re.sub("[^A-Za-z0-9]", "-", os.getcwd())
-tty.setraw(0)
-os.write(1, b"ready;")
-line = b""
-while True:
-    byte = os.read(0, 1)
-    if byte != b"\n":
-        line += byte
-        continue
+def lines():
+    if os.name == "nt":
+        while True:
+            yield input().encode()
+    import tty
+    tty.setraw(0)
+    os.write(1, b"ready;")
+    line = b""
+    while True:
+        byte = os.read(0, 1)
+        if byte != b"\n":
+            line += byte
+            continue
+        yield line
+        line = b""
+if os.name == "nt":
+    os.write(1, b"ready;\n")
+for line in lines():
     if line == b"quit":
         sys.exit(0)
     os.makedirs(folder, exist_ok=True)
     open(f"{folder}/{sys.argv[2]}.jsonl", "a").close()
-    os.write(1, b"<" + line + b">;")
-    line = b""
+    os.write(1, b"<" + line + b">;" + (b"\n" if os.name == "nt" else b""))
 "#;
 
 /// The daemon's own list of Desks over the test's tree. While `as_desk` is set, this test's process reads as one.
@@ -100,7 +112,7 @@ struct Sessions(Vec<(u32, u64, PathBuf)>);
 impl Drop for Sessions {
     fn drop(&mut self) {
         for (pid, started, dir) in &self.0 {
-            signal_if_same(*pid, *started, libc::SIGKILL);
+            signal_if_same(*pid, *started, collide_host::os::process::SIGKILL);
             kill_child_of(dir);
         }
     }
@@ -239,7 +251,7 @@ impl Screen {
     fn say(&mut self, line: &str) {
         let params = RunTerminalInputParams {
             terminal: self.terminal.clone(),
-            data: BASE64.encode(format!("{line}\n")),
+            data: BASE64.encode(format!("{line}{ENTER}")),
         };
         let _: Ack = self
             .client
@@ -247,12 +259,23 @@ impl Screen {
             .unwrap();
     }
 
+    /// Whether the last thing shown is `text`. A console of Windows draws with its own sequences between the words, so
+    /// there each word has only to be shown.
+    fn shows(&self, text: &str) -> bool {
+        if cfg!(windows) {
+            text.split_inclusive(';')
+                .all(|word| self.shown.contains(word))
+        } else {
+            self.shown.ends_with(text)
+        }
+    }
+
     fn until(&mut self, text: &str) {
         self.client
             .set_read_wait(Some(Duration::from_millis(200)))
             .unwrap();
         let limit = Instant::now() + ANSWER;
-        while !self.shown.ends_with(text) {
+        while !self.shows(text) {
             assert!(Instant::now() < limit, "{:?} has no {text}", self.shown);
             if let Incoming::Notice(notice) = self.client.next_notice().unwrap()
                 && notice.method == "run.terminal_output"
@@ -279,9 +302,12 @@ fn the_desk_starts_in_the_board_with_a_scrubbed_environment_and_no_run_marker() 
     let env = started["env"].as_object().unwrap();
     assert!(!env.contains_key(&stripped()), "{env:?}");
     assert!(!env.contains_key("COLLIDE_RUN"), "{env:?}");
-    let first = env["PATH"].as_str().unwrap().split(':').next().unwrap();
-    assert!(Path::new(first).join("collide").exists(), "{first}");
-    let root = rig.fixture.repo.work().canonicalize().unwrap();
+    let first = std::env::split_paths(env["PATH"].as_str().unwrap())
+        .next()
+        .unwrap();
+    let collide = format!("collide{}", std::env::consts::EXE_SUFFIX);
+    assert!(first.join(collide).exists(), "{}", first.display());
+    let root = collide_host::os::fs::canonicalize(rig.fixture.repo.work()).unwrap();
     assert_eq!(started["cwd"].as_str(), root.to_str());
 }
 

@@ -24,10 +24,10 @@
 //! An entry never changes, so a cache cleaner must give write bits back before it removes one. None is built here.
 
 use crate::git_objects::{GitError, GitObjects, ObjectKind, TreeEntry, check_id};
+use crate::os::fs::{DirBuilderExt, OpenOptionsExt};
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
@@ -145,7 +145,7 @@ impl PackWriter for FsWriter {
             .open(path)?;
         file.write_all(bytes)?;
         // The mode given to `open` is cut by the process's umask; this one is not.
-        file.set_permissions(fs::Permissions::from_mode(mode))
+        crate::os::fs::set_file_mode(&file, mode)
     }
 }
 
@@ -253,7 +253,15 @@ impl Materializer {
         sweep_stale_staging(&packs);
         let staging = Staging::new(&packs, tree);
         self.build(staging.path(), repo, &files, &sdk, tree)?;
-        let actual = self.git.tree_of_folder(&staging.path().join("pack"))?;
+        // The bit that the writer set is checked where the file system keeps it.
+        let executable: Vec<&str> = files
+            .iter()
+            .filter(|file| cfg!(windows) && file.mode == "100755")
+            .map(|file| file.path.as_str())
+            .collect();
+        let actual = self
+            .git
+            .tree_of_folder_with(&staging.path().join("pack"), &executable)?;
         if actual != tree {
             return Err(CacheError::Mismatch {
                 expected: tree.to_string(),
@@ -304,7 +312,7 @@ impl Materializer {
         if let Some(parent) = link.parent() {
             make_dirs(parent)?;
         }
-        std::os::unix::fs::symlink(sdk, &link).map_err(io_error("link the SDK at", &link))?;
+        crate::os::fs::symlink(sdk, &link).map_err(io_error("link the SDK at", &link))?;
         let marker = staging.join(MARKER);
         fs::write(&marker, format!("{tree}\n")).map_err(io_error("write", &marker))
     }
@@ -421,12 +429,9 @@ fn copy_tree(from: &Path, to: &Path, rel: &str) -> Result<(), CacheError> {
             copy_tree(&source, &dest, &rel)?;
         } else if kind.is_file() {
             fs::copy(&source, &dest).map_err(io_error("copy", &source))?;
-            let executable = fs::metadata(&source)
-                .map_err(io_error("read", &source))?
-                .permissions()
-                .mode()
-                & 0o111
-                != 0;
+            let executable = crate::os::fs::has_executable_bit(
+                &fs::metadata(&source).map_err(io_error("read", &source))?,
+            );
             set_mode(&dest, if executable { 0o755 } else { 0o644 })?;
         } else {
             return Err(CacheError::Refused {
@@ -451,8 +456,7 @@ fn make_dirs(path: &Path) -> Result<(), CacheError> {
 }
 
 fn set_mode(path: &Path, mode: u32) -> Result<(), CacheError> {
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))
-        .map_err(io_error("set the mode of", path))
+    crate::os::fs::set_mode(path, mode).map_err(io_error("set the mode of", path))
 }
 
 /// Takes the write bits off everything below `dir`, children first: files `0444` or `0555` (by the executable bit),
@@ -465,7 +469,7 @@ fn lock_below(dir: &Path) -> Result<(), CacheError> {
             lock_below(&path)?;
             set_mode(&path, 0o555)?;
         } else if meta.is_file() {
-            let executable = meta.permissions().mode() & 0o111 != 0;
+            let executable = crate::os::fs::has_executable_bit(&meta);
             set_mode(&path, if executable { 0o555 } else { 0o444 })?;
         }
     }
@@ -477,7 +481,7 @@ fn lock_below(dir: &Path) -> Result<(), CacheError> {
 /// drops.
 fn publish(staging: &Path, entry: &Path) -> Result<(), CacheError> {
     lock_below(staging)?;
-    match fs::rename(staging, entry) {
+    match crate::os::fs::rename(staging, entry) {
         Ok(()) => set_mode(entry, 0o555),
         Err(_) if is_complete(entry) => Ok(()),
         Err(_) if entry.exists() => Err(CacheError::Incomplete {
@@ -526,7 +530,7 @@ fn open_folders(path: &Path) {
     if !meta.is_dir() {
         return;
     }
-    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
+    let _ = crate::os::fs::set_mode(path, 0o755);
     if let Ok(items) = fs::read_dir(path) {
         for item in items.flatten() {
             open_folders(&item.path());

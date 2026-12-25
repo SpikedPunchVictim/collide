@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
-import { open, readdir, rename, unlink } from 'node:fs/promises'
+import { open, readdir, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { rename } from './rename.ts'
 
 /** The ending of a temp file's name. The scan reads only `.md` files, so it never opens one, and `.gitignore` lists it. */
 export const TEMP_SUFFIX = '.collide-tmp'

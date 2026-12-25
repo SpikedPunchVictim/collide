@@ -11,7 +11,6 @@ use collide_core::state::PhaseState;
 use collide_host::owner_client::{ClientError, OwnerClient};
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -123,7 +122,9 @@ fn a_phase_child_has_git_signed_out_and_claude_told_to_scrub_its_subprocesses() 
     assert_eq!(env.get("GIT_CONFIG_VALUE_0"), Some(&json!("")));
     assert_eq!(
         env.get("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"),
-        Some(&json!("1")),
+        Some(&json!(
+            collide_host::adapters::claude::launch::RUN_SUBPROCESS_SCRUB
+        )),
         "added after the adapter's strip of CLAUDE_*"
     );
 }
@@ -243,10 +244,7 @@ fn the_run_token_is_a_file_of_mode_0600_in_the_run_folder_while_the_child_runs_a
     let mut fx = Fixture::new(&path, setup());
     let held = held(&mut fx, &ready, &release);
     let token_file = held.folder.join("token");
-    let mode = fs::metadata(&token_file)
-        .expect("the token file is there")
-        .permissions()
-        .mode();
+    let mode = crate::common::mode_of(&token_file);
     assert_eq!(mode & 0o777, 0o600);
     let token = fs::read_to_string(&token_file).unwrap();
     assert_eq!(token.len(), 64, "32 random bytes as hex");
@@ -397,7 +395,7 @@ fn a_restarted_daemon_removes_the_token_file_of_a_run_it_knows_nothing_of() {
     let stale = fx.paths().runs_dir.join("run-1-9");
     fs::create_dir_all(&stale).unwrap();
     fs::write(stale.join("token"), "stale-token").unwrap();
-    fs::set_permissions(stale.join("token"), fs::Permissions::from_mode(0o600)).unwrap();
+    collide_host::os::fs::set_mode(stale.join("token"), 0o600).unwrap();
 
     fx.start_daemon();
 

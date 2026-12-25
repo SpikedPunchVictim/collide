@@ -40,6 +40,7 @@
 
 use crate::ask_runner::{AskSink, Finished};
 use crate::atomic_write::write_atomically;
+use crate::os::fs::DirBuilderExt;
 use collide_core::agent::{AgentEvent, ToolKind};
 use collide_core::agent_layers::AgentView;
 use collide_core::ask::{AskCost, AskEnd, AskNotice, AskOutcome, AskTestResult, ConfinementProbe};
@@ -49,7 +50,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder};
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -680,7 +680,7 @@ mod tests {
         fs::create_dir(&target).unwrap();
         fs::write(target.join("keep"), "x").unwrap();
         let link = asks.path().join("link");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
+        crate::os::fs::symlink(&target, &link).unwrap();
         assert!(remove_probe_folder(&link).is_err());
         assert!(target.join("keep").exists());
     }

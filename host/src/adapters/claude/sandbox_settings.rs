@@ -14,7 +14,7 @@
 //!   cannot narrow them to the run's own ref.
 //! - write denials, inside those: the worktree's `.git` file, and `commondir`, `gitdir` and `config.worktree` of its
 //!   folder under `worktrees/`. Each write was refused and a commit still worked.
-//! - Claude's shared temp folder `/private/tmp/claude-<uid>` holds every session of the person's: reads and writes
+//! - Claude's shared temp folder `/private/tmp/claude-<uid>` (`/tmp/claude-<uid>` on Linux) holds every session of the person's: reads and writes
 //!   are denied in the other sessions' folders (`-**`), never in the whole folder, which broke every Bash call.
 //!   The run's own folder in it (`read_allow`) is read again: the Bash tool writes a command's output there, and node
 //!   aborts at start when its stdout is a file it may not read (`ts-0259-tq`, measured).
@@ -40,12 +40,48 @@ pub const HOOK_ON_FAILURE: &str = "block";
 /// Claude's shared temp folder for a user id. It holds a folder for each session of the person's, named from the
 /// session's working folder, so every name starts with `-`.
 fn claude_temp_folder(uid: u32) -> PathBuf {
-    PathBuf::from(format!("/private/tmp/claude-{uid}"))
+    // `/tmp` is a link to `/private/tmp` on macOS, and a folder of its own on Linux.
+    let tmp = if cfg!(target_os = "linux") {
+        "/tmp"
+    } else {
+        "/private/tmp"
+    };
+    PathBuf::from(format!("{tmp}/claude-{uid}"))
 }
 
 /// The glob that is the other sessions' folders in Claude's shared temp folder.
 pub fn other_sessions_glob(uid: u32) -> String {
     format!("{}{OTHER_SESSIONS}", claude_temp_folder(uid).display())
+}
+
+/// The variables a sandboxed command on Linux is started without: what `claude` signs in with, which Collide leaves in
+/// the environment of the agent ([`super::KEPT_PREFIXES`]). On macOS `claude`'s own scrub takes them out
+/// ([`super::launch::RUN_SUBPROCESS_SCRUB`] says why it cannot on Linux).
+pub const DENIED_ENV: [&str; 8] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_AWS_API_KEY",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "AWS_BEARER_TOKEN_BEDROCK",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "SSH_AUTH_SOCK",
+];
+
+/// What the sandbox needs said on Linux, where Claude's is bubblewrap (measured on WSL 2, 2.1.358):
+///
+/// - A list of sockets does nothing there (its filter cannot see a path), and the one switch that opens sockets opens
+///   every one, Docker's and the one that starts Windows programs from WSL 2 included. It is off, over the person's own
+///   settings, and the run's `collide` reaches the daemon through its temp folder (`crate::run_mailbox`).
+/// - [`DENIED_ENV`] is not in its environment.
+fn linux_sandbox(sandbox: &mut Value) {
+    sandbox["network"]["allowAllUnixSockets"] = json!(false);
+    sandbox["credentials"] = json!({
+        "envVars": DENIED_ENV
+            .iter()
+            .map(|name| json!({ "name": name, "mode": "deny" }))
+            .collect::<Vec<_>>(),
+    });
 }
 
 /// The end of [`other_sessions_glob`], after the shared temp folder.
@@ -121,7 +157,7 @@ pub fn read_lists(settings: &Value) -> Option<ReadLists> {
         Some(
             list.iter()
                 .filter_map(Value::as_str)
-                .filter(|path| path.starts_with('/') && !path.contains('*'))
+                .filter(|path| crate::os::fs::is_rooted(path) && !path.contains('*'))
                 .map(PathBuf::from)
                 .collect(),
         )
@@ -133,7 +169,7 @@ pub fn read_lists(settings: &Value) -> Option<ReadLists> {
         .iter()
         .filter_map(Value::as_str)
         .filter_map(|entry| entry.strip_suffix(OTHER_SESSIONS))
-        .filter(|folder| folder.starts_with('/') && !folder.contains('*'))
+        .filter(|folder| crate::os::fs::is_rooted(folder) && !folder.contains('*'))
         .map(PathBuf::from)
         .collect();
     Some(ReadLists {
@@ -185,17 +221,18 @@ pub fn sandbox_settings(plan: &SandboxPlan) -> Result<Map<String, Value>, Launch
         // reading is left to the sandbox's own list.
         if !allow_read.iter().any(|kept| kept.starts_with(&row.path)) {
             read_rules.push(match row.kind {
-                Kind::Folder => format!("Read(/{path}/**)"),
-                Kind::File => format!("Read(/{path})"),
+                Kind::Folder => format!("Read(/{}/**)", rule_path(&path)),
+                Kind::File => format!("Read(/{})", rule_path(&path)),
             });
         }
         deny_read.push(path);
     }
     deny_read.push(other_sessions);
 
+    let in_rules = rule_path(&worktree);
     let mut deny = vec![
-        format!("Edit(/{worktree}/.git)"),
-        format!("Write(/{worktree}/.git)"),
+        format!("Edit(/{in_rules}/.git)"),
+        format!("Write(/{in_rules}/.git)"),
     ];
     deny.extend(read_rules);
     let mut permissions = Map::new();
@@ -204,15 +241,15 @@ pub fn sandbox_settings(plan: &SandboxPlan) -> Result<Map<String, Value>, Launch
             "allow".into(),
             json!([
                 "Bash",
-                format!("Edit(/{worktree}/**)"),
-                format!("Write(/{worktree}/**)")
+                format!("Edit(/{in_rules}/**)"),
+                format!("Write(/{in_rules}/**)")
             ]),
         );
     }
     permissions.insert("deny".into(), json!(deny));
 
     let sockets = vec![text(&plan.daemon_socket)?, text(&plan.run_temp)?];
-    let sandbox = json!({
+    let mut sandbox = json!({
         "enabled": true,
         // Claude's own default is `true`, so ask everything says `false` out loud.
         "autoAllowBashIfSandboxed": contained,
@@ -233,6 +270,10 @@ pub fn sandbox_settings(plan: &SandboxPlan) -> Result<Map<String, Value>, Launch
             "allowUnixSockets": sockets,
         },
     });
+
+    if cfg!(target_os = "linux") {
+        linux_sandbox(&mut sandbox);
+    }
 
     let mut keys = Map::new();
     keys.insert("permissions".into(), Value::Object(permissions));
@@ -272,6 +313,22 @@ fn shell_word(word: &str) -> String {
     }
 }
 
+/// The absolute `path` as a permission rule names it, after the `/` that makes a rule absolute. Claude Code compares
+/// rules with paths in the form `/c/Users/alice` on Windows, so `C:\Users\alice` in a rule would match nothing.
+fn rule_path(path: &str) -> String {
+    let drive = path.chars().next().filter(char::is_ascii_alphabetic);
+    match drive {
+        Some(drive) if cfg!(windows) && path[1..].starts_with(':') => {
+            format!(
+                "/{}{}",
+                drive.to_ascii_lowercase(),
+                path[2..].replace('\\', "/")
+            )
+        }
+        _ => path.to_string(),
+    }
+}
+
 fn text(path: &Path) -> Result<String, LaunchError> {
     path.to_str().map(String::from).ok_or_else(|| {
         invalid(format!(
@@ -283,4 +340,13 @@ fn text(path: &Path) -> Result<String, LaunchError> {
 
 fn invalid(message: String) -> LaunchError {
     LaunchError::Invalid { message }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    #[test]
+    fn a_rule_names_a_path_of_a_drive_as_claude_compares_it() {
+        assert_eq!(super::rule_path(r"C:\Users\a\.ssh"), "/c/Users/a/.ssh");
+        assert_eq!(super::rule_path("/x/y"), "/x/y");
+    }
 }

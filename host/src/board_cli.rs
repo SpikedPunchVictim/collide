@@ -525,7 +525,7 @@ fn board_wanted<'a>(
         return Some(named);
     }
     let given = cwd.join(wanted);
-    let folder = std::fs::canonicalize(&given).unwrap_or(given);
+    let folder = crate::os::fs::canonicalize(&given).unwrap_or(given);
     boards
         .iter()
         .find(|board| Path::new(&board.root) == folder || board.root == wanted)
