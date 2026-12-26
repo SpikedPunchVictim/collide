@@ -36,7 +36,7 @@ afterAll(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true
 const FAKE = ((): string => {
   const plan = join(REPO, 'fixtures', 'orchard-arch', 'plan')
   if (process.platform !== 'win32') return plan
-  const folder = mkdtempSync(join(tmpdir(), 'arch-plan-cli-'))
+  const folder = mkdtempSync(join(tmpdir(), 'arch-plan-copy-'))
   temps.push(folder)
   const copy = join(folder, 'plan')
   copyFileSync(plan, copy)
