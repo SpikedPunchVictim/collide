@@ -33,6 +33,8 @@
    B, Graphite and iris, is the owner's choice (2026-12-04) and the default; A stays for comparison only (the
    Palette buttons in the Mock box). Every pair measured, both modes. */
 :root{
+  /* Chart series, in a fixed order: they pass the colour-blind and contrast checks in each mode. The fifth is "Other". */
+  --us1:#5a50e0;--us2:#00a386;--us3:#2b86d9;--us4:#d6568f;--us5:#8a8a94;
   /* Scheme A, Slate and volt, light: cool blue-grey surfaces, the icon's electric blue; running is cyan. */
   --card:#ffffff;--background:#f1f4f8;--band:#e4e9f0;--border:#d5dce6;
   --foreground:#18202c;--muted-foreground:#465265;--text-disabled:#77839a;
@@ -52,6 +54,7 @@
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
+    --us1:#8b83f5;--us2:#00a888;--us3:#338ced;--us4:#e24d8b;--us5:#7c7c86;
     --card:#1a2230;--background:#131a24;--band:#0d1219;--border:#2a3445;
     --foreground:#e6ebf2;--muted-foreground:#a7b2c2;--text-disabled:#6c788a;
     --primary:#a8c1ff;--info:#4cc9e0;--success:#5ccf7e;--warning:#f5a54a;--ocean:#1690c4;--error:#ff8585;--on-fill:#0b1017;
@@ -64,6 +67,7 @@
     --primary:#bab6ff;--info:#6cb2f7;--on-fill:#101013}
 }
 :root[data-theme="dark"]{
+  --us1:#8b83f5;--us2:#00a888;--us3:#338ced;--us4:#e24d8b;--us5:#7c7c86;
   --card:#1a2230;--background:#131a24;--band:#0d1219;--border:#2a3445;
   --foreground:#e6ebf2;--muted-foreground:#a7b2c2;--text-disabled:#6c788a;
   --primary:#a8c1ff;--info:#4cc9e0;--success:#5ccf7e;--warning:#f5a54a;--ocean:#1690c4;--error:#ff8585;--on-fill:#0b1017;
@@ -868,6 +872,60 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .qlist{display:flex;flex-direction:column;gap:10px}
 /* A narrow window: settings' column shrinks to fit, and a wide table or snippet scrolls inside it */
 .setgrid > *{min-width:0}
+/* Round 19: Usage (note 112), and its strip on the Overview. */
+.ovuse{display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap;width:100%;padding:8px 14px;margin:0 0 4px;border:1px solid var(--border);
+  border-radius:var(--radius);background:var(--card);cursor:pointer;text-align:left;font-size:var(--fs-sm)}
+.ovuse:hover{border-color:var(--foreground)}
+.ovuse:focus-visible,.uschart:focus-visible,.ust button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.ovuse > span{display:inline-flex;align-items:center;gap:8px}.ovuse .go{margin-left:auto;color:var(--primary);font-weight:600}
+.usm{position:relative;display:block;height:8px;border-radius:4px;background:color-mix(in srgb,var(--info) 20%,var(--card))}
+.usm i{display:block;height:100%;border-radius:4px;background:var(--info)}
+.usm u{position:absolute;top:-3px;width:2px;height:14px;background:var(--foreground);border-radius:1px}
+.usm.hot{background:color-mix(in srgb,var(--waiting) 20%,var(--card))}.usm.hot i{background:var(--waiting)}
+.ovuse .usm{width:88px}
+.us{display:flex;flex-direction:column;gap:28px;max-width:1240px;width:100%;margin-inline:auto;padding-bottom:40px}
+.us h2{font-size:var(--fs-lg);margin:0}.us section{display:flex;flex-direction:column;gap:12px;min-width:0}
+.us .sub{color:var(--muted-foreground);font-size:var(--fs-sm);margin:0;max-width:75ch}
+.usl{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px 32px}
+.usl > div{display:flex;flex-direction:column;gap:7px;min-width:0}
+.usl .r{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.usl small{color:var(--muted-foreground);font-size:var(--fs-sm)}
+.usl .hot{color:var(--waiting);font-weight:600}
+.usf{display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center;position:sticky;top:-16px;z-index:4;background:var(--background);
+  padding:10px 0;border-block:1px solid var(--border)}
+.usf .seg{flex-wrap:wrap}.usf label,.usf .lab{flex-wrap:wrap;display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-sm);color:var(--muted-foreground)}
+.ustiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:18px 28px}
+.ustiles > div{display:flex;flex-direction:column;gap:2px}.ustiles span{font-size:var(--fs-sm);color:var(--muted-foreground)}
+.ustiles b{font:600 26px/1.2 var(--font-sans);font-feature-settings:"tnum" 0}
+.uscard{border:1px solid var(--border);border-radius:var(--radius);background:var(--card);padding:16px 18px;display:flex;
+  flex-direction:column;gap:12px;min-width:0}
+.usleg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:var(--fs-sm)}.usleg span{display:inline-flex;align-items:center;gap:6px}
+.ussw{width:10px;height:10px;border-radius:3px;flex:none;display:inline-block}
+.uschart{position:relative;height:220px;margin:14px 0 22px 48px;border-bottom:1px solid var(--input);display:flex;outline-offset:6px}
+.uschart .gl{position:absolute;left:0;right:0;border-top:1px solid var(--border);pointer-events:none}
+.uschart .gl span{position:absolute;right:calc(100% + 8px);top:-9px;font-size:var(--fs-xs);color:var(--muted-foreground);white-space:nowrap}
+.usc{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px}
+.usc i{display:block;width:min(24px,72%);flex:none;transition:opacity var(--dur-fast)}
+.usc i:first-of-type{border-radius:4px 4px 0 0}.usc i.off{opacity:.16}
+.usc.on::before{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--foreground) 7%,transparent)}
+.usc em{position:absolute;top:calc(100% + 5px);font:400 var(--fs-xs)/1.3 var(--font-sans);color:var(--muted-foreground);white-space:nowrap}
+.ustip{position:absolute;z-index:6;top:0;min-width:180px;background:var(--popover);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--shadow-lg);padding:9px 12px;font-size:var(--fs-sm);pointer-events:none}
+.ustip div{display:flex;align-items:center;gap:7px}.ustip div b{margin-left:auto;padding-left:16px}
+.ustw{overflow-x:auto;position:relative}.ust{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
+.ust th{font-weight:600;color:var(--muted-foreground);text-align:right;padding:6px 10px;white-space:nowrap;border-bottom:1px solid var(--border)}
+.ust td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+.ust tr:last-child td{border-bottom:0}.ust th:first-child,.ust td:first-child{text-align:left;padding-left:0}
+.ust th button,.ust .nmb{border:0;background:none;padding:2px 0;cursor:pointer;font:inherit;color:inherit;display:inline-flex;align-items:center;gap:7px;min-height:24px}
+.ust th button:hover,.ust .nmb:hover{color:var(--primary)}.ust th[aria-sort] button{color:var(--foreground)}
+.ust .nmb[aria-pressed="true"]{font-weight:600;color:var(--primary)}
+.usspeed{display:inline-block;position:relative;width:130px;height:14px;vertical-align:middle;margin-right:10px}
+.usspeed::before{content:"";position:absolute;left:0;right:0;top:6px;height:1px;background:var(--border)}
+.usspeed i{position:absolute;top:5px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--info) 45%,var(--card))}
+.usspeed u{position:absolute;top:2px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--info);box-shadow:0 0 0 2px var(--card)}
+.ust td:nth-child(2) .spn{display:inline-block;min-width:58px;text-align:left}
+.usbest{font-weight:600}.usbest::after{content:" best";font-weight:400;color:var(--done);font-size:var(--fs-xs)}
+.usseg{display:flex;gap:2px;height:10px}.usseg i{display:block;min-width:3px}.usseg i:first-child{border-radius:5px 0 0 5px}.usseg i:last-child{border-radius:0 5px 5px 0}
+@media (max-width:700px){.uschart{margin-left:40px}.ovuse .go{margin-left:0}}
 /* Round 18: the Overview (note 110). Runs by project at the left; the one you pick, with its decision, at the right. */
 .top{min-height:52px;padding-block:6px;flex-wrap:nowrap}
 .tab{padding:7px 12px}
@@ -4111,6 +4169,8 @@ const state = {
   epic: null, eshut: new Set(), efind: '', egrid: false,
   mfind: '', // round 9: the Epic box's find words
   // Round 18: the Overview's picked run, its tab and open file, the answer held for a moment, runs started here.
+  usDays: '30', usBy: 'project', usWhat: 'cost', usOnly: null, usPhase: 'Build', usSort: 'speed', usLow: false, usNone: false,
+  usUse: { Plan: 'Claude Opus', Build: 'Claude Sonnet', 'Agent review': 'Gemini Pro' },
   nowSel: null, nowOne: false, nowJust: false, nowTab: {}, nowFile: null, nowHeld: null, nowFx: false, nowNew: [], nowView: 'phases', nowPhase: null, nowDraft: '',
   nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(), ovOnly: false, ovSent: new Map(), ovBad: false,
   g: clone(GUARD), gl: null, // round 11: each run's guard, and the launch form's choice
@@ -4754,6 +4814,12 @@ const NOTES = [
     + 'until Escape or a click elsewhere. Filters in use stay in the row as chips, each removed with one press.',
     'Alternative: the filters and the epics stacked over the board (notes 38 and 58). Always in sight; the first '
     + 'task starts far down the page.', 'changed', 17],
+  ['Usage, and its strip on the Overview', 'The Overview gets one line: what today cost, how many runs were accepted, and how much of '
+    + 'each limit is used. It opens Usage, which covers every project. Limits come first, as they are now. Then a range and a '
+    + 'grouping you choose, by project, epic, workflow, phase or model. Compare models puts tokens per second beside time, cost and '
+    + 'how often a step passes first time, for one phase, and can set the model that phase uses.',
+    'Alternative: Usage as a fourth tab beside Tasks, Planning and Comms. Quicker to reach; a page looked at now and then would '
+    + 'sit among the ones used all day.', 'proposed', 19],
 ];
 
 /* ---------- top bar ---------- */
@@ -4772,7 +4838,7 @@ function crumbHtml() {
     aria-expanded="${state.menu === 'view'}" title="The saved view of this board">${esc(view().name)}${svg.down}
     </button>`;
   const ovBtn = `<button class="btn ghost sm ovbtn" data-act="tab" data-id="overview"
-    aria-pressed="${['overview', 'tracks', 'queue'].includes(state.surface) && !state.settings}" title="Overview: what runs and what needs you, in every open project (key 0)">${
+    aria-pressed="${['overview', 'usage', 'tracks', 'queue'].includes(state.surface) && !state.settings}" title="Overview: what runs and what needs you, in every open project (key 0)">${
     svg.grid}Overview${ovBadge(ovWaits())}</button><span class="ovsep" aria-hidden="true"></span>`;
   return ovBtn + boardBtn + viewBtn + nm(1) + popHtml();
 }
@@ -7667,8 +7733,8 @@ function overviewHtml() {
   const r = ovRun(state.nowSel);
   const action = `${stuck ? `<span class="chip warn">${stuck} may be stuck</span>` : ''}<button class="btn sm" data-act="ov-only"
     aria-pressed="${state.ovOnly}">Only what needs you${ovBadge(waits)}</button>${pillsHtml({ desk: deskPillHtml(null) })}`;
-  return `${titleBandHtml('Overview', `${waits ? `${waits} need you` : 'Nothing needs you'} · ${at} working · $4.82 spent today`,
-    action, 110)}<div class="now${state.nowOne ? ' one' : ''}"><div class="nowl" data-keep="nowl">${list}${state.ovOnly ? ''
+  return `${titleBandHtml('Overview', `${waits ? `${waits} need you` : 'Nothing needs you'} · ${at} working`,
+    action, 110)}${usStripHtml()}<div class="now${state.nowOne ? ' one' : ''}"><div class="nowl" data-keep="nowl">${list}${state.ovOnly ? ''
     : events}</div>${r ? nowPaneHtml(r) : `<article class="nowp"><div class="nowb"><div class="lstate"><b>Nothing needs
     you.</b><small>A permission, a question or a finished run shows here.</small></div></div></article>`}</div>`;
 }
@@ -8645,7 +8711,8 @@ const SCN = {
   's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Tasks column',
   ov: 'Overview: a permission', 'ov-open': 'Overview: a question', 'ov-review': 'Overview: a run to review',
   'ov-stuck': 'Overview: may be stuck', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read',
-  pills: 'Tasks: pills closed', 'pill-filters': 'Tasks: filters', 'pill-epics': 'Tasks: epics', 'pill-desk': 'Tasks: ask the Desk'
+  pills: 'Tasks: pills closed', 'pill-filters': 'Tasks: filters', 'pill-epics': 'Tasks: epics', 'pill-desk': 'Tasks: ask the Desk',
+  usage: 'Usage', 'us-models': 'Usage: by model', 'us-low': 'Usage: a limit nearly out', 'us-none': 'Usage: no runs yet', 'ov-low': 'Overview: a limit nearly out'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -8675,7 +8742,8 @@ const NOTE_SCN = {
   102: ['s-cols-epic', 's-cols-label', 's-cols-source'], 103: ['s-net'], 104: ['g-panel'],
   105: ['d-fold', 'd-super', 'd-waits'], 106: ['s-states-queue', 's-states-column'], 107: ['queue', 'settings'],
   108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted'],
-  110: ['ov', 'ov-open', 'ov-review', 'ov-stuck', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-epics', 'pill-desk']
+  110: ['ov', 'ov-open', 'ov-review', 'ov-stuck', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-epics', 'pill-desk'],
+  112: ['usage', 'us-models', 'us-low', 'us-none', 'ov-low']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -8699,6 +8767,207 @@ function mockHtml() {
       ${NOTE_SCN[i + 1].map(s).join('')}</div>` : ''}</div></li>`).join('')}</ol>`;
 }
 
+/* ---------- usage (note 112) ---------- */
+// Every figure on the page is added up from these made-up steps, so the tiles, the chart and the tables agree.
+const US_NOW = new Date(2026, 11, 26);
+const US_PH = { Plan: [0.24, 4], Build: [0.95, 17], 'Agent review': [0.3, 6], 'Try it': [0.22, 5], Fix: [0.34, 6] };
+// price, time taken, tokens a second (slow, usual, fast), seconds to a first answer, how often a step passes first time
+const US_MODEL = { 'Claude Sonnet': [1, 1, 52, 74, 96, 1.6, 0.84], 'Claude Opus': [2.3, 1.25, 31, 46, 60, 2.7, 0.92],
+  'Gemini Pro': [0.8, 0.9, 68, 98, 131, 1.9, 0.79], 'Claude Haiku': [0.32, 0.6, 104, 152, 188, 0.7, 0.63] };
+const US_BY = { project: 'Project', epic: 'Epic', flow: 'Workflow', phase: 'Phase', model: 'Model' };
+const US_WHAT = { cost: 'Cost', tokens: 'Tokens', mins: 'Agent time' };
+const US_RANGE = { 1: 'Today', 7: '7 days', 30: '30 days', 90: '90 days' };
+const US = (() => {
+  let seed = 41;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const pick = (w) => { let x = rnd() * Object.values(w).reduce((a, b) => a + b); for (const k in w) if ((x -= w[k]) <= 0) return k; };
+  const epics = { collide: { 'Desktop app': 5, 'Runs and agents': 4, 'Planning pack': 2 }, pantry: { 'Shopping lists': 3 }, harbor: { 'Ship tracking': 3 } };
+  const flows = { 'Build and review': ['Plan', 'Build', 'Agent review'], 'Quick change': ['Build'], 'Build, try, review': ['Plan', 'Build', 'Try it', 'Agent review'] };
+  const runs = [];
+  for (let day = 179; day >= 0; day--) {
+    const n = day ? Math.round((2 + rnd() * 4.5) * (1.25 - day / 260)) : 5;
+    for (let i = 0; i < n; i++) {
+      const project = pick({ collide: 6, pantry: 2.4, harbor: 1.4 }), flow = pick({ 'Build and review': 5, 'Quick change': 3, 'Build, try, review': 2 });
+      const run = { day, hour: day ? 9 + Math.floor(rnd() * 9) : 7 + Math.floor(rnd() * 3.4), project, flow, epic: pick(epics[project]), steps: [], wait: rnd() ** 2 * 70, limit: rnd() > 0.95 ? 40 * rnd() : 0 };
+      let failed = false;
+      const step = (phase) => {
+        const model = pick(phase === 'Build' || phase === 'Fix' ? { 'Claude Sonnet': 6, 'Claude Opus': 1.5, 'Gemini Pro': 1.6, 'Claude Haiku': 1.3 }
+          : phase === 'Plan' ? { 'Claude Opus': 4, 'Claude Sonnet': 4, 'Gemini Pro': 1 } : { 'Gemini Pro': 5, 'Claude Sonnet': 3, 'Claude Haiku': 2 });
+        const m = US_MODEL[model], size = 0.5 + rnd() * 1.1, pass = rnd() < m[6];
+        if (phase === 'Build' && !pass) failed = true;
+        run.steps.push({ phase, model, cost: US_PH[phase][0] * m[0] * size, mins: US_PH[phase][1] * m[1] * size, tokens: US_PH[phase][0] * size * 2.1e6, pass });
+      };
+      flows[flow].forEach(step);
+      if (failed) step('Fix');
+      run.end = rnd() < 0.07 ? 'dropped' : failed ? 'again' : 'first';
+      runs.push(run);
+    }
+  }
+  const today = runs.filter((r) => !r.day).flatMap((r) => r.steps), k = 4.82 / today.reduce((a, x) => a + x.cost, 0);
+  today.forEach((x) => { x.cost *= k; x.tokens *= k; });
+  return runs;
+})();
+const usSum = (list, f) => list.reduce((a, x) => a + f(x), 0);
+const usMoney = (v) => (v >= 100 ? `$${Math.round(v).toLocaleString('en-US')}` : `$${v.toFixed(2)}`);
+const usTok = (v) => (v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : `${Math.round(v / 1e3)}K`);
+const usTime = (m) => (m >= 600 ? `${Math.round(m / 60)} h` : m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${m < 10 ? m.toFixed(1) : Math.round(m)} min`);
+const usFmt = (what, v) => ({ cost: usMoney, tokens: usTok, mins: usTime })[what](v);
+const usStepBy = (by) => by === 'phase' || by === 'model';
+const usKey = (r, x, by) => (usStepBy(by) ? x[by] : r[by]);
+// The colour belongs to the name, by its place over all time, so another range never repaints it. Past four: Other.
+const usOrder = (by) => {
+  const t = {};
+  for (const r of US) for (const x of r.steps) { const k = usKey(r, x, by); t[k] = (t[k] || 0) + x.cost; }
+  return Object.keys(t).sort((a, b) => t[b] - t[a]);
+};
+const usColor = (by, name) => `var(--us${Math.min(usOrder(by).indexOf(name), 4) + 1})`;
+const usDay = (d) => new Date(US_NOW.getFullYear(), US_NOW.getMonth(), US_NOW.getDate() - d);
+const usDate = (d, o = { day: 'numeric', month: 'short' }) => usDay(d).toLocaleDateString('en-GB', o);
+// [the resets in words, used %, time gone %, what it means]
+const usLimits = () => (state.usLow ? [['Claude, 5-hour limit', 93, 67, 'Runs out in about 20 min at this pace. Resets in 1 h 40 min', true],
+  ['Claude, weekly limit', 71, 58, 'Tight: lasts until about Wednesday. Resets on Thursday', true]]
+  : [['Claude, 5-hour limit', 48, 67, 'Lasts until the reset at this pace. Resets in 1 h 40 min', false],
+    ['Claude, weekly limit', 41, 58, 'Lasts until the reset at this pace. Resets on Thursday', false]]);
+const usMeter = ([name, used, gone, , hot], tick) => `<span class="usm${hot ? ' hot' : ''}" role="img" aria-label="${esc(name)}: ${used}% used, ${
+  gone}% of the time gone"><i style="width:${used}%"></i>${tick ? `<u style="left:${gone}%"></u>` : ''}</span>`;
+function usStripHtml() {
+  const today = US.filter((r) => !r.day), done = today.filter((r) => r.end !== 'dropped').length, lim = usLimits();
+  return `<button class="ovuse" data-act="us-open" title="Usage: cost, limits and models, across every project (key U)"><span><b>${
+    usMoney(usSum(today.flatMap((r) => r.steps), (x) => x.cost))}</b> today</span><span>${done} runs accepted</span>${lim.map((l) => `<span>${
+    esc(l[0])} ${usMeter(l)} <b>${l[1]}%</b></span>`).join('')}${state.usLow ? `<span style="color:var(--waiting);font-weight:600">${
+    svg.warn || ''}Claude runs out in about 20 min</span>` : ''}<span class="go">See usage</span></button>`;
+}
+function usBuckets(runs) {
+  const n = Number(state.usDays);
+  if (n === 1) return Array.from({ length: 12 }, (_, i) => ({ name: `Today, ${i + 7}:00`, short: i % 2 ? '' : `${i + 7}:00`, runs: runs.filter((r) => r.hour === i + 7) }));
+  if (n === 90) return Array.from({ length: 13 }, (_, i) => { const d = (12 - i) * 7; return { name: `${usDate(d + 6)} to ${usDate(d)}`, short: i % 2 ? '' : usDate(d + 6), runs: runs.filter((r) => r.day >= d && r.day < d + 7) }; });
+  return Array.from({ length: n }, (_, i) => { const d = n - 1 - i; return { name: usDate(d, { weekday: 'long', day: 'numeric', month: 'short' }),
+    short: n === 7 ? usDate(d, { weekday: 'short' }) : d % 5 ? '' : usDate(d), runs: runs.filter((r) => r.day === d) }; });
+}
+function usSplit(runs) {
+  const by = state.usBy, names = usOrder(by), out = {};
+  for (const r of runs) for (const x of r.steps) {
+    const k = usKey(r, x, by), name = names.indexOf(k) > 3 && names.length > 5 ? 'Other' : k;
+    out[name] = (out[name] || 0) + x[state.usWhat];
+  }
+  return out;
+}
+function usChartHtml(runs) {
+  const by = state.usBy, all = usOrder(by), folds = all.length > 5, names = folds ? [...all.slice(0, 4), 'Other'] : all;
+  const color = (n) => (n === 'Other' ? 'var(--us5)' : usColor(by, n));
+  const cols = usBuckets(runs).map((b) => ({ ...b, parts: usSplit(b.runs) }));
+  const sums = cols.map((c) => Object.values(c.parts).reduce((a, v) => a + v, 0)), unit = state.usWhat === 'mins' ? 60 : 1;
+  const raw = Math.max(...sums, 0.01) / unit / 3, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].find((k) => k * mag >= raw) * mag * unit;
+  const top = step * Math.max(1, Math.ceil(Math.max(...sums) / step));
+  const tick = (v) => (state.usWhat === 'cost' ? `$${+v.toFixed(2)}` : state.usWhat === 'mins' ? `${+(v / 60).toFixed(1)} h` : usTok(v));
+  const off = (n) => state.usOnly && n !== state.usOnly && !(n === 'Other' && all.indexOf(state.usOnly) > 3);
+  US_TIPS = cols.map((c, i) => `<b>${esc(c.name)}</b>${sums[i] ? names.filter((n) => c.parts[n]).map((n) => `<div><i class="ussw"
+    style="background:${color(n)}"></i>${esc(n)}<b>${usFmt(state.usWhat, c.parts[n])}</b></div>`).join('') + (Object.keys(c.parts).length > 1
+    ? `<div>Total<b>${usFmt(state.usWhat, sums[i])}</b></div>` : '') : '<div class="muted">No runs</div>'}`);
+  const lines = Array.from({ length: Math.round(top / step) }, (_, i) => `<div class="gl" style="bottom:${(i + 1) * step / top * 100}%"><span>${tick((i + 1) * step)}</span></div>`);
+  return `<div class="usleg">${names.map((n) => `<span><i class="ussw" style="background:${color(n)}"></i>${esc(n)}</span>`).join('')}</div>
+    <div class="uschart" tabindex="0" role="img" aria-label="${US_WHAT[state.usWhat]} by ${US_BY[by].toLowerCase()}, ${US_RANGE[state.usDays]}. Left and right arrows read each column; the table below has the totals.">${
+    lines.join('')}${cols.map((c, i) => `<div class="usc" data-us="${i}">${[...names].reverse().filter((n) => c.parts[n]).map((n) => `<i class="${off(n) ? 'off' : ''}"
+      style="height:calc(${c.parts[n] / top * 100}% - 2px);background:${color(n)}"></i>`).join('')}<em>${esc(c.short)}</em></div>`).join('')}</div>
+    <div class="sr" aria-live="polite" id="ussay"></div>`;
+}
+let US_TIPS = [];
+function usTip(i) {
+  const chart = $('.uschart');
+  if (!chart) return;
+  chart.querySelector('.ustip')?.remove();
+  chart.querySelectorAll('.usc.on').forEach((x) => x.classList.remove('on'));
+  const col = chart.querySelector(`[data-us="${i}"]`);
+  if (!col) return;
+  col.classList.add('on');
+  chart.insertAdjacentHTML('beforeend', `<div class="ustip">${US_TIPS[i]}</div>`);
+  const tip = chart.lastElementChild, right = col.offsetLeft + col.offsetWidth + 8;
+  tip.style.left = `${right + tip.offsetWidth > chart.offsetWidth ? Math.max(0, col.offsetLeft - tip.offsetWidth - 8) : right}px`;
+}
+document.addEventListener('pointermove', (e) => {
+  const col = e.target.closest?.('.usc');
+  if (col ? !col.classList.contains('on') : $('.ustip') && document.activeElement !== $('.uschart')) usTip(col ? col.dataset.us : -1);
+});
+document.addEventListener('focusout', (e) => { if (e.target.matches('.uschart')) usTip(-1); });
+document.addEventListener('keydown', (e) => {
+  if (!document.activeElement.matches('.uschart') || !['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) return;
+  e.preventDefault();
+  const at = $('.usc.on'), last = US_TIPS.length - 1, now = at ? Number(at.dataset.us) : e.key === 'ArrowLeft' ? last + 1 : -1;
+  usTip(e.key === 'Escape' ? -1 : Math.min(last, Math.max(0, now + (e.key === 'ArrowLeft' ? -1 : 1))));
+  $('#ussay').textContent = $('.ustip')?.innerText || '';
+});
+function usTableHtml(runs) {
+  const by = state.usBy, steps = usStepBy(by), all = usSum(runs.flatMap((r) => r.steps), (x) => x.cost) || 1;
+  const rows = usOrder(by).map((name) => {
+    const rs = runs.filter((r) => r.steps.some((x) => usKey(r, x, by) === name)), xs = rs.flatMap((r) => r.steps.filter((x) => usKey(r, x, by) === name));
+    return { name, rs, xs, cost: usSum(xs, (x) => x.cost), ok: rs.filter((r) => r.end !== 'dropped').length };
+  }).filter((x) => x.xs.length).sort((a, b) => b.cost - a.cost);
+  const fold = usOrder(by).length > 5;
+  return `<div class="ustw"><table class="ust"><thead><tr><th scope="col">${US_BY[by]}</th><th scope="col">Cost</th><th scope="col">Share</th><th
+    scope="col">Tokens</th><th scope="col">Agent time</th>${steps ? '<th scope="col">Steps</th><th scope="col">Cost a step</th>'
+    : '<th scope="col">Runs</th><th scope="col">Accepted</th><th scope="col">Cost per accepted run</th><th scope="col">Waited for you</th>'}</tr></thead><tbody>${rows.map((x) => `<tr><td><button
+    class="nmb" data-act="us-only" data-v="${esc(x.name)}" aria-pressed="${state.usOnly === x.name}" title="Pick it out in the chart"><i class="ussw"
+    style="background:${fold && usOrder(by).indexOf(x.name) > 3 ? 'var(--us5)' : usColor(by, x.name)}"></i>${esc(x.name)}</button></td><td>${usMoney(x.cost)}</td><td>${Math.round(x.cost / all * 100)}%</td><td>${
+    usTok(usSum(x.xs, (y) => y.tokens))}</td><td>${usTime(usSum(x.xs, (y) => y.mins))}</td>${steps ? `<td>${x.xs.length}</td><td>${usMoney(x.cost / x.xs.length)}</td>`
+    : `<td>${x.rs.length}</td><td>${x.ok}</td><td>${x.ok ? usMoney(x.cost / x.ok) : 'none yet'}</td><td>${usTime(usSum(x.rs, (r) => r.wait))}</td>`}</tr>`).join('')}</tbody></table></div>`;
+}
+function usModelsHtml(runs) {
+  const ph = state.usPhase, cols = { speed: ['Tokens per second', 1], first: ['First answer', -1], mins: ['Time a step', -1], cost: ['Cost a step', -1], pass: ['Passed first time', 1] };
+  const rows = Object.entries(US_MODEL).map(([name, m]) => {
+    const xs = runs.flatMap((r) => r.steps).filter((x) => x.phase === ph && x.model === name), n = xs.length;
+    return { name, n, lo: m[2], speed: m[3], hi: m[4], first: m[5], mins: usSum(xs, (x) => x.mins) / n, cost: usSum(xs, (x) => x.cost) / n, pass: usSum(xs, (x) => x.pass) / n };
+  }).filter((x) => x.n).sort((a, b) => (b[state.usSort] - a[state.usSort]) * cols[state.usSort][1]);
+  // A model needs ten steps before it can be called best at anything.
+  const sure = rows.filter((x) => x.n >= 10), best = (k) => sure.length > 1 && sure.reduce((a, b) => ((b[k] - a[k]) * cols[k][1] > 0 ? b : a)).name;
+  const td = (x, k, text) => `<td><span class="${best(k) === x.name ? 'usbest' : ''}">${text}</span></td>`;
+  const use = rows.find((x) => x.name === state.usUse[ph]), fast = sure.find((x) => x.name === best('speed')), pc = (v) => `${Math.round(v * 100)}%`;
+  const say = !use || !fast ? `Too few ${ph} steps in this range to compare. Try a longer one.` : fast === use ? `${use.name}, which ${ph} uses now, is also the fastest here.`
+    : `${fast.name} writes ${(fast.speed / use.speed).toFixed(1)} times as fast as ${use.name}, which ${ph} uses now. It passes first time in ${pc(fast.pass)} of steps, against ${pc(use.pass)}.`;
+  return `<section aria-labelledby="usmh"><h2 id="usmh">Compare models</h2><p class="sub">Measured on your own runs, for one phase at a time, so like is compared with like.</p>
+    <div class="uscard"><div style="display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center"><span class="seg" role="group" aria-label="Phase to compare">${['Plan', 'Build', 'Agent review'].map((x) => `<button
+    data-act="us-phase" data-v="${x}" aria-pressed="${ph === x}">${x}</button>`).join('')}</span><span>${esc(say)}</span></div>
+    <div class="ustw"><table class="ust"><thead><tr><th scope="col">Model</th>${Object.entries(cols).map(([k, [name]]) => `<th scope="col" ${state.usSort === k
+      ? `aria-sort="${cols[k][1] > 0 ? 'descending' : 'ascending'}"` : ''}><button data-act="us-sort" data-v="${k}" title="Best first">${name}${state.usSort === k ? svg.down : ''}</button></th>`).join('')}<th
+      scope="col">Steps</th><th scope="col"><span class="sr">Use it</span></th></tr></thead><tbody>${rows.map((x) => `<tr><td><b>${esc(x.name)}</b></td><td><span class="usspeed" role="img"
+      aria-label="Usually ${x.lo} to ${x.hi}" title="Usually ${x.lo} to ${x.hi} tokens per second"><i style="left:${x.lo / 2}%;width:${(x.hi - x.lo) / 2}%"></i><u style="left:${x.speed / 2}%"></u></span><span
+      class="spn${best('speed') === x.name ? ' usbest' : ''}">${x.speed}</span></td>${td(x, 'first', `${x.first} s`)}${td(x, 'mins', usTime(x.mins))}${td(x, 'cost', usMoney(x.cost))}${
+      x.n < 10 ? '<td class="muted">too few</td>' : td(x, 'pass', pc(x.pass))}<td>${x.n}</td><td>${state.usUse[ph] === x.name ? '<span class="chip">In use</span>' : `<button class="btn sm" data-act="us-use"
+      data-v="${esc(x.name)}">Use for ${esc(ph)}</button>`}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">The dot is the usual speed and the bar is the normal range. Speed counts only the time a model spends writing, so a faster model does not always finish the step sooner: compare the time a step takes.</p></div></section>`;
+}
+function usageHtml() {
+  const back = `<button class="btn sm" data-act="tab" data-id="overview">${svg.back}Back to Overview</button>`;
+  if (state.usNone) {
+    return `${titleBandHtml('Usage', 'All projects', back, 112)}<div class="us"><div class="lstate"><b>No usage yet.</b><small>Cost, time and speed show here
+      after your first run.</small><button class="btn sm" data-act="tab" data-id="tasks">Pick a task to run</button></div></div>`;
+  }
+  const n = Number(state.usDays), runs = US.filter((r) => r.day < n), prev = US.filter((r) => r.day >= n && r.day < n * 2 && (n > 1 || r.hour < 11));
+  const calc = (rs) => { const cost = usSum(rs.flatMap((r) => r.steps), (x) => x.cost), ok = rs.filter((r) => r.end !== 'dropped').length;
+    return { cost, ok, per: cost / ok, first: rs.filter((r) => r.end === 'first').length / rs.length, wait: usSum(rs, (r) => r.wait) / rs.length }; };
+  const a = calc(runs), b = calc(prev), than = n === 1 ? 'yesterday by now' : `the ${n} days before`;
+  const diff = (x, y) => { if (!prev.length || !Number.isFinite(y)) return `Nothing ran ${than}`; const d = Math.round((x / y - 1) * 100); return d ? `${Math.abs(d)}% ${d > 0 ? 'more' : 'less'} than ${than}` : `Same as ${than}`; };
+  const pts = Math.round((a.first - b.first) * 100), tile = (name, v, sub) => `<div><span>${name}</span><b>${v}</b><span>${sub}</span></div>`;
+  const seg = (label, all, now, act) => `<span class="lab">${label}<span class="seg" role="group" aria-label="${label}">${Object.entries(all).map(([k, v]) => `<button
+    data-act="${act}" data-v="${k}" aria-pressed="${String(now) === k}">${v}</button>`).join('')}</span></span>`;
+  const time = [['Agents working', usSum(runs.flatMap((r) => r.steps), (x) => x.mins), 'var(--working)'], ['Waiting for you', usSum(runs, (r) => r.wait), 'var(--waiting)'],
+    ['Waiting for a limit to reset', usSum(runs, (r) => r.limit), 'var(--us5)']].filter((x) => x[1] >= 1), sum = usSum(time, (x) => x[1]);
+  return `${titleBandHtml('Usage', 'All projects · sample numbers', back, 112)}<div class="us">
+    <section aria-labelledby="uslh"><h2 id="uslh">Limits now</h2><div class="usl">${usLimits().map((l) => `<div><span class="r"><b>${esc(l[0])}</b><b>${l[1]}% used</b></span>${
+      usMeter(l, true)}<small class="${l[4] ? 'hot' : ''}">${esc(l[3])}.</small></div>`).join('')}<div><span class="r"><b>Gemini</b></span><small>Gemini has not said how much is left. ${
+      usMoney(usSum(US.filter((r) => !r.day).flatMap((r) => r.steps).filter((x) => x.model === 'Gemini Pro'), (x) => x.cost))} used today.</small></div></div>
+      <p class="sub">The line on each bar is how much of the time has gone. ${state.usLow ? 'When a limit runs out, runs wait and carry on after it resets.' : 'Used less than that, it lasts.'}</p></section>
+    <div style="display:contents"><div class="usf" role="group" aria-label="What to show">${seg('Range', US_RANGE, state.usDays, 'us-days')}${seg('Group by', US_BY, state.usBy, 'us-by')}${seg('Show', US_WHAT, state.usWhat, 'us-what')}</div>
+    <section aria-label="Totals"><div class="ustiles">${tile('Cost, estimated', usMoney(a.cost), diff(a.cost, b.cost))}${tile('Cost per accepted run', usMoney(a.per), diff(a.per, b.per))}${
+      tile('Runs accepted', a.ok, `of ${runs.length}`)}${tile('Accepted first time', `${Math.round(a.first * 100)}%`, !prev.length ? `Nothing ran ${than}` : pts ? `${Math.abs(pts)} points ${pts > 0 ? 'up on' : 'down on'} ${than}` : `Same as ${than}`)}${
+      tile('Waited for you', usTime(a.wait), 'a run, on average')}</div><p class="sub">Costs come from each provider's list prices. On a subscription, they are not what you pay.
+      Cost per accepted run includes the runs you threw away.</p></section>
+    <section aria-label="${US_WHAT[state.usWhat]} over time"><h2>${US_WHAT[state.usWhat]} by ${US_BY[state.usBy].toLowerCase()}</h2><div class="uscard">${usChartHtml(runs)}${usTableHtml(runs)}</div></section>
+    <section aria-labelledby="usth"><h2 id="usth">Where the time went</h2><div class="uscard"><div class="usseg" role="img" aria-label="${time.map((x) => `${x[0]} ${Math.round(x[1] / sum * 100)}%`).join(', ')}">${
+      time.map((x) => `<i style="flex:${x[1]};background:${x[2]}" title="${x[0]}: ${usTime(x[1])}"></i>`).join('')}</div><div class="usleg">${time.map((x) => `<span><i class="ussw" style="background:${x[2]}"></i>${
+      x[0]} <b>${usTime(x[1])}</b> <span class="muted">${Math.round(x[1] / sum * 100)}%</span></span>`).join('')}</div></div></section>
+    ${usModelsHtml(runs)}</div></div>`;
+}
+
 /* ---------- render ---------- */
 let drawerWas = false;
 function render() {
@@ -8712,6 +8981,7 @@ function render() {
   if (state.screen === 'welcome') html = welcomeHtml();
   else if (state.settings) html = settingsHtml();
   else if (state.surface === 'overview') html = overviewHtml();
+  else if (state.surface === 'usage') html = usageHtml();
   else if (board().missing) html = missingHtml();
   else if (state.surface === 'tasks') html = tasksHtml();
   else if (state.surface === 'planning') html = planningHtml();
@@ -8999,9 +9269,14 @@ function scenario(v) {
       Object.assign(state, { layout: 'board', drawer: 'ts-0178-fw', dshut: new Set() });
       break;
     case 'queue': goBoard('collide'); state.surface = 'queue'; break;
+    case 'usage': case 'us-low': case 'us-models': case 'us-none': case 'ov-low':
+      goBoard('collide');
+      Object.assign(state, { surface: v === 'ov-low' ? 'overview' : 'usage', usLow: ['us-low', 'ov-low'].includes(v), usNone: v === 'us-none', usDays: '30',
+        usBy: v === 'us-models' ? 'model' : 'project', usWhat: 'cost', usOnly: null, usPhase: 'Build', usSort: 'speed', drawer: null });
+      break;
     case 'ov': case 'ov-open': case 'ov-quiet': case 'ov-bad': case 'ov-review': case 'ov-stuck':
       goBoard('collide');
-      Object.assign(state, { surface: 'overview', ovBad: v === 'ov-bad', ovOnly: false, nowTab: {}, nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(),
+      Object.assign(state, { surface: 'overview', usLow: false, usNone: false, ovBad: v === 'ov-bad', ovOnly: false, nowTab: {}, nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(),
         nowNew: [], nowHeld: null, nowBack: false, nowFile: null, nowView: 'phases', nowPhase: null, drawer: null, nowOne: v === 'ov-open' || v === 'ov-review',
         nowSel: { ov: 'R-31', 'ov-open': 'R-121', 'ov-review': 'R-119', 'ov-stuck': 'R-32', 'ov-quiet': 'R-124' }[v] || null,
         ovSent: new Map(v === 'ov-quiet' ? [['n1', 'Update the two tests'], ['n3', 'Accept the run'], ['n4', 'Allow once'],
@@ -9599,6 +9874,14 @@ document.addEventListener('click', (e) => {
     case 'ov-more': toast(`${v}: the mock has no agent to tell. In the app this acts on ${id}.`); return;
     case 'ov-board': goBoard(id); break;
     case 'ov-retry': state.ovBad = false; toast('harbor was read again.'); break;
+    case 'us-open': state.surface = 'usage'; break;
+    case 'us-days': state.usDays = v; break;
+    case 'us-by': state.usBy = v; state.usOnly = null; break;
+    case 'us-what': state.usWhat = v; break;
+    case 'us-only': state.usOnly = state.usOnly === v ? null : v; break;
+    case 'us-phase': state.usPhase = v; break;
+    case 'us-sort': state.usSort = v; break;
+    case 'us-use': state.usUse[state.usPhase] = v; toast(`${state.usPhase} uses ${v} from the next run. Runs going now keep their model.`); break;
     case 'ov-link': toast('In the app this opens the link the event carries.'); return;
     case 'lstate-retry': toast('The mock reads nothing. In the app, Retry reads the list again.'); return;
     case 'auto-yes': startAutopilot(); break;
@@ -9825,6 +10108,7 @@ document.addEventListener('keydown', (e) => {
     $('[data-act=dsend]').click(); return;
   }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'u' && state.screen === 'board') { state.surface = 'usage'; state.settings = false; render(); return; }
   const tab = { 0: 'overview', 1: 'tasks', 2: 'planning', 3: 'comms' }[e.key];
   if (tab && state.screen === 'board') { state.surface = tab; state.settings = false; render(); }
   if (e.key === 'n' && state.surface === 'overview' && !state.settings && state.screen === 'board') {

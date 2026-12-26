@@ -6892,6 +6892,9 @@ provisional until `ts-0320-zv` has measured.
 - `ts-0444-gq`: Draw a run's waterfall and critical path (after `ts-0442-er`, `ts-0357-rk`).
 - `ts-0445-gd`: Compare two finished runs, and annotate them (after `ts-0443-yp`, `ts-0444-gq`).
 - `ts-0446-jf`: Export runs as JSONL and CSV (after `ts-0442-er`).
+- `ts-0562-us`: Show usage across runs on its own page, with a strip on the Overview (after `ts-0394-we`,
+  `ts-0442-er`).
+- `ts-0563-sp`: Compare models by speed, cost and result (after `ts-0562-us`).
 - `ts-0447-mw`: Import a repo's past Claude sessions as a baseline (after `ts-0443-yp`).
 - `ts-0448-az`: Ask an agent how to save time on a step (after `ts-0404-rf`, `ts-0320-zv`).
 - `ts-0449-mg`: Schedule or discuss an Optimize answer (after `ts-0448-az`, `ts-0411-kt`).
