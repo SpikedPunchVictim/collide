@@ -53,10 +53,20 @@ function gb(bytes: number | null | undefined): string {
   return `${(bytes / 1_073_741_824).toFixed(1)} GB`
 }
 
-export function StatusBar({ data, onShowRun }: { readonly data: StatusBarData; readonly onShowRun?: (run: string) => void }) {
+export function StatusBar({
+  data,
+  onShowRun,
+  onUseModelForBuild,
+  defaultOpenTab = null,
+}: {
+  readonly data: StatusBarData
+  readonly onShowRun?: (run: string) => void
+  readonly onUseModelForBuild?: (model: string) => void
+  readonly defaultOpenTab?: 'computer' | 'branches' | 'usage' | null
+}) {
   const [enabled, setEnabled] = useState<readonly StatusItemId[]>(() => readPrefs())
   const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
-  const [openTab, setOpenTab] = useState<'computer' | 'branches' | 'usage' | null>(null)
+  const [openTab, setOpenTab] = useState<'computer' | 'branches' | 'usage' | null>(defaultOpenTab)
   const [groupBy, setGroupBy] = useState<UsageGroupBy>('model')
   const rootRef = useRef<HTMLDivElement>(null)
 
@@ -270,6 +280,7 @@ export function StatusBar({ data, onShowRun }: { readonly data: StatusBarData; r
                         <th className="py-1">Steps</th>
                         <th className="py-1">Tokens/s</th>
                         <th className="py-1">Pass 1st</th>
+                        {onUseModelForBuild === undefined ? null : <th className="py-1">Action</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -284,6 +295,19 @@ export function StatusBar({ data, onShowRun }: { readonly data: StatusBarData; r
                             {m.medianTokensPerSec === null ? 'missing' : m.medianTokensPerSec.toFixed(1)}
                           </td>
                           <td className="py-1">{`${Math.round(m.passRateFirstTry * 100)}%`}</td>
+                          {onUseModelForBuild === undefined ? null : (
+                            <td className="py-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => onUseModelForBuild(m.model)}
+                                title={`Use ${m.model} for Build on future runs`}
+                              >
+                                Use for Build
+                              </Button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>

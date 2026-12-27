@@ -22,6 +22,7 @@ import { FilterEpicsPills } from './FilterEpicsPills.tsx'
 import { GroupBuildBar } from './GroupBuildBar.tsx'
 import { GroupBuildDialog } from './GroupBuildDialog.tsx'
 import { type SelectableTask, rangeSelection, toggleSelection } from './selection.ts'
+import { DeskPill } from '../desk/DeskPill.tsx'
 import { actionForKey, hasModifier } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { CardButton } from './CardButton.tsx'
@@ -78,6 +79,8 @@ export interface TasksPageProps {
   readonly onShowQueue?: () => void
   /** Launch a ready task from the drawer (Stage 9a). */
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
+  /** Opens the shared Desk session beside the board (ts-0498-hb). */
+  readonly onOpenDesk?: () => void
   /** The clock of the loading delay, and the delay (ts-0309-ga); a test passes 0 to draw the bars at once. */
   readonly clock?: Clock
   readonly loadingDelayMs?: number
@@ -113,6 +116,7 @@ export function TasksPage({
   empty,
   onShowQueue,
   onLaunchTask,
+  onOpenDesk,
   clock,
   loadingDelayMs,
 }: TasksPageProps) {
@@ -177,6 +181,7 @@ export function TasksPage({
       store={store}
       onShowQueue={onShowQueue}
       onLaunchTask={onLaunchTask}
+      onOpenDesk={onOpenDesk}
       onRetry={tasksPage.reload}
     />
     </MarkedContext.Provider>
@@ -242,12 +247,13 @@ interface BoardProps {
   readonly describe?: ReactNode
   readonly onShowQueue?: () => void
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
+  readonly onOpenDesk?: () => void
 }
 
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue, onLaunchTask, onRetry } = props
+  const { describe, onShowQueue, onLaunchTask, onOpenDesk, onRetry } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -525,6 +531,18 @@ function Board(props: BoardProps) {
             />
           }
         />
+        {onOpenDesk === undefined ? null : (
+          <DeskPill
+            contextInput={{
+              page: 'tasks',
+              boardId,
+              viewName: view,
+              visibleTaskKeys: data.tasks.map((t) => t.key),
+              openTaskKey: chosen?.key ?? null,
+            }}
+            onOpenDesk={onOpenDesk}
+          />
+        )}
         <h1 className="text-xl font-semibold">{view === null ? ALL_TASKS : headingOf(view, filters)}</h1>
         <span className="text-muted-foreground">
           {`${countOf(count, 'task')}${extra > 0 ? ` · ${countWords(extra)} shown twice` : ''}`}

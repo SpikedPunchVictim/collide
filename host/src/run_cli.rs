@@ -1450,6 +1450,7 @@ mod tests {
             allowed_hosts_problems: Vec::new(),
             tool_calls: 0,
             decisions: Vec::new(),
+            egress_decisions: Vec::new(),
             held_hosts: Vec::new(),
             ref_findings: Vec::new(),
             rewound: None,

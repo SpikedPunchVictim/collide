@@ -40,4 +40,6 @@ The look is drawn in `docs/mockups/board.html`, Planning.
 
 ### Progress (2026-12-27)
 
-- Owner unblocked by closing `ts-0320-zv` (2026-12-27). Ready to build on top of `host/src/plan_session.rs` (`ts-0433-fz`, `ts-0434-fh`) and the existing `app/src/planning/PlanningView.tsx`.
+- Owner unblocked by closing `ts-0320-zv` (2026-12-27). Built on top of `host/src/plan_session.rs` (`ts-0433-fz`, `ts-0434-fh`).
+- Added `"What do you want to build?"` prompt + vendor-neutral agent input, `"Show only parts with no task"` gap filter checkbox, and disabled `"Accept the plan"` open-item guard in `app/src/planning/PlanningView.tsx` (`app/test/planning-page.test.tsx`).
+- Remaining: wire live planning session RPC/conversation pane, editable plan parts, draft persistence across updates, and browser specs.

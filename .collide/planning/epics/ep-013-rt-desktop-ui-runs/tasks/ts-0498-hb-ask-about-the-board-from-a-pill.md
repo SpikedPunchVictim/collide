@@ -43,4 +43,5 @@ tasks.
 ### Progress (2026-12-27)
 
 - Added `app/src/desk/context.ts` (`buildScreenContext`, `describeSharedContext`) with privacy exclusion and user opt-out (`app/test/desk-context.test.ts` passed).
-- Remaining: mount Desk pill beside Filters/Epics on TasksPage, wire focus-on-feature tool chips/undo, and add browser spec.
+- Added `app/src/desk/DeskPill.tsx` (`Ask the Desk` + `Share view` toggle) and mounted it beside `Filters`/`Epics` on `TasksPage`, wired to `setDockOpen(true)` in `App.tsx` (`app/test/desk-pill.test.tsx`).
+- Remaining: wire focus-on-feature tool chips/undo, pass screen context into Desk messages, and browser spec.

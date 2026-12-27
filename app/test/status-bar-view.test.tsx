@@ -35,4 +35,41 @@ describe('StatusBar', () => {
     )
     expect(html).toContain('RAM 94% (nearly full)')
   })
+
+  test('renders Compare models and Use for Build button in the Usage sheet', () => {
+    const html = renderToString(
+      <StatusBar
+        defaultOpenTab="usage"
+        onUseModelForBuild={() => {}}
+        data={{
+          workingCount: 0,
+          waitingCount: 0,
+          usageRows: [
+            {
+              runId: 'r1',
+              project: 'alpha',
+              epic: null,
+              workflow: 'build',
+              phase: 'build',
+              model: 'model-a',
+              costUsd: 0.12,
+              outputTokens: 500,
+              totalTokens: 600,
+              modelTimeMs: 5000,
+              waitMs: null,
+              accepted: true,
+              acceptedFirstTry: true,
+              passedFirstTry: true,
+              timestampMs: 1_000,
+            },
+          ],
+        }}
+      />,
+    )
+    expect(html).toContain('Compare models (build phase)')
+    expect(html).toContain('model-a')
+    expect(html).toContain('(&lt;10 steps)')
+    expect(html).toContain('100.0')
+    expect(html).toContain('Use for Build')
+  })
 })

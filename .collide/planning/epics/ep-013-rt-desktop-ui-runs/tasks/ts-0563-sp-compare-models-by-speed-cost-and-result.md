@@ -34,4 +34,5 @@ A person picks a model for a phase from how it did on their own runs, tokens per
 ### Progress (2026-12-27)
 
 - Added `compareModels` and `MIN_STEPS_FOR_BEST = 10` in `app/src/runs/usage.ts` (median tokens/sec over `model_time_ms` excluding waits/tools, range, avg cost, pass rate, missing times excluded; `app/test/usage-metrics.test.ts` passed).
-- Remaining: mount Compare models table in Usage tab, add "Use for Build" action, and browser spec.
+- Mounted Compare models table in the `StatusBar` Usage tab and added optional `onUseModelForBuild` `"Use for Build"` action (`app/test/status-bar-view.test.tsx`).
+- Remaining: persist chosen model for Build phase in workflow config, record time-to-first-answer, and browser spec.

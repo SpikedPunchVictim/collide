@@ -92,10 +92,148 @@ pub struct ProcessSample {
     pub disk_write_bytes: u64,
 }
 
+/// Collects `root_pid` and all reachable descendants from `(pid, parent)` pairs, cycle-safe and deduplicated.
+fn descendants_of(root_pid: u32, links: &[(u32, u32)]) -> Vec<u32> {
+    let mut children: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    for &(pid, parent) in links {
+        if pid != parent {
+            children.entry(parent).or_default().push(pid);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut queue = std::collections::VecDeque::new();
+    let mut out = Vec::new();
+    seen.insert(root_pid);
+    queue.push_back(root_pid);
+    while let Some(pid) = queue.pop_front() {
+        out.push(pid);
+        if let Some(kids) = children.get(&pid) {
+            for &kid in kids {
+                if seen.insert(kid) {
+                    queue.push_back(kid);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The resources of every process in the tree of `root_pid`, as [`crate::stop::find_tree`] finds it.
 pub fn sample_process_tree(root_pid: u32) -> io::Result<Vec<ProcessSample>> {
-    let _ = root_pid;
-    todo!("sampler: process tree")
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let links: Vec<(u32, u32)> = crate::sysproc::all_pids()?
+            .into_iter()
+            .filter_map(|pid| crate::sysproc::record_of(pid).map(|r| (r.pid, r.parent)))
+            .collect();
+        let pids = descendants_of(root_pid, &links);
+        let mut samples = Vec::with_capacity(pids.len());
+        for pid in pids {
+            if let Some(sample) = sample_one_process(pid) {
+                samples.push(sample);
+            }
+        }
+        Ok(samples)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = root_pid;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "process tree sampling is not supported on this platform",
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // libc deprecates mach_timebase_info in favor of adding a new `mach2` dependency.
+fn sample_one_process(pid: u32) -> Option<ProcessSample> {
+    use std::ffi::c_int;
+    use std::mem::MaybeUninit;
+
+    let c_pid = c_int::try_from(pid).ok()?;
+    let mut info = MaybeUninit::<libc::rusage_info_v2>::zeroed();
+    // SAFETY: `info` is a zeroed `rusage_info_v2` alive for the call; `proc_pid_rusage` writes into it when it
+    // returns 0.
+    let rc = unsafe {
+        libc::proc_pid_rusage(
+            c_pid,
+            libc::RUSAGE_INFO_V2,
+            info.as_mut_ptr().cast::<*mut libc::c_void>(),
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: the kernel reported success and initialized the struct.
+    let info = unsafe { info.assume_init() };
+
+    let mut tb = libc::mach_timebase_info_data_t { numer: 0, denom: 0 };
+    // SAFETY: `tb` is a valid mutable local struct filled by `mach_timebase_info`.
+    let tb_rc = unsafe { libc::mach_timebase_info(&mut tb) };
+    let mach_units = info.ri_user_time.saturating_add(info.ri_system_time);
+    let cpu_nanos = if tb_rc == 0 && tb.denom > 0 {
+        (mach_units as u128)
+            .saturating_mul(tb.numer as u128)
+            .checked_div(tb.denom as u128)
+            .unwrap_or(0) as u64
+    } else {
+        0
+    };
+
+    Some(ProcessSample {
+        pid,
+        cpu_nanos,
+        resident_bytes: info.ri_resident_size,
+        disk_read_bytes: info.ri_diskio_bytesread,
+        disk_write_bytes: info.ri_diskio_byteswritten,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn sample_one_process(pid: u32) -> Option<ProcessSample> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let after_comm = stat.rsplit_once(')')?.1;
+    let fields: Vec<&str> = after_comm.split_whitespace().collect();
+    // After ')': index 11 is utime, 12 is stime (1-based fields 14 and 15).
+    let utime: u64 = fields.get(11)?.parse().ok()?;
+    let stime: u64 = fields.get(12)?.parse().ok()?;
+    // SAFETY: `sysconf` with `_SC_CLK_TCK` and `_SC_PAGESIZE` has no preconditions.
+    let ticks_per_sec = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    let cpu_nanos = if ticks_per_sec > 0 {
+        (utime.saturating_add(stime) as u128)
+            .saturating_mul(1_000_000_000u128)
+            .checked_div(ticks_per_sec as u128)
+            .unwrap_or(0) as u64
+    } else {
+        0
+    };
+
+    let resident_bytes = std::fs::read_to_string(format!("/proc/{pid}/statm"))
+        .ok()
+        .and_then(|t| t.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .map(|pages| pages.saturating_mul(page_size.max(0) as u64))
+        .unwrap_or(0);
+
+    let (mut disk_read_bytes, mut disk_write_bytes) = (0u64, 0u64);
+    if let Ok(io_text) = std::fs::read_to_string(format!("/proc/{pid}/io")) {
+        for line in io_text.lines() {
+            if let Some(rest) = line.strip_prefix("read_bytes:") {
+                disk_read_bytes = rest.trim().parse().unwrap_or(0);
+            } else if let Some(rest) = line.strip_prefix("write_bytes:") {
+                disk_write_bytes = rest.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+
+    Some(ProcessSample {
+        pid,
+        cpu_nanos,
+        resident_bytes,
+        disk_read_bytes,
+        disk_write_bytes,
+    })
 }
 
 /// Network bytes a process moved since the last read.
@@ -256,9 +394,19 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "sampler: process tree")]
-    fn sampling_the_process_tree_is_a_stub_tagged_for_stage_13() {
-        let _ = sample_process_tree(1);
+    fn descendants_of_walks_tree_and_handles_cycles() {
+        let links = vec![(10, 1), (20, 10), (30, 10), (40, 20), (10, 40), (99, 1)];
+        let tree = descendants_of(10, &links);
+        assert_eq!(tree, vec![10, 20, 30, 40]);
+    }
+
+    #[test]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn sampling_the_process_tree_includes_current_process() {
+        let me = std::process::id();
+        let samples = sample_process_tree(me).expect("sample current process tree");
+        let self_sample = samples.iter().find(|s| s.pid == me).expect("self in tree");
+        assert!(self_sample.resident_bytes > 0);
     }
 
     #[test]

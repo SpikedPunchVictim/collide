@@ -48,6 +48,7 @@ import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
 import { CommsPage } from './comms/CommsPage.tsx'
 import { EventsFeed } from './events/EventsPage.tsx'
 import { StatusBar } from './frame/StatusBar.tsx'
+import type { UsageEntryRow } from './runs/usage.ts'
 import { DeskDock } from './desk/DeskDock.tsx'
 import { OverviewPage } from './overview/OverviewPage.tsx'
 import { runIsOver } from './runs/runFilter.ts'
@@ -177,6 +178,32 @@ function Window({
   const working = useMemo(
     () => workingTasks(state.boardId, state.runs, state.items, Date.now()),
     [state.boardId, state.runs, state.items],
+  )
+  const usageRows = useMemo<readonly UsageEntryRow[]>(
+    () =>
+      state.runs.flatMap((run) =>
+        run.phases.map((phase) => ({
+          runId: run.id,
+          project: run.board ?? 'none',
+          epic: null,
+          workflow: run.workflow,
+          phase: phase.name,
+          model: phase.instances.at(-1)?.model ?? null,
+          costUsd: phase.spend_usd ?? null,
+          outputTokens: null,
+          totalTokens: null,
+          modelTimeMs:
+            phase.started_ms != null && phase.ended_ms != null
+              ? Math.max(0, phase.ended_ms - phase.started_ms)
+              : null,
+          waitMs: null,
+          accepted: run.state.state === 'ended',
+          acceptedFirstTry: run.state.state === 'ended',
+          passedFirstTry: phase.round <= 1 && run.state.state === 'ended',
+          timestampMs: run.started_ms,
+        })),
+      ),
+    [state.runs],
   )
   const board = state.boards.find((each) => each.id === state.boardId)
   const missing = board !== undefined && isMissing(board)
@@ -481,6 +508,7 @@ function Window({
                 branch: board?.lines[0]?.ref_name ?? null,
                 ramUsedBytes: hostSample.ramUsedBytes,
                 ramTotalBytes: hostSample.ramTotalBytes,
+                usageRows,
                 branches: state.boards.map((b) => ({
                   name: boardName(b),
                   branch: b.lines[0]?.ref_name ?? 'HEAD',
@@ -531,6 +559,7 @@ function Window({
                 tasksPage={tasksPage}
                 onShowQueue={showOverview}
                 onLaunchTask={(task) => setLaunching(task)}
+                onOpenDesk={() => setDockOpen(true)}
                 describe={
                   <DescribeBox
                     state={ask.state}

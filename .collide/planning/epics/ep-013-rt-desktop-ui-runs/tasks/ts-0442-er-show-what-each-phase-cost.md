@@ -32,4 +32,5 @@ Show the metrics Collide already records, with no pack (0.13).
 ### Progress (2026-12-27)
 
 - Added `summarizePhaseCost` in `app/src/runs/usage.ts` (API-equivalent cost label, cache hit rate, missing values kept `null`, never zero; `app/test/usage-metrics.test.ts` passed).
-- Remaining: render phase cost breakdown inside `PhasePanel` / `RunDetail` from real store rows and verify parity with `pnpm dogfood`.
+- Rendered `<dl aria-label="Phase cost">` strip in `PhaseDigest` (`app/src/runs/PhasePanel.tsx`) showing API-equivalent cost, active duration, and `unknown` for unrecorded fields (`app/test/phase-digest.test.tsx`).
+- Remaining: populate token/wait/CPU/peak-memory/workspace fields from store rows and verify parity with `pnpm dogfood`.

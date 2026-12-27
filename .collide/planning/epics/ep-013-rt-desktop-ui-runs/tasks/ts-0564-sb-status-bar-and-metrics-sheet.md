@@ -45,4 +45,5 @@ that page without leaving it (owner, 2026-12-26).
 - Added pure status-bar rules in `app/src/frame/status-bar.ts` (`formatMetric`, `splitShare`, `visibleStatusItems`, `memoryWarning`) with unit tests in `app/test/status-bar.test.ts`.
 - Added footer `StatusBar` and rising metrics sheet (`This computer` / `Branches` / `Usage` with Compare models, toggleable persisted items, missing figures shown as `"missing"`) in `app/src/frame/StatusBar.tsx`, mounted on every page via `Frame.tsx` / `App.tsx`.
 - Added `host/src/sampler_os.rs` and `daemon.host_sample` RPC polled every 5s in `App.tsx` for real host RAM/load.
-- Remaining: per-run process-tree sampling in `host/src/sampler.rs` and browser spec.
+- Implemented `sample_process_tree(root_pid)` in `host/src/sampler.rs` using `sysproc::all_pids`/`record_of`, macOS `libc::proc_pid_rusage` + `mach_timebase_info`, and Linux `/proc` (`sampler` unit tests 15/15 passed).
+- Remaining: wire per-run tree samples into daemon RPC, idle slowdown, tab-out close, and browser spec.

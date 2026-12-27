@@ -134,4 +134,18 @@ describe('readiness', () => {
     // The empty state says when it fills (ts-0311-nv; note 106).
     expect(under(html, 'Readiness')).toContain('A proposal shows here once one is written or shared.')
   })
+
+  test('disables Accept the plan and names open items when readiness checks fail', async () => {
+    const html = await page({ picked: 'plan:pr-0001-aa' })
+    const words = under(html, 'Readiness')
+    expect(words).toContain('Accept the plan')
+    expect(words).toMatch(/open item(s)? left before accepting/)
+  })
+
+  test('renders What do you want to build prompt and gap filter checkbox', async () => {
+    const html = await page()
+    expect(html).toContain('What do you want to build?')
+    expect(html).toContain('Start planning')
+    expect(html).toContain('Show only parts with no task')
+  })
 })

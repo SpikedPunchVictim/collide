@@ -13,6 +13,7 @@ import type { OwnerClient } from '../owner/index.ts'
 import type { RunCallsResultOutput } from '../owner/generated.ts'
 import { callParams, NO_FILTERS } from './breakdown.ts'
 import { segmentLabel } from './track.ts'
+import { summarizePhaseCost } from './usage.ts'
 
 export type Command = RunCallsResultOutput['calls'][number]
 
@@ -31,9 +32,54 @@ const RESULT_WORDS = { ok: 'Passed', failed: 'Failed', refused: 'Refused' } as c
 
 export function PhaseDigest({ phase, commands, report, diff, problem, onOpenFile }: PhaseDigestProps) {
   const gates = Object.entries(phase.gate_results ?? {})
+  const activeMs =
+    phase.started_ms != null && phase.ended_ms != null
+      ? Math.max(0, phase.ended_ms - phase.started_ms)
+      : null
+  const cost = summarizePhaseCost({
+    inputTokens: null,
+    outputTokens: null,
+    cacheReadTokens: null,
+    costUsd: phase.spend_usd ?? null,
+    activeMs,
+    waitMs: null,
+    cpuMs: null,
+    peakMemoryBytes: null,
+    workspaceBytes: null,
+  })
   return (
     <section aria-label="Phase digest" className="flex flex-col gap-3 rounded-lg border bg-card p-3 text-sm">
       <h3 className="font-semibold">{segmentLabel(phase.name, phase.round)}</h3>
+      <dl aria-label="Phase cost" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <div>
+          <dt className="inline font-medium">Cost: </dt>
+          <dd className="inline">{cost.costLabel}</dd>
+        </div>
+        <div>
+          <dt className="inline font-medium">Tokens: </dt>
+          <dd className="inline">{cost.totalTokens === null ? 'unknown' : cost.totalTokens}</dd>
+        </div>
+        <div>
+          <dt className="inline font-medium">Cache hit: </dt>
+          <dd className="inline">
+            {cost.cacheHitRate === null ? 'unknown' : `${Math.round(cost.cacheHitRate * 100)}%`}
+          </dd>
+        </div>
+        <div>
+          <dt className="inline font-medium">Active: </dt>
+          <dd className="inline">
+            {cost.activeMs === null ? 'unknown' : `${Math.round(cost.activeMs / 1000)}s`}
+          </dd>
+        </div>
+        <div>
+          <dt className="inline font-medium">Wait: </dt>
+          <dd className="inline">unknown</dd>
+        </div>
+        <div>
+          <dt className="inline font-medium">Memory peak: </dt>
+          <dd className="inline">unknown</dd>
+        </div>
+      </dl>
       {problem === null ? null : <ListState kind="error" title="Some of this could not be read." reason={problem} />}
       {gates.length === 0 ? null : (
         <ul aria-label="Gate verdicts">

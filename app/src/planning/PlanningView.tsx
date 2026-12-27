@@ -2,9 +2,12 @@
 // for each epic, the proposals, the features by section and the readiness of the proposal picked. It is read only:
 // nothing here writes, and the one button that would start a planning session is off until Stage 9d. It reads nothing
 // and keeps nothing, so a test draws it from a scripted read. Every word from a task is React text.
+import { useState } from 'react'
 import { ListState } from '../components/list-state.tsx'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { BAR_ORDER } from '../epics/model.ts'
 import { DOT } from '../tasks/colours.ts'
@@ -36,9 +39,13 @@ export interface PlanningViewProps {
 const link = 'cursor-pointer text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring'
 
 export function PlanningView({ data, sections, picked, onPick, onOpenTask }: PlanningViewProps) {
+  const [prompt, setPrompt] = useState('')
+  const [agent, setAgent] = useState('')
+  const [onlyGaps, setOnlyGaps] = useState(false)
   const tiles = tilesOf(data)
   const proposals = proposalsOf(data)
   const features = featureRowsOf(data, sections)
+  const visibleFeatures = onlyGaps ? features.filter((row) => row.tasks.length === 0) : features
   const shown = proposals.some((row) => row.key === picked) ? picked : defaultProposal(proposals)
   const proposal = data.corpus.find((task) => task.key === shown) ?? data.tasks.find((task) => task.key === shown)
   return (
@@ -56,6 +63,29 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
         </Button>
         <span className="text-xs text-muted-foreground">Planning sessions are not available yet.</span>
       </div>
+      <section aria-label="Start a plan" className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+        <label htmlFor="planning-prompt" className="font-semibold">
+          What do you want to build?
+        </label>
+        <Textarea
+          id="planning-prompt"
+          placeholder="Describe what you want to plan in your own words…"
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            aria-label="Agent for planning"
+            placeholder="Agent (default from settings)"
+            value={agent}
+            onChange={(e) => setAgent(e.target.value)}
+            className="w-64"
+          />
+          <Button type="button" size="sm" disabled={prompt.trim() === ''} title="Starts a planning session once wired">
+            Start planning
+          </Button>
+        </div>
+      </section>
       <h2 className="text-base font-semibold">Epics</h2>
       {tiles.length === 0 ? (
         <ListState kind="empty" title="No epic yet." hint="An epic shows here once the plan has one." />
@@ -88,21 +118,55 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
           ))}
         </div>
       )}
-      <h2 className="text-base font-semibold">Features by section</h2>
-      <FeatureTable rows={features} onOpenTask={onOpenTask} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">Features by section</h2>
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+          <input type="checkbox" checked={onlyGaps} onChange={(e) => setOnlyGaps(e.target.checked)} />
+          <span>Show only parts with no task</span>
+        </label>
+      </div>
+      <FeatureTable rows={visibleFeatures} onOpenTask={onOpenTask} />
       <h2 className="text-base font-semibold">Readiness</h2>
       {proposal === undefined ? (
         <ListState kind="empty" title="No proposal yet." hint="A proposal shows here once one is written or shared." />
       ) : (
         <div className="flex flex-col gap-1.5">
-          <p className="text-muted-foreground">{`For ${proposal.title}. Advice only: nothing here is enforced.`}</p>
-          {readinessOf(proposal).map((line) => (
-            <label key={line.id} data-readiness={line.id} className="flex items-baseline gap-2">
-              <input type="checkbox" checked={line.ok} disabled readOnly />
-              <span>{line.text}</span>
-              {line.why === '' ? null : <span className="text-xs text-muted-foreground">{line.why}</span>}
-            </label>
-          ))}
+          {(() => {
+            const checks = readinessOf(proposal)
+            const openCount = checks.filter((line) => !line.ok).length
+            return (
+              <>
+                <p className="text-muted-foreground">{`For ${proposal.title}. Advice only: nothing here is enforced.`}</p>
+                {checks.map((line) => (
+                  <label key={line.id} data-readiness={line.id} className="flex items-baseline gap-2">
+                    <input type="checkbox" checked={line.ok} disabled readOnly />
+                    <span>{line.text}</span>
+                    {line.why === '' ? null : <span className="text-xs text-muted-foreground">{line.why}</span>}
+                  </label>
+                ))}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled
+                    title={
+                      openCount > 0
+                        ? `${openCount} check(s) still open before accepting`
+                        : 'Accepting plans is not wired yet'
+                    }
+                  >
+                    Accept the plan
+                  </Button>
+                  {openCount > 0 ? (
+                    <span className="text-xs text-muted-foreground">
+                      {`${openCount} open item${openCount === 1 ? '' : 's'} left before accepting.`}
+                    </span>
+                  ) : null}
+                </div>
+              </>
+            )
+          })()}
         </div>
       )}
     </section>
