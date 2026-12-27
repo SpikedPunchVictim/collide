@@ -1069,3 +1069,63 @@ pub struct RunSeenChanged {
     pub run: String,
     pub seen_turn: u64,
 }
+
+/// One task inside a `group.start` request (ts-0467-ym).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupTaskWire {
+    pub key: String,
+    pub status: String,
+    #[serde(default)]
+    pub blocked_by: Vec<String>,
+}
+
+/// `group.start` params (ts-0467-ym): starts several ready tasks in dependency order under a concurrency cap.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupStartParams {
+    pub board: String,
+    pub tasks: Vec<GroupTaskWire>,
+    pub cap: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_mode: Option<GuardMode>,
+    #[serde(default)]
+    pub presence: Presence,
+}
+
+/// State of one task inside a group run (ts-0467-ym).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GroupItemStateWire {
+    Pending,
+    Running { run: String },
+    Merged { commit: String },
+    Unmerged { reason: String },
+}
+
+/// Summary of a persisted group run (ts-0467-ym).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupSummaryWire {
+    pub id: String,
+    pub board: String,
+    pub cap: usize,
+    pub order: Vec<String>,
+    pub states: BTreeMap<String, GroupItemStateWire>,
+}
+
+/// `group.list` params (ts-0467-ym).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupListParams {}
+
+/// `group.list` result (ts-0467-ym).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupListResult {
+    pub groups: Vec<GroupSummaryWire>,
+}

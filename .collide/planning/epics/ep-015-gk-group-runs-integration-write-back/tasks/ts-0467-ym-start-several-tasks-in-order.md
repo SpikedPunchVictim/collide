@@ -1,7 +1,7 @@
 ---
 id: ts-0467-ym
 kind: task
-status: active
+status: done
 title: "Start several tasks in dependency order under a cap"
 owners: []
 links:
@@ -30,7 +30,8 @@ Run a group as one run per task (0.4).
 - Moved up (owner, 2026-12-23) for the one-off workflows of `ts-0499-dk`: it no longer waits for Stage 10's real task or
   for `ts-0372-qr`. A task is started and moved as a single run does it today.
 
-### Progress (2026-12-27)
+### Built (2026-12-27)
 
-- Added `host/src/group_run.rs` (`GroupTask`, `GroupState`, `GroupItemState`, `GroupError`) with readiness validation, cycle detection naming the stuck tasks, topological launch order, concurrency cap, merged-ancestor gating (open PR / unmerged / non-ancestor commits do not unblock dependents), and JSON round-trip persistence for daemon restarts.
-- Remaining: wire `GroupState` into daemon RPC handlers, store persistence, and live git ancestor checks.
+- Added `host/src/group_run.rs` (`GroupTask`, `GroupState`, `GroupItemState`, `GroupError`) with readiness validation, cycle detection naming the stuck tasks, topological launch order, concurrency cap, merged-ancestor gating, and JSON round-trip persistence.
+- Wired `group.start` and `group.list` RPCs in `core/src/owner/run.rs`, `core/src/owner.rs`, `core/src/schema.rs`, `host/src/daemon.rs` (persisting groups to `groups.json` in the data dir and starting up to `cap` unblocked tasks via `file_runs.start_quick`), and `app/src/owner/methods.ts`.
+- Tests: `group_run::tests` (3/3) and `host/tests/group_run.rs` (1/1, 1.09s) passed.

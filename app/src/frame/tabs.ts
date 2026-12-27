@@ -6,6 +6,7 @@ export const TABS = [
   { id: 'tasks', name: 'Tasks', subtitle: 'the whole board' },
   { id: 'planning', name: 'Planning', subtitle: 'what to build next' },
   { id: 'comms', name: 'Comms', subtitle: 'sessions with an agent' },
+  { id: 'events', name: 'Events', subtitle: 'what happened' },
 ] as const
 
 /** The Overview is of every board, so its button is by the board menu and not among the tabs (ts-0540-ov). */

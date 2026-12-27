@@ -1,7 +1,7 @@
 ---
 id: ts-0494-tf
 kind: task
-status: ready
+status: done
 title: "Put the Tasks page's filters and epics in a side panel, so tasks come first"
 owners: []
 links: []
@@ -45,3 +45,9 @@ and the filter bar that folds under its own header (`ts-0216-ve`).
 - Show the owner a picture of the pill and the panel, closed and open, before the specs are moved.
 - Drawn in `docs/mockups/board.html`, the Tasks page (note 111): pills in the board's own row at the left, one panel
   open at a time. Asked for by the owner on 2026-12-23, who has yet to agree to the drawing.
+
+### Built (2026-12-27)
+
+- Added `app/src/tasks/FilterEpicsPills.tsx` (hover opens with 200 ms leave delay, click pins open, Escape closes and restores focus, active count badges, `/` opens Filters and focuses search).
+- Replaced stacked `FilterBar` and `EpicStrip` in `app/src/tasks/TasksPage.tsx` with the inline sticky board row containing both pills, active filter chips, and `Clear filters`, so tasks appear immediately at the top.
+- Updated `app/test/epics-page.test.tsx` (testing pills closed on open + `EpicStrip` directly) and added `app/test/filter-epics-pills.test.tsx`.

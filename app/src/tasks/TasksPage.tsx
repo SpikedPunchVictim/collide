@@ -17,7 +17,11 @@ import { EpicStrip } from '../epics/EpicStrip.tsx'
 import { LitLine } from '../epics/LitLine.tsx'
 import { boardLit, boardWords, epicsOf, litIds, outsideView, walkWords } from '../epics/model.ts'
 import { FilterBar } from '../filters/FilterBar.tsx'
-import { headingOf } from '../filters/model.ts'
+import { NO_FILTERS, filterCount, headingOf, summaryOf } from '../filters/model.ts'
+import { FilterEpicsPills } from './FilterEpicsPills.tsx'
+import { GroupBuildBar } from './GroupBuildBar.tsx'
+import { GroupBuildDialog } from './GroupBuildDialog.tsx'
+import { type SelectableTask, rangeSelection, toggleSelection } from './selection.ts'
 import { actionForKey, hasModifier } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { CardButton } from './CardButton.tsx'
@@ -280,6 +284,10 @@ function Board(props: BoardProps) {
   }
   const report = ownGoal === null ? data.walked : data.report
   const [selected, setSelected] = useState<string | null>(null)
+  const [multiSelected, setMultiSelected] = useState<ReadonlySet<string>>(() => new Set())
+  const [anchorKey, setAnchorKey] = useState<string | null>(null)
+  const [groupOpen, setGroupOpen] = useState(false)
+  const [openFiltersSignal, setOpenFiltersSignal] = useState(0)
   // The path back through the drawer (ts-0284-xk): only the drawer's own links add to it; anything else ends it.
   const [trail, setTrail] = useState<Trail>(NO_TRAIL)
   const [wantHeading, setWantHeading] = useState(false)
@@ -407,6 +415,48 @@ function Board(props: BoardProps) {
     remember((count) => count + 1)
   }
   const cards = useMemo(() => epicsOf(data), [data])
+  const selectableTasks = useMemo<readonly SelectableTask[]>(
+    () =>
+      everyTask.map((task) => ({
+        key: task.key,
+        title: task.title,
+        category: task.state.category,
+        blockedBy: task.links
+          .filter((link) => link.type === 'blocked-by')
+          .map((link) => link.to),
+      })),
+    [everyTask],
+  )
+  const orderedKeys = useMemo(
+    () => lanes.flatMap((lane) => lane.cards.map((card) => card.key)),
+    [lanes],
+  )
+  const onMultiSelect = (key: string, shift: boolean) => {
+    setMultiSelected((prev) =>
+      shift ? rangeSelection(orderedKeys, prev, anchorKey, key) : toggleSelection(prev, key),
+    )
+    setAnchorKey(key)
+  }
+  useEffect(() => {
+    if (multiSelected.size === 0 && !groupOpen) return
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !groupOpen) setMultiSelected(new Set())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [multiSelected.size, groupOpen])
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target !== null && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
+      setOpenFiltersSignal((n) => n + 1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const activeFilterCount = filterCount(filters)
+  const activeFilterWords = useMemo(() => summaryOf(filters, data.collections), [filters, data.collections])
   const lit = useMemo(() => litIds(data, pickedEpic?.id ?? null), [data, pickedEpic])
   const walkSteps = stepsOf(report, data)
   const onBoard = layout === 'board'
@@ -440,42 +490,62 @@ function Board(props: BoardProps) {
           ))}
         </Callout>
       )}
-      <FilterBar
-        boardId={boardId}
-        data={data}
-        entry={entry}
-        views={views}
-        filters={filters}
-        onFilters={onFilters}
-        onSave={onSave}
-        columns={columns}
-        store={kept}
-        describe={describe}
-      />
-      {cards.length === 0 || lens !== null ? null : (
-        <EpicStrip
-          key={view ?? ''}
-          boardId={boardId}
-          view={view}
-          cards={cards}
-          picked={pickedEpic?.id ?? null}
-          drawerOpen={epicShown}
-          onPick={pick}
-          filters={filters}
-          onFilters={onFilters}
-          store={kept}
+      <div className="sticky top-[var(--header-h,0px)] z-20 flex flex-wrap items-center gap-2 bg-background py-1">
+        <FilterEpicsPills
+          filterCount={activeFilterCount}
+          epicCount={pickedEpic === null ? 0 : 1}
+          hasEpics={cards.length > 0 && lens === null}
+          openFiltersSignal={openFiltersSignal}
+          filtersPanel={
+            <FilterBar
+              boardId={boardId}
+              data={data}
+              entry={entry}
+              views={views}
+              filters={filters}
+              onFilters={onFilters}
+              onSave={onSave}
+              columns={columns}
+              store={kept}
+              describe={describe}
+            />
+          }
+          epicsPanel={
+            <EpicStrip
+              key={view ?? ''}
+              boardId={boardId}
+              view={view}
+              cards={cards}
+              picked={pickedEpic?.id ?? null}
+              drawerOpen={epicShown}
+              onPick={pick}
+              filters={filters}
+              onFilters={onFilters}
+              store={kept}
+            />
+          }
         />
-      )}
-      <div className="flex flex-wrap items-baseline gap-3">
         <h1 className="text-xl font-semibold">{view === null ? ALL_TASKS : headingOf(view, filters)}</h1>
         <span className="text-muted-foreground">
           {`${countOf(count, 'task')}${extra > 0 ? ` · ${countWords(extra)} shown twice` : ''}`}
         </span>
-        {updatedAt === null ? null : <LiveStamp updatedAt={updatedAt} />}
-        {lens === null ? <LayoutSwitch layout={layout} onChoose={choose} /> : null}
-        {lens === null && layout === 'board' ? (
-          <ColumnsMenu data={data} groupBy={groupBy} onPick={onColumns ?? noColumns} />
+        {activeFilterWords.map((word) => (
+          <Badge key={word} variant="outline" className="text-xs">
+            {word}
+          </Badge>
+        ))}
+        {activeFilterCount > 0 ? (
+          <Button type="button" variant="ghost" size="sm" onClick={() => onFilters(NO_FILTERS)}>
+            Clear filters
+          </Button>
         ) : null}
+        {updatedAt === null ? null : <LiveStamp updatedAt={updatedAt} />}
+        <div className="ml-auto flex items-center gap-2">
+          {lens === null ? <LayoutSwitch layout={layout} onChoose={choose} /> : null}
+          {lens === null && layout === 'board' ? (
+            <ColumnsMenu data={data} groupBy={groupBy} onPick={onColumns ?? noColumns} />
+          ) : null}
+        </div>
       </div>
       {pickedEpic === null || lens !== null ? null : (
         <LitLine
@@ -512,6 +582,8 @@ function Board(props: BoardProps) {
             flashed={flashed}
             lit={lit}
             litShut={onLit?.byFolded ?? NO_LIT}
+            multiSelected={multiSelected}
+            onMultiSelect={onMultiSelect}
             onSelect={select}
             onFlip={flip}
           />
@@ -568,6 +640,25 @@ function Board(props: BoardProps) {
           />
         )}
       </div>
+      <GroupBuildBar
+        count={multiSelected.size}
+        onBuild={() => setGroupOpen(true)}
+        onClear={() => setMultiSelected(new Set())}
+      />
+      {groupOpen ? (
+        <GroupBuildDialog
+          owner={owner}
+          boardId={boardId}
+          selectedKeys={multiSelected}
+          allTasks={selectableTasks}
+          onAddBlocker={(key) => setMultiSelected((prev) => new Set([...prev, key]))}
+          onStarted={() => {
+            setGroupOpen(false)
+            setMultiSelected(new Set())
+          }}
+          onClosed={() => setGroupOpen(false)}
+        />
+      ) : null}
     </section>
   )
 }
@@ -609,6 +700,8 @@ interface ColumnsProps {
   readonly lit: ReadonlySet<string>
   /** How many lit cards each folded column holds, by its key. */
   readonly litShut: ReadonlyMap<string, number>
+  readonly multiSelected: ReadonlySet<string>
+  readonly onMultiSelect: (key: string, shift: boolean) => void
   readonly onSelect: (id: string) => void
   readonly onFlip: (column: Column) => void
 }
@@ -623,6 +716,8 @@ function Columns({
   flashed,
   lit,
   litShut,
+  multiSelected,
+  onMultiSelect,
   onSelect,
   onFlip,
 }: ColumnsProps) {
@@ -674,6 +769,8 @@ function Columns({
             selected={selected}
             flashed={flashed}
             lit={lit}
+            multiSelected={multiSelected}
+            onMultiSelect={onMultiSelect}
             onSelect={onSelect}
             onFold={() => onFlip(lane.column)}
           />
@@ -712,6 +809,8 @@ interface OpenColumnProps {
   readonly selected: string | null
   readonly flashed: ReadonlySet<string>
   readonly lit: ReadonlySet<string>
+  readonly multiSelected: ReadonlySet<string>
+  readonly onMultiSelect: (key: string, shift: boolean) => void
   readonly onSelect: (id: string) => void
   readonly onFold: () => void
 }
@@ -719,7 +818,19 @@ interface OpenColumnProps {
 /** What the Not mapped chip means (ts-0300-rw; mock note 108). */
 const NOT_MAPPED_TITLE = 'board.yaml does not list this Status option, so its cards count as backlog'
 
-function OpenColumn({ lane, state, updatedAt, onRetry, selected, flashed, lit, onSelect, onFold }: OpenColumnProps) {
+function OpenColumn({
+  lane,
+  state,
+  updatedAt,
+  onRetry,
+  selected,
+  flashed,
+  lit,
+  multiSelected,
+  onMultiSelect,
+  onSelect,
+  onFold,
+}: OpenColumnProps) {
   const { column, cards } = lane
   const sub = state.kind === 'read' ? column.sub : COLUMN_SUB[state.kind]
   const count = columnCount(state, cards.length) ?? countWords(cards.length)
@@ -730,6 +841,8 @@ function OpenColumn({ lane, state, updatedAt, onRetry, selected, flashed, lit, o
       selected={card.id === selected}
       flash={flashed.has(card.id)}
       lit={lit.has(card.id)}
+      multiSelected={multiSelected.has(card.key)}
+      onMultiSelect={onMultiSelect}
       onSelect={onSelect}
     />
   ))

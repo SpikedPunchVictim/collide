@@ -277,6 +277,17 @@ export type ConfinementProbe = 'red' | 'green' | 'not tested'
  */
 export type CheckId = ('claude_installed' | 'claude_logged_in' | 'git_repo') | 'gh_logged_in'
 /**
+ * Who posted a board event (ts-0506-ev), assigned by Collide.
+ */
+export type BoardEventPosterWire =
+  | {
+      kind: 'desk'
+    }
+  | {
+      kind: 'workflow_run'
+      run: string
+    }
+/**
  * Whether a line's packs and gate code are trusted (0.9, Trust). `hash` is what trust covers now: the packs, the
  * lock, the pointer file, `board.yaml`, `config.yaml`, the views and the tree hashes of `protectedPaths`. It is the
  * hash an `Untrusted` line would be trusted at, so the person is shown what they trust. (The domain record is plain
@@ -761,6 +772,25 @@ export type ExitEnd =
       type: 'signaled'
     }
 /**
+ * State of one task inside a group run (ts-0467-ym).
+ */
+export type GroupItemStateWire =
+  | {
+      state: 'pending'
+    }
+  | {
+      run: string
+      state: 'running'
+    }
+  | {
+      commit: string
+      state: 'merged'
+    }
+  | {
+      reason: string
+      state: 'unmerged'
+    }
+/**
  * How much a run's agent asks before it acts. `contained` lets commands run inside the sandbox and asks about a new
  * host. `ask_everything` keeps the sandbox and the hook and asks about every command and every edit (0.3).
  */
@@ -811,6 +841,10 @@ export type OwnerNotice =
   | {
       method: 'run.seen_changed'
       params: RunSeenChanged
+    }
+  | {
+      method: 'event.posted'
+      params: BoardEventWire
     }
 export type JsonRpc2 = '2.0'
 /**
@@ -1405,6 +1439,7 @@ export interface Schemas {
   Board?: Board
   BoardChecksParams?: BoardChecksParams
   BoardChecksResult?: BoardChecksResult
+  BoardEventWire?: BoardEventWire
   BoardInfo?: BoardInfo
   BoardInitParams?: BoardInitParams
   BoardInitResult?: BoardInitResult
@@ -1455,6 +1490,9 @@ export interface Schemas {
   DeskOpenParams?: DeskOpenParams
   DeskOpenResult?: DeskOpenResult
   Event?: Event
+  EventListParams?: EventListParams
+  EventListResult?: EventListResult
+  EventPostParams?: EventPostParams
   Evidence?: Evidence
   ExitRecord?: ExitRecord
   Feature?: Feature
@@ -1462,6 +1500,12 @@ export interface Schemas {
   Finding?: Finding
   GetParams?: GetParams
   GetResult?: GetResult
+  GroupItemStateWire?: GroupItemStateWire
+  GroupListParams?: GroupListParams
+  GroupListResult?: GroupListResult
+  GroupStartParams?: GroupStartParams
+  GroupSummaryWire?: GroupSummaryWire
+  GroupTaskWire?: GroupTaskWire
   GuardMode?: GuardMode
   GuardSource?: GuardSource
   HookInput?: HookInput
@@ -2287,6 +2331,21 @@ export interface FirstRunCheck {
    * Whether a failure stops the board from opening usefully.
    */
   required: boolean
+}
+/**
+ * One event on a board's Events feed (ts-0506-ev). Content-agnostic: only `title` is required.
+ */
+export interface BoardEventWire {
+  board: string
+  body?: string | null
+  confirmed_record?: string | null
+  icon?: string | null
+  id: string
+  label?: string | null
+  parent_id?: string | null
+  posted_at_ms: number
+  poster: BoardEventPosterWire
+  title: string
 }
 /**
  * The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`
@@ -3427,6 +3486,29 @@ export interface HookExperiment {
   id: string
 }
 /**
+ * `event.list` params (ts-0506-ev).
+ */
+export interface EventListParams {
+  board?: string | null
+}
+/**
+ * `event.list` result (ts-0506-ev), newest first.
+ */
+export interface EventListResult {
+  events: BoardEventWire[]
+}
+/**
+ * `event.post` params (ts-0506-ev): caller cannot supply time or poster.
+ */
+export interface EventPostParams {
+  board: string
+  body?: string | null
+  icon?: string | null
+  label?: string | null
+  parent_id?: string | null
+  title: string
+}
+/**
  * `exit.json`: what the shim learned when it reaped its child with `wait4` (0.2; measured S3). The file holds this
  * one object as JSON. `protocol` is the shim's [`SHIM_PROTOCOL`], so a daemon reads a record a shim of the
  * previous version wrote.
@@ -3453,6 +3535,52 @@ export interface GetParams {
  */
 export interface GetResult {
   task?: Task | null
+}
+/**
+ * `group.list` params (ts-0467-ym).
+ */
+export interface GroupListParams {}
+/**
+ * `group.list` result (ts-0467-ym).
+ */
+export interface GroupListResult {
+  groups: GroupSummaryWire[]
+}
+/**
+ * Summary of a persisted group run (ts-0467-ym).
+ */
+export interface GroupSummaryWire {
+  board: string
+  cap: number
+  id: string
+  order: string[]
+  states: {
+    [k: string]: GroupItemStateWire
+  }
+}
+/**
+ * `group.start` params (ts-0467-ym): starts several ready tasks in dependency order under a concurrency cap.
+ */
+export interface GroupStartParams {
+  board: string
+  budget_usd?: number | null
+  cap: number
+  guard_mode?: GuardMode | null
+  /**
+   * Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,
+   * never a boolean.
+   */
+  presence: 'present' | 'absent'
+  tasks: GroupTaskWire[]
+  workflow?: string | null
+}
+/**
+ * One task inside a `group.start` request (ts-0467-ym).
+ */
+export interface GroupTaskWire {
+  blocked_by: string[]
+  key: string
+  status: string
 }
 /**
  * What a hook reads on stdin (0.5). Settings travel here, never in the environment. The task points add `change`,

@@ -61,9 +61,42 @@ async function page(world: TasksWorld, over: Over = {}) {
 
 const count = (html: string, text: string) => html.split(text).length - 1
 
-describe('the strip on the Tasks page', () => {
-  test('is a region of its own with a card for each of the fifty epics, in the strip\'s order', async () => {
+async function stripOf(
+  world: TasksWorld,
+  opts: { view?: string | null; filters?: Filters; store?: FoldStore } = {},
+): Promise<string> {
+  const data = await loadTasks(world.owner, 'b-alpha', opts.view ?? null, {
+    filter: celOf(opts.filters ?? NO_FILTERS),
+  })
+  return renderToString(
+    <EpicStrip
+      boardId="b-alpha"
+      view={opts.view ?? null}
+      cards={epicsOf(data)}
+      picked={null}
+      drawerOpen={false}
+      onPick={noop}
+      filters={opts.filters ?? NO_FILTERS}
+      onFilters={noop}
+      store={opts.store ?? null}
+    />,
+  )
+}
+
+describe('the strip in the Epics pill panel (ts-0494-tf)', () => {
+  test('TasksPage places Filters and Epics pills inline on the board row, closed on open', async () => {
     const html = await page(epicsStripWorld())
+    const filtersBtn = html.indexOf('>Filters')
+    const epicsBtn = html.indexOf('>Epics')
+    const row = html.indexOf('<h1')
+    expect(filtersBtn).toBeGreaterThan(-1)
+    expect(epicsBtn).toBeGreaterThan(filtersBtn)
+    expect(row).toBeGreaterThan(epicsBtn)
+    expect(html).not.toContain('data-epic="')
+  })
+
+  test('has a card for each of the fifty epics, in the strip\'s order', async () => {
+    const html = await stripOf(epicsStripWorld())
     expect(html).toContain('aria-label="Epics"')
     expect(count(html, 'data-epic="')).toBe(50)
     const order = [...html.matchAll(/data-epic="plan:(ep-\d+-aa)"/g)].map((each) => each[1])
@@ -72,28 +105,18 @@ describe('the strip on the Tasks page', () => {
     expect(order.at(-1)).toBe('ep-049-aa')
   })
 
-  test('sits under the filter bar and over the view\'s own row', async () => {
-    const html = await page(epicsStripWorld())
-    const bar = html.indexOf('aria-label="Filters"')
-    const strip = html.indexOf('aria-label="Epics"')
-    const row = html.indexOf('<h1')
-    expect(bar).toBeGreaterThan(-1)
-    expect(strip).toBeGreaterThan(bar)
-    expect(row).toBeGreaterThan(strip)
-  })
-
   test('has a find box over eight epics, named by name or id, and none for fewer', async () => {
-    expect(await page(epicsStripWorld())).toContain('placeholder="Find an epic by name or id"')
-    expect(await page(walkWorld())).not.toContain('Find an epic by name or id')
+    expect(await stripOf(epicsStripWorld())).toContain('placeholder="Find an epic by name or id"')
+    expect(await stripOf(walkWorld())).not.toContain('Find an epic by name or id')
   })
 
   test('is not drawn for a view with no task in any epic', async () => {
-    expect(await page(epicsStripWorld(), { view: 'loose' })).not.toContain('aria-label="Epics"')
-    expect(await page(onePlanSource())).not.toContain('aria-label="Epics"')
+    expect(await page(epicsStripWorld(), { view: 'loose' })).not.toContain('>Epics<')
+    expect(await page(onePlanSource())).not.toContain('>Epics<')
   })
 
   test('says on each card how many are done, how many are open and under way, and its id', async () => {
-    const html = await page(epicsStripWorld())
+    const html = await stripOf(epicsStripWorld())
     expect(html).toContain('0 of 2 done')
     expect(html).toContain('2 open, 1 under way')
     expect(html).toContain('1 of 2 done')
@@ -102,14 +125,14 @@ describe('the strip on the Tasks page', () => {
   })
 
   test('draws the bar of a card with widths in a style attribute of the page, never a style element', async () => {
-    const html = await page(epicsStripWorld())
+    const html = await stripOf(epicsStripWorld())
     expect(html).not.toContain('<style')
     expect(html).toMatch(/style="flex:1"/)
   })
 
   test('lists every epic when a filter is on, and presses the funnel of the one it chose', async () => {
     const filters = { ...NO_FILTERS, epics: ['plan:ep-003-aa'] }
-    const html = await page(epicsStripWorld(), { filters })
+    const html = await stripOf(epicsStripWorld(), { filters })
     expect(count(html, 'data-epic="')).toBe(50)
     const funnels = [...html.matchAll(/<button[^>]*aria-label="Show only the tasks of ([^"]*)"[^>]*>/g)]
     const pressed = funnels.filter((each) => each[0].includes('aria-pressed="true"')).map((each) => each[1])
@@ -120,9 +143,9 @@ describe('the strip on the Tasks page', () => {
   test('is folded to its header when its fold is kept for this view, and not for another', async () => {
     const store = memoryStore()
     setStripFolded(store, 'b-alpha', 'loose', true)
-    expect(count(await page(epicsStripWorld(), { store }), 'data-epic="')).toBe(50)
+    expect(count(await stripOf(epicsStripWorld(), { store }), 'data-epic="')).toBe(50)
     setStripFolded(store, 'b-alpha', null, true)
-    const folded = await page(epicsStripWorld(), { store })
+    const folded = await stripOf(epicsStripWorld(), { store })
     expect(count(folded, 'data-epic="')).toBe(0)
     expect(folded).toMatch(/aria-expanded="false"[^>]*title="Show the epics"/)
     expect(folded).toContain('>50<')

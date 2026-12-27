@@ -16,10 +16,22 @@ export interface CardButtonProps {
   readonly flash: boolean
   /** The card is of the epic that is picked (ts-0216-ve): it is lit, and says nothing. */
   readonly lit?: boolean
+  /** The card is part of a multi-task selection (ts-0558-ms). */
+  readonly multiSelected?: boolean
   readonly onSelect: (id: string) => void
+  /** Called instead of `onSelect` on Command/Control-click or Shift-click. */
+  readonly onMultiSelect?: (key: string, shift: boolean) => void
 }
 
-export function CardButton({ card, selected, flash, lit = false, onSelect }: CardButtonProps) {
+export function CardButton({
+  card,
+  selected,
+  flash,
+  lit = false,
+  multiSelected = false,
+  onSelect,
+  onMultiSelect,
+}: CardButtonProps) {
   const marked = useContext(MarkedContext).has(card.key)
   const works = useContext(WorkingContext).has(card.key)
   return (
@@ -30,8 +42,16 @@ export function CardButton({ card, selected, flash, lit = false, onSelect }: Car
       data-flash={flash ? 'true' : undefined}
       data-lit={lit ? 'true' : undefined}
       data-marked={marked ? 'true' : undefined}
+      data-multi-selected={multiSelected ? 'true' : undefined}
       aria-current={selected}
-      onClick={() => onSelect(card.id)}
+      onClick={(event) => {
+        if (onMultiSelect !== undefined && (event.metaKey || event.ctrlKey || event.shiftKey)) {
+          event.preventDefault()
+          onMultiSelect(card.key, event.shiftKey)
+          return
+        }
+        onSelect(card.id)
+      }}
       className={cn(
         'flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5 text-left',
         // The copy a second label draws is dashed and has no fill: the same card, a pointer to its home (note 102).
@@ -43,6 +63,7 @@ export function CardButton({ card, selected, flash, lit = false, onSelect }: Car
         // The light that goes round needs a faint border to show against.
         works && 'atwork border-c-active/30 ring-0',
         selected && 'outline-2 outline-offset-1 outline-ring',
+        multiSelected && 'border-primary ring-2 ring-primary/70',
         lit && 'border-primary/60 bg-primary/10',
         // Marked by an agent: a ring, and nothing is hidden (note 53).
         marked && 'ring-2 ring-primary',

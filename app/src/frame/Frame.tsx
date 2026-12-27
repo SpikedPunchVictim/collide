@@ -44,8 +44,12 @@ export interface FrameProps {
   readonly planning: ReactNode
   /** The page of the Comms tab (`ts-0459-nj`). */
   readonly comms: ReactNode
+  /** The page of the Events tab (`ts-0506-ev`). */
+  readonly events?: ReactNode
   /** The Desk at the foot of the window (`ts-0459-nj`). Comms shows the same session, so it is not drawn there. */
   readonly dock?: ReactNode
+  /** Persistent footer status bar (`ts-0564-sb`), drawn on every page including Settings. */
+  readonly statusBar?: ReactNode
   /** Every project's runs, with its button by the board menu (`ts-0540-ov`). No button shows until given. */
   readonly overview?: ReactNode
   /** The Settings page (`ts-0193-gk`), given the way back to the board. */
@@ -171,11 +175,13 @@ export function Frame(props: FrameProps) {
               overview={props.overview}
               planning={props.planning}
               comms={props.comms}
+              events={props.events}
             />
           </TabsContent>
         )}
       </main>
       {tab === 'comms' && !settingsOpen ? null : props.dock}
+      {props.statusBar}
     </Tabs>
   )
 }
@@ -202,10 +208,11 @@ interface PageProps {
   readonly tasks: ReactNode
   readonly planning: ReactNode
   readonly comms: ReactNode
+  readonly events?: ReactNode
   readonly overview?: ReactNode
 }
 
-function Page({ tab, tasks, planning, comms, overview }: PageProps) {
+function Page({ tab, tasks, planning, comms, events, overview }: PageProps) {
   switch (tab) {
     case 'overview':
       return overview
@@ -215,6 +222,8 @@ function Page({ tab, tasks, planning, comms, overview }: PageProps) {
       return planning
     case 'comms':
       return comms
+    case 'events':
+      return events ?? null
   }
 }
 

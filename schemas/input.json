@@ -1735,6 +1735,102 @@
       ],
       "type": "object"
     },
+    "BoardEventPosterWire": {
+      "description": "Who posted a board event (ts-0506-ev), assigned by Collide.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "desk",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "workflow_run",
+              "type": "string"
+            },
+            "run": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "run"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BoardEventWire": {
+      "additionalProperties": false,
+      "description": "One event on a board's Events feed (ts-0506-ev). Content-agnostic: only `title` is required.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confirmed_record": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "posted_at_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "poster": {
+          "$ref": "#/$defs/BoardEventPosterWire"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "board",
+        "title",
+        "posted_at_ms",
+        "poster"
+      ],
+      "type": "object"
+    },
     "BoardInfo": {
       "additionalProperties": false,
       "description": "The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`\n(`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote\nnames, or null when there is no remote or it is on another host. `projects` is `sources.github.projects` and\n`status_mapping` is `status_mapping.github` (Stage 6c), both as the board wrote them. The mapping is board-wide,\nnot per project. A board with none of either leaves both keys out.",
@@ -4864,6 +4960,76 @@
         }
       ]
     },
+    "EventListParams": {
+      "additionalProperties": false,
+      "description": "`event.list` params (ts-0506-ev).",
+      "properties": {
+        "board": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "EventListResult": {
+      "additionalProperties": false,
+      "description": "`event.list` result (ts-0506-ev), newest first.",
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/BoardEventWire"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "events"
+      ],
+      "type": "object"
+    },
+    "EventPostParams": {
+      "additionalProperties": false,
+      "description": "`event.post` params (ts-0506-ev): caller cannot supply time or poster.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board",
+        "title"
+      ],
+      "type": "object"
+    },
     "Evidence": {
       "additionalProperties": false,
       "description": "One entry of an `Evidence:` label. `status` is the status of the item it names, when the scan has it. `proposal`\nis the proposal of a feature.",
@@ -5430,6 +5596,210 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "GroupItemStateWire": {
+      "description": "State of one task inside a group run (ts-0467-ym).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "pending",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "string"
+            },
+            "state": {
+              "const": "running",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "run"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "commit": {
+              "type": "string"
+            },
+            "state": {
+              "const": "merged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "commit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "state": {
+              "const": "unmerged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GroupListParams": {
+      "additionalProperties": false,
+      "description": "`group.list` params (ts-0467-ym).",
+      "type": "object"
+    },
+    "GroupListResult": {
+      "additionalProperties": false,
+      "description": "`group.list` result (ts-0467-ym).",
+      "properties": {
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/GroupSummaryWire"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups"
+      ],
+      "type": "object"
+    },
+    "GroupStartParams": {
+      "additionalProperties": false,
+      "description": "`group.start` params (ts-0467-ym): starts several ready tasks in dependency order under a concurrency cap.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "budget_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cap": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "guard_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "presence": {
+          "$ref": "#/$defs/Presence",
+          "default": "present"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/GroupTaskWire"
+          },
+          "type": "array"
+        },
+        "workflow": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board",
+        "tasks",
+        "cap"
+      ],
+      "type": "object"
+    },
+    "GroupSummaryWire": {
+      "additionalProperties": false,
+      "description": "Summary of a persisted group run (ts-0467-ym).",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "cap": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "order": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "states": {
+          "additionalProperties": {
+            "$ref": "#/$defs/GroupItemStateWire"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "board",
+        "cap",
+        "order",
+        "states"
+      ],
+      "type": "object"
+    },
+    "GroupTaskWire": {
+      "additionalProperties": false,
+      "description": "One task inside a `group.start` request (ts-0467-ym).",
+      "properties": {
+        "blocked_by": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "key": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "status"
+      ],
       "type": "object"
     },
     "GuardLayer": {
@@ -7151,6 +7521,24 @@
             },
             "params": {
               "$ref": "#/$defs/RunSeenChanged"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A board event was posted to the Events feed (ts-0506-ev).",
+          "properties": {
+            "method": {
+              "const": "event.posted",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/BoardEventWire"
             }
           },
           "required": [
@@ -16271,6 +16659,9 @@
     "BoardChecksResult": {
       "$ref": "#/$defs/BoardChecksResult"
     },
+    "BoardEventWire": {
+      "$ref": "#/$defs/BoardEventWire"
+    },
     "BoardInfo": {
       "$ref": "#/$defs/BoardInfo"
     },
@@ -16421,6 +16812,15 @@
     "Event": {
       "$ref": "#/$defs/Event"
     },
+    "EventListParams": {
+      "$ref": "#/$defs/EventListParams"
+    },
+    "EventListResult": {
+      "$ref": "#/$defs/EventListResult"
+    },
+    "EventPostParams": {
+      "$ref": "#/$defs/EventPostParams"
+    },
     "Evidence": {
       "$ref": "#/$defs/Evidence"
     },
@@ -16441,6 +16841,24 @@
     },
     "GetResult": {
       "$ref": "#/$defs/GetResult"
+    },
+    "GroupItemStateWire": {
+      "$ref": "#/$defs/GroupItemStateWire"
+    },
+    "GroupListParams": {
+      "$ref": "#/$defs/GroupListParams"
+    },
+    "GroupListResult": {
+      "$ref": "#/$defs/GroupListResult"
+    },
+    "GroupStartParams": {
+      "$ref": "#/$defs/GroupStartParams"
+    },
+    "GroupSummaryWire": {
+      "$ref": "#/$defs/GroupSummaryWire"
+    },
+    "GroupTaskWire": {
+      "$ref": "#/$defs/GroupTaskWire"
     },
     "GuardMode": {
       "$ref": "#/$defs/GuardMode"

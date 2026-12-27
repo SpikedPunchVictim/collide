@@ -46,6 +46,8 @@ import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.
 import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
 import { CommsPage } from './comms/CommsPage.tsx'
+import { EventsFeed } from './events/EventsPage.tsx'
+import { StatusBar } from './frame/StatusBar.tsx'
 import { DeskDock } from './desk/DeskDock.tsx'
 import { OverviewPage } from './overview/OverviewPage.tsx'
 import { runIsOver } from './runs/runFilter.ts'
@@ -444,6 +446,21 @@ function Window({
             )
           }
           comms={<CommsPage owner={owner} boardId={board === undefined || missing ? null : board.id} runs={state.runs} />}
+          events={<EventsFeed owner={owner} boardId={board === undefined || missing ? null : board.id} />}
+          statusBar={
+            <StatusBar
+              data={{
+                workingCount: state.runs.filter((run) => run.state.state === 'running').length,
+                waitingCount: state.items.length,
+                branch: board?.lines[0]?.ref_name ?? null,
+                branches: state.boards.map((b) => ({
+                  name: boardName(b),
+                  branch: b.lines[0]?.ref_name ?? 'HEAD',
+                  unpushed: 0,
+                })),
+              }}
+            />
+          }
           planning={
             <PlanningPage
               owner={owner}

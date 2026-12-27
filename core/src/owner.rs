@@ -573,6 +573,12 @@ methods! {
     BoardTrustReview, "board.trust_review", Board,
         "collide trust, 0.9 Trust: what a person sees before trusting a line",
         BoardTrustReviewParams, BoardTrustReviewResult;
+    EventPost, "event.post", Board,
+        "0.11, Events page: append a board event posted by the Desk or an authorized workflow step",
+        EventPostParams, BoardEventWire;
+    EventList, "event.list", Board,
+        "0.11, Events page: list board events newest first",
+        EventListParams, EventListResult;
     TaskList, "task.list", Task,
         "collide tasks",
         TaskListParams, TaskListResult;
@@ -693,6 +699,12 @@ methods! {
     RunSeenGet, "run.seen_get", Run,
         "revision 29, Done since you looked: read the turn a person has seen for a session",
         RunSeenGetParams, RunSeenResult;
+    GroupStart, "group.start", Run,
+        "0.4, Group runs: start several ready tasks in dependency order under a cap",
+        GroupStartParams, GroupSummaryWire;
+    GroupList, "group.list", Run,
+        "0.4, Group runs: list persisted group runs and their states",
+        GroupListParams, GroupListResult;
     DeskOpen, "desk.open", Desk,
         "0.11, The Desk: starts the board's Desk session when none runs, and names the phase whose terminal shows it",
         DeskOpenParams, DeskOpenResult;
@@ -862,6 +874,9 @@ pub enum Notice {
     /// A session's seen turn changed (revision 29; ts-0407-vs).
     #[serde(rename = "run.seen_changed")]
     RunSeenChanged(RunSeenChanged),
+    /// A board event was posted to the Events feed (ts-0506-ev).
+    #[serde(rename = "event.posted")]
+    EventPosted(BoardEventWire),
 }
 
 impl Notice {
@@ -873,6 +888,7 @@ impl Notice {
             Notice::QueueChanged(_) => "queue.changed",
             Notice::BoardChanged(_) => "board.changed",
             Notice::RunSeenChanged(_) => "run.seen_changed",
+            Notice::EventPosted(_) => "event.posted",
         }
     }
 

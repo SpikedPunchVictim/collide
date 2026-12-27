@@ -1,10 +1,12 @@
 // Events page (0.11; ts-0506-ev): lists major board happenings newest first, with follow-up events nested under
 // their parent, search, unseen count, empty/error states, and safe Markdown rendering.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { ListState } from '../components/list-state.tsx'
 import { Markdown } from '../markdown/Markdown.tsx'
+import { type OwnerClient, toOwnerError } from '../owner/index.ts'
+import type * as G from '../owner/generated.ts'
 
 export interface BoardEventView {
   readonly id: string
@@ -34,6 +36,64 @@ export function isSafeEventUrl(raw: string): boolean {
   } catch {
     return false
   }
+}
+
+function wireToView(ev: G.BoardEventWireOutput): BoardEventView {
+  return {
+    id: ev.id,
+    title: ev.title,
+    body: ev.body ?? null,
+    label: ev.label ?? null,
+    icon: ev.icon ?? null,
+    parentId: ev.parent_id ?? null,
+    confirmedRecord: ev.confirmed_record ?? null,
+    postedAtMs: ev.posted_at_ms,
+    poster: ev.poster,
+  }
+}
+
+/** Connects `<EventsPage>` to the daemon's `event.list` and live `event.posted` notices for a board. */
+export function EventsFeed({ owner, boardId }: { readonly owner: OwnerClient; readonly boardId: string | null }) {
+  const [events, setEvents] = useState<readonly BoardEventView[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [tries, setTries] = useState(0)
+
+  useEffect(() => {
+    if (boardId === null) {
+      setEvents([])
+      setError(null)
+      return
+    }
+    let left = false
+    setError(null)
+    owner.rpc('event.list', { board: boardId }).then(
+      (res) => {
+        if (!left) setEvents(res.events.map(wireToView))
+      },
+      (failure: unknown) => {
+        if (!left) setError(toOwnerError(failure).message)
+      },
+    )
+    const unsubPromise = owner.subscribe((notice) => {
+      if (notice.method !== 'event.posted') return
+      const posted = notice.params
+      if (posted.board !== boardId) return
+      setEvents((prev) =>
+        prev.some((e) => e.id === posted.id) ? prev : [wireToView(posted), ...prev],
+      )
+    })
+    return () => {
+      left = true
+      void unsubPromise.then((unsub) => unsub())
+    }
+  }, [owner, boardId, tries])
+
+  if (boardId === null) {
+    return (
+      <ListState kind="empty" title="No board is open." hint="Open one to see its events." />
+    )
+  }
+  return <EventsPage events={events} error={error} onRetry={() => setTries((n) => n + 1)} />
 }
 
 export function EventsPage({ events, lastSeenMs = 0, error = null, onRetry }: EventsPageProps) {

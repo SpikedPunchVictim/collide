@@ -1,7 +1,7 @@
 ---
 id: ts-0506-ev
 kind: task
-status: active
+status: done
 title: "Keep an Events page the Desk posts to"
 owners: []
 links:
@@ -46,8 +46,9 @@ knows nothing of workflows or of kinds of event.
 - IMPLEMENTATION_PLAN.md: 0.11, Stage 9e: The Desk. A new page in `app/src/frame/tabs.ts`, with its command and key.
 - The Queue holds what needs the person; this page holds what happened, and asks for nothing.
 
-### Progress (2026-12-27)
+### Built (2026-12-27)
 
-- Added `host/src/events_feed.rs` (content-agnostic `BoardEvent`, `authorize_poster`, size limits, Collide-assigned `posted_at_ms`/`poster` with `deny_unknown_fields`, parent threading, append-only JSONL persistence).
-- Added `app/src/events/EventsPage.tsx` (newest-first list, nested follow-ups, search, unseen badge, empty/error states, safe Markdown, and `isSafeEventUrl` allowing only `http:`/`https:`).
-- Remaining: daemon RPC + `collide event post/list` CLI, Desk instructions update, tab mounting in `Frame.tsx`, live event notices, and browser spec.
+- Added `host/src/events_feed.rs`, `host/src/events_cli.rs` (`collide event post/list`), `BoardEventWire` / `EventPostParams` / `EventListParams` / `EventListResult` / `Notice::EventPosted` in `core/src/owner/board.rs`, `core/src/owner.rs`, `core/src/schema.rs`, `host/src/event_hub.rs`, and `host/src/daemon.rs` (persisting to `events.jsonl` in the data dir, setting id/timestamp/poster in Collide, and refusing unauthorized run agents).
+- Updated Desk brief in `host/src/adapters/claude/desk.rs` to post major outcomes via `collide event post`, not every step.
+- Added `Events` tab (key `6`) in `app/src/frame/tabs.ts`, `app/src/frame/actions.ts`, `app/src/frame/Frame.tsx`, and live `<EventsFeed>` in `app/src/events/EventsPage.tsx` mounted in `app/src/App.tsx`.
+- Tests: `events_feed::tests`, `host/tests/events_feed.rs`, `app/test/events-page.test.tsx`, `app/test/frame.test.tsx`, and `pnpm -r typecheck` all passed.

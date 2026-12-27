@@ -200,14 +200,16 @@ use collide_core::corpus::{ListFilter, Page};
 use collide_core::events::Event;
 use collide_core::item::Category;
 use collide_core::owner::{
-    Ack, AnswerKind, BoardChanged, BoardChecksParams, BoardChecksResult, BoardInitParams,
-    BoardListResult, BoardLocateParams, BoardLocateResult, BoardOpenParams, BoardOpenResult,
-    BoardPickParams, BoardRemoveParams, BoardSummary, BoardTrustParams, BoardTrustReviewParams,
-    ChangeWords, ChangesPlace, CommitChanges, ConfigGetParams, ConfigPackAddParams,
-    ConfigPackEnableParams, ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult,
-    ConfigPackUpdateParams, ConfigResetParams, ConfigResetResult, ConfigSetParams,
-    ConfigWriteLayer, DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
-    DaemonSubscribeResult, DeskOpenParams, DeskOpenResult, EnvCapture, FirstRunCheck,
+    Ack, AnswerKind, BoardChanged, BoardChecksParams, BoardChecksResult, BoardEventPosterWire,
+    BoardEventWire, BoardInitParams, BoardListResult, BoardLocateParams, BoardLocateResult,
+    BoardOpenParams, BoardOpenResult, BoardPickParams, BoardRemoveParams, BoardSummary,
+    BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace, CommitChanges,
+    ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams, ConfigPackLinkParams,
+    ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams, ConfigResetParams,
+    ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonRecaptureEnvironmentResult,
+    DaemonStatusResult, DaemonSubscribeParams, DaemonSubscribeResult, DeskOpenParams,
+    DeskOpenResult, EnvCapture, EventListParams, EventListResult, EventPostParams, FirstRunCheck,
+    GroupItemStateWire, GroupListResult, GroupStartParams, GroupSummaryWire,
     HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL,
     OwnerInitializeResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged,
     QueueItem, QueueKind, QueueListParams, QueueListResult, Request, Response, Routed, RpcError,
@@ -3186,6 +3188,8 @@ fn call(
         Method::RunIntervene => run_intervene(shared, session, params),
         Method::RunSeenSet => run_seen_set(shared, session, params),
         Method::RunSeenGet => run_seen_get(shared, params),
+        Method::GroupStart => group_start(shared, session, params),
+        Method::GroupList => group_list(shared),
         Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
@@ -3204,6 +3208,8 @@ fn call(
         Method::BoardInit => board_init(shared, session, params),
         Method::BoardTrust => board_trust(shared, session, params),
         Method::BoardTrustReview => board_trust_review(shared, session, params),
+        Method::EventPost => event_post(shared, session, params),
+        Method::EventList => event_list(shared, params),
         Method::TaskList => task_list(shared, session, params),
         Method::TaskGet => task_get(shared, session, params),
         Method::TaskBodies => task_bodies(shared, session, params),
@@ -4032,6 +4038,231 @@ fn queue_answer(
         Err(AnswerError::NotFound(message)) => Err(RpcError::new(code::NOT_FOUND, message)),
         Err(AnswerError::Invalid(message)) => Err(RpcError::new(code::INVALID_PARAMS, message)),
     }
+}
+
+/// `event.post` (ts-0506-ev): appends a content-agnostic event to the board's Events feed. Collide sets the id,
+/// timestamp, and poster.
+fn event_post(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    if session.defaults() {
+        return Err(refused_in_defaults("event.post"));
+    }
+    let params: EventPostParams = read_params("event.post", params)?;
+    let poster = match session.caller() {
+        Caller::Desk | Caller::App | Caller::Cli => crate::events_feed::EventPoster::Desk,
+        Caller::RunAgent { run } => {
+            crate::events_feed::authorize_poster(false, Some(run), false, false)
+                .map_err(|err| RpcError::new(code::NOT_PERMITTED, err.to_string()))?
+        }
+    };
+    static NEXT_EVENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let now_ms = crate::clock::SystemClocks
+        .read(crate::clock::Clock::Wall)
+        .nanos
+        / 1_000_000;
+    let id = format!(
+        "ev-{now_ms}-{}",
+        NEXT_EVENT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    );
+    let event = crate::events_feed::build_event(
+        id,
+        crate::events_feed::PostBoardEventInput {
+            board: params.board,
+            title: params.title,
+            body: params.body,
+            label: params.label,
+            icon: params.icon,
+            parent_id: params.parent_id,
+        },
+        poster,
+        now_ms,
+        None,
+    )
+    .map_err(|err| RpcError::new(code::INVALID_PARAMS, err.to_string()))?;
+    let path = shared.paths.runs_dir.with_file_name("events.jsonl");
+    crate::events_feed::append_event(&path, &event)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err.to_string()))?;
+    let wire = event_to_wire(event);
+    shared.hub.publish_board_event(wire.clone());
+    Ok(serde_json::to_value(wire).expect("a result is JSON"))
+}
+
+/// `event.list` (ts-0506-ev): lists board events newest first.
+fn event_list(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: EventListParams = read_params("event.list", params)?;
+    let path = shared.paths.runs_dir.with_file_name("events.jsonl");
+    let events = crate::events_feed::list_events(&path, params.board.as_deref())
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err.to_string()))?
+        .into_iter()
+        .map(event_to_wire)
+        .collect();
+    Ok(serde_json::to_value(EventListResult { events }).expect("a result is JSON"))
+}
+
+fn event_to_wire(event: crate::events_feed::BoardEvent) -> BoardEventWire {
+    let poster = match event.poster {
+        crate::events_feed::EventPoster::Desk => BoardEventPosterWire::Desk,
+        crate::events_feed::EventPoster::WorkflowRun { run } => {
+            BoardEventPosterWire::WorkflowRun { run }
+        }
+    };
+    BoardEventWire {
+        id: event.id,
+        board: event.board,
+        title: event.title,
+        body: event.body,
+        label: event.label,
+        icon: event.icon,
+        parent_id: event.parent_id,
+        confirmed_record: event.confirmed_record,
+        posted_at_ms: event.posted_at_ms,
+        poster,
+    }
+}
+
+/// Persisted group record in `groups.json` (ts-0467-ym).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct PersistedGroup {
+    id: String,
+    board: String,
+    state: crate::group_run::GroupState,
+}
+
+fn load_groups(path: &Path) -> Vec<PersistedGroup> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_groups(path: &Path, groups: &[PersistedGroup]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(groups).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| e.to_string())
+}
+
+fn group_to_wire(group: &PersistedGroup) -> GroupSummaryWire {
+    let states = group
+        .state
+        .states
+        .iter()
+        .map(|(key, value)| {
+            let wire = match value {
+                crate::group_run::GroupItemState::Pending => GroupItemStateWire::Pending,
+                crate::group_run::GroupItemState::Running { run } => {
+                    GroupItemStateWire::Running { run: run.clone() }
+                }
+                crate::group_run::GroupItemState::Merged { commit } => {
+                    GroupItemStateWire::Merged {
+                        commit: commit.clone(),
+                    }
+                }
+                crate::group_run::GroupItemState::Unmerged { reason } => {
+                    GroupItemStateWire::Unmerged {
+                        reason: reason.clone(),
+                    }
+                }
+            };
+            (key.clone(), wire)
+        })
+        .collect();
+    GroupSummaryWire {
+        id: group.id.clone(),
+        board: group.board.clone(),
+        cap: group.state.cap,
+        order: group.state.order.clone(),
+        states,
+    }
+}
+
+/// `group.start` (ts-0467-ym): validates readiness, cap, and acyclicity, persists the group, and starts up to `cap`
+/// unblocked tasks.
+fn group_start(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    if session.defaults() {
+        return Err(refused_in_defaults("group.start"));
+    }
+    let params: GroupStartParams = read_params("group.start", params)?;
+    let root = board_root(shared, &params.board)?;
+    let tasks = params
+        .tasks
+        .into_iter()
+        .map(|t| crate::group_run::GroupTask {
+            key: t.key,
+            status: t.status,
+            blocked_by: t.blocked_by,
+        })
+        .collect();
+    let mut state = crate::group_run::GroupState::plan(tasks, params.cap)
+        .map_err(|err| RpcError::new(code::INVALID_PARAMS, err.to_string()))?;
+
+    static NEXT_GROUP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let now_ms = crate::clock::SystemClocks
+        .read(crate::clock::Clock::Wall)
+        .nanos
+        / 1_000_000;
+    let id = format!(
+        "grp-{now_ms}-{}",
+        NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    );
+    let from_desk = matches!(session.caller(), Caller::Desk);
+    let to_start = state.next_to_start(|_| false);
+    for key in to_start {
+        let start = RunStartParams {
+            board: params.board.clone(),
+            tasks: vec![key.clone()],
+            workflow: params.workflow.clone(),
+            line: None,
+            launch: BTreeMap::new(),
+            profile: None,
+            mode: Default::default(),
+            budget_usd: params.budget_usd,
+            guard_mode: params.guard_mode,
+            presence: params.presence,
+        };
+        match shared
+            .file_runs
+            .start_quick(&shared.phases, &start, &root, from_desk)
+        {
+            Ok(run_id) => state.mark_running(&key, run_id),
+            Err(problems) => {
+                let reason = problems
+                    .into_iter()
+                    .map(|p| p.message)
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                state.mark_unmerged(&key, reason);
+            }
+        }
+    }
+    let record = PersistedGroup {
+        id,
+        board: params.board,
+        state,
+    };
+    let path = shared.paths.runs_dir.with_file_name("groups.json");
+    let mut groups = load_groups(&path);
+    groups.push(record.clone());
+    save_groups(&path, &groups).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    Ok(serde_json::to_value(group_to_wire(&record)).expect("a result is JSON"))
+}
+
+/// `group.list` (ts-0467-ym): returns persisted group runs.
+fn group_list(shared: &Shared) -> Result<serde_json::Value, RpcError> {
+    let path = shared.paths.runs_dir.with_file_name("groups.json");
+    let groups = load_groups(&path).iter().map(group_to_wire).collect();
+    Ok(serde_json::to_value(GroupListResult { groups }).expect("a result is JSON"))
 }
 
 /// `run.seen_set` (revision 29; ts-0407-vs): stores the turn a person has seen; last write wins.

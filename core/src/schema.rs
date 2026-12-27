@@ -363,6 +363,16 @@ pub fn registry() -> Registry {
     registry.add::<owner::RunSeenGetParams>();
     registry.add::<owner::RunSeenResult>();
     registry.add::<owner::RunSeenChanged>();
+    registry.add::<owner::BoardEventWire>();
+    registry.add::<owner::EventPostParams>();
+    registry.add::<owner::EventListParams>();
+    registry.add::<owner::EventListResult>();
+    registry.add::<owner::GroupTaskWire>();
+    registry.add::<owner::GroupStartParams>();
+    registry.add::<owner::GroupItemStateWire>();
+    registry.add::<owner::GroupSummaryWire>();
+    registry.add::<owner::GroupListParams>();
+    registry.add::<owner::GroupListResult>();
     registry.add::<owner::TaskApplyParams>();
     registry.add::<owner::TaskApplyResult>();
     registry.add::<owner::TaskChangesParams>();

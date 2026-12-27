@@ -37,7 +37,7 @@ async function show(over: Partial<FrameProps> = {}): Promise<string> {
   return renderToString(<Frame {...await frameProps(over)} />)
 }
 
-describe('the three tabs', () => {
+describe('the four tabs', () => {
   test('are named in order, each with its subtitle', async () => {
     const html = await show()
     const escaped = (words: string) => words.replaceAll("'", '&#x27;')
@@ -45,17 +45,18 @@ describe('the three tabs', () => {
       html.indexOf(`>${tab.name}</span>`),
       html.indexOf(`>${escaped(tab.subtitle)}</span>`),
     ])
-    expect(places).toHaveLength(6)
+    expect(places).toHaveLength(8)
     expect(places.every((place) => place >= 0)).toBe(true)
     expect(places).toEqual([...places].sort((a, b) => a - b))
   })
 
-  test('are the three of the window, in the order of the keys', () => {
-    expect(TABS.map((tab) => tab.name)).toEqual(['Tasks', 'Planning', 'Comms'])
+  test('are the four of the window, in the order of the keys', () => {
+    expect(TABS.map((tab) => tab.name)).toEqual(['Tasks', 'Planning', 'Comms', 'Events'])
     expect(TABS.map((tab) => tab.subtitle)).toEqual([
       'the whole board',
       'what to build next',
       'sessions with an agent',
+      'what happened',
     ])
   })
 
@@ -75,11 +76,12 @@ describe('keys', () => {
     ['3', 'overview'],
     ['4', 'planning'],
     ['5', 'comms'],
+    ['6', 'events'],
   ] as const)('%s shows %s', (key, tab) => {
     expect(tabOfAction(actionForKey(key, 'window'))).toBe(tab)
   })
 
-  test.each(['6', '12', 'a', '/', 'Enter', ''])('%j shows no tab', (key) => {
+  test.each(['7', '12', 'a', '/', 'Enter', ''])('%j shows no tab', (key) => {
     expect(tabOfAction(actionForKey(key, 'window'))).toBeNull()
   })
 

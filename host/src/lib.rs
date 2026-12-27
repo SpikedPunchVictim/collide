@@ -38,6 +38,7 @@ pub mod disk;
 pub mod egress_proxy;
 pub mod env_keep;
 pub mod event_hub;
+pub mod events_cli;
 pub mod file_run;
 pub mod events_feed;
 pub mod first_run;
