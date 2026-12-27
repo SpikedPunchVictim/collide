@@ -73,6 +73,20 @@ export function LaunchDialog({
   const [taskLinks, setTaskLinks] = useState<readonly PreflightLink[]>([])
   const [overrideAdvisories, setOverrideAdvisories] = useState(false)
   const [draftedCriteria, setDraftedCriteria] = useState<string | null>(null)
+  const [phaseModels, setPhaseModels] = useState<Readonly<Record<string, string>>>({})
+
+  useEffect(() => {
+    let active = true
+    owner.rpc('workflow.get_phase_models', {}).then(
+      (res) => {
+        if (active) setPhaseModels(res.models)
+      },
+      () => {},
+    )
+    return () => {
+      active = false
+    }
+  }, [owner])
 
   useEffect(() => {
     const element = dialog.current
@@ -250,6 +264,13 @@ export function LaunchDialog({
               </option>
             ))}
           </NativeSelect>
+          {Object.keys(phaseModels).length === 0 ? null : (
+            <span className="text-xs text-muted-foreground">
+              {`Preferred models: ${Object.entries(phaseModels)
+                .map(([phase, model]) => `${phase} → ${model}`)
+                .join(', ')}`}
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-3">

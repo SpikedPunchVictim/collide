@@ -23,6 +23,8 @@ import { GroupBuildBar } from './GroupBuildBar.tsx'
 import { GroupBuildDialog } from './GroupBuildDialog.tsx'
 import { type SelectableTask, rangeSelection, toggleSelection } from './selection.ts'
 import { DeskPill } from '../desk/DeskPill.tsx'
+import { FocusChips } from '../desk/FocusChips.tsx'
+import { type FocusState, clearFocus, removeFocusTask, undoFocus } from '../desk/focus.ts'
 import { actionForKey, hasModifier } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { CardButton } from './CardButton.tsx'
@@ -81,6 +83,9 @@ export interface TasksPageProps {
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
   /** Opens the shared Desk session beside the board (ts-0498-hb). */
   readonly onOpenDesk?: () => void
+  /** Optional active Desk focus chip state (ts-0498-hb). */
+  readonly focus?: FocusState
+  readonly onFocusChange?: (next: FocusState) => void
   /** The clock of the loading delay, and the delay (ts-0309-ga); a test passes 0 to draw the bars at once. */
   readonly clock?: Clock
   readonly loadingDelayMs?: number
@@ -117,6 +122,8 @@ export function TasksPage({
   onShowQueue,
   onLaunchTask,
   onOpenDesk,
+  focus,
+  onFocusChange,
   clock,
   loadingDelayMs,
 }: TasksPageProps) {
@@ -182,6 +189,8 @@ export function TasksPage({
       onShowQueue={onShowQueue}
       onLaunchTask={onLaunchTask}
       onOpenDesk={onOpenDesk}
+      focus={focus}
+      onFocusChange={onFocusChange}
       onRetry={tasksPage.reload}
     />
     </MarkedContext.Provider>
@@ -248,12 +257,14 @@ interface BoardProps {
   readonly onShowQueue?: () => void
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
   readonly onOpenDesk?: () => void
+  readonly focus?: FocusState
+  readonly onFocusChange?: (next: FocusState) => void
 }
 
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue, onLaunchTask, onOpenDesk, onRetry } = props
+  const { describe, onShowQueue, onLaunchTask, onOpenDesk, focus, onFocusChange, onRetry } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -541,6 +552,14 @@ function Board(props: BoardProps) {
               openTaskKey: chosen?.key ?? null,
             }}
             onOpenDesk={onOpenDesk}
+          />
+        )}
+        {focus === undefined || onFocusChange === undefined ? null : (
+          <FocusChips
+            focus={focus}
+            onRemove={(key) => onFocusChange(removeFocusTask(focus, key))}
+            onClear={() => onFocusChange(clearFocus(focus))}
+            onUndo={() => onFocusChange(undoFocus(focus))}
           />
         )}
         <h1 className="text-xl font-semibold">{view === null ? ALL_TASKS : headingOf(view, filters)}</h1>

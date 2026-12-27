@@ -51,6 +51,7 @@ import { StatusBar } from './frame/StatusBar.tsx'
 import type { UsageEntryRow } from './runs/usage.ts'
 import { DeskDock } from './desk/DeskDock.tsx'
 import { buildScreenContext, describeSharedContext } from './desk/context.ts'
+import { WHOLE_BOARD } from './desk/focus.ts'
 import { OverviewPage } from './overview/OverviewPage.tsx'
 import { runIsOver } from './runs/runFilter.ts'
 import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.ts'
@@ -243,6 +244,7 @@ function Window({
     runsRamBytes: null,
   })
   const [shareDeskContext, setShareDeskContext] = useState(true)
+  const [deskFocus, setDeskFocus] = useState(WHOLE_BOARD)
   useEffect(() => {
     let left = false
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -617,6 +619,8 @@ function Window({
                 onShowQueue={showOverview}
                 onLaunchTask={(task) => setLaunching(task)}
                 onOpenDesk={() => setDockOpen(true)}
+                focus={deskFocus}
+                onFocusChange={setDeskFocus}
                 describe={
                   <DescribeBox
                     state={ask.state}

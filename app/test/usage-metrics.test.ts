@@ -6,6 +6,7 @@ import {
   compareModels,
   limitLastsUntilReset,
   summarizePhaseCost,
+  summarizeRecordedCalls,
 } from '../src/runs/usage.ts'
 
 describe('summarizePhaseCost', () => {
@@ -133,5 +134,21 @@ describe('compareModels', () => {
     expect(few.medianTokensPerSec).toBeCloseTo(200)
     expect(few.eligibleForBest).toBe(false)
     expect(noTime.medianTokensPerSec).toBeNull()
+  })
+})
+
+describe('summarizeRecordedCalls', () => {
+  test('sums recorded fields and keeps unrecorded metrics null (never zero)', () => {
+    const res = summarizeRecordedCalls([
+      { input_tokens: 100, output_tokens: 50, cache_read_tokens: 300, cost_usd: 0.1, wall_ms: 1000, wait_ms: null },
+      { input_tokens: 200, output_tokens: 50, cache_read_tokens: 100, cost_usd: 0.25, wall_ms: 2000, wait_ms: null },
+    ])
+    expect(res.totalTokens).toBe(400)
+    expect(res.cacheHitRate).toBeCloseTo(400 / 700)
+    expect(res.costLabel).toBe('$0.35 (API-equivalent est.)')
+    expect(res.activeMs).toBe(3000)
+    expect(res.waitMs).toBeNull()
+    expect(res.cpuMs).toBeNull()
+    expect(res.peakMemoryBytes).toBeNull()
   })
 })

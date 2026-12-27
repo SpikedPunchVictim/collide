@@ -45,4 +45,5 @@ tasks.
 - Added `app/src/desk/context.ts` (`buildScreenContext`, `describeSharedContext`) with privacy exclusion and user opt-out (`app/test/desk-context.test.ts` passed).
 - Added `app/src/desk/DeskPill.tsx` (`Ask the Desk` + `Share view` toggle) mounted beside `Filters`/`Epics` on `TasksPage`, wired to `setDockOpen(true)` in `App.tsx` (`app/test/desk-pill.test.tsx`).
 - Added `app/src/desk/focus.ts` (`applyFocus`, `removeFocusTask`, `addFocusTask`, `clearFocus`, `undoFocus` + `app/test/desk-focus.test.ts`) and surfaced the live shared-context summary toggle inside `DeskDock.tsx`.
-- Remaining: mount focus chips onto `TasksPage`, send context payloads with Desk messages over daemon protocol, and add browser spec.
+- Added `app/src/desk/FocusChips.tsx` and mounted it on `TasksPage` wired to `App.tsx` focus state (`app/test/focus-chips.test.tsx`).
+- Remaining: trigger focus state from Desk tool messages, send context payloads over daemon protocol, and add browser spec.
