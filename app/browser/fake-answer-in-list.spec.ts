@@ -2,12 +2,11 @@
 // the newer one, and the older one is opened from its row in the list.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { showOverview } from './support/pages.ts'
+import { rowLine, runList, showOverview } from './support/pages.ts'
 
 const fail = (page: Page, method: string, words: string | null) =>
   page.evaluate(([m, w]) => window.collideFake.fail(m!, w!), [method, words] as const)
-const runs = (page: Page) => page.getByRole('navigation', { name: 'Runs by project' })
-const other = (page: Page) => runs(page).locator('button:not([aria-expanded]):not([aria-current])')
+const other = (page: Page) => rowLine(runList(page).locator('[data-row="shut"]'))
 const asked = (page: Page) => page.getByText('cargo fetch --locked')
 
 async function openOverview(openFake: (world: string) => Promise<Page>) {

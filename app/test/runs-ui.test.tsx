@@ -203,9 +203,9 @@ describe('the Overview', () => {
   test('a live run shows its workflow, its round, what waits and a way to stop it', () => {
     const run = sampleRun()
     const html = show(following(run, [sampleReviewItem(run.id)]))
-    for (const words of ['collide/review', 'review · round 2', '1 waiting for you', 'Stop the run']) {
-      expect(html).toContain(words)
-    }
+    for (const words of ['1 waiting for you', 'Stop the run']) expect(html).toContain(words)
+    const steps = show(following(run, []))
+    for (const words of ['collide/review', 'review · round 2']) expect(steps).toContain(words)
   })
 
   test('a review of another run is counted, and not opened: its changes were not read', () => {

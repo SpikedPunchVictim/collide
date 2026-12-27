@@ -60,6 +60,7 @@ const actions: RunActions = {
   discard: none,
   keep: () => {},
   holdChosen: () => {},
+  followsChosen: () => false,
   dismissRefusal: () => {},
   pickFile: none,
   openItem: none,

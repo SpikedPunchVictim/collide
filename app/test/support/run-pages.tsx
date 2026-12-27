@@ -7,6 +7,7 @@ import { Queue, answersInList, queueListState } from '../../src/loop/Queue.tsx'
 import { parseBudget } from '../../src/loop/budget.ts'
 import type { LoopState } from '../../src/loop/state.ts'
 import { OverviewPage, type OverviewPageProps } from '../../src/overview/OverviewPage.tsx'
+import { RunDetail } from '../../src/runs/RunDetail.tsx'
 import { TasksWorld } from './tasks-world.ts'
 
 export type RunActions = OverviewPageProps['actions']
@@ -77,6 +78,20 @@ export function Cards({ state, actions, onTrust = null, loadingDelayMs }: RunPag
   )
 }
 
+/** The run in full, as its tabs show it a part at a time: a page drawn to text has only the tab that is open. */
+const Parts = ({ state, actions, nowMs }: RunPagesProps) =>
+  state.run === null || state.followed === null ? null : (
+    <RunDetail
+      owner={OWNER}
+      state={state}
+      run={state.run}
+      followed={state.followed}
+      step={null}
+      nowMs={nowMs}
+      actions={actions}
+    />
+  )
+
 export function RunPages(props: RunPagesProps) {
   const { state, actions } = props
   const aboutCard = refusalOf(state) !== null
@@ -95,7 +110,10 @@ export function RunPages(props: RunPagesProps) {
         onStart={actions.startRun}
       />
       {state.items.length === 0 ? (
-        <Overview {...props} />
+        <>
+          <Overview {...props} />
+          <Parts {...props} />
+        </>
       ) : (
         <>
           <Cards {...props} />
@@ -104,6 +122,7 @@ export function RunPages(props: RunPagesProps) {
             onTrust={null}
             state={{ ...state, items: [], loading: false, connection: 'live', refusal: aboutCard ? null : state.refusal }}
           />
+          <Parts {...props} />
         </>
       )}
     </>

@@ -365,7 +365,12 @@ export function overviewWorld(): World {
   const going = { state: 'running' } as const
   const seed = (on: string, n: number, title: string, over: Partial<ReturnType<typeof run>>) => {
     const made = run(`r-${n}`, `scratch:${n}`, { board: on, ...over })
-    const phases = made.phases.map((phase) => ({ ...phase, started_ms: made.started_ms + 5_000 }))
+    const model = n % 2 === 0 ? 'gemini-3-pro' : 'claude-sonnet-5-6'
+    const phases = made.phases.map((phase) => ({
+      ...phase,
+      started_ms: made.started_ms + 5_000,
+      instances: phase.instances.map((each) => ({ ...each, model })),
+    }))
     world.seed(on, `scratch:${n}`, title, { ...made, phases })
     world.listing.push(task(`scratch:${n}`, title, 'active', 'active'))
   }

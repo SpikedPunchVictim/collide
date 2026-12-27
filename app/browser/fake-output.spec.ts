@@ -15,6 +15,7 @@ test('hostile output is text, and the log pages back', async ({ openFake }) => {
     })
   })
   await showOverview(page)
+  await page.getByRole('tab', { name: 'Workflow' }).click()
   await page.getByRole('button', { name: 'Tool calls', exact: true }).click()
   const output = page.getByRole('list', { name: 'Agent output' })
   const newest = output.getByRole('listitem').last()
@@ -46,6 +47,7 @@ test('hostile output is text, and the log pages back', async ({ openFake }) => {
 test('the pane stays at the newest line while the agent writes fast', async ({ openFake }) => {
   const page = await openFake('live-output')
   await showOverview(page)
+  await page.getByRole('tab', { name: 'Workflow' }).click()
   await page.getByRole('button', { name: 'Tool calls', exact: true }).click()
   const output = page.getByRole('list', { name: 'Agent output' })
   await expect(output.getByRole('listitem').last()).toContainText('line 599')
@@ -56,7 +58,7 @@ test('the pane stays at the newest line while the agent writes fast', async ({ o
 test('a message goes to the working agent, and shows as sent and then as read', async ({ openFake }) => {
   const page = await openFake('talking-agent')
   await showOverview(page)
-  await page.getByRole('button', { name: 'Output', exact: true }).click()
+  await page.getByRole('tab', { name: 'Output' }).click()
   const output = page.getByRole('list', { name: 'Agent output' })
   if (process.env['OV_SHOT']) await page.waitForTimeout(800)
   if (process.env['OV_SHOT']) await page.screenshot({ path: `${process.env['OV_SHOT']}/output.png` })

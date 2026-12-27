@@ -6,7 +6,7 @@
 // frame's Tasks page (ts-0179-ke), so each test goes where a person goes: a quick prompt on Tracks, then the Queue.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { openQuickPrompt, openRepository, showOverview } from './support/pages.ts'
+import { NEEDS, openQuickPrompt, openRepository, openTab, runList, showOverview } from './support/pages.ts'
 import { adds, firstPhase, permissionPhase, resumedPhase } from './support/recordings.ts'
 import { type World, git } from './support/world.ts'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -33,11 +33,12 @@ function changedFiles(page: Page) {
   return page.getByRole('list', { name: 'Changed files' })
 }
 
-/** The run Tracks shows, by the id in its Details. The Queue is in view again afterwards. */
+/** The run of the open row, by the id in its Details. What waits is in view again afterwards. */
 async function runOnPage(page: Page): Promise<string> {
-  await showOverview(page)
+  await openTab(page, 'Details')
   const run = (await page.locator('details dd').first().textContent()) ?? ''
-  await showOverview(page)
+  const needs = runList(page).getByRole('tab', { name: NEEDS })
+  if ((await needs.count()) > 0) await needs.click()
   return run
 }
 
@@ -189,9 +190,9 @@ test('a permission request shows what the agent would use, and allowing it lets 
   await expect(page.getByText('touch out.txt').first()).toBeVisible()
   await expect(page.getByRole('button', { name: /always/i })).toHaveCount(0)
 
-  await showOverview(page)
+  await openTab(page, 'Workflow')
   await expect(page.getByText('Working', { exact: true }).first()).toBeVisible()
-  await showOverview(page)
+  await openTab(page, NEEDS)
   await page.getByRole('button', { name: 'Allow the request once' }).click()
   await expect(page.getByText(REVIEW).first()).toBeVisible()
   await expect(page.getByText('Wants to run a command')).toHaveCount(0)

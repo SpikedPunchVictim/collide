@@ -1,7 +1,7 @@
-// The Overview (ts-0540-ov): what runs and what waits on every open board. The runs are at the left in a section for
-// each board, and the one picked is at the right with its decision first. A decision is the Queue's own card, and the
+// The Overview (ts-0540-ov, ts-0566-rw): what runs and what waits on every open board, as rows in a section for each
+// board. One row is open at a time, where it is, with its decision first. A decision is the Queue's own card, and the
 // rest is the run's detail, so there is one way to answer and one way to look at a run.
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Callout } from '@/components/callout'
 import { ChoiceGroup } from '@/components/choice-group'
 import { Badge } from '@/components/ui/badge'
@@ -20,11 +20,9 @@ import type { LoopState } from '../loop/state.ts'
 import type { QueueItem } from '../loop/types.ts'
 import { versionChips } from '../loop/words.ts'
 import type { OwnerClient } from '../owner/index.ts'
-import { RunDetail } from '../runs/RunDetail.tsx'
-import { Track } from '../runs/Track.tsx'
 import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
-import { runWorks } from '../runs/working.ts'
-import { RunControls } from './RunControls.tsx'
+import { Row } from './Row.tsx'
+import { RunPane } from './RunPane.tsx'
 import { RunRow } from './RunRow.tsx'
 import { type OverviewSection, longestWaiting, overviewSections } from './model.ts'
 import { useTitles } from './useTitles.ts'
@@ -45,6 +43,7 @@ export interface OverviewPageProps {
       | 'rewind'
       | 'revokeHost'
       | 'holdChosen'
+      | 'followsChosen'
       | 'setBudget'
       | 'setGuardMode'
       | 'setPresence'
@@ -66,7 +65,10 @@ const itemsOf = (sections: readonly OverviewSection[]) => sections.flatMap((sect
 
 export function OverviewPage(props: OverviewPageProps) {
   const { owner, state, actions, nowMs, filter, onFilter, onTrust = null, onShowTasks, drawer, loadingDelayMs } = props
-  const sections = overviewSections(state.boards, state.runs, state.items, nowMs)
+  const { run } = state
+  // The run that is followed has its row, though the list stops at the newest runs.
+  const runs = run === null || state.runs.some((each) => each.id === run.id) ? state.runs : [...state.runs, run]
+  const sections = overviewSections(state.boards, runs, state.items, nowMs)
   const [promptOpen, setPromptOpen] = useState(false)
   const chips = versionChips(state.versions, nowMs)
   const board = state.boards.find((each) => each.id === state.boardId)
@@ -81,27 +83,40 @@ export function OverviewPage(props: OverviewPageProps) {
   const [folded, setFolded] = useState<ReadonlySet<string | null>>(new Set())
   /** An item with no run that is open in place of a run. */
   const [loose, setLoose] = useState<string | null>(null)
-  const [step, setStep] = useState<{ run: string; name: string | null } | null>(null)
+  /** The open row was closed, and no other was opened. */
+  const [shut, setShut] = useState(false)
+  /** The open run has the page to itself. */
+  const [full, setFull] = useState(false)
   const [taskOpen, setTaskOpen] = useState(false)
   /** What the last answer did, kept while the page goes on to the next thing that waits. */
-  const [said, setSaid] = useState<string | null>(null)
+  const [said, setSaid] = useState<{ run: string; words: string } | null>(null)
 
   useEffect(() => {
     actions.holdChosen(true)
     return () => actions.holdChosen(false)
   }, [actions])
 
-  const pickRun = (run: string) => {
+  const pickRun = (id: string) => {
     setLoose(null)
-    void actions.selectRun(run)
+    setShut(false)
+    void actions.selectRun(id)
   }
   const pickItem = (item: QueueItem) => {
-    if (item.run != null && state.runs.some((run) => run.id === item.run)) pickRun(item.run)
-    else setLoose(item.id)
+    if (item.run != null && state.runs.some((each) => each.id === item.run)) pickRun(item.run)
+    else {
+      setLoose(item.id)
+      setShut(false)
+    }
+  }
+  /** Opens a row the person did not press, so what hides it is undone. */
+  const goTo = (item: QueueItem) => {
+    if (item.run != null && !listed.has(item.run)) onFilter('all')
+    const holds = sections.find((each) => each.runs.some((one) => one.run.id === item.run))
+    if (holds !== undefined && folded.has(holds.id)) fold(holds.id)
+    pickItem(item)
   }
 
-  const run = state.run
-  const needs = state.items.filter((item) => run !== null && item.run === run.id)
+  const needs = state.items.filter((each) => run !== null && each.run === run.id)
   const items = itemsOf(sections)
   // With no run to show, what waits is shown without being picked.
   const item = items.find((each) => each.id === loose) ?? (run === null ? (items[0] ?? null) : null)
@@ -110,13 +125,47 @@ export function OverviewPage(props: OverviewPageProps) {
   const waited = useRef<string | null>(null)
   const next = longestWaiting(state.items)
   const shownId = run?.id ?? null
+  const openId = shut ? null : (item?.id ?? shownId)
+
+  // The page opens on the run the person chose while it goes or waits, else on what has waited longest.
+  const arrived = useRef(false)
+  useEffect(() => {
+    if (arrived.current || state.loading || run === null) return
+    arrived.current = true
+    if (actions.followsChosen() && (needs.length > 0 || !runIsOver(run))) return
+    if (next !== null) goTo(next)
+    else pickRun(run.id)
+  })
+
+  // A row that opens or closes moves the ones under it, so the open one is brought into view.
+  const rows = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const row = rows.current?.querySelector('[data-row="open"]')
+    if (row == null) return
+    const { top } = row.getBoundingClientRect()
+    if (top < 0 || top > window.innerHeight * 0.6) row.scrollIntoView({ block: 'start' })
+  }, [openId, full])
+
+  useEffect(() => {
+    if (!full) return
+    const onKey = (event: KeyboardEvent) => {
+      // What lies above the page takes its own Escape, and so does a box that is typed in.
+      const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea, select') !== null
+      const above = document.querySelector('dialog[open], aside, [role="dialog"], [role="menu"]') !== null
+      if (event.key === 'Escape' && !typing && !above) setFull(false)
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [full])
   useEffect(() => {
     if (state.sending) return
     if (needs.length > 0) waited.current = shownId
     else if (waited.current === shownId && shownId !== null && state.notice !== null) {
       waited.current = null
-      setSaid(state.notice)
-      if (next !== null) pickItem(next)
+      if (next === null) return
+      setSaid({ run: shownId, words: state.notice })
+      setFull(false)
+      goTo(next)
     }
   })
 
@@ -171,7 +220,32 @@ export function OverviewPage(props: OverviewPageProps) {
       loadingDelayMs={loadingDelayMs}
     />
   )
-  const notice = state.notice ?? said
+  const open = item === null && run !== null && state.followed !== null && !shut ? run : null
+  /** The open row is drawn: no filter and no folded project hides it. */
+  const openShows = sections.some(
+    (each) =>
+      !folded.has(each.id) &&
+      ((open !== null && (full || listed.has(open.id)) && each.runs.some((one) => one.run.id === open.id)) ||
+        each.items.some((one) => one.id === openId)),
+  )
+  // What the last thing done says is on the row it was done to, or above the rows when that one is not drawn.
+  const words = (
+    <>
+      {state.refusal === null || refusal !== null ? null : (
+        <Callout tone="error" role="alert" className="flex items-center justify-between gap-3 p-3 text-sm">
+          <span className="whitespace-pre-wrap">{state.refusal}</span>
+          <Button variant="ghost" size="sm" onClick={actions.dismissRefusal}>
+            Dismiss the message
+          </Button>
+        </Callout>
+      )}
+      {state.notice === null ? null : (
+        <Callout tone="info" role="status" className="p-3 text-sm">
+          {state.notice}
+        </Callout>
+      )}
+    </>
+  )
 
   return (
     <TooltipProvider>
@@ -226,31 +300,48 @@ export function OverviewPage(props: OverviewPageProps) {
                 if (started) {
                   setPromptOpen(false)
                   setLoose(null)
+                  setShut(false)
                 }
                 return started
               }}
             />
           </section>
         ) : null}
-        <div className="flex flex-col items-start gap-4 lg:flex-row">
-          <nav
-            aria-label="Runs by project"
-            className="flex max-h-[40vh] w-full shrink-0 flex-col gap-4 overflow-y-auto p-0.5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-9rem)] lg:w-96"
-          >
-            {sections.map((section) => (
+        {unread ? queue(null, []) : null}
+        {openShows ? null : words}
+        {!unread && runs.length === 0 && items.length === 0 ? (
+          <div className="flex flex-col items-start gap-3 text-sm text-muted-foreground">
+            <p>Nothing has run yet. Open a ready task and press Launch, or start a quick prompt here.</p>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={onShowTasks}>
+                Open Tasks
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setPromptOpen(true)}>
+                New quick prompt
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        <div ref={rows} role="group" aria-label="Runs by project" className="flex flex-col gap-5">
+          {sections.map((section) => {
+            const shown = section.runs.filter((each) => (full ? each.run.id === open?.id : listed.has(each.run.id)))
+            if (full && open !== null && shown.length === 0) return null
+            return (
               <section key={section.id ?? ''} aria-label={section.name} className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  aria-expanded={!folded.has(section.id)}
-                  onClick={() => fold(section.id)}
-                  className="flex cursor-pointer items-center gap-2 text-left text-sm font-semibold"
-                >
-                  <span aria-hidden="true">{folded.has(section.id) ? '▸' : '▾'}</span>
-                  {section.name}
-                  {section.waiting === 0 ? null : (
-                    <Badge variant="destructive" className="text-2xs">{`${section.waiting} waiting`}</Badge>
-                  )}
-                </button>
+                <h2>
+                  <button
+                    type="button"
+                    aria-expanded={!folded.has(section.id)}
+                    onClick={() => fold(section.id)}
+                    className="flex cursor-pointer items-center gap-2 text-left text-sm font-semibold"
+                  >
+                    <span aria-hidden="true">{folded.has(section.id) ? '▸' : '▾'}</span>
+                    {section.name}
+                    {section.waiting === 0 ? null : (
+                      <Badge variant="destructive" className="text-2xs">{`${section.waiting} waiting`}</Badge>
+                    )}
+                  </button>
+                </h2>
                 {folded.has(section.id) ? null : (
                   <>
                     {section.missing ? (
@@ -260,109 +351,75 @@ export function OverviewPage(props: OverviewPageProps) {
                     ) : section.runs.length + section.items.length === 0 ? (
                       <p className="text-xs text-muted-foreground">No runs yet.</p>
                     ) : null}
-                    {section.items.map((each) => (
-                      <button
-                        key={each.id}
-                        type="button"
-                        aria-current={item?.id === each.id ? 'true' : undefined}
-                        onClick={() => setLoose(each.id)}
-                        className="flex w-full cursor-pointer flex-col gap-1 rounded-lg border bg-card p-3 text-left hover:border-ring aria-[current]:border-ring aria-[current]:ring-1 aria-[current]:ring-ring"
-                      >
-                        <span className="text-sm font-medium">{each.title}</span>
-                        <span className="text-xs text-muted-foreground">{QUEUE_KIND_WORDS[each.kind]}</span>
-                      </button>
-                    ))}
-                    {section.runs.length > 0 && !section.runs.some((each) => listed.has(each.run.id)) ? (
+                    {full && open !== null
+                      ? null
+                      : section.items.map((each) => (
+                          <Row
+                            key={each.id}
+                            name={each.title}
+                            under=""
+                            open={openId === each.id}
+                            state={<span className="font-semibold text-waiting">{QUEUE_KIND_WORDS[each.kind]}</span>}
+                            onToggle={() => (openId === each.id ? setShut(true) : pickItem(each))}
+                          >
+                            {words}
+                            {queue(null, [each])}
+                          </Row>
+                        ))}
+                    {section.runs.length > 0 && shown.length === 0 ? (
                       <p className="text-xs text-muted-foreground">
                         {filter === 'running' ? 'No run is going.' : 'No run has finished.'}
                       </p>
                     ) : null}
-                    {section.runs.filter((each) => listed.has(each.run.id)).map((each) => (
-                      <RunRow
-                        key={each.run.id}
-                        entry={each}
-                        title={titleOf(each.run)}
-                        nowMs={nowMs}
-                        picked={item === null && run?.id === each.run.id}
-                        onPick={() => pickRun(each.run.id)}
-                      />
+                    {shown.map((each) => (
+                      <Fragment key={each.run.id}>
+                        <RunRow
+                          entry={each}
+                          title={titleOf(each.run)}
+                          nowMs={nowMs}
+                          open={open?.id === each.run.id}
+                          onToggle={() => {
+                            if (open?.id !== each.run.id) return pickRun(each.run.id)
+                            setShut(true)
+                            setFull(false)
+                          }}
+                        >
+                          {open === null || state.followed === null ? null : (
+                            <>
+                              {words}
+                              <RunPane
+                                key={open.id}
+                                owner={owner}
+                                state={state}
+                                run={open}
+                                followed={state.followed}
+                                needs={needs}
+                                cards={queue(needs[0] ?? null, needs.slice(1))}
+                                nowMs={nowMs}
+                                full={full}
+                                onFull={setFull}
+                                onOpenTask={task === undefined ? null : () => setTaskOpen(true)}
+                                actions={actions}
+                              />
+                            </>
+                          )}
+                        </RunRow>
+                        {said?.run === each.run.id ? (
+                          <p role="status" className="px-3 text-sm text-muted-foreground">
+                            {said.words}
+                          </p>
+                        ) : null}
+                      </Fragment>
                     ))}
                   </>
                 )}
               </section>
-            ))}
-          </nav>
-          <div className="flex w-full min-w-0 flex-1 flex-col gap-4">
-            {state.refusal === null || refusal !== null ? null : (
-              <Callout tone="error" role="alert" className="flex items-center justify-between gap-3 p-3 text-sm">
-                <span className="whitespace-pre-wrap">{state.refusal}</span>
-                <Button variant="ghost" size="sm" onClick={actions.dismissRefusal}>
-                  Dismiss the message
-                </Button>
-              </Callout>
-            )}
-            {notice === null ? null : (
-              <Callout tone="info" role="status" className="p-3 text-sm">
-                {notice}
-              </Callout>
-            )}
-            {unread ? queue(null, []) : null}
-            {item !== null ? (
-              queue(null, [item])
-            ) : run === null || state.followed === null ? (
-              <div className="flex flex-col items-start gap-3 text-sm text-muted-foreground">
-                <p>Nothing has run yet. Open a ready task and press Launch, or start a quick prompt here.</p>
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={onShowTasks}>
-                    Open Tasks
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => setPromptOpen(true)}>
-                    New quick prompt
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="min-w-0 text-base font-semibold">{titleOf(run) ?? run.tasks[0]?.key ?? run.id}</h2>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {task === undefined ? null : (
-                      <Button variant="outline" size="sm" onClick={() => setTaskOpen(true)}>
-                        Open the task
-                      </Button>
-                    )}
-                    {runIsOver(run) ? null : (
-                      <RunControls key={run.id} run={run} sending={state.sending} actions={actions} />
-                    )}
-                  </div>
-                </div>
-                {needs.length === 0 ? null : queue(needs[0]!, needs.slice(1))}
-                <Track
-                  run={run}
-                  nowMs={nowMs}
-                  openStep={step?.run === run.id ? step.name : null}
-                  needsYou={needs.length}
-                  works={runWorks(run, needs, nowMs)}
-                  onPick={(name) => setStep({ run: run.id, name })}
-                />
-                <RunDetail
-                  key={run.id}
-                  owner={owner}
-                  state={state}
-                  run={run}
-                  followed={state.followed}
-                  step={step?.run === run.id ? step.name : null}
-                  onStep={(name) => setStep({ run: run.id, name })}
-                  nowMs={nowMs}
-                  actions={actions}
-                />
-              </>
-            )}
-          </div>
-          {!taskOpen || drawer === null || task === undefined ? null : (
-            <Drawer {...drawer} owner={owner} shown={task} onOpenTask={() => {}} onClose={() => setTaskOpen(false)} />
-          )}
+            )
+          })}
         </div>
+        {!taskOpen || drawer === null || task === undefined ? null : (
+          <Drawer {...drawer} owner={owner} shown={task} onOpenTask={() => {}} onClose={() => setTaskOpen(false)} />
+        )}
       </section>
     </TooltipProvider>
   )

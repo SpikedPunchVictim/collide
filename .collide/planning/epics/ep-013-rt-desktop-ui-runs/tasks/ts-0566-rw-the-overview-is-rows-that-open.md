@@ -1,7 +1,7 @@
 ---
 id: ts-0566-rw
 kind: task
-status: ready
+status: done
 title: "The Overview is full-width rows that open in place"
 owners: []
 links:
@@ -34,3 +34,10 @@ where it is to show the run's tabs and details. The owner chose this from the mo
 
 - Drawn in `docs/mockups/board.html`, note 114. The mock's "What it did" and "Changes" tabs wait for a run's own words
   about its work (`ts-0561-lk`).
+
+### Built (2026-12-27)
+
+`Row.tsx` is the row, `RunRow.tsx` a run's line, and `RunPane.tsx` what an open run shows, a part of `RunDetail` in each tab.
+One row is open at a time. The page opens on the run the person chose while it goes or waits, else on what has waited longest.
+A request that comes while the person is on another tab does not move them: the tab and the row count it. Accept and Discard
+stay in the review's card, so only the row's own line stays in view while a long review scrolls.

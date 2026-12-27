@@ -150,6 +150,8 @@ export interface Loop {
   selectRun(runId: string): Promise<void>
   /** Keeps the run the person chose on the page: a run that starts does not take its place. */
   holdChosen(hold: boolean): void
+  /** Whether the person chose the run that is followed, by picking it or by starting it. */
+  followsChosen(): boolean
   /** Reads the runs and the Queue again. An agent's output sends no event for it, and `last_output_ms` moves with it. */
   refreshRuns(): Promise<void>
   /** Stops a live run (Stage 9a). */
@@ -253,6 +255,7 @@ class LoopController implements Loop {
     this.openItem = this.openItem.bind(this)
     this.selectRun = this.selectRun.bind(this)
     this.holdChosen = this.holdChosen.bind(this)
+    this.followsChosen = this.followsChosen.bind(this)
     this.refreshRuns = this.refreshRuns.bind(this)
     this.stopRun = this.stopRun.bind(this)
     this.pauseRun = this.pauseRun.bind(this)
@@ -840,6 +843,10 @@ class LoopController implements Loop {
   /** Keeps the run the person chose on the page until `hold` is false: a run that starts does not take its place. */
   refreshRuns(): Promise<void> {
     return this.reload(false)
+  }
+
+  followsChosen(): boolean {
+    return this.state.followed !== null && this.state.followed.run === this.chosen
   }
 
   holdChosen(hold: boolean): void {

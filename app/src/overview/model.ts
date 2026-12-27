@@ -62,6 +62,25 @@ export function overviewSections(
   ]
 }
 
+/** The models of a run: the one it is on now, or each one it used once it is over. Empty until an agent named one. */
+export function runModels(run: Pick<RunSummary, 'state' | 'phases'>): string[] {
+  const all = run.phases.flatMap((phase) => phase.instances.flatMap((each) => each.model ?? []))
+  return runIsOver(run) ? [...new Set(all)] : all.slice(-1)
+}
+
+/**
+ * A model's id as words: `claude-sonnet-5-6` is "Claude Sonnet 5.6". It knows no vendor: a date at the end is left out,
+ * numbers that follow each other are one version, and each word gets a capital.
+ */
+export function modelWords(id: string): string {
+  return id
+    .replace(/-20\d{6}$/, '')
+    .replace(/(\d)-(?=\d)/g, '$1.')
+    .split('-')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
 /**
  * What has waited longest on a run, which an answer goes on to. A card of no run, such as a source that could not be
  * checked, stays in the list: it is no reason to leave the run the person is on.

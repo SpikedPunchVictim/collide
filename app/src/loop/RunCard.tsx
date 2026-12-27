@@ -41,7 +41,7 @@ function Row({ label, value }: { readonly label: string; readonly value: string 
  * What the run's cap means now (ts-0235-bk): while it works, where it will stop; once it stopped there, that it did and
  * that its work is left to the person. The amount is left out when the daemon no longer knows it.
  */
-function budgetWords(run: RunSummary, record: RunRecord | null): string | null {
+export function budgetWords(run: RunSummary, record: RunRecord | null): string | null {
   if (record === null) return null
   const cap = record.budget_usd == null ? null : dollarsWords(record.budget_usd)
   if (record.failure === 'budget') {

@@ -2,7 +2,7 @@
 // the three bundled typefaces loaded from the page's own origin, and the sizes of controls and corners.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
-import { showOverview } from './support/pages.ts'
+import { openRow, runRow, showOverview } from './support/pages.ts'
 
 /** The value of a custom property on the root, as the page computes it. */
 function rootVar(page: Page, name: string): Promise<string> {
@@ -70,7 +70,7 @@ test('a waiting box is ocean over the card, in light and in dark, with no orange
 test('a card that asks for an answer is drawn as a waiting box', async ({ openFake }) => {
   const page = await openFake('overview')
   await showOverview(page)
-  await page.getByRole('navigation', { name: 'Runs by project' }).getByRole('button', { name: /Fix the typo/ }).click()
+  await openRow(runRow(page, 'Fix the typo'))
   const card = page.locator('[data-slot="card"]', { hasText: 'Wants to run a command' }).first()
   await expect(card).toBeVisible()
   for (const dark of [false, true]) {

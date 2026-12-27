@@ -18,6 +18,8 @@ const ask = (page: Page, host: string) => page.evaluate((name) => window.collide
 const card = (page: Page) => page.getByText('Wants to reach a host', { exact: true })
 const allowForRun = (page: Page) => page.getByRole('button', { name: 'Allow for this run' })
 const listed = (page: Page) => page.getByRole('heading', { name: 'Hosts you allowed' })
+/** What the run is, with the hosts it may reach. */
+const openDetails = (page: Page) => page.getByRole('tab', { name: 'Details' }).click()
 
 test('a host request shows a card with the host, its words, and two buttons', async ({ openFake }) => {
   const page = await openQueue(openFake)
@@ -41,6 +43,7 @@ test('Allow for this run clears the card and lists the host, and a second reques
   await ask(page, HOST)
   await allowForRun(page).click()
   await expect(card(page)).toHaveCount(0)
+  await openDetails(page)
   await expect(listed(page)).toBeVisible()
   await expect(page.getByRole('cell', { name: HOST, exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'collide/builder role', exact: true })).toBeVisible()
@@ -53,6 +56,8 @@ test('Allow for this run clears the card and lists the host, and a second reques
   // The daemon answers a held host, so nothing asks. A request for another host does, which shows the page is live.
   await ask(page, 'cdn.example.test')
   await expect(page.locator('code', { hasText: HOST })).toHaveCount(1) // the row of the list
+  // The person stays on the tab they are on.
+  await page.getByRole('tab', { name: 'Needs you' }).click()
   await expect(page.getByText('cdn.example.test', { exact: true }).first()).toBeVisible()
   await expect(card(page)).toHaveCount(1)
 })
@@ -63,6 +68,7 @@ test('Revoke ends the row, says the phase running keeps the host, and the next r
   const page = await openQueue(openFake)
   await ask(page, HOST)
   await allowForRun(page).click()
+  await openDetails(page)
   await page.getByRole('button', { name: `Revoke ${HOST}` }).click()
   await expect(listed(page)).toHaveCount(0)
   await expect(page.getByText(`Revoked. ${HOST} stays reachable until the current phase ends.`)).toBeVisible()
@@ -71,6 +77,7 @@ test('Revoke ends the row, says the phase running keeps the host, and the next r
   ])
 
   await ask(page, HOST)
+  await page.getByRole('tab', { name: 'Needs you' }).click()
   await expect(card(page)).toBeVisible()
   await expect(allowForRun(page)).toBeVisible()
 })
@@ -86,6 +93,7 @@ test('a git host has Allow for this phase and Deny, the warning, and no Allow fo
 
   await page.getByRole('button', { name: 'Allow for this phase' }).click()
   await expect(card(page)).toHaveCount(0)
+  await openDetails(page)
   await expect(page.getByRole('heading', { name: 'The run' })).toBeVisible()
   await expect(listed(page)).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('queue.answer'))).toEqual([
@@ -99,6 +107,7 @@ test('Deny clears the card, holds nothing, and says the run goes on', async ({ o
   await page.getByRole('button', { name: 'Deny the host' }).click()
   await expect(card(page)).toHaveCount(0)
   await expect(page.getByText('Denied. r-1 was told no, and goes on.')).toBeVisible()
+  await openDetails(page)
   await expect(page.getByRole('heading', { name: 'The run' })).toBeVisible()
   await expect(listed(page)).toHaveCount(0)
 })

@@ -216,6 +216,7 @@ const actions: RunActions = {
   discard: none,
   keep: noop,
   holdChosen: () => {},
+  followsChosen: () => false,
   dismissRefusal: noop,
   pickFile: none,
   openItem: none,
@@ -224,10 +225,12 @@ const actions: RunActions = {
   setPresence: noop,
 }
 const NOW = 10_000_000
-// Without the buttons that are named by what they stand for: the projects and runs of the list, a run's steps and its views.
+// Without the buttons that are named by what they stand for: the projects and rows of the list, a run's
+// tabs, its steps and its views.
 const loopOf = (over: Partial<LoopState> = {}) =>
   renderToString(<RunPages state={{ ...initialLoopState(), loading: false, ...over }} actions={actions} nowMs={NOW} />)
-    .replace(/<nav aria-label="Runs by project".*?<\/nav>/s, '')
+    .replace(/<h[23][^>]*><button.*?<\/h[23]>/gs, '')
+    .replace(/<div role="tablist".*?<\/div>/s, '')
     .replace(/<article aria-label="Run .*?<\/article>/s, '')
     .replace(/<div role="group" aria-label="Ways to look at the run".*?<\/div>/s, '')
 const withBoard = { boards: [board('b-1', '/work/repo')], boardId: 'b-1' }

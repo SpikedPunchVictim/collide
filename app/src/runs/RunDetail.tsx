@@ -1,5 +1,5 @@
 // One run in full: its card, its checkpoints, the step that is open, its tool calls, its output and the hosts it may
-// reach. The Overview shows it. Give it the run's id as its key: what is open belongs to one run.
+// reach. The Overview shows a part of it in each tab. Give it the run's id as its key: what is open belongs to one run.
 import { Suspense, lazy, useState } from 'react'
 import { ChoiceGroup } from '@/components/choice-group'
 import { Button } from '@/components/ui/button'
@@ -28,8 +28,9 @@ export interface RunDetailProps {
   readonly followed: Followed
   /** The step that is open, or null for the whole run. */
   readonly step: string | null
-  /** Set to show one view of the run at a time, each over the step that is open. Left out, all of them show. */
   readonly onStep?: (step: string | null) => void
+  /** The one part to show: what the agent writes, its steps and calls, or what the run is. Left out, all of them show. */
+  readonly part?: 'output' | 'workflow' | 'details'
   readonly nowMs?: number
   readonly actions: Pick<Loop, 'rewind' | 'revokeHost' | 'messageAgent' | 'answerText'>
 }
@@ -38,28 +39,32 @@ const VIEWS = [
   { id: 'phases', word: 'Phases' },
   { id: 'timeline', word: 'Timeline' },
   { id: 'calls', word: 'Tool calls' },
-  { id: 'output', word: 'Output' },
 ] as const
 type View = (typeof VIEWS)[number]['id']
 
-export function RunDetail({ owner, state, run, followed, step, onStep, nowMs = Date.now(), actions }: RunDetailProps) {
+export function RunDetail({ owner, state, run, followed, step, onStep = () => {}, part, nowMs = Date.now(), actions }: RunDetailProps) {
   const [transcript, setTranscript] = useState(false)
   const [focus, setFocus] = useState<CallRef | null>(null)
   const [view, setView] = useState<View>('phases')
-  const shows = (one: View) => onStep === undefined || view === one
+  const all = part === undefined
+  const shows = (one: View) => all || (part === 'workflow' && view === one)
   // Setup is a step of the track with no phase behind it, so it opens nothing of its own.
   const openPhase = run.phases.find((each) => each.name === step) ?? null
   const phase = openPhase?.name ?? null
   return (
     <>
-      <RunCard run={run} followed={followed} record={state.record} />
-      <PhaseCheckpoints
-        key={run.id}
-        run={run}
-        rewound={state.record?.rewound ?? null}
-        onRewind={(commit) => actions.rewind(run.id, commit)}
-      />
-      {onStep === undefined ? null : (
+      {!all && part !== 'details' ? null : (
+        <>
+          <RunCard run={run} followed={followed} record={state.record} />
+          <PhaseCheckpoints
+            key={run.id}
+            run={run}
+            rewound={state.record?.rewound ?? null}
+            onRewind={(commit) => actions.rewind(run.id, commit)}
+          />
+        </>
+      )}
+      {part !== 'workflow' ? null : (
         <div className="flex flex-wrap items-center gap-3">
           <ChoiceGroup label="Ways to look at the run" choices={VIEWS} chosen={view} onChoose={setView} />
           <span className="text-xs text-muted-foreground">
@@ -72,7 +77,7 @@ export function RunDetail({ owner, state, run, followed, step, onStep, nowMs = D
           )}
         </div>
       )}
-      {onStep === undefined || view !== 'phases' || openPhase !== null ? null : (
+      {part !== 'workflow' || view !== 'phases' || openPhase !== null ? null : (
         <PhaseList run={run} nowMs={nowMs} works={runWorks(run, state.items, nowMs)} onPick={onStep} />
       )}
       {owner === undefined ? null : (
@@ -88,16 +93,16 @@ export function RunDetail({ owner, state, run, followed, step, onStep, nowMs = D
               stamp={state.readAt}
             />
           )}
-          {onStep === undefined || view !== 'output' ? null : (
+          {part !== 'output' ? null : (
             <OutputTab key={`${run.id}/output`} owner={owner} run={run} items={state.items} actions={actions} />
           )}
-          {onStep !== undefined && (view === 'phases' || view === 'output') ? null : (
+          {!shows('timeline') && !shows('calls') ? null : (
             <Breakdown
               key={`${run.id}/${phase ?? ''}`}
               owner={owner}
               run={run.id}
               phase={phase}
-              part={onStep === undefined || view === 'phases' || view === 'output' ? undefined : view}
+              part={all || view === 'phases' ? undefined : view}
               onOpenCall={(call) => {
                 setFocus(call)
                 setTranscript(true)
@@ -137,12 +142,14 @@ export function RunDetail({ owner, state, run, followed, step, onStep, nowMs = D
           )}
         </>
       )}
-      <AllowedHosts
-        hosts={!runIsOver(run) ? (state.record?.held_hosts ?? []) : []}
-        sending={state.sending}
-        onRevoke={actions.revokeHost}
-        refusal={state.hostRefusal?.item === null ? state.hostRefusal.message : null}
-      />
+      {!all && part !== 'details' ? null : (
+        <AllowedHosts
+          hosts={!runIsOver(run) ? (state.record?.held_hosts ?? []) : []}
+          sending={state.sending}
+          onRevoke={actions.revokeHost}
+          refusal={state.hostRefusal?.item === null ? state.hostRefusal.message : null}
+        />
+      )}
     </>
   )
 }

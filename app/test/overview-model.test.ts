@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { longestWaiting, overviewSections } from '../src/overview/model.ts'
+import { longestWaiting, modelWords, overviewSections, runModels } from '../src/overview/model.ts'
 import { QUIET_MS, isQuiet, runWorks, workingTasks } from '../src/runs/working.ts'
 import { board, permissionItem, run } from './support/loop-world.ts'
 
@@ -11,6 +11,26 @@ const going = (id: string, on: string, startedMs: number) =>
 const over = (id: string, on: string, startedMs: number) =>
   run(id, 'plan:a', { board: on, state: { state: 'failed' }, started_ms: startedMs })
 const ask = (id: string, runId: string, since: number) => ({ ...permissionItem(id, runId, 'plan:a'), since_ms: since })
+
+describe('the model of a run', () => {
+  const phase = (model: string | null) => ({ phase: 'p', instances: [{ model }] })
+  const models = (state: object, ...of: (string | null)[]) =>
+    runModels({ state, phases: of.map(phase) } as unknown as Parameters<typeof runModels>[0])
+
+  test('a run that goes has the one it is on, and one that is over has each it used, once', () => {
+    expect(models({ state: 'running' }, 'a-1', 'b-2', null)).toEqual(['b-2'])
+    expect(models(paused, 'a-1', 'b-2')).toEqual(['b-2'])
+    expect(models({ state: 'failed' }, 'a-1', 'b-2', 'a-1')).toEqual(['a-1', 'b-2'])
+    expect(models({ state: 'running' }, null)).toEqual([])
+  })
+
+  test.each([
+    ['claude-sonnet-5-6', 'Claude Sonnet 5.6'],
+    ['claude-haiku-5-5-20260801', 'Claude Haiku 5.5'],
+    ['gemini-3-pro', 'Gemini 3 Pro'],
+    ['some.model', 'Some.model'],
+  ])('%s reads as %s', (id, words) => expect(modelWords(id)).toBe(words))
+})
 
 describe('the sections of the Overview', () => {
   test('each open board has one, in order, with its own runs, and a board with none is kept', () => {
