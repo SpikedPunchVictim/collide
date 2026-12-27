@@ -5,7 +5,8 @@
 //! - **A run's state is its row's**, not the phases': the row is what the run's own `run.transition` events said, and
 //!   it is the same after a restart.
 //! - **A phase is `agent`, with one instance.** Every phase the daemon has run is an agent phase: the other kinds come
-//!   with the workflow engine. The instance is named for the phase, and has no model or session id here.
+//!   with the workflow engine. The instance is named for the phase, has no session id here, and its
+//!   model is the last one that answered it.
 //! - **A phase's times are its spans'**: it started when its first span opened, and ended when its last one closed. A
 //!   phase whose last span is open has no end. A phase entered again has a span for each round, so its round is the
 //!   number of its spans (at least one).
@@ -32,6 +33,13 @@ pub(crate) fn spend_of(phase: &str, spans: &[Span], usage: &[UsageRow]) -> Optio
         .filter(|cost| cost.currency == "USD")
         .map(|cost| cost.amount)
         .reduce(|a, b| a + b)
+}
+
+/// The last model that answered the phase's own session. `None` before its first response, and for a run recorded
+/// before models were kept.
+fn model_of(phase: &str, usage: &[UsageRow]) -> Option<String> {
+    let own = usage.iter().filter(|row| row.phase == phase);
+    own.filter_map(|row| row.usage.model.clone()).next_back()
 }
 
 /// The summary of the run, and how often each of its phases was entered. `heads` are the commits its phases started
@@ -61,7 +69,7 @@ pub fn summarize(
                 round,
                 instances: vec![InstanceSummary {
                     id: name.clone(),
-                    model: None,
+                    model: model_of(name, usage),
                     session_id: None,
                     state: state.clone(),
                 }],
@@ -238,6 +246,7 @@ mod tests {
                     currency: "USD".to_string(),
                 }),
                 model_time_ms: None,
+                model: None,
             },
         };
         let usage = [turn(1, 0.25), turn(2, 0.5)];
@@ -245,6 +254,27 @@ mod tests {
         let of = |name: &str| summary.phases.iter().find(|p| p.name == name).unwrap();
         assert_eq!(of("work").spend_usd, Some(0.75));
         assert_eq!(of("next").spend_usd, None);
+    }
+
+    #[test]
+    fn a_phase_has_the_last_model_that_answered_it() {
+        let phases = ["work", "next"].map(|name| (name.to_string(), PhaseState::Ended {}));
+        let step = |model: Option<&str>| UsageRow {
+            phase: "work".to_string(),
+            turn: None,
+            usage: serde_json::from_value(serde_json::json!({
+                "scope": "step", "quality": "exact", "model": model,
+            }))
+            .unwrap(),
+        };
+        let usage = [step(Some("first")), step(Some("second")), step(None)];
+        let (summary, _) = summarize(&row(), &phases, &[], &[], &usage, None);
+        let models: Vec<_> = summary
+            .phases
+            .iter()
+            .map(|phase| (phase.name.as_str(), phase.instances[0].model.as_deref()))
+            .collect();
+        assert_eq!(models, [("next", None), ("work", Some("second"))]);
     }
 
     #[test]

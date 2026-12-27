@@ -125,6 +125,7 @@ fn blank(scope: UsageScope, quality: UsageQuality) -> Usage {
         context_size: None,
         cost: None,
         model_time_ms: None,
+        model: None,
         quality,
     }
 }
@@ -169,6 +170,7 @@ fn a_step_has_the_responses_input_and_cache_tokens_its_context_and_no_output_or_
             cache_write_1h: Some(18000),
             cache_write_5m: Some(0),
             context_used: Some(32002),
+            model: Some("claude-haiku-5-5".into()),
             ..blank(UsageScope::Step, UsageQuality::Partial)
         }],
         "the stream's output count is partial (S9), so a step has none, and a step's cost is not reported"
@@ -239,6 +241,21 @@ fn a_subagents_response_is_counted_but_is_not_the_context_of_the_session() {
         "message": {"id": "msg_s1", "content": [text("a")], "usage": stream_usage(2, 0, 100, 1)}}));
     let step = only(&events(&session.feed(&row, 1)), UsageScope::Step);
     assert_eq!((step.input, step.context_used), (Some(2), None));
+}
+
+#[test]
+fn a_step_names_the_model_of_the_sessions_own_response_only() {
+    let mut session = session();
+    let mut model = |parent: Value, id: &str, model: &str| {
+        let row = line(json!({"type": "assistant", "parent_tool_use_id": parent,
+            "message": {"id": id, "model": model, "content": [text("a")], "usage": stream_usage(2, 0, 100, 1)}}));
+        only(&events(&session.feed(&row, 1)), UsageScope::Step).model
+    };
+    let sonnet = Some("claude-sonnet-5-6".to_string());
+    assert_eq!(model(Value::Null, "msg_1", "claude-sonnet-5-6"), sonnet);
+    assert_eq!(model(json!("toolu_9"), "msg_s1", "claude-haiku-5-5"), None);
+    // Claude's own words for an API error: the session is still on the model it had.
+    assert_eq!(model(Value::Null, "msg_2", "<synthetic>"), sonnet);
 }
 
 // ---- the turn's totals ---------------------------------------------------------------------------------------------

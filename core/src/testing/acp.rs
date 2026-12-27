@@ -560,6 +560,7 @@ fn read_usage(usage: &Value) -> Option<Usage> {
         context_size: None,
         cost: None,
         model_time_ms: None,
+        model: None,
         quality: UsageQuality::Partial,
     })
 }

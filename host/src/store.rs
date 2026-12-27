@@ -70,7 +70,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 16] = [
+pub const MIGRATIONS: [Migration; 17] = [
     Migration {
         version: 1,
         name: "events",
@@ -181,7 +181,16 @@ pub const MIGRATIONS: [Migration; 16] = [
         name: "tool_call_times",
         sql: TOOL_CALL_TIMES_SQL,
     },
+    Migration {
+        version: 17,
+        name: "usage_model",
+        sql: USAGE_MODEL_SQL,
+    },
 ];
+
+/// The model that gave a response (ts-0565-mn), as the agent names it. NULL for a row that is not a response of the
+/// session's own, for an agent that names none, and for a row recorded before this.
+const USAGE_MODEL_SQL: &str = "ALTER TABLE usage_rows ADD COLUMN model TEXT";
 
 /// When each tool call started and ended (ts-0403-bm), in milliseconds of the wall clock, from the stream. `command`
 /// is a command's line as 0.13's privacy rule reduces it, never the line itself. `failed` is 1 for a result the agent
@@ -1478,6 +1487,7 @@ mod tests {
             context_size: None,
             cost: None,
             model_time_ms: None,
+            model: None,
             quality: collide_core::agent::UsageQuality::Exact,
         }
     }

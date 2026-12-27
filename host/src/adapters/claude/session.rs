@@ -242,6 +242,7 @@ impl Tokens {
             context_size: None,
             cost: None,
             model_time_ms: None,
+            model: None,
             quality,
         }
     }
@@ -397,7 +398,10 @@ impl ClaudeSession {
             return None;
         }
         let of_the_session = line.get("parent_tool_use_id").is_none_or(Value::is_null);
-        if of_the_session && let Some(model) = message.get("model").and_then(Value::as_str) {
+        if of_the_session && let Some(model) = message.get("model").and_then(Value::as_str)
+            // Claude's own words in place of a response, such as an API error, come from no model.
+            && model != "<synthetic>"
+        {
             self.last_model = Some(model.into());
         }
         let tokens = Tokens {
@@ -410,6 +414,7 @@ impl ClaudeSession {
             .clone()
             .into_usage(UsageScope::Step, UsageQuality::Partial);
         step.context_used = context;
+        step.model = self.last_model.clone().filter(|_| of_the_session);
         self.responses.push(Response {
             id: id.into(),
             tokens,

@@ -237,6 +237,10 @@ pub struct Usage {
     pub cost: Option<Money>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_time_ms: Option<u64>,
+    /// The model that gave the response, as the agent names it. Only on a `step` of the session's own: a helper agent's
+    /// response has none, so it is not taken for the phase's model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub quality: UsageQuality,
 }
 

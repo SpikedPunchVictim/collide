@@ -15299,6 +15299,13 @@
             "null"
           ]
         },
+        "model": {
+          "description": "The model that gave the response, as the agent names it. Only on a `step` of the session's own: a helper agent's\nresponse has none, so it is not taken for the phase's model.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "model_time_ms": {
           "format": "uint64",
           "minimum": 0,

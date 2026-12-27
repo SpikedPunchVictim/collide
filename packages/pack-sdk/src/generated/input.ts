@@ -1671,6 +1671,11 @@ export interface Usage {
   context_used?: number | null
   cost?: Money | null
   input?: number | null
+  /**
+   * The model that gave the response, as the agent names it. Only on a `step` of the session's own: a helper agent's
+   * response has none, so it is not taken for the phase's model.
+   */
+  model?: string | null
   model_time_ms?: number | null
   output?: number | null
   quality: UsageQuality

@@ -661,6 +661,7 @@ impl AcpSession {
             context_size: None,
             cost: None,
             model_time_ms: None,
+            model: None,
             quality: self.options.usage_quality,
         };
         let spent = [

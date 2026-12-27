@@ -37,6 +37,7 @@ fn blank(scope: UsageScope, quality: UsageQuality) -> Usage {
         context_size: None,
         cost: None,
         model_time_ms: None,
+        model: None,
         quality,
     }
 }
@@ -184,6 +185,27 @@ fn a_usage_row_names_the_turn_span_it_came_in() {
         }],
     );
     assert_eq!(store.usage_rows("r1", None).unwrap()[0].turn, Some(turn));
+}
+
+#[test]
+fn a_usage_row_keeps_the_model_of_its_response() {
+    let root = TempRoot::new();
+    let store = store(&root);
+    let mut named = blank(UsageScope::Step, UsageQuality::Exact);
+    named.model = Some("claude-sonnet-5-6".into());
+    let turn = blank(UsageScope::Turn, UsageQuality::Exact);
+    record(
+        &store,
+        &[
+            AgentEvent::Usage {
+                usage: named.clone(),
+            },
+            AgentEvent::Usage { usage: turn },
+        ],
+    );
+    let rows = store.usage_rows("r1", None).unwrap();
+    let models: Vec<_> = rows.into_iter().map(|row| row.usage.model).collect();
+    assert_eq!(models, [named.model, None]);
 }
 
 #[test]

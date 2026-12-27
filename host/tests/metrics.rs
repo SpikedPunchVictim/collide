@@ -144,6 +144,7 @@ fn turn_usage(cost: f64) -> AgentEvent {
                 currency: "USD".into(),
             }),
             model_time_ms: Some(900),
+            model: None,
             quality: UsageQuality::Exact,
         },
     }

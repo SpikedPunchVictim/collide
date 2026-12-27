@@ -69,6 +69,7 @@ fn nothing(quality: UsageQuality) -> Usage {
         context_size: None,
         cost: None,
         model_time_ms: None,
+        model: None,
         quality,
     }
 }

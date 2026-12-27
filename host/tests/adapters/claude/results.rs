@@ -28,6 +28,7 @@ fn total_cost(amount: f64) -> AgentEvent {
                 currency: "USD".into(),
             }),
             model_time_ms: None,
+            model: None,
             quality: UsageQuality::Exact,
         },
     }
@@ -48,6 +49,7 @@ fn blank_turn() -> Usage {
         context_size: None,
         cost: None,
         model_time_ms: None,
+        model: None,
         quality: UsageQuality::Partial,
     }
 }
