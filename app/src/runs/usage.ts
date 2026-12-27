@@ -235,19 +235,25 @@ export function summarizeRecordedCalls(
     readonly workspaceBytes?: number | null
   } = {},
 ): PhaseCostSummary {
-  const sumOpt = (vals: readonly (number | null | undefined)[]): number | null => {
-    const present = vals.filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
-    return present.length === 0 ? null : present.reduce((a, b) => a + b, 0)
+  // Strict missing-is-unknown: return null if any call lacks the field rather than treating missing as 0.
+  const sumStrict = (vals: readonly (number | null | undefined)[]): number | null => {
+    if (vals.length === 0) return null
+    let total = 0
+    for (const v of vals) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) return null
+      total += v
+    }
+    return total
   }
-  const activeMs = sumOpt(calls.map((c) => c.model_ms))
-  const waitMs = sumOpt(
+  const activeMs = sumStrict(calls.map((c) => c.model_ms))
+  const waitMs = sumStrict(
     calls.map((c) => (c.wall_ms != null && c.model_ms != null ? Math.max(0, c.wall_ms - c.model_ms) : null)),
   )
   return summarizePhaseCost({
-    inputTokens: sumOpt(calls.map((c) => c.input)),
-    outputTokens: sumOpt(calls.map((c) => c.output)),
-    cacheReadTokens: sumOpt(calls.map((c) => c.cache_read)),
-    costUsd: sumOpt(
+    inputTokens: sumStrict(calls.map((c) => c.input)),
+    outputTokens: sumStrict(calls.map((c) => c.output)),
+    cacheReadTokens: sumStrict(calls.map((c) => c.cache_read)),
+    costUsd: sumStrict(
       calls.map((c) => (c.cost != null && c.cost.currency === 'USD' ? c.cost.amount : null)),
     ),
     activeMs,

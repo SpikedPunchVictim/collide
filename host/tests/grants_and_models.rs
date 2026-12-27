@@ -107,9 +107,28 @@ fn grants_are_immutable_scoped_refuse_force_and_expire_on_close() {
 }
 
 #[test]
-fn phase_model_preferences_persist() {
-    let fixture = Fixture::new();
+fn phase_model_preferences_persist_and_reject_unmapped_aliases() {
+    let fixture = Fixture::with_options(|options| {
+        let home = std::path::PathBuf::from(options.home.as_ref().unwrap());
+        let cfg = home.join(".config/collide");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(
+            cfg.join("models.yaml"),
+            "tools:\n  claude:\n    model-fast:\n      name: Fast\n      id: claude-sonnet-4\n",
+        )
+        .unwrap();
+    });
     let mut client = fixture.client();
+
+    let bad: Result<PhaseModelPrefsResult, _> = client.call(
+        "workflow.set_phase_model",
+        &PhaseModelSetParams {
+            phase: "Build".into(),
+            model: "raw-unmapped-model-id".into(),
+        },
+        Some(ANSWER),
+    );
+    assert!(bad.is_err(), "unmapped alias must be refused");
 
     let updated: PhaseModelPrefsResult = client
         .call(

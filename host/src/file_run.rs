@@ -983,7 +983,7 @@ impl FileRuns {
                 None
             }
         };
-        let model = self.check_agent(params.alias.as_deref(), params.budget_usd, problems);
+        let model = self.check_agent(PHASE_NAME, params.alias.as_deref(), params.budget_usd, problems);
         Some((text?, model))
     }
 
@@ -992,6 +992,7 @@ impl FileRuns {
     /// is then in `problems`).
     fn check_agent(
         &self,
+        phase: &str,
         alias: Option<&str>,
         budget_usd: Option<f64>,
         problems: &mut Vec<LaunchProblem>,
@@ -1000,17 +1001,38 @@ impl FileRuns {
         for message in check_role(BUILDER_ROLE_NAME, &role, &capabilities()) {
             problems.push(problem(message));
         }
-        let preferred = load_preferred_phase_model(&self.config.runs_dir, "build");
-        let alias = alias.or(preferred.as_deref()).or(role.model.as_deref());
-        let model = match alias {
+        let preferred = match load_preferred_phase_model(&self.config.runs_dir, phase) {
+            Ok(p) => p,
+            Err(err) => {
+                self.log(&format!("phase_models.json ignored: {err}"));
+                None
+            }
+        };
+        let models_res = load_user_models(self.config.home.as_deref());
+        let effective_alias = match (alias, preferred.as_deref(), &models_res) {
+            (Some(explicit), _, _) => Some(explicit),
+            (None, Some(pref), Ok(models)) => {
+                let mapping = models.mapping_for("claude");
+                if resolve_model_alias(pref, &mapping, None).is_ok() {
+                    Some(pref)
+                } else {
+                    self.log(&format!(
+                        "phase_models.json entry `{pref}` for phase `{phase}` is not mapped in models.yaml; using default"
+                    ));
+                    role.model.as_deref()
+                }
+            }
+            (None, _, _) => role.model.as_deref(),
+        };
+        let model = match effective_alias {
             None => None,
-            Some(alias) => match load_user_models(self.config.home.as_deref()) {
+            Some(chosen) => match models_res {
                 Err(error) => {
                     problems.push(problem(error.to_string()));
                     None
                 }
                 Ok(models) => {
-                    match resolve_model_alias(alias, &models.mapping_for("claude"), None) {
+                    match resolve_model_alias(chosen, &models.mapping_for("claude"), None) {
                         Ok(model) => Some(model),
                         Err(error) => {
                             problems.push(problem(error.to_string()));
@@ -3229,35 +3251,53 @@ mod tests {
 
     #[test]
     fn loads_preferred_phase_model_from_phase_models_json() {
-        let dir = std::env::temp_dir().join(format!("collide-pm-{}", std::process::id()));
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("collide-pm-{}-{n}", std::process::id()));
         let runs_dir = dir.join("runs");
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(load_preferred_phase_model(&runs_dir, "build"), None);
+        assert_eq!(load_preferred_phase_model(&runs_dir, "build"), Ok(None));
         std::fs::write(
             dir.join("phase_models.json"),
-            r#"{"build":"fast","review":"strong"}"#,
+            r#"{"build":"fast","review":"strong","empty":"   "}"#,
         )
         .unwrap();
         assert_eq!(
-            load_preferred_phase_model(&runs_dir, "build").as_deref(),
-            Some("fast")
+            load_preferred_phase_model(&runs_dir, "build"),
+            Ok(Some("fast".to_string()))
         );
         assert_eq!(
-            load_preferred_phase_model(&runs_dir, "review").as_deref(),
-            Some("strong")
+            load_preferred_phase_model(&runs_dir, "review"),
+            Ok(Some("strong".to_string()))
         );
-        assert_eq!(load_preferred_phase_model(&runs_dir, "plan"), None);
+        assert_eq!(load_preferred_phase_model(&runs_dir, "empty"), Ok(None));
+        assert_eq!(load_preferred_phase_model(&runs_dir, "plan"), Ok(None));
+        std::fs::write(dir.join("phase_models.json"), "{corrupt").unwrap();
+        assert!(load_preferred_phase_model(&runs_dir, "build").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
 /// Reads the user's preferred model alias for `phase` from `phase_models.json` beside `runs_dir` (`ts-0563-sp`).
+/// Distinguishes a missing file (`Ok(None)`) from read/parse errors (`Err(...)`).
 /// Applies only to newly launched phases; never mutates an already-running phase.
-pub(crate) fn load_preferred_phase_model(runs_dir: &Path, phase: &str) -> Option<String> {
-    let path = runs_dir.with_file_name("phase_models.json");
-    let text = fs::read_to_string(path).ok()?;
-    let map: BTreeMap<String, String> = serde_json::from_str(&text).ok()?;
-    map.get(&phase.trim().to_ascii_lowercase())
+pub(crate) fn load_preferred_phase_model(
+    runs_dir: &Path,
+    phase: &str,
+) -> Result<Option<String>, String> {
+    let Some(parent) = runs_dir.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return Ok(None);
+    };
+    let path = parent.join("phase_models.json");
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(format!("reading {}: {err}", path.display())),
+    };
+    let map: BTreeMap<String, String> =
+        serde_json::from_str(&text).map_err(|err| format!("parsing {}: {err}", path.display()))?;
+    Ok(map
+        .get(&phase.trim().to_ascii_lowercase())
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty()))
 }

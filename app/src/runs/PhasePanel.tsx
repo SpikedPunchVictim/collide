@@ -1,7 +1,7 @@
 // What a step of a track opens to (0.11, Drill-down): the gate verdicts, the commands with how they ended, the report
 // and the run's diff. The transcript is the output pane, behind the page's toggle. The diff's collapsed folders and
 // lock files are the daemon's, drawn by the drawer's own list.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ListState } from '../components/list-state.tsx'
 import type { PhaseSummary } from '../components/types.ts'
 import { DiffLines } from '../drawer/DiffLines.tsx'
@@ -38,24 +38,39 @@ export function PhaseDigest({ phase, commands, report, diff, problem, runCost = 
     phase.started_ms != null && phase.ended_ms != null
       ? Math.max(0, phase.ended_ms - phase.started_ms)
       : null
+  const baseCost = summarizePhaseCost({
+    inputTokens: null,
+    outputTokens: null,
+    cacheReadTokens: null,
+    costUsd: phase.spend_usd ?? null,
+    // Keep model/active time unknown until model-only spans are passed; never conflate with wall time.
+    activeMs: null,
+    waitMs: null,
+    cpuMs: null,
+    peakMemoryBytes: null,
+    workspaceBytes: null,
+  })
+  // Preserve known `phase.spend_usd` if `run.record` calls lack a USD cost; label run-wide metrics explicitly.
   const cost =
-    runCost ??
-    summarizePhaseCost({
-      inputTokens: null,
-      outputTokens: null,
-      cacheReadTokens: null,
-      costUsd: phase.spend_usd ?? null,
-      // Keep model/active time unknown until model-only spans are passed; never conflate with wall time.
-      activeMs: null,
-      waitMs: null,
-      cpuMs: null,
-      peakMemoryBytes: null,
-      workspaceBytes: null,
-    })
+    runCost === null
+      ? baseCost
+      : {
+          ...runCost,
+          costLabel: runCost.costLabel.startsWith('unknown') ? baseCost.costLabel : runCost.costLabel,
+        }
+  const memLabel =
+    cost.peakMemoryBytes === null
+      ? 'unknown'
+      : `${(cost.peakMemoryBytes / 1_048_576).toFixed(1)} MB`
   return (
     <section aria-label="Phase digest" className="flex flex-col gap-3 rounded-lg border bg-card p-3 text-sm">
       <h3 className="font-semibold">{segmentLabel(phase.name, phase.round)}</h3>
       <dl aria-label="Phase cost" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {runCost === null ? null : (
+          <div className="w-full text-xs text-muted-foreground">
+            Run totals (all phases):
+          </div>
+        )}
         <div>
           <dt className="inline font-medium">Cost: </dt>
           <dd className="inline">{cost.costLabel}</dd>
@@ -88,7 +103,7 @@ export function PhaseDigest({ phase, commands, report, diff, problem, runCost = 
         </div>
         <div>
           <dt className="inline font-medium">Memory peak: </dt>
-          <dd className="inline">unknown</dd>
+          <dd className="inline">{memLabel}</dd>
         </div>
       </dl>
       {problem === null ? null : <ListState kind="error" title="Some of this could not be read." reason={problem} />}
@@ -160,37 +175,49 @@ export function PhasePanel({ owner, run, phase, report, stamp }: PhasePanelProps
   const [runCost, setRunCost] = useState<PhaseCostSummary | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [patch, setPatch] = useState<NonNullable<DiffResult['patch']> | null>(null)
+  const prevTargetRef = useRef<string>('')
+  const patchReqRef = useRef(0)
 
   useEffect(() => {
     let gone = false
+    const target = `${run}\0${phase.name}`
+    if (prevTargetRef.current !== target) {
+      prevTargetRef.current = target
+      setCommands(null)
+      setDiff(null)
+      setRunCost(null)
+      setPatch(null)
+      patchReqRef.current += 1
+    }
     const failed = (error: unknown) => {
       if (!gone) setProblem(error instanceof Error ? error.message : String(error))
     }
     setProblem(null)
-    setRunCost(null)
     owner.rpc('run.calls', callParams(run, phase.name, NO_FILTERS)).then((read) => {
       if (!gone) setCommands(read.calls.filter((call) => call.command != null))
     }, failed)
     owner.rpc('run.diff', { run }).then((read) => {
       if (!gone) setDiff(read)
     }, failed)
-    owner.rpc('run.record', { run }).then(
-      (record) => {
-        if (!gone && record.calls.length > 0) {
-          setRunCost(summarizeRecordedCalls(record.calls))
-        }
-      },
-      () => {},
-    )
+    owner.rpc('run.record', { run }).then((record) => {
+      if (!gone) {
+        setRunCost(record.calls.length > 0 ? summarizeRecordedCalls(record.calls) : null)
+      }
+    }, failed)
     return () => {
       gone = true
     }
   }, [owner, run, phase.name, stamp])
 
   const open = (path: string) => {
+    const req = ++patchReqRef.current
     owner.rpc('run.diff', { run, path }).then(
-      (read) => setPatch(read.patch ?? null),
-      (error: unknown) => setProblem(error instanceof Error ? error.message : String(error)),
+      (read) => {
+        if (patchReqRef.current === req) setPatch(read.patch ?? null)
+      },
+      (error: unknown) => {
+        if (patchReqRef.current === req) setProblem(error instanceof Error ? error.message : String(error))
+      },
     )
   }
 

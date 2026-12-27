@@ -212,7 +212,7 @@ use collide_core::owner::{
     DeskOpenResult, EnvCapture, EventListParams, EventListResult, EventPostParams,
     ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
     GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GrantRegisterParams,
-    GroupItemStateWire, GroupListResult, GroupStartParams, GroupSummaryWire,
+    GroupItemStateWire, GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire,
     HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL,
     OwnerInitializeResult, PhaseModelPrefsResult, PhaseModelSetParams, QueueAnswer,
     QueueAnswerParams, QueueAnswerResult, QueueChanged,
@@ -3093,6 +3093,7 @@ fn defaults_serves(method: Method) -> bool {
             | Method::TaskDiff
             | Method::RunList
             | Method::RunGet
+            | Method::RunRecord
             | Method::RunDiff
             | Method::RunOutput
             | Method::RunCalls
@@ -3231,7 +3232,7 @@ fn call(
         Method::RunDiff => run_diff(shared, params),
         Method::RunOutput => run_output(shared, params),
         Method::RunCalls => run_calls(shared, params),
-        Method::RunRecord => run_record(shared, params),
+        Method::RunRecord => run_record(shared, session, params),
         Method::RunGuard => run_guard(shared, params),
         Method::RunList => run_list(shared, params),
         Method::RunGet => run_get(shared, params),
@@ -3246,7 +3247,7 @@ fn call(
         Method::RunSeenGet => run_seen_get(shared, params),
         Method::GroupStart => group_start(shared, session, params),
         Method::GroupList => group_list(shared),
-        Method::GroupAdvance => group_advance(shared, session),
+        Method::GroupAdvance => group_advance(shared, session, params),
         Method::WorkflowSaveTemplate => workflow_save_template(shared, session, params),
         Method::WorkflowListTemplates => workflow_list_templates(shared),
         Method::WorkflowSetPhaseModel => workflow_set_phase_model(shared, session, params),
@@ -3552,7 +3553,11 @@ fn run_diff(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::V
 
 /// `run.record` (`collide run`, ts-0069-bn): the run's state, its report and failure cause, and one line for each model
 /// call, read from the store. A run the daemon has never heard of is `NOT_FOUND`.
-fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
+fn run_record(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
     let params: RunRecordParams = serde_json::from_value(params.clone()).map_err(|e| {
         RpcError::new(
             code::INVALID_PARAMS,
@@ -3672,23 +3677,32 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
                 .collect()
         },
         grant_checks: {
-            let table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
-            table
-                .get(&run)
-                .map(|set| {
-                    set.records()
-                        .iter()
-                        .map(|r| GrantCheckRecordWire {
-                            host: r.host.clone(),
-                            target: r.target.clone(),
-                            effect: effect_to_wire(r.effect),
-                            branch: r.branch.clone(),
-                            permitted: r.permitted,
-                            reason: r.reason.clone(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
+            let allow_grants = match session.caller() {
+                Caller::Desk => false,
+                Caller::RunAgent { run: caller } => caller == &run,
+                Caller::App | Caller::Cli => true,
+            };
+            if !allow_grants {
+                Vec::new()
+            } else {
+                let table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
+                table
+                    .get(&run)
+                    .map(|set| {
+                        set.records()
+                            .iter()
+                            .map(|r| GrantCheckRecordWire {
+                                host: r.host.clone(),
+                                target: r.target.clone(),
+                                effect: effect_to_wire(r.effect),
+                                branch: r.branch.clone(),
+                                permitted: r.permitted,
+                                reason: r.reason.clone(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }
         },
         warnings: shared
             .store
@@ -4295,6 +4309,14 @@ struct PersistedGroup {
     id: String,
     board: String,
     state: crate::group_run::GroupState,
+    #[serde(default)]
+    workflow: Option<String>,
+    #[serde(default)]
+    per_run_budget: Option<f64>,
+    #[serde(default)]
+    guard_mode: Option<collide_core::guard_mode::GuardMode>,
+    #[serde(default)]
+    presence: collide_core::presence::Presence,
 }
 
 fn group_to_wire(group: &PersistedGroup) -> GroupSummaryWire {
@@ -4408,6 +4430,10 @@ fn group_start(
         id,
         board: params.board,
         state,
+        workflow: params.workflow,
+        per_run_budget,
+        guard_mode: params.guard_mode,
+        presence: params.presence,
     };
     let path = shared.paths.runs_dir.with_file_name("groups.json");
     {
@@ -4431,9 +4457,14 @@ fn group_list(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
 }
 
-/// `group.advance` (ts-0467-ym): reconciles settled running tasks (marking non-merged runs unmerged so dependents
-/// do not proceed without a merged commit) and starts newly unblocked pending tasks up to `cap`.
-fn group_advance(shared: &Shared, session: &Session) -> Result<serde_json::Value, RpcError> {
+/// `group.advance` (ts-0467-ym): reconciles settled running tasks (leaving `Running`, `Paused`, and `Integrating`
+/// active; marking ended-without-merge-commit/failed/stopped runs `Unmerged`) and starts newly unblocked pending tasks
+/// up to `cap` using the group's persisted launch settings. Releases `persist_lock` around `start_quick`.
+fn group_advance(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
     if session.defaults() {
         return Err(refused_in_defaults("group.advance"));
     }
@@ -4449,76 +4480,141 @@ fn group_advance(shared: &Shared, session: &Session) -> Result<serde_json::Value
             "the daemon is shutting down",
         ));
     }
+    let _: GroupListParams = read_params("group.advance", params)?;
     let path = shared.paths.runs_dir.with_file_name("groups.json");
-    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
-        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
-    let mut changed = false;
     let from_desk = matches!(session.caller(), Caller::Desk);
-    for group in &mut groups {
-        let running_keys: Vec<(String, String)> = group
-            .state
-            .states
-            .iter()
-            .filter_map(|(k, st)| match st {
-                crate::group_run::GroupItemState::Running { run } => Some((k.clone(), run.clone())),
-                _ => None,
-            })
-            .collect();
-        for (key, run_id) in running_keys {
-            if let Some(state) = shared.phases.settled_run_state(&run_id)
-                && !matches!(state, collide_core::state::RunState::Running {} | collide_core::state::RunState::Paused { .. })
-            {
-                let reason = match state {
-                    collide_core::state::RunState::Ended { .. } => {
-                        "run ended without recorded merge commit".to_string()
+
+    // Phase 1: lock briefly, reconcile settled runs, and collect launch candidates.
+    struct Candidate {
+        group_id: String,
+        board: String,
+        root: String,
+        key: String,
+        workflow: Option<String>,
+        budget_usd: Option<f64>,
+        guard_mode: Option<collide_core::guard_mode::GuardMode>,
+        presence: collide_core::presence::Presence,
+    }
+    let mut candidates: Vec<Candidate> = Vec::new();
+    let mut initial_changed = false;
+    let snapshot: Vec<PersistedGroup> = {
+        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        for group in &mut groups {
+            let running_keys: Vec<(String, String)> = group
+                .state
+                .states
+                .iter()
+                .filter_map(|(k, st)| match st {
+                    crate::group_run::GroupItemState::Running { run } => {
+                        Some((k.clone(), run.clone()))
                     }
-                    collide_core::state::RunState::Failed {} => "run failed".to_string(),
-                    collide_core::state::RunState::Stopped {} => "run stopped".to_string(),
-                    _ => "run no longer active".to_string(),
-                };
-                group.state.mark_unmerged(&key, reason);
-                changed = true;
-            }
-        }
-        if let Ok(root) = board_root(shared, &group.board) {
-            let ready = group.state.next_to_start(|_| false);
-            for key in ready {
-                let start = RunStartParams {
-                    board: group.board.clone(),
-                    tasks: vec![key.clone()],
-                    workflow: None,
-                    line: None,
-                    launch: BTreeMap::new(),
-                    profile: None,
-                    mode: Default::default(),
-                    budget_usd: None,
-                    guard_mode: None,
-                    presence: Default::default(),
-                };
-                match shared
-                    .file_runs
-                    .start_quick(&shared.phases, &start, &root, from_desk)
+                    _ => None,
+                })
+                .collect();
+            for (key, run_id) in running_keys {
+                if let Some(state) = shared.phases.settled_run_state(&run_id)
+                    && !matches!(
+                        state,
+                        collide_core::state::RunState::Running {}
+                            | collide_core::state::RunState::Paused { .. }
+                            | collide_core::state::RunState::Integrating {}
+                    )
                 {
-                    Ok(run_id) => group.state.mark_running(&key, run_id),
-                    Err(problems) => {
-                        let reason = problems
-                            .into_iter()
-                            .map(|p| p.message)
-                            .collect::<Vec<_>>()
-                            .join("; ");
-                        group.state.mark_unmerged(&key, reason);
+                    let reason = match state {
+                        collide_core::state::RunState::Ended { .. } => {
+                            "run ended without recorded merge commit".to_string()
+                        }
+                        collide_core::state::RunState::Failed {} => "run failed".to_string(),
+                        collide_core::state::RunState::Stopped {} => "run stopped".to_string(),
+                        _ => "run no longer active".to_string(),
+                    };
+                    group.state.mark_unmerged(&key, reason);
+                    initial_changed = true;
+                }
+            }
+            match board_root(shared, &group.board) {
+                Ok(root) => {
+                    for key in group.state.next_to_start(|_| false) {
+                        candidates.push(Candidate {
+                            group_id: group.id.clone(),
+                            board: group.board.clone(),
+                            root: root.clone(),
+                            key,
+                            workflow: group.workflow.clone(),
+                            budget_usd: group.per_run_budget,
+                            guard_mode: group.guard_mode,
+                            presence: group.presence,
+                        });
                     }
                 }
-                changed = true;
+                Err(err) => {
+                    shared.log.line(&format!(
+                        "group.advance: board {} unavailable for group {}: {}",
+                        group.board, group.id, err.message
+                    ));
+                }
             }
         }
+        if initial_changed {
+            atomic_write_json(&path, &groups)
+                .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        }
+        groups
+    };
+
+    if candidates.is_empty() {
+        let wire = snapshot.iter().map(group_to_wire).collect();
+        return Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"));
     }
-    if changed {
+
+    // Phase 2: launch candidates WITHOUT holding `persist_lock`.
+    let mut outcomes: Vec<(String, String, Result<String, String>)> = Vec::new();
+    for c in candidates {
+        let start = RunStartParams {
+            board: c.board,
+            tasks: vec![c.key.clone()],
+            workflow: c.workflow,
+            line: None,
+            launch: BTreeMap::new(),
+            profile: None,
+            mode: Default::default(),
+            budget_usd: c.budget_usd,
+            guard_mode: c.guard_mode,
+            presence: c.presence,
+        };
+        let outcome = shared
+            .file_runs
+            .start_quick(&shared.phases, &start, &c.root, from_desk)
+            .map_err(|problems| {
+                problems
+                    .into_iter()
+                    .map(|p| p.message)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            });
+        outcomes.push((c.group_id, c.key, outcome));
+    }
+
+    // Phase 3: re-acquire `persist_lock`, re-read latest state, apply outcomes, write atomically.
+    let updated: Vec<PersistedGroup> = {
+        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        for (group_id, key, outcome) in outcomes {
+            if let Some(group) = groups.iter_mut().find(|g| g.id == group_id) {
+                match outcome {
+                    Ok(run_id) => group.state.mark_running(&key, run_id),
+                    Err(reason) => group.state.mark_unmerged(&key, reason),
+                }
+            }
+        }
         atomic_write_json(&path, &groups)
             .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
-    }
-    let wire = groups.iter().map(group_to_wire).collect();
+        groups
+    };
+    let wire = updated.iter().map(group_to_wire).collect();
     Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
 }
 
@@ -4639,6 +4735,14 @@ fn workflow_set_phase_model(
         return Err(RpcError::new(
             code::INVALID_PARAMS,
             "phase and model cannot be empty",
+        ));
+    }
+    let known = server_known_model_aliases(shared)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    if !known.contains(&model) {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!("`{model}` is not a configured alias in models.yaml"),
         ));
     }
     let path = shared.paths.runs_dir.with_file_name("phase_models.json");

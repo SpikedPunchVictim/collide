@@ -168,5 +168,13 @@ describe('summarizeRecordedCalls', () => {
     expect(res.waitMs).toBe(700)
     expect(res.cpuMs).toBeNull()
     expect(res.peakMemoryBytes).toBeNull()
+
+    const partial = summarizeRecordedCalls([
+      { scope: 'turn', quality: 'exact', input: 100, output: 50, model_ms: 800, wall_ms: 1000 },
+      { scope: 'turn', quality: 'partial', input: 100, output: 50, model_ms: null, wall_ms: 1000 },
+    ])
+    expect(partial.totalTokens).toBe(300)
+    expect(partial.activeMs).toBeNull()
+    expect(partial.waitMs).toBeNull()
   })
 })
