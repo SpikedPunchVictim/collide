@@ -1194,3 +1194,104 @@ pub struct WorkflowListTemplatesParams {}
 pub struct WorkflowListTemplatesResult {
     pub templates: Vec<WorkflowTemplateWire>,
 }
+
+/// `workflow.set_phase_model` params (ts-0563-sp).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseModelSetParams {
+    pub phase: String,
+    pub model: String,
+}
+
+/// `workflow.get_phase_models` params (ts-0563-sp).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseModelGetParams {}
+
+/// Persisted phase -> model mapping for future runs (ts-0563-sp).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseModelPrefsResult {
+    pub models: BTreeMap<String, String>,
+}
+
+/// Kind of external side effect covered by a one-launch grant (ts-0504-sg).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExternalEffectWire {
+    Push,
+    ApiWrite,
+    Message,
+}
+
+/// One approved external action grant for a single launch (ts-0504-sg).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExternalGrantWire {
+    pub host: String,
+    pub target: String,
+    pub effect: ExternalEffectWire,
+    pub sign_in: String,
+    #[serde(default)]
+    pub branches: Vec<String>,
+}
+
+/// Record of one launch-grant authorization check (ts-0504-sg).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrantCheckRecordWire {
+    pub host: String,
+    pub target: String,
+    pub effect: ExternalEffectWire,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub permitted: bool,
+    pub reason: String,
+}
+
+/// `grant.register` params (ts-0504-sg): binds immutable grants to one launch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrantRegisterParams {
+    pub launch_id: String,
+    pub grants: Vec<ExternalGrantWire>,
+}
+
+/// `grant.authorize` params (ts-0504-sg): checks an external effect against the launch's grants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrantAuthorizeParams {
+    pub launch_id: String,
+    pub host: String,
+    pub target: String,
+    pub effect: ExternalEffectWire,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// `grant.authorize` result (ts-0504-sg).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrantAuthorizeResult {
+    pub permitted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
+    pub reason: String,
+}
+
+/// `grant.close` / `grant.records` params (ts-0504-sg).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrantLaunchParams {
+    pub launch_id: String,
+}
+
+/// `grant.records` result (ts-0504-sg).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrantRecordsResult {
+    pub launch_id: String,
+    pub records: Vec<GrantCheckRecordWire>,
+}

@@ -31,6 +31,7 @@ Put every `EgressDecision` of a run in its record, with those a shim made while 
 
 ### Progress (2026-12-27)
 
-- Added `host/src/egress_log.rs` (`RecordedEgress`, `sanitize_host`, `ingest_egress_log`) with idempotent dedupe across restarts, torn-last-line tolerance, and URL path/query/fragment stripping (`egress_log::tests` passed).
+- Added `host/src/egress_log.rs` (`RecordedEgress`, `sanitize_host`, `ingest_egress_log`) with idempotent dedupe across restarts, torn-last-line tolerance, and URL path/query/fragment stripping.
+- Updated `ingest_egress_log` to natively parse `EgressProxy`'s exact `EgressDecision` JSONL schema (`unix_ms`, `outcome`, `reason`/`sni`/`message`), tested against serialized `EgressDecision` values (`egress_log::tests`).
 - Added `RecordedEgressWire` and `egress_decisions` on `RunRecordResult`, populated in `run_record` from `<run_dir>/egress.jsonl` (`host/src/daemon.rs`).
 - Remaining: daemon-killed/restarted end-to-end test around a live contained child shim.

@@ -209,10 +209,13 @@ use collide_core::owner::{
     ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleResult,
     DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
     DaemonSubscribeResult, DeskOpenParams,
-    DeskOpenResult, EnvCapture, EventListParams, EventListResult, EventPostParams, FirstRunCheck,
+    DeskOpenResult, EnvCapture, EventListParams, EventListResult, EventPostParams,
+    ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
+    GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GrantRegisterParams,
     GroupItemStateWire, GroupListResult, GroupStartParams, GroupSummaryWire,
     HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL,
-    OwnerInitializeResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged,
+    OwnerInitializeResult, PhaseModelPrefsResult, PhaseModelSetParams, QueueAnswer,
+    QueueAnswerParams, QueueAnswerResult, QueueChanged,
     QueueItem, QueueKind, QueueListParams, QueueListResult, RecordedEgressWire, Request, Response, Routed, RpcError,
     RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
     RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult,
@@ -863,6 +866,8 @@ struct Shared {
     terminals: Arc<Terminals>,
     /// The keychain, which an ask's `secrets` resolve from at launch.
     secrets: Arc<dyn SecretStore>,
+    /// One-launch external action grant sets (ts-0504-sg), immutable once registered.
+    grants: Mutex<BTreeMap<String, crate::external_grants::GrantSet>>,
     /// [`DaemonOptions::listener_check`], lent to an ACP ask.
     listener_check: ListenerCheck,
 }
@@ -1353,6 +1358,7 @@ impl Daemon {
             desks,
             collide_exe,
             secrets: ask_secrets,
+            grants: Mutex::new(BTreeMap::new()),
             listener_check,
         });
         let corpora = make_corpora(&shared, workspaces_dir, corpus_recheck);
@@ -3235,6 +3241,12 @@ fn call(
         Method::GroupList => group_list(shared),
         Method::WorkflowSaveTemplate => workflow_save_template(shared, session, params),
         Method::WorkflowListTemplates => workflow_list_templates(shared),
+        Method::WorkflowSetPhaseModel => workflow_set_phase_model(shared, session, params),
+        Method::WorkflowGetPhaseModels => workflow_get_phase_models(shared),
+        Method::GrantRegister => grant_register(shared, session, params),
+        Method::GrantAuthorize => grant_authorize(shared, params),
+        Method::GrantClose => grant_close(shared, session, params),
+        Method::GrantRecords => grant_records(shared, params),
         Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
@@ -4410,6 +4422,211 @@ fn workflow_list_templates(shared: &Shared) -> Result<serde_json::Value, RpcErro
         .with_file_name("workflow_templates.json");
     let templates = load_workflow_templates(&path);
     Ok(serde_json::to_value(WorkflowListTemplatesResult { templates }).expect("a result is JSON"))
+}
+
+fn load_phase_models(path: &Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_phase_models(path: &Path, models: &BTreeMap<String, String>) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(models).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| e.to_string())
+}
+
+/// `workflow.set_phase_model` (ts-0563-sp): persists the chosen model for a phase on future runs.
+fn workflow_set_phase_model(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    if session.defaults() {
+        return Err(refused_in_defaults("workflow.set_phase_model"));
+    }
+    if session.caller().agent().is_some() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            "an agent may not change the preferred phase model",
+        ));
+    }
+    let params: PhaseModelSetParams = read_params("workflow.set_phase_model", params)?;
+    let phase = params.phase.trim().to_ascii_lowercase();
+    let model = params.model.trim().to_string();
+    if phase.is_empty() || model.is_empty() {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            "phase and model cannot be empty",
+        ));
+    }
+    let path = shared.paths.runs_dir.with_file_name("phase_models.json");
+    let mut models = load_phase_models(&path);
+    models.insert(phase, model);
+    save_phase_models(&path, &models).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    Ok(serde_json::to_value(PhaseModelPrefsResult { models }).expect("a result is JSON"))
+}
+
+/// `workflow.get_phase_models` (ts-0563-sp): returns preferred models per phase for future runs.
+fn workflow_get_phase_models(shared: &Shared) -> Result<serde_json::Value, RpcError> {
+    let path = shared.paths.runs_dir.with_file_name("phase_models.json");
+    let models = load_phase_models(&path);
+    Ok(serde_json::to_value(PhaseModelPrefsResult { models }).expect("a result is JSON"))
+}
+
+fn effect_from_wire(effect: ExternalEffectWire) -> crate::external_grants::ExternalEffect {
+    match effect {
+        ExternalEffectWire::Push => crate::external_grants::ExternalEffect::Push,
+        ExternalEffectWire::ApiWrite => crate::external_grants::ExternalEffect::ApiWrite,
+        ExternalEffectWire::Message => crate::external_grants::ExternalEffect::Message,
+    }
+}
+
+fn effect_to_wire(effect: crate::external_grants::ExternalEffect) -> ExternalEffectWire {
+    match effect {
+        crate::external_grants::ExternalEffect::Push => ExternalEffectWire::Push,
+        crate::external_grants::ExternalEffect::ApiWrite => ExternalEffectWire::ApiWrite,
+        crate::external_grants::ExternalEffect::Message => ExternalEffectWire::Message,
+    }
+}
+
+/// `grant.register` (ts-0504-sg): binds an immutable grant list to one launch. Cannot widen an existing launch.
+fn grant_register(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    if session.defaults() {
+        return Err(refused_in_defaults("grant.register"));
+    }
+    if session.caller().agent().is_some() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            "an agent may not register external launch grants",
+        ));
+    }
+    let params: GrantRegisterParams = read_params("grant.register", params)?;
+    if params.launch_id.trim().is_empty() {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            "launch_id cannot be empty",
+        ));
+    }
+    let mut table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
+    if table.contains_key(&params.launch_id) {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!("grants for launch `{}` are immutable and already registered", params.launch_id),
+        ));
+    }
+    let grants = params
+        .grants
+        .into_iter()
+        .map(|g| crate::external_grants::ExternalGrant {
+            host: g.host,
+            target: g.target,
+            effect: effect_from_wire(g.effect),
+            sign_in: g.sign_in,
+            branches: g.branches,
+        })
+        .collect();
+    table.insert(
+        params.launch_id.clone(),
+        crate::external_grants::GrantSet::new(params.launch_id, grants),
+    );
+    Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
+}
+
+/// `grant.authorize` (ts-0504-sg): checks an external side effect against a launch's immutable grants.
+fn grant_authorize(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: GrantAuthorizeParams = read_params("grant.authorize", params)?;
+    let mut table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(set) = table.get_mut(&params.launch_id) else {
+        return Ok(serde_json::to_value(GrantAuthorizeResult {
+            permitted: false,
+            sign_in: None,
+            reason: format!("no grants registered for launch `{}`", params.launch_id),
+        })
+        .expect("a result is JSON"));
+    };
+    let result = match set.authorize(
+        &params.host,
+        &params.target,
+        effect_from_wire(params.effect),
+        params.branch.as_deref(),
+        params.force,
+    ) {
+        Ok(grant) => GrantAuthorizeResult {
+            permitted: true,
+            sign_in: Some(grant.sign_in.clone()),
+            reason: "matched launch grant".to_string(),
+        },
+        Err(reason) => GrantAuthorizeResult {
+            permitted: false,
+            sign_in: None,
+            reason,
+        },
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `grant.close` (ts-0504-sg): expires all grants for a launch.
+fn grant_close(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    if session.defaults() {
+        return Err(refused_in_defaults("grant.close"));
+    }
+    if session.caller().agent().is_some() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            "an agent may not close launch grants",
+        ));
+    }
+    let params: GrantLaunchParams = read_params("grant.close", params)?;
+    let mut table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(set) = table.get_mut(&params.launch_id) {
+        set.close();
+    }
+    Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
+}
+
+/// `grant.records` (ts-0504-sg): lists authorization check records for a launch.
+fn grant_records(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: GrantLaunchParams = read_params("grant.records", params)?;
+    let table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
+    let records = table
+        .get(&params.launch_id)
+        .map(|set| {
+            set.records()
+                .iter()
+                .map(|r| GrantCheckRecordWire {
+                    host: r.host.clone(),
+                    target: r.target.clone(),
+                    effect: effect_to_wire(r.effect),
+                    branch: r.branch.clone(),
+                    permitted: r.permitted,
+                    reason: r.reason.clone(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(serde_json::to_value(GrantRecordsResult {
+        launch_id: params.launch_id,
+        records,
+    })
+    .expect("a result is JSON"))
 }
 
 /// `run.seen_set` (revision 29; ts-0407-vs): stores the turn a person has seen; last write wins.
@@ -7149,6 +7366,22 @@ fn judge_write(
 ) -> Verdict {
     if let Some(refusal) = agent_on_issue(session.caller(), source, apply) {
         return Verdict::Refuse(refusal);
+    }
+    // Enforce person-only planning operations (`accepted` and `resolve`) against agent callers (ts-0433-fz, ts-0434-fh).
+    let plan_op = if apply.op == "resolve" {
+        Some("resolve")
+    } else if apply.op == "setStatus"
+        && apply.args.get("status").and_then(|v| v.as_str()) == Some("accepted")
+    {
+        Some("accepted")
+    } else {
+        None
+    };
+    if let Some(op) = plan_op
+        && let Err(reason) =
+            crate::plan_session::check_plan_op_allowed(op, session.caller().agent().is_some())
+    {
+        return Verdict::Refuse(RpcError::new(code::NOT_PERMITTED, reason));
     }
     let Some(id) = apply.id.as_deref() else {
         return Verdict::Allow;

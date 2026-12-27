@@ -772,6 +772,10 @@ export type ExitEnd =
       type: 'signaled'
     }
 /**
+ * Kind of external side effect covered by a one-launch grant (ts-0504-sg).
+ */
+export type ExternalEffectWire = 'push' | 'api_write' | 'message'
+/**
  * State of one task inside a group run (ts-0467-ym).
  */
 export type GroupItemStateWire =
@@ -1497,11 +1501,19 @@ export interface Schemas {
   EventPostParams?: EventPostParams
   Evidence?: Evidence
   ExitRecord?: ExitRecord
+  ExternalEffectWire?: ExternalEffectWire
+  ExternalGrantWire?: ExternalGrantWire
   Feature?: Feature
   FeatureProblem?: FeatureProblem
   Finding?: Finding
   GetParams?: GetParams
   GetResult?: GetResult
+  GrantAuthorizeParams?: GrantAuthorizeParams
+  GrantAuthorizeResult?: GrantAuthorizeResult
+  GrantCheckRecordWire?: GrantCheckRecordWire
+  GrantLaunchParams?: GrantLaunchParams
+  GrantRecordsResult?: GrantRecordsResult
+  GrantRegisterParams?: GrantRegisterParams
   GroupItemStateWire?: GroupItemStateWire
   GroupListParams?: GroupListParams
   GroupListResult?: GroupListResult
@@ -1535,6 +1547,9 @@ export interface Schemas {
   PartProblem?: PartProblem
   PermissionReply?: PermissionReply
   PermissionRequest?: PermissionRequest
+  PhaseModelGetParams?: PhaseModelGetParams
+  PhaseModelPrefsResult?: PhaseModelPrefsResult
+  PhaseModelSetParams?: PhaseModelSetParams
   PhaseState?: PhaseState
   PlanningFields?: PlanningFields
   Point?: Point
@@ -3557,6 +3572,16 @@ export interface ExitRecord {
   max_rss_bytes: number
   protocol: number
 }
+/**
+ * One approved external action grant for a single launch (ts-0504-sg).
+ */
+export interface ExternalGrantWire {
+  branches?: string[]
+  effect: ExternalEffectWire
+  host: string
+  sign_in: string
+  target: string
+}
 export interface GetParams {
   checkout?: string | null
   id: string
@@ -3567,6 +3592,56 @@ export interface GetParams {
  */
 export interface GetResult {
   task?: Task | null
+}
+/**
+ * `grant.authorize` params (ts-0504-sg): checks an external effect against the launch's grants.
+ */
+export interface GrantAuthorizeParams {
+  branch?: string | null
+  effect: ExternalEffectWire
+  force?: boolean
+  host: string
+  launch_id: string
+  target: string
+}
+/**
+ * `grant.authorize` result (ts-0504-sg).
+ */
+export interface GrantAuthorizeResult {
+  permitted: boolean
+  reason: string
+  sign_in?: string | null
+}
+/**
+ * Record of one launch-grant authorization check (ts-0504-sg).
+ */
+export interface GrantCheckRecordWire {
+  branch?: string | null
+  effect: ExternalEffectWire
+  host: string
+  permitted: boolean
+  reason: string
+  target: string
+}
+/**
+ * `grant.close` / `grant.records` params (ts-0504-sg).
+ */
+export interface GrantLaunchParams {
+  launch_id: string
+}
+/**
+ * `grant.records` result (ts-0504-sg).
+ */
+export interface GrantRecordsResult {
+  launch_id: string
+  records: GrantCheckRecordWire[]
+}
+/**
+ * `grant.register` params (ts-0504-sg): binds immutable grants to one launch.
+ */
+export interface GrantRegisterParams {
+  grants: ExternalGrantWire[]
+  launch_id: string
 }
 /**
  * `group.list` params (ts-0467-ym).
@@ -4661,6 +4736,25 @@ export interface WorkspaceImpl {
   remove?: HookEntry | null
   resume?: HookEntry | null
   sandbox?: HookEntry | null
+}
+/**
+ * `workflow.get_phase_models` params (ts-0563-sp).
+ */
+export interface PhaseModelGetParams {}
+/**
+ * Persisted phase -> model mapping for future runs (ts-0563-sp).
+ */
+export interface PhaseModelPrefsResult {
+  models: {
+    [k: string]: string
+  }
+}
+/**
+ * `workflow.set_phase_model` params (ts-0563-sp).
+ */
+export interface PhaseModelSetParams {
+  model: string
+  phase: string
 }
 /**
  * The fields core adds to an item for planning (0.8): `kind`, typed `links`, `owners` (the people or agents who

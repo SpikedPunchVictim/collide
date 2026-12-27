@@ -554,6 +554,9 @@ function Window({
           events={<EventsFeed owner={owner} boardId={board === undefined || missing ? null : board.id} />}
           statusBar={
             <StatusBar
+              onUseModelForBuild={(model) => {
+                void owner.rpc('workflow.set_phase_model', { phase: 'build', model })
+              }}
               data={{
                 workingCount: state.runs.filter((run) => run.state.state === 'running').length,
                 waitingCount: state.items.length,

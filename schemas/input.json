@@ -5233,6 +5233,47 @@
       },
       "type": "object"
     },
+    "ExternalEffectWire": {
+      "description": "Kind of external side effect covered by a one-launch grant (ts-0504-sg).",
+      "enum": [
+        "push",
+        "api_write",
+        "message"
+      ],
+      "type": "string"
+    },
+    "ExternalGrantWire": {
+      "additionalProperties": false,
+      "description": "One approved external action grant for a single launch (ts-0504-sg).",
+      "properties": {
+        "branches": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "effect": {
+          "$ref": "#/$defs/ExternalEffectWire"
+        },
+        "host": {
+          "type": "string"
+        },
+        "sign_in": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "target",
+        "effect",
+        "sign_in"
+      ],
+      "type": "object"
+    },
     "FailCause": {
       "description": "Why a phase failed when the cause is known. A phase that ends with no `result` on a full volume fails with cause\n`disk`, not `lost` (0.2).",
       "enum": [
@@ -5637,6 +5678,152 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "GrantAuthorizeParams": {
+      "additionalProperties": false,
+      "description": "`grant.authorize` params (ts-0504-sg): checks an external effect against the launch's grants.",
+      "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effect": {
+          "$ref": "#/$defs/ExternalEffectWire"
+        },
+        "force": {
+          "default": false,
+          "type": "boolean"
+        },
+        "host": {
+          "type": "string"
+        },
+        "launch_id": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "launch_id",
+        "host",
+        "target",
+        "effect"
+      ],
+      "type": "object"
+    },
+    "GrantAuthorizeResult": {
+      "additionalProperties": false,
+      "description": "`grant.authorize` result (ts-0504-sg).",
+      "properties": {
+        "permitted": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "sign_in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "permitted",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "GrantCheckRecordWire": {
+      "additionalProperties": false,
+      "description": "Record of one launch-grant authorization check (ts-0504-sg).",
+      "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effect": {
+          "$ref": "#/$defs/ExternalEffectWire"
+        },
+        "host": {
+          "type": "string"
+        },
+        "permitted": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "target",
+        "effect",
+        "permitted",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "GrantLaunchParams": {
+      "additionalProperties": false,
+      "description": "`grant.close` / `grant.records` params (ts-0504-sg).",
+      "properties": {
+        "launch_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "launch_id"
+      ],
+      "type": "object"
+    },
+    "GrantRecordsResult": {
+      "additionalProperties": false,
+      "description": "`grant.records` result (ts-0504-sg).",
+      "properties": {
+        "launch_id": {
+          "type": "string"
+        },
+        "records": {
+          "items": {
+            "$ref": "#/$defs/GrantCheckRecordWire"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "launch_id",
+        "records"
+      ],
+      "type": "object"
+    },
+    "GrantRegisterParams": {
+      "additionalProperties": false,
+      "description": "`grant.register` params (ts-0504-sg): binds immutable grants to one launch.",
+      "properties": {
+        "grants": {
+          "items": {
+            "$ref": "#/$defs/ExternalGrantWire"
+          },
+          "type": "array"
+        },
+        "launch_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "launch_id",
+        "grants"
+      ],
       "type": "object"
     },
     "GroupItemStateWire": {
@@ -8341,6 +8528,44 @@
         "human"
       ],
       "type": "string"
+    },
+    "PhaseModelGetParams": {
+      "additionalProperties": false,
+      "description": "`workflow.get_phase_models` params (ts-0563-sp).",
+      "type": "object"
+    },
+    "PhaseModelPrefsResult": {
+      "additionalProperties": false,
+      "description": "Persisted phase -> model mapping for future runs (ts-0563-sp).",
+      "properties": {
+        "models": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "models"
+      ],
+      "type": "object"
+    },
+    "PhaseModelSetParams": {
+      "additionalProperties": false,
+      "description": "`workflow.set_phase_model` params (ts-0563-sp).",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "phase",
+        "model"
+      ],
+      "type": "object"
     },
     "PhaseState": {
       "description": "Where a phase is (0.8, Phase). A shim that dies without an `exit.json` makes its phase `lost`, whatever the agent's\nstream said (0.2).",
@@ -17074,6 +17299,12 @@
     "ExitRecord": {
       "$ref": "#/$defs/ExitRecord"
     },
+    "ExternalEffectWire": {
+      "$ref": "#/$defs/ExternalEffectWire"
+    },
+    "ExternalGrantWire": {
+      "$ref": "#/$defs/ExternalGrantWire"
+    },
     "Feature": {
       "$ref": "#/$defs/Feature"
     },
@@ -17088,6 +17319,24 @@
     },
     "GetResult": {
       "$ref": "#/$defs/GetResult"
+    },
+    "GrantAuthorizeParams": {
+      "$ref": "#/$defs/GrantAuthorizeParams"
+    },
+    "GrantAuthorizeResult": {
+      "$ref": "#/$defs/GrantAuthorizeResult"
+    },
+    "GrantCheckRecordWire": {
+      "$ref": "#/$defs/GrantCheckRecordWire"
+    },
+    "GrantLaunchParams": {
+      "$ref": "#/$defs/GrantLaunchParams"
+    },
+    "GrantRecordsResult": {
+      "$ref": "#/$defs/GrantRecordsResult"
+    },
+    "GrantRegisterParams": {
+      "$ref": "#/$defs/GrantRegisterParams"
     },
     "GroupItemStateWire": {
       "$ref": "#/$defs/GroupItemStateWire"
@@ -17187,6 +17436,15 @@
     },
     "PermissionRequest": {
       "$ref": "#/$defs/PermissionRequest"
+    },
+    "PhaseModelGetParams": {
+      "$ref": "#/$defs/PhaseModelGetParams"
+    },
+    "PhaseModelPrefsResult": {
+      "$ref": "#/$defs/PhaseModelPrefsResult"
+    },
+    "PhaseModelSetParams": {
+      "$ref": "#/$defs/PhaseModelSetParams"
     },
     "PhaseState": {
       "$ref": "#/$defs/PhaseState"

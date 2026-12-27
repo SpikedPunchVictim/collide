@@ -714,6 +714,24 @@ methods! {
     WorkflowListTemplates, "workflow.list_templates", Run,
         "ts-0505-rw: list saved reusable workflow templates",
         WorkflowListTemplatesParams, WorkflowListTemplatesResult;
+    WorkflowSetPhaseModel, "workflow.set_phase_model", Run,
+        "ts-0563-sp: persist the preferred model for a phase on future runs",
+        PhaseModelSetParams, PhaseModelPrefsResult;
+    WorkflowGetPhaseModels, "workflow.get_phase_models", Run,
+        "ts-0563-sp: read preferred models per phase for future runs",
+        PhaseModelGetParams, PhaseModelPrefsResult;
+    GrantRegister, "grant.register", Run,
+        "ts-0504-sg: register immutable external action grants for one launch",
+        GrantRegisterParams, Ack;
+    GrantAuthorize, "grant.authorize", Run,
+        "ts-0504-sg: check whether an external action is permitted by a launch's grants",
+        GrantAuthorizeParams, GrantAuthorizeResult;
+    GrantClose, "grant.close", Run,
+        "ts-0504-sg: expire all external action grants for a launch",
+        GrantLaunchParams, Ack;
+    GrantRecords, "grant.records", Run,
+        "ts-0504-sg: list recorded external grant checks for a launch",
+        GrantLaunchParams, GrantRecordsResult;
     DeskOpen, "desk.open", Desk,
         "0.11, The Desk: starts the board's Desk session when none runs, and names the phase whose terminal shows it",
         DeskOpenParams, DeskOpenResult;

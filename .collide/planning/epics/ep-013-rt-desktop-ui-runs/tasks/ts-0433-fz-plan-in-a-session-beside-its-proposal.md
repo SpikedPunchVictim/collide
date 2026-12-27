@@ -41,4 +41,5 @@ The page around it is `ts-0544-pc`. The look is drawn in `docs/mockups/board.htm
 ### Progress (2026-12-27)
 
 - Added `host/src/plan_session.rs` (`planning_charter`, `PERSON_ONLY_PLAN_OPS`, `check_plan_op_allowed`) refusing `accepted` and `resolve` to run agents (`plan_session::tests` passed).
+- Enforced `check_plan_op_allowed` inside `judge_write` (`host/src/daemon.rs`) so agent callers are refused `resolve` and `setStatus` -> `accepted` at the daemon boundary.
 - Remaining: wire Plan… session launch beside proposal pane, live watch refresh, and browser spec.

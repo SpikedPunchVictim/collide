@@ -60,15 +60,30 @@ pub fn ingest_egress_log(path: &Path, existing: &mut Vec<RecordedEgress>) -> usi
         let allowed = value
             .get("allowed")
             .and_then(|v| v.as_bool())
+            .or_else(|| value.get("outcome").and_then(|v| v.as_str()).map(|s| s == "allowed"))
             .or_else(|| value.get("decision").and_then(|v| v.as_str()).map(|s| s == "allow"))
             .unwrap_or(false);
         let reason = value
             .get("reason")
+            .or_else(|| value.get("message"))
             .and_then(|v| v.as_str())
-            .unwrap_or(if allowed { "allowed" } else { "denied" })
-            .to_string();
+            .map(String::from)
+            .or_else(|| {
+                value
+                    .get("outcome")
+                    .and_then(|v| v.as_str())
+                    .map(|outcome| match outcome {
+                        "sni_mismatch" => match value.get("sni").and_then(|v| v.as_str()) {
+                            Some(sni) => format!("sni_mismatch: {sni}"),
+                            None => "sni_mismatch".to_string(),
+                        },
+                        other => other.to_string(),
+                    })
+            })
+            .unwrap_or_else(|| if allowed { "allowed" } else { "denied" }.to_string());
         let at_ms = value
             .get("at_ms")
+            .or_else(|| value.get("unix_ms"))
             .or_else(|| value.get("ts_ms"))
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
@@ -113,6 +128,58 @@ mod tests {
         assert_eq!(records[1].host, "evil.example");
         assert!(!records[1].allowed);
         assert_eq!(records[1].reason, "daemon down");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn reads_egress_proxy_native_jsonl_decisions() {
+        use crate::egress_proxy::{EgressDecision, EgressOutcome};
+
+        let path = std::env::temp_dir().join(format!("collide-egress-native-{}.jsonl", std::process::id()));
+        let entries = [
+            EgressDecision {
+                unix_ms: 1000,
+                method: "CONNECT".into(),
+                host: "api.example.com".into(),
+                port: 443,
+                outcome: EgressOutcome::Allowed,
+            },
+            EgressDecision {
+                unix_ms: 2000,
+                method: "CONNECT".into(),
+                host: "blocked.example.com".into(),
+                port: 443,
+                outcome: EgressOutcome::DaemonDown {
+                    reason: "daemon unreachable".into(),
+                },
+            },
+            EgressDecision {
+                unix_ms: 3000,
+                method: "CONNECT".into(),
+                host: "spoof.example.com".into(),
+                port: 443,
+                outcome: EgressOutcome::SniMismatch {
+                    sni: "other.example.com".into(),
+                },
+            },
+        ];
+        let body: String = entries
+            .iter()
+            .map(|e| format!("{}\n", serde_json::to_string(e).unwrap()))
+            .collect();
+        fs::write(&path, body).unwrap();
+
+        let mut records = Vec::new();
+        assert_eq!(ingest_egress_log(&path, &mut records), 3);
+        assert_eq!(records[0].at_ms, 1000);
+        assert!(records[0].allowed);
+        assert_eq!(records[0].reason, "allowed");
+        assert_eq!(records[1].at_ms, 2000);
+        assert!(!records[1].allowed);
+        assert_eq!(records[1].reason, "daemon unreachable");
+        assert_eq!(records[2].at_ms, 3000);
+        assert!(!records[2].allowed);
+        assert_eq!(records[2].reason, "sni_mismatch: other.example.com");
         let _ = fs::remove_file(&path);
     }
 }

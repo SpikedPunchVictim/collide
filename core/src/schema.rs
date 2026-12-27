@@ -382,6 +382,17 @@ pub fn registry() -> Registry {
     registry.add::<owner::WorkflowSaveTemplateParams>();
     registry.add::<owner::WorkflowListTemplatesParams>();
     registry.add::<owner::WorkflowListTemplatesResult>();
+    registry.add::<owner::PhaseModelSetParams>();
+    registry.add::<owner::PhaseModelGetParams>();
+    registry.add::<owner::PhaseModelPrefsResult>();
+    registry.add::<owner::ExternalEffectWire>();
+    registry.add::<owner::ExternalGrantWire>();
+    registry.add::<owner::GrantCheckRecordWire>();
+    registry.add::<owner::GrantRegisterParams>();
+    registry.add::<owner::GrantAuthorizeParams>();
+    registry.add::<owner::GrantAuthorizeResult>();
+    registry.add::<owner::GrantLaunchParams>();
+    registry.add::<owner::GrantRecordsResult>();
     registry.add::<owner::TaskApplyParams>();
     registry.add::<owner::TaskApplyResult>();
     registry.add::<owner::TaskChangesParams>();
