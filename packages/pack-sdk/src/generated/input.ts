@@ -5325,6 +5325,10 @@ export interface RunRecordResult {
   env_removed?: string[]
   failure?: string | null
   failure_evidence?: string | null
+  /**
+   * External launch-grant authorization checks recorded for this run (ts-0504-sg).
+   */
+  grant_checks?: GrantCheckRecordWire[]
   guard_mode?: GuardMode | null
   guard_source?: GuardSource | null
   held_hosts?: HeldHostRecord[]

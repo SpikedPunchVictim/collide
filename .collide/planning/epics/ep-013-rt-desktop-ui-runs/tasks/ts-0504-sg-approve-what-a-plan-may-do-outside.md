@@ -42,4 +42,5 @@ the effect, such as a push to this repository, and does not know why it is wante
 - Added `host/src/external_grants.rs` (`ExternalEffect`, `ExternalGrant`, `GrantSet`, `GrantCheckRecord`) enforcing host/target/effect/branch scope, rejecting force pushes, expiring on launch close, and recording every check (`external_grants::tests` passed).
 - Wired `grant.register`, `grant.authorize`, `grant.close`, and `grant.records` daemon RPCs backed by `Shared::grants` (immutable per launch, non-agent registration/close, tested in `host/tests/grants_and_models.rs`).
 - Added `app/src/runs/GrantApprovalDialog.tsx` listing each requested external action, branch scope, and no-force notice (`app/test/grant-approval-dialog.test.tsx`).
-- Remaining: connect dialog trigger to plan-declared grants during launch and surface grant check records inside `run.record`.
+- Surfaced `grant_checks` on `RunRecordResult` (`core/src/owner/run.rs`, populated in `host/src/daemon.rs` `run_record`).
+- Remaining: connect `GrantApprovalDialog` trigger to plan-declared grants during launch.

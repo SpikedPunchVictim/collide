@@ -3246,6 +3246,7 @@ fn call(
         Method::RunSeenGet => run_seen_get(shared, params),
         Method::GroupStart => group_start(shared, session, params),
         Method::GroupList => group_list(shared),
+        Method::GroupAdvance => group_advance(shared, session),
         Method::WorkflowSaveTemplate => workflow_save_template(shared, session, params),
         Method::WorkflowListTemplates => workflow_list_templates(shared),
         Method::WorkflowSetPhaseModel => workflow_set_phase_model(shared, session, params),
@@ -3669,6 +3670,25 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
                     at_ms: e.at_ms,
                 })
                 .collect()
+        },
+        grant_checks: {
+            let table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
+            table
+                .get(&run)
+                .map(|set| {
+                    set.records()
+                        .iter()
+                        .map(|r| GrantCheckRecordWire {
+                            host: r.host.clone(),
+                            target: r.target.clone(),
+                            effect: effect_to_wire(r.effect),
+                            branch: r.branch.clone(),
+                            permitted: r.permitted,
+                            reason: r.reason.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
         },
         warnings: shared
             .store
@@ -4407,6 +4427,97 @@ fn group_list(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
     let groups: Vec<PersistedGroup> = load_json_or_err(&path)
         .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let wire = groups.iter().map(group_to_wire).collect();
+    Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
+}
+
+/// `group.advance` (ts-0467-ym): reconciles settled running tasks (marking non-merged runs unmerged so dependents
+/// do not proceed without a merged commit) and starts newly unblocked pending tasks up to `cap`.
+fn group_advance(shared: &Shared, session: &Session) -> Result<serde_json::Value, RpcError> {
+    if session.defaults() {
+        return Err(refused_in_defaults("group.advance"));
+    }
+    if let Caller::RunAgent { run } = session.caller() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("the agent of run {run} may not advance a group run"),
+        ));
+    }
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    let path = shared.paths.runs_dir.with_file_name("groups.json");
+    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let mut changed = false;
+    let from_desk = matches!(session.caller(), Caller::Desk);
+    for group in &mut groups {
+        let running_keys: Vec<(String, String)> = group
+            .state
+            .states
+            .iter()
+            .filter_map(|(k, st)| match st {
+                crate::group_run::GroupItemState::Running { run } => Some((k.clone(), run.clone())),
+                _ => None,
+            })
+            .collect();
+        for (key, run_id) in running_keys {
+            if let Some(state) = shared.phases.settled_run_state(&run_id)
+                && !matches!(state, collide_core::state::RunState::Running {} | collide_core::state::RunState::Paused { .. })
+            {
+                let reason = match state {
+                    collide_core::state::RunState::Ended { .. } => {
+                        "run ended without recorded merge commit".to_string()
+                    }
+                    collide_core::state::RunState::Failed {} => "run failed".to_string(),
+                    collide_core::state::RunState::Stopped {} => "run stopped".to_string(),
+                    _ => "run no longer active".to_string(),
+                };
+                group.state.mark_unmerged(&key, reason);
+                changed = true;
+            }
+        }
+        if let Ok(root) = board_root(shared, &group.board) {
+            let ready = group.state.next_to_start(|_| false);
+            for key in ready {
+                let start = RunStartParams {
+                    board: group.board.clone(),
+                    tasks: vec![key.clone()],
+                    workflow: None,
+                    line: None,
+                    launch: BTreeMap::new(),
+                    profile: None,
+                    mode: Default::default(),
+                    budget_usd: None,
+                    guard_mode: None,
+                    presence: Default::default(),
+                };
+                match shared
+                    .file_runs
+                    .start_quick(&shared.phases, &start, &root, from_desk)
+                {
+                    Ok(run_id) => group.state.mark_running(&key, run_id),
+                    Err(problems) => {
+                        let reason = problems
+                            .into_iter()
+                            .map(|p| p.message)
+                            .collect::<Vec<_>>()
+                            .join("; ");
+                        group.state.mark_unmerged(&key, reason);
+                    }
+                }
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        atomic_write_json(&path, &groups)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    }
     let wire = groups.iter().map(group_to_wire).collect();
     Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
 }

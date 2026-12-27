@@ -95,4 +95,10 @@ fn group_start_refuses_cycles_and_non_ready_tasks_and_persists_valid_group() {
         .unwrap();
     assert_eq!(listed.groups.len(), 1);
     assert_eq!(listed.groups[0].id, started.id);
+
+    let advanced: GroupListResult = client
+        .call("group.advance", &GroupListParams {}, Some(ANSWER))
+        .unwrap();
+    assert_eq!(advanced.groups.len(), 1);
+    assert_eq!(advanced.groups[0].id, started.id);
 }

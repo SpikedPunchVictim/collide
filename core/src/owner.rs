@@ -708,6 +708,9 @@ methods! {
     GroupList, "group.list", Run,
         "0.4, Group runs: list persisted group runs and their states",
         GroupListParams, GroupListResult;
+    GroupAdvance, "group.advance", Run,
+        "0.4, Group runs: reconcile settled runs and start newly unblocked tasks up to cap",
+        GroupListParams, GroupListResult;
     WorkflowSaveTemplate, "workflow.save_template", Run,
         "ts-0499-dk/ts-0505-rw: validate and persist a reusable workflow template with grants stripped",
         WorkflowSaveTemplateParams, WorkflowTemplateWire;

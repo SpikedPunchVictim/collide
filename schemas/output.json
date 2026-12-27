@@ -11962,6 +11962,13 @@
             "null"
           ]
         },
+        "grant_checks": {
+          "description": "External launch-grant authorization checks recorded for this run (ts-0504-sg).",
+          "items": {
+            "$ref": "#/$defs/GrantCheckRecordWire"
+          },
+          "type": "array"
+        },
         "guard_mode": {
           "anyOf": [
             {

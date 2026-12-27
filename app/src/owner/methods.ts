@@ -78,6 +78,7 @@ export const OWNER_METHODS = {
   'event.list': call<G.EventListParamsInput, G.EventListResultOutput>(),
   'group.start': call<G.GroupStartParamsInput, G.GroupSummaryWireOutput>(),
   'group.list': call<G.GroupListParamsInput, G.GroupListResultOutput>(),
+  'group.advance': call<G.GroupListParamsInput, G.GroupListResultOutput>(),
   'workflow.save_template': call<G.WorkflowSaveTemplateParamsInput, G.WorkflowTemplateWireOutput>(),
   'workflow.list_templates': call<G.WorkflowListTemplatesParamsInput, G.WorkflowListTemplatesResultOutput>(),
   'workflow.set_phase_model': call<G.PhaseModelSetParamsInput, G.PhaseModelPrefsResultOutput>(),

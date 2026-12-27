@@ -1000,7 +1000,8 @@ impl FileRuns {
         for message in check_role(BUILDER_ROLE_NAME, &role, &capabilities()) {
             problems.push(problem(message));
         }
-        let alias = alias.or(role.model.as_deref());
+        let preferred = load_preferred_phase_model(&self.config.runs_dir, "build");
+        let alias = alias.or(preferred.as_deref()).or(role.model.as_deref());
         let model = match alias {
             None => None,
             Some(alias) => match load_user_models(self.config.home.as_deref()) {
@@ -3225,4 +3226,38 @@ mod tests {
         );
         assert_eq!(find_on_path("cmd", Some(r"C:\nonexistent")), None);
     }
+
+    #[test]
+    fn loads_preferred_phase_model_from_phase_models_json() {
+        let dir = std::env::temp_dir().join(format!("collide-pm-{}", std::process::id()));
+        let runs_dir = dir.join("runs");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(load_preferred_phase_model(&runs_dir, "build"), None);
+        std::fs::write(
+            dir.join("phase_models.json"),
+            r#"{"build":"fast","review":"strong"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            load_preferred_phase_model(&runs_dir, "build").as_deref(),
+            Some("fast")
+        );
+        assert_eq!(
+            load_preferred_phase_model(&runs_dir, "review").as_deref(),
+            Some("strong")
+        );
+        assert_eq!(load_preferred_phase_model(&runs_dir, "plan"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Reads the user's preferred model alias for `phase` from `phase_models.json` beside `runs_dir` (`ts-0563-sp`).
+/// Applies only to newly launched phases; never mutates an already-running phase.
+pub(crate) fn load_preferred_phase_model(runs_dir: &Path, phase: &str) -> Option<String> {
+    let path = runs_dir.with_file_name("phase_models.json");
+    let text = fs::read_to_string(path).ok()?;
+    let map: BTreeMap<String, String> = serde_json::from_str(&text).ok()?;
+    map.get(&phase.trim().to_ascii_lowercase())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }

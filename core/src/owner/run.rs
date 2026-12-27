@@ -737,6 +737,9 @@ pub struct RunRecordResult {
     /// Sanitized egress decisions ingested from the run's shim `egress.jsonl` log (ts-0346-bt).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub egress_decisions: Vec<RecordedEgressWire>,
+    /// External launch-grant authorization checks recorded for this run (ts-0504-sg).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grant_checks: Vec<GrantCheckRecordWire>,
     /// The same warnings as the run's summary.
     #[serde(default)]
     pub warnings: Vec<RunWarning>,

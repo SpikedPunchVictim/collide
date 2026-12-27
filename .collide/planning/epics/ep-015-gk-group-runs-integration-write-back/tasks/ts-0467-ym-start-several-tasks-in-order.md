@@ -33,5 +33,5 @@ Run a group as one run per task (0.4).
 ### Built (2026-12-27)
 
 - Added `host/src/group_run.rs` (`GroupTask`, `GroupState`, `GroupItemState`, `GroupError`) with readiness validation, cycle detection naming the stuck tasks, topological launch order, concurrency cap, merged-ancestor gating, and JSON round-trip persistence.
-- Wired `group.start` and `group.list` RPCs in `core/src/owner/run.rs`, `core/src/owner.rs`, `core/src/schema.rs`, `host/src/daemon.rs` (persisting groups to `groups.json` in the data dir and starting up to `cap` unblocked tasks via `file_runs.start_quick`), and `app/src/owner/methods.ts`.
+- Wired `group.start`, `group.list`, and `group.advance` RPCs in `core/src/owner/run.rs`, `core/src/owner.rs`, `core/src/schema.rs`, `host/src/daemon.rs` (persisting atomically to `groups.json` under `persist_lock`, reconciling settled running tasks as unmerged when no merge commit is recorded, and starting newly unblocked tasks up to `cap`), and `app/src/owner/methods.ts`.
 - Tests: `group_run::tests` (3/3) and `host/tests/group_run.rs` (1/1, 1.09s) passed.

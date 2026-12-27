@@ -35,5 +35,5 @@ A person picks a model for a phase from how it did on their own runs, tokens per
 
 - Added `compareModels` and `MIN_STEPS_FOR_BEST = 10` in `app/src/runs/usage.ts` (median tokens/sec over `model_time_ms` excluding waits/tools, range, avg cost, pass rate, missing times excluded; `app/test/usage-metrics.test.ts` passed).
 - Mounted Compare models table in the `StatusBar` Usage tab with `"Use for Build"` wired to `workflow.set_phase_model` daemon RPC (`workflow.get_phase_models`, persisted in `phase_models.json`; tested in `host/tests/grants_and_models.rs`).
-- Surfaced preferred phase models in `LaunchDialog.tsx` via `workflow.get_phase_models`.
-- Remaining: inject preferred phase models into launched run specs, record time-to-first-answer, and browser spec.
+- Surfaced preferred phase models in `LaunchDialog.tsx` via `workflow.get_phase_models` and applied `phase_models.json` `"build"` preference as the default alias for newly launched runs in `host/src/file_run.rs` (`load_preferred_phase_model`, never altering running phases).
+- Remaining: record time-to-first-answer and browser spec.
