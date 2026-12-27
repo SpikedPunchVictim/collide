@@ -6818,6 +6818,14 @@ last write wins (revision 29).
 - `ts-0561-lk`: A review says where to look first (after `ts-0559-oc`).
 - `ts-0565-mn`: Keep the model each phase ran on.
 - `ts-0566-rw`: The Overview is full-width rows that open in place (after `ts-0565-mn`).
+- `ts-0567-gc`: The launch window offers the guard modes that exist, in plain words.
+- `ts-0568-tb`: The top bar stays in view.
+- `ts-0569-wk`: Key 3 goes to what waits, also on the Overview (after `ts-0566-rw`).
+- `ts-0570-rs`: A review opens with what the agent did and which checks ran.
+- `ts-0571-eb`: An empty project leads with what works.
+- `ts-0572-oa`: One main way to ask an agent (after `ts-0498-hb`).
+- `ts-0573-ft`: A failed or stuck run stands out in the list.
+- `ts-0574-lg`: Fix text that is faint, too small or internal.
 - `ts-0523-cl`: Name a combined command by more than its first part.
 - `ts-0530-sh`: Let an agent read the files it made in its own temporary folder.
 - `ts-0405-fy`: Draw live runs as phase tracks.
