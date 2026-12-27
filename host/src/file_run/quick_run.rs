@@ -44,7 +44,7 @@ use collide_core::item::Category;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
     AnswerKind, LaunchProblem, PreviewPhase, PreviewSetting, PreviewTask, QueueItem, QueueKind,
-    RunDiffResult, RunMode, RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef,
+    RunDiffResult, RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef,
     SettingLayer,
 };
 use collide_core::ports::TaskProvider;
@@ -331,7 +331,6 @@ impl FileRuns {
             (params.line.is_some(), "choosing a line"),
             (params.profile.is_some(), "choosing a profile"),
             (!params.launch.is_empty(), "launch parameters"),
-            (params.mode == RunMode::Interactive, "an interactive run"),
         ] {
             if given {
                 problems.push(problem(format!("{what} is not built yet")));
@@ -404,6 +403,7 @@ impl FileRuns {
             follows: None,
             config: None,
             guard,
+            mode: params.mode,
             presence: params.presence,
         })
     }

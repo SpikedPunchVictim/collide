@@ -134,6 +134,7 @@ impl FileRuns {
             quick: Some(next.clone()),
             config: prior.config,
             guard: prior.guard,
+            mode: collide_core::owner::RunMode::Headless,
             presence: presence.unwrap_or(prior.presence),
             follows: Some(prior),
         };

@@ -38,7 +38,7 @@ const ENTER: &str = if cfg!(windows) { "\r" } else { "\n" };
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/python3 -u
 import json, os, re, sys
 if sys.argv[1:] == ["--version"]:
-    print("2.1.0 (Claude Code)")
+    print("2.1.325 (Claude Code)")
     sys.exit(0)
 home = os.environ["HOME"]
 n = len([f for f in os.listdir(home) if f.startswith("started-")]) + 1
@@ -66,6 +66,10 @@ if os.name == "nt":
 for line in lines():
     if line == b"quit":
         sys.exit(0)
+    if line == b"edit":
+        open("session.txt", "w").write("from interactive session\n")
+        os.write(1, b"edited;")
+        continue
     os.makedirs(folder, exist_ok=True)
     open(f"{folder}/{sys.argv[2]}.jsonl", "a").close()
     os.write(1, b"<" + line + b">;" + (b"\n" if os.name == "nt" else b""))
@@ -135,7 +139,10 @@ fn configure(
             Path::new(&shell),
             &text.replace(
                 " HOME=",
-                &format!(" {}=not-a-key COLLIDE_RUN=run-9 HOME=", stripped()),
+                &format!(
+                    " {}=not-a-key MY_API_TOKEN=secret-val COLLIDE_RUN=run-9 HOME=",
+                    stripped()
+                ),
             ),
         );
         options.shell = shell;
@@ -416,5 +423,169 @@ fn the_desk_may_not_open_itself() {
     assert!(
         matches!(&refused, Err(ClientError::Rpc(error)) if error.code == code::NOT_PERMITTED),
         "{refused:?}"
+    );
+}
+
+#[test]
+fn a_new_session_opens_in_a_worktree_and_exiting_puts_its_diff_in_review() {
+    use collide_core::owner::{
+        QueueKind, QueueListParams, QueueListResult, RunDiffParams, RunDiffResult, RunGetParams,
+        RunGetResult, RunMode, RunRecordParams, RunRecordResult, RunStartParams, RunStartResult,
+        TaskApplyParams, TaskApplyResult,
+    };
+    use collide_core::provider::{ApplyParams, ApplyResult};
+    use collide_core::state::RunState;
+    use std::collections::BTreeMap;
+
+    let mut rig = rig();
+    rig.fixture.write_user(
+        "models.yaml",
+        "tools:\n  claude:\n    fast: { name: haiku }\n    strong: { name: opus }\n",
+    );
+    let repo = rig.fixture.repo.work().to_path_buf();
+    rig.fixture.write("README.md", "hello\n");
+    rig.fixture.commit();
+
+    let mut client = rig.fixture.client();
+    let created: TaskApplyResult = client
+        .call(
+            "task.apply",
+            &TaskApplyParams {
+                board: rig.board.clone(),
+                source: Some("scratch".to_string()),
+                apply: ApplyParams {
+                    actor: None,
+                    op: "create".to_string(),
+                    id: None,
+                    args: BTreeMap::from([(
+                        "prompt".to_string(),
+                        serde_json::json!("Explore interactively"),
+                    )]),
+                    version: None,
+                    checkout: None,
+                },
+                commit: false,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let key = match created.result.expect("scratch task applied") {
+        ApplyResult::Ok { task, .. } => task.key,
+        other => panic!("unexpected apply result: {other:?}"),
+    };
+
+    let started: RunStartResult = client
+        .call(
+            "run.start",
+            &RunStartParams {
+                board: rig.board.clone(),
+                tasks: vec![key],
+                workflow: None,
+                line: None,
+                launch: BTreeMap::new(),
+                profile: None,
+                mode: RunMode::Interactive,
+                budget_usd: None,
+                guard_mode: None,
+                presence: Default::default(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let run = match started {
+        RunStartResult::Started { run } => run,
+        RunStartResult::Refused { problems } => panic!("refused: {problems:?}"),
+    };
+
+    let home = PathBuf::from(rig.fixture.home());
+    let started_path = home.join("started-1.json");
+    wait_until("interactive claude started", ANSWER, || started_path.is_file());
+    let info = rig.started(1);
+    let argv: Vec<&str> = info["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(argv.contains(&"--strict-mcp-config"), "{argv:?}");
+    assert!(argv.contains(&"--mcp-config"), "{argv:?}");
+    assert!(argv.contains(&"--session-id"), "{argv:?}");
+    for forbidden in ["-p", "--print", "--input-format", "--output-format"] {
+        assert!(!argv.contains(&forbidden), "{forbidden} in {argv:?}");
+    }
+    let cwd = PathBuf::from(info["cwd"].as_str().unwrap());
+    assert_ne!(cwd, repo, "runs in its own worktree, not the main repo");
+    assert!(
+        info["env"].get(stripped()).is_none(),
+        "adapter strip removes {}",
+        stripped()
+    );
+    assert!(
+        info["env"].get("MY_API_TOKEN").is_none(),
+        "agent scrub removes MY_API_TOKEN"
+    );
+
+    let got: RunGetResult = client
+        .call("run.get", &RunGetParams { run: run.clone() }, Some(ANSWER))
+        .unwrap();
+    let phase = got.summary.phases[0].name.clone();
+    let session = DeskOpenResult {
+        run: run.clone(),
+        phase: phase.clone(),
+        session_id: String::new(),
+    };
+    let mut screen = Screen::of(&rig, &session);
+    screen.until("ready;");
+    screen.say("edit");
+    screen.until("edited;");
+    screen.say("quit");
+
+    wait_until("interactive run ended", ANSWER, || {
+        let g: RunGetResult = client
+            .call("run.get", &RunGetParams { run: run.clone() }, Some(ANSWER))
+            .unwrap();
+        matches!(g.summary.state, RunState::Ended { .. })
+    });
+    let queue: QueueListResult = client
+        .call(
+            "queue.list",
+            &QueueListParams {
+                board: None,
+                run: Some(run.clone()),
+                kinds: Vec::new(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(
+        queue.items.iter().any(|item| item.kind == QueueKind::Review),
+        "review item created: {:?}",
+        queue.items
+    );
+    let diff: RunDiffResult = client
+        .call(
+            "run.diff",
+            &RunDiffParams {
+                run: run.clone(),
+                path: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(
+        diff.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+        ["session.txt"]
+    );
+    let record: RunRecordResult = client
+        .call(
+            "run.record",
+            &RunRecordParams { run },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(
+        record.env_removed.contains(&"MY_API_TOKEN".to_string()),
+        "env_removed records stripped secret name: {:?}",
+        record.env_removed
     );
 }

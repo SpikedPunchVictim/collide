@@ -1,7 +1,7 @@
 ---
 id: ts-0409-wr
 kind: task
-status: ready
+status: done
 title: "Start an interactive session in a fresh worktree"
 owners: []
 links:
@@ -27,3 +27,9 @@ Build New session (0.11): interactive Claude as a one-phase run on a new scratch
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b: Tracks, output, take-over and the menu bar.
+
+### Built (2026-12-27)
+
+- Added `interactive_launch_spec` in `host/src/adapters/claude/launch.rs` (keeps `--session-id`/`--resume`, optional `--model`/`--max-budget-usd`, snapshot `--mcp-config`, `--strict-mcp-config`, and `--allowed-tools Bash(collide:*)`; omits headless `-p`/stream-json flags and sets `TERM=xterm-256color` and `SUBPROCESS_SCRUB_VAR`).
+- Enabled `RunMode::Interactive` in `host/src/file_run.rs`, `host/src/file_run/quick_run.rs`, and `host/src/file_run/reprompt.rs`: spawns the interactive phase in a PTY without sending a turn or keys (so Claude's trust prompt stays with the person), records scrubbed env names in `env_removed`, and skips multi-phase transitions on exit so `finish_quick` commits leftovers and opens a `Review` item.
+- Tests: unit test `interactive_launch_keeps_strict_mcp_config_and_omits_headless_flags` in `host/src/adapters/claude/launch.rs` and integration test `a_new_session_opens_in_a_worktree_and_exiting_puts_its_diff_in_review` in `host/tests/desk.rs` (8/8 passed). Real Claude not run (needs owner's cap).

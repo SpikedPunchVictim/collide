@@ -202,6 +202,51 @@ pub fn launch_spec(request: &LaunchRequest) -> Result<LaunchSpec, LaunchError> {
     })
 }
 
+/// The interactive launch spec for a New session or Plan… session (0.11; R5): runs Claude interactively in a PTY
+/// with the snapshot's empty `--mcp-config` and `--strict-mcp-config`, so it holds no endpoint token unless the person
+/// adds one. Leaves the person's own settings, skills, `CLAUDE.md`, and Claude's trust prompt alone.
+pub fn interactive_launch_spec(request: &LaunchRequest) -> Result<LaunchSpec, LaunchError> {
+    let mut env = context_env(&request.role)?;
+    env.insert(
+        SUBPROCESS_SCRUB_VAR.to_string(),
+        RUN_SUBPROCESS_SCRUB.to_string(),
+    );
+    env.insert("TERM".to_string(), "xterm-256color".to_string());
+
+    let mut argv = session_args(&request.session)?.to_vec();
+    if let Some(model) = &request.model {
+        argv.extend(["--model".into(), safe("the model name", &model.name)?]);
+    }
+    if let Some(left) = request.budget_left_usd {
+        if !left.is_finite() || left <= 0.0 {
+            return invalid(format!(
+                "the phase has no budget left to pass as --max-budget-usd ({left}); \
+                 a spent phase is paused, not launched"
+            ));
+        }
+        argv.extend(["--max-budget-usd".into(), left.to_string()]);
+    }
+    let mcp = match request.snapshot_dir.join(MCP_FILE).to_str() {
+        Some(path) => path.to_string(),
+        None => {
+            return invalid(format!(
+                "the snapshot directory {} is not valid UTF-8",
+                request.snapshot_dir.display()
+            ));
+        }
+    };
+    argv.extend(["--mcp-config".into(), mcp, "--strict-mcp-config".into()]);
+    argv.push("--allowed-tools".into());
+    argv.extend(ALLOWED_TOOLS.map(String::from));
+
+    Ok(LaunchSpec {
+        argv,
+        env,
+        env_strip: env_strip(),
+        cwd: request.cwd.clone(),
+    })
+}
+
 pub(super) fn invalid<T>(message: String) -> Result<T, LaunchError> {
     Err(LaunchError::Invalid { message })
 }
@@ -449,5 +494,81 @@ mod tests {
             .position(|a| a == "--setting-sources")
             .unwrap();
         assert_eq!(user_spec.argv[user_idx + 1], "user");
+    }
+
+    #[test]
+    fn interactive_launch_keeps_strict_mcp_config_and_omits_headless_flags() {
+        let role: Role = serde_json::from_value(serde_json::json!({
+            "agent": "claude"
+        }))
+        .unwrap();
+        let req = LaunchRequest {
+            role_name: "collide/builder".to_string(),
+            role,
+            phase_name: "build".to_string(),
+            phase: collide_core::workflow::AgentPhase {
+                role: "builder".to_string(),
+                prompt: collide_core::workflow::Prompt::Name("task".to_string()),
+                label: None,
+                gates: Vec::new(),
+                outputs: Vec::new(),
+                record: false,
+                sandbox: None,
+                on_cold: collide_core::workflow::OnCold::default(),
+                fanout: None,
+                env: Default::default(),
+                then: None,
+            },
+            model: None,
+            budget_left_usd: Some(5.0),
+            session: SessionStart::Assign {
+                uuid: "22222222-2222-4222-8222-222222222222".to_string(),
+            },
+            cwd: std::path::PathBuf::from("/tmp/worktree"),
+            snapshot_dir: std::path::PathBuf::from("/tmp/snapshot"),
+            prompt: String::new(),
+            sandbox: collide_core::sandbox_plan::SandboxPlan {
+                mode: collide_core::guard_mode::GuardMode::Contained,
+                worktree: std::path::PathBuf::from("/tmp/worktree"),
+                git_dir: std::path::PathBuf::from("/tmp/.git"),
+                worktree_name: "wt".to_string(),
+                run_temp: std::path::PathBuf::from("/tmp/run-temp"),
+                toolchain: None,
+                write_paths: Vec::new(),
+                hosts: Vec::new(),
+                guard_hook: std::path::PathBuf::from("/tmp/collide-guard"),
+                daemon_socket: std::path::PathBuf::from("/tmp/d.sock"),
+                home: std::path::PathBuf::from("/tmp/home"),
+                uid: 501,
+                data_dir: std::path::PathBuf::from("/tmp/data"),
+                workspaces_dir: std::path::PathBuf::from("/tmp/workspaces"),
+                run_dir: std::path::PathBuf::from("/tmp/data/runs/r1"),
+                token_file: std::path::PathBuf::from("/tmp/token"),
+                blank_env: Vec::new(),
+            },
+        };
+        let spec = interactive_launch_spec(&req).unwrap();
+        assert!(spec.argv.contains(&"--strict-mcp-config".to_string()));
+        assert!(spec.argv.contains(&"--mcp-config".to_string()));
+        assert!(spec.argv.iter().any(|word| {
+            std::path::Path::new(word) == std::path::Path::new("/tmp/snapshot/mcp.json")
+        }));
+        assert!(spec.argv.contains(&"--max-budget-usd".to_string()));
+        assert!(spec.argv.contains(&"--allowed-tools".to_string()));
+        for forbidden in [
+            "-p",
+            "--print",
+            "--input-format",
+            "--output-format",
+            "--permission-prompt-tool",
+            "--permission-prompts",
+        ] {
+            assert!(!spec.argv.iter().any(|word| word == forbidden), "{forbidden}");
+        }
+        assert_eq!(
+            spec.env.get(SUBPROCESS_SCRUB_VAR).map(String::as_str),
+            Some(RUN_SUBPROCESS_SCRUB)
+        );
+        assert_eq!(spec.env.get("TERM").map(String::as_str), Some("xterm-256color"));
     }
 }

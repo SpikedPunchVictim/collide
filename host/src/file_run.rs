@@ -116,7 +116,7 @@ use collide_core::hook::WorkspaceKind;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
     AnswerKind, LaunchProblem, QueueAnswer, QueueAnswerResult, QueueItem, QueueKind, RefFinding,
-    RunStartFileParams,
+    RunMode, RunStartFileParams,
 };
 use collide_core::pack::Role;
 use collide_core::presence::Presence;
@@ -311,6 +311,9 @@ struct RunContext {
     /// files' warning compares with (ts-0104-gx).
     #[serde(default)]
     base_commit: Option<String>,
+    /// Whether the run is headless or an interactive session in a PTY (0.11, New session).
+    #[serde(default)]
+    mode: RunMode,
     /// The guard mode the run started with and where it came from. `None` for a run from before they were kept.
     #[serde(default)]
     guard: Option<GuardChoice>,
@@ -412,6 +415,7 @@ impl RunContext {
             config: prior.config,
             base_commit: prior.base_commit.clone(),
             guard: prior.guard,
+            mode: RunMode::Headless,
             presence,
             env_removed: Vec::new(),
             env_blanked: Vec::new(),
@@ -589,6 +593,8 @@ struct Begin {
     /// The guard mode the run starts with, kept in the run's context and recorded on its record. Nothing acts on it
     /// yet: `ts-0249-zx` makes it change what the agent is allowed.
     guard: Option<GuardChoice>,
+    /// Whether the run is headless or an interactive session in a PTY (0.11, New session).
+    mode: RunMode,
     /// Whether a person is there to answer what would ask, kept in the run's context. A re-prompt's is its own.
     presence: Presence,
 }
@@ -834,6 +840,7 @@ impl FileRuns {
             follows: None,
             config: params.config,
             guard,
+            mode: RunMode::Headless,
             // A file run has no launch to say "don't wait for me": a person is present, as `collide run` waits.
             presence: Presence::Present,
         };
@@ -910,6 +917,7 @@ impl FileRuns {
                 config: begin.config,
                 base_commit: None,
                 guard: begin.guard,
+                mode: begin.mode,
                 presence: begin.presence,
                 env_removed: Vec::new(),
                 env_blanked: Vec::new(),
@@ -1713,9 +1721,12 @@ impl FileRuns {
         };
         // The snapshot is written before the launch line, which names its skills plugin only when the folder is there.
         write_snapshot(&request, &snapshot_dir)?;
-        let launch = ClaudeAdapter
-            .launch(&request)
-            .map_err(|error| problem(format!("the launch line: {error}")))?;
+        let launch = if ctx.mode == RunMode::Interactive {
+            crate::adapters::claude::launch::interactive_launch_spec(&request)
+        } else {
+            ClaudeAdapter.launch(&request)
+        }
+        .map_err(|error| problem(format!("the launch line: {error}")))?;
 
         // The base environment, minus the adapter's strip and every secret-shaped name the keep lists do not name, then
         // the role's env, the adapter's context variables and the run's markers, each layer over the one before. The
@@ -1970,6 +1981,21 @@ impl FileRuns {
             .map_err(|error| problem(format!("the phase's name: {error}")))?;
         self.record_agent_version(run, version);
         self.record_fingerprint(run, user, &env);
+        if ctx.mode == RunMode::Interactive {
+            // New session (0.11; ts-0409-wr): interactive Claude in a PTY. Collide sends no turn and no keys, so
+            // Claude's trust prompt stays with the person.
+            let spec = PhaseSpec {
+                program,
+                args: launch.argv,
+                env,
+                cwd: launch.cwd,
+                stdio: ChildStdio::Pty { rows: 24, cols: 80 },
+            };
+            phases
+                .start_phase(&key, &spec)
+                .map_err(|error| problem(format!("starting the phase: {error}")))?;
+            return Ok(());
+        }
         let adapter = ClaudeAdapter;
         let feed = AgentFeed::new(adapter.session(&request), &run_dir.join(ctx.phase_id()))
             .close_after_turn();
@@ -2230,7 +2256,9 @@ impl FileRuns {
         {
             self.push_agent_setup(run, Some(&end.key.phase), CANARY_FAILURE);
         }
-        if self.go_to_next_phase(phases, &mut live, &end.state) {
+        if live.ctx.mode != RunMode::Interactive
+            && self.go_to_next_phase(phases, &mut live, &end.state)
+        {
             return;
         }
         let to = match end.state {
