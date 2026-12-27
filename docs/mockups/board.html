@@ -300,7 +300,7 @@ details.adv .cel code{background:none;padding:0;white-space:pre}
 
 /* Drawer */
 /* One panel, over every page the same way. */
-.drawer{position:fixed;inset:52px 0 0 auto;width:min(var(--dw,460px),100%);z-index:35;box-shadow:var(--shadow-lg);
+.drawer{position:fixed;inset:52px 0 var(--barh,0px) auto;width:min(var(--dw,460px),100%);z-index:35;box-shadow:var(--shadow-lg);
   border-left:1px solid var(--border);background:var(--card);overflow:auto;display:flex;flex-direction:column}
 .drawer[hidden]{display:none}
 .dh{position:sticky;top:0;background:var(--card);padding:14px 18px 10px;border-bottom:1px solid var(--border);
@@ -619,7 +619,7 @@ dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 @media (max-width:900px){.drawer{width:min(460px,100%)}.tabs{margin-inline:0;order:3;width:100%;overflow-x:auto}}
 /* Round 5: fold the filters, fold and size the task panel, a task that needs you, autopilot and groups. */
 .filters.fold{flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 14px}
-.dgrip{position:fixed;inset:52px calc(var(--dw,460px) - 3px) 0 auto;width:6px;z-index:36;cursor:col-resize;touch-action:none}
+.dgrip{position:fixed;inset:52px calc(var(--dw,460px) - 3px) var(--barh,0px) auto;width:6px;z-index:36;cursor:col-resize;touch-action:none}
 .dgrip[hidden]{display:none}
 .dgrip:hover,.dgrip:focus-visible,.dgrip.drag{background:var(--primary-soft);outline:none}
 /* A part of the task panel: the whole bar is the button that folds it, darker than what it holds (note 39) */
@@ -872,17 +872,43 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .qlist{display:flex;flex-direction:column;gap:10px}
 /* A narrow window: settings' column shrinks to fit, and a wide table or snippet scrolls inside it */
 .setgrid > *{min-width:0}
-/* Round 19: Usage (note 112), and its strip on the Overview. */
-.ovuse{display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap;width:100%;padding:8px 14px;margin:0 0 4px;border:1px solid var(--border);
-  border-radius:var(--radius);background:var(--card);cursor:pointer;text-align:left;font-size:var(--fs-sm)}
-.ovuse:hover{border-color:var(--foreground)}
-.ovuse:focus-visible,.uschart:focus-visible,.ust button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-.ovuse > span{display:inline-flex;align-items:center;gap:8px}.ovuse .go{margin-left:auto;color:var(--primary);font-weight:600}
+/* Round 19: the bar at the foot of every page, and the sheet that rises from it (note 112). */
+body{--barh:28px}
+.sbar{flex:0 0 var(--barh);display:flex;align-items:stretch;gap:2px;padding:0 max(8px,env(safe-area-inset-right,0px)) 0
+  max(8px,env(safe-area-inset-left,0px));background:var(--band);border-top:1px solid var(--border);position:relative;z-index:39;
+  font-size:var(--fs-xs);cursor:pointer;overflow:hidden;white-space:nowrap}
+.sbar[hidden]{display:none}
+.sbar button{border:0;background:none;padding:0 9px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--foreground)}
+.sbar button:hover,.sbar button[aria-expanded="true"]{background:color-mix(in srgb,var(--foreground) 9%,transparent)}
+.sbar button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.sbar b{font-weight:600}.sbar .muted{color:var(--muted-foreground)}.sbar .hot,.sheet .hot{color:var(--waiting);font-weight:600}
+.sbar .usm{width:44px;height:6px}.sbar svg.spark{width:44px;height:14px}.sbar .ic{width:13px;height:13px}
+.sbar .dotw{width:7px;height:7px;border-radius:50%;background:var(--working);flex:none}.sbar .dotw.need{background:var(--waiting)}
+.sheet{position:fixed;inset:auto 0 var(--barh);height:min(72vh,820px);z-index:38;background:var(--background);display:flex;flex-direction:column;
+  border-top:1px solid var(--input);box-shadow:var(--shadow-lg);transform:translateY(100%);visibility:hidden;
+  transition:transform .26s cubic-bezier(.16,1,.3,1),visibility 0s .26s;outline:none}
+.sheet.open{transform:none;visibility:visible;transition:transform .32s cubic-bezier(.16,1,.3,1),visibility 0s}
+.sheet.tall{height:calc(100vh - 52px - var(--barh))}
+@media (prefers-reduced-motion:reduce){.sheet,.sheet.open{transition:none}}
+.sheeth{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:10px 24px;border-bottom:1px solid var(--border);background:var(--card)}
+.sheeth .icb + .icb{margin-left:0}
+.sheetb{flex:1;overflow:auto;padding:16px 24px 0;overscroll-behavior:contain}
+.ust .tl{text-align:left}
+.barpick{display:flex;flex-wrap:wrap;gap:6px 16px;width:100%;font-size:var(--fs-sm)}
+.barpick label{display:inline-flex;align-items:center;gap:6px;min-height:24px;cursor:pointer}
+.mac2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.macc .r{display:flex;align-items:baseline;gap:10px}.macc .r b{font-size:var(--fs-lg)}.macc .r span{margin-left:auto;font-size:var(--fs-sm);color:var(--muted-foreground)}
+.macch{position:relative;height:110px;border-bottom:1px solid var(--input);outline-offset:4px;cursor:crosshair}
+.macch:focus-visible{outline:2px solid var(--ring)}
+.macch svg{position:absolute;inset:0;width:100%;height:100%}.macch u{position:absolute;top:0;bottom:0;width:1px;background:var(--foreground)}
+.macx{display:flex;justify-content:space-between;font-size:var(--fs-xs);color:var(--muted-foreground);margin-top:-6px}
+@media (max-width:1180px){.sbar [data-low="1"]{display:none}}
+@media (max-width:860px){.sbar [data-low]{display:none}}
+.uschart:focus-visible,.ust button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .usm{position:relative;display:block;height:8px;border-radius:4px;background:color-mix(in srgb,var(--info) 20%,var(--card))}
 .usm i{display:block;height:100%;border-radius:4px;background:var(--info)}
 .usm u{position:absolute;top:-3px;width:2px;height:14px;background:var(--foreground);border-radius:1px}
 .usm.hot{background:color-mix(in srgb,var(--waiting) 20%,var(--card))}.usm.hot i{background:var(--waiting)}
-.ovuse .usm{width:88px}
 .us{display:flex;flex-direction:column;gap:28px;max-width:1240px;width:100%;margin-inline:auto;padding-bottom:40px}
 .us h2{font-size:var(--fs-lg);margin:0}.us section{display:flex;flex-direction:column;gap:12px;min-width:0}
 .us .sub{color:var(--muted-foreground);font-size:var(--fs-sm);margin:0;max-width:75ch}
@@ -925,7 +951,7 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
 .ust td:nth-child(2) .spn{display:inline-block;min-width:58px;text-align:left}
 .usbest{font-weight:600}.usbest::after{content:" best";font-weight:400;color:var(--done);font-size:var(--fs-xs)}
 .usseg{display:flex;gap:2px;height:10px}.usseg i{display:block;min-width:3px}.usseg i:first-child{border-radius:5px 0 0 5px}.usseg i:last-child{border-radius:0 5px 5px 0}
-@media (max-width:700px){.uschart{margin-left:40px}.ovuse .go{margin-left:0}}
+@media (max-width:700px){.uschart{margin-left:40px}}
 /* Round 18: the Overview (note 110). Runs by project at the left; the one you pick, with its decision, at the right. */
 .top{min-height:52px;padding-block:6px;flex-wrap:nowrap}
 .tab{padding:7px 12px}
@@ -1270,6 +1296,8 @@ pre.snip{margin:0;background:var(--code-bg);padding:8px 10px;border-radius:var(-
   <div class="pickbar" id="pickbar" role="region" aria-label="Selected tasks" hidden></div>
 </div>
 <section class="dock" id="dock" hidden aria-label="Docked session"></section>
+<section class="sheet" id="sheet" tabindex="-1" aria-label="Metrics" inert></section>
+<footer class="sbar" id="sbar" data-act="sheet" data-v="mac" aria-label="Status" hidden></footer>
 <div class="tip" id="tip" hidden role="tooltip"></div>
 <div class="peek" id="peek" hidden role="dialog" aria-label="Task peek"></div>
 <div class="overlay" id="overlay" hidden><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
@@ -4170,6 +4198,7 @@ const state = {
   mfind: '', // round 9: the Epic box's find words
   // Round 18: the Overview's picked run, its tab and open file, the answer held for a moment, runs started here.
   usDays: '30', usBy: 'project', usWhat: 'cost', usOnly: null, usPhase: 'Build', usSort: 'speed', usLow: false, usNone: false,
+  sheet: false, tall: false, barPick: false, bar: new Set(['agents', 'git', 'cpu', 'ram', 'disk', 'ports', 'cost', 'limit']), macHot: false,
   usUse: { Plan: 'Claude Opus', Build: 'Claude Sonnet', 'Agent review': 'Gemini Pro' },
   nowSel: null, nowOne: false, nowJust: false, nowTab: {}, nowFile: null, nowHeld: null, nowFx: false, nowNew: [], nowView: 'phases', nowPhase: null, nowDraft: '',
   nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(), ovOnly: false, ovSent: new Map(), ovBad: false,
@@ -4814,12 +4843,11 @@ const NOTES = [
     + 'until Escape or a click elsewhere. Filters in use stay in the row as chips, each removed with one press.',
     'Alternative: the filters and the epics stacked over the board (notes 38 and 58). Always in sight; the first '
     + 'task starts far down the page.', 'changed', 17],
-  ['Usage, and its strip on the Overview', 'The Overview gets one line: what today cost, how many runs were accepted, and how much of '
-    + 'each limit is used. It opens Usage, which covers every project. Limits come first, as they are now. Then a range and a '
-    + 'grouping you choose, by project, epic, workflow, phase or model. Compare models puts tokens per second beside time, cost and '
-    + 'how often a step passes first time, for one phase, and can set the model that phase uses.',
-    'Alternative: Usage as a fourth tab beside Tasks, Planning and Comms. Quicker to reach; a page looked at now and then would '
-    + 'sit among the ones used all day.', 'proposed', 19],
+  ['A bar at the foot of every page, and its sheet', 'The bar shows agents working, the branch, CPU, RAM, disk, open ports, today\'s cost and the '
+    + 'tightest limit. A click brings the matching metrics up over the page: This computer, Branches or Usage. A click outside, '
+    + 'Escape or the same item closes it, and the page is as it was. You choose what the bar shows. Usage compares models by speed, '
+    + 'cost and result, on your own runs.',
+    'Alternative: Usage as its own page, with a strip on the Overview only (the draw before this one).', 'proposed', 19],
 ];
 
 /* ---------- top bar ---------- */
@@ -4838,7 +4866,7 @@ function crumbHtml() {
     aria-expanded="${state.menu === 'view'}" title="The saved view of this board">${esc(view().name)}${svg.down}
     </button>`;
   const ovBtn = `<button class="btn ghost sm ovbtn" data-act="tab" data-id="overview"
-    aria-pressed="${['overview', 'usage', 'tracks', 'queue'].includes(state.surface) && !state.settings}" title="Overview: what runs and what needs you, in every open project (key 0)">${
+    aria-pressed="${['overview', 'tracks', 'queue'].includes(state.surface) && !state.settings}" title="Overview: what runs and what needs you, in every open project (key 0)">${
     svg.grid}Overview${ovBadge(ovWaits())}</button><span class="ovsep" aria-hidden="true"></span>`;
   return ovBtn + boardBtn + viewBtn + nm(1) + popHtml();
 }
@@ -4924,13 +4952,15 @@ function pillsHtml(panels) {
 // Pointing at a pill opens its panel, and leaving both closes it after a moment. A click, there or in the panel, keeps
 // it open until Escape or a click elsewhere, so a slip of the pointer never takes away what is being typed.
 /* A click outside the task panel closes it, unless that click showed another task in it. The Desk stays usable beside it. */
-let outside = false;
+let outside = false, outSheet = false;
 document.addEventListener('pointerdown', (e) => {
-  outside = e.button === 0 && !!state.drawer && $('#overlay').hidden && !e.target.closest('#drawer,#dgrip,#dock,#mock,#mockbtn,#toast');
+  outside = e.button === 0 && !!state.drawer && $('#overlay').hidden && !e.target.closest('#drawer,#dgrip,#dock,#mock,#mockbtn,#toast,#sbar,#sheet');
+  outSheet = e.button === 0 && !!state.sheet && $('#overlay').hidden && !e.target.closest('#sheet,#sbar,#mock,#mockbtn,#toast,#peek');
 }, true);
 document.addEventListener('click', () => {
   const was = outside && state.drawer;
   outside = false;
+  if (outSheet) { outSheet = false; sheetSet(false); sheetDraw(); }
   if (was) setTimeout(() => { if (state.drawer === was) { state.drawer = null; state.dtrail = []; render(); } });
 }, true);
 
@@ -7734,7 +7764,7 @@ function overviewHtml() {
   const action = `${stuck ? `<span class="chip warn">${stuck} may be stuck</span>` : ''}<button class="btn sm" data-act="ov-only"
     aria-pressed="${state.ovOnly}">Only what needs you${ovBadge(waits)}</button>${pillsHtml({ desk: deskPillHtml(null) })}`;
   return `${titleBandHtml('Overview', `${waits ? `${waits} need you` : 'Nothing needs you'} · ${at} working`,
-    action, 110)}${usStripHtml()}<div class="now${state.nowOne ? ' one' : ''}"><div class="nowl" data-keep="nowl">${list}${state.ovOnly ? ''
+    action, 110)}<div class="now${state.nowOne ? ' one' : ''}"><div class="nowl" data-keep="nowl">${list}${state.ovOnly ? ''
     : events}</div>${r ? nowPaneHtml(r) : `<article class="nowp"><div class="nowb"><div class="lstate"><b>Nothing needs
     you.</b><small>A permission, a question or a finished run shows here.</small></div></div></article>`}</div>`;
 }
@@ -8712,7 +8742,7 @@ const SCN = {
   ov: 'Overview: a permission', 'ov-open': 'Overview: a question', 'ov-review': 'Overview: a run to review',
   'ov-stuck': 'Overview: may be stuck', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read',
   pills: 'Tasks: pills closed', 'pill-filters': 'Tasks: filters', 'pill-epics': 'Tasks: epics', 'pill-desk': 'Tasks: ask the Desk',
-  usage: 'Usage', 'us-models': 'Usage: by model', 'us-low': 'Usage: a limit nearly out', 'us-none': 'Usage: no runs yet', 'ov-low': 'Overview: a limit nearly out'
+  usage: 'Usage', 'us-models': 'Usage: by model', 'us-low': 'Usage: a limit nearly out', 'us-none': 'Usage: no runs yet', 'ov-low': 'Bar: a limit nearly out', 'bar-mac': 'Bar: this computer', 'bar-hot': 'Bar: memory nearly full', 'bar-code': 'Bar: branches'
 };
 // Each design note's states: its buttons sit beside it in the notes list (owner, 2026-12-04).
 const NOTE_SCN = {
@@ -8743,7 +8773,7 @@ const NOTE_SCN = {
   105: ['d-fold', 'd-super', 'd-waits'], 106: ['s-states-queue', 's-states-column'], 107: ['queue', 'settings'],
   108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted'],
   110: ['ov', 'ov-open', 'ov-review', 'ov-stuck', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-epics', 'pill-desk'],
-  112: ['usage', 'us-models', 'us-low', 'us-none', 'ov-low']
+  112: ['bar-mac', 'bar-hot', 'bar-code', 'usage', 'us-models', 'us-low', 'us-none', 'ov-low']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -8830,13 +8860,124 @@ const usLimits = () => (state.usLow ? [['Claude, 5-hour limit', 93, 67, 'Runs ou
     ['Claude, weekly limit', 41, 58, 'Lasts until the reset at this pace. Resets on Thursday', false]]);
 const usMeter = ([name, used, gone, , hot], tick) => `<span class="usm${hot ? ' hot' : ''}" role="img" aria-label="${esc(name)}: ${used}% used, ${
   gone}% of the time gone"><i style="width:${used}%"></i>${tick ? `<u style="left:${gone}%"></u>` : ''}</span>`;
-function usStripHtml() {
-  const today = US.filter((r) => !r.day), done = today.filter((r) => r.end !== 'dropped').length, lim = usLimits();
-  return `<button class="ovuse" data-act="us-open" title="Usage: cost, limits and models, across every project (key U)"><span><b>${
-    usMoney(usSum(today.flatMap((r) => r.steps), (x) => x.cost))}</b> today</span><span>${done} runs accepted</span>${lim.map((l) => `<span>${
-    esc(l[0])} ${usMeter(l)} <b>${l[1]}%</b></span>`).join('')}${state.usLow ? `<span style="color:var(--waiting);font-weight:600">${
-    svg.warn || ''}Claude runs out in about 20 min</span>` : ''}<span class="go">See usage</span></button>`;
+
+/* The bar and its sheet. The figures move on their own, as they will in the app; all are made up. */
+const BAR = { agents: 'Agents', git: 'Branch', cpu: 'CPU', ram: 'RAM', disk: 'Disk space', ports: 'Open ports', cost: 'Cost today', limit: 'Usage limit' };
+const MAC_GB = 16, MAC_N = 60;
+let macT = 400, macAt = null;
+const macWave = (t, k) => Math.sin(t / 3.1 + k) * .5 + Math.sin(t / 7.7 + k * 2.3) * .5;
+// Each run's share of the whole computer at one moment: [run, what it is doing, CPU %, GB, work copy in GB].
+const macRuns = (t) => [['R-124', 'vitest', 15 + macWave(t, 1) * 6, 1.4 + macWave(t, 2) * .15, 4.1],
+  ['R-32', 'npm test', state.macHot ? 58 + macWave(t, 3) * 4 : 8 + macWave(t, 3) * 3, state.macHot ? 5.2 : .9, 2.2],
+  ['R-121', 'Waiting for you', 0, .4, 3.8], ['R-31', 'Waiting for you', 0, .3, 2.4], ['R-119', 'Finished', 0, 0, 5.5]];
+const macNow = (t) => {
+  const runs = macRuns(t), cpu = usSum(runs, (r) => r[2]), gb = usSum(runs, (r) => r[3]);
+  const own = [1.1, .3], rest = [state.macHot ? 16 + macWave(t, 5) * 3 : 13 + macWave(t, 5) * 5, state.macHot ? 8 : 7.9 + macWave(t, 6) * .2];
+  return { runs, own, rest, cpu, gb, cpuAll: cpu + own[0] + rest[0], gbAll: gb + own[1] + rest[1] };
+};
+const macPast = () => Array.from({ length: MAC_N }, (_, i) => macNow(macT - (MAC_N - 1 - i)));
+const macPath = (tops, lows) => `M${tops.map((v, i) => `${i},${(100 - v).toFixed(1)}`).join('L')}L${lows.map((v, i) => `${i},${(100 - v).toFixed(1)}`).reverse().join('L')}Z`;
+const macPct = (v) => `${Math.round(v)}%`, macGb = (v) => (v ? `${v.toFixed(1)} GB` : 'None');
+// Every moving figure by name, so a tick writes text and never redraws a control under the pointer.
+function macLive() {
+  const past = macPast(), n = past[MAC_N - 1], at = macAt === null ? null : past[macAt], ago = at && (MAC_N - 1 - macAt) * 5;
+  const when = !ago ? 'Now' : ago < 60 ? `${ago} s ago` : `${Math.floor(ago / 60)} min ${ago % 60 ? `${ago % 60} s ` : ''}ago`;
+  const text = { cpu: macPct(n.cpuAll), ram: `${n.gbAll.toFixed(1)} of ${MAC_GB} GB`,
+    cpuAt: at ? `${when}: ${macPct(at.cpuAll)}, runs ${macPct(at.cpu)}` : `Runs ${macPct(n.cpu)}`,
+    ramAt: at ? `${when}: ${macGb(at.gbAll)}, runs ${macGb(at.gb)}` : `Runs ${macGb(n.gb)}`,
+    'own-c': macPct(n.own[0]), 'own-m': macGb(n.own[1]), 'rest-c': macPct(n.rest[0]), 'rest-m': macGb(n.rest[1]) };
+  for (const r of n.runs) { text[`${r[0]}-c`] = macPct(r[2]); text[`${r[0]}-m`] = macGb(r[3]); }
+  const zero = past.map(() => 0), g = (v) => v / MAC_GB * 100;
+  const c = past.map((x) => x.cpu), ca = past.map((x) => x.cpuAll), m = past.map((x) => g(x.gb)), ma = past.map((x) => g(x.gbAll));
+  return { n, text, path: { spark: macPath(ca, zero), cpuRuns: macPath(c, zero), cpuRest: macPath(ca, c), ramRuns: macPath(m, zero), ramRest: macPath(ma, m) } };
 }
+function macTick() {
+  const { text, path, n } = macLive();
+  for (const x of document.querySelectorAll('[data-live]')) x.textContent = text[x.dataset.live];
+  for (const x of document.querySelectorAll('[data-path]')) x.setAttribute('d', path[x.dataset.path]);
+  for (const x of document.querySelectorAll('.sbar [data-full]')) x.style.width = macPct(n.gbAll / MAC_GB * 100);
+  for (const x of document.querySelectorAll('.macch u')) { x.hidden = macAt === null; x.style.left = `${(macAt || 0) / (MAC_N - 1) * 100}%`; }
+}
+setInterval(() => { if (document.hidden || macAt !== null) return; macT += 1; macTick(); }, 2000);
+document.addEventListener('pointermove', (e) => {
+  const c = e.target.closest?.('.macch'), was = macAt;
+  if (c) { const r = c.getBoundingClientRect(); macAt = Math.min(MAC_N - 1, Math.max(0, Math.round((e.clientX - r.left) / r.width * (MAC_N - 1)))); }
+  else if (macAt !== null && !document.activeElement.matches('.macch')) macAt = null;
+  if (macAt !== was) macTick();
+});
+document.addEventListener('focusout', (e) => { if (e.target.matches?.('.macch')) { macAt = null; macTick(); } });
+document.addEventListener('keydown', (e) => {
+  if (!document.activeElement.matches('.macch') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault(); macAt = Math.min(MAC_N - 1, Math.max(0, (macAt ?? MAC_N - 1) + (e.key === 'ArrowLeft' ? -1 : 1))); macTick();
+});
+const CODE = [['collide', 'main', 2, 0, 3, 'Passed 12 min ago', true], ['pantry', 'main', 0, 1, 0, 'Failed: 2 tests, 6 min ago', false], ['harbor', 'release/2.4', 0, 0, 0, 'Not run today', true]];
+const PORTS = [[5173, 'vite', 'R-124'], [3000, 'next dev', 'R-31']];
+const runName = (id) => { const r = OV_RUNS.find((x) => x.id === id); return r.task || byId(r.tid).title; };
+function barHtml() {
+  const today = US.filter((r) => !r.day), l = usLimits()[0], { text, path, n } = macLive(), git = CODE.find((c) => c[0] === state.board) || CODE[0];
+  const working = OV_RUNS.filter((r) => r.s === 'run' || r.s === 'quiet').length, need = OV_RUNS.filter((r) => r.s === 'ask' || r.s === 'review').length;
+  const item = (id, tab, tip, body, low) => (state.bar.has(id) ? `<button data-act="${tab ? 'sheet' : 'bar-agents'}" data-v="${tab}" data-item="${id}" title="${tip}"${low ? ` data-low="${low}"` : ''}${
+    tab ? ` aria-expanded="${state.sheet === tab}" aria-controls="sheet"` : ''}>${body}</button>` : '');
+  return `${item('agents', '', 'Open the Overview', `<i class="dotw"></i>${working} working${need ? `<i class="dotw need"></i>${need} need you` : ''}`)}${
+    item('git', 'code', 'Branches, in every project', `${esc(git[1])}<span class="muted">${git[2] ? `${git[2]} to push` : 'pushed'}${git[4] ? ` · ${git[4]} changed` : ''}</span>`, 2)}${nm(112)}<span style="flex:1"></span>${
+    item('cpu', 'mac', 'CPU of the whole computer (key M)', `CPU <svg class="spark" viewBox="0 0 59 100" preserveAspectRatio="none" aria-hidden="true"><path data-path="spark" d="${path.spark}" fill="var(--info)"/></svg><b data-live="cpu">${text.cpu}</b>`)}${
+    item('ram', 'mac', state.macHot ? 'Memory is nearly full' : 'Memory of the whole computer (key M)', `RAM <span class="usm${state.macHot ? ' hot' : ''}"><i data-full style="width:${macPct(n.gbAll / MAC_GB * 100)}"></i></span><b class="${
+      state.macHot ? 'hot' : ''}" data-live="ram">${text.ram}</b>`)}${
+    item('disk', 'mac', 'Space left on the disk', '<b>227 GB</b><span class="muted">free</span>', 1)}${item('ports', 'mac', 'Dev servers your runs started', `<b>${PORTS.length}</b><span class="muted">ports open</span>`, 1)}${
+    item('cost', 'usage', 'Usage: cost, limits and models (key U)', state.usNone ? '<span class="muted">Nothing spent yet</span>' : `<b>${usMoney(usSum(today.flatMap((r) => r.steps), (x) => x.cost))}</b><span class="muted">today</span>`, 2)}${
+    item('limit', 'usage', `${esc(l[0])}. ${esc(l[3])}`, `Claude ${usMeter(l)}<b class="${l[4] ? 'hot' : ''}">${l[4] ? 'runs out in about 20 min' : `${l[1]}% used`}</b>`)}${
+    state.bar.size ? '' : '<button data-act="sheet" data-v="mac">Open metrics</button>'}`;
+}
+const SHEET = { mac: 'This computer', code: 'Branches', usage: 'Usage' };
+function macHtml() {
+  const { n, text, path } = macLive();
+  const chart = (k, name, top) => `<div class="uscard macc"><div class="r">${name} <b data-live="${k}">${text[k]}</b><span data-live="${k}At">${text[`${k}At`]}</span></div>
+    <div class="macch" tabindex="0" role="img" aria-label="${name} over the last 5 minutes. Arrow keys read it."><svg viewBox="0 0 59 100" preserveAspectRatio="none" aria-hidden="true">
+      <path data-path="${k}Rest" d="${path[`${k}Rest`]}" fill="var(--us5)" opacity=".45"/><path data-path="${k}Runs" d="${path[`${k}Runs`]}" fill="var(--us1)"/></svg><u hidden></u></div>
+    <div class="macx"><span>5 min ago</span><span>Full height is ${top}</span><span>Now</span></div></div>`;
+  const row = (name, doing, k, disk, act = '') => `<tr><td>${name}</td><td class="tl">${doing}</td><td data-live="${k}-c">${text[`${k}-c`]}</td><td data-live="${k}-m">${text[`${k}-m`]}</td><td>${disk}</td><td>${act}</td></tr>`;
+  const show = (id) => `<button class="btn sm" data-act="bar-run" data-id="${id}" aria-label="Show the run: ${esc(runName(id))}">Show the run</button>`;
+  return `<div class="us">${state.macHot ? `<p class="gwarn" style="margin:0"><b>Memory is nearly full.</b> Most of it that Collide can give back is in "${esc(runName('R-32'))}", which runs npm test.
+      Pause that run, or start no more until it ends.</p>` : ''}
+    <section aria-label="CPU and memory"><div class="mac2">${chart('cpu', 'CPU', 'all 12 cores')}${chart('ram', 'RAM', `${MAC_GB} GB`)}</div>
+      <div class="usleg"><span><i class="ussw" style="background:var(--us1)"></i>Your runs</span><span><i class="ussw" style="background:var(--us5);opacity:.45"></i>Everything else</span></div></section>
+    <section aria-labelledby="mach"><h2 id="mach">What is using it</h2><div class="uscard"><div class="ustw"><table class="ust"><thead><tr><th>Run or app</th><th class="tl">Doing</th><th>CPU</th><th>Memory</th><th>Work copy</th><th></th></tr></thead><tbody>${
+      [...n.runs].sort((a, b) => b[3] - a[3]).map((r) => row(`<b>${esc(runName(r[0]))}</b>`, r[1], r[0], macGb(r[4]), show(r[0]))).join('')}${
+      row('Collide itself', '', 'own', '')}${row('Every other app', '', 'rest', '')}</tbody></table></div>
+      <p class="sub">227 GB of disk is free. Your runs' work copies use ${macGb(usSum(n.runs, (r) => r[4]))}, and shared build caches use 32 GB.</p></div></section>
+    <section aria-labelledby="macp"><h2 id="macp">Open ports</h2><div class="uscard"><div class="ustw"><table class="ust"><thead><tr><th>Port</th><th class="tl">Program</th><th class="tl">Started by</th><th></th></tr></thead><tbody>${
+      PORTS.map((x) => `<tr><td><b>${x[0]}</b></td><td class="tl">${x[1]}</td><td class="tl">${esc(runName(x[2]))}</td><td><button class="btn sm" data-act="bar-port" data-v="${x[0]}">Open localhost:${x[0]}</button></td></tr>`).join('')}</tbody></table></div></div></section></div>`;
+}
+function codeHtml() {
+  return `<div class="us"><section aria-labelledby="codh"><h2 id="codh">Every open project</h2><div class="uscard"><div class="ustw"><table class="ust"><thead><tr><th>Project</th><th class="tl">Branch</th><th>To push</th><th>To pull</th><th>Changed files</th><th>Last checks</th></tr></thead><tbody>${
+    CODE.map((c) => `<tr><td><b>${c[0]}</b></td><td class="tl">${c[1]}</td><td>${c[2] || 'None'}</td><td>${c[3] || 'None'}</td><td>${c[4] || 'None'}</td><td class="${c[6] ? '' : 'hot'}">${c[5]}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Your own checkouts. Runs work in their own copies, so their changes are not counted here.</p></div></section></div>`;
+}
+function sheetHtml() {
+  return `<header class="sheeth"><span class="seg" role="group" aria-label="Metrics">${Object.entries(SHEET).map(([k, v]) => `<button data-act="sheet-tab" data-v="${k}" aria-pressed="${state.sheet === k}">${v}</button>`).join('')}</span>
+    <span class="scope muted" style="font-size:var(--fs-sm)">All projects · sample numbers</span><span class="spacer" style="flex:1"></span>
+    <button class="btn sm" data-act="bar-pick" aria-expanded="${state.barPick}">Choose what the bar shows</button>
+    <button class="btn sm icb" data-act="sheet-tall" data-word="${state.tall ? 'Make it shorter' : 'Fill the window'}" aria-label="${state.tall ? 'Make it shorter' : 'Fill the window'}">${state.tall ? svg.shrink : svg.grow}</button>
+    <button class="btn sm icb" data-act="sheet-close" data-word="Close (Escape)" aria-label="Close metrics">${svg.close}</button>${
+    state.barPick ? `<div class="barpick" role="group" aria-label="What the bar shows">${Object.entries(BAR).map(([k, v]) => `<label><input type="checkbox" data-act="bar-show" data-v="${k}" ${state.bar.has(k) ? 'checked' : ''}>${v}</label>`).join('')}</div>` : ''}</header>
+    <div class="sheetb" data-keep="sheet-${state.sheet}">${{ mac: macHtml, code: codeHtml, usage: usageHtml }[state.sheet]()}</div>`;
+}
+let sheetWas = false;
+function sheetDraw() {
+  const on = state.screen === 'board', bar = $('#sbar'), sh = $('#sheet'), from = bar.contains(document.activeElement) && document.activeElement.dataset.item;
+  if (!on) state.sheet = false;
+  bar.hidden = !on;
+  document.body.style.setProperty('--barh', on ? '28px' : '0px');
+  if (on) bar.innerHTML = barHtml();
+  if (state.sheet) sh.innerHTML = sheetHtml(); // closing keeps the last page in it while it slides away
+  sh.inert = !state.sheet;
+  sh.className = `sheet${state.sheet ? ' open' : ''}${state.tall ? ' tall' : ''}`;
+  if (state.sheet && !sheetWas) sh.focus({ preventScroll: true });
+  else if (!state.sheet && sheetWas && [document.body, sh].includes(document.activeElement)) bar.querySelector(`[data-v="${sheetWas}"]`)?.focus();
+  else if (from) bar.querySelector(`[data-item="${from}"]`)?.focus();
+  sheetWas = state.sheet;
+}
+const sheetSet = (v) => { state.sheet = v; if (!v) state.barPick = false; macAt = null; };
 function usBuckets(runs) {
   const n = Number(state.usDays);
   if (n === 1) return Array.from({ length: 12 }, (_, i) => ({ name: `Today, ${i + 7}:00`, short: i % 2 ? '' : `${i + 7}:00`, runs: runs.filter((r) => r.hour === i + 7) }));
@@ -8936,9 +9077,8 @@ function usModelsHtml(runs) {
     <p class="sub">The dot is the usual speed and the bar is the normal range. Speed counts only the time a model spends writing, so a faster model does not always finish the step sooner: compare the time a step takes.</p></div></section>`;
 }
 function usageHtml() {
-  const back = `<button class="btn sm" data-act="tab" data-id="overview">${svg.back}Back to Overview</button>`;
   if (state.usNone) {
-    return `${titleBandHtml('Usage', 'All projects', back, 112)}<div class="us"><div class="lstate"><b>No usage yet.</b><small>Cost, time and speed show here
+    return `<div class="us"><div class="lstate"><b>No usage yet.</b><small>Cost, time and speed show here
       after your first run.</small><button class="btn sm" data-act="tab" data-id="tasks">Pick a task to run</button></div></div>`;
   }
   const n = Number(state.usDays), runs = US.filter((r) => r.day < n), prev = US.filter((r) => r.day >= n && r.day < n * 2 && (n > 1 || r.hour < 11));
@@ -8951,7 +9091,7 @@ function usageHtml() {
     data-act="${act}" data-v="${k}" aria-pressed="${String(now) === k}">${v}</button>`).join('')}</span></span>`;
   const time = [['Agents working', usSum(runs.flatMap((r) => r.steps), (x) => x.mins), 'var(--working)'], ['Waiting for you', usSum(runs, (r) => r.wait), 'var(--waiting)'],
     ['Waiting for a limit to reset', usSum(runs, (r) => r.limit), 'var(--us5)']].filter((x) => x[1] >= 1), sum = usSum(time, (x) => x[1]);
-  return `${titleBandHtml('Usage', 'All projects · sample numbers', back, 112)}<div class="us">
+  return `<div class="us">
     <section aria-labelledby="uslh"><h2 id="uslh">Limits now</h2><div class="usl">${usLimits().map((l) => `<div><span class="r"><b>${esc(l[0])}</b><b>${l[1]}% used</b></span>${
       usMeter(l, true)}<small class="${l[4] ? 'hot' : ''}">${esc(l[3])}.</small></div>`).join('')}<div><span class="r"><b>Gemini</b></span><small>Gemini has not said how much is left. ${
       usMoney(usSum(US.filter((r) => !r.day).flatMap((r) => r.steps).filter((x) => x.model === 'Gemini Pro'), (x) => x.cost))} used today.</small></div></div>
@@ -8981,7 +9121,6 @@ function render() {
   if (state.screen === 'welcome') html = welcomeHtml();
   else if (state.settings) html = settingsHtml();
   else if (state.surface === 'overview') html = overviewHtml();
-  else if (state.surface === 'usage') html = usageHtml();
   else if (board().missing) html = missingHtml();
   else if (state.surface === 'tasks') html = tasksHtml();
   else if (state.surface === 'planning') html = planningHtml();
@@ -8992,6 +9131,7 @@ function render() {
   const typed = document.activeElement.matches('.chat textarea') && document.activeElement;
   const kept = [...document.querySelectorAll('[data-keep]')].map((x) => [x.dataset.keep, x.scrollLeft, x.scrollTop]);
   $('#content').innerHTML = html;
+  sheetDraw();
   const ep = state.drawer && state.drawer.startsWith('epic:') ? state.drawer.slice(5) : null;
   const t = !ep && state.drawer && byId(state.drawer);
   const d = $('#drawer');
@@ -9017,7 +9157,7 @@ function render() {
     dk.className = `dock ${state.dock === 'min' ? 'min' : ''}`;
     dk.innerHTML = dockHtml();
   }
-  document.body.style.setProperty('--dockb', `${docked ? dk.offsetHeight : 0}px`);
+  document.body.style.setProperty('--dockb', `${(docked ? dk.offsetHeight : 0) + $('#sbar').offsetHeight}px`);
   for (const a of document.getAnimations()) if (a.animationName === 'orbit') a.startTime = 0; // a redraw does not restart it
   const again = typed && !typed.isConnected && $(`#${typed.id}`);
   if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(typed.selectionStart, typed.selectionEnd); again.scrollTop = typed.scrollTop; }
@@ -9269,14 +9409,14 @@ function scenario(v) {
       Object.assign(state, { layout: 'board', drawer: 'ts-0178-fw', dshut: new Set() });
       break;
     case 'queue': goBoard('collide'); state.surface = 'queue'; break;
-    case 'usage': case 'us-low': case 'us-models': case 'us-none': case 'ov-low':
+    case 'usage': case 'us-low': case 'us-models': case 'us-none': case 'ov-low': case 'bar-mac': case 'bar-hot': case 'bar-code':
       goBoard('collide');
-      Object.assign(state, { surface: v === 'ov-low' ? 'overview' : 'usage', usLow: ['us-low', 'ov-low'].includes(v), usNone: v === 'us-none', usDays: '30',
+      Object.assign(state, { surface: 'overview', sheet: { 'ov-low': false, 'bar-mac': 'mac', 'bar-hot': 'mac', 'bar-code': 'code' }[v] ?? 'usage', macHot: v === 'bar-hot', usLow: ['us-low', 'ov-low'].includes(v), usNone: v === 'us-none', usDays: '30',
         usBy: v === 'us-models' ? 'model' : 'project', usWhat: 'cost', usOnly: null, usPhase: 'Build', usSort: 'speed', drawer: null });
       break;
     case 'ov': case 'ov-open': case 'ov-quiet': case 'ov-bad': case 'ov-review': case 'ov-stuck':
       goBoard('collide');
-      Object.assign(state, { surface: 'overview', usLow: false, usNone: false, ovBad: v === 'ov-bad', ovOnly: false, nowTab: {}, nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(),
+      Object.assign(state, { surface: 'overview', sheet: false, macHot: false, usLow: false, usNone: false, ovBad: v === 'ov-bad', ovOnly: false, nowTab: {}, nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(),
         nowNew: [], nowHeld: null, nowBack: false, nowFile: null, nowView: 'phases', nowPhase: null, drawer: null, nowOne: v === 'ov-open' || v === 'ov-review',
         nowSel: { ov: 'R-31', 'ov-open': 'R-121', 'ov-review': 'R-119', 'ov-stuck': 'R-32', 'ov-quiet': 'R-124' }[v] || null,
         ovSent: new Map(v === 'ov-quiet' ? [['n1', 'Update the two tests'], ['n3', 'Accept the run'], ['n4', 'Allow once'],
@@ -9874,7 +10014,15 @@ document.addEventListener('click', (e) => {
     case 'ov-more': toast(`${v}: the mock has no agent to tell. In the app this acts on ${id}.`); return;
     case 'ov-board': goBoard(id); break;
     case 'ov-retry': state.ovBad = false; toast('harbor was read again.'); break;
-    case 'us-open': state.surface = 'usage'; break;
+    case 'sheet': sheetSet(state.sheet === v ? false : v); break;
+    case 'sheet-tab': sheetSet(v); break;
+    case 'sheet-close': sheetSet(false); break;
+    case 'sheet-tall': state.tall = !state.tall; break;
+    case 'bar-pick': state.barPick = !state.barPick; break;
+    case 'bar-show': state.bar.has(v) ? state.bar.delete(v) : state.bar.add(v); break;
+    case 'bar-agents': sheetSet(false); state.surface = 'overview'; state.settings = false; break;
+    case 'bar-run': sheetSet(false); Object.assign(state, { surface: 'overview', settings: false, nowSel: id }); break;
+    case 'bar-port': toast(`In the app this opens localhost:${v} in your browser.`); return;
     case 'us-days': state.usDays = v; break;
     case 'us-by': state.usBy = v; state.usOnly = null; break;
     case 'us-what': state.usWhat = v; break;
@@ -10086,6 +10234,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!$('#overlay').hidden) closeModal();
     else if (state.menu) { const m = state.menu; state.menu = null; render(); $(`[data-menu="${m}"]`)?.focus(); }
+    else if (state.sheet) { sheetSet(false); render(); }
     else if (state.drawer) { state.drawer = null; state.dtrail = []; render(); }
     else if (picked.size) { pickDrop(); render(); }
     else if (state.settings) { state.settings = false; render(); }
@@ -10108,9 +10257,10 @@ document.addEventListener('keydown', (e) => {
     $('[data-act=dsend]').click(); return;
   }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'u' && state.screen === 'board') { state.surface = 'usage'; state.settings = false; render(); return; }
+  const sheetKey = { u: 'usage', m: 'mac' }[e.key];
+  if (sheetKey && state.screen === 'board') { sheetSet(state.sheet === sheetKey ? false : sheetKey); render(); return; }
   const tab = { 0: 'overview', 1: 'tasks', 2: 'planning', 3: 'comms' }[e.key];
-  if (tab && state.screen === 'board') { state.surface = tab; state.settings = false; render(); }
+  if (tab && state.screen === 'board') { state.surface = tab; state.settings = false; sheetSet(false); render(); }
   if (e.key === 'n' && state.surface === 'overview' && !state.settings && state.screen === 'board') {
     const waits = ovOrder(), to = waits[(waits.findIndex((r) => r.id === state.nowSel) + 1) % waits.length];
     if (to) { nowPick(to.id); $('#nowt')?.focus(); }

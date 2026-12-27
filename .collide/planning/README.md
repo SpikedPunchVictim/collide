@@ -21,7 +21,7 @@ last dogfood tasks come, in this order:
 3. Planning as a conversation: `ts-0409-wr`, `ts-0407-vs`, `ts-0411-kt`, `ts-0433-fz`, `ts-0434-fh`, `ts-0544-pc`.
 4. Events, pills, and workflows made for a request: `ts-0506-ev`, `ts-0467-ym`, `ts-0558-ms`, `ts-0494-tf`,
    `ts-0498-hb`, `ts-0499-dk`, `ts-0504-sg`, `ts-0505-rw`.
-5. Usage: `ts-0394-we`, `ts-0442-er`, `ts-0562-us`, `ts-0563-sp`.
+5. The status bar, then usage: `ts-0564-sb`, `ts-0394-we`, `ts-0442-er`, `ts-0562-us`, `ts-0563-sp`.
 
 The order is provisional until the dogfood, `ts-0320-zv`, has measured where time goes. Stages 12 to 15 are not split.
 

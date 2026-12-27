@@ -2,11 +2,12 @@
 id: ts-0562-us
 kind: task
 status: ready
-title: "Show usage across runs on its own page, with a strip on the Overview"
+title: "Show usage across runs in the metrics sheet"
 owners: []
 links:
   - { type: blocked-by, to: ts-0394-we }
   - { type: blocked-by, to: ts-0442-er }
+  - { type: blocked-by, to: ts-0564-sb }
 ---
 
 ## Goal
@@ -16,7 +17,7 @@ A person sees what their agents cost, what they got for it, and how close each l
 
 ## Success criteria
 
-- The Overview has one line: today's cost, the runs accepted, and each limit with how much is used. It opens Usage.
+- The status bar shows today's cost and the tightest limit. Either opens Usage, a tab of the metrics sheet.
 - Usage shows the limits first. Each says whether it lasts until its reset at this pace. An agent that reports no limit
   says so, and no figure is guessed.
 - The person picks a range and a grouping: project, epic, workflow, phase or model; and cost, tokens or agent time.
@@ -30,7 +31,7 @@ A person sees what their agents cost, what they got for it, and how close each l
 
 - The sums, the groupings and the pace of a limit, as plain functions over stored rows.
 - A run across midnight, a run with no cost reported, and an empty store.
-- One browser case: open it from the strip, change the range and the grouping, read a column by keyboard.
+- One browser case: open it from the bar, change the range and the grouping, read a column by keyboard.
 
 ## Notes
 
