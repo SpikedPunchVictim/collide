@@ -65,12 +65,12 @@ export function PhaseDigest({ phase, commands, report, diff, problem, runCost = 
   return (
     <section aria-label="Phase digest" className="flex flex-col gap-3 rounded-lg border bg-card p-3 text-sm">
       <h3 className="font-semibold">{segmentLabel(phase.name, phase.round)}</h3>
+      {runCost === null ? null : (
+        <p className="text-xs text-muted-foreground">
+          Cost, tokens, cache hit, active, and wait show run totals (all phases).
+        </p>
+      )}
       <dl aria-label="Phase cost" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        {runCost === null ? null : (
-          <div className="w-full text-xs text-muted-foreground">
-            Run totals (all phases):
-          </div>
-        )}
         <div>
           <dt className="inline font-medium">Cost: </dt>
           <dd className="inline">{cost.costLabel}</dd>
@@ -86,7 +86,7 @@ export function PhaseDigest({ phase, commands, report, diff, problem, runCost = 
           </dd>
         </div>
         <div>
-          <dt className="inline font-medium">Wall: </dt>
+          <dt className="inline font-medium">Phase wall: </dt>
           <dd className="inline">{wallMs === null ? 'unknown' : `${Math.round(wallMs / 1000)}s`}</dd>
         </div>
         <div>
@@ -177,6 +177,10 @@ export function PhasePanel({ owner, run, phase, report, stamp }: PhasePanelProps
   const [patch, setPatch] = useState<NonNullable<DiffResult['patch']> | null>(null)
   const prevTargetRef = useRef<string>('')
   const patchReqRef = useRef(0)
+
+  useEffect(() => () => {
+    patchReqRef.current += 1
+  }, [])
 
   useEffect(() => {
     let gone = false

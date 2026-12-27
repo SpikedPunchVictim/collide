@@ -27,7 +27,7 @@ describe('PhaseDigest', () => {
     )
     expect(html).toContain('aria-label="Phase cost"')
     expect(html).toContain('$0.42 (API-equivalent est.)')
-    expect(html).toContain('Wall: </dt><dd class="inline">12s</dd>')
+    expect(html).toContain('Phase wall: </dt><dd class="inline">12s</dd>')
     expect(html).toContain('Active: </dt><dd class="inline">unknown</dd>')
     expect(html).toContain('Tokens: </dt><dd class="inline">unknown</dd>')
     expect(html).toContain('Cache hit: </dt><dd class="inline">unknown</dd>')

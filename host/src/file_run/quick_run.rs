@@ -368,7 +368,7 @@ impl FileRuns {
         let base = self.checkout_base(board_root, problems);
         let start_phase = table
             .as_ref()
-            .and_then(|wf| wf.phases.first())
+            .and_then(|wf| wf.start_phase())
             .unwrap_or(crate::file_run::PHASE_NAME);
         let model = self.check_agent(start_phase, None, params.budget_usd, problems);
         let guard = match guard_mode::resolve(

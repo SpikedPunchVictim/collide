@@ -870,6 +870,8 @@ struct Shared {
     grants: Mutex<BTreeMap<String, crate::external_grants::GrantSet>>,
     /// Serializes JSON/JSONL read-modify-write persistence (`events.jsonl`, `groups.json`, templates, phase models).
     persist_lock: Mutex<()>,
+    /// Serializes `group.advance` so concurrent callers cannot double-launch or overwrite a live run state.
+    group_advance_lock: Mutex<()>,
     /// [`DaemonOptions::listener_check`], lent to an ACP ask.
     listener_check: ListenerCheck,
 }
@@ -1362,6 +1364,7 @@ impl Daemon {
             secrets: ask_secrets,
             grants: Mutex::new(BTreeMap::new()),
             persist_lock: Mutex::new(()),
+            group_advance_lock: Mutex::new(()),
             listener_check,
         });
         let corpora = make_corpora(&shared, workspaces_dir, corpus_recheck);
@@ -4481,6 +4484,11 @@ fn group_advance(
         ));
     }
     let _: GroupListParams = read_params("group.advance", params)?;
+    // Serialize advances separately from `persist_lock` so reads/events remain unblocked while `start_quick` runs.
+    let _advance_guard = shared
+        .group_advance_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let path = shared.paths.runs_dir.with_file_name("groups.json");
     let from_desk = matches!(session.caller(), Caller::Desk);
 
