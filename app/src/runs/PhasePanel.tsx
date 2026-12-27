@@ -13,7 +13,7 @@ import type { OwnerClient } from '../owner/index.ts'
 import type { RunCallsResultOutput } from '../owner/generated.ts'
 import { callParams, NO_FILTERS } from './breakdown.ts'
 import { segmentLabel } from './track.ts'
-import { summarizePhaseCost } from './usage.ts'
+import { type PhaseCostSummary, summarizePhaseCost, summarizeRecordedCalls } from './usage.ts'
 
 export type Command = RunCallsResultOutput['calls'][number]
 
@@ -25,29 +25,33 @@ export interface PhaseDigestProps {
   /** Null while the diff is read. */
   readonly diff: DiffResult | null
   readonly problem: string | null
+  /** Optional recorded cost summary from `run.record` calls (ts-0442-er). */
+  readonly runCost?: PhaseCostSummary | null
   readonly onOpenFile: (path: string) => void
 }
 
 const RESULT_WORDS = { ok: 'Passed', failed: 'Failed', refused: 'Refused' } as const
 
-export function PhaseDigest({ phase, commands, report, diff, problem, onOpenFile }: PhaseDigestProps) {
+export function PhaseDigest({ phase, commands, report, diff, problem, runCost = null, onOpenFile }: PhaseDigestProps) {
   const gates = Object.entries(phase.gate_results ?? {})
   const wallMs =
     phase.started_ms != null && phase.ended_ms != null
       ? Math.max(0, phase.ended_ms - phase.started_ms)
       : null
-  const cost = summarizePhaseCost({
-    inputTokens: null,
-    outputTokens: null,
-    cacheReadTokens: null,
-    costUsd: phase.spend_usd ?? null,
-    // Keep model/active time unknown until model-only spans are passed; never conflate with wall time.
-    activeMs: null,
-    waitMs: null,
-    cpuMs: null,
-    peakMemoryBytes: null,
-    workspaceBytes: null,
-  })
+  const cost =
+    runCost ??
+    summarizePhaseCost({
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadTokens: null,
+      costUsd: phase.spend_usd ?? null,
+      // Keep model/active time unknown until model-only spans are passed; never conflate with wall time.
+      activeMs: null,
+      waitMs: null,
+      cpuMs: null,
+      peakMemoryBytes: null,
+      workspaceBytes: null,
+    })
   return (
     <section aria-label="Phase digest" className="flex flex-col gap-3 rounded-lg border bg-card p-3 text-sm">
       <h3 className="font-semibold">{segmentLabel(phase.name, phase.round)}</h3>
@@ -72,11 +76,15 @@ export function PhaseDigest({ phase, commands, report, diff, problem, onOpenFile
         </div>
         <div>
           <dt className="inline font-medium">Active: </dt>
-          <dd className="inline">unknown</dd>
+          <dd className="inline">
+            {cost.activeMs === null ? 'unknown' : `${Math.round(cost.activeMs / 1000)}s`}
+          </dd>
         </div>
         <div>
           <dt className="inline font-medium">Wait: </dt>
-          <dd className="inline">unknown</dd>
+          <dd className="inline">
+            {cost.waitMs === null ? 'unknown' : `${Math.round(cost.waitMs / 1000)}s`}
+          </dd>
         </div>
         <div>
           <dt className="inline font-medium">Memory peak: </dt>
@@ -149,6 +157,7 @@ export interface PhasePanelProps {
 export function PhasePanel({ owner, run, phase, report, stamp }: PhasePanelProps) {
   const [commands, setCommands] = useState<readonly Command[] | null>(null)
   const [diff, setDiff] = useState<DiffResult | null>(null)
+  const [runCost, setRunCost] = useState<PhaseCostSummary | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [patch, setPatch] = useState<NonNullable<DiffResult['patch']> | null>(null)
 
@@ -158,12 +167,21 @@ export function PhasePanel({ owner, run, phase, report, stamp }: PhasePanelProps
       if (!gone) setProblem(error instanceof Error ? error.message : String(error))
     }
     setProblem(null)
+    setRunCost(null)
     owner.rpc('run.calls', callParams(run, phase.name, NO_FILTERS)).then((read) => {
       if (!gone) setCommands(read.calls.filter((call) => call.command != null))
     }, failed)
     owner.rpc('run.diff', { run }).then((read) => {
       if (!gone) setDiff(read)
     }, failed)
+    owner.rpc('run.record', { run }).then(
+      (record) => {
+        if (!gone && record.calls.length > 0) {
+          setRunCost(summarizeRecordedCalls(record.calls))
+        }
+      },
+      () => {},
+    )
     return () => {
       gone = true
     }
@@ -184,6 +202,7 @@ export function PhasePanel({ owner, run, phase, report, stamp }: PhasePanelProps
         report={report}
         diff={diff}
         problem={problem}
+        runCost={runCost}
         onOpenFile={open}
       />
       {patch === null ? null : (
