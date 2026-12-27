@@ -1288,10 +1288,11 @@ body{--barh:28px}
 .rows .nowl{padding:0 8px 0 0;scroll-padding:84px 0 76px}
 .nowe .lk,.now .nows button:has(code){min-height:24px}.rows .nowl > section:last-child{margin-bottom:32px}
 .rows .ovx{border-bottom:1px solid var(--border)}
-.rows .ovx .ovr{grid-template-columns:20px minmax(0,1fr) minmax(0,1.12fr) minmax(0,370px);gap:3px 14px;align-items:center;min-height:48px}
+.rows .ovx .ovr{grid-template-columns:20px minmax(0,1fr) minmax(0,1.12fr) minmax(0,340px);gap:3px 14px;align-items:center;min-height:48px}
 .rows .ovr .tw{display:inline-flex;color:var(--muted-foreground);transform:rotate(-90deg);transition:transform .16s cubic-bezier(.2,.8,.2,1)}
 .rows .ovr[aria-expanded="true"] .tw{transform:none}
 .rows .ovr .l{white-space:nowrap}
+.ovr .tt{display:grid;gap:1px;min-width:0}
 .rows .ovx.open{border:1px solid var(--ring);border-radius:var(--radius);background:var(--card);margin:6px 0 10px}
 .rows .ovx.open .ovr{position:sticky;top:0;z-index:3;background:var(--card);border-radius:var(--radius) var(--radius) 0 0}
 .rows .ovx.open .ovr .t{font-size:var(--fs-lg);font-weight:650}
@@ -4885,7 +4886,7 @@ const NOTES = [
     + 'needs nothing else. Planning is second, and shows only once it works.',
     'Alternative: the checks under the agent\'s decisions (the draw before this one). Tidy to read in order; the result of the '
     + 'tests is then below the fold.', 'proposed', 20],
-  ['The Overview is rows that open', 'The whole page is one row for each run, under its project: its name, its state and what it is doing, '
+  ['The Overview is rows that open', 'The whole page is one row for each run, under its project: its name, the model at work and the branch, its state and what it is doing, '
     + 'its progress, time and cost. A row opens in place to its tabs and details, one at a time; the longest wait is open first. What '
     + 'it needs from you comes first inside. Its title and its buttons stay in view while the page scrolls. An answer closes the row, '
     + 'leaves Undo on it, and opens the next one that waits. Full view gives a run the whole page. J and K move between rows, Enter '
@@ -7810,17 +7811,23 @@ function nowReveal() {
   const by = i.top < b.top ? i.top - b.top : i.bottom > b.bottom ? Math.min(i.bottom - b.bottom + 12, i.top - b.top) : 0;
   if (by) box.scrollBy({ top: by, behavior: nowStill() ? 'auto' : 'smooth' });
 }
+// The model at work now; once a run has finished, each one it used.
+function ovModel(r) {
+  const at = r.phases.find((p) => p.state !== 'done');
+  return at ? at.agent || '' : [...new Set(r.phases.map((p) => p.agent).filter(Boolean))].join(', ');
+}
 function ovRowHtml(r) {
   const [s, word, now] = ovStatus(r), done = r.phases.filter((p) => p.state === 'done').length;
   const x = r.needs.find((n) => !state.ovSent.has(n.id));
   return `<button class="ovr ${ovWorks(r) ? 'atwork' : ''}" data-act="now-pick" data-id="${r.id}" ${nowRows()
     ? `aria-expanded="${state.nowSel === r.id && !state.nowShut}" ${state.nowSel === r.id && !state.nowShut ? 'id="nowt"' : ''}><span class="tw">${svg.down}</span`
     : `aria-current="${state.nowSel === r.id}"`}>
-    <span class="t">${esc(ovName(r))}</span><span class="m w"><span class="ovs ${s}"><span class="dot"></span>${esc(word)}</span>
+    <span class="tt"><span class="t">${esc(ovName(r))}</span>${r.phases.length ? `<span class="m">${
+      [ovModel(r), r.line].filter(Boolean).map(esc).join(' · ')}</span>` : ''}</span><span class="m w"><span class="ovs ${s}"><span class="dot"></span>${esc(word)}</span>
     <span>${esc(now)}${x && x.kind !== 'Stuck' ? ` · ${esc(x.at)}` : ''}</span></span>${r.phases.length ? `<span class="m l"><span
       class="ovb" aria-hidden="true">${r.phases.map((p) => `<i class="${s === 'quiet' && p.state === 'run' ? 'quiet' : ovPhase(r, p)}"></i>`).join('')}</span><span>${
       done === r.phases.length ? `All ${done} phases done` : `${esc(r.phases[done].name.split(',')[0])}, phase ${done + 1} of ${r.phases.length}`
-      }</span><span>${r.time} · ${r.cost}</span><span>${esc(r.line)}</span></span>` : ''}</button>`;
+      }</span><span>${r.time} · ${r.cost}</span></span>` : ''}</button>`;
 }
 function overviewHtml() {
   const waits = ovWaits(), stuck = ovStuck(), secs = ovSections(), shown = secs.flatMap((x) => x.runs);
