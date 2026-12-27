@@ -2,7 +2,7 @@
 // picker) and the Settings button, the five tabs with their subtitles and keys, and the page of the tab, or the
 // Settings page the button opens. It is a function of its props, so a test renders it for any state with no browser;
 // `App.tsx` holds the state, whether Settings is open too, so that opening a board can close it (ts-0241-so).
-import { type ReactNode, useCallback, useEffect } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -34,6 +34,8 @@ export interface FrameProps {
   readonly viewPicker?: ReactNode
   /** The Ask button, in the top bar before Settings (`ts-0203-xn`). Nothing shows until given. */
   readonly ask?: ReactNode
+  /** Called when key 3 (`show-waiting`) is pressed while already on the Overview. */
+  readonly onShowWaiting?: () => void
   /** The page of the Tasks tab. */
   readonly tasks: ReactNode
   /** How many items wait for the person on every board, shown on the Overview's button when more than none. */
@@ -60,14 +62,35 @@ export function Frame(props: FrameProps) {
     },
     [onTab, onSettingsOpen],
   )
-  useTabKeys(show)
+  const headerRef = useRef<HTMLElement>(null)
+  // Keep `--header-h` in sync with the sticky bar's real height (it wraps onto two rows in narrow windows).
+  useEffect(() => {
+    const el = headerRef.current
+    if (el === null || typeof ResizeObserver === 'undefined') return
+    const sync = () => {
+      document.documentElement.style.setProperty('--header-h', `${Math.ceil(el.getBoundingClientRect().height)}px`)
+    }
+    sync()
+    const observer = new ResizeObserver(sync)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      document.documentElement.style.removeProperty('--header-h')
+    }
+  }, [])
+  useTabKeys(show, () => {
+    if (!settingsOpen && tab === 'overview') props.onShowWaiting?.()
+  })
   return (
     <Tabs
       value={settingsOpen ? '' : tab}
       onValueChange={(next) => isTab(next) && show(next)}
       className="min-h-screen gap-0"
     >
-      <header className="flex flex-wrap items-center gap-4 border-b bg-chrome px-4 py-2.5">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-30 flex flex-wrap items-center gap-4 border-b bg-chrome px-4 py-2.5"
+      >
         <span className="flex items-center gap-2 text-base font-bold">
           <Logo />
           Collide
@@ -158,16 +181,20 @@ export function Frame(props: FrameProps) {
 }
 
 /** The keys of the tabs (`actions.ts`) show them, except while a text box has the focus. */
-function useTabKeys(show: (tab: TabId) => void) {
+function useTabKeys(show: (tab: TabId) => void, onShowWaiting?: () => void) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target as HTMLElement | null)) return
-      const next = tabOfAction(actionForKey(event.key, 'window'))
-      if (next !== null) show(next)
+      const action = actionForKey(event.key, 'window')
+      const next = tabOfAction(action)
+      if (next !== null) {
+        if (action === 'show-waiting') onShowWaiting?.()
+        show(next)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [show])
+  }, [show, onShowWaiting])
 }
 
 interface PageProps {

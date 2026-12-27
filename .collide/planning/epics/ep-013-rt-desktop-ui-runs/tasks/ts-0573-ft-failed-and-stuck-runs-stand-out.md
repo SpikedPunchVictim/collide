@@ -1,7 +1,7 @@
 ---
 id: ts-0573-ft
 kind: task
-status: ready
+status: done
 title: "A failed or stuck run stands out in the list"
 owners: []
 links: []
@@ -28,3 +28,9 @@ bolder sentence, and its dot is that of a working run. Both are easy to miss.
 - From the UX review of the real app, 2026-12-26 (owner asked for the findings as tasks, 2026-12-27).
 - `app/src/overview/RunRow.tsx` (`toneOf`) and `app/src/runs/working.ts`. Orange is for small marks and words only,
   never a background (`ts-0559-oc`).
+
+### Built (2026-12-27)
+
+- Updated `app/src/overview/RunRow.tsx` to draw distinct inline SVG icons for failed (crossed circle) and stuck (warning triangle) runs, colour the stuck message with `text-waiting`, and keep colour-independent words.
+- Extended `OverviewSection` in `app/src/overview/model.ts` and section headers in `app/src/overview/OverviewPage.tsx` to report `failed` and `may be stuck` counts even when folded.
+- Tests: `pnpm -r typecheck` and `app/test/loop-view.test.tsx` passed.

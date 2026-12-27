@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { WINDOW } from '../frame/LocateWindow.tsx'
 import { parseBudget } from '../loop/budget.ts'
+import { DEFAULT_GUARD_MODE, GUARD_MODES, guardModeWords, guardSourceWords } from '../loop/guard.ts'
 import type { LaunchTaskOutcome, LaunchTaskRequest } from '../loop/loop.ts'
 import type { GuardMode, Presence } from '../loop/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/client.ts'
@@ -61,6 +62,7 @@ export function LaunchDialog({
   const [workflow, setWorkflow] = useState<string>(WORKFLOW_OPTIONS[0].id)
   const [budgetText, setBudgetText] = useState(defaultBudget)
   const [guardMode, setGuardMode] = useState<GuardMode>(defaultGuardMode)
+  const [guardLockedReason, setGuardLockedReason] = useState<string | null>(null)
   const [presence, setPresence] = useState<Presence>(defaultPresence)
   const [preview, setPreview] = useState<G.RunPreviewResultOutput | null>(null)
   const [loadingPreview, setLoadingPreview] = useState(true)
@@ -82,6 +84,33 @@ export function LaunchDialog({
 
   const budget = parseBudget(budgetText)
   const budgetUsd = 'problem' in budget ? null : budget.usd
+
+  useEffect(() => {
+    let active = true
+    owner
+      .rpc('run.guard', {
+        board: boardId,
+        guard_mode: guardMode,
+        presence,
+      })
+      .then(
+        (facts) => {
+          if (!active) return
+          if (facts.source === 'untrusted_author') {
+            setGuardMode(facts.guard_mode)
+            setGuardLockedReason(guardSourceWords(facts.source, facts.reason ?? null))
+          } else {
+            setGuardLockedReason(null)
+          }
+        },
+        () => {
+          if (active) setGuardLockedReason(null)
+        },
+      )
+    return () => {
+      active = false
+    }
+  }, [owner, boardId, guardMode, presence])
 
   useEffect(() => {
     let active = true
@@ -244,12 +273,22 @@ export function LaunchDialog({
             <NativeSelect
               id={guardId}
               value={guardMode}
-              onChange={(e) => setGuardMode(e.target.value as GuardMode)}
+              disabled={guardLockedReason !== null}
+              aria-describedby={`${guardId}-words`}
+              onChange={(e) => {
+                const picked = GUARD_MODES.find((each) => each.mode === e.target.value)
+                if (picked !== undefined) setGuardMode(picked.mode)
+              }}
             >
-              <option value="contained">Contained (sandbox + ask)</option>
-              <option value="guarded">Guarded (ask on writes)</option>
-              <option value="open">Open (allow without asking)</option>
+              {GUARD_MODES.map((each) => (
+                <option key={each.mode} value={each.mode}>
+                  {each.mode === DEFAULT_GUARD_MODE ? `${each.label} (usual)` : each.label}
+                </option>
+              ))}
             </NativeSelect>
+            <p id={`${guardId}-words`} className="text-xs text-muted-foreground">
+              {guardLockedReason ?? guardModeWords(guardMode)}
+            </p>
           </div>
         </div>
 

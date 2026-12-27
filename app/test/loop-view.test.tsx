@@ -806,29 +806,24 @@ describe('a confirmation the CLI asked for', () => {
 })
 
 describe('the two version chips', () => {
-  test('in range: both chips, none flagged, with their names', () => {
+  test('in range: left off the Overview (shown in Settings > Agents)', () => {
     const html = show(stateOf({ versions: claude() }))
-    expect(html).toContain('2.1.325')
-    expect(html).toContain('latest 2.1.330')
-    expect(html).toContain('aria-label="Claude version in use: 2.1.325"')
-    expect(html).toContain('aria-label="Latest published Claude version: 2.1.330"')
+    expect(html).not.toContain('latest 2.1.330')
     expect(html).not.toContain('Outside the tested range')
   })
 
-  test('out of range: the in-use chip says so in words', () => {
+  test('out of range: still warns where a run is started', () => {
     const html = show(stateOf({ versions: claude({ in_use: '2.2.0', in_tested_range: false }) }))
     expect(html).toContain('Outside the tested range')
   })
 
-  test('with no version in use the chip says unknown, and is not marked out of range', () => {
+  test('with no version in use the Overview shows no out-of-range warning', () => {
     const html = show(stateOf({ versions: claude({ in_use: null, in_tested_range: null, in_use_error: 'not found' }) }))
-    expect(html).toContain('unknown')
     expect(html).not.toContain('Outside the tested range')
   })
 
-  test('with no published versions only the in-use chip shows', () => {
+  test('with no published versions the Overview shows no published chip', () => {
     const html = show(stateOf({ versions: claude({ published: null }) }))
-    expect(html).toContain('2.1.325')
     expect(html).not.toContain('latest ')
     expect(html).not.toContain('Latest published')
   })

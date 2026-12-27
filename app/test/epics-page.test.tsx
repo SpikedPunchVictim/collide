@@ -262,10 +262,11 @@ describe('the epic in the drawer', () => {
     expect(html).toContain('ep-001-aa')
   })
 
-  test('has Add to Up next off, with Stage 11 in its words, and the two ways to see the run', async () => {
+  test('has Add to Up next off without naming a plan stage, and the two ways to see the run (ts-0574-lg)', async () => {
     const html = await draw(FIRST)
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add to Up next<\/button>/)
-    expect(html).toContain('comes in Stage 11')
+    expect(html).toContain('Add to Up next is not available yet.')
+    expect(html).not.toMatch(/Stage\s+\d/)
     expect(html).toContain('See the run order')
     expect(html).toContain('See the graph')
   })

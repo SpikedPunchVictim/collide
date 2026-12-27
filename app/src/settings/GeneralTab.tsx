@@ -75,7 +75,7 @@ export function GeneralTab({ listing }: { readonly listing: Listing }) {
         </table>
       </div>
       <details>
-        <summary className="cursor-pointer text-muted-foreground">Details for engineers: the files</summary>
+        <summary className="cursor-pointer text-muted-foreground">Config files and paths</summary>
         <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
           <dt>Default</dt>
           <dd>the settings schema</dd>

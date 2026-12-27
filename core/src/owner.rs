@@ -687,6 +687,12 @@ methods! {
     RunEndTakeOver, "run.end_take_over", Run,
         "0.11, End take-over: the phase's gates then run as usual",
         RunEndTakeOverParams, Ack;
+    RunSeenSet, "run.seen_set", Run,
+        "revision 29, Done since you looked: record the turn a person has seen; last write wins",
+        RunSeenSetParams, RunSeenResult;
+    RunSeenGet, "run.seen_get", Run,
+        "revision 29, Done since you looked: read the turn a person has seen for a session",
+        RunSeenGetParams, RunSeenResult;
     DeskOpen, "desk.open", Desk,
         "0.11, The Desk: starts the board's Desk session when none runs, and names the phase whose terminal shows it",
         DeskOpenParams, DeskOpenResult;
@@ -853,6 +859,9 @@ pub enum Notice {
     /// The list of boards changed: a board was removed (ts-0222-gx).
     #[serde(rename = "board.changed")]
     BoardChanged(BoardChanged),
+    /// A session's seen turn changed (revision 29; ts-0407-vs).
+    #[serde(rename = "run.seen_changed")]
+    RunSeenChanged(RunSeenChanged),
 }
 
 impl Notice {
@@ -863,6 +872,7 @@ impl Notice {
             Notice::RunTerminalOutput(_) => "run.terminal_output",
             Notice::QueueChanged(_) => "queue.changed",
             Notice::BoardChanged(_) => "board.changed",
+            Notice::RunSeenChanged(_) => "run.seen_changed",
         }
     }
 

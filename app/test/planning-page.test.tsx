@@ -32,15 +32,16 @@ describe('the head of the page', () => {
     const html = await page()
     expect(html).toContain('>Planning<')
     expect(html).toContain('read only')
-    expect(html).toContain('Changes are made in the files or by a planning session (Stage 9d).')
+    expect(html).toContain('Changes are made in the files or by a planning session.')
+    expect(html).not.toMatch(/Stage\s+\d/)
   })
 
-  test('has a Plan button that is off and says planning sessions arrive in Stage 9d', async () => {
+  test('has a Plan button that is off and says planning sessions are not available yet', async () => {
     const html = await page()
     const button = html.match(/<button[^>]*>Plan the work…<\/button>/)?.[0]
     expect(button).toBeDefined()
     expect(button).toContain('disabled')
-    expect(html).toContain('Planning sessions arrive in Stage 9d.')
+    expect(html).toContain('Planning sessions are not available yet.')
   })
 
   test('has no Sort and no merge', async () => {

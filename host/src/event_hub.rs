@@ -14,7 +14,7 @@
 //!   at once and sends nothing more.
 
 use collide_core::events::Event;
-use collide_core::owner::{BoardChanged, Notice, QueueChanged, RunOutputNotice};
+use collide_core::owner::{BoardChanged, Notice, QueueChanged, RunOutputNotice, RunSeenChanged};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
@@ -99,6 +99,11 @@ impl Hub {
     /// Sends the change to every subscriber, as a `board.changed` notice (ts-0222-gx).
     pub fn publish_board(&self, changed: BoardChanged) {
         self.publish(&Notice::BoardChanged(changed));
+    }
+
+    /// Sends the seen-turn change to every subscriber, as a `run.seen_changed` notice (ts-0407-vs).
+    pub fn publish_seen(&self, changed: RunSeenChanged) {
+        self.publish(&Notice::RunSeenChanged(changed));
     }
 
     /// Sends one new entry of a phase's output to every subscriber, as a `run.output` notice.

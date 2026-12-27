@@ -487,6 +487,6 @@ export function partsOf(input: DrawerInput): Part[] {
     parts.push({ id: 'fields', title: `Fields from ${source.name}` })
   }
   if (source?.scope === 'ref') parts.push({ id: 'copies', title: 'In each copy of the project' })
-  parts.push({ id: 'details', title: 'Details for engineers' })
+  parts.push({ id: 'details', title: 'Ids, paths and raw data' })
   return parts
 }

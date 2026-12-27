@@ -93,7 +93,7 @@ describe('the drawer of a plan task', () => {
       'Changes',
       'Fields from plan',
       'In each copy of the project',
-      'Details for engineers',
+      'Ids, paths and raw data',
     ])
   })
 

@@ -1,7 +1,7 @@
 ---
 id: ts-0571-eb
 kind: task
-status: ready
+status: done
 title: "An empty project leads with what works"
 owners: []
 links: []
@@ -26,3 +26,8 @@ A new project's first suggestion, "Plan it first: most people start here", is sw
 
 - From the UX review of the real app, 2026-12-26 (owner asked for the findings as tasks, 2026-12-27).
 - `app/src/firstrun/EmptyBoard.tsx`. Drawn in `docs/mockups/board.html` (note 113; sample `empty`).
+
+### Built (2026-12-27)
+
+- Updated `app/src/firstrun/EmptyBoard.tsx` to lead with "Start with a task" as the primary focused choice, and removed the disabled "Plan it first" card and "Stage 9d" text.
+- Updated and passed `app/test/first-run.test.tsx`.

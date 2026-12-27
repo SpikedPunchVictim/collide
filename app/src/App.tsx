@@ -200,6 +200,7 @@ function Window({
     where: tasksPage.views.find((each) => each.view.name === tasksPage.view)?.view.where ?? null,
   }
   const [tab, setTab] = useState<TabId>('tasks')
+  const [waitingSignal, setWaitingSignal] = useState(0)
   const [dockOpen, setDockOpen] = useState(false)
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.
@@ -342,6 +343,7 @@ function Window({
           onTab={setTab}
           settingsOpen={settingsOpen}
           onSettingsOpen={openSettings}
+          onShowWaiting={() => setWaitingSignal((n) => n + 1)}
           boards={state.boards}
           boardId={state.boardId}
           folderProblems={state.folderProblems}
@@ -424,6 +426,7 @@ function Window({
               onFilter={setRunFilter}
               onTrust={trust.prompt === null ? null : trust.show}
               onShowTasks={showTasks}
+              waitingSignal={waitingSignal}
               drawer={drawerOfRun}
             />
           }
@@ -440,7 +443,7 @@ function Window({
               />
             )
           }
-          comms={<CommsPage owner={owner} boardId={board === undefined || missing ? null : board.id} />}
+          comms={<CommsPage owner={owner} boardId={board === undefined || missing ? null : board.id} runs={state.runs} />}
           planning={
             <PlanningPage
               owner={owner}

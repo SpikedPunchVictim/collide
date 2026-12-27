@@ -216,15 +216,11 @@ describe('the empty board', () => {
     expect(html).toContain('with the built-in packs')
   })
 
-  test('puts Plan it first first, with its 9d tag, and its button off and saying it arrives in Stage 9d', () => {
+  test('leads with Start with a task and names no plan stage (ts-0571-eb)', () => {
     const html = empty()
-    expect(html.indexOf('Plan it first')).toBeGreaterThan(-1)
-    expect(html.indexOf('Plan it first')).toBeLessThan(html.indexOf('Start with a task'))
-    expect(html).toContain('>9d</span>')
-    expect(html).toMatch(
-      /<button[^>]*disabled=""[^>]*title="Planning sessions arrive in Stage 9d"[^>]*>Start a planning session/,
-    )
-    expect(html).toContain('Arrives in Stage 9d.')
+    expect(html).toContain('Start with a task')
+    expect(html).not.toContain('Plan it first')
+    expect(html).not.toMatch(/Stage\s+\d/)
   })
 
   test('offers Start with a task, which is off until something is written', () => {

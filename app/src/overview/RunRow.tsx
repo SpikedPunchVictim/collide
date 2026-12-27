@@ -30,18 +30,22 @@ const STEP: Record<SegmentStatus, string> = {
   lost: 'bg-failed',
 }
 
-/** The dot and the word of where a run stands. The word says it, and the colour repeats it. */
-function toneOf({ run, needs, quiet }: OverviewRun): { dot: string; text: string } {
-  if (needs.length > 0 || quiet) return { dot: 'bg-waiting', text: 'text-waiting' }
+/** The dot or icon and the word of where a run stands. Shape and words tell them apart without colour. */
+function toneOf({ run, needs, quiet }: OverviewRun): {
+  dot: string
+  text: string
+  icon: 'failed' | 'stuck' | 'dot'
+} {
+  if (run.state.state === 'failed') return { dot: 'bg-failed', text: 'text-failed', icon: 'failed' }
+  if (quiet) return { dot: 'bg-waiting', text: 'text-waiting', icon: 'stuck' }
+  if (needs.length > 0) return { dot: 'bg-waiting', text: 'text-waiting', icon: 'dot' }
   switch (run.state.state) {
     case 'running':
-      return { dot: 'bg-working', text: 'text-working' }
+      return { dot: 'bg-working', text: 'text-working', icon: 'dot' }
     case 'ended':
-      return { dot: 'bg-done', text: 'text-done' }
-    case 'failed':
-      return { dot: 'bg-failed', text: 'text-failed' }
+      return { dot: 'bg-done', text: 'text-done', icon: 'dot' }
     default:
-      return { dot: 'bg-muted-foreground', text: 'text-foreground' }
+      return { dot: 'bg-muted-foreground', text: 'text-foreground', icon: 'dot' }
   }
 }
 
@@ -68,19 +72,32 @@ export function RunRow({ entry, title, nowMs, open, onToggle, children }: RunRow
       state={
         <>
           <span className={cn('flex items-center gap-1.5 font-semibold', tone.text)}>
-            <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', tone.dot)} />
+            {tone.icon === 'failed' ? (
+              <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" className="size-3.5 shrink-0">
+                <circle cx="8" cy="8" r="6" />
+                <path d="M5.75 5.75l4.5 4.5M10.25 5.75l-4.5 4.5" strokeLinecap="round" />
+              </svg>
+            ) : tone.icon === 'stuck' ? (
+              <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" className="size-3.5 shrink-0">
+                <path d="M8 2L14.5 13.5H1.5L8 2z" strokeLinejoin="round" />
+                <path d="M8 6.5v3.25" strokeLinecap="round" />
+                <circle cx="8" cy="11.7" r="0.6" fill="currentColor" stroke="none" />
+              </svg>
+            ) : (
+              <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', tone.dot)} />
+            )}
             {runStateWords(run.state)}
           </span>
           {needs.length === 0 ? null : (
-            <Badge variant="destructive" className="text-2xs">{`${needs.length} waiting`}</Badge>
+            <Badge variant="destructive" className="text-xs">{`${needs.length} waiting`}</Badge>
           )}
           {run.from_desk === true ? (
-            <Badge variant="outline" className="text-2xs">
+            <Badge variant="outline" className="text-xs">
               From the Desk
             </Badge>
           ) : null}
           {quiet ? (
-            <span className="font-medium">
+            <span className="font-medium text-waiting">
               {`May be stuck: no output for ${durationWords(nowMs - (run.last_output_ms ?? run.started_ms))}`}
             </span>
           ) : null}

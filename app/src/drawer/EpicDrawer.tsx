@@ -86,7 +86,7 @@ export interface EpicViewProps {
   readonly crumbs?: ReactNode
 }
 
-const UP_NEXT_WORDS = 'Add to Up next comes in Stage 11, with groups and Autopilot. It is off until then.'
+const UP_NEXT_WORDS = 'Add to Up next is not available yet.'
 
 
 export function EpicView(props: EpicViewProps) {
@@ -152,7 +152,7 @@ export function EpicView(props: EpicViewProps) {
         </PartSection>
         <PartSection
           id="details"
-          title="Details for engineers"
+          title="Ids, paths and raw data"
           folded={shut.includes('details')}
           onFlip={flip('details')}
         >

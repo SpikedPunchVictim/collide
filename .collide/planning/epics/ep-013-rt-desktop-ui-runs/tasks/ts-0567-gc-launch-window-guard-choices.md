@@ -1,7 +1,7 @@
 ---
 id: ts-0567-gc
 kind: task
-status: ready
+status: done
 title: "The launch window offers the guard modes that exist, in plain words"
 owners: []
 links: []
@@ -30,3 +30,9 @@ agent may do.
 - From the UX review of the real app, 2026-12-26 (owner asked for the findings as tasks, 2026-12-27).
 - A bug, not only wording. `app/src/runs/LaunchDialog.tsx` writes its own options and casts them to `GuardMode`, which
   hides the mismatch from the type check. Remove the cast.
+
+### Built (2026-12-27)
+
+- Replaced the hardcoded Contained/Guarded/Open options and `as GuardMode` cast in `app/src/runs/LaunchDialog.tsx` with `GUARD_MODES`, `DEFAULT_GUARD_MODE`, `guardModeWords`, and `guardSourceWords` from `app/src/loop/guard.ts`.
+- Added a `run.guard` check in `LaunchDialog` so an untrusted author's reason shows and disables loosening the mode.
+- Tests: `app/test/launch-guard.test.tsx` and `pnpm -r typecheck` passed.

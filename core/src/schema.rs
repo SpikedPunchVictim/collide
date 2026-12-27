@@ -359,6 +359,10 @@ pub fn registry() -> Registry {
     registry.add::<owner::RunTakeOverResult>();
     registry.add::<owner::RunTerminalInputParams>();
     registry.add::<owner::RunTerminalResizeParams>();
+    registry.add::<owner::RunSeenSetParams>();
+    registry.add::<owner::RunSeenGetParams>();
+    registry.add::<owner::RunSeenResult>();
+    registry.add::<owner::RunSeenChanged>();
     registry.add::<owner::TaskApplyParams>();
     registry.add::<owner::TaskApplyResult>();
     registry.add::<owner::TaskChangesParams>();

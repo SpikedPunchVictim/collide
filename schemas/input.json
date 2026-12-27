@@ -7140,6 +7140,24 @@
             "params"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A session's seen turn changed (revision 29; ts-0407-vs).",
+          "properties": {
+            "method": {
+              "const": "run.seen_changed",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/RunSeenChanged"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -11319,6 +11337,76 @@
         "all"
       ],
       "type": "string"
+    },
+    "RunSeenChanged": {
+      "additionalProperties": false,
+      "description": "Params of the `run.seen_changed` notice, sent to every subscribed window when a session's seen turn changes.",
+      "properties": {
+        "run": {
+          "type": "string"
+        },
+        "seen_turn": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "run",
+        "seen_turn"
+      ],
+      "type": "object"
+    },
+    "RunSeenGetParams": {
+      "additionalProperties": false,
+      "description": "`run.seen_get` params (revision 29; ts-0407-vs).",
+      "properties": {
+        "run": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
+    "RunSeenResult": {
+      "additionalProperties": false,
+      "description": "Result of `run.seen_get` and `run.seen_set`.",
+      "properties": {
+        "run": {
+          "type": "string"
+        },
+        "seen_turn": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "run",
+        "seen_turn"
+      ],
+      "type": "object"
+    },
+    "RunSeenSetParams": {
+      "additionalProperties": false,
+      "description": "`run.seen_set` params (revision 29; ts-0407-vs): records the turn a person has seen for a session. Last write wins.",
+      "properties": {
+        "run": {
+          "type": "string"
+        },
+        "seen_turn": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "run",
+        "seen_turn"
+      ],
+      "type": "object"
     },
     "RunSettings": {
       "additionalProperties": false,
@@ -16560,6 +16648,18 @@
     },
     "RunRewindResult": {
       "$ref": "#/$defs/RunRewindResult"
+    },
+    "RunSeenChanged": {
+      "$ref": "#/$defs/RunSeenChanged"
+    },
+    "RunSeenGetParams": {
+      "$ref": "#/$defs/RunSeenGetParams"
+    },
+    "RunSeenResult": {
+      "$ref": "#/$defs/RunSeenResult"
+    },
+    "RunSeenSetParams": {
+      "$ref": "#/$defs/RunSeenSetParams"
     },
     "RunStartFileParams": {
       "$ref": "#/$defs/RunStartFileParams"

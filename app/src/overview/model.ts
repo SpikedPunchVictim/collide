@@ -21,6 +21,8 @@ export interface OverviewSection {
   /** What waits and belongs to no run. */
   readonly items: readonly QueueItem[]
   readonly waiting: number
+  readonly failed: number
+  readonly stuck: number
 }
 
 /** Runs that need the person first, the longest wait at the top; then those going; then those over, newest first. */
@@ -53,7 +55,9 @@ export function overviewSections(
       .sort(inOrder)
     const loose = items.filter((item) => (item.run == null || !listed.has(item.run)) && place(boardOf(item)) === id)
     const waiting = loose.length + own.reduce((sum, each) => sum + each.needs.length, 0)
-    return { id, name, missing, runs: own, items: loose, waiting }
+    const failed = own.filter((each) => each.run.state.state === 'failed').length
+    const stuck = own.filter((each) => each.quiet).length
+    return { id, name, missing, runs: own, items: loose, waiting, failed, stuck }
   }
   const rest = section(null, 'No project', false)
   return [

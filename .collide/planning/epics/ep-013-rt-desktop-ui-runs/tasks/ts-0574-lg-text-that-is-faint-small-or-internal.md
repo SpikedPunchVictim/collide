@@ -1,7 +1,7 @@
 ---
 id: ts-0574-lg
 kind: task
-status: ready
+status: done
 title: "Fix text that is faint, too small or internal"
 owners: []
 links: []
@@ -31,3 +31,10 @@ Small faults of reading, found on several pages.
 - `app/src/index.css`, `app/src/frame/Frame.tsx`, `app/src/settings/AgentsTab.tsx`, `app/src/loop/words.ts`,
   `app/src/planning/PlanningView.tsx`. "Stage 9d" on the empty board is `ts-0571-eb`.
 - Measure the contrast again first: the ocean blue and the rows came in around the same time.
+
+### Built (2026-12-27)
+
+- Bumped `--text-2xs` from `11px` to `12px` in `app/src/index.css` (and updated `app/test/style-scan.test.ts`).
+- Removed normal Claude version chips from the Overview in `app/src/overview/OverviewPage.tsx` while keeping the out-of-range warning where runs start.
+- Removed user-facing `Stage N` wording in `app/src/planning/PlanningView.tsx` and `app/src/drawer/EpicDrawer.tsx`, renamed "Details for engineers" to "Ids, paths and raw data" (`app/src/drawer/model.ts`, `app/src/drawer/EpicDrawer.tsx`) and "Config files and paths" (`app/src/settings/GeneralTab.tsx`), and added padding to `app/src/settings/AgentsTab.tsx`.
+- Tests: `contrast.test.ts` (41 pairs, light and dark), `style-scan.test.ts`, `epics-page.test.tsx`, `planning-page.test.tsx`, `drawer.test.tsx`, and `loop-view.test.tsx` all passed.

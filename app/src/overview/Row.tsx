@@ -27,14 +27,19 @@ export function Row(props: RowProps) {
       aria-label={name}
       data-row={open ? 'open' : 'shut'}
       className={cn(
-        'scroll-mt-14 rounded-lg border bg-card',
+        'scroll-mt-[calc(var(--header-h,0px)+1rem)] rounded-lg border bg-card',
         fromDesk && 'border-primary/50',
         open && 'border-ring',
         // Slow here: the page can hold many at once.
         works && 'atwork [--orbit-time:9s]',
       )}
     >
-      <h3 className={cn('rounded-lg bg-card', open && 'sticky top-0 z-10 rounded-b-none border-b')}>
+      <h3
+        className={cn(
+          'rounded-lg bg-card',
+          open && 'sticky top-[var(--header-h,0px)] z-10 rounded-b-none border-b',
+        )}
+      >
         <button
           type="button"
           aria-expanded={open}

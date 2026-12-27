@@ -71,6 +71,8 @@ export const OWNER_METHODS = {
   'desk.open': call<G.DeskOpenParamsInput, G.DeskOpenResultOutput>(),
   'run.ask_accept': call<G.RunAskAcceptParamsInput, G.RunAskAcceptResultOutput>(),
   'run.end_take_over': call<G.RunEndTakeOverParamsInput, G.AckOutput>(),
+  'run.seen_set': call<G.RunSeenSetParamsInput, G.RunSeenResultOutput>(),
+  'run.seen_get': call<G.RunSeenGetParamsInput, G.RunSeenResultOutput>(),
   'queue.list': call<G.QueueListParamsInput, G.QueueListResultOutput>(),
   'queue.context': call<G.QueueContextParamsInput, G.ContextRecordOutput>(),
   'queue.answer': call<G.QueueAnswerParamsInput, G.QueueAnswerResultOutput>(),

@@ -1,6 +1,6 @@
 // What an open run's row shows (ts-0566-rw): what a person does to the run, and its tabs. What waits comes first, while
 // something does. Give it the run's id as its key: the tab and the step that are open belong to one run.
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -22,12 +22,27 @@ export interface RunPaneProps extends Pick<RunDetailProps, 'owner' | 'state' | '
   readonly onFull: (full: boolean) => void
   /** Opens the run's task, or null when it is on no board that is read. */
   readonly onOpenTask: (() => void) | null
+  /** Incremented by key 3 (`show-waiting`) to switch back to the Needs you tab. */
+  readonly focusNeedsSignal?: number
   readonly actions: RunDetailProps['actions'] & RunControlsProps['actions']
 }
 
-export function RunPane({ run, needs, cards, nowMs, full, onFull, onOpenTask, ...rest }: RunPaneProps) {
+export function RunPane({
+  run,
+  needs,
+  cards,
+  nowMs,
+  full,
+  onFull,
+  onOpenTask,
+  focusNeedsSignal = 0,
+  ...rest
+}: RunPaneProps) {
   const [picked, setPicked] = useState<string | null>(null)
   const [step, setStep] = useState<string | null>(null)
+  useEffect(() => {
+    if (focusNeedsSignal > 0 && needs.length > 0) setPicked('needs')
+  }, [focusNeedsSignal, needs.length])
   const waits = needs.length > 0
   const tab = picked === null || (picked === 'needs' && !waits) ? (waits ? 'needs' : 'workflow') : picked
   const detail = { ...rest, run, nowMs, step, onStep: setStep }

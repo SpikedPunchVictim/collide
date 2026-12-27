@@ -70,7 +70,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 17] = [
+pub const MIGRATIONS: [Migration; 18] = [
     Migration {
         version: 1,
         name: "events",
@@ -186,7 +186,20 @@ pub const MIGRATIONS: [Migration; 17] = [
         name: "usage_model",
         sql: USAGE_MODEL_SQL,
     },
+    Migration {
+        version: 18,
+        name: "session_seen",
+        sql: SESSION_SEEN_SQL,
+    },
 ];
+
+/// The last turn a person has seen for each session (revision 29; ts-0407-vs). Last write wins so every window agrees.
+const SESSION_SEEN_SQL: &str = "
+    CREATE TABLE session_seen (
+        run       TEXT PRIMARY KEY,
+        seen_turn INTEGER NOT NULL
+    )
+";
 
 /// The model that gave a response (ts-0565-mn), as the agent names it. NULL for a row that is not a response of the
 /// session's own, for an agent that names none, and for a row recorded before this.
@@ -564,6 +577,62 @@ impl Store {
             note_transition(&tx, event.seq, event.wall_ms, run, to)?;
         }
         tx.commit().map_err(|e| sql_error(context, e))
+    }
+
+    /// Records the turn a person has seen for `run` (revision 29; ts-0407-vs). Last write wins.
+    pub fn set_session_seen(&self, run: &str, seen_turn: u64) -> Result<(), StoreError> {
+        let mut conn = self.connect()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| sql_error("starting the session seen write", e))?;
+        let turn = i64::try_from(seen_turn).unwrap_or(i64::MAX);
+        tx.execute(
+            "INSERT INTO session_seen (run, seen_turn) VALUES (?1, ?2)
+             ON CONFLICT(run) DO UPDATE SET seen_turn = excluded.seen_turn",
+            params![run, turn],
+        )
+        .map_err(|e| sql_error("writing the session seen turn", e))?;
+        tx.commit()
+            .map_err(|e| sql_error("committing the session seen write", e))
+    }
+
+    /// Reads the turn a person has seen for `run`, or `None` when none was recorded yet.
+    pub fn session_seen(&self, run: &str) -> Result<Option<u64>, StoreError> {
+        let conn = self.connect()?;
+        match conn.query_row(
+            "SELECT seen_turn FROM session_seen WHERE run = ?1",
+            params![run],
+            |row| row.get::<_, i64>(0),
+        ) {
+            Ok(turn) => Ok(Some(u64::try_from(turn).unwrap_or(0))),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(sql_error("reading the session seen turn", e)),
+        }
+    }
+
+    /// Every recorded seen turn across runs.
+    pub fn all_session_seen(&self) -> Result<std::collections::BTreeMap<String, u64>, StoreError> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare("SELECT run, seen_turn FROM session_seen")
+            .map_err(|e| sql_error("preparing the session seen query", e))?;
+        let mut rows = stmt
+            .query([])
+            .map_err(|e| sql_error("querying the session seen turns", e))?;
+        let mut out = std::collections::BTreeMap::new();
+        while let Some(row) = rows
+            .next()
+            .map_err(|e| sql_error("reading a session seen row", e))?
+        {
+            let run: String = row
+                .get(0)
+                .map_err(|e| sql_error("reading a session seen run id", e))?;
+            let turn: i64 = row
+                .get(1)
+                .map_err(|e| sql_error("reading a session seen turn", e))?;
+            out.insert(run, u64::try_from(turn).unwrap_or(0));
+        }
+        Ok(out)
     }
 
     /// The number of the oldest event the log holds. An empty log has none, and its answer is the number the first
@@ -2647,5 +2716,21 @@ mod tests {
             .execute("DELETE FROM events WHERE seq = 1", [])
             .unwrap();
         assert_eq!(store.oldest_seq().unwrap(), 2);
+    }
+
+    #[test]
+    fn session_seen_round_trips_and_last_write_wins() {
+        let dir = TempDir::new();
+        let store = Store::open(dir.path()).unwrap();
+        assert_eq!(store.session_seen("run-1").unwrap(), None);
+        store.set_session_seen("run-1", 4).unwrap();
+        assert_eq!(store.session_seen("run-1").unwrap(), Some(4));
+        // Mark unread sets it back one turn: last write wins even when smaller.
+        store.set_session_seen("run-1", 3).unwrap();
+        assert_eq!(store.session_seen("run-1").unwrap(), Some(3));
+        store.set_session_seen("run-2", 1).unwrap();
+        let all = store.all_session_seen().unwrap();
+        assert_eq!(all.get("run-1"), Some(&3));
+        assert_eq!(all.get("run-2"), Some(&1));
     }
 }

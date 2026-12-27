@@ -1,7 +1,7 @@
 ---
 id: ts-0568-tb
 kind: task
-status: ready
+status: done
 title: "The top bar stays in view"
 owners: []
 links: []
@@ -27,3 +27,9 @@ The top bar scrolls away with the page, and takes the waiting count and the page
 
 - From the UX review of the real app, 2026-12-26 (owner asked for the findings as tasks, 2026-12-27).
 - `app/src/frame/Frame.tsx`. The bar wraps to two lines in a narrow window, so its height is not fixed.
+
+### Built (2026-12-27)
+
+- Made the top bar sticky (`sticky top-0 z-30`) in `app/src/frame/Frame.tsx` and synced its live height to `--header-h` via `ResizeObserver`.
+- Updated open Overview row headers in `app/src/overview/Row.tsx` to stick at `top-[var(--header-h,0px)]` with matching `scroll-mt`.
+- Tests: `pnpm -r typecheck` and `app/test/frame.test.tsx` passed.

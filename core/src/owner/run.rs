@@ -1038,3 +1038,34 @@ pub struct RunTerminalOutput {
     pub terminal: String,
     pub data: String,
 }
+
+/// `run.seen_set` params (revision 29; ts-0407-vs): records the turn a person has seen for a session. Last write wins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunSeenSetParams {
+    pub run: String,
+    pub seen_turn: u64,
+}
+
+/// `run.seen_get` params (revision 29; ts-0407-vs).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunSeenGetParams {
+    pub run: String,
+}
+
+/// Result of `run.seen_get` and `run.seen_set`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunSeenResult {
+    pub run: String,
+    pub seen_turn: u64,
+}
+
+/// Params of the `run.seen_changed` notice, sent to every subscribed window when a session's seen turn changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunSeenChanged {
+    pub run: String,
+    pub seen_turn: u64,
+}

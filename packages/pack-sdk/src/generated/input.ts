@@ -808,6 +808,10 @@ export type OwnerNotice =
       method: 'board.changed'
       params: BoardChanged
     }
+  | {
+      method: 'run.seen_changed'
+      params: RunSeenChanged
+    }
 export type JsonRpc2 = '2.0'
 /**
  * A request's id: a number or a text, as JSON-RPC allows.
@@ -1527,6 +1531,10 @@ export interface Schemas {
   RunRevokeHostResult?: RunRevokeHostResult
   RunRewindParams?: RunRewindParams
   RunRewindResult?: RunRewindResult
+  RunSeenChanged?: RunSeenChanged
+  RunSeenGetParams?: RunSeenGetParams
+  RunSeenResult?: RunSeenResult
+  RunSeenSetParams?: RunSeenSetParams
   RunStartFileParams?: RunStartFileParams
   RunStartParams?: RunStartParams
   RunStartResult?: RunStartResult
@@ -3820,6 +3828,13 @@ export interface BoardChanged {
   removed?: string[]
 }
 /**
+ * Params of the `run.seen_changed` notice, sent to every subscribed window when a session's seen turn changes.
+ */
+export interface RunSeenChanged {
+  run: string
+  seen_turn: number
+}
+/**
  * A message from the daemon that expects no answer.
  */
 export interface OwnerNotification {
@@ -5145,6 +5160,26 @@ export interface RunRewindParams {
    */
   commit: string
   run: string
+}
+/**
+ * `run.seen_get` params (revision 29; ts-0407-vs).
+ */
+export interface RunSeenGetParams {
+  run: string
+}
+/**
+ * Result of `run.seen_get` and `run.seen_set`.
+ */
+export interface RunSeenResult {
+  run: string
+  seen_turn: number
+}
+/**
+ * `run.seen_set` params (revision 29; ts-0407-vs): records the turn a person has seen for a session. Last write wins.
+ */
+export interface RunSeenSetParams {
+  run: string
+  seen_turn: number
 }
 /**
  * `run.start_file` params: a run of one task file, with no board and no workflow (ts-0065-kx). The daemon runs the

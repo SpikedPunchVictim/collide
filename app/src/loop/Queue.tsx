@@ -25,6 +25,7 @@ import {
   writeDraftComments,
 } from './diff-comments.ts'
 import { HostCard, type HostActions, WhyItAsks } from './HostCard.tsx'
+import { hasProblemCheck, parseLookHereFirst, sortReviewChecks } from './review.ts'
 import { SourceCheckCard, type SourceCheckActions } from './SourceCheckCard.tsx'
 import { StatusCheckCard, type StatusCheckActions } from './StatusCheckCard.tsx'
 import type { SourceFacts } from './source-facts.ts'
@@ -525,6 +526,12 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
   }
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
   const cost = costWords(record)
+  const report = record?.report ?? null
+  const changedPaths = useMemo(() => new Set(diff?.files.map((f) => f.path) ?? []), [diff])
+  const lookHere = useMemo(() => parseLookHereFirst(report, changedPaths), [report, changedPaths])
+  // Collide records no gate checks on a review before gates run in the daemon (ts-0570-rs).
+  const checks = sortReviewChecks([])
+  const acceptAnyway = hasProblemCheck(checks)
   const findings = record?.ref_findings ?? []
   const flagged = findings.length > 0
   const budgetProblem = 'problem' in budget ? budget.problem : null
@@ -557,6 +564,59 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-base">
+        <section aria-label="What it did" className="flex flex-col gap-1.5 rounded-md border bg-muted/30 p-3 text-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-semibold">What it did</h3>
+            <span className="text-xs text-muted-foreground">Agent&apos;s own words</span>
+          </div>
+          {report === null || report.trim() === '' ? (
+            <p className="text-muted-foreground">The agent left no summary report.</p>
+          ) : (
+            <p className="whitespace-pre-wrap">{report}</p>
+          )}
+        </section>
+        {lookHere.length === 0 ? null : (
+          <section
+            aria-label="Look here first"
+            className="flex flex-col gap-1.5 rounded-md border border-ask-edge bg-ask-tint p-3 text-sm"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-semibold">Look here first</h3>
+              <span className="text-xs text-muted-foreground">Agent&apos;s own words</span>
+            </div>
+            <ul className="flex flex-col gap-1">
+              {lookHere.map((place) => (
+                <li key={`${place.path}:${place.line ?? ''}`}>
+                  <button
+                    type="button"
+                    onClick={() => void actions.pickFile(place.path)}
+                    className="cursor-pointer text-left text-xs hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <span className="font-mono font-semibold">
+                      {place.line === null ? place.path : `${place.path}:${place.line}`}
+                    </span>
+                    {place.reason === '' ? null : ` — ${place.reason}`}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section aria-label="Checks" className="flex flex-col gap-1.5 text-sm">
+          <h3 className="font-semibold">Checks</h3>
+          {checks.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No check was run by Collide yet.</p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {checks.map((check) => (
+                <li key={check.name} className="flex items-center gap-2 text-xs">
+                  <span className="font-medium">{check.status === 'passed' ? 'Passed' : check.status === 'failed' ? 'Failed' : 'Did not run'}</span>
+                  <span>{check.name}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
         {cost === null ? null : <p>{`Cost ${cost}`}</p>}
         {diff === null ? (
           <p className="text-muted-foreground">
@@ -688,11 +748,11 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
           sending={sending}
           actions={actions}
         />
-        <div className="flex flex-wrap gap-2">
+        <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 border-t bg-card py-2.5">
           {takes('accept') ? (
             <div className="flex flex-col gap-1">
               <Button disabled={sending} onClick={() => void actions.accept(item.id)}>
-                Accept the run
+                {acceptAnyway ? 'Accept it anyway' : 'Accept the run'}
               </Button>
               {flagged ? <small className="text-muted-foreground">{FLAG_STAYS_WORDS}</small> : null}
             </div>

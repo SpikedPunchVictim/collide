@@ -57,6 +57,8 @@ export interface OverviewPageProps {
   readonly onShowTasks: () => void
   /** What the task's panel reads. It is of the board of the run picked, which picking a run shows. */
   readonly drawer: Pick<DrawerProps, 'boardId' | 'data' | 'board' | 'stamp'> | null
+  /** Incremented when key 3 (`show-waiting`) is pressed on the Overview (`ts-0569-wk`). */
+  readonly waitingSignal?: number
   /** The delay before the loading bars show; a test passes 0 to draw them at once. */
   readonly loadingDelayMs?: number
 }
@@ -64,7 +66,19 @@ export interface OverviewPageProps {
 const itemsOf = (sections: readonly OverviewSection[]) => sections.flatMap((section) => section.items)
 
 export function OverviewPage(props: OverviewPageProps) {
-  const { owner, state, actions, nowMs, filter, onFilter, onTrust = null, onShowTasks, drawer, loadingDelayMs } = props
+  const {
+    owner,
+    state,
+    actions,
+    nowMs,
+    filter,
+    onFilter,
+    onTrust = null,
+    onShowTasks,
+    drawer,
+    waitingSignal = 0,
+    loadingDelayMs,
+  } = props
   const { run } = state
   // The run that is followed has its row, though the list stops at the newest runs.
   const runs = run === null || state.runs.some((each) => each.id === run.id) ? state.runs : [...state.runs, run]
@@ -90,6 +104,9 @@ export function OverviewPage(props: OverviewPageProps) {
   const [taskOpen, setTaskOpen] = useState(false)
   /** What the last answer did, kept while the page goes on to the next thing that waits. */
   const [said, setSaid] = useState<{ run: string; words: string } | null>(null)
+  /** Status message from key 3 (`show-waiting`) when nothing waits or the filter hides it. */
+  const [waitingNote, setWaitingNote] = useState<string | null>(null)
+  const lastWaitingSignal = useRef(waitingSignal)
 
   useEffect(() => {
     actions.holdChosen(true)
@@ -167,6 +184,30 @@ export function OverviewPage(props: OverviewPageProps) {
       setFull(false)
       goTo(next)
     }
+  })
+
+  useEffect(() => {
+    if (waitingSignal === lastWaitingSignal.current) return
+    lastWaitingSignal.current = waitingSignal
+    const target = longestWaiting(state.items) ?? state.items[0] ?? null
+    if (target === null) {
+      setWaitingNote('Nothing is waiting for you.')
+      return
+    }
+    setFull(false)
+    const holds = sections.find((each) => each.runs.some((one) => one.run.id === target.run))
+    if (holds !== undefined && folded.has(holds.id)) fold(holds.id)
+    if (target.run != null && !listed.has(target.run)) {
+      // Per ts-0569-wk: say which filter hides it, and do not clear the filter.
+      setWaitingNote(`What has waited longest is hidden by the "${filter}" filter.`)
+      return
+    }
+    setWaitingNote(null)
+    pickItem(target)
+    requestAnimationFrame(() => {
+      const btn = rows.current?.querySelector<HTMLElement>('[data-row="open"] button')
+      btn?.focus()
+    })
   })
 
   const waiting = state.items.length
@@ -260,7 +301,6 @@ export function OverviewPage(props: OverviewPageProps) {
             ].join(' · ')}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {chips === null ? null : <Chips inUse={chips.inUse} published={chips.published} />}
             <ChoiceGroup label="Runs shown" choices={filters} chosen={filter} onChoose={onFilter} />
             <Button variant="outline" size="sm" aria-expanded={promptOpen} onClick={() => setPromptOpen(!promptOpen)}>
               {promptOpen ? 'Hide quick prompt' : 'New quick prompt'}
@@ -276,6 +316,9 @@ export function OverviewPage(props: OverviewPageProps) {
           <Callout tone="error" role="alert" className="p-3 text-sm">
             {state.problem}
           </Callout>
+        )}
+        {chips === null || chips.inUse.flag === null ? null : (
+          <Chips inUse={chips.inUse} published={null} />
         )}
         {promptOpen ? (
           <section aria-label="Quick prompt" className="flex flex-col gap-2">
@@ -307,6 +350,11 @@ export function OverviewPage(props: OverviewPageProps) {
             />
           </section>
         ) : null}
+        {waitingNote === null ? null : (
+          <Callout tone="info" role="status" className="p-3 text-sm">
+            {waitingNote}
+          </Callout>
+        )}
         {unread ? queue(null, []) : null}
         {openShows ? null : words}
         {!unread && runs.length === 0 && items.length === 0 ? (
@@ -338,7 +386,17 @@ export function OverviewPage(props: OverviewPageProps) {
                     <span aria-hidden="true">{folded.has(section.id) ? '▸' : '▾'}</span>
                     {section.name}
                     {section.waiting === 0 ? null : (
-                      <Badge variant="destructive" className="text-2xs">{`${section.waiting} waiting`}</Badge>
+                      <Badge variant="destructive" className="text-xs">{`${section.waiting} waiting`}</Badge>
+                    )}
+                    {section.failed === 0 ? null : (
+                      <Badge variant="outline" className="border-failed/50 text-xs text-failed">
+                        {`${section.failed} failed`}
+                      </Badge>
+                    )}
+                    {section.stuck === 0 ? null : (
+                      <Badge variant="outline" className="border-waiting/50 text-xs text-waiting">
+                        {`${section.stuck} may be stuck`}
+                      </Badge>
                     )}
                   </button>
                 </h2>
@@ -399,6 +457,7 @@ export function OverviewPage(props: OverviewPageProps) {
                                 full={full}
                                 onFull={setFull}
                                 onOpenTask={task === undefined ? null : () => setTaskOpen(true)}
+                                focusNeedsSignal={waitingSignal}
                                 actions={actions}
                               />
                             </>

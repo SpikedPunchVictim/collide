@@ -49,13 +49,12 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
           read only
         </Badge>
         <p className="min-w-0 flex-1 text-muted-foreground">
-          What to build next, and the decisions to make first. Changes are made in the files or by a planning session
-          (Stage 9d).
+          What to build next, and the decisions to make first. Changes are made in the files or by a planning session.
         </p>
-        <Button variant="outline" size="sm" disabled title="Planning sessions arrive in Stage 9d.">
+        <Button variant="outline" size="sm" disabled title="Planning sessions are not available yet.">
           Plan the work…
         </Button>
-        <span className="text-xs text-muted-foreground">Planning sessions arrive in Stage 9d.</span>
+        <span className="text-xs text-muted-foreground">Planning sessions are not available yet.</span>
       </div>
       <h2 className="text-base font-semibold">Epics</h2>
       {tiles.length === 0 ? (

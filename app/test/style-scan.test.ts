@@ -80,7 +80,7 @@ describe('type sizes come from one scale', () => {
   test('the theme defines the scale, and no other size', () => {
     const css = readFileSync(INDEX_CSS, 'utf8')
     const sizes = [...css.matchAll(/^\s*--text-([\w]+):\s*(\d+)px;/gm)].map((m) => [m[1], Number(m[2])])
-    expect(Object.fromEntries(sizes)).toEqual({ '2xs': 11, xs: 12, sm: 13, base: 14, lg: 16, xl: 20 })
+    expect(Object.fromEntries(sizes)).toEqual({ '2xs': 12, xs: 12, sm: 13, base: 14, lg: 16, xl: 20 })
     expect(css).toMatch(/--text-\*:\s*initial;/)
   })
 

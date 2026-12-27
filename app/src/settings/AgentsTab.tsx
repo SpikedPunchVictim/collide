@@ -14,7 +14,7 @@ export interface AgentsTabProps {
 export function AgentsTab({ owner, boardId, onChanged }: AgentsTabProps) {
   const { controller, state } = useAgents(owner, boardId, onChanged)
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 p-4">
       <AgentsPanel
         state={state}
         now={Date.now()}

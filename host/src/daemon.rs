@@ -215,7 +215,8 @@ use collide_core::owner::{
     RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult,
     RunOutputNotice, RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams,
     RunRecordResult, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult, RunRewindParams,
-    RunScope, RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
+    RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
+    RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
     RunSummary, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
     RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
     TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
@@ -3183,6 +3184,8 @@ fn call(
         Method::RunPause => run_pause(shared, session, params, true),
         Method::RunResume => run_pause(shared, session, params, false),
         Method::RunIntervene => run_intervene(shared, session, params),
+        Method::RunSeenSet => run_seen_set(shared, session, params),
+        Method::RunSeenGet => run_seen_get(shared, params),
         Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
@@ -4029,6 +4032,49 @@ fn queue_answer(
         Err(AnswerError::NotFound(message)) => Err(RpcError::new(code::NOT_FOUND, message)),
         Err(AnswerError::Invalid(message)) => Err(RpcError::new(code::INVALID_PARAMS, message)),
     }
+}
+
+/// `run.seen_set` (revision 29; ts-0407-vs): stores the turn a person has seen; last write wins.
+fn run_seen_set(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    if session.defaults() {
+        return Err(refused_in_defaults("run.seen_set"));
+    }
+    let params: RunSeenSetParams = read_params("run.seen_set", params)?;
+    shared
+        .store
+        .set_session_seen(&params.run, params.seen_turn)
+        .map_err(|error| RpcError::new(code::INTERNAL_ERROR, error.to_string()))?;
+    shared.hub.publish_seen(RunSeenChanged {
+        run: params.run.clone(),
+        seen_turn: params.seen_turn,
+    });
+    Ok(serde_json::to_value(RunSeenResult {
+        run: params.run,
+        seen_turn: params.seen_turn,
+    })
+    .expect("a result is JSON"))
+}
+
+/// `run.seen_get` (revision 29; ts-0407-vs): reads the turn a person has seen for a session (0 when unset).
+fn run_seen_get(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: RunSeenGetParams = read_params("run.seen_get", params)?;
+    let seen_turn = shared
+        .store
+        .session_seen(&params.run)
+        .map_err(|error| RpcError::new(code::INTERNAL_ERROR, error.to_string()))?
+        .unwrap_or(0);
+    Ok(serde_json::to_value(RunSeenResult {
+        run: params.run,
+        seen_turn,
+    })
+    .expect("a result is JSON"))
 }
 
 /// `run.ask_accept` (ts-0461-sr): what `collide accept` calls, from the Desk or a terminal. It always waits for the
