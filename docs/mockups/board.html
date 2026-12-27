@@ -1014,6 +1014,11 @@ body{--barh:28px}
 .nowq input{flex:1 1 200px;min-width:0;border:1px solid var(--input);border-radius:var(--radius-xs);padding:6px 10px;
   background:var(--card);color:inherit;font:inherit;min-height:32px;box-sizing:border-box}
 .nows{display:flex;flex-direction:column;gap:8px}
+.revsum > p{margin:0;max-width:72ch}
+.nows > ul.revck{flex-direction:row;flex-wrap:wrap;gap:6px 18px}
+.nows > ul.revck > li{border:0;padding:0;display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm)}
+.revck .ic,.revck svg{width:14px;height:14px}.revck li span:last-child{color:var(--muted-foreground)}
+.revck li.bad span:last-child{color:var(--failed);font-weight:600}.revck li.none span:last-child{color:var(--waiting);font-weight:600}
 .nows.first{background:var(--ask-tint);border:1px solid var(--ask-edge);border-radius:var(--radius-sm);padding:14px 16px}
 .nows.first > ul > li{border-color:var(--ask-edge)}
 .chip.wait.ask .clip{color:var(--foreground)}
@@ -4849,6 +4854,12 @@ const NOTES = [
     + 'Escape or the same item closes it, and the page is as it was. You choose what the bar shows. Usage compares models by speed, '
     + 'cost and result, on your own runs.',
     'Alternative: Usage as its own page, with a strip on the Overview only (the draw before this one).', 'proposed', 19],
+  ['What comes first, on a review and on a new project', 'A review opens with what the agent did, in two sentences, and how each '
+    + 'check went. Where to look comes next, then the rest. A check that failed or never ran is named in the list, the heading and '
+    + 'the button, and Accept is no longer the filled button; it still works. A new project leads with Start with a task, which '
+    + 'needs nothing else. Planning is second, and shows only once it works.',
+    'Alternative: the checks under the agent\'s decisions (the draw before this one). Tidy to read in order; the result of the '
+    + 'tests is then below the fold.', 'proposed', 20],
 ];
 
 /* ---------- top bar ---------- */
@@ -5691,23 +5702,21 @@ function emptyHtml() {
   const b = board();
   return `<section class="panel card center" aria-label="Empty board">
     <h1>Nothing on this board yet ${nm(13)}</h1>
-    <p class="muted">Collide opened <b>${esc(b.folder)}</b> with the built-in packs. Plan what to build, add a first
-      task, or bring in the tasks you already keep somewhere else.</p>${b.origin && !b.gh ? `<p class="muted"
+    <p class="muted">Collide opened <b>${esc(b.folder)}</b> with the built-in packs. Add a first task, plan
+      something bigger, or bring in the tasks you already keep somewhere else.</p>${b.origin && !b.gh ? `<p class="muted"
       style="font-size:var(--fs-sm)">The issues of ${esc(b.origin)} show here once <code>gh</code> is signed in.
       ${nm(101)}</p>` : ''}
     <div class="choices">
-      <div class="choice rec"><div class="frow" style="gap:8px"><b>Plan it first</b><span class="chip info">most
-        people start here</span></div>
-        <label for="newplan" class="muted" style="font-size:var(--fs-sm)">What are you building? A planning session talks it
-          through with Claude Code and writes a proposal: sections, features, then tasks.</label>
-        <textarea id="newplan" placeholder="For example: a pantry app that reminds you before food expires"></textarea>
-        <div class="frow"><button class="btn main" data-act="plan">Start a planning session</button>
-        <span class="newtag" title="Planning sessions arrive in Stage 9d">9d</span></div></div>
-      <div class="choice"><b>Start with a task</b>
-        <label for="newtask" class="muted" style="font-size:var(--fs-sm)">What needs doing? A scratch task stays on your
-          machine until you share it.</label>
+      <div class="choice rec"><b>Start with a task${nm(113)}</b>
+        <label for="newtask" class="muted" style="font-size:var(--fs-sm)">What needs doing? The task stays on this computer
+          until you share it.</label>
         <textarea id="newtask" placeholder="For example: the sign-in page forgets where you were going"></textarea>
-        <div class="frow"><button class="btn" data-act="scratch">Add as a scratch task</button></div></div>
+        <div class="frow"><button class="btn main" data-act="scratch">Add the task</button></div></div>
+      <div class="choice"><b>Plan something bigger</b>
+        <label for="newplan" class="muted" style="font-size:var(--fs-sm)">What are you building? An agent talks it through with
+          you, then proposes the tasks. You choose which to keep.</label>
+        <textarea id="newplan" placeholder="For example: a pantry app that reminds you before food expires"></textarea>
+        <div class="frow"><button class="btn" data-act="plan">Start planning</button></div></div>
     </div>
     <div class="tiles">
       <div class="tile"><b>Sources Collide found</b><span style="font-size:var(--fs-sm)">Scratch tasks · built in<br>
@@ -7275,6 +7284,7 @@ const OV_RUNS = [
     phases: [ovP('Plan', 'done', 4, '$0.22', 'Claude Sonnet'), ovP('Build', 'done', 31, '$1.64', 'Claude Sonnet'),
       ovP('Agent review', 'done', 9, '$0.45', 'Gemini Pro')], loop: 'A failed review goes back to Build, at most 3 times.',
     needs: [{ id: 'n3', kind: 'Review', mins: 1080, at: 'waiting 18 h' }],
+    sum: 'A discard that is refused now says why and stays on the page. A discard cut off by a restart carries on from where it stopped.',
     checks: [['Rust tests', '6,214 passed'], ['App tests', '2,664 passed'], ['Lint and formatting', 'passed']],
     asked: [['A refused discard says why, on the page', 'The refusal shows under the button, and stays until dismissed.',
       'app/test/loop-page.test.ts'],
@@ -7407,7 +7417,7 @@ const ovSaid = (r) => r.needs.map((x) => state.ovSent.get(x.id)).find(Boolean);
 function ovStatus(r) { // once answered, a run goes on, or is over
   const said = ovSaid(r);
   if (state.nowPause.has(r.id) && said !== 'Stop the run') return ['quiet', 'Paused', 'Paused by you'];
-  if (!said) return [r.s, r.word, r.now];
+  if (!said) return [r.s, r.word, state.revBad && r.checks ? `Finished. ${revWord(r).replace(/^./, (c) => c.toUpperCase())}` : r.now];
   if (said === 'Accept the run') return ['done', 'Accepted', `Merged into ${r.line}`];
   if (said === 'Discard the run') return ['bad', 'Discarded', 'Its branch is kept for 7 days'];
   if (said === 'Stop the run') return ['bad', 'Stopped', 'By you'];
@@ -7567,16 +7577,31 @@ function nowFilesHtml(r) {
         : '<p class="muted" style="padding:6px 0">The mock has no text for this file. In the app its changes open here.</p>')
         : ''}`; }).join('')}</div></section>`;
 }
+// The sample with a failed check and one that never ran, over the same run (note 113).
+const REV_BAD = [['Rust tests', '6,214 passed'], ['App tests', '2,661 passed, 3 failed', 'bad'], ['Lint and formatting', 'passed'],
+  ['Browser tests', 'not run', 'none']];
+const revChecks = (r) => (state.revBad && r.checks ? REV_BAD : r.checks || []);
+const revLook = (r) => (state.revBad ? [['3 app tests fail', 'All three are in app/test/loop-view.test.tsx. The agent says it did not fix them.'],
+  ['The browser tests did not run', 'So nothing has checked the page itself.'], ...r.look] : r.look);
+function revWord(r) { // the checks in a few words, the worst first
+  const c = revChecks(r), of = (k) => c.filter((x) => x[2] === k).length, bad = of('bad'), none = of('none');
+  return [bad ? `${bad} check failed` : '', none ? `${none} not run` : ''].filter(Boolean).join(', ') || 'all checks passed';
+}
+const revIcon = { bad: ['failed', '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" '
+  + 'stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'],
+none: ['waiting', '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" fill="none" stroke="currentColor" '
+  + 'stroke-width="2" stroke-linecap="round"/></svg>'] };
 function nowReviewHtml(r) {
   const list = (rows) => `<ul>${rows.join('')}</ul>`;
-  return `<section class="nows first"><h3>Look here first</h3>${list(r.look.map(([a, b]) => `<li><b>${esc(a)}.</b> ${esc(b)}</li>`))}
+  return `<section class="nows revsum"><h3>What it did${nm(113)}</h3><p>${esc(r.sum)}</p><ul class="revck" aria-label="Checks">${revChecks(r).map(([a, b, k]) => {
+    const [tone, icon] = revIcon[k] || ['done', svg.ok];
+    return `<li class="${k || ''}"><span style="color:var(--${tone});display:inline-flex">${icon}</span><b>${esc(a)}</b> <span>${esc(b)}</span></li>`; }).join('')}</ul></section>
+    <section class="nows first"><h3>Look here first</h3>${list(revLook(r).map(([a, b]) => `<li><b>${esc(a)}.</b> ${esc(b)}</li>`))}
     </section><section class="nows"><h3>What you asked for</h3>${list(r.asked.map(([a, b, f]) => `<li><b>${esc(a)}</b><br>${
       esc(b)} <button class="lk" style="display:inline;width:auto;padding:0" data-act="now-proof" data-v="${esc(f)}"><code>${
       esc(f)}</code></button></li>`))}<p class="muted" style="font-size:var(--fs-sm)">In the agent's words. Open a
     file to check one yourself.</p></section>
-    <section class="nows"><h3>What it decided</h3>${list(r.why.map((w) => `<li>${esc(w)}</li>`))}</section>
-    <section class="nows"><h3>Checks</h3>${list(r.checks.map(([a, b]) => `<li class="nowv"><span class="dot"
-      style="color:var(--done)"></span><span>${esc(a)}</span><span class="m">${esc(b)}</span></li>`))}</section>${nowFilesHtml(r)}`;
+    <section class="nows"><h3>What it decided</h3>${list(r.why.map((w) => `<li>${esc(w)}</li>`))}</section>${nowFilesHtml(r)}`;
 }
 const NOW_ST = { done: ['Done', 'done'], run: ['Working', 'working'], ask: ['Needs you', 'waiting'], bad: ['Failed', 'failed'] };
 // The run as the timeline and the table read it: a phase has begun, or waits.
@@ -7708,8 +7733,7 @@ function nowPaneHtml(r) {
       data-act="now-back">Back to the runs</button><h2 id="nowt" tabindex="-1" style="flex:1">${esc(ovName(r))}</h2><span
       class="ovs ${s}"><span class="dot"></span>${esc(word)}</span></div>
     <div class="nowm"><span>${esc(r.board)}${r.line ? ` · ${esc(r.line)}` : ''}</span><span class="mono">${esc(r.id)}</span>${
-      r.time ? `<span>${r.time} · ${r.cost} of its ${r.cap} limit</span>` : ''}${review ? `<span>${files.length} files · all checks
-      passed</span>` : ''}${t ? `<button class="btn ghost sm" data-act="now-task" data-id="${t.id}"
+      r.time ? `<span>${r.time} · ${r.cost} of its ${r.cap} limit</span>` : ''}${review ? `<span>${files.length} files · ${revWord(r)}</span>` : ''}${t ? `<button class="btn ghost sm" data-act="now-task" data-id="${t.id}"
         aria-expanded="${state.drawer === t.id}">${state.drawer === t.id ? 'Close the task' : 'Open the task'}</button>`
       : ''}${over || r.taskOnly ? '' : `<span class="spacer"></span>${[state.nowPause.has(r.id) ? ['now-pause', 'Carry on', svg.go] : ['now-pause', 'Pause the run', svg.pause],
       ['now-stop', 'Stop the run', svg.stop]].map(([act, w, icon]) => `<button class="btn ghost sm icb" data-act="${act}" data-id="${r.id}"
@@ -7718,9 +7742,9 @@ function nowPaneHtml(r) {
       data-v="${id}" aria-pressed="${tab === id}">${w}</button>`).join('')}</div>`}</header>
     <div class="nowb ${tab === 'out' ? 'out' : ''}" data-keep="now:${r.id}:${tab}">${said ? nowSentHtml(r, said) : ask && !review ? nowAskHtml(r, ask) : ''}${
       r.taskOnly ? '<p class="muted">A task raised this, and no run is waiting on it.</p>' : body}</div>
-    ${review && !said ? `<footer class="nowf"><button class="btn main" data-act="ov-answer" data-id="n3" data-v="Accept the run">
-      Accept the run</button><button class="btn" data-act="now-back-note">Send it back…</button><button class="btn"
-      data-act="ov-answer" data-id="n3" data-v="Discard the run">Discard the run</button><span class="why">Look at ${r.look.length} things first</span>${state.nowBack ? `<div class="nowq" style="flex-basis:100%"><label for="nown">What
+    ${review && !said ? `<footer class="nowf"><button class="btn ${revWord(r) === 'all checks passed' ? 'main' : ''}" data-act="ov-answer" data-id="n3" data-v="Accept the run">
+      ${revWord(r) === 'all checks passed' ? 'Accept the run' : 'Accept it anyway'}</button><button class="btn" data-act="now-back-note">Send it back…</button><button class="btn"
+      data-act="ov-answer" data-id="n3" data-v="Discard the run">Discard the run</button><span class="why">Look at ${revLook(r).length} things first</span>${state.nowBack ? `<div class="nowq" style="flex-basis:100%"><label for="nown">What
       should it change?</label><input id="nown" autocomplete="off"><button class="btn sm main"
       data-act="now-return" data-id="n3">Send it back with this note</button></div>` : ''}</footer>` : ''}</article>`;
 }
@@ -8740,7 +8764,7 @@ const SCN = {
   's-unmapped': 'Project: a Status option not mapped', 's-unmapped-queue': 'Queue: a Status option not mapped',
   's-untrusted': 'Project: untrusted tasks',
   's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Tasks column',
-  ov: 'Overview: a permission', 'ov-open': 'Overview: a question', 'ov-review': 'Overview: a run to review',
+  ov: 'Overview: a permission', 'ov-open': 'Overview: a question', 'ov-review': 'Overview: a run to review', 'ov-review-bad': 'Overview: a review with a failed check', empty: 'A new project: nothing on it yet',
   'ov-stuck': 'Overview: may be stuck', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read',
   pills: 'Tasks: pills closed', 'pill-filters': 'Tasks: filters', 'pill-epics': 'Tasks: epics', 'pill-desk': 'Tasks: ask the Desk',
   usage: 'Usage', 'us-models': 'Usage: by model', 'us-low': 'Usage: a limit nearly out', 'us-none': 'Usage: no runs yet', 'ov-low': 'Bar: a limit nearly out', 'bar-mac': 'Bar: this computer', 'bar-hot': 'Bar: memory nearly full', 'bar-code': 'Bar: branches'
@@ -8774,7 +8798,8 @@ const NOTE_SCN = {
   105: ['d-fold', 'd-super', 'd-waits'], 106: ['s-states-queue', 's-states-column'], 107: ['queue', 'settings'],
   108: ['s-unmapped', 's-unmapped-queue'], 109: ['s-untrusted'],
   110: ['ov', 'ov-open', 'ov-review', 'ov-stuck', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-epics', 'pill-desk'],
-  112: ['bar-mac', 'bar-hot', 'bar-code', 'usage', 'us-models', 'us-low', 'us-none', 'ov-low']
+  112: ['bar-mac', 'bar-hot', 'bar-code', 'usage', 'us-models', 'us-low', 'us-none', 'ov-low'],
+  113: ['ov-review', 'ov-review-bad', 'empty']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -9283,6 +9308,7 @@ function goBoard(id, viewId) {
 
 /* ---------- scenarios ---------- */
 function scenario(v) {
+  state.revBad = false;
   const b = state.boards;
   Object.assign(state, { dtrail: [], dtopen: false, specimen: null,
     pillPin: true, pill: /^(epics|filters-shut|pill-epics)/.test(v) ? 'epics' : /^(fold|ask|pill-filters)$/.test(v)
@@ -9331,6 +9357,7 @@ function scenario(v) {
       state.screen = 'welcome';
       state.drawer = null;
       break;
+    case 'empty': state.welcome = { folder: '~/projects/my-app', git: true, claude: true, login: true }; openFresh(); state.surface = 'tasks'; break;
     case 'missing': b.old.missing = true; goBoard('old'); break;
     case 'clone':
       goBoard('pantry', 'everything');
@@ -9423,11 +9450,11 @@ function scenario(v) {
       Object.assign(state, { surface: 'overview', sheet: { 'ov-low': false, 'bar-mac': 'mac', 'bar-hot': 'mac', 'bar-code': 'code' }[v] ?? 'usage', macHot: v === 'bar-hot', usLow: ['us-low', 'ov-low'].includes(v), usNone: v === 'us-none', usDays: '30',
         usBy: v === 'us-models' ? 'model' : 'project', usWhat: 'cost', usOnly: null, usPhase: 'Build', usSort: 'speed', drawer: null });
       break;
-    case 'ov': case 'ov-open': case 'ov-quiet': case 'ov-bad': case 'ov-review': case 'ov-stuck':
+    case 'ov': case 'ov-open': case 'ov-quiet': case 'ov-bad': case 'ov-review': case 'ov-review-bad': case 'ov-stuck':
       goBoard('collide');
       Object.assign(state, { surface: 'overview', sheet: false, macHot: false, usLow: false, usNone: false, ovBad: v === 'ov-bad', ovOnly: false, nowTab: {}, nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(),
-        nowNew: [], nowHeld: null, nowBack: false, nowFile: null, nowView: 'phases', nowPhase: null, drawer: null, nowOne: v === 'ov-open' || v === 'ov-review',
-        nowSel: { ov: 'R-31', 'ov-open': 'R-121', 'ov-review': 'R-119', 'ov-stuck': 'R-32', 'ov-quiet': 'R-124' }[v] || null,
+        nowNew: [], nowHeld: null, nowBack: false, nowFile: null, nowView: 'phases', nowPhase: null, drawer: null, revBad: v === 'ov-review-bad', nowOne: v === 'ov-open' || v.startsWith('ov-review'),
+        nowSel: { ov: 'R-31', 'ov-open': 'R-121', 'ov-review': 'R-119', 'ov-review-bad': 'R-119', 'ov-stuck': 'R-32', 'ov-quiet': 'R-124' }[v] || null,
         ovSent: new Map(v === 'ov-quiet' ? [['n1', 'Update the two tests'], ['n3', 'Accept the run'], ['n4', 'Allow once'],
           ['n5', 'Delete it'], ['n6', 'Keep waiting']] : []) });
       break;
