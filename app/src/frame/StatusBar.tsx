@@ -223,7 +223,7 @@ export function StatusBar({
           {openTab === 'computer' ? (
             <div className="flex flex-col gap-2 text-sm">
               {ramWarn.warned ? (
-                <p role="status" className="font-medium text-waiting">
+                <p className="font-medium text-waiting">
                   {`Memory is nearly full (${formatMetric(ramPct, '%')})${ramWarn.heaviestRun === null ? '' : ` — ${ramWarn.heaviestRun} holds the most`}.`}
                 </p>
               ) : null}
@@ -429,28 +429,28 @@ export function StatusBar({
           }
           if (id === 'disk') {
             return (
-              <button key={id} type="button" onClick={() => press('computer')} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={(e) => press('computer', e.currentTarget)} className="cursor-pointer hover:underline">
                 {`Disk ${gb(data.freeDiskBytes)}`}
               </button>
             )
           }
           if (id === 'ports') {
             return (
-              <button key={id} type="button" onClick={() => press('computer')} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={(e) => press('computer', e.currentTarget)} className="cursor-pointer hover:underline">
                 {`Ports ${formatMetric(data.openPortsCount, '')}`}
               </button>
             )
           }
           if (id === 'limit') {
             return (
-              <button key={id} type="button" onClick={() => press('usage')} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={(e) => press('usage', e.currentTarget)} className="cursor-pointer hover:underline">
                 {data.limitLabel ?? 'No limit'}
               </button>
             )
           }
           if (id === 'cost') {
             return (
-              <button key={id} type="button" onClick={() => press('usage')} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={(e) => press('usage', e.currentTarget)} className="cursor-pointer hover:underline">
                 {usage.totalCostUsd === null ? 'Cost missing' : `$${usage.totalCostUsd.toFixed(2)} est.`}
               </button>
             )

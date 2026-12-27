@@ -240,9 +240,9 @@ export function summarizeRecordedCalls(
     return present.length === 0 ? null : present.reduce((a, b) => a + b, 0)
   }
   const activeMs = sumOpt(calls.map((c) => c.model_ms))
-  const wallMs = sumOpt(calls.map((c) => c.wall_ms))
-  const waitMs =
-    activeMs !== null && wallMs !== null ? Math.max(0, wallMs - activeMs) : null
+  const waitMs = sumOpt(
+    calls.map((c) => (c.wall_ms != null && c.model_ms != null ? Math.max(0, c.wall_ms - c.model_ms) : null)),
+  )
   return summarizePhaseCost({
     inputTokens: sumOpt(calls.map((c) => c.input)),
     outputTokens: sumOpt(calls.map((c) => c.output)),

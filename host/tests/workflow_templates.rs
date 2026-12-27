@@ -14,7 +14,16 @@ const ANSWER: Duration = Duration::from_secs(15);
 
 #[test]
 fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_options(|options| {
+        let home = std::path::PathBuf::from(options.home.as_ref().unwrap());
+        let cfg = home.join(".config/collide");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(
+            cfg.join("models.yaml"),
+            "tools:\n  claude:\n    fast:\n      name: Fast\n      id: claude-sonnet-4\n",
+        )
+        .unwrap();
+    });
     let mut client = fixture.client();
 
     // Forbidden limit-loosening key (case-variant and nested) refused.
@@ -39,12 +48,12 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
         client.call("workflow.save_template", &bad, Some(ANSWER));
     assert!(err.is_err(), "expected nested guardMode/grants override to be refused");
 
-    // Empty model alias refused.
+    // Unknown model alias refused (fail-closed against server models.yaml).
     let bad_alias = WorkflowSaveTemplateParams {
         name: "bad-alias".into(),
         steps: vec![WorkflowStepWire {
             name: "build".into(),
-            model_alias: "   ".into(),
+            model_alias: "mystery".into(),
             instruction: "do it".into(),
             extra: BTreeMap::new(),
         }],
@@ -54,7 +63,7 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
     };
     let err2: Result<WorkflowTemplateWire, _> =
         client.call("workflow.save_template", &bad_alias, Some(ANSWER));
-    assert!(err2.is_err(), "expected empty alias to be refused");
+    assert!(err2.is_err(), "expected unknown alias to be refused");
 
     // Valid save persists and strips ephemeral grants.
     let good = WorkflowSaveTemplateParams {

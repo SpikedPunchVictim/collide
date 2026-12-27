@@ -563,7 +563,7 @@ function Board(props: BoardProps) {
               page: 'tasks',
               boardId,
               viewName: view,
-              visibleTaskKeys: data.tasks.map((t) => t.key),
+              visibleTaskKeys: shownData.tasks.map((t) => t.key),
               openTaskKey: chosen?.key ?? null,
             }}
             includeContext={includeContext}
@@ -644,8 +644,8 @@ function Board(props: BoardProps) {
         ) : (
           <WalkView
             layout={layout}
-            data={data}
-            steps={stepsOf(report, data)}
+            data={shownData}
+            steps={stepsOf(report, shownData)}
             cycle={report?.cycle ?? []}
             own={ownGoal === null ? null : goalTitle(data, ownGoal)}
             goals={goals}

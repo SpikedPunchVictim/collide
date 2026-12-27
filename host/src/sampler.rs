@@ -144,6 +144,8 @@ pub fn sample_process_trees(
         let links: Vec<(u32, u32)> = records.values().map(|r| (r.pid, r.parent)).collect();
         let mut cache: std::collections::HashMap<u32, Option<ProcessSample>> =
             std::collections::HashMap::new();
+        let mut seen_by_label: std::collections::HashMap<String, std::collections::HashSet<u32>> =
+            std::collections::HashMap::new();
         for (label, root_pid, expected_start_us) in roots {
             let Some(root_rec) = records.get(root_pid) else {
                 continue;
@@ -157,7 +159,7 @@ pub fn sample_process_trees(
                 continue;
             }
             let pids = descendants_of(*root_pid, &links);
-            let mut seen_pids = std::collections::HashSet::new();
+            let seen_pids = seen_by_label.entry(label.clone()).or_default();
             let entry = out.entry(label.clone()).or_default();
             for pid in pids {
                 if !seen_pids.insert(pid) {

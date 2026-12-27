@@ -62,6 +62,7 @@ fn sanitize_reason(raw: &str) -> String {
     let mut rest = cleaned.as_str();
     while let Some(idx) = rest.find("://") {
         out.push_str(&rest[..idx]);
+        out.push_str("://");
         let after = &rest[idx + 3..];
         let end = after
             .find(|c: char| c.is_whitespace() || c == ',' || c == ';')

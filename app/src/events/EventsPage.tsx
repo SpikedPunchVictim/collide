@@ -68,6 +68,7 @@ export function EventsFeed({ owner, boardId }: { readonly owner: OwnerClient; re
       return
     }
     let left = false
+    setEvents([])
     setError(null)
     owner.rpc('event.list', { board: boardId }).then(
       (res) => {

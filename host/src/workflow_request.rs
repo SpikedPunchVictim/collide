@@ -106,7 +106,7 @@ pub fn validate_request_workflow(
         }
         if step.model_alias.trim().is_empty() {
             errors.push(format!("step `{}` must name a model alias", step.name));
-        } else if !known_aliases.is_empty() && !known_aliases.contains(&step.model_alias) {
+        } else if !known_aliases.contains(&step.model_alias) {
             errors.push(format!(
                 "step `{}` names unknown model alias `{}`",
                 step.name, step.model_alias

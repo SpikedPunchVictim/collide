@@ -3659,6 +3659,7 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
                     }
                 }
             }
+            entries.sort_by_key(|e| e.at_ms);
             entries
                 .into_iter()
                 .map(|e| RecordedEgressWire {
@@ -4148,26 +4149,17 @@ fn queue_answer(
 }
 
 fn atomic_write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("{} has no UTF-8 file name", path.display()))?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
-    {
-        use std::io::Write;
-        let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
-    }
-    #[cfg(target_os = "windows")]
-    let res = crate::os::fs::rename(&tmp, path);
-    #[cfg(not(target_os = "windows"))]
-    let res = std::fs::rename(&tmp, path);
-    if let Err(e) = res {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e.to_string());
-    }
-    Ok(())
+    crate::atomic_write::write_atomically(parent, name, json.as_bytes(), 0o600, |f| f)
+        .map_err(|e| e.to_string())
 }
 
 fn load_json_or_err<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
@@ -4419,18 +4411,17 @@ fn group_list(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
 }
 
-fn server_known_model_aliases(shared: &Shared) -> std::collections::BTreeSet<String> {
+fn server_known_model_aliases(shared: &Shared) -> Result<std::collections::BTreeSet<String>, String> {
     let lines = shared.config.lines();
     let home = lines.home().and_then(|p| p.to_str());
+    let models = crate::models::load_user_models(home).map_err(|e| e.to_string())?;
     let mut aliases = std::collections::BTreeSet::new();
-    if let Ok(models) = crate::models::load_user_models(home) {
-        for tool_map in models.tools.values() {
-            for alias in tool_map.keys() {
-                aliases.insert(alias.clone());
-            }
+    for tool_map in models.tools.values() {
+        for alias in tool_map.keys() {
+            aliases.insert(alias.clone());
         }
     }
-    aliases
+    Ok(aliases)
 }
 
 /// `workflow.save_template` (ts-0499-dk, ts-0505-rw): validates against forbidden limit-loosening keys and
@@ -4466,7 +4457,8 @@ fn workflow_save_template(
         last_outcome: params.last_outcome,
         grants: params.grants,
     };
-    let known = server_known_model_aliases(shared);
+    let known = server_known_model_aliases(shared)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     if let Err(errors) = crate::workflow_request::validate_request_workflow(&wf, &known) {
         return Err(RpcError::new(code::INVALID_PARAMS, errors.join("; ")));
     }
@@ -4631,13 +4623,20 @@ fn grant_authorize(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: GrantAuthorizeParams = read_params("grant.authorize", params)?;
-    if let Caller::RunAgent { run } = session.caller()
-        && params.launch_id != *run
-    {
-        return Err(RpcError::new(
-            code::NOT_PERMITTED,
-            format!("the agent of run {run} may not authorize grants for launch `{}`", params.launch_id),
-        ));
+    match session.caller() {
+        Caller::Desk => {
+            return Err(RpcError::new(
+                code::NOT_PERMITTED,
+                "the Desk may not authorize external launch grants",
+            ));
+        }
+        Caller::RunAgent { run } if params.launch_id != *run => {
+            return Err(RpcError::new(
+                code::NOT_PERMITTED,
+                format!("the agent of run {run} may not authorize grants for launch `{}`", params.launch_id),
+            ));
+        }
+        _ => {}
     }
     let mut table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
     let Some(set) = table.get_mut(&params.launch_id) else {
@@ -4700,13 +4699,20 @@ fn grant_records(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: GrantLaunchParams = read_params("grant.records", params)?;
-    if let Caller::RunAgent { run } = session.caller()
-        && params.launch_id != *run
-    {
-        return Err(RpcError::new(
-            code::NOT_PERMITTED,
-            format!("the agent of run {run} may not read grant records for launch `{}`", params.launch_id),
-        ));
+    match session.caller() {
+        Caller::Desk => {
+            return Err(RpcError::new(
+                code::NOT_PERMITTED,
+                "the Desk may not read external launch grant records",
+            ));
+        }
+        Caller::RunAgent { run } if params.launch_id != *run => {
+            return Err(RpcError::new(
+                code::NOT_PERMITTED,
+                format!("the agent of run {run} may not read grant records for launch `{}`", params.launch_id),
+            ));
+        }
+        _ => {}
     }
     let table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
     let records = table
