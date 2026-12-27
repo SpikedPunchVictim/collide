@@ -1285,9 +1285,10 @@ body{--barh:28px}
 @media (prefers-reduced-motion:reduce){.nowp.just .nowb,.nowp.just .nowh{animation:none}}
 .now.rows,.now.full{grid-template-columns:minmax(0,1fr)}
 .now.full .nowback{display:inline-flex}
-.rows .nowl{padding:0 8px 0 0}.rows .nowl > section:last-child{margin-bottom:32px}
+.rows .nowl{padding:0 8px 0 0;scroll-padding:84px 0 76px}
+.nowe .lk,.now .nows button:has(code){min-height:24px}.rows .nowl > section:last-child{margin-bottom:32px}
 .rows .ovx{border-bottom:1px solid var(--border)}
-.rows .ovx .ovr{grid-template-columns:20px minmax(0,1.15fr) minmax(0,1fr) minmax(0,390px);gap:3px 14px;align-items:center;min-height:48px}
+.rows .ovx .ovr{grid-template-columns:20px minmax(0,1fr) minmax(0,1.12fr) minmax(0,370px);gap:3px 14px;align-items:center;min-height:48px}
 .rows .ovr .tw{display:inline-flex;color:var(--muted-foreground);transform:rotate(-90deg);transition:transform .16s cubic-bezier(.2,.8,.2,1)}
 .rows .ovr[aria-expanded="true"] .tw{transform:none}
 .rows .ovr .l{white-space:nowrap}
@@ -4230,7 +4231,7 @@ const state = {
   usDays: '30', usBy: 'project', usWhat: 'cost', usOnly: null, usPhase: 'Build', usSort: 'speed', usLow: false, usNone: false,
   sheet: false, tall: false, barPick: false, bar: new Set(['agents', 'git', 'cpu', 'ram', 'disk', 'ports', 'cost', 'limit']), macHot: false,
   usUse: { Plan: 'Claude Opus', Build: 'Claude Sonnet', 'Agent review': 'Gemini Pro' },
-  nowLay: 'list', nowFull: false, nowShut: false, nowMore: false, nowAt: 0, nowSel: null, nowOne: false, nowJust: false, nowTab: {}, nowFile: null, nowHeld: null, nowFx: false, nowNew: [], nowView: 'phases', nowPhase: null, nowDraft: '',
+  nowFull: false, nowShut: false, nowAt: 0, nowSel: null, nowOne: false, nowJust: false, nowTab: {}, nowFile: null, nowHeld: null, nowFx: false, nowNew: [], nowView: 'phases', nowPhase: null, nowDraft: '',
   nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(), ovOnly: false, ovSent: new Map(), ovBad: false,
   g: clone(GUARD), gl: null, // round 11: each run's guard, and the launch form's choice
 };
@@ -4860,8 +4861,8 @@ const NOTES = [
     + 'an issue by an outside author, beside trusted cards.',
     'Alternative: the mark in the drawer only. Cards stay quiet, and a board with many outside issues is not '
     + 'covered in marks. A person picks a task to run from the card, and learns it is untrusted only once it is '
-    + 'open or at the launch.', 'kept', 16],  ['The Overview, with Tracks and the Queue in it', 'One page for what runs and what needs you, in every open project. At '
-    + 'the left the runs, in a section for each project. At the right the run you pick: its decision first, then what it did, '
+    + 'open or at the launch.', 'kept', 16],  ['The Overview, with Tracks and the Queue in it', 'One page for what runs and what needs you, in every open project. The '
+    + 'runs are in a section for each project (note 114 draws them as rows). The run you open shows its decision first, then what it did, '
     + 'its changes, its workflow and its limits. Workflow shows the phases, a timeline or the tool calls, for the whole run or one phase. Open the task slides the task over the page. A finished run shows what you asked for, what to look at first, the '
     + 'checks, the cost and the diff, with Accept at the foot. An answer can be taken back for a moment, and the next thing that '
     + 'waits is one press away, the longest wait first. A run that has gone quiet is counted apart. J and K move between runs, and N goes to '
@@ -4884,11 +4885,12 @@ const NOTES = [
     + 'needs nothing else. Planning is second, and shows only once it works.',
     'Alternative: the checks under the agent\'s decisions (the draw before this one). Tidy to read in order; the result of the '
     + 'tests is then below the fold.', 'proposed', 20],
-  ['The Overview as rows that open', 'A switch at the top compares two layouts over the same runs. As rows, a run opens in place, under '
-    + 'its project, one at a time; the longest wait is open first. A permission or a question shows only what you must decide. A review '
-    + 'keeps its title and its buttons in view while the page scrolls. An answer closes the row, leaves Undo on it, and opens the next '
-    + 'one that waits. Full view gives a run the whole page. J and K move between rows, Enter opens one, N goes to the next wait.',
-    'Alternative: the list beside the details (note 110). The list never moves and stays in view; each side gets less width.', 'proposed', 20],
+  ['The Overview is rows that open', 'The whole page is one row for each run, under its project: its name, its state and what it is doing, '
+    + 'its progress, time and cost. A row opens in place to its tabs and details, one at a time; the longest wait is open first. What '
+    + 'it needs from you comes first inside. Its title and its buttons stay in view while the page scrolls. An answer closes the row, '
+    + 'leaves Undo on it, and opens the next one that waits. Full view gives a run the whole page. J and K move between rows, Enter '
+    + 'opens one, N goes to the next wait.',
+    'Alternative: a list at the left and the details at the right (note 110). The list never moves; each side gets less width.', 'changed', 20],
 ];
 
 /* ---------- top bar ---------- */
@@ -7511,7 +7513,7 @@ function nowPick(id, one = true) {
   // The open panel follows the run; a run with no task here closes it.
   if (state.surface === 'overview' && state.drawer) state.drawer = ovTask(ovRun(id))?.id || null;
   if (nowRows()) state.ovShut.delete(ovRun(id)?.board);
-  Object.assign(state, { nowJust: id !== state.nowSel || state.nowShut, nowShut: false, nowMore: false, nowAt: Date.now(), nowSel: id, nowOne: one, nowFile: null, nowDraft: '',
+  Object.assign(state, { nowJust: id !== state.nowSel || state.nowShut, nowShut: false, nowAt: Date.now(), nowSel: id, nowOne: one, nowFile: null, nowDraft: '',
     surface: 'overview', settings: false, menu: null });
   render();
   if (nowRows()) { // the row you pressed stays under the pointer, though the one above it closed
@@ -7769,8 +7771,6 @@ function nowPaneHtml(r) {
       <p class="muted" style="font-size:var(--fs-sm)">In the agent's words, newest first.</p>${r.note ? `<p>${esc(r.note)}</p>`
       : ''}</section>`;
   const files = ovFiles(r), inRow = nowRows();
-  // In a row, a permission or a question is all there is until you ask for more.
-  const small = inRow && ask && !review && !state.nowMore && !state.nowTab[r.id];
   return `<article class="nowp${state.nowJust ? ' just' : ''}" aria-label="${esc(ovName(r))}"><header class="nowh">
     ${inRow ? '' : `<div class="frow" style="gap:8px;flex-wrap:nowrap;align-items:flex-start"><button class="btn ghost sm nowback"
       data-act="now-back">Back to the runs</button><h2 id="nowt" tabindex="-1" style="flex:1">${esc(ovName(r))}</h2><span
@@ -7782,11 +7782,10 @@ function nowPaneHtml(r) {
       ['now-stop', 'Stop the run', svg.stop]].map(([act, w, icon]) => `<button class="btn ghost sm icb" data-act="${act}" data-id="${r.id}"
       aria-label="${w}" data-word="${w}">${icon}</button>`).join('')}`}${inRow && !r.taskOnly ? `${over ? '<span class="spacer"></span>' : ''}<button
       class="btn ghost sm" data-act="now-full">Full view</button>` : ''}</div>
-    ${r.taskOnly || small ? '' : `<div class="nowt" role="group" aria-label="Parts of this run">${tabs.map(([id, w]) => `<button data-act="now-tab" data-id="${r.id}"
+    ${r.taskOnly ? '' : `<div class="nowt" role="group" aria-label="Parts of this run">${tabs.map(([id, w]) => `<button data-act="now-tab" data-id="${r.id}"
       data-v="${id}" aria-pressed="${tab === id}">${w}</button>`).join('')}</div>`}</header>
     <div class="nowb ${tab === 'out' ? 'out' : ''}" data-keep="now:${r.id}:${tab}">${said ? nowSentHtml(r, said) : ask && !review ? nowAskHtml(r, ask) : ''}${
-      r.taskOnly ? '<p class="muted">A task raised this, and no run is waiting on it.</p>' : small ? `<div><button class="btn ghost sm"
-      data-act="now-more">Show what it did</button></div>` : body}</div>
+      r.taskOnly ? '<p class="muted">A task raised this, and no run is waiting on it.</p>' : body}</div>
     ${review && !said ? `<footer class="nowf"><button class="btn ${revWord(r) === 'all checks passed' ? 'main' : ''}" data-act="ov-answer" data-id="n3" data-v="Accept the run">
       ${revWord(r) === 'all checks passed' ? 'Accept the run' : 'Accept it anyway'}</button><button class="btn" data-act="now-back-note">Send it back…</button><button class="btn"
       data-act="ov-answer" data-id="n3" data-v="Discard the run">Discard the run</button><span class="why">Look at ${revLook(r).length} things first</span>${state.nowBack ? `<div class="nowq" style="flex-basis:100%"><label for="nown">What
@@ -7794,7 +7793,7 @@ function nowPaneHtml(r) {
       data-act="now-return" data-id="n3">Send it back with this note</button></div>` : ''}</footer>` : ''}</article>`;
 }
 // Note 114: the same runs as rows that open in place. One is open at a time; Full view gives it the page.
-const nowRows = () => state.nowLay === 'rows' && !state.nowFull;
+const nowRows = () => !state.nowFull;
 function ovItemHtml(r) {
   if (!nowRows()) return ovRowHtml(r);
   const open = state.nowSel === r.id && !state.nowShut, held = state.nowHeld && state.nowHeld.run === r.id, said = ovSaid(r);
@@ -7851,12 +7850,10 @@ function overviewHtml() {
       esc(e.board)} · ${esc(e.by)}${e.link ? ` · <button class="lk" style="display:inline;width:auto;padding:0;color:var(--primary)"
       data-act="ov-link">${esc(e.link)}</button>` : ''}</span></div>`).join('')}</section>`;
   const r = ovRun(state.nowSel);
-  const lay = `<span class="seg" role="group" aria-label="Layout, to compare">${[['list', 'List and details'], ['rows', 'Rows that open']].map(([v, w]) =>
-    `<button data-act="now-lay" data-v="${v}" aria-pressed="${state.nowLay === v}">${w}</button>`).join('')}</span>${nm(114)}`;
-  const action = `${lay}${stuck ? `<span class="chip warn">${stuck} may be stuck</span>` : ''}<button class="btn sm" data-act="ov-only"
+  const action = `${stuck ? `<span class="chip warn">${stuck} may be stuck</span>` : ''}<button class="btn sm" data-act="ov-only"
     aria-pressed="${state.ovOnly}">Only what needs you${ovBadge(waits)}</button>${pillsHtml({ desk: deskPillHtml(null) })}`;
   return `${titleBandHtml('Overview', `${waits ? `${waits} need you` : 'Nothing needs you'} · ${at} working`,
-    action, 110)}<div class="now${nowRows() ? ' rows' : state.nowFull ? ' one full' : state.nowOne ? ' one' : ''}">${state.nowFull ? ''
+    action, 114)}<div class="now${nowRows() ? ' rows' : state.nowFull ? ' one full' : state.nowOne ? ' one' : ''}">${state.nowFull ? ''
     : `<div class="nowl" data-keep="nowl">${list}${state.ovOnly ? '' : events}</div>`}${nowRows() ? '' : r ? nowPaneHtml(r) : `<article class="nowp"><div class="nowb"><div class="lstate"><b>Nothing needs
     you.</b><small>A permission, a question or a finished run shows here.</small></div></div></article>`}</div>`;
 }
@@ -8831,7 +8828,7 @@ const SCN = {
   's-unmapped': 'Project: a Status option not mapped', 's-unmapped-queue': 'Queue: a Status option not mapped',
   's-untrusted': 'Project: untrusted tasks',
   's-states-queue': 'List states: the Queue', 's-states-column': 'List states: a Tasks column',
-  ov: 'Overview: a permission', 'ov-open': 'Overview: a question', 'ov-review': 'Overview: a run to review', 'ov-review-bad': 'Overview: a review with a failed check', 'ov-rows': 'Overview as rows: a permission', 'ov-rows-review': 'Overview as rows: a review', 'ov-rows-out': 'Overview as rows: live output', empty: 'A new project: nothing on it yet',
+  ov: 'Overview: a permission', 'ov-open': 'Overview: a question', 'ov-review': 'Overview: a run to review', 'ov-review-bad': 'Overview: a review with a failed check', 'ov-out': 'Overview: live output', empty: 'A new project: nothing on it yet',
   'ov-stuck': 'Overview: may be stuck', 'ov-quiet': 'Overview: nothing waits', 'ov-bad': 'Overview: a board not read',
   pills: 'Tasks: pills closed', 'pill-filters': 'Tasks: filters', 'pill-epics': 'Tasks: epics', 'pill-desk': 'Tasks: ask the Desk',
   usage: 'Usage', 'us-models': 'Usage: by model', 'us-low': 'Usage: a limit nearly out', 'us-none': 'Usage: no runs yet', 'ov-low': 'Bar: a limit nearly out', 'bar-mac': 'Bar: this computer', 'bar-hot': 'Bar: memory nearly full', 'bar-code': 'Bar: branches'
@@ -8867,7 +8864,7 @@ const NOTE_SCN = {
   110: ['ov', 'ov-open', 'ov-review', 'ov-stuck', 'ov-quiet', 'ov-bad'], 111: ['pills', 'pill-filters', 'pill-epics', 'pill-desk'],
   112: ['bar-mac', 'bar-hot', 'bar-code', 'usage', 'us-models', 'us-low', 'us-none', 'ov-low'],
   113: ['ov-review', 'ov-review-bad', 'empty'],
-  114: ['ov-rows', 'ov-rows-review', 'ov-rows-out', 'ov']
+  114: ['ov', 'ov-open', 'ov-review', 'ov-out']
 };
 function mockHtml() {
   const s = (v) => `<button class="btn sm" data-act="scn" data-v="${v}">${esc(SCN[v])}</button>`;
@@ -9376,7 +9373,8 @@ function goBoard(id, viewId) {
 
 /* ---------- scenarios ---------- */
 function scenario(v) {
-  Object.assign(state, { revBad: false, nowFull: false, nowShut: false, nowMore: false });
+  setTimeout(nowReveal);
+  Object.assign(state, { revBad: false, nowFull: false, nowShut: false });
   const b = state.boards;
   Object.assign(state, { dtrail: [], dtopen: false, specimen: null,
     pillPin: true, pill: /^(epics|filters-shut|pill-epics)/.test(v) ? 'epics' : /^(fold|ask|pill-filters)$/.test(v)
@@ -9518,12 +9516,10 @@ function scenario(v) {
       Object.assign(state, { surface: 'overview', sheet: { 'ov-low': false, 'bar-mac': 'mac', 'bar-hot': 'mac', 'bar-code': 'code' }[v] ?? 'usage', macHot: v === 'bar-hot', usLow: ['us-low', 'ov-low'].includes(v), usNone: v === 'us-none', usDays: '30',
         usBy: v === 'us-models' ? 'model' : 'project', usWhat: 'cost', usOnly: null, usPhase: 'Build', usSort: 'speed', drawer: null });
       break;
-    case 'ov-rows': case 'ov-rows-review': case 'ov-rows-out':
-      scenario({ 'ov-rows': 'ov', 'ov-rows-review': 'ov-review', 'ov-rows-out': 'ov-quiet' }[v]);
-      Object.assign(state, { nowLay: 'rows', nowOne: false });
-      if (v === 'ov-rows-out') Object.assign(state, { ovSent: new Map(), nowTab: { 'R-124': 'out' } });
-      render(); setTimeout(nowReveal);
-      return;
+    case 'ov-out':
+      scenario('ov-quiet');
+      Object.assign(state, { ovSent: new Map(), nowTab: { 'R-124': 'out' } });
+      break;
     case 'ov': case 'ov-open': case 'ov-quiet': case 'ov-bad': case 'ov-review': case 'ov-review-bad': case 'ov-stuck':
       goBoard('collide');
       Object.assign(state, { surface: 'overview', sheet: false, macHot: false, usLow: false, usNone: false, ovBad: v === 'ov-bad', ovOnly: false, nowTab: {}, nowSaid: {}, nowMsg: {}, nowPause: new Set(), ovShut: new Set(),
@@ -10092,9 +10088,7 @@ document.addEventListener('click', (e) => {
       if (!$('#nown').value.trim()) { toast('Say what it should change.'); return; }
       state.nowBack = false; nowAnswer(id, 'Send it back'); return;
     case 'now-undo': nowUndo(); return;
-    case 'now-lay': Object.assign(state, { nowLay: v, nowFull: false, nowShut: false, nowOne: false }); render(); nowReveal(); $(`[data-act="now-lay"][data-v="${v}"]`)?.focus(); return;
     case 'now-full': state.nowFull = true; render(); $('#nowt')?.focus(); return;
-    case 'now-more': state.nowMore = true; render(); nowReveal(); $('.ovx.open .nowt button')?.focus({ preventScroll: true }); return;
     case 'now-next': case 'now-pick': {
       if (nowRows() && id === state.nowSel && !state.nowShut) { state.nowShut = true; render(); nowRow(id)?.focus(); return; }
       nowPick(id); $(act === 'now-next' || innerWidth <= 900 ? '#nowt' : `.ovr[data-id="${id}"]`)?.focus(); return;
