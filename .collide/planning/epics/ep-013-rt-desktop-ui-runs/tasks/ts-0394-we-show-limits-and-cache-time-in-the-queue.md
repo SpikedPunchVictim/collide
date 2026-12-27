@@ -1,7 +1,7 @@
 ---
 id: ts-0394-we
 kind: task
-status: ready
+status: done
 title: "Show usage limits, cache time and blocked prompts on the Overview"
 owners: []
 links:
@@ -26,3 +26,9 @@ Make waiting cost visible and let a limit pass with no click.
 
 - IMPLEMENTATION_PLAN.md, Stage 9a: Launch, Queue and accept.
 - The queue kinds and `CacheWindow` exist. Start from what already shows.
+
+### Built (2026-12-27)
+
+- Extended `describeCacheWindow` in `app/src/loop/CacheCountdown.tsx` to include `resume_cost` (USD) in warm, expiring, and cold states, and added `formatResetTime` showing reset time and automatic resume.
+- Updated the generic `Item` card in `app/src/loop/Queue.tsx` to show `CacheBadge`, usage-limit reset time from `item.reset_ms`, and blocked-prompt hook messages from `item.detail ?? item.title`.
+- Tests: `app/test/cache-countdown.test.ts` and `app/test/loop-view.test.tsx` passed.

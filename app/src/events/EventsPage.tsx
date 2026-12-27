@@ -1,0 +1,149 @@
+// Events page (0.11; ts-0506-ev): lists major board happenings newest first, with follow-up events nested under
+// their parent, search, unseen count, empty/error states, and safe Markdown rendering.
+import { useMemo, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { ListState } from '../components/list-state.tsx'
+import { Markdown } from '../markdown/Markdown.tsx'
+
+export interface BoardEventView {
+  readonly id: string
+  readonly title: string
+  readonly body?: string | null
+  readonly label?: string | null
+  readonly icon?: string | null
+  readonly parentId?: string | null
+  readonly confirmedRecord?: string | null
+  readonly postedAtMs: number
+  readonly poster: { readonly kind: 'desk' } | { readonly kind: 'workflow_run'; readonly run: string }
+}
+
+export interface EventsPageProps {
+  readonly events: readonly BoardEventView[]
+  readonly lastSeenMs?: number
+  readonly error?: string | null
+  readonly onRetry?: () => void
+  readonly onOpenLink?: (url: string) => void
+}
+
+/** Allows only explicit `http:` and `https:` links; rejects `javascript:` and every other scheme. */
+export function isSafeEventUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+export function EventsPage({ events, lastSeenMs = 0, error = null, onRetry }: EventsPageProps) {
+  const [query, setQuery] = useState('')
+  const [openId, setOpenId] = useState<string | null>(null)
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const matches = (ev: BoardEventView) =>
+      q === '' ||
+      ev.title.toLowerCase().includes(q) ||
+      (ev.label ?? '').toLowerCase().includes(q) ||
+      (ev.body ?? '').toLowerCase().includes(q)
+    return [...events].filter(matches).sort((a, b) => b.postedAtMs - a.postedAtMs)
+  }, [events, query])
+
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string, BoardEventView[]>()
+    for (const ev of filtered) {
+      if (ev.parentId != null) {
+        const list = map.get(ev.parentId) ?? []
+        list.push(ev)
+        map.set(ev.parentId, list)
+      }
+    }
+    return map
+  }, [filtered])
+
+  const roots = useMemo(
+    () => filtered.filter((ev) => ev.parentId == null || !filtered.some((other) => other.id === ev.parentId)),
+    [filtered],
+  )
+  const unseenCount = useMemo(
+    () => events.filter((ev) => ev.postedAtMs > lastSeenMs).length,
+    [events, lastSeenMs],
+  )
+
+  if (error !== null) {
+    return <ListState kind="error" title="Events could not be read." reason={error} onRetry={onRetry} />
+  }
+
+  return (
+    <section aria-label="Events" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold">Events</h1>
+        {unseenCount === 0 ? null : <Badge variant="destructive">{`${unseenCount} new`}</Badge>}
+        <Input
+          aria-label="Search events"
+          placeholder="Search events…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className="ml-auto w-64"
+        />
+      </div>
+      {roots.length === 0 ? (
+        <ListState
+          kind="empty"
+          title="No events yet."
+          hint="Major happenings posted by the Desk or its workflows appear here."
+        />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {roots.map((ev) => {
+            const open = openId === ev.id
+            const replies = childrenByParent.get(ev.id) ?? []
+            return (
+              <li key={ev.id} className="rounded-lg border bg-card">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpenId(open ? null : ev.id)}
+                  className="flex w-full cursor-pointer flex-wrap items-center gap-2 p-3 text-left text-sm hover:bg-accent/50"
+                >
+                  <span aria-hidden="true">{ev.icon ?? (open ? '▾' : '▸')}</span>
+                  <span className="font-semibold">{ev.title}</span>
+                  {ev.label == null ? null : <Badge variant="outline">{ev.label}</Badge>}
+                  {ev.confirmedRecord == null ? null : <Badge variant="secondary">Confirmed</Badge>}
+                  {ev.postedAtMs > lastSeenMs ? <Badge variant="destructive">New</Badge> : null}
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {new Date(ev.postedAtMs).toLocaleString()}
+                  </span>
+                </button>
+                {open ? (
+                  <div className="flex flex-col gap-3 border-t p-3 text-sm">
+                    <p className="text-xs text-muted-foreground">
+                      {ev.poster.kind === 'desk'
+                        ? 'Posted by the Desk (agent words)'
+                        : `Posted by workflow run ${ev.poster.run} (agent words)`}
+                    </p>
+                    {ev.body == null || ev.body.trim() === '' ? null : <Markdown text={ev.body} />}
+                    {replies.length === 0 ? null : (
+                      <ul aria-label="Updates" className="flex flex-col gap-1 border-l-2 pl-3">
+                        {replies.map((reply) => (
+                          <li key={reply.id} className="flex flex-col gap-0.5 text-xs">
+                            <span className="font-semibold">{reply.title}</span>
+                            <span className="text-muted-foreground">
+                              {new Date(reply.postedAtMs).toLocaleString()}
+                            </span>
+                            {reply.body == null ? null : <Markdown text={reply.body} />}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}

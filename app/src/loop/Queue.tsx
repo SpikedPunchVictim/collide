@@ -13,7 +13,13 @@ import type { Clock } from '../tasks/live.ts'
 import { DiffLines } from '../drawer/DiffLines.tsx'
 import { countOf, countWords as digitsOf } from '../lib/format.ts'
 import { type DiffLine, patchLines } from '../drawer/diff.ts'
-import { CacheBadge, ColdResumeToggle, type ColdResumeMode, formatColdReprompt } from './CacheCountdown.tsx'
+import {
+  CacheBadge,
+  ColdResumeToggle,
+  type ColdResumeMode,
+  formatColdReprompt,
+  formatResetTime,
+} from './CacheCountdown.tsx'
 import {
   type DiffComment,
   addDiffComment,
@@ -387,10 +393,23 @@ function Item(props: QueueProps & { readonly item: QueueItem; readonly listed?: 
   return (
     <Card className={ASKS}>
       <CardHeader>
-        <CardTitle>{item.title}</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>{item.title}</CardTitle>
+          <CacheBadge cache={item.cache} />
+        </div>
         <CardDescription>{QUEUE_KIND_WORDS[item.kind]}</CardDescription>
       </CardHeader>
-      <CardContent className="text-base">This page cannot answer this one yet.</CardContent>
+      <CardContent className="flex flex-col gap-2 text-sm">
+        {item.kind === 'usage_limit' && item.reset_ms != null ? (
+          <p className="font-medium">{formatResetTime(item.reset_ms)}</p>
+        ) : item.kind === 'blocked_prompt' ? (
+          <Callout tone="warning" role="note" className="p-2.5 text-sm">
+            {item.detail ?? item.title}
+          </Callout>
+        ) : (
+          <p className="text-muted-foreground">This page cannot answer this one yet.</p>
+        )}
+      </CardContent>
     </Card>
   )
 }

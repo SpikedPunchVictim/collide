@@ -1,7 +1,7 @@
 ---
 id: ts-0558-ms
 kind: task
-status: ready
+status: active
 title: "Select several tasks and build them"
 owners: []
 links:
@@ -32,3 +32,9 @@ On the Tasks page a person selects several tasks and starts building them with o
 
 - `ts-0467-ym` runs the group. Until then the app can start one task at a time.
 - Drawn in `docs/mockups/board.html`, Tasks.
+
+### Progress (2026-12-27)
+
+- Added pure selection and ordering helpers in `app/src/tasks/selection.ts` (`toggleSelection`, `rangeSelection`, `buildGroupPreview`) with unit tests in `app/test/task-selection.test.ts`.
+- Added `app/src/tasks/GroupBuildBar.tsx` ("Build these N tasks…" and "Clear the selection").
+- Remaining: wire Cmd/Ctrl/Shift/keyboard selection into board/run-order/graph views, build the group launch dialog, and connect to the daemon group RPC from `ts-0467-ym`.

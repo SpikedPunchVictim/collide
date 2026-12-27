@@ -1,7 +1,7 @@
 ---
 id: ts-0506-ev
 kind: task
-status: ready
+status: active
 title: "Keep an Events page the Desk posts to"
 owners: []
 links:
@@ -45,3 +45,9 @@ knows nothing of workflows or of kinds of event.
 
 - IMPLEMENTATION_PLAN.md: 0.11, Stage 9e: The Desk. A new page in `app/src/frame/tabs.ts`, with its command and key.
 - The Queue holds what needs the person; this page holds what happened, and asks for nothing.
+
+### Progress (2026-12-27)
+
+- Added `host/src/events_feed.rs` (content-agnostic `BoardEvent`, `authorize_poster`, size limits, Collide-assigned `posted_at_ms`/`poster` with `deny_unknown_fields`, parent threading, append-only JSONL persistence).
+- Added `app/src/events/EventsPage.tsx` (newest-first list, nested follow-ups, search, unseen badge, empty/error states, safe Markdown, and `isSafeEventUrl` allowing only `http:`/`https:`).
+- Remaining: daemon RPC + `collide event post/list` CLI, Desk instructions update, tab mounting in `Frame.tsx`, live event notices, and browser spec.

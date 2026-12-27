@@ -1,7 +1,7 @@
 ---
 id: ts-0564-sb
 kind: task
-status: ready
+status: active
 title: "A status bar on every page, with a metrics sheet that rises from it"
 owners: []
 links: []
@@ -39,3 +39,8 @@ that page without leaving it (owner, 2026-12-26).
   brings the process tree forward, and needs whole-computer CPU and memory too, on macOS, Windows and Linux.
 - The Usage tab is `ts-0562-us`. Until it is built, the bar leaves out cost and the sheet has two tabs.
 - Drawn in `docs/mockups/board.html`, note 112.
+
+### Progress (2026-12-27)
+
+- Added pure status-bar logic in `app/src/frame/status-bar.ts` (`formatMetric`, `splitShare`, `visibleStatusItems`, `memoryWarning`, `PINNED_STATUS_ITEMS`, `STATUS_DROP_ORDER`) with unit tests in `app/test/status-bar.test.ts`.
+- Remaining: OS CPU/RAM/process-tree sampling in `host/src/sampler.rs`, footer `StatusBar` component + rising metrics sheet (This computer / Branches), preference persistence, and browser spec.

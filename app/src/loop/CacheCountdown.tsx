@@ -2,6 +2,7 @@
 // Surfaces remaining warm TTL (`<10m` warning highlight) so the owner can answer before expiry, and defaults expired
 // resumes to a fresh session with a deterministic handoff note rather than a costly cold transcript rewrite.
 import { Badge } from '@/components/ui/badge'
+import { dollarsWords } from './budget.ts'
 import type { QueueItem } from './types.ts'
 
 /** Below 10 minutes remaining, highlight the countdown so the owner can answer before cache expiry. */
@@ -17,14 +18,27 @@ export interface CacheDisplay {
 export function describeCacheWindow(cache: QueueItem['cache']): CacheDisplay | null {
   if (cache == null) return null
   const secs = Math.max(0, Math.floor(cache.warm_secs_left))
+  const cost =
+    cache.resume_cost != null && cache.resume_cost.currency === 'USD'
+      ? ` · ${dollarsWords(cache.resume_cost.amount)} to resume`
+      : ''
   if (secs === 0) {
-    return { freshness: 'cold', label: 'Cache cold · fresh handoff recommended' }
+    return { freshness: 'cold', label: `Cache cold${cost} · fresh handoff recommended` }
   }
   const mins = Math.max(1, Math.ceil(secs / 60))
   if (secs < CACHE_WARN_SECS) {
-    return { freshness: 'expiring', label: `Cache expiring · ${mins}m left` }
+    return { freshness: 'expiring', label: `Cache expiring · ${mins}m left${cost}` }
   }
-  return { freshness: 'warm', label: `Cache warm · ${mins}m left` }
+  return { freshness: 'warm', label: `Cache warm · ${mins}m left${cost}` }
+}
+
+/** Plain-word summary of a usage-limit reset timestamp. */
+export function formatResetTime(resetMs: number, nowMs = Date.now()): string {
+  const leftMs = resetMs - nowMs
+  if (leftMs <= 0) return 'Reset time reached — the run resumes automatically.'
+  const mins = Math.max(1, Math.ceil(leftMs / 60_000))
+  const clock = new Date(resetMs).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  return `Resets at ${clock} (in ${mins}m). The run resumes automatically.`
 }
 
 export function CacheBadge({ cache }: { readonly cache: QueueItem['cache'] }) {
