@@ -33,4 +33,5 @@ A workflow made for one request can be kept and used again (owner, 2026-12-23: "
 ### Progress (2026-12-27)
 
 - Added `to_saved_template` (strips ephemeral grants) and `fill_template` (requires all declared params) in `host/src/workflow_request.rs` (`workflow_request::tests` passed).
+- Wired `workflow.save_template` and `workflow.list_templates` daemon RPCs persisting grant-stripped templates to `workflow_templates.json` (`host/tests/workflow_templates.rs`).
 - Remaining: Save/Load dialog, launch-dialog listing with last run outcome, and repository trust-diff check.

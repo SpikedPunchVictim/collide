@@ -51,4 +51,5 @@ these with helium for building, neon and helium for the review rounds, and make 
 ### Progress (2026-12-27)
 
 - Added `host/src/workflow_request.rs` (`RequestWorkflow`, `validate_request_workflow`, `FORBIDDEN_LIMIT_KEYS`) rejecting limit-loosening keys and unknown model aliases (`workflow_request::tests` passed).
-- Remaining: daemon RPC + Desk workflow proposal card before Start + failure recovery actions + browser spec.
+- Wired `workflow.save_template` and `workflow.list_templates` daemon RPCs (`core/src/owner/run.rs`, `host/src/daemon.rs`, `app/src/owner/methods.ts`) with integration test `host/tests/workflow_templates.rs`.
+- Remaining: Desk workflow proposal card before Start + failure recovery actions + browser spec.

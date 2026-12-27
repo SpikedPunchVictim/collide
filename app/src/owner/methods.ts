@@ -78,6 +78,8 @@ export const OWNER_METHODS = {
   'event.list': call<G.EventListParamsInput, G.EventListResultOutput>(),
   'group.start': call<G.GroupStartParamsInput, G.GroupSummaryWireOutput>(),
   'group.list': call<G.GroupListParamsInput, G.GroupListResultOutput>(),
+  'workflow.save_template': call<G.WorkflowSaveTemplateParamsInput, G.WorkflowTemplateWireOutput>(),
+  'workflow.list_templates': call<G.WorkflowListTemplatesParamsInput, G.WorkflowListTemplatesResultOutput>(),
   'queue.list': call<G.QueueListParamsInput, G.QueueListResultOutput>(),
   'queue.context': call<G.QueueContextParamsInput, G.ContextRecordOutput>(),
   'queue.answer': call<G.QueueAnswerParamsInput, G.QueueAnswerResultOutput>(),

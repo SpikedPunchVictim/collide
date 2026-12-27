@@ -220,8 +220,9 @@ use collide_core::owner::{
     RunRecordResult, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult, RunRewindParams,
     RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
     RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
-    RunSummary, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
+    RunResourceSampleWire, RunSummary, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
     RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
+    WorkflowListTemplatesResult, WorkflowSaveTemplateParams, WorkflowStepWire, WorkflowTemplateWire,
     TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
     TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult,
     TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams,
@@ -3113,10 +3114,41 @@ fn call(
     match method {
         Method::DaemonHostSample => {
             let sample = crate::sampler_os::sample_host();
+            let mut by_run: BTreeMap<String, (std::collections::BTreeSet<u32>, RunResourceSampleWire)> =
+                BTreeMap::new();
+            for (run, root_pid) in shared.phases.live_run_pids() {
+                if let Ok(tree) = crate::sampler::sample_process_tree(root_pid) {
+                    let (seen, agg) = by_run.entry(run.clone()).or_insert_with(|| {
+                        (
+                            std::collections::BTreeSet::new(),
+                            RunResourceSampleWire {
+                                run,
+                                cpu_nanos: 0,
+                                resident_bytes: 0,
+                                disk_read_bytes: 0,
+                                disk_write_bytes: 0,
+                            },
+                        )
+                    });
+                    for p in tree {
+                        if seen.insert(p.pid) {
+                            agg.cpu_nanos = agg.cpu_nanos.saturating_add(p.cpu_nanos);
+                            agg.resident_bytes =
+                                agg.resident_bytes.saturating_add(p.resident_bytes);
+                            agg.disk_read_bytes =
+                                agg.disk_read_bytes.saturating_add(p.disk_read_bytes);
+                            agg.disk_write_bytes =
+                                agg.disk_write_bytes.saturating_add(p.disk_write_bytes);
+                        }
+                    }
+                }
+            }
+            let runs = by_run.into_values().map(|(_, wire)| wire).collect();
             Ok(serde_json::to_value(DaemonHostSampleResult {
                 ram_used_bytes: sample.ram_used_bytes,
                 ram_total_bytes: sample.ram_total_bytes,
                 load_avg_1m: sample.load_avg_1m,
+                runs,
             })
             .expect("a result is JSON"))
         }
@@ -3201,6 +3233,8 @@ fn call(
         Method::RunSeenGet => run_seen_get(shared, params),
         Method::GroupStart => group_start(shared, session, params),
         Method::GroupList => group_list(shared),
+        Method::WorkflowSaveTemplate => workflow_save_template(shared, session, params),
+        Method::WorkflowListTemplates => workflow_list_templates(shared),
         Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
@@ -4292,6 +4326,90 @@ fn group_list(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     let path = shared.paths.runs_dir.with_file_name("groups.json");
     let groups = load_groups(&path).iter().map(group_to_wire).collect();
     Ok(serde_json::to_value(GroupListResult { groups }).expect("a result is JSON"))
+}
+
+fn load_workflow_templates(path: &Path) -> Vec<WorkflowTemplateWire> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_workflow_templates(path: &Path, templates: &[WorkflowTemplateWire]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(templates).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| e.to_string())
+}
+
+/// `workflow.save_template` (ts-0499-dk, ts-0505-rw): validates against forbidden limit-loosening keys and known
+/// aliases, strips ephemeral grants, and persists the reusable template in `workflow_templates.json`.
+fn workflow_save_template(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    if session.defaults() {
+        return Err(refused_in_defaults("workflow.save_template"));
+    }
+    let params: WorkflowSaveTemplateParams = read_params("workflow.save_template", params)?;
+    let wf = crate::workflow_request::RequestWorkflow {
+        name: params.name.clone(),
+        steps: params
+            .steps
+            .into_iter()
+            .map(|s| crate::workflow_request::RequestStep {
+                name: s.name,
+                model_alias: s.model_alias,
+                instruction: s.instruction,
+                extra: s.extra,
+            })
+            .collect(),
+        params: params.params,
+        last_outcome: params.last_outcome,
+        grants: params.grants,
+    };
+    let known: std::collections::BTreeSet<String> = params.known_aliases.into_iter().collect();
+    if let Err(errors) = crate::workflow_request::validate_request_workflow(&wf, &known) {
+        return Err(RpcError::new(code::INVALID_PARAMS, errors.join("; ")));
+    }
+    let saved = crate::workflow_request::to_saved_template(&wf, &params.name);
+    let wire = WorkflowTemplateWire {
+        name: saved.name,
+        steps: saved
+            .steps
+            .into_iter()
+            .map(|s| WorkflowStepWire {
+                name: s.name,
+                model_alias: s.model_alias,
+                instruction: s.instruction,
+                extra: s.extra,
+            })
+            .collect(),
+        params: saved.params,
+        last_outcome: saved.last_outcome,
+    };
+    let path = shared
+        .paths
+        .runs_dir
+        .with_file_name("workflow_templates.json");
+    let mut templates = load_workflow_templates(&path);
+    templates.retain(|t| t.name != wire.name);
+    templates.push(wire.clone());
+    save_workflow_templates(&path, &templates)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    Ok(serde_json::to_value(wire).expect("a result is JSON"))
+}
+
+/// `workflow.list_templates` (ts-0505-rw): returns saved reusable workflow templates.
+fn workflow_list_templates(shared: &Shared) -> Result<serde_json::Value, RpcError> {
+    let path = shared
+        .paths
+        .runs_dir
+        .with_file_name("workflow_templates.json");
+    let templates = load_workflow_templates(&path);
+    Ok(serde_json::to_value(WorkflowListTemplatesResult { templates }).expect("a result is JSON"))
 }
 
 /// `run.seen_set` (revision 29; ts-0407-vs): stores the turn a person has seen; last write wins.

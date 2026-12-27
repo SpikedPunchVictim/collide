@@ -45,6 +45,17 @@ pub struct DaemonStatusResult {
 #[serde(deny_unknown_fields)]
 pub struct DaemonHostSampleParams {}
 
+/// Per-run summed resource usage sampled from the process tree (ts-0564-sb).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunResourceSampleWire {
+    pub run: String,
+    pub cpu_nanos: u64,
+    pub resident_bytes: u64,
+    pub disk_read_bytes: u64,
+    pub disk_write_bytes: u64,
+}
+
 /// `daemon.host_sample` result (ts-0564-sb): missing readings are `None`, never zero.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -55,6 +66,8 @@ pub struct DaemonHostSampleResult {
     pub ram_total_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_avg_1m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<RunResourceSampleWire>,
 }
 
 /// `daemon.recapture_environment` params: none. The app asks for it when it starts (0.2, The base environment).

@@ -34,4 +34,7 @@ has to know which one does what before they can ask. The Desk becomes the main o
 
 ### Progress (2026-12-27)
 
-- Approved by owner (2026-12-27). Depends on mounting the Desk pill from `ts-0498-hb` as the single top-bar trigger while keeping fallback prompt/filter paths available when the Desk cannot run.
+- Approved by owner (2026-12-27).
+- Consolidated the top bar in `app/src/App.tsx` so `The Desk` is the single primary top-bar ask button on every page (with unread failure dot forwarded from board asks).
+- Moved `AskButton` inside `DeskDock` (`askSlot`) while preserving `DescribeBox` on `TasksPage` and `PromptBox` on `OverviewPage` as fallbacks when the Desk cannot run.
+- Remaining: owner visual check of consolidated layout, keyboard-path browser spec, and full consolidation of quick-prompt/filter actions into the Desk tool surface.

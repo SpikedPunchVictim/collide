@@ -3810,6 +3810,12 @@
             "integer",
             "null"
           ]
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/RunResourceSampleWire"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -11821,6 +11827,43 @@
       ],
       "type": "object"
     },
+    "RunResourceSampleWire": {
+      "additionalProperties": false,
+      "description": "Per-run summed resource usage sampled from the process tree (ts-0564-sb).",
+      "properties": {
+        "cpu_nanos": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_read_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_write_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resident_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "cpu_nanos",
+        "resident_bytes",
+        "disk_read_bytes",
+        "disk_write_bytes"
+      ],
+      "type": "object"
+    },
     "RunResumeParams": {
       "additionalProperties": false,
       "description": "`run.resume` params: carry on a run that `run.pause` held (ts-0556-pz). Only a person.",
@@ -16599,6 +16642,27 @@
       ],
       "type": "object"
     },
+    "WorkflowListTemplatesParams": {
+      "additionalProperties": false,
+      "description": "`workflow.list_templates` params (ts-0505-rw).",
+      "type": "object"
+    },
+    "WorkflowListTemplatesResult": {
+      "additionalProperties": false,
+      "description": "`workflow.list_templates` result (ts-0505-rw).",
+      "properties": {
+        "templates": {
+          "items": {
+            "$ref": "#/$defs/WorkflowTemplateWire"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "templates"
+      ],
+      "type": "object"
+    },
     "WorkflowOp": {
       "additionalProperties": false,
       "description": "An op of `on_start` or `on_end` (0.4, Lifecycle order). It addresses status categories (`setStatus\n{ category: active }`). `when:` is CEL; in `on_end` it reads `outcome`.",
@@ -16620,6 +16684,118 @@
       },
       "required": [
         "op"
+      ],
+      "type": "object"
+    },
+    "WorkflowSaveTemplateParams": {
+      "additionalProperties": false,
+      "description": "`workflow.save_template` params (ts-0499-dk, ts-0505-rw).",
+      "properties": {
+        "grants": {
+          "default": [],
+          "description": "Ephemeral grants submitted from a run; always stripped before saving.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "known_aliases": {
+          "description": "Allowed model aliases to validate against explicitly (never guessed).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "last_outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "params": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/WorkflowStepWire"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "steps",
+        "params",
+        "known_aliases",
+        "grants"
+      ],
+      "type": "object"
+    },
+    "WorkflowStepWire": {
+      "additionalProperties": false,
+      "description": "One step in a saved or requested workflow template (ts-0499-dk, ts-0505-rw).",
+      "properties": {
+        "extra": {
+          "additionalProperties": true,
+          "default": {},
+          "type": "object"
+        },
+        "instruction": {
+          "type": "string"
+        },
+        "model_alias": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "model_alias",
+        "instruction",
+        "extra"
+      ],
+      "type": "object"
+    },
+    "WorkflowTemplateWire": {
+      "additionalProperties": false,
+      "description": "Reusable workflow template persisted without ephemeral launch grants (ts-0505-rw).",
+      "properties": {
+        "last_outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "params": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/WorkflowStepWire"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "steps",
+        "params"
       ],
       "type": "object"
     },
@@ -17374,6 +17550,9 @@
     "RunRecordResult": {
       "$ref": "#/$defs/RunRecordResult"
     },
+    "RunResourceSampleWire": {
+      "$ref": "#/$defs/RunResourceSampleWire"
+    },
     "RunResumeParams": {
       "$ref": "#/$defs/RunResumeParams"
     },
@@ -17619,6 +17798,21 @@
     },
     "Workflow": {
       "$ref": "#/$defs/Workflow"
+    },
+    "WorkflowListTemplatesParams": {
+      "$ref": "#/$defs/WorkflowListTemplatesParams"
+    },
+    "WorkflowListTemplatesResult": {
+      "$ref": "#/$defs/WorkflowListTemplatesResult"
+    },
+    "WorkflowSaveTemplateParams": {
+      "$ref": "#/$defs/WorkflowSaveTemplateParams"
+    },
+    "WorkflowStepWire": {
+      "$ref": "#/$defs/WorkflowStepWire"
+    },
+    "WorkflowTemplateWire": {
+      "$ref": "#/$defs/WorkflowTemplateWire"
     },
     "WorkspaceListParams": {
       "$ref": "#/$defs/WorkspaceListParams"

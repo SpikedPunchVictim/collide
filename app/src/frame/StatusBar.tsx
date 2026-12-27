@@ -69,6 +69,7 @@ export function StatusBar({
   const [openTab, setOpenTab] = useState<'computer' | 'branches' | 'usage' | null>(defaultOpenTab)
   const [groupBy, setGroupBy] = useState<UsageGroupBy>('model')
   const rootRef = useRef<HTMLDivElement>(null)
+  const [announcedWarn, setAnnouncedWarn] = useState(false)
 
   useEffect(() => {
     const onResize = () => setWidth(window.innerWidth)
@@ -97,6 +98,11 @@ export function StatusBar({
   const shown = visibleStatusItems(enabled, width)
   const runs = data.runs ?? []
   const ramWarn = memoryWarning(data.ramUsedBytes ?? null, data.ramTotalBytes ?? null, runs)
+  useEffect(() => {
+    // Announce nearly full memory once when entering warning state, never on every ticking sample (ts-0564-sb).
+    if (ramWarn.warned && !announcedWarn) setAnnouncedWarn(true)
+    else if (!ramWarn.warned && announcedWarn) setAnnouncedWarn(false)
+  }, [ramWarn.warned, announcedWarn])
   const ramPct =
     data.ramUsedBytes != null && data.ramTotalBytes != null && data.ramTotalBytes > 0
       ? (data.ramUsedBytes / data.ramTotalBytes) * 100
@@ -123,7 +129,23 @@ export function StatusBar({
   const modelCmp = compareModels(usageRows, 'build')
 
   return (
-    <div ref={rootRef} className="relative sticky bottom-0 z-20 border-t bg-chrome text-xs">
+    <div
+      ref={rootRef}
+      onBlurCapture={(event) => {
+        // Tabbing out of the sheet closes it so focus never lands behind it (ts-0564-sb).
+        if (openTab === null) return
+        const next = event.relatedTarget as Node | null
+        if (next !== null && rootRef.current !== null && !rootRef.current.contains(next)) {
+          setOpenTab(null)
+        }
+      }}
+      className="relative sticky bottom-0 z-20 border-t bg-chrome text-xs"
+    >
+      {ramWarn.warned && announcedWarn ? (
+        <span role="status" className="sr-only">
+          {`Memory is nearly full (${formatMetric(ramPct, '%')})${ramWarn.heaviestRun === null ? '' : `, ${ramWarn.heaviestRun} holds the most`}.`}
+        </span>
+      ) : null}
       {openTab === null ? null : (
         <section
           role="dialog"
@@ -361,8 +383,17 @@ export function StatusBar({
                 key={id}
                 type="button"
                 onClick={() => press('computer')}
-                className={cn('cursor-pointer hover:underline', ramWarn.warned && 'font-semibold text-waiting')}
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-1 hover:underline',
+                  ramWarn.warned && 'font-semibold text-waiting',
+                )}
               >
+                {ramWarn.warned ? (
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3.5">
+                    <path d="M12 3 2 20h20L12 3Z" />
+                    <path d="M12 9v4M12 17h.01" />
+                  </svg>
+                ) : null}
                 {`RAM ${formatMetric(ramPct, '%')}${ramWarn.warned ? ' (nearly full)' : ''}`}
               </button>
             )

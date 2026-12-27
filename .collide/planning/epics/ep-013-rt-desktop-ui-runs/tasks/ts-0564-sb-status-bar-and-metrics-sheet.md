@@ -43,7 +43,6 @@ that page without leaving it (owner, 2026-12-26).
 ### Progress (2026-12-27)
 
 - Added pure status-bar rules in `app/src/frame/status-bar.ts` (`formatMetric`, `splitShare`, `visibleStatusItems`, `memoryWarning`) with unit tests in `app/test/status-bar.test.ts`.
-- Added footer `StatusBar` and rising metrics sheet (`This computer` / `Branches` / `Usage` with Compare models, toggleable persisted items, missing figures shown as `"missing"`) in `app/src/frame/StatusBar.tsx`, mounted on every page via `Frame.tsx` / `App.tsx`.
-- Added `host/src/sampler_os.rs` and `daemon.host_sample` RPC polled every 5s in `App.tsx` for real host RAM/load.
-- Implemented `sample_process_tree(root_pid)` in `host/src/sampler.rs` using `sysproc::all_pids`/`record_of`, macOS `libc::proc_pid_rusage` + `mach_timebase_info`, and Linux `/proc` (`sampler` unit tests 15/15 passed).
-- Remaining: wire per-run tree samples into daemon RPC, idle slowdown, tab-out close, and browser spec.
+- Added footer `StatusBar` and rising metrics sheet (`This computer` / `Branches` / `Usage` with Compare models, toggleable persisted items, missing figures shown as `"missing"`, tab-out close, warning icon + single polite announcement) in `app/src/frame/StatusBar.tsx`, mounted on every page via `Frame.tsx` / `App.tsx`.
+- Added `host/src/sampler_os.rs`, `sample_process_tree(root_pid)` in `host/src/sampler.rs`, `Phases::live_run_pids()` in `host/src/phases.rs`, and `daemon.host_sample` RPC returning host RAM/load plus deduplicated per-run process-tree usage; `App.tsx` polls every 5s when visible and slows to 30s when `document.hidden`.
+- Remaining: per-run CPU% delta calculation (from consecutive `cpu_nanos` samples), open ports/unpushed branch counts, and browser spec.

@@ -374,8 +374,14 @@ pub fn registry() -> Registry {
     registry.add::<owner::GroupListParams>();
     registry.add::<owner::GroupListResult>();
     registry.add::<owner::RecordedEgressWire>();
+    registry.add::<owner::RunResourceSampleWire>();
     registry.add::<owner::DaemonHostSampleParams>();
     registry.add::<owner::DaemonHostSampleResult>();
+    registry.add::<owner::WorkflowStepWire>();
+    registry.add::<owner::WorkflowTemplateWire>();
+    registry.add::<owner::WorkflowSaveTemplateParams>();
+    registry.add::<owner::WorkflowListTemplatesParams>();
+    registry.add::<owner::WorkflowListTemplatesResult>();
     registry.add::<owner::TaskApplyParams>();
     registry.add::<owner::TaskApplyResult>();
     registry.add::<owner::TaskChangesParams>();

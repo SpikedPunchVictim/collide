@@ -708,6 +708,12 @@ methods! {
     GroupList, "group.list", Run,
         "0.4, Group runs: list persisted group runs and their states",
         GroupListParams, GroupListResult;
+    WorkflowSaveTemplate, "workflow.save_template", Run,
+        "ts-0499-dk/ts-0505-rw: validate and persist a reusable workflow template with grants stripped",
+        WorkflowSaveTemplateParams, WorkflowTemplateWire;
+    WorkflowListTemplates, "workflow.list_templates", Run,
+        "ts-0505-rw: list saved reusable workflow templates",
+        WorkflowListTemplatesParams, WorkflowListTemplatesResult;
     DeskOpen, "desk.open", Desk,
         "0.11, The Desk: starts the board's Desk session when none runs, and names the phase whose terminal shows it",
         DeskOpenParams, DeskOpenResult;

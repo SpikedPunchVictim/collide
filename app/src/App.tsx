@@ -50,6 +50,7 @@ import { EventsFeed } from './events/EventsPage.tsx'
 import { StatusBar } from './frame/StatusBar.tsx'
 import type { UsageEntryRow } from './runs/usage.ts'
 import { DeskDock } from './desk/DeskDock.tsx'
+import { buildScreenContext, describeSharedContext } from './desk/context.ts'
 import { OverviewPage } from './overview/OverviewPage.tsx'
 import { runIsOver } from './runs/runFilter.ts'
 import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.ts'
@@ -230,30 +231,65 @@ function Window({
   }
   const [tab, setTab] = useState<TabId>('tasks')
   const [waitingSignal, setWaitingSignal] = useState(0)
-  const [hostSample, setHostSample] = useState<{ ramUsedBytes: number | null; ramTotalBytes: number | null }>({
+  const [hostSample, setHostSample] = useState<{
+    ramUsedBytes: number | null
+    ramTotalBytes: number | null
+    runs: readonly { readonly run: string; readonly cpuPercent: number | null; readonly residentBytes: number | null }[]
+    runsRamBytes: number | null
+  }>({
     ramUsedBytes: null,
     ramTotalBytes: null,
+    runs: [],
+    runsRamBytes: null,
   })
+  const [shareDeskContext, setShareDeskContext] = useState(true)
   useEffect(() => {
     let left = false
+    let timer: ReturnType<typeof setTimeout> | null = null
     const read = () => {
       owner.rpc('daemon.host_sample', {}).then(
         (res) => {
           if (!left) {
+            const rawRuns = res.runs ?? []
+            const runs = rawRuns.map((r) => ({
+              run: r.run,
+              cpuPercent: null,
+              residentBytes: r.resident_bytes,
+            }))
+            const runsRamBytes =
+              runs.length > 0 ? runs.reduce((sum, r) => sum + (r.residentBytes ?? 0), 0) : null
             setHostSample({
               ramUsedBytes: res.ram_used_bytes ?? null,
               ramTotalBytes: res.ram_total_bytes ?? null,
+              runs,
+              runsRamBytes,
             })
           }
         },
         () => {},
       )
     }
+    const schedule = () => {
+      if (timer !== null) clearTimeout(timer)
+      if (left) return
+      // Slow sampling when the window is hidden (ts-0564-sb).
+      const delayMs = typeof document !== 'undefined' && document.hidden ? 30_000 : 5_000
+      timer = setTimeout(() => {
+        read()
+        schedule()
+      }, delayMs)
+    }
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) read()
+      schedule()
+    }
     read()
-    const timer = setInterval(read, 5000)
+    schedule()
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
     return () => {
       left = true
-      clearInterval(timer)
+      if (timer !== null) clearTimeout(timer)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [owner])
   const [dockOpen, setDockOpen] = useState(false)
@@ -412,29 +448,24 @@ function Window({
           onMenuOpen={loop.refreshBoards}
           onRemoveBoard={board === undefined ? undefined : () => setRemoving(true)}
           ask={
-            board === undefined || missing ? null : (
-              <>
-                {/* Comms shows the Desk itself, so there the button would do nothing that shows. */}
-                {tab === 'comms' && !settingsOpen ? null : (
-                  <Button
-                    variant={dockOpen ? 'secondary' : 'ghost'}
-                    size="sm"
-                    aria-expanded={dockOpen}
-                    title="Talk to the agent that coordinates this board"
-                    onClick={() => setDockOpen(!dockOpen)}
-                  >
-                    The Desk
-                  </Button>
-                )}
-                <AskButton
-                  state={ask.state}
-                  onOpen={() => void ask.controller.open()}
-                  onClose={ask.controller.close}
-                  onAsk={(request) => void ask.controller.start(request)}
-                  onCancel={() => void ask.controller.cancel()}
-                  onOpenAgents={openAgents}
-                />
-              </>
+            board === undefined || missing || (tab === 'comms' && !settingsOpen) ? null : (
+              <Button
+                variant={dockOpen ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-expanded={dockOpen}
+                title="Talk to the Desk about this board (includes view asks and prompts)"
+                onClick={() => setDockOpen(!dockOpen)}
+              >
+                The Desk
+                {ask.state.unread ? (
+                  <span
+                    title="The last board ask failed"
+                    role="img"
+                    aria-label="The last board ask failed"
+                    className="ml-1 size-2 rounded-full bg-destructive"
+                  />
+                ) : null}
+              </Button>
             )
           }
           viewPicker={
@@ -490,6 +521,27 @@ function Window({
               <DeskDock
                 owner={owner}
                 boardId={board.id}
+                includeContext={shareDeskContext}
+                onToggleContext={setShareDeskContext}
+                sharedContextSummary={describeSharedContext(
+                  buildScreenContext({
+                    page: settingsOpen ? 'settings' : tab,
+                    boardId: board.id,
+                    viewName: tab === 'tasks' ? tasksPage.view : null,
+                    visibleTaskKeys: tab === 'tasks' ? (tasksPage.data?.tasks ?? []).map((t) => t.key) : [],
+                    includeContext: shareDeskContext,
+                  }),
+                )}
+                askSlot={
+                  <AskButton
+                    state={ask.state}
+                    onOpen={() => void ask.controller.open()}
+                    onClose={ask.controller.close}
+                    onAsk={(request) => void ask.controller.start(request)}
+                    onCancel={() => void ask.controller.cancel()}
+                    onOpenAgents={openAgents}
+                  />
+                }
                 onOpenComms={() => {
                   setSettingsOpen(false)
                   setTab('comms')
@@ -508,6 +560,8 @@ function Window({
                 branch: board?.lines[0]?.ref_name ?? null,
                 ramUsedBytes: hostSample.ramUsedBytes,
                 ramTotalBytes: hostSample.ramTotalBytes,
+                runsRamBytes: hostSample.runsRamBytes,
+                runs: hostSample.runs,
                 usageRows,
                 branches: state.boards.map((b) => ({
                   name: boardName(b),

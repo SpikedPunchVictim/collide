@@ -1142,3 +1142,55 @@ pub struct GroupListParams {}
 pub struct GroupListResult {
     pub groups: Vec<GroupSummaryWire>,
 }
+
+/// One step in a saved or requested workflow template (ts-0499-dk, ts-0505-rw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowStepWire {
+    pub name: String,
+    pub model_alias: String,
+    pub instruction: String,
+    #[serde(default)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+/// Reusable workflow template persisted without ephemeral launch grants (ts-0505-rw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowTemplateWire {
+    pub name: String,
+    pub steps: Vec<WorkflowStepWire>,
+    #[serde(default)]
+    pub params: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_outcome: Option<String>,
+}
+
+/// `workflow.save_template` params (ts-0499-dk, ts-0505-rw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowSaveTemplateParams {
+    pub name: String,
+    pub steps: Vec<WorkflowStepWire>,
+    #[serde(default)]
+    pub params: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_outcome: Option<String>,
+    /// Allowed model aliases to validate against explicitly (never guessed).
+    pub known_aliases: Vec<String>,
+    /// Ephemeral grants submitted from a run; always stripped before saving.
+    #[serde(default)]
+    pub grants: Vec<String>,
+}
+
+/// `workflow.list_templates` params (ts-0505-rw).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowListTemplatesParams {}
+
+/// `workflow.list_templates` result (ts-0505-rw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowListTemplatesResult {
+    pub templates: Vec<WorkflowTemplateWire>,
+}

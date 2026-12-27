@@ -1573,6 +1573,7 @@ export interface Schemas {
   RunPreviewResult?: RunPreviewResult
   RunRecordParams?: RunRecordParams
   RunRecordResult?: RunRecordResult
+  RunResourceSampleWire?: RunResourceSampleWire
   RunResumeParams?: RunResumeParams
   RunRevokeHostParams?: RunRevokeHostParams
   RunRevokeHostResult?: RunRevokeHostResult
@@ -1655,6 +1656,11 @@ export interface Schemas {
   WatchParams?: WatchParams
   WatchResult?: WatchResult
   Workflow?: Workflow
+  WorkflowListTemplatesParams?: WorkflowListTemplatesParams
+  WorkflowListTemplatesResult?: WorkflowListTemplatesResult
+  WorkflowSaveTemplateParams?: WorkflowSaveTemplateParams
+  WorkflowStepWire?: WorkflowStepWire
+  WorkflowTemplateWire?: WorkflowTemplateWire
   WorkspaceListParams?: WorkspaceListParams
   WorkspaceListResult?: WorkspaceListResult
   WorkspaceRemoveParams?: WorkspaceRemoveParams
@@ -3379,6 +3385,17 @@ export interface DaemonHostSampleResult {
   load_avg_1m?: number | null
   ram_total_bytes?: number | null
   ram_used_bytes?: number | null
+  runs?: RunResourceSampleWire[]
+}
+/**
+ * Per-run summed resource usage sampled from the process tree (ts-0564-sb).
+ */
+export interface RunResourceSampleWire {
+  cpu_nanos: number
+  disk_read_bytes: number
+  disk_write_bytes: number
+  resident_bytes: number
+  run: string
 }
 /**
  * `daemon.recapture_environment` params: none. The app asks for it when it starts (0.2, The base environment).
@@ -6323,6 +6340,53 @@ export interface WatchParams {
  * `watch` is answered with an empty object, and the notifications follow.
  */
 export interface WatchResult {}
+/**
+ * `workflow.list_templates` params (ts-0505-rw).
+ */
+export interface WorkflowListTemplatesParams {}
+/**
+ * `workflow.list_templates` result (ts-0505-rw).
+ */
+export interface WorkflowListTemplatesResult {
+  templates: WorkflowTemplateWire[]
+}
+/**
+ * Reusable workflow template persisted without ephemeral launch grants (ts-0505-rw).
+ */
+export interface WorkflowTemplateWire {
+  last_outcome?: string | null
+  name: string
+  params?: string[]
+  steps: WorkflowStepWire[]
+}
+/**
+ * One step in a saved or requested workflow template (ts-0499-dk, ts-0505-rw).
+ */
+export interface WorkflowStepWire {
+  extra?: {
+    [k: string]: unknown
+  }
+  instruction: string
+  model_alias: string
+  name: string
+}
+/**
+ * `workflow.save_template` params (ts-0499-dk, ts-0505-rw).
+ */
+export interface WorkflowSaveTemplateParams {
+  /**
+   * Ephemeral grants submitted from a run; always stripped before saving.
+   */
+  grants?: string[]
+  /**
+   * Allowed model aliases to validate against explicitly (never guessed).
+   */
+  known_aliases: string[]
+  last_outcome?: string | null
+  name: string
+  params?: string[]
+  steps: WorkflowStepWire[]
+}
 /**
  * `workspace.list` params.
  */
