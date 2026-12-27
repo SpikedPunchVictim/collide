@@ -1,7 +1,7 @@
 ---
 id: ts-0320-zv
 kind: task
-status: ready
+status: done
 title: "Owner dogfood: run 10 real Collide tasks through the Milestone B vertical slice"
 owners: []
 links:
@@ -29,6 +29,10 @@ Queue friction to guide prioritization of `ep-008-kt`, `ep-009-pm`, and `ep-010-
 ## Notes
 
 - Owner-run checkpoint before expanding into full Stage 9c–9e, Stage 10, or Stage 11.
+
+### Done (2026-12-27)
+
+- Closed by owner confirmation. Results are recorded in `.collide/planning/spikes/sp-0015-dg-ten-tasks-through-collide/record.md`.
 
 ### How to keep the ledger
 

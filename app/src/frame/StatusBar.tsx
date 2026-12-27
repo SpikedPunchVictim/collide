@@ -12,6 +12,7 @@ import {
   splitShare,
   visibleStatusItems,
 } from './status-bar.ts'
+import { type UsageEntryRow, type UsageGroupBy, aggregateUsage, compareModels } from '../runs/usage.ts'
 
 export interface StatusBarData {
   readonly workingCount: number
@@ -27,6 +28,7 @@ export interface StatusBarData {
   readonly limitLabel?: string | null
   readonly runs?: readonly RunMemoryShare[]
   readonly branches?: readonly { readonly name: string; readonly branch: string; readonly unpushed: number }[]
+  readonly usageRows?: readonly UsageEntryRow[]
 }
 
 const DEFAULT_ENABLED: readonly StatusItemId[] = ['agents', 'branch', 'cpu', 'ram', 'disk', 'ports', 'limit']
@@ -54,7 +56,8 @@ function gb(bytes: number | null | undefined): string {
 export function StatusBar({ data, onShowRun }: { readonly data: StatusBarData; readonly onShowRun?: (run: string) => void }) {
   const [enabled, setEnabled] = useState<readonly StatusItemId[]>(() => readPrefs())
   const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
-  const [openTab, setOpenTab] = useState<'computer' | 'branches' | null>(null)
+  const [openTab, setOpenTab] = useState<'computer' | 'branches' | 'usage' | null>(null)
+  const [groupBy, setGroupBy] = useState<UsageGroupBy>('model')
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -102,9 +105,12 @@ export function StatusBar({ data, onShowRun }: { readonly data: StatusBarData; r
     }
   }
 
-  const press = (target: 'computer' | 'branches') => {
+  const press = (target: 'computer' | 'branches' | 'usage') => {
     setOpenTab((cur) => (cur === target ? null : target))
   }
+  const usageRows = data.usageRows ?? []
+  const usage = aggregateUsage(usageRows, groupBy)
+  const modelCmp = compareModels(usageRows, 'build')
 
   return (
     <div ref={rootRef} className="relative sticky bottom-0 z-20 border-t bg-chrome text-xs">
@@ -130,6 +136,14 @@ export function StatusBar({ data, onShowRun }: { readonly data: StatusBarData; r
               onClick={() => setOpenTab('branches')}
             >
               Branches
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={openTab === 'usage' ? 'secondary' : 'ghost'}
+              onClick={() => setOpenTab('usage')}
+            >
+              Usage
             </Button>
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
               {(['agents', 'branch', 'cpu', 'ram', 'disk', 'ports', 'limit'] as const).map((id) => (
@@ -190,6 +204,91 @@ export function StatusBar({ data, onShowRun }: { readonly data: StatusBarData; r
                     </li>
                   ))}
                 </ul>
+              )}
+            </div>
+          ) : openTab === 'usage' ? (
+            <div className="flex flex-col gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">
+                  {usage.totalCostUsd === null
+                    ? 'Cost: missing (API-equivalent estimate)'
+                    : `Cost: $${usage.totalCostUsd.toFixed(2)} (API-equivalent estimate — not a subscription bill)`}
+                </span>
+                <span className="text-muted-foreground">
+                  {`Accepted: ${usage.acceptedRuns} (${usage.acceptedFirstTry} first time)`}
+                </span>
+                <span className="text-muted-foreground">
+                  {usage.costPerAcceptedRun === null
+                    ? 'Per accepted: missing'
+                    : `Per accepted: $${usage.costPerAcceptedRun.toFixed(2)}`}
+                </span>
+                <div className="ml-auto flex gap-1">
+                  {(['project', 'workflow', 'phase', 'model'] as const).map((g) => (
+                    <Button
+                      key={g}
+                      type="button"
+                      size="sm"
+                      variant={groupBy === g ? 'secondary' : 'ghost'}
+                      onClick={() => setGroupBy(g)}
+                    >
+                      {g}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              {usage.groups.length === 0 ? (
+                <p className="text-muted-foreground">No usage rows recorded yet.</p>
+              ) : (
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="border-b text-muted-foreground">
+                      <th className="py-1">Group</th>
+                      <th className="py-1">Runs</th>
+                      <th className="py-1">Cost (est.)</th>
+                      <th className="py-1">Tokens</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {usage.groups.map((row) => (
+                      <tr key={row.key} className="border-b">
+                        <td className="py-1 font-mono">{row.key}</td>
+                        <td className="py-1">{row.runs}</td>
+                        <td className="py-1">{row.costUsd === null ? 'missing' : `$${row.costUsd.toFixed(2)}`}</td>
+                        <td className="py-1">{row.tokens === null ? 'missing' : row.tokens}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {modelCmp.length === 0 ? null : (
+                <div className="flex flex-col gap-1">
+                  <span className="font-semibold">Compare models (build phase)</span>
+                  <table className="w-full text-left">
+                    <thead>
+                      <tr className="border-b text-muted-foreground">
+                        <th className="py-1">Model</th>
+                        <th className="py-1">Steps</th>
+                        <th className="py-1">Tokens/s</th>
+                        <th className="py-1">Pass 1st</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {modelCmp.map((m) => (
+                        <tr key={m.model} className="border-b">
+                          <td className="py-1 font-mono">
+                            {m.model}
+                            {m.eligibleForBest ? '' : ' (<10 steps)'}
+                          </td>
+                          <td className="py-1">{m.steps}</td>
+                          <td className="py-1">
+                            {m.medianTokensPerSec === null ? 'missing' : m.medianTokensPerSec.toFixed(1)}
+                          </td>
+                          <td className="py-1">{`${Math.round(m.passRateFirstTry * 100)}%`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           ) : (
@@ -260,8 +359,15 @@ export function StatusBar({ data, onShowRun }: { readonly data: StatusBarData; r
           }
           if (id === 'limit') {
             return (
-              <button key={id} type="button" onClick={() => press('computer')} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={() => press('usage')} className="cursor-pointer hover:underline">
                 {data.limitLabel ?? 'No limit'}
+              </button>
+            )
+          }
+          if (id === 'cost') {
+            return (
+              <button key={id} type="button" onClick={() => press('usage')} className="cursor-pointer hover:underline">
+                {usage.totalCostUsd === null ? 'Cost missing' : `$${usage.totalCostUsd.toFixed(2)} est.`}
               </button>
             )
           }

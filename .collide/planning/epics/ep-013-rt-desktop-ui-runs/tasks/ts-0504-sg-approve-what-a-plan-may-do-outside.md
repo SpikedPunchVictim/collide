@@ -1,7 +1,7 @@
 ---
 id: ts-0504-sg
 kind: task
-status: ready
+status: active
 title: "Approve once what a plan may do outside the machine"
 owners: []
 links:
@@ -35,3 +35,9 @@ the effect, such as a push to this repository, and does not know why it is wante
 - IMPLEMENTATION_PLAN.md: 0.2 (git signed out), 0.6, Stage 3f (the proxy). Write the design first and have the owner agree
   to it: this decides how far an agent can reach with their name.
 - The Desk can already ask for `git push` in its own pane, as in a terminal. This is for steps that run unwatched.
+
+### Progress (2026-12-27)
+
+- Design approved by owner (2026-12-27).
+- Added `host/src/external_grants.rs` (`ExternalEffect`, `ExternalGrant`, `GrantSet`, `GrantCheckRecord`) enforcing host/target/effect/branch scope, rejecting force pushes, expiring on launch close, and recording every check (`external_grants::tests` passed).
+- Remaining: wire `GrantSet` into the egress proxy/daemon launch approval dialog and run record.

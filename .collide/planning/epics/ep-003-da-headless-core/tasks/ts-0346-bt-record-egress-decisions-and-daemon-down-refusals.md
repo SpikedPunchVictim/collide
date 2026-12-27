@@ -1,7 +1,7 @@
 ---
 id: ts-0346-bt
 kind: task
-status: ready
+status: active
 title: "Record each egress decision, also those made while the daemon is down"
 owners: []
 links:
@@ -28,3 +28,9 @@ Put every `EgressDecision` of a run in its record, with those a shim made while 
 
 - IMPLEMENTATION_PLAN.md, Stage 3f: Whole-process containment.
 - The file exists (`ts-0316-hb`); no reader does.
+
+### Progress (2026-12-27)
+
+- Added `host/src/egress_log.rs` (`RecordedEgress`, `sanitize_host`, `ingest_egress_log`) with idempotent dedupe across restarts, torn-last-line tolerance, and URL path/query/fragment stripping (`egress_log::tests` passed).
+- Added `RecordedEgressWire` and `egress_decisions` on `RunRecordResult`, populated in `run_record` from `<run_dir>/egress.jsonl` (`host/src/daemon.rs`).
+- Remaining: daemon-killed/restarted end-to-end test around a live contained child shim.

@@ -1,7 +1,7 @@
 ---
 id: ts-0434-fh
 kind: task
-status: ready
+status: active
 title: "Teach the planning agent Collide, and where an idea goes"
 owners: []
 links:
@@ -28,3 +28,9 @@ Give Plan… its charter and `collide guide plan` (notes 36 and 37).
 
 - IMPLEMENTATION_PLAN.md, Stage 9d: Planning in the app, and the agent on Tracks.
 - Moved up to follow the Desk (owner, 2026-12-23): both need the same live chat.
+
+### Progress (2026-12-27)
+
+- Added `PLAN_CLI_COMMANDS`, `guide_plan_text`, `planning_charter`, and `route_idea` in `host/src/plan_session.rs` (`plan_session::tests` passed).
+- Wired `collide guide plan` in `host/src/bin/collide.rs`.
+- Remaining: wire `planning_charter` into the planning session launch line and run scripted three-idea integration test.

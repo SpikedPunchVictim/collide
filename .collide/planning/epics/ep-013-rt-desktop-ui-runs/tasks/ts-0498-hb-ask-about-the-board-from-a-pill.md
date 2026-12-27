@@ -1,7 +1,7 @@
 ---
 id: ts-0498-hb
 kind: task
-status: ready
+status: active
 title: "Open the Desk from anywhere, knowing what is on screen"
 owners: []
 links:
@@ -39,3 +39,8 @@ tasks.
 - Drawn in `docs/mockups/board.html`, the Tasks page (note 111): pills in the board's own row at the left, one panel
   open at a time. Asked for by the owner on 2026-12-23, who has yet to agree to the drawing.
 - Its chat is the shared one, `ts-0545-ch`. Do not build another.
+
+### Progress (2026-12-27)
+
+- Added `app/src/desk/context.ts` (`buildScreenContext`, `describeSharedContext`) with privacy exclusion and user opt-out (`app/test/desk-context.test.ts` passed).
+- Remaining: mount Desk pill beside Filters/Epics on TasksPage, wire focus-on-feature tool chips/undo, and add browser spec.

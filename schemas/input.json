@@ -3705,6 +3705,41 @@
       ],
       "type": "object"
     },
+    "DaemonHostSampleParams": {
+      "additionalProperties": false,
+      "description": "`daemon.host_sample` params (ts-0564-sb): none.",
+      "type": "object"
+    },
+    "DaemonHostSampleResult": {
+      "additionalProperties": false,
+      "description": "`daemon.host_sample` result (ts-0564-sb): missing readings are `None`, never zero.",
+      "properties": {
+        "load_avg_1m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ram_total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ram_used_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "DaemonMessage": {
       "description": "A message from the daemon to the shim.",
       "oneOf": [
@@ -9821,6 +9856,33 @@
       ],
       "type": "object"
     },
+    "RecordedEgressWire": {
+      "additionalProperties": false,
+      "description": "One sanitized egress decision in `run.record` (ts-0346-bt): holds no URL path, header, or body.",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "at_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "host": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "allowed",
+        "reason",
+        "at_ms"
+      ],
+      "type": "object"
+    },
     "RefFinding": {
       "description": "One ref of the repository's main checkout that a run changed and should not have, or the word that the refs were not\ncompared (`ts-0258-ue`; Stage 3e, \"The snapshot's sandbox settings\"). Claude's sandbox cannot narrow a linked\nworktree's writes to the run's own branch, so Collide reads the branches and tags at launch and again at the end.\n`name` is the full ref name (`refs/heads/main`, `refs/tags/v1`). `before` is the object id at launch and `after` the\nid at the end, in full; each is absent where the ref did not exist then. `checked_out` is whether the ref is a\nbranch that a worktree of the repository (the main checkout included) has checked out; it is also true when that\ncould not be read, so a doubt never reads as safe. The run's own branch and the branches Collide makes for runs\n(`collide/run-*`) are never listed.",
       "oneOf": [
@@ -11446,6 +11508,13 @@
           "default": [],
           "items": {
             "$ref": "#/$defs/RecordedDecision"
+          },
+          "type": "array"
+        },
+        "egress_decisions": {
+          "description": "Sanitized egress decisions ingested from the run's shim `egress.jsonl` log (ts-0346-bt).",
+          "items": {
+            "$ref": "#/$defs/RecordedEgressWire"
           },
           "type": "array"
         },
@@ -16779,6 +16848,12 @@
     "DaemonAgentVersionsResult": {
       "$ref": "#/$defs/DaemonAgentVersionsResult"
     },
+    "DaemonHostSampleParams": {
+      "$ref": "#/$defs/DaemonHostSampleParams"
+    },
+    "DaemonHostSampleResult": {
+      "$ref": "#/$defs/DaemonHostSampleResult"
+    },
     "DaemonMessage": {
       "$ref": "#/$defs/DaemonMessage"
     },
@@ -16976,6 +17051,9 @@
     },
     "QueueListResult": {
       "$ref": "#/$defs/QueueListResult"
+    },
+    "RecordedEgressWire": {
+      "$ref": "#/$defs/RecordedEgressWire"
     },
     "Rename": {
       "$ref": "#/$defs/Rename"

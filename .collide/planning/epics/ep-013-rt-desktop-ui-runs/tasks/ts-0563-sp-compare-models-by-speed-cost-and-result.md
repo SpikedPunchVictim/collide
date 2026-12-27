@@ -1,7 +1,7 @@
 ---
 id: ts-0563-sp
 kind: task
-status: ready
+status: active
 title: "Compare models by speed, cost and result"
 owners: []
 links:
@@ -30,3 +30,8 @@ A person picks a model for a phase from how it did on their own runs, tokens per
 - `model_time_ms` and the tokens are stored with each usage row. The time to a first answer is not recorded yet: find
   first what each agent reports, and whether its model time includes the wait for the first token.
 - Drawn in `docs/mockups/board.html`, note 112, Compare models.
+
+### Progress (2026-12-27)
+
+- Added `compareModels` and `MIN_STEPS_FOR_BEST = 10` in `app/src/runs/usage.ts` (median tokens/sec over `model_time_ms` excluding waits/tools, range, avg cost, pass rate, missing times excluded; `app/test/usage-metrics.test.ts` passed).
+- Remaining: mount Compare models table in Usage tab, add "Use for Build" action, and browser spec.

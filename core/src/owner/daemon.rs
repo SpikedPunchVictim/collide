@@ -40,6 +40,23 @@ pub struct DaemonStatusResult {
     pub warnings: Vec<String>,
 }
 
+/// `daemon.host_sample` params (ts-0564-sb): none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DaemonHostSampleParams {}
+
+/// `daemon.host_sample` result (ts-0564-sb): missing readings are `None`, never zero.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DaemonHostSampleResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ram_used_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ram_total_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_avg_1m: Option<f64>,
+}
+
 /// `daemon.recapture_environment` params: none. The app asks for it when it starts (0.2, The base environment).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

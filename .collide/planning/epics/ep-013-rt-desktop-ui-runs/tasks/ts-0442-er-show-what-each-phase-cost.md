@@ -1,7 +1,7 @@
 ---
 id: ts-0442-er
 kind: task
-status: ready
+status: active
 title: "Show what each phase cost in tokens, time and memory"
 owners: []
 links:
@@ -28,3 +28,8 @@ Show the metrics Collide already records, with no pack (0.13).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9c: Metrics, import, compare and export.
+
+### Progress (2026-12-27)
+
+- Added `summarizePhaseCost` in `app/src/runs/usage.ts` (API-equivalent cost label, cache hit rate, missing values kept `null`, never zero; `app/test/usage-metrics.test.ts` passed).
+- Remaining: render phase cost breakdown inside `PhasePanel` / `RunDetail` from real store rows and verify parity with `pnpm dogfood`.

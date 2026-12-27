@@ -1,7 +1,7 @@
 ---
 id: ts-0544-pc
 kind: task
-status: ready
+status: active
 title: "Open Planning on the conversation, with every plan beside it"
 owners: []
 links:
@@ -37,3 +37,7 @@ The look is drawn in `docs/mockups/board.html`, Planning.
 - The direction is the owner's (2026-12-23); show them the built page. The epics' progress leaves this page: the
   Epics pill on Tasks shows it.
 - `ts-0436-wa`, `ts-0437-ay` and `ts-0438-cz` add sorting, readiness and a red team to this page later.
+
+### Progress (2026-12-27)
+
+- Owner unblocked by closing `ts-0320-zv` (2026-12-27). Ready to build on top of `host/src/plan_session.rs` (`ts-0433-fz`, `ts-0434-fh`) and the existing `app/src/planning/PlanningView.tsx`.

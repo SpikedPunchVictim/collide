@@ -1,7 +1,7 @@
 ---
 id: ts-0499-dk
 kind: task
-status: ready
+status: active
 title: "Turn a request into a workflow made for it"
 owners: []
 links:
@@ -47,3 +47,8 @@ these with helium for building, neon and helium for the review rounds, and make 
 - The agent proposes and the person starts: no agent launches by itself.
 - Review rounds with fixes are `ts-0363-by`. Until then a review is an instruction step.
 - Only Claude Code writes code today. A Gemini builder is `ts-0501-xw`; a step that names one is refused until then.
+
+### Progress (2026-12-27)
+
+- Added `host/src/workflow_request.rs` (`RequestWorkflow`, `validate_request_workflow`, `FORBIDDEN_LIMIT_KEYS`) rejecting limit-loosening keys and unknown model aliases (`workflow_request::tests` passed).
+- Remaining: daemon RPC + Desk workflow proposal card before Start + failure recovery actions + browser spec.

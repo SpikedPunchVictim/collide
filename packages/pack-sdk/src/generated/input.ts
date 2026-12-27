@@ -1479,6 +1479,8 @@ export interface Schemas {
   Coverage?: Coverage
   DaemonAgentVersionsParams?: DaemonAgentVersionsParams
   DaemonAgentVersionsResult?: DaemonAgentVersionsResult
+  DaemonHostSampleParams?: DaemonHostSampleParams
+  DaemonHostSampleResult?: DaemonHostSampleResult
   DaemonMessage?: DaemonMessage
   DaemonRecaptureEnvironmentParams?: DaemonRecaptureEnvironmentParams
   DaemonRecaptureEnvironmentResult?: DaemonRecaptureEnvironmentResult
@@ -1545,6 +1547,7 @@ export interface Schemas {
   QueueContextParams?: QueueContextParams
   QueueListParams?: QueueListParams
   QueueListResult?: QueueListResult
+  RecordedEgressWire?: RecordedEgressWire
   Rename?: Rename
   ReportLine?: ReportLine
   RpcError?: RpcError
@@ -3366,6 +3369,18 @@ export interface TestedVersions {
   through: string
 }
 /**
+ * `daemon.host_sample` params (ts-0564-sb): none.
+ */
+export interface DaemonHostSampleParams {}
+/**
+ * `daemon.host_sample` result (ts-0564-sb): missing readings are `None`, never zero.
+ */
+export interface DaemonHostSampleResult {
+  load_avg_1m?: number | null
+  ram_total_bytes?: number | null
+  ram_used_bytes?: number | null
+}
+/**
  * `daemon.recapture_environment` params: none. The app asks for it when it starts (0.2, The base environment).
  */
 export interface DaemonRecaptureEnvironmentParams {}
@@ -4725,6 +4740,15 @@ export interface HostAsk {
   role: string
 }
 /**
+ * One sanitized egress decision in `run.record` (ts-0346-bt): holds no URL path, header, or body.
+ */
+export interface RecordedEgressWire {
+  allowed: boolean
+  at_ms: number
+  host: string
+  reason: string
+}
+/**
  * `run.ask_accept` params: the run whose work should be merged.
  */
 export interface RunAskAcceptParams {
@@ -5179,6 +5203,10 @@ export interface RunRecordResult {
   budget_usd?: number | null
   calls?: RecordedCall[]
   decisions?: RecordedDecision[]
+  /**
+   * Sanitized egress decisions ingested from the run's shim `egress.jsonl` log (ts-0346-bt).
+   */
+  egress_decisions?: RecordedEgressWire[]
   env_blanked?: string[]
   env_removed?: string[]
   failure?: string | null

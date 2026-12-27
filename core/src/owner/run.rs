@@ -734,9 +734,22 @@ pub struct RunRecordResult {
     pub rewound: Option<RunRewound>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
+    /// Sanitized egress decisions ingested from the run's shim `egress.jsonl` log (ts-0346-bt).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub egress_decisions: Vec<RecordedEgressWire>,
     /// The same warnings as the run's summary.
     #[serde(default)]
     pub warnings: Vec<RunWarning>,
+}
+
+/// One sanitized egress decision in `run.record` (ts-0346-bt): holds no URL path, header, or body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedEgressWire {
+    pub host: String,
+    pub allowed: bool,
+    pub reason: String,
+    pub at_ms: u64,
 }
 
 /// `run.diff` params: a run's diff for Review (0.11, Drill-down). With `path`, that file's patch is in the result.

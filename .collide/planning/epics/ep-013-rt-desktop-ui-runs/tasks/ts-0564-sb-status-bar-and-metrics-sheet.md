@@ -43,5 +43,6 @@ that page without leaving it (owner, 2026-12-26).
 ### Progress (2026-12-27)
 
 - Added pure status-bar rules in `app/src/frame/status-bar.ts` (`formatMetric`, `splitShare`, `visibleStatusItems`, `memoryWarning`) with unit tests in `app/test/status-bar.test.ts`.
-- Added footer `StatusBar` and rising metrics sheet (`This computer` / `Branches`, toggleable persisted items, Escape/outside close, missing figures shown as `"missing"`, never zero) in `app/src/frame/StatusBar.tsx` and mounted it on every page via `app/src/frame/Frame.tsx` and `app/src/App.tsx`.
-- Remaining: OS CPU/RAM/process-tree sampling in `host/src/sampler.rs` and browser spec.
+- Added footer `StatusBar` and rising metrics sheet (`This computer` / `Branches` / `Usage` with Compare models, toggleable persisted items, missing figures shown as `"missing"`) in `app/src/frame/StatusBar.tsx`, mounted on every page via `Frame.tsx` / `App.tsx`.
+- Added `host/src/sampler_os.rs` and `daemon.host_sample` RPC polled every 5s in `App.tsx` for real host RAM/load.
+- Remaining: per-run process-tree sampling in `host/src/sampler.rs` and browser spec.

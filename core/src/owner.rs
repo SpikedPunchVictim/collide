@@ -537,6 +537,9 @@ methods! {
     DaemonStatus, "daemon.status", Daemon,
         "0.2, the daemon's health: version, uptime, live runs, the store and its warnings",
         DaemonStatusParams, DaemonStatusResult;
+    DaemonHostSample, "daemon.host_sample", Daemon,
+        "ts-0564-sb, status bar: point-in-time host RAM and load readings (None when unavailable)",
+        DaemonHostSampleParams, DaemonHostSampleResult;
     DaemonRecaptureEnvironment, "daemon.recapture_environment", Daemon,
         "0.2, Recapture environment: the login-shell capture again, on request",
         DaemonRecaptureEnvironmentParams, DaemonRecaptureEnvironmentResult;

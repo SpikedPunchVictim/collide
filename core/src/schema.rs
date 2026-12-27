@@ -373,6 +373,9 @@ pub fn registry() -> Registry {
     registry.add::<owner::GroupSummaryWire>();
     registry.add::<owner::GroupListParams>();
     registry.add::<owner::GroupListResult>();
+    registry.add::<owner::RecordedEgressWire>();
+    registry.add::<owner::DaemonHostSampleParams>();
+    registry.add::<owner::DaemonHostSampleResult>();
     registry.add::<owner::TaskApplyParams>();
     registry.add::<owner::TaskApplyResult>();
     registry.add::<owner::TaskChangesParams>();

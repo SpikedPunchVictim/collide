@@ -203,6 +203,32 @@ function Window({
   }
   const [tab, setTab] = useState<TabId>('tasks')
   const [waitingSignal, setWaitingSignal] = useState(0)
+  const [hostSample, setHostSample] = useState<{ ramUsedBytes: number | null; ramTotalBytes: number | null }>({
+    ramUsedBytes: null,
+    ramTotalBytes: null,
+  })
+  useEffect(() => {
+    let left = false
+    const read = () => {
+      owner.rpc('daemon.host_sample', {}).then(
+        (res) => {
+          if (!left) {
+            setHostSample({
+              ramUsedBytes: res.ram_used_bytes ?? null,
+              ramTotalBytes: res.ram_total_bytes ?? null,
+            })
+          }
+        },
+        () => {},
+      )
+    }
+    read()
+    const timer = setInterval(read, 5000)
+    return () => {
+      left = true
+      clearInterval(timer)
+    }
+  }, [owner])
   const [dockOpen, setDockOpen] = useState(false)
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.
@@ -453,6 +479,8 @@ function Window({
                 workingCount: state.runs.filter((run) => run.state.state === 'running').length,
                 waitingCount: state.items.length,
                 branch: board?.lines[0]?.ref_name ?? null,
+                ramUsedBytes: hostSample.ramUsedBytes,
+                ramTotalBytes: hostSample.ramTotalBytes,
                 branches: state.boards.map((b) => ({
                   name: boardName(b),
                   branch: b.lines[0]?.ref_name ?? 'HEAD',

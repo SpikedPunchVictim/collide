@@ -1,7 +1,7 @@
 ---
 id: ts-0505-rw
 kind: task
-status: ready
+status: active
 title: "Save a workflow that worked, and use it again"
 owners: []
 links:
@@ -29,3 +29,8 @@ A workflow made for one request can be kept and used again (owner, 2026-12-23: "
 ## Notes
 
 - IMPLEMENTATION_PLAN.md: 0.5, 0.7, 0.9 (trust). Saved workflows are ordinary workflow files: no second format.
+
+### Progress (2026-12-27)
+
+- Added `to_saved_template` (strips ephemeral grants) and `fill_template` (requires all declared params) in `host/src/workflow_request.rs` (`workflow_request::tests` passed).
+- Remaining: Save/Load dialog, launch-dialog listing with last run outcome, and repository trust-diff check.

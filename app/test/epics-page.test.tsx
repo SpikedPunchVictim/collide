@@ -65,9 +65,12 @@ async function stripOf(
   world: TasksWorld,
   opts: { view?: string | null; filters?: Filters; store?: FoldStore } = {},
 ): Promise<string> {
-  const data = await loadTasks(world.owner, 'b-alpha', opts.view ?? null, {
-    filter: celOf(opts.filters ?? NO_FILTERS),
-  })
+  const data = await loadTasks(
+    world.owner,
+    'b-alpha',
+    opts.view ?? null,
+    opts.view == null ? null : { name: opts.view, filter: celOf(opts.filters ?? NO_FILTERS) },
+  )
   return renderToString(
     <EpicStrip
       boardId="b-alpha"

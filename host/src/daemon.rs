@@ -206,13 +206,14 @@ use collide_core::owner::{
     BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace, CommitChanges,
     ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams, ConfigPackLinkParams,
     ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams, ConfigResetParams,
-    ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonRecaptureEnvironmentResult,
-    DaemonStatusResult, DaemonSubscribeParams, DaemonSubscribeResult, DeskOpenParams,
+    ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleResult,
+    DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
+    DaemonSubscribeResult, DeskOpenParams,
     DeskOpenResult, EnvCapture, EventListParams, EventListResult, EventPostParams, FirstRunCheck,
     GroupItemStateWire, GroupListResult, GroupStartParams, GroupSummaryWire,
     HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL,
     OwnerInitializeResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged,
-    QueueItem, QueueKind, QueueListParams, QueueListResult, Request, Response, Routed, RpcError,
+    QueueItem, QueueKind, QueueListParams, QueueListResult, RecordedEgressWire, Request, Response, Routed, RpcError,
     RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
     RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult,
     RunOutputNotice, RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams,
@@ -3061,6 +3062,7 @@ fn defaults_serves(method: Method) -> bool {
     matches!(
         method,
         Method::DaemonStatus
+            | Method::DaemonHostSample
             | Method::DaemonAgentVersions
             | Method::DaemonSubscribe
             | Method::BoardList
@@ -3109,6 +3111,15 @@ fn call(
         return Err(refused_in_defaults(method.name()));
     }
     match method {
+        Method::DaemonHostSample => {
+            let sample = crate::sampler_os::sample_host();
+            Ok(serde_json::to_value(DaemonHostSampleResult {
+                ram_used_bytes: sample.ram_used_bytes,
+                ram_total_bytes: sample.ram_total_bytes,
+                load_avg_1m: sample.load_avg_1m,
+            })
+            .expect("a result is JSON"))
+        }
         Method::DaemonStatus => {
             let uptime = shared.clocks.read(Clock::Uptime);
             let result = DaemonStatusResult {
@@ -3562,6 +3573,24 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
             })
             .collect(),
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
+        egress_decisions: {
+            let mut entries = Vec::new();
+            let log = shared
+                .paths
+                .runs_dir
+                .join(&run)
+                .join(crate::shim::files::EGRESS_LOG);
+            crate::egress_log::ingest_egress_log(&log, &mut entries);
+            entries
+                .into_iter()
+                .map(|e| RecordedEgressWire {
+                    host: e.host,
+                    allowed: e.allowed,
+                    reason: e.reason,
+                    at_ms: e.at_ms,
+                })
+                .collect()
+        },
         warnings: shared
             .store
             .run_warnings(&run)

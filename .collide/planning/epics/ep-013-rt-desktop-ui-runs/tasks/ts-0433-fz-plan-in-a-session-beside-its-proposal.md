@@ -1,7 +1,7 @@
 ---
 id: ts-0433-fz
 kind: task
-status: ready
+status: active
 title: "Plan in a session beside its proposal"
 owners: []
 links:
@@ -37,3 +37,8 @@ The page around it is `ts-0544-pc`. The look is drawn in `docs/mockups/board.htm
 
 - IMPLEMENTATION_PLAN.md, Stage 9d: Planning in the app, and the agent on Tracks.
 - Moved up to follow the Desk (owner, 2026-12-23): both need the same live chat.
+
+### Progress (2026-12-27)
+
+- Added `host/src/plan_session.rs` (`planning_charter`, `PERSON_ONLY_PLAN_OPS`, `check_plan_op_allowed`) refusing `accepted` and `resolve` to run agents (`plan_session::tests` passed).
+- Remaining: wire Plan… session launch beside proposal pane, live watch refresh, and browser spec.

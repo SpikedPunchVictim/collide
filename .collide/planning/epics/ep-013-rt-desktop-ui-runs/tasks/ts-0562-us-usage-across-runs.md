@@ -1,7 +1,7 @@
 ---
 id: ts-0562-us
 kind: task
-status: ready
+status: active
 title: "Show usage across runs in the metrics sheet"
 owners: []
 links:
@@ -38,3 +38,8 @@ A person sees what their agents cost, what they got for it, and how close each l
 - Drawn in `docs/mockups/board.html`, note 112. The rows are in `host/src/metrics_store.rs`.
 - The Desk can answer from the same query.
 - The ideas come from a GPL-3.0 usage monitor for another tool. Take no code from it.
+
+### Progress (2026-12-27)
+
+- Added `aggregateUsage` and `limitLastsUntilReset` in `app/src/runs/usage.ts` (groupings, cost per accepted run including discarded, first-time accept rate, limit pace forecast, empty store handling; `app/test/usage-metrics.test.ts` passed).
+- Remaining: mount Usage tab in `StatusBar` metrics sheet, wire daemon usage query + bar cost/limit items, chart with keyboard navigation, and browser spec.

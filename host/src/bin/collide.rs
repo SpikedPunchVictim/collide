@@ -22,12 +22,20 @@ fn main() -> ExitCode {
     }
     // The guide is text that is compiled in: it reads nothing, starts no daemon and writes nothing.
     if args.first().map(String::as_str) == Some("guide") {
-        if let Some(extra) = rest.first() {
-            eprintln!("collide guide takes no argument; got `{extra}`");
-            return ExitCode::from(exit::USAGE);
-        }
-        print!("{}", collide_host::guide::text());
-        return ExitCode::SUCCESS;
+        return match rest.first().map(String::as_str) {
+            None => {
+                print!("{}", collide_host::guide::text());
+                ExitCode::SUCCESS
+            }
+            Some("plan") if rest.len() == 1 => {
+                print!("{}", collide_host::plan_session::guide_plan_text());
+                ExitCode::SUCCESS
+            }
+            Some(extra) => {
+                eprintln!("collide guide takes no argument other than `plan`; got `{extra}`");
+                ExitCode::from(exit::USAGE)
+            }
+        };
     }
     // Only Windows has WSL, so elsewhere the word is an unknown command like any other.
     if cfg!(windows) && args.first().map(String::as_str) == Some("wsl") {

@@ -1,7 +1,7 @@
 ---
 id: ts-0572-oa
 kind: task
-status: ready
+status: active
 title: "One main way to ask an agent"
 owners: []
 links:
@@ -31,3 +31,7 @@ has to know which one does what before they can ask. The Desk becomes the main o
 - `app/src/ask/`, `app/src/loop/PromptBox.tsx`, `app/src/overview/OverviewPage.tsx`. `ts-0498-hb` lets the Desk see and
   arrange the page, which is what "Ask an agent" does today.
 - No vendor is assumed: the ask box also takes an ACP agent or an outside MCP client (0.11).
+
+### Progress (2026-12-27)
+
+- Approved by owner (2026-12-27). Depends on mounting the Desk pill from `ts-0498-hb` as the single top-bar trigger while keeping fallback prompt/filter paths available when the Desk cannot run.
