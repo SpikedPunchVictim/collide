@@ -21,6 +21,8 @@ that page without leaving it (owner, 2026-12-26).
 - This computer shows five minutes of CPU and RAM, the runs' share apart from the rest, and then each run with its CPU,
   memory and work copy, and a button that shows the run.
 - Nearly full memory turns the bar's figure orange and names the run that holds most of it.
+- A warning has an icon and words, not colour alone, and is announced once as a sentence. Moving figures are never
+  announced. Tabbing out of the sheet closes it, so focus is never on a control it covers.
 - Ports list the servers that runs started. Branches lists each open project's own checkout.
 - A narrow window drops items in a fixed order, and never CPU, RAM, agents or the limit.
 - The sampling costs under 0.5% of one core, and slows down when no window is in front.

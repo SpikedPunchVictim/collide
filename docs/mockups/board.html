@@ -879,7 +879,7 @@ body{--barh:28px}
   font-size:var(--fs-xs);cursor:pointer;overflow:hidden;white-space:nowrap}
 .sbar[hidden]{display:none}
 .sbar button{border:0;background:none;padding:0 9px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--foreground)}
-.sbar button:hover,.sbar button[aria-expanded="true"]{background:color-mix(in srgb,var(--foreground) 9%,transparent)}
+.sbar button:hover,.sbar button[aria-expanded="true"]{background:var(--card)}
 .sbar button:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
 .sbar b{font-weight:600}.sbar .muted{color:var(--muted-foreground)}.sbar .hot,.sheet .hot{color:var(--waiting);font-weight:600}
 .sbar .usm{width:44px;height:6px}.sbar svg.spark{width:44px;height:14px}.sbar .ic{width:13px;height:13px}
@@ -903,7 +903,7 @@ body{--barh:28px}
 .macch svg{position:absolute;inset:0;width:100%;height:100%}.macch u{position:absolute;top:0;bottom:0;width:1px;background:var(--foreground)}
 .macx{display:flex;justify-content:space-between;font-size:var(--fs-xs);color:var(--muted-foreground);margin-top:-6px}
 @media (max-width:1180px){.sbar [data-low="1"]{display:none}}
-@media (max-width:860px){.sbar [data-low]{display:none}}
+@media (max-width:860px){.sbar [data-low],.sbar .usm{display:none}}
 .uschart:focus-visible,.ust button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .usm{position:relative;display:block;height:8px;border-radius:4px;background:color-mix(in srgb,var(--info) 20%,var(--card))}
 .usm i{display:block;height:100%;border-radius:4px;background:var(--info)}
@@ -1297,6 +1297,7 @@ body{--barh:28px}
 </div>
 <section class="dock" id="dock" hidden aria-label="Docked session"></section>
 <section class="sheet" id="sheet" tabindex="-1" aria-label="Metrics" inert></section>
+<div class="sr" id="barsay" role="status"></div>
 <footer class="sbar" id="sbar" data-act="sheet" data-v="mac" aria-label="Status" hidden></footer>
 <div class="tip" id="tip" hidden role="tooltip"></div>
 <div class="peek" id="peek" hidden role="dialog" aria-label="Task peek"></div>
@@ -8905,6 +8906,10 @@ document.addEventListener('pointermove', (e) => {
   else if (macAt !== null && !document.activeElement.matches('.macch')) macAt = null;
   if (macAt !== was) macTick();
 });
+// Tabbing out of the sheet closes it, so focus is never on a control it covers.
+document.addEventListener('focusin', (e) => {
+  if (state.sheet && sheetWas && !e.target.closest('#sheet,#sbar,#mock,#mockbtn,#overlay,#toast,#peek')) { sheetSet(false); sheetDraw(); }
+});
 document.addEventListener('focusout', (e) => { if (e.target.matches?.('.macch')) { macAt = null; macTick(); } });
 document.addEventListener('keydown', (e) => {
   if (!document.activeElement.matches('.macch') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
@@ -8921,13 +8926,14 @@ function barHtml() {
   return `${item('agents', '', 'Open the Overview', `<i class="dotw"></i>${working} working${need ? `<i class="dotw need"></i>${need} need you` : ''}`)}${
     item('git', 'code', 'Branches, in every project', `${esc(git[1])}<span class="muted">${git[2] ? `${git[2]} to push` : 'pushed'}${git[4] ? ` · ${git[4]} changed` : ''}</span>`, 2)}${nm(112)}<span style="flex:1"></span>${
     item('cpu', 'mac', 'CPU of the whole computer (key M)', `CPU <svg class="spark" viewBox="0 0 59 100" preserveAspectRatio="none" aria-hidden="true"><path data-path="spark" d="${path.spark}" fill="var(--info)"/></svg><b data-live="cpu">${text.cpu}</b>`)}${
-    item('ram', 'mac', state.macHot ? 'Memory is nearly full' : 'Memory of the whole computer (key M)', `RAM <span class="usm${state.macHot ? ' hot' : ''}"><i data-full style="width:${macPct(n.gbAll / MAC_GB * 100)}"></i></span><b class="${
+    item('ram', 'mac', state.macHot ? 'Memory is nearly full' : 'Memory of the whole computer (key M)', `${state.macHot ? `<span class="hot" style="display:inline-flex">${barWarn}</span>` : ''}RAM <span class="usm${state.macHot ? ' hot' : ''}"><i data-full style="width:${macPct(n.gbAll / MAC_GB * 100)}"></i></span><b class="${
       state.macHot ? 'hot' : ''}" data-live="ram">${text.ram}</b>`)}${
     item('disk', 'mac', 'Space left on the disk', '<b>227 GB</b><span class="muted">free</span>', 1)}${item('ports', 'mac', 'Dev servers your runs started', `<b>${PORTS.length}</b><span class="muted">ports open</span>`, 1)}${
     item('cost', 'usage', 'Usage: cost, limits and models (key U)', state.usNone ? '<span class="muted">Nothing spent yet</span>' : `<b>${usMoney(usSum(today.flatMap((r) => r.steps), (x) => x.cost))}</b><span class="muted">today</span>`, 2)}${
-    item('limit', 'usage', `${esc(l[0])}. ${esc(l[3])}`, `Claude ${usMeter(l)}<b class="${l[4] ? 'hot' : ''}">${l[4] ? 'runs out in about 20 min' : `${l[1]}% used`}</b>`)}${
+    item('limit', 'usage', `${esc(l[0])}. ${esc(l[3])}`, `${l[4] ? `<span class="hot" style="display:inline-flex">${barWarn}</span>` : ''}Claude ${usMeter(l)}<b class="${l[4] ? 'hot' : ''}">${l[4] ? 'runs out in about 20 min' : `${l[1]}% used`}</b>`)}${
     state.bar.size ? '' : '<button data-act="sheet" data-v="mac">Open metrics</button>'}`;
 }
+const barWarn = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17v.5"/></svg>';
 const SHEET = { mac: 'This computer', code: 'Branches', usage: 'Usage' };
 function macHtml() {
   const { n, text, path } = macLive();
@@ -8969,6 +8975,9 @@ function sheetDraw() {
   bar.hidden = !on;
   document.body.style.setProperty('--barh', on ? '28px' : '0px');
   if (on) bar.innerHTML = barHtml();
+  // Said once when it changes, as a whole sentence; the moving figures are never read out.
+  const say = !on ? '' : [state.macHot && 'Memory is nearly full.', state.usLow && 'Claude runs out in about 20 minutes.'].filter(Boolean).join(' ');
+  if ($('#barsay').textContent !== say) $('#barsay').textContent = say;
   if (state.sheet) sh.innerHTML = sheetHtml(); // closing keeps the last page in it while it slides away
   sh.inert = !state.sheet;
   sh.className = `sheet${state.sheet ? ' open' : ''}${state.tall ? ' tall' : ''}`;
