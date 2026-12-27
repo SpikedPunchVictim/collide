@@ -1761,6 +1761,19 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
+              "const": "person",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
               "const": "workflow_run",
               "type": "string"
             },
@@ -16926,13 +16939,6 @@
           },
           "type": "array"
         },
-        "known_aliases": {
-          "description": "Allowed model aliases to validate against explicitly (never guessed).",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "last_outcome": {
           "type": [
             "string",
@@ -16960,7 +16966,6 @@
         "name",
         "steps",
         "params",
-        "known_aliases",
         "grants"
       ],
       "type": "object"

@@ -120,29 +120,131 @@ fn descendants_of(root_pid: u32, links: &[(u32, u32)]) -> Vec<u32> {
 
 /// The resources of every process in the tree of `root_pid`, as [`crate::stop::find_tree`] finds it.
 pub fn sample_process_tree(root_pid: u32) -> io::Result<Vec<ProcessSample>> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let mut results = sample_process_trees(&[("".to_string(), root_pid, None)])?;
+    Ok(results.remove("").unwrap_or_default())
+}
+
+/// Samples multiple run process trees from a single OS snapshot, verifying `started_us` on each root when provided
+/// to avoid attributing reused PIDs to a run (`ts-0564-sb`).
+pub fn sample_process_trees(
+    roots: &[(String, u32, Option<u64>)],
+) -> io::Result<std::collections::BTreeMap<String, Vec<ProcessSample>>> {
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
-        let links: Vec<(u32, u32)> = crate::sysproc::all_pids()?
-            .into_iter()
-            .filter_map(|pid| crate::sysproc::record_of(pid).map(|r| (r.pid, r.parent)))
-            .collect();
-        let pids = descendants_of(root_pid, &links);
-        let mut samples = Vec::with_capacity(pids.len());
-        for pid in pids {
-            if let Some(sample) = sample_one_process(pid) {
-                samples.push(sample);
+        let mut out: std::collections::BTreeMap<String, Vec<ProcessSample>> =
+            std::collections::BTreeMap::new();
+        if roots.is_empty() {
+            return Ok(out);
+        }
+        let records: std::collections::HashMap<u32, crate::sysproc::ProcRecord> =
+            crate::sysproc::all_pids()?
+                .into_iter()
+                .filter_map(|pid| crate::sysproc::record_of(pid).map(|r| (r.pid, r)))
+                .collect();
+        let links: Vec<(u32, u32)> = records.values().map(|r| (r.pid, r.parent)).collect();
+        let mut cache: std::collections::HashMap<u32, Option<ProcessSample>> =
+            std::collections::HashMap::new();
+        for (label, root_pid, expected_start_us) in roots {
+            let Some(root_rec) = records.get(root_pid) else {
+                continue;
+            };
+            if root_rec.zombie {
+                continue;
+            }
+            if let Some(expected) = expected_start_us
+                && root_rec.started_us != *expected
+            {
+                continue;
+            }
+            let pids = descendants_of(*root_pid, &links);
+            let mut seen_pids = std::collections::HashSet::new();
+            let entry = out.entry(label.clone()).or_default();
+            for pid in pids {
+                if !seen_pids.insert(pid) {
+                    continue;
+                }
+                let sample = cache
+                    .entry(pid)
+                    .or_insert_with(|| sample_one_process(pid))
+                    .clone();
+                if let Some(s) = sample {
+                    entry.push(s);
+                }
             }
         }
-        Ok(samples)
+        Ok(out)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
-        let _ = root_pid;
+        let _ = roots;
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "process tree sampling is not supported on this platform",
         ))
     }
+}
+
+#[cfg(target_os = "windows")]
+fn sample_one_process(pid: u32) -> Option<ProcessSample> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetProcessIoCounters, GetProcessTimes, IO_COUNTERS, OpenProcess,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    // SAFETY: `OpenProcess` returns null on failure, and we always close a non-null handle before returning.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return None;
+    }
+    let mut create = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut exit = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut kernel = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut user = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    // SAFETY: all out-parameters are initialized local structs alive for the call.
+    let got_times = unsafe { GetProcessTimes(handle, &mut create, &mut exit, &mut kernel, &mut user) };
+    let ft_to_nanos = |ft: FILETIME| -> u64 {
+        let ticks = (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime);
+        ticks.saturating_mul(100) // FILETIME is in 100 ns intervals.
+    };
+    let cpu_nanos = if got_times != 0 {
+        ft_to_nanos(kernel).saturating_add(ft_to_nanos(user))
+    } else {
+        0
+    };
+
+    let mut mem: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    mem.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let got_mem = unsafe { K32GetProcessMemoryInfo(handle, &mut mem, mem.cb) };
+    let resident_bytes = if got_mem != 0 {
+        mem.WorkingSetSize as u64
+    } else {
+        0
+    };
+
+    let mut io_counters: IO_COUNTERS = unsafe { std::mem::zeroed() };
+    let got_io = unsafe { GetProcessIoCounters(handle, &mut io_counters) };
+    let (disk_read_bytes, disk_write_bytes) = if got_io != 0 {
+        (io_counters.ReadTransferCount, io_counters.WriteTransferCount)
+    } else {
+        (0, 0)
+    };
+
+    // SAFETY: `handle` is non-null and owned exclusively by this function.
+    unsafe { CloseHandle(handle) };
+    if got_times == 0 && got_mem == 0 && got_io == 0 {
+        return None;
+    }
+    Some(ProcessSample {
+        pid,
+        cpu_nanos,
+        resident_bytes,
+        disk_read_bytes,
+        disk_write_bytes,
+    })
 }
 
 #[cfg(target_os = "macos")]

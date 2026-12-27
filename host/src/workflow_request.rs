@@ -1,20 +1,54 @@
 //! Custom workflows proposed from a plain-words request (ts-0499-dk) and reusable saved workflows (ts-0505-rw).
 //!
-//! Enforces that generated workflows cannot loosen sandbox, guard mode, allowed hosts, or trust; requires every model
-//! alias to resolve explicitly (never guessed); and strips grants when saving a workflow template for reuse.
+//! Enforces that generated workflows cannot loosen sandbox, guard mode, allowed hosts, trust, or smuggle grants
+//! (recursively across normalized keys); requires every model alias to resolve explicitly (never guessed); and strips
+//! grants when saving a workflow template for reuse.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Keys a request-generated workflow may never set because they loosen security or trust limits.
-pub const FORBIDDEN_LIMIT_KEYS: [&str; 6] = [
+/// Normalized keys (lowercase, `_` and `-` removed) that a request-generated workflow may never set.
+pub const FORBIDDEN_LIMIT_KEYS: [&str; 7] = [
     "sandbox",
-    "guard_mode",
-    "allow_hosts",
-    "allowed_hosts",
+    "guardmode",
+    "allowhosts",
+    "allowedhosts",
     "trust",
-    "bypass_permissions",
+    "bypasspermissions",
+    "grants",
 ];
+
+fn normalize_key(key: &str) -> String {
+    key.chars()
+        .filter(|c| *c != '_' && *c != '-')
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn find_forbidden_keys(value: &serde_json::Value, path: &str, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (k, v) in map {
+                let norm = normalize_key(k);
+                let field_path = if path.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{path}.{k}")
+                };
+                if FORBIDDEN_LIMIT_KEYS.contains(&norm.as_str()) {
+                    out.push(field_path.clone());
+                }
+                find_forbidden_keys(v, &field_path, out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for (idx, item) in items.iter().enumerate() {
+                find_forbidden_keys(item, &format!("{path}[{idx}]"), out);
+            }
+        }
+        _ => {}
+    }
+}
 
 /// One step in a request-made workflow.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,7 +76,8 @@ pub struct RequestWorkflow {
     pub grants: Vec<String>,
 }
 
-/// Validates a request-made workflow against forbidden limit-loosening keys and known model aliases.
+/// Validates a request-made workflow against forbidden limit-loosening keys (recursively, normalized) and known model
+/// aliases.
 pub fn validate_request_workflow(
     workflow: &RequestWorkflow,
     known_aliases: &BTreeSet<String>,
@@ -55,15 +90,23 @@ pub fn validate_request_workflow(
         errors.push("workflow must have at least one step".to_string());
     }
     for step in &workflow.steps {
-        for key in FORBIDDEN_LIMIT_KEYS {
-            if step.extra.contains_key(key) {
-                errors.push(format!(
-                    "step `{}` cannot set `{key}` (would loosen a limit)",
-                    step.name
-                ));
+        let mut forbidden = Vec::new();
+        for (k, v) in &step.extra {
+            let norm = normalize_key(k);
+            if FORBIDDEN_LIMIT_KEYS.contains(&norm.as_str()) {
+                forbidden.push(k.clone());
             }
+            find_forbidden_keys(v, k, &mut forbidden);
         }
-        if !known_aliases.contains(&step.model_alias) {
+        for key in forbidden {
+            errors.push(format!(
+                "step `{}` cannot set `{key}` (would loosen a limit or embed grants)",
+                step.name
+            ));
+        }
+        if step.model_alias.trim().is_empty() {
+            errors.push(format!("step `{}` must name a model alias", step.name));
+        } else if !known_aliases.is_empty() && !known_aliases.contains(&step.model_alias) {
             errors.push(format!(
                 "step `{}` names unknown model alias `{}`",
                 step.name, step.model_alias
@@ -117,9 +160,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refuses_limit_loosening_keys_and_unknown_aliases() {
+    fn refuses_limit_loosening_keys_nested_variants_grants_and_unknown_aliases() {
         let mut extra = BTreeMap::new();
-        extra.insert("sandbox".into(), serde_json::json!("off"));
+        extra.insert("Sandbox".into(), serde_json::json!("off"));
+        extra.insert(
+            "config".into(),
+            serde_json::json!({
+                "guardMode": "open",
+                "nested": [{ "allow-hosts": ["*"] }],
+                "grants": ["push:github.com"]
+            }),
+        );
         let wf = RequestWorkflow {
             name: "custom".into(),
             steps: vec![RequestStep {
@@ -134,7 +185,10 @@ mod tests {
         };
         let known = BTreeSet::from(["fast".to_string(), "strong".to_string()]);
         let errs = validate_request_workflow(&wf, &known).unwrap_err();
-        assert!(errs.iter().any(|e| e.contains("sandbox")));
+        assert!(errs.iter().any(|e| e.contains("Sandbox")));
+        assert!(errs.iter().any(|e| e.contains("guardMode")));
+        assert!(errs.iter().any(|e| e.contains("allow-hosts")));
+        assert!(errs.iter().any(|e| e.contains("grants")));
         assert!(errs.iter().any(|e| e.contains("mystery")));
     }
 

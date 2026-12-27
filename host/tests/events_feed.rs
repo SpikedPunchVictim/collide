@@ -41,7 +41,7 @@ fn event_post_persists_broadcasts_and_lists_newest_first() {
             Some(ANSWER),
         )
         .unwrap();
-    assert_eq!(first.poster, BoardEventPosterWire::Desk);
+    assert_eq!(first.poster, BoardEventPosterWire::Person);
     assert!(first.posted_at_ms > 0);
 
     watcher.set_read_wait(Some(ANSWER)).unwrap();

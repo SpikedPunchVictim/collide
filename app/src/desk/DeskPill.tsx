@@ -6,11 +6,20 @@ import { type ScreenContextInput, buildScreenContext, describeSharedContext } fr
 
 export interface DeskPillProps {
   readonly contextInput: Omit<ScreenContextInput, 'includeContext'>
+  readonly includeContext?: boolean
+  readonly onToggleContext?: (next: boolean) => void
   readonly onOpenDesk: () => void
 }
 
-export function DeskPill({ contextInput, onOpenDesk }: DeskPillProps) {
-  const [includeContext, setIncludeContext] = useState(true)
+export function DeskPill({
+  contextInput,
+  includeContext: controlledInclude,
+  onToggleContext,
+  onOpenDesk,
+}: DeskPillProps) {
+  const [localInclude, setLocalInclude] = useState(true)
+  const includeContext = controlledInclude ?? localInclude
+  const setIncludeContext = onToggleContext ?? setLocalInclude
   const shared = buildScreenContext({ ...contextInput, includeContext })
   const summary = describeSharedContext(shared)
 

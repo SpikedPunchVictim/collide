@@ -13,13 +13,16 @@ use std::time::Duration;
 const ANSWER: Duration = Duration::from_secs(15);
 
 #[test]
-fn save_template_refuses_forbidden_keys_unknown_aliases_and_strips_grants() {
+fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
     let fixture = Fixture::new();
     let mut client = fixture.client();
 
-    // Forbidden limit-loosening key refused.
+    // Forbidden limit-loosening key (case-variant and nested) refused.
     let mut bad_extra = BTreeMap::new();
-    bad_extra.insert("sandbox".to_string(), serde_json::json!("off"));
+    bad_extra.insert(
+        "config".to_string(),
+        serde_json::json!({ "guardMode": "open", "grants": ["push:github.com"] }),
+    );
     let bad = WorkflowSaveTemplateParams {
         name: "bad-wf".into(),
         steps: vec![WorkflowStepWire {
@@ -30,30 +33,28 @@ fn save_template_refuses_forbidden_keys_unknown_aliases_and_strips_grants() {
         }],
         params: vec![],
         last_outcome: None,
-        known_aliases: vec!["fast".into()],
         grants: vec![],
     };
     let err: Result<WorkflowTemplateWire, _> =
         client.call("workflow.save_template", &bad, Some(ANSWER));
-    assert!(err.is_err(), "expected sandbox override to be refused");
+    assert!(err.is_err(), "expected nested guardMode/grants override to be refused");
 
-    // Unknown model alias refused.
+    // Empty model alias refused.
     let bad_alias = WorkflowSaveTemplateParams {
         name: "bad-alias".into(),
         steps: vec![WorkflowStepWire {
             name: "build".into(),
-            model_alias: "mystery".into(),
+            model_alias: "   ".into(),
             instruction: "do it".into(),
             extra: BTreeMap::new(),
         }],
         params: vec![],
         last_outcome: None,
-        known_aliases: vec!["fast".into()],
         grants: vec![],
     };
     let err2: Result<WorkflowTemplateWire, _> =
         client.call("workflow.save_template", &bad_alias, Some(ANSWER));
-    assert!(err2.is_err(), "expected unknown alias to be refused");
+    assert!(err2.is_err(), "expected empty alias to be refused");
 
     // Valid save persists and strips ephemeral grants.
     let good = WorkflowSaveTemplateParams {
@@ -66,7 +67,6 @@ fn save_template_refuses_forbidden_keys_unknown_aliases_and_strips_grants() {
         }],
         params: vec!["feature".into()],
         last_outcome: Some("ended done ($0.40)".into()),
-        known_aliases: vec!["fast".into()],
         grants: vec!["push:github.com".into()],
     };
     let saved: WorkflowTemplateWire = client

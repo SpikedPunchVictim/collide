@@ -138,16 +138,34 @@ describe('compareModels', () => {
 })
 
 describe('summarizeRecordedCalls', () => {
-  test('sums recorded fields and keeps unrecorded metrics null (never zero)', () => {
+  test('sums recorded wire fields and keeps unrecorded metrics null (never zero)', () => {
     const res = summarizeRecordedCalls([
-      { input_tokens: 100, output_tokens: 50, cache_read_tokens: 300, cost_usd: 0.1, wall_ms: 1000, wait_ms: null },
-      { input_tokens: 200, output_tokens: 50, cache_read_tokens: 100, cost_usd: 0.25, wall_ms: 2000, wait_ms: null },
+      {
+        scope: 'turn',
+        quality: 'exact',
+        input: 100,
+        output: 50,
+        cache_read: 300,
+        cost: { amount: 0.1, currency: 'USD' },
+        model_ms: 800,
+        wall_ms: 1000,
+      },
+      {
+        scope: 'turn',
+        quality: 'exact',
+        input: 200,
+        output: 50,
+        cache_read: 100,
+        cost: { amount: 0.25, currency: 'USD' },
+        model_ms: 1500,
+        wall_ms: 2000,
+      },
     ])
     expect(res.totalTokens).toBe(400)
     expect(res.cacheHitRate).toBeCloseTo(400 / 700)
     expect(res.costLabel).toBe('$0.35 (API-equivalent est.)')
-    expect(res.activeMs).toBe(3000)
-    expect(res.waitMs).toBeNull()
+    expect(res.activeMs).toBe(2300)
+    expect(res.waitMs).toBe(700)
     expect(res.cpuMs).toBeNull()
     expect(res.peakMemoryBytes).toBeNull()
   })

@@ -32,7 +32,7 @@ const RESULT_WORDS = { ok: 'Passed', failed: 'Failed', refused: 'Refused' } as c
 
 export function PhaseDigest({ phase, commands, report, diff, problem, onOpenFile }: PhaseDigestProps) {
   const gates = Object.entries(phase.gate_results ?? {})
-  const activeMs =
+  const wallMs =
     phase.started_ms != null && phase.ended_ms != null
       ? Math.max(0, phase.ended_ms - phase.started_ms)
       : null
@@ -41,7 +41,8 @@ export function PhaseDigest({ phase, commands, report, diff, problem, onOpenFile
     outputTokens: null,
     cacheReadTokens: null,
     costUsd: phase.spend_usd ?? null,
-    activeMs,
+    // Keep model/active time unknown until model-only spans are passed; never conflate with wall time.
+    activeMs: null,
     waitMs: null,
     cpuMs: null,
     peakMemoryBytes: null,
@@ -66,10 +67,12 @@ export function PhaseDigest({ phase, commands, report, diff, problem, onOpenFile
           </dd>
         </div>
         <div>
+          <dt className="inline font-medium">Wall: </dt>
+          <dd className="inline">{wallMs === null ? 'unknown' : `${Math.round(wallMs / 1000)}s`}</dd>
+        </div>
+        <div>
           <dt className="inline font-medium">Active: </dt>
-          <dd className="inline">
-            {cost.activeMs === null ? 'unknown' : `${Math.round(cost.activeMs / 1000)}s`}
-          </dd>
+          <dd className="inline">unknown</dd>
         </div>
         <div>
           <dt className="inline font-medium">Wait: </dt>

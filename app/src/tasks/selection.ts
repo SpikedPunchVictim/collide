@@ -73,9 +73,9 @@ export function buildGroupPreview(
         const list = dependents.get(dep) ?? []
         list.push(task.key)
         dependents.set(dep, list)
-      } else {
+      } else if (!selectedKeys.has(dep)) {
         const depTask = byKey.get(dep)
-        if (depTask !== undefined && depTask.category !== 'done' && depTask.category !== 'dropped') {
+        if (depTask !== undefined && depTask.category === 'ready') {
           missingSet.add(dep)
         }
       }

@@ -194,13 +194,11 @@ function Window({
           costUsd: phase.spend_usd ?? null,
           outputTokens: null,
           totalTokens: null,
-          modelTimeMs:
-            phase.started_ms != null && phase.ended_ms != null
-              ? Math.max(0, phase.ended_ms - phase.started_ms)
-              : null,
+          // Keep modelTimeMs null until real model-only writing time is read (never wall-clock phase time).
+          modelTimeMs: null,
           waitMs: null,
           accepted: run.state.state === 'ended',
-          acceptedFirstTry: run.state.state === 'ended',
+          acceptedFirstTry: false,
           passedFirstTry: phase.round <= 1 && run.state.state === 'ended',
           timestampMs: run.started_ms,
         })),
@@ -259,7 +257,9 @@ function Window({
               residentBytes: r.resident_bytes,
             }))
             const runsRamBytes =
-              runs.length > 0 ? runs.reduce((sum, r) => sum + (r.residentBytes ?? 0), 0) : null
+              runs.length > 0 && runs.every((r) => r.residentBytes !== null)
+                ? runs.reduce((sum, r) => sum + (r.residentBytes ?? 0), 0)
+                : null
             setHostSample({
               ramUsedBytes: res.ram_used_bytes ?? null,
               ramTotalBytes: res.ram_total_bytes ?? null,
@@ -557,7 +557,7 @@ function Window({
           statusBar={
             <StatusBar
               onUseModelForBuild={(model) => {
-                void owner.rpc('workflow.set_phase_model', { phase: 'build', model })
+                void owner.rpc('workflow.set_phase_model', { phase: 'build', model }).catch(() => {})
               }}
               data={{
                 workingCount: state.runs.filter((run) => run.state.state === 'running').length,
@@ -571,7 +571,7 @@ function Window({
                 branches: state.boards.map((b) => ({
                   name: boardName(b),
                   branch: b.lines[0]?.ref_name ?? 'HEAD',
-                  unpushed: 0,
+                  unpushed: null,
                 })),
               }}
             />
@@ -621,6 +621,8 @@ function Window({
                 onOpenDesk={() => setDockOpen(true)}
                 focus={deskFocus}
                 onFocusChange={setDeskFocus}
+                includeContext={shareDeskContext}
+                onToggleContext={setShareDeskContext}
                 describe={
                   <DescribeBox
                     state={ask.state}

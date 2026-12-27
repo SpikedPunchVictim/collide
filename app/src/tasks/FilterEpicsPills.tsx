@@ -62,6 +62,8 @@ export function FilterEpicsPills({
       else filtersBtnRef.current?.focus()
     }
   }
+  const closeRef = useRef(close)
+  closeRef.current = close
 
   useEffect(() => {
     if (openFiltersSignal === lastSignal.current) return
@@ -69,12 +71,13 @@ export function FilterEpicsPills({
     clearLeave()
     setOpen('filters')
     setPinned(true)
-    requestAnimationFrame(() => {
+    const raf = requestAnimationFrame(() => {
       const search = rootRef.current?.querySelector<HTMLElement>(
         'input[type="search"], input[aria-label*="Search" i], input',
       )
       search?.focus()
     })
+    return () => cancelAnimationFrame(raf)
   }, [openFiltersSignal])
 
   useEffect(() => {
@@ -82,21 +85,21 @@ export function FilterEpicsPills({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation()
-        close(true)
+        closeRef.current(true)
       }
     }
     const onDown = (event: MouseEvent) => {
       if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) {
-        close(false)
+        closeRef.current(false)
       }
     }
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('mousedown', onDown)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown)
     }
-  })
+  }, [open])
 
   useEffect(() => () => clearLeave(), [])
 

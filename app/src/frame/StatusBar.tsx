@@ -27,7 +27,7 @@ export interface StatusBarData {
   readonly openPortsCount?: number | null
   readonly limitLabel?: string | null
   readonly runs?: readonly RunMemoryShare[]
-  readonly branches?: readonly { readonly name: string; readonly branch: string; readonly unpushed: number }[]
+  readonly branches?: readonly { readonly name: string; readonly branch: string; readonly unpushed: number | null }[]
   readonly usageRows?: readonly UsageEntryRow[]
 }
 
@@ -69,7 +69,10 @@ export function StatusBar({
   const [openTab, setOpenTab] = useState<'computer' | 'branches' | 'usage' | null>(defaultOpenTab)
   const [groupBy, setGroupBy] = useState<UsageGroupBy>('model')
   const rootRef = useRef<HTMLDivElement>(null)
-  const [announcedWarn, setAnnouncedWarn] = useState(false)
+  const dialogRef = useRef<HTMLElement>(null)
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const [warnAnnouncement, setWarnAnnouncement] = useState('')
+  const prevWarnedRef = useRef(false)
 
   useEffect(() => {
     const onResize = () => setWidth(window.innerWidth)
@@ -79,8 +82,13 @@ export function StatusBar({
 
   useEffect(() => {
     if (openTab === null) return
+    dialogRef.current?.focus()
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenTab(null)
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setOpenTab(null)
+        lastTriggerRef.current?.focus()
+      }
     }
     const onDown = (event: MouseEvent) => {
       if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) {
@@ -98,15 +106,21 @@ export function StatusBar({
   const shown = visibleStatusItems(enabled, width)
   const runs = data.runs ?? []
   const ramWarn = memoryWarning(data.ramUsedBytes ?? null, data.ramTotalBytes ?? null, runs)
-  useEffect(() => {
-    // Announce nearly full memory once when entering warning state, never on every ticking sample (ts-0564-sb).
-    if (ramWarn.warned && !announcedWarn) setAnnouncedWarn(true)
-    else if (!ramWarn.warned && announcedWarn) setAnnouncedWarn(false)
-  }, [ramWarn.warned, announcedWarn])
   const ramPct =
     data.ramUsedBytes != null && data.ramTotalBytes != null && data.ramTotalBytes > 0
       ? (data.ramUsedBytes / data.ramTotalBytes) * 100
       : null
+  useEffect(() => {
+    // Latch a single static sentence on false -> true transition; never re-announce on ticking samples (ts-0564-sb).
+    if (ramWarn.warned && !prevWarnedRef.current) {
+      setWarnAnnouncement(
+        `Memory is nearly full (${formatMetric(ramPct, '%')})${ramWarn.heaviestRun === null ? '' : `, ${ramWarn.heaviestRun} holds the most`}.`,
+      )
+    } else if (!ramWarn.warned && prevWarnedRef.current) {
+      setWarnAnnouncement('')
+    }
+    prevWarnedRef.current = ramWarn.warned
+  }, [ramWarn.warned, ramWarn.heaviestRun, ramPct])
   const cpuShare = splitShare(data.cpuPercent ?? null, data.runsCpuPercent ?? null)
   const ramShare = splitShare(data.ramUsedBytes ?? null, data.runsRamBytes ?? null)
 
@@ -121,7 +135,8 @@ export function StatusBar({
     }
   }
 
-  const press = (target: 'computer' | 'branches' | 'usage') => {
+  const press = (target: 'computer' | 'branches' | 'usage', trigger?: HTMLButtonElement | null) => {
+    if (trigger) lastTriggerRef.current = trigger
     setOpenTab((cur) => (cur === target ? null : target))
   }
   const usageRows = data.usageRows ?? []
@@ -139,18 +154,18 @@ export function StatusBar({
           setOpenTab(null)
         }
       }}
-      className="relative sticky bottom-0 z-20 border-t bg-chrome text-xs"
+      className="relative border-t bg-chrome text-xs"
     >
-      {ramWarn.warned && announcedWarn ? (
-        <span role="status" className="sr-only">
-          {`Memory is nearly full (${formatMetric(ramPct, '%')})${ramWarn.heaviestRun === null ? '' : `, ${ramWarn.heaviestRun} holds the most`}.`}
-        </span>
-      ) : null}
+      <span role="status" className="sr-only">
+        {warnAnnouncement}
+      </span>
       {openTab === null ? null : (
         <section
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-label="Metrics sheet"
-          className="absolute right-0 bottom-full left-0 z-30 flex max-h-[55vh] flex-col gap-3 overflow-y-auto border-t bg-card p-4 shadow-pop"
+          className="absolute right-0 bottom-full left-0 z-30 flex max-h-[55vh] flex-col gap-3 overflow-y-auto border-t bg-card p-4 shadow-pop outline-none"
         >
           <div className="flex flex-wrap items-center gap-2 border-b pb-2">
             <Button
@@ -178,7 +193,7 @@ export function StatusBar({
               Usage
             </Button>
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
-              {(['agents', 'branch', 'cpu', 'ram', 'disk', 'ports', 'limit'] as const).map((id) => (
+              {(['agents', 'branch', 'cpu', 'ram', 'disk', 'ports', 'cost', 'limit'] as const).map((id) => (
                 <button
                   key={id}
                   type="button"
@@ -193,7 +208,15 @@ export function StatusBar({
                 </button>
               ))}
             </div>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setOpenTab(null)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setOpenTab(null)
+                lastTriggerRef.current?.focus()
+              }}
+            >
               Close
             </Button>
           </div>
@@ -346,7 +369,13 @@ export function StatusBar({
                   <div key={b.name} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5">
                     <span className="font-semibold">{b.name}</span>
                     <span className="font-mono text-muted-foreground">{b.branch}</span>
-                    <span>{b.unpushed > 0 ? `${b.unpushed} not pushed` : 'Up to date'}</span>
+                    <span>
+                      {b.unpushed === null
+                        ? 'unknown'
+                        : b.unpushed > 0
+                          ? `${b.unpushed} not pushed`
+                          : 'Up to date'}
+                    </span>
                   </div>
                 ))
               )}
@@ -358,21 +387,21 @@ export function StatusBar({
         {shown.map((id) => {
           if (id === 'agents') {
             return (
-              <button key={id} type="button" onClick={() => press('computer')} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={(e) => press('computer', e.currentTarget)} className="cursor-pointer hover:underline">
                 {`${data.workingCount} working · ${data.waitingCount} waiting`}
               </button>
             )
           }
           if (id === 'branch') {
             return (
-              <button key={id} type="button" onClick={() => press('branches')} className="cursor-pointer font-mono hover:underline">
+              <button key={id} type="button" onClick={(e) => press('branches', e.currentTarget)} className="cursor-pointer font-mono hover:underline">
                 {data.branch ?? 'no branch'}
               </button>
             )
           }
           if (id === 'cpu') {
             return (
-              <button key={id} type="button" onClick={() => press('computer')} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={(e) => press('computer', e.currentTarget)} className="cursor-pointer hover:underline">
                 {`CPU ${formatMetric(data.cpuPercent, '%')}`}
               </button>
             )
@@ -382,7 +411,7 @@ export function StatusBar({
               <button
                 key={id}
                 type="button"
-                onClick={() => press('computer')}
+                onClick={(e) => press('computer', e.currentTarget)}
                 className={cn(
                   'inline-flex cursor-pointer items-center gap-1 hover:underline',
                   ramWarn.warned && 'font-semibold text-waiting',

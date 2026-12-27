@@ -219,16 +219,14 @@ export function compareModels(rows: readonly UsageEntryRow[], phase: string): Mo
     .sort((a, b) => (b.medianTokensPerSec ?? -1) - (a.medianTokensPerSec ?? -1))
 }
 
-export interface RecordedCallMetric {
-  readonly input_tokens?: number | null
-  readonly output_tokens?: number | null
-  readonly cache_read_tokens?: number | null
-  readonly cost_usd?: number | null
-  readonly wall_ms?: number | null
-  readonly wait_ms?: number | null
-}
+import type * as G from '../owner/generated.ts'
 
-/** Summarizes recorded `run.record` calls into a phase cost summary, keeping unrecorded figures `null` (ts-0442-er). */
+export type RecordedCallMetric = G.RunRecordResultOutput['calls'][number]
+
+/**
+ * Summarizes recorded `run.record` calls into a phase cost summary using the exact wire schema
+ * (`input`, `output`, `cache_read`, `cost`, `model_ms`, `wall_ms`), keeping missing figures `null` (ts-0442-er).
+ */
 export function summarizeRecordedCalls(
   calls: readonly RecordedCallMetric[],
   extras: {
@@ -241,13 +239,19 @@ export function summarizeRecordedCalls(
     const present = vals.filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
     return present.length === 0 ? null : present.reduce((a, b) => a + b, 0)
   }
+  const activeMs = sumOpt(calls.map((c) => c.model_ms))
+  const wallMs = sumOpt(calls.map((c) => c.wall_ms))
+  const waitMs =
+    activeMs !== null && wallMs !== null ? Math.max(0, wallMs - activeMs) : null
   return summarizePhaseCost({
-    inputTokens: sumOpt(calls.map((c) => c.input_tokens)),
-    outputTokens: sumOpt(calls.map((c) => c.output_tokens)),
-    cacheReadTokens: sumOpt(calls.map((c) => c.cache_read_tokens)),
-    costUsd: sumOpt(calls.map((c) => c.cost_usd)),
-    activeMs: sumOpt(calls.map((c) => c.wall_ms)),
-    waitMs: sumOpt(calls.map((c) => c.wait_ms)),
+    inputTokens: sumOpt(calls.map((c) => c.input)),
+    outputTokens: sumOpt(calls.map((c) => c.output)),
+    cacheReadTokens: sumOpt(calls.map((c) => c.cache_read)),
+    costUsd: sumOpt(
+      calls.map((c) => (c.cost != null && c.cost.currency === 'USD' ? c.cost.amount : null)),
+    ),
+    activeMs,
+    waitMs,
     cpuMs: extras.cpuMs ?? null,
     peakMemoryBytes: extras.peakMemoryBytes ?? null,
     workspaceBytes: extras.workspaceBytes ?? null,

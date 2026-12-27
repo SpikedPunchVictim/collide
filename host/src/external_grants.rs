@@ -40,6 +40,9 @@ pub struct GrantCheckRecord {
     pub reason: String,
 }
 
+/// Maximum number of check records kept per launch to prevent unbounded memory growth.
+pub const MAX_GRANT_RECORDS: usize = 200;
+
 /// Immutable grant set bound to one launch.
 #[derive(Debug, Clone)]
 pub struct GrantSet {
@@ -72,6 +75,13 @@ impl GrantSet {
         &self.records
     }
 
+    fn push_record(&mut self, record: GrantCheckRecord) {
+        if self.records.len() >= MAX_GRANT_RECORDS {
+            self.records.remove(0);
+        }
+        self.records.push(record);
+    }
+
     /// Checks whether `(host, target, effect, branch, force)` is allowed by this launch's immutable grants.
     pub fn authorize(
         &mut self,
@@ -83,7 +93,7 @@ impl GrantSet {
     ) -> Result<&ExternalGrant, String> {
         let host_lc = host.to_ascii_lowercase();
         let record_and_err = |this: &mut Self, msg: String| {
-            this.records.push(GrantCheckRecord {
+            this.push_record(GrantCheckRecord {
                 host: host_lc.clone(),
                 target: target.to_string(),
                 effect,
@@ -101,14 +111,14 @@ impl GrantSet {
         }
         let matched = self.grants.iter().position(|g| {
             g.host.eq_ignore_ascii_case(&host_lc)
-                && g.target == target
+                && g.target.eq_ignore_ascii_case(target)
                 && g.effect == effect
                 && (effect != ExternalEffect::Push
                     || branch.is_some_and(|b| g.branches.iter().any(|allowed| allowed == b)))
         });
         match matched {
             Some(idx) => {
-                self.records.push(GrantCheckRecord {
+                self.push_record(GrantCheckRecord {
                     host: host_lc,
                     target: target.to_string(),
                     effect,

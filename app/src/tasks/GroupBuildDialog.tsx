@@ -1,6 +1,6 @@
 // Group build dialog (ts-0558-ms): shows selected tasks in dependency order, left-out non-ready tasks, unselected
 // blockers with an Add button, workflow, concurrency cap, and one spending cap for all. Starts via `group.start`.
-import { type FormEvent, useId, useMemo, useState } from 'react'
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -31,6 +31,7 @@ export function GroupBuildDialog({
   onStarted,
   onClosed,
 }: GroupBuildDialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const workflowId = useId()
   const capId = useId()
@@ -41,9 +42,18 @@ export function GroupBuildDialog({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  useEffect(() => {
+    const element = dialog.current
+    if (element !== null && !element.open) {
+      if (typeof element.showModal === 'function') element.showModal()
+      else element.setAttribute('open', '')
+    }
+  }, [])
+
   const preview = useMemo(() => buildGroupPreview(selectedKeys, allTasks), [selectedKeys, allTasks])
-  const cap = Number.parseInt(capText, 10)
-  const capValid = Number.isFinite(cap) && cap >= 1
+  const capTrimmed = capText.trim()
+  const cap = /^\d+$/.test(capTrimmed) ? Number(capTrimmed) : Number.NaN
+  const capValid = Number.isInteger(cap) && cap >= 1
   const budget = parseBudget(budgetText)
   const canSubmit = !submitting && preview.ordered.length > 0 && capValid && !('problem' in budget)
 
@@ -74,7 +84,7 @@ export function GroupBuildDialog({
   }
 
   return (
-    <dialog open aria-labelledby={titleId} onClose={onClosed} className={WINDOW}>
+    <dialog ref={dialog} aria-labelledby={titleId} onClose={onClosed} className={WINDOW}>
       <form onSubmit={submit} className="flex flex-col gap-3 text-sm">
         <div>
           <h2 id={titleId} className="text-base font-semibold">
@@ -137,12 +147,14 @@ export function GroupBuildDialog({
               At once
             </label>
             <Input id={capId} inputMode="numeric" value={capText} onChange={(e) => setCapText(e.target.value)} />
+            {capValid ? null : <span className="text-xs text-destructive">Enter a whole number ≥ 1</span>}
           </div>
           <div className="flex flex-col gap-1">
             <label htmlFor={budgetId} className="text-xs text-muted-foreground">
               Total cap $
             </label>
             <Input id={budgetId} inputMode="decimal" value={budgetText} onChange={(e) => setBudgetText(e.target.value)} />
+            {'problem' in budget ? <span className="text-xs text-destructive">{budget.problem}</span> : null}
           </div>
         </div>
 

@@ -32,24 +32,32 @@ pub fn parse_proc_meminfo(text: &str) -> (Option<u64>, Option<u64>) {
 }
 
 /// Parses macOS `vm_stat` output using its page size header into used bytes (active + wired + compressed).
+/// Returns `None` if page size or all page counters are missing (never fakes `Some(0)`).
 pub fn parse_vm_stat(text: &str) -> Option<u64> {
     let mut page_size: Option<u64> = None;
-    let mut active = 0u64;
-    let mut wired = 0u64;
-    let mut compressed = 0u64;
+    let mut active: Option<u64> = None;
+    let mut wired: Option<u64> = None;
+    let mut compressed: Option<u64> = None;
     for line in text.lines() {
         if let Some(rest) = line.split("page size of ").nth(1) {
             page_size = rest.split_whitespace().next().and_then(|s| s.parse().ok());
         } else if let Some(val) = vm_pages(line, "Pages active:") {
-            active = val;
+            active = Some(val);
         } else if let Some(val) = vm_pages(line, "Pages wired down:") {
-            wired = val;
+            wired = Some(val);
         } else if let Some(val) = vm_pages(line, "Pages occupied by compressor:") {
-            compressed = val;
+            compressed = Some(val);
         }
     }
     let size = page_size?;
-    Some((active + wired + compressed).saturating_mul(size))
+    if active.is_none() && wired.is_none() && compressed.is_none() {
+        return None;
+    }
+    let pages = active
+        .unwrap_or(0)
+        .saturating_add(wired.unwrap_or(0))
+        .saturating_add(compressed.unwrap_or(0));
+    Some(pages.saturating_mul(size))
 }
 
 fn vm_pages(line: &str, prefix: &str) -> Option<u64> {
@@ -89,13 +97,38 @@ pub fn sample_host() -> HostSample {
             .ok()
             .filter(|o| o.status.success())
             .and_then(|o| parse_vm_stat(&String::from_utf8_lossy(&o.stdout)));
+        let mut avg = [0.0f64; 1];
+        // SAFETY: `avg` holds one `f64` and `nelem` is 1.
+        let got = unsafe { libc::getloadavg(avg.as_mut_ptr(), 1) };
+        let load_avg_1m = (got == 1 && avg[0].is_finite()).then_some(avg[0]);
         HostSample {
             ram_used_bytes,
             ram_total_bytes,
-            load_avg_1m: None,
+            load_avg_1m,
         }
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        // SAFETY: `status.dwLength` is initialized to the exact struct size.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+        if ok != 0 && status.ullTotalPhys > 0 {
+            HostSample {
+                ram_used_bytes: Some(status.ullTotalPhys.saturating_sub(status.ullAvailPhys)),
+                ram_total_bytes: Some(status.ullTotalPhys),
+                load_avg_1m: None,
+            }
+        } else {
+            HostSample {
+                ram_used_bytes: None,
+                ram_total_bytes: None,
+                load_avg_1m: None,
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         HostSample {
             ram_used_bytes: None,
@@ -122,6 +155,7 @@ mod tests {
                   Pages wired down: 50.\n\
                   Pages occupied by compressor: 25.\n";
         assert_eq!(parse_vm_stat(vm), Some(175 * 16384));
+        assert_eq!(parse_vm_stat("Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"), None);
         assert_eq!(parse_vm_stat("unreadable"), None);
     }
 }

@@ -26,6 +26,7 @@ import { DeskPill } from '../desk/DeskPill.tsx'
 import { FocusChips } from '../desk/FocusChips.tsx'
 import { type FocusState, clearFocus, removeFocusTask, undoFocus } from '../desk/focus.ts'
 import { actionForKey, hasModifier } from '../frame/actions.ts'
+import { isTyping } from '../frame/tabs.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { CardButton } from './CardButton.tsx'
 import { ColumnsMenu } from './ColumnsMenu.tsx'
@@ -86,6 +87,9 @@ export interface TasksPageProps {
   /** Optional active Desk focus chip state (ts-0498-hb). */
   readonly focus?: FocusState
   readonly onFocusChange?: (next: FocusState) => void
+  /** Controlled screen-context sharing toggle kept in sync with DeskDock (ts-0498-hb). */
+  readonly includeContext?: boolean
+  readonly onToggleContext?: (next: boolean) => void
   /** The clock of the loading delay, and the delay (ts-0309-ga); a test passes 0 to draw the bars at once. */
   readonly clock?: Clock
   readonly loadingDelayMs?: number
@@ -124,6 +128,8 @@ export function TasksPage({
   onOpenDesk,
   focus,
   onFocusChange,
+  includeContext,
+  onToggleContext,
   clock,
   loadingDelayMs,
 }: TasksPageProps) {
@@ -191,6 +197,8 @@ export function TasksPage({
       onOpenDesk={onOpenDesk}
       focus={focus}
       onFocusChange={onFocusChange}
+      includeContext={includeContext}
+      onToggleContext={onToggleContext}
       onRetry={tasksPage.reload}
     />
     </MarkedContext.Provider>
@@ -259,12 +267,14 @@ interface BoardProps {
   readonly onOpenDesk?: () => void
   readonly focus?: FocusState
   readonly onFocusChange?: (next: FocusState) => void
+  readonly includeContext?: boolean
+  readonly onToggleContext?: (next: boolean) => void
 }
 
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue, onLaunchTask, onOpenDesk, focus, onFocusChange, onRetry } = props
+  const { describe, onShowQueue, onLaunchTask, onOpenDesk, focus, onFocusChange, includeContext, onToggleContext, onRetry } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -324,10 +334,15 @@ function Board(props: BoardProps) {
     setSelected(id)
     if (id !== null) setEpicOpen(false)
   }
-  const { lanes, extra } = lanesOf(data, groupBy, sort)
-  const lensBoard = useMemo(() => (lens === null ? null : lensBoardOf(lens, data)), [lens, data])
+  const shownData = useMemo(() => {
+    if (focus === undefined || focus.entries.length === 0) return data
+    const allowed = new Set(focus.entries.map((e) => e.key))
+    return { ...data, tasks: data.tasks.filter((task) => allowed.has(task.key)) }
+  }, [data, focus])
+  const { lanes, extra } = lanesOf(shownData, groupBy, sort)
+  const lensBoard = useMemo(() => (lens === null ? null : lensBoardOf(lens, shownData)), [lens, shownData])
   const lines = reportLines(data.report)
-  const count = data.tasks.length
+  const count = shownData.tasks.length
   // The drawer's task is on the board, or else one a link in the drawer named that the view leaves out.
   const everyTask = data.corpus.length > 0 ? data.corpus : data.tasks
   const chosen =
@@ -465,8 +480,8 @@ function Board(props: BoardProps) {
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (target !== null && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
+      if (isTyping(event.target as HTMLElement | null)) return
+      event.preventDefault()
       setOpenFiltersSignal((n) => n + 1)
     }
     window.addEventListener('keydown', onKey)
@@ -551,6 +566,8 @@ function Board(props: BoardProps) {
               visibleTaskKeys: data.tasks.map((t) => t.key),
               openTaskKey: chosen?.key ?? null,
             }}
+            includeContext={includeContext}
+            onToggleContext={onToggleContext}
             onOpenDesk={onOpenDesk}
           />
         )}

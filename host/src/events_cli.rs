@@ -39,10 +39,11 @@ fn flag_value(args: &[String], i: &mut usize, name: &str) -> Result<String, Stri
 }
 
 fn connect() -> Result<OwnerClient, String> {
-    let home = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .ok_or_else(|| "HOME is not set".to_string())?;
-    let paths = DaemonPaths::for_home(&home);
+    let root = std::env::var(crate::daemon::ROOT_ENV).ok();
+    let home = std::env::var("HOME")
+        .ok()
+        .or_else(|| std::env::var("USERPROFILE").ok());
+    let paths = DaemonPaths::from_env(root.as_deref(), home.as_deref())?;
     OwnerClient::connect(&paths, "collide-cli").map_err(|e| e.to_string())
 }
 

@@ -1176,8 +1176,6 @@ pub struct WorkflowSaveTemplateParams {
     pub params: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_outcome: Option<String>,
-    /// Allowed model aliases to validate against explicitly (never guessed).
-    pub known_aliases: Vec<String>,
     /// Ephemeral grants submitted from a run; always stripped before saving.
     #[serde(default)]
     pub grants: Vec<String>,

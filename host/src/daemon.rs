@@ -868,6 +868,8 @@ struct Shared {
     secrets: Arc<dyn SecretStore>,
     /// One-launch external action grant sets (ts-0504-sg), immutable once registered.
     grants: Mutex<BTreeMap<String, crate::external_grants::GrantSet>>,
+    /// Serializes JSON/JSONL read-modify-write persistence (`events.jsonl`, `groups.json`, templates, phase models).
+    persist_lock: Mutex<()>,
     /// [`DaemonOptions::listener_check`], lent to an ACP ask.
     listener_check: ListenerCheck,
 }
@@ -1359,6 +1361,7 @@ impl Daemon {
             collide_exe,
             secrets: ask_secrets,
             grants: Mutex::new(BTreeMap::new()),
+            persist_lock: Mutex::new(()),
             listener_check,
         });
         let corpora = make_corpora(&shared, workspaces_dir, corpus_recheck);
@@ -3072,6 +3075,11 @@ fn defaults_serves(method: Method) -> bool {
             | Method::DaemonHostSample
             | Method::DaemonAgentVersions
             | Method::DaemonSubscribe
+            | Method::EventList
+            | Method::GroupList
+            | Method::WorkflowListTemplates
+            | Method::WorkflowGetPhaseModels
+            | Method::GrantRecords
             | Method::BoardList
             | Method::BoardOpen
             | Method::BoardChecks
@@ -3120,36 +3128,35 @@ fn call(
     match method {
         Method::DaemonHostSample => {
             let sample = crate::sampler_os::sample_host();
-            let mut by_run: BTreeMap<String, (std::collections::BTreeSet<u32>, RunResourceSampleWire)> =
-                BTreeMap::new();
-            for (run, root_pid) in shared.phases.live_run_pids() {
-                if let Ok(tree) = crate::sampler::sample_process_tree(root_pid) {
-                    let (seen, agg) = by_run.entry(run.clone()).or_insert_with(|| {
-                        (
-                            std::collections::BTreeSet::new(),
-                            RunResourceSampleWire {
-                                run,
-                                cpu_nanos: 0,
-                                resident_bytes: 0,
-                                disk_read_bytes: 0,
-                                disk_write_bytes: 0,
-                            },
-                        )
-                    });
-                    for p in tree {
-                        if seen.insert(p.pid) {
-                            agg.cpu_nanos = agg.cpu_nanos.saturating_add(p.cpu_nanos);
-                            agg.resident_bytes =
-                                agg.resident_bytes.saturating_add(p.resident_bytes);
-                            agg.disk_read_bytes =
-                                agg.disk_read_bytes.saturating_add(p.disk_read_bytes);
-                            agg.disk_write_bytes =
-                                agg.disk_write_bytes.saturating_add(p.disk_write_bytes);
-                        }
+            let roots: Vec<(String, u32, Option<u64>)> = shared
+                .phases
+                .live_run_pids()
+                .into_iter()
+                .map(|(run, pid, started)| (run, pid, Some(started)))
+                .collect();
+            let mut runs = Vec::new();
+            if let Ok(by_run) = crate::sampler::sample_process_trees(&roots) {
+                for (run, tree) in by_run {
+                    if tree.is_empty() {
+                        continue;
                     }
+                    let mut agg = RunResourceSampleWire {
+                        run,
+                        cpu_nanos: 0,
+                        resident_bytes: 0,
+                        disk_read_bytes: 0,
+                        disk_write_bytes: 0,
+                    };
+                    for p in tree {
+                        agg.cpu_nanos = agg.cpu_nanos.saturating_add(p.cpu_nanos);
+                        agg.resident_bytes = agg.resident_bytes.saturating_add(p.resident_bytes);
+                        agg.disk_read_bytes = agg.disk_read_bytes.saturating_add(p.disk_read_bytes);
+                        agg.disk_write_bytes =
+                            agg.disk_write_bytes.saturating_add(p.disk_write_bytes);
+                    }
+                    runs.push(agg);
                 }
             }
-            let runs = by_run.into_values().map(|(_, wire)| wire).collect();
             Ok(serde_json::to_value(DaemonHostSampleResult {
                 ram_used_bytes: sample.ram_used_bytes,
                 ram_total_bytes: sample.ram_total_bytes,
@@ -3244,9 +3251,9 @@ fn call(
         Method::WorkflowSetPhaseModel => workflow_set_phase_model(shared, session, params),
         Method::WorkflowGetPhaseModels => workflow_get_phase_models(shared),
         Method::GrantRegister => grant_register(shared, session, params),
-        Method::GrantAuthorize => grant_authorize(shared, params),
+        Method::GrantAuthorize => grant_authorize(shared, session, params),
         Method::GrantClose => grant_close(shared, session, params),
-        Method::GrantRecords => grant_records(shared, params),
+        Method::GrantRecords => grant_records(shared, session, params),
         Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
@@ -3621,12 +3628,37 @@ fn run_record(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
         egress_decisions: {
             let mut entries = Vec::new();
-            let log = shared
-                .paths
-                .runs_dir
-                .join(&run)
-                .join(crate::shim::files::EGRESS_LOG);
-            crate::egress_log::ingest_egress_log(&log, &mut entries);
+            let run_root = shared.paths.runs_dir.join(&run);
+            // Shims write `<runs_dir>/<run>/<phase>/egress.jsonl` (and `<phase>/attempt-*/egress.jsonl`).
+            crate::egress_log::ingest_egress_log(
+                &run_root.join(crate::shim::files::EGRESS_LOG),
+                &mut entries,
+            );
+            if let Ok(phases) = std::fs::read_dir(&run_root) {
+                for phase_entry in phases.flatten() {
+                    let phase_dir = phase_entry.path();
+                    if !phase_dir.is_dir() {
+                        continue;
+                    }
+                    crate::egress_log::ingest_egress_log(
+                        &phase_dir.join(crate::shim::files::EGRESS_LOG),
+                        &mut entries,
+                    );
+                    if let Ok(attempts) = std::fs::read_dir(&phase_dir) {
+                        for attempt in attempts.flatten() {
+                            let name = attempt.file_name();
+                            if name.to_string_lossy().starts_with("attempt-")
+                                && attempt.path().is_dir()
+                            {
+                                crate::egress_log::ingest_egress_log(
+                                    &attempt.path().join(crate::shim::files::EGRESS_LOG),
+                                    &mut entries,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
             entries
                 .into_iter()
                 .map(|e| RecordedEgressWire {
@@ -4115,6 +4147,48 @@ fn queue_answer(
     }
 }
 
+fn atomic_write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "windows")]
+    let res = crate::os::fs::rename(&tmp, path);
+    #[cfg(not(target_os = "windows"))]
+    let res = std::fs::rename(&tmp, path);
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+fn load_json_or_err<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|e| format!("failed to parse {}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(format!("failed to read {}: {e}", path.display())),
+    }
+}
+
+fn unique_id(prefix: &str, now_ms: u64) -> String {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let sub = crate::clock::SystemClocks
+        .read(crate::clock::Clock::Wall)
+        .nanos
+        % 1_000_000;
+    format!("{prefix}-{now_ms}-{}-{sub:06x}-{n}", std::process::id())
+}
+
 /// `event.post` (ts-0506-ev): appends a content-agnostic event to the board's Events feed. Collide sets the id,
 /// timestamp, and poster.
 fn event_post(
@@ -4126,22 +4200,20 @@ fn event_post(
         return Err(refused_in_defaults("event.post"));
     }
     let params: EventPostParams = read_params("event.post", params)?;
+    let _ = board_root(shared, &params.board)?;
     let poster = match session.caller() {
-        Caller::Desk | Caller::App | Caller::Cli => crate::events_feed::EventPoster::Desk,
+        Caller::Desk => crate::events_feed::EventPoster::Desk,
+        Caller::App | Caller::Cli => crate::events_feed::EventPoster::Person,
         Caller::RunAgent { run } => {
             crate::events_feed::authorize_poster(false, Some(run), false, false)
                 .map_err(|err| RpcError::new(code::NOT_PERMITTED, err.to_string()))?
         }
     };
-    static NEXT_EVENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let now_ms = crate::clock::SystemClocks
         .read(crate::clock::Clock::Wall)
         .nanos
         / 1_000_000;
-    let id = format!(
-        "ev-{now_ms}-{}",
-        NEXT_EVENT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-    );
+    let id = unique_id("ev", now_ms);
     let event = crate::events_feed::build_event(
         id,
         crate::events_feed::PostBoardEventInput {
@@ -4158,8 +4230,11 @@ fn event_post(
     )
     .map_err(|err| RpcError::new(code::INVALID_PARAMS, err.to_string()))?;
     let path = shared.paths.runs_dir.with_file_name("events.jsonl");
-    crate::events_feed::append_event(&path, &event)
-        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err.to_string()))?;
+    {
+        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+        crate::events_feed::append_event(&path, &event)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err.to_string()))?;
+    }
     let wire = event_to_wire(event);
     shared.hub.publish_board_event(wire.clone());
     Ok(serde_json::to_value(wire).expect("a result is JSON"))
@@ -4183,6 +4258,7 @@ fn event_list(
 fn event_to_wire(event: crate::events_feed::BoardEvent) -> BoardEventWire {
     let poster = match event.poster {
         crate::events_feed::EventPoster::Desk => BoardEventPosterWire::Desk,
+        crate::events_feed::EventPoster::Person => BoardEventPosterWire::Person,
         crate::events_feed::EventPoster::WorkflowRun { run } => {
             BoardEventPosterWire::WorkflowRun { run }
         }
@@ -4207,21 +4283,6 @@ struct PersistedGroup {
     id: String,
     board: String,
     state: crate::group_run::GroupState,
-}
-
-fn load_groups(path: &Path) -> Vec<PersistedGroup> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
-}
-
-fn save_groups(path: &Path, groups: &[PersistedGroup]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let json = serde_json::to_string_pretty(groups).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
 }
 
 fn group_to_wire(group: &PersistedGroup) -> GroupSummaryWire {
@@ -4268,8 +4329,22 @@ fn group_start(
     if session.defaults() {
         return Err(refused_in_defaults("group.start"));
     }
+    if let Caller::RunAgent { run } = session.caller() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("the agent of run {run} may not start a group run"),
+        ));
+    }
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
     let params: GroupStartParams = read_params("group.start", params)?;
     let root = board_root(shared, &params.board)?;
+    let task_count = params.tasks.len().max(1) as f64;
+    let per_run_budget = params.budget_usd.map(|total| total / task_count);
     let tasks = params
         .tasks
         .into_iter()
@@ -4282,15 +4357,11 @@ fn group_start(
     let mut state = crate::group_run::GroupState::plan(tasks, params.cap)
         .map_err(|err| RpcError::new(code::INVALID_PARAMS, err.to_string()))?;
 
-    static NEXT_GROUP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let now_ms = crate::clock::SystemClocks
         .read(crate::clock::Clock::Wall)
         .nanos
         / 1_000_000;
-    let id = format!(
-        "grp-{now_ms}-{}",
-        NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-    );
+    let id = unique_id("grp", now_ms);
     let from_desk = matches!(session.caller(), Caller::Desk);
     let to_start = state.next_to_start(|_| false);
     for key in to_start {
@@ -4302,7 +4373,7 @@ fn group_start(
             launch: BTreeMap::new(),
             profile: None,
             mode: Default::default(),
-            budget_usd: params.budget_usd,
+            budget_usd: per_run_budget,
             guard_mode: params.guard_mode,
             presence: params.presence,
         };
@@ -4327,36 +4398,43 @@ fn group_start(
         state,
     };
     let path = shared.paths.runs_dir.with_file_name("groups.json");
-    let mut groups = load_groups(&path);
-    groups.push(record.clone());
-    save_groups(&path, &groups).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    {
+        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        groups.push(record.clone());
+        atomic_write_json(&path, &groups)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    }
     Ok(serde_json::to_value(group_to_wire(&record)).expect("a result is JSON"))
 }
 
 /// `group.list` (ts-0467-ym): returns persisted group runs.
 fn group_list(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     let path = shared.paths.runs_dir.with_file_name("groups.json");
-    let groups = load_groups(&path).iter().map(group_to_wire).collect();
-    Ok(serde_json::to_value(GroupListResult { groups }).expect("a result is JSON"))
+    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let groups: Vec<PersistedGroup> = load_json_or_err(&path)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let wire = groups.iter().map(group_to_wire).collect();
+    Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
 }
 
-fn load_workflow_templates(path: &Path) -> Vec<WorkflowTemplateWire> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
-}
-
-fn save_workflow_templates(path: &Path, templates: &[WorkflowTemplateWire]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+fn server_known_model_aliases(shared: &Shared) -> std::collections::BTreeSet<String> {
+    let lines = shared.config.lines();
+    let home = lines.home().and_then(|p| p.to_str());
+    let mut aliases = std::collections::BTreeSet::new();
+    if let Ok(models) = crate::models::load_user_models(home) {
+        for tool_map in models.tools.values() {
+            for alias in tool_map.keys() {
+                aliases.insert(alias.clone());
+            }
+        }
     }
-    let json = serde_json::to_string_pretty(templates).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
+    aliases
 }
 
-/// `workflow.save_template` (ts-0499-dk, ts-0505-rw): validates against forbidden limit-loosening keys and known
-/// aliases, strips ephemeral grants, and persists the reusable template in `workflow_templates.json`.
+/// `workflow.save_template` (ts-0499-dk, ts-0505-rw): validates against forbidden limit-loosening keys and
+/// server-configured model aliases, strips ephemeral grants, and persists atomically in `workflow_templates.json`.
 fn workflow_save_template(
     shared: &Shared,
     session: &Session,
@@ -4364,6 +4442,12 @@ fn workflow_save_template(
 ) -> Result<serde_json::Value, RpcError> {
     if session.defaults() {
         return Err(refused_in_defaults("workflow.save_template"));
+    }
+    if session.caller().agent().is_some() {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            "an agent may not save or overwrite workflow templates",
+        ));
     }
     let params: WorkflowSaveTemplateParams = read_params("workflow.save_template", params)?;
     let wf = crate::workflow_request::RequestWorkflow {
@@ -4382,7 +4466,7 @@ fn workflow_save_template(
         last_outcome: params.last_outcome,
         grants: params.grants,
     };
-    let known: std::collections::BTreeSet<String> = params.known_aliases.into_iter().collect();
+    let known = server_known_model_aliases(shared);
     if let Err(errors) = crate::workflow_request::validate_request_workflow(&wf, &known) {
         return Err(RpcError::new(code::INVALID_PARAMS, errors.join("; ")));
     }
@@ -4406,11 +4490,15 @@ fn workflow_save_template(
         .paths
         .runs_dir
         .with_file_name("workflow_templates.json");
-    let mut templates = load_workflow_templates(&path);
-    templates.retain(|t| t.name != wire.name);
-    templates.push(wire.clone());
-    save_workflow_templates(&path, &templates)
-        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    {
+        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut templates: Vec<WorkflowTemplateWire> = load_json_or_err(&path)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        templates.retain(|t| t.name != wire.name);
+        templates.push(wire.clone());
+        atomic_write_json(&path, &templates)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    }
     Ok(serde_json::to_value(wire).expect("a result is JSON"))
 }
 
@@ -4420,23 +4508,10 @@ fn workflow_list_templates(shared: &Shared) -> Result<serde_json::Value, RpcErro
         .paths
         .runs_dir
         .with_file_name("workflow_templates.json");
-    let templates = load_workflow_templates(&path);
+    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let templates: Vec<WorkflowTemplateWire> = load_json_or_err(&path)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     Ok(serde_json::to_value(WorkflowListTemplatesResult { templates }).expect("a result is JSON"))
-}
-
-fn load_phase_models(path: &Path) -> BTreeMap<String, String> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
-}
-
-fn save_phase_models(path: &Path, models: &BTreeMap<String, String>) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let json = serde_json::to_string_pretty(models).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
 }
 
 /// `workflow.set_phase_model` (ts-0563-sp): persists the chosen model for a phase on future runs.
@@ -4464,16 +4539,24 @@ fn workflow_set_phase_model(
         ));
     }
     let path = shared.paths.runs_dir.with_file_name("phase_models.json");
-    let mut models = load_phase_models(&path);
-    models.insert(phase, model);
-    save_phase_models(&path, &models).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let models = {
+        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut models: BTreeMap<String, String> = load_json_or_err(&path)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        models.insert(phase, model);
+        atomic_write_json(&path, &models)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        models
+    };
     Ok(serde_json::to_value(PhaseModelPrefsResult { models }).expect("a result is JSON"))
 }
 
 /// `workflow.get_phase_models` (ts-0563-sp): returns preferred models per phase for future runs.
 fn workflow_get_phase_models(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     let path = shared.paths.runs_dir.with_file_name("phase_models.json");
-    let models = load_phase_models(&path);
+    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let models: BTreeMap<String, String> = load_json_or_err(&path)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     Ok(serde_json::to_value(PhaseModelPrefsResult { models }).expect("a result is JSON"))
 }
 
@@ -4541,11 +4624,21 @@ fn grant_register(
 }
 
 /// `grant.authorize` (ts-0504-sg): checks an external side effect against a launch's immutable grants.
+/// Run agents may only query their own `launch_id`.
 fn grant_authorize(
     shared: &Shared,
+    session: &Session,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: GrantAuthorizeParams = read_params("grant.authorize", params)?;
+    if let Caller::RunAgent { run } = session.caller()
+        && params.launch_id != *run
+    {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("the agent of run {run} may not authorize grants for launch `{}`", params.launch_id),
+        ));
+    }
     let mut table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
     let Some(set) = table.get_mut(&params.launch_id) else {
         return Ok(serde_json::to_value(GrantAuthorizeResult {
@@ -4600,11 +4693,21 @@ fn grant_close(
 }
 
 /// `grant.records` (ts-0504-sg): lists authorization check records for a launch.
+/// Run agents may only read their own `launch_id`.
 fn grant_records(
     shared: &Shared,
+    session: &Session,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
     let params: GrantLaunchParams = read_params("grant.records", params)?;
+    if let Caller::RunAgent { run } = session.caller()
+        && params.launch_id != *run
+    {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("the agent of run {run} may not read grant records for launch `{}`", params.launch_id),
+        ));
+    }
     let table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
     let records = table
         .get(&params.launch_id)
@@ -7367,21 +7470,29 @@ fn judge_write(
     if let Some(refusal) = agent_on_issue(session.caller(), source, apply) {
         return Verdict::Refuse(refusal);
     }
-    // Enforce person-only planning operations (`accepted` and `resolve`) against agent callers (ts-0433-fz, ts-0434-fh).
-    let plan_op = if apply.op == "resolve" {
-        Some("resolve")
-    } else if apply.op == "setStatus"
-        && apply.args.get("status").and_then(|v| v.as_str()) == Some("accepted")
-    {
-        Some("accepted")
-    } else {
-        None
-    };
-    if let Some(op) = plan_op
-        && let Err(reason) =
-            crate::plan_session::check_plan_op_allowed(op, session.caller().agent().is_some())
-    {
-        return Verdict::Refuse(RpcError::new(code::NOT_PERMITTED, reason));
+    // Enforce person-only planning operations (`accept`, `accepted`, and `resolve`) against `Caller::RunAgent` only
+    // (preserving `Caller::Desk`'s Queue-confirmation flow; ts-0433-fz, ts-0434-fh).
+    if source.name() != scratch::SOURCE && matches!(session.caller(), Caller::RunAgent { .. }) {
+        let plan_op = if apply.op == "resolve" {
+            Some("resolve")
+        } else if apply.op == "accept"
+            || (apply.op == "setStatus"
+                && apply
+                    .args
+                    .get("status")
+                    .or_else(|| apply.args.get("to"))
+                    .and_then(|v| v.as_str())
+                    == Some("accepted"))
+        {
+            Some("accepted")
+        } else {
+            None
+        };
+        if let Some(op) = plan_op
+            && let Err(reason) = crate::plan_session::check_plan_op_allowed(op, true)
+        {
+            return Verdict::Refuse(RpcError::new(code::NOT_PERMITTED, reason));
+        }
     }
     let Some(id) = apply.id.as_deref() else {
         return Verdict::Allow;

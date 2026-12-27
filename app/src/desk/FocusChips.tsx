@@ -13,11 +13,12 @@ export interface FocusChipsProps {
 
 export function FocusChips({ focus, onRemove, onClear, onUndo }: FocusChipsProps) {
   if (focus.label === null && focus.entries.length === 0 && focus.previous === null) return null
+  const hasEntries = focus.entries.length > 0
   return (
     <div role="region" aria-label="Desk focus" className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-1.5 text-xs">
-      {focus.label === null ? null : (
+      {focus.label === null && !hasEntries ? null : (
         <>
-          <span className="font-semibold">{`Focus: ${focus.label}`}</span>
+          <span className="font-semibold">{`Focus: ${focus.label ?? 'Focused tasks'}`}</span>
           {focus.entries.map((entry) => (
             <Badge key={entry.key} variant="outline" className="flex items-center gap-1 font-normal" title={entry.reason}>
               <span className="font-mono">{entry.key}</span>

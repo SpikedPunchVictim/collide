@@ -17,7 +17,10 @@ export interface BoardEventView {
   readonly parentId?: string | null
   readonly confirmedRecord?: string | null
   readonly postedAtMs: number
-  readonly poster: { readonly kind: 'desk' } | { readonly kind: 'workflow_run'; readonly run: string }
+  readonly poster:
+    | { readonly kind: 'desk' }
+    | { readonly kind: 'person' }
+    | { readonly kind: 'workflow_run'; readonly run: string }
 }
 
 export interface EventsPageProps {
@@ -68,7 +71,13 @@ export function EventsFeed({ owner, boardId }: { readonly owner: OwnerClient; re
     setError(null)
     owner.rpc('event.list', { board: boardId }).then(
       (res) => {
-        if (!left) setEvents(res.events.map(wireToView))
+        if (left) return
+        const fetched = res.events.map(wireToView)
+        setEvents((prev) => {
+          const seen = new Set(fetched.map((e) => e.id))
+          const liveNew = prev.filter((e) => !seen.has(e.id))
+          return [...liveNew, ...fetched]
+        })
       },
       (failure: unknown) => {
         if (!left) setError(toOwnerError(failure).message)
@@ -84,7 +93,7 @@ export function EventsFeed({ owner, boardId }: { readonly owner: OwnerClient; re
     })
     return () => {
       left = true
-      void unsubPromise.then((unsub) => unsub())
+      void unsubPromise.then((unsub) => unsub()).catch(() => {})
     }
   }, [owner, boardId, tries])
 
@@ -113,7 +122,7 @@ export function EventsPage({ events, lastSeenMs = 0, error = null, onRetry }: Ev
   const childrenByParent = useMemo(() => {
     const map = new Map<string, BoardEventView[]>()
     for (const ev of filtered) {
-      if (ev.parentId != null) {
+      if (ev.parentId != null && ev.parentId !== ev.id) {
         const list = map.get(ev.parentId) ?? []
         list.push(ev)
         map.set(ev.parentId, list)
@@ -123,7 +132,13 @@ export function EventsPage({ events, lastSeenMs = 0, error = null, onRetry }: Ev
   }, [filtered])
 
   const roots = useMemo(
-    () => filtered.filter((ev) => ev.parentId == null || !filtered.some((other) => other.id === ev.parentId)),
+    () =>
+      filtered.filter(
+        (ev) =>
+          ev.parentId == null ||
+          ev.parentId === ev.id ||
+          !filtered.some((other) => other.id === ev.parentId && other.id !== ev.id),
+      ),
     [filtered],
   )
   const unseenCount = useMemo(
@@ -181,21 +196,13 @@ export function EventsPage({ events, lastSeenMs = 0, error = null, onRetry }: Ev
                     <p className="text-xs text-muted-foreground">
                       {ev.poster.kind === 'desk'
                         ? 'Posted by the Desk (agent words)'
-                        : `Posted by workflow run ${ev.poster.run} (agent words)`}
+                        : ev.poster.kind === 'person'
+                          ? 'Posted by you'
+                          : `Posted by workflow run ${ev.poster.run} (agent words)`}
                     </p>
                     {ev.body == null || ev.body.trim() === '' ? null : <Markdown text={ev.body} />}
                     {replies.length === 0 ? null : (
-                      <ul aria-label="Updates" className="flex flex-col gap-1 border-l-2 pl-3">
-                        {replies.map((reply) => (
-                          <li key={reply.id} className="flex flex-col gap-0.5 text-xs">
-                            <span className="font-semibold">{reply.title}</span>
-                            <span className="text-muted-foreground">
-                              {new Date(reply.postedAtMs).toLocaleString()}
-                            </span>
-                            {reply.body == null ? null : <Markdown text={reply.body} />}
-                          </li>
-                        ))}
-                      </ul>
+                      <ReplyTree parentReplies={replies} childrenByParent={childrenByParent} seen={new Set([ev.id])} />
                     )}
                   </div>
                 ) : null}
@@ -205,5 +212,39 @@ export function EventsPage({ events, lastSeenMs = 0, error = null, onRetry }: Ev
         </ul>
       )}
     </section>
+  )
+}
+
+function ReplyTree({
+  parentReplies,
+  childrenByParent,
+  seen,
+}: {
+  readonly parentReplies: readonly BoardEventView[]
+  readonly childrenByParent: ReadonlyMap<string, readonly BoardEventView[]>
+  readonly seen: ReadonlySet<string>
+}) {
+  const items = parentReplies.filter((r) => !seen.has(r.id))
+  if (items.length === 0) return null
+  return (
+    <ul aria-label="Updates" className="flex flex-col gap-1 border-l-2 pl-3">
+      {items.map((reply) => {
+        const nextSeen = new Set(seen)
+        nextSeen.add(reply.id)
+        const kids = childrenByParent.get(reply.id) ?? []
+        return (
+          <li key={reply.id} className="flex flex-col gap-0.5 text-xs">
+            <span className="font-semibold">{reply.title}</span>
+            <span className="text-muted-foreground">
+              {new Date(reply.postedAtMs).toLocaleString()}
+            </span>
+            {reply.body == null ? null : <Markdown text={reply.body} />}
+            {kids.length === 0 ? null : (
+              <ReplyTree parentReplies={kids} childrenByParent={childrenByParent} seen={nextSeen} />
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }

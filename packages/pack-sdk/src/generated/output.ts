@@ -284,6 +284,9 @@ export type BoardEventPosterWire =
       kind: 'desk'
     }
   | {
+      kind: 'person'
+    }
+  | {
       kind: 'workflow_run'
       run: string
     }
@@ -6472,10 +6475,6 @@ export interface WorkflowSaveTemplateParams {
    * Ephemeral grants submitted from a run; always stripped before saving.
    */
   grants: string[]
-  /**
-   * Allowed model aliases to validate against explicitly (never guessed).
-   */
-  known_aliases: string[]
   last_outcome?: string | null
   name: string
   params: string[]

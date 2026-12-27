@@ -71,5 +71,7 @@ describe('StatusBar', () => {
     expect(html).toContain('(&lt;10 steps)')
     expect(html).toContain('100.0')
     expect(html).toContain('Use for Build')
+    expect(html).toContain('>cost<')
+    expect(html).toContain('role="status"')
   })
 })

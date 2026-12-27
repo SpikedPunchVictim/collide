@@ -22,6 +22,7 @@ pub const MAX_META_BYTES: usize = 64;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EventPoster {
     Desk,
+    Person,
     WorkflowRun { run: String },
 }
 
@@ -175,10 +176,13 @@ pub fn append_event(path: &Path, event: &BoardEvent) -> Result<(), EventFeedErro
         .open(path)
         .map_err(|e| EventFeedError::Io(e.to_string()))?;
     file.write_all(line.as_bytes())
+        .map_err(|e| EventFeedError::Io(e.to_string()))?;
+    file.sync_all()
         .map_err(|e| EventFeedError::Io(e.to_string()))
 }
 
-/// Reads all events for `board` (newest first). Returns an empty list if the file does not exist yet.
+/// Reads all valid events for `board` (newest first), skipping torn/corrupt JSONL lines so one partial write never
+/// bricks the feed. Returns an empty list if the file does not exist yet.
 pub fn list_events(path: &Path, board: Option<&str>) -> Result<Vec<BoardEvent>, EventFeedError> {
     if !path.exists() {
         return Ok(Vec::new());
@@ -190,8 +194,9 @@ pub fn list_events(path: &Path, board: Option<&str>) -> Result<Vec<BoardEvent>, 
         if line.trim().is_empty() {
             continue;
         }
-        let event: BoardEvent =
-            serde_json::from_str(&line).map_err(|e| EventFeedError::Io(e.to_string()))?;
+        let Ok(event) = serde_json::from_str::<BoardEvent>(&line) else {
+            continue;
+        };
         if board.is_none_or(|b| b == event.board) {
             events.push(event);
         }
