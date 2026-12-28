@@ -113,6 +113,7 @@ pub fn validate_request_workflow(
             ));
         }
     }
+    errors.extend(unfillable_params(workflow));
     // A placeholder nobody declared would never be asked for, and would reach the agent as written.
     for step in &workflow.steps {
         map_placeholders(&step.instruction, |name| {
@@ -132,6 +133,19 @@ pub fn validate_request_workflow(
     }
 }
 
+fn is_param_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-'
+}
+
+/// Declared names that `map_placeholders` would never substitute, so their `{{...}}` would reach the agent as written.
+fn unfillable_params(workflow: &RequestWorkflow) -> impl Iterator<Item = String> + '_ {
+    workflow
+        .params
+        .iter()
+        .filter(|p| p.is_empty() || !p.chars().all(is_param_char))
+        .map(|p| format!("param `{p}` must be ASCII letters, digits, `_` or `-`"))
+}
+
 /// Rewrites each `{{name}}` of `text` in one pass, so a value is never read as another placeholder. `name` is ASCII
 /// letters, digits, `_` and `-`; any other braces, such as `${{ github.sha }}`, are left as they are.
 fn map_placeholders(text: &str, mut value: impl FnMut(&str) -> Option<String>) -> String {
@@ -140,7 +154,7 @@ fn map_placeholders(text: &str, mut value: impl FnMut(&str) -> Option<String>) -
     while let Some(open) = rest.find("{{") {
         let inner = &rest[open + 2..];
         let len = inner
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            .find(|c: char| !is_param_char(c))
             .unwrap_or(inner.len());
         if len == 0 || !inner[len..].starts_with("}}") {
             out.push_str(&rest[..=open]);
@@ -167,11 +181,16 @@ pub fn to_saved_template(workflow: &RequestWorkflow, new_name: &str) -> RequestW
     saved
 }
 
-/// Substitutes `{{param}}` placeholders in step instructions, failing if a declared or used one has no value.
+/// Substitutes `{{param}}` placeholders in step instructions, failing if a declared or used one has no value, or a
+/// declared name can never be substituted.
 pub fn fill_template(
     template: &RequestWorkflow,
     values: &BTreeMap<String, String>,
 ) -> Result<RequestWorkflow, Vec<String>> {
+    let unfillable: Vec<String> = unfillable_params(template).collect();
+    if !unfillable.is_empty() {
+        return Err(unfillable);
+    }
     let mut missing: BTreeSet<String> = template
         .params
         .iter()
@@ -304,6 +323,19 @@ mod tests {
         assert!(errs[0].contains("{{feature}}"));
         let errs = fill_template(&wf, &BTreeMap::new()).unwrap_err();
         assert_eq!(errs, ["missing value for `feature`"]);
+    }
+
+    #[test]
+    fn refuses_a_param_name_that_cannot_be_substituted() {
+        let known = BTreeSet::from(["fast".to_string()]);
+        for name in ["", "feature.name", "feature name", "fonctionnalité"] {
+            let wf = one_step(&format!("Ship {{{{{name}}}}}"), &[name]);
+            let values = BTreeMap::from([(name.to_string(), "auth".to_string())]);
+            let expected = format!("param `{name}` must be ASCII letters, digits, `_` or `-`");
+            let errs = validate_request_workflow(&wf, &known).unwrap_err();
+            assert_eq!(errs, std::slice::from_ref(&expected));
+            assert_eq!(fill_template(&wf, &values).unwrap_err(), [expected]);
+        }
     }
 
     #[test]
