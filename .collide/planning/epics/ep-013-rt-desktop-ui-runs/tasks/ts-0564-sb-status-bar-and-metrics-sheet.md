@@ -1,7 +1,7 @@
 ---
 id: ts-0564-sb
 kind: task
-status: active
+status: ready
 title: "A status bar on every page, with a metrics sheet that rises from it"
 owners: []
 links: []

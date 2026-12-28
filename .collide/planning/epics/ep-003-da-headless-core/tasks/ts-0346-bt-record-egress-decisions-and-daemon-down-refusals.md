@@ -1,7 +1,7 @@
 ---
 id: ts-0346-bt
 kind: task
-status: active
+status: ready
 title: "Record each egress decision, also those made while the daemon is down"
 owners: []
 links:
