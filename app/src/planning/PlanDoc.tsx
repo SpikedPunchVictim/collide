@@ -25,7 +25,12 @@ export interface Drafts {
 }
 
 /** An op on an item, as the person. Resolves to why it was refused, or null when it was written. */
-export type Apply = (key: string, op: string, args?: Record<string, string>) => Promise<string | null>
+export type Apply = (
+  key: string,
+  op: string,
+  args?: Record<string, string>,
+  expectedVersion?: string,
+) => Promise<string | null>
 
 export interface PlanDocProps {
   readonly plan: Task
@@ -46,11 +51,11 @@ export const linkClass =
 function useSend(apply: Apply | undefined) {
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const send = async (key: string, op: string, args?: Record<string, string>) => {
+  const send = async (key: string, op: string, args?: Record<string, string>, expectedVersion?: string) => {
     if (apply === undefined) return false
     setSaving(true)
     setProblem(null)
-    const refused = await apply(key, op, args)
+    const refused = await apply(key, op, args, expectedVersion)
     setSaving(false)
     setProblem(refused)
     return refused === null
@@ -224,8 +229,9 @@ function FeatureItem({ row, plan, drafts, apply, onOpenTask }: PlanDocProps & { 
   const summary = plan.features?.find((each) => each.id === row.featureId)?.summary ?? ''
   const titleField = `${plan.key}/${row.featureId}/title`
   const summaryField = `${plan.key}/${row.featureId}/summary`
+  const versionField = `${plan.key}/${row.featureId}/version`
   const title = drafts.values[titleField]
-  const forget = () => drafts.set({ [titleField]: null, [summaryField]: null })
+  const forget = () => drafts.set({ [titleField]: null, [summaryField]: null, [versionField]: null })
   return (
     <li data-feature={row.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t py-1.5 first:border-t-0">
       {title === undefined ? (
@@ -253,7 +259,9 @@ function FeatureItem({ row, plan, drafts, apply, onOpenTask }: PlanDocProps & { 
             size="sm"
             variant="ghost"
             aria-label={`Edit ${row.title}`}
-            onClick={() => drafts.set({ [titleField]: row.title, [summaryField]: summary })}
+            onClick={() =>
+              drafts.set({ [titleField]: row.title, [summaryField]: summary, [versionField]: plan.version ?? null })
+            }
           >
             Edit
           </Button>
@@ -265,11 +273,16 @@ function FeatureItem({ row, plan, drafts, apply, onOpenTask }: PlanDocProps & { 
           onSubmit={(event) => {
             event.preventDefault()
             void edit
-              .send(plan.key, 'editFeature', {
-                feature: row.featureId,
-                title,
-                summary: drafts.values[summaryField] ?? summary,
-              })
+              .send(
+                plan.key,
+                'editFeature',
+                {
+                  feature: row.featureId,
+                  title,
+                  summary: drafts.values[summaryField] ?? summary,
+                },
+                drafts.values[versionField],
+              )
               .then((written) => written && forget())
           }}
         >

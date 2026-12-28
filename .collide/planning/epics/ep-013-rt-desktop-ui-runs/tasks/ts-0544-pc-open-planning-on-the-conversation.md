@@ -1,7 +1,7 @@
 ---
 id: ts-0544-pc
 kind: task
-status: active
+status: done
 title: "Open Planning on the conversation, with every plan beside it"
 owners: []
 links:
@@ -43,3 +43,9 @@ The look is drawn in `docs/mockups/board.html`, Planning.
 - Owner unblocked by closing `ts-0320-zv` (2026-12-27). Built on top of `host/src/plan_session.rs` (`ts-0433-fz`, `ts-0434-fh`).
 - Added `"What do you want to build?"` prompt + vendor-neutral agent input, `"Show only parts with no task"` gap filter checkbox, and disabled `"Accept the plan"` open-item guard in `app/src/planning/PlanningView.tsx` (`app/test/planning-page.test.tsx`).
 - Remaining: wire live planning session RPC/conversation pane, editable plan parts, draft persistence across updates, and browser specs.
+
+### Done (2026-12-28)
+
+- Merged dogfood run `run-1798475947692-141` (`3450094a`, `de6f1eb7`, ~$2.41) into `queue-work` adding `editFeature` in `packs/plan`, `app/src/planning/PlanDoc.tsx`, and the conversation-first `PlanningView.tsx`/`PlanningPage.tsx` with draft persistence across updates.
+- Fixed both round 1 review blockers: `r1-A-1` (look up shown plan by `task.kind === PROPOSAL` in `PlanningView.tsx` so rejected plans still open instead of hanging on `"Reading the plan…"`) and `r1-A-2` (capture `plan.version` when clicking `Edit` in `PlanDoc.tsx` and pass it through `apply` in `PlanningPage.tsx` so concurrent agent edits raise a conflict instead of being silently overwritten).
+- Carries: agent picker has only Claude Code today; keyboard/800×600 Playwright specs not run yet; `rev.f` tagged-fence quirk noted as dogfood finding.

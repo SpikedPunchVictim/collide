@@ -69,11 +69,14 @@ function BoardPlanning(props: PlanningPageProps) {
     if (next !== open) close()
     setShown(next)
   }
-  const apply: Apply = async (key, op, args) => {
+  const apply: Apply = async (key, op, args, expectedVersion) => {
     if (boardId === null) return 'No board is open.'
     try {
-      const read = await owner.rpc('task.get', { board: boardId, id: key })
-      const version = read.task?.version
+      // Use the version captured when editing started so concurrent agent edits conflict instead of being overwritten (r1-A-2).
+      const version =
+        expectedVersion !== undefined
+          ? expectedVersion
+          : (await owner.rpc('task.get', { board: boardId, id: key })).task?.version
       const { result, queued } = await owner.rpc('task.apply', {
         board: boardId,
         apply: { op, id: key, ...(version ? { version } : {}), ...(args ? { args } : {}) },

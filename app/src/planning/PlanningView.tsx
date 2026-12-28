@@ -9,7 +9,16 @@ import { cn } from '@/lib/utils'
 import { distinct, boardOf } from '../epics/model.ts'
 import type { TasksData } from '../tasks/types.ts'
 import { type Apply, type Drafts, PlanDoc, linkClass } from './PlanDoc.tsx'
-import { type FeatureRow, type Sections, asksWords, featureRowsOf, gapWords, planRowsOf, tilesOf } from './model.ts'
+import {
+  type FeatureRow,
+  PROPOSAL,
+  type Sections,
+  asksWords,
+  featureRowsOf,
+  gapWords,
+  planRowsOf,
+  tilesOf,
+} from './model.ts'
 
 /** What the page shows beside the plans: a new plan, every plan's parts, or one plan by its key. */
 export type Shown = 'new' | 'all' | (string & {})
@@ -47,7 +56,7 @@ export function PlanningView(props: PlanningViewProps) {
   const { data, sections, shown, onShow, onOpenTask, conversation = null } = props
   const features = featureRowsOf(data, sections)
   const plans = planRowsOf(data, features)
-  const plan = distinct(boardOf(data)).find((task) => task.key === shown && plans.some((row) => row.key === shown))
+  const plan = distinct(boardOf(data)).find((task) => task.key === shown && task.kind === PROPOSAL)
   const row = (current: boolean) =>
     cn(
       'flex shrink-0 cursor-pointer flex-col rounded-md border border-transparent px-2 py-1.5 text-left text-sm',
