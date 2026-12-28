@@ -333,7 +333,9 @@ export function compareModels(
   const from = dayStart(nowMs, range - 1)
   // A merge is recorded once, on the run's last phase, and counts for each of its phases.
   const accepted = new Set(rows.filter((r) => r.accepted).map((r) => r.run))
-  const filtered = rows.filter((r) => r.phase === phase && r.model != null && r.at_ms >= from)
+  // The merge marker and a wait for the person carry the last phase and its model, but are no work of it.
+  const marker = (r: UsageStep) => r.agent_ms == null && (r.accepted || r.wait_ms != null)
+  const filtered = rows.filter((r) => r.phase === phase && r.model != null && r.at_ms >= from && !marker(r))
 
   const found = [...groupBy(filtered, (r) => r.model!)].map(([model, calls]) => {
     const steps = [...groupBy(calls, (r) => r.run)]

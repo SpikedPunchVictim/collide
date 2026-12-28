@@ -137,6 +137,19 @@ describe('compareModels', () => {
     expect(by(rows, 'm')).toMatchObject({ steps: 2, stepCostUsd: 4, stepMs: 60_000, firstAnswerMs: 1000, passRate: 0.5 })
   })
 
+  test.each([
+    ['merge', { accepted: true }],
+    ['wait', { wait_ms: 5000 }],
+  ])('counts no step for a %s row of a run that did no work in the range', (_, marker) => {
+    const rows = [mk('a', 'm', { at_ms: now - 30 * 86_400_000, cost_usd: 1 }), mk('a', 'm', marker)]
+    expect(compareModels(rows, 'build', 1, now)).toEqual([])
+  })
+
+  test('counts a run with work in the range as passed by its merge row', () => {
+    const rows = [mk('a', 'm', { agent_ms: 1000, wait_ms: 500 }), mk('a', 'm', { accepted: true })]
+    expect(compareModels(rows, 'build', 1, now)).toMatchObject([{ steps: 1, stepMs: 1000, passRate: 1 }])
+  })
+
   test('never calls a model with fewer than ten steps best', () => {
     const many = (model: string, n: number, ms: number) =>
       Array.from({ length: n }, (_, i) => mk(`${model}-${i}`, model, { speed_tokens: 100, model_ms: ms }))

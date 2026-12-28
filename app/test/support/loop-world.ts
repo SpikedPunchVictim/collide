@@ -472,6 +472,7 @@ export class World {
         cost_usd: cost,
         speed_tokens: speed,
         model_ms: 1000,
+        agent_ms: 1000,
         accepted: daysAgo === 0,
         first_time: daysAgo === 0,
         phase_first_time: true,
