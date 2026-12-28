@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { Chrome } from './support/chrome.ts'
 import { SOURCE_ROOT, processesNaming } from './support/world.ts'
+import { openAsk } from './support/pages.ts'
 
 const LOOK = join(SOURCE_ROOT, 'scripts', 'look.ts')
 const PAGE = process.env.COLLIDE_BRIDGE_PAGE ?? ''
@@ -113,7 +114,7 @@ test.describe('pnpm look', () => {
       }
 
       // An ask over fake Claude: it draws the lens and the chip that says what changed.
-      await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
+      await openAsk(page)
       const box = page.getByRole('dialog', { name: 'Ask an agent' })
       await box.getByLabel('Ask', { exact: true }).fill('show me tasks that can be grouped')
       await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()

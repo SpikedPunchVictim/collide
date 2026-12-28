@@ -6,6 +6,7 @@ import { dirname } from 'node:path'
 import { expect, test } from './support/fixtures.ts'
 import { WITHIN, fill, openBoard } from './support/octo-board.ts'
 import type { Plan } from './support/world.ts'
+import { openAsk } from './support/pages.ts'
 
 const lines = (steps: readonly object[]) =>
   `${['{"wait_eof":true}', ...steps.map((step) => JSON.stringify(step))].join('\n')}\n`
@@ -37,7 +38,7 @@ test('launches the configured agent, relays its tool calls and the end, and the 
   const page = await openPage(world)
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible({ timeout: WITHIN })
 
-  await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
+  await openAsk(page)
   const box = page.getByRole('dialog', { name: 'Ask an agent' })
   // The agent is the one the settings name, and it is named in the box.
   await expect(box).toContainText('claude-haiku')
@@ -80,7 +81,7 @@ test('reports an agent that read but changed nothing, with its words and the box
   const page = await openPage(world)
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible({ timeout: WITHIN })
 
-  await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
+  await openAsk(page)
   const box = page.getByRole('dialog', { name: 'Ask an agent' })
   await box.getByLabel('Ask', { exact: true }).fill('show nothing in particular')
   await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()
@@ -110,7 +111,7 @@ test('reports an ask the agent failed, in the words of the daemon', async ({ sta
   const page = await openPage(world)
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible({ timeout: WITHIN })
 
-  await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
+  await openAsk(page)
   const box = page.getByRole('dialog', { name: 'Ask an agent' })
   await box.getByLabel('Ask', { exact: true }).fill('anything')
   await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()

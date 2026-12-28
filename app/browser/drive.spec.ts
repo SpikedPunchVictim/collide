@@ -61,6 +61,8 @@ test('snapshots the page, clicks Ask, types a request, presses Enter, and waits 
   const page = await openPage(world)
   await expect(page.getByRole('button', { name: /Design the board/ })).toBeVisible({ timeout: WITHIN })
 
+  // The Ask button is in the Desk's dock.
+  await drive(page, 'click', { role: 'button', name: 'The Desk' })
   const first = await snapshot(page)
   const ask = first.find((node) => node.role === 'button' && node.name === 'Ask an agent')
   expect(ask, 'the Ask an agent button is in the snapshot').toBeDefined()

@@ -50,6 +50,7 @@ import { CommsPage } from './comms/CommsPage.tsx'
 import { EventsFeed } from './events/EventsPage.tsx'
 import { StatusBar } from './frame/StatusBar.tsx'
 import type { UsageEntryRow } from './runs/usage.ts'
+import { DeskButton } from './desk/DeskButton.tsx'
 import { DeskDock } from './desk/DeskDock.tsx'
 import { buildScreenContext, describeSharedContext } from './desk/context.ts'
 import { type FocusState, WHOLE_BOARD, applyDeskFocus } from './desk/focus.ts'
@@ -479,23 +480,7 @@ function Window({
           onRemoveBoard={board === undefined ? undefined : () => setRemoving(true)}
           ask={
             board === undefined || missing || (tab === 'comms' && !settingsOpen) ? null : (
-              <Button
-                variant={dockOpen ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-expanded={dockOpen}
-                title="Talk to the Desk about this board (includes view asks and prompts)"
-                onClick={() => setDockOpen(!dockOpen)}
-              >
-                The Desk
-                {ask.state.unread ? (
-                  <span
-                    title="The last board ask failed"
-                    role="img"
-                    aria-label="The last board ask failed"
-                    className="ml-1 size-2 rounded-full bg-destructive"
-                  />
-                ) : null}
-              </Button>
+              <DeskButton open={dockOpen} ask={ask.state} onToggle={() => setDockOpen(!dockOpen)} />
             )
           }
           viewPicker={

@@ -1,4 +1,4 @@
-// The Ask button of the top bar and the box it opens (ts-0203-xn; note 47 of the board mock). While an ask runs the
+// The Ask button of the Desk's dock (ts-0572-oa) and the box it opens (ts-0203-xn; note 47 of the board mock). While an ask runs the
 // button says so, and a red dot shows on it when an ask failed while the box was shut (note 52).
 import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
@@ -51,8 +51,10 @@ export function AskButton({ state, onOpen, onClose, onAsk, onCancel, onOpenAgent
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        // The button sits in the dock, at the foot of the window.
+        side="top"
         align="end"
-        className="w-auto p-0"
+        className="max-h-(--radix-popover-content-available-height) w-auto overflow-y-auto p-0"
         onCloseAutoFocus={(event) => {
           if (leaving.current) event.preventDefault()
           leaving.current = false

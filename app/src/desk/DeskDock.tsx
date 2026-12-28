@@ -32,7 +32,7 @@ export function DeskDock({
       <div className="flex flex-wrap items-center gap-2 pb-2">
         <h2 className="text-sm font-semibold">The Desk</h2>
         <p className="truncate text-xs text-muted-foreground max-md:sr-only">
-          Ask it anything about this board. It starts runs for code, and edits none itself.
+          Ask it anything about this board. It starts runs for code, and edits none itself. It uses your agent&apos;s plan or credit.
         </p>
         {onToggleContext === undefined || sharedContextSummary == null ? null : (
           <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" title={sharedContextSummary}>

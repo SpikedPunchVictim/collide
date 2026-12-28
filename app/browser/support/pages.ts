@@ -57,3 +57,19 @@ export async function chooseBoard(page: Page, name: RegExp) {
   await page.getByTitle('Board and code line').click()
   await page.getByRole('dialog', { name: 'Open boards' }).getByRole('button', { name }).click()
 }
+
+/** The dock open on the Desk, from the one button of the top bar (`ts-0572-oa`). */
+export async function openDesk(page: Page) {
+  const desk = page.getByRole('button', { name: /^The Desk/ })
+  if ((await desk.getAttribute('aria-expanded')) !== 'true') await desk.click()
+}
+
+/** The Ask button, in the dock. */
+export const askButton = (page: Page) =>
+  page.getByRole('complementary', { name: 'Dock' }).getByRole('button', { name: /^(Ask an agent|Asking…)/ })
+
+/** Opens the Ask box. */
+export async function openAsk(page: Page) {
+  await openDesk(page)
+  await askButton(page).click()
+}
