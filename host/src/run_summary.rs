@@ -246,6 +246,7 @@ mod tests {
                     currency: "USD".to_string(),
                 }),
                 model_time_ms: None,
+                first_answer_ms: None,
                 model: None,
             },
         };

@@ -389,11 +389,7 @@ impl FileRuns {
                 .ok()
         });
         let base = self.checkout_base(board_root, problems);
-        let start_phase = table
-            .as_ref()
-            .and_then(|wf| wf.start_phase())
-            .unwrap_or(crate::file_run::PHASE_NAME);
-        let model = self.check_agent(start_phase, None, params.budget_usd, problems);
+        let model = self.check_agent(None, params.budget_usd, problems);
         let guard = match guard_mode::resolve(
             self.config.home.as_deref().map(Path::new),
             Some(&params.board),

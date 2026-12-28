@@ -58,9 +58,24 @@ pub fn steps(run: &UsageRun<'_>, spans: &[Span], points: &[UsagePoint]) -> Vec<U
         ..UsageStep::default()
     };
 
+    // A turn's model time is on its own line and covers its other calls (a helper, a compaction), so their output
+    // counts toward its speed. A turn with no model time counts nothing: its tokens would have no time.
+    // chisle: the other calls may be another model's; split by model if a row ever carries its own time.
+    let turn_of = |point: &UsagePoint| point.turn.map(|turn| (point.phase.clone(), turn));
+    let mut written: BTreeMap<(String, i64), u64> = BTreeMap::new();
+    for point in points {
+        if let (Some(key), Some(output)) = (turn_of(point), point.output) {
+            *written.entry(key).or_default() += output;
+        }
+    }
     let mut steps: Vec<UsageStep> = points
         .iter()
         .map(|point| UsageStep {
+            speed_tokens: point.model_ms.and_then(|_| match turn_of(point) {
+                Some(key) => written.get(&key).copied(),
+                None => point.output,
+            }),
+            first_ms: point.first_ms,
             model: point
                 .model
                 .clone()
@@ -374,5 +389,38 @@ mod tests {
             .filter_map(|step| step.wait_ms)
             .sum();
         assert_eq!(waited, 1_000 + 4_000 + 7_000);
+    }
+
+    #[test]
+    fn a_turns_speed_counts_all_its_output_and_none_of_an_untimed_turns() {
+        let row = row();
+        let run = UsageRun {
+            row: &row,
+            epic: None,
+            merged_ms: None,
+            discarded_ms: None,
+        };
+        let call = |turn, output, model_ms| UsagePoint {
+            phase: "build".to_string(),
+            wall_ms: 0,
+            model: None,
+            cost_usd: None,
+            tokens: None,
+            output: Some(output),
+            model_ms,
+            first_ms: None,
+            turn: Some(turn),
+        };
+        let got = steps(
+            &run,
+            &[],
+            &[
+                call(1, 20, None),
+                call(1, 100, Some(2_000)),
+                call(2, 500, None),
+            ],
+        );
+        let speed: Vec<_> = got.iter().map(|step| step.speed_tokens).collect();
+        assert_eq!(speed, [None, Some(120), None]);
     }
 }

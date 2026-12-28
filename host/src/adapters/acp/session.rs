@@ -668,6 +668,7 @@ impl AcpSession {
             context_size: None,
             cost: None,
             model_time_ms: None,
+            first_answer_ms: None,
             model: self.model.clone(),
             quality: self.options.usage_quality,
         };

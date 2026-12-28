@@ -71,7 +71,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 20] = [
+pub const MIGRATIONS: [Migration; 21] = [
     Migration {
         version: 1,
         name: "events",
@@ -208,6 +208,11 @@ pub const MIGRATIONS: [Migration; 20] = [
               wall_ms   INTEGER NOT NULL,
               PRIMARY KEY (agent, window)
           )",
+    },
+    Migration {
+        version: 21,
+        name: "usage_first_answer",
+        sql: "ALTER TABLE usage_rows ADD COLUMN first_answer_ms INTEGER",
     },
 ];
 
@@ -1642,6 +1647,7 @@ mod tests {
             context_size: None,
             cost: None,
             model_time_ms: None,
+            first_answer_ms: None,
             model: None,
             quality: collide_core::agent::UsageQuality::Exact,
         }
@@ -1879,6 +1885,7 @@ mod tests {
                 context_size: None,
                 cost: None,
                 model_time_ms: None,
+                first_answer_ms: None,
                 model: model.map(Into::into),
                 quality: UsageQuality::Exact,
             },

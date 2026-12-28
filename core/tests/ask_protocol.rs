@@ -557,6 +557,7 @@ fn every_normalized_event() -> Vec<AgentEvent> {
                 context_size: None,
                 cost: Some(usd(0.001)),
                 model_time_ms: None,
+                first_answer_ms: None,
                 model: None,
                 quality: UsageQuality::Partial,
             },

@@ -64,6 +64,7 @@ fn usage() -> Usage {
             currency: "USD".into(),
         }),
         model_time_ms: Some(1300),
+        first_answer_ms: None,
         model: None,
         quality: UsageQuality::Exact,
     }
@@ -480,6 +481,7 @@ fn an_absent_usage_number_is_written_as_absent_not_zero() {
         context_size: None,
         cost: None,
         model_time_ms: None,
+        first_answer_ms: None,
         model: None,
         quality: UsageQuality::Partial,
     };

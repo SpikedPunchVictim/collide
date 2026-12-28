@@ -715,6 +715,7 @@ mod tests {
                     currency: "USD".into(),
                 }),
                 model_time_ms: None,
+                first_answer_ms: None,
                 model: None,
                 quality,
             },

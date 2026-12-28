@@ -238,6 +238,7 @@ use collide_core::owner::{
     status_check_detail, status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
+use collide_core::resolve::check_model_name;
 use collide_core::resolve::is_safe_token;
 use collide_core::section::{ProposalFeatures, section_uses};
 use collide_core::settings::AgentKind;
@@ -5117,10 +5118,17 @@ fn workflow_set_phase_model(
     }
     let known = server_known_model_aliases(shared)
         .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
-    if !known.contains(&model) {
+    // Compare models names a model as its agent did, so a model the person's runs used is taken too.
+    let recorded = || {
+        check_model_name(&model, &model, None).is_ok()
+            && shared.store.model_recorded(&model).unwrap_or(false)
+    };
+    if !known.contains(&model) && !recorded() {
         return Err(RpcError::new(
             code::INVALID_PARAMS,
-            format!("`{model}` is not a configured alias in models.yaml"),
+            format!(
+                "`{model}` is not an alias in models.yaml, and no run has used a model of that name"
+            ),
         ));
     }
     let path = shared.paths.runs_dir.with_file_name("phase_models.json");

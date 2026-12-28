@@ -1759,6 +1759,10 @@ export interface Usage {
   context_size?: number | null
   context_used?: number | null
   cost?: Money | null
+  /**
+   * From the turn being sent to its first token, when the agent reports it (Claude's `ttft_ms`).
+   */
+  first_answer_ms?: number | null
   input?: number | null
   /**
    * The model that gave the response, as the agent names it. Only on a `step` of the session's own: a helper agent's
@@ -6600,6 +6604,10 @@ export interface UsageStep {
   cost_usd?: number | null
   epic?: string | null
   /**
+   * The time to a turn's first token.
+   */
+  first_ms?: number | null
+  /**
    * Merged, with no phase entered twice.
    */
   first_time: boolean
@@ -6615,6 +6623,10 @@ export interface UsageStep {
    */
   phase_first_time: boolean
   run: string
+  /**
+   * The output tokens written in `model_ms`, those of the turn's other calls included.
+   */
+  speed_tokens?: number | null
   tokens?: number | null
   /**
    * Time the run waited for the person.

@@ -601,6 +601,12 @@ pub struct UsageStep {
     /// The model's own writing time, for its speed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_ms: Option<u64>,
+    /// The output tokens written in `model_ms`, those of the turn's other calls included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_tokens: Option<u64>,
+    /// The time to a turn's first token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_ms: Option<u64>,
     /// The phase's time without its waits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_ms: Option<u64>,

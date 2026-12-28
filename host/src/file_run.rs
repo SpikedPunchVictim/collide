@@ -121,7 +121,7 @@ use collide_core::owner::{
 use collide_core::pack::Role;
 use collide_core::presence::Presence;
 use collide_core::profile::{RepoInstructions, RoleConfig};
-use collide_core::resolve::resolve_model_alias;
+use collide_core::resolve::{check_model_name, resolve_model_alias};
 use collide_core::run_hosts::RunHosts;
 use collide_core::state::{PauseCause, PhaseState, RunState, WorkspaceState};
 use collide_core::workflow::{AgentPhase, OnCold, Prompt};
@@ -257,6 +257,12 @@ struct RunContext {
     #[serde(default)]
     pause_asked: bool,
     model: Option<ModelRef>,
+    /// The model of a phase with no preference, and the preferences as they were at launch (`ts-0563-sp`): a running
+    /// run keeps both whatever is chosen later.
+    #[serde(default)]
+    default_model: Option<ModelRef>,
+    #[serde(default)]
+    phase_models: BTreeMap<String, ModelRef>,
     /// The session's id, which the first attempt assigns and every later one resumes.
     session_id: String,
     /// The phase's `on_cold:`.
@@ -478,6 +484,8 @@ impl RunContext {
             phase_due: false,
             pause_asked: false,
             model: prior.model.clone(),
+            default_model: prior.default_model.clone(),
+            phase_models: prior.phase_models.clone(),
             session_id: prior.session_id.clone(),
             on_cold: prior.on_cold,
             cache_written_ms: prior.cache_written_ms,
@@ -972,6 +980,13 @@ impl FileRuns {
             .and_then(QuickRun::start_phase)
             .unwrap_or(PHASE_NAME)
             .to_string();
+        // A launch that names a model keeps it for every phase.
+        let phase_models = if begin.alias.is_none() && begin.follows.is_none() {
+            self.launch_phase_models()
+        } else {
+            BTreeMap::new()
+        };
+        let phase_model = phase_models.get(&phase).cloned();
         let ctx = match (&begin.follows, &begin.quick) {
             (Some(prior), Some(quick)) => RunContext::continuing(
                 prior,
@@ -992,7 +1007,9 @@ impl FileRuns {
                 phase,
                 phase_due: false,
                 pause_asked: false,
-                model: begin.model,
+                model: phase_model.or_else(|| begin.model.clone()),
+                default_model: begin.model,
+                phase_models,
                 session_id,
                 on_cold: *locked(&self.on_cold),
                 cache_written_ms: None,
@@ -1093,8 +1110,34 @@ impl FileRuns {
                 None
             }
         };
-        let model = self.check_agent(PHASE_NAME, params.alias.as_deref(), params.budget_usd, problems);
+        let model = self.check_agent(params.alias.as_deref(),
+            params.budget_usd,
+            problems,
+        );
         Some((text?, model))
+    }
+
+    /// The preferred models a new run takes with it. What cannot be read or used is logged and left out.
+    fn launch_phase_models(&self) -> BTreeMap<String, ModelRef> {
+        let mapping = match load_user_models(self.config.home.as_deref()) {
+            Ok(models) => models.mapping_for("claude"),
+            // The launch has refused this already, for its own model.
+            Err(_) => return BTreeMap::new(),
+        };
+        match preferred_models(&self.config.runs_dir, &mapping) {
+            Ok((models, refused)) => {
+                for entry in refused {
+                    self.log(&format!(
+                        "phase_models.json entry `{entry}` is not a model name; using default"
+                    ));
+                }
+                models
+            }
+            Err(err) => {
+                self.log(&format!("phase_models.json ignored: {err}"));
+                BTreeMap::new()
+            }
+        }
     }
 
     /// The checks every run's agent shares: the role's `require` ([`check_role`]), the model alias and the budget.
@@ -1102,7 +1145,6 @@ impl FileRuns {
     /// is then in `problems`).
     fn check_agent(
         &self,
-        phase: &str,
         alias: Option<&str>,
         budget_usd: Option<f64>,
         problems: &mut Vec<LaunchProblem>,
@@ -1111,32 +1153,10 @@ impl FileRuns {
         for message in check_role(BUILDER_ROLE_NAME, &role, &capabilities()) {
             problems.push(problem(message));
         }
-        let preferred = match load_preferred_phase_model(&self.config.runs_dir, phase) {
-            Ok(p) => p,
-            Err(err) => {
-                self.log(&format!("phase_models.json ignored: {err}"));
-                None
-            }
-        };
-        let models_res = load_user_models(self.config.home.as_deref());
-        let effective_alias = match (alias, preferred.as_deref(), &models_res) {
-            (Some(explicit), _, _) => Some(explicit),
-            (None, Some(pref), Ok(models)) => {
-                let mapping = models.mapping_for("claude");
-                if resolve_model_alias(pref, &mapping, None).is_ok() {
-                    Some(pref)
-                } else {
-                    self.log(&format!(
-                        "phase_models.json entry `{pref}` for phase `{phase}` is not mapped in models.yaml; using default"
-                    ));
-                    role.model.as_deref()
-                }
-            }
-            (None, _, _) => role.model.as_deref(),
-        };
+        let effective_alias = alias.or(role.model.as_deref());
         let model = match effective_alias {
             None => None,
-            Some(chosen) => match models_res {
+            Some(chosen) => match load_user_models(self.config.home.as_deref()) {
                 Err(error) => {
                     problems.push(problem(error.to_string()));
                     None
@@ -3336,6 +3356,51 @@ pub(crate) fn new_uuid() -> std::io::Result<String> {
     ))
 }
 
+/// Reads the user's preferred model of each phase from `phase_models.json` beside `runs_dir` (`ts-0563-sp`).
+/// Distinguishes a missing file (`Ok(None)`) from read/parse errors (`Err(...)`).
+/// Applies only to newly launched phases; never mutates an already-running phase.
+fn load_preferred_phase_models(runs_dir: &Path) -> Result<BTreeMap<String, String>, String> {
+    let Some(parent) = runs_dir.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return Ok(BTreeMap::new());
+    };
+    let path = parent.join("phase_models.json");
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(format!("reading {}: {err}", path.display())),
+    };
+    let map: BTreeMap<String, String> =
+        serde_json::from_str(&text).map_err(|err| format!("parsing {}: {err}", path.display()))?;
+    Ok(map)
+}
+/// Each phase's preferred model, resolved for a launch (`ts-0563-sp`). A preference is an alias of models.yaml, or a
+/// model's own name as Compare models shows it; one that is neither is returned apart, to be logged.
+fn preferred_models(
+    runs_dir: &Path,
+    mapping: &BTreeMap<String, ModelRef>,
+) -> Result<(BTreeMap<String, ModelRef>, Vec<String>), String> {
+    let mut models = BTreeMap::new();
+    let mut refused = Vec::new();
+    for (phase, pref) in load_preferred_phase_models(runs_dir)? {
+        match resolve_model_alias(&pref, mapping, None) {
+            Ok(model) => {
+                models.insert(phase, model);
+            }
+            Err(_) if check_model_name(&pref, &pref, None).is_ok() => {
+                models.insert(
+                    phase,
+                    ModelRef {
+                        name: pref,
+                        id: None,
+                    },
+                );
+            }
+            Err(_) => refused.push(pref),
+        }
+    }
+    Ok((models, refused))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3403,54 +3468,28 @@ mod tests {
     }
 
     #[test]
-    fn loads_preferred_phase_model_from_phase_models_json() {
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("collide-pm-{}-{n}", std::process::id()));
+    fn a_launch_takes_each_phases_preference_as_an_alias_or_a_models_name() {
+        let dir = std::env::temp_dir().join(format!("collide-phase-models-{}", std::process::id()));
         let runs_dir = dir.join("runs");
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(load_preferred_phase_model(&runs_dir, "build"), Ok(None));
+        std::fs::create_dir_all(&runs_dir).unwrap();
+        let strong = ModelRef {
+            name: "opus".to_string(),
+            id: None,
+        };
+        let mapping = BTreeMap::from([("strong".to_string(), strong.clone())]);
+        let read = || preferred_models(&runs_dir, &mapping);
+        assert_eq!(read(), Ok((BTreeMap::new(), Vec::new())));
         std::fs::write(
             dir.join("phase_models.json"),
-            r#"{"build":"fast","review":"strong","empty":"   "}"#,
+            r#"{"build":"strong","review":"claude-x-1","plan":"-bad"}"#,
         )
         .unwrap();
-        assert_eq!(
-            load_preferred_phase_model(&runs_dir, "build"),
-            Ok(Some("fast".to_string()))
-        );
-        assert_eq!(
-            load_preferred_phase_model(&runs_dir, "review"),
-            Ok(Some("strong".to_string()))
-        );
-        assert_eq!(load_preferred_phase_model(&runs_dir, "empty"), Ok(None));
-        assert_eq!(load_preferred_phase_model(&runs_dir, "plan"), Ok(None));
+        let (models, refused) = read().unwrap();
+        assert_eq!(models["build"], strong);
+        assert_eq!(models["review"].name, "claude-x-1");
+        assert_eq!((models.len(), refused), (2, vec!["-bad".to_string()]));
         std::fs::write(dir.join("phase_models.json"), "{corrupt").unwrap();
-        assert!(load_preferred_phase_model(&runs_dir, "build").is_err());
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(read().is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
-}
-
-/// Reads the user's preferred model alias for `phase` from `phase_models.json` beside `runs_dir` (`ts-0563-sp`).
-/// Distinguishes a missing file (`Ok(None)`) from read/parse errors (`Err(...)`).
-/// Applies only to newly launched phases; never mutates an already-running phase.
-pub(crate) fn load_preferred_phase_model(
-    runs_dir: &Path,
-    phase: &str,
-) -> Result<Option<String>, String> {
-    let Some(parent) = runs_dir.parent().filter(|p| !p.as_os_str().is_empty()) else {
-        return Ok(None);
-    };
-    let path = parent.join("phase_models.json");
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(format!("reading {}: {err}", path.display())),
-    };
-    let map: BTreeMap<String, String> =
-        serde_json::from_str(&text).map_err(|err| format!("parsing {}: {err}", path.display()))?;
-    Ok(map
-        .get(&phase.trim().to_ascii_lowercase())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty()))
 }
