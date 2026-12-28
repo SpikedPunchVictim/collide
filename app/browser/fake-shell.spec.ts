@@ -130,6 +130,7 @@ test('the board menu lists every board with its default line, and switching stop
   const after = await calls(page)
   expect(after.slice(0, before.length)).toEqual(before)
   expect(after.slice(before.length).sort()).toEqual([
+    'board.ecosystems',
     'board.pick',
     'run.guard',
     'task.list',
