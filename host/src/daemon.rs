@@ -3614,6 +3614,23 @@ fn run_record(
         )
     };
     let now_ns = shared.clocks.read(Clock::Continuous).nanos;
+    // Read before the phase ends are: a phase that ends between the two reads as still running, never as part done.
+    let running: std::collections::HashSet<String> = shared
+        .phases
+        .run_phases(&run)
+        .into_iter()
+        .filter(|(_, state)| {
+            !matches!(
+                state,
+                PhaseState::Paused { .. }
+                    | PhaseState::Ended {}
+                    | PhaseState::Failed { .. }
+                    | PhaseState::Stopped {}
+                    | PhaseState::Lost {}
+            )
+        })
+        .map(|(phase, _)| phase)
+        .collect();
     let spans = shared
         .store
         .spans(&run)
@@ -3670,6 +3687,14 @@ fn run_record(
             })
             .collect(),
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
+        phases: crate::run_record::recorded_phases(
+            &spans,
+            &shared
+                .store
+                .phase_ends(&run)
+                .map_err(|e| unreadable("phase ends", e))?,
+            &running,
+        ),
         egress_decisions: {
             crate::egress_log::record_run_egress(&shared.store, &shared.paths.runs_dir, &run)
                 .map_err(|e| unreadable("egress decisions", e))?;

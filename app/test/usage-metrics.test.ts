@@ -5,45 +5,8 @@ import {
   aggregateUsage,
   compareModels,
   limitLastsUntilReset,
-  summarizePhaseCost,
-  summarizeRecordedCalls,
+  summarizeCost,
 } from '../src/runs/usage.ts'
-
-describe('summarizePhaseCost', () => {
-  test('computes tokens, cache hit rate, and labels cost API-equivalent', () => {
-    const res = summarizePhaseCost({
-      inputTokens: 200,
-      outputTokens: 100,
-      cacheReadTokens: 800,
-      costUsd: 0.42,
-      activeMs: 5000,
-      waitMs: 2000,
-      cpuMs: 300,
-      peakMemoryBytes: 1024,
-      workspaceBytes: 4096,
-    })
-    expect(res.totalTokens).toBe(300)
-    expect(res.cacheHitRate).toBeCloseTo(0.8)
-    expect(res.costLabel).toBe('$0.42 (API-equivalent est.)')
-  })
-
-  test('keeps missing metrics null instead of zero', () => {
-    const res = summarizePhaseCost({
-      inputTokens: null,
-      outputTokens: null,
-      cacheReadTokens: null,
-      costUsd: null,
-      activeMs: null,
-      waitMs: null,
-      cpuMs: null,
-      peakMemoryBytes: null,
-      workspaceBytes: null,
-    })
-    expect(res.totalTokens).toBeNull()
-    expect(res.cacheHitRate).toBeNull()
-    expect(res.costLabel).toBe('unknown (API-equivalent)')
-  })
-})
 
 describe('aggregateUsage and limitLastsUntilReset', () => {
   const rows: UsageEntryRow[] = [
@@ -137,44 +100,69 @@ describe('compareModels', () => {
   })
 })
 
-describe('summarizeRecordedCalls', () => {
-  test('sums recorded wire fields and keeps unrecorded metrics null (never zero)', () => {
-    const res = summarizeRecordedCalls([
-      {
-        scope: 'turn',
-        quality: 'exact',
-        input: 100,
-        output: 50,
-        cache_read: 300,
-        cost: { amount: 0.1, currency: 'USD' },
-        model_ms: 800,
-        wall_ms: 1000,
-      },
-      {
-        scope: 'turn',
-        quality: 'exact',
-        input: 200,
-        output: 50,
-        cache_read: 100,
-        cost: { amount: 0.25, currency: 'USD' },
-        model_ms: 1500,
-        wall_ms: 2000,
-      },
-    ])
-    expect(res.totalTokens).toBe(400)
-    expect(res.cacheHitRate).toBeCloseTo(400 / 700)
-    expect(res.costLabel).toBe('$0.35 (API-equivalent est.)')
-    expect(res.activeMs).toBe(2300)
-    expect(res.waitMs).toBe(700)
-    expect(res.cpuMs).toBeNull()
-    expect(res.peakMemoryBytes).toBeNull()
+// A run with known totals. `pnpm dogfood` over the same rows prints $0.3500, input 300, output 100, cache read 400.
+const call = { scope: 'turn', quality: 'exact' } as const
+const whole = {
+  calls: [
+    { ...call, phase: 'build', input: 100, output: 50, cache_read: 300, cache_write: 0, cost: { amount: 0.1, currency: 'USD' } },
+    { ...call, phase: 'review', input: 200, output: 50, cache_read: 100, cache_write: 0, cost: { amount: 0.25, currency: 'USD' } },
+  ],
+  phases: [
+    { phase: 'build', active_ms: 60_000, wait_ms: 0, cpu_ms: 1500, max_rss_bytes: 2048, workspace_bytes: 10 },
+    { phase: 'review', active_ms: 30_000, wait_ms: 6000, cpu_ms: 500, max_rss_bytes: 4096, workspace_bytes: 20 },
+  ],
+}
 
-    const partial = summarizeRecordedCalls([
-      { scope: 'turn', quality: 'exact', input: 100, output: 50, model_ms: 800, wall_ms: 1000 },
-      { scope: 'turn', quality: 'partial', input: 100, output: 50, model_ms: null, wall_ms: 1000 },
-    ])
-    expect(partial.totalTokens).toBe(300)
-    expect(partial.activeMs).toBeNull()
-    expect(partial.waitMs).toBeNull()
+describe('summarizeCost', () => {
+  test('sums a run with known totals', () => {
+    const run = summarizeCost(whole)
+    expect(run.costUsd).toEqual({ value: 0.35, atLeast: false })
+    expect(run.input.value).toBe(300)
+    expect(run.output.value).toBe(100)
+    expect(run.cacheRead.value).toBe(400)
+    expect(run.cacheHitRate).toBeCloseTo(400 / 700)
+    expect(run).toMatchObject({ activeMs: 90_000, waitMs: 6000, cpuMs: 2000, peakMemoryBytes: 4096, workspaceBytes: 20 })
+  })
+
+  test('narrows to one phase', () => {
+    expect(summarizeCost(whole, 'build')).toMatchObject({ input: { value: 100 }, cpuMs: 1500, peakMemoryBytes: 2048 })
+  })
+
+  test('a phase that never started does not blank the totals, and reads unknown itself', () => {
+    const record = {
+      calls: [],
+      phases: [
+        { phase: 'build', active_ms: 1000, wait_ms: 0, cpu_ms: 500, max_rss_bytes: 2048, workspace_bytes: 10 },
+        { phase: 'review', never_ran: true, workspace_bytes: 30 },
+      ],
+    }
+    expect(summarizeCost(record)).toMatchObject({ activeMs: 1000, waitMs: 0, cpuMs: 500, peakMemoryBytes: 2048, workspaceBytes: 30 })
+    expect(summarizeCost(record, 'review')).toMatchObject({ activeMs: null, waitMs: null, cpuMs: null, peakMemoryBytes: null })
+  })
+
+  test('counts the wait of a phase stopped before it started', () => {
+    const held = { phase: 'review', never_ran: true, wait_ms: 4000 }
+    expect(summarizeCost({ calls: [], phases: [held] })).toMatchObject({ waitMs: 4000, activeMs: null })
+    const built = { phase: 'build', active_ms: 1000, wait_ms: 500, cpu_ms: 500, max_rss_bytes: 2048 }
+    expect(summarizeCost({ calls: [], phases: [built, held] })).toMatchObject({ waitMs: 4500, activeMs: 1000, cpuMs: 500 })
+  })
+
+  test('never reads a wait that was not measured as zero', () => {
+    const phases = [{ phase: 'build', active_ms: 1000, wait_ms: 0 }, { phase: 'review' }]
+    expect(summarizeCost({ calls: [], phases }).waitMs).toBeNull()
+  })
+
+  test('keeps a missing part unknown or a floor, never zero', () => {
+    const cost = summarizeCost({
+      calls: [
+        { ...call, phase: 'build', input: 100, cost: { amount: 0.1, currency: 'USD' } },
+        { phase: 'build', scope: 'step', quality: 'partial', input: 7 },
+      ],
+      phases: [{ phase: 'build', active_ms: 1000 }, { phase: 'review' }],
+    })
+    expect(cost.costUsd).toEqual({ value: 0.1, atLeast: true })
+    expect(cost.input).toEqual({ value: 100, atLeast: true })
+    expect(cost.output).toEqual({ value: null, atLeast: false })
+    expect(cost).toMatchObject({ cacheHitRate: null, activeMs: null, waitMs: null, cpuMs: null, peakMemoryBytes: null, workspaceBytes: null })
   })
 })

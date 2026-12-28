@@ -1054,6 +1054,7 @@ mod tests {
 
     fn call(scope: UsageScope, quality: UsageQuality) -> RecordedCall {
         RecordedCall {
+            phase: "build".to_string(),
             scope,
             quality,
             wall_ms: None,
@@ -1455,6 +1456,7 @@ mod tests {
             held_hosts: Vec::new(),
             ref_findings: Vec::new(),
             rewound: None,
+            phases: Vec::new(),
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
         }

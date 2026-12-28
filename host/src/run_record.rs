@@ -17,9 +17,9 @@
 //! line with `partial` quality, whose output, cost and model time are absent.
 
 use crate::metrics::span_times;
-use crate::metrics_store::{Span, SpanKind, UsageRow};
+use crate::metrics_store::{PhaseEndRow, Span, SpanKind, UsageRow};
 use collide_core::agent::{UsageQuality, UsageScope};
-use collide_core::owner::RecordedCall;
+use collide_core::owner::{RecordedCall, RecordedPhase};
 use std::collections::{HashMap, HashSet};
 
 fn ms(ns: Option<u64>) -> Option<u64> {
@@ -36,6 +36,115 @@ fn sum(rows: &[&UsageRow], figure: impl Fn(&UsageRow) -> Option<u64>) -> Option<
     rows.iter()
         .filter_map(|row| figure(row))
         .fold(None, |total, value| Some(total.unwrap_or(0) + value))
+}
+
+/// The length of the spans together, or `None` when one is still open or the clock cannot measure it.
+fn closed_ns<'a>(spans: impl Iterator<Item = &'a Span>) -> Option<u64> {
+    spans
+        .map(|span| span.ended_ns?.checked_sub(span.started_ns))
+        .try_fold(0, |total, length| Some(total + length?))
+}
+
+/// What each phase took: its time from its spans, as `scripts/dogfood.ts` counts it, and its CPU, memory and disk from
+/// how its attempts ended. A paused attempt with no exit totals is left out: its process's totals come with its end.
+/// A phase in `running` has an attempt with no row yet, so its CPU and memory are absent.
+pub fn recorded_phases(
+    spans: &[Span],
+    ends: &[PhaseEndRow],
+    running: &HashSet<String>,
+) -> Vec<RecordedPhase> {
+    let mut names: Vec<&str> = Vec::new();
+    let spanned = |kind| {
+        spans
+            .iter()
+            .filter(move |span| span.kind == kind)
+            .filter_map(|span| span.phase.as_deref())
+    };
+    // A run can be stopped while a phase waits to start, so a phase can have a wait and nothing else.
+    for name in spanned(SpanKind::Phase)
+        .chain(ends.iter().map(|end| end.phase.as_str()))
+        .chain(spanned(SpanKind::Wait))
+    {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+        .into_iter()
+        .map(|name| {
+            let own = |kind| {
+                spans
+                    .iter()
+                    .filter(move |span| span.kind == kind && span.phase.as_deref() == Some(name))
+            };
+            let phase_ns = own(SpanKind::Phase)
+                .next()
+                .and_then(|_| closed_ns(own(SpanKind::Phase)));
+            let times = phase_ns.zip(closed_ns(own(SpanKind::Wait)));
+            // Every finished wait counts, whether or not the phase ran. With none finished, zero is known only for a
+            // phase that ran and never waited.
+            let finished = || own(SpanKind::Wait).filter(|span| span.ended_ns.is_some());
+            let wait_ns = if finished().next().is_some() {
+                closed_ns(finished())
+            } else {
+                phase_ns
+                    .filter(|_| own(SpanKind::Wait).next().is_none())
+                    .map(|_| 0)
+            };
+            // Only the part of a wait inside a phase span is taken from it: a phase can wait before its span opens.
+            let waits: Vec<Span> = own(SpanKind::Wait).cloned().collect();
+            let active_ns: Option<u64> = times.and_then(|_| {
+                own(SpanKind::Phase)
+                    .map(|span| span_times(span, &waits, 0).active_ns())
+                    .sum()
+            });
+            let ended: Vec<&PhaseEndRow> = ends.iter().filter(|end| end.phase == name).collect();
+            // Stores hold a second row for a paused phase that was then stopped, with the paused process's totals
+            // again: it is one process, so it counts once.
+            let repeats = |at: usize| {
+                at > 0
+                    && ended[at - 1].state == "paused"
+                    && ended[at].state != "paused"
+                    && ended[at].cpu_us.is_some()
+                    && ended[at].cpu_us == ended[at - 1].cpu_us
+                    && ended[at].max_rss_bytes == ended[at - 1].max_rss_bytes
+            };
+            let exits: Vec<&PhaseEndRow> = if running.contains(name) {
+                Vec::new()
+            } else {
+                ended
+                    .iter()
+                    .enumerate()
+                    .filter(|(at, end)| {
+                        !repeats(*at) && (end.state != "paused" || end.cpu_us.is_some())
+                    })
+                    .map(|(_, end)| *end)
+                    .collect()
+            };
+            // One attempt with no totals makes the phase's unknown: a sum of the others would read as all of it.
+            let cpu_us: Option<Vec<u64>> = exits.iter().map(|end| end.cpu_us).collect();
+            // A process has some resident memory, so a zero is a reading that failed.
+            let rss: Option<Vec<u64>> = exits
+                .iter()
+                .map(|end| end.max_rss_bytes.filter(|bytes| *bytes > 0))
+                .collect();
+            RecordedPhase {
+                phase: name.to_string(),
+                active_ms: ms(active_ns),
+                wait_ms: ms(wait_ns),
+                cpu_ms: cpu_us
+                    .filter(|all| !all.is_empty())
+                    .map(|all| all.iter().sum::<u64>() / 1000),
+                max_rss_bytes: rss.and_then(|all| all.into_iter().max()),
+                workspace_bytes: ended.iter().rev().find_map(|end| end.workspace_bytes),
+                never_ran: !running.contains(name)
+                    && own(SpanKind::Phase).next().is_none()
+                    && ended
+                        .iter()
+                        .all(|end| end.cpu_us.is_none() && end.max_rss_bytes.is_none()),
+            }
+        })
+        .collect()
 }
 
 /// The model calls of a run's one phase, in the order they were recorded.
@@ -76,6 +185,7 @@ pub fn recorded_calls(spans: &[Span], rows: &[UsageRow], now_ns: u64) -> Vec<Rec
                     _ => None,
                 };
                 calls.push(RecordedCall {
+                    phase: row.phase.clone(),
                     scope: usage.scope,
                     quality: usage.quality,
                     wall_ms,
@@ -97,6 +207,7 @@ pub fn recorded_calls(spans: &[Span], rows: &[UsageRow], now_ns: u64) -> Vec<Rec
                     .filter(|r| r.usage.scope == UsageScope::Step && r.turn == Some(turn))
                     .collect();
                 calls.push(RecordedCall {
+                    phase: row.phase.clone(),
                     scope: UsageScope::Step,
                     quality: UsageQuality::Partial,
                     wall_ms: wall(turn),
@@ -294,10 +405,138 @@ mod tests {
         assert_eq!(recorded_calls(&spans, &rows, 20 * SECOND)[0].wall_ms, None);
     }
 
+    fn end(state: &str, cpu_us: Option<u64>, rss: Option<u64>, disk: Option<u64>) -> PhaseEndRow {
+        PhaseEndRow {
+            phase: "build".to_string(),
+            state: state.to_string(),
+            cpu_us,
+            max_rss_bytes: rss,
+            workspace_bytes: disk,
+        }
+    }
+
+    #[test]
+    fn a_phases_figures_are_its_waits_apart_and_its_exit_totals() {
+        let spans = [
+            span(1, SpanKind::Phase, 0, Some(10 * SECOND)),
+            span(2, SpanKind::Wait, SECOND, Some(4 * SECOND)),
+        ];
+        let ends = [
+            end("paused", None, None, Some(10)),
+            end("ended", Some(2_500_000), Some(4096), Some(20)),
+        ];
+        assert_eq!(
+            recorded_phases(&spans, &ends, &HashSet::new()),
+            [RecordedPhase {
+                phase: "build".to_string(),
+                active_ms: Some(7000),
+                wait_ms: Some(3000),
+                cpu_ms: Some(2500),
+                max_rss_bytes: Some(4096),
+                workspace_bytes: Some(20),
+                never_ran: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_wait_before_the_phase_started_is_not_taken_from_its_active_time() {
+        let spans = [
+            span(1, SpanKind::Wait, 0, Some(60 * SECOND)),
+            span(2, SpanKind::Phase, 60 * SECOND, Some(70 * SECOND)),
+        ];
+        let phase = &recorded_phases(&spans, &[], &HashSet::new())[0];
+        assert_eq!(
+            (phase.active_ms, phase.wait_ms),
+            (Some(10_000), Some(60_000))
+        );
+    }
+
+    #[test]
+    fn a_phases_unrecorded_figures_are_absent_and_not_zero() {
+        let spans = [span(1, SpanKind::Phase, 0, None)];
+        let ends = [
+            end("failed", None, None, None),
+            end("ended", Some(5), Some(0), None),
+        ];
+        let phases = recorded_phases(&spans, &ends, &HashSet::new());
+        assert_eq!(
+            phases,
+            [RecordedPhase {
+                phase: "build".to_string(),
+                ..RecordedPhase::default()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_paused_then_stopped_phase_counts_its_process_once() {
+        let spans = [span(1, SpanKind::Phase, 0, Some(SECOND))];
+        let ends = [
+            end("paused", Some(2_000_000), Some(4096), None),
+            end("stopped", Some(2_000_000), Some(4096), Some(30)),
+        ];
+        let phase = &recorded_phases(&spans, &ends, &HashSet::new())[0];
+        assert_eq!(phase.cpu_ms, Some(2000));
+        assert_eq!(phase.workspace_bytes, Some(30));
+    }
+
+    #[test]
+    fn a_resumed_running_phase_has_no_cpu_or_memory_and_a_paused_one_has_them() {
+        let spans = [span(1, SpanKind::Phase, 0, None)];
+        let ends = [end("paused", Some(2_000_000), Some(4096), None)];
+        let running = HashSet::from(["build".to_string()]);
+        let resumed = &recorded_phases(&spans, &ends, &running)[0];
+        assert_eq!((resumed.cpu_ms, resumed.max_rss_bytes), (None, None));
+        let paused = &recorded_phases(&spans, &ends, &HashSet::new())[0];
+        assert_eq!(
+            (paused.cpu_ms, paused.max_rss_bytes),
+            (Some(2000), Some(4096))
+        );
+    }
+
+    #[test]
+    fn only_a_phase_with_no_span_and_no_totals_never_ran() {
+        let failed = [end("failed", None, None, Some(30))];
+        let phase = &recorded_phases(&[], &failed, &HashSet::new())[0];
+        assert!(phase.never_ran);
+        assert_eq!(phase.workspace_bytes, Some(30));
+        let spans = [span(1, SpanKind::Phase, 0, Some(SECOND))];
+        assert!(!recorded_phases(&spans, &failed, &HashSet::new())[0].never_ran);
+    }
+
     #[test]
     fn the_runs_wall_time_is_its_spans_length() {
         let spans = [span(1, SpanKind::Run, SECOND, Some(8 * SECOND))];
         assert_eq!(run_wall_ms(&spans, 20 * SECOND), Some(7000));
         assert_eq!(run_wall_ms(&[], 20 * SECOND), None);
+    }
+
+    #[test]
+    fn a_wait_before_its_phase_started_is_counted() {
+        let held = Span {
+            phase: Some("review".into()),
+            ..span(2, SpanKind::Wait, 10 * SECOND, Some(14 * SECOND))
+        };
+        let alone = recorded_phases(std::slice::from_ref(&held), &[], &HashSet::new());
+        assert_eq!(alone[0].wait_ms, Some(4000));
+        assert_eq!((alone[0].active_ms, alone[0].never_ran), (None, true));
+
+        let built = Span {
+            phase: Some("build".into()),
+            ..span(1, SpanKind::Phase, 0, Some(5 * SECOND))
+        };
+        let both = recorded_phases(&[built, held.clone()], &[], &HashSet::new());
+        assert_eq!(both.len(), 2);
+        assert_eq!((both[0].wait_ms, both[1].wait_ms), (Some(0), Some(4000)));
+
+        let open = Span {
+            ended_ns: None,
+            ..held
+        };
+        assert_eq!(
+            recorded_phases(&[open], &[], &HashSet::new())[0].wait_ms,
+            None
+        );
     }
 }

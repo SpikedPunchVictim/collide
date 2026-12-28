@@ -1,23 +1,23 @@
 // Phase cost, usage-across-runs aggregation, limit pace forecast, and model comparison (ts-0442-er, ts-0562-us,
 // ts-0563-sp). Missing figures are always `null` (rendered "unknown" / "missing"), never zero.
 
-export interface PhaseCostInput {
-  readonly inputTokens: number | null
-  readonly outputTokens: number | null
-  readonly cacheReadTokens: number | null
-  readonly costUsd: number | null
-  readonly activeMs: number | null
-  readonly waitMs: number | null
-  readonly cpuMs: number | null
-  readonly peakMemoryBytes: number | null
-  readonly workspaceBytes: number | null
+import type * as G from '../owner/generated.ts'
+
+/** A summed figure. `value` is null when nothing was recorded; `atLeast` says a part of it was not. */
+export interface Figure {
+  readonly value: number | null
+  readonly atLeast: boolean
 }
 
-export interface PhaseCostSummary {
-  readonly totalTokens: number | null
+/** What a phase, or a whole run, cost (ts-0442-er). */
+export interface CostSummary {
+  readonly costUsd: Figure
+  readonly input: Figure
+  readonly output: Figure
+  readonly cacheRead: Figure
+  readonly cacheWrite: Figure
+  /** `cacheRead / (input + cacheRead + cacheWrite)`, over the calls that report the first two. */
   readonly cacheHitRate: number | null
-  /** Explicitly labelled as an API-equivalent estimate, never a subscription bill. */
-  readonly costLabel: string
   readonly activeMs: number | null
   readonly waitMs: number | null
   readonly cpuMs: number | null
@@ -25,30 +25,60 @@ export interface PhaseCostSummary {
   readonly workspaceBytes: number | null
 }
 
-export function summarizePhaseCost(input: PhaseCostInput): PhaseCostSummary {
-  const totalTokens =
-    input.inputTokens !== null && input.outputTokens !== null
-      ? input.inputTokens + input.outputTokens
-      : null
-  const cacheDenom =
-    input.inputTokens !== null && input.cacheReadTokens !== null
-      ? input.inputTokens + input.cacheReadTokens
-      : null
-  const cacheHitRate =
-    cacheDenom !== null && cacheDenom > 0 && input.cacheReadTokens !== null
-      ? input.cacheReadTokens / cacheDenom
-      : null
-  const costLabel =
-    input.costUsd === null ? 'unknown (API-equivalent)' : `$${input.costUsd.toFixed(2)} (API-equivalent est.)`
+type Call = G.RunRecordResultOutput['calls'][number]
+type Phase = NonNullable<G.RunRecordResultOutput['phases']>[number]
+
+/** Every value, or null when there is none or one is missing: part of a time or a peak does not read as all of it. */
+function whole(values: readonly (number | null | undefined)[]): number[] | null {
+  const known = values.filter((v) => typeof v === 'number')
+  return known.length > 0 && known.length === values.length ? known : null
+}
+
+const total = (values: number[] | null) => values?.reduce((a, b) => a + b, 0) ?? null
+
+/**
+ * The cost of the calls and phases of a record: of one phase with `phase`, else of the whole run. Calls and times are
+ * counted as `scripts/dogfood.ts` counts them, so the figures are equal: the `step` lines of a cut turn are not added,
+ * and make the sums a floor.
+ */
+export function summarizeCost(
+  record: Pick<G.RunRecordResultOutput, 'calls' | 'phases'>,
+  phase?: string,
+): CostSummary {
+  const own = record.calls.filter((c) => phase === undefined || c.phase === phase)
+  const phases: readonly Phase[] = (record.phases ?? []).filter((p) => phase === undefined || p.phase === phase)
+  const counted = own.filter((c) => c.scope !== 'step')
+  const cut = own.length > counted.length
+  const figure = (of: (call: Call) => number | null | undefined): Figure => {
+    const known = counted.map(of).filter((v) => typeof v === 'number')
+    return {
+      value: total(known.length > 0 ? known : null),
+      atLeast: known.length > 0 && (cut || known.length < counted.length || counted.some((c) => c.quality === 'partial')),
+    }
+  }
+  const cached = own.filter((c) => c.input != null && c.cache_read != null)
+  const read = cached.reduce((sum, c) => sum + c.cache_read!, 0)
+  const asked = cached.reduce((sum, c) => sum + c.input! + c.cache_read! + (c.cache_write ?? 0), 0)
+  // A phase that never started has nothing to be missing; only the workspace's size on its row counts.
+  const ran = phases.filter((p) => !p.never_ran)
+  const rss = whole(ran.map((p) => p.max_rss_bytes))
+  // A finished wait counts even in a phase that never ran. A zero does not stand for a wait that was not read.
+  const waits = phases.map((p) => p.wait_ms).filter((v) => typeof v === 'number')
+  const waited = total(waits.length > 0 ? waits : null)
+  const unread = ran.some((p) => p.wait_ms == null)
   return {
-    totalTokens,
-    cacheHitRate,
-    costLabel,
-    activeMs: input.activeMs,
-    waitMs: input.waitMs,
-    cpuMs: input.cpuMs,
-    peakMemoryBytes: input.peakMemoryBytes,
-    workspaceBytes: input.workspaceBytes,
+    costUsd: figure((c) => (c.cost?.currency === 'USD' ? c.cost.amount : null)),
+    input: figure((c) => c.input),
+    output: figure((c) => c.output),
+    cacheRead: figure((c) => c.cache_read),
+    cacheWrite: figure((c) => c.cache_write),
+    cacheHitRate: asked > 0 ? read / asked : null,
+    activeMs: total(whole(ran.map((p) => p.active_ms))),
+    waitMs: waited === 0 && unread ? null : waited,
+    cpuMs: total(whole(ran.map((p) => p.cpu_ms))),
+    peakMemoryBytes: rss === null ? null : Math.max(...rss),
+    // One workspace for the run, so its size is the last one read, never a sum.
+    workspaceBytes: phases.findLast((p) => p.workspace_bytes != null)?.workspace_bytes ?? null,
   }
 }
 
@@ -217,49 +247,4 @@ export function compareModels(rows: readonly UsageEntryRow[], phase: string): Mo
       }
     })
     .sort((a, b) => (b.medianTokensPerSec ?? -1) - (a.medianTokensPerSec ?? -1))
-}
-
-import type * as G from '../owner/generated.ts'
-
-export type RecordedCallMetric = G.RunRecordResultOutput['calls'][number]
-
-/**
- * Summarizes recorded `run.record` calls into a phase cost summary using the exact wire schema
- * (`input`, `output`, `cache_read`, `cost`, `model_ms`, `wall_ms`), keeping missing figures `null` (ts-0442-er).
- */
-export function summarizeRecordedCalls(
-  calls: readonly RecordedCallMetric[],
-  extras: {
-    readonly cpuMs?: number | null
-    readonly peakMemoryBytes?: number | null
-    readonly workspaceBytes?: number | null
-  } = {},
-): PhaseCostSummary {
-  // Strict missing-is-unknown: return null if any call lacks the field rather than treating missing as 0.
-  const sumStrict = (vals: readonly (number | null | undefined)[]): number | null => {
-    if (vals.length === 0) return null
-    let total = 0
-    for (const v of vals) {
-      if (typeof v !== 'number' || !Number.isFinite(v)) return null
-      total += v
-    }
-    return total
-  }
-  const activeMs = sumStrict(calls.map((c) => c.model_ms))
-  const waitMs = sumStrict(
-    calls.map((c) => (c.wall_ms != null && c.model_ms != null ? Math.max(0, c.wall_ms - c.model_ms) : null)),
-  )
-  return summarizePhaseCost({
-    inputTokens: sumStrict(calls.map((c) => c.input)),
-    outputTokens: sumStrict(calls.map((c) => c.output)),
-    cacheReadTokens: sumStrict(calls.map((c) => c.cache_read)),
-    costUsd: sumStrict(
-      calls.map((c) => (c.cost != null && c.cost.currency === 'USD' ? c.cost.amount : null)),
-    ),
-    activeMs,
-    waitMs,
-    cpuMs: extras.cpuMs ?? null,
-    peakMemoryBytes: extras.peakMemoryBytes ?? null,
-    workspaceBytes: extras.workspaceBytes ?? null,
-  })
 }

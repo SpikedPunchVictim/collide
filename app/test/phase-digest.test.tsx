@@ -1,76 +1,62 @@
-// View tests for PhaseDigest phase cost strip (ts-0442-er).
+// View tests for PhaseDigest's cost strips (ts-0442-er).
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
-import { PhaseDigest } from '../src/runs/PhasePanel.tsx'
-import { summarizeRecordedCalls } from '../src/runs/usage.ts'
+import { PhaseDigest, type PhaseDigestProps } from '../src/runs/PhasePanel.tsx'
+
+const digest = (record: PhaseDigestProps['record']) =>
+  renderToString(
+    <PhaseDigest
+      phase={{
+        name: 'build',
+        kind: 'agent',
+        round: 1,
+        instances: [],
+        gate_results: {},
+        started_ms: 0,
+        ended_ms: 120_000,
+      }}
+      commands={[]}
+      report={null}
+      diff={null}
+      problem={null}
+      record={record}
+      onOpenFile={() => {}}
+    />,
+  )
+
+const shows = (name: string, value: string) => `${name}<!-- -->: </dt><dd class="inline">${value}</dd>`
 
 describe('PhaseDigest', () => {
-  test('shows API-equivalent cost and active duration, and unknown (never zero) for unrecorded metrics', () => {
-    const html = renderToString(
-      <PhaseDigest
-        phase={{
-          name: 'build',
-          kind: 'agent',
-          round: 1,
-          instances: [],
-          gate_results: {},
-          started_ms: 1_000,
-          ended_ms: 13_000,
-          spend_usd: 0.42,
-        }}
-        commands={[]}
-        report={null}
-        diff={null}
-        problem={null}
-        onOpenFile={() => {}}
-      />,
-    )
-    expect(html).toContain('aria-label="Phase cost"')
-    expect(html).toContain('$0.42 (API-equivalent est.)')
-    expect(html).toContain('Phase wall: </dt><dd class="inline">12s</dd>')
-    expect(html).toContain('Active: </dt><dd class="inline">unknown</dd>')
-    expect(html).toContain('Tokens: </dt><dd class="inline">unknown</dd>')
-    expect(html).toContain('Cache hit: </dt><dd class="inline">unknown</dd>')
-    expect(html).toContain('Wait: </dt><dd class="inline">unknown</dd>')
-    expect(html).toContain('Memory peak: </dt><dd class="inline">unknown</dd>')
+  test('says unknown, never zero, for what was not recorded', () => {
+    const html = digest(null)
+    for (const name of ['Cost (API-equivalent)', 'Input', 'Cache hit', 'Active', 'Waiting', 'CPU', 'Peak memory']) {
+      expect(html).toContain(shows(name, 'unknown'))
+    }
+    expect(html).toContain(shows('Wall', '2.0 m'))
   })
 
-  test('renders recorded call tokens, cache hit, active model time, and wait time when provided', () => {
-    const runCost = summarizeRecordedCalls([
-      {
-        scope: 'turn',
-        quality: 'exact',
-        input: 200,
-        output: 100,
-        cache_read: 600,
-        cost: { amount: 0.75, currency: 'USD' },
-        model_ms: 4_000,
-        wall_ms: 10_000,
-      },
-    ])
-    const html = renderToString(
-      <PhaseDigest
-        phase={{
-          name: 'build',
-          kind: 'agent',
-          round: 1,
-          instances: [],
-          gate_results: {},
-          started_ms: 0,
-          ended_ms: 10_000,
-        }}
-        commands={[]}
-        report={null}
-        diff={null}
-        problem={null}
-        runCost={runCost}
-        onOpenFile={() => {}}
-      />,
-    )
-    expect(html).toContain('$0.75 (API-equivalent est.)')
-    expect(html).toContain('Tokens: </dt><dd class="inline">300</dd>')
-    expect(html).toContain('Cache hit: </dt><dd class="inline">75%</dd>')
-    expect(html).toContain('Active: </dt><dd class="inline">4s</dd>')
-    expect(html).toContain('Wait: </dt><dd class="inline">6s</dd>')
+  test('shows the recorded figures', () => {
+    const html = digest({
+      calls: [
+        {
+          phase: 'build',
+          scope: 'turn',
+          quality: 'exact',
+          input: 2000,
+          output: 100,
+          cache_read: 6000,
+          cost: { amount: 0.75, currency: 'USD' },
+        },
+      ],
+      phases: [{ phase: 'build', active_ms: 90_000, wait_ms: 30_000, cpu_ms: 2500, max_rss_bytes: 3_145_728 }],
+    })
+    expect(html).toContain(shows('Cost (API-equivalent)', '$0.7500'))
+    expect(html).toContain(shows('Input', '2,000'))
+    expect(html).toContain(shows('Cache hit', '75%'))
+    expect(html).toContain(shows('Active', '1.5 m'))
+    expect(html).toContain(shows('Waiting', '0.5 m'))
+    expect(html).toContain(shows('CPU', '2.5 s'))
+    expect(html).toContain(shows('Peak memory', '3.0 MB'))
+    expect(html).toContain(shows('Workspace disk', 'unknown'))
   })
 })
