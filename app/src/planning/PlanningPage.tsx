@@ -1,6 +1,7 @@
 // The Planning tab (ts-0195-ju): what the board holds of the plan. It reads the sections, keeps which proposal
 // Readiness shows and which task the drawer shows, and draws `PlanningView` beside the drawer, or, after Plan…
 // (ts-0433-fz), the planning session beside its proposal.
+import { Button } from '@/components/ui/button'
 import { ListState } from '../components/list-state.tsx'
 import { useEffect, useState } from 'react'
 import { PlanSession } from './PlanSession.tsx'
@@ -35,6 +36,8 @@ export function PlanningPage(props: PlanningPageProps) {
   const [selected, setSelected] = useState<string | null>(null)
   const plan = usePlan(owner, boardId)
   const { start } = plan
+  // An item opened from a link in the proposal's pane. It holds only for the session it was opened in.
+  const [linked, setLinked] = useState<{ readonly from: string; readonly key: string } | null>(null)
   useEffect(() => {
     if (request === null) return
     start(request)
@@ -57,6 +60,13 @@ export function PlanningPage(props: PlanningPageProps) {
   const chosen = selected === null ? null : (every.find((task) => task.key === selected) ?? null)
   const proposal = plan.open === null ? null : (every.find((task) => task.key === plan.open) ?? null)
   if (plan.open !== null) {
+    const from = plan.open
+    const item = linked?.from === from ? (every.find((task) => task.key === linked.key) ?? null) : null
+    const beside = item ?? proposal
+    const leave = () => {
+      setLinked(null)
+      plan.close()
+    }
     return (
       <PlanSession
         key={`${boardId}/${plan.open}`}
@@ -64,24 +74,34 @@ export function PlanningPage(props: PlanningPageProps) {
         boardId={boardId}
         proposalKey={plan.open}
         words={plan.words}
-        onBack={plan.close}
+        onBack={leave}
       >
-        {proposal === null ? (
+        {beside === null ? (
           <ListState kind="loading" label="Reading the proposal" />
         ) : (
-          <Drawer
-            inline
-            owner={owner}
-            boardId={boardId}
-            shown={proposal}
-            data={data}
-            board={board}
-            stamp={tasksPage.updatedAt}
-            store={store}
-            onShowQueue={onShowQueue}
-            onOpenTask={() => {}}
-            onClose={plan.close}
-          />
+          <div className="flex h-full min-h-0 flex-col gap-2">
+            {item === null ? null : (
+              <Button variant="outline" size="sm" className="self-start" onClick={() => setLinked(null)}>
+                Back to the proposal
+              </Button>
+            )}
+            <div className="min-h-0 flex-1">
+              <Drawer
+                key={beside.key}
+                inline
+                owner={owner}
+                boardId={boardId}
+                shown={beside}
+                data={data}
+                board={board}
+                stamp={tasksPage.updatedAt}
+                store={store}
+                onShowQueue={onShowQueue}
+                onOpenTask={(key) => setLinked(key === from ? null : { from, key })}
+                onClose={item === null ? leave : () => setLinked(null)}
+              />
+            </div>
+          </div>
         )}
       </PlanSession>
     )

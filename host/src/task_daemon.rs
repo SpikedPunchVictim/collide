@@ -856,7 +856,10 @@ fn create(
             kind: options.kind.clone(),
             epic,
             seed: options.seed,
-            root: options.root.clone(),
+            root: crate::plan_session::create_root(
+                std::env::var_os(crate::plan_session::PLAN_SESSION_VAR).is_some(),
+                options.root.clone(),
+            ),
             args: options
                 .args
                 .iter()

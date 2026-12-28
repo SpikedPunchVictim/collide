@@ -21,7 +21,7 @@ use crate::env_keep;
 use crate::file_run::collide_path::{link_dir, path_with_first};
 use crate::file_run::{find_on_path, new_uuid};
 use crate::phases::{PhaseKey, PhaseSpec, Phases};
-use crate::plan_session::planning_charter;
+use crate::plan_session::{PLAN_SESSION_VAR, planning_charter};
 use crate::shim::{ChildStdio, files as shim_files};
 use collide_core::state::PhaseState;
 use std::collections::BTreeMap;
@@ -153,6 +153,13 @@ fn start(
     let mut scrubbed = base.for_scrubbed_child(&env_strip(), &keep, &extra);
     // A daemon that was started by a run's agent would hand its marker on, and the Desk would be that run's agent.
     scrubbed.env.remove(crate::stop::RUN_MARKER);
+    // Set for a planning session only, and never handed on to another Desk.
+    scrubbed.env.remove(PLAN_SESSION_VAR);
+    if planning.is_some() {
+        scrubbed
+            .env
+            .insert(PLAN_SESSION_VAR.to_string(), "1".to_string());
+    }
 
     let run_dir = host.runs_dir.join(run);
     let last = last_number(&run_dir);

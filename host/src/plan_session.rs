@@ -4,22 +4,47 @@
 /// Operations that only a person may perform on proposals and questions; a run's agent is always refused.
 pub const PERSON_ONLY_PLAN_OPS: [&str; 2] = ["accepted", "resolve"];
 
+/// Set in the environment of a planning session: `collide task create` run there writes to the private root, whatever
+/// it names, so that nothing shows in `git status` before Share.
+pub const PLAN_SESSION_VAR: &str = "COLLIDE_PLAN_SESSION";
+
+/// The root a `create` asks for: `named`, and always the private one in a planning session.
+pub fn create_root(in_planning_session: bool, named: Option<String>) -> Option<String> {
+    if in_planning_session {
+        Some("private".to_string())
+    } else {
+        named
+    }
+}
+
 /// The planning CLI table that `collide guide plan` prints directly from.
-pub const PLAN_CLI_COMMANDS: [(&str, &str); 5] = [
+pub const PLAN_CLI_COMMANDS: [(&str, &str); 8] = [
     (
-        "collide task create --kind proposal",
+        "collide task <id>",
+        "Read a proposal or an item, with its epic",
+    ),
+    (
+        "collide task create <title> kind=proposal epic=<epic> root=private",
         "Create a draft proposal in the private planning root",
     ),
     (
-        "collide task create --kind question",
+        "collide task create <title> kind=question epic=<epic> root=private question=<text> options=<json list> recommended=<label>",
         "Add a decision question to Decisions needed",
     ),
     (
-        "collide task <id> setStatus",
+        "collide task <proposal> addFeature section=<name> title=<text> summary=<text>",
+        "Write a feature into a proposal (an empty section name is Unsorted)",
+    ),
+    (
+        "collide task <proposal> moveFeature feature=<F1> section=<name>",
+        "Move a feature to another section",
+    ),
+    (
+        "collide task <id> setStatus <status>",
         "Move a proposal or task status (person-only for accepted/resolve)",
     ),
     (
-        "collide task <id> link",
+        "collide task <id> link <target> type=<type>",
         "Link proposals, questions, and tasks",
     ),
     ("collide guide plan", "Show this planning command reference"),
@@ -36,6 +61,7 @@ pub fn planning_charter(proposal_id: &str) -> String {
          End every reply that wrote something with a list of what you wrote.\n\
          In-scope ideas go into Unsorted features; out-of-scope ideas become private follow-ups; \
          choices become questions in Decisions needed.\n\
+         Create every item with `root=private`: nothing of a planning session may show in git before Share.\n\
          When the person answers a question here in their own words, ask with `resolve` to record it as a decision, \
          with their words and what was passed on: it waits for the person to confirm it.\n\
          Only the person may run person-only operations: {}. Never attempt them on your own.",
@@ -87,6 +113,48 @@ pub fn route_idea(kind: IdeaKind) -> IdeaDestination {
 
 #[cfg(test)]
 mod tests {
+    /// Each printed `collide task` command, with its placeholders filled, is one the CLI reads.
+    #[test]
+    fn every_printed_task_command_parses() {
+        for (usage, _) in super::PLAN_CLI_COMMANDS {
+            let Some(rest) = usage.strip_prefix("collide task ") else {
+                continue;
+            };
+            let mut filled = String::new();
+            let mut inside = false;
+            for c in rest.chars() {
+                match c {
+                    '<' => {
+                        inside = true;
+                        filled.push('x');
+                    }
+                    '>' => inside = false,
+                    _ if !inside => filled.push(c),
+                    _ => {}
+                }
+            }
+            let words: Vec<String> = filled.split_whitespace().map(String::from).collect();
+            let parsed = crate::task_cli::parse_task(&words)
+                .unwrap_or_else(|error| panic!("{usage}: {}", error.message));
+            assert_eq!(
+                usage.starts_with("collide task create"),
+                matches!(parsed, crate::task_cli::Command::Create(_)),
+                "{usage}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_planning_session_creates_in_the_private_root_only() {
+        let private = Some("private".to_string());
+        assert_eq!(super::create_root(true, None), private);
+        assert_eq!(
+            super::create_root(true, Some("shared".to_string())),
+            private
+        );
+        assert_eq!(super::create_root(false, None), None);
+    }
+
     use super::*;
 
     #[test]
