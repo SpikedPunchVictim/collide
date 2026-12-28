@@ -98,6 +98,8 @@ export const OWNER_METHODS = {
   'workspace.list': call<G.WorkspaceListParamsInput, G.WorkspaceListResultOutput>(),
   'workspace.remove': call<G.WorkspaceRemoveParamsInput, G.WorkspaceRemoveResultOutput>(),
   'workspace.resume': call<G.WorkspaceResumeParamsInput, G.WorkspaceResumeResultOutput>(),
+  'workspace.disk': call<G.WorkspaceDiskParamsInput, G.WorkspaceDiskResultOutput>(),
+  'workspace.clear': call<G.WorkspaceClearParamsInput, G.WorkspaceClearResultOutput>(),
   'config.get': call<G.ConfigGetParamsInput, G.ConfigGetResultOutput>(),
   'config.set': call<G.ConfigSetParamsInput, G.ConfigSetResultOutput>(),
   'config.pack_list': call<G.ConfigPackListParamsInput, G.ConfigPackListResultOutput>(),

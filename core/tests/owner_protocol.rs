@@ -621,6 +621,20 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({ "workspace": workspace() }),
         ),
         (
+            Method::WorkspaceDisk,
+            json!({ "board": "bd-1" }),
+            json!({
+                "cache": { "bytes": 1024 },
+                "runs": [{ "run": "R-119", "workflow": "collide/quick", "bytes": 2048, "ended_ms": 1,
+                    "blocked": "its work is not merged or discarded" }],
+            }),
+        ),
+        (
+            Method::WorkspaceClear,
+            json!({ "board": "bd-1", "run": "R-119" }),
+            json!({ "outcome": "cleared" }),
+        ),
+        (
             Method::ConfigGet,
             json!({ "key": "ask.timeout_s" }),
             json!({ "entries": [config_entry()] }),

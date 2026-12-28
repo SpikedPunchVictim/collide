@@ -113,6 +113,8 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("workspace.list", By::Call),
     ("workspace.remove", By::Call),
     ("workspace.resume", By::Call),
+    ("workspace.disk", By::Command("disk")),
+    ("workspace.clear", By::Command("disk")),
     ("config.get", By::Command("config")),
     ("config.set", By::Command("config")),
     ("config.pack_list", By::Command("pack")),

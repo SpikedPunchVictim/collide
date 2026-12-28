@@ -4492,6 +4492,67 @@
       ],
       "type": "string"
     },
+    "DiskCache": {
+      "additionalProperties": false,
+      "description": "A board's private toolchain cache.",
+      "properties": {
+        "blocked": {
+          "description": "Why it cannot be cleared now, in Collide's words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bytes": {
+          "description": "The bytes allocated to it. A clone shares blocks with its source, so clearing it may free less.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "DiskRun": {
+      "additionalProperties": false,
+      "description": "The folders of one run that is over: its logs and temporary files, and its worktree when it still has one.",
+      "properties": {
+        "blocked": {
+          "description": "Why it cannot be cleared, in Collide's words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ended_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "run": {
+          "type": "string"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "workflow",
+        "bytes"
+      ],
+      "type": "object"
+    },
     "DiskSettings": {
       "additionalProperties": false,
       "description": "`disk:`. `floor_gib` is the free space under which Collide pauses runs, in GiB.",
@@ -17417,6 +17478,101 @@
       ],
       "type": "object"
     },
+    "WorkspaceClearParams": {
+      "additionalProperties": false,
+      "description": "`workspace.clear` params: deletes the folders of the run `run`, or the board's toolchain cache when no run is named.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "run": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "WorkspaceClearResult": {
+      "description": "`workspace.clear` result: cleared, or refused with the reason.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "outcome": {
+              "const": "cleared",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "outcome": {
+              "const": "refused",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "message"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WorkspaceDiskParams": {
+      "additionalProperties": false,
+      "description": "`workspace.disk` params: how much disk a board uses.",
+      "properties": {
+        "board": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "WorkspaceDiskResult": {
+      "additionalProperties": false,
+      "description": "`workspace.disk` result.",
+      "properties": {
+        "cache": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiskCache"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`None` when the board has no cache."
+        },
+        "runs": {
+          "description": "Newest first. A run that has no folder left is not here.",
+          "items": {
+            "$ref": "#/$defs/DiskRun"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "type": "object"
+    },
     "WorkspaceImpl": {
       "additionalProperties": false,
       "description": "A workspace implementation (0.4): `demo/worktree`. Every hook returns `{ path, gitDir }` (0.1). `create` is\nthe one a workspace cannot be made without; `resume`, `remove`, `discard` and `cleanup` are the lifecycle's other\nsteps (0.4, Lifecycle order), and `sandbox`, `line` and `doctor` are the kinds and the check the reference pack\nhas (0.7, the example).",
@@ -18494,6 +18650,18 @@
     },
     "WorkflowTemplateWire": {
       "$ref": "#/$defs/WorkflowTemplateWire"
+    },
+    "WorkspaceClearParams": {
+      "$ref": "#/$defs/WorkspaceClearParams"
+    },
+    "WorkspaceClearResult": {
+      "$ref": "#/$defs/WorkspaceClearResult"
+    },
+    "WorkspaceDiskParams": {
+      "$ref": "#/$defs/WorkspaceDiskParams"
+    },
+    "WorkspaceDiskResult": {
+      "$ref": "#/$defs/WorkspaceDiskResult"
     },
     "WorkspaceListParams": {
       "$ref": "#/$defs/WorkspaceListParams"

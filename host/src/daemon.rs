@@ -199,6 +199,10 @@ use collide_core::change::{Actor, ActorKind};
 use collide_core::corpus::{ListFilter, Page};
 use collide_core::events::Event;
 use collide_core::item::Category;
+use collide_core::owner::workspace::{
+    DiskCache, DiskRun, WorkspaceClearParams, WorkspaceClearResult, WorkspaceDiskParams,
+    WorkspaceDiskResult,
+};
 use collide_core::owner::{
     Ack, AnswerKind, BoardBranchWire, BoardChanged, BoardChecksParams, BoardChecksResult,
     BoardEventPosterWire, BoardEventWire, BoardInitParams, BoardListResult, BoardLocateParams,
@@ -3497,6 +3501,8 @@ fn call(
         Method::BoardLocate => board_locate(shared, session, params),
         Method::BoardPick => board_pick(shared, params),
         Method::BoardRemove => board_remove(shared, session, params),
+        Method::WorkspaceDisk => workspace_disk(shared, params),
+        Method::WorkspaceClear => workspace_clear(shared, session, params),
         Method::BoardList => board_list(shared, session),
         Method::BoardInit => board_init(shared, session, params),
         Method::BoardTrust => board_trust(shared, session, params),
@@ -6257,6 +6263,171 @@ fn board_remove(
         removed: vec![board.clone()],
     });
     Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
+}
+
+/// The data folder, which holds the toolchain caches.
+fn data_dir(shared: &Shared) -> Result<&Path, RpcError> {
+    shared
+        .paths
+        .runs_dir
+        .parent()
+        .ok_or_else(|| RpcError::new(code::INTERNAL_ERROR, "the runs folder has no parent"))
+}
+
+/// Why the cache of `board` cannot be cleared now.
+fn cache_blocked(shared: &Shared, board: &str) -> Result<Option<String>, RpcError> {
+    let live = shared
+        .store
+        .runs(&RunFilter {
+            board: Some(board),
+            task: None,
+            scope: RunScope::Live,
+            before: None,
+            limit: 1,
+        })
+        .map_err(store_failed)?;
+    Ok(match live.first() {
+        Some(run) => Some(format!(
+            "run {} is in progress on this board and writes the cache. Stop it or wait for it to end",
+            run.run
+        )),
+        None if shared.file_runs.cache_is_being_made(board) => {
+            Some("the cache is being made. Clear it when that is done".to_string())
+        }
+        None => None,
+    })
+}
+
+/// The runs whose work was merged or thrown away.
+fn settled_runs(shared: &Shared) -> Result<HashSet<String>, RpcError> {
+    let mut settled: HashSet<String> = shared
+        .store
+        .merged_runs()
+        .map_err(store_failed)?
+        .into_keys()
+        .collect();
+    settled.extend(
+        shared
+            .store
+            .discarded_runs()
+            .map_err(store_failed)?
+            .into_keys(),
+    );
+    Ok(settled)
+}
+
+/// `workspace.disk` (ts-0560-cc): the sizes of a board's toolchain cache and of the folders of its runs that are over,
+/// each with why it cannot be cleared when it cannot.
+fn workspace_disk(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let WorkspaceDiskParams { board } = read_params("workspace.disk", params)?;
+    if shared
+        .store
+        .board_root(&board)
+        .map_err(store_failed)?
+        .is_none()
+    {
+        return Err(no_such_board(&board));
+    }
+    let stats = toolchain_cache::inspect(data_dir(shared)?, &board)
+        .map_err(|message| RpcError::new(code::INTERNAL_ERROR, message))?;
+    let cache = if stats.total_bytes == 0 {
+        None
+    } else {
+        Some(DiskCache {
+            bytes: stats.total_bytes,
+            blocked: cache_blocked(shared, &board)?,
+        })
+    };
+    let rows = shared
+        .store
+        .runs(&RunFilter {
+            board: Some(&board),
+            task: None,
+            scope: RunScope::Finished,
+            before: None,
+            limit: u32::MAX,
+        })
+        .map_err(store_failed)?;
+    let settled = settled_runs(shared)?;
+    let runs = rows
+        .into_iter()
+        .filter_map(|row| {
+            let folders = shared.file_runs.run_folders(&row.run, &settled);
+            (folders.bytes > 0).then_some(DiskRun {
+                run: row.run,
+                workflow: row.workflow,
+                bytes: folders.bytes,
+                ended_ms: row.ended_ms,
+                blocked: folders.blocked,
+            })
+        })
+        .collect();
+    Ok(serde_json::to_value(WorkspaceDiskResult { cache, runs }).expect("a result is JSON"))
+}
+
+/// `workspace.clear` (ts-0560-cc): deletes a board's toolchain cache, which the next run makes again, or the folders
+/// of one run that is over and whose work is merged or thrown away.
+fn workspace_clear(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let WorkspaceClearParams { board, run } = read_params("workspace.clear", params)?;
+    refuse_agent(session, "clear a board's folders")?;
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    if shared
+        .store
+        .board_root(&board)
+        .map_err(store_failed)?
+        .is_none()
+    {
+        return Err(no_such_board(&board));
+    }
+    let cleared = match &run {
+        None => match cache_blocked(shared, &board)? {
+            Some(why) => Err(why),
+            None => toolchain_cache::clear(data_dir(shared)?, &board, false).map(|_| ()),
+        },
+        Some(run) => {
+            let row = shared
+                .store
+                .run(run)
+                .map_err(store_failed)?
+                .filter(|row| row.board.as_deref() == Some(board.as_str()))
+                .ok_or_else(|| {
+                    RpcError::new(
+                        code::NOT_FOUND,
+                        format!("the board {board} has no run {run}"),
+                    )
+                })?;
+            if crate::run_store::is_live(&row.state) {
+                Err(format!(
+                    "run {run} is in progress. Stop it or wait for it to end"
+                ))
+            } else {
+                shared
+                    .file_runs
+                    .clear_run_folders(&shared.phases, run, &settled_runs(shared)?)
+            }
+        }
+    };
+    let what = run.as_deref().unwrap_or("toolchain cache");
+    let result = match cleared {
+        Ok(()) => {
+            shared.log.line(&format!("board {board}: cleared {what}"));
+            WorkspaceClearResult::Cleared {}
+        }
+        Err(message) => WorkspaceClearResult::Refused { message },
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
 /// Marks `board` as opened or picked now, and gives the time it was marked with. `None` when the store has no such

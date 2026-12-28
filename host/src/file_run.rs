@@ -60,6 +60,7 @@ pub mod quick_run;
 mod ref_check;
 mod reprompt;
 mod rewinding;
+mod storage;
 
 use crate::adapters::claude::instructions::write_skills_plugin;
 use crate::adapters::claude::launch::SETTINGS_FILE;
@@ -1116,10 +1117,7 @@ impl FileRuns {
                 None
             }
         };
-        let model = self.check_agent(params.alias.as_deref(),
-            params.budget_usd,
-            problems,
-        );
+        let model = self.check_agent(params.alias.as_deref(), params.budget_usd, problems);
         Some((text?, model))
     }
 
