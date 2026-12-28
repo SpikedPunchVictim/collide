@@ -1,14 +1,15 @@
 //! The structural checks of a workflow (0.7, A workflow is a declared transition table), as pure functions over
 //! [`Workflow`]. [`validate`] is what a pack load runs: every refusal in one pass, in the order of the table.
 //! [`check_launch`] is what a launch runs, for what a table cannot tell until a run is asked for (two identical
-//! fan-out instances). [`check_adoption`] checks a start at a named phase and round.
+//! fan-out instances). [`check_adoption`] checks a start at a named phase and round. [`check_request`] is the
+//! stricter check of a workflow that an agent wrote for one request.
 
 use crate::duration::Duration;
 use crate::workflow::{
-    ASK_HUMAN, Adoption, Decision, Fanout, Instance, MIN_WAIT_INTERVAL, Phase, Target, Then,
-    Workflow,
+    ASK_HUMAN, Adoption, Decision, Fanout, Instance, MIN_WAIT_INTERVAL, Phase, Prompt, Target,
+    Then, Workflow,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,6 +370,189 @@ pub fn check_launch(workflow: &Workflow) -> Result<(), Vec<LaunchRefusal>> {
                 refusals.push(LaunchRefusal::RepeatedModel {
                     phase: name.to_string(),
                     model: model.clone(),
+                });
+            }
+        }
+    }
+    if refusals.is_empty() {
+        Ok(())
+    } else {
+        Err(refusals)
+    }
+}
+
+/// Why a workflow written for one request (ts-0499-dk) is refused, beyond what every workflow is checked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RequestRefusal {
+    Table(WorkflowError),
+    Launch(LaunchRefusal),
+    /// A key that only a pack may set: it runs a hook or changes what a run may do. `phase` is `None` for a key
+    /// of the workflow itself.
+    PackOnly {
+        phase: Option<String>,
+        key: &'static str,
+    },
+    /// A role that does not exist. The person is asked which was meant.
+    UnknownRole {
+        phase: String,
+        role: String,
+    },
+    /// A model name that is not an alias. The person is asked which was meant.
+    UnknownModel {
+        phase: String,
+        model: String,
+    },
+    /// A prompt name with no instruction given for it or an empty one, or an artifact prompt that does not name a
+    /// file of another phase.
+    NoInstruction {
+        phase: String,
+        prompt: String,
+    },
+}
+
+impl fmt::Display for RequestRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RequestRefusal::Table(error) => error.fmt(f),
+            RequestRefusal::Launch(refusal) => refusal.fmt(f),
+            RequestRefusal::PackOnly { phase: None, key } => {
+                write!(f, "a workflow made for a request cannot set `{key}`")
+            }
+            RequestRefusal::PackOnly {
+                phase: Some(phase),
+                key,
+            } => write!(
+                f,
+                "phase `{phase}`: a workflow made for a request cannot set `{key}`"
+            ),
+            RequestRefusal::UnknownRole { phase, role } => {
+                write!(f, "phase `{phase}`: there is no agent `{role}`")
+            }
+            RequestRefusal::UnknownModel { phase, model } => {
+                write!(f, "phase `{phase}`: `{model}` is not a model alias")
+            }
+            RequestRefusal::NoInstruction { phase, prompt } => {
+                write!(f, "phase `{phase}`: `{prompt}` has no instruction")
+            }
+        }
+    }
+}
+
+impl std::error::Error for RequestRefusal {}
+
+/// `<phase>/<file>`, where the phase is one this workflow declares and not `phase` itself, and the file stays under it.
+fn is_artifact_of_another_phase(workflow: &Workflow, phase: &str, path: &str) -> bool {
+    path.split_once('/').is_some_and(|(source, file)| {
+        source != phase
+            && workflow.phases.contains(source)
+            && file
+                .split('/')
+                .all(|part| !matches!(part.trim(), "" | "." | ".."))
+    })
+}
+
+/// Checks a workflow that an agent wrote for one request (ts-0499-dk). It passes what every workflow passes
+/// ([`validate`], [`check_launch`]), and sets nothing that runs a hook or changes a limit: only agent and human
+/// phases. `prompts` holds each step's instruction in plain words; `roles` and `models` are the names that exist.
+/// Unknown keys are already refused when the table is read.
+pub fn check_request(
+    workflow: &Workflow,
+    prompts: &BTreeMap<String, String>,
+    roles: &BTreeSet<String>,
+    models: &BTreeSet<String>,
+) -> Result<(), Vec<RequestRefusal>> {
+    let mut refusals = Vec::new();
+    if let Err(errors) = validate(workflow) {
+        refusals.extend(errors.into_iter().map(RequestRefusal::Table));
+    }
+    if let Err(errors) = check_launch(workflow) {
+        refusals.extend(errors.into_iter().map(RequestRefusal::Launch));
+    }
+    for (set, key) in [
+        (workflow.workspace.is_some(), "workspace"),
+        (workflow.integrate.is_some(), "integrate"),
+        (!workflow.on_start.is_empty(), "on_start"),
+        (!workflow.on_end.is_empty(), "on_end"),
+    ] {
+        if set {
+            refusals.push(RequestRefusal::PackOnly { phase: None, key });
+        }
+    }
+    for (name, phase) in workflow.phases.iter() {
+        let pack_only = |key| RequestRefusal::PackOnly {
+            phase: Some(name.to_string()),
+            key,
+        };
+        let agent = match phase {
+            Phase::Agent(agent) => agent,
+            Phase::Human(_) => continue,
+            Phase::Script(_) => {
+                refusals.push(pack_only("script"));
+                continue;
+            }
+            Phase::Wait(_) => {
+                refusals.push(pack_only("wait"));
+                continue;
+            }
+        };
+        if matches!(agent.then, Some(Then::Decision(_))) {
+            refusals.push(pack_only("then.script"));
+        }
+        if !agent.env.is_empty() {
+            refusals.push(pack_only("env"));
+        }
+        if !agent.gates.is_empty() {
+            refusals.push(pack_only("gates"));
+        }
+        if agent.record {
+            refusals.push(pack_only("record"));
+        }
+        if !roles.contains(&agent.role) {
+            refusals.push(RequestRefusal::UnknownRole {
+                phase: name.to_string(),
+                role: agent.role.clone(),
+            });
+        }
+        let mut named_models: Vec<&String> = agent.sandbox.iter().flat_map(|s| &s.models).collect();
+        let mut named_prompts = vec![&agent.prompt];
+        if let Some(fanout) = &agent.fanout {
+            named_models.extend(&fanout.models);
+            for instance in &fanout.instances {
+                named_models.extend(&instance.model);
+                named_prompts.extend(&instance.prompt);
+                if instance.definition.is_some() {
+                    refusals.push(pack_only("definition"));
+                }
+                if instance.profile.is_some() {
+                    refusals.push(pack_only("profile"));
+                }
+            }
+        }
+        for model in named_models {
+            if !models.contains(model) {
+                refusals.push(RequestRefusal::UnknownModel {
+                    phase: name.to_string(),
+                    model: model.clone(),
+                });
+            }
+        }
+        for prompt in named_prompts {
+            let (given, prompt) = match prompt {
+                Prompt::Name(prompt) => (
+                    prompts
+                        .get(prompt)
+                        .is_some_and(|text| !text.trim().is_empty()),
+                    prompt,
+                ),
+                Prompt::Artifact(prompt) => (
+                    is_artifact_of_another_phase(workflow, name, &prompt.artifact),
+                    &prompt.artifact,
+                ),
+            };
+            if !given {
+                refusals.push(RequestRefusal::NoInstruction {
+                    phase: name.to_string(),
+                    prompt: prompt.clone(),
                 });
             }
         }
