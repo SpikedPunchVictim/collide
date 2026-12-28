@@ -23,9 +23,19 @@ if (!existsSync(file) || Number.isNaN(since)) {
 }
 
 // Cost and tokens are the rows that are a model call of their own, as `usage_totals` (host/src/metrics.rs) sums them:
-// a `step` or a `running_total` counts the same tokens again. Work is each phase's time without its waits, so a run's
-// wall clock less its work is waiting, setup and the gaps between phases.
+// a `step` or a `running_total` counts the same tokens again. Work is each phase's time without the part of its waits
+// that falls inside it (`recorded_phases`, host/src/run_record.rs). Waits are whole, including those before a phase.
 const CALLS = "u.run = r.run AND u.scope IN ('turn', 'compaction', 'other_calls')"
+// The time of each phase span that its own waits cover: each wait is clipped to the span, and overlaps count once.
+const COVERED = `
+  SELECT sum(max(0, b - max(a, coalesce(prev, a)))) FROM (
+    SELECT a, b, max(b) OVER (PARTITION BY id ORDER BY a ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev
+    FROM (
+      SELECT p.id, max(w.started_ns, p.started_ns) AS a, min(w.ended_ns, p.ended_ns) AS b
+      FROM spans p JOIN spans w ON w.run = p.run AND w.phase = p.phase AND w.kind = 'wait'
+      WHERE p.run = r.run AND p.kind = 'phase'
+    ) WHERE a < b
+  )`
 const RUNS = `
   SELECT r.run, r.workflow, r.started_ms, r.ended_ms, r.state,
     (SELECT group_concat(task, ' ') FROM run_tasks t WHERE t.run = r.run) AS tasks,
@@ -33,6 +43,7 @@ const RUNS = `
     (SELECT sum(ended_ns - started_ns) FROM spans s WHERE s.run = r.run AND s.kind = 'phase') / 1e6 AS phase_ms,
     (SELECT sum(ended_ns - started_ns) FROM spans s
       WHERE s.run = r.run AND s.kind = 'wait' AND s.phase IS NOT NULL) / 1e6 AS wait_ms,
+    (${COVERED}) / 1e6 AS covered_ms,
     (SELECT min(started_wall_ms) FROM spans s WHERE s.run = r.run AND s.kind = 'phase') - r.started_ms AS setup_ms,
     (SELECT sum(cost_amount) FROM usage_rows u WHERE ${CALLS} AND cost_currency = 'USD') AS cost,
     (SELECT sum(input) FROM usage_rows u WHERE ${CALLS}) AS input,
@@ -61,7 +72,7 @@ console.log(line(HEAD.map(() => '---')))
 for (const row of rows) {
   const state = JSON.parse(String(row.state)) as { state: string; outcome?: string }
   const wall = known(row.ended_ms) && known(row.started_ms) ? row.ended_ms - row.started_ms : null
-  const work = known(row.phase_ms) ? row.phase_ms - (known(row.wait_ms) ? row.wait_ms : 0) : null
+  const work = known(row.phase_ms) ? row.phase_ms - (known(row.covered_ms) ? row.covered_ms : 0) : null
   console.log(
     line([
       String(row.run), String(row.tasks ?? '–'), String(row.workflow || '–'),

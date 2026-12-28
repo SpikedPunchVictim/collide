@@ -76,6 +76,13 @@ pub fn recorded_phases(
                 .and_then(|_| closed_ns(own(SpanKind::Phase)));
             let wait_ns = closed_ns(own(SpanKind::Wait));
             let times = phase_ns.zip(wait_ns);
+            // Only the part of a wait inside a phase span is taken from it: a phase can wait before its span opens.
+            let waits: Vec<Span> = own(SpanKind::Wait).cloned().collect();
+            let active_ns: Option<u64> = times.and_then(|_| {
+                own(SpanKind::Phase)
+                    .map(|span| span_times(span, &waits, 0).active_ns())
+                    .sum()
+            });
             let ended: Vec<&PhaseEndRow> = ends.iter().filter(|end| end.phase == name).collect();
             // Stores hold a second row for a paused phase that was then stopped, with the paused process's totals
             // again: it is one process, so it counts once.
@@ -108,7 +115,7 @@ pub fn recorded_phases(
                 .collect();
             RecordedPhase {
                 phase: name.to_string(),
-                active_ms: ms(times.map(|(phase, wait)| phase.saturating_sub(wait))),
+                active_ms: ms(active_ns),
                 wait_ms: ms(times.map(|(_, wait)| wait)),
                 cpu_ms: cpu_us
                     .filter(|all| !all.is_empty())
@@ -414,6 +421,19 @@ mod tests {
                 workspace_bytes: Some(20),
                 never_ran: false,
             }]
+        );
+    }
+
+    #[test]
+    fn a_wait_before_the_phase_started_is_not_taken_from_its_active_time() {
+        let spans = [
+            span(1, SpanKind::Wait, 0, Some(60 * SECOND)),
+            span(2, SpanKind::Phase, 60 * SECOND, Some(70 * SECOND)),
+        ];
+        let phase = &recorded_phases(&spans, &[], &HashSet::new())[0];
+        assert_eq!(
+            (phase.active_ms, phase.wait_ms),
+            (Some(10_000), Some(60_000))
         );
     }
 
