@@ -2,6 +2,7 @@
 // Surfaces remaining warm TTL (`<10m` warning highlight) so the owner can answer before expiry, and defaults expired
 // resumes to a fresh session with a deterministic handoff note rather than a costly cold transcript rewrite.
 import { Badge } from '@/components/ui/badge'
+import { clockWords } from '../lib/format.ts'
 import { dollarsWords } from './budget.ts'
 import type { QueueItem } from './types.ts'
 
@@ -37,8 +38,7 @@ export function formatResetTime(resetMs: number, nowMs = Date.now()): string {
   const leftMs = resetMs - nowMs
   if (leftMs <= 0) return 'Reset time reached — the run resumes automatically.'
   const mins = Math.max(1, Math.ceil(leftMs / 60_000))
-  const clock = new Date(resetMs).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  return `Resets at ${clock} (in ${mins}m). The run resumes automatically.`
+  return `Resets at ${clockWords(resetMs)} (in ${mins}m). The run resumes automatically.`
 }
 
 export function CacheBadge({ cache }: { readonly cache: QueueItem['cache'] }) {

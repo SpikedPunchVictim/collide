@@ -1,5 +1,5 @@
 import { renderToString } from 'react-dom/server'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { TasksPage } from '../src/tasks/TasksPage.tsx'
 import { memoryStore } from '../src/tasks/folds.ts'
 import { loadTasks, loadViews } from '../src/tasks/load.ts'
@@ -11,6 +11,8 @@ import { type Filters, NO_FILTERS, celOf, saveFromOf, saveOf } from '../src/filt
 import type { ViewEntry } from '../src/tasks/types.ts'
 import type { ViewInput } from '../src/owner/generated.ts'
 import { type TasksWorld, filtersWorld, manyEpicsWorld, onePlanSource, view } from './support/tasks-world.ts'
+
+vi.mock('../src/tasks/FilterEpicsPills.tsx', () => import('./support/open-pills.tsx'))
 
 // The filter bar drawn to text over the scripted worlds (ts-0190-tz). What a click, a key and a reload do is in
 // `browser/fake-filters.spec.ts`.

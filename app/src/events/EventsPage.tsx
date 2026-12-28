@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { ListState } from '../components/list-state.tsx'
+import { whenWords } from '../lib/format.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import type * as G from '../owner/generated.ts'
@@ -189,7 +190,7 @@ export function EventsPage({ events, lastSeenMs = 0, error = null, onRetry }: Ev
                   {ev.confirmedRecord == null ? null : <Badge variant="secondary">Confirmed</Badge>}
                   {ev.postedAtMs > lastSeenMs ? <Badge variant="destructive">New</Badge> : null}
                   <span className="ml-auto text-xs text-muted-foreground">
-                    {new Date(ev.postedAtMs).toLocaleString()}
+                    {whenWords(ev.postedAtMs, Date.now())}
                   </span>
                 </button>
                 {open ? (
@@ -237,7 +238,7 @@ function ReplyTree({
           <li key={reply.id} className="flex flex-col gap-0.5 text-xs">
             <span className="font-semibold">{reply.title}</span>
             <span className="text-muted-foreground">
-              {new Date(reply.postedAtMs).toLocaleString()}
+              {whenWords(reply.postedAtMs, Date.now())}
             </span>
             {reply.body == null ? null : <Markdown text={reply.body} />}
             {kids.length === 0 ? null : (
