@@ -47,6 +47,7 @@ import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
 import { CommsPage } from './comms/CommsPage.tsx'
 import { EventsFeed } from './events/EventsPage.tsx'
+import { openPorts, useHostSample } from './frame/host-sample.ts'
 import { StatusBar } from './frame/StatusBar.tsx'
 import type { UsageEntryRow } from './runs/usage.ts'
 import { DeskDock } from './desk/DeskDock.tsx'
@@ -230,70 +231,9 @@ function Window({
   }
   const [tab, setTab] = useState<TabId>('tasks')
   const [waitingSignal, setWaitingSignal] = useState(0)
-  const [hostSample, setHostSample] = useState<{
-    ramUsedBytes: number | null
-    ramTotalBytes: number | null
-    runs: readonly { readonly run: string; readonly cpuPercent: number | null; readonly residentBytes: number | null }[]
-    runsRamBytes: number | null
-  }>({
-    ramUsedBytes: null,
-    ramTotalBytes: null,
-    runs: [],
-    runsRamBytes: null,
-  })
+  const host = useHostSample(owner)
   const [shareDeskContext, setShareDeskContext] = useState(true)
   const [deskFocus, setDeskFocus] = useState(WHOLE_BOARD)
-  useEffect(() => {
-    let left = false
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const read = () => {
-      owner.rpc('daemon.host_sample', {}).then(
-        (res) => {
-          if (!left) {
-            const rawRuns = res.runs ?? []
-            const runs = rawRuns.map((r) => ({
-              run: r.run,
-              cpuPercent: null,
-              residentBytes: r.resident_bytes,
-            }))
-            const runsRamBytes =
-              runs.length > 0 && runs.every((r) => r.residentBytes !== null)
-                ? runs.reduce((sum, r) => sum + (r.residentBytes ?? 0), 0)
-                : null
-            setHostSample({
-              ramUsedBytes: res.ram_used_bytes ?? null,
-              ramTotalBytes: res.ram_total_bytes ?? null,
-              runs,
-              runsRamBytes,
-            })
-          }
-        },
-        () => {},
-      )
-    }
-    const schedule = () => {
-      if (timer !== null) clearTimeout(timer)
-      if (left) return
-      // Slow sampling when the window is hidden (ts-0564-sb).
-      const delayMs = typeof document !== 'undefined' && document.hidden ? 30_000 : 5_000
-      timer = setTimeout(() => {
-        read()
-        schedule()
-      }, delayMs)
-    }
-    const onVisibility = () => {
-      if (typeof document !== 'undefined' && !document.hidden) read()
-      schedule()
-    }
-    read()
-    schedule()
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      left = true
-      if (timer !== null) clearTimeout(timer)
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [owner])
   const [dockOpen, setDockOpen] = useState(false)
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.
@@ -559,20 +499,33 @@ function Window({
               onUseModelForBuild={(model) => {
                 void owner.rpc('workflow.set_phase_model', { phase: 'build', model }).catch(() => {})
               }}
+              onShowRun={(run) => {
+                openSettings(false)
+                setRunFilter('all')
+                showOverview()
+                void loop.selectRun(run)
+              }}
               data={{
                 workingCount: state.runs.filter((run) => run.state.state === 'running').length,
                 waitingCount: state.items.length,
-                branch: board?.lines[0]?.ref_name ?? null,
-                ramUsedBytes: hostSample.ramUsedBytes,
-                ramTotalBytes: hostSample.ramTotalBytes,
-                runsRamBytes: hostSample.runsRamBytes,
-                runs: hostSample.runs,
+                branch: host.branches.find((each) => each.board === state.boardId)?.branch ?? null,
+                unpushed: host.branches.find((each) => each.board === state.boardId)?.unpushed ?? null,
+                cpuPercent: host.cpuPercent,
+                runsCpuPercent: host.runsCpuPercent,
+                ramUsedBytes: host.ramUsedBytes,
+                ramTotalBytes: host.ramTotalBytes,
+                runsRamBytes: host.runsRamBytes,
+                freeDiskBytes: host.freeDiskBytes,
+                runs: host.runs,
+                history: host.history,
+                ports: openPorts(host.runs),
                 usageRows,
-                branches: state.boards.map((b) => ({
-                  name: boardName(b),
-                  branch: b.lines[0]?.ref_name ?? 'HEAD',
-                  unpushed: null,
-                })),
+                branches: state.boards
+                  .filter((each) => !isMissing(each))
+                  .map((each) => {
+                    const read = host.branches.find((one) => one.board === each.id)
+                    return { name: boardName(each), branch: read?.branch ?? null, unpushed: read?.unpushed ?? null }
+                  }),
               }}
             />
           }

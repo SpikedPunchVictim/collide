@@ -91,8 +91,9 @@ function useEscape(onClose: () => void) {
   }, [onClose])
 }
 
-/** What an outside click may land on and leave the drawer open: the Desk, which a person talks to about the task. */
-const KEEPS = '[aria-label="Dock"]'
+/** What an outside click may land on and leave the drawer open: the Desk, which a person talks to about the task, and
+ * the status bar, whose sheet opens over the page and leaves it as it was. */
+const KEEPS = '[aria-label="Dock"], [data-status-bar]'
 /** What lies above the drawer. While one is open, a click is its own. */
 const ABOVE = 'dialog[open], [role="dialog"], [role="menu"], [role="listbox"]'
 
@@ -157,7 +158,7 @@ export function DrawerShell({ shown, store, onClose, children }: DrawerShellProp
       ref={box}
       style={{ '--drawer-w': `${width}px` } as CSSProperties}
       className={
-        'drawer-in fixed inset-y-0 right-0 z-40 w-(--drawer-w) shadow-modal max-[900px]:w-[min(460px,100vw)]'
+        'drawer-in fixed top-0 right-0 bottom-8 z-40 w-(--drawer-w) shadow-modal max-[900px]:w-[min(460px,100vw)]'
       }
     >
       <Edge width={width} room={room} onSet={set} />

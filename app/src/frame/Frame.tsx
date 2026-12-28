@@ -180,7 +180,7 @@ export function Frame(props: FrameProps) {
           </TabsContent>
         )}
       </main>
-      <div className="sticky bottom-0 z-20 flex flex-col">
+      <div className="sticky bottom-0 z-40 flex flex-col">
         {tab === 'comms' && !settingsOpen ? null : props.dock}
         {props.statusBar}
       </div>

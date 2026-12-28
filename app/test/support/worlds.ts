@@ -329,6 +329,12 @@ export function hostAsksWorld(): World {
   world.boards = [board('b-alpha', '/work/alpha')]
   world.seed('b-alpha', 'scratch:1', 'Fetch the crate', run('r-1', 'scratch:1'))
   world.records.set('r-1', runRecord('r-1'))
+  // A sampler whose processor is a quarter busy between any two readings.
+  let ticks = 0
+  world.owner.handle('daemon.host_sample', () => {
+    ticks += 1000
+    return { cpu_busy_ticks: ticks / 4, cpu_total_ticks: ticks, cpus: 8, ram_used_bytes: 4e9, ram_total_bytes: 16e9 }
+  })
   return world
 }
 
