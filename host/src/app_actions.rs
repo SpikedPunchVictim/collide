@@ -93,6 +93,12 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("run.ask_accept", By::Command("accept")),
     ("run.end_take_over", TERMINAL),
     ("desk.open", TERMINAL),
+    (
+        "desk.sync",
+        By::Window("`collide desk` is the other side of it"),
+    ),
+    ("desk.screen", By::Command("desk")),
+    ("desk.focus", By::Command("desk")),
     ("queue.list", By::Command("queue")),
     ("queue.context", By::Call),
     (

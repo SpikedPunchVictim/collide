@@ -22,14 +22,47 @@ use crate::file_run::collide_path::{link_dir, path_with_first};
 use crate::file_run::{find_on_path, new_uuid};
 use crate::phases::{PhaseKey, PhaseSpec, Phases};
 use crate::shim::{ChildStdio, files as shim_files};
+use collide_core::owner::{DeskFocus, DeskScreen};
 use collide_core::state::PhaseState;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// What the folder of a board's Desk starts with, beside the runs' folders.
 const PREFIX: &str = "desk-";
+
+/// How long after its last sync a window still counts as showing a board. It syncs every 2 s.
+const WINDOW_GONE: Duration = Duration::from_secs(10);
+
+/// One board's side of the window and its Desk (ts-0498-hb): what the window shares, and the focus the Desk waits to
+/// hand it. Held in memory only.
+#[derive(Default)]
+pub struct DeskView {
+    pub screen: Option<DeskScreen>,
+    pub focus: Option<DeskFocus>,
+    /// When the window last synced.
+    pub seen: Option<Instant>,
+}
+
+impl DeskView {
+    /// Records what the window shows at `now`, and hands over the focus that waits for it. A focus the window did not
+    /// take while the view was open is dropped: it was asked of a board the window has since left.
+    pub fn sync(&mut self, screen: Option<DeskScreen>, now: Instant) -> Option<DeskFocus> {
+        if !self.is_open(now) {
+            self.focus = None;
+        }
+        self.screen = screen;
+        self.seen = Some(now);
+        self.focus.take()
+    }
+
+    pub fn is_open(&self, now: Instant) -> bool {
+        self.seen
+            .is_some_and(|seen| now.saturating_duration_since(seen) < WINDOW_GONE)
+    }
+}
 
 /// What the daemon lends the Desk.
 pub struct DeskHost {
@@ -113,6 +146,8 @@ fn start(
     let mut scrubbed = base.for_scrubbed_child(&env_strip(), &keep, &extra);
     // A daemon that was started by a run's agent would hand its marker on, and the Desk would be that run's agent.
     scrubbed.env.remove(crate::stop::RUN_MARKER);
+    let board_env = crate::desk_cli::BOARD_ENV.to_string();
+    scrubbed.env.insert(board_env, board.to_string());
 
     let run_dir = host.runs_dir.join(run);
     let last = last_number(&run_dir);
@@ -180,7 +215,33 @@ fn session_in(phase_dir: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_that_stopped_syncing_shows_no_board() {
+        let now = super::Instant::now();
+        let mut view = super::DeskView::default();
+        assert!(!view.is_open(now));
+        view.seen = Some(now);
+        assert!(view.is_open(now));
+        assert!(!view.is_open(now + super::WINDOW_GONE));
+    }
+
+    #[test]
+    fn a_focus_the_window_did_not_take_while_open_is_dropped() {
+        let focus = DeskFocus {
+            label: "Desk".to_string(),
+            entries: Vec::new(),
+        };
+        let now = Instant::now();
+        let mut view = super::DeskView::default();
+        view.sync(None, now);
+        view.focus = Some(focus.clone());
+        assert_eq!(view.sync(None, now), Some(focus.clone()));
+        view.focus = Some(focus);
+        assert_eq!(view.sync(None, now + super::WINDOW_GONE), None);
+    }
+
     use super::*;
+    use collide_core::owner::DeskFocus;
 
     #[test]
     fn a_run_is_not_a_desk() {

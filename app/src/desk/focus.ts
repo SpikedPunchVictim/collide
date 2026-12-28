@@ -26,6 +26,14 @@ export function applyFocus(current: FocusState, label: string, entries: readonly
   }
 }
 
+/** What the Desk asked for: its tasks in place of any focus, or the whole board when it names none. */
+export function applyDeskFocus(
+  current: FocusState,
+  asked: { readonly label: string; readonly entries: readonly FocusEntry[] },
+): FocusState {
+  return asked.entries.length === 0 ? clearFocus(current) : applyFocus(current, asked.label, asked.entries)
+}
+
 export function removeFocusTask(current: FocusState, key: string): FocusState {
   const next = current.entries.filter((e) => e.key !== key)
   if (next.length === current.entries.length) return current

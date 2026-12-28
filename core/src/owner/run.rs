@@ -1054,6 +1054,71 @@ pub struct DeskOpenResult {
     pub session_id: String,
 }
 
+/// What the window shows, as it shares it with the board's Desk (ts-0498-hb). Ids and names only, never task text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskScreen {
+    pub page: String,
+    pub view: Option<String>,
+    /// The tasks on screen, by key.
+    pub tasks: Vec<String>,
+    pub open_task: Option<String>,
+    pub open_run: Option<String>,
+}
+
+/// One task of a focus, with why it belongs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskFocusEntry {
+    pub key: String,
+    pub reason: String,
+}
+
+/// A change to what the Tasks page shows. No entries ends the focus (the whole board).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskFocus {
+    pub label: String,
+    pub entries: Vec<DeskFocusEntry>,
+}
+
+/// `desk.sync` params: what the window shows now. `screen` is null when the person leaves it out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskSyncParams {
+    pub board: String,
+    pub screen: Option<DeskScreen>,
+}
+
+/// `desk.sync` result: the focus the Desk asked for since the last sync, given once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskSyncResult {
+    pub focus: Option<DeskFocus>,
+}
+
+/// `desk.screen` params.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskScreenParams {
+    pub board: String,
+}
+
+/// `desk.screen` result: null when the window shares nothing, or no window is open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskScreenResult {
+    pub screen: Option<DeskScreen>,
+}
+
+/// `desk.focus` params: the board, and what to show of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeskFocusParams {
+    pub board: String,
+    pub focus: DeskFocus,
+}
+
 /// `run.ask_accept` params: the run whose work should be merged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

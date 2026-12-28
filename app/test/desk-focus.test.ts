@@ -1,6 +1,7 @@
 // Unit tests for Desk focus-on-feature state and undo (ts-0498-hb).
 import { describe, expect, test } from 'vitest'
 import {
+  applyDeskFocus,
   WHOLE_BOARD,
   addFocusTask,
   applyFocus,
@@ -8,6 +9,15 @@ import {
   removeFocusTask,
   undoFocus,
 } from '../src/desk/focus.ts'
+
+describe('applyDeskFocus', () => {
+  test('the Desk naming no task ends the focus, and can be undone', () => {
+    const focused = applyDeskFocus(WHOLE_BOARD, { label: 'Desk', entries: [{ key: 'plan:a', reason: 'why' }] })
+    const ended = applyDeskFocus(focused, { label: '', entries: [] })
+    expect(ended.entries).toEqual([])
+    expect(undoFocus(ended).entries).toEqual(focused.entries)
+  })
+})
 
 describe('Desk focus state', () => {
   test('applies focus, adds/removes tasks, clears to whole board, and supports undo', () => {

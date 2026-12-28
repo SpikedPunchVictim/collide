@@ -75,6 +75,15 @@ export function guardBoards(): World {
   return world
 }
 
+/** A board with tasks, and a second whose tasks are never read (ts-0498-hb). */
+export function deskSwitchWorld(): World {
+  const world = onePlanSource()
+  world.boards = [board('b-alpha', '/work/alpha'), board('b-beta', '/work/beta', 'develop')]
+  world.unread.add('b-beta')
+  world.owner.handle('desk.sync', () => ({ focus: null }))
+  return world
+}
+
 /**
  * One board whose person's own Claude settings hold an allow rule, a hook with markup in its name and an `env` name:
  * the sentences differ with the mode `run.guard` is asked about (ts-0262-jp). Its second board holds none.
@@ -459,6 +468,7 @@ export function terminalWorld(): World {
   world.records.set('r-1', runRecord('r-1'))
   // The replay is what the terminal showed so far, so a view opened later shows it too.
   let shown = '\x1b[38;2;200;30;40mred words\x1b[0m\r\n> '
+  world.owner.handle('desk.sync', () => ({ focus: null }))
   world.owner.handle('desk.open', ({ board: id }) => ({ run: `desk-${id}`, phase: 's1', session_id: 's-1' }))
   world.owner.handle('run.take_over', () => ({ terminal: 't-1', session_id: 's-1', replay: btoa(shown) }))
   world.owner.handle('run.terminal_input', ({ terminal, data }) => {
@@ -818,6 +828,7 @@ export function noBoards(): World {
 
 export const WORLDS: Readonly<Record<string, () => World>> = {
   'two-boards': twoBoards,
+  'desk-switch': deskSwitchWorld,
   'no-boards': noBoards,
   'remove-refused': removeRefusedWorld,
   'guard-boards': guardBoards,

@@ -131,7 +131,7 @@ use crate::config_get::{
     BoardRef, ConfigService, GetError, LoadContextFactory, SetError, system_load_context,
 };
 use crate::corpus_service::{Corpora, CorporaConfig, source_check_id, status_check_id};
-use crate::desk::DeskHost;
+use crate::desk::{DeskHost, DeskView};
 use crate::disk::{FloorSource, FreeSpace, SystemFreeSpace};
 use crate::event_hub::{Hub, Subscription};
 use crate::file_run::quick_run::{BoardTaskOps, RunDiffError};
@@ -208,32 +208,33 @@ use collide_core::owner::{
     ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams, ConfigResetParams,
     ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleResult,
     DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
-    DaemonSubscribeResult, DeskOpenParams,
-    DeskOpenResult, EnvCapture, EventListParams, EventListResult, EventPostParams,
-    ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
-    GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GrantRegisterParams,
-    GroupItemStateWire, GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire,
-    HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL,
-    OwnerInitializeResult, PhaseModelPrefsResult, PhaseModelSetParams, QueueAnswer,
-    QueueAnswerParams, QueueAnswerResult, QueueChanged,
-    QueueItem, QueueKind, QueueListParams, QueueListResult, RecordedEgressWire, Request, Response, Routed, RpcError,
+    DaemonSubscribeResult, DeskFocusParams, DeskOpenParams, DeskOpenResult,
+    DeskScreenParams, DeskScreenResult, DeskSyncParams, DeskSyncResult, EnvCapture,
+    EventListParams, EventListResult, EventPostParams, ExternalEffectWire, FirstRunCheck,
+    GrantAuthorizeParams, GrantAuthorizeResult, GrantCheckRecordWire, GrantLaunchParams,
+    GrantRecordsResult, GrantRegisterParams, GroupItemStateWire, GroupListParams, GroupListResult,
+    GroupStartParams, GroupSummaryWire, HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason,
+    Notice, OWNER_PROTOCOL, OwnerInitializeResult, PhaseModelPrefsResult, PhaseModelSetParams,
+    QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged, QueueItem, QueueKind,
+    QueueListParams, QueueListResult, RecordedEgressWire, Request, Response, Routed, RpcError,
     RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
     RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult,
     RunOutputNotice, RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams,
-    RunRecordResult, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult, RunRewindParams,
-    RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
-    RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
-    RunResourceSampleWire, RunSummary, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
-    RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
-    WorkflowListTemplatesResult, WorkflowSaveTemplateParams, WorkflowStepWire, WorkflowTemplateWire,
-    TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
-    TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult,
-    TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams,
-    TaskReidResult, TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams,
-    TaskSaveViewResult, TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult,
-    TaskSnapshotsParams, TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef,
-    ViewReport, ViewTarget, WriteQueued, code, encode_line, parse_request, route,
-    source_check_title, status_check_detail, status_check_title,
+    RunRecordResult, RunResourceSampleWire, RunResumeParams, RunRevokeHostParams,
+    RunRevokeHostResult, RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams,
+    RunSeenResult, RunSeenSetParams, RunStartFileParams, RunStartParams, RunStartResult,
+    RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
+    RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX,
+    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
+    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
+    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
+    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
+    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
+    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget,
+    WorkflowListTemplatesResult, WorkflowSaveTemplateParams, WorkflowStepWire,
+    WorkflowTemplateWire, WriteQueued, code, encode_line, parse_request, route, source_check_title,
+    status_check_detail, status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -872,6 +873,9 @@ struct Shared {
     persist_lock: Mutex<()>,
     /// Serializes `group.advance` so concurrent callers cannot double-launch or overwrite a live run state.
     group_advance_lock: Mutex<()>,
+    /// What each board's window shares with its Desk, and the focus the Desk waits to hand it (ts-0498-hb). Held in
+    /// memory only: a window says it again within seconds.
+    desk_views: Mutex<BTreeMap<String, DeskView>>,
     /// [`DaemonOptions::listener_check`], lent to an ACP ask.
     listener_check: ListenerCheck,
 }
@@ -1367,6 +1371,7 @@ impl Daemon {
             grants: Mutex::new(BTreeMap::new()),
             persist_lock: Mutex::new(()),
             group_advance_lock: Mutex::new(()),
+            desk_views: Mutex::default(),
             listener_check,
         });
         let corpora = make_corpora(&shared, workspaces_dir, corpus_recheck);
@@ -2488,6 +2493,9 @@ fn route_owner(
             refuse_agent(session, "open the Desk")?;
             desk_open(shared, session, &request.params)
         }
+        Ok(Routed::Call(Method::DeskSync)) => desk_sync(shared, session, &request.params),
+        Ok(Routed::Call(Method::DeskScreenRead)) => desk_screen(shared, session, &request.params),
+        Ok(Routed::Call(Method::DeskFocusSet)) => desk_focus(shared, session, &request.params),
         Ok(Routed::Call(Method::RunTerminalInput)) => {
             refuse_agent(session, "type in a terminal")?;
             let params: RunTerminalInputParams =
@@ -2602,6 +2610,102 @@ fn desk_open(
         session_id: opened.session_id,
     };
     Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// The most tasks a focus names, and the most bytes of one of its strings.
+const DESK_TASKS: usize = 2000;
+const DESK_TEXT: usize = 500;
+
+/// `desk.sync` (ts-0498-hb): the window's alone, since what it says is what the person shares.
+fn desk_sync(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    if session.defaults() {
+        return Err(refused_in_defaults("desk.sync"));
+    }
+    if !matches!(session.caller(), Caller::App) {
+        return Err(RpcError::new(
+            code::NOT_PERMITTED,
+            "only the Collide window says what is on screen",
+        ));
+    }
+    let params: DeskSyncParams = read_params("desk.sync", params)?;
+    let _ = board_root(shared, &params.board)?;
+    // The screen's tasks are not capped: the board shows as many as it has, and the frame limit bounds the message.
+    let mut views = shared.desk_views.lock().unwrap_or_else(|e| e.into_inner());
+    let view = views.entry(params.board).or_default();
+    let result = DeskSyncResult {
+        focus: view.sync(params.screen, Instant::now()),
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// Refuses all but the Desk and the window: no run's agent sees or moves the window (0.9).
+fn desk_only(session: &Session, what: &str) -> Result<(), RpcError> {
+    match session.caller() {
+        Caller::Desk | Caller::App => Ok(()),
+        _ => Err(RpcError::new(
+            code::NOT_PERMITTED,
+            format!("only the Desk may {what}"),
+        )),
+    }
+}
+
+/// `desk.screen` (ts-0498-hb).
+fn desk_screen(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    desk_only(session, "read the screen")?;
+    let params: DeskScreenParams = read_params("desk.screen", params)?;
+    let views = shared.desk_views.lock().unwrap_or_else(|e| e.into_inner());
+    let result = DeskScreenResult {
+        screen: views
+            .get(&params.board)
+            .filter(|view| view.is_open(Instant::now()))
+            .and_then(|view| view.screen.clone()),
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `desk.focus` (ts-0498-hb): kept until the window takes it; a later one replaces it.
+fn desk_focus(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    desk_only(session, "focus the window")?;
+    let params: DeskFocusParams = read_params("desk.focus", params)?;
+    let _ = board_root(shared, &params.board)?;
+    let focus = &params.focus;
+    let long = |text: &str| text.len() > DESK_TEXT;
+    if focus.entries.len() > DESK_TASKS
+        || long(&focus.label)
+        || focus
+            .entries
+            .iter()
+            .any(|e| long(&e.key) || long(&e.reason))
+    {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            "the focus is too large",
+        ));
+    }
+    let mut views = shared.desk_views.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(view) = views
+        .get_mut(&params.board)
+        .filter(|view| view.is_open(Instant::now()))
+    else {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "no Collide window shows this board",
+        ));
+    };
+    view.focus = Some(params.focus);
+    Ok(serde_json::to_value(Ack {}).expect("an Ack is JSON"))
 }
 
 /// The agent session of the phase's last round, empty while none is bound.

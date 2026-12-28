@@ -1496,8 +1496,13 @@ export interface Schemas {
   DaemonSubscribeParams?: DaemonSubscribeParams
   DaemonSubscribeResult?: DaemonSubscribeResult
   Decision?: Decision
+  DeskFocusParams?: DeskFocusParams
   DeskOpenParams?: DeskOpenParams
   DeskOpenResult?: DeskOpenResult
+  DeskScreenParams?: DeskScreenParams
+  DeskScreenResult?: DeskScreenResult
+  DeskSyncParams?: DeskSyncParams
+  DeskSyncResult?: DeskSyncResult
   Event?: Event
   EventListParams?: EventListParams
   EventListResult?: EventListResult
@@ -3466,6 +3471,27 @@ export interface DaemonSubscribeResult {
   replayed: number
 }
 /**
+ * `desk.focus` params: the board, and what to show of it.
+ */
+export interface DeskFocusParams {
+  board: string
+  focus: DeskFocus
+}
+/**
+ * A change to what the Tasks page shows. No entries ends the focus (the whole board).
+ */
+export interface DeskFocus {
+  entries: DeskFocusEntry[]
+  label: string
+}
+/**
+ * One task of a focus, with why it belongs.
+ */
+export interface DeskFocusEntry {
+  key: string
+  reason: string
+}
+/**
  * `desk.open` params: the board whose Desk is wanted.
  */
 export interface DeskOpenParams {
@@ -3478,6 +3504,44 @@ export interface DeskOpenResult {
   phase: string
   run: string
   session_id: string
+}
+/**
+ * `desk.screen` params.
+ */
+export interface DeskScreenParams {
+  board: string
+}
+/**
+ * `desk.screen` result: null when the window shares nothing, or no window is open.
+ */
+export interface DeskScreenResult {
+  screen: DeskScreen | null
+}
+/**
+ * What the window shows, as it shares it with the board's Desk (ts-0498-hb). Ids and names only, never task text.
+ */
+export interface DeskScreen {
+  open_run: string | null
+  open_task: string | null
+  page: string
+  /**
+   * The tasks on screen, by key.
+   */
+  tasks: string[]
+  view: string | null
+}
+/**
+ * `desk.sync` params: what the window shows now. `screen` is null when the person leaves it out.
+ */
+export interface DeskSyncParams {
+  board: string
+  screen: DeskScreen | null
+}
+/**
+ * `desk.sync` result: the focus the Desk asked for since the last sync, given once.
+ */
+export interface DeskSyncResult {
+  focus: DeskFocus | null
 }
 /**
  * One line of the event log. `wall_ms` is the wall clock in milliseconds since the Unix epoch. `experiment` is null

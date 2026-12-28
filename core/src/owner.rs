@@ -738,6 +738,15 @@ methods! {
     DeskOpen, "desk.open", Desk,
         "0.11, The Desk: starts the board's Desk session when none runs, and names the phase whose terminal shows it",
         DeskOpenParams, DeskOpenResult;
+    DeskSync, "desk.sync", Desk,
+        "0.11, The Desk: the window says what it shows, and takes the focus the Desk asked for",
+        DeskSyncParams, DeskSyncResult;
+    DeskScreenRead, "desk.screen", Desk,
+        "collide desk screen, 0.11, The Desk: what the window shows, as the person shares it",
+        DeskScreenParams, DeskScreenResult;
+    DeskFocusSet, "desk.focus", Desk,
+        "collide desk focus, 0.11, The Desk: shows only some tasks on the window's Tasks page",
+        DeskFocusParams, Ack;
     QueueList, "queue.list", Queue,
         "collide queue, 0.11, Queue: every decision waiting on the user",
         QueueListParams, QueueListResult;

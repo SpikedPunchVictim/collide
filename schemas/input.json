@@ -4174,6 +4174,60 @@
       ],
       "type": "object"
     },
+    "DeskFocus": {
+      "additionalProperties": false,
+      "description": "A change to what the Tasks page shows. No entries ends the focus (the whole board).",
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/DeskFocusEntry"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "entries"
+      ],
+      "type": "object"
+    },
+    "DeskFocusEntry": {
+      "additionalProperties": false,
+      "description": "One task of a focus, with why it belongs.",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "DeskFocusParams": {
+      "additionalProperties": false,
+      "description": "`desk.focus` params: the board, and what to show of it.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "focus": {
+          "$ref": "#/$defs/DeskFocus"
+        }
+      },
+      "required": [
+        "board",
+        "focus"
+      ],
+      "type": "object"
+    },
     "DeskOpenParams": {
       "additionalProperties": false,
       "description": "`desk.open` params: the board whose Desk is wanted.",
@@ -4206,6 +4260,115 @@
         "phase",
         "session_id"
       ],
+      "type": "object"
+    },
+    "DeskScreen": {
+      "additionalProperties": false,
+      "description": "What the window shows, as it shares it with the board's Desk (ts-0498-hb). Ids and names only, never task text.",
+      "properties": {
+        "open_run": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "open_task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page": {
+          "type": "string"
+        },
+        "tasks": {
+          "description": "The tasks on screen, by key.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "view": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "page",
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "DeskScreenParams": {
+      "additionalProperties": false,
+      "description": "`desk.screen` params.",
+      "properties": {
+        "board": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "DeskScreenResult": {
+      "additionalProperties": false,
+      "description": "`desk.screen` result: null when the window shares nothing, or no window is open.",
+      "properties": {
+        "screen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeskScreen"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DeskSyncParams": {
+      "additionalProperties": false,
+      "description": "`desk.sync` params: what the window shows now. `screen` is null when the person leaves it out.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "screen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeskScreen"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "DeskSyncResult": {
+      "additionalProperties": false,
+      "description": "`desk.sync` result: the focus the Desk asked for since the last sync, given once.",
+      "properties": {
+        "focus": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeskFocus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
       "type": "object"
     },
     "DiffFile": {
@@ -17362,11 +17525,26 @@
     "Decision": {
       "$ref": "#/$defs/Decision"
     },
+    "DeskFocusParams": {
+      "$ref": "#/$defs/DeskFocusParams"
+    },
     "DeskOpenParams": {
       "$ref": "#/$defs/DeskOpenParams"
     },
     "DeskOpenResult": {
       "$ref": "#/$defs/DeskOpenResult"
+    },
+    "DeskScreenParams": {
+      "$ref": "#/$defs/DeskScreenParams"
+    },
+    "DeskScreenResult": {
+      "$ref": "#/$defs/DeskScreenResult"
+    },
+    "DeskSyncParams": {
+      "$ref": "#/$defs/DeskSyncParams"
+    },
+    "DeskSyncResult": {
+      "$ref": "#/$defs/DeskSyncResult"
     },
     "Event": {
       "$ref": "#/$defs/Event"
