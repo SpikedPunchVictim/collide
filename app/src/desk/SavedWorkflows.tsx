@@ -7,7 +7,8 @@ import type * as G from '../owner/generated.ts'
 
 export interface SavedWorkflowsProps {
   readonly templates: readonly G.WorkflowTemplateWireOutput[]
-  readonly onUse: (template: G.WorkflowTemplateWireOutput, values: Readonly<Record<string, string>>) => void
+  /** Absent where a saved workflow cannot be launched: the list is then read-only. */
+  readonly onUse?: (template: G.WorkflowTemplateWireOutput, values: Readonly<Record<string, string>>) => void
 }
 
 export function missingTemplateParams(
@@ -26,6 +27,11 @@ export function SavedWorkflows({ templates, onUse }: SavedWorkflowsProps) {
   return (
     <section aria-label="Saved workflows" className="flex flex-col gap-2 rounded-md border bg-muted/30 p-2.5 text-xs">
       <div className="font-semibold">Saved workflows</div>
+      {onUse === undefined ? (
+        <div className="text-muted-foreground">
+          Launching a saved workflow is not built yet. This run uses the workflow chosen above.
+        </div>
+      ) : null}
       <ul className="flex flex-col gap-1.5">
         {templates.map((template) => (
           <li key={template.name} className="flex flex-wrap items-center gap-2 rounded border bg-card px-2 py-1.5">
@@ -37,22 +43,24 @@ export function SavedWorkflows({ templates, onUse }: SavedWorkflowsProps) {
               {(template.params ?? []).length === 0 ? null : (
                 <span className="text-muted-foreground">{`Params: ${(template.params ?? []).join(', ')}`}</span>
               )}
-              <Button
-                type="button"
-                size="sm"
-                variant={selectedName === template.name ? 'secondary' : 'outline'}
-                onClick={() => {
-                  setSelectedName(selectedName === template.name ? null : template.name)
-                  setValues({})
-                }}
-              >
-                Use
-              </Button>
+              {onUse === undefined ? null : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selectedName === template.name ? 'secondary' : 'outline'}
+                  onClick={() => {
+                    setSelectedName(selectedName === template.name ? null : template.name)
+                    setValues({})
+                  }}
+                >
+                  Use
+                </Button>
+              )}
             </span>
           </li>
         ))}
       </ul>
-      {picked === null ? null : (
+      {picked === null || onUse === undefined ? null : (
         <div className="flex flex-col gap-2 rounded border bg-card p-2">
           <div className="text-muted-foreground">
             {`Fill values for "${picked.name}". External grants are not saved and are approved at each launch.`}

@@ -5042,11 +5042,17 @@ fn workflow_save_template(
     };
     if let Some(parent) = yaml_path.parent() {
         std::fs::create_dir_all(parent).map_err(|err| {
-            RpcError::new(code::INTERNAL_ERROR, format!("creating workflows folder: {err}"))
+            RpcError::new(
+                code::INTERNAL_ERROR,
+                format!("creating workflows folder: {err}"),
+            )
         })?;
     }
     std::fs::write(&yaml_path, yaml.as_bytes()).map_err(|err| {
-        RpcError::new(code::INTERNAL_ERROR, format!("writing workflow file: {err}"))
+        RpcError::new(
+            code::INTERNAL_ERROR,
+            format!("writing workflow file: {err}"),
+        )
     })?;
     let wire = WorkflowTemplateWire {
         name: saved.name,

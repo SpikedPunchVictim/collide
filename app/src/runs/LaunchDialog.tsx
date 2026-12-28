@@ -288,12 +288,7 @@ export function LaunchDialog({
                 .join(', ')}`}
             </span>
           )}
-          <SavedWorkflows
-            templates={savedTemplates}
-            onUse={() => {
-              setWorkflow('collide/review')
-            }}
-          />
+          <SavedWorkflows templates={savedTemplates} />
         </div>
 
         <div className="grid grid-cols-2 gap-3">

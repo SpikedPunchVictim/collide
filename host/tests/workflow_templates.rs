@@ -48,7 +48,10 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
     };
     let err: Result<WorkflowTemplateWire, _> =
         client.call("workflow.save_template", &bad, Some(ANSWER));
-    assert!(err.is_err(), "expected nested guardMode/grants override to be refused");
+    assert!(
+        err.is_err(),
+        "expected nested guardMode/grants override to be refused"
+    );
 
     // Unknown model alias refused (fail-closed against server models.yaml).
     let bad_alias = WorkflowSaveTemplateParams {

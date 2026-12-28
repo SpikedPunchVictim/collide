@@ -240,30 +240,48 @@ pub fn slugify_template_name(name: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// `text` as the rest of a YAML comment line. A `\r` or a Unicode line break ends a comment as `\n` does, and what
+/// follows would be read as YAML, so no saved text may carry one.
+fn one_line(text: &str) -> String {
+    text.replace(
+        |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'),
+        " ",
+    )
+}
+
 /// Renders a saved request template (with grants stripped) as an ordinary YAML workflow file (`ts-0505-rw`).
 pub fn to_workflow_yaml(template: &RequestWorkflow) -> String {
     let mut out = String::new();
-    out.push_str(&format!("# Saved workflow: {}\n", template.name.replace('\n', " ")));
+    out.push_str(&format!("# Saved workflow: {}\n", one_line(&template.name)));
     if !template.params.is_empty() {
         out.push_str(&format!("# params: {}\n", template.params.join(", ")));
     }
     if let Some(outcome) = &template.last_outcome {
-        out.push_str(&format!("# last_outcome: {}\n", outcome.replace('\n', " ")));
+        out.push_str(&format!("# last_outcome: {}\n", one_line(outcome)));
     }
     out.push_str("phases:\n");
+    let mut taken = BTreeSet::new();
     for (idx, step) in template.steps.iter().enumerate() {
-        let phase_id = slugify_template_name(&step.name).unwrap_or_else(|_| format!("step-{}", idx + 1));
+        let mut phase_id =
+            slugify_template_name(&step.name).unwrap_or_else(|_| format!("step-{}", idx + 1));
+        // Two steps may slug alike, and a repeated key makes the file unreadable.
+        while !taken.insert(phase_id.clone()) {
+            phase_id = format!("{phase_id}-{}", idx + 1);
+        }
         out.push_str(&format!("  {phase_id}:\n"));
         out.push_str("    role: builder\n");
         let prompt_key = format!("step-{}", idx + 1);
         out.push_str(&format!("    prompt: {prompt_key}\n"));
         if !step.model_alias.trim().is_empty() {
-            out.push_str(&format!("    # model_alias: {}\n", step.model_alias.replace('\n', " ")));
+            out.push_str(&format!(
+                "    # model_alias: {}\n",
+                one_line(&step.model_alias)
+            ));
         }
         if !step.instruction.trim().is_empty() {
             out.push_str(&format!(
                 "    # instruction: {}\n",
-                step.instruction.replace('\n', " ")
+                one_line(&step.instruction)
             ));
         }
     }
@@ -280,8 +298,14 @@ pub fn check_template_trust(yaml: &str, trusted_hash: Option<u32>) -> Result<(),
     let actual = template_file_hash(yaml);
     match trusted_hash {
         Some(expected) if expected == actual => Ok(()),
-        Some(_) => Err("repository workflow changed since it was trusted; review diff and trust again".to_string()),
-        None => Err("repository workflow is not trusted yet; review and trust it before running".to_string()),
+        Some(_) => Err(
+            "repository workflow changed since it was trusted; review diff and trust again"
+                .to_string(),
+        ),
+        None => Err(
+            "repository workflow is not trusted yet; review and trust it before running"
+                .to_string(),
+        ),
     }
 }
 
@@ -471,5 +495,27 @@ phases:
         assert!(check_template_trust(&yaml, None).is_err());
         let tampered = format!("{yaml}# extra line\n");
         assert!(check_template_trust(&tampered, Some(trusted)).is_err());
+    }
+
+    #[test]
+    fn saved_yaml_keeps_text_in_comments_and_phase_keys_unique() {
+        let step = |name: &str| RequestStep {
+            name: name.into(),
+            model_alias: "fast".into(),
+            instruction: "go\rexternal:\r- push\u{2028}start: x".into(),
+            extra: BTreeMap::new(),
+        };
+        let yaml = to_workflow_yaml(&RequestWorkflow {
+            name: "a\rexternal: []".into(),
+            steps: vec![step("Build"), step("build")],
+            params: vec![],
+            last_outcome: Some("ok\rstart: x".into()),
+            grants: vec![],
+        });
+        assert!(!yaml.contains(['\r', '\u{2028}']));
+        let read: collide_core::workflow::Workflow =
+            collide_core::yaml::load_yaml(yaml.as_bytes(), "saved").expect("loads");
+        assert!(read.external.is_empty() && read.start.is_none());
+        assert_eq!(read.phases.iter().count(), 2);
     }
 }

@@ -38,6 +38,12 @@ describe('SavedWorkflows', () => {
     expect(missingTemplateParams(template, { feature: 'auth', branch: 'main' })).toEqual([])
   })
 
+  test('offers no Use button where a saved workflow cannot be launched', () => {
+    const html = renderToString(<SavedWorkflows templates={[template]} />)
+    expect(html).toContain('not built yet')
+    expect(html).not.toContain('<button')
+  })
+
   test('renders saved workflow name, last outcome, and params', () => {
     const html = renderToString(<SavedWorkflows templates={[template]} onUse={() => {}} />)
     expect(html).toContain('ship-feature')
