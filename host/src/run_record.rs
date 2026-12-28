@@ -54,11 +54,17 @@ pub fn recorded_phases(
     running: &HashSet<String>,
 ) -> Vec<RecordedPhase> {
     let mut names: Vec<&str> = Vec::new();
-    let started = spans
-        .iter()
-        .filter(|span| span.kind == SpanKind::Phase)
-        .filter_map(|span| span.phase.as_deref());
-    for name in started.chain(ends.iter().map(|end| end.phase.as_str())) {
+    let spanned = |kind| {
+        spans
+            .iter()
+            .filter(move |span| span.kind == kind)
+            .filter_map(|span| span.phase.as_deref())
+    };
+    // A run can be stopped while a phase waits to start, so a phase can have a wait and nothing else.
+    for name in spanned(SpanKind::Phase)
+        .chain(ends.iter().map(|end| end.phase.as_str()))
+        .chain(spanned(SpanKind::Wait))
+    {
         if !names.contains(&name) {
             names.push(name);
         }
@@ -74,8 +80,17 @@ pub fn recorded_phases(
             let phase_ns = own(SpanKind::Phase)
                 .next()
                 .and_then(|_| closed_ns(own(SpanKind::Phase)));
-            let wait_ns = closed_ns(own(SpanKind::Wait));
-            let times = phase_ns.zip(wait_ns);
+            let times = phase_ns.zip(closed_ns(own(SpanKind::Wait)));
+            // Every finished wait counts, whether or not the phase ran. With none finished, zero is known only for a
+            // phase that ran and never waited.
+            let finished = || own(SpanKind::Wait).filter(|span| span.ended_ns.is_some());
+            let wait_ns = if finished().next().is_some() {
+                closed_ns(finished())
+            } else {
+                phase_ns
+                    .filter(|_| own(SpanKind::Wait).next().is_none())
+                    .map(|_| 0)
+            };
             // Only the part of a wait inside a phase span is taken from it: a phase can wait before its span opens.
             let waits: Vec<Span> = own(SpanKind::Wait).cloned().collect();
             let active_ns: Option<u64> = times.and_then(|_| {
@@ -116,7 +131,7 @@ pub fn recorded_phases(
             RecordedPhase {
                 phase: name.to_string(),
                 active_ms: ms(active_ns),
-                wait_ms: ms(times.map(|(_, wait)| wait)),
+                wait_ms: ms(wait_ns),
                 cpu_ms: cpu_us
                     .filter(|all| !all.is_empty())
                     .map(|all| all.iter().sum::<u64>() / 1000),
@@ -495,5 +510,33 @@ mod tests {
         let spans = [span(1, SpanKind::Run, SECOND, Some(8 * SECOND))];
         assert_eq!(run_wall_ms(&spans, 20 * SECOND), Some(7000));
         assert_eq!(run_wall_ms(&[], 20 * SECOND), None);
+    }
+
+    #[test]
+    fn a_wait_before_its_phase_started_is_counted() {
+        let held = Span {
+            phase: Some("review".into()),
+            ..span(2, SpanKind::Wait, 10 * SECOND, Some(14 * SECOND))
+        };
+        let alone = recorded_phases(std::slice::from_ref(&held), &[], &HashSet::new());
+        assert_eq!(alone[0].wait_ms, Some(4000));
+        assert_eq!((alone[0].active_ms, alone[0].never_ran), (None, true));
+
+        let built = Span {
+            phase: Some("build".into()),
+            ..span(1, SpanKind::Phase, 0, Some(5 * SECOND))
+        };
+        let both = recorded_phases(&[built, held.clone()], &[], &HashSet::new());
+        assert_eq!(both.len(), 2);
+        assert_eq!((both[0].wait_ms, both[1].wait_ms), (Some(0), Some(4000)));
+
+        let open = Span {
+            ended_ns: None,
+            ..held
+        };
+        assert_eq!(
+            recorded_phases(&[open], &[], &HashSet::new())[0].wait_ms,
+            None
+        );
     }
 }

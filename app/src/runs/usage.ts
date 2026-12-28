@@ -62,6 +62,10 @@ export function summarizeCost(
   // A phase that never started has nothing to be missing; only the workspace's size on its row counts.
   const ran = phases.filter((p) => !p.never_ran)
   const rss = whole(ran.map((p) => p.max_rss_bytes))
+  // A finished wait counts even in a phase that never ran. A zero does not stand for a wait that was not read.
+  const waits = phases.map((p) => p.wait_ms).filter((v) => typeof v === 'number')
+  const waited = total(waits.length > 0 ? waits : null)
+  const unread = ran.some((p) => p.wait_ms == null)
   return {
     costUsd: figure((c) => (c.cost?.currency === 'USD' ? c.cost.amount : null)),
     input: figure((c) => c.input),
@@ -70,7 +74,7 @@ export function summarizeCost(
     cacheWrite: figure((c) => c.cache_write),
     cacheHitRate: asked > 0 ? read / asked : null,
     activeMs: total(whole(ran.map((p) => p.active_ms))),
-    waitMs: total(whole(ran.map((p) => p.wait_ms))),
+    waitMs: waited === 0 && unread ? null : waited,
     cpuMs: total(whole(ran.map((p) => p.cpu_ms))),
     peakMemoryBytes: rss === null ? null : Math.max(...rss),
     // One workspace for the run, so its size is the last one read, never a sum.

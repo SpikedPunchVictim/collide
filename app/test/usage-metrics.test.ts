@@ -140,6 +140,18 @@ describe('summarizeCost', () => {
     expect(summarizeCost(record, 'review')).toMatchObject({ activeMs: null, waitMs: null, cpuMs: null, peakMemoryBytes: null })
   })
 
+  test('counts the wait of a phase stopped before it started', () => {
+    const held = { phase: 'review', never_ran: true, wait_ms: 4000 }
+    expect(summarizeCost({ calls: [], phases: [held] })).toMatchObject({ waitMs: 4000, activeMs: null })
+    const built = { phase: 'build', active_ms: 1000, wait_ms: 500, cpu_ms: 500, max_rss_bytes: 2048 }
+    expect(summarizeCost({ calls: [], phases: [built, held] })).toMatchObject({ waitMs: 4500, activeMs: 1000, cpuMs: 500 })
+  })
+
+  test('never reads a wait that was not measured as zero', () => {
+    const phases = [{ phase: 'build', active_ms: 1000, wait_ms: 0 }, { phase: 'review' }]
+    expect(summarizeCost({ calls: [], phases }).waitMs).toBeNull()
+  })
+
   test('keeps a missing part unknown or a floor, never zero', () => {
     const cost = summarizeCost({
       calls: [
