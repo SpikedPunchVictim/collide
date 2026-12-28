@@ -33,4 +33,20 @@ describe('FocusChips', () => {
     expect(undoOnly).not.toContain('Whole board')
     expect(undoOnly).toContain('Undo')
   })
+
+  test('offers the tasks left out of the focus to be added', () => {
+    const focused = applyFocus(WHOLE_BOARD, 'Desk', [{ key: 'plan:ts-1', reason: 'why' }])
+    const html = renderToString(
+      <FocusChips
+        focus={focused}
+        candidates={[{ key: 'plan:ts-9', title: 'Left out' }]}
+        onAdd={() => {}}
+        onRemove={() => {}}
+        onClear={() => {}}
+        onUndo={() => {}}
+      />,
+    )
+    expect(html).toContain('Add a task to the focus')
+    expect(html).toContain('plan:ts-9 Left out')
+  })
 })

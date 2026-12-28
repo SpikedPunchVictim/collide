@@ -459,6 +459,7 @@ export function terminalWorld(): World {
   world.records.set('r-1', runRecord('r-1'))
   // The replay is what the terminal showed so far, so a view opened later shows it too.
   let shown = '\x1b[38;2;200;30;40mred words\x1b[0m\r\n> '
+  world.owner.handle('desk.sync', () => ({ focus: null }))
   world.owner.handle('desk.open', ({ board: id }) => ({ run: `desk-${id}`, phase: 's1', session_id: 's-1' }))
   world.owner.handle('run.take_over', () => ({ terminal: 't-1', session_id: 's-1', replay: btoa(shown) }))
   world.owner.handle('run.terminal_input', ({ terminal, data }) => {

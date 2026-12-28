@@ -19,6 +19,7 @@ import {
 import { followAppearance } from './lib/appearance.ts'
 import { EmptyBoard } from './firstrun/EmptyBoard.tsx'
 import { TasksPage } from './tasks/TasksPage.tsx'
+import type { TasksScreen } from './tasks/TasksPage.tsx'
 import { memoryStore } from './tasks/folds.ts'
 import { githubSignedOutQuietly } from './tasks/model.ts'
 import { FirstRunPage } from './firstrun/FirstRunPage.tsx'
@@ -51,7 +52,8 @@ import { StatusBar } from './frame/StatusBar.tsx'
 import type { UsageEntryRow } from './runs/usage.ts'
 import { DeskDock } from './desk/DeskDock.tsx'
 import { buildScreenContext, describeSharedContext } from './desk/context.ts'
-import { WHOLE_BOARD } from './desk/focus.ts'
+import { type FocusState, WHOLE_BOARD, applyDeskFocus } from './desk/focus.ts'
+import { useDeskSync } from './desk/useDeskSync.ts'
 import { OverviewPage } from './overview/OverviewPage.tsx'
 import { runIsOver } from './runs/runFilter.ts'
 import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.ts'
@@ -242,7 +244,14 @@ function Window({
     runsRamBytes: null,
   })
   const [shareDeskContext, setShareDeskContext] = useState(true)
-  const [deskFocus, setDeskFocus] = useState(WHOLE_BOARD)
+  // A focus is of one board: another board shows whole.
+  const [focused, setFocused] = useState<{ board: string | null; focus: FocusState }>({
+    board: null,
+    focus: WHOLE_BOARD,
+  })
+  const deskFocus = focused.board === boardId ? focused.focus : WHOLE_BOARD
+  const setDeskFocus = (focus: FocusState) => setFocused({ board: boardId, focus })
+  const [tasksScreen, setTasksScreen] = useState<TasksScreen | null>(null)
   useEffect(() => {
     let left = false
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -359,6 +368,24 @@ function Window({
     setFirst(null)
     return null
   }
+  const deskPage = settingsOpen ? 'settings' : tab
+  const onTasks = deskPage === 'tasks' ? tasksScreen : null
+  const screen = buildScreenContext({
+    page: deskPage,
+    boardId,
+    viewName: onTasks?.view,
+    visibleTaskKeys: onTasks?.tasks,
+    openTaskKey: onTasks?.openTask,
+    includeContext: shareDeskContext,
+  })
+  useDeskSync(owner, defaults ? null : boardId, screen, (asked, focus) => {
+    setFocused((now) => ({
+      board: asked,
+      focus: applyDeskFocus(now.board === asked ? now.focus : WHOLE_BOARD, focus),
+    }))
+    setSettingsOpen(false)
+    setTab('tasks')
+  })
   // What a run's task opens in, on the Overview.
   const drawerOfRun =
     missing || state.boardId === null || tasksPage.data === null
@@ -525,15 +552,7 @@ function Window({
                 boardId={board.id}
                 includeContext={shareDeskContext}
                 onToggleContext={setShareDeskContext}
-                sharedContextSummary={describeSharedContext(
-                  buildScreenContext({
-                    page: settingsOpen ? 'settings' : tab,
-                    boardId: board.id,
-                    viewName: tab === 'tasks' ? tasksPage.view : null,
-                    visibleTaskKeys: tab === 'tasks' ? (tasksPage.data?.tasks ?? []).map((t) => t.key) : [],
-                    includeContext: shareDeskContext,
-                  }),
-                )}
+                sharedContextSummary={describeSharedContext(screen)}
                 askSlot={
                   <AskButton
                     state={ask.state}
@@ -619,6 +638,7 @@ function Window({
                 onShowQueue={showOverview}
                 onLaunchTask={(task) => setLaunching(task)}
                 onOpenDesk={() => setDockOpen(true)}
+                onScreen={setTasksScreen}
                 focus={deskFocus}
                 onFocusChange={setDeskFocus}
                 includeContext={shareDeskContext}

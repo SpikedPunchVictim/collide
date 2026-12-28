@@ -24,7 +24,7 @@ import { GroupBuildDialog } from './GroupBuildDialog.tsx'
 import { type SelectableTask, rangeSelection, toggleSelection } from './selection.ts'
 import { DeskPill } from '../desk/DeskPill.tsx'
 import { FocusChips } from '../desk/FocusChips.tsx'
-import { type FocusState, clearFocus, removeFocusTask, undoFocus } from '../desk/focus.ts'
+import { type FocusState, addFocusTask, clearFocus, removeFocusTask, undoFocus } from '../desk/focus.ts'
 import { actionForKey, hasModifier } from '../frame/actions.ts'
 import { isTyping } from '../frame/tabs.ts'
 import type { OwnerClient } from '../owner/client.ts'
@@ -62,6 +62,13 @@ import { countOf, countWords } from '../lib/format.ts'
 import type { Lens } from '../ui/index.ts'
 import type { ColumnsChoice } from '../ui/state.ts'
 
+/** What the Tasks page shows, as the Desk may be told it. */
+export interface TasksScreen {
+  readonly view: string | null
+  readonly tasks: readonly string[]
+  readonly openTask: string | null
+}
+
 export interface TasksPageProps {
   /** The way to the daemon, which the drawer reads its task by. */
   readonly owner: OwnerClient
@@ -84,6 +91,8 @@ export interface TasksPageProps {
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
   /** Opens the shared Desk session beside the board (ts-0498-hb). */
   readonly onOpenDesk?: () => void
+  /** Told what the page shows, for the Desk (ts-0498-hb). */
+  readonly onScreen?: (screen: TasksScreen) => void
   /** Optional active Desk focus chip state (ts-0498-hb). */
   readonly focus?: FocusState
   readonly onFocusChange?: (next: FocusState) => void
@@ -126,6 +135,7 @@ export function TasksPage({
   onShowQueue,
   onLaunchTask,
   onOpenDesk,
+  onScreen,
   focus,
   onFocusChange,
   includeContext,
@@ -195,6 +205,7 @@ export function TasksPage({
       onShowQueue={onShowQueue}
       onLaunchTask={onLaunchTask}
       onOpenDesk={onOpenDesk}
+      onScreen={onScreen}
       focus={focus}
       onFocusChange={onFocusChange}
       includeContext={includeContext}
@@ -265,6 +276,8 @@ interface BoardProps {
   readonly onShowQueue?: () => void
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
   readonly onOpenDesk?: () => void
+  /** Told what the page shows, for the Desk (ts-0498-hb). */
+  readonly onScreen?: (screen: TasksScreen) => void
   readonly focus?: FocusState
   readonly onFocusChange?: (next: FocusState) => void
   readonly includeContext?: boolean
@@ -274,7 +287,7 @@ interface BoardProps {
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue, onLaunchTask, onOpenDesk, focus, onFocusChange, includeContext, onToggleContext, onRetry } = props
+  const { describe, onShowQueue, onLaunchTask, onOpenDesk, onScreen, focus, onFocusChange, includeContext, onToggleContext, onRetry } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -351,6 +364,11 @@ function Board(props: BoardProps) {
       : (data.tasks.find((task) => cardIdOf(task) === selected) ??
         everyTask.find((task) => cardIdOf(task) === selected) ??
         null)
+  const screenTasks = JSON.stringify(shownData.tasks.map((t) => t.key))
+  const shownKey = chosen?.key ?? null
+  useEffect(() => {
+    onScreen?.({ view, tasks: JSON.parse(screenTasks), openTask: shownKey })
+  }, [onScreen, view, screenTasks, shownKey])
   // What the drawer shows now: the epic picked, else the task selected. A target that left the board is still shown.
   const gone = epicOpen && picked !== null && pickedEpic === null
   const here: Target | null =
@@ -574,6 +592,8 @@ function Board(props: BoardProps) {
         {focus === undefined || onFocusChange === undefined ? null : (
           <FocusChips
             focus={focus}
+            candidates={data.tasks.filter((task) => !focus.entries.some((e) => e.key === task.key))}
+            onAdd={(entry) => onFocusChange(addFocusTask(focus, entry))}
             onRemove={(key) => onFocusChange(removeFocusTask(focus, key))}
             onClear={() => onFocusChange(clearFocus(focus))}
             onUndo={() => onFocusChange(undoFocus(focus))}
