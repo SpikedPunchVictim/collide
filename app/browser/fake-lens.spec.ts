@@ -8,8 +8,8 @@
 // lens removes the lens board.
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { openAsk } from './support/pages.ts'
 
-const askButton = (page: Page) => page.getByRole('button', { name: /^(Ask|Asking…)/ }).first()
 const box = (page: Page) => page.getByRole('dialog', { name: 'Ask an agent' })
 const chip = (page: Page) => page.getByRole('region', { name: 'What the ask changed' })
 const lens = (page: Page) => page.getByRole('region', { name: 'Lens', exact: true })
@@ -27,7 +27,7 @@ let requests = 0
 
 async function ask(page: Page, request: string): Promise<string> {
   const before = await page.evaluate(() => window.collideFake.callsTo('ask.start').length)
-  await askButton(page).click()
+  await openAsk(page)
   await box(page).getByLabel('Ask', { exact: true }).fill(request)
   await box(page).getByRole('button', { name: 'Ask the agent', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ask.start').length)).toBe(before + 1)

@@ -156,7 +156,7 @@ export function AskBox({ state, onAsk, onCancel, onOpenAgents, now = Date.now() 
       <p className="text-sm text-muted-foreground">
         {state.agent === null ? 'The agent the settings name' : state.agent}.
         {claimOf(state, warning)}{' '}
-        It changes only what this window shows, and each ask starts fresh.
+        It changes only what this window shows, and each ask starts fresh and uses your agent&apos;s plan or credit.
       </p>
       {warning === null ? null : warning.agents ? (
         <ConfinementWarning words={warning.words} onOpenAgents={onOpenAgents} />

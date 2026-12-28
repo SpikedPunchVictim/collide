@@ -5,9 +5,9 @@
 import { type Page } from '@playwright/test'
 import { onDay } from './support/day.ts'
 import { expect, test } from './support/fixtures.ts'
+import { askButton, openAsk } from './support/pages.ts'
 
 const card = (page: Page, title: string) => page.locator('[data-card]', { hasText: title })
-const askButton = (page: Page) => page.getByRole('button', { name: /^(Ask|Asking…)/ }).first()
 const box = (page: Page) => page.getByRole('dialog', { name: 'Ask an agent' })
 const tryButton = (page: Page) => box(page).getByRole('button', { name: 'Try an example', exact: true })
 const examples = (page: Page) => page.getByRole('dialog', { name: 'Examples to try' })
@@ -18,7 +18,7 @@ const GROUPS = [{ name: 'Same file', ids: ['plan:ts-0001-aa', 'plan:ts-0002-bb']
 
 /** Opens the box, types the request and sends it. Gives the id the window made for the ask. */
 async function ask(page: Page, request: string): Promise<string> {
-  await askButton(page).click()
+  await openAsk(page)
   await box(page).getByLabel('Ask', { exact: true }).fill(request)
   await box(page).getByRole('button', { name: 'Ask the agent', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ask.start').length)).toBe(1)
@@ -58,7 +58,7 @@ const end = (page: Page, id: string, outcome: unknown = FINISHED) => stream(page
 test('the box names the agent the settings pick, offers examples, and has no picker', async ({ openFake }) => {
   const page = await openFake('tasks-ask')
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await askButton(page).click()
+  await openAsk(page)
   await expect(box(page)).toContainText('claude-haiku (Claude Code, haiku)')
   await expect(box(page)).toContainText("It can read and search this board's folder; it cannot write or run commands.")
   await expect(box(page)).toContainText('each ask starts fresh')
@@ -70,7 +70,7 @@ test('the box names the agent the settings pick, offers examples, and has no pic
 test('an idle box warns, with the date, that its agent was acknowledged as not confined', async ({ openFake }) => {
   const page = await openFake('tasks-ask-red', onDay(2026, 11, 29))
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await askButton(page).click()
+  await openAsk(page)
   await expect(box(page)).toContainText(
     'claude-haiku is not confined: its own settings let it write and run commands. ' +
       'You acknowledged this Yesterday.',
@@ -87,7 +87,7 @@ test('a refusal has Agents…, which shuts the box and opens Settings on Agents 
 }) => {
   const page = await openFake('tasks-ask-unacknowledged')
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await askButton(page).click()
+  await openAsk(page)
   await expect(box(page)).toContainText('Acknowledge it in Agents before you ask.')
   await agentsButton(page).click()
   await expect(box(page)).toHaveCount(0)
@@ -101,13 +101,13 @@ test('Agents… shows Agents again after the person moved to another tab, and th
 }) => {
   const page = await openFake('tasks-ask-red')
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await askButton(page).click()
+  await openAsk(page)
   await expect(agentsButton(page)).toBeVisible()
   await agentsButton(page).click()
   await expect(settingsTab(page, 'Agents')).toHaveAttribute('aria-selected', 'true')
   await settingsTab(page, 'General').click()
   await expect(settingsTab(page, 'General')).toHaveAttribute('aria-selected', 'true')
-  await askButton(page).click()
+  await openAsk(page)
   await agentsButton(page).click()
   await expect(settingsTab(page, 'Agents')).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Back to the board' }).click()
@@ -119,14 +119,14 @@ test('Agents… shows Agents again after the person moved to another tab, and th
 test('an agent that is not red has no Agents… in its box', async ({ openFake }) => {
   const page = await openFake('tasks-ask')
   await expect(card(page, 'Write the parser')).toBeVisible()
-  await askButton(page).click()
+  await openAsk(page)
   await expect(box(page)).toContainText('it cannot write or run commands')
   await expect(agentsButton(page)).toHaveCount(0)
 })
 
 test('an example is an ask, which goes out with the board, the agent and the words', async ({ openFake }) => {
   const page = await openFake('tasks-ask')
-  await askButton(page).click()
+  await openAsk(page)
   await tryButton(page).click()
   await expect(tryButton(page)).toHaveAttribute('aria-expanded', 'true')
   await expect(examples(page).getByRole('button')).toHaveCount(5)
@@ -140,7 +140,7 @@ test('an example is an ask, which goes out with the board, the agent and the wor
 
 test('an example puts its words in the box, and the box shows them while the ask runs', async ({ openFake }) => {
   const page = await openFake('tasks-ask')
-  await askButton(page).click()
+  await openAsk(page)
   const input = box(page).getByLabel('Ask', { exact: true })
   await input.fill('words typed before')
   await tryButton(page).click()
@@ -180,7 +180,7 @@ test('Escape closes the examples with nothing asked, and Try has the focus back;
   openFake,
 }) => {
   const page = await openFake('tasks-ask')
-  await askButton(page).click()
+  await openAsk(page)
   await tryButton(page).click()
   await expect(examples(page)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -201,7 +201,7 @@ test('an ask goes on with the box shut, and a failure then puts a red dot on the
   await expect(askButton(page)).toContainText('Asking…')
   await end(page, id, { ...FINISHED, end: { type: 'failed', text: 'agent error: the API answered with status 500' } })
   await expect(page.getByRole('img', { name: 'The last ask failed' })).toBeVisible()
-  await askButton(page).click()
+  await openAsk(page)
   await expect(box(page).getByRole('status')).toContainText('agent error: the API answered with status 500')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('img', { name: 'The last ask failed' })).toHaveCount(0)

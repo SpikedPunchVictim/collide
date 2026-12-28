@@ -34,6 +34,7 @@ export function DeskDock({
         <p className="truncate text-xs text-muted-foreground max-md:sr-only">
           Ask it anything about this board. It starts runs for code, and edits none itself.
         </p>
+        <span className="text-xs text-muted-foreground">Uses your agent&apos;s plan or credit.</span>
         {onToggleContext === undefined || sharedContextSummary == null ? null : (
           <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" title={sharedContextSummary}>
             <input

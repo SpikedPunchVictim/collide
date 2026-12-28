@@ -65,6 +65,7 @@ export function DescribeBox({ state, onDescribe, onCancel }: DescribeBoxProps) {
         <Button type="submit" size="sm" disabled={busy}>
           Show the tasks
         </Button>
+        <span className="text-xs text-muted-foreground">Uses your agent&apos;s plan or credit.</span>
         {busy || mine ? null : <TryExamples examples={DESCRIBE_EXAMPLES} onChoose={describeExample} />}
       </form>
       {busy && mine ? (

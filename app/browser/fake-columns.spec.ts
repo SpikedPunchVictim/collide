@@ -4,12 +4,12 @@
 // page plays the world `tasks-columns` (`test/support/tasks-world.ts`).
 import { type Page } from '@playwright/test'
 import { expect, test } from './support/fixtures.ts'
+import { openAsk } from './support/pages.ts'
 
 const column = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const card = (page: Page, title: string) => page.locator('[data-card]', { hasText: title })
 const columnNames = (page: Page) =>
   page.locator('section[data-column]').evaluateAll((each) => each.map((one) => one.getAttribute('aria-label')))
-const askButton = (page: Page) => page.getByRole('button', { name: /^(Ask|Asking…)/ }).first()
 const box = (page: Page) => page.getByRole('dialog', { name: 'Ask an agent' })
 
 const FINISHED = { end: { type: 'finished' }, cost: { type: 'not_reported' }, quality: 'unreported' }
@@ -18,7 +18,7 @@ let requests = 0
 
 async function ask(page: Page, request: string): Promise<string> {
   const before = await page.evaluate(() => window.collideFake.callsTo('ask.start').length)
-  await askButton(page).click()
+  await openAsk(page)
   await box(page).getByLabel('Ask', { exact: true }).fill(request)
   await box(page).getByRole('button', { name: 'Ask the agent', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('ask.start').length)).toBe(before + 1)

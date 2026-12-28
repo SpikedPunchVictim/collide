@@ -14,6 +14,7 @@ import { WITHIN, until } from './octo-board.ts'
 import { MARKER } from './real-ask.ts'
 import { SNIPPETS, type SnippetKind } from '../../src/settings/endpoint-snippets.ts'
 import { SOURCE_ROOT, type World, waitFor } from './world.ts'
+import { openAsk } from './pages.ts'
 
 /** The Tasks request of plan 0.11 (the owner's own words, 0.11 "Two requests the owner gave as examples"). */
 export const TASKS_REQUEST =
@@ -118,7 +119,7 @@ export async function askOnPage(
   const known = new Set(askIds(world))
   const page = await boardPage(world, openPage)
   try {
-    await page.getByRole('button', { name: 'Ask an agent', exact: true }).click()
+    await openAsk(page)
     const box = page.getByRole('dialog', { name: 'Ask an agent' })
     await box.getByLabel('Ask', { exact: true }).fill(request)
     await box.getByRole('button', { name: 'Ask the agent', exact: true }).click()
