@@ -8021,7 +8021,7 @@ fn judge_write(
                     .and_then(|v| v.as_str())
                     == Some("accepted"))
         {
-            Some("accepted")
+            Some("accept")
         } else {
             None
         };
