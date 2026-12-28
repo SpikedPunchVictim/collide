@@ -1,7 +1,7 @@
 ---
 id: ts-0362-mp
 kind: task
-status: ready
+status: done
 title: "Write the pack files of `collide/review`"
 owners: []
 links:
