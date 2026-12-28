@@ -163,6 +163,18 @@ pub trait DaemonLink {
     /// Tells the link that the window started with defaults, or came back from it. The next call goes over a
     /// connection made in that mode. A link that has no modes ignores it.
     fn set_defaults(&mut self, _defaults: bool) {}
+
+    /// A call that takes minutes, so the next one is not held up by it. A link with no connection of its own to give
+    /// answers it at once.
+    fn call_apart(&mut self, request: &Request) -> Result<CallWait, RpcError> {
+        let (answer, wait) = mpsc::channel();
+        let result = match self.call(request) {
+            Response::Success { result, .. } => Ok(result),
+            Response::Failure { error, .. } => Err(error),
+        };
+        let _ = answer.send(result);
+        Ok(wait)
+    }
 }
 
 /// Starts the daemon when its socket does not answer (0.2, Starting the daemon).
@@ -417,6 +429,26 @@ impl DaemonLink for SocketLink {
         }
     }
 
+    fn call_apart(&mut self, request: &Request) -> Result<CallWait, RpcError> {
+        let (access, defaults) = (self.access.clone(), self.defaults);
+        let (method, params) = (request.method.clone(), request.params.clone());
+        let (answer, wait) = mpsc::channel();
+        thread::Builder::new()
+            .name("collide-disk-call".into())
+            .spawn(move || {
+                let result = access.connect_as(defaults).and_then(|mut client| {
+                    match client.call::<Value, Value>(&method, &params, Some(DISK_WAIT)) {
+                        Ok(result) => Ok(result),
+                        Err(ClientError::Rpc(error)) => Err(error),
+                        Err(error) => Err(dropped(&method, &error, DISK_WAIT)),
+                    }
+                });
+                let _ = answer.send(result);
+            })
+            .map_err(|error| unavailable(format!("could not start the call's thread: {error}")))?;
+        Ok(wait)
+    }
+
     fn call(&mut self, request: &Request) -> Response {
         match self.call_value(request) {
             Ok(result) => Response::success(request.id.clone(), result),
@@ -424,6 +456,13 @@ impl DaemonLink for SocketLink {
         }
     }
 }
+
+/// How long `workspace.disk` and `workspace.clear` are waited for, as long as the command line waits: a large cache
+/// takes minutes to measure and to delete.
+const DISK_WAIT: Duration = Duration::from_secs(600);
+
+/// Where the answer of a call that goes on apart from the shell arrives.
+pub type CallWait = mpsc::Receiver<Result<Value, RpcError>>;
 
 /// How long the pump waits for one notice before it looks at the stop flag.
 const PUMP_TICK: Duration = Duration::from_millis(200);
@@ -1255,6 +1294,14 @@ impl Shell {
             Rpc::Handled(handled) => {
                 self.completed.extend(handled.completed);
                 Ok(Begun::Answered(answer(handled.response)))
+            }
+            Rpc::Forward
+                if matches!(
+                    Method::from_name(&request.method),
+                    Some(Method::WorkspaceDisk | Method::WorkspaceClear)
+                ) =>
+            {
+                self.link.call_apart(&request).map(Begun::Pending)
             }
             Rpc::Forward => match AskMethod::from_name(&request.method) {
                 None => Ok(Begun::Answered(answer(self.link.call(&request)))),

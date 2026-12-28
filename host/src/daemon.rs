@@ -1323,6 +1323,12 @@ impl Daemon {
         record_egress_of_all_runs(&store, &paths.runs_dir, &log);
         // A limit that reset while no daemon ran is resumed by this one, with no client connected.
         file_runs.recover(&phases);
+        // What a clear that was cut short left aside.
+        if let Some(data_dir) = paths.runs_dir.parent().map(Path::to_path_buf) {
+            std::thread::spawn(move || {
+                let _ = toolchain_cache::sweep(&data_dir);
+            });
+        }
         let listener =
             bind_socket(&paths).inspect_err(|e| log.line(&format!("cannot start: {e}")))?;
         log.line(&format!("listening on {}", paths.socket.display()));
@@ -1485,6 +1491,11 @@ impl Daemon {
     /// How the daemon before this one ended: a stop, host shutdown at logout, or a crash.
     pub fn previous_end(&self) -> login::End {
         self.shared.previous_end
+    }
+
+    /// Holds `board`'s cache as `workspace.clear` does while it deletes ([`FileRuns::hold_cache`]).
+    pub fn hold_cache(&self, board: &str) -> Option<crate::file_run::CacheHold<'_>> {
+        self.shared.file_runs.hold_cache(board)
     }
 
     pub fn paths(&self) -> &DaemonPaths {
@@ -6394,7 +6405,15 @@ fn workspace_clear(
     let cleared = match &run {
         None => match cache_blocked(shared, &board)? {
             Some(why) => Err(why),
-            None => toolchain_cache::clear(data_dir(shared)?, &board, false).map(|_| ()),
+            // Looked at again under the hold: a run may have started since. The first look keeps a refused clear
+            // from holding back the next phase of a run that was already going.
+            None => match shared.file_runs.hold_cache(&board) {
+                None => Err("the cache is already being cleared".to_string()),
+                Some(_held) => match cache_blocked(shared, &board)? {
+                    Some(why) => Err(why),
+                    None => toolchain_cache::clear(data_dir(shared)?, &board, false).map(|_| ()),
+                },
+            },
         },
         Some(run) => {
             let row = shared

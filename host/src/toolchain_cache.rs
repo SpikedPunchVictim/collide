@@ -448,14 +448,65 @@ fn make_folder(path: &Path) -> io::Result<()> {
         .create(path)
 }
 
-/// Deletes the cache of `board`, by its exact path (board removal). `Ok(false)` when there was none.
+/// The folder beside the boards' caches that a cache is moved into to be deleted. A board id cannot start with a dot.
+const CLEARING: &str = ".clearing";
+
+/// Deletes the cache of `board` (board removal and `workspace.clear`). `Ok(false)` when there was none. It is moved
+/// aside first, so a delete that fails or is cut short leaves no part of a folder that [`ensure`] would take as whole.
+/// What is left aside is deleted by [`sweep`].
 pub fn remove(data_dir: &Path, board: &str) -> Result<bool, String> {
     let path = cache_path(data_dir, board)?;
-    match fs::remove_dir_all(&path) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(format!("deleting {}: {error}", path.display())),
+    let failed = |error: io::Error| format!("deleting {}: {error}", path.display());
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // An earlier delete may have left its folder aside. It is not this call's to report.
+            let _ = sweep(data_dir);
+            return Ok(false);
+        }
+        Err(error) => return Err(failed(error)),
+        Ok(_) => {}
     }
+    let clearing = data_dir.join(CACHES_DIR).join(CLEARING);
+    make_folder(&clearing).map_err(failed)?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let aside = clearing.join(format!("{board}-{nanos}"));
+    crate::os::fs::rename(&path, &aside).map_err(failed)?;
+    match sweep(data_dir) {
+        Err(message) if fs::symlink_metadata(&aside).is_ok() => Err(format!(
+            "{message}. The cache is out of use, and Collide tries again at the next clear or start"
+        )),
+        _ => Ok(true),
+    }
+}
+
+/// Deletes every cache that was moved aside to be deleted. One sweep runs at a time. The first failure is returned
+/// after the others are tried.
+pub fn sweep(data_dir: &Path) -> Result<(), String> {
+    static SWEEPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _sweeping = SWEEPING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let clearing = data_dir.join(CACHES_DIR).join(CLEARING);
+    let failed = |path: &Path, error: io::Error| format!("deleting {}: {error}", path.display());
+    let entries = match fs::read_dir(&clearing) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(failed(&clearing, error)),
+    };
+    let mut first = Ok(());
+    for entry in entries {
+        let deleted = match entry {
+            Ok(entry) => {
+                let path = entry.path();
+                delete_folder(&path).map_err(|error| failed(&path, error))
+            }
+            Err(error) => Err(failed(&clearing, error)),
+        };
+        first = first.and(deleted);
+    }
+    first
 }
 
 /// Allocated disk usage and timestamp for one toolchain subfolder (`cargo`, `pnpm-store`, etc.; ts-0334-qs).
@@ -718,5 +769,31 @@ mod hygiene_tests {
         assert!(clear(&data_dir, "b-1", false).unwrap());
         let after_clear = inspect(&data_dir, "b-1").unwrap();
         assert_eq!(after_clear.total_bytes, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_delete_that_fails_leaves_no_part_of_a_cache_and_is_finished_later() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = TempDir::new();
+        let cache = data.0.join(CACHES_DIR).join("b-1");
+        for row in ROWS {
+            fs::create_dir_all(cache.join(row.folder)).unwrap();
+        }
+        let locked = cache.join("cargo/locked");
+        fs::create_dir(&locked).unwrap();
+        fs::write(locked.join("entry"), "x").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let message = clear(&data.0, "b-1", false).unwrap_err();
+        assert!(message.contains("deleting"), "{message}");
+        assert!(!cache.exists(), "nothing is left where a run would use it");
+
+        let clearing = data.0.join(CACHES_DIR).join(CLEARING);
+        let left = fs::read_dir(&clearing).unwrap().next().unwrap().unwrap();
+        let locked = left.path().join("cargo/locked");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(clear(&data.0, "b-1", false), Ok(false));
+        assert_eq!(fs::read_dir(&clearing).unwrap().count(), 0);
     }
 }

@@ -24,9 +24,10 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn start(root: &TempRoot) -> Daemon {
     let shell = root
@@ -378,4 +379,36 @@ fn the_command_lists_asks_and_clears() {
     assert!(text.contains("The next run makes it again"), "{text}");
     assert!(!cache.exists());
     rig.daemon.stop();
+}
+
+#[test]
+fn a_cache_that_is_being_cleared_is_not_cleared_twice() {
+    let mut rig = rig();
+    let mut client = connect(&rig.daemon);
+    let held = rig.daemon.hold_cache(&rig.board).unwrap();
+    let refused: WorkspaceClearResult = call(
+        &mut client,
+        "workspace.clear",
+        &json!({ "board": rig.board }),
+    );
+    assert!(
+        format!("{refused:?}").contains("already being cleared"),
+        "{refused:?}"
+    );
+    drop(held);
+    assert_eq!(rig.clear(None), WorkspaceClearResult::Cleared {});
+    rig.daemon.stop();
+}
+
+#[test]
+fn a_daemon_that_starts_deletes_what_a_clear_left_aside() {
+    let root = TempRoot::new();
+    let left = data_file(&root, "toolchains/.clearing", "b-1/entry").join("b-1");
+    let daemon = start(&root);
+    let limit = Instant::now() + Duration::from_secs(10);
+    while left.exists() && Instant::now() < limit {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!left.exists());
+    daemon.stop();
 }
