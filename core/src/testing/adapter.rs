@@ -145,6 +145,7 @@ pub fn sample_launch_request() -> LaunchRequest {
             label: None,
             gates: Vec::new(),
             outputs: Vec::new(),
+            required_sections: Vec::new(),
             record: false,
             sandbox: None,
             on_cold: OnCold::default(),

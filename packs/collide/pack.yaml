@@ -1,17 +1,59 @@
 apiVersion: collide/v0
 name: collide
+requires:
+  agents: [claude]
 
-# `collide/review` (0.4, The built-in `collide` pack): build, review, then fix or close. This manifest declares
-# what the pack has today, which is the workflow table. The roles, prompts, `merge-local` and the decision script
-# it names come with the pack's own files (Stage 3), and nothing resolves those names before then. The loop the
-# plan settles (revision 35) adds adjudicate, a closing fix and an acceptance check, and its decision script stops
-# on blocking findings, never on a count of them (`docs/REVIEW_STRATEGY_BEST_PRACTICES.md`). Stage 8 brings this
-# table to that shape.
-#
+launch:
+  review_budget: { type: integer, minimum: 1, default: 5 }
+  clean_rounds: { type: integer, minimum: 1, default: 1 }
+
+integrations:
+  merge-local: { script: src/hooks/merge-local.ts }
+
+roles:
+  builder:
+    agent: claude
+    definition: agents/builder.md
+    model: balanced
+  reviewer:
+    agent: claude
+    definition: agents/reviewer.md
+    model: strong
+    readOnly: true
+    config: lean
+  adjudicator:
+    agent: claude
+    definition: agents/adjudicator.md
+    model: fast
+    readOnly: true
+    config: lean
+  fixer:
+    agent: claude
+    definition: agents/fixer.md
+    model: balanced
+  acceptance:
+    agent: claude
+    definition: agents/acceptance.md
+    model: fast
+    readOnly: true
+    config: lean
+
+prompts:
+  build: prompts/build.md
+  review: prompts/review.md
+  adjudicate: prompts/adjudicate.md
+  fix: prompts/fix.md
+  closing-fix: prompts/closing-fix.md
+  acceptance: prompts/acceptance.md
+
 # `collide/quick`: one agent phase in a worktree, then review. The task goes `active` at the start and `review` at
 # the end, by category. The last phase ends the run `done`, and accept, re-prompt and discard are the review's. The
 # daemon reads the phases from this table; the two status moves are still written in it too, and a test holds them to
 # each other (`host/tests/quick_sequence.rs`).
+#
+# `collide/review`: the revision 35 review-and-fix loop (`docs/REVIEW_STRATEGY_BEST_PRACTICES.md`). Stops on blocking
+# findings, never on finding counts; checks acceptance before closing; sends reversals, budget exhaustion, and
+# unmet/missing acceptance to `ask_human`.
 workflows:
   quick:
     integrate: collide/merge-local
@@ -25,16 +67,70 @@ workflows:
     integrate: collide/merge-local
     on_start: [{ op: setStatus, args: { category: active } }]
     on_end: [{ op: setStatus, args: { category: review }, when: 'outcome == "closed"' }]
+    start: build
     phases:
-      build: { role: builder, prompt: build, label: build }
+      build:
+        role: builder
+        prompt: build
+        label: build
+        then: review
       review:
         role: reviewer
         prompt: review
         label: "r{{ round }}"
+        on_cold: fresh
         outputs: [findings.md]
+        required_sections: [verdict, findings, acceptance, "checks run"]
+        fanout: { models: [strong, fast], when: "round == 1" }
+        then: adjudicate
+      adjudicate:
+        role: adjudicator
+        prompt: adjudicate
+        label: "adj{{ round }}"
+        outputs: [round-record.md, decision-state.json, fix-brief.md]
         then:
-          script: workflow/next.ts
-          tokens: [fix, close, stop]
-          on: { fix: fix, close: { end: closed }, stop: ask_human }
-          show: [review/findings.md]
-      fix: { role: builder, prompt: { artifact: review/findings.md }, label: "fix{{ round }}", then: review }
+          script: src/workflow/next.ts
+          tokens: [fix, closing_fix, review, acceptance, ask_reversal, ask_budget]
+          on:
+            fix: fix
+            closing_fix: closing_fix
+            review: review
+            acceptance: acceptance
+            ask_reversal: ask_human
+            ask_budget: ask_human
+          show: [adjudicate/round-record.md]
+      fix:
+        role: fixer
+        prompt: fix
+        label: "fix{{ round }}"
+        then: review
+      closing_fix:
+        role: fixer
+        prompt: closing-fix
+        label: closing-fix
+        outputs: [closing-fix.json]
+        then:
+          script: src/workflow/next.ts
+          tokens: [fix, closing_fix, review, acceptance, ask_reversal, ask_budget]
+          on:
+            fix: fix
+            closing_fix: closing_fix
+            review: review
+            acceptance: acceptance
+            ask_reversal: ask_human
+            ask_budget: ask_human
+          show: [adjudicate/round-record.md, closing_fix/closing-fix.json]
+      acceptance:
+        role: acceptance
+        prompt: acceptance
+        label: acceptance
+        on_cold: fresh
+        outputs: [acceptance.md, acceptance.json]
+        then:
+          script: src/workflow/next.ts
+          tokens: [close, ask_acceptance, ask_missing_criteria]
+          on:
+            close: { end: closed }
+            ask_acceptance: ask_human
+            ask_missing_criteria: ask_human
+          show: [acceptance/acceptance.md]

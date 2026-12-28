@@ -93,10 +93,18 @@ function stagePack(name: string, to: string) {
   for (const entry of readdirSync(packDir).filter((entry) => !NOT_COPIED.has(entry))) {
     copyTree(join(packDir, entry), join(to, entry))
   }
-  if (!existsSync(join(packDir, 'package.json'))) return
-  tsc(packDir, ['-p', 'tsconfig.build.json', '--outDir', join(to, 'src')])
+  const hasPkg = existsSync(join(packDir, 'package.json'))
+  const hasTsBuild = existsSync(join(packDir, 'tsconfig.build.json'))
+  if (!hasPkg && !hasTsBuild) return
+  // Dependency-free packs (e.g. `packs/collide`) compile with the SDK's `typescript` without needing their own `node_modules`.
+  const tscOwner = hasPkg ? packDir : sdkDir
+  execFileSync(
+    process.execPath,
+    [join(tscOwner, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.build.json', '--outDir', join(to, 'src')],
+    { cwd: packDir, stdio: 'inherit' },
+  )
   writeFileSync(join(to, 'package.json'), '{"private": true, "type": "module"}\n')
-  copyOwnDependencies(packDir, to)
+  if (hasPkg) copyOwnDependencies(packDir, to)
 }
 
 // The SDK's own `build` script, step by step.

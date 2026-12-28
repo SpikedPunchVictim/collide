@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "typeRoots": ["../../packages/pack-sdk/node_modules/@types"],
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src"]
+}

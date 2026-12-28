@@ -652,6 +652,13 @@
         "record": {
           "type": "boolean"
         },
+        "required_sections": {
+          "description": "Required headings in the phase's report before it counts as complete (e.g. `verdict`, `findings`,\n`acceptance`, `checks run`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "role": {
           "minLength": 1,
           "type": "string"

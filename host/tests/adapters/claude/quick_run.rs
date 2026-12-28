@@ -1090,7 +1090,14 @@ fn run_preview_resolves_workflow_phases_and_task_readiness() {
             .iter()
             .map(|p| p.name.as_str())
             .collect::<Vec<_>>(),
-        ["build", "review", "fix"]
+        [
+            "build",
+            "review",
+            "adjudicate",
+            "fix",
+            "closing_fix",
+            "acceptance"
+        ]
     );
     assert!(review_preview.tasks[0].accepted);
 

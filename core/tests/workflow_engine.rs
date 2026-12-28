@@ -39,17 +39,7 @@ fn repo_path(rel: &str) -> std::path::PathBuf {
 }
 
 fn load_collide_pack() -> BTreeMap<String, PackManifest> {
-    let mut manifest: PackManifest = load_yaml_file(&repo_path("packs/collide/pack.yaml")).unwrap();
-    // Register the `merge-local` integration entry so `resolve_implementations` resolves `collide/merge-local`.
-    manifest.integrations.insert(
-        "merge-local".to_string(),
-        HookEntry {
-            script: "hooks/merge-local.ts".to_string(),
-            timeout: None,
-            grace: None,
-            outputs: BTreeMap::new(),
-        },
-    );
+    let manifest: PackManifest = load_yaml_file(&repo_path("packs/collide/pack.yaml")).unwrap();
     BTreeMap::from([("collide".to_string(), manifest)])
 }
 
@@ -187,7 +177,7 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
     );
     run.rounds.insert("review".into(), 1);
 
-    // review (round 1) with token "fix" -> fix (round 1)
+    // review (round 1) -> adjudicate (round 1)
     let step2 = engine
         .advance(
             &review,
@@ -196,12 +186,34 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
                 phase: "review".into(),
                 round: 1,
                 outcome: PhaseOutcome::Ended,
-                token: Some("fix".into()),
+                token: None,
             },
         )
         .unwrap();
     assert_eq!(
         step2,
+        Advance::Phase {
+            name: "adjudicate".into(),
+            round: 1
+        }
+    );
+    run.rounds.insert("adjudicate".into(), 1);
+
+    // adjudicate (round 1) with token "fix" -> fix (round 1)
+    let step3 = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "adjudicate".into(),
+                round: 1,
+                outcome: PhaseOutcome::Ended,
+                token: Some("fix".into()),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        step3,
         Advance::Phase {
             name: "fix".into(),
             round: 1
@@ -210,7 +222,7 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
     run.rounds.insert("fix".into(), 1);
 
     // fix -> review (round 2!)
-    let step3 = engine
+    let step4 = engine
         .advance(
             &review,
             &run,
@@ -223,7 +235,7 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
         )
         .unwrap();
     assert_eq!(
-        step3,
+        step4,
         Advance::Phase {
             name: "review".into(),
             round: 2
@@ -231,14 +243,14 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
     );
     run.rounds.insert("review".into(), 2);
 
-    // Undeclared token is refused naming the token.
+    // Undeclared token on adjudicate is refused naming the token.
     let bad = engine
         .advance(
             &review,
             &run,
             &PhaseEnded {
-                phase: "review".into(),
-                round: 2,
+                phase: "adjudicate".into(),
+                round: 1,
                 outcome: PhaseOutcome::Ended,
                 token: Some("bogus".into()),
             },
@@ -246,25 +258,67 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
         .unwrap_err();
     assert!(bad.to_string().contains("bogus"), "{bad}");
 
-    // Token "stop" -> AskHuman with cause Decision { token: "stop" }.
-    let asked = engine
+    // adjudicate tokens "ask_reversal" and "ask_budget" -> AskHuman with matching Decision token.
+    for ask_token in ["ask_reversal", "ask_budget"] {
+        let asked = engine
+            .advance(
+                &review,
+                &run,
+                &PhaseEnded {
+                    phase: "adjudicate".into(),
+                    round: 1,
+                    outcome: PhaseOutcome::Ended,
+                    token: Some(ask_token.into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            asked,
+            Advance::AskHuman {
+                cause: AskHumanCause::Decision {
+                    token: ask_token.into()
+                }
+            }
+        );
+    }
+
+    // adjudicate "closing_fix" -> closing_fix; closing_fix "acceptance" -> acceptance.
+    let closing = engine
         .advance(
             &review,
             &run,
             &PhaseEnded {
-                phase: "review".into(),
-                round: 2,
+                phase: "adjudicate".into(),
+                round: 1,
                 outcome: PhaseOutcome::Ended,
-                token: Some("stop".into()),
+                token: Some("closing_fix".into()),
             },
         )
         .unwrap();
     assert_eq!(
-        asked,
-        Advance::AskHuman {
-            cause: AskHumanCause::Decision {
-                token: "stop".into()
-            }
+        closing,
+        Advance::Phase {
+            name: "closing_fix".into(),
+            round: 1
+        }
+    );
+    let to_accept = engine
+        .advance(
+            &review,
+            &run,
+            &PhaseEnded {
+                phase: "closing_fix".into(),
+                round: 1,
+                outcome: PhaseOutcome::Ended,
+                token: Some("acceptance".into()),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        to_accept,
+        Advance::Phase {
+            name: "acceptance".into(),
+            round: 1
         }
     );
 
@@ -290,14 +344,36 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
         }
     );
 
-    // Token "close" -> Ended { outcome: "closed" }.
+    // acceptance ask tokens -> AskHuman; token "close" -> Ended { outcome: "closed" }.
+    for ask_token in ["ask_acceptance", "ask_missing_criteria"] {
+        let asked = engine
+            .advance(
+                &review,
+                &run,
+                &PhaseEnded {
+                    phase: "acceptance".into(),
+                    round: 1,
+                    outcome: PhaseOutcome::Ended,
+                    token: Some(ask_token.into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            asked,
+            Advance::AskHuman {
+                cause: AskHumanCause::Decision {
+                    token: ask_token.into()
+                }
+            }
+        );
+    }
     let closed = engine
         .advance(
             &review,
             &run,
             &PhaseEnded {
-                phase: "review".into(),
-                round: 2,
+                phase: "acceptance".into(),
+                round: 1,
                 outcome: PhaseOutcome::Ended,
                 token: Some("close".into()),
             },

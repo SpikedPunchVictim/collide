@@ -281,6 +281,10 @@ pub struct AgentPhase {
     /// The files the phase writes to its directory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<String>,
+    /// Required headings in the phase's report before it counts as complete (e.g. `verdict`, `findings`,
+    /// `acceptance`, `checks run`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_sections: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -445,6 +449,7 @@ struct RawPhase {
     label: Option<String>,
     gates: Option<Vec<String>>,
     outputs: Option<Vec<String>>,
+    required_sections: Option<Vec<String>>,
     record: Option<bool>,
     sandbox: Option<Sandbox>,
     on_cold: Option<OnCold>,
@@ -463,7 +468,17 @@ struct RawPhase {
 }
 
 const AGENT_KEYS: &[&str] = &[
-    "role", "prompt", "label", "gates", "outputs", "record", "sandbox", "on_cold", "fanout", "env",
+    "role",
+    "prompt",
+    "label",
+    "gates",
+    "outputs",
+    "required_sections",
+    "record",
+    "sandbox",
+    "on_cold",
+    "fanout",
+    "env",
     "then",
 ];
 const SCRIPT_KEYS: &[&str] = &[
@@ -489,6 +504,7 @@ impl RawPhase {
             ("label", self.label.is_some()),
             ("gates", self.gates.is_some()),
             ("outputs", self.outputs.is_some()),
+            ("required_sections", self.required_sections.is_some()),
             ("record", self.record.is_some()),
             ("sandbox", self.sandbox.is_some()),
             ("on_cold", self.on_cold.is_some()),
@@ -546,6 +562,7 @@ impl RawPhase {
                 label: self.label,
                 gates: self.gates.unwrap_or_default(),
                 outputs: self.outputs.unwrap_or_default(),
+                required_sections: self.required_sections.unwrap_or_default(),
                 record: self.record.unwrap_or_default(),
                 sandbox: self.sandbox,
                 on_cold: self.on_cold.unwrap_or_default(),

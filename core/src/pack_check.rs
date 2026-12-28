@@ -534,6 +534,9 @@ impl Check {
                             self.empty(&format!("{at}.prompt.artifact"), &artifact.artifact);
                         }
                     }
+                    for (index, section) in agent.required_sections.iter().enumerate() {
+                        self.empty(&format!("{at}.required_sections[{index}]"), section);
+                    }
                 }
                 Phase::Script(script) => self.path(&format!("{at}.script"), &script.script),
                 Phase::Wait(wait) => self.path(&format!("{at}.wait"), &wait.wait),

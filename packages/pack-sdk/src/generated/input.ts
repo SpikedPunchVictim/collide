@@ -4619,6 +4619,11 @@ export interface AgentPhase {
   outputs?: string[]
   prompt: Prompt
   record?: boolean
+  /**
+   * Required headings in the phase's report before it counts as complete (e.g. `verdict`, `findings`,
+   * `acceptance`, `checks run`).
+   */
+  required_sections?: string[]
   role: string
   sandbox?: Sandbox | null
   then?: Then | null

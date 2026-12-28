@@ -1727,6 +1727,7 @@ impl FileRuns {
                 label: None,
                 gates: Vec::new(),
                 outputs: Vec::new(),
+                required_sections: Vec::new(),
                 record: false,
                 sandbox: None,
                 on_cold: ctx.on_cold,
