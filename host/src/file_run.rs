@@ -1977,6 +1977,27 @@ impl FileRuns {
                     .into_iter()
                     .map(|(name, path)| (name.to_string(), path)),
             );
+            // The caches the person turned on for this board (ts-0623-ec), in the same folder.
+            if let (Some(data_dir), Some(board)) = (self.data_dir().ok(), board) {
+                let enabled = match crate::ecosystems::read(data_dir, board) {
+                    Ok(enabled) => enabled.unwrap_or_default(),
+                    Err(error) => {
+                        self.log(&format!(
+                            "run {run}: the build cache choice could not be read: {error}"
+                        ));
+                        Vec::new()
+                    }
+                };
+                let path = env.get("PATH").cloned();
+                env.extend(
+                    collide_core::ecosystems::environment(&enabled, &toolchain.cache, |tool| {
+                        find_on_path(tool, path.as_deref())
+                            .map(|found| found.to_string_lossy().into_owned())
+                    })
+                    .into_iter()
+                    .map(|(name, value)| (name.to_string(), value)),
+                );
+            }
         }
         self.put_collide_first(&run_dir, &mut env)?;
 

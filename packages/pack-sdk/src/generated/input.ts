@@ -1458,6 +1458,8 @@ export interface Schemas {
   BoardBranchWire?: BoardBranchWire
   BoardChecksParams?: BoardChecksParams
   BoardChecksResult?: BoardChecksResult
+  BoardEcosystemsParams?: BoardEcosystemsParams
+  BoardEcosystemsResult?: BoardEcosystemsResult
   BoardEventWire?: BoardEventWire
   BoardInfo?: BoardInfo
   BoardInitParams?: BoardInitParams
@@ -1470,6 +1472,7 @@ export interface Schemas {
   BoardOpenResult?: BoardOpenResult
   BoardPickParams?: BoardPickParams
   BoardRemoveParams?: BoardRemoveParams
+  BoardSetEcosystemsParams?: BoardSetEcosystemsParams
   BoardTrustParams?: BoardTrustParams
   BoardTrustResult?: BoardTrustResult
   BoardTrustReviewParams?: BoardTrustReviewParams
@@ -2400,6 +2403,37 @@ export interface FirstRunCheck {
   required: boolean
 }
 /**
+ * `board.ecosystems` params.
+ */
+export interface BoardEcosystemsParams {
+  board: string
+}
+/**
+ * `board.ecosystems` and `board.set_ecosystems` result.
+ */
+export interface BoardEcosystemsResult {
+  caches: EcosystemCache[]
+  ecosystems: string[]
+  /**
+   * The ids that are on; absent while the person was not asked.
+   */
+  enabled?: string[] | null
+  [k: string]: unknown
+}
+/**
+ * One cache offered for an ecosystem of the repo.
+ */
+export interface EcosystemCache {
+  detail: string
+  id: string
+  title: string
+  /**
+   * Why it cannot be turned on; absent when it can.
+   */
+  unavailable?: string | null
+  [k: string]: unknown
+}
+/**
  * One event on a board's Events feed (ts-0506-ev). Content-agnostic: only `title` is required.
  */
 export interface BoardEventWire {
@@ -2551,6 +2585,13 @@ export interface BoardPickParams {
  */
 export interface BoardRemoveParams {
   board: string
+}
+/**
+ * `board.set_ecosystems` params: the caches that are on from now. An empty list turns all off and stops the asking.
+ */
+export interface BoardSetEcosystemsParams {
+  board: string
+  enabled: string[]
 }
 /**
  * `board.trust` params: trust a line's packs at `hash`. The daemon computes the hash again and refuses when it

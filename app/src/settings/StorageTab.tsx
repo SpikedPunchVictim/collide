@@ -8,6 +8,7 @@ import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import type { WorkspaceDiskResultOutput } from '../owner/generated.ts'
 import { formatBytes } from './CachePanel.tsx'
 import { ConfirmWindow } from './ConfirmWindow.tsx'
+import { EcosystemSettings } from './EcosystemCaches.tsx'
 
 export interface StorageTabProps {
   readonly owner: OwnerClient
@@ -67,6 +68,7 @@ export function StorageTab({ owner, boardId, loadingDelayMs }: StorageTabProps) 
   const { cache, runs } = disk
   return (
     <div className="flex flex-col gap-4 p-4">
+      <EcosystemSettings owner={owner} boardId={boardId} />
       <section aria-label="Toolchain cache" className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Toolchain cache</h3>
         {cache === undefined || cache === null ? (
@@ -111,7 +113,7 @@ export function StorageTab({ owner, boardId, loadingDelayMs }: StorageTabProps) 
         >
           <p>
             {target.run === undefined
-              ? "This board's cargo and pnpm caches go. The next run makes them again, which can take minutes."
+              ? "This board's cargo, pnpm and build caches go. The next run makes them again, which can take minutes."
               : 'The logs, output, temporary files, and any leftover worktree folder of this run go. Its commits and its record are kept.'}
           </p>
           <p className="text-muted-foreground">Size: {formatBytes(target.bytes)}</p>

@@ -22,6 +22,7 @@ import { TasksPage } from './tasks/TasksPage.tsx'
 import type { TasksScreen } from './tasks/TasksPage.tsx'
 import { memoryStore } from './tasks/folds.ts'
 import { githubSignedOutQuietly } from './tasks/model.ts'
+import { EcosystemBanner } from './settings/EcosystemCaches.tsx'
 import { FirstRunPage } from './firstrun/FirstRunPage.tsx'
 import { GitInitWindow } from './firstrun/GitInitWindow.tsx'
 import type { Check } from './firstrun/model.ts'
@@ -596,6 +597,9 @@ function Window({
                       onShare={() => setSharing(true)}
                     />
                     {trust.prompt === null ? null : <TrustBanner brought={trust.prompt.brought} onReview={trust.show} />}
+                    {state.boardId === null || missing ? null : (
+                      <EcosystemBanner key={state.boardId} owner={owner} boardId={state.boardId} />
+                    )}
                   </>
                 }
                 empty={

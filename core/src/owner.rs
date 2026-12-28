@@ -555,6 +555,12 @@ methods! {
     BoardOpen, "board.open", Board,
         "0.11, opening a repo with no setup, and its first-run checks",
         BoardOpenParams, BoardOpenResult;
+    BoardEcosystems, "board.ecosystems", Board,
+        "0.11, the ecosystems a repo shows, the build caches offered for them and those turned on",
+        BoardEcosystemsParams, BoardEcosystemsResult;
+    BoardSetEcosystems, "board.set_ecosystems", Board,
+        "0.11, the person turning a board's build caches on or off",
+        BoardSetEcosystemsParams, BoardEcosystemsResult;
     BoardPick, "board.pick", Board,
         "0.11, Line selector: recording that the person picked a board in the menu, so a window opens on it next",
         BoardPickParams, Ack;

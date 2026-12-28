@@ -25,6 +25,8 @@ export const OWNER_METHODS = {
   'daemon.subscribe': call<G.DaemonSubscribeParamsInput, G.DaemonSubscribeResultOutput>(),
   'board.list': call<G.BoardListParamsInput, G.BoardListResultOutput>(),
   'board.open': call<G.BoardOpenParamsInput, G.BoardOpenResultOutput>(),
+  'board.ecosystems': call<G.BoardEcosystemsParamsInput, G.BoardEcosystemsResultOutput>(),
+  'board.set_ecosystems': call<G.BoardSetEcosystemsParamsInput, G.BoardEcosystemsResultOutput>(),
   'board.pick': call<G.BoardPickParamsInput, G.AckOutput>(),
   'board.remove': call<G.BoardRemoveParamsInput, G.AckOutput>(),
   'board.checks': call<G.BoardChecksParamsInput, G.BoardChecksResultOutput>(),

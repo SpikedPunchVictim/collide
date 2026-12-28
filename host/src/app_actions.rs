@@ -32,6 +32,11 @@ pub const ACTIONS: &[(&str, By)] = &[
     ),
     ("board.list", By::Command("board")),
     ("board.open", By::Call),
+    ("board.ecosystems", By::Call),
+    (
+        "board.set_ecosystems",
+        By::Person("a person turns build caches on in the app"),
+    ),
     ("board.pick", By::Call),
     ("board.remove", By::Command("board")),
     ("board.checks", By::Call),

@@ -279,6 +279,9 @@ pub fn registry() -> Registry {
     registry.add::<owner::BoardLocateResult>();
     registry.add::<owner::BoardOpenParams>();
     registry.add::<owner::BoardOpenResult>();
+    registry.add::<owner::BoardEcosystemsParams>();
+    registry.add::<owner::BoardEcosystemsResult>();
+    registry.add::<owner::BoardSetEcosystemsParams>();
     registry.add::<owner::BoardPickParams>();
     registry.add::<owner::BoardRemoveParams>();
     registry.add::<owner::BoardTrustParams>();

@@ -133,7 +133,9 @@ use crate::config_get::{
 use crate::corpus_service::{Corpora, CorporaConfig, source_check_id, status_check_id};
 use crate::desk::{DeskHost, DeskView};
 use crate::disk::{FloorSource, FreeSpace, SystemFreeSpace};
+use crate::ecosystems;
 use crate::event_hub::{Hub, Subscription};
+use crate::file_run::find_on_path;
 use crate::file_run::quick_run::{BoardTaskOps, RunDiffError};
 use crate::file_run::{AnswerError, FileRunConfig, FileRuns};
 use crate::first_run::{
@@ -205,34 +207,35 @@ use collide_core::owner::workspace::{
 };
 use collide_core::owner::{
     Ack, AnswerKind, BoardBranchWire, BoardChanged, BoardChecksParams, BoardChecksResult,
-    BoardEventPosterWire, BoardEventWire, BoardInitParams, BoardListResult, BoardLocateParams,
-    BoardLocateResult, BoardOpenParams, BoardOpenResult, BoardPickParams, BoardRemoveParams,
-    BoardSummary, BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace,
-    CommitChanges, ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams,
-    ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams,
-    ConfigResetParams, ConfigResetResult, ConfigSetParams, ConfigWriteLayer,
-    DaemonHostSampleParams, DaemonHostSampleResult, DaemonRecaptureEnvironmentResult,
-    DaemonStatusResult, DaemonSubscribeParams, DaemonSubscribeResult, DeskFocusParams,
-    DeskOpenParams, DeskOpenResult, DeskScreenParams, DeskScreenResult, DeskSyncParams,
-    DeskSyncResult, EnvCapture, EventListParams, EventListResult, EventPostParams,
-    ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
-    GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GroupItemStateWire,
-    GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire, HeldHostRecord,
-    MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult,
-    PhaseModelPrefsResult, PhaseModelSetParams, PlanOpenParams, QueueAnswer, QueueAnswerParams,
-    QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
-    RecordedEgressWire, Request, Response, Routed, RpcError, RunAskAcceptParams,
-    RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams, RunGetParams, RunGetResult,
-    RunGuardParams, RunIntervenParams, RunListParams, RunListResult, RunOutputNotice,
-    RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams, RunRecordResult,
-    RunResourceSampleWire, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult,
-    RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
-    RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary,
-    RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams, RunTerminalResizeParams,
-    StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams,
-    TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams,
-    TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult,
-    TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    BoardEcosystemsParams, BoardEcosystemsResult, BoardEventPosterWire, BoardEventWire,
+    BoardInitParams, BoardListResult, BoardLocateParams, BoardLocateResult, BoardOpenParams,
+    BoardOpenResult, BoardPickParams, BoardRemoveParams, BoardSetEcosystemsParams, BoardSummary,
+    BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace, CommitChanges,
+    ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams, ConfigPackLinkParams,
+    ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams, ConfigResetParams,
+    ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleParams,
+    DaemonHostSampleResult, DaemonRecaptureEnvironmentResult, DaemonStatusResult,
+    DaemonSubscribeParams, DaemonSubscribeResult, DeskFocusParams, DeskOpenParams, DeskOpenResult,
+    DeskScreenParams, DeskScreenResult, DeskSyncParams, DeskSyncResult, EcosystemCache, EnvCapture,
+    EventListParams, EventListResult, EventPostParams, ExternalEffectWire, FirstRunCheck,
+    GrantAuthorizeParams, GrantAuthorizeResult, GrantCheckRecordWire, GrantLaunchParams,
+    GrantRecordsResult, GroupItemStateWire, GroupListParams, GroupListResult, GroupStartParams,
+    GroupSummaryWire, HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice,
+    OWNER_PROTOCOL, OwnerInitializeResult, PhaseModelPrefsResult, PhaseModelSetParams,
+    PlanOpenParams, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged, QueueItem,
+    QueueKind, QueueListParams, QueueListResult, RecordedEgressWire, Request, Response, Routed,
+    RpcError, RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams,
+    RunDiffParams, RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams,
+    RunListResult, RunOutputNotice, RunOutputParams, RunPauseParams, RunPreviewParams,
+    RunRecordParams, RunRecordResult, RunResourceSampleWire, RunResumeParams, RunRevokeHostParams,
+    RunRevokeHostResult, RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams,
+    RunSeenResult, RunSeenSetParams, RunStartFileParams, RunStartParams, RunStartResult,
+    RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
+    RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX,
+    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
+    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
+    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
+    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
     TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
     TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
     TaskViewsParams, TaskViewsResult, UsageLimit, UsageQueryParams, UsageQueryResult, ViewEntry,
@@ -3511,6 +3514,8 @@ fn call(
         Method::BoardChecks => board_checks(shared, params),
         Method::BoardLocate => board_locate(shared, session, params),
         Method::BoardPick => board_pick(shared, params),
+        Method::BoardEcosystems => board_ecosystems(shared, params),
+        Method::BoardSetEcosystems => board_set_ecosystems(shared, session, params),
         Method::BoardRemove => board_remove(shared, session, params),
         Method::WorkspaceDisk => workspace_disk(shared, params),
         Method::WorkspaceClear => workspace_clear(shared, session, params),
@@ -6168,6 +6173,71 @@ fn board_pick(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         return Err(no_such_board(&params.board));
     }
     Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
+}
+
+/// `board.ecosystems` (ts-0623-ec): read-only. The repo's top-level names and the PATH of the base environment.
+fn board_ecosystems(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let BoardEcosystemsParams { board } = read_params("board.ecosystems", params)?;
+    ecosystems_of(shared, &board)
+}
+
+/// `board.set_ecosystems` (ts-0623-ec): records the caches the person turned on. Runs started after it get them.
+fn board_set_ecosystems(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let BoardSetEcosystemsParams { board, enabled } = read_params("board.set_ecosystems", params)?;
+    refuse_agent(session, "turn build caches on")?;
+    if shared
+        .store
+        .board_root(&board)
+        .map_err(store_failed)?
+        .is_none()
+    {
+        return Err(no_such_board(&board));
+    }
+    ecosystems::write(data_dir(shared)?, &board, &enabled)
+        .map_err(|error| RpcError::new(code::INTERNAL_ERROR, error.to_string()))?;
+    ecosystems_of(shared, &board)
+}
+
+fn ecosystems_of(shared: &Shared, board: &str) -> Result<serde_json::Value, RpcError> {
+    let failed = |error: std::io::Error| RpcError::new(code::INTERNAL_ERROR, error.to_string());
+    let Some(root) = shared.store.board_root(board).map_err(store_failed)? else {
+        return Err(no_such_board(board));
+    };
+    let names = ecosystems::top_level(Path::new(&root)).map_err(failed)?;
+    let found = collide_core::ecosystems::detect(&names);
+    let base = wait_for_environment(&shared.env, shared.capture.timeout + CAPTURE_WAIT_MARGIN);
+    let path = base
+        .as_ref()
+        .and_then(|base| base.vars.get("PATH"))
+        .map(String::as_str);
+    let caches = collide_core::ecosystems::CACHES
+        .iter()
+        .filter(|kind| found.contains(&kind.ecosystem))
+        .map(|kind| EcosystemCache {
+            id: kind.id.to_string(),
+            title: kind.title.to_string(),
+            detail: kind.detail.to_string(),
+            unavailable: match kind.tool {
+                Some(tool) if find_on_path(tool, path).is_none() => Some(format!(
+                    "{tool} is not on your PATH. Collide does not install it."
+                )),
+                _ => kind.unsupported.map(str::to_string),
+            },
+        })
+        .collect();
+    let result = BoardEcosystemsResult {
+        ecosystems: found.iter().map(|name| name.to_string()).collect(),
+        caches,
+        enabled: ecosystems::read(data_dir(shared)?, board).map_err(failed)?,
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
 /// `board.remove` (ts-0222-gx; 0.2, Boards and lines): takes a board out of Collide. It hides the board: the board
