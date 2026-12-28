@@ -148,7 +148,7 @@ export function planningWorld(): TasksWorld {
   // Plan… (ts-0433-fz): the write answers with a proposal the world already lists, and its session is a bare terminal.
   const planned = world.listing.find((task) => task.kind === 'proposal')!
   world.owner.handle('task.create', () => ({ result: { outcome: 'ok', task: planned, version: 'v2', files: [], items: [] } }))
-  world.owner.handle('plan.open', () => ({ run: 'desk-plan', phase: 's1', session_id: 's-1' }))
+  world.owner.handle('desk.plan', () => ({ run: 'desk-plan', phase: 's1', session_id: 's-1' }))
   world.owner.handle('run.take_over', () => ({ terminal: 't-1', session_id: 's-1', replay: btoa('> ') }))
   world.owner.handle('run.terminal_resize', () => ({}))
   world.owner.handle('run.detach', () => ({}))

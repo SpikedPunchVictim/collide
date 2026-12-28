@@ -94,7 +94,7 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("run.end_take_over", TERMINAL),
     ("desk.open", TERMINAL),
     (
-        "plan.open",
+        "desk.plan",
         By::Window("it opens a planning session in a terminal of the app"),
     ),
     ("queue.list", By::Command("queue")),

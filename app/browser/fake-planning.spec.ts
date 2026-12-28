@@ -131,5 +131,5 @@ test('Plan… on an epic makes a private proposal and opens its session beside i
   await expect(page.getByRole('group', { name: 'The proposal' })).toBeVisible()
   const called = await page.evaluate(() => window.collideFake.calls())
   expect(called).toContain('task.create')
-  expect(called).toContain('plan.open')
+  expect(called).toContain('desk.plan')
 })

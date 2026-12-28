@@ -8791,7 +8791,7 @@
     },
     "PlanOpenParams": {
       "additionalProperties": false,
-      "description": "`plan.open` params: the proposal whose planning session is wanted, and what the person asked for in their own words.\nThe words are the first prompt of a new session; a session that runs or resumes does not take them again.",
+      "description": "`desk.plan` params: the proposal whose planning session is wanted, and what the person asked for in their own words.\nThe words are the first prompt of a new session; a session that runs or resumes does not take them again.",
       "properties": {
         "board": {
           "type": "string"

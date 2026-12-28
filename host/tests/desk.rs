@@ -443,7 +443,7 @@ fn a_planning_session_is_its_own_and_starts_with_the_persons_words() {
     let plan: DeskOpenResult = rig
         .fixture
         .client()
-        .call("plan.open", &params, Some(ANSWER))
+        .call("desk.plan", &params, Some(ANSWER))
         .expect("the planning session opens");
     rig.keep(&plan);
 
@@ -462,7 +462,7 @@ fn a_planning_session_is_its_own_and_starts_with_the_persons_words() {
         ..params
     };
     let refused: Result<DeskOpenResult, _> =
-        rig.fixture.client().call("plan.open", &bad, Some(ANSWER));
+        rig.fixture.client().call("desk.plan", &bad, Some(ANSWER));
     assert!(refused.is_err(), "{refused:?}");
 }
 

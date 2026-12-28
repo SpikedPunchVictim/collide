@@ -1025,7 +1025,7 @@ pub struct DeskOpenResult {
     pub session_id: String,
 }
 
-/// `plan.open` params: the proposal whose planning session is wanted, and what the person asked for in their own words.
+/// `desk.plan` params: the proposal whose planning session is wanted, and what the person asked for in their own words.
 /// The words are the first prompt of a new session; a session that runs or resumes does not take them again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

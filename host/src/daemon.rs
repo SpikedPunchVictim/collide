@@ -2592,15 +2592,15 @@ fn desk_open(
     Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
-/// `plan.open` (ts-0433-fz): the planning session of a proposal, started when none runs.
+/// `desk.plan` (ts-0433-fz): the planning session of a proposal, started when none runs.
 fn plan_open(
     shared: &Shared,
     session: &Session,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, RpcError> {
-    let params: PlanOpenParams = read_params("plan.open", params)?;
+    let params: PlanOpenParams = read_params("desk.plan", params)?;
     if session.defaults() {
-        return Err(refused_in_defaults("plan.open"));
+        return Err(refused_in_defaults("desk.plan"));
     }
     let root = std::path::PathBuf::from(board_root(shared, &params.board)?);
     let ask = ask_host(shared, std::path::PathBuf::new());

@@ -20,7 +20,7 @@ export function PlanSession({ owner, boardId, proposalKey, words, onBack, childr
   const first = useRef(words)
   const open = useCallback(
     () =>
-      owner.rpc('plan.open', {
+      owner.rpc('desk.plan', {
         board: boardId,
         proposal: tailOf(proposalKey),
         ...(first.current === '' ? {} : { words: first.current }),

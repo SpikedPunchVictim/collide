@@ -4766,7 +4766,7 @@ export interface PhaseModelSetParams {
   phase: string
 }
 /**
- * `plan.open` params: the proposal whose planning session is wanted, and what the person asked for in their own words.
+ * `desk.plan` params: the proposal whose planning session is wanted, and what the person asked for in their own words.
  * The words are the first prompt of a new session; a session that runs or resumes does not take them again.
  */
 export interface PlanOpenParams {
