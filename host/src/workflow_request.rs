@@ -113,11 +113,50 @@ pub fn validate_request_workflow(
             ));
         }
     }
+    // A placeholder nobody declared would never be asked for, and would reach the agent as written.
+    for step in &workflow.steps {
+        map_placeholders(&step.instruction, |name| {
+            if !workflow.params.iter().any(|p| p == name) {
+                errors.push(format!(
+                    "step `{}` uses `{{{{{name}}}}}`, which is not in `params`",
+                    step.name
+                ));
+            }
+            None
+        });
+    }
     if errors.is_empty() {
         Ok(())
     } else {
         Err(errors)
     }
+}
+
+/// Rewrites each `{{name}}` of `text` in one pass, so a value is never read as another placeholder. `name` is ASCII
+/// letters, digits, `_` and `-`; any other braces, such as `${{ github.sha }}`, are left as they are.
+fn map_placeholders(text: &str, mut value: impl FnMut(&str) -> Option<String>) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("{{") {
+        let inner = &rest[open + 2..];
+        let len = inner
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            .unwrap_or(inner.len());
+        if len == 0 || !inner[len..].starts_with("}}") {
+            out.push_str(&rest[..=open]);
+            rest = &rest[open + 1..];
+            continue;
+        }
+        let end = open + len + 4;
+        out.push_str(&rest[..open]);
+        match value(&inner[..len]) {
+            Some(value) => out.push_str(&value),
+            None => out.push_str(&rest[open..end]),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Produces a reusable template copy with all ephemeral launch grants stripped (`ts-0505-rw`).
@@ -128,31 +167,36 @@ pub fn to_saved_template(workflow: &RequestWorkflow, new_name: &str) -> RequestW
     saved
 }
 
-/// Substitutes `{{param}}` placeholders in step instructions, failing if any declared param is missing.
+/// Substitutes `{{param}}` placeholders in step instructions, failing if a declared or used one has no value.
 pub fn fill_template(
     template: &RequestWorkflow,
     values: &BTreeMap<String, String>,
 ) -> Result<RequestWorkflow, Vec<String>> {
-    let missing: Vec<String> = template
+    let mut missing: BTreeSet<String> = template
         .params
         .iter()
         .filter(|p| !values.contains_key(*p))
         .cloned()
         .collect();
-    if !missing.is_empty() {
-        return Err(missing
-            .into_iter()
-            .map(|p| format!("missing value for `{p}`"))
-            .collect());
-    }
     let mut filled = template.clone();
     filled.grants.clear();
     for step in &mut filled.steps {
-        for (key, value) in values {
-            step.instruction = step.instruction.replace(&format!("{{{{{key}}}}}"), value);
-        }
+        step.instruction = map_placeholders(&step.instruction, |name| {
+            let value = values.get(name).cloned();
+            if value.is_none() {
+                missing.insert(name.to_string());
+            }
+            value
+        });
     }
-    Ok(filled)
+    if missing.is_empty() {
+        Ok(filled)
+    } else {
+        Err(missing
+            .into_iter()
+            .map(|p| format!("missing value for `{p}`"))
+            .collect())
+    }
 }
 
 /// Checks a YAML workflow written for one request using `collide_core::workflow_check::check_request` (ts-0499-dk).
@@ -223,13 +267,51 @@ mod tests {
         let saved = to_saved_template(&wf, "ship-feature");
         assert!(saved.grants.is_empty());
         assert_eq!(saved.name, "ship-feature");
-        assert!(fill_template(&saved, &BTreeMap::from([("feature".into(), "auth".into())])).is_err());
+        assert!(
+            fill_template(&saved, &BTreeMap::from([("feature".into(), "auth".into())])).is_err()
+        );
         let filled = fill_template(
             &saved,
-            &BTreeMap::from([("feature".into(), "auth".into()), ("branch".into(), "main".into())]),
+            &BTreeMap::from([
+                ("feature".into(), "auth".into()),
+                ("branch".into(), "main".into()),
+            ]),
         )
         .unwrap();
         assert_eq!(filled.steps[0].instruction, "Ship auth on main");
+    }
+
+    fn one_step(instruction: &str, params: &[&str]) -> RequestWorkflow {
+        RequestWorkflow {
+            name: "t".into(),
+            steps: vec![RequestStep {
+                name: "build".into(),
+                model_alias: "fast".into(),
+                instruction: instruction.into(),
+                extra: BTreeMap::new(),
+            }],
+            params: params.iter().map(|p| p.to_string()).collect(),
+            last_outcome: None,
+            grants: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn refuses_a_placeholder_that_no_param_declares() {
+        let wf = one_step("Ship {{feature}}", &[]);
+        let known = BTreeSet::from(["fast".to_string()]);
+        let errs = validate_request_workflow(&wf, &known).unwrap_err();
+        assert!(errs[0].contains("{{feature}}"));
+        let errs = fill_template(&wf, &BTreeMap::new()).unwrap_err();
+        assert_eq!(errs, ["missing value for `feature`"]);
+    }
+
+    #[test]
+    fn fills_once_and_leaves_other_braces() {
+        let wf = one_step("{{{a}} {{b}} ${{ github.sha }} {{", &["a", "b"]);
+        let values = BTreeMap::from([("a".into(), "{{b}}".into()), ("b".into(), "é".into())]);
+        let filled = fill_template(&wf, &values).unwrap();
+        assert_eq!(filled.steps[0].instruction, "{{{b}} é ${{ github.sha }} {{");
     }
 
     #[test]
