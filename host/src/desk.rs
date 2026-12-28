@@ -20,6 +20,7 @@ use crate::base_env::BaseEnvironment;
 use crate::env_keep;
 use crate::file_run::collide_path::{link_dir, path_with_first};
 use crate::file_run::{find_on_path, new_uuid};
+use crate::git_fetch::fnv1a;
 use crate::phases::{PhaseKey, PhaseSpec, Phases};
 use crate::plan_session::{PLAN_SESSION_VAR, planning_charter};
 use crate::shim::{ChildStdio, files as shim_files};
@@ -85,9 +86,15 @@ pub fn open_plan(
     if !shaped {
         return Err(format!("`{proposal}` is not the id of a proposal"));
     }
-    let run = format!("{PREFIX}plan-{board}-{proposal}");
+    let run = plan_run(board, proposal);
     let words = words.map(str::trim).filter(|words| !words.is_empty());
     open_as(host, board, root, &run, Some(Planning { proposal, words }))
+}
+
+/// The run name of the planning session on `proposal`. A digest, because the run names a folder that holds the shim's
+/// socket, whose path is limited; and a fixed one, so a later daemon or build finds the session again.
+fn plan_run(board: &str, proposal: &str) -> String {
+    format!("{PREFIX}p-{:08x}", fnv1a(&format!("{board}/{proposal}")))
 }
 
 fn open_as(
@@ -242,5 +249,23 @@ mod tests {
     fn a_run_is_not_a_desk() {
         assert!(is_desk(&PhaseKey::new("desk-board-3", "s1").unwrap()));
         assert!(!is_desk(&PhaseKey::new("run-1-0", "build").unwrap()));
+    }
+
+    #[test]
+    fn a_planning_run_is_short_fixed_and_its_own() {
+        let run = plan_run("board-abcdef", "pr-0001-aa");
+        // Pinned: a changed name would lose the sessions of an earlier build.
+        assert_eq!(run, "desk-p-69e9ed3d");
+        assert_ne!(run, plan_run("board-abcdef", "pr-0002-aa"));
+        assert_ne!(run, plan_run("board-abcdeg", "pr-0001-aa"));
+        assert!(is_desk(&PhaseKey::new(&run, "s1").unwrap()));
+
+        let socket =
+            Path::new("/Users/bartholomew.featherston/Library/Application Support/Collide/runs")
+                .join(&run)
+                .join("s999")
+                .join(shim_files::SOCKET_DIR)
+                .join(shim_files::SOCKET);
+        crate::auth::check_socket_path(&socket).unwrap();
     }
 }
