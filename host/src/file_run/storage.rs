@@ -66,7 +66,9 @@ impl FileRuns {
             Some(live) => {
                 let mut live = locked(&live);
                 if followed_by(&live).is_none() {
-                    self.remove_left_worktree(phases, &mut live)?;
+                    let removed = self.remove_unkept_worktree(phases, &mut live);
+                    self.sync(&mut live);
+                    removed?;
                 }
             }
             None => {
@@ -101,8 +103,13 @@ impl FileRuns {
         self.is_settled(&next, settled)
     }
 
-    /// The worktree of a settled run that is still there, when its removal at accept failed.
-    fn remove_left_worktree(&self, phases: &Phases, live: &mut Live) -> Result<(), String> {
+    /// Removes a worktree that is left with nothing to keep it: a settled run's, when its removal at accept failed, or
+    /// a refused start's. One that holds work is refused.
+    pub(super) fn remove_unkept_worktree(
+        &self,
+        phases: &Phases,
+        live: &mut Live,
+    ) -> Result<(), String> {
         if has_no_worktree(&live.workspace) {
             return Ok(());
         }
@@ -110,7 +117,6 @@ impl FileRuns {
         let path = live.ctx.workspace_path.clone();
         let removed = self.leaving.during(&path, || live.workspace.remove());
         self.record_removal(phases, live, before);
-        self.sync(live);
         removed.map_err(|error| format!("its worktree was not removed: {error}"))
     }
 }

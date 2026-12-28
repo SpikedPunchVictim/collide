@@ -1104,6 +1104,13 @@ impl FileRuns {
             }
             Err(Halt::Refused(problems)) => {
                 self.fail(phases, &mut live);
+                // A refused run has no Queue item to discard it, so the worktree made for it goes now. One taken over
+                // from the run a re-prompt follows holds that run's work, and stays.
+                if live.ctx.workspace_name() == run
+                    && let Err(error) = self.remove_unkept_worktree(phases, &mut live)
+                {
+                    self.log(&format!("run {run}: {error}"));
+                }
                 locked(&self.live).remove(&run);
                 for each in &problems {
                     self.log(&format!("run {run}: did not start: {}", each.message));
