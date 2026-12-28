@@ -3,6 +3,7 @@
 // click outside it. Its edge is dragged, or moved by the arrow keys (named in `../frame/actions.ts`), or reset by a
 // double-click. The width is set with a CSS variable, which the content security policy allows; the drawing itself is
 // `DrawerView`.
+import type { PlanTarget } from '../planning/session.ts'
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -56,6 +57,10 @@ export interface DrawerProps {
   readonly onClose: () => void
   /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
   readonly crumbs?: ReactNode
+  /** Plan… on the task or proposal shown (ts-0433-fz). */
+  readonly onPlan?: (target: PlanTarget) => void
+  /** Drawn in the page's own column, with no overlay. */
+  readonly inline?: boolean
 }
 
 const roomNow = () => (typeof window === 'undefined' ? 1280 : window.innerWidth)
@@ -180,6 +185,8 @@ export function Drawer({
   onOpenTask,
   onClose,
   crumbs,
+  onPlan,
+  inline = false,
 }: DrawerProps) {
   const kept = useKeptStore(store)
   // The folds are read each time, so a change to them is seen with no state of their own to keep in step.
@@ -193,8 +200,9 @@ export function Drawer({
   const changes = useChanges(owner, boardId, shown.key, got?.task != null && !shut.includes('changes'))
   // The diff window is for one task: another task shown closes it.
   const [diff, setDiff] = useState<{ key: string; target: DiffTarget } | null>(null)
-  return (
-    <DrawerShell shown={shown.key} store={kept} onClose={onClose}>
+  // Beside a planning session the drawer is a column of the page: a click in the chat must not close it.
+  const content = (
+    <>
       <DrawerView
         shown={shown}
         got={got}
@@ -207,6 +215,7 @@ export function Drawer({
         bodies={bodies}
         onShowQueue={onShowQueue}
         onLaunch={onLaunch}
+        onPlan={onPlan}
         onFlip={(part) => {
           toggleShut(kept, part)
           remember((count) => count + 1)
@@ -226,6 +235,12 @@ export function Drawer({
           onClosed={() => setDiff(null)}
         />
       )}
+    </>
+  )
+  if (inline) return <div className="h-full min-h-0 min-w-0">{content}</div>
+  return (
+    <DrawerShell shown={shown.key} store={kept} onClose={onClose}>
+      {content}
     </DrawerShell>
   )
 }

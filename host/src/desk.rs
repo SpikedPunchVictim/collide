@@ -11,7 +11,7 @@
 //!
 //! A session that ended is started again by the next [`open`], with the same conversation when Claude still has it.
 
-use crate::adapters::claude::desk::{desk_argv, has_transcript};
+use crate::adapters::claude::desk::{desk_argv, has_transcript, session_argv};
 use crate::adapters::claude::launch::SUBPROCESS_SCRUB_VAR;
 use crate::adapters::claude::{PROGRAM, env_strip};
 use crate::ask_runner::BaseSource;
@@ -20,7 +20,9 @@ use crate::base_env::BaseEnvironment;
 use crate::env_keep;
 use crate::file_run::collide_path::{link_dir, path_with_first};
 use crate::file_run::{find_on_path, new_uuid};
+use crate::git_fetch::fnv1a;
 use crate::phases::{PhaseKey, PhaseSpec, Phases};
+use crate::plan_session::{PLAN_SESSION_VAR, planning_charter};
 use crate::shim::{ChildStdio, files as shim_files};
 use collide_core::owner::{DeskFocus, DeskScreen};
 use collide_core::state::PhaseState;
@@ -90,16 +92,60 @@ pub fn is_desk(key: &PhaseKey) -> bool {
 
 /// The Desk of `board`, whose folder is `root`. Starts its session when none runs. The error is Collide's own words.
 pub fn open(host: &DeskHost, board: &str, root: &Path) -> Result<DeskSession, String> {
-    let run = format!("{PREFIX}{board}");
+    open_as(host, board, root, &format!("{PREFIX}{board}"), None)
+}
+
+/// What a planning session is started with.
+struct Planning<'a> {
+    proposal: &'a str,
+    words: Option<&'a str>,
+}
+
+/// The planning session of `proposal` (ts-0433-fz): a Desk's session of its own, under the Desk's prefix, so it is
+/// judged, kept and resumed like the Desk.
+pub fn open_plan(
+    host: &DeskHost,
+    board: &str,
+    root: &Path,
+    proposal: &str,
+    words: Option<&str>,
+) -> Result<DeskSession, String> {
+    // The id names a folder and goes into the charter, so it is held to what an id is made of.
+    let shaped = proposal.starts_with("pr-")
+        && proposal.len() <= 64
+        && proposal
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !shaped {
+        return Err(format!("`{proposal}` is not the id of a proposal"));
+    }
+    let run = plan_run(board, proposal);
+    let words = words.map(str::trim).filter(|words| !words.is_empty());
+    open_as(host, board, root, &run, Some(Planning { proposal, words }))
+}
+
+/// The run name of the planning session on `proposal`. A digest, because the run names a folder that holds the shim's
+/// socket, whose path is limited; and a fixed one, so a later daemon or build finds the session again.
+fn plan_run(board: &str, proposal: &str) -> String {
+    format!("{PREFIX}p-{:08x}", fnv1a(&format!("{board}/{proposal}")))
+}
+
+fn open_as(
+    host: &DeskHost,
+    board: &str,
+    root: &Path,
+    run: &str,
+    planning: Option<Planning<'_>>,
+) -> Result<DeskSession, String> {
     // Read before the list is locked: the first capture waits for the person's login shell, and callers must not.
     let base =
         (host.base)().ok_or_else(|| "the base environment was not captured in time".to_string())?;
     // One at a time: the list is locked until the session is in it, so two windows open one Desk.
     host.desks.while_starting(|| {
-        if let Some(live) = live_session(&host.phases, &run)? {
+        if let Some(live) = live_session(&host.phases, run)? {
             return Ok((live, None));
         }
-        let session = start(host, base, &run, board, root)?;
+        let session = start(host, base, run, board, root, planning)?;
         let shim = host.phases.shim_pid(&session.key);
         Ok((session, shim))
     })
@@ -134,6 +180,7 @@ fn start(
     run: &str,
     board: &str,
     root: &Path,
+    planning: Option<Planning<'_>>,
 ) -> Result<DeskSession, String> {
     let program = find_on_path(PROGRAM, base.vars.get("PATH").map(String::as_str))
         .ok_or_else(|| format!("{PROGRAM} was not found on PATH"))?;
@@ -148,6 +195,13 @@ fn start(
     scrubbed.env.remove(crate::stop::RUN_MARKER);
     let board_env = crate::desk_cli::BOARD_ENV.to_string();
     scrubbed.env.insert(board_env, board.to_string());
+    // Set for a planning session only, and never handed on to another Desk.
+    scrubbed.env.remove(PLAN_SESSION_VAR);
+    if planning.is_some() {
+        scrubbed
+            .env
+            .insert(PLAN_SESSION_VAR.to_string(), "1".to_string());
+    }
 
     let run_dir = host.runs_dir.join(run);
     let last = last_number(&run_dir);
@@ -174,7 +228,16 @@ fn start(
     }
     let spec = PhaseSpec {
         program,
-        args: desk_argv(flag, &session_id),
+        args: match &planning {
+            None => desk_argv(flag, &session_id),
+            Some(plan) => session_argv(
+                flag,
+                &session_id,
+                &planning_charter(plan.proposal),
+                // A resumed conversation already holds the words.
+                plan.words.filter(|_| flag == "--session-id"),
+            ),
+        },
         env: scrubbed.env,
         cwd: root.to_path_buf(),
         stdio: ChildStdio::Pty { rows: 24, cols: 80 },
@@ -247,5 +310,23 @@ mod tests {
     fn a_run_is_not_a_desk() {
         assert!(is_desk(&PhaseKey::new("desk-board-3", "s1").unwrap()));
         assert!(!is_desk(&PhaseKey::new("run-1-0", "build").unwrap()));
+    }
+
+    #[test]
+    fn a_planning_run_is_short_fixed_and_its_own() {
+        let run = plan_run("board-abcdef", "pr-0001-aa");
+        // Pinned: a changed name would lose the sessions of an earlier build.
+        assert_eq!(run, "desk-p-69e9ed3d");
+        assert_ne!(run, plan_run("board-abcdef", "pr-0002-aa"));
+        assert_ne!(run, plan_run("board-abcdeg", "pr-0001-aa"));
+        assert!(is_desk(&PhaseKey::new(&run, "s1").unwrap()));
+
+        let socket =
+            Path::new("/Users/bartholomew.featherston/Library/Application Support/Collide/runs")
+                .join(&run)
+                .join("s999")
+                .join(shim_files::SOCKET_DIR)
+                .join(shim_files::SOCKET);
+        crate::auth::check_socket_path(&socket).unwrap();
     }
 }

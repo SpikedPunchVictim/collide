@@ -23,11 +23,25 @@ requests at once, with no plan.";
 /// The session's launch line. It takes the person's own settings, skills and `CLAUDE.md`, and names no model: the
 /// session is theirs.
 pub fn desk_argv(session_flag: &str, session_id: &str) -> Vec<String> {
+    session_argv(session_flag, session_id, BRIEF, None)
+}
+
+/// [`desk_argv`] with another brief, and a first prompt: a planning session (ts-0433-fz) is a Desk with its own.
+pub fn session_argv(
+    session_flag: &str,
+    session_id: &str,
+    brief: &str,
+    prompt: Option<&str>,
+) -> Vec<String> {
     let mut argv = vec![session_flag, session_id, "--disallowed-tools"];
     argv.extend(DISALLOWED);
     argv.push("--allowed-tools");
     argv.extend(ALLOWED_TOOLS);
-    argv.extend(["--append-system-prompt", BRIEF]);
+    argv.extend(["--append-system-prompt", brief]);
+    // `--` so that words that start with `-` are a prompt and not an option.
+    if let Some(prompt) = prompt {
+        argv.extend(["--", prompt]);
+    }
     argv.into_iter().map(String::from).collect()
 }
 

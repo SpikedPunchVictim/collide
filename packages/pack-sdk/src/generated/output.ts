@@ -1559,6 +1559,7 @@ export interface Schemas {
   PhaseModelPrefsResult?: PhaseModelPrefsResult
   PhaseModelSetParams?: PhaseModelSetParams
   PhaseState?: PhaseState
+  PlanOpenParams?: PlanOpenParams
   PlanningFields?: PlanningFields
   Point?: Point
   Preregistration?: Preregistration
@@ -4853,6 +4854,18 @@ export interface PhaseModelPrefsResult {
 export interface PhaseModelSetParams {
   model: string
   phase: string
+}
+/**
+ * `desk.plan` params: the proposal whose planning session is wanted, and what the person asked for in their own words.
+ * The words are the first prompt of a new session; a session that runs or resumes does not take them again.
+ */
+export interface PlanOpenParams {
+  board: string
+  /**
+   * The proposal's id, such as `pr-0001-aa`.
+   */
+  proposal: string
+  words?: string | null
 }
 /**
  * The fields core adds to an item for planning (0.8): `kind`, typed `links`, `owners` (the people or agents who

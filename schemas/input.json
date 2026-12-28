@@ -9005,6 +9005,30 @@
       "description": "Phase names to phases, in declaration order.",
       "type": "object"
     },
+    "PlanOpenParams": {
+      "additionalProperties": false,
+      "description": "`desk.plan` params: the proposal whose planning session is wanted, and what the person asked for in their own words.\nThe words are the first prompt of a new session; a session that runs or resumes does not take them again.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "proposal": {
+          "description": "The proposal's id, such as `pr-0001-aa`.",
+          "type": "string"
+        },
+        "words": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board",
+        "proposal"
+      ],
+      "type": "object"
+    },
     "PlanningFields": {
       "additionalProperties": false,
       "description": "The fields core adds to an item for planning (0.8): `kind`, typed `links`, `owners` (the people or agents who\nclaimed it) and a checklist.",
@@ -17806,6 +17830,9 @@
     },
     "PhaseState": {
       "$ref": "#/$defs/PhaseState"
+    },
+    "PlanOpenParams": {
+      "$ref": "#/$defs/PlanOpenParams"
     },
     "PlanningFields": {
       "$ref": "#/$defs/PlanningFields"

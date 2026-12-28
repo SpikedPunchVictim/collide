@@ -99,6 +99,10 @@ pub const ACTIONS: &[(&str, By)] = &[
     ),
     ("desk.screen", By::Command("desk")),
     ("desk.focus", By::Command("desk")),
+    (
+        "desk.plan",
+        By::Window("it opens a planning session in a terminal of the app"),
+    ),
     ("queue.list", By::Command("queue")),
     ("queue.context", By::Call),
     (

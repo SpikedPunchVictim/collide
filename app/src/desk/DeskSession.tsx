@@ -1,6 +1,6 @@
 // The Desk's session (ts-0459-nj; 0.11, The Desk): one per board, started by the daemon when it is first opened, and
 // shown in its terminal. The dock and Comms each draw this, and see the same session.
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { ListState } from '../components/list-state.tsx'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 
@@ -16,6 +16,20 @@ export interface DeskSessionProps {
 type Desk = { readonly run: string; readonly phase: string }
 
 export function DeskSession({ owner, boardId, height }: DeskSessionProps) {
+  const open = useCallback(() => owner.rpc('desk.open', { board: boardId }), [owner, boardId])
+  return <SessionTerminal owner={owner} open={open} name="The Desk" height={height} />
+}
+
+export interface SessionTerminalProps {
+  readonly owner: OwnerClient
+  /** Starts or finds the session. A new function is another session. */
+  readonly open: () => Promise<Desk>
+  readonly name: string
+  readonly height: string
+}
+
+/** The terminal of a session the daemon keeps: the Desk, or a planning session (ts-0433-fz). */
+export function SessionTerminal({ owner, open, name, height }: SessionTerminalProps) {
   const [desk, setDesk] = useState<Desk | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
@@ -24,7 +38,7 @@ export function DeskSession({ owner, boardId, height }: DeskSessionProps) {
     let left = false
     setDesk(null)
     setProblem(null)
-    owner.rpc('desk.open', { board: boardId }).then(
+    open().then(
       ({ run, phase }) => {
         if (!left) setDesk({ run, phase })
       },
@@ -35,13 +49,13 @@ export function DeskSession({ owner, boardId, height }: DeskSessionProps) {
     return () => {
       left = true
     }
-  }, [owner, boardId, tries])
+  }, [open, tries])
 
   const again = () => setTries((n) => n + 1)
   if (problem !== null) {
-    return <ListState kind="error" title="The Desk did not open." reason={problem} onRetry={again} />
+    return <ListState kind="error" title={`${name} did not open.`} reason={problem} onRetry={again} />
   }
-  const opening = <ListState kind="loading" label="Opening the Desk" />
+  const opening = <ListState kind="loading" label={`Opening ${name.replace(/^The /, 'the ')}`} />
   if (desk === null) return opening
   return (
     <Suspense fallback={opening}>
@@ -50,7 +64,7 @@ export function DeskSession({ owner, boardId, height }: DeskSessionProps) {
         owner={owner}
         run={desk.run}
         phase={desk.phase}
-        name="The Desk"
+        name={name}
         height={height}
         onRetry={again}
       />

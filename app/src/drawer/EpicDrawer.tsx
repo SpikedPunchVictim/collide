@@ -2,6 +2,7 @@
 // 11, the epic's open tasks in run order with the tasks of other epics they wait on, and Details for engineers. It
 // sits in the same box as a task (`DrawerShell`), folds its parts as a task's fold, and opening one of its tasks
 // leaves the epic picked. `EpicView` draws what was read and keeps nothing, so a test draws it from a scripted read.
+import type { PlanTarget } from '../planning/session.ts'
 import { ListState } from '../components/list-state.tsx'
 import { type ReactNode, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -37,6 +38,8 @@ export interface EpicDrawerProps {
   readonly onClose: () => void
   /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
   readonly crumbs?: ReactNode
+  /** Plan… on this epic (ts-0433-fz). */
+  readonly onPlan?: (target: PlanTarget) => void
 }
 
 export function EpicDrawer(props: EpicDrawerProps) {
@@ -63,6 +66,7 @@ export function EpicDrawer(props: EpicDrawerProps) {
         onLayout={onLayout}
         onClose={onClose}
         crumbs={crumbs}
+        onPlan={props.onPlan}
       />
     </DrawerShell>
   )
@@ -84,6 +88,7 @@ export interface EpicViewProps {
   readonly onClose: () => void
   /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
   readonly crumbs?: ReactNode
+  readonly onPlan?: (target: PlanTarget) => void
 }
 
 const UP_NEXT_WORDS = 'Add to Up next is not available yet.'
@@ -109,6 +114,15 @@ export function EpicView(props: EpicViewProps) {
           </span>
           <span className="flex-1" />
           <span className="font-mono text-xs text-muted-foreground">{card.short}</span>
+          {props.onPlan === undefined ? null : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => props.onPlan!({ kind: 'epic', epic: card.id, title: card.title, words: '' })}
+            >
+              Plan…
+            </Button>
+          )}
           <Button variant="ghost" size="sm" aria-label="Close the epic drawer" onClick={onClose}>
             Close
           </Button>

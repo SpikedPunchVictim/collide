@@ -211,6 +211,7 @@ use collide_core::owner::{
     DaemonStatusResult, DaemonSubscribeParams, DaemonSubscribeResult, DeskFocusParams,
     DeskOpenParams, DeskOpenResult, DeskScreenParams, DeskScreenResult, DeskSyncParams,
     DeskSyncResult, EnvCapture, EventListParams, EventListResult, EventPostParams,
+    PlanOpenParams,
     ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
     GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GroupItemStateWire,
     GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire, HeldHostRecord,
@@ -2506,6 +2507,10 @@ fn route_owner(
                 value
             })
         }
+        Ok(Routed::Call(Method::PlanOpen)) => {
+            refuse_agent(session, "open a planning session")?;
+            plan_open(shared, session, &request.params)
+        }
         Ok(Routed::Call(Method::DeskOpen)) => {
             refuse_agent(session, "open the Desk")?;
             desk_open(shared, session, &request.params)
@@ -2659,6 +2664,43 @@ fn desk_sync(
     Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
+/// `desk.plan` (ts-0433-fz): the planning session of a proposal, started when none runs.
+fn plan_open(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: PlanOpenParams = read_params("desk.plan", params)?;
+    if session.defaults() {
+        return Err(refused_in_defaults("desk.plan"));
+    }
+    let root = std::path::PathBuf::from(board_root(shared, &params.board)?);
+    let ask = ask_host(shared, std::path::PathBuf::new());
+    let host = DeskHost {
+        phases: ask.phases,
+        desks: shared.desks.clone(),
+        base: ask.base,
+        home: ask.home,
+        runs_dir: shared.paths.runs_dir.clone(),
+        collide: shared.collide_exe.clone(),
+        log: ask.log,
+    };
+    let opened = crate::desk::open_plan(
+        &host,
+        &params.board,
+        &root,
+        &params.proposal,
+        params.words.as_deref(),
+    )
+    .map_err(|why| RpcError::new(code::UNAVAILABLE, why))?;
+    let result = DeskOpenResult {
+        run: opened.key.run,
+        phase: opened.key.phase,
+        session_id: opened.session_id,
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
 /// Refuses all but the Desk and the window: no run's agent sees or moves the window (0.9).
 fn desk_only(session: &Session, what: &str) -> Result<(), RpcError> {
     match session.caller() {
@@ -2724,7 +2766,6 @@ fn desk_focus(
     view.focus = Some(params.focus);
     Ok(serde_json::to_value(Ack {}).expect("an Ack is JSON"))
 }
-
 /// The agent session of the phase's last round, empty while none is bound.
 fn session_id_of(shared: &Shared, run: &str, phase: &str) -> String {
     let row = shared.store.run(run).ok().flatten();

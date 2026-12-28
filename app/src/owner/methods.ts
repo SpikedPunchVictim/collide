@@ -73,6 +73,7 @@ export const OWNER_METHODS = {
   'desk.sync': call<G.DeskSyncParamsInput, G.DeskSyncResultOutput>(),
   'desk.screen': call<G.DeskScreenParamsInput, G.DeskScreenResultOutput>(),
   'desk.focus': call<G.DeskFocusParamsInput, G.AckOutput>(),
+  'desk.plan': call<G.PlanOpenParamsInput, G.DeskOpenResultOutput>(),
   'run.ask_accept': call<G.RunAskAcceptParamsInput, G.RunAskAcceptResultOutput>(),
   'run.end_take_over': call<G.RunEndTakeOverParamsInput, G.AckOutput>(),
   'run.seen_set': call<G.RunSeenSetParamsInput, G.RunSeenResultOutput>(),

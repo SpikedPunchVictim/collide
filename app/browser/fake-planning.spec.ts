@@ -37,7 +37,9 @@ const READS = new Set([
 /** The boxes, menus and text fields on the tab and in the drawer that a person could change: none is on. */
 function liveFields(page: Page): Promise<string[]> {
   const scope = ['section[aria-label="Planning"]', 'aside[aria-label="Task drawer"]']
-  const fields = scope.map((each) => `${each} :is(input, select, textarea)`).join(', ')
+  const fields = scope
+    .map((each) => `${each} :is(input, select, textarea):not(section[aria-label="Start a plan"] *)`)
+    .join(', ')
   return page.evaluate(
     (selector) =>
       [...document.querySelectorAll<HTMLInputElement>(selector)]
@@ -50,7 +52,6 @@ function liveFields(page: Page): Promise<string[]> {
 test('the tab shows a tile for each epic, the proposals and the branch-only chip', async ({ openFake }) => {
   const page = await open(openFake)
   const planning = page.getByRole('region', { name: 'Planning' })
-  await expect(planning.getByText('read only', { exact: true })).toBeVisible()
   await expect(planning.locator('[data-epic]')).toHaveCount(2)
   await expect(planning.locator('[data-epic="plan:ep-001-aa"]')).toContainText('1 of 5 done · next: Show each copy')
   await expect(proposal(page, 'Board UI before GitHub')).toContainText('draft · 3 sections, 4 features')
@@ -107,8 +108,7 @@ test('the drawer of a task has its checklist, in boxes that are off', async ({ o
 test('nothing on the tab or in the drawer writes', async ({ openFake }) => {
   const page = await open(openFake)
   const planning = page.getByRole('region', { name: 'Planning' })
-  await expect(planning.getByRole('button', { name: 'Plan the work…' })).toBeDisabled()
-  await expect(planning.getByText('Planning sessions arrive in Stage 9d.')).toHaveCount(1)
+  await expect(planning.getByRole('button', { name: 'Start planning' })).toBeDisabled()
   await expect(planning.getByRole('button', { name: /Sort|Merge/i })).toHaveCount(0)
   // Walk the tab and the drawer's planning parts: a proposal, a task with a checklist, a spike with claims.
   await proposal(page, 'Board UI before GitHub').click()
@@ -122,4 +122,14 @@ test('nothing on the tab or in the drawer writes', async ({ openFake }) => {
   const wrote = called.filter((method) => !READS.has(method))
   expect(wrote, 'every method the tab and the drawer called only reads').toEqual([])
   expect(called).toContain('task.sections')
+})
+
+test('Plan… on an epic makes a private proposal and opens its session beside it', async ({ openFake }) => {
+  const page = await open(openFake)
+  await page.getByRole('button', { name: /^Plan… / }).first().click()
+  await expect(page.getByRole('region', { name: 'Planning session' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'The proposal' })).toBeVisible()
+  const called = await page.evaluate(() => window.collideFake.calls())
+  expect(called).toContain('task.create')
+  expect(called).toContain('desk.plan')
 })

@@ -62,6 +62,7 @@ import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.
 import type { RunFilter } from './runs/runFilter.ts'
 import { createUiStore } from './ui/store.ts'
 import { useUiTools } from './ui/useUiTools.ts'
+import type { PlanTarget } from './planning/session.ts'
 import { PlanningPage } from './planning/PlanningPage.tsx'
 import { AddPackWindow } from './settings/AddPackWindow.tsx'
 import { SettingsPage, type SettingsTabId } from './settings/SettingsPage.tsx'
@@ -236,7 +237,6 @@ function Window({
   const [waitingSignal, setWaitingSignal] = useState(0)
   const host = useHostSample(owner)
   const [shareDeskContext, setShareDeskContext] = useState(true)
-<<<<<<< HEAD
   // A focus is of one board: another board shows whole.
   const [focused, setFocused] = useState<{ board: string | null; focus: FocusState }>({
     board: null,
@@ -245,64 +245,15 @@ function Window({
   const deskFocus = focused.board === boardId ? focused.focus : WHOLE_BOARD
   const setDeskFocus = (focus: FocusState) => setFocused({ board: boardId, focus })
   const [tasksScreen, setTasksScreen] = useState<TasksScreen | null>(null)
-  useEffect(() => {
-    let left = false
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const read = () => {
-      owner.rpc('daemon.host_sample', {}).then(
-        (res) => {
-          if (!left) {
-            const rawRuns = res.runs ?? []
-            const runs = rawRuns.map((r) => ({
-              run: r.run,
-              cpuPercent: null,
-              residentBytes: r.resident_bytes,
-            }))
-            const runsRamBytes =
-              runs.length > 0 && runs.every((r) => r.residentBytes !== null)
-                ? runs.reduce((sum, r) => sum + (r.residentBytes ?? 0), 0)
-                : null
-            setHostSample({
-              ramUsedBytes: res.ram_used_bytes ?? null,
-              ramTotalBytes: res.ram_total_bytes ?? null,
-              runs,
-              runsRamBytes,
-            })
-          }
-        },
-        () => {},
-      )
-    }
-    const schedule = () => {
-      if (timer !== null) clearTimeout(timer)
-      if (left) return
-      // Slow sampling when the window is hidden (ts-0564-sb).
-      const delayMs = typeof document !== 'undefined' && document.hidden ? 30_000 : 5_000
-      timer = setTimeout(() => {
-        read()
-        schedule()
-      }, delayMs)
-    }
-    const onVisibility = () => {
-      if (typeof document !== 'undefined' && !document.hidden) read()
-      schedule()
-    }
-    read()
-    schedule()
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      left = true
-      if (timer !== null) clearTimeout(timer)
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [owner])
-=======
-  const [deskFocus, setDeskFocus] = useState(WHOLE_BOARD)
->>>>>>> collide/run-1798426548146-983
   const [dockOpen, setDockOpen] = useState(false)
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.
   const showOverview = () => setTab(tabOfAction('show-overview') ?? 'overview')
+  const [planRequest, setPlanRequest] = useState<PlanTarget | null>(null)
+  const plan = (target: PlanTarget) => {
+    setPlanRequest(target)
+    setTab('planning')
+  }
   const showTasks = () => setTab(tabOfAction('show-tasks') ?? 'tasks')
   const [launching, setLaunching] = useState<LaunchTaskTarget | null>(null)
   // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
@@ -596,6 +547,8 @@ function Window({
               board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
               tasksPage={tasksPage}
               onShowQueue={showOverview}
+              request={planRequest}
+              onRequestTaken={() => setPlanRequest(null)}
             />
           }
           tasks={
@@ -625,6 +578,7 @@ function Window({
               />
             ) : (
               <TasksPage
+                onPlan={plan}
                 owner={owner}
                 boardId={state.boardId}
                 board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}

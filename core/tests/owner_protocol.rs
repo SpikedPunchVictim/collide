@@ -581,6 +581,11 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({}),
         ),
         (
+            Method::PlanOpen,
+            json!({ "board": "board-1", "proposal": "pr-0001-aa", "words": "plan it" }),
+            json!({ "run": "desk-board-1", "phase": "s1", "session_id": "s-1" }),
+        ),
+        (
             Method::QueueList,
             json!({ "kinds": ["permission"] }),
             json!({ "items": [queue_item()] }),

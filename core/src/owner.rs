@@ -744,6 +744,9 @@ methods! {
     DeskFocusSet, "desk.focus", Desk,
         "collide desk focus, 0.11, The Desk: shows only some tasks on the window's Tasks page",
         DeskFocusParams, Ack;
+    PlanOpen, "desk.plan", Desk,
+        "0.11, Plan…: starts or finds the planning session of a proposal, and names the phase whose terminal shows it",
+        PlanOpenParams, DeskOpenResult;
     QueueList, "queue.list", Queue,
         "collide queue, 0.11, Queue: every decision waiting on the user",
         QueueListParams, QueueListResult;
