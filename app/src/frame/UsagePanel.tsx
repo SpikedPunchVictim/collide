@@ -209,7 +209,7 @@ function CompareModels({
         </div>
       )}
       <p className="text-muted-foreground">
-        {`The usual speed, with the normal range. Speed counts output tokens over model time, which includes each call's wait for its first token but no tool or approval. A model with fewer than ${MIN_STEPS_FOR_BEST} steps is never called best. A new choice applies from the next run.`}
+        {`The usual speed, with the normal range. Speed counts output tokens over model time, which includes each call's wait for its first token but no tool or approval. A model with fewer than ${MIN_STEPS_FOR_BEST} steps is never called best. A new choice applies to newly launched runs; a follow-up to an earlier run keeps that run's models.`}
       </p>
     </section>
   )
