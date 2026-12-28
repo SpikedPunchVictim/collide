@@ -26,7 +26,7 @@ pub fn create_root(in_planning_session: bool, named: Option<String>) -> Option<S
 
 /// The planning CLI table that `collide guide plan` prints directly from. A test holds it to the ops the plan source
 /// declares.
-pub const PLAN_CLI_COMMANDS: [(&str, &str); 14] = [
+pub const PLAN_CLI_COMMANDS: [(&str, &str); 15] = [
     (
         "collide task <id>",
         "Read a proposal or an item, with its epic",
@@ -46,6 +46,10 @@ pub const PLAN_CLI_COMMANDS: [(&str, &str); 14] = [
     (
         "collide task <proposal> addFeature section=<name> title=<text> summary=<text>",
         "Write a feature into a proposal (an empty section name is Unsorted)",
+    ),
+    (
+        "collide task <proposal> editFeature feature=<F1> title=<text> summary=<text>",
+        "Rewrite a feature's title and summary",
     ),
     (
         "collide task <proposal> moveFeature feature=<F1> section=<name>",

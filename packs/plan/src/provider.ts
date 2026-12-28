@@ -14,7 +14,7 @@ import { isMainCheckout, resolveCheckout } from './checkout.ts'
 import { ROOT_NAMES, RUN_MAX, SECTION_ARGS, TEXT_MAX, TITLE_MAX } from './create.ts'
 import { FOLD } from './fold.ts'
 import { MOVE } from './move.ts'
-import { ADD_FEATURE, FEATURE_PATTERN, MOVE_FEATURE } from './feature-ops.ts'
+import { ADD_FEATURE, EDIT_FEATURE, FEATURE_PATTERN, MOVE_FEATURE } from './feature-ops.ts'
 import { SECTION_MAX } from './features.ts'
 import { gitHead } from './git.ts'
 import { DEFAULT_LAYOUT, resolveLayout, rootsOf, spikesDirsOf } from './layout.ts'
@@ -124,6 +124,20 @@ const FEATURE_OPS: OpDecls = [
         summary: { type: 'string', minLength: 1, description: 'One line, or several that continue it.' },
       },
       required: ['section', 'title', 'summary'],
+      ...noExtraArgs,
+    },
+  },
+  {
+    name: EDIT_FEATURE,
+    args: {
+      type: 'object',
+      description: 'Rewrites a feature\u2019s title and summary. Its number and its section stay.',
+      properties: {
+        feature: { type: 'string', pattern: FEATURE_PATTERN, description: 'The feature to edit, such as F2.' },
+        title: { type: 'string', minLength: 1, maxLength: TITLE_MAX, description: 'One line, with no **.' },
+        summary: { type: 'string', minLength: 1, description: 'One line, or several that continue it.' },
+      },
+      required: ['feature', 'title', 'summary'],
       ...noExtraArgs,
     },
   },

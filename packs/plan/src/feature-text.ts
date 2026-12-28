@@ -197,6 +197,34 @@ export function moveEntry(where: Where, body: string, eol: string, feature: stri
   return checkAfter(where, applySplice(lines, edit, eol), expected)
 }
 
+/** Rewrites a feature's title and summary where it is: its id and its section stay. */
+export function editEntry(
+  where: Where,
+  body: string,
+  eol: string,
+  feature: string,
+  title: string,
+  summaryLines: string[],
+): TextResult {
+  const read = readPart(where, body)
+  if (!('part' in read)) return read
+  const { part, features } = read
+  const entry = part.entries.find((candidate) => candidate.id === feature)
+  const held = features.find((candidate) => candidate.id === feature)
+  if (entry === undefined || held === undefined) {
+    return fail(`${where.id} has no feature ${feature}; ${describeFeatures(features)}`)
+  }
+  const summary = summaryLines.join(' ')
+  if (held.title === title && held.summary === summary) return { ok: true, body, changed: false }
+  const lines = linesOf(body)
+  const edit: Splice = { remove: new Set(), after: new Map() }
+  for (let at = entry.first; at <= entry.last; at++) edit.remove.add(at)
+  const text = entryLines(Number(feature.slice(1)), title, summaryLines).map((line) => `${line}${eol}`)
+  insertAfter(edit, entry.last, text)
+  const expected = features.map((each) => (each === held ? { ...held, title, summary } : each))
+  return checkAfter(where, applySplice(lines, edit, eol), expected)
+}
+
 /**
  * Renames the section `from` to `to`. Every heading that holds `from` (matched after trimming and in any case) is one
  * section: the first of them is renamed, or, when another heading already holds `to`, that heading keeps its name and
