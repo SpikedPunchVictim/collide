@@ -13,7 +13,11 @@ fn daemon_host_sample_returns_real_memory_on_macos_or_linux() {
     let fixture = Fixture::new();
     let mut client = fixture.client();
     let sample: DaemonHostSampleResult = client
-        .call("daemon.host_sample", &DaemonHostSampleParams {}, Some(ANSWER))
+        .call(
+            "daemon.host_sample",
+            &DaemonHostSampleParams { slow: true },
+            Some(ANSWER),
+        )
         .unwrap();
     if cfg!(any(target_os = "macos", target_os = "linux")) {
         assert!(sample.ram_total_bytes.unwrap_or(0) > 0);

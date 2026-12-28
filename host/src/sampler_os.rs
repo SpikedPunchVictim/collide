@@ -10,6 +10,110 @@ pub struct HostSample {
     pub load_avg_1m: Option<f64>,
 }
 
+/// The processor's `(busy, total)` ticks since the machine started.
+pub fn cpu_ticks() -> Option<(u64, u64)> {
+    #[cfg(target_os = "linux")]
+    {
+        parse_proc_stat(&std::fs::read_to_string("/proc/stat").ok()?)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn mach_host_self() -> u32;
+            fn host_statistics(host: u32, flavor: i32, info: *mut u32, count: *mut u32) -> i32;
+        }
+        const HOST_CPU_LOAD_INFO: i32 = 3;
+        // user, system, idle, nice
+        let mut ticks = [0u32; 4];
+        let mut count = 4u32;
+        // SAFETY: `ticks` holds the `count` words this flavor writes.
+        let rc = unsafe {
+            host_statistics(
+                mach_host_self(),
+                HOST_CPU_LOAD_INFO,
+                ticks.as_mut_ptr(),
+                &mut count,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let [user, system, idle, nice] = ticks.map(u64::from);
+        let busy = user + system + nice;
+        Some((busy, busy + idle))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::GetSystemTimes;
+        let empty = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut idle, mut kernel, mut user) = (empty, empty, empty);
+        // SAFETY: the three arguments are valid for writes.
+        if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
+            return None;
+        }
+        let wide = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+        // Kernel time counts idle time too.
+        let total = wide(kernel).saturating_add(wide(user));
+        Some((total.saturating_sub(wide(idle)), total))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        None
+    }
+}
+
+/// Parses the `cpu` line of Linux `/proc/stat` into `(busy, total)`; idle and I/O wait are not busy.
+pub fn parse_proc_stat(text: &str) -> Option<(u64, u64)> {
+    let fields = text.lines().find_map(|line| line.strip_prefix("cpu "))?;
+    // user nice system idle iowait irq softirq steal; guest time is already inside user.
+    let ticks: Vec<u64> = fields
+        .split_whitespace()
+        .take(8)
+        .map(|field| field.parse().ok())
+        .collect::<Option<_>>()?;
+    let total: u64 = ticks.iter().sum();
+    let idle = ticks.get(3)? + ticks.get(4)?;
+    Some((total.saturating_sub(idle), total))
+}
+
+/// The bytes free to this user on the disk that holds the home folder.
+pub fn free_disk_bytes() -> Option<u64> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(home.as_bytes()).ok()?;
+        // SAFETY: a zeroed `statvfs` is valid, and `path` ends with a NUL.
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(path.as_ptr(), &mut stat) } != 0 {
+            return None;
+        }
+        #[allow(clippy::unnecessary_cast)]
+        Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let path: Vec<u16> = home.encode_wide().chain([0]).collect();
+        let mut free = 0u64;
+        // SAFETY: `path` ends with a NUL and `free` is valid for writes; the other two are not asked for.
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                path.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0).then_some(free)
+    }
+}
+
 /// Parses Linux `/proc/meminfo` text into `(used_bytes, total_bytes)`.
 pub fn parse_proc_meminfo(text: &str) -> (Option<u64>, Option<u64>) {
     let mut total_kb: Option<u64> = None;
@@ -143,6 +247,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn processor_ticks_and_free_disk_are_read() {
+        assert_eq!(
+            parse_proc_stat("cpu  10 0 5 80 5 0 0 0 0 0\ncpu0 1 1 1 1\n"),
+            Some((15, 100))
+        );
+        assert_eq!(parse_proc_stat("unreadable"), None);
+        let (busy, total) = cpu_ticks().expect("this machine's ticks");
+        assert!(busy <= total && total > 0);
+        assert!(free_disk_bytes().is_some());
+    }
+
+    #[test]
     fn parses_proc_meminfo_and_vm_stat_without_faking_zero() {
         let meminfo = "MemTotal:       16384000 kB\nMemAvailable:    4096000 kB\n";
         let (used, total) = parse_proc_meminfo(meminfo);
@@ -155,7 +271,10 @@ mod tests {
                   Pages wired down: 50.\n\
                   Pages occupied by compressor: 25.\n";
         assert_eq!(parse_vm_stat(vm), Some(175 * 16384));
-        assert_eq!(parse_vm_stat("Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"), None);
+        assert_eq!(
+            parse_vm_stat("Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"),
+            None
+        );
         assert_eq!(parse_vm_stat("unreadable"), None);
     }
 }

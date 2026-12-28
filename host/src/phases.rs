@@ -914,8 +914,8 @@ impl Phases {
             .collect()
     }
 
-    /// Running non-Desk child identities (`(run_id, child_pid, started_unix_us)`), checked for liveness (`ts-0564-sb`).
-    pub fn live_run_pids(&self) -> Vec<(String, u32, u64)> {
+    /// Running non-Desk child identities (`(run_id, child_pid, started_unix_us, work_copy)`), checked for liveness (`ts-0564-sb`).
+    pub fn live_run_pids(&self) -> Vec<(String, u32, u64, Option<String>)> {
         let entries: Vec<_> = locked(&self.shared.table)
             .values()
             .filter(|e| {
@@ -928,8 +928,13 @@ impl Phases {
             .into_iter()
             .filter_map(|(run, dir)| {
                 let id = read_identity(&dir.join(shim_files::CHILD))?;
+                let work_copy = || {
+                    let text = fs::read(dir.join(shim_files::SPEC)).ok()?;
+                    let spec: serde_json::Value = serde_json::from_slice(&text).ok()?;
+                    spec.get("cwd")?.as_str().map(str::to_string)
+                };
                 process_is_running(id.pid, Some(id.started_unix_us))
-                    .then_some((run, id.pid, id.started_unix_us))
+                    .then(|| (run, id.pid, id.started_unix_us, work_copy()))
             })
             .collect()
     }

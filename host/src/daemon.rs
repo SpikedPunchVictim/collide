@@ -200,40 +200,40 @@ use collide_core::corpus::{ListFilter, Page};
 use collide_core::events::Event;
 use collide_core::item::Category;
 use collide_core::owner::{
-    Ack, AnswerKind, BoardChanged, BoardChecksParams, BoardChecksResult, BoardEventPosterWire,
-    BoardEventWire, BoardInitParams, BoardListResult, BoardLocateParams, BoardLocateResult,
-    BoardOpenParams, BoardOpenResult, BoardPickParams, BoardRemoveParams, BoardSummary,
-    BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace, CommitChanges,
-    ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams, ConfigPackLinkParams,
-    ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams, ConfigResetParams,
-    ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleResult,
-    DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
-    DaemonSubscribeResult, DeskOpenParams,
+    Ack, AnswerKind, BoardBranchWire, BoardChanged, BoardChecksParams, BoardChecksResult,
+    BoardEventPosterWire, BoardEventWire, BoardInitParams, BoardListResult, BoardLocateParams,
+    BoardLocateResult, BoardOpenParams, BoardOpenResult, BoardPickParams, BoardRemoveParams,
+    BoardSummary, BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace,
+    CommitChanges, ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams,
+    ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams,
+    ConfigResetParams, ConfigResetResult, ConfigSetParams, ConfigWriteLayer,
+    DaemonHostSampleParams, DaemonHostSampleResult, DaemonRecaptureEnvironmentResult,
+    DaemonStatusResult, DaemonSubscribeParams, DaemonSubscribeResult, DeskOpenParams,
     DeskOpenResult, EnvCapture, EventListParams, EventListResult, EventPostParams,
     ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
     GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GrantRegisterParams,
     GroupItemStateWire, GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire,
     HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL,
     OwnerInitializeResult, PhaseModelPrefsResult, PhaseModelSetParams, QueueAnswer,
-    QueueAnswerParams, QueueAnswerResult, QueueChanged,
-    QueueItem, QueueKind, QueueListParams, QueueListResult, RecordedEgressWire, Request, Response, Routed, RpcError,
-    RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
-    RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult,
-    RunOutputNotice, RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams,
-    RunRecordResult, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult, RunRewindParams,
-    RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
-    RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult,
-    RunResourceSampleWire, RunSummary, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
-    RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams,
-    WorkflowListTemplatesResult, WorkflowSaveTemplateParams, WorkflowStepWire, WorkflowTemplateWire,
-    TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody, TaskChangesParams,
-    TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult,
-    TaskGetParams, TaskGetResult, TaskListParams, TaskPreviewParams, TaskReidParams,
-    TaskReidResult, TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams,
-    TaskSaveViewResult, TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult,
-    TaskSnapshotsParams, TaskSnapshotsResult, TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef,
-    ViewReport, ViewTarget, WriteQueued, code, encode_line, parse_request, route,
-    source_check_title, status_check_detail, status_check_title,
+    QueueAnswerParams, QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams,
+    QueueListResult, RecordedEgressWire, Request, Response, Routed, RpcError, RunAskAcceptParams,
+    RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams, RunGetParams, RunGetResult,
+    RunGuardParams, RunIntervenParams, RunListParams, RunListResult, RunOutputNotice,
+    RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams, RunRecordResult,
+    RunResourceSampleWire, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult,
+    RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
+    RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary,
+    RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams, RunTerminalResizeParams,
+    StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams,
+    TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams,
+    TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult,
+    TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
+    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
+    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget,
+    WorkflowListTemplatesResult, WorkflowSaveTemplateParams, WorkflowStepWire,
+    WorkflowTemplateWire, WriteQueued, code, encode_line, parse_request, route, source_check_title,
+    status_check_detail, status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
 use collide_core::resolve::is_safe_token;
@@ -3120,6 +3120,86 @@ fn refused_in_defaults(what: &str) -> RpcError {
     )
 }
 
+/// `daemon.host_sample` (ts-0564-sb): what the status bar shows of this computer.
+fn host_sample(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let DaemonHostSampleParams { slow } = read_params("daemon.host_sample", params)?;
+    let sample = crate::sampler_os::sample_host();
+    let ticks = crate::sampler_os::cpu_ticks();
+    let live = shared.phases.live_run_pids();
+    let roots: Vec<(String, u32, Option<u64>)> = live
+        .iter()
+        .map(|(run, pid, started, _)| (run.clone(), *pid, Some(*started)))
+        .collect();
+    let mut runs = Vec::new();
+    if let Ok(by_run) = crate::sampler::sample_process_trees(&roots) {
+        for (run, tree) in by_run {
+            if tree.is_empty() {
+                continue;
+            }
+            let pids: Vec<u32> = tree.iter().map(|p| p.pid).collect();
+            let mut agg = RunResourceSampleWire {
+                work_copy: live
+                    .iter()
+                    .find(|(each, ..)| *each == run)
+                    .and_then(|(.., work_copy)| work_copy.clone()),
+                ports: slow
+                    .then(|| crate::listeners::ports_of(&pids).ok())
+                    .flatten(),
+                run,
+                cpu_nanos: 0,
+                resident_bytes: 0,
+                disk_read_bytes: 0,
+                disk_write_bytes: 0,
+            };
+            for p in tree {
+                agg.cpu_nanos = agg.cpu_nanos.saturating_add(p.cpu_nanos);
+                agg.resident_bytes = agg.resident_bytes.saturating_add(p.resident_bytes);
+                agg.disk_read_bytes = agg.disk_read_bytes.saturating_add(p.disk_read_bytes);
+                agg.disk_write_bytes = agg.disk_write_bytes.saturating_add(p.disk_write_bytes);
+            }
+            runs.push(agg);
+        }
+    }
+    // A defaults connection runs no `git` in a project's folder.
+    let branches = if slow && !session.defaults() {
+        shared
+            .store
+            .boards()
+            .map_err(store_failed)?
+            .into_iter()
+            .map(|board| {
+                let (branch, unpushed) =
+                    crate::boards::branch_state(Path::new(&board.root), &shared.git_env);
+                BoardBranchWire {
+                    board: board.id,
+                    branch,
+                    unpushed,
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(serde_json::to_value(DaemonHostSampleResult {
+        ram_used_bytes: sample.ram_used_bytes,
+        ram_total_bytes: sample.ram_total_bytes,
+        load_avg_1m: sample.load_avg_1m,
+        cpu_busy_ticks: ticks.map(|(busy, _)| busy),
+        cpu_total_ticks: ticks.map(|(_, total)| total),
+        cpus: std::thread::available_parallelism()
+            .ok()
+            .and_then(|n| u32::try_from(n.get()).ok()),
+        free_disk_bytes: slow.then(crate::sampler_os::free_disk_bytes).flatten(),
+        branches,
+        runs,
+    })
+    .expect("a result is JSON"))
+}
+
 fn call(
     shared: &Shared,
     session: &Session,
@@ -3130,45 +3210,7 @@ fn call(
         return Err(refused_in_defaults(method.name()));
     }
     match method {
-        Method::DaemonHostSample => {
-            let sample = crate::sampler_os::sample_host();
-            let roots: Vec<(String, u32, Option<u64>)> = shared
-                .phases
-                .live_run_pids()
-                .into_iter()
-                .map(|(run, pid, started)| (run, pid, Some(started)))
-                .collect();
-            let mut runs = Vec::new();
-            if let Ok(by_run) = crate::sampler::sample_process_trees(&roots) {
-                for (run, tree) in by_run {
-                    if tree.is_empty() {
-                        continue;
-                    }
-                    let mut agg = RunResourceSampleWire {
-                        run,
-                        cpu_nanos: 0,
-                        resident_bytes: 0,
-                        disk_read_bytes: 0,
-                        disk_write_bytes: 0,
-                    };
-                    for p in tree {
-                        agg.cpu_nanos = agg.cpu_nanos.saturating_add(p.cpu_nanos);
-                        agg.resident_bytes = agg.resident_bytes.saturating_add(p.resident_bytes);
-                        agg.disk_read_bytes = agg.disk_read_bytes.saturating_add(p.disk_read_bytes);
-                        agg.disk_write_bytes =
-                            agg.disk_write_bytes.saturating_add(p.disk_write_bytes);
-                    }
-                    runs.push(agg);
-                }
-            }
-            Ok(serde_json::to_value(DaemonHostSampleResult {
-                ram_used_bytes: sample.ram_used_bytes,
-                ram_total_bytes: sample.ram_total_bytes,
-                load_avg_1m: sample.load_avg_1m,
-                runs,
-            })
-            .expect("a result is JSON"))
-        }
+        Method::DaemonHostSample => host_sample(shared, session, params),
         Method::DaemonStatus => {
             let uptime = shared.clocks.read(Clock::Uptime);
             let result = DaemonStatusResult {
@@ -4279,7 +4321,10 @@ fn event_post(
     .map_err(|err| RpcError::new(code::INVALID_PARAMS, err.to_string()))?;
     let path = shared.paths.runs_dir.with_file_name("events.jsonl");
     {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         crate::events_feed::append_event(&path, &event)
             .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err.to_string()))?;
     }
@@ -4289,10 +4334,7 @@ fn event_post(
 }
 
 /// `event.list` (ts-0506-ev): lists board events newest first.
-fn event_list(
-    shared: &Shared,
-    params: &serde_json::Value,
-) -> Result<serde_json::Value, RpcError> {
+fn event_list(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
     let params: EventListParams = read_params("event.list", params)?;
     let path = shared.paths.runs_dir.with_file_name("events.jsonl");
     let events = crate::events_feed::list_events(&path, params.board.as_deref())
@@ -4352,11 +4394,9 @@ fn group_to_wire(group: &PersistedGroup) -> GroupSummaryWire {
                 crate::group_run::GroupItemState::Running { run } => {
                     GroupItemStateWire::Running { run: run.clone() }
                 }
-                crate::group_run::GroupItemState::Merged { commit } => {
-                    GroupItemStateWire::Merged {
-                        commit: commit.clone(),
-                    }
-                }
+                crate::group_run::GroupItemState::Merged { commit } => GroupItemStateWire::Merged {
+                    commit: commit.clone(),
+                },
                 crate::group_run::GroupItemState::Unmerged { reason } => {
                     GroupItemStateWire::Unmerged {
                         reason: reason.clone(),
@@ -4459,9 +4499,12 @@ fn group_start(
     };
     let path = shared.paths.runs_dir.with_file_name("groups.json");
     {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         groups.push(record.clone());
         atomic_write_json(&path, &groups)
             .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
@@ -4472,9 +4515,12 @@ fn group_start(
 /// `group.list` (ts-0467-ym): returns persisted group runs.
 fn group_list(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     let path = shared.paths.runs_dir.with_file_name("groups.json");
-    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let groups: Vec<PersistedGroup> = load_json_or_err(&path)
-        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let _guard = shared
+        .persist_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let groups: Vec<PersistedGroup> =
+        load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     let wire = groups.iter().map(group_to_wire).collect();
     Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
 }
@@ -4525,9 +4571,12 @@ fn group_advance(
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut initial_changed = false;
     let snapshot: Vec<PersistedGroup> = {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         for group in &mut groups {
             let running_keys: Vec<(String, String)> = group
                 .state
@@ -4593,7 +4642,9 @@ fn group_advance(
 
     if candidates.is_empty() {
         let wire = snapshot.iter().map(group_to_wire).collect();
-        return Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"));
+        return Ok(
+            serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON")
+        );
     }
 
     // Phase 2: launch candidates WITHOUT holding `persist_lock`.
@@ -4626,9 +4677,12 @@ fn group_advance(
 
     // Phase 3: re-acquire `persist_lock`, re-read latest state, apply outcomes, write atomically.
     let updated: Vec<PersistedGroup> = {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         for (group_id, key, outcome) in outcomes {
             if let Some(group) = groups.iter_mut().find(|g| g.id == group_id) {
                 match outcome {
@@ -4645,7 +4699,9 @@ fn group_advance(
     Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
 }
 
-fn server_known_model_aliases(shared: &Shared) -> Result<std::collections::BTreeSet<String>, String> {
+fn server_known_model_aliases(
+    shared: &Shared,
+) -> Result<std::collections::BTreeSet<String>, String> {
     let lines = shared.config.lines();
     let home = lines.home().and_then(|p| p.to_str());
     let models = crate::models::load_user_models(home).map_err(|e| e.to_string())?;
@@ -4717,9 +4773,12 @@ fn workflow_save_template(
         .runs_dir
         .with_file_name("workflow_templates.json");
     {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut templates: Vec<WorkflowTemplateWire> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut templates: Vec<WorkflowTemplateWire> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         templates.retain(|t| t.name != wire.name);
         templates.push(wire.clone());
         atomic_write_json(&path, &templates)
@@ -4734,9 +4793,12 @@ fn workflow_list_templates(shared: &Shared) -> Result<serde_json::Value, RpcErro
         .paths
         .runs_dir
         .with_file_name("workflow_templates.json");
-    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let templates: Vec<WorkflowTemplateWire> = load_json_or_err(&path)
-        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let _guard = shared
+        .persist_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let templates: Vec<WorkflowTemplateWire> =
+        load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     Ok(serde_json::to_value(WorkflowListTemplatesResult { templates }).expect("a result is JSON"))
 }
 
@@ -4774,9 +4836,12 @@ fn workflow_set_phase_model(
     }
     let path = shared.paths.runs_dir.with_file_name("phase_models.json");
     let models = {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut models: BTreeMap<String, String> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut models: BTreeMap<String, String> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         models.insert(phase, model);
         atomic_write_json(&path, &models)
             .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
@@ -4788,9 +4853,12 @@ fn workflow_set_phase_model(
 /// `workflow.get_phase_models` (ts-0563-sp): returns preferred models per phase for future runs.
 fn workflow_get_phase_models(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     let path = shared.paths.runs_dir.with_file_name("phase_models.json");
-    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let models: BTreeMap<String, String> = load_json_or_err(&path)
-        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let _guard = shared
+        .persist_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let models: BTreeMap<String, String> =
+        load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     Ok(serde_json::to_value(PhaseModelPrefsResult { models }).expect("a result is JSON"))
 }
 
@@ -4836,7 +4904,10 @@ fn grant_register(
     if table.contains_key(&params.launch_id) {
         return Err(RpcError::new(
             code::INVALID_PARAMS,
-            format!("grants for launch `{}` are immutable and already registered", params.launch_id),
+            format!(
+                "grants for launch `{}` are immutable and already registered",
+                params.launch_id
+            ),
         ));
     }
     let grants = params
@@ -4875,7 +4946,10 @@ fn grant_authorize(
         Caller::RunAgent { run } if params.launch_id != *run => {
             return Err(RpcError::new(
                 code::NOT_PERMITTED,
-                format!("the agent of run {run} may not authorize grants for launch `{}`", params.launch_id),
+                format!(
+                    "the agent of run {run} may not authorize grants for launch `{}`",
+                    params.launch_id
+                ),
             ));
         }
         _ => {}
@@ -4951,7 +5025,10 @@ fn grant_records(
         Caller::RunAgent { run } if params.launch_id != *run => {
             return Err(RpcError::new(
                 code::NOT_PERMITTED,
-                format!("the agent of run {run} may not read grant records for launch `{}`", params.launch_id),
+                format!(
+                    "the agent of run {run} may not read grant records for launch `{}`",
+                    params.launch_id
+                ),
             ));
         }
         _ => {}

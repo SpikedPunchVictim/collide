@@ -40,10 +40,14 @@ pub struct DaemonStatusResult {
     pub warnings: Vec<String>,
 }
 
-/// `daemon.host_sample` params (ts-0564-sb): none.
+/// `daemon.host_sample` params (ts-0564-sb).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct DaemonHostSampleParams {}
+pub struct DaemonHostSampleParams {
+    /// Also read what costs more to read and moves slowly: free disk, listening ports and each project's branch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slow: bool,
+}
 
 /// Per-run summed resource usage sampled from the process tree (ts-0564-sb).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -54,6 +58,23 @@ pub struct RunResourceSampleWire {
     pub resident_bytes: u64,
     pub disk_read_bytes: u64,
     pub disk_write_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_copy: Option<String>,
+    /// The ports the run's processes listen on; `None` when not asked for or not readable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ports: Option<Vec<u16>>,
+}
+
+/// The checked-out branch of one open project's own checkout (ts-0564-sb).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardBranchWire {
+    pub board: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Commits not on the upstream; `None` when there is no upstream or it cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unpushed: Option<u32>,
 }
 
 /// `daemon.host_sample` result (ts-0564-sb): missing readings are `None`, never zero.
@@ -66,6 +87,17 @@ pub struct DaemonHostSampleResult {
     pub ram_total_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_avg_1m: Option<f64>,
+    /// Processor ticks since the machine started, busy and all; a share is the change between two samples.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_busy_ticks: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_total_ticks: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_disk_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<BoardBranchWire>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<RunResourceSampleWire>,
 }
