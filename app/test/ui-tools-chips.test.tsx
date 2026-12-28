@@ -1,5 +1,5 @@
 import { renderToString } from 'react-dom/server'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test , vi } from 'vitest'
 import { TasksPage } from '../src/tasks/TasksPage.tsx'
 import { memoryStore } from '../src/tasks/folds.ts'
 import { loadTasks, loadViews } from '../src/tasks/load.ts'
@@ -8,6 +8,8 @@ import type { TasksState } from '../src/tasks/useTasks.ts'
 import { NO_FILTERS, celOf, summaryOf } from '../src/filters/model.ts'
 import { answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
 import { filtersWorld, onePlanSource } from './support/tasks-world.ts'
+
+vi.mock('../src/tasks/FilterEpicsPills.tsx', () => import('./support/open-pills.tsx'))
 
 // A `set_view` call of an agent shows in the filter bar as chips, and the expression is the bar's own (ts-0202-ab;
 // 0.11, Chips). The page here is the one of `filters-page.test.tsx`, drawn over the same scripted board.

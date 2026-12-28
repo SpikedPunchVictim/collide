@@ -1,5 +1,5 @@
 import { renderToString } from 'react-dom/server'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test , vi } from 'vitest'
 import { AskBox } from '../src/ask/AskBox.tsx'
 import { AskChip } from '../src/ask/AskChip.tsx'
 import { DescribeBox, DESCRIBE_EXAMPLES } from '../src/ask/DescribeBox.tsx'
@@ -13,6 +13,8 @@ import { type Filters, NO_FILTERS, celOf } from '../src/filters/model.ts'
 import { answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
 import { LARDER_TASKS } from './support/larder.ts'
 import { filtersWorld, onePlanSource } from './support/tasks-world.ts'
+
+vi.mock('../src/tasks/FilterEpicsPills.tsx', () => import('./support/open-pills.tsx'))
 
 // The Describe box and what it leaves in the filter bar, drawn (ts-0206-nf; 0.11, Filter bar; notes 16 and 54 of the
 // board mock). A click and a reload need Chrome: `browser/bridge-describe.spec.ts` runs one Describe ask through a

@@ -1,5 +1,5 @@
 import { renderToString } from 'react-dom/server'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test , vi } from 'vitest'
 import { epicsOf } from '../src/epics/model.ts'
 import { TasksPage } from '../src/tasks/TasksPage.tsx'
 import { memoryStore } from '../src/tasks/folds.ts'
@@ -10,6 +10,8 @@ import { type Filters, NO_FILTERS, celOf } from '../src/filters/model.ts'
 import { type Lens, type ToolReply, answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
 import { TasksWorld } from './support/tasks-world.ts'
 import { LARDER_EPIC, LARDER_EPIC_ITEM, LARDER_GROUPS, LARDER_TASKS, larder, larderWorld } from './support/larder.ts'
+
+vi.mock('../src/tasks/FilterEpicsPills.tsx', () => import('./support/open-pills.tsx'))
 
 // An epic is never a task card (ts-0226-ec): the listing gives the epic as an item and as a collection, and the Tasks
 // page keeps only the collection. It is left out once, where the listing is read, so every consumer below sees tasks
