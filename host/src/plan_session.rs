@@ -74,7 +74,7 @@ pub const PLAN_CLI_COMMANDS: [(&str, &str); 14] = [
     ),
     (
         "collide task <proposal> defer trigger=<text>",
-        "Person-only: waits for the person's confirmation (reject works the same)",
+        "Person-only: waits for the person's confirmation (`reject reason=<text>` works the same)",
     ),
     ("collide guide plan", "Show this planning command reference"),
 ];

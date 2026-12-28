@@ -35,3 +35,4 @@ A workflow made for one request can be kept and used again (owner, 2026-12-23: "
 - Added `to_saved_template` (strips ephemeral grants) and `fill_template` (requires all declared params) in `host/src/workflow_request.rs` (`workflow_request::tests` passed).
 - Wired `workflow.save_template` and `workflow.list_templates` daemon RPCs persisting grant-stripped templates to `workflow_templates.json` (`host/tests/workflow_templates.rs`).
 - Remaining: Save/Load dialog, launch-dialog listing with last run outcome, and repository trust-diff check.
+- Dogfood `run-1798462262093-138` (`e434ad0c`, `ba22d547`, 7 phases, ~$1.89): fixed `fill_template` single-pass substitution and rejected unfillable param names in `host/src/workflow_request.rs`. Acceptance kept `active`: `c1`, `c2`, `c3`, `c5` remain unmet (no UI/CLI callers or ordinary workflow file storage in repo/personal).
