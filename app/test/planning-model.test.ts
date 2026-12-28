@@ -1,12 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import { loadTasks } from '../src/tasks/load.ts'
 import {
-  defaultProposal,
   featureRowsOf,
-  proposalWords,
   proposalsOf,
   readinessOf,
-  tileWords,
   tilesOf,
 } from '../src/planning/model.ts'
 import { planningWorld } from './support/planning-world.ts'
@@ -23,6 +20,12 @@ async function read() {
 }
 
 const key = (full: string) => full.replace('plan:', '')
+
+const ROWS = [
+  ['draft', 3, 4],
+  ['accepted', 2, 2],
+  ['draft', 0, 1],
+]
 
 describe('the epic tiles', () => {
   test('are one for each epic the board lists, open work first, counted as the strip counts', async () => {
@@ -43,21 +46,13 @@ describe('the epic tiles', () => {
     expect(key(second!.next!.key)).toBe('ts-0007-gg')
   })
 
-  test('say how many are done, and what comes next', async () => {
-    const { data } = await read()
-    expect(tilesOf(data).map(tileWords)).toEqual([
-      '1 of 5 done · next: Show each copy',
-      '2 of 4 done · next: Read more issues',
-    ])
-  })
-
   test('have no next task for an epic that has no ready task', async () => {
     const { world } = await read()
     world.listing = world.listing.filter((each) => each.key !== 'plan:ts-0007-gg')
     const data = await loadTasks(world.owner, 'b-alpha', null)
     const second = tilesOf(data)[1]!
     expect(second.next).toBeNull()
-    expect(tileWords(second)).toBe('2 of 3 done')
+    expect(second.next).toBeNull()
   })
 })
 
@@ -70,11 +65,7 @@ describe('the proposals', () => {
       ['pr-0002-bb', 'accepted', 2, 2],
       ['pr-0003-cc', 'draft', 0, 1],
     ])
-    expect(rows.map(proposalWords)).toEqual([
-      'draft · 3 sections, 4 features',
-      'accepted · 2 sections, 2 features',
-      'draft · 0 sections, 1 feature',
-    ])
+    expect(rows.map((row) => [row.status, row.sections, row.features])).toEqual(ROWS)
   })
 
   test('say only on branch <branch> for a proposal that is on no other line', async () => {
@@ -87,16 +78,6 @@ describe('the proposals', () => {
     world.branchOnly = [{ key: 'plan:pr-0003-cc', checkout: '/work/alpha-plan' }]
     const data = await loadTasks(world.owner, 'b-alpha', null)
     expect(proposalsOf(data)[2]!.only).toBe('only in alpha-plan')
-  })
-
-  test('open the first one that is not finished, and the first of all when none is open', async () => {
-    const { data } = await read()
-    const rows = proposalsOf(data)
-    expect(defaultProposal(rows)).toBe('plan:pr-0001-aa')
-    const finished = rows.map((row) => ({ ...row, open: false }))
-    expect(defaultProposal(finished)).toBe('plan:pr-0001-aa')
-    expect(defaultProposal(rows.slice(1, 2).map((row) => ({ ...row, open: false })))).toBe('plan:pr-0002-bb')
-    expect(defaultProposal([])).toBeNull()
   })
 
   test('skip the epics, the tasks and the other kinds', async () => {

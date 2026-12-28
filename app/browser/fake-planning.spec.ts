@@ -1,135 +1,101 @@
-// The Planning tab in Chrome over a fake owner (ts-0195-ju): the tiles, the proposals with the branch-only chip, the
-// features by section, the readiness of the proposal picked, the drawer's planning parts, and that nothing on the tab
-// or in the drawer writes. The page plays the scripted `planning` world (`test/support/planning-world.ts`); what is on
-// the page is read by role and name, as a person reads it.
+// The Planning tab in Chrome over a fake owner (ts-0544-pc): start a plan from words, answer, edit, ask for the tasks,
+// accept, list only the parts with no task, and keep what is typed over an update. The worlds are in
+// `test/support/planning-world.ts`; what is on the page is read by role and name, as a person reads it.
 import { type Page } from '@playwright/test'
 import { onDay } from './support/day.ts'
 import { expect, test } from './support/fixtures.ts'
 
-async function open(openFake: (world: string, watch?: (page: Page) => Promise<void>) => Promise<Page>) {
-  const page = await openFake('planning', onDay(2026, 11, 30))
+type Open = (world: string, watch?: (page: Page) => Promise<void>) => Promise<Page>
+
+async function open(openFake: Open, world = 'planning-talk') {
+  const page = await openFake(world, onDay(2026, 11, 30))
   await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
   await page.keyboard.press('4')
   await expect(page.getByRole('heading', { name: 'Planning', level: 1 })).toBeVisible()
   return page
 }
 
-const drawerOf = (page: Page) => page.getByRole('complementary', { name: 'Task drawer' })
-const proposal = (page: Page, title: string) => page.locator('[data-proposal]', { hasText: title })
+const BOX = 'What do you want to build?'
+const plans = (page: Page) => page.getByRole('navigation', { name: 'Plans' })
+const plan = (page: Page) => page.getByRole('region', { name: 'The plan' })
+const openPlan = (page: Page) => plans(page).getByRole('button', { name: /Board UI before GitHub/ }).click()
+const calls = (page: Page) => page.evaluate(() => window.collideFake.calls())
 
-/** The methods the window may call while the tab and the drawer are used: each one only reads. */
-const READS = new Set([
-  // The window's own reads at start.
-  'board.list',
-  'daemon.agent_versions',
-  'queue.list',
-  'run.list',
-  'run.guard',
-  // The Tasks page's, the tab's and the drawer's.
-  'task.list',
-  'task.get',
-  'task.views',
-  'task.snapshots',
-  'task.sections',
-  'task.changes',
-])
-
-/** The boxes, menus and text fields on the tab and in the drawer that a person could change: none is on. */
-function liveFields(page: Page): Promise<string[]> {
-  const scope = ['section[aria-label="Planning"]', 'aside[aria-label="Task drawer"]']
-  const fields = scope
-    .map((each) => `${each} :is(input, select, textarea):not(section[aria-label="Start a plan"] *)`)
-    .join(', ')
-  return page.evaluate(
-    (selector) =>
-      [...document.querySelectorAll<HTMLInputElement>(selector)]
-        .filter((each) => !each.disabled)
-        .map((each) => `${each.tagName.toLowerCase()} ${each.getAttribute('aria-label') ?? ''}`),
-    fields,
-  )
-}
-
-test('the tab shows a tile for each epic, the proposals and the branch-only chip', async ({ openFake }) => {
+test('a plan starts from the person’s words, with the keyboard alone', async ({ openFake }) => {
   const page = await open(openFake)
-  const planning = page.getByRole('region', { name: 'Planning' })
-  await expect(planning.locator('[data-epic]')).toHaveCount(2)
-  await expect(planning.locator('[data-epic="plan:ep-001-aa"]')).toContainText('1 of 5 done · next: Show each copy')
-  await expect(proposal(page, 'Board UI before GitHub')).toContainText('draft · 3 sections, 4 features')
-  await expect(proposal(page, 'Loose ideas')).toContainText('only on branch plan/ui-first')
-  await expect(planning.getByText('only on branch')).toHaveCount(1)
-})
-
-test('the features are a row each, and the near-duplicates say what they look like', async ({ openFake }) => {
-  const page = await open(openFake)
-  await expect(page.locator('tr[data-feature]')).toHaveCount(7)
-  await expect(page.locator('tr[data-section="Field"]')).toHaveCount(2)
-  await expect(page.locator('tr[data-section="Setting"]')).toContainText('looks like Settings')
-  await expect(page.locator('tr[data-section="Settings"]')).toContainText('looks like Setting')
-  await expect(page.locator('tr[data-section="Unsorted"]')).toHaveCount(1)
-})
-
-test('Readiness follows the proposal picked, and a pick opens the proposal in the drawer', async ({ openFake }) => {
-  const page = await open(openFake)
-  const readiness = page.locator('[data-readiness]')
-  await expect(proposal(page, 'Board UI before GitHub')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByText('For Board UI before GitHub.')).toBeVisible()
-  await proposal(page, 'Loose ideas').click()
-  await expect(proposal(page, 'Loose ideas')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByText('For Loose ideas.')).toBeVisible()
-  await expect(page.getByText('line 9: a feature has no title')).toBeVisible()
-  await expect(readiness).toHaveCount(5)
-  await expect(drawerOf(page).getByRole('heading', { level: 2, name: 'Loose ideas' })).toBeVisible()
-})
-
-test('the drawer of a proposal names an incoming link by its inverse, and a link opens its task', async ({
-  openFake,
-}) => {
-  const page = await open(openFake)
-  await proposal(page, 'Board UI before GitHub').click()
-  const drawer = drawerOf(page)
-  const links = drawer.locator('[data-part="links"]')
-  await expect(links).toContainText('implemented by')
-  await expect(links).toContainText('informed by')
-  await expect(drawer.locator('[data-part="coverage"]')).toContainText('F2 has no task')
-  await links.getByRole('button', { name: /Draw the columns/ }).click()
-  await expect(drawer.getByRole('heading', { level: 2, name: 'Draw the columns' })).toBeVisible()
-  await expect(drawer.locator('[data-part="links"]')).toContainText('implements')
-})
-
-test('the drawer of a task has its checklist, in boxes that are off', async ({ openFake }) => {
-  const page = await open(openFake)
-  await page.locator('tr[data-feature="plan:pr-0001-aa#F3"]').getByRole('button', { name: '0003-cc' }).click()
-  const drawer = drawerOf(page)
-  await expect(drawer.getByRole('heading', { level: 2, name: 'Build the drawer' })).toBeVisible()
-  await expect(drawer.locator('[data-part="checklist"]')).toContainText('by ana, 20 Nov')
-  await expect(drawer.locator('[data-part="checklist"] input')).toHaveCount(4)
-})
-
-test('nothing on the tab or in the drawer writes', async ({ openFake }) => {
-  const page = await open(openFake)
-  const planning = page.getByRole('region', { name: 'Planning' })
-  await expect(planning.getByRole('button', { name: 'Start planning' })).toBeDisabled()
-  await expect(planning.getByRole('button', { name: /Sort|Merge/i })).toHaveCount(0)
-  // Walk the tab and the drawer's planning parts: a proposal, a task with a checklist, a spike with claims.
-  await proposal(page, 'Board UI before GitHub').click()
-  await expect(drawerOf(page).locator('[data-part="coverage"]')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await page.locator('tr[data-feature="plan:pr-0001-aa#F3"]').getByRole('button', { name: '0003-cc' }).click()
-  await expect(drawerOf(page).locator('[data-part="checklist"]')).toBeVisible()
-  expect(await liveFields(page), 'no box, menu or field is on').toEqual([])
-  await expect(page.locator('[data-part="checklist"] input, [data-readiness] input')).toHaveCount(9)
-  const called = await page.evaluate(() => window.collideFake.calls())
-  const wrote = called.filter((method) => !READS.has(method))
-  expect(wrote, 'every method the tab and the drawer called only reads').toEqual([])
-  expect(called).toContain('task.sections')
-})
-
-test('Plan… on an epic makes a private proposal and opens its session beside it', async ({ openFake }) => {
-  const page = await open(openFake)
-  await page.getByRole('button', { name: /^Plan… / }).first().click()
+  await page.getByLabel(BOX).fill('A night mode')
+  await page.getByLabel(BOX).press('ControlOrMeta+Enter')
   await expect(page.getByRole('region', { name: 'Planning session' })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'The proposal' })).toBeVisible()
-  const called = await page.evaluate(() => window.collideFake.calls())
-  expect(called).toContain('task.create')
-  expect(called).toContain('desk.plan')
+  await expect(plan(page)).toBeVisible()
+  expect(await calls(page)).toEqual(expect.arrayContaining(['task.create', 'desk.plan']))
+})
+
+test('the person answers, edits, adds a part, and then accepts', async ({ openFake }) => {
+  const page = await open(openFake)
+  await expect(plans(page)).toContainText('1 to answer')
+  await openPlan(page)
+  const accept = plan(page).getByRole('button', { name: 'Accept the plan' })
+  await expect(accept).toBeDisabled()
+  await expect(plan(page)).toContainText('Answer 1 question first.')
+
+  await plan(page).getByRole('button', { name: /Drop it/ }).click()
+  await expect(accept).toBeEnabled()
+
+  await plan(page).getByRole('button', { name: 'Edit Saved views' }).click()
+  await plan(page).getByRole('textbox', { name: 'Title' }).fill('Kept views')
+  await plan(page).getByRole('textbox', { name: 'Summary' }).fill('A view is kept by name.')
+  await plan(page).getByRole('button', { name: 'Save' }).click()
+  await expect(plan(page)).toContainText('Kept views')
+
+  await plan(page).getByRole('button', { name: 'Add a part' }).click()
+  await plan(page).getByRole('textbox', { name: 'Title' }).fill('Night colours')
+  await plan(page).getByRole('textbox', { name: 'Summary' }).fill('A dark set.')
+  await plan(page).getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(plan(page)).toContainText('Night colours')
+
+  await accept.click()
+  await expect(plan(page)).toContainText('This plan is accepted.')
+})
+
+test('asking for the missing tasks types the request into the conversation, unsent', async ({ openFake }) => {
+  const page = await open(openFake)
+  await openPlan(page)
+  await plan(page).getByRole('button', { name: 'Ask for the missing tasks' }).click()
+  await expect(page.getByRole('region', { name: 'Planning session' })).toContainText('Make a task for each part')
+  const called = await calls(page)
+  expect(called.filter((method) => method === 'run.terminal_input')).toHaveLength(1)
+})
+
+test('what the person is typing is kept over an update of the page', async ({ openFake }) => {
+  const page = await open(openFake)
+  await page.getByLabel(BOX).fill('Half a thought')
+  await openPlan(page)
+  await plan(page).getByRole('button', { name: 'Edit Saved views' }).click()
+  await plan(page).getByRole('textbox', { name: 'Title' }).fill('Half a ti')
+  // Answering the question writes, and the page reads the board again.
+  await plan(page).getByRole('button', { name: /Drop it/ }).click()
+  await expect(plan(page)).toContainText('answered')
+  await expect(plan(page).getByRole('textbox', { name: 'Title' })).toHaveValue('Half a ti')
+  await plans(page).getByRole('button', { name: 'New plan' }).click()
+  await expect(page.getByLabel(BOX)).toHaveValue('Half a thought')
+})
+
+test('what we’re building can show only the parts with no task', async ({ openFake }) => {
+  const page = await open(openFake, 'planning')
+  await plans(page).getByRole('button', { name: 'What we’re building' }).click()
+  const rows = page.locator('tr[data-feature]')
+  const all = await rows.count()
+  await page.getByRole('checkbox', { name: 'Show only parts with no task' }).check()
+  await expect(rows.filter({ hasText: 'no task yet' })).toHaveCount(await rows.count())
+  expect(await rows.count()).toBeLessThan(all)
+  await expect(page.getByText('looks like Settings')).toBeVisible()
+})
+
+test('the page fits 800 by 600', async ({ openFake }) => {
+  const page = await open(openFake)
+  await page.setViewportSize({ width: 800, height: 600 })
+  await openPlan(page)
+  await plan(page).getByRole('button', { name: 'Open the conversation' }).click()
+  await expect(plan(page).getByRole('button', { name: 'Accept the plan' })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(800)
 })

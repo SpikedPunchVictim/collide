@@ -125,19 +125,12 @@ test('a branch-only proposal has the chip, and the counts match the command line
   const page = await openPage(world)
   await openPlanning(page)
 
-  // The chip: the proposal that is only on the branch has it, and the one on main does not.
-  const row = (key: string) => page.locator(`[data-proposal="${key}"]`)
+  // The chip: the plan that is only on the branch has it, and the one on main does not.
+  const row = (key: string) => page.locator(`[data-plan="${key}"]`)
   await expect(row('plan:pr-0002-bb')).toContainText(`only on branch ${BRANCH}`)
   await expect(row('plan:pr-0001-aa')).not.toContainText('only on branch')
-  await expect(page.locator('[data-proposal]')).toHaveCount(proposals.length)
-
-  // Each proposal's feature and section counts are those of the command line's listing.
-  for (const each of proposals) {
-    const features = each.features ?? []
-    const named = new Set(features.map((each) => each.section.trim().toLowerCase()).filter((name) => name !== ''))
-    const words = `${features.length} ${features.length === 1 ? 'feature' : 'features'}`
-    await expect(row(each.key)).toContainText(`${named.size} ${named.size === 1 ? 'section' : 'sections'}, ${words}`)
-  }
+  await expect(page.locator('[data-plan]')).toHaveCount(proposals.length)
+  await page.getByRole('button', { name: 'What we’re building' }).click()
 
   // The sections and their feature counts are `collide sections --json`'s, and the rows add up.
   const total = sections.sections.reduce((all, each) => all + each.featureCount, 0)
@@ -153,14 +146,4 @@ test('a branch-only proposal has the chip, and the counts match the command line
     }
   }
 
-  // The epic tiles are the collections the command line lists, counted as the strip counts them. A plan pack staged
-  // before epics were collections lists none, and the checks below would test nothing.
-  expect(tasks.collections.length, 'the command line lists the epic of the fixture').toBeGreaterThan(0)
-  await expect(page.locator('[data-epic]')).toHaveCount(tasks.collections.length)
-  for (const collection of tasks.collections) {
-    const inEpic = tasks.tasks.filter((each) => each.collections.includes(collection.id))
-    const mine = new Map(inEpic.map((each) => [each.key, each]))
-    const done = [...mine.values()].filter((each) => each.state.category === 'done').length
-    await expect(page.locator(`[data-epic="${collection.id}"]`)).toContainText(`${done} of ${mine.size} done`)
-  }
 })

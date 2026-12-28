@@ -20,6 +20,10 @@ export interface TerminalPaneProps {
   readonly height?: string
   /** Opens it again after a problem. */
   readonly onRetry?: () => void
+  /** Words to type, unsent. */
+  readonly say?: string | null
+  /** The words are taken: they are typed once. */
+  readonly onSaid?: () => void
 }
 
 /** The page's own colours. xterm needs plain values, so they are read from the element. */
@@ -45,7 +49,8 @@ function openWith(terminal: Terminal, own: Document, element: HTMLElement) {
 }
 
 export default function TerminalPane(props: TerminalPaneProps) {
-  const { owner, run, phase, name = 'Terminal', height = 'h-96', onRetry } = props
+  const { owner, run, phase, name = 'Terminal', height = 'h-96', onRetry, say = null, onSaid } = props
+  const link = useRef<ReturnType<typeof openTerminal> | null>(null)
   const pane = useRef<HTMLElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -71,6 +76,7 @@ export default function TerminalPane(props: TerminalPaneProps) {
     openWith(terminal, own, element)
     fit.fit()
     const view = openTerminal(owner, { run, phase }, terminal, setProblem)
+    link.current = view
     const typing = terminal.onData((text) => view.type(text))
     const sizes = new ResizeObserver(() => {
       fit.fit()
@@ -86,9 +92,17 @@ export default function TerminalPane(props: TerminalPaneProps) {
       sizes.disconnect()
       typing.dispose()
       view.close()
+      link.current = null
       terminal.dispose()
     }
   }, [owner, run, phase])
+
+  // After the effect above, so a new terminal is there to take them.
+  useEffect(() => {
+    if (say === null || link.current === null) return
+    link.current.offer(say)
+    onSaid?.()
+  }, [say, onSaid])
 
   return (
     <section

@@ -2,183 +2,111 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { loadTasks } from '../src/tasks/load.ts'
 import { PlanningView, type PlanningViewProps } from '../src/planning/PlanningView.tsx'
+import { askForTasks, leftToDo } from '../src/planning/model.ts'
+import type { TasksData, Task } from '../src/tasks/types.ts'
 import { planningWorld } from './support/planning-world.ts'
 
-// The Planning tab drawn to text over the scripted world (ts-0195-ju). What a click does is in
+// The Planning tab drawn to text over the scripted world (ts-0544-pc). What a click does is in
 // `browser/fake-planning.spec.ts`, and the counts against the real CLI are in `browser/planning.spec.ts`.
 
 const noop = () => {}
 
-async function page(over: Partial<PlanningViewProps> = {}): Promise<string> {
+async function page(over: Partial<PlanningViewProps> = {}, change: (data: TasksData) => TasksData = (d) => d) {
   const world = planningWorld()
-  const data = await loadTasks(world.owner, 'b-alpha', null)
+  const data = change(await loadTasks(world.owner, 'b-alpha', null))
   const sections = await world.owner.rpc('task.sections', { board: 'b-alpha' })
   return renderToString(
-    <PlanningView data={data} sections={sections} picked={null} onPick={noop} onOpenTask={noop} {...over} />,
+    <PlanningView
+      data={data}
+      sections={sections}
+      shown="new"
+      onShow={noop}
+      drafts={{ values: {}, set: noop }}
+      onOpenTask={noop}
+      onStart={noop}
+      apply={async () => null}
+      {...over}
+    />,
   )
 }
 
-/** The text of the part of the page under the heading `name`, up to the next heading of its level. */
-function under(html: string, name: string): string {
-  const from = html.indexOf(`>${name}<`)
-  expect(from, `a heading "${name}"`).toBeGreaterThan(-1)
-  const rest = html.slice(from + 1)
-  const next = rest.search(/<h2/)
-  return (next === -1 ? rest : rest.slice(0, next)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
-}
+const words = (html: string) => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+const acceptButton = (html: string) => html.match(/<button[^>]*>Accept the plan<\/button>/)?.[0] ?? ''
 
-describe('the head of the page', () => {
-  test('says Planning, and that a session writes the proposal', async () => {
-    const html = await page()
-    expect(html).toContain('>Planning<')
-    expect(html).toContain('A planning session writes the proposal beside its chat.')
-    expect(html).not.toMatch(/Stage\s+\d/)
-  })
-
-  test('offers Plan… on each epic only when the page can start one', async () => {
-    expect(await page()).not.toContain('>Plan…</button>')
-    const html = await page({ onPlan: noop })
-    expect(html.match(/>Plan…<\/button>/g)).toHaveLength(2)
-  })
-
-  test('has no Sort and no merge', async () => {
-    const words = (await page()).replace(/<[^>]+>/g, ' ')
-    expect(words).not.toMatch(/\b(Sort|Merge)\b/i)
-  })
-})
-
-describe('the epics', () => {
-  test('are a tile for each, with how many are done of how many, and the next ready task', async () => {
-    const words = under(await page(), 'Epics')
-    expect(words).toContain('Board UI first 1 of 5 done · next: Show each copy')
-    expect(words).toContain('GitHub source 2 of 4 done · next: Read more issues')
-  })
-})
-
-describe('the proposals', () => {
-  test('are each with its state and its section and feature counts', async () => {
-    const words = under(await page(), 'Proposals')
-    expect(words).toContain('Board UI before GitHub draft · 3 sections, 4 features')
-    expect(words).toContain('GitHub source accepted · 2 sections, 2 features')
-  })
-
-  test('say only on branch <branch> for the one that is only on a branch', async () => {
-    const words = under(await page(), 'Proposals')
-    expect(words).toContain('Loose ideas draft · 0 sections, 1 feature only on branch plan/ui-first')
-    expect(words.match(/only on branch/g)).toHaveLength(1)
-  })
-
-  test('mark the one Readiness shows', async () => {
-    const html = await page({ picked: 'plan:pr-0002-bb' })
-    expect(html.match(/<button[^>]*aria-pressed="true"[^>]*data-proposal="plan:pr-0002-bb"/)).not.toBeNull()
-    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1)
-  })
-})
-
-describe('the features by section', () => {
-  test('are a row for each, under Section, Feature, From, State and Task', async () => {
-    const html = await page()
-    for (const name of ['Section', 'Feature', 'From', 'State', 'Task']) {
-      expect(html).toMatch(new RegExp(`<th[^>]*>${name}</th>`))
-    }
-    expect(html.match(/data-feature="/g)).toHaveLength(7)
-  })
-
-  test('name the tasks by short id and the state each feature has come to', async () => {
-    const words = under(await page(), 'Features by section')
-    expect(words).toContain('Issues as tasks GitHub source 1 of 2 done 0005-ee 0007-gg')
-    expect(words).toContain('Settings view GitHub source accepted')
-  })
-
-  test('say a near-duplicate looks like the other', async () => {
-    const words = under(await page(), 'Features by section')
-    expect(words).toContain('Setting looks like Settings')
-    expect(words).toContain('Settings looks like Setting')
-  })
-
-  test('say Unsorted for a feature with no section', async () => {
-    const html = await page()
-    expect(html).toMatch(/data-section="Unsorted"/)
-  })
-})
-
-describe('readiness', () => {
-  test('is the picked proposal, with its checklist, disabled', async () => {
-    const html = await page({ picked: 'plan:pr-0001-aa' })
-    const words = under(html, 'Readiness')
-    expect(words).toContain('Board UI before GitHub')
-    expect(words).toContain('The Features part has no problems')
-    expect(words).toContain('F2 has no task; ts-0004-dd has no feature')
-    const part = html.slice(html.indexOf('>Readiness<'))
-    const boxes = [...part.matchAll(/<input[^>]*>/g)].map((each) => each[0])
-    expect(boxes).toHaveLength(5)
-    expect(boxes.every((box) => box.includes('disabled'))).toBe(true)
-  })
-
-  test('is the first open proposal when none is picked', async () => {
-    const words = under(await page(), 'Readiness')
-    expect(words).toContain('Board UI before GitHub')
-  })
-
-  test('has a proposal to show only when the board has one', async () => {
-    const world = planningWorld()
-    world.listing = world.listing.filter((each) => each.kind !== 'proposal')
-    const data = await loadTasks(world.owner, 'b-alpha', null)
-    const html = renderToString(
-      <PlanningView data={data} sections={null} picked={null} onPick={noop} onOpenTask={noop} />,
-    )
-    expect(under(html, 'Readiness')).toContain('No proposal yet.')
-    // The empty state says when it fills (ts-0311-nv; note 106).
-    expect(under(html, 'Readiness')).toContain('A proposal shows here once one is written or shared.')
-  })
-
-  test('disables Accept the plan and names open items when readiness checks fail', async () => {
-    const html = await page({ picked: 'plan:pr-0001-aa' })
-    const words = under(html, 'Readiness')
-    expect(words).toContain('Accept the plan')
-    expect(words).toMatch(/open item(s)? left before accepting/)
-  })
-
-  test('renders What do you want to build prompt and gap filter checkbox', async () => {
-    const html = await page()
-    expect(html).toContain('What do you want to build?')
-    expect(html).toContain('Start planning')
-    expect(html).toContain('Show only parts with no task')
-  })
-
-  test('disables Accept the plan and names open questions when included questions remain open', async () => {
-    const world = planningWorld()
-    const base = await loadTasks(world.owner, 'b-alpha', null)
-    const proposal = base.corpus.find((task) => task.key === 'plan:pr-0002-bb')!
-    const openQ = {
-      ...proposal,
+/** The plan with a question it includes, open or answered. */
+const withQuestion =
+  (category: 'ready' | 'done') =>
+  (data: TasksData): TasksData => {
+    const plan = data.corpus.find((task) => task.key === 'plan:pr-0001-aa') as Task
+    const question: Task = {
+      ...plan,
       key: 'plan:qu-0009-zz',
+      id: 'qu-0009-zz',
       kind: 'question',
-      title: 'Keep legacy API?',
-      state: { status: 'open', category: 'ready' as const },
+      title: 'Keep the old API?',
+      state: { status: category === 'done' ? 'resolved' : 'open', category },
       links: [],
+      fields: { options: ['Keep it', 'Drop it'], recommended: 'Drop it' },
     }
-    const data = {
-      ...base,
-      corpus: base.corpus
-        .map((task) =>
-          task.key === proposal.key ? { ...task, links: [...task.links, { type: 'includes', to: 'qu-0009-zz' }] } : task,
-        )
-        .concat(openQ),
-    }
-    const sections = await world.owner.rpc('task.sections', { board: 'b-alpha' })
-    const html = renderToString(
-      <PlanningView
-        data={data}
-        sections={sections}
-        picked="plan:pr-0002-bb"
-        onPick={noop}
-        onOpenTask={noop}
-        onAcceptProposal={noop}
-      />,
-    )
-    const words = under(html, 'Readiness')
-    expect(words).toContain('1 open question left before accepting.')
-    expect(html).toMatch(/disabled[^>]*title="1 open question\(s\) left before accepting: qu-0009-zz"/)
+    const linked = { ...plan, links: [...plan.links, { type: 'includes', to: 'qu-0009-zz' }] }
+    return { ...data, corpus: [...data.corpus.map((task) => (task === plan ? linked : task)), question] }
+  }
+
+describe('a new plan', () => {
+  test('asks what to build, with the agent, and lists the plans', async () => {
+    const said = words(await page())
+    expect(said).toContain('What do you want to build?')
+    expect(said).toContain('Claude Code')
+    expect(said).toContain('Board UI before GitHub')
+    expect(said).toContain('GitHub source')
+    expect(said).toContain('nothing to answer')
+    expect(said).toContain('with no task')
+    expect(said).not.toMatch(/Stage\s+\d|1 of 5 done/)
+  })
+
+  test('keeps the words typed', async () => {
+    expect(await page({ drafts: { values: { new: 'A night mode' }, set: noop } })).toContain('>A night mode</textarea>')
+  })
+})
+
+describe('an open plan', () => {
+  test('shows its parts under its own sections, with the task that builds each', async () => {
+    const said = words(await page({ shown: 'plan:pr-0001-aa', onAskTasks: noop }))
+    expect(said).toContain('Columns from each source')
+    expect(said).toContain('Field')
+    expect(said).toContain('Add a part')
+    expect(said).toContain('Ask for the missing tasks')
+  })
+
+  test('turns Accept off while a question is open, and says what is left', async () => {
+    const html = await page({ shown: 'plan:pr-0001-aa' }, withQuestion('ready'))
+    expect(acceptButton(html)).toContain('disabled=""')
+    expect(words(html)).toContain('Answer 1 question first.')
+    expect(words(html)).toContain('1 to answer')
+    expect(words(html)).toContain('Drop it recommended')
+  })
+
+  test('lets the plan be accepted once its questions are answered', async () => {
+    const html = await page({ shown: 'plan:pr-0001-aa' }, withQuestion('done'))
+    expect(acceptButton(html)).not.toContain('disabled=""')
+  })
+
+  test('keeps an edit that is half typed', async () => {
+    const drafts = { values: { 'plan:pr-0001-aa/F1/title': 'Half a ti' }, set: noop }
+    expect(await page({ shown: 'plan:pr-0001-aa', drafts })).toContain('value="Half a ti"')
+  })
+
+  test('has nothing to accept without parts', () => {
+    expect(leftToDo(0, 0)).toBe('It has no parts yet.')
+    expect(askForTasks('pr-0001-aa', ['F2', 'F3'])).toContain('(F2, F3)')
+  })
+})
+
+describe('what we are building', () => {
+  test('lists every part with its task, and warns of a near-duplicate section', async () => {
+    const said = words(await page({ shown: 'all' }))
+    expect(said).toContain('Show only parts with no task')
+    expect(said).toContain('looks like Settings')
+    expect(said).toContain('no task yet')
   })
 })

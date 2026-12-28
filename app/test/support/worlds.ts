@@ -50,7 +50,7 @@ import {
   statusCheckItem,
   turn,
 } from './loop-world.ts'
-import { planningWorld } from './planning-world.ts'
+import { planningTalkWorld, planningWorld } from './planning-world.ts'
 import {
   agentsWorld,
   settingsProblemsWorld,
@@ -888,6 +888,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'tasks-changes': changesWorld,
   'tasks-peek': peekWorld,
   planning: planningWorld,
+  'planning-talk': planningTalkWorld,
   settings: settingsWorld,
   agents: agentsWorld,
   'settings-problems': settingsProblemsWorld,

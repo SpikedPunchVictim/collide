@@ -2,7 +2,7 @@
 // branch), the tasks that implement their features, and the sections and near-duplicates the daemon would report.
 // The sections are written by hand and agree with the features below; the bridge spec (`browser/planning.spec.ts`)
 // checks the real ones against `collide sections --json`.
-import type { TaskOutput } from '../../src/owner/generated.ts'
+import type { TaskApplyParamsInput, TaskApplyResultOutput, TaskOutput } from '../../src/owner/generated.ts'
 import { TasksWorld, type LinkType, PLAN, task } from './tasks-world.ts'
 
 type Over = Partial<TaskOutput>
@@ -36,8 +36,53 @@ function item(key: string, title: string, status: string, over: Over = {}) {
  * a draft only on a branch, with one feature that is unsorted. Tasks: `ts-0004-dd` is the next ready one of the first
  * epic, since `ts-0002-bb` waits on one that is under way.
  */
+/** The person's ops on a plan, as the plan pack writes them, on the listing alone. Any other op is the tasks world's. */
+class PlanningWorld extends TasksWorld {
+  protected override applyTask(params: TaskApplyParamsInput): TaskApplyResultOutput {
+    const { op, id } = params.apply
+    if (op !== 'accept' && op !== 'resolve' && op !== 'editFeature' && op !== 'addFeature') return super.applyTask(params)
+    const found = this.listing.find((each) => each.key === id)
+    if (found === undefined) return { result: { outcome: 'refused', message: `there is no item ${id}` } }
+    const args = ('args' in params.apply ? params.apply.args : {}) as Record<string, string>
+    const features = found.features ?? []
+    const next: TaskOutput =
+      op === 'accept'
+        ? { ...found, state: { status: 'accepted', category: 'done' } }
+        : op === 'resolve'
+          ? { ...found, state: { status: 'resolved', category: 'done' } }
+          : {
+              ...found,
+              features:
+                op === 'addFeature'
+                  ? [...features, { id: `F${features.length + 1}`, section: args.section!, title: args.title!, summary: args.summary! }]
+                  : features.map((each) =>
+                      each.id === args.feature ? { ...each, title: args.title!, summary: args.summary! } : each,
+                    ),
+            }
+    this.listing = this.listing.map((each) => (each === found ? next : each))
+    return { result: { outcome: 'ok', files: [], items: [], task: next, version: next.version } }
+  }
+}
+
+/** The planning world with a question the first plan includes, still open. */
+export function planningTalkWorld(): TasksWorld {
+  const world = planningWorld()
+  const question = item('plan:qu-0009-zz', 'Keep the old API?', 'ready', {
+    collections: [EPIC_ONE],
+    kind: 'question',
+    fields: { options: ['Keep it', 'Drop it'], recommended: 'Drop it' },
+  })
+  world.listing = [
+    ...world.listing.map((each) =>
+      each.key === 'plan:pr-0001-aa' ? { ...each, links: [...each.links, { type: 'includes', to: 'qu-0009-zz' }] } : each,
+    ),
+    question,
+  ]
+  return world
+}
+
 export function planningWorld(): TasksWorld {
-  const world = new TasksWorld()
+  const world = new PlanningWorld()
   world.sources = [PLAN]
   world.collections = [
     { id: EPIC_ONE, title: 'Board UI first', groups: [], path: 'epics/ep-001-aa/epic.md' },
@@ -150,6 +195,10 @@ export function planningWorld(): TasksWorld {
   world.owner.handle('task.create', () => ({ result: { outcome: 'ok', task: planned, version: 'v2', files: [], items: [] } }))
   world.owner.handle('desk.plan', () => ({ run: 'desk-plan', phase: 's1', session_id: 's-1' }))
   world.owner.handle('run.take_over', () => ({ terminal: 't-1', session_id: 's-1', replay: btoa('> ') }))
+  world.owner.handle('run.terminal_input', ({ terminal, data }) => {
+    world.owner.push({ method: 'run.terminal_output', params: { terminal, data } })
+    return {}
+  })
   world.owner.handle('run.terminal_resize', () => ({}))
   world.owner.handle('run.detach', () => ({}))
   return world
