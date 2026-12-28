@@ -24,6 +24,7 @@ const ENDPOINT: By = By::Window("the shell and its window settle it between them
 /// The table, in the order of `methods.ts`.
 pub const ACTIONS: &[(&str, By)] = &[
     ("daemon.status", By::Call),
+    ("daemon.host_sample", By::Call),
     ("daemon.recapture_environment", By::Call),
     ("daemon.agent_versions", By::Call),
     (
@@ -93,6 +94,24 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("run.detach", TERMINAL),
     ("run.ask_accept", By::Command("accept")),
     ("run.end_take_over", TERMINAL),
+    (
+        "run.seen_set",
+        By::Person("a turn is seen when a person reads it, on the Comms page"),
+    ),
+    ("run.seen_get", By::Call),
+    ("event.post", By::Call),
+    ("event.list", By::Call),
+    ("group.start", By::Call),
+    ("group.list", By::Call),
+    ("group.advance", By::Call),
+    ("workflow.save_template", By::Call),
+    ("workflow.list_templates", By::Call),
+    ("workflow.check_request", By::Call),
+    ("workflow.set_phase_model", By::Call),
+    ("workflow.get_phase_models", By::Call),
+    ("grant.authorize", By::Call),
+    ("grant.close", By::Call),
+    ("grant.records", By::Call),
     ("desk.open", TERMINAL),
     (
         "desk.sync",
