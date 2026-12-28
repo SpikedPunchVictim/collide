@@ -1,5 +1,5 @@
 import { renderToString } from 'react-dom/server'
-import { describe, expect, test , vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { epicsOf } from '../src/epics/model.ts'
 import { TasksPage } from '../src/tasks/TasksPage.tsx'
 import { memoryStore } from '../src/tasks/folds.ts'

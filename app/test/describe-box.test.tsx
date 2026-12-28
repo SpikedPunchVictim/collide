@@ -1,5 +1,5 @@
 import { renderToString } from 'react-dom/server'
-import { describe, expect, test , vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { AskBox } from '../src/ask/AskBox.tsx'
 import { AskChip } from '../src/ask/AskChip.tsx'
 import { DescribeBox, DESCRIBE_EXAMPLES } from '../src/ask/DescribeBox.tsx'
