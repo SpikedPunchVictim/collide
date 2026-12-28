@@ -402,7 +402,8 @@ pub enum RequestRefusal {
         phase: String,
         model: String,
     },
-    /// A prompt name with no instruction given for it, or an empty one.
+    /// A prompt name with no instruction given for it or an empty one, or an artifact prompt that does not name a
+    /// file of another phase.
     NoInstruction {
         phase: String,
         prompt: String,
@@ -438,6 +439,17 @@ impl fmt::Display for RequestRefusal {
 }
 
 impl std::error::Error for RequestRefusal {}
+
+/// `<phase>/<file>`, where the phase is one this workflow declares and not `phase` itself, and the file stays under it.
+fn is_artifact_of_another_phase(workflow: &Workflow, phase: &str, path: &str) -> bool {
+    path.split_once('/').is_some_and(|(source, file)| {
+        source != phase
+            && workflow.phases.contains(source)
+            && file
+                .split('/')
+                .all(|part| !matches!(part.trim(), "" | "." | ".."))
+    })
+}
 
 /// Checks a workflow that an agent wrote for one request (ts-0499-dk). It passes what every workflow passes
 /// ([`validate`], [`check_launch`]), and sets nothing that runs a hook or changes a limit: only agent and human
@@ -489,6 +501,12 @@ pub fn check_request(
         if !agent.env.is_empty() {
             refusals.push(pack_only("env"));
         }
+        if !agent.gates.is_empty() {
+            refusals.push(pack_only("gates"));
+        }
+        if agent.record {
+            refusals.push(pack_only("record"));
+        }
         if !roles.contains(&agent.role) {
             refusals.push(RequestRefusal::UnknownRole {
                 phase: name.to_string(),
@@ -519,13 +537,19 @@ pub fn check_request(
             }
         }
         for prompt in named_prompts {
-            let Prompt::Name(prompt) = prompt else {
-                continue;
+            let (given, prompt) = match prompt {
+                Prompt::Name(prompt) => (
+                    prompts
+                        .get(prompt)
+                        .is_some_and(|text| !text.trim().is_empty()),
+                    prompt,
+                ),
+                Prompt::Artifact(prompt) => (
+                    is_artifact_of_another_phase(workflow, name, &prompt.artifact),
+                    &prompt.artifact,
+                ),
             };
-            if prompts
-                .get(prompt)
-                .is_none_or(|text| text.trim().is_empty())
-            {
+            if !given {
                 refusals.push(RequestRefusal::NoInstruction {
                     phase: name.to_string(),
                     prompt: prompt.clone(),

@@ -55,6 +55,8 @@ phases:
     role: builder
     prompt: build
     env: { HTTPS_PROXY: http://elsewhere }
+    gates: [pack/gate]
+    record: true
     then: { script: decide, on: { ok: check } }
   check:
     script: run.sh
@@ -75,6 +77,8 @@ phases:
         "integrate",
         "on_end",
         "env",
+        "gates",
+        "record",
         "then.script",
         "script",
         "wait",
@@ -104,6 +108,65 @@ phases:
     let refused = check(yaml).join("\n");
     for text in ["`gemini`", "`argon`", "`nothing`", "`blank`", "`missing`"] {
         assert!(refused.contains(text), "{text}: {refused}");
+    }
+}
+
+#[test]
+fn an_artifact_of_another_phase_is_an_instruction() {
+    let yaml = "
+phases:
+  brief:
+    role: builder
+    prompt: build
+  build:
+    role: builder
+    prompt: { artifact: brief/x.md }
+";
+    assert_eq!(check(yaml), Vec::<String>::new());
+}
+
+#[test]
+fn an_artifact_prompt_that_names_no_file_of_another_phase_is_refused() {
+    for path in [
+        "",
+        " ",
+        "x.md",
+        "brief/",
+        "other/x.md",
+        "build/x.md",
+        "brief/../x.md",
+    ] {
+        let phase = format!(
+            "phases:
+  brief: {{ role: builder, prompt: build }}
+  build:
+    role: builder
+    prompt: {{ artifact: '{path}' }}
+"
+        );
+        let instance = format!(
+            "phases:
+  brief: {{ role: builder, prompt: build }}
+  build:
+    role: builder
+    prompt: build
+    fanout:
+      instances:
+        - {{ prompt: {{ artifact: '{path}' }} }}
+"
+        );
+        for yaml in [phase, instance] {
+            // An empty path may already be refused when the table is read.
+            if parse(&yaml).is_err() {
+                assert!(path.is_empty(), "{path}");
+                continue;
+            }
+            assert_eq!(
+                check(&yaml),
+                [format!("phase `build`: `{path}` has no instruction")],
+                "{path}"
+            );
+        }
     }
 }
 
