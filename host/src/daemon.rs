@@ -4073,11 +4073,14 @@ fn usage_query(shared: &Shared, params: &serde_json::Value) -> Result<serde_json
         })
         .map_err(store_failed)?;
     let merged = shared.store.merged_runs().map_err(store_failed)?;
+    let discarded = shared.store.discarded_runs().map_err(store_failed)?;
     let since_ms = since_ms.unwrap_or(0);
     let mut steps = Vec::new();
     for row in &rows {
-        // A run that ended before the range has nothing in it, unless it was merged in it.
-        let last = merged.get(&row.run).copied().or(row.ended_ms);
+        // A run that ended before the range has nothing in it, unless it was merged or discarded in it.
+        let last = (merged.get(&row.run).or(discarded.get(&row.run)))
+            .copied()
+            .or(row.ended_ms);
         if last.is_some_and(|at| at < since_ms) {
             continue;
         }
@@ -4095,6 +4098,7 @@ fn usage_query(shared: &Shared, params: &serde_json::Value) -> Result<serde_json
             row,
             epic,
             merged_ms: merged.get(&row.run).copied(),
+            discarded_ms: discarded.get(&row.run).copied(),
         };
         steps.extend(
             crate::usage_query::steps(&run, &spans, &points)

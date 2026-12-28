@@ -219,6 +219,8 @@ pub struct AcpSession {
     handshake_failed: bool,
     /// The model the request named cannot be had, so no prompt was or will be written.
     model_refused: bool,
+    /// The model the turns run on, when the handshake showed it.
+    model: Option<String>,
     /// How the last turn ended; `None` while the open turn has had no response.
     last_turn: Option<EndedTurn>,
     /// The open turn has had a message with text, a tool call or a request.
@@ -241,6 +243,7 @@ impl AcpSession {
             turn_report: String::new(),
             handshake_failed: false,
             model_refused: false,
+            model: None,
             last_turn: None,
             turn_had_output: false,
             owed: Vec::new(),
@@ -506,7 +509,10 @@ impl AcpSession {
                         id: session_id.into(),
                     })]);
                     match model::plan(result, session_id, self.options.model.as_deref()) {
-                        ModelPlan::Keep => reading.writes.push(self.first_prompt(session_id)),
+                        ModelPlan::Keep => {
+                            self.model = model::current(result);
+                            reading.writes.push(self.first_prompt(session_id));
+                        }
                         ModelPlan::Set(request) => reading.writes.push(Outgoing::Request {
                             method: request.method,
                             params: request.params,
@@ -574,6 +580,7 @@ impl AcpSession {
         let Some(session_id) = self.session_id.clone() else {
             return Reading::nothing();
         };
+        self.model = Some(wanted.to_string());
         Reading {
             events: Vec::new(),
             writes: vec![self.first_prompt(&session_id)],
@@ -661,7 +668,7 @@ impl AcpSession {
             context_size: None,
             cost: None,
             model_time_ms: None,
-            model: None,
+            model: self.model.clone(),
             quality: self.options.usage_quality,
         };
         let spent = [

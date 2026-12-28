@@ -18,6 +18,7 @@
 
 use super::quick_run::cannot_run;
 use super::{FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
+use crate::metrics_store::WaitKind;
 use crate::phases::{PhaseKey, Phases};
 use crate::run_summary::spend_of;
 use crate::workspace::Git;
@@ -406,6 +407,12 @@ impl FileRuns {
                 cause: PauseCause::AskHuman,
             },
         );
+        self.config.metrics.wait_started(
+            &run,
+            phase_id_str,
+            WaitKind::Person,
+            Some(&format!("{run}-ask-{ask_token}")),
+        );
         self.config.queue.push(QueueItem {
             id: format!("{run}-ask-{ask_token}"),
             kind: QueueKind::AskHuman,
@@ -524,6 +531,11 @@ impl FileRuns {
             (next_phase.to_string(), owner_note)
         };
         let _ = (target_phase, note);
+        if let Some(phase) = item.phase.as_deref() {
+            self.config
+                .metrics
+                .wait_ended_for_item(&run, phase, &item.id);
+        }
         self.start_due_phase(phases, own);
         Ok(())
     }
@@ -603,6 +615,11 @@ impl FileRuns {
                 true
             }
         };
+        if let Some(phase) = item.phase.as_deref() {
+            self.config
+                .metrics
+                .wait_ended_for_item(&run, phase, &item.id);
+        }
         if start_next {
             self.start_due_phase(phases, own);
         } else {

@@ -348,7 +348,27 @@ export function StatusBar({
               projectNames={data.projectNames}
               onUseModelForBuild={onUseModelForBuild}
             />
-          ) : null}
+          ) : (
+            <div className="flex flex-col gap-1 text-xs">
+              {(data.branches ?? []).length === 0 ? (
+                <p className="text-muted-foreground">No open projects with branch details.</p>
+              ) : (
+                (data.branches ?? []).map((b) => (
+                  <div key={b.name} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5">
+                    <span className="font-semibold">{b.name}</span>
+                    <span className="font-mono text-muted-foreground">{b.branch ?? 'missing'}</span>
+                    <span>
+                      {b.unpushed === null
+                        ? 'Not pushed: missing'
+                        : b.unpushed > 0
+                          ? `${b.unpushed} not pushed`
+                          : 'Up to date'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </section>
       )}
       <footer aria-label="Status bar" className="flex h-8 items-center gap-3 overflow-hidden px-4 whitespace-nowrap">

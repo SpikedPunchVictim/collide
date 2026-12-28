@@ -1369,6 +1369,16 @@ fn collide_review_workflow_runs_and_records_its_workflow_name() {
             cause: PauseCause::AskHuman
         }
     );
+    let spans = collide_host::store::Store::open(&fx.paths().store_dir)
+        .unwrap()
+        .spans(&run)
+        .unwrap();
+    assert!(
+        spans
+            .iter()
+            .any(|span| span.item.as_deref() == Some(&ask.id)),
+        "the wait on the person is recorded: {spans:?}"
+    );
     let listed = diff(&mut fx, &run, None);
     let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["reviewed.txt"]);

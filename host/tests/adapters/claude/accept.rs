@@ -10,13 +10,14 @@
 use super::common::{TempRoot, wait_until};
 use super::file_run::Fixture;
 use super::quick_run::{
-    PROMPT, answer, create, git_out, quick, rpc_error, run_get, started, status_moves,
+    PROMPT, answer, call, create, git_out, quick, rpc_error, run_get, started, status_moves,
     stored_board, task, wait_ended, wait_item, workspace_moves, write_file,
 };
 use super::reprompt::reviewed_twice;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::events::{Event, EventBody, StepKind, StepResult};
 use collide_core::item::Category;
+use collide_core::owner::UsageQueryResult;
 use collide_core::owner::{AnswerKind, QueueAnswer, QueueAnswerResult, QueueItem, QueueKind, code};
 use collide_core::state::{RunState, WorkspaceState};
 use collide_host::store::Store;
@@ -212,6 +213,15 @@ fn accept_merges_the_branch_into_the_checkout_and_removes_the_worktree() {
     );
     let state = run_get(&mut run.fx, &run.run).summary.state;
     assert!(matches!(state, RunState::Ended { outcome } if outcome.as_str() == "done"));
+    let store = Store::open(&run.fx.paths().store_dir).unwrap();
+    assert!(store.merged_runs().unwrap().contains_key(&run.run));
+    let usage: UsageQueryResult = call(&mut run.fx, "run.usage", &json!({}));
+    assert!(
+        usage
+            .steps
+            .iter()
+            .any(|step| step.run == run.run && step.accepted)
+    );
 }
 
 #[test]

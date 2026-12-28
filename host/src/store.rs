@@ -1840,6 +1840,63 @@ mod tests {
     }
 
     #[test]
+    fn a_merged_and_a_discarded_run_are_read_from_the_outcomes_actor() {
+        use collide_core::events::{StepKind, StepResult};
+        let dir = TempDir::new();
+        let store = Store::open(dir.path()).unwrap();
+        for (seq, run, kind) in [(1, "a", StepKind::Integrate), (2, "b", StepKind::Discard)] {
+            let mut outcome = event(seq, 1_000 + seq);
+            outcome.actor.run = Some(run.to_string());
+            outcome.body = EventBody::StepOutcome {
+                step: "collide/step".to_string(),
+                kind,
+                result: StepResult::Succeeded,
+                detail: String::new(),
+            };
+            store.append_event(&outcome).unwrap();
+        }
+        let only = |run: &str, at| std::collections::HashMap::from([(run.to_string(), at)]);
+        assert_eq!(store.merged_runs().unwrap(), only("a", 1_001));
+        assert_eq!(store.discarded_runs().unwrap(), only("b", 1_002));
+    }
+
+    #[test]
+    fn a_turn_takes_its_model_from_the_step_rows_without_adding_their_tokens() {
+        use collide_core::agent::{AgentEvent, Usage, UsageQuality, UsageScope};
+        let dir = TempDir::new();
+        let store = Store::open(dir.path()).unwrap();
+        let usage = |scope, input, model: Option<&str>| AgentEvent::Usage {
+            usage: Usage {
+                scope,
+                input: Some(input),
+                output: None,
+                cache_read: None,
+                cache_write: None,
+                cache_write_1h: None,
+                cache_write_5m: None,
+                thought: None,
+                context_used: None,
+                context_size: None,
+                cost: None,
+                model_time_ms: None,
+                model: model.map(Into::into),
+                quality: UsageQuality::Exact,
+            },
+        };
+        let step = usage(UsageScope::Step, 5, Some("model-a"));
+        let turn = usage(UsageScope::Turn, 7, None);
+        store
+            .record_agent_events("run", "build", &[(1, &step), (2, &turn)])
+            .unwrap();
+        let points = store.usage_points("run").unwrap();
+        assert_eq!(points.len(), 1);
+        assert_eq!(
+            (points[0].model.as_deref(), points[0].tokens),
+            (Some("model-a"), Some(7))
+        );
+    }
+
+    #[test]
     fn a_reported_limit_is_kept_latest_per_window_until_it_resets() {
         let dir = TempDir::new();
         let store = Store::open(dir.path()).unwrap();

@@ -24,6 +24,21 @@ describe('StatusBar', () => {
     expect(html).toContain('Limit missing')
   })
 
+  test('lists the branches in the Branches sheet', () => {
+    const html = renderToString(
+      <StatusBar
+        defaultOpenTab="branches"
+        data={{
+          workingCount: 0,
+          waitingCount: 0,
+          branches: [{ name: 'collide', branch: 'feature/x', unpushed: 2 }],
+        }}
+      />,
+    )
+    expect(html).toContain('feature/x')
+    expect(html).toContain('2 not pushed')
+  })
+
   test('highlights nearly full memory in words as well as colour', () => {
     const html = renderToString(
       <StatusBar

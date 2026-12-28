@@ -756,3 +756,23 @@ fn under_the_shim_a_child_that_offers_other_ids_gets_no_request_and_is_stopped_b
     assert!(exited_clean, "{:?}", live.exit);
     assert_eq!(live.session.finish(&live.exit).outcome, refused());
 }
+
+#[test]
+fn a_turns_usage_names_the_model_the_session_knows_and_none_when_it_does_not() {
+    let model_of_turn = |new: Vec<u8>| {
+        let mut session = at_new(None);
+        session.feed(&new, 200);
+        let step = session.feed(&answer(2, json!({ "stopReason": "end_turn" })), 300);
+        step.events
+            .into_iter()
+            .find_map(|stamped| match stamped.event {
+                AgentEvent::Usage { usage } => Some(usage.model),
+                _ => None,
+            })
+    };
+    assert_eq!(
+        model_of_turn(with_draft_models(A, &[A, B])),
+        Some(Some(A.into()))
+    );
+    assert_eq!(model_of_turn(new_response(json!({}))), Some(None));
+}

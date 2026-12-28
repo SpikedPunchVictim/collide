@@ -50,6 +50,11 @@ struct Listing {
     ids: Vec<String>,
 }
 
+/// The model the `session/new` `result` says runs, or `None` when it does not say.
+pub(super) fn current(result: &Value) -> Option<String> {
+    listing(result).current
+}
+
 /// The plan for the model `wanted` (the request's, or `None`), from the `session/new` `result`.
 pub(super) fn plan(result: &Value, session_id: &str, wanted: Option<&str>) -> ModelPlan {
     let Some(wanted) = wanted else {

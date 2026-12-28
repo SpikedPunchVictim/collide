@@ -4,7 +4,7 @@
 use crate::metrics_store::{Span, SpanKind, UsagePoint, WaitKind};
 use crate::run_store::RunRow;
 use collide_core::owner::UsageStep;
-use std::collections::HashSet;
+use std::collections::BTreeMap;
 
 /// A run, with what the store's run row does not say.
 pub struct UsageRun<'a> {
@@ -12,10 +12,12 @@ pub struct UsageRun<'a> {
     pub epic: Option<String>,
     /// When its work was merged, or `None` while it was not.
     pub merged_ms: Option<u64>,
+    /// When its work was thrown away, or `None` while it was not.
+    pub discarded_ms: Option<u64>,
 }
 
-/// One step for each call, then one for each phase that has a span, with the phase's agent time and waits. A merged
-/// run's time from its end to the merge was spent waiting for the person, and is a step of its own.
+/// One step for each call, then each phase's agent time and waits, dated when they happened. A run's time from its end
+/// to the merge or the discard was spent waiting for the person.
 pub fn steps(run: &UsageRun<'_>, spans: &[Span], points: &[UsagePoint]) -> Vec<UsageStep> {
     let entered = |name: &str| {
         spans
@@ -62,33 +64,135 @@ pub fn steps(run: &UsageRun<'_>, spans: &[Span], points: &[UsagePoint]) -> Vec<U
             ..step(&point.phase, point.wall_ms)
         })
         .collect();
-    let times = crate::run_record::recorded_phases(spans, &[], &HashSet::new());
-    for time in times {
-        let own = |span: &&Span| span.phase.as_deref() == Some(time.phase.as_str());
-        let Some(at) = spans.iter().find(own).map(|span| span.started_wall_ms) else {
-            continue;
-        };
-        let person: Vec<u64> = spans
-            .iter()
-            .filter(own)
-            .filter(|span| matches!(span.wait, Some(WaitKind::Permission | WaitKind::Person)))
-            .filter_map(|span| Some(span.ended_ns?.checked_sub(span.started_ns)? / 1_000_000))
-            .collect();
-        steps.push(UsageStep {
-            agent_ms: time.active_ms,
-            wait_ms: (!person.is_empty()).then(|| person.iter().sum()),
-            ..step(&time.phase, at)
-        });
+    let mut names: Vec<&str> = Vec::new();
+    for name in spans.iter().filter_map(|span| span.phase.as_deref()) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
     }
-    if let (Some(merged), Some(ended), Some(last)) = (run.merged_ms, run.row.ended_ms, steps.last())
+    for name in names {
+        steps.extend(timed(spans, name).into_iter().map(|time| UsageStep {
+            agent_ms: time.agent_ms,
+            wait_ms: time.wait_ms,
+            ..step(name, time.at_ms)
+        }));
+    }
+    // From the run's end to the merge or the discard, it waited for the person's review.
+    let last = spans.iter().rev().find_map(|span| span.phase.as_deref());
+    if let (Some(decided), Some(ended), Some(phase)) =
+        (run.merged_ms.or(run.discarded_ms), run.row.ended_ms, last)
     {
-        let phase = last.phase.clone();
-        steps.push(UsageStep {
-            wait_ms: Some(merged.saturating_sub(ended)),
-            ..step(&phase, i64::try_from(merged).unwrap_or(i64::MAX))
-        });
+        let ms = |at: u64| i64::try_from(at).unwrap_or(i64::MAX);
+        steps.extend(
+            slices(ms(ended), ms(decided)).map(|(at, length)| UsageStep {
+                wait_ms: Some(length),
+                ..step(phase, at)
+            }),
+        );
     }
     steps
+}
+
+/// Every timezone's midnight, and each of its hours, is a multiple of this from the epoch.
+// chisle: a row for each quarter hour waited; take the client's timezone if a long wait makes too many rows.
+const SLICE_MS: i64 = 15 * 60 * 1000;
+
+/// The parts of `from..to` on each side of the slice boundaries, each with its start and length.
+fn slices(from: i64, to: i64) -> impl Iterator<Item = (i64, u64)> {
+    let mut at = from;
+    std::iter::from_fn(move || {
+        (at < to).then(|| {
+            let start = at;
+            at = to.min((start.div_euclid(SLICE_MS) + 1) * SLICE_MS);
+            (start, (at - start) as u64)
+        })
+    })
+}
+
+/// The intervals in order, with those that overlap made one.
+fn union(mut intervals: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    intervals.sort_unstable();
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (from, to) in intervals {
+        match merged.last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => merged.push((from, to)),
+        }
+    }
+    merged
+}
+
+#[derive(Default)]
+struct Timed {
+    at_ms: i64,
+    agent_ms: Option<u64>,
+    wait_ms: Option<u64>,
+}
+
+/// A phase's agent time and waits for the person, each in the slice it happened in. A span that is open, or whose
+/// length the clock cannot give (a reboot), has none.
+fn timed(spans: &[Span], phase: &str) -> Vec<Timed> {
+    let own = |kind| {
+        spans
+            .iter()
+            .filter(move |span| span.kind == kind && span.phase.as_deref() == Some(phase))
+    };
+    let waits: Vec<Span> = own(SpanKind::Wait).cloned().collect();
+    let mut slots: BTreeMap<i64, Timed> = BTreeMap::new();
+    let mut add = |from: i64, to: i64, waited: bool| {
+        for (at, length) in slices(from, to) {
+            let slot = slots.entry(at.div_euclid(SLICE_MS)).or_insert(Timed {
+                at_ms: at,
+                ..Timed::default()
+            });
+            let sum = if waited {
+                &mut slot.wait_ms
+            } else {
+                &mut slot.agent_ms
+            };
+            *sum = Some(sum.unwrap_or(0) + length);
+        }
+    };
+
+    for span in own(SpanKind::Phase) {
+        let Some(end) = span.ended_ns else { continue };
+        if crate::metrics::span_times(span, &waits, 0)
+            .active_ns()
+            .is_none()
+        {
+            continue;
+        }
+        let wall = |ns: u64| span.started_wall_ms + ((ns - span.started_ns) / 1_000_000) as i64;
+        let inside = waits.iter().filter_map(|wait| {
+            let from = wait.started_ns.max(span.started_ns);
+            let to = wait.ended_ns.unwrap_or(0).min(end);
+            (from < to).then_some((from, to))
+        });
+        let mut from = span.started_ns;
+        for (wait_from, wait_to) in union(inside.collect()) {
+            add(wall(from), wall(wait_from), false);
+            from = wait_to;
+        }
+        add(wall(from), wall(end), false);
+    }
+
+    // Usage limits and sleep are not waits for the person.
+    let person = own(SpanKind::Wait)
+        .filter(|span| {
+            matches!(
+                span.wait,
+                Some(WaitKind::Permission | WaitKind::Person | WaitKind::Budget | WaitKind::Disk)
+            )
+        })
+        .filter_map(|span| {
+            let from = u64::try_from(span.started_wall_ms).ok()?;
+            let length = span.ended_ns?.checked_sub(span.started_ns)? / 1_000_000;
+            Some((from, from + length))
+        });
+    for (from, to) in union(person.collect()) {
+        add(from as i64, to as i64, true);
+    }
+    slots.into_values().collect()
 }
 
 #[cfg(test)]
@@ -135,6 +239,7 @@ mod tests {
             row: &row,
             epic: None,
             merged_ms: Some(8_000),
+            discarded_ms: None,
         };
         let got = steps(&run, &[phase(1, 0), phase(2, 3_000)], &[]);
         assert_eq!(got.len(), 2);
@@ -150,8 +255,71 @@ mod tests {
             row: &row,
             epic: None,
             merged_ms: None,
+            discarded_ms: None,
         };
         let got = steps(&run, &[phase(1, 0)], &[]);
         assert_eq!((got[0].cost_usd, got[0].accepted), (None, false));
+    }
+
+    fn wait(kind: WaitKind, started_wall_ms: i64, length_ms: u64) -> Span {
+        Span {
+            kind: SpanKind::Wait,
+            wait: Some(kind),
+            ended_wall_ms: Some(started_wall_ms + length_ms as i64),
+            ended_ns: Some(length_ms * 1_000_000),
+            ..phase(9, started_wall_ms)
+        }
+    }
+
+    #[test]
+    fn time_is_dated_when_it_happened_across_midnight_and_a_later_round() {
+        const DAY: i64 = 86_400_000;
+        let row = row();
+        let run = UsageRun {
+            row: &row,
+            epic: None,
+            merged_ms: None,
+            discarded_ms: None,
+        };
+        // One second each side of midnight, then a second round two days on.
+        let spans = [phase(1, DAY - 1_000), phase(2, 3 * DAY)];
+        let got: Vec<_> = steps(&run, &spans, &[])
+            .iter()
+            .map(|step| (step.at_ms as i64, step.agent_ms))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (DAY - 1_000, Some(1_000)),
+                (DAY, Some(1_000)),
+                (3 * DAY, Some(2_000))
+            ]
+        );
+    }
+
+    #[test]
+    fn every_wait_on_the_person_counts_once_and_a_limit_or_sleep_does_not() {
+        let mut row = row();
+        row.ended_ms = Some(100_000);
+        let run = UsageRun {
+            row: &row,
+            epic: None,
+            merged_ms: None,
+            discarded_ms: Some(107_000),
+        };
+        let spans = [
+            phase(1, 0),
+            wait(WaitKind::Budget, 10_000, 1_000),
+            wait(WaitKind::Disk, 20_000, 2_000),
+            // Overlaps the disk wait by one second.
+            wait(WaitKind::Person, 21_000, 3_000),
+            wait(WaitKind::UsageLimit, 30_000, 50_000),
+            wait(WaitKind::Sleep, 80_000, 9_000),
+        ];
+        let waited: u64 = steps(&run, &spans, &[])
+            .iter()
+            .filter_map(|step| step.wait_ms)
+            .sum();
+        assert_eq!(waited, 1_000 + 4_000 + 7_000);
     }
 }

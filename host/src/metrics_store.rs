@@ -351,12 +351,17 @@ impl Store {
         let conn = self.connect()?;
         let mut statement = conn
             .prepare(
-                "SELECT phase, wall_ms, model, CASE WHEN cost_currency = 'USD' THEN cost_amount END,
+                "SELECT phase, wall_ms,
+                        -- Claude names the model only on the turn's `step` rows, which are not summed.
+                        COALESCE(model, (SELECT s.model FROM usage_rows s
+                            WHERE s.run = u.run AND s.phase = u.phase AND s.turn IS u.turn AND s.scope = 'step'
+                              AND s.model IS NOT NULL AND s.id < u.id ORDER BY s.id DESC LIMIT 1)),
+                        CASE WHEN cost_currency = 'USD' THEN cost_amount END,
                         CASE WHEN COALESCE(input, output, cache_read, cache_write) IS NOT NULL THEN
                             COALESCE(input, 0) + COALESCE(output, 0) + COALESCE(cache_read, 0)
                             + COALESCE(cache_write, 0) END,
                         output, model_time_ms
-                 FROM usage_rows WHERE run = ?1 AND scope NOT IN ('step', 'running_total') ORDER BY id",
+                 FROM usage_rows u WHERE run = ?1 AND scope NOT IN ('step', 'running_total') ORDER BY id",
             )
             .map_err(|e| sql_error("reading usage", e))?;
         let rows = statement

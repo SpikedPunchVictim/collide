@@ -139,6 +139,9 @@ fn discard_moves_the_task_to_dropped_and_the_item_leaves_the_queue() {
     );
     assert!(run.fx.queue(&run.run).is_empty());
     assert!(run.fx.queue_all().is_empty());
+    let store = Store::open(&run.fx.paths().store_dir).unwrap();
+    assert!(store.discarded_runs().unwrap().contains_key(&run.run));
+    assert!(store.merged_runs().unwrap().is_empty());
 }
 
 #[test]
