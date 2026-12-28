@@ -128,6 +128,18 @@ describe('summarizeCost', () => {
     expect(summarizeCost(whole, 'build')).toMatchObject({ input: { value: 100 }, cpuMs: 1500, peakMemoryBytes: 2048 })
   })
 
+  test('a phase that never started does not blank the totals, and reads unknown itself', () => {
+    const record = {
+      calls: [],
+      phases: [
+        { phase: 'build', active_ms: 1000, wait_ms: 0, cpu_ms: 500, max_rss_bytes: 2048, workspace_bytes: 10 },
+        { phase: 'review', never_ran: true, workspace_bytes: 30 },
+      ],
+    }
+    expect(summarizeCost(record)).toMatchObject({ activeMs: 1000, waitMs: 0, cpuMs: 500, peakMemoryBytes: 2048, workspaceBytes: 30 })
+    expect(summarizeCost(record, 'review')).toMatchObject({ activeMs: null, waitMs: null, cpuMs: null, peakMemoryBytes: null })
+  })
+
   test('keeps a missing part unknown or a floor, never zero', () => {
     const cost = summarizeCost({
       calls: [

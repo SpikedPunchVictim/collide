@@ -5422,6 +5422,10 @@ export interface RecordedPhase {
   active_ms?: number | null
   cpu_ms?: number | null
   max_rss_bytes?: number | null
+  /**
+   * The phase did not start: it has no time and no process, so it takes nothing from the run's totals.
+   */
+  never_ran?: boolean
   phase: string
   wait_ms?: number | null
   workspace_bytes?: number | null

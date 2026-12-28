@@ -588,6 +588,9 @@ pub struct RecordedPhase {
     pub max_rss_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_bytes: Option<u64>,
+    /// The phase did not start: it has no time and no process, so it takes nothing from the run's totals.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub never_ran: bool,
 }
 
 /// One model call of a run's record, as `collide run` prints it. Each figure is absent when the agent did not report

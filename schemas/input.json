@@ -10166,6 +10166,10 @@
             "null"
           ]
         },
+        "never_ran": {
+          "description": "The phase did not start: it has no time and no process, so it takes nothing from the run's totals.",
+          "type": "boolean"
+        },
         "phase": {
           "type": "string"
         },

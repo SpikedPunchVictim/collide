@@ -59,7 +59,9 @@ export function summarizeCost(
   const cached = own.filter((c) => c.input != null && c.cache_read != null)
   const read = cached.reduce((sum, c) => sum + c.cache_read!, 0)
   const asked = cached.reduce((sum, c) => sum + c.input! + c.cache_read! + (c.cache_write ?? 0), 0)
-  const rss = whole(phases.map((p) => p.max_rss_bytes))
+  // A phase that never started has nothing to be missing; only the workspace's size on its row counts.
+  const ran = phases.filter((p) => !p.never_ran)
+  const rss = whole(ran.map((p) => p.max_rss_bytes))
   return {
     costUsd: figure((c) => (c.cost?.currency === 'USD' ? c.cost.amount : null)),
     input: figure((c) => c.input),
@@ -67,9 +69,9 @@ export function summarizeCost(
     cacheRead: figure((c) => c.cache_read),
     cacheWrite: figure((c) => c.cache_write),
     cacheHitRate: asked > 0 ? read / asked : null,
-    activeMs: total(whole(phases.map((p) => p.active_ms))),
-    waitMs: total(whole(phases.map((p) => p.wait_ms))),
-    cpuMs: total(whole(phases.map((p) => p.cpu_ms))),
+    activeMs: total(whole(ran.map((p) => p.active_ms))),
+    waitMs: total(whole(ran.map((p) => p.wait_ms))),
+    cpuMs: total(whole(ran.map((p) => p.cpu_ms))),
     peakMemoryBytes: rss === null ? null : Math.max(...rss),
     // One workspace for the run, so its size is the last one read, never a sum.
     workspaceBytes: phases.findLast((p) => p.workspace_bytes != null)?.workspace_bytes ?? null,

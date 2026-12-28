@@ -115,6 +115,11 @@ pub fn recorded_phases(
                     .map(|all| all.iter().sum::<u64>() / 1000),
                 max_rss_bytes: rss.and_then(|all| all.into_iter().max()),
                 workspace_bytes: ended.iter().rev().find_map(|end| end.workspace_bytes),
+                never_ran: !running.contains(name)
+                    && own(SpanKind::Phase).next().is_none()
+                    && ended
+                        .iter()
+                        .all(|end| end.cpu_us.is_none() && end.max_rss_bytes.is_none()),
             }
         })
         .collect()
@@ -407,6 +412,7 @@ mod tests {
                 cpu_ms: Some(2500),
                 max_rss_bytes: Some(4096),
                 workspace_bytes: Some(20),
+                never_ran: false,
             }]
         );
     }
@@ -452,6 +458,16 @@ mod tests {
             (paused.cpu_ms, paused.max_rss_bytes),
             (Some(2000), Some(4096))
         );
+    }
+
+    #[test]
+    fn only_a_phase_with_no_span_and_no_totals_never_ran() {
+        let failed = [end("failed", None, None, Some(30))];
+        let phase = &recorded_phases(&[], &failed, &HashSet::new())[0];
+        assert!(phase.never_ran);
+        assert_eq!(phase.workspace_bytes, Some(30));
+        let spans = [span(1, SpanKind::Phase, 0, Some(SECOND))];
+        assert!(!recorded_phases(&spans, &failed, &HashSet::new())[0].never_ran);
     }
 
     #[test]
