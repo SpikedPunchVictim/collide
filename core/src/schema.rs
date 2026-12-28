@@ -435,6 +435,10 @@ pub fn registry() -> Registry {
     registry.add::<owner::WorkspaceListResult>();
     registry.add::<owner::WorkspaceRemoveParams>();
     registry.add::<owner::WorkspaceRemoveResult>();
+    registry.add::<owner::WorkspaceDiskParams>();
+    registry.add::<owner::WorkspaceDiskResult>();
+    registry.add::<owner::WorkspaceClearParams>();
+    registry.add::<owner::WorkspaceClearResult>();
     registry.add::<owner::WorkspaceResumeParams>();
     registry.add::<owner::WorkspaceResumeResult>();
     // The ask contract (ts-0034-hh): the window's and the daemon's shape of each method, the events and the outcome.

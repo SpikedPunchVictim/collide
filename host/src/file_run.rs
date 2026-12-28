@@ -60,6 +60,7 @@ pub mod quick_run;
 mod ref_check;
 mod reprompt;
 mod rewinding;
+mod storage;
 
 use crate::adapters::claude::instructions::write_skills_plugin;
 use crate::adapters::claude::launch::SETTINGS_FILE;
@@ -128,7 +129,7 @@ use collide_core::workflow::{AgentPhase, OnCold, Prompt};
 use quick_run::QuickRun;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -623,6 +624,8 @@ pub struct FileRuns {
     /// cache, so a run that starts during the clone joins the entry and never starts a second clone. The thread takes
     /// the entry out when the cache is made.
     cache_waits: Mutex<HashMap<String, Vec<String>>>,
+    /// The boards whose cache is being cleared ([`FileRuns::hold_cache`]).
+    cache_clearing: Mutex<HashSet<String>>,
     /// Held while a prompt run claims its task, so two starts on one task cannot both find it ready.
     claims: Mutex<()>,
     /// Held while accept merges into a checkout, so two accepts never meet in git's own lock.
@@ -641,6 +644,18 @@ fn problem(message: impl Into<String>) -> LaunchProblem {
     LaunchProblem {
         task: None,
         message: message.into(),
+    }
+}
+
+/// A board's cache held for clearing ([`FileRuns::hold_cache`]).
+pub struct CacheHold<'a> {
+    runs: &'a FileRuns,
+    board: String,
+}
+
+impl Drop for CacheHold<'_> {
+    fn drop(&mut self) {
+        locked(&self.runs.cache_clearing).remove(&self.board);
     }
 }
 
@@ -811,6 +826,7 @@ impl FileRuns {
             presences: Mutex::new(presences),
             git_hosts: Mutex::new(git_hosts),
             cache_waits: Mutex::new(HashMap::new()),
+            cache_clearing: Mutex::new(HashSet::new()),
             claims: Mutex::new(()),
             merging: Mutex::new(()),
             leaving: Arc::default(),
@@ -1088,6 +1104,13 @@ impl FileRuns {
             }
             Err(Halt::Refused(problems)) => {
                 self.fail(phases, &mut live);
+                // A refused run has no Queue item to discard it, so the worktree made for it goes now. One taken over
+                // from the run a re-prompt follows holds that run's work, and stays.
+                if live.ctx.workspace_name() == run
+                    && let Err(error) = self.remove_unkept_worktree(phases, &mut live)
+                {
+                    self.log(&format!("run {run}: {error}"));
+                }
                 locked(&self.live).remove(&run);
                 for each in &problems {
                     self.log(&format!("run {run}: did not start: {}", each.message));
@@ -1116,10 +1139,7 @@ impl FileRuns {
                 None
             }
         };
-        let model = self.check_agent(params.alias.as_deref(),
-            params.budget_usd,
-            problems,
-        );
+        let model = self.check_agent(params.alias.as_deref(), params.budget_usd, problems);
         Some((text?, model))
     }
 
@@ -1477,7 +1497,25 @@ impl FileRuns {
         let Some(quick) = ctx.quick.as_ref() else {
             return Ok(false);
         };
+        if locked(&self.cache_clearing).contains(&quick.board) {
+            return Err(problem(
+                "the board's toolchain cache is being cleared. Start the run when that is done",
+            )
+            .into());
+        }
         toolchain_cache::pending(self.data_dir()?, &quick.board, guard).map_err(cache_halt)
+    }
+
+    /// Holds back the starts that would use `board`'s cache, until the hold is dropped. `None` when it is already
+    /// held. A run's row is live before its start looks for a hold, so a caller that takes the hold and then finds
+    /// no live run has the cache to itself.
+    pub fn hold_cache(&self, board: &str) -> Option<CacheHold<'_>> {
+        locked(&self.cache_clearing)
+            .insert(board.to_string())
+            .then(|| CacheHold {
+                runs: self,
+                board: board.to_string(),
+            })
     }
 
     /// Where the run's board keeps its toolchain cache, made or not. `None` for a run with no board.

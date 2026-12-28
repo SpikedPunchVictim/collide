@@ -331,3 +331,35 @@ fn a_run_that_cannot_make_the_cache_is_refused_naming_it() {
     assert!(text.contains("toolchain cache"), "{text}");
     assert!(cloner.calls().is_empty());
 }
+
+#[test]
+fn a_run_does_not_start_while_its_boards_cache_is_being_cleared() {
+    let root = TempRoot::new();
+    let recording = report_with(&root, &[]);
+    let cloner = RecordingClone::new(Answer::Clone);
+    let (mut fx, board, key) = quick_in(Fixture::new(&recording, setup(&cloner)));
+    // Taken out of the fixture, so the hold does not borrow it while the run is started.
+    let daemon = fx.daemon.take().unwrap();
+    let held = daemon.hold_cache(&board).unwrap();
+    let result = start(&mut fx, &start_params(&board, &[&key], None));
+    let text = format!("{result:?}");
+    assert!(text.contains("being cleared"), "{text}");
+    assert!(cloner.calls().is_empty());
+    let worktrees = fs::read_dir(fx.root.join("data/workspaces"))
+        .map(|entries| entries.count())
+        .unwrap_or(0);
+    assert_eq!(worktrees, 0, "the refused start left its worktree");
+    let branches = std::process::Command::new("git")
+        .args(["branch", "--list", "collide/*"])
+        .current_dir(&fx.repo)
+        .output()
+        .unwrap();
+    assert!(branches.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&branches.stdout),
+        "",
+        "the refused start left its branch"
+    );
+    drop(held);
+    fx.daemon = Some(daemon);
+}

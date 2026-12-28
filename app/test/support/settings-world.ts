@@ -80,6 +80,12 @@ export class SettingsWorld extends TasksWorld {
   addable = new Map<string, { pack: PackEntry; needsHost?: string }>()
   /** The sources `config.pack_add` was asked to write, in order. */
   added: string[] = []
+  /** The board's toolchain cache, and the folders of its runs that are over (`workspace.disk`). */
+  cache: { bytes: number } | undefined = { bytes: 3 * 1024 ** 3 }
+  runFolders: { run: string; workflow: string; bytes: number; blocked?: string }[] = [
+    { run: 'R-7', workflow: 'collide/quick', bytes: 2 * 1024 ** 2 },
+    { run: 'R-8', workflow: 'collide/quick', bytes: 1024, blocked: 'its work is not merged or discarded' },
+  ]
 
   constructor() {
     super()
@@ -94,6 +100,12 @@ export class SettingsWorld extends TasksWorld {
       if (found === undefined) throw new OwnerError(CONFLICT, `\`${params.key}\` is not a secret`)
       found.is_set = true
       return { entry: { key: found.key, layer: 'user', secret: true, is_set: true } }
+    })
+    this.owner.handle('workspace.disk', () => ({ cache: this.cache, runs: this.runFolders }))
+    this.owner.handle('workspace.clear', ({ run }) => {
+      if (run === undefined || run === null) this.cache = undefined
+      else this.runFolders = this.runFolders.filter((folder) => folder.run !== run)
+      return { outcome: 'cleared' as const }
     })
     this.owner.handle('config.pack_list', () => ({ packs: this.packs }))
     this.owner.handle('config.pack_add', ({ source, confirm, approve_hosts }) => {

@@ -1150,3 +1150,12 @@ fn shell_set_defaults_refuses_params_it_does_not_have_and_changes_nothing() {
     assert!(link.modes().is_empty(), "{:?}", link.modes());
     assert!(link.calls().is_empty(), "{:?}", link.calls());
 }
+
+#[test]
+fn the_disk_calls_do_not_hold_the_shells_thread() {
+    let (mut shell, _link, _channel) = shell();
+    for method in ["workspace.disk", "workspace.clear"] {
+        let begun = shell.begin_rpc(method, Some(json!({"board": "b"})));
+        assert!(matches!(begun, Begun::Pending(_)), "{method}: {begun:?}");
+    }
+}

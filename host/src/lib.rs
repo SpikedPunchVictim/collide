@@ -36,6 +36,7 @@ pub mod daemon;
 pub mod desk;
 pub mod desk_cli;
 pub mod disk;
+pub mod disk_cli;
 pub mod egress_log;
 pub mod egress_proxy;
 pub mod env_keep;

@@ -771,6 +771,12 @@ methods! {
     WorkspaceResume, "workspace.resume", Workspace,
         "0.8, Workspace: reopening a kept checkout",
         WorkspaceResumeParams, WorkspaceResumeResult;
+    WorkspaceDisk, "workspace.disk", Workspace,
+        "collide disk, 0.8 Workspace: the sizes of a board's toolchain cache and of the folders of its runs",
+        WorkspaceDiskParams, WorkspaceDiskResult;
+    WorkspaceClear, "workspace.clear", Workspace,
+        "collide disk clear, 0.8 Workspace: deleting a board's toolchain cache, or the folders of one run that is over",
+        WorkspaceClearParams, WorkspaceClearResult;
     ConfigGet, "config.get", Config,
         "collide config, reading a setting with the layer it came from",
         ConfigGetParams, ConfigGetResult;

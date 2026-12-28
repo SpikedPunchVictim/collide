@@ -87,6 +87,16 @@ fn main() -> ExitCode {
             &mut std::io::stderr().lock(),
         ));
     }
+    if args.first().map(String::as_str) == Some("disk") {
+        let (out, err) = (&mut std::io::stdout().lock(), &mut std::io::stderr().lock());
+        return match std::env::current_dir() {
+            Ok(cwd) => ExitCode::from(collide_host::disk_cli::run(rest, &cwd, out, err)),
+            Err(error) => {
+                eprintln!("collide disk: cannot read the working directory: {error}");
+                ExitCode::from(exit::FAILED)
+            }
+        };
+    }
     if args.first().map(String::as_str) == Some("board") {
         let (out, err) = (&mut std::io::stdout().lock(), &mut std::io::stderr().lock());
         return match (rest.first().map(String::as_str), std::env::current_dir()) {

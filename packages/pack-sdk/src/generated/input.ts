@@ -1409,6 +1409,17 @@ export type ToolContent = {
   type: 'text'
 }
 /**
+ * `workspace.clear` result: cleared, or refused with the reason.
+ */
+export type WorkspaceClearResult =
+  | {
+      outcome: 'cleared'
+    }
+  | {
+      message: string
+      outcome: 'refused'
+    }
+/**
  * `workspace.remove` result: removed, or refused with the reason and Collide's words for it.
  */
 export type WorkspaceRemoveResult =
@@ -1689,6 +1700,10 @@ export interface Schemas {
   WorkflowSaveTemplateParams?: WorkflowSaveTemplateParams
   WorkflowStepWire?: WorkflowStepWire
   WorkflowTemplateWire?: WorkflowTemplateWire
+  WorkspaceClearParams?: WorkspaceClearParams
+  WorkspaceClearResult?: WorkspaceClearResult
+  WorkspaceDiskParams?: WorkspaceDiskParams
+  WorkspaceDiskResult?: WorkspaceDiskResult
   WorkspaceListParams?: WorkspaceListParams
   WorkspaceListResult?: WorkspaceListResult
   WorkspaceRemoveParams?: WorkspaceRemoveParams
@@ -6746,6 +6761,58 @@ export interface WorkflowSaveTemplateParams {
    */
   scope?: string | null
   steps: WorkflowStepWire[]
+}
+/**
+ * `workspace.clear` params: deletes the folders of the run `run`, or the board's toolchain cache when no run is named.
+ */
+export interface WorkspaceClearParams {
+  board: string
+  run?: string | null
+}
+/**
+ * `workspace.disk` params: how much disk a board uses.
+ */
+export interface WorkspaceDiskParams {
+  board: string
+}
+/**
+ * `workspace.disk` result.
+ */
+export interface WorkspaceDiskResult {
+  /**
+   * `None` when the board has no cache.
+   */
+  cache?: DiskCache | null
+  /**
+   * Newest first. A run that has no folder left is not here.
+   */
+  runs: DiskRun[]
+}
+/**
+ * A board's private toolchain cache.
+ */
+export interface DiskCache {
+  /**
+   * Why it cannot be cleared now, in Collide's words.
+   */
+  blocked?: string | null
+  /**
+   * The bytes allocated to it. A clone shares blocks with its source, so clearing it may free less.
+   */
+  bytes: number
+}
+/**
+ * The folders of one run that is over: its logs and temporary files, and its worktree when it still has one.
+ */
+export interface DiskRun {
+  /**
+   * Why it cannot be cleared, in Collide's words.
+   */
+  blocked?: string | null
+  bytes: number
+  ended_ms?: number | null
+  run: string
+  workflow: string
 }
 /**
  * `workspace.list` params.

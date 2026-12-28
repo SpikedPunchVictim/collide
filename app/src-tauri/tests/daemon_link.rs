@@ -853,3 +853,28 @@ fn a_choice_of_wsl_that_cannot_be_read_or_reached_starts_no_other_daemon() {
         assert!(!root.path().join("daemon").exists());
     }
 }
+
+#[test]
+fn a_clear_waits_past_the_links_wait_and_holds_up_no_other_call() {
+    let root = TempRoot::new();
+    let fake = FakeDaemon::start(&root, |conn| {
+        conn.initialize();
+        while let Some(request) = conn.read() {
+            if request.method == "workspace.clear" {
+                std::thread::sleep(Duration::from_millis(600));
+            }
+            conn.answer(&request, json!({"on": request.method}));
+        }
+    });
+    let mut link = link(&root, AlreadyThere).with_call_wait(Duration::from_millis(300));
+    let wait = link
+        .call_apart(&request(1, "workspace.clear", Value::Null))
+        .expect("the call goes on apart");
+    call(&mut link, 2, "daemon.status").expect("answered while the clear goes on");
+    let answer = wait.recv_timeout(WAIT).expect("an answer comes");
+    assert_eq!(
+        answer.expect("no time out"),
+        json!({"on": "workspace.clear"})
+    );
+    assert_eq!(fake.requests("workspace.clear").len(), 1);
+}

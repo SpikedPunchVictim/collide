@@ -848,13 +848,23 @@ pub fn disk_use(root: &Path) -> io::Result<u64> {
     let mut seen: HashSet<(u64, u64)> = HashSet::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(path) = pending.pop() {
-        let meta = fs::symlink_metadata(&path).map_err(|e| named(&path, e))?;
+        // A run that is writing may delete a file between the listing and this look: that file uses no disk now.
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == io::ErrorKind::NotFound && path != root => continue,
+            Err(e) => return Err(named(&path, e)),
+        };
         if crate::os::fs::shared_identity(&path, &meta).is_some_and(|id| !seen.insert(id)) {
             continue;
         }
         total = total.saturating_add(crate::os::fs::allocated_bytes(&path, &meta));
         if meta.is_dir() {
-            for entry in fs::read_dir(&path).map_err(|e| named(&path, e))? {
+            let entries = match fs::read_dir(&path) {
+                Ok(entries) => entries,
+                Err(e) if e.kind() == io::ErrorKind::NotFound && path != root => continue,
+                Err(e) => return Err(named(&path, e)),
+            };
+            for entry in entries {
                 pending.push(entry.map_err(|e| named(&path, e))?.path());
             }
         }

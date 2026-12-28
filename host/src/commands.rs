@@ -19,6 +19,7 @@
 //! | `cli: init` | `collide init` | built: [`crate::board_cli`], the board file of Share with team (0.11) |
 //! | `cli: trust` | `collide trust` | built: [`crate::board_cli`], the review and the trust of a line (0.9) |
 //! | `cli: board` | `collide board` | built: `list` and `remove` ([`crate::board_cli`]), a board hidden, not deleted |
+//! | `cli: disk` | `collide disk` | built: [`crate::disk_cli`], a board's toolchain cache and run folders, listed and cleared |
 
 use crate::task_cli::exit;
 use std::any::Any;
@@ -56,7 +57,7 @@ pub struct Command {
 }
 
 /// The tree, in the order `collide --help` lists it.
-pub const COMMANDS: [Command; 20] = [
+pub const COMMANDS: [Command; 21] = [
     Command {
         name: "run",
         summary: "start one agent phase on a task, in a new worktree, and record it",
@@ -145,6 +146,11 @@ pub const COMMANDS: [Command; 20] = [
     Command {
         name: "board",
         summary: "list the boards (`list`), or take one out of Collide (`remove`): it is hidden and nothing is deleted",
+        build: Build::Built,
+    },
+    Command {
+        name: "disk",
+        summary: "list what a board uses on disk, and clear its cache or a finished run's folders (`clear`)",
         build: Build::Built,
     },
     Command {
@@ -302,8 +308,8 @@ mod tests {
             names,
             [
                 "run", "stop", "runs", "start", "accept", "queue", "view", "desk", "call", "tasks",
-                "task", "schema", "report", "config", "pack", "init", "trust", "board", "sections",
-                "guide"
+                "task", "schema", "report", "config", "pack", "init", "trust", "board", "disk",
+                "sections", "guide"
             ]
         );
     }
@@ -312,8 +318,8 @@ mod tests {
     fn the_built_commands_are_not_run_as_stubs() {
         for name in [
             "run", "stop", "tasks", "task", "schema", "report", "sections", "config", "pack",
-            "init", "trust", "board", "guide", "runs", "start", "accept", "queue", "view", "desk",
-            "call", "nonsense",
+            "init", "trust", "board", "disk", "guide", "runs", "start", "accept", "queue", "view",
+            "desk", "call", "nonsense",
         ] {
             assert_eq!(execute_stub(name, &[]), None, "{name}");
         }
