@@ -131,7 +131,7 @@ use crate::config_get::{
     BoardRef, ConfigService, GetError, LoadContextFactory, SetError, system_load_context,
 };
 use crate::corpus_service::{Corpora, CorporaConfig, source_check_id, status_check_id};
-use crate::desk::DeskHost;
+use crate::desk::{DeskHost, DeskView};
 use crate::disk::{FloorSource, FreeSpace, SystemFreeSpace};
 use crate::event_hub::{Hub, Subscription};
 use crate::file_run::quick_run::{BoardTaskOps, RunDiffError};
@@ -208,7 +208,7 @@ use collide_core::owner::{
     ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams, ConfigResetParams,
     ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleResult,
     DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
-    DaemonSubscribeResult, DeskFocus, DeskFocusParams, DeskOpenParams, DeskOpenResult, DeskScreen,
+    DaemonSubscribeResult, DeskFocusParams, DeskOpenParams, DeskOpenResult,
     DeskScreenParams, DeskScreenResult, DeskSyncParams, DeskSyncResult, EnvCapture,
     EventListParams, EventListResult, EventPostParams, ExternalEffectWire, FirstRunCheck,
     GrantAuthorizeParams, GrantAuthorizeResult, GrantCheckRecordWire, GrantLaunchParams,
@@ -802,13 +802,6 @@ pub const WRITE_POLL: Duration = Duration::from_secs(1);
 
 /// How long the daemon waits for its asks to stop when it stops: a cancel stops a phase, which takes its grace.
 const ASK_STOP_WAIT: Duration = Duration::from_secs(30);
-
-/// One board's side of the window and its Desk (ts-0498-hb).
-#[derive(Default)]
-struct DeskView {
-    screen: Option<DeskScreen>,
-    focus: Option<DeskFocus>,
-}
 
 /// What every thread of the daemon shares.
 struct Shared {
@@ -2634,6 +2627,7 @@ fn desk_sync(
     let mut views = shared.desk_views.lock().unwrap_or_else(|e| e.into_inner());
     let view = views.entry(params.board).or_default();
     view.screen = params.screen;
+    view.seen = Some(Instant::now());
     let result = DeskSyncResult {
         focus: view.focus.take(),
     };
@@ -2663,6 +2657,7 @@ fn desk_screen(
     let result = DeskScreenResult {
         screen: views
             .get(&params.board)
+            .filter(|view| view.is_open(Instant::now()))
             .and_then(|view| view.screen.clone()),
     };
     Ok(serde_json::to_value(result).expect("a result is JSON"))
@@ -2692,7 +2687,16 @@ fn desk_focus(
         ));
     }
     let mut views = shared.desk_views.lock().unwrap_or_else(|e| e.into_inner());
-    views.entry(params.board).or_default().focus = Some(params.focus);
+    let Some(view) = views
+        .get_mut(&params.board)
+        .filter(|view| view.is_open(Instant::now()))
+    else {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "no Collide window shows this board",
+        ));
+    };
+    view.focus = Some(params.focus);
     Ok(serde_json::to_value(Ack {}).expect("an Ack is JSON"))
 }
 

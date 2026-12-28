@@ -22,14 +22,36 @@ use crate::file_run::collide_path::{link_dir, path_with_first};
 use crate::file_run::{find_on_path, new_uuid};
 use crate::phases::{PhaseKey, PhaseSpec, Phases};
 use crate::shim::{ChildStdio, files as shim_files};
+use collide_core::owner::{DeskFocus, DeskScreen};
 use collide_core::state::PhaseState;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// What the folder of a board's Desk starts with, beside the runs' folders.
 const PREFIX: &str = "desk-";
+
+/// How long after its last sync a window still counts as showing a board. It syncs every 2 s.
+const WINDOW_GONE: Duration = Duration::from_secs(10);
+
+/// One board's side of the window and its Desk (ts-0498-hb): what the window shares, and the focus the Desk waits to
+/// hand it. Held in memory only.
+#[derive(Default)]
+pub struct DeskView {
+    pub screen: Option<DeskScreen>,
+    pub focus: Option<DeskFocus>,
+    /// When the window last synced.
+    pub seen: Option<Instant>,
+}
+
+impl DeskView {
+    pub fn is_open(&self, now: Instant) -> bool {
+        self.seen
+            .is_some_and(|seen| now.saturating_duration_since(seen) < WINDOW_GONE)
+    }
+}
 
 /// What the daemon lends the Desk.
 pub struct DeskHost {
@@ -182,6 +204,16 @@ fn session_in(phase_dir: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_that_stopped_syncing_shows_no_board() {
+        let now = super::Instant::now();
+        let mut view = super::DeskView::default();
+        assert!(!view.is_open(now));
+        view.seen = Some(now);
+        assert!(view.is_open(now));
+        assert!(!view.is_open(now + super::WINDOW_GONE));
+    }
+
     use super::*;
 
     #[test]
