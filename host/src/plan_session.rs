@@ -1,8 +1,15 @@
-//! Planning session charter, `collide guide plan`, person-only operation checks, and idea routing (ts-0433-fz,
-//! ts-0434-fh).
+//! Planning session charter, `collide guide plan` and person-only operation checks (ts-0433-fz, ts-0434-fh).
+
+use crate::auth::PersonOnlyOp;
 
 /// Operations that only a person may perform on proposals and questions; a run's agent is always refused.
-pub const PERSON_ONLY_PLAN_OPS: [&str; 2] = ["accepted", "resolve"];
+pub const PERSON_ONLY_PLAN_OPS: [PersonOnlyOp; 5] = [
+    PersonOnlyOp::Accept,
+    PersonOnlyOp::Defer,
+    PersonOnlyOp::Reject,
+    PersonOnlyOp::Resolve,
+    PersonOnlyOp::Reopen,
+];
 
 /// Set in the environment of a planning session: `collide task create` run there writes to the private root, whatever
 /// it names, so that nothing shows in `git status` before Share.
@@ -17,8 +24,9 @@ pub fn create_root(in_planning_session: bool, named: Option<String>) -> Option<S
     }
 }
 
-/// The planning CLI table that `collide guide plan` prints directly from.
-pub const PLAN_CLI_COMMANDS: [(&str, &str); 8] = [
+/// The planning CLI table that `collide guide plan` prints directly from. A test holds it to the ops the plan source
+/// declares.
+pub const PLAN_CLI_COMMANDS: [(&str, &str); 14] = [
     (
         "collide task <id>",
         "Read a proposal or an item, with its epic",
@@ -28,8 +36,12 @@ pub const PLAN_CLI_COMMANDS: [(&str, &str); 8] = [
         "Create a draft proposal in the private planning root",
     ),
     (
+        "collide task create <title> epic=<epic> root=private raisedBy=<proposal> goal=<text> criteria=<text>",
+        "File an out-of-scope idea as a private follow-up of the proposal",
+    ),
+    (
         "collide task create <title> kind=question epic=<epic> root=private question=<text> options=<json list> recommended=<label>",
-        "Add a decision question to Decisions needed",
+        "Add a choice for the person to Decisions needed",
     ),
     (
         "collide task <proposal> addFeature section=<name> title=<text> summary=<text>",
@@ -39,13 +51,30 @@ pub const PLAN_CLI_COMMANDS: [(&str, &str); 8] = [
         "collide task <proposal> moveFeature feature=<F1> section=<name>",
         "Move a feature to another section",
     ),
+    ("collide sections", "List the section names in use"),
     (
-        "collide task <id> setStatus <status>",
-        "Move a proposal or task status (person-only for accepted/resolve)",
+        "collide task renameSection <from> <to>",
+        "Rename or merge a section in every proposal",
     ),
     (
         "collide task <id> link <target> type=<type>",
-        "Link proposals, questions, and tasks",
+        "Link proposals, questions and tasks (a proposal `includes` its questions)",
+    ),
+    (
+        "collide task <id> setStatus <status>",
+        "Move a status (accepted, deferred and rejected are the person's)",
+    ),
+    (
+        "collide task <question> resolve choice=<answer>",
+        "Ask to record the person's answer; it waits for their confirmation",
+    ),
+    (
+        "collide task <proposal> accept",
+        "Person-only: waits for the person's confirmation",
+    ),
+    (
+        "collide task <proposal> defer trigger=<text>",
+        "Person-only: waits for the person's confirmation (reject works the same)",
     ),
     ("collide guide plan", "Show this planning command reference"),
 ];
@@ -59,13 +88,14 @@ pub fn planning_charter(proposal_id: &str) -> String {
          The person may edit the proposal at any time, so read it again (`collide task {proposal_id}`) at the start \
          of every turn.\n\
          End every reply that wrote something with a list of what you wrote.\n\
-         In-scope ideas go into Unsorted features; out-of-scope ideas become private follow-ups; \
-         choices become questions in Decisions needed.\n\
+         An idea that is in scope becomes a feature, Unsorted if no section fits; one that is out of scope, a private \
+         follow-up raised by the proposal; a choice for the person, a question in Decisions needed.\n\
          Create every item with `root=private`: nothing of a planning session may show in git before Share.\n\
          When the person answers a question here in their own words, ask with `resolve` to record it as a decision, \
          with their words and what was passed on: it waits for the person to confirm it.\n\
-         Only the person may run person-only operations: {}. Never attempt them on your own.",
-        PERSON_ONLY_PLAN_OPS.join(", ")
+         Only a person may {}, a `setStatus` that does the same included. Never attempt these on your own \
+         judgment.",
+        PERSON_ONLY_PLAN_OPS.map(PersonOnlyOp::name).join(", ")
     )
 }
 
@@ -80,35 +110,12 @@ pub fn guide_plan_text() -> String {
 
 /// Refuses person-only planning operations to any agent caller.
 pub fn check_plan_op_allowed(op: &str, is_agent: bool) -> Result<(), String> {
-    if is_agent && PERSON_ONLY_PLAN_OPS.contains(&op) {
+    if is_agent && PERSON_ONLY_PLAN_OPS.iter().any(|only| only.name() == op) {
         return Err(format!(
             "operation `{op}` is person-only and cannot be performed by an agent"
         ));
     }
     Ok(())
-}
-
-/// Where a planning idea belongs (`ts-0434-fh`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IdeaKind {
-    InScope,
-    OutOfScope,
-    Choice,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IdeaDestination {
-    UnsortedFeature,
-    PrivateFollowUp,
-    DecisionsNeededQuestion,
-}
-
-pub fn route_idea(kind: IdeaKind) -> IdeaDestination {
-    match kind {
-        IdeaKind::InScope => IdeaDestination::UnsortedFeature,
-        IdeaKind::OutOfScope => IdeaDestination::PrivateFollowUp,
-        IdeaKind::Choice => IdeaDestination::DecisionsNeededQuestion,
-    }
 }
 
 #[cfg(test)]
@@ -162,8 +169,9 @@ mod tests {
         let text = planning_charter("pr-0001-aa");
         assert!(text.contains("pr-0001-aa"));
         for op in PERSON_ONLY_PLAN_OPS {
-            assert!(text.contains(op), "missing {op}");
+            assert!(text.contains(op.name()), "missing {}", op.name());
         }
+        assert!(text.contains("collide guide plan"));
     }
 
     #[test]
@@ -175,22 +183,10 @@ mod tests {
     }
 
     #[test]
-    fn refuses_person_only_ops_to_agents_and_routes_ideas() {
-        assert!(check_plan_op_allowed("accepted", true).is_err());
+    fn refuses_person_only_ops_to_agents() {
+        assert!(check_plan_op_allowed("accept", true).is_err());
         assert!(check_plan_op_allowed("resolve", true).is_err());
-        assert!(check_plan_op_allowed("accepted", false).is_ok());
+        assert!(check_plan_op_allowed("accept", false).is_ok());
         assert!(check_plan_op_allowed("link", true).is_ok());
-        assert_eq!(
-            route_idea(IdeaKind::InScope),
-            IdeaDestination::UnsortedFeature
-        );
-        assert_eq!(
-            route_idea(IdeaKind::OutOfScope),
-            IdeaDestination::PrivateFollowUp
-        );
-        assert_eq!(
-            route_idea(IdeaKind::Choice),
-            IdeaDestination::DecisionsNeededQuestion
-        );
     }
 }

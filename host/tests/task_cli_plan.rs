@@ -126,3 +126,106 @@ fn a_private_item_is_made_listed_and_shown_while_the_repository_stays_clean() {
     assert!(shown.starts_with("ep-001-aa / ts-0002-ra\n"), "{shown}");
     assert!(shown.contains("path    private:"), "{shown}");
 }
+
+/// `collide <command>`, which must succeed, and what it printed.
+fn ran(rig: &Rig, words: &[&str]) -> String {
+    let (code, out, err) = cli(rig, words);
+    assert_eq!(code, exit::OK, "{words:?}: {err}");
+    out
+}
+
+/// The three ideas of a planning chat (note 37), with the commands `collide guide plan` gives for them.
+#[test]
+fn an_idea_in_scope_out_of_scope_or_a_choice_ends_up_where_the_charter_says() {
+    let rig = board();
+    ran(
+        &rig,
+        &[
+            "task",
+            "create",
+            "Search",
+            "kind=proposal",
+            "epic=ep-001-aa",
+            "root=private",
+            "seed=1",
+        ],
+    );
+    let listed = |view: &[&str], kind: &str| {
+        let mut words = vec!["tasks"];
+        words.extend(view);
+        let found = keys(&ran(&rig, &words));
+        found.into_iter().find(|key| key.starts_with(kind))
+    };
+    wait_until("the proposal is listed", DEADLINE, || {
+        listed(&[], "plan:pr-").is_some()
+    });
+    let proposal = listed(&[], "plan:pr-").unwrap().replace("plan:", "");
+
+    // In scope: a feature, Unsorted.
+    ran(
+        &rig,
+        &[
+            "task",
+            &proposal,
+            "addFeature",
+            "section=",
+            "title=Ranking",
+            "summary=Best match first",
+        ],
+    );
+    wait_until("the feature is shown", DEADLINE, || {
+        ran(&rig, &["task", &proposal]).contains("Ranking")
+    });
+    let shown = ran(&rig, &["task", &proposal]);
+    let unsorted = shown.find("Unsorted").expect("an Unsorted section");
+    assert!(shown.find("Ranking").unwrap() > unsorted, "{shown}");
+
+    // Out of scope: a private follow-up raised by the proposal.
+    let raised = format!("raisedBy={proposal}");
+    ran(
+        &rig,
+        &[
+            "task",
+            "create",
+            "Dark mode",
+            "epic=ep-001-aa",
+            "root=private",
+            &raised,
+            "goal=Seen while planning search",
+            "criteria=A dark theme",
+            "seed=2",
+        ],
+    );
+    wait_until("the follow-up is in its view", DEADLINE, || {
+        listed(&["--view", "follow-ups"], "plan:ts-").is_some()
+    });
+
+    // A choice: a question in Decisions needed, which the proposal includes.
+    ran(
+        &rig,
+        &[
+            "task",
+            "create",
+            "Which index?",
+            "kind=question",
+            "epic=ep-001-aa",
+            "root=private",
+            "question=Which index should search use?",
+            r#"options=["SQLite","Tantivy"]"#,
+            "recommended=SQLite",
+            "seed=3",
+        ],
+    );
+    wait_until("the question waits for a decision", DEADLINE, || {
+        listed(&["--view", "decisions-needed"], "plan:qu-").is_some()
+    });
+    let question = listed(&["--view", "decisions-needed"], "plan:qu-")
+        .unwrap()
+        .replace("plan:", "");
+    ran(
+        &rig,
+        &["task", &proposal, "link", &question, "type=includes"],
+    );
+
+    assert_eq!(rig.repo.git(&["status", "--porcelain"]), "");
+}

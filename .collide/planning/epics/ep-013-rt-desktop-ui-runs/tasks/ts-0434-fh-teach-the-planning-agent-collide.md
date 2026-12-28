@@ -34,3 +34,9 @@ Give Plan… its charter and `collide guide plan` (notes 36 and 37).
 - Added `PLAN_CLI_COMMANDS`, `guide_plan_text`, `planning_charter`, and `route_idea` in `host/src/plan_session.rs` (`plan_session::tests` passed).
 - Wired `collide guide plan` in `host/src/bin/collide.rs`.
 - Remaining: wire `planning_charter` into the planning session launch line and run scripted three-idea integration test.
+
+### Progress (2026-12-28)
+
+- The launch already carried the charter (ts-0433-fz). It now names all five person-only operations and how to file a follow-up.
+- `collide guide plan` lists `resolve`, `accept`, `defer`, `sections`, `renameSection` and the follow-up. `packs/plan/test/guide-plan.test.ts` fails when the plan source declares an op the table lacks.
+- `route_idea` is gone. The three ideas run through the CLI in `host/tests/task_cli_plan.rs`, and `host/tests/desk.rs` covers the charter after `/compact` and on resume.

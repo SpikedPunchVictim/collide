@@ -452,11 +452,44 @@ fn a_planning_session_is_its_own_and_starts_with_the_persons_words() {
     let argv = rig.started(2)["argv"].as_array().unwrap().clone();
     assert_eq!(argv[argv.len() - 2], "--");
     assert_eq!(argv[argv.len() - 1], "--search ranking");
-    assert!(argv.iter().any(|a| {
-        a.as_str()
-            .unwrap()
-            .contains("planning session for proposal `pr-0001-aa`")
-    }));
+    let charter = |argv: &[Value]| {
+        let at = argv
+            .iter()
+            .position(|a| a == "--append-system-prompt")
+            .expect("a system prompt");
+        argv[at + 1].as_str().unwrap().to_string()
+    };
+    let first = charter(&argv);
+    for named in [
+        "planning session for proposal `pr-0001-aa`",
+        "accept, defer, reject, resolve, reopen",
+        "`collide guide plan`",
+    ] {
+        assert!(first.contains(named), "{named}: {first}");
+    }
+
+    // `/compact` goes to the same process, whose system prompt is an argument of it. A resume is a new process, and
+    // carries the charter again.
+    let mut screen = Screen::of(&rig, &plan);
+    screen.until("ready;");
+    screen.say("/compact");
+    screen.until("</compact>;");
+    screen.say("quit");
+    wait_until("the session ended", ANSWER, || {
+        let again: DeskOpenResult = rig
+            .fixture
+            .client()
+            .call("desk.plan", &params, Some(ANSWER))
+            .expect("the planning session opens");
+        again.phase != plan.phase && {
+            rig.keep(&again);
+            true
+        }
+    });
+    let resumed = rig.started(3)["argv"].as_array().unwrap().clone();
+    assert_eq!(resumed[0], "--resume");
+    assert_eq!(charter(&resumed), first);
+    assert!(!resumed.iter().any(|a| a == "--"), "{resumed:?}");
 
     let bad = PlanOpenParams {
         proposal: "../x".to_string(),
