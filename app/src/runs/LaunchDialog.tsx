@@ -22,6 +22,7 @@ import {
   runTaskPreflight,
 } from './preflight.ts'
 import { ExternalGrantList } from './ExternalGrantList.tsx'
+import { attemptLaunch } from './launch-attempt.ts'
 
 export const WORKFLOW_OPTIONS = [
   { id: 'collide/quick', label: 'collide/quick — Build, then review' },
@@ -68,6 +69,7 @@ export function LaunchDialog({
   const [preview, setPreview] = useState<G.RunPreviewResultOutput | null>(null)
   const [loadingPreview, setLoadingPreview] = useState(true)
   const [previewProblem, setPreviewProblem] = useState<string | null>(null)
+  const [previewRevision, setPreviewRevision] = useState(0)
   const [launchProblems, setLaunchProblems] = useState<readonly string[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [taskBody, setTaskBody] = useState<string | null | undefined>(undefined)
@@ -156,7 +158,7 @@ export function LaunchDialog({
     return () => {
       active = false
     }
-  }, [owner, boardId, task.key, workflow, budgetUsd, guardMode, presence])
+  }, [owner, boardId, task.key, workflow, budgetUsd, guardMode, presence, previewRevision])
 
   useEffect(() => {
     let active = true
@@ -221,7 +223,7 @@ export function LaunchDialog({
     setSubmitting(true)
     setLaunchProblems([])
     try {
-      const outcome = await onLaunch({
+      const request: LaunchTaskRequest = {
         board: boardId,
         task: task.key,
         workflow,
@@ -229,6 +231,11 @@ export function LaunchDialog({
         guardMode,
         presence,
         approvedExternal: preview?.external ?? [],
+      }
+      const outcome = await attemptLaunch(onLaunch, request, () => {
+        // Loading is set here too, so Start cannot send the old list before the effect runs.
+        setLoadingPreview(true)
+        setPreviewRevision((n) => n + 1)
       })
       if (outcome.started !== null) {
         shut()
