@@ -60,6 +60,27 @@ function gb(bytes: number | null | undefined): string {
   return `${(bytes / 1_073_741_824).toFixed(1)} GB`
 }
 
+function StatusMeter({
+  value,
+  tone,
+}: {
+  readonly value: number | null | undefined
+  readonly tone: 'cpu' | 'ram' | 'warn'
+}) {
+  if (value == null || !Number.isFinite(value)) return null
+  const clamped = Math.max(0, Math.min(100, Math.round(value)))
+  const accent =
+    tone === 'warn' ? 'accent-waiting' : tone === 'cpu' ? 'accent-[var(--us3)]' : 'accent-[var(--us2)]'
+  return (
+    <progress
+      aria-hidden="true"
+      max={100}
+      value={clamped}
+      className={cn('h-1.5 w-12 shrink-0 overflow-hidden rounded-full', accent)}
+    />
+  )
+}
+
 function History({
   title,
   history,
@@ -401,7 +422,13 @@ export function StatusBar({
           }
           if (id === 'cpu') {
             return (
-              <button key={id} type="button" onClick={(e) => press('cpu', 'computer', e.currentTarget)} className="cursor-pointer hover:underline">
+              <button
+                key={id}
+                type="button"
+                onClick={(e) => press('cpu', 'computer', e.currentTarget)}
+                className="inline-flex cursor-pointer items-center gap-1.5 hover:underline"
+              >
+                <StatusMeter value={data.cpuPercent} tone="cpu" />
                 {`CPU ${formatMetric(data.cpuPercent, '%')}`}
               </button>
             )
@@ -413,7 +440,7 @@ export function StatusBar({
                 type="button"
                 onClick={(e) => press('ram', 'computer', e.currentTarget)}
                 className={cn(
-                  'inline-flex cursor-pointer items-center gap-1 hover:underline',
+                  'inline-flex cursor-pointer items-center gap-1.5 hover:underline',
                   ramWarn.warned && 'font-semibold text-waiting',
                 )}
               >
@@ -423,6 +450,7 @@ export function StatusBar({
                     <path d="M12 9v4M12 17h.01" />
                   </svg>
                 ) : null}
+                <StatusMeter value={ramPct} tone={ramWarn.warned ? 'warn' : 'ram'} />
                 {`RAM ${formatMetric(ramPct, '%')}${ramWarn.warned ? ` (nearly full${ramWarn.heaviestRun === null ? '' : `: ${ramWarn.heaviestRun}`})` : ''}`}
               </button>
             )

@@ -19,6 +19,7 @@ describe('StatusBar', () => {
     expect(html).toContain('main · 3 not pushed')
     expect(html).toContain('CPU missing')
     expect(html).toContain('RAM missing')
+    expect(html).not.toContain('<progress')
     expect(html).toContain('Disk missing')
     expect(html).toContain('Ports missing')
     expect(html).toContain('Limit missing')
@@ -51,6 +52,24 @@ describe('StatusBar', () => {
       />,
     )
     expect(html).toContain('RAM 94% (nearly full)')
+    expect(html).toContain('value="94"')
+    expect(html).toContain('accent-waiting')
+  })
+
+  test('renders progress meters to the left of CPU and RAM values when present', () => {
+    const html = renderToString(
+      <StatusBar
+        data={{
+          workingCount: 0,
+          waitingCount: 0,
+          cpuPercent: 37.4,
+          ramUsedBytes: 4_000_000_000,
+          ramTotalBytes: 16_000_000_000,
+        }}
+      />,
+    )
+    expect(html).toMatch(/<progress[^>]*value="37"[^>]*accent-\[var\(--us3\)\][^>]*><\/progress>CPU 37%/)
+    expect(html).toMatch(/<progress[^>]*value="25"[^>]*accent-\[var\(--us2\)\][^>]*><\/progress>RAM 25%/)
   })
 
   test('renders Compare models and Use for Build button in the Usage sheet', () => {
