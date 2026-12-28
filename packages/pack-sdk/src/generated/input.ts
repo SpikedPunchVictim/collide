@@ -5338,6 +5338,10 @@ export interface RunRecordResult {
   guard_source?: GuardSource | null
   held_hosts?: HeldHostRecord[]
   /**
+   * What each phase took, in the order the phases started.
+   */
+  phases?: RecordedPhase[]
+  /**
    * Whether a person is there to answer a request that would ask. On the wire the words are `present` and `absent`,
    * never a boolean.
    */
@@ -5374,6 +5378,10 @@ export interface RecordedCall {
   input?: number | null
   model_ms?: number | null
   output?: number | null
+  /**
+   * The phase the call was made in, as `run.get` names it.
+   */
+  phase?: string
   quality: UsageQuality
   scope: UsageScope
   wall_ms?: number | null
@@ -5403,6 +5411,20 @@ export interface HeldHostRecord {
   host: string
   role: string
   since_ms: number
+}
+/**
+ * What one phase of a run took (ts-0442-er). Each figure is absent when it was not recorded, which is not zero.
+ * `active_ms` is the phase's time without its waits and `wait_ms` is those waits, as `pnpm dogfood` counts them.
+ * `cpu_ms` and `max_rss_bytes` are from the shim's exit totals, and `workspace_bytes` is the workspace's size when
+ * the phase last ended.
+ */
+export interface RecordedPhase {
+  active_ms?: number | null
+  cpu_ms?: number | null
+  max_rss_bytes?: number | null
+  phase: string
+  wait_ms?: number | null
+  workspace_bytes?: number | null
 }
 /**
  * What a rewind kept. `safety_ref` names the branch as it was, uncommitted work included, and `restore` is the command

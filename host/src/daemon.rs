@@ -3654,6 +3654,13 @@ fn run_record(
             })
             .collect(),
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
+        phases: crate::run_record::recorded_phases(
+            &spans,
+            &shared
+                .store
+                .phase_ends(&run)
+                .map_err(|e| unreadable("phase ends", e))?,
+        ),
         egress_decisions: {
             let mut entries = Vec::new();
             let run_root = shared.paths.runs_dir.join(&run);

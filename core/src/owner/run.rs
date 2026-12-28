@@ -570,6 +570,26 @@ pub struct RunRecordParams {
     pub run: String,
 }
 
+/// What one phase of a run took (ts-0442-er). Each figure is absent when it was not recorded, which is not zero.
+/// `active_ms` is the phase's time without its waits and `wait_ms` is those waits, as `pnpm dogfood` counts them.
+/// `cpu_ms` and `max_rss_bytes` are from the shim's exit totals, and `workspace_bytes` is the workspace's size when
+/// the phase last ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedPhase {
+    pub phase: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rss_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_bytes: Option<u64>,
+}
+
 /// One model call of a run's record, as `collide run` prints it. Each figure is absent when the agent did not report
 /// it: 0.13's missing is not zero, so an absent `cost` is "not reported" and never `$0`. `scope` says what the line is: a
 /// `turn`, a `compaction`, `other_calls`, or a `step` for a turn that was cut before its `result` (the tokens of the
@@ -579,6 +599,9 @@ pub struct RunRecordParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecordedCall {
+    /// The phase the call was made in, as `run.get` names it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub phase: String,
     pub scope: UsageScope,
     pub quality: UsageQuality,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -734,6 +757,9 @@ pub struct RunRecordResult {
     pub rewound: Option<RunRewound>,
     #[serde(default)]
     pub calls: Vec<RecordedCall>,
+    /// What each phase took, in the order the phases started.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<RecordedPhase>,
     /// Sanitized egress decisions ingested from the run's shim `egress.jsonl` log (ts-0346-bt).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub egress_decisions: Vec<RecordedEgressWire>,

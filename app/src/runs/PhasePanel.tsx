@@ -8,12 +8,13 @@ import { DiffLines } from '../drawer/DiffLines.tsx'
 import { patchLines } from '../drawer/diff.ts'
 import { Files } from '../drawer/Changes.tsx'
 import type { DiffResult } from '../loop/types.ts'
+import { countWords } from '../lib/format.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import type { OwnerClient } from '../owner/index.ts'
 import type { RunCallsResultOutput } from '../owner/generated.ts'
 import { callParams, NO_FILTERS } from './breakdown.ts'
 import { segmentLabel } from './track.ts'
-import { type PhaseCostSummary, summarizePhaseCost, summarizeRecordedCalls } from './usage.ts'
+import { type CostSummary, type Figure, summarizeCost } from './usage.ts'
 
 export type Command = RunCallsResultOutput['calls'][number]
 
@@ -25,87 +26,68 @@ export interface PhaseDigestProps {
   /** Null while the diff is read. */
   readonly diff: DiffResult | null
   readonly problem: string | null
-  /** Optional recorded cost summary from `run.record` calls (ts-0442-er). */
-  readonly runCost?: PhaseCostSummary | null
+  /** The record's calls and phases, absent until `run.record` is read. */
+  readonly record?: Parameters<typeof summarizeCost>[0] | null
   readonly onOpenFile: (path: string) => void
 }
 
 const RESULT_WORDS = { ok: 'Passed', failed: 'Failed', refused: 'Refused' } as const
 
-export function PhaseDigest({ phase, commands, report, diff, problem, runCost = null, onOpenFile }: PhaseDigestProps) {
+const UNKNOWN = 'unknown'
+
+function figureWords(figure: Figure, words: (value: number) => string): string {
+  if (figure.value === null) return UNKNOWN
+  return `${figure.atLeast ? 'at least ' : ''}${words(figure.value)}`
+}
+
+const known = (value: number | null, words: (value: number) => string) => (value === null ? UNKNOWN : words(value))
+const minutes = (ms: number) => `${(ms / 60_000).toFixed(1)} m`
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
+const megabytes = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`
+
+/** One line of figures. Cost, tokens and the times are written as `pnpm dogfood` writes them. */
+function CostStrip({ label, cost, wallMs }: { label: string; cost: CostSummary; wallMs?: number | null }) {
+  const entries: [string, string][] = [
+    ['Cost (API-equivalent)', figureWords(cost.costUsd, (usd) => `$${usd.toFixed(4)}`)],
+    ['Input', figureWords(cost.input, countWords)],
+    ['Output', figureWords(cost.output, countWords)],
+    ['Cache read', figureWords(cost.cacheRead, countWords)],
+    ['Cache write', figureWords(cost.cacheWrite, countWords)],
+    ['Cache hit', known(cost.cacheHitRate, (rate) => `${Math.round(rate * 100)}%`)],
+    ...(wallMs === undefined ? [] : [['Wall', known(wallMs, minutes)] as [string, string]]),
+    ['Active', known(cost.activeMs, minutes)],
+    ['Waiting', known(cost.waitMs, minutes)],
+    ['CPU', known(cost.cpuMs, seconds)],
+    ['Peak memory', known(cost.peakMemoryBytes, megabytes)],
+    ['Workspace disk', known(cost.workspaceBytes, megabytes)],
+  ]
+  return (
+    <div>
+      <h4 className="text-xs font-medium text-muted-foreground">{label}</h4>
+      <dl aria-label={label} className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {entries.map(([name, value]) => (
+          <div key={name}>
+            <dt className="inline font-medium">{name}: </dt>
+            <dd className="inline">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
+export function PhaseDigest({ phase, commands, report, diff, problem, record = null, onOpenFile }: PhaseDigestProps) {
   const gates = Object.entries(phase.gate_results ?? {})
   const wallMs =
     phase.started_ms != null && phase.ended_ms != null
       ? Math.max(0, phase.ended_ms - phase.started_ms)
       : null
-  const baseCost = summarizePhaseCost({
-    inputTokens: null,
-    outputTokens: null,
-    cacheReadTokens: null,
-    costUsd: phase.spend_usd ?? null,
-    // Keep model/active time unknown until model-only spans are passed; never conflate with wall time.
-    activeMs: null,
-    waitMs: null,
-    cpuMs: null,
-    peakMemoryBytes: null,
-    workspaceBytes: null,
-  })
-  // Preserve known `phase.spend_usd` if `run.record` calls lack a USD cost; label run-wide metrics explicitly.
-  const cost =
-    runCost === null
-      ? baseCost
-      : {
-          ...runCost,
-          costLabel: runCost.costLabel.startsWith('unknown') ? baseCost.costLabel : runCost.costLabel,
-        }
-  const memLabel =
-    cost.peakMemoryBytes === null
-      ? 'unknown'
-      : `${(cost.peakMemoryBytes / 1_048_576).toFixed(1)} MB`
+  const read = record ?? { calls: [] }
   return (
     <section aria-label="Phase digest" className="flex flex-col gap-3 rounded-lg border bg-card p-3 text-sm">
       <h3 className="font-semibold">{segmentLabel(phase.name, phase.round)}</h3>
-      {runCost === null ? null : (
-        <p className="text-xs text-muted-foreground">
-          Cost, tokens, cache hit, active, and wait show run totals (all phases).
-        </p>
-      )}
-      <dl aria-label="Phase cost" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <div>
-          <dt className="inline font-medium">Cost: </dt>
-          <dd className="inline">{cost.costLabel}</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium">Tokens: </dt>
-          <dd className="inline">{cost.totalTokens === null ? 'unknown' : cost.totalTokens}</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium">Cache hit: </dt>
-          <dd className="inline">
-            {cost.cacheHitRate === null ? 'unknown' : `${Math.round(cost.cacheHitRate * 100)}%`}
-          </dd>
-        </div>
-        <div>
-          <dt className="inline font-medium">Phase wall: </dt>
-          <dd className="inline">{wallMs === null ? 'unknown' : `${Math.round(wallMs / 1000)}s`}</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium">Active: </dt>
-          <dd className="inline">
-            {cost.activeMs === null ? 'unknown' : `${Math.round(cost.activeMs / 1000)}s`}
-          </dd>
-        </div>
-        <div>
-          <dt className="inline font-medium">Wait: </dt>
-          <dd className="inline">
-            {cost.waitMs === null ? 'unknown' : `${Math.round(cost.waitMs / 1000)}s`}
-          </dd>
-        </div>
-        <div>
-          <dt className="inline font-medium">Memory peak: </dt>
-          <dd className="inline">{memLabel}</dd>
-        </div>
-      </dl>
+      <CostStrip label="Phase cost" cost={summarizeCost(read, phase.name)} wallMs={wallMs} />
+      <CostStrip label="Run cost" cost={summarizeCost(read)} />
       {problem === null ? null : <ListState kind="error" title="Some of this could not be read." reason={problem} />}
       {gates.length === 0 ? null : (
         <ul aria-label="Gate verdicts">
@@ -172,7 +154,7 @@ export interface PhasePanelProps {
 export function PhasePanel({ owner, run, phase, report, stamp }: PhasePanelProps) {
   const [commands, setCommands] = useState<readonly Command[] | null>(null)
   const [diff, setDiff] = useState<DiffResult | null>(null)
-  const [runCost, setRunCost] = useState<PhaseCostSummary | null>(null)
+  const [record, setRecord] = useState<PhaseDigestProps['record']>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [patch, setPatch] = useState<NonNullable<DiffResult['patch']> | null>(null)
   const prevTargetRef = useRef<string>('')
@@ -189,7 +171,7 @@ export function PhasePanel({ owner, run, phase, report, stamp }: PhasePanelProps
       prevTargetRef.current = target
       setCommands(null)
       setDiff(null)
-      setRunCost(null)
+      setRecord(null)
       setPatch(null)
       patchReqRef.current += 1
     }
@@ -203,10 +185,8 @@ export function PhasePanel({ owner, run, phase, report, stamp }: PhasePanelProps
     owner.rpc('run.diff', { run }).then((read) => {
       if (!gone) setDiff(read)
     }, failed)
-    owner.rpc('run.record', { run }).then((record) => {
-      if (!gone) {
-        setRunCost(record.calls.length > 0 ? summarizeRecordedCalls(record.calls) : null)
-      }
+    owner.rpc('run.record', { run }).then((read) => {
+      if (!gone) setRecord(read)
     }, failed)
     return () => {
       gone = true
@@ -233,7 +213,7 @@ export function PhasePanel({ owner, run, phase, report, stamp }: PhasePanelProps
         report={report}
         diff={diff}
         problem={problem}
-        runCost={runCost}
+        record={record}
         onOpenFile={open}
       />
       {patch === null ? null : (

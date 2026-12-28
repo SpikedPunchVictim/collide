@@ -127,6 +127,16 @@ pub struct Span {
     pub outcome: Option<String>,
 }
 
+/// How one attempt of a phase ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhaseEndRow {
+    pub phase: String,
+    pub state: String,
+    pub cpu_us: Option<u64>,
+    pub max_rss_bytes: Option<u64>,
+    pub workspace_bytes: Option<u64>,
+}
+
 /// One usage event as stored, with the turn span it came in.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UsageRow {
@@ -410,6 +420,31 @@ impl Store {
             )
             .map_err(|e| sql_error("writing a phase end", e))?;
         Ok(())
+    }
+
+    /// The ends of a run's phase attempts, in the order they were recorded.
+    pub fn phase_ends(&self, run: &str) -> Result<Vec<PhaseEndRow>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT phase, state, cpu_user_us + cpu_system_us, max_rss_bytes, workspace_bytes
+                 FROM phase_ends WHERE run = ?1 ORDER BY id",
+            )
+            .map_err(|e| sql_error("reading phase ends", e))?;
+        let rows = statement
+            .query_map(params![run], |row| {
+                let figure = |at: usize| row.get::<_, Option<i64>>(at).map(|v| v.map(|v| v as u64));
+                Ok(PhaseEndRow {
+                    phase: row.get(0)?,
+                    state: row.get(1)?,
+                    cpu_us: figure(2)?,
+                    max_rss_bytes: figure(3)?,
+                    workspace_bytes: figure(4)?,
+                })
+            })
+            .map_err(|e| sql_error("reading phase ends", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading phase ends", e))
     }
 
     /// Writes the workspace's size in bytes on the phase's latest end and returns how many rows it updated: 0 when the
