@@ -64,6 +64,8 @@ import type { ColumnsChoice } from '../ui/state.ts'
 
 /** What the Tasks page shows, as the Desk may be told it. */
 export interface TasksScreen {
+  /** The board it was read from. */
+  readonly board: string
   readonly view: string | null
   readonly tasks: readonly string[]
   readonly openTask: string | null
@@ -92,7 +94,7 @@ export interface TasksPageProps {
   /** Opens the shared Desk session beside the board (ts-0498-hb). */
   readonly onOpenDesk?: () => void
   /** Told what the page shows, for the Desk (ts-0498-hb). */
-  readonly onScreen?: (screen: TasksScreen) => void
+  readonly onScreen?: (screen: TasksScreen | null) => void
   /** Optional active Desk focus chip state (ts-0498-hb). */
   readonly focus?: FocusState
   readonly onFocusChange?: (next: FocusState) => void
@@ -277,7 +279,7 @@ interface BoardProps {
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
   readonly onOpenDesk?: () => void
   /** Told what the page shows, for the Desk (ts-0498-hb). */
-  readonly onScreen?: (screen: TasksScreen) => void
+  readonly onScreen?: (screen: TasksScreen | null) => void
   readonly focus?: FocusState
   readonly onFocusChange?: (next: FocusState) => void
   readonly includeContext?: boolean
@@ -367,8 +369,10 @@ function Board(props: BoardProps) {
   const screenTasks = JSON.stringify(shownData.tasks.map((t) => t.key))
   const shownKey = chosen?.key ?? null
   useEffect(() => {
-    onScreen?.({ view, tasks: JSON.parse(screenTasks), openTask: shownKey })
-  }, [onScreen, view, screenTasks, shownKey])
+    onScreen?.({ board: boardId, view, tasks: JSON.parse(screenTasks), openTask: shownKey })
+    // A board that is no longer drawn, as when it turns empty, is not on screen.
+    return () => onScreen?.(null)
+  }, [onScreen, boardId, view, screenTasks, shownKey])
   // What the drawer shows now: the epic picked, else the task selected. A target that left the board is still shown.
   const gone = epicOpen && picked !== null && pickedEpic === null
   const here: Target | null =

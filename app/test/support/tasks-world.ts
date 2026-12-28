@@ -156,6 +156,8 @@ export class TasksWorld extends World {
   /** What the daemon says while its first listing runs, and of a source that did not start. */
   refreshing = false
   notStarted: TaskListResultOutput['not_started'] = []
+  /** The boards whose `task.list` never answers, so their page stays loading. */
+  unread = new Set<string>()
   /** Set to make `task.list` refuse with these words. */
   refuseList: string | null = null
   /** Set to make `task.get` refuse with these words. */
@@ -463,6 +465,7 @@ export class TasksWorld extends World {
     })
     this.owner.handle('task.list', (params) => {
       if (this.refuseList !== null) throw new Error(this.refuseList)
+      if (this.unread.has(params.board)) return new Promise<never>(() => {})
       const ref = params.view
       let tasks = this.listing
       let view: Report | undefined

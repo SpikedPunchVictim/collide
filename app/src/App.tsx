@@ -369,7 +369,8 @@ function Window({
     return null
   }
   const deskPage = settingsOpen ? 'settings' : tab
-  const onTasks = deskPage === 'tasks' ? tasksScreen : null
+  // Only for the board it was read from: this draw may come before that board's page has gone.
+  const onTasks = deskPage === 'tasks' && tasksScreen?.board === boardId ? tasksScreen : null
   const screen = buildScreenContext({
     page: deskPage,
     boardId,

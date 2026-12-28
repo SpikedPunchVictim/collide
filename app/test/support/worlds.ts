@@ -75,6 +75,15 @@ export function guardBoards(): World {
   return world
 }
 
+/** A board with tasks, and a second whose tasks are never read (ts-0498-hb). */
+export function deskSwitchWorld(): World {
+  const world = onePlanSource()
+  world.boards = [board('b-alpha', '/work/alpha'), board('b-beta', '/work/beta', 'develop')]
+  world.unread.add('b-beta')
+  world.owner.handle('desk.sync', () => ({ focus: null }))
+  return world
+}
+
 /**
  * One board whose person's own Claude settings hold an allow rule, a hook with markup in its name and an `env` name:
  * the sentences differ with the mode `run.guard` is asked about (ts-0262-jp). Its second board holds none.
@@ -819,6 +828,7 @@ export function noBoards(): World {
 
 export const WORLDS: Readonly<Record<string, () => World>> = {
   'two-boards': twoBoards,
+  'desk-switch': deskSwitchWorld,
   'no-boards': noBoards,
   'remove-refused': removeRefusedWorld,
   'guard-boards': guardBoards,
