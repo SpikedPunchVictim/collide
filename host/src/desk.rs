@@ -47,6 +47,17 @@ pub struct DeskView {
 }
 
 impl DeskView {
+    /// Records what the window shows at `now`, and hands over the focus that waits for it. A focus the window did not
+    /// take while the view was open is dropped: it was asked of a board the window has since left.
+    pub fn sync(&mut self, screen: Option<DeskScreen>, now: Instant) -> Option<DeskFocus> {
+        if !self.is_open(now) {
+            self.focus = None;
+        }
+        self.screen = screen;
+        self.seen = Some(now);
+        self.focus.take()
+    }
+
     pub fn is_open(&self, now: Instant) -> bool {
         self.seen
             .is_some_and(|seen| now.saturating_duration_since(seen) < WINDOW_GONE)
@@ -214,7 +225,23 @@ mod tests {
         assert!(!view.is_open(now + super::WINDOW_GONE));
     }
 
+    #[test]
+    fn a_focus_the_window_did_not_take_while_open_is_dropped() {
+        let focus = DeskFocus {
+            label: "Desk".to_string(),
+            entries: Vec::new(),
+        };
+        let now = Instant::now();
+        let mut view = super::DeskView::default();
+        view.sync(None, now);
+        view.focus = Some(focus.clone());
+        assert_eq!(view.sync(None, now), Some(focus.clone()));
+        view.focus = Some(focus);
+        assert_eq!(view.sync(None, now + super::WINDOW_GONE), None);
+    }
+
     use super::*;
+    use collide_core::owner::DeskFocus;
 
     #[test]
     fn a_run_is_not_a_desk() {

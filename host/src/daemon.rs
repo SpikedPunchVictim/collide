@@ -2596,7 +2596,7 @@ fn desk_open(
     Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
-/// The most tasks a screen or a focus names, and the most bytes of one of their strings.
+/// The most tasks a focus names, and the most bytes of one of its strings.
 const DESK_TASKS: usize = 2000;
 const DESK_TEXT: usize = 500;
 
@@ -2617,19 +2617,11 @@ fn desk_sync(
     }
     let params: DeskSyncParams = read_params("desk.sync", params)?;
     let _ = board_root(shared, &params.board)?;
-    if params
-        .screen
-        .as_ref()
-        .is_some_and(|screen| screen.tasks.len() > DESK_TASKS)
-    {
-        return Err(RpcError::new(code::INVALID_PARAMS, "too many tasks"));
-    }
+    // The screen's tasks are not capped: the board shows as many as it has, and the frame limit bounds the message.
     let mut views = shared.desk_views.lock().unwrap_or_else(|e| e.into_inner());
     let view = views.entry(params.board).or_default();
-    view.screen = params.screen;
-    view.seen = Some(Instant::now());
     let result = DeskSyncResult {
-        focus: view.focus.take(),
+        focus: view.sync(params.screen, Instant::now()),
     };
     Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
