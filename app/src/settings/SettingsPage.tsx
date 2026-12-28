@@ -1,7 +1,7 @@
 // The Settings page (ts-0193-gk; note 12 of the board mock): a title band (ts-0306-ea) with Back to the board, and
-// six tabs. General is the table of every setting with its layer; Packs lists the board's packs and adds one; Secrets
+// seven tabs. General is the table of every setting with its layer; Packs lists the board's packs and adds one; Secrets
 // shows Set or Not set and sets one into the keychain; Agents (ts-0210-mz) has a card for each agent and writes each
-// field as it is set, through its own controller; Notifications (ts-0332-mz) and Power (Stay awake, ts-0337-aw) follow. The page reads `config.get` (with its
+// field as it is set, through its own controller; Notifications (ts-0332-mz), Power (Stay awake, ts-0337-aw) and Storage (ts-0560-cc) follow. The page reads `config.get` (with its
 // problems in the answer, so a bad value shows on its row) and `config.pack_list` each time it opens, and again after
 // a change.
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
@@ -21,10 +21,11 @@ import { PacksTab } from './PacksTab.tsx'
 import { PowerTab } from './PowerTab.tsx'
 import { SecretWindow } from './SecretWindow.tsx'
 import { SecretsTab } from './SecretsTab.tsx'
+import { StorageTab } from './StorageTab.tsx'
 import type { Listing, Pack, SecretRow } from './model.ts'
 
-/** The six tabs of the page, by the id each has. */
-export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents' | 'notifications' | 'power'
+/** The seven tabs of the page, by the id each has. */
+export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents' | 'notifications' | 'power' | 'storage'
 
 export interface SettingsPageProps {
   readonly owner: OwnerClient
@@ -140,6 +141,7 @@ export function SettingsPage({
               <TabsTrigger value="agents">Agents</TabsTrigger>
               <TabsTrigger value="notifications">Notifications</TabsTrigger>
               <TabsTrigger value="power">Power</TabsTrigger>
+              <TabsTrigger value="storage">Storage</TabsTrigger>
             </TabsList>
             <TabsContent value="general">
               <AppearanceChoice />
@@ -167,6 +169,9 @@ export function SettingsPage({
               <Reading what={listing} name="the settings" retry={load} delayMs={loadingDelayMs}>
                 {(value) => <PowerTab listing={value} onSet={saveSetting} />}
               </Reading>
+            </TabsContent>
+            <TabsContent value="storage">
+              <StorageTab owner={owner} boardId={boardId} loadingDelayMs={loadingDelayMs} />
             </TabsContent>
           </Tabs>
         )}

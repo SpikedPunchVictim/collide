@@ -272,3 +272,27 @@ test('the buttons of the four tabs and the three windows are a verb and a noun, 
 
   for (const [part, count] of Object.entries(seen)) expect(count, `${part} has buttons`).toBeGreaterThan(0)
 })
+
+// ---- Storage (ts-0560-cc) ------------------------------------------------------------------------------------------
+
+test('Storage lists the cache and the run folders with sizes, asks first, and clears', async ({ openFake }) => {
+  const page = await openFake('settings')
+  await openSettings(page)
+  await page.getByRole('tab', { name: 'Storage' }).click()
+  const cache = page.getByRole('region', { name: 'Toolchain cache' })
+  await expect(cache).toContainText('3.0 GB')
+  const runs = page.getByRole('region', { name: 'Run folders' })
+  await expect(runs.getByRole('listitem').filter({ hasText: 'R-8' })).toContainText('not merged or discarded')
+  await expect(page.getByRole('button', { name: 'Clear folders of R-8' })).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Clear cache of Cargo and pnpm caches' }).click()
+  const window = page.getByRole('dialog')
+  await expect(window).toContainText('The next run makes them again')
+  expect(await calls(page)).not.toContain('workspace.clear')
+  expect(await oneWordButtons(window)).toEqual([])
+  await window.getByRole('button', { name: 'Clear cache' }).click()
+
+  await expect(window).toHaveCount(0)
+  await expect(cache).toContainText('This board has no cache')
+  expect(await calls(page)).toContain('workspace.clear')
+})
