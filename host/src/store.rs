@@ -26,6 +26,7 @@
 //! | `store: event log` | [`Store::append_event`], [`Store::events_since`] | the event log's append and read |
 //! | `store: quarantine` | [`quarantine`] | moves an unreadable store or record aside, with a report |
 
+use crate::egress_log::RecordedEgress;
 use crate::run_store::note_transition;
 use collide_core::agent::Usage;
 use collide_core::events::{Event, EventBody};
@@ -70,7 +71,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 18] = [
+pub const MIGRATIONS: [Migration; 19] = [
     Migration {
         version: 1,
         name: "events",
@@ -191,7 +192,27 @@ pub const MIGRATIONS: [Migration; 18] = [
         name: "session_seen",
         sql: SESSION_SEEN_SQL,
     },
+    Migration {
+        version: 19,
+        name: "egress_decisions",
+        sql: EGRESS_DECISIONS_SQL,
+    },
 ];
+
+/// Each connection a shim's egress proxy decided (ts-0346-bt), keyed on the line of the log it was read from, so that
+/// reading a log again adds nothing.
+const EGRESS_DECISIONS_SQL: &str = "
+    CREATE TABLE egress_decisions (
+        run     TEXT NOT NULL,
+        log     TEXT NOT NULL,
+        line    INTEGER NOT NULL,
+        at_ms   INTEGER NOT NULL,
+        host    TEXT NOT NULL,
+        allowed INTEGER NOT NULL,
+        reason  TEXT NOT NULL,
+        PRIMARY KEY (run, log, line, at_ms)
+    )
+";
 
 /// The last turn a person has seen for each session (revision 29; ts-0407-vs). Last write wins so every window agrees.
 const SESSION_SEEN_SQL: &str = "
@@ -660,6 +681,59 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    /// Records the decisions read from `log`, one of `run`'s egress logs, each with its line number.
+    pub fn record_egress(
+        &self,
+        run: &str,
+        log: &str,
+        entries: &[(u64, RecordedEgress)],
+    ) -> Result<(), StoreError> {
+        let failed = |e| sql_error("recording egress decisions", e);
+        let mut conn = self.connect()?;
+        let tx = conn.transaction().map_err(failed)?;
+        for (line, entry) in entries {
+            tx.execute(
+                "INSERT OR IGNORE INTO egress_decisions (run, log, line, at_ms, host, allowed, reason) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                rusqlite::params![
+                    run,
+                    log,
+                    *line as i64,
+                    entry.at_ms as i64,
+                    entry.host,
+                    entry.allowed,
+                    entry.reason
+                ],
+            )
+            .map_err(failed)?;
+        }
+        tx.commit().map_err(failed)
+    }
+
+    /// The egress decisions of `run`, oldest first.
+    pub fn egress_decisions(&self, run: &str) -> Result<Vec<RecordedEgress>, StoreError> {
+        let failed = |e| sql_error("reading the egress decisions", e);
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT host, allowed, reason, at_ms FROM egress_decisions WHERE run = ?1 \
+                 ORDER BY at_ms, log, line",
+            )
+            .map_err(failed)?;
+        statement
+            .query_map([run], |row| {
+                Ok(RecordedEgress {
+                    host: row.get(0)?,
+                    allowed: row.get(1)?,
+                    reason: row.get(2)?,
+                    at_ms: row.get::<_, i64>(3)? as u64,
+                })
+            })
+            .map_err(failed)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(failed)
     }
 
     /// The `guard.decision` events of `run`, in the log's order, as the run record gives them (0.3, The decision
