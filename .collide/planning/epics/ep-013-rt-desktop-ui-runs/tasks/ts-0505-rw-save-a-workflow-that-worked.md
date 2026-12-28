@@ -1,7 +1,10 @@
 ---
 id: ts-0505-rw
 kind: task
-status: ready
+status: active
+waiting_by: "run run-1798484416165-861"
+clears: "Answer the saved-workflow format question"
+waiting: "person"
 title: "Save a workflow that worked, and use it again"
 owners: []
 links:
@@ -43,3 +46,4 @@ A workflow made for one request can be kept and used again (owner, 2026-12-23: "
 - Added `app/src/desk/SavedWorkflows.tsx` (mounted in `app/src/runs/LaunchDialog.tsx` with `last_outcome`, required param inputs, and grant-free notice) and the `"Save this workflow"` inline panel in `app/src/desk/WorkflowProposalCard.tsx` (`app/test/saved-workflows.test.tsx`).
 - Carries: `collide run` `--template` CLI option, live Desk `"Do that again for <feature>"` wiring, and Playwright save/relaunch spec still open.
 - Ready for follow-up `collide/review` dogfood pass covering YAML file storage, trust-hash check, `SavedWorkflows`, `LaunchDialog`, `WorkflowProposalCard`, and `AskHumanItem` (`app/src/loop/Queue.tsx`).
+- Dogfood pass 2 (`run-1798484416165-861`, `d305d082` + `426acce9`, 7 phases, ~$2.16): fixed YAML comment injection on CR/LF, refused slug collisions across saved workflow files, and made `SavedWorkflows` in `LaunchDialog` honestly read-only until saved-workflow launch is built. Kept `active`: acceptance still lists `c1`, `c2`, `c3`, `c5` unmet (wire `WorkflowProposalCard` into Desk, `collide run --template`, runnable saved YAML format, and `check_template_trust` on load).
