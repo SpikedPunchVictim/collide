@@ -4,6 +4,7 @@
 import type { ChatTurn } from '../chat/turns.ts'
 import type { OutputEntry } from '../components/types.ts'
 import type { RunSummary } from '../loop/types.ts'
+import { dayWords } from '../lib/format.ts'
 import { runIsOver } from '../runs/runFilter.ts'
 import { isSessionUnseen } from '../runs/seen.ts'
 
@@ -111,14 +112,6 @@ function localDayKey(ms: number): string {
   return `${y}-${m}-${day}`
 }
 
-function dayHeading(ms: number, nowMs: number): string {
-  const key = localDayKey(ms)
-  if (key === localDayKey(nowMs)) return 'Today'
-  const yesterday = localDayKey(nowMs - 86_400_000)
-  if (key === yesterday) return 'Yesterday'
-  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-}
-
 /** Groups a board's sessions by day, newest first, tagging live / not seen / finished with words and markers. */
 export function sessionsByDay(
   runs: readonly RunSummary[],
@@ -140,7 +133,7 @@ export function sessionsByDay(
       marker: meta.marker,
       statusLabel: meta.label,
       dayKey,
-      dayLabel: dayHeading(run.started_ms, nowMs),
+      dayLabel: dayWords(run.started_ms, nowMs),
       turnsCount: sessionTurnsOf(run),
     }
     let list = byKey.get(dayKey)
