@@ -145,6 +145,28 @@ pub struct UsageRow {
     pub usage: Usage,
 }
 
+/// One call's figures with the wall time they were recorded at, for usage across runs (ts-0562-us).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsagePoint {
+    pub phase: String,
+    pub wall_ms: i64,
+    pub model: Option<String>,
+    pub cost_usd: Option<f64>,
+    pub tokens: Option<u64>,
+    pub output: Option<u64>,
+    pub model_ms: Option<u64>,
+}
+
+/// The latest fill of one of an agent's usage limits, as the agent reported it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LimitRow {
+    pub agent: String,
+    pub window: String,
+    pub used: f64,
+    pub resets_ms: i64,
+    pub wall_ms: i64,
+}
+
 /// An agent event with the wall time it is recorded at, in milliseconds.
 pub type TimedEvent<'a> = (i64, &'a AgentEvent);
 
@@ -321,6 +343,61 @@ impl Store {
             .map_err(|e| sql_error("reading usage", e))?;
         rows.collect::<Result<_, _>>()
             .map_err(|e| sql_error("reading usage", e))
+    }
+
+    /// The run's calls for usage across runs. A `step` is left out, as `run.record`'s totals leave it out, and so is a
+    /// running total, which is the calls' figures again.
+    pub fn usage_points(&self, run: &str) -> Result<Vec<UsagePoint>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT phase, wall_ms, model, CASE WHEN cost_currency = 'USD' THEN cost_amount END,
+                        CASE WHEN COALESCE(input, output, cache_read, cache_write) IS NOT NULL THEN
+                            COALESCE(input, 0) + COALESCE(output, 0) + COALESCE(cache_read, 0)
+                            + COALESCE(cache_write, 0) END,
+                        output, model_time_ms
+                 FROM usage_rows WHERE run = ?1 AND scope NOT IN ('step', 'running_total') ORDER BY id",
+            )
+            .map_err(|e| sql_error("reading usage", e))?;
+        let rows = statement
+            .query_map(params![run], |row| {
+                Ok(UsagePoint {
+                    phase: row.get(0)?,
+                    wall_ms: row.get(1)?,
+                    model: row.get(2)?,
+                    cost_usd: row.get(3)?,
+                    tokens: row.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+                    output: row.get::<_, Option<i64>>(5)?.map(|v| v as u64),
+                    model_ms: row.get::<_, Option<i64>>(6)?.map(|v| v as u64),
+                })
+            })
+            .map_err(|e| sql_error("reading usage", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading usage", e))
+    }
+
+    /// The limits agents have reported, whose reset is still to come at `now_ms`.
+    pub fn agent_limits(&self, now_ms: i64) -> Result<Vec<LimitRow>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT agent, window, used, resets_ms, wall_ms FROM agent_limits
+                 WHERE resets_ms > ?1 ORDER BY agent, window",
+            )
+            .map_err(|e| sql_error("reading limits", e))?;
+        let rows = statement
+            .query_map(params![now_ms], |row| {
+                Ok(LimitRow {
+                    agent: row.get(0)?,
+                    window: row.get(1)?,
+                    used: row.get(2)?,
+                    resets_ms: row.get(3)?,
+                    wall_ms: row.get(4)?,
+                })
+            })
+            .map_err(|e| sql_error("reading limits", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading limits", e))
     }
 
     /// The tool calls the run's agent made, from the stream: each `ToolCall` event once (a call's row is keyed by its
@@ -726,7 +803,22 @@ fn record_event(
                 },
             )?;
         }
-        AgentEvent::Other { raw_type, .. } => {
+        AgentEvent::Other { raw_type, raw } => {
+            // A limit's fill, which the adapter gives only when the agent stated all of it.
+            if let Some(limit) = raw.as_ref().and_then(|raw| raw.get("limit"))
+                && let (Some(agent), Some(window), Some(used), Some(resets_ms)) = (
+                    limit.get("agent").and_then(|v| v.as_str()),
+                    limit.get("window").and_then(|v| v.as_str()),
+                    limit.get("used").and_then(|v| v.as_f64()),
+                    limit.get("resets_ms").and_then(|v| v.as_i64()),
+                )
+            {
+                tx.execute(
+                    "INSERT OR REPLACE INTO agent_limits (agent, window, used, resets_ms, wall_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![agent, window, used, resets_ms, wall_ms],
+                )?;
+            }
             tx.execute(
                 "INSERT INTO other_counts (run, raw_type, count) VALUES (?1, ?2, 1)
                  ON CONFLICT (run, raw_type) DO UPDATE SET count = count + 1",

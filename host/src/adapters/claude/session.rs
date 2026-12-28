@@ -77,6 +77,20 @@ const CANCELLED_REQUEST: &str = "The host cancelled this request.";
 /// The HTTP status of a usage limit (S1: a limit is an error result with 429).
 const USAGE_LIMIT_STATUS: u64 = 429;
 
+/// How full a limit is, when `rate_limit_info` states its window, its reset and its `utilization` (a fraction). A
+/// rejected request is a full limit. Anything left out is not filled in.
+fn limit_fill(info: &Value, rejected: bool) -> Option<Value> {
+    let window = info.get("rateLimitType")?.as_str()?;
+    let resets_ms = info.get("resetsAt")?.as_u64()?.checked_mul(1000)?;
+    let used = match info.get("utilization").and_then(Value::as_f64) {
+        _ if rejected => 1.0,
+        used => used?,
+    };
+    Some(
+        serde_json::json!({ "agent": "Claude", "window": window, "used": used, "resets_ms": resets_ms }),
+    )
+}
+
 /// The `error` of an assistant message that is a usage or rate limit (S1, Q8).
 const RATE_LIMIT_ERROR: &str = "rate_limit";
 
@@ -441,18 +455,29 @@ impl ClaudeSession {
 
     fn read_rate_limit(&mut self, value: &Value, wall_ns: u64) -> Vec<StampedEvent> {
         let info = value.get("rate_limit_info");
-        match info
+        let status = info
             .and_then(|info| info.get("status"))
-            .and_then(Value::as_str)
-        {
-            // The limit is given once, at the turn's result (`note_limit`).
-            Some("rejected") => {
-                self.note_limit(info.and_then(|info| info.get("resetsAt")));
-                Vec::new()
-            }
+            .and_then(Value::as_str);
+        let rejected = status == Some("rejected");
+        // The limit is given once, at the turn's result (`note_limit`).
+        if rejected {
+            self.note_limit(info.and_then(|info| info.get("resetsAt")));
+        }
+        let name = match status {
             // An early warning is recorded and pauses nothing.
-            Some("allowed_warning") => vec![other("rate_limit_event/allowed_warning", wall_ns)],
-            _ => vec![other("rate_limit_event", wall_ns)],
+            Some("allowed_warning") => "rate_limit_event/allowed_warning",
+            _ => "rate_limit_event",
+        };
+        match info.and_then(|info| limit_fill(info, rejected)) {
+            Some(limit) => {
+                let mut event = other(name, wall_ns);
+                if let AgentEvent::Other { raw, .. } = &mut event.event {
+                    *raw = Some(serde_json::json!({ "limit": limit }));
+                }
+                vec![event]
+            }
+            None if rejected => Vec::new(),
+            None => vec![other(name, wall_ns)],
         }
     }
 
@@ -1501,5 +1526,18 @@ mod tests {
                                       "cache_creation_input_tokens": 4, "service_tier": "standard"}});
         assert_eq!(usage_tokens(&result), 10);
         assert_eq!(usage_tokens(&json!({})), 0);
+    }
+
+    #[test]
+    fn a_limits_fill_is_given_only_when_all_of_it_is_stated() {
+        let info = json!({"rateLimitType": "five_hour", "resetsAt": 2, "utilization": 0.5});
+        assert_eq!(
+            limit_fill(&info, false),
+            Some(json!({"agent": "Claude", "window": "five_hour", "used": 0.5, "resets_ms": 2000}))
+        );
+        let unfilled = json!({"rateLimitType": "five_hour", "resetsAt": 2});
+        assert_eq!(limit_fill(&unfilled, false), None);
+        assert_eq!(limit_fill(&unfilled, true).unwrap()["used"], 1.0);
+        assert_eq!(limit_fill(&json!({"utilization": 0.5}), false), None);
     }
 }

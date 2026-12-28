@@ -570,6 +570,75 @@ pub enum RunRewindResult {
     Refused { message: String },
 }
 
+/// `run.usage` params (ts-0562-us): every project's usage, or only what was recorded at or after `since_ms`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageQueryParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<u64>,
+}
+
+/// One stored figure of a run's phase: a call's cost and tokens, or a phase's agent time and waits. Each is absent
+/// when it was not recorded, which is not zero.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageStep {
+    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic: Option<String>,
+    pub workflow: String,
+    pub phase: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    /// The model's own writing time, for its speed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_ms: Option<u64>,
+    /// The phase's time without its waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_ms: Option<u64>,
+    /// Time the run waited for the person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
+    /// The run's work was merged.
+    pub accepted: bool,
+    /// Merged, with no phase entered twice.
+    pub first_time: bool,
+    /// This phase was entered once.
+    pub phase_first_time: bool,
+    pub at_ms: u64,
+}
+
+/// How full one of an agent's usage limits is, as the agent reported it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageLimit {
+    pub agent: String,
+    /// The agent's own name of the limit, such as `five_hour`.
+    pub window: String,
+    /// The fraction used.
+    pub used: f64,
+    pub resets_ms: u64,
+    /// When the agent reported it.
+    pub at_ms: u64,
+}
+
+/// `run.usage` result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageQueryResult {
+    pub steps: Vec<UsageStep>,
+    /// The limits whose reset is still to come.
+    pub limits: Vec<UsageLimit>,
+}
+
 /// `run.record` params (`collide run`, ts-0069-bn).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

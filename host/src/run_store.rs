@@ -265,6 +265,29 @@ impl Store {
     }
 
     /// The runs that match `filter`, newest first.
+    /// The runs whose work was merged, each with when.
+    pub fn merged_runs(&self) -> Result<std::collections::HashMap<String, u64>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT json_extract(line, '$.body.run'), wall_ms FROM events
+                 WHERE json_extract(line, '$.body.event') = 'step.outcome'
+                   AND json_extract(line, '$.body.kind') = 'integrate'
+                   AND json_extract(line, '$.body.result') = 'succeeded'",
+            )
+            .map_err(|e| sql_error("reading merges", e))?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?.max(0) as u64,
+                ))
+            })
+            .map_err(|e| sql_error("reading merges", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading merges", e))
+    }
+
     pub fn runs(&self, filter: &RunFilter<'_>) -> Result<Vec<RunRow>, StoreError> {
         let mut clauses: Vec<&str> = Vec::new();
         let mut values: Vec<Value> = Vec::new();

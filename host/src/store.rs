@@ -71,7 +71,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 19] = [
+pub const MIGRATIONS: [Migration; 20] = [
     Migration {
         version: 1,
         name: "events",
@@ -196,6 +196,18 @@ pub const MIGRATIONS: [Migration; 19] = [
         version: 19,
         name: "egress_decisions",
         sql: EGRESS_DECISIONS_SQL,
+    },
+    Migration {
+        version: 20,
+        name: "agent_limits",
+        sql: "CREATE TABLE agent_limits (
+              agent     TEXT NOT NULL,
+              window    TEXT NOT NULL,
+              used      REAL NOT NULL,
+              resets_ms INTEGER NOT NULL,
+              wall_ms   INTEGER NOT NULL,
+              PRIMARY KEY (agent, window)
+          )",
     },
 ];
 
@@ -1825,6 +1837,25 @@ mod tests {
             )
             .unwrap();
         }
+    }
+
+    #[test]
+    fn a_reported_limit_is_kept_latest_per_window_until_it_resets() {
+        let dir = TempDir::new();
+        let store = Store::open(dir.path()).unwrap();
+        let limit = |used: f64| collide_core::agent::AgentEvent::Other {
+            raw_type: "rate_limit_event".to_string(),
+            raw: Some(serde_json::json!({"limit": {
+                "agent": "Claude", "window": "five_hour", "used": used, "resets_ms": 100
+            }})),
+        };
+        store
+            .record_agent_events("run", "build", &[(1, &limit(0.2)), (2, &limit(0.7))])
+            .unwrap();
+        let kept = store.agent_limits(50).unwrap();
+        assert_eq!((kept.len(), kept[0].used, kept[0].wall_ms), (1, 0.7, 2));
+        assert!(store.agent_limits(100).unwrap().is_empty());
+        assert!(store.merged_runs().unwrap().is_empty());
     }
 
     #[test]

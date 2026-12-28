@@ -358,6 +358,8 @@ pub fn registry() -> Registry {
     registry.add::<owner::RunRecordResult>();
     registry.add::<owner::RunStartFileParams>();
     registry.add::<owner::RunStartParams>();
+    registry.add::<owner::UsageQueryParams>();
+    registry.add::<owner::UsageQueryResult>();
     registry.add::<owner::RunStartResult>();
     registry.add::<owner::RunStopParams>();
     registry.add::<owner::RunStopResult>();

@@ -16545,6 +16545,43 @@
       ],
       "type": "object"
     },
+    "UsageLimit": {
+      "additionalProperties": false,
+      "description": "How full one of an agent's usage limits is, as the agent reported it.",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "at_ms": {
+          "description": "When the agent reported it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resets_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used": {
+          "description": "The fraction used.",
+          "format": "double",
+          "type": "number"
+        },
+        "window": {
+          "description": "The agent's own name of the limit, such as `five_hour`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "window",
+        "used",
+        "resets_ms",
+        "at_ms"
+      ],
+      "type": "object"
+    },
     "UsageQuality": {
       "description": "How far the figures of a [`Usage`] event can be trusted. A total built from `partial` figures is shown as \"at\nleast\" and never summed with `exact` ones (0.13).",
       "enum": [
@@ -16553,6 +16590,45 @@
         "unreported"
       ],
       "type": "string"
+    },
+    "UsageQueryParams": {
+      "additionalProperties": false,
+      "description": "`run.usage` params (ts-0562-us): every project's usage, or only what was recorded at or after `since_ms`.",
+      "properties": {
+        "since_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "UsageQueryResult": {
+      "additionalProperties": false,
+      "description": "`run.usage` result.",
+      "properties": {
+        "limits": {
+          "description": "The limits whose reset is still to come.",
+          "items": {
+            "$ref": "#/$defs/UsageLimit"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/UsageStep"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "steps",
+        "limits"
+      ],
+      "type": "object"
     },
     "UsageReport": {
       "additionalProperties": false,
@@ -16627,6 +16703,116 @@
           "type": "string"
         }
       ]
+    },
+    "UsageStep": {
+      "additionalProperties": false,
+      "description": "One stored figure of a run's phase: a call's cost and tokens, or a phase's agent time and waits. Each is absent\nwhen it was not recorded, which is not zero.",
+      "properties": {
+        "accepted": {
+          "description": "The run's work was merged.",
+          "type": "boolean"
+        },
+        "agent_ms": {
+          "description": "The phase's time without its waits.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "at_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "board": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "epic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first_time": {
+          "description": "Merged, with no phase entered twice.",
+          "type": "boolean"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_ms": {
+          "description": "The model's own writing time, for its speed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "output_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": "string"
+        },
+        "phase_first_time": {
+          "description": "This phase was entered once.",
+          "type": "boolean"
+        },
+        "run": {
+          "type": "string"
+        },
+        "tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "wait_ms": {
+          "description": "Time the run waited for the person.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "workflow": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "workflow",
+        "phase",
+        "accepted",
+        "first_time",
+        "phase_first_time",
+        "at_ms"
+      ],
+      "type": "object"
     },
     "UserFlag": {
       "additionalProperties": false,
@@ -18478,6 +18664,12 @@
     },
     "Usage": {
       "$ref": "#/$defs/Usage"
+    },
+    "UsageQueryParams": {
+      "$ref": "#/$defs/UsageQueryParams"
+    },
+    "UsageQueryResult": {
+      "$ref": "#/$defs/UsageQueryResult"
     },
     "UserFlag": {
       "$ref": "#/$defs/UserFlag"

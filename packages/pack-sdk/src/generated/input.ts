@@ -1672,6 +1672,8 @@ export interface Schemas {
   UiToolsTokenParams?: UiToolsTokenParams
   UiToolsTokenResult?: UiToolsTokenResult
   Usage?: Usage
+  UsageQueryParams?: UsageQueryParams
+  UsageQueryResult?: UsageQueryResult
   UserFlag?: UserFlag
   UserFlagKind?: UserFlagKind
   UserModels?: UserModels
@@ -6544,6 +6546,81 @@ export interface UiToolsTokenResult {
    * ([`UiToolsStatusResult::problem`]).
    */
   url?: string | null
+}
+/**
+ * `run.usage` params (ts-0562-us): every project's usage, or only what was recorded at or after `since_ms`.
+ */
+export interface UsageQueryParams {
+  since_ms?: number | null
+}
+/**
+ * `run.usage` result.
+ */
+export interface UsageQueryResult {
+  /**
+   * The limits whose reset is still to come.
+   */
+  limits: UsageLimit[]
+  steps: UsageStep[]
+}
+/**
+ * How full one of an agent's usage limits is, as the agent reported it.
+ */
+export interface UsageLimit {
+  agent: string
+  /**
+   * When the agent reported it.
+   */
+  at_ms: number
+  resets_ms: number
+  /**
+   * The fraction used.
+   */
+  used: number
+  /**
+   * The agent's own name of the limit, such as `five_hour`.
+   */
+  window: string
+}
+/**
+ * One stored figure of a run's phase: a call's cost and tokens, or a phase's agent time and waits. Each is absent
+ * when it was not recorded, which is not zero.
+ */
+export interface UsageStep {
+  /**
+   * The run's work was merged.
+   */
+  accepted: boolean
+  /**
+   * The phase's time without its waits.
+   */
+  agent_ms?: number | null
+  at_ms: number
+  board?: string | null
+  cost_usd?: number | null
+  epic?: string | null
+  /**
+   * Merged, with no phase entered twice.
+   */
+  first_time: boolean
+  model?: string | null
+  /**
+   * The model's own writing time, for its speed.
+   */
+  model_ms?: number | null
+  output_tokens?: number | null
+  phase: string
+  /**
+   * This phase was entered once.
+   */
+  phase_first_time: boolean
+  run: string
+  tokens?: number | null
+  /**
+   * Time the run waited for the person.
+   */
+  wait_ms?: number | null
+  workflow: string
 }
 /**
  * `~/.config/collide/models.yaml` (0.3, Who picks what): for each tool, the aliases a pack's roles name (`fast`,

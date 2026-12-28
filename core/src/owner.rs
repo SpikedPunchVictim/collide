@@ -651,6 +651,9 @@ methods! {
     RunRecord, "run.record", Run,
         "collide run: the record printed at a run's end and when the command reattaches (0.13, missing is not zero)",
         RunRecordParams, RunRecordResult;
+    RunUsage, "run.usage", Run,
+        "0.13, Metrics: usage across every project's runs, and the limits agents report, for the metrics sheet",
+        UsageQueryParams, UsageQueryResult;
     RunStop, "run.stop", Run,
         "collide stop",
         RunStopParams, RunStopResult;

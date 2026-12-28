@@ -211,30 +211,29 @@ use collide_core::owner::{
     DaemonStatusResult, DaemonSubscribeParams, DaemonSubscribeResult, DeskFocusParams,
     DeskOpenParams, DeskOpenResult, DeskScreenParams, DeskScreenResult, DeskSyncParams,
     DeskSyncResult, EnvCapture, EventListParams, EventListResult, EventPostParams,
-    PlanOpenParams,
     ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
     GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GroupItemStateWire,
     GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire, HeldHostRecord,
     MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult,
-    PhaseModelPrefsResult, PhaseModelSetParams, QueueAnswer, QueueAnswerParams, QueueAnswerResult,
-    QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult, RecordedEgressWire,
-    Request, Response, Routed, RpcError, RunAskAcceptParams, RunAskAcceptResult, RunCallsParams,
-    RunDetachParams, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams,
-    RunListParams, RunListResult, RunOutputNotice, RunOutputParams, RunPauseParams,
-    RunPreviewParams, RunRecordParams, RunRecordResult, RunResourceSampleWire, RunResumeParams,
-    RunRevokeHostParams, RunRevokeHostResult, RunRewindParams, RunScope, RunSeenChanged,
-    RunSeenGetParams, RunSeenResult, RunSeenSetParams, RunStartFileParams, RunStartParams,
-    RunStartResult, RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
-    RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX,
-    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
-    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
-    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
-    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
+    PhaseModelPrefsResult, PhaseModelSetParams, PlanOpenParams, QueueAnswer, QueueAnswerParams,
+    QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
+    RecordedEgressWire, Request, Response, Routed, RpcError, RunAskAcceptParams,
+    RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams, RunGetParams, RunGetResult,
+    RunGuardParams, RunIntervenParams, RunListParams, RunListResult, RunOutputNotice,
+    RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams, RunRecordResult,
+    RunResourceSampleWire, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult,
+    RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
+    RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary,
+    RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams, RunTerminalResizeParams,
+    StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams,
+    TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams,
+    TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult,
+    TaskListParams, TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
     TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
     TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
-    TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget,
-    WorkflowCheckRequestParams, WorkflowCheckRequestResult, WorkflowListTemplatesResult,
-    WorkflowSaveTemplateParams, WorkflowStepWire,
+    TaskViewsParams, TaskViewsResult, UsageLimit, UsageQueryParams, UsageQueryResult, ViewEntry,
+    ViewRef, ViewReport, ViewTarget, WorkflowCheckRequestParams, WorkflowCheckRequestResult,
+    WorkflowListTemplatesResult, WorkflowSaveTemplateParams, WorkflowStepWire,
     WorkflowTemplateWire, WriteQueued, code, encode_line, parse_request, route, source_check_title,
     status_check_detail, status_check_title,
 };
@@ -3277,6 +3276,7 @@ fn defaults_serves(method: Method) -> bool {
             | Method::RunList
             | Method::RunGet
             | Method::RunRecord
+            | Method::RunUsage
             | Method::RunDiff
             | Method::RunOutput
             | Method::RunCalls
@@ -3458,6 +3458,7 @@ fn call(
         Method::RunOutput => run_output(shared, params),
         Method::RunCalls => run_calls(shared, params),
         Method::RunRecord => run_record(shared, session, params),
+        Method::RunUsage => usage_query(shared, params),
         Method::RunGuard => run_guard(shared, params),
         Method::RunList => run_list(shared, params),
         Method::RunGet => run_get(shared, params),
@@ -4056,6 +4057,66 @@ fn summary_of(
         });
     }
     Ok((summary, rounds))
+}
+
+/// `run.usage` (ts-0562-us): the stored usage of every run, and the limits whose reset is still to come.
+fn usage_query(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
+    let UsageQueryParams { since_ms } = read_params("run.usage", params)?;
+    let rows = shared
+        .store
+        .runs(&RunFilter {
+            board: None,
+            task: None,
+            scope: RunScope::All,
+            before: None,
+            limit: u32::MAX,
+        })
+        .map_err(store_failed)?;
+    let merged = shared.store.merged_runs().map_err(store_failed)?;
+    let since_ms = since_ms.unwrap_or(0);
+    let mut steps = Vec::new();
+    for row in &rows {
+        // A run that ended before the range has nothing in it, unless it was merged in it.
+        let last = merged.get(&row.run).copied().or(row.ended_ms);
+        if last.is_some_and(|at| at < since_ms) {
+            continue;
+        }
+        // Only from a corpus that is loaded, as a list of runs does.
+        let epic = row.board.as_deref().and_then(|board| {
+            let corpus = shared.corpora.get()?.get(board)?;
+            corpus.read(|corpus| {
+                let task = corpus.get(&row.tasks.first()?.key).task?;
+                task.epic().map(str::to_string)
+            })
+        });
+        let spans = shared.store.spans(&row.run).map_err(store_failed)?;
+        let points = shared.store.usage_points(&row.run).map_err(store_failed)?;
+        let run = crate::usage_query::UsageRun {
+            row,
+            epic,
+            merged_ms: merged.get(&row.run).copied(),
+        };
+        steps.extend(
+            crate::usage_query::steps(&run, &spans, &points)
+                .into_iter()
+                .filter(|step| step.at_ms >= since_ms),
+        );
+    }
+    let now_ms = shared.clocks.read(Clock::Wall).nanos / 1_000_000;
+    let limits = shared
+        .store
+        .agent_limits(i64::try_from(now_ms).unwrap_or(i64::MAX))
+        .map_err(store_failed)?
+        .into_iter()
+        .map(|limit| UsageLimit {
+            agent: limit.agent,
+            window: limit.window,
+            used: limit.used,
+            resets_ms: limit.resets_ms.max(0) as u64,
+            at_ms: limit.wall_ms.max(0) as u64,
+        })
+        .collect();
+    Ok(serde_json::to_value(UsageQueryResult { steps, limits }).expect("a result is JSON"))
 }
 
 /// `run.list` (ts-0076-cw): the runs of the store, newest first, by board, task and scope, a page at a time. A run

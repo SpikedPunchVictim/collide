@@ -481,6 +481,11 @@ fn samples() -> Vec<(Method, Value, Value)> {
             }),
         ),
         (
+            Method::RunUsage,
+            json!({ "since_ms": 1 }),
+            json!({ "steps": [], "limits": [] }),
+        ),
+        (
             Method::RunStop,
             json!({ "run": "R-118" }),
             json!({
