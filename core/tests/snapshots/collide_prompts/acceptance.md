@@ -11,7 +11,9 @@ review, or fix chain. Do not edit repository files or move `HEAD`.
 
 ## Outputs
 
-Write both files to the phase directory:
+Write both files to the phase directory. If writing outside the worktree is refused (read-only / away mode), emit each
+file in your final message using a tagged fenced code block (` ```markdown:acceptance.md `, ` ```json:acceptance.json `)
+so Collide saves it automatically.
 
 1. `acceptance.md`: one section per criterion with its status (`met`, `unmet`, or `unverified`) and concrete evidence.
 2. `acceptance.json`:

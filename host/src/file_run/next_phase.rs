@@ -127,6 +127,18 @@ impl FileRuns {
 
         self.record_head(&live.ctx.run, &last_phase_id, &live.workspace, Head::End);
 
+        // 1b. Save any declared phase outputs returned in the agent's final reply (`stdout.log`) when writing outside
+        // the worktree was refused (e.g. read-only phases under `--away`).
+        if !live.ctx.phase_outputs.is_empty() {
+            let out_dir = live
+                .ctx
+                .report_dir_override
+                .as_deref()
+                .map(Path::new)
+                .unwrap_or(&last_phase_dir);
+            capture_phase_outputs_from_stdout(&last_phase_dir, out_dir, &live.ctx.phase_outputs);
+        }
+
         // 2. Check required sections on the ended phase's primary output (e.g. `review/findings.md`).
         if !live.ctx.phase_required_sections.is_empty() {
             let output_name = live
@@ -716,6 +728,75 @@ pub(super) fn check_read_only_unchanged(
     Ok(())
 }
 
+/// Extracts declared phase output files from the final `type: "result"` message in `<stdout_dir>/stdout.log`
+/// whenever a file is not already present in `<out_dir>`. Supports tagged fenced blocks
+/// (```` ```json:decision-state.json ```` or ```` ```markdown:round-record.md ````) and, when a phase declares exactly
+/// one output (e.g. `review` -> `findings.md`), falls back to saving the full result text.
+pub(super) fn capture_phase_outputs_from_stdout(
+    stdout_dir: &Path,
+    out_dir: &Path,
+    outputs: &[String],
+) {
+    let stdout_path = stdout_dir.join("stdout.log");
+    let Ok(raw) = fs::read_to_string(&stdout_path) else {
+        return;
+    };
+    let mut last_result: Option<String> = None;
+    for line in raw.lines() {
+        let Ok(val) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if val.get("type").and_then(Value::as_str) == Some("result")
+            && let Some(text) = val.get("result").and_then(Value::as_str)
+            && !text.trim().is_empty()
+        {
+            last_result = Some(text.to_string());
+        }
+    }
+    let Some(result_text) = last_result else {
+        return;
+    };
+    for name in outputs {
+        let target = out_dir.join(name);
+        if target.is_file() {
+            continue;
+        }
+        if let Some(body) = extract_tagged_fence(&result_text, name) {
+            let _ = fs::write(&target, body);
+        } else if outputs.len() == 1 {
+            let _ = fs::write(&target, format!("{}\n", result_text.trim()));
+        }
+    }
+}
+
+/// Extracts the body of a fenced code block tagged with `:<filename>` or `<filename>` (for example
+/// ```` ```json:decision-state.json ```` or ```` ```decision-state.json ````).
+pub(super) fn extract_tagged_fence(text: &str, filename: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let needle = filename.trim().to_ascii_lowercase();
+    let mut i = 0;
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        if let Some(info) = trimmed.strip_prefix("```") {
+            let info_lower = info.trim().to_ascii_lowercase();
+            let matches = info_lower == needle
+                || info_lower.ends_with(&format!(":{needle}"))
+                || info_lower.ends_with(&format!(" {needle}"));
+            if matches {
+                let mut body = Vec::new();
+                i += 1;
+                while i < lines.len() && lines[i].trim() != "```" {
+                    body.push(lines[i]);
+                    i += 1;
+                }
+                return Some(format!("{}\n", body.join("\n")));
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
 /// Returns any declared required headings missing from `report_path` (case-insensitive Markdown headings).
 pub(super) fn missing_required_sections(report_path: &Path, required: &[String]) -> Vec<String> {
     let Ok(text) = fs::read_to_string(report_path) else {
@@ -1055,6 +1136,20 @@ mod tests {
             None,
         );
         assert!(!prompt.to_ascii_lowercase().contains("budget"));
+    }
+
+    #[test]
+    fn extract_tagged_fence_reads_named_output_blocks() {
+        let sample = "Summary\n\n```json:decision-state.json\n{\"round\":1}\n```\n\n```markdown:round-record.md\n# Round 1\n```\n";
+        assert_eq!(
+            extract_tagged_fence(sample, "decision-state.json").as_deref(),
+            Some("{\"round\":1}\n")
+        );
+        assert_eq!(
+            extract_tagged_fence(sample, "round-record.md").as_deref(),
+            Some("# Round 1\n")
+        );
+        assert_eq!(extract_tagged_fence(sample, "missing.json"), None);
     }
 
     #[test]

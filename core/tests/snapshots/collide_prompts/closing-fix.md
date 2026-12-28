@@ -8,7 +8,8 @@ at most once per chain.
 1. Keep edits strictly limited to the small, non-blocking, in-range `closing-fix` findings.
 2. Do not add new scope or touch unrelated files.
 3. Run the relevant checks and tests after editing.
-4. Write `closing-fix.json` to the phase directory:
+4. Write `closing-fix.json` to the phase directory (or emit it in a ` ```json:closing-fix.json ` fenced block in your
+   final message if writing outside the worktree is refused):
    ```json
    {
      "changedBehavior": false,

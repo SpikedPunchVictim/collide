@@ -382,12 +382,28 @@ fn first_phase() -> String {
     PHASE_NAME.to_string()
 }
 
+/// Short folder stem for long workflow phase names so macOS Unix socket paths (`<runs_dir>/<run>/<phase>/shim/s`)
+/// always stay within the 103-byte `SUN_LEN` limit even when `runs_dir` sits under `Application Support/Collide`.
+fn short_phase_folder(phase: &str) -> &str {
+    match phase {
+        "adjudicate" => "adj",
+        "closing_fix" => "cfix",
+        "acceptance" => "acc",
+        other => other,
+    }
+}
+
 /// The name a round of a phase is kept under: its folder, its records and its events. The first round has the phase's
-/// own name, and a later one adds its number, so no round writes over another.
+/// own (shortened) folder name, and a later one adds its number, so no round writes over another while keeping socket
+/// paths under 103 bytes.
 fn phase_id(phase: &str, round: u32) -> String {
+    let stem = short_phase_folder(phase);
     match round {
-        0 | 1 => phase.to_string(),
-        later => format!("{phase}.{later}"),
+        0 | 1 => stem.to_string(),
+        later => {
+            let short = if stem == "review" { "rev" } else { stem };
+            format!("{short}.{later}")
+        }
     }
 }
 
@@ -398,7 +414,17 @@ impl RunContext {
             self.rounds.get(&self.phase).copied().unwrap_or(1),
         );
         if self.report_dir_override.is_some() {
-            format!("{base}.finish")
+            let short = if self.phase == "review" {
+                "rev"
+            } else {
+                short_phase_folder(&self.phase)
+            };
+            let round = self.rounds.get(&self.phase).copied().unwrap_or(1);
+            if round <= 1 {
+                format!("{short}.f")
+            } else {
+                format!("{short}.{round}f")
+            }
         } else {
             base
         }

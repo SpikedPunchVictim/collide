@@ -35,7 +35,9 @@ catches it (rule 2).
 
 ## Outputs
 
-Write all three files to the phase directory:
+Write all three files to the phase directory. If writing outside the worktree is refused (read-only / away mode), emit
+each file in your final message using a tagged fenced code block (` ```markdown:round-record.md `,
+` ```json:decision-state.json `, ` ```markdown:fix-brief.md `) so Collide saves it automatically.
 
 1. `round-record.md`:
    - Reviewers (label and model) and the shared brief reference.
