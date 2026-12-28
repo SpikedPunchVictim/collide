@@ -1,7 +1,7 @@
 ---
 id: ts-0498-hb
 kind: task
-status: active
+status: done
 title: "Open the Desk from anywhere, knowing what is on screen"
 owners: []
 links:
@@ -47,3 +47,9 @@ tasks.
 - Added `app/src/desk/focus.ts` (`applyFocus`, `removeFocusTask`, `addFocusTask`, `clearFocus`, `undoFocus` + `app/test/desk-focus.test.ts`) and surfaced the live shared-context summary toggle inside `DeskDock.tsx`.
 - Added `app/src/desk/FocusChips.tsx` and mounted it on `TasksPage` wired to `App.tsx` focus state (`app/test/focus-chips.test.tsx`).
 - Remaining: trigger focus state from Desk tool messages, send context payloads over daemon protocol, and add browser spec.
+
+### Completed (2026-12-27, dogfood `run-1798429855040-134`, commit `89a35cf9`)
+
+- Completed 3 `collide/review` rounds + `acc` (`ask_acceptance`: closed with carries per owner decision).
+- Merged after verifying `app typecheck`, `desk-*` + `focus-chips` (10/10).
+- Carries: wire `openRunId` into `buildScreenContext` in `App.tsx` (so `open_run` is populated); mark agent-made focus & multi-step Undo; pass `privateTaskKeys`; run `app/browser/fake-desk.spec.ts` and live Desk agent check.
