@@ -1,7 +1,7 @@
 ---
 id: ts-0563-sp
 kind: task
-status: active
+status: done
 title: "Compare models by speed, cost and result"
 owners: []
 links:
@@ -37,3 +37,8 @@ A person picks a model for a phase from how it did on their own runs, tokens per
 - Mounted Compare models table in the `StatusBar` Usage tab with `"Use for Build"` wired to `workflow.set_phase_model` daemon RPC (`workflow.get_phase_models`, persisted in `phase_models.json`; tested in `host/tests/grants_and_models.rs`).
 - Surfaced preferred phase models in `LaunchDialog.tsx` via `workflow.get_phase_models` and applied `phase_models.json` `"build"` preference as the default alias for newly launched runs in `host/src/file_run.rs` (`load_preferred_phase_model`, never altering running phases).
 - Remaining: record time-to-first-answer and browser spec.
+
+### Done (2026-12-28)
+
+- Merged dogfood run `run-1798477926021-142` (`ccde7fd1`, `1e07230c`, `fdb6497d`, `17e3b07d`, `f134978e`, 11 phases / 3 rounds + `cfix` + `acc`, ~$5.38) adding `ttft_ms` recording across `core`/`acp`/`claude`/`metrics`/`metrics_store`/`usage_query`/`store`, rebuilding `CompareModels` in `UsagePanel.tsx` + `usePhaseModels.ts` with phase picker, median+range tokens/sec, TTFT, step cost/time, pass-first-time rate, `>=10` step `"best"` gate, and per-phase preferences copied into new launches only.
+- Carries: Claude's `duration_api_ms` denominator includes per-call TTFT wait (`c2`, disclosed in UI footnote); running `fake-status-bar.spec.ts` and checking live launch model in the built app (`c1`, `c3`, `c4`); partial-step sums lack `"at least"`; pass rate counts running/unaccepted runs as not passed (`r1-A-3`).
