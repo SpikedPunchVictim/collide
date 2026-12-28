@@ -17307,6 +17307,13 @@
       "additionalProperties": false,
       "description": "`workflow.save_template` params (ts-0499-dk, ts-0505-rw).",
       "properties": {
+        "board": {
+          "description": "Board whose repository receives `.collide/workflows/<slug>.yaml` when `scope` is `\"repo\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "grants": {
           "default": [],
           "description": "Ephemeral grants submitted from a run; always stripped before saving.",
@@ -17330,6 +17337,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "scope": {
+          "description": "Where to write the ordinary YAML workflow file: `\"personal\"` (default) or `\"repo\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "steps": {
           "items": {

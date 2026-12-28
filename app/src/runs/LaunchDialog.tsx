@@ -21,6 +21,7 @@ import {
   draftSuccessCriteria,
   runTaskPreflight,
 } from './preflight.ts'
+import { SavedWorkflows } from '../desk/SavedWorkflows.tsx'
 import { ExternalGrantList } from './ExternalGrantList.tsx'
 import { attemptLaunch } from './launch-attempt.ts'
 
@@ -77,12 +78,19 @@ export function LaunchDialog({
   const [overrideAdvisories, setOverrideAdvisories] = useState(false)
   const [draftedCriteria, setDraftedCriteria] = useState<string | null>(null)
   const [phaseModels, setPhaseModels] = useState<Readonly<Record<string, string>>>({})
+  const [savedTemplates, setSavedTemplates] = useState<readonly G.WorkflowTemplateWireOutput[]>([])
 
   useEffect(() => {
     let active = true
     owner.rpc('workflow.get_phase_models', {}).then(
       (res) => {
         if (active) setPhaseModels(res.models)
+      },
+      () => {},
+    )
+    owner.rpc('workflow.list_templates', {}).then(
+      (res) => {
+        if (active) setSavedTemplates(res.templates)
       },
       () => {},
     )
@@ -280,6 +288,12 @@ export function LaunchDialog({
                 .join(', ')}`}
             </span>
           )}
+          <SavedWorkflows
+            templates={savedTemplates}
+            onUse={() => {
+              setWorkflow('collide/review')
+            }}
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-3">

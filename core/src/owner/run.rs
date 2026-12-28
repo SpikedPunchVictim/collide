@@ -1373,6 +1373,12 @@ pub struct WorkflowSaveTemplateParams {
     /// Ephemeral grants submitted from a run; always stripped before saving.
     #[serde(default)]
     pub grants: Vec<String>,
+    /// Where to write the ordinary YAML workflow file: `"personal"` (default) or `"repo"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// Board whose repository receives `.collide/workflows/<slug>.yaml` when `scope` is `"repo"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
 }
 
 /// `workflow.list_templates` params (ts-0505-rw).

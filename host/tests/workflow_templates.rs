@@ -43,6 +43,8 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
         params: vec![],
         last_outcome: None,
         grants: vec![],
+        scope: None,
+        board: None,
     };
     let err: Result<WorkflowTemplateWire, _> =
         client.call("workflow.save_template", &bad, Some(ANSWER));
@@ -60,6 +62,8 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
         params: vec![],
         last_outcome: None,
         grants: vec![],
+        scope: None,
+        board: None,
     };
     let err2: Result<WorkflowTemplateWire, _> =
         client.call("workflow.save_template", &bad_alias, Some(ANSWER));
@@ -77,6 +81,8 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
         params: vec!["feature".into()],
         last_outcome: Some("ended done ($0.40)".into()),
         grants: vec!["push:github.com".into()],
+        scope: None,
+        board: None,
     };
     let saved: WorkflowTemplateWire = client
         .call("workflow.save_template", &good, Some(ANSWER))
@@ -104,4 +110,15 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
     )
     .unwrap();
     assert!(!raw.contains("push:github.com"));
+
+    // Verify the ordinary YAML workflow file was also written without grants.
+    let yaml_path = fixture
+        .daemon
+        .paths()
+        .runs_dir
+        .with_file_name("workflows")
+        .join("ship-feature.yaml");
+    let yaml = std::fs::read_to_string(&yaml_path).unwrap();
+    assert!(yaml.contains("phases:"));
+    assert!(!yaml.contains("push:github.com"));
 }

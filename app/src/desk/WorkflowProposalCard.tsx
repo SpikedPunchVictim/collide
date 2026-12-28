@@ -1,6 +1,7 @@
 // Desk workflow proposal card shown before Start, plus failure recovery controls (ts-0499-dk).
 // Shows steps in order, editable agent/model aliases, blocked tasks and why, editable budget, and external grants.
 // Nothing starts before Start is clicked.
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   type StepRecoveryAction,
@@ -16,6 +17,8 @@ export interface WorkflowProposalCardProps {
   readonly onChange: (next: WorkflowProposal) => void
   readonly onStart: (proposal: WorkflowProposal) => void
   readonly onRecover?: (stepId: string, action: StepRecoveryAction) => void
+  /** Saves this workflow as a reusable template without grants (ts-0505-rw). */
+  readonly onSave?: (name: string, scope: 'personal' | 'repo') => void
 }
 
 export function WorkflowProposalCard({
@@ -24,7 +27,16 @@ export function WorkflowProposalCard({
   onChange,
   onStart,
   onRecover,
+  onSave,
 }: WorkflowProposalCardProps) {
+  const [savingOpen, setSavingOpen] = useState(false)
+  const [saveName, setSaveName] = useState(proposal.name)
+  const [saveScope, setSaveScope] = useState<'personal' | 'repo'>('personal')
+  const detectedParams = Array.from(
+    new Set(
+      proposal.steps.flatMap((step) => [...step.instruction.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g)].map((m) => m[1]!)),
+    ),
+  )
   const check = checkProposalStart(proposal)
   const failed = proposal.steps.find((step) => step.state === 'failed') ?? null
   return (
@@ -128,7 +140,12 @@ export function WorkflowProposalCard({
           </div>
         </div>
       )}
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {onSave === undefined ? null : (
+          <Button type="button" size="sm" variant="outline" onClick={() => setSavingOpen((open) => !open)}>
+            Save this workflow
+          </Button>
+        )}
         <Button
           type="button"
           size="sm"
@@ -138,6 +155,50 @@ export function WorkflowProposalCard({
           {starting ? 'Starting…' : 'Start workflow'}
         </Button>
       </div>
+      {onSave === undefined || !savingOpen ? null : (
+        <div className="flex flex-col gap-2 rounded border bg-muted/40 p-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex flex-1 items-center gap-1.5">
+              <span>Name</span>
+              <input
+                type="text"
+                aria-label="Saved workflow name"
+                value={saveName}
+                onChange={(event) => setSaveName(event.target.value)}
+                className="min-w-0 flex-1 rounded border bg-background px-1.5 py-0.5 font-mono"
+              />
+            </label>
+            <label className="flex items-center gap-1.5">
+              <span>Keep in</span>
+              <select
+                aria-label="Where to save workflow"
+                value={saveScope}
+                onChange={(event) => setSaveScope(event.target.value === 'repo' ? 'repo' : 'personal')}
+                className="rounded border bg-background px-1.5 py-0.5"
+              >
+                <option value="personal">Personal</option>
+                <option value="repo">Repository</option>
+              </select>
+            </label>
+            <Button
+              type="button"
+              size="sm"
+              disabled={saveName.trim() === ''}
+              onClick={() => {
+                onSave(saveName.trim(), saveScope)
+                setSavingOpen(false)
+              }}
+            >
+              Save template
+            </Button>
+          </div>
+          <p className="text-muted-foreground">
+            {detectedParams.length === 0
+              ? 'No {{param}} placeholders detected. Grants are not saved.'
+              : `Values to fill in: ${detectedParams.join(', ')}. Grants are not saved.`}
+          </p>
+        </div>
+      )}
     </section>
   )
 }

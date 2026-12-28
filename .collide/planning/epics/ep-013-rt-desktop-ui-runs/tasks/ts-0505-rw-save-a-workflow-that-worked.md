@@ -1,7 +1,7 @@
 ---
 id: ts-0505-rw
 kind: task
-status: active
+status: ready
 title: "Save a workflow that worked, and use it again"
 owners: []
 links:
@@ -36,3 +36,10 @@ A workflow made for one request can be kept and used again (owner, 2026-12-23: "
 - Wired `workflow.save_template` and `workflow.list_templates` daemon RPCs persisting grant-stripped templates to `workflow_templates.json` (`host/tests/workflow_templates.rs`).
 - Remaining: Save/Load dialog, launch-dialog listing with last run outcome, and repository trust-diff check.
 - Dogfood `run-1798462262093-138` (`e434ad0c`, `ba22d547`, 7 phases, ~$1.89): fixed `fill_template` single-pass substitution and rejected unfillable param names in `host/src/workflow_request.rs`. Acceptance kept `active`: `c1`, `c2`, `c3`, `c5` remain unmet (no UI/CLI callers or ordinary workflow file storage in repo/personal).
+
+### Done (2026-12-28)
+
+- Added ordinary YAML workflow file persistence (`slugify_template_name`, `to_workflow_yaml`, `template_file_hash`, `check_template_trust` in `host/src/workflow_request.rs`), writing grant-free `.yaml` files under `<runs_dir>/../workflows/<slug>.yaml` (`scope: "personal"`) or `<board_root>/.collide/workflows/<slug>.yaml` (`scope: "repo"`) in `workflow_save_template` (`host/src/daemon.rs`, `core/src/owner/run.rs`, `host/tests/workflow_templates.rs`).
+- Added `app/src/desk/SavedWorkflows.tsx` (mounted in `app/src/runs/LaunchDialog.tsx` with `last_outcome`, required param inputs, and grant-free notice) and the `"Save this workflow"` inline panel in `app/src/desk/WorkflowProposalCard.tsx` (`app/test/saved-workflows.test.tsx`).
+- Carries: `collide run` `--template` CLI option, live Desk `"Do that again for <feature>"` wiring, and Playwright save/relaunch spec still open.
+- Ready for follow-up `collide/review` dogfood pass covering YAML file storage, trust-hash check, `SavedWorkflows`, `LaunchDialog`, `WorkflowProposalCard`, and `AskHumanItem` (`app/src/loop/Queue.tsx`).

@@ -5012,6 +5012,42 @@ fn workflow_save_template(
         return Err(RpcError::new(code::INVALID_PARAMS, errors.join("; ")));
     }
     let saved = crate::workflow_request::to_saved_template(&wf, &params.name);
+    let slug = crate::workflow_request::slugify_template_name(&saved.name)
+        .map_err(|err| RpcError::new(code::INVALID_PARAMS, err))?;
+    let yaml = crate::workflow_request::to_workflow_yaml(&saved);
+    let yaml_path = match params.scope.as_deref().unwrap_or("personal") {
+        "personal" => shared
+            .paths
+            .runs_dir
+            .with_file_name("workflows")
+            .join(format!("{slug}.yaml")),
+        "repo" => {
+            let board_id = params.board.as_deref().ok_or_else(|| {
+                RpcError::new(
+                    code::INVALID_PARAMS,
+                    "`board` is required when saving a workflow to the repository",
+                )
+            })?;
+            std::path::PathBuf::from(board_root(shared, board_id)?)
+                .join(".collide")
+                .join("workflows")
+                .join(format!("{slug}.yaml"))
+        }
+        other => {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                format!("unknown scope `{other}`; expected `personal` or `repo`"),
+            ));
+        }
+    };
+    if let Some(parent) = yaml_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| {
+            RpcError::new(code::INTERNAL_ERROR, format!("creating workflows folder: {err}"))
+        })?;
+    }
+    std::fs::write(&yaml_path, yaml.as_bytes()).map_err(|err| {
+        RpcError::new(code::INTERNAL_ERROR, format!("writing workflow file: {err}"))
+    })?;
     let wire = WorkflowTemplateWire {
         name: saved.name,
         steps: saved

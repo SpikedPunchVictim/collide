@@ -6731,12 +6731,20 @@ export interface WorkflowStepWire {
  */
 export interface WorkflowSaveTemplateParams {
   /**
+   * Board whose repository receives `.collide/workflows/<slug>.yaml` when `scope` is `"repo"`.
+   */
+  board?: string | null
+  /**
    * Ephemeral grants submitted from a run; always stripped before saving.
    */
   grants: string[]
   last_outcome?: string | null
   name: string
   params: string[]
+  /**
+   * Where to write the ordinary YAML workflow file: `"personal"` (default) or `"repo"`.
+   */
+  scope?: string | null
   steps: WorkflowStepWire[]
 }
 /**

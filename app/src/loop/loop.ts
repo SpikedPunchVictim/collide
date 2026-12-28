@@ -165,6 +165,10 @@ export interface Loop {
   messageAgent(run: string, phase: string, note: string): Promise<string | null>
   /** Answers a question in the person's own words. Resolves to why it was not taken, or null. */
   answerText(item: string, text: string): Promise<string | null>
+  /** Proceeds on a review-loop ask_human item. */
+  proceed(item: string): Promise<void>
+  /** Stops a paused run from an ask_human item. */
+  stopItem(item: string): Promise<void>
   /** Starts a workflow run for an existing board task (Stage 9a). */
   launchTask(params: LaunchTaskRequest): Promise<LaunchTaskOutcome>
 }
@@ -249,6 +253,8 @@ class LoopController implements Loop {
     this.cancelAccept = this.cancelAccept.bind(this)
     this.keepFollowUp = this.keepFollowUp.bind(this)
     this.dismiss = this.dismiss.bind(this)
+    this.proceed = this.proceed.bind(this)
+    this.stopItem = this.stopItem.bind(this)
     this.retry = this.retry.bind(this)
     this.reprompt = this.reprompt.bind(this)
     this.discard = this.discard.bind(this)
@@ -766,6 +772,14 @@ class LoopController implements Loop {
 
   dismiss(item: string): Promise<void> {
     return this.answer(item, { type: 'dismiss' })
+  }
+
+  proceed(item: string): Promise<void> {
+    return this.answer(item, { type: 'proceed' })
+  }
+
+  stopItem(item: string): Promise<void> {
+    return this.answer(item, { type: 'stop' })
   }
 
   retry(item: string): Promise<void> {

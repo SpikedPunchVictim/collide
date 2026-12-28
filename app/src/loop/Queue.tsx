@@ -59,6 +59,9 @@ export interface QueueActions extends HostActions, SourceCheckActions, StatusChe
   readonly cancelAccept: () => void
   readonly keepFollowUp: (key: string) => Promise<void>
   readonly dismiss: (item: string) => Promise<void>
+  readonly proceed?: (item: string) => Promise<void>
+  readonly stopItem?: (item: string) => Promise<void>
+  readonly answerText?: (item: string, text: string) => Promise<string | null>
   readonly reprompt: (item: string, words: string) => Promise<void>
   readonly discard: (item: string) => Promise<void>
   readonly keep: () => void
@@ -322,7 +325,8 @@ function QueueRows(
 export function answersInList(item: QueueItem): boolean {
   return (
     (item.kind === 'permission' && item.permission != null && item.answers.includes('permission')) ||
-    (item.kind === 'network_host' && item.host != null && item.answers.includes('host'))
+    (item.kind === 'network_host' && item.host != null && item.answers.includes('host')) ||
+    item.kind === 'ask_human'
   )
 }
 
@@ -381,6 +385,7 @@ function Item(props: QueueProps & { readonly item: QueueItem; readonly listed?: 
     return <PermissionItem {...props} />
   }
   if (item.kind === 'review') return <ReviewItem {...props} />
+  if (item.kind === 'ask_human') return <AskHumanItem {...props} />
   if (item.kind === 'network_host' && item.host != null && takes('host')) {
     const refusal = props.hostRefusal?.item === item.id ? props.hostRefusal.message : null
     return (
@@ -409,6 +414,70 @@ function Item(props: QueueProps & { readonly item: QueueItem; readonly listed?: 
         ) : (
           <p className="text-muted-foreground">This page cannot answer this one yet.</p>
         )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function AskHumanItem(props: QueueProps & { readonly item: QueueItem; readonly listed?: boolean }) {
+  const { item, sending, actions } = props
+  const [reply, setReply] = useState('')
+  const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
+  const submitText = (event: FormEvent) => {
+    event.preventDefault()
+    if (reply.trim() === '' || actions.answerText === undefined) return
+    void actions.answerText(item.id, reply.trim()).then((err) => {
+      if (err === null) setReply('')
+    })
+  }
+  return (
+    <Card className={ASKS}>
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>{item.title}</CardTitle>
+          <CacheBadge cache={item.cache} />
+        </div>
+        <CardDescription>
+          {[QUEUE_KIND_WORDS[item.kind], item.task, item.phase].filter((part) => part != null && part !== '').join(' · ')}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm">
+        {item.show.length === 0 ? null : (
+          <p className="font-mono text-xs text-muted-foreground">{`See: ${item.show.join(', ')}`}</p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {takes('proceed') && actions.proceed !== undefined ? (
+            <Button size="sm" disabled={sending} onClick={() => void actions.proceed!(item.id)}>
+              Proceed
+            </Button>
+          ) : null}
+          {takes('dismiss') ? (
+            <Button size="sm" variant="outline" disabled={sending} onClick={() => void actions.dismiss(item.id)}>
+              Dismiss
+            </Button>
+          ) : null}
+          {takes('stop') && actions.stopItem !== undefined ? (
+            <Button size="sm" variant="destructive" disabled={sending} onClick={() => void actions.stopItem!(item.id)}>
+              Stop run
+            </Button>
+          ) : null}
+        </div>
+        {takes('text') && actions.answerText !== undefined ? (
+          <form className="flex flex-col gap-2" onSubmit={submitText}>
+            <Textarea
+              aria-label="Reply in your own words"
+              placeholder="Write instructions or context for the agent…"
+              value={reply}
+              onChange={(event) => setReply(event.target.value)}
+            />
+            <div className="flex justify-end">
+              <Button type="submit" size="sm" variant="secondary" disabled={sending || reply.trim() === ''}>
+                Send reply
+              </Button>
+            </div>
+          </form>
+        ) : null}
+        <CardFoot {...props} />
       </CardContent>
     </Card>
   )

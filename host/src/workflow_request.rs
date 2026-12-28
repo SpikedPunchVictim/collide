@@ -218,6 +218,73 @@ pub fn fill_template(
     }
 }
 
+/// Converts a template name to a safe ASCII filename stem (`[a-z0-9-]+`).
+pub fn slugify_template_name(name: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut prev_dash = false;
+    for ch in name.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !out.is_empty() && !prev_dash {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        return Err("workflow name must contain at least one ASCII letter or digit".to_string());
+    }
+    Ok(out)
+}
+
+/// Renders a saved request template (with grants stripped) as an ordinary YAML workflow file (`ts-0505-rw`).
+pub fn to_workflow_yaml(template: &RequestWorkflow) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("# Saved workflow: {}\n", template.name.replace('\n', " ")));
+    if !template.params.is_empty() {
+        out.push_str(&format!("# params: {}\n", template.params.join(", ")));
+    }
+    if let Some(outcome) = &template.last_outcome {
+        out.push_str(&format!("# last_outcome: {}\n", outcome.replace('\n', " ")));
+    }
+    out.push_str("phases:\n");
+    for (idx, step) in template.steps.iter().enumerate() {
+        let phase_id = slugify_template_name(&step.name).unwrap_or_else(|_| format!("step-{}", idx + 1));
+        out.push_str(&format!("  {phase_id}:\n"));
+        out.push_str("    role: builder\n");
+        let prompt_key = format!("step-{}", idx + 1);
+        out.push_str(&format!("    prompt: {prompt_key}\n"));
+        if !step.model_alias.trim().is_empty() {
+            out.push_str(&format!("    # model_alias: {}\n", step.model_alias.replace('\n', " ")));
+        }
+        if !step.instruction.trim().is_empty() {
+            out.push_str(&format!(
+                "    # instruction: {}\n",
+                step.instruction.replace('\n', " ")
+            ));
+        }
+    }
+    out
+}
+
+/// Stable content hash of a saved repository workflow file for trust checks (`ts-0505-rw`).
+pub fn template_file_hash(yaml: &str) -> u32 {
+    crate::git_fetch::fnv1a(yaml)
+}
+
+/// Verifies a repository-stored workflow file matches its previously trusted hash (`ts-0505-rw`).
+pub fn check_template_trust(yaml: &str, trusted_hash: Option<u32>) -> Result<(), String> {
+    let actual = template_file_hash(yaml);
+    match trusted_hash {
+        Some(expected) if expected == actual => Ok(()),
+        Some(_) => Err("repository workflow changed since it was trusted; review diff and trust again".to_string()),
+        None => Err("repository workflow is not trusted yet; review and trust it before running".to_string()),
+    }
+}
+
 /// Checks a YAML workflow written for one request using `collide_core::workflow_check::check_request` (ts-0499-dk).
 pub fn check_yaml_request(
     yaml: &str,
@@ -375,5 +442,34 @@ phases:
         let errs = check_yaml_request(bad_yaml, &prompts, &roles, &models).unwrap_err();
         assert!(errs.iter().any(|e| e.contains("on_end")));
         assert!(errs.iter().any(|e| e.contains("unknown-role")));
+    }
+
+    #[test]
+    fn saved_workflow_yaml_parses_without_grants_and_detects_trust_drift() {
+        let wf = RequestWorkflow {
+            name: "Ship Feature!".into(),
+            steps: vec![RequestStep {
+                name: "Build Task".into(),
+                model_alias: "fast".into(),
+                instruction: "Implement {{feature}}".into(),
+                extra: BTreeMap::new(),
+            }],
+            params: vec!["feature".into()],
+            last_outcome: Some("ended done ($0.40)".into()),
+            grants: vec!["push:github.com".into()],
+        };
+        let saved = to_saved_template(&wf, "Ship Feature!");
+        assert_eq!(slugify_template_name(&saved.name).unwrap(), "ship-feature");
+        let yaml = to_workflow_yaml(&saved);
+        assert!(!yaml.contains("push:github.com"));
+        let parsed: collide_core::workflow::Workflow =
+            collide_core::yaml::load_yaml(yaml.as_bytes(), "saved").unwrap();
+        assert!(parsed.phases.contains("build-task"));
+
+        let trusted = template_file_hash(&yaml);
+        assert!(check_template_trust(&yaml, Some(trusted)).is_ok());
+        assert!(check_template_trust(&yaml, None).is_err());
+        let tampered = format!("{yaml}# extra line\n");
+        assert!(check_template_trust(&tampered, Some(trusted)).is_err());
     }
 }
