@@ -74,11 +74,26 @@ function Choices({
   )
 }
 
+// Remember "Skip" across tab switches within this window session (ts-0623-ec r1-A-3).
+const skippedBoards = new Set<string>()
+
 export function EcosystemBanner(props: Props) {
   const { state, failed, save } = useEcosystems(props)
-  const [skipped, setSkipped] = useState(false)
-  if (state === null || state.enabled != null || skipped || state.caches.length === 0) return null
-  return <EcosystemOffer state={state} failed={failed} onSave={save} onSkip={() => setSkipped(true)} />
+  const [, bump] = useState(0)
+  if (state === null || state.enabled != null || skippedBoards.has(props.boardId) || state.caches.length === 0) {
+    return null
+  }
+  return (
+    <EcosystemOffer
+      state={state}
+      failed={failed}
+      onSave={save}
+      onSkip={() => {
+        skippedBoards.add(props.boardId)
+        bump((n) => n + 1)
+      }}
+    />
+  )
 }
 
 export function EcosystemOffer({

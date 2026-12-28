@@ -140,6 +140,10 @@ pub fn environment(
         env.extend(kind.folders.iter().map(|(variable, folder)| {
             (*variable, cache.join(folder).to_string_lossy().into_owned())
         }));
+        if kind.id == "go" {
+            // Keep downloaded modules writable so Clear cache can delete them (ts-0623-ec r1-A-1).
+            env.push(("GOFLAGS", "-modcacherw".to_string()));
+        }
         if let Some(program) = program {
             env.push(("CMAKE_C_COMPILER_LAUNCHER", program.clone()));
             env.push(("CMAKE_CXX_COMPILER_LAUNCHER", program));
@@ -179,7 +183,8 @@ mod tests {
             without,
             [
                 ("GOCACHE", "/c/go-build".to_string()),
-                ("GOMODCACHE", "/c/go-mod".to_string())
+                ("GOMODCACHE", "/c/go-mod".to_string()),
+                ("GOFLAGS", "-modcacherw".to_string()),
             ]
         );
         let with = environment(&enabled, cache, |name| Some(format!("/bin/{name}")));

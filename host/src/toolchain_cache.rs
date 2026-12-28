@@ -536,15 +536,25 @@ fn dir_modified_ms(path: &Path) -> Option<u64> {
     u64::try_from(dur.as_millis()).ok()
 }
 
-/// Measures allocated bytes and modification timestamps for `board`'s private toolchain cache (ts-0334-qs).
+/// Measures allocated bytes and modification timestamps for `board`'s private toolchain cache (ts-0334-qs),
+/// including any opt-in ecosystem cache folders under the board directory (ts-0623-ec r1-A-2).
 pub fn inspect(data_dir: &Path, board: &str) -> Result<BoardCacheStats, String> {
     let dir = cache_path(data_dir, board)?;
-    let mut entries = Vec::with_capacity(ROWS.len());
+    let mut folder_names: Vec<String> = ROWS.iter().map(|row| row.folder.to_string()).collect();
+    if let Ok(read) = fs::read_dir(&dir) {
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with('.') && !folder_names.contains(&name) {
+                folder_names.push(name);
+            }
+        }
+    }
+    let mut entries = Vec::with_capacity(folder_names.len());
     let mut total_bytes = 0u64;
     let mut last_modified_ms: Option<u64> = None;
 
-    for row in ROWS {
-        let folder_path = dir.join(row.folder);
+    for folder in folder_names {
+        let folder_path = dir.join(&folder);
         let (bytes, modified_ms) = if folder_path.exists() {
             let bytes = crate::workspace::disk_use(&folder_path)
                 .map_err(|e| format!("measuring {}: {e}", folder_path.display()))?;
@@ -557,7 +567,7 @@ pub fn inspect(data_dir: &Path, board: &str) -> Result<BoardCacheStats, String> 
             last_modified_ms = Some(last_modified_ms.map_or(ms, |prev| prev.max(ms)));
         }
         entries.push(ToolchainEntryStats {
-            folder: row.folder.to_string(),
+            folder,
             bytes,
             modified_ms,
         });
