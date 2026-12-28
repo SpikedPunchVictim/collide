@@ -68,6 +68,17 @@ describe('aggregateUsage', () => {
     expect(report.totals).toMatchObject({ runs: 0, accepted: 0, costPerAccepted: null, waitMs: null })
     expect(report.groups).toEqual([])
   })
+
+  test('counts acceptance once in the merge period without falsely flagging atLeast cost (r3-A-1)', () => {
+    const rows = [
+      step({ run: 'r-span', cost_usd: 5, at_ms: at(27, 23) }),
+      step({ run: 'r-span', accepted: true, first_time: true, at_ms: at(28, 1) }),
+      step({ run: 'r-today', cost_usd: 2, at_ms: at(28, 2) }),
+    ]
+    const today = read(rows, 1)
+    expect(today.totals).toMatchObject({ accepted: 1, firstTime: 1, cost: { value: 2, atLeast: false } })
+    expect(today.before).toMatchObject({ accepted: 0, firstTime: 0, cost: { value: 5, atLeast: false } })
+  })
 })
 
 describe('limits', () => {

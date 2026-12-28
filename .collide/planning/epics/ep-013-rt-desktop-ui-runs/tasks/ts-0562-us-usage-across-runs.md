@@ -1,7 +1,7 @@
 ---
 id: ts-0562-us
 kind: task
-status: active
+status: done
 title: "Show usage across runs in the metrics sheet"
 owners: []
 links:
@@ -43,3 +43,9 @@ A person sees what their agents cost, what they got for it, and how close each l
 
 - Added `aggregateUsage` and `limitLastsUntilReset` in `app/src/runs/usage.ts` (groupings, cost per accepted run including discarded, first-time accept rate, limit pace forecast, empty store handling; `app/test/usage-metrics.test.ts` passed).
 - Remaining: mount Usage tab in `StatusBar` metrics sheet, wire daemon usage query + bar cost/limit items, chart with keyboard navigation, and browser spec.
+
+### Done (2026-12-28)
+
+- Merged dogfood run `run-1798463489710-140` (`2defea72`, `c781e6ab`, `3e1f7fbf`, `7ca1f47d`, 9 phases / 3 rounds, ~$6.00) wiring `run.usage` daemon RPC (`host/src/usage_query.rs`, `host/src/metrics_store.rs`, `host/src/run_store.rs`, `host/src/store.rs`), `UsagePanel.tsx`, `useUsage.ts`, `StatusBar.tsx`, and `app/browser/fake-status-bar.spec.ts`.
+- Fixed `r3-A-1` (emit `accepted`/`first_time` once on a settlement step at `merged_ms` in `host/src/usage_query.rs`; exclude settlement-only rows from `atLeast` in `app/src/runs/usage.ts`) and `r1-A-5` (shifted `--us4` to amber `#c27803`/`#e39d25` and adjusted `--us5` contrast in `app/src/index.css`).
+- Carries: live check that real agent emits `utilization` limits; `r3-A-2` (`run.usage` rereads full history on run-list change); running Playwright `fake-status-bar.spec.ts` end-to-end.

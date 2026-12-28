@@ -51,8 +51,8 @@ pub fn steps(run: &UsageRun<'_>, spans: &[Span], points: &[UsagePoint]) -> Vec<U
         workflow: run.row.workflow.clone(),
         phase: phase.to_string(),
         model: model_of(phase),
-        accepted,
-        first_time,
+        accepted: false,
+        first_time: false,
         phase_first_time: entered(phase) <= 1,
         at_ms: at_ms.max(0) as u64,
         ..UsageStep::default()
@@ -101,6 +101,15 @@ pub fn steps(run: &UsageRun<'_>, spans: &[Span], points: &[UsagePoint]) -> Vec<U
                 ..step(phase_of(phase), at)
             }),
         );
+    }
+    // Count acceptance once, in the period of the merge (ts-0562-us r3-A-1).
+    if let Some(merged_at) = run.merged_ms {
+        let phase = last.map(phase_of).unwrap_or("build");
+        steps.push(UsageStep {
+            accepted: true,
+            first_time,
+            ..step(phase, i64::try_from(merged_at).unwrap_or(i64::MAX))
+        });
     }
     steps
 }
@@ -254,10 +263,11 @@ mod tests {
             discarded_ms: None,
         };
         let got = steps(&run, &[phase(1, 0), phase(2, 3_000)], &[]);
-        assert_eq!(got.len(), 2);
+        assert_eq!(got.len(), 3);
         assert_eq!(got[0].agent_ms, Some(4_000));
         assert_eq!(got[1].wait_ms, Some(3_000));
-        assert!(got[0].accepted && !got[0].first_time && !got[0].phase_first_time);
+        assert!(!got[0].accepted && !got[0].first_time && !got[0].phase_first_time);
+        assert!(got[2].accepted && !got[2].first_time && got[2].at_ms == 8_000);
     }
 
     #[test]
@@ -284,7 +294,11 @@ mod tests {
         }
         // A second try at a round's report is not another round.
         let got = steps(&run, &[named("review", 0), named("rev.f", 3_000)], &[]);
-        assert!(got.iter().all(|s| s.phase == "review" && s.first_time));
+        assert!(got.iter().all(|s| s.phase == "review"));
+        let accepted: Vec<&UsageStep> = got.iter().filter(|s| s.accepted).collect();
+        assert_eq!(accepted.len(), 1);
+        assert!(accepted[0].first_time && accepted[0].at_ms == 5_000);
+        assert!(got.iter().filter(|s| !s.accepted).all(|s| !s.first_time));
     }
 
     #[test]

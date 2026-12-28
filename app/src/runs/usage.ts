@@ -150,9 +150,15 @@ export function groupKey(step: UsageStep, by: UsageGroupBy): string {
 function figures(steps: readonly UsageStep[]): UsageFigures {
   const runs = new Set(steps.map((s) => s.run))
   const priced = new Set(steps.filter((s) => s.cost_usd != null).map((s) => s.run))
+  // A pure settlement marker row (emitted at merge time with no call/time) does not make another run's cost "at least".
+  const counted = new Set(
+    steps
+      .filter((s) => !(s.accepted && s.cost_usd == null && s.tokens == null && s.agent_ms == null && s.wait_ms == null))
+      .map((s) => s.run),
+  )
   const cost = sumNullable(steps.map((s) => s.cost_usd))
   return {
-    cost: { value: cost, atLeast: cost !== null && priced.size < runs.size },
+    cost: { value: cost, atLeast: cost !== null && priced.size < counted.size },
     tokens: sumNullable(steps.map((s) => s.tokens)),
     agentMs: sumNullable(steps.map((s) => s.agent_ms)),
     runs: runs.size,
