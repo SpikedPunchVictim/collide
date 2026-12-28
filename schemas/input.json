@@ -1699,6 +1699,34 @@
       },
       "type": "object"
     },
+    "BoardBranchWire": {
+      "additionalProperties": false,
+      "description": "The checked-out branch of one open project's own checkout (ts-0564-sb).",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unpushed": {
+          "description": "Commits not on the upstream; `None` when there is no upstream or it cannot be read.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
     "BoardChanged": {
       "additionalProperties": false,
       "description": "The params of the `board.changed` notification (ts-0222-gx): the boards that left `board.list` since the last one.\nA window reads `board.list` again for the rest, and one whose board is among them moves to another.",
@@ -3727,13 +3755,58 @@
     },
     "DaemonHostSampleParams": {
       "additionalProperties": false,
-      "description": "`daemon.host_sample` params (ts-0564-sb): none.",
+      "description": "`daemon.host_sample` params (ts-0564-sb).",
+      "properties": {
+        "slow": {
+          "description": "Also read what costs more to read and moves slowly: free disk, listening ports and each project's branch.",
+          "type": "boolean"
+        }
+      },
       "type": "object"
     },
     "DaemonHostSampleResult": {
       "additionalProperties": false,
       "description": "`daemon.host_sample` result (ts-0564-sb): missing readings are `None`, never zero.",
       "properties": {
+        "branches": {
+          "items": {
+            "$ref": "#/$defs/BoardBranchWire"
+          },
+          "type": "array"
+        },
+        "cpu_busy_ticks": {
+          "description": "Processor ticks since the machine started, busy and all; a share is the change between two samples.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cpu_total_ticks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cpus": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "free_disk_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "load_avg_1m": {
           "format": "double",
           "type": [
@@ -12137,6 +12210,19 @@
           "minimum": 0,
           "type": "integer"
         },
+        "ports": {
+          "description": "The ports the run's processes listen on; `None` when not asked for or not readable.",
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "resident_bytes": {
           "format": "uint64",
           "minimum": 0,
@@ -12144,6 +12230,12 @@
         },
         "run": {
           "type": "string"
+        },
+        "work_copy": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -17369,6 +17461,9 @@
     },
     "Board": {
       "$ref": "#/$defs/Board"
+    },
+    "BoardBranchWire": {
+      "$ref": "#/$defs/BoardBranchWire"
     },
     "BoardChecksParams": {
       "$ref": "#/$defs/BoardChecksParams"

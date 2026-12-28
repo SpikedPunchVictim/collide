@@ -116,6 +116,20 @@ impl Checkout {
 /// added to the environment, as for the workspace's git ([`crate::daemon::DaemonOptions::git_env`]). `Err` says that
 /// the folder is gone, or that git is not installed: a spawn in a folder that is gone fails with `NotFound` too, so the
 /// folder is checked first.
+/// The branch checked out in `root`, and how many of its commits are not on its upstream. Each is `None` when `git`
+/// cannot say: a detached head, no upstream, a folder that is gone (ts-0564-sb).
+pub fn branch_state(root: &Path, env: &[(String, String)]) -> (Option<String>, Option<u32>) {
+    let read = |args: &[&str]| {
+        git(root, env, args)
+            .ok()
+            .flatten()
+            .map(|text| text.trim().to_string())
+    };
+    let branch = read(&["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let unpushed = read(&["rev-list", "--count", "@{upstream}..HEAD"]).and_then(|n| n.parse().ok());
+    (branch, unpushed)
+}
+
 fn git(folder: &Path, env: &[(String, String)], args: &[&str]) -> Result<Option<String>, String> {
     if !folder.is_dir() {
         return Err(format!(

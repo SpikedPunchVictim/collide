@@ -11,15 +11,17 @@ describe('StatusBar', () => {
           workingCount: 2,
           waitingCount: 1,
           branch: 'main',
+          unpushed: 3,
         }}
       />,
     )
     expect(html).toContain('2 working · 1 waiting')
-    expect(html).toContain('main')
+    expect(html).toContain('main · 3 not pushed')
     expect(html).toContain('CPU missing')
     expect(html).toContain('RAM missing')
     expect(html).toContain('Disk missing')
     expect(html).toContain('Ports missing')
+    expect(html).toContain('Limit missing')
   })
 
   test('highlights nearly full memory in words as well as colour', () => {

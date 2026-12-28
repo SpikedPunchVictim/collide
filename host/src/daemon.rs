@@ -200,17 +200,18 @@ use collide_core::corpus::{ListFilter, Page};
 use collide_core::events::Event;
 use collide_core::item::Category;
 use collide_core::owner::{
-    Ack, AnswerKind, BoardChanged, BoardChecksParams, BoardChecksResult, BoardEventPosterWire,
-    BoardEventWire, BoardInitParams, BoardListResult, BoardLocateParams, BoardLocateResult,
-    BoardOpenParams, BoardOpenResult, BoardPickParams, BoardRemoveParams, BoardSummary,
-    BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace, CommitChanges,
-    ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams, ConfigPackLinkParams,
-    ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams, ConfigResetParams,
-    ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleResult,
-    DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
-    DaemonSubscribeResult, DeskFocusParams, DeskOpenParams, DeskOpenResult, DeskScreenParams,
-    DeskScreenResult, DeskSyncParams, DeskSyncResult, EnvCapture, EventListParams, EventListResult,
-    EventPostParams, ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
+    Ack, AnswerKind, BoardBranchWire, BoardChanged, BoardChecksParams, BoardChecksResult,
+    BoardEventPosterWire, BoardEventWire, BoardInitParams, BoardListResult, BoardLocateParams,
+    BoardLocateResult, BoardOpenParams, BoardOpenResult, BoardPickParams, BoardRemoveParams,
+    BoardSummary, BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace,
+    CommitChanges, ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams,
+    ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams,
+    ConfigResetParams, ConfigResetResult, ConfigSetParams, ConfigWriteLayer,
+    DaemonHostSampleParams, DaemonHostSampleResult, DaemonRecaptureEnvironmentResult,
+    DaemonStatusResult, DaemonSubscribeParams, DaemonSubscribeResult, DeskFocusParams,
+    DeskOpenParams, DeskOpenResult, DeskScreenParams, DeskScreenResult, DeskSyncParams,
+    DeskSyncResult, EnvCapture, EventListParams, EventListResult, EventPostParams,
+    ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
     GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GroupItemStateWire,
     GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire, HeldHostRecord,
     MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult,
@@ -3256,6 +3257,86 @@ fn refused_in_defaults(what: &str) -> RpcError {
     )
 }
 
+/// `daemon.host_sample` (ts-0564-sb): what the status bar shows of this computer.
+fn host_sample(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let DaemonHostSampleParams { slow } = read_params("daemon.host_sample", params)?;
+    let sample = crate::sampler_os::sample_host();
+    let ticks = crate::sampler_os::cpu_ticks();
+    let live = shared.phases.live_run_pids();
+    let roots: Vec<(String, u32, Option<u64>)> = live
+        .iter()
+        .map(|(run, pid, started, _)| (run.clone(), *pid, Some(*started)))
+        .collect();
+    let mut runs = Vec::new();
+    if let Ok(by_run) = crate::sampler::sample_process_trees(&roots) {
+        for (run, tree) in by_run {
+            if tree.is_empty() {
+                continue;
+            }
+            let pids: Vec<u32> = tree.iter().map(|p| p.pid).collect();
+            let mut agg = RunResourceSampleWire {
+                work_copy: live
+                    .iter()
+                    .find(|(each, ..)| *each == run)
+                    .and_then(|(.., work_copy)| work_copy.clone()),
+                ports: slow
+                    .then(|| crate::listeners::ports_of(&pids).ok())
+                    .flatten(),
+                run,
+                cpu_nanos: 0,
+                resident_bytes: 0,
+                disk_read_bytes: 0,
+                disk_write_bytes: 0,
+            };
+            for p in tree {
+                agg.cpu_nanos = agg.cpu_nanos.saturating_add(p.cpu_nanos);
+                agg.resident_bytes = agg.resident_bytes.saturating_add(p.resident_bytes);
+                agg.disk_read_bytes = agg.disk_read_bytes.saturating_add(p.disk_read_bytes);
+                agg.disk_write_bytes = agg.disk_write_bytes.saturating_add(p.disk_write_bytes);
+            }
+            runs.push(agg);
+        }
+    }
+    // A defaults connection runs no `git` in a project's folder.
+    let branches = if slow && !session.defaults() {
+        shared
+            .store
+            .boards()
+            .map_err(store_failed)?
+            .into_iter()
+            .map(|board| {
+                let (branch, unpushed) =
+                    crate::boards::branch_state(Path::new(&board.root), &shared.git_env);
+                BoardBranchWire {
+                    board: board.id,
+                    branch,
+                    unpushed,
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(serde_json::to_value(DaemonHostSampleResult {
+        ram_used_bytes: sample.ram_used_bytes,
+        ram_total_bytes: sample.ram_total_bytes,
+        load_avg_1m: sample.load_avg_1m,
+        cpu_busy_ticks: ticks.map(|(busy, _)| busy),
+        cpu_total_ticks: ticks.map(|(_, total)| total),
+        cpus: std::thread::available_parallelism()
+            .ok()
+            .and_then(|n| u32::try_from(n.get()).ok()),
+        free_disk_bytes: slow.then(crate::sampler_os::free_disk_bytes).flatten(),
+        branches,
+        runs,
+    })
+    .expect("a result is JSON"))
+}
+
 fn call(
     shared: &Shared,
     session: &Session,
@@ -3266,45 +3347,7 @@ fn call(
         return Err(refused_in_defaults(method.name()));
     }
     match method {
-        Method::DaemonHostSample => {
-            let sample = crate::sampler_os::sample_host();
-            let roots: Vec<(String, u32, Option<u64>)> = shared
-                .phases
-                .live_run_pids()
-                .into_iter()
-                .map(|(run, pid, started)| (run, pid, Some(started)))
-                .collect();
-            let mut runs = Vec::new();
-            if let Ok(by_run) = crate::sampler::sample_process_trees(&roots) {
-                for (run, tree) in by_run {
-                    if tree.is_empty() {
-                        continue;
-                    }
-                    let mut agg = RunResourceSampleWire {
-                        run,
-                        cpu_nanos: 0,
-                        resident_bytes: 0,
-                        disk_read_bytes: 0,
-                        disk_write_bytes: 0,
-                    };
-                    for p in tree {
-                        agg.cpu_nanos = agg.cpu_nanos.saturating_add(p.cpu_nanos);
-                        agg.resident_bytes = agg.resident_bytes.saturating_add(p.resident_bytes);
-                        agg.disk_read_bytes = agg.disk_read_bytes.saturating_add(p.disk_read_bytes);
-                        agg.disk_write_bytes =
-                            agg.disk_write_bytes.saturating_add(p.disk_write_bytes);
-                    }
-                    runs.push(agg);
-                }
-            }
-            Ok(serde_json::to_value(DaemonHostSampleResult {
-                ram_used_bytes: sample.ram_used_bytes,
-                ram_total_bytes: sample.ram_total_bytes,
-                load_avg_1m: sample.load_avg_1m,
-                runs,
-            })
-            .expect("a result is JSON"))
-        }
+        Method::DaemonHostSample => host_sample(shared, session, params),
         Method::DaemonStatus => {
             let uptime = shared.clocks.read(Clock::Uptime);
             let result = DaemonStatusResult {

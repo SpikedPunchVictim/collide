@@ -1444,6 +1444,7 @@ export interface Schemas {
   AskUsageResult?: AskUsageResult
   Assumption?: Assumption
   Board?: Board
+  BoardBranchWire?: BoardBranchWire
   BoardChecksParams?: BoardChecksParams
   BoardChecksResult?: BoardChecksResult
   BoardEventWire?: BoardEventWire
@@ -2331,6 +2332,17 @@ export interface GithubStatusMapping {
    * The Projects field that holds the status. When it is absent the field is named `Status`.
    */
   status_field?: string | null
+}
+/**
+ * The checked-out branch of one open project's own checkout (ts-0564-sb).
+ */
+export interface BoardBranchWire {
+  board: string
+  branch?: string | null
+  /**
+   * Commits not on the upstream; `None` when there is no upstream or it cannot be read.
+   */
+  unpushed?: number | null
 }
 /**
  * `board.checks` params: the folder to check, as `board.open`'s `root` is, an absolute path.
@@ -3397,13 +3409,26 @@ export interface TestedVersions {
   through: string
 }
 /**
- * `daemon.host_sample` params (ts-0564-sb): none.
+ * `daemon.host_sample` params (ts-0564-sb).
  */
-export interface DaemonHostSampleParams {}
+export interface DaemonHostSampleParams {
+  /**
+   * Also read what costs more to read and moves slowly: free disk, listening ports and each project's branch.
+   */
+  slow?: boolean
+}
 /**
  * `daemon.host_sample` result (ts-0564-sb): missing readings are `None`, never zero.
  */
 export interface DaemonHostSampleResult {
+  branches?: BoardBranchWire[]
+  /**
+   * Processor ticks since the machine started, busy and all; a share is the change between two samples.
+   */
+  cpu_busy_ticks?: number | null
+  cpu_total_ticks?: number | null
+  cpus?: number | null
+  free_disk_bytes?: number | null
   load_avg_1m?: number | null
   ram_total_bytes?: number | null
   ram_used_bytes?: number | null
@@ -3416,8 +3441,13 @@ export interface RunResourceSampleWire {
   cpu_nanos: number
   disk_read_bytes: number
   disk_write_bytes: number
+  /**
+   * The ports the run's processes listen on; `None` when not asked for or not readable.
+   */
+  ports?: number[] | null
   resident_bytes: number
   run: string
+  work_copy?: string | null
 }
 /**
  * `daemon.recapture_environment` params: none. The app asks for it when it starts (0.2, The base environment).

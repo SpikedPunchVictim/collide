@@ -1,13 +1,15 @@
 // Footer status bar and rising metrics sheet (ts-0564-sb; note 112): shows agents working/waiting, branch, CPU,
-// RAM, free disk, open ports, and tightest limit on every page (Settings too). Clicking any item raises the sheet over
+// RAM, free disk, open ports, today's cost and the tightest limit on every page (Settings too). Clicking any item raises the sheet over
 // the page without losing state; clicking again, Escape, or clicking outside closes it. Missing figures say "missing".
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
+  type HistoryPoint,
   type RunMemoryShare,
   type StatusItemId,
   formatMetric,
+  historyLines,
   memoryWarning,
   splitShare,
   visibleStatusItems,
@@ -24,14 +26,16 @@ export interface StatusBarData {
   readonly ramTotalBytes?: number | null
   readonly runsRamBytes?: number | null
   readonly freeDiskBytes?: number | null
-  readonly openPortsCount?: number | null
+  readonly ports?: readonly { readonly run: string; readonly port: number }[] | null
+  readonly unpushed?: number | null
+  readonly history?: readonly HistoryPoint[]
   readonly limitLabel?: string | null
-  readonly runs?: readonly RunMemoryShare[]
-  readonly branches?: readonly { readonly name: string; readonly branch: string; readonly unpushed: number | null }[]
+  readonly runs?: readonly (RunMemoryShare & { readonly workCopy?: string | null })[]
+  readonly branches?: readonly { readonly name: string; readonly branch: string | null; readonly unpushed: number | null }[]
   readonly usageRows?: readonly UsageEntryRow[]
 }
 
-const DEFAULT_ENABLED: readonly StatusItemId[] = ['agents', 'branch', 'cpu', 'ram', 'disk', 'ports', 'limit']
+const DEFAULT_ENABLED: readonly StatusItemId[] = ['agents', 'branch', 'cpu', 'ram', 'disk', 'ports', 'cost', 'limit']
 const PREFS_KEY = 'collide.status-bar.items'
 
 function readPrefs(): readonly StatusItemId[] {
@@ -53,6 +57,35 @@ function gb(bytes: number | null | undefined): string {
   return `${(bytes / 1_073_741_824).toFixed(1)} GB`
 }
 
+function History({
+  title,
+  history,
+  total,
+  runs,
+}: {
+  readonly title: string
+  readonly history: readonly HistoryPoint[]
+  readonly total: (point: HistoryPoint) => number | null
+  readonly runs: (point: HistoryPoint) => number | null
+}) {
+  return (
+    <svg
+      role="img"
+      aria-label={`${title} over the last five minutes: all, and the runs as a dashed line`}
+      viewBox="0 0 300 60"
+      preserveAspectRatio="none"
+      className="mt-1 h-16 w-full border-b border-l"
+    >
+      {historyLines(history, total, 300, 60).map((points) => (
+        <polyline key={points} points={points} fill="none" stroke="currentColor" strokeWidth="1.5" />
+      ))}
+      {historyLines(history, runs, 300, 60).map((points) => (
+        <polyline key={points} points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 3" />
+      ))}
+    </svg>
+  )
+}
+
 export function StatusBar({
   data,
   onShowRun,
@@ -67,6 +100,8 @@ export function StatusBar({
   const [enabled, setEnabled] = useState<readonly StatusItemId[]>(() => readPrefs())
   const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
   const [openTab, setOpenTab] = useState<'computer' | 'branches' | 'usage' | null>(defaultOpenTab)
+  // The item that raised the sheet: only it, of the bar's items, closes it again.
+  const [openedBy, setOpenedBy] = useState<StatusItemId | null>(null)
   const [groupBy, setGroupBy] = useState<UsageGroupBy>('model')
   const rootRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
@@ -85,6 +120,8 @@ export function StatusBar({
     dialogRef.current?.focus()
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // Taken before the page sees it, so the task panel under the sheet stays open.
+        event.preventDefault()
         event.stopPropagation()
         setOpenTab(null)
         lastTriggerRef.current?.focus()
@@ -95,10 +132,10 @@ export function StatusBar({
         setOpenTab(null)
       }
     }
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('mousedown', onDown)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown)
     }
   }, [openTab])
@@ -135,17 +172,23 @@ export function StatusBar({
     }
   }
 
-  const press = (target: 'computer' | 'branches' | 'usage', trigger?: HTMLButtonElement | null) => {
-    if (trigger) lastTriggerRef.current = trigger
-    setOpenTab((cur) => (cur === target ? null : target))
+  const press = (id: StatusItemId, target: 'computer' | 'branches' | 'usage', trigger: HTMLButtonElement) => {
+    lastTriggerRef.current = trigger
+    setOpenTab(openTab !== null && openedBy === id ? null : target)
+    setOpenedBy(id)
   }
   const usageRows = data.usageRows ?? []
   const usage = aggregateUsage(usageRows, groupBy)
+  const midnight = new Date().setHours(0, 0, 0, 0)
+  const todayRows = usageRows.filter((row) => row.timestampMs >= midnight)
+  // No run today cost nothing; runs with no recorded price cost an unknown amount.
+  const todayCost = todayRows.length === 0 ? 0 : aggregateUsage(todayRows, 'model').totalCostUsd
   const modelCmp = compareModels(usageRows, 'build')
 
   return (
     <div
       ref={rootRef}
+      data-status-bar
       onBlurCapture={(event) => {
         // Tabbing out of the sheet closes it so focus never lands behind it (ts-0564-sb).
         if (openTab === null) return
@@ -233,12 +276,14 @@ export function StatusBar({
                   <div className="text-xs text-muted-foreground">
                     {`Total: ${formatMetric(data.cpuPercent, '%')} · Runs: ${formatMetric(cpuShare.runs, '%')} · Other: ${formatMetric(cpuShare.other, '%')}`}
                   </div>
+                  <History title="CPU" history={data.history ?? []} total={(p) => p.cpu} runs={(p) => p.runsCpu} />
                 </div>
                 <div className="rounded-md border p-2.5">
                   <div className="font-semibold">RAM</div>
                   <div className="text-xs text-muted-foreground">
                     {`Total: ${gb(data.ramUsedBytes)} / ${gb(data.ramTotalBytes)} · Runs: ${gb(ramShare.runs)} · Other: ${gb(ramShare.other)}`}
                   </div>
+                  <History title="RAM" history={data.history ?? []} total={(p) => p.ram} runs={(p) => p.runsRam} />
                 </div>
               </div>
               {runs.length === 0 ? (
@@ -248,18 +293,35 @@ export function StatusBar({
                   {runs.map((run) => (
                     <li key={run.run} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5">
                       <span className="font-mono">{run.run}</span>
+                      <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground" title={run.workCopy ?? undefined}>
+                        {run.workCopy ?? 'Work copy missing'}
+                      </span>
                       <span className="text-muted-foreground">
                         {`CPU ${formatMetric(run.cpuPercent, '%')} · RAM ${gb(run.residentBytes)}`}
                       </span>
                       {onShowRun === undefined ? null : (
                         <Button type="button" variant="ghost" size="sm" onClick={() => onShowRun(run.run)}>
-                          Open run
+                          Show run
                         </Button>
                       )}
                     </li>
                   ))}
                 </ul>
               )}
+              <div className="text-xs">
+                <span className="font-semibold">Ports</span>
+                {data.ports == null ? (
+                  <p className="text-muted-foreground">Ports missing.</p>
+                ) : data.ports.length === 0 ? (
+                  <p className="text-muted-foreground">No run has started a server.</p>
+                ) : (
+                  <ul>
+                    {data.ports.map((each) => (
+                      <li key={`${each.run}:${each.port}`} className="font-mono">{`:${each.port} · ${each.run}`}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           ) : openTab === 'usage' ? (
             <div className="flex flex-col gap-3 text-xs">
@@ -368,10 +430,10 @@ export function StatusBar({
                 (data.branches ?? []).map((b) => (
                   <div key={b.name} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5">
                     <span className="font-semibold">{b.name}</span>
-                    <span className="font-mono text-muted-foreground">{b.branch}</span>
+                    <span className="font-mono text-muted-foreground">{b.branch ?? 'missing'}</span>
                     <span>
                       {b.unpushed === null
-                        ? 'unknown'
+                        ? 'Not pushed: missing'
                         : b.unpushed > 0
                           ? `${b.unpushed} not pushed`
                           : 'Up to date'}
@@ -383,25 +445,25 @@ export function StatusBar({
           )}
         </section>
       )}
-      <footer aria-label="Status bar" className="flex flex-wrap items-center gap-3 px-4 py-1.5">
+      <footer aria-label="Status bar" className="flex h-8 items-center gap-3 overflow-hidden px-4 whitespace-nowrap">
         {shown.map((id) => {
           if (id === 'agents') {
             return (
-              <button key={id} type="button" onClick={(e) => press('computer', e.currentTarget)} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={(e) => press('agents', 'computer', e.currentTarget)} className="cursor-pointer hover:underline">
                 {`${data.workingCount} working · ${data.waitingCount} waiting`}
               </button>
             )
           }
           if (id === 'branch') {
             return (
-              <button key={id} type="button" onClick={(e) => press('branches', e.currentTarget)} className="cursor-pointer font-mono hover:underline">
-                {data.branch ?? 'no branch'}
+              <button key={id} type="button" onClick={(e) => press('branch', 'branches', e.currentTarget)} className="cursor-pointer font-mono hover:underline">
+                {`${data.branch ?? 'Branch missing'}${data.unpushed ? ` · ${data.unpushed} not pushed` : ''}`}
               </button>
             )
           }
           if (id === 'cpu') {
             return (
-              <button key={id} type="button" onClick={(e) => press('computer', e.currentTarget)} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={(e) => press('cpu', 'computer', e.currentTarget)} className="cursor-pointer hover:underline">
                 {`CPU ${formatMetric(data.cpuPercent, '%')}`}
               </button>
             )
@@ -411,7 +473,7 @@ export function StatusBar({
               <button
                 key={id}
                 type="button"
-                onClick={(e) => press('computer', e.currentTarget)}
+                onClick={(e) => press('ram', 'computer', e.currentTarget)}
                 className={cn(
                   'inline-flex cursor-pointer items-center gap-1 hover:underline',
                   ramWarn.warned && 'font-semibold text-waiting',
@@ -423,35 +485,35 @@ export function StatusBar({
                     <path d="M12 9v4M12 17h.01" />
                   </svg>
                 ) : null}
-                {`RAM ${formatMetric(ramPct, '%')}${ramWarn.warned ? ' (nearly full)' : ''}`}
+                {`RAM ${formatMetric(ramPct, '%')}${ramWarn.warned ? ` (nearly full${ramWarn.heaviestRun === null ? '' : `: ${ramWarn.heaviestRun}`})` : ''}`}
               </button>
             )
           }
           if (id === 'disk') {
             return (
-              <button key={id} type="button" onClick={(e) => press('computer', e.currentTarget)} className="cursor-pointer hover:underline">
+              <button key={id} type="button" onClick={(e) => press('disk', 'computer', e.currentTarget)} className="cursor-pointer hover:underline">
                 {`Disk ${gb(data.freeDiskBytes)}`}
               </button>
             )
           }
           if (id === 'ports') {
             return (
-              <button key={id} type="button" onClick={(e) => press('computer', e.currentTarget)} className="cursor-pointer hover:underline">
-                {`Ports ${formatMetric(data.openPortsCount, '')}`}
+              <button key={id} type="button" onClick={(e) => press('ports', 'computer', e.currentTarget)} className="cursor-pointer hover:underline">
+                {`Ports ${formatMetric(data.ports?.length, '')}`}
               </button>
             )
           }
           if (id === 'limit') {
             return (
-              <button key={id} type="button" onClick={(e) => press('usage', e.currentTarget)} className="cursor-pointer hover:underline">
-                {data.limitLabel ?? 'No limit'}
+              <button key={id} type="button" onClick={(e) => press('limit', 'usage', e.currentTarget)} className="cursor-pointer hover:underline">
+                {data.limitLabel ?? 'Limit missing'}
               </button>
             )
           }
           if (id === 'cost') {
             return (
-              <button key={id} type="button" onClick={(e) => press('usage', e.currentTarget)} className="cursor-pointer hover:underline">
-                {usage.totalCostUsd === null ? 'Cost missing' : `$${usage.totalCostUsd.toFixed(2)} est.`}
+              <button key={id} type="button" onClick={(e) => press('cost', 'usage', e.currentTarget)} className="cursor-pointer hover:underline">
+                {todayCost === null ? 'Cost missing' : `$${todayCost.toFixed(2)} today (est.)`}
               </button>
             )
           }

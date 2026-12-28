@@ -80,9 +80,33 @@ pub fn table_listeners(pid: u32) -> Result<Vec<Listener>, String> {
 /// Runs `lsof` for the process `pid` and reads what it prints. `lsof` exits 1 when it finds nothing to list, so that
 /// is "no listener" when it also printed nothing on stderr; any other end is an error with the end of what it said.
 pub fn lsof_listeners(pid: u32) -> Result<Vec<Listener>, String> {
+    lsof_of(&pid.to_string())
+}
+
+/// The ports any of `pids` listens on, asked with one `lsof` where there is one (ts-0564-sb).
+pub fn ports_of(pids: &[u32]) -> Result<Vec<u16>, String> {
+    #[cfg(windows)]
+    let found = {
+        let mut all = Vec::new();
+        for &pid in pids {
+            all.extend(table_listeners(pid)?);
+        }
+        all
+    };
+    #[cfg(not(windows))]
+    let found = {
+        let list: Vec<String> = pids.iter().map(u32::to_string).collect();
+        lsof_of(&list.join(","))?
+    };
+    let ports: BTreeSet<u16> = found.into_iter().map(|each| each.port).collect();
+    Ok(ports.into_iter().collect())
+}
+
+/// `lsof` for a comma-separated list of process ids.
+fn lsof_of(pids: &str) -> Result<Vec<Listener>, String> {
     let mut command = Command::new(LSOF);
     command
-        .args(["-a", "-p", &pid.to_string(), "-iTCP", "-sTCP:LISTEN", "-nP"])
+        .args(["-a", "-p", pids, "-iTCP", "-sTCP:LISTEN", "-nP"])
         .env_clear();
     let captured = run_bounded(command, None, LSOF_WAIT)
         .map_err(|error| format!("{LSOF} did not run: {error}"))?;

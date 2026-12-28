@@ -1,4 +1,12 @@
 // Unit tests for status bar shares, drop order, missing readings, and memory warning (ts-0564-sb).
+import { NO_SAMPLE, openPorts, readSample } from '../src/frame/host-sample.ts'
+import {
+  HISTORY_MS,
+  cpuPercent,
+  historyLines,
+  pushHistory,
+  runCpuPercent,
+} from '../src/frame/status-bar.ts'
 import { describe, expect, test } from 'vitest'
 import { formatMetric, memoryWarning, splitShare, visibleStatusItems } from '../src/frame/status-bar.ts'
 
@@ -40,5 +48,42 @@ describe('status bar rules', () => {
     expect(hot.warned).toBe(true)
     expect(hot.heaviestRun).toBe('r2')
     expect(memoryWarning(null, 16, [])).toEqual({ warned: false, fraction: null, heaviestRun: null })
+  })
+})
+
+describe('the sampled figures', () => {
+  const answer = (step: number, nanos: number) => ({
+    cpu_busy_ticks: step * 25,
+    cpu_total_ticks: step * 100,
+    cpus: 2,
+    ram_used_bytes: 8,
+    ram_total_bytes: 16,
+    free_disk_bytes: 5,
+    runs: [{ run: 'r-1', cpu_nanos: nanos, resident_bytes: 4, disk_read_bytes: 0, disk_write_bytes: 0, ports: [3000] }],
+  })
+
+  test('a fake sampler feeds the bar: shares come from the change between two readings', () => {
+    const first = readSample(NO_SAMPLE, answer(1, 0), 0, true)
+    expect(first.cpuPercent).toBeNull()
+    expect(first.runsCpuPercent).toBeNull()
+    const second = readSample(first, answer(2, 1_000_000_000), 5_000, false)
+    expect(second.cpuPercent).toBe(25)
+    expect(second.runsCpuPercent).toBe(10)
+    expect(second.freeDiskBytes).toBe(5)
+    expect(openPorts(second.runs)).toEqual([{ run: 'r-1', port: 3000 }])
+    expect(second.history.at(-1)).toMatchObject({ cpu: 25, runsCpu: 10, ram: 50, runsRam: 25 })
+  })
+
+  test('what cannot be told is missing, never zero', () => {
+    expect(cpuPercent({ busy: 5, total: 10 }, { busy: 5, total: 10 })).toBeNull()
+    expect(runCpuPercent(10, 5, 1000, 4)).toBeNull()
+    expect(openPorts([{ run: 'r', cpuPercent: null, residentBytes: 1, workCopy: null, ports: null }])).toBeNull()
+  })
+
+  test('the history keeps five minutes and a missing figure breaks its line', () => {
+    const at = (atMs: number, cpu: number | null) => ({ atMs, cpu, runsCpu: null, ram: null, runsRam: null })
+    expect(pushHistory([at(0, 1)], at(HISTORY_MS + 1, 2))).toHaveLength(1)
+    const lines = historyLines([at(0, 0), at(1, 0), at(2, null), at(3, 100), at(4, 100)], (p) => p.cpu, 300, 60)
+    expect(lines).toHaveLength(2)
   })
 })

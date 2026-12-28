@@ -70,3 +70,71 @@ export function memoryWarning(
     .sort((a, b) => (b.residentBytes ?? 0) - (a.residentBytes ?? 0))[0]
   return { warned: true, fraction, heaviestRun: heaviest?.run ?? null }
 }
+
+/** The processor's ticks since the machine started. */
+export interface CpuTicks {
+  readonly busy: number
+  readonly total: number
+}
+
+/** The share of the processor in use between two readings, 0 to 100; `null` when it cannot be told. */
+export function cpuPercent(before: CpuTicks | null, after: CpuTicks | null): number | null {
+  if (before === null || after === null) return null
+  const total = after.total - before.total
+  const busy = after.busy - before.busy
+  if (total <= 0 || busy < 0) return null
+  return Math.min(100, (busy / total) * 100)
+}
+
+/**
+ * A run's share of the whole processor between two readings of its CPU time, so it compares with `cpuPercent`. A sum
+ * that went down (a child process ended and took its time with it) cannot be told.
+ */
+export function runCpuPercent(
+  beforeNanos: number | null,
+  afterNanos: number,
+  elapsedMs: number,
+  cpus: number | null,
+): number | null {
+  if (beforeNanos === null || cpus === null || cpus <= 0 || elapsedMs <= 0) return null
+  const spent = afterNanos - beforeNanos
+  if (spent < 0) return null
+  return Math.min(100, (spent / (elapsedMs * 1_000_000 * cpus)) * 100)
+}
+
+/** How far back the sheet's chart goes. */
+export const HISTORY_MS = 5 * 60_000
+
+export interface HistoryPoint {
+  readonly atMs: number
+  readonly cpu: number | null
+  readonly runsCpu: number | null
+  readonly ram: number | null
+  readonly runsRam: number | null
+}
+
+export function pushHistory(history: readonly HistoryPoint[], point: HistoryPoint): HistoryPoint[] {
+  return [...history.filter((each) => point.atMs - each.atMs <= HISTORY_MS), point]
+}
+
+/** The SVG polylines of one series of percentages over the last five minutes; a missing figure breaks the line. */
+export function historyLines(
+  history: readonly HistoryPoint[],
+  pick: (point: HistoryPoint) => number | null,
+  width: number,
+  height: number,
+): string[] {
+  const now = history.at(-1)?.atMs ?? 0
+  const lines: string[][] = [[]]
+  for (const point of history) {
+    const value = pick(point)
+    if (value === null) {
+      lines.push([])
+      continue
+    }
+    const x = width - ((now - point.atMs) / HISTORY_MS) * width
+    const y = height - (Math.max(0, Math.min(100, value)) / 100) * height
+    lines.at(-1)?.push(`${x.toFixed(1)},${y.toFixed(1)}`)
+  }
+  return lines.filter((each) => each.length > 1).map((each) => each.join(' '))
+}
