@@ -413,8 +413,8 @@ fn phase_id(phase: &str, round: u32) -> String {
     }
 }
 
-/// The phase a name from [`phase_id`] or [`RunContext::phase_id`] belongs to: `rev.2`, `build.f` and `rev.2f` are
-/// `review`, `build` and `review`.
+/// The phase a name from [`phase_id`] or [`RunContext::phase_id`] belongs to, by its workflow name: `rev.2`,
+/// `build.f` and `adj.2f` are `review`, `build` and `adjudicate`.
 pub(crate) fn phase_of(id: &str) -> &str {
     let stem = match id.rsplit_once('.') {
         Some((stem, round))
@@ -424,7 +424,13 @@ pub(crate) fn phase_of(id: &str) -> &str {
         }
         _ => id,
     };
-    if stem == "rev" { "review" } else { stem }
+    match stem {
+        "rev" => "review",
+        "adj" => "adjudicate",
+        "cfix" => "closing_fix",
+        "acc" => "acceptance",
+        other => other,
+    }
 }
 
 /// Whether a name is a round's second try at its report, which is not another round.
@@ -3404,6 +3410,22 @@ fn preferred_models(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortened_phase_name_reads_back_as_the_workflow_name() {
+        for name in ["review", "adjudicate", "closing_fix", "acceptance", "build"] {
+            let first = phase_id(name, 1);
+            assert_eq!(phase_of(&first), name);
+            assert!(!is_report_retry(&first));
+            let later = phase_id(name, 2);
+            assert_eq!(phase_of(&later), name);
+            assert!(!is_report_retry(&later));
+            for retry in [format!("{first}.f"), format!("{later}f")] {
+                assert_eq!(phase_of(&retry), name, "{retry}");
+                assert!(is_report_retry(&retry), "{retry}");
+            }
+        }
+    }
 
     #[test]
     fn a_uuid_is_version_4_in_the_usual_layout() {
