@@ -1,6 +1,7 @@
 //! The rows of `run.usage` (ts-0562-us): one run's stored calls and spans as dated figures. Each figure has its own
 //! time, so a run across midnight counts on both days.
 
+use crate::file_run::{is_report_retry, phase_of};
 use crate::metrics_store::{Span, SpanKind, UsagePoint, WaitKind};
 use crate::run_store::RunRow;
 use collide_core::owner::UsageStep;
@@ -19,10 +20,13 @@ pub struct UsageRun<'a> {
 /// One step for each call, then each phase's agent time and waits, dated when they happened. A run's time from its end
 /// to the merge or the discard was spent waiting for the person.
 pub fn steps(run: &UsageRun<'_>, spans: &[Span], points: &[UsagePoint]) -> Vec<UsageStep> {
+    // A phase is all its rounds: `name` here is the phase, not a round of it.
     let entered = |name: &str| {
         spans
             .iter()
-            .filter(|span| span.kind == SpanKind::Phase && span.phase.as_deref() == Some(name))
+            .filter(|span| span.kind == SpanKind::Phase)
+            .filter_map(|span| span.phase.as_deref())
+            .filter(|id| phase_of(id) == name && !is_report_retry(id))
             .count()
     };
     let accepted = run.merged_ms.is_some();
@@ -31,14 +35,15 @@ pub fn steps(run: &UsageRun<'_>, spans: &[Span], points: &[UsagePoint]) -> Vec<U
             .iter()
             .filter(|span| span.kind == SpanKind::Phase)
             .filter_map(|span| span.phase.as_deref())
-            .all(|name| entered(name) == 1);
-    let model_of = |name: &str| {
+            .all(|id| entered(phase_of(id)) <= 1);
+    let last_model = |matches: &dyn Fn(&str) -> bool| {
         points
             .iter()
-            .filter(|point| point.phase == name)
+            .filter(|point| matches(&point.phase))
             .filter_map(|point| point.model.clone())
             .next_back()
     };
+    let model_of = |name: &str| last_model(&|id| phase_of(id) == name);
     let step = |phase: &str, at_ms: i64| UsageStep {
         run: run.row.run.clone(),
         board: run.row.board.clone(),
@@ -56,16 +61,23 @@ pub fn steps(run: &UsageRun<'_>, spans: &[Span], points: &[UsagePoint]) -> Vec<U
     let mut steps: Vec<UsageStep> = points
         .iter()
         .map(|point| UsageStep {
-            model: point.model.clone().or_else(|| model_of(&point.phase)),
+            model: point
+                .model
+                .clone()
+                .or_else(|| last_model(&|id| id == point.phase))
+                .or_else(|| model_of(phase_of(&point.phase))),
             cost_usd: point.cost_usd,
             tokens: point.tokens,
             output_tokens: point.output,
             model_ms: point.model_ms,
-            ..step(&point.phase, point.wall_ms)
+            ..step(phase_of(&point.phase), point.wall_ms)
         })
         .collect();
     let mut names: Vec<&str> = Vec::new();
-    for name in spans.iter().filter_map(|span| span.phase.as_deref()) {
+    for name in spans
+        .iter()
+        .filter_map(|span| span.phase.as_deref().map(phase_of))
+    {
         if !names.contains(&name) {
             names.push(name);
         }
@@ -86,7 +98,7 @@ pub fn steps(run: &UsageRun<'_>, spans: &[Span], points: &[UsagePoint]) -> Vec<U
         steps.extend(
             slices(ms(ended), ms(decided)).map(|(at, length)| UsageStep {
                 wait_ms: Some(length),
-                ..step(phase, at)
+                ..step(phase_of(phase), at)
             }),
         );
     }
@@ -133,9 +145,9 @@ struct Timed {
 /// length the clock cannot give (a reboot), has none.
 fn timed(spans: &[Span], phase: &str) -> Vec<Timed> {
     let own = |kind| {
-        spans
-            .iter()
-            .filter(move |span| span.kind == kind && span.phase.as_deref() == Some(phase))
+        spans.iter().filter(move |span| {
+            span.kind == kind && span.phase.as_deref().map(phase_of) == Some(phase)
+        })
     };
     let waits: Vec<Span> = own(SpanKind::Wait).cloned().collect();
     let mut slots: BTreeMap<i64, Timed> = BTreeMap::new();
@@ -246,6 +258,33 @@ mod tests {
         assert_eq!(got[0].agent_ms, Some(4_000));
         assert_eq!(got[1].wait_ms, Some(3_000));
         assert!(got[0].accepted && !got[0].first_time && !got[0].phase_first_time);
+    }
+
+    #[test]
+    fn every_round_of_a_phase_is_one_phase() {
+        let row = row();
+        let run = UsageRun {
+            row: &row,
+            epic: None,
+            merged_ms: Some(5_000),
+            discarded_ms: None,
+        };
+        let named = |name: &str, at| Span {
+            phase: Some(name.to_string()),
+            ..phase(1, at)
+        };
+        for (first, later) in [("review", "rev.2"), ("build", "build.2")] {
+            let got = steps(&run, &[named(first, 0), named(later, 3_000)], &[]);
+            assert!(got.iter().all(|step| step.phase == first));
+            assert!(got.iter().all(|s| !s.first_time && !s.phase_first_time));
+            assert_eq!(
+                got.iter().filter_map(|step| step.agent_ms).sum::<u64>(),
+                4_000
+            );
+        }
+        // A second try at a round's report is not another round.
+        let got = steps(&run, &[named("review", 0), named("rev.f", 3_000)], &[]);
+        assert!(got.iter().all(|s| s.phase == "review" && s.first_time));
     }
 
     #[test]

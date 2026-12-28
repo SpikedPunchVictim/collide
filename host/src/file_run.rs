@@ -407,6 +407,25 @@ fn phase_id(phase: &str, round: u32) -> String {
     }
 }
 
+/// The phase a name from [`phase_id`] or [`RunContext::phase_id`] belongs to: `rev.2`, `build.f` and `rev.2f` are
+/// `review`, `build` and `review`.
+pub(crate) fn phase_of(id: &str) -> &str {
+    let stem = match id.rsplit_once('.') {
+        Some((stem, round))
+            if round == "f" || round.trim_end_matches('f').parse::<u32>().is_ok() =>
+        {
+            stem
+        }
+        _ => id,
+    };
+    if stem == "rev" { "review" } else { stem }
+}
+
+/// Whether a name is a round's second try at its report, which is not another round.
+pub(crate) fn is_report_retry(id: &str) -> bool {
+    phase_of(id) != id && id.ends_with('f')
+}
+
 impl RunContext {
     fn phase_id(&self) -> String {
         let base = phase_id(
