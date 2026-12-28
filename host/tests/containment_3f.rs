@@ -12,6 +12,8 @@ use collide_core::seatbelt::PROXY_PORT_PLACEHOLDER;
 use collide_core::seatbelt::render_profile;
 #[cfg(target_os = "macos")]
 use collide_core::shim::ExitEnd;
+#[cfg(target_os = "macos")]
+use collide_host::daemon::DaemonPaths;
 use collide_host::egress_proxy::{
     EgressConfig, EgressDecision, EgressOutcome, EgressProxy, HostDecision,
 };
@@ -19,7 +21,9 @@ use collide_host::egress_proxy::{
 use collide_host::sandbox_plan::{PlanInputs, build, build_seatbelt_config};
 use collide_host::shim::{ChildStdio, ContainmentSpec, ProxySpec, ShimSpec};
 #[cfg(target_os = "macos")]
-use collide_host::shim::{Limits, Shim, files};
+use collide_host::shim::{DaemonStart, Limits, Shim, files};
+#[cfg(target_os = "macos")]
+use collide_host::store::Store;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
@@ -567,4 +571,173 @@ print("POSITIVE:ALL_OK")
         "egress.jsonl:\n{egress_log}"
     );
     assert!(egress_log.contains("denied"), "egress.jsonl:\n{egress_log}");
+}
+
+/// The daemon of `root`, killed when dropped. It is returned once its socket takes a connection.
+#[cfg(target_os = "macos")]
+struct DaemonChild(std::process::Child);
+
+#[cfg(target_os = "macos")]
+impl DaemonChild {
+    fn start(root: &Path) -> DaemonChild {
+        use std::os::unix::fs::PermissionsExt;
+        // A login shell that only runs the capture command, so the person's own shell never runs.
+        let shell = root.join("fake-shell");
+        fs::write(&shell, "#!/bin/sh\neval \"$4\"\n").unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+        let child = Command::new(env!("CARGO_BIN_EXE_collide-daemon"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root)
+            .env("SHELL", &shell)
+            .env("COLLIDE_DAEMON_ROOT", root)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let daemon = DaemonChild(child);
+        let socket = DaemonPaths::under(root).socket;
+        wait_until("the daemon answers", || {
+            std::os::unix::net::UnixStream::connect(&socket).is_ok()
+        });
+        daemon
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for DaemonChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done() {
+        assert!(std::time::Instant::now() < until, "timed out: {what}");
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn decisions_made_while_the_daemon_is_down_are_recorded_once_on_its_return() {
+    let root = TempDir::new("down");
+    let paths = DaemonPaths::under(root.path());
+    let run_dir = paths.runs_dir.join("r1/work");
+    fs::create_dir_all(&run_dir).unwrap();
+    let go = root.path().join("go");
+
+    // The person's own proxy, which the run's proxy goes through, so an allowed host needs no name lookup.
+    let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+    let upstream_url = format!("http://{}", upstream.local_addr().unwrap());
+    thread::spawn(move || {
+        for stream in upstream.incoming() {
+            let mut stream = stream.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+            );
+        }
+    });
+
+    let script = r#"
+import os, socket, sys, time
+port = int(os.environ["HTTP_PROXY"].rsplit(":", 1)[1].strip("/"))
+def get(host):
+    s = socket.create_connection(("127.0.0.1", port), timeout=10)
+    s.sendall(f"GET http://{host}/secret/path?token=abc HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+    data = b""
+    while chunk := s.recv(4096):
+        data += chunk
+    print(host, data.decode().replace("\r\n", " "), flush=True)
+get("first.example")
+while not os.path.exists(sys.argv[1]):
+    time.sleep(0.02)
+get("allowed.example")
+get("second.example")
+"#;
+    let spec = ShimSpec {
+        program: PathBuf::from("/usr/bin/python3"),
+        args: vec![
+            "-c".into(),
+            script.into(),
+            go.to_string_lossy().into_owned(),
+        ],
+        env: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+        cwd: root.path().to_path_buf(),
+        run_dir: run_dir.clone(),
+        stdio: ChildStdio::Pipes,
+        daemon: Some(DaemonStart {
+            exe: PathBuf::from("/nonexistent/collide-daemon"),
+            env: BTreeMap::from([(
+                "COLLIDE_DAEMON_ROOT".to_string(),
+                root.path().to_string_lossy().into_owned(),
+            )]),
+        }),
+        containment: Some(ContainmentSpec {
+            profile: "(version 1)\n(allow default)\n".to_string(),
+            proxy: Some(ProxySpec {
+                allowed_hosts: vec!["allowed.example".to_string()],
+                upstream_proxy: Some(upstream_url),
+                log_path: None,
+            }),
+        }),
+    };
+
+    let daemon = DaemonChild::start(root.path());
+    let shim = Shim::start(&spec, Limits::default()).unwrap();
+    let log = run_dir.join(files::EGRESS_LOG);
+    wait_until("the first decision", || {
+        fs::read_to_string(&log).is_ok_and(|text| text.ends_with('\n'))
+    });
+
+    drop(daemon);
+    fs::write(&go, "").unwrap();
+    let outcome = shim.finish().unwrap();
+    let stdout = fs::read_to_string(run_dir.join(files::STDOUT_LOG)).unwrap_or_default();
+    let stderr = fs::read_to_string(run_dir.join(files::STDERR_LOG)).unwrap_or_default();
+    assert_eq!(
+        outcome.keeper.record().end,
+        ExitEnd::Exited { code: 0 },
+        "{stdout}\n{stderr}"
+    );
+    let line = |host: &str| {
+        stdout
+            .lines()
+            .find(|line| line.starts_with(host))
+            .unwrap_or_else(|| panic!("no answer for {host}:\n{stdout}"))
+    };
+    assert!(!line("first.example").contains("not answering"));
+    assert!(line("allowed.example").contains("200 OK"));
+    assert!(line("second.example").contains("403"));
+    assert!(line("second.example").contains("Collide is not answering"));
+
+    // The daemon records on its return, and a second restart adds nothing.
+    for _ in 0..2 {
+        drop(DaemonChild::start(root.path()));
+        let recorded = Store::open(&paths.store_dir)
+            .unwrap()
+            .egress_decisions("r1")
+            .unwrap();
+        let hosts: Vec<_> = recorded
+            .iter()
+            .map(|e| (e.host.as_str(), e.allowed))
+            .collect();
+        assert_eq!(
+            hosts,
+            [
+                ("first.example", false),
+                ("allowed.example", true),
+                ("second.example", false),
+            ]
+        );
+        assert!(recorded.iter().all(|e| !e.reason.contains("secret")));
+    }
 }

@@ -1294,6 +1294,8 @@ impl Daemon {
                 warnings.push(text);
             }
         }
+        // What the shims decided while no daemon ran is in their logs.
+        record_egress_of_all_runs(&store, &paths.runs_dir, &log);
         // A limit that reset while no daemon ran is resumed by this one, with no client connected.
         file_runs.recover(&phases);
         let listener =
@@ -1606,6 +1608,20 @@ impl Drop for Daemon {
 
 /// The longest the sampler sleeps before it looks at the stop flag again.
 const SAMPLER_SLICE: Duration = Duration::from_millis(50);
+
+/// Puts in the store what every run's shims logged (ts-0346-bt). A failure is logged: the daemon starts without it,
+/// and `run.record` reads the run's logs again.
+fn record_egress_of_all_runs(store: &Store, runs_dir: &Path, log: &DaemonLog) {
+    let Ok(runs) = std::fs::read_dir(runs_dir) else {
+        return;
+    };
+    for run in runs.flatten() {
+        let run = run.file_name().to_string_lossy().into_owned();
+        if let Err(error) = crate::egress_log::record_run_egress(store, runs_dir, &run) {
+            log.line(&format!("run {run}: its egress decisions were not recorded: {error}"));
+        }
+    }
+}
 
 /// One tick every `tick`: reads the clocks and records a sleep the sampler finds ([`Sampler::tick`]). It sleeps in
 /// slices so a stop is seen within one.
@@ -3655,40 +3671,12 @@ fn run_record(
             .collect(),
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
         egress_decisions: {
-            let mut entries = Vec::new();
-            let run_root = shared.paths.runs_dir.join(&run);
-            // Shims write `<runs_dir>/<run>/<phase>/egress.jsonl` (and `<phase>/attempt-*/egress.jsonl`).
-            crate::egress_log::ingest_egress_log(
-                &run_root.join(crate::shim::files::EGRESS_LOG),
-                &mut entries,
-            );
-            if let Ok(phases) = std::fs::read_dir(&run_root) {
-                for phase_entry in phases.flatten() {
-                    let phase_dir = phase_entry.path();
-                    if !phase_dir.is_dir() {
-                        continue;
-                    }
-                    crate::egress_log::ingest_egress_log(
-                        &phase_dir.join(crate::shim::files::EGRESS_LOG),
-                        &mut entries,
-                    );
-                    if let Ok(attempts) = std::fs::read_dir(&phase_dir) {
-                        for attempt in attempts.flatten() {
-                            let name = attempt.file_name();
-                            if name.to_string_lossy().starts_with("attempt-")
-                                && attempt.path().is_dir()
-                            {
-                                crate::egress_log::ingest_egress_log(
-                                    &attempt.path().join(crate::shim::files::EGRESS_LOG),
-                                    &mut entries,
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-            entries.sort_by_key(|e| e.at_ms);
-            entries
+            crate::egress_log::record_run_egress(&shared.store, &shared.paths.runs_dir, &run)
+                .map_err(|e| unreadable("egress decisions", e))?;
+            shared
+                .store
+                .egress_decisions(&run)
+                .map_err(|e| unreadable("egress decisions", e))?
                 .into_iter()
                 .map(|e| RecordedEgressWire {
                     host: e.host,

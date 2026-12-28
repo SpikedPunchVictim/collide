@@ -77,7 +77,7 @@ use crate::atomic_write::write_atomically;
 use crate::auth::{self, StdFs, UnixPeer};
 use crate::clock::{Clock, Clocks, SystemClocks};
 use crate::daemon::{DaemonPaths, ROOT_ENV};
-use crate::egress_proxy::{EgressConfig, EgressDecision, EgressProxy};
+use crate::egress_proxy::{EgressConfig, EgressDecision, EgressProxy, HostDecider, HostDecision};
 use crate::launch::{LAUNCHCTL_ENV, StartRequest, ensure_daemon, launchctl_from_env};
 use crate::os::fs::OpenOptionsExt;
 use crate::os::net::{UnixListener, UnixStream, wait_for_connection};
@@ -719,6 +719,24 @@ pub struct SpawnedChild {
     pub io: ChildIo,
 }
 
+/// How the shim's proxy answers for a host that is not allowed: whether Collide is there to be asked about it, by
+/// whether its socket takes a connection.
+fn daemon_decider(start: &DaemonStart) -> Option<HostDecider> {
+    let socket = DaemonPaths::from_env(
+        start.env.get(ROOT_ENV).map(String::as_str),
+        start.env.get("HOME").map(String::as_str),
+    )
+    .ok()?
+    .socket;
+    Some(Arc::new(move |_, _| {
+        if UnixStream::connect(&socket).is_ok() {
+            HostDecision::Deny("it is not on this run's allowlist (rule: run.hosts)".to_string())
+        } else {
+            HostDecision::DaemonDown
+        }
+    }))
+}
+
 /// Applies Stage 3f whole-process containment to `spec`, returning the effective spec to spawn and any running
 /// per-run [`EgressProxy`] the shim must keep alive alongside the child.
 #[cfg_attr(
@@ -740,7 +758,7 @@ fn prepare_containment(spec: &ShimSpec) -> Result<(ShimSpec, Option<EgressProxy>
             allowed_hosts: proxy_spec.allowed_hosts.clone(),
             upstream_proxy: proxy_spec.upstream_proxy.clone(),
             log_path: Some(log_path),
-            decider: None,
+            decider: spec.daemon.as_ref().and_then(daemon_decider),
             test_target_map: BTreeMap::new(),
         })
         .map_err(|source| ShimError::Spawn {
@@ -2141,6 +2159,16 @@ fn serve_message(shared: &LinkShared, writer: &mut UnixStream, message: DaemonMe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_proxy_says_collide_is_not_answering_when_no_socket_takes_a_connection() {
+        let start = DaemonStart {
+            exe: PathBuf::from("/nonexistent/collide-daemon"),
+            env: BTreeMap::from([(ROOT_ENV.to_string(), "/nonexistent/r".to_string())]),
+        };
+        let decider = daemon_decider(&start).unwrap();
+        assert_eq!(decider("unknown.example", 443), HostDecision::DaemonDown);
+    }
 
     /// ENOSPC is 28 on macOS and on Linux; Windows says ERROR_DISK_FULL.
     const ENOSPC: i32 = if cfg!(windows) { 112 } else { 28 };
