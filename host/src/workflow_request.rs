@@ -240,6 +240,14 @@ pub fn slugify_template_name(name: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// The listed template, other than `name` itself, whose workflow file `name` would overwrite.
+pub fn slug_conflict<'a>(listed: impl IntoIterator<Item = &'a str>, name: &str) -> Option<&'a str> {
+    let slug = slugify_template_name(name).ok()?;
+    listed
+        .into_iter()
+        .find(|other| *other != name && slugify_template_name(other).is_ok_and(|s| s == slug))
+}
+
 /// `text` as the rest of a YAML comment line. A `\r` or a Unicode line break ends a comment as `\n` does, and what
 /// follows would be read as YAML, so no saved text may carry one.
 fn one_line(text: &str) -> String {
@@ -517,5 +525,12 @@ phases:
             collide_core::yaml::load_yaml(yaml.as_bytes(), "saved").expect("loads");
         assert!(read.external.is_empty() && read.start.is_none());
         assert_eq!(read.phases.iter().count(), 2);
+    }
+
+    #[test]
+    fn another_name_with_the_same_slug_conflicts_and_the_same_name_does_not() {
+        assert_eq!(slug_conflict(["Ship it"], "ship-it"), Some("Ship it"));
+        assert_eq!(slug_conflict(["Ship it"], "Ship it"), None);
+        assert_eq!(slug_conflict(["Ship it"], "Ship that"), None);
     }
 }

@@ -5040,6 +5040,29 @@ fn workflow_save_template(
             ));
         }
     };
+    let path = shared
+        .paths
+        .runs_dir
+        .with_file_name("workflow_templates.json");
+    // Held across the slug check and both writes, so no other save can slip between them.
+    let _guard = shared
+        .persist_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut templates: Vec<WorkflowTemplateWire> =
+        load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    if let Some(other) = crate::workflow_request::slug_conflict(
+        templates.iter().map(|t| t.name.as_str()),
+        &saved.name,
+    ) {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!(
+                "`{}` would overwrite the file of the saved workflow `{other}`; choose another name",
+                saved.name
+            ),
+        ));
+    }
     if let Some(parent) = yaml_path.parent() {
         std::fs::create_dir_all(parent).map_err(|err| {
             RpcError::new(
@@ -5069,22 +5092,9 @@ fn workflow_save_template(
         params: saved.params,
         last_outcome: saved.last_outcome,
     };
-    let path = shared
-        .paths
-        .runs_dir
-        .with_file_name("workflow_templates.json");
-    {
-        let _guard = shared
-            .persist_lock
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let mut templates: Vec<WorkflowTemplateWire> =
-            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
-        templates.retain(|t| t.name != wire.name);
-        templates.push(wire.clone());
-        atomic_write_json(&path, &templates)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
-    }
+    templates.retain(|t| t.name != wire.name);
+    templates.push(wire.clone());
+    atomic_write_json(&path, &templates).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     Ok(serde_json::to_value(wire).expect("a result is JSON"))
 }
 
