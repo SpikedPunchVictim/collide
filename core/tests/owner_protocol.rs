@@ -225,6 +225,16 @@ fn samples() -> Vec<(Method, Value, Value)> {
                 "checks": [{ "id": "git_repo", "ok": true, "required": true, "message": "a git repo" }]
             }),
         ),
+        (
+            Method::BoardEcosystems,
+            json!({ "board": "bd-1" }),
+            json!({ "ecosystems": [], "caches": [] }),
+        ),
+        (
+            Method::BoardSetEcosystems,
+            json!({ "board": "bd-1", "enabled": ["go"] }),
+            json!({ "ecosystems": ["Go"], "caches": [], "enabled": ["go"] }),
+        ),
         (Method::BoardPick, json!({ "board": "bd-1" }), json!({})),
         (
             Method::BoardChecks,

@@ -1770,6 +1770,51 @@
       ],
       "type": "object"
     },
+    "BoardEcosystemsParams": {
+      "additionalProperties": false,
+      "description": "`board.ecosystems` params.",
+      "properties": {
+        "board": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "BoardEcosystemsResult": {
+      "description": "`board.ecosystems` and `board.set_ecosystems` result.",
+      "properties": {
+        "caches": {
+          "items": {
+            "$ref": "#/$defs/EcosystemCache"
+          },
+          "type": "array"
+        },
+        "ecosystems": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "description": "The ids that are on; absent while the person was not asked.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ecosystems",
+        "caches"
+      ],
+      "type": "object"
+    },
     "BoardEventPosterWire": {
       "description": "Who posted a board event (ts-0506-ev), assigned by Collide.",
       "oneOf": [
@@ -2113,6 +2158,26 @@
       },
       "required": [
         "board"
+      ],
+      "type": "object"
+    },
+    "BoardSetEcosystemsParams": {
+      "additionalProperties": false,
+      "description": "`board.set_ecosystems` params: the caches that are on from now. An empty list turns all off and stops the asking.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "enabled": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "board",
+        "enabled"
       ],
       "type": "object"
     },
@@ -4599,6 +4664,33 @@
       "description": "A whole number and a unit: 30s, 120m, 2h, 1d.",
       "pattern": "^[0-9]+(s|m|h|d)$",
       "type": "string"
+    },
+    "EcosystemCache": {
+      "description": "One cache offered for an ecosystem of the repo.",
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "unavailable": {
+          "description": "Why it cannot be turned on; absent when it can.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "detail"
+      ],
+      "type": "object"
     },
     "Effect": {
       "additionalProperties": false,
@@ -17925,6 +18017,12 @@
     "BoardChecksResult": {
       "$ref": "#/$defs/BoardChecksResult"
     },
+    "BoardEcosystemsParams": {
+      "$ref": "#/$defs/BoardEcosystemsParams"
+    },
+    "BoardEcosystemsResult": {
+      "$ref": "#/$defs/BoardEcosystemsResult"
+    },
     "BoardEventWire": {
       "$ref": "#/$defs/BoardEventWire"
     },
@@ -17960,6 +18058,9 @@
     },
     "BoardRemoveParams": {
       "$ref": "#/$defs/BoardRemoveParams"
+    },
+    "BoardSetEcosystemsParams": {
+      "$ref": "#/$defs/BoardSetEcosystemsParams"
     },
     "BoardTrustParams": {
       "$ref": "#/$defs/BoardTrustParams"

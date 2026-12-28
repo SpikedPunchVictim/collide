@@ -98,6 +98,42 @@ pub struct BoardPickParams {
     pub board: String,
 }
 
+/// `board.ecosystems` params.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardEcosystemsParams {
+    pub board: String,
+}
+
+/// `board.set_ecosystems` params: the caches that are on from now. An empty list turns all off and stops the asking.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardSetEcosystemsParams {
+    pub board: String,
+    pub enabled: Vec<String>,
+}
+
+/// One cache offered for an ecosystem of the repo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EcosystemCache {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    /// Why it cannot be turned on; absent when it can.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+}
+
+/// `board.ecosystems` and `board.set_ecosystems` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BoardEcosystemsResult {
+    pub ecosystems: Vec<String>,
+    pub caches: Vec<EcosystemCache>,
+    /// The ids that are on; absent while the person was not asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<Vec<String>>,
+}
+
 /// `board.remove` params: the board to take out of Collide (ts-0222-gx). Removing hides the board: it leaves
 /// `board.list` and its corpus cache is dropped, and everything else of it is kept (its scratch tasks, its runs, the
 /// person's files for it and what was trusted for it). `board.open` of its folder brings it back.

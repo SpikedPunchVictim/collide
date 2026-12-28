@@ -8,6 +8,7 @@ pub mod context;
 pub mod corpus;
 pub mod domain;
 pub mod duration;
+pub mod ecosystems;
 pub mod engine;
 pub mod env_scrub;
 pub mod env_template;
