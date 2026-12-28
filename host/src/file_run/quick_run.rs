@@ -43,8 +43,7 @@ use collide_core::item::Category;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
     AnswerKind, LaunchProblem, PreviewPhase, PreviewSetting, PreviewTask, QueueItem, QueueKind,
-    RunDiffResult, RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef,
-    SettingLayer,
+    RunDiffResult, RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef, SettingLayer,
 };
 use collide_core::ports::TaskProvider;
 use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause, GetParams, Task};
@@ -322,6 +321,7 @@ impl FileRuns {
             model_endpoint_host: None,
             badges: Vec::new(),
             expected_duration_secs: None,
+            external: table.external,
         })
     }
 
@@ -406,6 +406,16 @@ impl FileRuns {
                 None
             }
         };
+        // The approval names what the person was shown. A workflow that changed since then is shown again.
+        if !params.approved_external.is_empty()
+            && table
+                .as_ref()
+                .is_some_and(|t| t.external != params.approved_external)
+        {
+            problems.push(problem(format!(
+                "{workflow} does not ask for the external actions that were approved; review the launch again"
+            )));
+        }
         let (task, (root, base_branch, base_commit)) = (task?, base?);
         let task_key = key?;
         let task_text = format_task_prompt(&task_key, &task, workflow);

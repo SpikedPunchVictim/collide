@@ -86,7 +86,6 @@ export const OWNER_METHODS = {
   'workflow.list_templates': call<G.WorkflowListTemplatesParamsInput, G.WorkflowListTemplatesResultOutput>(),
   'workflow.set_phase_model': call<G.PhaseModelSetParamsInput, G.PhaseModelPrefsResultOutput>(),
   'workflow.get_phase_models': call<G.PhaseModelGetParamsInput, G.PhaseModelPrefsResultOutput>(),
-  'grant.register': call<G.GrantRegisterParamsInput, G.AckOutput>(),
   'grant.authorize': call<G.GrantAuthorizeParamsInput, G.GrantAuthorizeResultOutput>(),
   'grant.close': call<G.GrantLaunchParamsInput, G.AckOutput>(),
   'grant.records': call<G.GrantLaunchParamsInput, G.GrantRecordsResultOutput>(),

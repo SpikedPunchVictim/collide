@@ -723,9 +723,6 @@ methods! {
     WorkflowGetPhaseModels, "workflow.get_phase_models", Run,
         "ts-0563-sp: read preferred models per phase for future runs",
         PhaseModelGetParams, PhaseModelPrefsResult;
-    GrantRegister, "grant.register", Run,
-        "ts-0504-sg: register immutable external action grants for one launch",
-        GrantRegisterParams, Ack;
     GrantAuthorize, "grant.authorize", Run,
         "ts-0504-sg: check whether an external action is permitted by a launch's grants",
         GrantAuthorizeParams, GrantAuthorizeResult;

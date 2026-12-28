@@ -87,6 +87,10 @@ pub struct RunStartParams {
     pub guard_mode: Option<GuardMode>,
     #[serde(default)]
     pub presence: Presence,
+    /// The external actions the person approved with this Start (ts-0504-sg): the workflow's `external:` list as
+    /// `run.preview` showed it. Empty grants nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approved_external: Vec<ExternalGrantWire>,
 }
 
 /// `run.guard` params: the launch facts of the guard mode for one board. `guard_mode` is the launch's own choice, when
@@ -282,6 +286,9 @@ pub struct RunPreviewResult {
     pub badges: Vec<PreviewBadge>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_duration_secs: Option<u64>,
+    /// What the workflow asks to do outside the machine (ts-0504-sg).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub external: Vec<ExternalGrantWire>,
 }
 
 /// One task of a run, with its status when the run started.
@@ -1342,14 +1349,6 @@ pub struct GrantCheckRecordWire {
     pub branch: Option<String>,
     pub permitted: bool,
     pub reason: String,
-}
-
-/// `grant.register` params (ts-0504-sg): binds immutable grants to one launch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GrantRegisterParams {
-    pub launch_id: String,
-    pub grants: Vec<ExternalGrantWire>,
 }
 
 /// `grant.authorize` params (ts-0504-sg): checks an external effect against the launch's grants.

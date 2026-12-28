@@ -743,3 +743,13 @@ fn the_pack_manifest_schema_has_workflows() {
     let schema = schema_file("PackManifest.input.json");
     assert!(schema["properties"]["workflows"].is_object());
 }
+
+/// The list a person approves with Start (ts-0504-sg), in the short form a pack writes it.
+#[test]
+fn a_workflow_lists_what_it_may_do_outside_the_machine() {
+    let parsed = workflow(
+        "external:\n  - { host: github.com, target: owner/repo, effect: push, sign_in: github, branches: [feat/a] }\nphases:\n  make: { role: collide/builder, prompt: make }\n",
+    );
+    assert_eq!(parsed.external.len(), 1);
+    assert_eq!(parsed.external[0].branches, ["feat/a"]);
+}

@@ -21,6 +21,7 @@ import {
   draftSuccessCriteria,
   runTaskPreflight,
 } from './preflight.ts'
+import { ExternalGrantList } from './ExternalGrantList.tsx'
 
 export const WORKFLOW_OPTIONS = [
   { id: 'collide/quick', label: 'collide/quick — Build, then review' },
@@ -227,6 +228,7 @@ export function LaunchDialog({
         budgetUsd,
         guardMode,
         presence,
+        approvedExternal: preview?.external ?? [],
       })
       if (outcome.started !== null) {
         shut()
@@ -409,6 +411,8 @@ export function LaunchDialog({
             />
           </div>
         ) : null}
+
+        {preview?.external && preview.external.length > 0 ? <ExternalGrantList grants={preview.external} /> : null}
 
         {launchProblems.length > 0 ? (
           <Callout tone="error" role="alert" className="p-2.5 text-xs">

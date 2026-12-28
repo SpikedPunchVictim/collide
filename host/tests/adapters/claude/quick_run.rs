@@ -14,10 +14,11 @@ use collide_core::events::EventBody;
 use collide_core::item::Category;
 use collide_core::owner::{
     AnswerKind, BoardOpenParams, BoardOpenResult, CollapsedFolder, DiffFile, DiffStatus,
-    QueueAnswer, QueueAnswerResult, QueueItem, QueueKind, RunDiffParams, RunDiffResult,
-    RunGetParams, RunGetResult, RunListParams, RunListResult, RunPreviewResult, RunRecordParams,
-    RunRecordResult, RunStartParams, RunStartResult, RunStopParams, RunStopResult, TaskApplyParams,
-    TaskApplyResult, TaskGetParams, TaskGetResult, code,
+    ExternalEffectWire, GrantAuthorizeParams, GrantAuthorizeResult, QueueAnswer, QueueAnswerResult,
+    QueueItem, QueueKind, RunDiffParams, RunDiffResult, RunGetParams, RunGetResult, RunListParams,
+    RunListResult, RunPreviewResult, RunRecordParams, RunRecordResult, RunStartParams,
+    RunStartResult, RunStopParams, RunStopResult, TaskApplyParams, TaskApplyResult, TaskGetParams,
+    TaskGetResult, code,
 };
 use collide_core::provider::{ApplyParams, ApplyResult, Task};
 use collide_core::state::{PauseCause, PhaseState, RunState, WorkspaceState};
@@ -164,6 +165,7 @@ pub(super) fn start_params(board: &str, tasks: &[&str], workflow: Option<&str>) 
         budget_usd: None,
         guard_mode: None,
         presence: Default::default(),
+        approved_external: Vec::new(),
     }
 }
 
@@ -1166,6 +1168,81 @@ pub(super) fn trust_the_line(fx: &mut Fixture, board: &str) {
 
 const ONE_PHASE: &str =
     "  careful:\n    phases:\n      make: { role: collide/builder, prompt: make }\n";
+
+const ASKS_TO_PUSH: &str = "  ship:\n    external:\n      - { host: github.com, target: owner/repo, effect: push, sign_in: github, branches: [feat/a] }\n    phases:\n      make: { role: collide/builder, prompt: make }\n";
+
+fn push_check(fx: &mut Fixture, run: &str, target: &str, branch: &str) -> GrantAuthorizeResult {
+    let params = GrantAuthorizeParams {
+        launch_id: run.to_string(),
+        host: "github.com".to_string(),
+        target: target.to_string(),
+        effect: ExternalEffectWire::Push,
+        branch: Some(branch.to_string()),
+        force: false,
+    };
+    call(fx, "grant.authorize", &params)
+}
+
+#[test]
+fn a_run_holds_only_the_external_actions_approved_with_its_start_and_only_while_it_lasts() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    own_pack(&fx, ASKS_TO_PUSH);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/ship"));
+    let preview: RunPreviewResult = call(&mut fx, "run.preview", &params);
+    assert_eq!(preview.external.len(), 1);
+
+    // More than the workflow asks for is refused.
+    params.approved_external = preview.external.clone();
+    params.approved_external[0]
+        .branches
+        .push("main".to_string());
+    let refused = refusal(start(&mut fx, &params));
+    assert!(refused[0].contains("approved"), "{refused:?}");
+
+    params.approved_external = preview.external;
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("the run starts");
+    };
+    let review = wait_item(&mut fx, &run, QueueKind::Review);
+    let answered = answer(&mut fx, &review, QueueAnswer::Accept {});
+    assert!(
+        matches!(answered, QueueAnswerResult::Merged { .. }),
+        "{answered:?}"
+    );
+    let after = push_check(&mut fx, &run, "owner/repo", "feat/a");
+    assert!(!after.permitted, "{after:?}");
+    assert!(after.reason.contains("ended"), "{after:?}");
+}
+
+#[test]
+fn a_live_run_is_permitted_what_was_approved_and_nothing_else() {
+    let root = TempRoot::new();
+    let hang = [json!({"expect": {"type": "user"}}), json!({"sleep": 60})];
+    let (mut fx, board, key) = quick(&root, &hang);
+    own_pack(&fx, ASKS_TO_PUSH);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/ship"));
+    let preview: RunPreviewResult = call(&mut fx, "run.preview", &params);
+    params.approved_external = preview.external;
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("the run starts");
+    };
+    assert!(push_check(&mut fx, &run, "owner/repo", "feat/a").permitted);
+    assert!(!push_check(&mut fx, &run, "owner/repo", "main").permitted);
+    assert!(!push_check(&mut fx, &run, "other/repo", "feat/a").permitted);
+    let _: RunStopResult = call(
+        &mut fx,
+        "run.stop",
+        &RunStopParams {
+            run: run.clone(),
+            grace_secs: Some(1),
+        },
+    );
+    wait_state(&mut fx, &run, |state| matches!(state, RunState::Stopped {}));
+    assert!(!push_check(&mut fx, &run, "owner/repo", "feat/a").permitted);
+}
 
 #[test]
 fn a_workflow_of_the_boards_own_pack_is_previewed_and_run_once_its_line_is_trusted() {

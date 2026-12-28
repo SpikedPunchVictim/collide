@@ -24,6 +24,7 @@ import type {
   RunRecord,
   RunSummary,
 } from './types.ts'
+import type { ExternalGrantWireInput } from '../owner/generated.ts'
 import { parseBudget } from './budget.ts'
 import { readSourceFacts } from './source-facts.ts'
 import { type FollowUpRead, NO_FOLLOW_UPS, keepInPlan, readFollowUps, unkept } from './follow-ups.ts'
@@ -175,6 +176,8 @@ export interface LaunchTaskRequest {
   readonly budgetUsd?: number | null
   readonly guardMode?: GuardMode | null
   readonly presence?: Presence
+  /** The external actions the dialog listed; starting approves them for this run (ts-0504-sg). */
+  readonly approvedExternal?: readonly ExternalGrantWireInput[]
 }
 
 export interface LaunchTaskOutcome {
@@ -932,6 +935,7 @@ class LoopController implements Loop {
         ...(request.budgetUsd != null ? { budget_usd: request.budgetUsd } : {}),
         ...(request.guardMode != null ? { guard_mode: request.guardMode } : {}),
         ...(request.presence != null ? { presence: request.presence } : {}),
+        ...(request.approvedExternal?.length ? { approved_external: [...request.approvedExternal] } : {}),
       })
       if (result.outcome === 'refused') {
         const messages = result.problems.map((p) => p.message)

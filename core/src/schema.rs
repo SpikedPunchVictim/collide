@@ -393,7 +393,6 @@ pub fn registry() -> Registry {
     registry.add::<owner::ExternalEffectWire>();
     registry.add::<owner::ExternalGrantWire>();
     registry.add::<owner::GrantCheckRecordWire>();
-    registry.add::<owner::GrantRegisterParams>();
     registry.add::<owner::GrantAuthorizeParams>();
     registry.add::<owner::GrantAuthorizeResult>();
     registry.add::<owner::GrantLaunchParams>();

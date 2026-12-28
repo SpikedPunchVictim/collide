@@ -208,22 +208,21 @@ use collide_core::owner::{
     ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams, ConfigResetParams,
     ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleResult,
     DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
-    DaemonSubscribeResult, DeskFocusParams, DeskOpenParams, DeskOpenResult,
-    DeskScreenParams, DeskScreenResult, DeskSyncParams, DeskSyncResult, EnvCapture,
-    EventListParams, EventListResult, EventPostParams, ExternalEffectWire, FirstRunCheck,
-    GrantAuthorizeParams, GrantAuthorizeResult, GrantCheckRecordWire, GrantLaunchParams,
-    GrantRecordsResult, GrantRegisterParams, GroupItemStateWire, GroupListParams, GroupListResult,
-    GroupStartParams, GroupSummaryWire, HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason,
-    Notice, OWNER_PROTOCOL, OwnerInitializeResult, PhaseModelPrefsResult, PhaseModelSetParams,
-    QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged, QueueItem, QueueKind,
-    QueueListParams, QueueListResult, RecordedEgressWire, Request, Response, Routed, RpcError,
-    RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams,
-    RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams, RunListResult,
-    RunOutputNotice, RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams,
-    RunRecordResult, RunResourceSampleWire, RunResumeParams, RunRevokeHostParams,
-    RunRevokeHostResult, RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams,
-    RunSeenResult, RunSeenSetParams, RunStartFileParams, RunStartParams, RunStartResult,
-    RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
+    DaemonSubscribeResult, DeskFocusParams, DeskOpenParams, DeskOpenResult, DeskScreenParams,
+    DeskScreenResult, DeskSyncParams, DeskSyncResult, EnvCapture, EventListParams, EventListResult,
+    EventPostParams, ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
+    GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GroupItemStateWire,
+    GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire, HeldHostRecord,
+    MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult,
+    PhaseModelPrefsResult, PhaseModelSetParams, QueueAnswer, QueueAnswerParams, QueueAnswerResult,
+    QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult, RecordedEgressWire,
+    Request, Response, Routed, RpcError, RunAskAcceptParams, RunAskAcceptResult, RunCallsParams,
+    RunDetachParams, RunDiffParams, RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams,
+    RunListParams, RunListResult, RunOutputNotice, RunOutputParams, RunPauseParams,
+    RunPreviewParams, RunRecordParams, RunRecordResult, RunResourceSampleWire, RunResumeParams,
+    RunRevokeHostParams, RunRevokeHostResult, RunRewindParams, RunScope, RunSeenChanged,
+    RunSeenGetParams, RunSeenResult, RunSeenSetParams, RunStartFileParams, RunStartParams,
+    RunStartResult, RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
     RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX,
     TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
     TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
@@ -868,7 +867,7 @@ struct Shared {
     /// The keychain, which an ask's `secrets` resolve from at launch.
     secrets: Arc<dyn SecretStore>,
     /// One-launch external action grant sets (ts-0504-sg), immutable once registered.
-    grants: Mutex<BTreeMap<String, crate::external_grants::GrantSet>>,
+    grants: Arc<Mutex<BTreeMap<String, crate::external_grants::GrantSet>>>,
     /// Serializes JSON/JSONL read-modify-write persistence (`events.jsonl`, `groups.json`, templates, phase models).
     persist_lock: Mutex<()>,
     /// Serializes `group.advance` so concurrent callers cannot double-launch or overwrite a live run state.
@@ -1223,6 +1222,7 @@ impl Daemon {
                 }
             }))
         };
+        let grants: Arc<Mutex<BTreeMap<String, crate::external_grants::GrantSet>>> = Arc::default();
         // Adoption comes before the bind: a client that connects sees every phase in the state it is in.
         let phases = Phases::new(PhasesConfig {
             runs_dir: paths.runs_dir.clone(),
@@ -1265,7 +1265,21 @@ impl Daemon {
             },
             on_event: {
                 let hub = hub.clone();
-                Some(Arc::new(move |event: &Event| hub.publish_event(event)))
+                let grants = grants.clone();
+                Some(Arc::new(move |event: &Event| {
+                    // A launch's grants end with it (ts-0504-sg): a later re-prompt does not get them back.
+                    if let collide_core::events::EventBody::RunTransition { run, to, .. } =
+                        &event.body
+                        && crate::held_hosts::is_over(to)
+                        && let Some(set) = grants
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .get_mut(run)
+                    {
+                        set.close();
+                    }
+                    hub.publish_event(event)
+                }))
             },
             on_output: {
                 let hub = hub.clone();
@@ -1368,7 +1382,7 @@ impl Daemon {
             desks,
             collide_exe,
             secrets: ask_secrets,
-            grants: Mutex::new(BTreeMap::new()),
+            grants,
             persist_lock: Mutex::new(()),
             group_advance_lock: Mutex::new(()),
             desk_views: Mutex::default(),
@@ -1623,7 +1637,9 @@ fn record_egress_of_all_runs(store: &Store, runs_dir: &Path, log: &DaemonLog) {
     for run in runs.flatten() {
         let run = run.file_name().to_string_lossy().into_owned();
         if let Err(error) = crate::egress_log::record_run_egress(store, runs_dir, &run) {
-            log.line(&format!("run {run}: its egress decisions were not recorded: {error}"));
+            log.line(&format!(
+                "run {run}: its egress decisions were not recorded: {error}"
+            ));
         }
     }
 }
@@ -3375,7 +3391,6 @@ fn call(
         Method::WorkflowListTemplates => workflow_list_templates(shared),
         Method::WorkflowSetPhaseModel => workflow_set_phase_model(shared, session, params),
         Method::WorkflowGetPhaseModels => workflow_get_phase_models(shared),
-        Method::GrantRegister => grant_register(shared, session, params),
         Method::GrantAuthorize => grant_authorize(shared, session, params),
         Method::GrantClose => grant_close(shared, session, params),
         Method::GrantRecords => grant_records(shared, session, params),
@@ -3502,6 +3517,17 @@ fn run_start(
             "the daemon is shutting down",
         ));
     }
+    if !params.approved_external.is_empty() {
+        if session.defaults() {
+            return Err(refused_in_defaults("approving external actions"));
+        }
+        if let Some(agent) = session.caller().agent() {
+            return Err(RpcError::new(
+                code::NOT_PERMITTED,
+                format!("{agent} may not approve external actions"),
+            ));
+        }
+    }
     let root = board_root(shared, &params.board)?;
     let result = match shared.file_runs.start_quick(
         &shared.phases,
@@ -3509,7 +3535,10 @@ fn run_start(
         &root,
         matches!(session.caller(), Caller::Desk),
     ) {
-        Ok(run) => RunStartResult::Started { run },
+        Ok(run) => {
+            register_grants(shared, &run, &params.approved_external);
+            RunStartResult::Started { run }
+        }
         Err(problems) => RunStartResult::Refused { problems },
     };
     Ok(serde_json::to_value(result).expect("a result is JSON"))
@@ -4396,7 +4425,10 @@ fn event_post(
     .map_err(|err| RpcError::new(code::INVALID_PARAMS, err.to_string()))?;
     let path = shared.paths.runs_dir.with_file_name("events.jsonl");
     {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         crate::events_feed::append_event(&path, &event)
             .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err.to_string()))?;
     }
@@ -4406,10 +4438,7 @@ fn event_post(
 }
 
 /// `event.list` (ts-0506-ev): lists board events newest first.
-fn event_list(
-    shared: &Shared,
-    params: &serde_json::Value,
-) -> Result<serde_json::Value, RpcError> {
+fn event_list(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
     let params: EventListParams = read_params("event.list", params)?;
     let path = shared.paths.runs_dir.with_file_name("events.jsonl");
     let events = crate::events_feed::list_events(&path, params.board.as_deref())
@@ -4469,11 +4498,9 @@ fn group_to_wire(group: &PersistedGroup) -> GroupSummaryWire {
                 crate::group_run::GroupItemState::Running { run } => {
                     GroupItemStateWire::Running { run: run.clone() }
                 }
-                crate::group_run::GroupItemState::Merged { commit } => {
-                    GroupItemStateWire::Merged {
-                        commit: commit.clone(),
-                    }
-                }
+                crate::group_run::GroupItemState::Merged { commit } => GroupItemStateWire::Merged {
+                    commit: commit.clone(),
+                },
                 crate::group_run::GroupItemState::Unmerged { reason } => {
                     GroupItemStateWire::Unmerged {
                         reason: reason.clone(),
@@ -4549,6 +4576,7 @@ fn group_start(
             budget_usd: per_run_budget,
             guard_mode: params.guard_mode,
             presence: params.presence,
+            approved_external: Vec::new(),
         };
         match shared
             .file_runs
@@ -4576,9 +4604,12 @@ fn group_start(
     };
     let path = shared.paths.runs_dir.with_file_name("groups.json");
     {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         groups.push(record.clone());
         atomic_write_json(&path, &groups)
             .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
@@ -4589,9 +4620,12 @@ fn group_start(
 /// `group.list` (ts-0467-ym): returns persisted group runs.
 fn group_list(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     let path = shared.paths.runs_dir.with_file_name("groups.json");
-    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let groups: Vec<PersistedGroup> = load_json_or_err(&path)
-        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let _guard = shared
+        .persist_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let groups: Vec<PersistedGroup> =
+        load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     let wire = groups.iter().map(group_to_wire).collect();
     Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
 }
@@ -4642,9 +4676,12 @@ fn group_advance(
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut initial_changed = false;
     let snapshot: Vec<PersistedGroup> = {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         for group in &mut groups {
             let running_keys: Vec<(String, String)> = group
                 .state
@@ -4710,7 +4747,9 @@ fn group_advance(
 
     if candidates.is_empty() {
         let wire = snapshot.iter().map(group_to_wire).collect();
-        return Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"));
+        return Ok(
+            serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON")
+        );
     }
 
     // Phase 2: launch candidates WITHOUT holding `persist_lock`.
@@ -4727,6 +4766,7 @@ fn group_advance(
             budget_usd: c.budget_usd,
             guard_mode: c.guard_mode,
             presence: c.presence,
+            approved_external: Vec::new(),
         };
         let outcome = shared
             .file_runs
@@ -4743,9 +4783,12 @@ fn group_advance(
 
     // Phase 3: re-acquire `persist_lock`, re-read latest state, apply outcomes, write atomically.
     let updated: Vec<PersistedGroup> = {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         for (group_id, key, outcome) in outcomes {
             if let Some(group) = groups.iter_mut().find(|g| g.id == group_id) {
                 match outcome {
@@ -4762,7 +4805,9 @@ fn group_advance(
     Ok(serde_json::to_value(GroupListResult { groups: wire }).expect("a result is JSON"))
 }
 
-fn server_known_model_aliases(shared: &Shared) -> Result<std::collections::BTreeSet<String>, String> {
+fn server_known_model_aliases(
+    shared: &Shared,
+) -> Result<std::collections::BTreeSet<String>, String> {
     let lines = shared.config.lines();
     let home = lines.home().and_then(|p| p.to_str());
     let models = crate::models::load_user_models(home).map_err(|e| e.to_string())?;
@@ -4834,9 +4879,12 @@ fn workflow_save_template(
         .runs_dir
         .with_file_name("workflow_templates.json");
     {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut templates: Vec<WorkflowTemplateWire> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut templates: Vec<WorkflowTemplateWire> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         templates.retain(|t| t.name != wire.name);
         templates.push(wire.clone());
         atomic_write_json(&path, &templates)
@@ -4851,9 +4899,12 @@ fn workflow_list_templates(shared: &Shared) -> Result<serde_json::Value, RpcErro
         .paths
         .runs_dir
         .with_file_name("workflow_templates.json");
-    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let templates: Vec<WorkflowTemplateWire> = load_json_or_err(&path)
-        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let _guard = shared
+        .persist_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let templates: Vec<WorkflowTemplateWire> =
+        load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     Ok(serde_json::to_value(WorkflowListTemplatesResult { templates }).expect("a result is JSON"))
 }
 
@@ -4891,9 +4942,12 @@ fn workflow_set_phase_model(
     }
     let path = shared.paths.runs_dir.with_file_name("phase_models.json");
     let models = {
-        let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut models: BTreeMap<String, String> = load_json_or_err(&path)
-            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut models: BTreeMap<String, String> =
+            load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         models.insert(phase, model);
         atomic_write_json(&path, &models)
             .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
@@ -4905,9 +4959,12 @@ fn workflow_set_phase_model(
 /// `workflow.get_phase_models` (ts-0563-sp): returns preferred models per phase for future runs.
 fn workflow_get_phase_models(shared: &Shared) -> Result<serde_json::Value, RpcError> {
     let path = shared.paths.runs_dir.with_file_name("phase_models.json");
-    let _guard = shared.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-    let models: BTreeMap<String, String> = load_json_or_err(&path)
-        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let _guard = shared
+        .persist_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let models: BTreeMap<String, String> =
+        load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     Ok(serde_json::to_value(PhaseModelPrefsResult { models }).expect("a result is JSON"))
 }
 
@@ -4927,51 +4984,30 @@ fn effect_to_wire(effect: crate::external_grants::ExternalEffect) -> ExternalEff
     }
 }
 
-/// `grant.register` (ts-0504-sg): binds an immutable grant list to one launch. Cannot widen an existing launch.
-fn grant_register(
+/// Binds the list approved with Start to its run (ts-0504-sg). Nothing else adds a grant.
+fn register_grants(
     shared: &Shared,
-    session: &Session,
-    params: &serde_json::Value,
-) -> Result<serde_json::Value, RpcError> {
-    if session.defaults() {
-        return Err(refused_in_defaults("grant.register"));
-    }
-    if session.caller().agent().is_some() {
-        return Err(RpcError::new(
-            code::NOT_PERMITTED,
-            "an agent may not register external launch grants",
-        ));
-    }
-    let params: GrantRegisterParams = read_params("grant.register", params)?;
-    if params.launch_id.trim().is_empty() {
-        return Err(RpcError::new(
-            code::INVALID_PARAMS,
-            "launch_id cannot be empty",
-        ));
-    }
-    let mut table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
-    if table.contains_key(&params.launch_id) {
-        return Err(RpcError::new(
-            code::INVALID_PARAMS,
-            format!("grants for launch `{}` are immutable and already registered", params.launch_id),
-        ));
-    }
-    let grants = params
-        .grants
-        .into_iter()
+    run: &str,
+    approved: &[collide_core::owner::ExternalGrantWire],
+) {
+    let grants = approved
+        .iter()
         .map(|g| crate::external_grants::ExternalGrant {
-            host: g.host,
-            target: g.target,
+            host: g.host.clone(),
+            target: g.target.clone(),
             effect: effect_from_wire(g.effect),
-            sign_in: g.sign_in,
-            branches: g.branches,
+            sign_in: g.sign_in.clone(),
+            branches: g.branches.clone(),
         })
         .collect();
-    table.insert(
-        params.launch_id.clone(),
-        crate::external_grants::GrantSet::new(params.launch_id, grants),
-    );
-    Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
+    shared
+        .grants
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(
+            run.to_string(),
+            crate::external_grants::GrantSet::new(run.to_string(), grants),
+        );
 }
 
 /// `grant.authorize` (ts-0504-sg): checks an external side effect against a launch's immutable grants.
@@ -4992,11 +5028,23 @@ fn grant_authorize(
         Caller::RunAgent { run } if params.launch_id != *run => {
             return Err(RpcError::new(
                 code::NOT_PERMITTED,
-                format!("the agent of run {run} may not authorize grants for launch `{}`", params.launch_id),
+                format!(
+                    "the agent of run {run} may not authorize grants for launch `{}`",
+                    params.launch_id
+                ),
             ));
         }
         _ => {}
     }
+    // A grant ends with its launch. Read before the table is locked.
+    let over = !matches!(
+        shared.phases.settled_run_state(&params.launch_id),
+        Some(
+            collide_core::state::RunState::Running {}
+                | collide_core::state::RunState::Paused { .. }
+                | collide_core::state::RunState::Integrating {}
+        )
+    );
     let mut table = shared.grants.lock().unwrap_or_else(|e| e.into_inner());
     let Some(set) = table.get_mut(&params.launch_id) else {
         return Ok(serde_json::to_value(GrantAuthorizeResult {
@@ -5006,6 +5054,9 @@ fn grant_authorize(
         })
         .expect("a result is JSON"));
     };
+    if over {
+        set.close();
+    }
     let result = match set.authorize(
         &params.host,
         &params.target,
@@ -5068,7 +5119,10 @@ fn grant_records(
         Caller::RunAgent { run } if params.launch_id != *run => {
             return Err(RpcError::new(
                 code::NOT_PERMITTED,
-                format!("the agent of run {run} may not read grant records for launch `{}`", params.launch_id),
+                format!(
+                    "the agent of run {run} may not read grant records for launch `{}`",
+                    params.launch_id
+                ),
             ));
         }
         _ => {}

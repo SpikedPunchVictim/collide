@@ -1521,7 +1521,6 @@ export interface Schemas {
   GrantCheckRecordWire?: GrantCheckRecordWire
   GrantLaunchParams?: GrantLaunchParams
   GrantRecordsResult?: GrantRecordsResult
-  GrantRegisterParams?: GrantRegisterParams
   GroupItemStateWire?: GroupItemStateWire
   GroupListParams?: GroupListParams
   GroupListResult?: GroupListResult
@@ -3704,13 +3703,6 @@ export interface GrantRecordsResult {
   records: GrantCheckRecordWire[]
 }
 /**
- * `grant.register` params (ts-0504-sg): binds immutable grants to one launch.
- */
-export interface GrantRegisterParams {
-  grants: ExternalGrantWire[]
-  launch_id: string
-}
-/**
  * `group.list` params (ts-0467-ym).
  */
 export interface GroupListParams {}
@@ -4621,6 +4613,10 @@ export interface Sort {
 export interface Workflow {
   accepts?: Accepts | null
   /**
+   * What a run of this workflow may do outside the machine (ts-0504-sg). The person approves the list with Start.
+   */
+  external?: ExternalGrantWire[]
+  /**
    * A `pack/name` integrate implementation. A workflow without one cannot be accepted (0.4).
    */
   integrate?: string | null
@@ -5296,6 +5292,10 @@ export interface RunPreviewResult {
   badges?: PreviewBadge[]
   budget_usd?: number | null
   expected_duration_secs?: number | null
+  /**
+   * What the workflow asks to do outside the machine (ts-0504-sg).
+   */
+  external?: ExternalGrantWire[]
   implementations: {
     [k: string]: string
   }
@@ -5593,6 +5593,11 @@ export interface RunStartFileParams {
  * person is present). A caller that leaves it out, as every caller from before it existed does, is `present`.
  */
 export interface RunStartParams {
+  /**
+   * The external actions the person approved with this Start (ts-0504-sg): the workflow's `external:` list as
+   * `run.preview` showed it. Empty grants nothing.
+   */
+  approved_external?: ExternalGrantWire[]
   board: string
   budget_usd?: number | null
   guard_mode?: GuardMode | null
