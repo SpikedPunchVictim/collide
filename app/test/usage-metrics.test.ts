@@ -1,88 +1,109 @@
 // Unit tests for phase cost, usage aggregation, limit pace, and model comparison (ts-0442-er, ts-0562-us, ts-0563-sp).
 import { describe, expect, test } from 'vitest'
 import {
-  type UsageEntryRow,
+  type UsageStep,
   aggregateUsage,
   compareModels,
+  costToday,
   limitLastsUntilReset,
+  limitPace,
   summarizeCost,
+  tightestLimit,
 } from '../src/runs/usage.ts'
 
-describe('aggregateUsage and limitLastsUntilReset', () => {
-  const rows: UsageEntryRow[] = [
-    {
-      runId: 'r1',
-      project: 'alpha',
-      epic: 'ep-1',
-      workflow: 'collide/quick',
-      phase: 'build',
-      model: 'm1',
-      costUsd: 1.0,
-      outputTokens: 200,
-      totalTokens: 1000,
-      modelTimeMs: 4000,
-      waitMs: 500,
-      accepted: true,
-      acceptedFirstTry: true,
-      passedFirstTry: true,
-      timestampMs: 1000,
-    },
-    {
-      runId: 'r2',
-      project: 'alpha',
-      epic: 'ep-1',
-      workflow: 'collide/quick',
-      phase: 'build',
-      model: 'm2',
-      costUsd: 2.0,
-      outputTokens: 100,
-      totalTokens: 500,
-      modelTimeMs: null,
-      waitMs: 200,
-      accepted: false,
-      acceptedFirstTry: false,
-      passedFirstTry: false,
-      timestampMs: 2000,
-    },
+const NOW = new Date(2026, 11, 28, 12, 0).getTime()
+const at = (day: number, hour = 9) => new Date(2026, 11, day, hour).getTime()
+const step = (over: Partial<UsageStep>): UsageStep => ({
+  run: 'r1',
+  workflow: 'collide/quick',
+  phase: 'build',
+  accepted: false,
+  first_time: false,
+  phase_first_time: true,
+  at_ms: at(28),
+  ...over,
+})
+const read = (steps: UsageStep[], range: 1 | 7 = 7, by: 'model' | 'project' | 'epic' = 'model') =>
+  aggregateUsage(steps, { by, measure: 'cost', range, nowMs: NOW })
+
+describe('aggregateUsage', () => {
+  const steps = [
+    step({ model: 'm1', board: 'a', epic: 'ep-1', cost_usd: 1, tokens: 1000, accepted: true, first_time: true }),
+    step({ model: 'm1', board: 'a', epic: 'ep-1', agent_ms: 4000, wait_ms: 500, accepted: true, first_time: true }),
+    step({ run: 'r2', model: 'm2', board: 'b', cost_usd: 2, tokens: 500, wait_ms: 200 }),
+    step({ run: 'r0', model: 'm1', cost_usd: 8, at_ms: at(20) }),
   ]
 
-  test('aggregates totals including discarded runs in cost per accepted run', () => {
-    const summary = aggregateUsage(rows, 'model')
-    expect(summary.totalCostUsd).toBe(3.0)
-    expect(summary.acceptedRuns).toBe(1)
-    expect(summary.acceptedFirstTry).toBe(1)
-    expect(summary.costPerAcceptedRun).toBe(3.0)
-    expect(summary.waitForPersonMs).toBe(700)
-    expect(summary.groups.map((g) => g.key)).toEqual(['m2', 'm1'])
+  test('counts thrown away runs in the cost per accepted run, and sets the period before beside it', () => {
+    const report = read(steps)
+    expect(report.totals).toMatchObject({ accepted: 1, firstTime: 1, costPerAccepted: 3, waitMs: 700, agentMs: 4000 })
+    expect(report.totals.cost).toEqual({ value: 3, atLeast: false })
+    expect(report.before.cost.value).toBe(8)
+    expect(report.groups.map((g) => g.key)).toEqual(['m2', 'm1'])
   })
 
-  test('handles empty store and limit pace', () => {
-    expect(aggregateUsage([], 'project').totalCostUsd).toBeNull()
-    expect(limitLastsUntilReset(0.4, 0.5)).toBe(true)
-    expect(limitLastsUntilReset(0.8, 0.5)).toBe(false)
+  test('adds the columns and the groups up to the totals in every grouping', () => {
+    for (const by of ['model', 'project', 'epic'] as const) {
+      const report = read(steps, 7, by)
+      expect(report.columns.reduce((sum, c) => sum + (c.total ?? 0), 0)).toBe(3)
+      expect(report.groups.reduce((sum, g) => sum + (g.cost.value ?? 0), 0)).toBe(3)
+    }
+  })
+
+  test('splits a run across midnight by when each figure was recorded', () => {
+    const across = [step({ cost_usd: 1, at_ms: at(27, 23) }), step({ cost_usd: 2, at_ms: at(28, 0) })]
+    expect(read(across, 1).totals.cost.value).toBe(2)
+    expect(read(across, 1).before.cost.value).toBe(1)
+    expect(read(across).columns.map((c) => c.total)).toEqual([null, null, null, null, null, 1, 2])
+  })
+
+  test('never reads a cost that was not reported as zero', () => {
+    expect(read([step({})]).totals.cost).toEqual({ value: null, atLeast: false })
+    expect(read([step({ cost_usd: 1 }), step({ run: 'r2' })]).totals.cost).toEqual({ value: 1, atLeast: true })
+    expect(costToday([step({})], NOW)).toBeNull()
+  })
+
+  test('reads an empty store as missing', () => {
+    const report = read([])
+    expect(report.totals).toMatchObject({ runs: 0, accepted: 0, costPerAccepted: null, waitMs: null })
+    expect(report.groups).toEqual([])
+  })
+})
+
+describe('limits', () => {
+  // Half of the five hours gone when it was reported.
+  const limit = (used: number, window = 'five_hour') => ({
+    agent: 'Claude',
+    window,
+    used,
+    resets_ms: NOW + 2.5 * 3_600_000,
+    at_ms: NOW,
+  })
+
+  test('says whether a limit lasts until its reset, and guesses no window it does not know', () => {
+    expect(limitPace(limit(0.4))).toEqual({ name: 'Claude 5-hour limit', lasts: true })
+    expect(limitPace(limit(0.8)).lasts).toBe(false)
+    expect(limitPace(limit(0.8, 'overage')).lasts).toBeNull()
     expect(limitLastsUntilReset(null, 0.5)).toBeNull()
+  })
+
+  test('takes the one that runs out early as the tightest', () => {
+    expect(tightestLimit([limit(0.9, 'overage'), limit(0.8)])?.window).toBe('five_hour')
+    expect(tightestLimit([])).toBeNull()
   })
 })
 
 describe('compareModels', () => {
   test('computes median tokens/sec excluding null model times and flags < 10 steps ineligible', () => {
-    const mk = (i: number, model: string, out: number | null, ms: number | null): UsageEntryRow => ({
-      runId: `r-${model}-${i}`,
-      project: 'alpha',
-      epic: null,
-      workflow: 'collide/quick',
-      phase: 'build',
-      model,
-      costUsd: 0.5,
-      outputTokens: out,
-      totalTokens: out,
-      modelTimeMs: ms,
-      waitMs: 9000,
-      accepted: true,
-      acceptedFirstTry: true,
-      passedFirstTry: true,
-      timestampMs: i,
-    })
+    const mk = (i: number, model: string, out: number | null, ms: number | null): UsageStep =>
+      step({
+        run: `r-${model}-${i}`,
+        model,
+        cost_usd: 0.5,
+        ...(out === null ? {} : { output_tokens: out }),
+        ...(ms === null ? {} : { model_ms: ms }),
+        accepted: true,
+      })
     const rows = [
       ...Array.from({ length: 10 }, (_, i) => mk(i, 'fast', 100, 2000)),
       mk(1, 'few', 200, 1000),

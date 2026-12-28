@@ -14,7 +14,9 @@ import {
   splitShare,
   visibleStatusItems,
 } from './status-bar.ts'
-import { type UsageEntryRow, type UsageGroupBy, aggregateUsage, compareModels } from '../runs/usage.ts'
+import { costToday, dayStart, limitPace, tightestLimit } from '../runs/usage.ts'
+import { UsagePanel } from './UsagePanel.tsx'
+import type * as G from '../owner/generated.ts'
 
 export interface StatusBarData {
   readonly workingCount: number
@@ -29,10 +31,11 @@ export interface StatusBarData {
   readonly ports?: readonly { readonly run: string; readonly port: number }[] | null
   readonly unpushed?: number | null
   readonly history?: readonly HistoryPoint[]
-  readonly limitLabel?: string | null
   readonly runs?: readonly (RunMemoryShare & { readonly workCopy?: string | null })[]
   readonly branches?: readonly { readonly name: string; readonly branch: string | null; readonly unpushed: number | null }[]
-  readonly usageRows?: readonly UsageEntryRow[]
+  /** `run.usage`'s result, or null while it was not read. */
+  readonly usage?: G.UsageQueryResultOutput | null
+  readonly projectNames?: ReadonlyMap<string, string>
 }
 
 const DEFAULT_ENABLED: readonly StatusItemId[] = ['agents', 'branch', 'cpu', 'ram', 'disk', 'ports', 'cost', 'limit']
@@ -102,7 +105,6 @@ export function StatusBar({
   const [openTab, setOpenTab] = useState<'computer' | 'branches' | 'usage' | null>(defaultOpenTab)
   // The item that raised the sheet: only it, of the bar's items, closes it again.
   const [openedBy, setOpenedBy] = useState<StatusItemId | null>(null)
-  const [groupBy, setGroupBy] = useState<UsageGroupBy>('model')
   const rootRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -177,13 +179,18 @@ export function StatusBar({
     setOpenTab(openTab !== null && openedBy === id ? null : target)
     setOpenedBy(id)
   }
-  const usageRows = data.usageRows ?? []
-  const usage = aggregateUsage(usageRows, groupBy)
-  const midnight = new Date().setHours(0, 0, 0, 0)
-  const todayRows = usageRows.filter((row) => row.timestampMs >= midnight)
-  // No run today cost nothing; runs with no recorded price cost an unknown amount.
-  const todayCost = todayRows.length === 0 ? 0 : aggregateUsage(todayRows, 'model').totalCostUsd
-  const modelCmp = compareModels(usageRows, 'build')
+  // No call today cost nothing; calls with no reported cost cost an unknown amount.
+  const nowMs = Date.now()
+  const steps = data.usage?.steps
+  const spentToday = steps?.some((step) => step.at_ms >= dayStart(nowMs))
+  const todayCost = steps === undefined ? null : spentToday ? costToday(steps, nowMs) : 0
+  const limit = tightestLimit(data.usage?.limits ?? [])
+  const limitLabel =
+    limit === null
+      ? data.usage == null
+        ? 'Limit missing'
+        : 'No limit reported'
+      : `${limitPace(limit).name} ${Math.round(limit.used * 100)}%${limitPace(limit).lasts === false ? ', runs out early' : ''}`
 
   return (
     <div
@@ -336,125 +343,12 @@ export function StatusBar({
               </div>
             </div>
           ) : openTab === 'usage' ? (
-            <div className="flex flex-col gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">
-                  {usage.totalCostUsd === null
-                    ? 'Cost: missing (API-equivalent estimate)'
-                    : `Cost: $${usage.totalCostUsd.toFixed(2)} (API-equivalent estimate — not a subscription bill)`}
-                </span>
-                <span className="text-muted-foreground">
-                  {`Accepted: ${usage.acceptedRuns} (${usage.acceptedFirstTry} first time)`}
-                </span>
-                <span className="text-muted-foreground">
-                  {usage.costPerAcceptedRun === null
-                    ? 'Per accepted: missing'
-                    : `Per accepted: $${usage.costPerAcceptedRun.toFixed(2)}`}
-                </span>
-                <div className="ml-auto flex gap-1">
-                  {(['project', 'workflow', 'phase', 'model'] as const).map((g) => (
-                    <Button
-                      key={g}
-                      type="button"
-                      size="sm"
-                      variant={groupBy === g ? 'secondary' : 'ghost'}
-                      onClick={() => setGroupBy(g)}
-                    >
-                      {g}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-              {usage.groups.length === 0 ? (
-                <p className="text-muted-foreground">No usage rows recorded yet.</p>
-              ) : (
-                <table className="w-full text-left">
-                  <thead>
-                    <tr className="border-b text-muted-foreground">
-                      <th className="py-1">Group</th>
-                      <th className="py-1">Runs</th>
-                      <th className="py-1">Cost (est.)</th>
-                      <th className="py-1">Tokens</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {usage.groups.map((row) => (
-                      <tr key={row.key} className="border-b">
-                        <td className="py-1 font-mono">{row.key}</td>
-                        <td className="py-1">{row.runs}</td>
-                        <td className="py-1">{row.costUsd === null ? 'missing' : `$${row.costUsd.toFixed(2)}`}</td>
-                        <td className="py-1">{row.tokens === null ? 'missing' : row.tokens}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-              {modelCmp.length === 0 ? null : (
-                <div className="flex flex-col gap-1">
-                  <span className="font-semibold">Compare models (build phase)</span>
-                  <table className="w-full text-left">
-                    <thead>
-                      <tr className="border-b text-muted-foreground">
-                        <th className="py-1">Model</th>
-                        <th className="py-1">Steps</th>
-                        <th className="py-1">Tokens/s</th>
-                        <th className="py-1">Pass 1st</th>
-                        {onUseModelForBuild === undefined ? null : <th className="py-1">Action</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {modelCmp.map((m) => (
-                        <tr key={m.model} className="border-b">
-                          <td className="py-1 font-mono">
-                            {m.model}
-                            {m.eligibleForBest ? '' : ' (<10 steps)'}
-                          </td>
-                          <td className="py-1">{m.steps}</td>
-                          <td className="py-1">
-                            {m.medianTokensPerSec === null ? 'missing' : m.medianTokensPerSec.toFixed(1)}
-                          </td>
-                          <td className="py-1">{`${Math.round(m.passRateFirstTry * 100)}%`}</td>
-                          {onUseModelForBuild === undefined ? null : (
-                            <td className="py-1">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => onUseModelForBuild(m.model)}
-                                title={`Use ${m.model} for Build on future runs`}
-                              >
-                                Use for Build
-                              </Button>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1 text-xs">
-              {(data.branches ?? []).length === 0 ? (
-                <p className="text-muted-foreground">No open projects with branch details.</p>
-              ) : (
-                (data.branches ?? []).map((b) => (
-                  <div key={b.name} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5">
-                    <span className="font-semibold">{b.name}</span>
-                    <span className="font-mono text-muted-foreground">{b.branch ?? 'missing'}</span>
-                    <span>
-                      {b.unpushed === null
-                        ? 'Not pushed: missing'
-                        : b.unpushed > 0
-                          ? `${b.unpushed} not pushed`
-                          : 'Up to date'}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
+            <UsagePanel
+              usage={data.usage ?? null}
+              projectNames={data.projectNames}
+              onUseModelForBuild={onUseModelForBuild}
+            />
+          ) : null}
         </section>
       )}
       <footer aria-label="Status bar" className="flex h-8 items-center gap-3 overflow-hidden px-4 whitespace-nowrap">
@@ -524,7 +418,7 @@ export function StatusBar({
           if (id === 'limit') {
             return (
               <button key={id} type="button" onClick={(e) => press('limit', 'usage', e.currentTarget)} className="cursor-pointer hover:underline">
-                {data.limitLabel ?? 'Limit missing'}
+                {limitLabel}
               </button>
             )
           }

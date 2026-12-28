@@ -50,7 +50,7 @@ import { CommsPage } from './comms/CommsPage.tsx'
 import { EventsFeed } from './events/EventsPage.tsx'
 import { openPorts, useHostSample } from './frame/host-sample.ts'
 import { StatusBar } from './frame/StatusBar.tsx'
-import type { UsageEntryRow } from './runs/usage.ts'
+import { useUsage } from './frame/useUsage.ts'
 import { DeskButton } from './desk/DeskButton.tsx'
 import { DeskDock } from './desk/DeskDock.tsx'
 import { buildScreenContext, describeSharedContext } from './desk/context.ts'
@@ -186,30 +186,7 @@ function Window({
     () => workingTasks(state.boardId, state.runs, state.items, Date.now()),
     [state.boardId, state.runs, state.items],
   )
-  const usageRows = useMemo<readonly UsageEntryRow[]>(
-    () =>
-      state.runs.flatMap((run) =>
-        run.phases.map((phase) => ({
-          runId: run.id,
-          project: run.board ?? 'none',
-          epic: null,
-          workflow: run.workflow,
-          phase: phase.name,
-          model: phase.instances.at(-1)?.model ?? null,
-          costUsd: phase.spend_usd ?? null,
-          outputTokens: null,
-          totalTokens: null,
-          // Keep modelTimeMs null until real model-only writing time is read (never wall-clock phase time).
-          modelTimeMs: null,
-          waitMs: null,
-          accepted: run.state.state === 'ended',
-          acceptedFirstTry: false,
-          passedFirstTry: phase.round <= 1 && run.state.state === 'ended',
-          timestampMs: run.started_ms,
-        })),
-      ),
-    [state.runs],
-  )
+  const usage = useUsage(owner, state.runs)
   const board = state.boards.find((each) => each.id === state.boardId)
   const missing = board !== undefined && isMissing(board)
   // A missing board has nothing to read: its page is the missing page, and no view or task is asked for.
@@ -530,7 +507,8 @@ function Window({
                 runs: host.runs,
                 history: host.history,
                 ports: openPorts(host.runs),
-                usageRows,
+                usage,
+                projectNames: new Map(state.boards.map((each) => [each.id, boardName(each)])),
                 branches: state.boards
                   .filter((each) => !isMissing(each))
                   .map((each) => {

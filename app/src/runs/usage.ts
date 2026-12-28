@@ -82,107 +82,152 @@ export function summarizeCost(
   }
 }
 
-export interface UsageEntryRow {
-  readonly runId: string
-  readonly project: string
-  readonly epic: string | null
-  readonly workflow: string
-  readonly phase: string
-  readonly model: string | null
-  readonly costUsd: number | null
-  readonly outputTokens: number | null
-  readonly totalTokens: number | null
-  readonly modelTimeMs: number | null
-  readonly waitMs: number | null
-  readonly accepted: boolean
-  readonly acceptedFirstTry: boolean
-  readonly passedFirstTry: boolean
-  readonly timestampMs: number
-}
+/** One stored figure of `run.usage`: a call's cost and tokens, or a phase's agent time and waits (ts-0562-us). */
+export type UsageStep = G.UsageQueryResultOutput['steps'][number]
+export type UsageLimit = G.UsageQueryResultOutput['limits'][number]
 
 export type UsageGroupBy = 'project' | 'epic' | 'workflow' | 'phase' | 'model'
+export type UsageMeasure = 'cost' | 'tokens' | 'time'
+/** How many days a range is, today included. */
+export type UsageRange = 1 | 7 | 30 | 90
 
-export interface UsageGroupTotal {
-  readonly key: string
-  readonly costUsd: number | null
+export interface UsageFigures {
+  /** Null when nothing was recorded; `atLeast` says a run reported no cost. */
+  readonly cost: Figure
   readonly tokens: number | null
-  readonly agentTimeMs: number | null
+  readonly agentMs: number | null
   readonly runs: number
 }
 
-export interface UsageSummary {
-  readonly totalCostUsd: number | null
-  readonly costPerAcceptedRun: number | null
-  readonly acceptedRuns: number
-  readonly acceptedFirstTry: number
-  readonly waitForPersonMs: number | null
-  readonly groups: readonly UsageGroupTotal[]
+export interface UsageTotals extends UsageFigures {
+  /** Every run's cost, those thrown away included, over the runs accepted. */
+  readonly costPerAccepted: number | null
+  readonly accepted: number
+  readonly firstTime: number
+  readonly waitMs: number | null
 }
 
-function sumNullable(values: readonly (number | null)[]): number | null {
-  let seen = false
-  let sum = 0
-  for (const v of values) {
-    if (v !== null && Number.isFinite(v)) {
-      seen = true
-      sum += v
-    }
-  }
-  return seen ? sum : null
+export interface UsageColumn {
+  readonly startMs: number
+  /** By group key; a group with nothing here is left out. */
+  readonly values: ReadonlyMap<string, number>
+  readonly total: number | null
 }
 
-export function aggregateUsage(rows: readonly UsageEntryRow[], groupBy: UsageGroupBy): UsageSummary {
-  const byRun = new Map<string, UsageEntryRow[]>()
-  const byGroup = new Map<string, UsageEntryRow[]>()
-  for (const row of rows) {
-    const runList = byRun.get(row.runId) ?? []
-    runList.push(row)
-    byRun.set(row.runId, runList)
+export interface UsageReport {
+  readonly totals: UsageTotals
+  /** The period of the same length before. */
+  readonly before: UsageTotals
+  /** Largest first by the chosen measure: the table. */
+  readonly groups: readonly (UsageFigures & { readonly key: string })[]
+  readonly columns: readonly UsageColumn[]
+}
 
-    const gKey =
-      groupBy === 'project'
-        ? row.project
-        : groupBy === 'epic'
-          ? (row.epic ?? 'none')
-          : groupBy === 'workflow'
-            ? row.workflow
-            : groupBy === 'phase'
-              ? row.phase
-              : (row.model ?? 'unknown')
-    const gList = byGroup.get(gKey) ?? []
-    gList.push(row)
-    byGroup.set(gKey, gList)
+function sumNullable(values: readonly (number | null | undefined)[]): number | null {
+  let sum: number | null = null
+  for (const v of values) if (v != null && Number.isFinite(v)) sum = (sum ?? 0) + v
+  return sum
+}
+
+function groupBy<T>(list: readonly T[], key: (each: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const each of list) {
+    const k = key(each)
+    const own = groups.get(k)
+    if (own === undefined) groups.set(k, [each])
+    else own.push(each)
   }
+  return groups
+}
 
-  let acceptedRuns = 0
-  let acceptedFirstTry = 0
-  for (const runRows of byRun.values()) {
-    if (runRows.some((r) => r.accepted)) acceptedRuns++
-    if (runRows.some((r) => r.acceptedFirstTry)) acceptedFirstTry++
-  }
+export function groupKey(step: UsageStep, by: UsageGroupBy): string {
+  if (by === 'project') return step.board ?? 'none'
+  if (by === 'epic') return step.epic ?? 'none'
+  if (by === 'model') return step.model ?? 'unknown'
+  return by === 'phase' ? step.phase : step.workflow
+}
 
-  const totalCostUsd = sumNullable(rows.map((r) => r.costUsd))
-  const costPerAcceptedRun =
-    totalCostUsd !== null && acceptedRuns > 0 ? totalCostUsd / acceptedRuns : null
-  const waitForPersonMs = sumNullable(rows.map((r) => r.waitMs))
-
-  const groups: UsageGroupTotal[] = [...byGroup.entries()].map(([key, list]) => ({
-    key,
-    costUsd: sumNullable(list.map((r) => r.costUsd)),
-    tokens: sumNullable(list.map((r) => r.totalTokens)),
-    agentTimeMs: sumNullable(list.map((r) => r.modelTimeMs)),
-    runs: new Set(list.map((r) => r.runId)).size,
-  }))
-  groups.sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1))
-
+function figures(steps: readonly UsageStep[]): UsageFigures {
+  const runs = new Set(steps.map((s) => s.run))
+  const priced = new Set(steps.filter((s) => s.cost_usd != null).map((s) => s.run))
+  const cost = sumNullable(steps.map((s) => s.cost_usd))
   return {
-    totalCostUsd,
-    costPerAcceptedRun,
-    acceptedRuns,
-    acceptedFirstTry,
-    waitForPersonMs,
-    groups,
+    cost: { value: cost, atLeast: cost !== null && priced.size < runs.size },
+    tokens: sumNullable(steps.map((s) => s.tokens)),
+    agentMs: sumNullable(steps.map((s) => s.agent_ms)),
+    runs: runs.size,
   }
+}
+
+function totalsOf(steps: readonly UsageStep[]): UsageTotals {
+  const all = figures(steps)
+  const accepted = new Set(steps.filter((s) => s.accepted).map((s) => s.run)).size
+  return {
+    ...all,
+    accepted,
+    firstTime: new Set(steps.filter((s) => s.first_time).map((s) => s.run)).size,
+    costPerAccepted: all.cost.value !== null && accepted > 0 ? all.cost.value / accepted : null,
+    waitMs: sumNullable(steps.map((s) => s.wait_ms)),
+  }
+}
+
+const measured = (f: UsageFigures, measure: UsageMeasure) =>
+  measure === 'cost' ? f.cost.value : measure === 'tokens' ? f.tokens : f.agentMs
+
+/** Local midnight `days` days before the day of `ms`. By the calendar, so a 23-hour day is one day. */
+export function dayStart(ms: number, days = 0): number {
+  const d = new Date(ms)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - days).getTime()
+}
+
+/** The starts of the range's columns: hours of today, days, or for 90 days the weeks that end today. */
+function columnStarts(range: UsageRange, nowMs: number): number[] {
+  if (range === 1) {
+    const midnight = dayStart(nowMs)
+    const hours = Math.floor((nowMs - midnight) / 3_600_000) + 1
+    return Array.from({ length: hours }, (_, i) => midnight + i * 3_600_000)
+  }
+  const step = range === 90 ? 7 : 1
+  const count = Math.ceil(range / step)
+  return Array.from({ length: count }, (_, i) => dayStart(nowMs, Math.min(range - 1, (count - i) * step - 1)))
+}
+
+/** The totals, the table and the chart's columns of a range, all added up from the same steps, so they agree. */
+export function aggregateUsage(
+  steps: readonly UsageStep[],
+  options: { readonly by: UsageGroupBy; readonly measure: UsageMeasure; readonly range: UsageRange; readonly nowMs: number },
+): UsageReport {
+  const { by, measure, range, nowMs } = options
+  const from = dayStart(nowMs, range - 1)
+  const inside = steps.filter((s) => s.at_ms >= from)
+  const earlier = dayStart(from, range)
+  const byGroup = groupBy(inside, (s) => groupKey(s, by))
+  const groups = [...byGroup]
+    .map(([key, list]) => ({ key, ...figures(list) }))
+    .sort((a, b) => (measured(b, measure) ?? -1) - (measured(a, measure) ?? -1))
+  const starts = columnStarts(range, nowMs)
+  const columns = starts.map((startMs, i) => {
+    const next = starts[i + 1] ?? Infinity
+    const own = inside.filter((s) => s.at_ms >= startMs && s.at_ms < next)
+    const values = new Map<string, number>()
+    for (const [key, list] of groupBy(own, (s) => groupKey(s, by))) {
+      const value = measured(figures(list), measure)
+      if (value !== null) values.set(key, value)
+    }
+    return { startMs, values, total: measured(figures(own), measure) }
+  })
+  return {
+    totals: totalsOf(inside),
+    before: totalsOf(steps.filter((s) => s.at_ms >= earlier && s.at_ms < from)),
+    groups,
+    columns,
+  }
+}
+
+/** What was spent since local midnight, or null when nothing reported a cost. */
+export function costToday(steps: readonly UsageStep[], nowMs: number): number | null {
+  const from = dayStart(nowMs)
+  return sumNullable(steps.filter((s) => s.at_ms >= from).map((s) => s.cost_usd))
 }
 
 /** Predicts whether a usage limit lasts until reset at the current burn pace. */
@@ -190,8 +235,35 @@ export function limitLastsUntilReset(
   usedFraction: number | null,
   elapsedFraction: number | null,
 ): boolean | null {
-  if (usedFraction === null || elapsedFraction === null || elapsedFraction <= 0) return null
+  if (usedFraction === null) return null
+  if (usedFraction >= 1) return false
+  if (elapsedFraction === null || elapsedFraction <= 0) return null
   return usedFraction / elapsedFraction <= 1.0
+}
+
+const HOUR_MS = 3_600_000
+
+/** A limit's name and length, or null for a length this version does not know. */
+function windowOf(window: string): { readonly name: string; readonly ms: number | null } {
+  if (window === 'five_hour') return { name: '5-hour limit', ms: 5 * HOUR_MS }
+  if (window.startsWith('seven_day')) {
+    const model = window.slice('seven_day'.length).replace('_', ' ').trim()
+    return { name: model === '' ? 'weekly limit' : `weekly ${model} limit`, ms: 7 * 24 * HOUR_MS }
+  }
+  return { name: `${window.replaceAll('_', ' ')} limit`, ms: null }
+}
+
+/** A limit as shown: its pace is taken at the time the agent reported it. */
+export function limitPace(limit: UsageLimit): { readonly name: string; readonly lasts: boolean | null } {
+  const { name, ms } = windowOf(limit.window)
+  const elapsed = ms === null ? null : 1 - (limit.resets_ms - limit.at_ms) / ms
+  return { name: `${limit.agent} ${name}`, lasts: limitLastsUntilReset(limit.used, elapsed) }
+}
+
+/** The fullest limit, one that does not last before one that does. */
+export function tightestLimit(limits: readonly UsageLimit[]): UsageLimit | null {
+  const risk = (l: UsageLimit) => (limitPace(l).lasts === false ? 1 : 0)
+  return [...limits].sort((a, b) => risk(b) - risk(a) || b.used - a.used)[0] ?? null
 }
 
 export interface ModelComparisonRow {
@@ -209,18 +281,18 @@ export interface ModelComparisonRow {
 
 export const MIN_STEPS_FOR_BEST = 10
 
-export function compareModels(rows: readonly UsageEntryRow[], phase: string): ModelComparisonRow[] {
-  const filtered = rows.filter((r) => r.phase === phase && r.model !== null)
-  const byModel = new Map<string, UsageEntryRow[]>()
-  for (const row of filtered) {
-    const key = row.model!
-    const list = byModel.get(key) ?? []
-    list.push(row)
-    byModel.set(key, list)
-  }
+export function compareModels(rows: readonly UsageStep[], phase: string): ModelComparisonRow[] {
+  const filtered = rows.filter((r) => r.phase === phase && r.model != null)
 
-  return [...byModel.entries()]
-    .map(([model, list]) => {
+  return [...groupBy(filtered, (r) => r.model!)]
+    .map(([model, calls]) => {
+      // One step is one run's phase, however many calls it made.
+      const list = [...groupBy(calls, (r) => r.run).values()].map((own) => ({
+        outputTokens: sumNullable(own.map((r) => r.output_tokens)),
+        modelTimeMs: sumNullable(own.map((r) => r.model_ms)),
+        costUsd: sumNullable(own.map((r) => r.cost_usd)),
+        passedFirstTry: own.some((r) => r.accepted && r.phase_first_time),
+      }))
       const speeds = list
         .filter((r) => r.outputTokens !== null && r.modelTimeMs !== null && r.modelTimeMs > 0)
         .map((r) => r.outputTokens! / (r.modelTimeMs! / 1000))

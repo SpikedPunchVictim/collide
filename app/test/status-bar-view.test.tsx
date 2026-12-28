@@ -46,25 +46,24 @@ describe('StatusBar', () => {
         data={{
           workingCount: 0,
           waitingCount: 0,
-          usageRows: [
-            {
-              runId: 'r1',
-              project: 'alpha',
-              epic: null,
-              workflow: 'build',
-              phase: 'build',
-              model: 'model-a',
-              costUsd: 0.12,
-              outputTokens: 500,
-              totalTokens: 600,
-              modelTimeMs: 5000,
-              waitMs: null,
-              accepted: true,
-              acceptedFirstTry: true,
-              passedFirstTry: true,
-              timestampMs: 1_000,
-            },
-          ],
+          usage: {
+            steps: [
+              {
+                run: 'r1',
+                workflow: 'build',
+                phase: 'build',
+                model: 'model-a',
+                cost_usd: 0.12,
+                output_tokens: 500,
+                model_ms: 5000,
+                accepted: true,
+                first_time: true,
+                phase_first_time: true,
+                at_ms: Date.now(),
+              },
+            ],
+            limits: [],
+          },
         }}
       />,
     )
@@ -73,7 +72,7 @@ describe('StatusBar', () => {
     expect(html).toContain('(&lt;10 steps)')
     expect(html).toContain('100.0')
     expect(html).toContain('Use for Build')
-    expect(html).toContain('>cost<')
+    expect(html).toContain('Claude has reported no limit.')
     expect(html).toContain('role="status"')
   })
 })

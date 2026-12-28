@@ -462,6 +462,21 @@ export class World {
       const flags = this.guardFlags.get(id)?.[answer.guard_mode] ?? []
       return flags.length === 0 ? answer : { ...answer, flags }
     })
+    // Two days of one run, so the Usage tab has a chart to read and a period before it.
+    owner.handle('run.usage', () => {
+      const step = (run: string, daysAgo: number, model: string, cost: number) => ({
+        run,
+        workflow: 'collide/quick',
+        phase: 'build',
+        model,
+        cost_usd: cost,
+        accepted: daysAgo === 0,
+        first_time: daysAgo === 0,
+        phase_first_time: true,
+        at_ms: Date.now() - daysAgo * 24 * 3_600_000,
+      })
+      return { steps: [step('u1', 1, 'claude-sonnet', 2), step('u2', 0, 'claude-opus', 3)], limits: [] }
+    })
     owner.handle('run.record', ({ run: id }) => {
       const found = this.records.get(id)
       if (found === undefined) throw new OwnerError(NOT_FOUND, `no record of run ${id}`)

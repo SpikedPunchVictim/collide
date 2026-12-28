@@ -62,6 +62,7 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("run.get", By::Command("runs")),
     ("run.guard", By::Call),
     ("run.record", By::Call),
+    ("run.usage", By::Call),
     ("run.stop", By::Command("stop")),
     (
         "run.pause",
