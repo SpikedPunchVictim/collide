@@ -319,6 +319,11 @@ pub fn registry() -> Registry {
     registry.add::<owner::QueueListResult>();
     registry.add::<owner::DeskOpenParams>();
     registry.add::<owner::DeskOpenResult>();
+    registry.add::<owner::DeskFocusParams>();
+    registry.add::<owner::DeskScreenParams>();
+    registry.add::<owner::DeskScreenResult>();
+    registry.add::<owner::DeskSyncParams>();
+    registry.add::<owner::DeskSyncResult>();
     registry.add::<owner::RunAskAcceptParams>();
     registry.add::<owner::RunAskAcceptResult>();
     registry.add::<owner::RunDetachParams>();

@@ -564,6 +564,23 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({ "run": "desk-board-1", "phase": "s1", "session_id": "s-1" }),
         ),
         (
+            Method::DeskSync,
+            json!({ "board": "board-1", "screen": null }),
+            json!({ "focus": null }),
+        ),
+        (
+            Method::DeskScreenRead,
+            json!({ "board": "board-1" }),
+            json!({ "screen": { "page": "tasks", "view": null, "tasks": ["plan:a"], "open_task": null,
+                "open_run": null } }),
+        ),
+        (
+            Method::DeskFocusSet,
+            json!({ "board": "board-1",
+                "focus": { "label": "Desk", "entries": [{ "key": "plan:a", "reason": "why" }] } }),
+            json!({}),
+        ),
+        (
             Method::QueueList,
             json!({ "kinds": ["permission"] }),
             json!({ "items": [queue_item()] }),

@@ -73,6 +73,13 @@ fn main() -> ExitCode {
             collide_host::board_cli::run_trust(rest, &cwd, &mut std::io::stdin().lock(), out, err)
         });
     }
+    if args.first().map(String::as_str) == Some("desk") {
+        return ExitCode::from(collide_host::desk_cli::run(
+            rest,
+            &mut std::io::stdout().lock(),
+            &mut std::io::stderr().lock(),
+        ));
+    }
     if args.first().map(String::as_str) == Some("event") {
         return ExitCode::from(collide_host::events_cli::run(
             rest,

@@ -14,7 +14,11 @@ const BRIEF: &str = "You are the Desk of a Collide board: the agent a person tal
 board. You cannot edit files here. To change code, start a run with `collide start`, which gives an agent its own \
 worktree and a review. When the person wants a finished run merged, `collide accept <run>` asks them to confirm it \
 in Collide. Use `collide event post` to record major outcomes a person will want to find later, not every step. What \
-else needs a person's decision waits for them in Collide.";
+else needs a person's decision waits for them in Collide. When the person speaks of what they see (\"this\", \
+\"these\", \"here\"), first run `collide desk screen`, which says what they share of the window. To focus on a feature, \
+run `collide desk focus <label> <json>` with each task's key and why it belongs; prefer an epic or a label, and pick \
+the tasks yourself only when none says which belong. `collide desk focus --whole-board` ends it. Do such simple \
+requests at once, with no plan.";
 
 /// The session's launch line. It takes the person's own settings, skills and `CLAUDE.md`, and names no model: the
 /// session is theirs.

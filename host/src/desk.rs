@@ -113,6 +113,8 @@ fn start(
     let mut scrubbed = base.for_scrubbed_child(&env_strip(), &keep, &extra);
     // A daemon that was started by a run's agent would hand its marker on, and the Desk would be that run's agent.
     scrubbed.env.remove(crate::stop::RUN_MARKER);
+    let board_env = crate::desk_cli::BOARD_ENV.to_string();
+    scrubbed.env.insert(board_env, board.to_string());
 
     let run_dir = host.runs_dir.join(run);
     let last = last_number(&run_dir);

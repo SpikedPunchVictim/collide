@@ -34,6 +34,7 @@ pub mod corpus_service;
 pub mod corpus_store;
 pub mod daemon;
 pub mod desk;
+pub mod desk_cli;
 pub mod disk;
 pub mod egress_log;
 pub mod egress_proxy;
