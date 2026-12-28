@@ -43,4 +43,10 @@ the effect, such as a push to this repository, and does not know why it is wante
 - Wired `grant.register`, `grant.authorize`, `grant.close`, and `grant.records` daemon RPCs backed by `Shared::grants` (immutable per launch, non-agent registration/close, tested in `host/tests/grants_and_models.rs`).
 - Added `app/src/runs/GrantApprovalDialog.tsx` listing each requested external action, branch scope, and no-force notice (`app/test/grant-approval-dialog.test.tsx`).
 - Surfaced `grant_checks` on `RunRecordResult` (`core/src/owner/run.rs`, populated in `host/src/daemon.rs` `run_record`).
-- Remaining: connect `GrantApprovalDialog` trigger to plan-declared grants during launch.
+- A workflow declares `external:`; `run.preview` returns it, the Launch dialog lists it (`ExternalGrantList`), and
+  `run.start` binds the approved copy to the run. A list that differs from the workflow's, or one sent by an agent or
+  the Desk, is refused. `grant.register` is gone, so Start is the only way to add a grant. Grants close at the run's
+  first final state.
+- Remaining: nothing performs an approved effect or asks in the Queue for one off the list, so the success criteria
+  about the sign-in and Queue are not met. Filed as follow-ups.
+

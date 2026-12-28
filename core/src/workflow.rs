@@ -746,6 +746,9 @@ pub struct Workflow {
     pub on_start: Vec<WorkflowOp>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_end: Vec<WorkflowOp>,
+    /// What a run of this workflow may do outside the machine (ts-0504-sg). The person approves the list with Start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub external: Vec<crate::owner::ExternalGrantWire>,
     /// The first phase. The first one declared when this is missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<String>,

@@ -6093,26 +6093,6 @@
       ],
       "type": "object"
     },
-    "GrantRegisterParams": {
-      "additionalProperties": false,
-      "description": "`grant.register` params (ts-0504-sg): binds immutable grants to one launch.",
-      "properties": {
-        "grants": {
-          "items": {
-            "$ref": "#/$defs/ExternalGrantWire"
-          },
-          "type": "array"
-        },
-        "launch_id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "launch_id",
-        "grants"
-      ],
-      "type": "object"
-    },
     "GroupItemStateWire": {
       "description": "State of one task inside a group run (ts-0467-ym).",
       "oneOf": [
@@ -12049,6 +12029,13 @@
             "null"
           ]
         },
+        "external": {
+          "description": "What the workflow asks to do outside the machine (ts-0504-sg).",
+          "items": {
+            "$ref": "#/$defs/ExternalGrantWire"
+          },
+          "type": "array"
+        },
         "implementations": {
           "additionalProperties": {
             "type": "string"
@@ -12671,6 +12658,13 @@
       "additionalProperties": false,
       "description": "`run.start` params (`collide run`, Launch, the prompt box): one workflow over one or more tasks. Every field the\ncaller leaves out has the default of 0.11's run preview: the board's default workflow, its default line, the\nview's or the board's profile. `launch` is the pack's `launch` parameters. There is no actor field: the connection\nis who started it.\n\n`budget_usd` is the cap of a prompt run's phase, in US dollars: Claude is passed it as `--max-budget-usd`. The\nwindow always sends one; a caller that leaves it out starts a run with no cap, as before it existed.\n\n`guard_mode` is the launch's choice of guard mode, which wins over the board's and the user's. A caller that leaves\nit out gets the board's, else the user's default, else `contained`.\n\n`presence` is whether a person is there to answer what would ask: `absent` is \"don't wait for me\" (0.3, When no\nperson is present). A caller that leaves it out, as every caller from before it existed does, is `present`.",
       "properties": {
+        "approved_external": {
+          "description": "The external actions the person approved with this Start (ts-0504-sg): the workflow's `external:` list as\n`run.preview` showed it. Empty grants nothing.",
+          "items": {
+            "$ref": "#/$defs/ExternalGrantWire"
+          },
+          "type": "array"
+        },
         "board": {
           "type": "string"
         },
@@ -17095,6 +17089,13 @@
             }
           ]
         },
+        "external": {
+          "description": "What a run of this workflow may do outside the machine (ts-0504-sg). The person approves the list with Start.",
+          "items": {
+            "$ref": "#/$defs/ExternalGrantWire"
+          },
+          "type": "array"
+        },
         "integrate": {
           "description": "A `pack/name` integrate implementation. A workflow without one cannot be accepted (0.4).",
           "type": [
@@ -17859,9 +17860,6 @@
     },
     "GrantRecordsResult": {
       "$ref": "#/$defs/GrantRecordsResult"
-    },
-    "GrantRegisterParams": {
-      "$ref": "#/$defs/GrantRegisterParams"
     },
     "GroupItemStateWire": {
       "$ref": "#/$defs/GroupItemStateWire"

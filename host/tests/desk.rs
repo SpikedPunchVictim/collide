@@ -478,6 +478,7 @@ fn a_new_session_opens_in_a_worktree_and_exiting_puts_its_diff_in_review() {
         .call(
             "run.start",
             &RunStartParams {
+                approved_external: Vec::new(),
                 board: rig.board.clone(),
                 tasks: vec![key],
                 workflow: None,
@@ -499,7 +500,9 @@ fn a_new_session_opens_in_a_worktree_and_exiting_puts_its_diff_in_review() {
 
     let home = PathBuf::from(rig.fixture.home());
     let started_path = home.join("started-1.json");
-    wait_until("interactive claude started", ANSWER, || started_path.is_file());
+    wait_until("interactive claude started", ANSWER, || {
+        started_path.is_file()
+    });
     let info = rig.started(1);
     let argv: Vec<&str> = info["argv"]
         .as_array()
@@ -558,7 +561,10 @@ fn a_new_session_opens_in_a_worktree_and_exiting_puts_its_diff_in_review() {
         )
         .unwrap();
     assert!(
-        queue.items.iter().any(|item| item.kind == QueueKind::Review),
+        queue
+            .items
+            .iter()
+            .any(|item| item.kind == QueueKind::Review),
         "review item created: {:?}",
         queue.items
     );
@@ -573,15 +579,14 @@ fn a_new_session_opens_in_a_worktree_and_exiting_puts_its_diff_in_review() {
         )
         .unwrap();
     assert_eq!(
-        diff.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+        diff.files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>(),
         ["session.txt"]
     );
     let record: RunRecordResult = client
-        .call(
-            "run.record",
-            &RunRecordParams { run },
-            Some(ANSWER),
-        )
+        .call("run.record", &RunRecordParams { run }, Some(ANSWER))
         .unwrap();
     assert!(
         record.env_removed.contains(&"MY_API_TOKEN".to_string()),

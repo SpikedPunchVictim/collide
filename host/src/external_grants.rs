@@ -77,7 +77,9 @@ impl GrantSet {
 
     fn push_record(&mut self, record: GrantCheckRecord) {
         if self.records.len() >= MAX_GRANT_RECORDS {
-            self.records.remove(0);
+            // Refusals go first: repeated asking must not erase what was permitted.
+            let oldest_refusal = self.records.iter().position(|r| !r.permitted);
+            self.records.remove(oldest_refusal.unwrap_or(0));
         }
         self.records.push(record);
     }
@@ -104,10 +106,16 @@ impl GrantSet {
             Err(msg)
         };
         if self.ended {
-            return record_and_err(self, format!("launch {} has ended; grant expired", self.launch_id));
+            return record_and_err(
+                self,
+                format!("launch {} has ended; grant expired", self.launch_id),
+            );
         }
         if force {
-            return record_and_err(self, "force push is never allowed by a launch grant".to_string());
+            return record_and_err(
+                self,
+                "force push is never allowed by a launch grant".to_string(),
+            );
         }
         let matched = self.grants.iter().position(|g| {
             g.host.eq_ignore_ascii_case(&host_lc)
@@ -153,18 +161,98 @@ mod tests {
     #[test]
     fn enforces_scope_branch_no_force_and_expiry() {
         let mut set = GrantSet::new("launch-1".into(), vec![push_grant()]);
-        assert!(set.authorize("github.com", "owner/repo", ExternalEffect::Push, Some("feat/demo"), false).is_ok());
+        assert!(
+            set.authorize(
+                "github.com",
+                "owner/repo",
+                ExternalEffect::Push,
+                Some("feat/demo"),
+                false
+            )
+            .is_ok()
+        );
         // Force push refused.
-        assert!(set.authorize("github.com", "owner/repo", ExternalEffect::Push, Some("feat/demo"), true).is_err());
+        assert!(
+            set.authorize(
+                "github.com",
+                "owner/repo",
+                ExternalEffect::Push,
+                Some("feat/demo"),
+                true
+            )
+            .is_err()
+        );
         // Unnamed branch refused.
-        assert!(set.authorize("github.com", "owner/repo", ExternalEffect::Push, Some("main"), false).is_err());
+        assert!(
+            set.authorize(
+                "github.com",
+                "owner/repo",
+                ExternalEffect::Push,
+                Some("main"),
+                false
+            )
+            .is_err()
+        );
         // Different repo refused.
-        assert!(set.authorize("github.com", "other/repo", ExternalEffect::Push, Some("feat/demo"), false).is_err());
+        assert!(
+            set.authorize(
+                "github.com",
+                "other/repo",
+                ExternalEffect::Push,
+                Some("feat/demo"),
+                false
+            )
+            .is_err()
+        );
         // Different effect refused.
-        assert!(set.authorize("github.com", "owner/repo", ExternalEffect::ApiWrite, None, false).is_err());
+        assert!(
+            set.authorize(
+                "github.com",
+                "owner/repo",
+                ExternalEffect::ApiWrite,
+                None,
+                false
+            )
+            .is_err()
+        );
         // After launch ends, nothing is permitted.
         set.close();
-        assert!(set.authorize("github.com", "owner/repo", ExternalEffect::Push, Some("feat/demo"), false).is_err());
+        assert!(
+            set.authorize(
+                "github.com",
+                "owner/repo",
+                ExternalEffect::Push,
+                Some("feat/demo"),
+                false
+            )
+            .is_err()
+        );
         assert_eq!(set.records().len(), 6);
+    }
+
+    #[test]
+    fn refused_requests_cannot_push_a_permitted_one_out_of_the_record() {
+        let mut set = GrantSet::new("launch-1".into(), vec![push_grant()]);
+        assert!(
+            set.authorize(
+                "github.com",
+                "owner/repo",
+                ExternalEffect::Push,
+                Some("feat/demo"),
+                false
+            )
+            .is_ok()
+        );
+        for _ in 0..MAX_GRANT_RECORDS * 2 {
+            let _ = set.authorize(
+                "github.com",
+                "other/repo",
+                ExternalEffect::Message,
+                None,
+                false,
+            );
+        }
+        assert_eq!(set.records().len(), MAX_GRANT_RECORDS);
+        assert!(set.records().iter().any(|r| r.permitted));
     }
 }
