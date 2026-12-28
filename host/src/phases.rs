@@ -1483,7 +1483,8 @@ impl Phases {
                 .map(|e| format!(" ({})", exit_text(e)))
                 .unwrap_or_default()
         ));
-        self.record_state_metrics(&entry.key, &state.state, state.exit.as_ref());
+        let from_pause = matches!(from, PhaseState::Paused { .. });
+        self.record_state_metrics(&entry.key, &state.state, state.exit.as_ref(), from_pause);
         Ok(Advanced {
             changed: true,
             durable,
@@ -1492,7 +1493,13 @@ impl Phases {
 
     /// What the metrics keep of a phase's move: the phase span opens when it runs, and each attempt's end (a pause
     /// or a final state) is a row with the shim's exit totals. A final state also ends the phase's spans.
-    fn record_state_metrics(&self, key: &PhaseKey, state: &PhaseState, exit: Option<&ExitRecord>) {
+    fn record_state_metrics(
+        &self,
+        key: &PhaseKey,
+        state: &PhaseState,
+        exit: Option<&ExitRecord>,
+        from_pause: bool,
+    ) {
         let metrics = &self.shared.metrics;
         match state {
             PhaseState::Pending {} => {}
@@ -1504,7 +1511,10 @@ impl Phases {
             | PhaseState::Failed { .. }
             | PhaseState::Stopped {}
             | PhaseState::Lost {} => {
-                metrics.phase_exit(&key.run, &key.phase, state_name(state), exit);
+                // The pause's row is this attempt's end already: a second one would count its process twice.
+                if !from_pause {
+                    metrics.phase_exit(&key.run, &key.phase, state_name(state), exit);
+                }
                 metrics.phase_ended(&key.run, &key.phase, state_name(state));
             }
         }

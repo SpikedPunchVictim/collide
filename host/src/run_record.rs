@@ -47,7 +47,12 @@ fn closed_ns<'a>(spans: impl Iterator<Item = &'a Span>) -> Option<u64> {
 
 /// What each phase took: its time from its spans, as `scripts/dogfood.ts` counts it, and its CPU, memory and disk from
 /// how its attempts ended. A paused attempt with no exit totals is left out: its process's totals come with its end.
-pub fn recorded_phases(spans: &[Span], ends: &[PhaseEndRow]) -> Vec<RecordedPhase> {
+/// A phase in `running` has an attempt with no row yet, so its CPU and memory are absent.
+pub fn recorded_phases(
+    spans: &[Span],
+    ends: &[PhaseEndRow],
+    running: &HashSet<String>,
+) -> Vec<RecordedPhase> {
     let mut names: Vec<&str> = Vec::new();
     let started = spans
         .iter()
@@ -72,11 +77,28 @@ pub fn recorded_phases(spans: &[Span], ends: &[PhaseEndRow]) -> Vec<RecordedPhas
             let wait_ns = closed_ns(own(SpanKind::Wait));
             let times = phase_ns.zip(wait_ns);
             let ended: Vec<&PhaseEndRow> = ends.iter().filter(|end| end.phase == name).collect();
-            let exits: Vec<&PhaseEndRow> = ended
-                .iter()
-                .copied()
-                .filter(|end| end.state != "paused" || end.cpu_us.is_some())
-                .collect();
+            // Stores hold a second row for a paused phase that was then stopped, with the paused process's totals
+            // again: it is one process, so it counts once.
+            let repeats = |at: usize| {
+                at > 0
+                    && ended[at - 1].state == "paused"
+                    && ended[at].state != "paused"
+                    && ended[at].cpu_us.is_some()
+                    && ended[at].cpu_us == ended[at - 1].cpu_us
+                    && ended[at].max_rss_bytes == ended[at - 1].max_rss_bytes
+            };
+            let exits: Vec<&PhaseEndRow> = if running.contains(name) {
+                Vec::new()
+            } else {
+                ended
+                    .iter()
+                    .enumerate()
+                    .filter(|(at, end)| {
+                        !repeats(*at) && (end.state != "paused" || end.cpu_us.is_some())
+                    })
+                    .map(|(_, end)| *end)
+                    .collect()
+            };
             // One attempt with no totals makes the phase's unknown: a sum of the others would read as all of it.
             let cpu_us: Option<Vec<u64>> = exits.iter().map(|end| end.cpu_us).collect();
             // A process has some resident memory, so a zero is a reading that failed.
@@ -377,7 +399,7 @@ mod tests {
             end("ended", Some(2_500_000), Some(4096), Some(20)),
         ];
         assert_eq!(
-            recorded_phases(&spans, &ends),
+            recorded_phases(&spans, &ends, &HashSet::new()),
             [RecordedPhase {
                 phase: "build".to_string(),
                 active_ms: Some(7000),
@@ -396,13 +418,39 @@ mod tests {
             end("failed", None, None, None),
             end("ended", Some(5), Some(0), None),
         ];
-        let phases = recorded_phases(&spans, &ends);
+        let phases = recorded_phases(&spans, &ends, &HashSet::new());
         assert_eq!(
             phases,
             [RecordedPhase {
                 phase: "build".to_string(),
                 ..RecordedPhase::default()
             }]
+        );
+    }
+
+    #[test]
+    fn a_paused_then_stopped_phase_counts_its_process_once() {
+        let spans = [span(1, SpanKind::Phase, 0, Some(SECOND))];
+        let ends = [
+            end("paused", Some(2_000_000), Some(4096), None),
+            end("stopped", Some(2_000_000), Some(4096), Some(30)),
+        ];
+        let phase = &recorded_phases(&spans, &ends, &HashSet::new())[0];
+        assert_eq!(phase.cpu_ms, Some(2000));
+        assert_eq!(phase.workspace_bytes, Some(30));
+    }
+
+    #[test]
+    fn a_resumed_running_phase_has_no_cpu_or_memory_and_a_paused_one_has_them() {
+        let spans = [span(1, SpanKind::Phase, 0, None)];
+        let ends = [end("paused", Some(2_000_000), Some(4096), None)];
+        let running = HashSet::from(["build".to_string()]);
+        let resumed = &recorded_phases(&spans, &ends, &running)[0];
+        assert_eq!((resumed.cpu_ms, resumed.max_rss_bytes), (None, None));
+        let paused = &recorded_phases(&spans, &ends, &HashSet::new())[0];
+        assert_eq!(
+            (paused.cpu_ms, paused.max_rss_bytes),
+            (Some(2000), Some(4096))
         );
     }
 
