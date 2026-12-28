@@ -1,7 +1,7 @@
 ---
 id: ts-0504-sg
 kind: task
-status: active
+status: done
 title: "Approve once what a plan may do outside the machine"
 owners: []
 links:
@@ -49,4 +49,10 @@ the effect, such as a push to this repository, and does not know why it is wante
   first final state.
 - Remaining: nothing performs an approved effect or asks in the Queue for one off the list, so the success criteria
   about the sign-in and Queue are not met. Filed as follow-ups.
+
+### Completed (2026-12-28, dogfood `run-1798440949712-135`, commit `2abfcb85`)
+
+- Completed 2 `collide/review` rounds + `acc` (`ask_acceptance`: closed with carries per owner decision).
+- Removed `grant.register`; bound workflow-declared `external:` grants immutably to `run.start` and `LaunchDialog` (`ExternalGrantList`).
+- Carries: executor performing approved effects outside the sandbox (`c3`), Queue ask for off-list effects (`c2`), persisted `grant_checks` across daemon restarts (`c5`), task-text/script-push tests.
 

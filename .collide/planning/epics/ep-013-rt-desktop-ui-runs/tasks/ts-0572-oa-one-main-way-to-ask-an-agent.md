@@ -1,7 +1,7 @@
 ---
 id: ts-0572-oa
 kind: task
-status: active
+status: done
 title: "One main way to ask an agent"
 owners: []
 links:
@@ -38,3 +38,9 @@ has to know which one does what before they can ask. The Desk becomes the main o
 - Consolidated the top bar in `app/src/App.tsx` so `The Desk` is the single primary top-bar ask button on every page (with unread failure dot forwarded from board asks).
 - Moved `AskButton` inside `DeskDock` (`askSlot`) while preserving `DescribeBox` on `TasksPage` and `PromptBox` on `OverviewPage` as fallbacks when the Desk cannot run.
 - Remaining: owner visual check of consolidated layout, keyboard-path browser spec, and full consolidation of quick-prompt/filter actions into the Desk tool surface.
+
+### Completed (2026-12-28, dogfood `run-1798440954964-136`, commit `620cb1e2`)
+
+- Completed 2 `collide/review` rounds + `acc` (`ask_acceptance`: closed with carries per owner decision).
+- Merged `DeskButton` top-bar consolidation, `AskButton` inside `DeskDock`, independent `PromptBox`/`DescribeBox` fallbacks, cost wording, and `app/browser/fake-one-ask.spec.ts`.
+- Carries: update `docs/mockups/board.html` (`c1`); decide Comms tab top-bar `DeskButton` vs exception (`c2`); verify `PromptBox`/`DescribeBox` with Desk unavailable & run keyboard/Tab browser spec (`c3`).

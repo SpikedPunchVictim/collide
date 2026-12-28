@@ -53,3 +53,4 @@ these with helium for building, neon and helium for the review rounds, and make 
 - Added `host/src/workflow_request.rs` (`RequestWorkflow`, `validate_request_workflow`, `FORBIDDEN_LIMIT_KEYS`) rejecting limit-loosening keys and unknown model aliases (`workflow_request::tests` passed).
 - Wired `workflow.save_template` and `workflow.list_templates` daemon RPCs (`core/src/owner/run.rs`, `host/src/daemon.rs`, `app/src/owner/methods.ts`) with integration test `host/tests/workflow_templates.rs`.
 - Remaining: Desk workflow proposal card before Start + failure recovery actions + browser spec.
+- Dogfood `run-1798442046939-137` (commit `9bd33a74`): added pure `check_request` validator in `core/src/workflow_check.rs` + `core/tests/request_workflow.rs` (6/6), refusing pack-only keys (`hooks`, `env`, `gates`, `script`, `wait`). Kept `active` because `check_request` is not yet wired to Desk/CLI/launch.
