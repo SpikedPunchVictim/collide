@@ -1,6 +1,7 @@
 // The Tasks page (ts-0181-ft; 0.11; notes 3 to 7 of the board mock): the board's tasks as columns over the selected
 // view, a line for what the view says of itself, and a place for the drawer, which `ts-0184-hv` fills. The columns come
 // from the sources' declared statuses (`model.ts`); a fold is kept per board and view (`folds.ts`).
+import type { PlanTarget } from '../planning/session.ts'
 import { Callout } from '@/components/callout'
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -82,6 +83,8 @@ export interface TasksPageProps {
   readonly onShowQueue?: () => void
   /** Launch a ready task from the drawer (Stage 9a). */
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
+  /** Plan… on a task, a proposal or an epic (ts-0433-fz): the Planning tab opens its session. */
+  readonly onPlan?: (target: PlanTarget) => void
   /** Opens the shared Desk session beside the board (ts-0498-hb). */
   readonly onOpenDesk?: () => void
   /** Optional active Desk focus chip state (ts-0498-hb). */
@@ -125,6 +128,7 @@ export function TasksPage({
   empty,
   onShowQueue,
   onLaunchTask,
+  onPlan,
   onOpenDesk,
   focus,
   onFocusChange,
@@ -194,6 +198,7 @@ export function TasksPage({
       store={store}
       onShowQueue={onShowQueue}
       onLaunchTask={onLaunchTask}
+      onPlan={onPlan}
       onOpenDesk={onOpenDesk}
       focus={focus}
       onFocusChange={onFocusChange}
@@ -264,6 +269,8 @@ interface BoardProps {
   readonly describe?: ReactNode
   readonly onShowQueue?: () => void
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
+  /** Plan… on a task, a proposal or an epic (ts-0433-fz): the Planning tab opens its session. */
+  readonly onPlan?: (target: PlanTarget) => void
   readonly onOpenDesk?: () => void
   readonly focus?: FocusState
   readonly onFocusChange?: (next: FocusState) => void
@@ -274,7 +281,7 @@ interface BoardProps {
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue, onLaunchTask, onOpenDesk, focus, onFocusChange, includeContext, onToggleContext, onRetry } = props
+  const { describe, onShowQueue, onLaunchTask, onPlan, onOpenDesk, focus, onFocusChange, includeContext, onToggleContext, onRetry } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -665,6 +672,7 @@ function Board(props: BoardProps) {
             owner={owner}
             boardId={boardId}
             collection={pickedEpic}
+            onPlan={onPlan}
             data={data}
             stamp={updatedAt}
             store={store}
@@ -688,6 +696,7 @@ function Board(props: BoardProps) {
             store={store}
             onShowQueue={onShowQueue}
             onLaunch={onLaunchTask}
+            onPlan={onPlan}
             onOpenTask={openTask}
             onClose={closeDrawer}
             crumbs={crumbs}

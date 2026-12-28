@@ -255,6 +255,8 @@ export type { PhaseModelSetParams as PhaseModelSetParamsInput } from './input.ts
 export type { PhaseModelSetParams as PhaseModelSetParamsOutput } from './output.ts'
 export type { PhaseState as PhaseStateInput } from './input.ts'
 export type { PhaseState as PhaseStateOutput } from './output.ts'
+export type { PlanOpenParams as PlanOpenParamsInput } from './input.ts'
+export type { PlanOpenParams as PlanOpenParamsOutput } from './output.ts'
 export type { PlanningFields as PlanningFieldsInput } from './input.ts'
 export type { PlanningFields as PlanningFieldsOutput } from './output.ts'
 export type { Point as PointInput } from './input.ts'

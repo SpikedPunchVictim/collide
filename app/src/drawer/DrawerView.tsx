@@ -2,6 +2,7 @@
 // the header with the status, the category in words, the id and Close, then the title and the read-only line, then the
 // parts in order, each of which folds. It reads nothing and keeps nothing, so a test draws it from a scripted read.
 // Everything it shows from a task is text: the description goes through `Markdown`, and the rest is React text.
+import { type PlanTarget, planTargetOf } from '../planning/session.ts'
 import { ListState } from '../components/list-state.tsx'
 import type { ReactNode } from 'react'
 import { Callout } from '@/components/callout'
@@ -72,6 +73,7 @@ export interface DrawerViewProps {
   readonly onClose: () => void
   /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
   readonly crumbs?: ReactNode
+  readonly onPlan?: (target: PlanTarget) => void
 }
 
 /** The heading takes the focus when a crumb or the arrow shows another target, so that the focus is not lost. */
@@ -83,6 +85,7 @@ export function DrawerView(props: DrawerViewProps) {
   const input: DrawerInput | null = got === null ? null : { shown, got, data, board: props.board, now: props.now }
   const { category, status } = (got?.task ?? shown).state
   const untrusted = untrustWhy(got?.task ?? shown)
+  const planTarget = planTargetOf(got?.task ?? shown)
   return (
     <aside
       aria-label="Task drawer"
@@ -99,6 +102,11 @@ export function DrawerView(props: DrawerViewProps) {
           {untrusted === null ? null : <UntrustedMark why={untrusted} />}
           <span className="flex-1" />
           <span className="font-mono text-xs text-muted-foreground">{tailOf(shown.key)}</span>
+          {props.onPlan !== undefined && planTarget !== null ? (
+            <Button variant="outline" size="sm" onClick={() => props.onPlan!(planTarget)}>
+              Plan…
+            </Button>
+          ) : null}
           {props.onLaunch !== undefined && category === 'ready' ? (
             <Button
               size="sm"

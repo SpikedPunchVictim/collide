@@ -8,7 +8,7 @@ mod common;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use collide_core::owner::{
-    Ack, DeskOpenParams, DeskOpenResult, RunTakeOverParams, RunTakeOverResult,
+    Ack, DeskOpenParams, DeskOpenResult, PlanOpenParams, RunTakeOverParams, RunTakeOverResult,
     RunTerminalInputParams, code,
 };
 use collide_core::state::PhaseState;
@@ -181,7 +181,13 @@ impl Rig {
 
     fn open(&mut self) -> DeskOpenResult {
         let opened = self.try_open().expect("the Desk opens");
-        let pid = self.shim(&opened);
+        self.keep(&opened);
+        opened
+    }
+
+    /// Notes a session, so that it is stopped when the test ends.
+    fn keep(&mut self, opened: &DeskOpenResult) {
+        let pid = self.shim(opened);
         let started = collide_host::sysproc::start_time_us(pid).expect("the shim runs");
         let dir = self
             .fixture
@@ -191,7 +197,6 @@ impl Rig {
             .join(&opened.run)
             .join(&opened.phase);
         self.sessions.0.push((pid, started, dir));
-        opened
     }
 
     fn shim(&self, opened: &DeskOpenResult) -> u32 {
@@ -424,6 +429,41 @@ fn the_desk_may_not_open_itself() {
         matches!(&refused, Err(ClientError::Rpc(error)) if error.code == code::NOT_PERMITTED),
         "{refused:?}"
     );
+}
+
+#[test]
+fn a_planning_session_is_its_own_and_starts_with_the_persons_words() {
+    let mut rig = rig();
+    let desk = rig.open();
+    let params = PlanOpenParams {
+        board: rig.board.clone(),
+        proposal: "pr-0001-aa".to_string(),
+        words: Some("--search ranking".to_string()),
+    };
+    let plan: DeskOpenResult = rig
+        .fixture
+        .client()
+        .call("plan.open", &params, Some(ANSWER))
+        .expect("the planning session opens");
+    rig.keep(&plan);
+
+    assert_ne!(plan.run, desk.run);
+    let argv = rig.started(2)["argv"].as_array().unwrap().clone();
+    assert_eq!(argv[argv.len() - 2], "--");
+    assert_eq!(argv[argv.len() - 1], "--search ranking");
+    assert!(argv.iter().any(|a| {
+        a.as_str()
+            .unwrap()
+            .contains("planning session for proposal `pr-0001-aa`")
+    }));
+
+    let bad = PlanOpenParams {
+        proposal: "../x".to_string(),
+        ..params
+    };
+    let refused: Result<DeskOpenResult, _> =
+        rig.fixture.client().call("plan.open", &bad, Some(ANSWER));
+    assert!(refused.is_err(), "{refused:?}");
 }
 
 #[test]

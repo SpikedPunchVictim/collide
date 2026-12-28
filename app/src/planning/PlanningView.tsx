@@ -1,12 +1,11 @@
 // The Planning tab, drawn from what was read (ts-0195-ju; 0.11, the Planning surface; note 2 of the board mock): a tile
-// for each epic, the proposals, the features by section and the readiness of the proposal picked. It is read only:
-// nothing here writes, and the one button that would start a planning session is off until Stage 9d. It reads nothing
-// and keeps nothing, so a test draws it from a scripted read. Every word from a task is React text.
+// for each epic, the proposals, the features by section and the readiness of the proposal picked. Plan… is its one action, which
+// `PlanningPage` carries out: it reads nothing and writes nothing, so a test draws it from a scripted read. Every word from a task is React text.
+import type { PlanTarget } from './session.ts'
 import { useState } from 'react'
 import { ListState } from '../components/list-state.tsx'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { BAR_ORDER } from '../epics/model.ts'
@@ -34,15 +33,25 @@ export interface PlanningViewProps {
   readonly onPick: (key: string) => void
   /** A task named in a row opens in the drawer, by its key. */
   readonly onOpenTask: (key: string) => void
+  /** Plan…: starts a planning session. With none, nothing offers one. */
+  readonly onPlan?: (target: PlanTarget) => void
+  /** A plan is being started. */
+  readonly starting?: boolean
+  /** Why the last plan did not start, in the daemon's words. */
+  readonly problem?: string | null
 }
 
 const link = 'cursor-pointer text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring'
 
-export function PlanningView({ data, sections, picked, onPick, onOpenTask }: PlanningViewProps) {
+export function PlanningView(props: PlanningViewProps) {
+  const { data, sections, picked, onPick, onOpenTask, onPlan, starting = false, problem = null } = props
   const [prompt, setPrompt] = useState('')
-  const [agent, setAgent] = useState('')
+  const [epic, setEpic] = useState('')
   const [onlyGaps, setOnlyGaps] = useState(false)
   const tiles = tilesOf(data)
+  const chosenEpic = tiles.find((tile) => tile.card.id === epic)?.card ?? tiles[0]?.card
+  const planIn = (card: { readonly id: string; readonly title: string }) =>
+    onPlan?.({ kind: 'epic', epic: card.id, title: card.title, words: prompt.trim() })
   const proposals = proposalsOf(data)
   const features = featureRowsOf(data, sections)
   const visibleFeatures = onlyGaps ? features.filter((row) => row.tasks.length === 0) : features
@@ -52,16 +61,9 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
     <section aria-label="Planning" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Planning</h1>
-        <Badge variant="outline" className="font-normal">
-          read only
-        </Badge>
         <p className="min-w-0 flex-1 text-muted-foreground">
-          What to build next, and the decisions to make first. Changes are made in the files or by a planning session.
+          What to build next, and the decisions to make first. A planning session writes the proposal beside its chat.
         </p>
-        <Button variant="outline" size="sm" disabled title="Planning sessions are not available yet.">
-          Plan the work…
-        </Button>
-        <span className="text-xs text-muted-foreground">Planning sessions are not available yet.</span>
       </div>
       <section aria-label="Start a plan" className="flex flex-col gap-2 rounded-lg border bg-card p-3">
         <label htmlFor="planning-prompt" className="font-semibold">
@@ -74,17 +76,40 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
           onChange={(e) => setPrompt(e.target.value)}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="Agent for planning"
-            placeholder="Agent (default from settings)"
-            value={agent}
-            onChange={(e) => setAgent(e.target.value)}
-            className="w-64"
-          />
-          <Button type="button" size="sm" disabled={prompt.trim() === ''} title="Starts a planning session once wired">
-            Start planning
+          <label className="flex items-center gap-1.5 text-sm">
+            Epic
+            <select
+              className="rounded-md border bg-card px-2 py-1"
+              value={chosenEpic?.id ?? ''}
+              onChange={(event) => setEpic(event.target.value)}
+            >
+              {tiles.map(({ card }) => (
+                <option key={card.id} value={card.id}>
+                  {card.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-sm">
+            Agent
+            <select className="rounded-md border bg-card px-2 py-1" defaultValue="claude">
+              <option value="claude">Claude Code</option>
+            </select>
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            disabled={onPlan === undefined || starting || prompt.trim() === '' || chosenEpic === undefined}
+            onClick={() => planIn(chosenEpic!)}
+          >
+            {starting ? 'Starting…' : 'Start planning'}
           </Button>
         </div>
+        {problem === null ? null : (
+          <p role="alert" className="text-sm text-destructive">
+            The plan did not start: {problem}
+          </p>
+        )}
       </section>
       <h2 className="text-base font-semibold">Epics</h2>
       {tiles.length === 0 ? (
@@ -104,6 +129,18 @@ export function PlanningView({ data, sections, picked, onPick, onOpenTask }: Pla
                 ))}
               </span>
               <span className="text-xs text-muted-foreground">{tileWords(tile)}</span>
+              {onPlan === undefined ? null : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  disabled={starting}
+                  aria-label={`Plan… ${tile.card.title}`}
+                  onClick={() => planIn(tile.card)}
+                >
+                  Plan…
+                </Button>
+              )}
             </div>
           ))}
         </div>

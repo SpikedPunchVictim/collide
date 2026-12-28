@@ -209,7 +209,7 @@ use collide_core::owner::{
     ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleResult,
     DaemonRecaptureEnvironmentResult, DaemonStatusResult, DaemonSubscribeParams,
     DaemonSubscribeResult, DeskOpenParams,
-    DeskOpenResult, EnvCapture, EventListParams, EventListResult, EventPostParams,
+    DeskOpenResult, PlanOpenParams, EnvCapture, EventListParams, EventListResult, EventPostParams,
     ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
     GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GrantRegisterParams,
     GroupItemStateWire, GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire,
@@ -2468,6 +2468,10 @@ fn route_owner(
                 value
             })
         }
+        Ok(Routed::Call(Method::PlanOpen)) => {
+            refuse_agent(session, "open a planning session")?;
+            plan_open(shared, session, &request.params)
+        }
         Ok(Routed::Call(Method::DeskOpen)) => {
             refuse_agent(session, "open the Desk")?;
             desk_open(shared, session, &request.params)
@@ -2579,6 +2583,43 @@ fn desk_open(
         log: ask.log,
     };
     let opened = crate::desk::open(&host, &params.board, &root)
+        .map_err(|why| RpcError::new(code::UNAVAILABLE, why))?;
+    let result = DeskOpenResult {
+        run: opened.key.run,
+        phase: opened.key.phase,
+        session_id: opened.session_id,
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `plan.open` (ts-0433-fz): the planning session of a proposal, started when none runs.
+fn plan_open(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: PlanOpenParams = read_params("plan.open", params)?;
+    if session.defaults() {
+        return Err(refused_in_defaults("plan.open"));
+    }
+    let root = std::path::PathBuf::from(board_root(shared, &params.board)?);
+    let ask = ask_host(shared, std::path::PathBuf::new());
+    let host = DeskHost {
+        phases: ask.phases,
+        desks: shared.desks.clone(),
+        base: ask.base,
+        home: ask.home,
+        runs_dir: shared.paths.runs_dir.clone(),
+        collide: shared.collide_exe.clone(),
+        log: ask.log,
+    };
+    let opened = crate::desk::open_plan(
+        &host,
+        &params.board,
+        &root,
+        &params.proposal,
+        params.words.as_deref(),
+    )
         .map_err(|why| RpcError::new(code::UNAVAILABLE, why))?;
     let result = DeskOpenResult {
         run: opened.key.run,

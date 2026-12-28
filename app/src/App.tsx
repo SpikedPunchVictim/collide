@@ -58,6 +58,7 @@ import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.
 import type { RunFilter } from './runs/runFilter.ts'
 import { createUiStore } from './ui/store.ts'
 import { useUiTools } from './ui/useUiTools.ts'
+import type { PlanTarget } from './planning/session.ts'
 import { PlanningPage } from './planning/PlanningPage.tsx'
 import { AddPackWindow } from './settings/AddPackWindow.tsx'
 import { SettingsPage, type SettingsTabId } from './settings/SettingsPage.tsx'
@@ -298,6 +299,11 @@ function Window({
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.
   const showOverview = () => setTab(tabOfAction('show-overview') ?? 'overview')
+  const [planRequest, setPlanRequest] = useState<PlanTarget | null>(null)
+  const plan = (target: PlanTarget) => {
+    setPlanRequest(target)
+    setTab('planning')
+  }
   const showTasks = () => setTab(tabOfAction('show-tasks') ?? 'tasks')
   const [launching, setLaunching] = useState<LaunchTaskTarget | null>(null)
   // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
@@ -583,6 +589,8 @@ function Window({
               board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}
               tasksPage={tasksPage}
               onShowQueue={showOverview}
+              request={planRequest}
+              onRequestTaken={() => setPlanRequest(null)}
             />
           }
           tasks={
@@ -612,6 +620,7 @@ function Window({
               />
             ) : (
               <TasksPage
+                onPlan={plan}
                 owner={owner}
                 boardId={state.boardId}
                 board={board === undefined ? null : { name: boardName(board), line: defaultLine(board) }}

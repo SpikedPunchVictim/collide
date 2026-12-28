@@ -738,6 +738,9 @@ methods! {
     DeskOpen, "desk.open", Desk,
         "0.11, The Desk: starts the board's Desk session when none runs, and names the phase whose terminal shows it",
         DeskOpenParams, DeskOpenResult;
+    PlanOpen, "plan.open", Desk,
+        "0.11, Plan…: starts or finds the planning session of a proposal, and names the phase whose terminal shows it",
+        PlanOpenParams, DeskOpenResult;
     QueueList, "queue.list", Queue,
         "collide queue, 0.11, Queue: every decision waiting on the user",
         QueueListParams, QueueListResult;

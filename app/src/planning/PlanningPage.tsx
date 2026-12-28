@@ -1,8 +1,11 @@
-// The Planning tab (ts-0195-ju): what the board holds of the plan, read only. It reads the sections, keeps which
-// proposal Readiness shows and which task the drawer shows, and draws `PlanningView` beside the drawer. It sends no
-// method that writes: `task.sections` and the drawer's own reads are all it asks.
+// The Planning tab (ts-0195-ju): what the board holds of the plan. It reads the sections, keeps which proposal
+// Readiness shows and which task the drawer shows, and draws `PlanningView` beside the drawer, or, after Plan…
+// (ts-0433-fz), the planning session beside its proposal.
 import { ListState } from '../components/list-state.tsx'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { PlanSession } from './PlanSession.tsx'
+import type { PlanTarget } from './session.ts'
+import { usePlan } from './usePlan.ts'
 import { Drawer } from '../drawer/Drawer.tsx'
 import type { BoardNote } from '../drawer/types.ts'
 import type { FoldStore } from '../tasks/folds.ts'
@@ -20,12 +23,23 @@ export interface PlanningPageProps {
   readonly store?: FoldStore | null
   /** A decision in the drawer asks to answer in the Queue: the frame shows that tab. */
   readonly onShowQueue?: () => void
+  /** A Plan… asked for on another tab. The page takes it once. */
+  readonly request?: PlanTarget | null
+  readonly onRequestTaken?: () => void
 }
 
-export function PlanningPage({ owner, boardId, board = null, tasksPage, store, onShowQueue }: PlanningPageProps) {
+export function PlanningPage(props: PlanningPageProps) {
+  const { owner, boardId, board = null, tasksPage, store, onShowQueue, request = null, onRequestTaken } = props
   const sections = useSections(owner, boardId, tasksPage.updatedAt)
   const [picked, setPicked] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  const plan = usePlan(owner, boardId)
+  const { start } = plan
+  useEffect(() => {
+    if (request === null) return
+    start(request)
+    onRequestTaken?.()
+  }, [request, start, onRequestTaken])
   const { data } = tasksPage
   if (boardId === null) return <p className="text-muted-foreground">No board is open.</p>
   if (data === null) {
@@ -41,6 +55,37 @@ export function PlanningPage({ owner, boardId, board = null, tasksPage, store, o
   }
   const every = data.corpus.length > 0 ? data.corpus : data.tasks
   const chosen = selected === null ? null : (every.find((task) => task.key === selected) ?? null)
+  const proposal = plan.open === null ? null : (every.find((task) => task.key === plan.open) ?? null)
+  if (plan.open !== null) {
+    return (
+      <PlanSession
+        key={`${boardId}/${plan.open}`}
+        owner={owner}
+        boardId={boardId}
+        proposalKey={plan.open}
+        words={plan.words}
+        onBack={plan.close}
+      >
+        {proposal === null ? (
+          <ListState kind="loading" label="Reading the proposal" />
+        ) : (
+          <Drawer
+            inline
+            owner={owner}
+            boardId={boardId}
+            shown={proposal}
+            data={data}
+            board={board}
+            stamp={tasksPage.updatedAt}
+            store={store}
+            onShowQueue={onShowQueue}
+            onOpenTask={() => {}}
+            onClose={plan.close}
+          />
+        )}
+      </PlanSession>
+    )
+  }
   return (
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
@@ -53,6 +98,9 @@ export function PlanningPage({ owner, boardId, board = null, tasksPage, store, o
             setSelected(key)
           }}
           onOpenTask={setSelected}
+          onPlan={plan.start}
+          starting={plan.starting}
+          problem={plan.problem}
         />
       </div>
       {chosen === null ? null : (
@@ -65,6 +113,10 @@ export function PlanningPage({ owner, boardId, board = null, tasksPage, store, o
           stamp={tasksPage.updatedAt}
           store={store}
           onShowQueue={onShowQueue}
+          onPlan={(target) => {
+            setSelected(null)
+            plan.start(target)
+          }}
           onOpenTask={setSelected}
           onClose={() => setSelected(null)}
         />

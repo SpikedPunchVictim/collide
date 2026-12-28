@@ -318,6 +318,7 @@ pub fn registry() -> Registry {
     registry.add::<owner::QueueListParams>();
     registry.add::<owner::QueueListResult>();
     registry.add::<owner::DeskOpenParams>();
+    registry.add::<owner::PlanOpenParams>();
     registry.add::<owner::DeskOpenResult>();
     registry.add::<owner::RunAskAcceptParams>();
     registry.add::<owner::RunAskAcceptResult>();

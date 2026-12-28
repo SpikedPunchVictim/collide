@@ -1025,6 +1025,18 @@ pub struct DeskOpenResult {
     pub session_id: String,
 }
 
+/// `plan.open` params: the proposal whose planning session is wanted, and what the person asked for in their own words.
+/// The words are the first prompt of a new session; a session that runs or resumes does not take them again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanOpenParams {
+    pub board: String,
+    /// The proposal's id, such as `pr-0001-aa`.
+    pub proposal: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+}
+
 /// `run.ask_accept` params: the run whose work should be merged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
