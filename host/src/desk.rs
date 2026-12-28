@@ -109,7 +109,15 @@ pub fn open_plan(
     root: &Path,
     proposal: &str,
     words: Option<&str>,
+    agent: Option<&str>,
 ) -> Result<DeskSession, String> {
+    if let Some(chosen) = agent.map(str::trim).filter(|a| !a.is_empty())
+        && chosen != "claude"
+    {
+        return Err(format!(
+            "agent `{chosen}` cannot run a planning session yet (only `claude` is supported)"
+        ));
+    }
     // The id names a folder and goes into the charter, so it is held to what an id is made of.
     let shaped = proposal.starts_with("pr-")
         && proposal.len() <= 64

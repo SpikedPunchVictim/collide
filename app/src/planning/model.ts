@@ -232,6 +232,27 @@ export function featureRowsOf(data: TasksData, sections: Sections | null): Featu
 
 // ---- readiness -----------------------------------------------------------------------------------------------------
 
+/** The open questions a proposal includes, which must be resolved or dropped before accepting (ts-0433-fz). */
+export function openIncludedQuestionsOf(
+  proposal: Task,
+  data: TasksData,
+): readonly { readonly key: string; readonly id: string; readonly title: string }[] {
+  const held = new Map<string, Task>()
+  for (const each of [...data.tasks, ...data.corpus]) held.set(each.key, each)
+  const prefix = sourceOf(proposal.key)
+  const out: { key: string; id: string; title: string }[] = []
+  for (const link of proposal.links) {
+    if (link.type !== 'includes') continue
+    const key = link.to.includes(':') ? link.to : `${prefix}:${link.to}`
+    const target = held.get(key)
+    if (target === undefined || target.kind !== 'question') continue
+    if (target.state.category !== 'done' && target.state.category !== 'dropped') {
+      out.push({ key: target.key, id: tailOf(target.key), title: target.title })
+    }
+  }
+  return out
+}
+
 export interface ReadinessLine {
   readonly id: 'features' | 'unsorted' | 'coverage' | 'assumptions' | 'decisions'
   readonly text: string

@@ -18,7 +18,8 @@ export const SLOW_MS = 30_000
 
 export interface RunUsage extends RunMemoryShare {
   readonly workCopy: string | null
-  readonly ports: readonly number[] | null
+  /** `undefined` means a newly started run has not had a slow sample yet; `null` means reading failed. */
+  readonly ports: readonly number[] | null | undefined
 }
 
 export interface BranchState {
@@ -74,20 +75,27 @@ export function readSample(
       ? null
       : { busy: result.cpu_busy_ticks, total: result.cpu_total_ticks }
   const answered = result.runs ?? []
-  const runs = answered.map((run) => ({
-    run: run.run,
-    residentBytes: run.resident_bytes,
-    cpuPercent: runCpuPercent(
-      state.last?.nanos.get(run.run) ?? null,
-      run.cpu_nanos,
-      atMs - (state.last?.atMs ?? atMs),
-      result.cpus ?? null,
-    ),
-    workCopy: run.work_copy ?? null,
-    ports: slow ? (run.ports ?? null) : (state.runs.find((each) => each.run === run.run)?.ports ?? null),
-  }))
+  const runs = answered.map((run) => {
+    const prevRun = state.runs.find((each) => each.run === run.run)
+    return {
+      run: run.run,
+      residentBytes: run.resident_bytes,
+      cpuPercent: runCpuPercent(
+        state.last?.nanos.get(run.run) ?? null,
+        run.cpu_nanos,
+        atMs - (state.last?.atMs ?? atMs),
+        result.cpus ?? null,
+      ),
+      workCopy: run.work_copy ?? null,
+      ports: slow ? (run.ports ?? null) : prevRun?.ports,
+    }
+  })
   const total = cpuPercent(state.last?.ticks ?? null, ticks)
-  const runsCpu = sum(runs.map((run) => run.cpuPercent))
+  // Sum known run CPU% so a brand-new run or exited child does not blank the whole runs share;
+  // only return null when runs exist and none produced a reading.
+  const knownRunCpu = runs.map((run) => run.cpuPercent).filter((v): v is number => v !== null)
+  const runsCpu =
+    runs.length === 0 ? 0 : knownRunCpu.length === 0 ? null : knownRunCpu.reduce((a, b) => a + b, 0)
   const ramUsed = result.ram_used_bytes ?? null
   const ramTotal = result.ram_total_bytes ?? null
   const runsRam = sum(runs.map((run) => run.residentBytes))

@@ -389,6 +389,8 @@ pub fn registry() -> Registry {
     registry.add::<owner::WorkflowSaveTemplateParams>();
     registry.add::<owner::WorkflowListTemplatesParams>();
     registry.add::<owner::WorkflowListTemplatesResult>();
+    registry.add::<owner::WorkflowCheckRequestParams>();
+    registry.add::<owner::WorkflowCheckRequestResult>();
     registry.add::<owner::PhaseModelSetParams>();
     registry.add::<owner::PhaseModelGetParams>();
     registry.add::<owner::PhaseModelPrefsResult>();

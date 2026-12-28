@@ -155,6 +155,20 @@ pub fn fill_template(
     Ok(filled)
 }
 
+/// Checks a YAML workflow written for one request using `collide_core::workflow_check::check_request` (ts-0499-dk).
+pub fn check_yaml_request(
+    yaml: &str,
+    prompts: &BTreeMap<String, String>,
+    known_roles: &BTreeSet<String>,
+    known_aliases: &BTreeSet<String>,
+) -> Result<(), Vec<String>> {
+    let workflow: collide_core::workflow::Workflow =
+        collide_core::yaml::load_yaml(yaml.as_bytes(), "request")
+            .map_err(|err| vec![err.to_string()])?;
+    collide_core::workflow_check::check_request(&workflow, prompts, known_roles, known_aliases)
+        .map_err(|errors| errors.into_iter().map(|e| e.to_string()).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,5 +230,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(filled.steps[0].instruction, "Ship auth on main");
+    }
+
+    #[test]
+    fn check_yaml_request_delegates_to_core_check_request() {
+        let yaml = "
+phases:
+  build:
+    role: builder
+    prompt: build
+  review:
+    role: reviewer
+    prompt: review
+";
+        let prompts = BTreeMap::from([
+            ("build".to_string(), "Implement the feature".to_string()),
+            ("review".to_string(), "Check for defects".to_string()),
+        ]);
+        let roles = BTreeSet::from(["builder".to_string(), "reviewer".to_string()]);
+        let models = BTreeSet::from(["fast".to_string(), "strong".to_string()]);
+        assert!(check_yaml_request(yaml, &prompts, &roles, &models).is_ok());
+
+        let bad_yaml = "
+on_end: [{ op: setStatus }]
+phases:
+  build:
+    role: unknown-role
+    prompt: build
+";
+        let errs = check_yaml_request(bad_yaml, &prompts, &roles, &models).unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("on_end")));
+        assert!(errs.iter().any(|e| e.contains("unknown-role")));
     }
 }

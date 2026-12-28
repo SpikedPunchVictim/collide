@@ -1136,6 +1136,9 @@ pub struct PlanOpenParams {
     pub proposal: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// The agent picked for the planning session (defaults to Claude Code).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 /// `run.ask_accept` params: the run whose work should be merged.
@@ -1307,6 +1310,25 @@ pub struct WorkflowListTemplatesParams {}
 #[serde(deny_unknown_fields)]
 pub struct WorkflowListTemplatesResult {
     pub templates: Vec<WorkflowTemplateWire>,
+}
+
+/// `workflow.check_request` params (ts-0499-dk): a workflow written in YAML for one request, with each step's
+/// plain-words instruction keyed by prompt name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowCheckRequestParams {
+    pub yaml: String,
+    #[serde(default)]
+    pub prompts: BTreeMap<String, String>,
+}
+
+/// `workflow.check_request` result (ts-0499-dk): whether the workflow passed `check_request` and every refusal if not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowCheckRequestResult {
+    pub ok: bool,
+    #[serde(default)]
+    pub errors: Vec<String>,
 }
 
 /// `workflow.set_phase_model` params (ts-0563-sp).

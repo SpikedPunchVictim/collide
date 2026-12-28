@@ -266,7 +266,11 @@ export function StatusBar({
           {openTab === 'computer' ? (
             <div className="flex flex-col gap-2 text-sm">
               {ramWarn.warned ? (
-                <p className="font-medium text-waiting">
+                <p className="inline-flex items-center gap-1.5 font-medium text-waiting">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4 shrink-0">
+                    <path d="M12 3 2 20h20L12 3Z" />
+                    <path d="M12 9v4M12 17h.01" />
+                  </svg>
                   {`Memory is nearly full (${formatMetric(ramPct, '%')})${ramWarn.heaviestRun === null ? '' : ` — ${ramWarn.heaviestRun} holds the most`}.`}
                 </p>
               ) : null}
@@ -300,7 +304,15 @@ export function StatusBar({
                         {`CPU ${formatMetric(run.cpuPercent, '%')} · RAM ${gb(run.residentBytes)}`}
                       </span>
                       {onShowRun === undefined ? null : (
-                        <Button type="button" variant="ghost" size="sm" onClick={() => onShowRun(run.run)}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setOpenTab(null)
+                            onShowRun(run.run)
+                          }}
+                        >
                           Show run
                         </Button>
                       )}
@@ -455,9 +467,15 @@ export function StatusBar({
             )
           }
           if (id === 'branch') {
+            const unpushedText =
+              data.unpushed === null
+                ? ' · unpushed missing'
+                : data.unpushed && data.unpushed > 0
+                  ? ` · ${data.unpushed} not pushed`
+                  : ''
             return (
               <button key={id} type="button" onClick={(e) => press('branch', 'branches', e.currentTarget)} className="cursor-pointer font-mono hover:underline">
-                {`${data.branch ?? 'Branch missing'}${data.unpushed ? ` · ${data.unpushed} not pushed` : ''}`}
+                {`${data.branch ?? 'Branch missing'}${unpushedText}`}
               </button>
             )
           }

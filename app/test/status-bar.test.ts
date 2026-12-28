@@ -86,4 +86,37 @@ describe('the sampled figures', () => {
     const lines = historyLines([at(0, 0), at(1, 0), at(2, null), at(3, 100), at(4, 100)], (p) => p.cpu, 300, 60)
     expect(lines).toHaveLength(2)
   })
+
+  test('a newly started run does not blank ports or other runs CPU share before slow sample', () => {
+    const first = readSample(NO_SAMPLE, answer(1, 0), 0, true)
+    const second = readSample(
+      first,
+      {
+        ...answer(2, 1_000_000_000),
+        runs: [
+          { run: 'r-1', cpu_nanos: 1_000_000_000, resident_bytes: 4, disk_read_bytes: 0, disk_write_bytes: 0, ports: null },
+          { run: 'r-2', cpu_nanos: 500_000_000, resident_bytes: 2, disk_read_bytes: 0, disk_write_bytes: 0, ports: null },
+        ],
+      },
+      5_000,
+      false,
+    )
+    expect(openPorts(second.runs)).toEqual([{ run: 'r-1', port: 3000 }])
+    expect(second.runsCpuPercent).toBe(10)
+    // An exited child dropping r-1's cpu_nanos below before does not blank r-2's known CPU share.
+    const third = readSample(
+      second,
+      {
+        ...answer(3, 0),
+        runs: [
+          { run: 'r-1', cpu_nanos: 200_000_000, resident_bytes: 4, disk_read_bytes: 0, disk_write_bytes: 0, ports: null },
+          { run: 'r-2', cpu_nanos: 1_000_000_000, resident_bytes: 2, disk_read_bytes: 0, disk_write_bytes: 0, ports: null },
+        ],
+      },
+      10_000,
+      false,
+    )
+    expect(third.runs.find((r) => r.run === 'r-1')?.cpuPercent).toBeNull()
+    expect(third.runsCpuPercent).toBe(5)
+  })
 })

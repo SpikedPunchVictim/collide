@@ -1,7 +1,7 @@
 ---
 id: ts-0564-sb
 kind: task
-status: ready
+status: done
 title: "A status bar on every page, with a metrics sheet that rises from it"
 owners: []
 links: []
@@ -46,3 +46,9 @@ that page without leaving it (owner, 2026-12-26).
 - Added footer `StatusBar` and rising metrics sheet (`This computer` / `Branches` / `Usage` with Compare models, toggleable persisted items, missing figures shown as `"missing"`, tab-out close, warning icon + single polite announcement) in `app/src/frame/StatusBar.tsx`, mounted on every page via `Frame.tsx` / `App.tsx`.
 - Added `host/src/sampler_os.rs`, `sample_process_tree(root_pid)` in `host/src/sampler.rs`, `Phases::live_run_pids()` in `host/src/phases.rs`, and `daemon.host_sample` RPC returning host RAM/load plus deduplicated per-run process-tree usage; `App.tsx` polls every 5s when visible and slows to 30s when `document.hidden`.
 - Remaining: per-run CPU% delta calculation (from consecutive `cpu_nanos` samples), open ports/unpushed branch counts, and browser spec.
+
+### Done (2026-12-28)
+
+- Merged dogfood run `run-1798426548146-983` (`ts-0564-sb`, `5af35861` + `8d7bcc28`) into `queue-work` and resolved round 1 review findings: lowered sticky dock/bar wrapper to `z-20` in `app/src/frame/Frame.tsx` so `DrawerShell` (`z-40`) stays on top (`r1-A-1`); kept newly started runs' `ports: undefined` instead of blanking known ports (`r1-A-2`) and summed known non-null run CPU% (`r1-A-3`) in `app/src/frame/host-sample.ts`; rendered `unpushed === null` as `unpushed missing`, added warning triangle icon next to sheet memory warning, and closed sheet on `"Show run"` (`r1-A-4`, `r1-A-6`) in `app/src/frame/StatusBar.tsx`.
+- Verified: `app/test/status-bar.test.ts` (8/8), `app/test/status-bar-view.test.tsx` (3/3), `pnpm -r typecheck` (6/6), `names: ok`.
+- Carries: no limit source feeds `limitLabel` in `App.tsx` yet (`r1-A-5`, shows `"Limit missing"`); browser reload/tab/focus spec still open.

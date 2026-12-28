@@ -38,6 +38,27 @@ export function PlanningPage(props: PlanningPageProps) {
   const { start } = plan
   // An item opened from a link in the proposal's pane. It holds only for the session it was opened in.
   const [linked, setLinked] = useState<{ readonly from: string; readonly key: string } | null>(null)
+  const [acceptProblem, setAcceptProblem] = useState<string | null>(null)
+  const acceptFromView = (key: string) => {
+    if (boardId === null) return
+    setAcceptProblem(null)
+    void owner
+      .rpc('task.get', { board: boardId, id: key })
+      .then((read) =>
+        owner.rpc('task.apply', {
+          board: boardId,
+          apply: { op: 'accept', id: key, ...(read.task?.version ? { version: read.task.version } : {}) },
+        }),
+      )
+      .then(
+        ({ result, queued }) => {
+          if (result?.outcome === 'ok') tasksPage.reload()
+          else if (result?.outcome === 'refused') setAcceptProblem(result.message)
+          else setAcceptProblem(queued?.reason ?? 'The proposal could not be accepted.')
+        },
+        (failure: unknown) => setAcceptProblem(failure instanceof Error ? failure.message : String(failure)),
+      )
+  }
   useEffect(() => {
     if (request === null) return
     start(request)
@@ -74,6 +95,7 @@ export function PlanningPage(props: PlanningPageProps) {
         boardId={boardId}
         proposalKey={plan.open}
         words={plan.words}
+        agent={plan.agent}
         onBack={leave}
       >
         {beside === null ? (
@@ -99,6 +121,7 @@ export function PlanningPage(props: PlanningPageProps) {
                 onShowQueue={onShowQueue}
                 onOpenTask={(key) => setLinked(key === from ? null : { from, key })}
                 onClose={item === null ? leave : () => setLinked(null)}
+                onReload={tasksPage.reload}
               />
             </div>
           </div>
@@ -121,6 +144,8 @@ export function PlanningPage(props: PlanningPageProps) {
           onPlan={plan.start}
           starting={plan.starting}
           problem={plan.problem}
+          onAcceptProposal={acceptFromView}
+          acceptProblem={acceptProblem}
         />
       </div>
       {chosen === null ? null : (
@@ -139,6 +164,7 @@ export function PlanningPage(props: PlanningPageProps) {
           }}
           onOpenTask={setSelected}
           onClose={() => setSelected(null)}
+          onReload={tasksPage.reload}
         />
       )}
     </div>

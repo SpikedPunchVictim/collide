@@ -145,4 +145,40 @@ describe('readiness', () => {
     expect(html).toContain('Start planning')
     expect(html).toContain('Show only parts with no task')
   })
+
+  test('disables Accept the plan and names open questions when included questions remain open', async () => {
+    const world = planningWorld()
+    const base = await loadTasks(world.owner, 'b-alpha', null)
+    const proposal = base.corpus.find((task) => task.key === 'plan:pr-0002-bb')!
+    const openQ = {
+      ...proposal,
+      key: 'plan:qu-0009-zz',
+      kind: 'question',
+      title: 'Keep legacy API?',
+      state: { status: 'open', category: 'ready' as const },
+      links: [],
+    }
+    const data = {
+      ...base,
+      corpus: base.corpus
+        .map((task) =>
+          task.key === proposal.key ? { ...task, links: [...task.links, { type: 'includes', to: 'qu-0009-zz' }] } : task,
+        )
+        .concat(openQ),
+    }
+    const sections = await world.owner.rpc('task.sections', { board: 'b-alpha' })
+    const html = renderToString(
+      <PlanningView
+        data={data}
+        sections={sections}
+        picked="plan:pr-0002-bb"
+        onPick={noop}
+        onOpenTask={noop}
+        onAcceptProposal={noop}
+      />,
+    )
+    const words = under(html, 'Readiness')
+    expect(words).toContain('1 open question left before accepting.')
+    expect(html).toMatch(/disabled[^>]*title="1 open question\(s\) left before accepting: qu-0009-zz"/)
+  })
 })

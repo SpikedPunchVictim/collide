@@ -1680,6 +1680,8 @@ export interface Schemas {
   WatchParams?: WatchParams
   WatchResult?: WatchResult
   Workflow?: Workflow
+  WorkflowCheckRequestParams?: WorkflowCheckRequestParams
+  WorkflowCheckRequestResult?: WorkflowCheckRequestResult
   WorkflowListTemplatesParams?: WorkflowListTemplatesParams
   WorkflowListTemplatesResult?: WorkflowListTemplatesResult
   WorkflowSaveTemplateParams?: WorkflowSaveTemplateParams
@@ -4860,6 +4862,10 @@ export interface PhaseModelSetParams {
  * The words are the first prompt of a new session; a session that runs or resumes does not take them again.
  */
 export interface PlanOpenParams {
+  /**
+   * The agent picked for the planning session (defaults to Claude Code).
+   */
+  agent?: string | null
   board: string
   /**
    * The proposal's id, such as `pr-0001-aa`.
@@ -6584,6 +6590,23 @@ export interface WatchParams {
  * `watch` is answered with an empty object, and the notifications follow.
  */
 export interface WatchResult {}
+/**
+ * `workflow.check_request` params (ts-0499-dk): a workflow written in YAML for one request, with each step's
+ * plain-words instruction keyed by prompt name.
+ */
+export interface WorkflowCheckRequestParams {
+  prompts?: {
+    [k: string]: string
+  }
+  yaml: string
+}
+/**
+ * `workflow.check_request` result (ts-0499-dk): whether the workflow passed `check_request` and every refusal if not.
+ */
+export interface WorkflowCheckRequestResult {
+  errors?: string[]
+  ok: boolean
+}
 /**
  * `workflow.list_templates` params (ts-0505-rw).
  */

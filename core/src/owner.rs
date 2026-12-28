@@ -717,6 +717,9 @@ methods! {
     WorkflowListTemplates, "workflow.list_templates", Run,
         "ts-0505-rw: list saved reusable workflow templates",
         WorkflowListTemplatesParams, WorkflowListTemplatesResult;
+    WorkflowCheckRequest, "workflow.check_request", Run,
+        "ts-0499-dk: check a request-made YAML workflow with workflow_check::check_request",
+        WorkflowCheckRequestParams, WorkflowCheckRequestResult;
     WorkflowSetPhaseModel, "workflow.set_phase_model", Run,
         "ts-0563-sp: persist the preferred model for a phase on future runs",
         PhaseModelSetParams, PhaseModelPrefsResult;

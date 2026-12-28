@@ -12,11 +12,13 @@ export interface PlanSessionProps {
   readonly proposalKey: string
   /** What the person asked for: the first prompt of a new session. */
   readonly words: string
+  /** The agent picked for the session (defaults to Claude Code on the daemon). */
+  readonly agent?: string
   readonly onBack: () => void
   readonly children: ReactNode
 }
 
-export function PlanSession({ owner, boardId, proposalKey, words, onBack, children }: PlanSessionProps) {
+export function PlanSession({ owner, boardId, proposalKey, words, agent, onBack, children }: PlanSessionProps) {
   const first = useRef(words)
   const open = useCallback(
     () =>
@@ -24,8 +26,9 @@ export function PlanSession({ owner, boardId, proposalKey, words, onBack, childr
         board: boardId,
         proposal: tailOf(proposalKey),
         ...(first.current === '' ? {} : { words: first.current }),
+        ...(agent ? { agent } : {}),
       }),
-    [owner, boardId, proposalKey],
+    [owner, boardId, proposalKey, agent],
   )
   return (
     <section aria-label="Planning session" className="flex min-w-0 flex-col gap-2">

@@ -19,6 +19,8 @@ import { type FoldStore } from '../tasks/folds.ts'
 import type { TasksData, Task } from '../tasks/types.ts'
 import { actionForKey } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
+import { toOwnerError } from '../owner/index.ts'
+import { openIncludedQuestionsOf } from '../planning/model.ts'
 import type { DiffTarget } from './changes.ts'
 import { DiffWindow } from './DiffWindow.tsx'
 import { DrawerView } from './DrawerView.tsx'
@@ -61,6 +63,8 @@ export interface DrawerProps {
   readonly onPlan?: (target: PlanTarget) => void
   /** Drawn in the page's own column, with no overlay. */
   readonly inline?: boolean
+  /** Reloads board tasks after an inline decision or proposal accept. */
+  readonly onReload?: () => void
 }
 
 const roomNow = () => (typeof window === 'undefined' ? 1280 : window.innerWidth)
@@ -187,6 +191,7 @@ export function Drawer({
   crumbs,
   onPlan,
   inline = false,
+  onReload,
 }: DrawerProps) {
   const kept = useKeptStore(store)
   // The folds are read each time, so a change to them is seen with no state of their own to keep in step.
@@ -200,6 +205,57 @@ export function Drawer({
   const changes = useChanges(owner, boardId, shown.key, got?.task != null && !shut.includes('changes'))
   // The diff window is for one task: another task shown closes it.
   const [diff, setDiff] = useState<{ key: string; target: DiffTarget } | null>(null)
+  const answerDecision = inline
+    ? async (
+        key: string,
+        answer: { readonly choice?: string; readonly text?: string },
+      ): Promise<string | null> => {
+        try {
+          const read = await owner.rpc('task.get', { board: boardId, id: key })
+          const version = read.task?.version
+          const args: Record<string, string> =
+            answer.choice !== undefined ? { choice: answer.choice } : { text: answer.text ?? '' }
+          const { result, queued } = await owner.rpc('task.apply', {
+            board: boardId,
+            apply: { op: 'resolve', id: key, ...(version ? { version } : {}), args },
+          })
+          if (result?.outcome === 'ok') {
+            onReload?.()
+            return null
+          }
+          if (result?.outcome === 'refused') return result.message
+          if (result?.outcome === 'conflict') return 'This question changed; please try again.'
+          return queued?.reason ?? 'The decision could not be recorded.'
+        } catch (failure) {
+          return toOwnerError(failure).message
+        }
+      }
+    : undefined
+  const acceptProposal =
+    shown.kind === 'proposal' && (inline || onReload !== undefined)
+      ? async (): Promise<string | null> => {
+          const open = openIncludedQuestionsOf(got?.task ?? shown, data)
+          if (open.length > 0) {
+            return `Cannot accept while open questions remain: ${open.map((q) => q.id).join(', ')}`
+          }
+          try {
+            const version = got?.task?.version
+            const { result, queued } = await owner.rpc('task.apply', {
+              board: boardId,
+              apply: { op: 'accept', id: shown.key, ...(version ? { version } : {}) },
+            })
+            if (result?.outcome === 'ok') {
+              onReload?.()
+              return null
+            }
+            if (result?.outcome === 'refused') return result.message
+            if (result?.outcome === 'conflict') return 'This proposal changed; please try again.'
+            return queued?.reason ?? 'The proposal could not be accepted.'
+          } catch (failure) {
+            return toOwnerError(failure).message
+          }
+        }
+      : undefined
   // Beside a planning session the drawer is a column of the page: a click in the chat must not close it.
   const content = (
     <>
@@ -216,6 +272,8 @@ export function Drawer({
         onShowQueue={onShowQueue}
         onLaunch={onLaunch}
         onPlan={onPlan}
+        onAnswerDecision={answerDecision}
+        onAcceptProposal={acceptProposal}
         onFlip={(part) => {
           toggleShut(kept, part)
           remember((count) => count + 1)

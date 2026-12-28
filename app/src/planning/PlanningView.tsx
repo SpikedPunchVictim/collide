@@ -17,6 +17,7 @@ import {
   type Sections,
   defaultProposal,
   featureRowsOf,
+  openIncludedQuestionsOf,
   proposalWords,
   proposalsOf,
   readinessOf,
@@ -39,6 +40,10 @@ export interface PlanningViewProps {
   readonly starting?: boolean
   /** Why the last plan did not start, in the daemon's words. */
   readonly problem?: string | null
+  /** Accepts the shown proposal when readiness checks and open questions allow (ts-0433-fz). */
+  readonly onAcceptProposal?: (key: string) => void
+  /** Why accepting the proposal was refused, in the daemon's words. */
+  readonly acceptProblem?: string | null
 }
 
 const link = 'cursor-pointer text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring'
@@ -47,11 +52,12 @@ export function PlanningView(props: PlanningViewProps) {
   const { data, sections, picked, onPick, onOpenTask, onPlan, starting = false, problem = null } = props
   const [prompt, setPrompt] = useState('')
   const [epic, setEpic] = useState('')
+  const [agent, setAgent] = useState('claude')
   const [onlyGaps, setOnlyGaps] = useState(false)
   const tiles = tilesOf(data)
   const chosenEpic = tiles.find((tile) => tile.card.id === epic)?.card ?? tiles[0]?.card
   const planIn = (card: { readonly id: string; readonly title: string }) =>
-    onPlan?.({ kind: 'epic', epic: card.id, title: card.title, words: prompt.trim() })
+    onPlan?.({ kind: 'epic', epic: card.id, title: card.title, words: prompt.trim(), agent })
   const proposals = proposalsOf(data)
   const features = featureRowsOf(data, sections)
   const visibleFeatures = onlyGaps ? features.filter((row) => row.tasks.length === 0) : features
@@ -92,7 +98,11 @@ export function PlanningView(props: PlanningViewProps) {
           </label>
           <label className="flex items-center gap-1.5 text-sm">
             Agent
-            <select className="rounded-md border bg-card px-2 py-1" defaultValue="claude">
+            <select
+              className="rounded-md border bg-card px-2 py-1"
+              value={agent}
+              onChange={(event) => setAgent(event.target.value)}
+            >
               <option value="claude">Claude Code</option>
             </select>
           </label>
@@ -171,6 +181,16 @@ export function PlanningView(props: PlanningViewProps) {
           {(() => {
             const checks = readinessOf(proposal)
             const openCount = checks.filter((line) => !line.ok).length
+            const openQuestions = openIncludedQuestionsOf(proposal, data)
+            const blocked = openCount > 0 || openQuestions.length > 0 || props.onAcceptProposal === undefined
+            const reason =
+              openQuestions.length > 0
+                ? `${openQuestions.length} open question(s) left before accepting: ${openQuestions.map((q) => q.id).join(', ')}`
+                : openCount > 0
+                  ? `${openCount} check(s) still open before accepting`
+                  : proposal.state.status === 'accepted'
+                    ? 'This proposal is already accepted'
+                    : 'Accept this proposal'
             return (
               <>
                 <p className="text-muted-foreground">{`For ${proposal.title}. Advice only: nothing here is enforced.`}</p>
@@ -186,21 +206,27 @@ export function PlanningView(props: PlanningViewProps) {
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled
-                    title={
-                      openCount > 0
-                        ? `${openCount} check(s) still open before accepting`
-                        : 'Accepting plans is not wired yet'
-                    }
+                    disabled={blocked || proposal.state.status === 'accepted'}
+                    title={reason}
+                    onClick={() => props.onAcceptProposal?.(proposal.key)}
                   >
-                    Accept the plan
+                    {proposal.state.status === 'accepted' ? 'Accepted' : 'Accept the plan'}
                   </Button>
-                  {openCount > 0 ? (
+                  {openQuestions.length > 0 ? (
+                    <span className="text-xs text-muted-foreground">
+                      {`${openQuestions.length} open question${openQuestions.length === 1 ? '' : 's'} left before accepting.`}
+                    </span>
+                  ) : openCount > 0 ? (
                     <span className="text-xs text-muted-foreground">
                       {`${openCount} open item${openCount === 1 ? '' : 's'} left before accepting.`}
                     </span>
                   ) : null}
                 </div>
+                {props.acceptProblem == null ? null : (
+                  <p role="alert" className="text-xs text-destructive">
+                    {props.acceptProblem}
+                  </p>
+                )}
               </>
             )
           })()}

@@ -1,7 +1,7 @@
 ---
 id: ts-0433-fz
 kind: task
-status: active
+status: done
 title: "Plan in a session beside its proposal"
 owners: []
 links:
@@ -43,3 +43,9 @@ The page around it is `ts-0544-pc`. The look is drawn in `docs/mockups/board.htm
 - Added `host/src/plan_session.rs` (`planning_charter`, `PERSON_ONLY_PLAN_OPS`, `check_plan_op_allowed`) refusing `accepted` and `resolve` to run agents (`plan_session::tests` passed).
 - Enforced `check_plan_op_allowed` inside `judge_write` (`host/src/daemon.rs`) so agent callers are refused `resolve` and `setStatus` -> `accepted` at the daemon boundary.
 - Remaining: wire Plan… session launch beside proposal pane, live watch refresh, and browser spec.
+
+### Done (2026-12-28)
+
+- Merged dogfood run `run-1798427688145-133` (`ts-0433-fz`) and finished unmet criteria: wired controlled `agent` selector through `PlanningView.tsx` → `PlanTarget` → `usePlan.ts` → `PlanSession.tsx` → `PlanOpenParams.agent` → `host/src/desk.rs::open_plan` (refusing unsupported agents); added inline decision answering (option buttons + free-text `"Record decision"` calling `task.apply` `resolve`) in `DrawerView.tsx`/`Drawer.tsx` when `inline` beside the planning chat; added `openIncludedQuestionsOf` guard and proposal `"Accept proposal"` / `"Accept the plan"` controls refusing accept while included questions remain open.
+- Verified: `plan-session.test.ts` (3/3), `planning-page.test.tsx` (17/17), `pnpm -r typecheck` (6/6), `names: ok`.
+- Carries: live browser spec over fake adapter with scripted CLI calls still open.

@@ -233,7 +233,8 @@ use collide_core::owner::{
     TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
     TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
     TaskViewsParams, TaskViewsResult, ViewEntry, ViewRef, ViewReport, ViewTarget,
-    WorkflowListTemplatesResult, WorkflowSaveTemplateParams, WorkflowStepWire,
+    WorkflowCheckRequestParams, WorkflowCheckRequestResult, WorkflowListTemplatesResult,
+    WorkflowSaveTemplateParams, WorkflowStepWire,
     WorkflowTemplateWire, WriteQueued, code, encode_line, parse_request, route, source_check_title,
     status_check_detail, status_check_title,
 };
@@ -2691,6 +2692,7 @@ fn plan_open(
         &root,
         &params.proposal,
         params.words.as_deref(),
+        params.agent.as_deref(),
     )
     .map_err(|why| RpcError::new(code::UNAVAILABLE, why))?;
     let result = DeskOpenResult {
@@ -3473,6 +3475,7 @@ fn call(
         Method::GroupAdvance => group_advance(shared, session, params),
         Method::WorkflowSaveTemplate => workflow_save_template(shared, session, params),
         Method::WorkflowListTemplates => workflow_list_templates(shared),
+        Method::WorkflowCheckRequest => workflow_check_request(shared, params),
         Method::WorkflowSetPhaseModel => workflow_set_phase_model(shared, session, params),
         Method::WorkflowGetPhaseModels => workflow_get_phase_models(shared),
         Method::GrantAuthorize => grant_authorize(shared, session, params),
@@ -4990,6 +4993,37 @@ fn workflow_list_templates(shared: &Shared) -> Result<serde_json::Value, RpcErro
     let templates: Vec<WorkflowTemplateWire> =
         load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     Ok(serde_json::to_value(WorkflowListTemplatesResult { templates }).expect("a result is JSON"))
+}
+
+/// `workflow.check_request` (ts-0499-dk): validates a YAML workflow proposed for a single request using
+/// `collide_core::workflow_check::check_request` with the known agent roles and server model aliases.
+fn workflow_check_request(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: WorkflowCheckRequestParams = read_params("workflow.check_request", params)?;
+    let roles = std::collections::BTreeSet::from([
+        "builder".to_string(),
+        "reviewer".to_string(),
+        "adjudicator".to_string(),
+        "fixer".to_string(),
+        "acceptance".to_string(),
+    ]);
+    let models = server_known_model_aliases(shared)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    let result = match crate::workflow_request::check_yaml_request(
+        &params.yaml,
+        &params.prompts,
+        &roles,
+        &models,
+    ) {
+        Ok(()) => WorkflowCheckRequestResult {
+            ok: true,
+            errors: Vec::new(),
+        },
+        Err(errors) => WorkflowCheckRequestResult { ok: false, errors },
+    };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 
 /// `workflow.set_phase_model` (ts-0563-sp): persists the chosen model for a phase on future runs.

@@ -439,6 +439,7 @@ fn a_planning_session_is_its_own_and_starts_with_the_persons_words() {
         board: rig.board.clone(),
         proposal: "pr-0001-aa".to_string(),
         words: Some("--search ranking".to_string()),
+        agent: None,
     };
     let plan: DeskOpenResult = rig
         .fixture
@@ -459,11 +460,21 @@ fn a_planning_session_is_its_own_and_starts_with_the_persons_words() {
 
     let bad = PlanOpenParams {
         proposal: "../x".to_string(),
-        ..params
+        ..params.clone()
     };
     let refused: Result<DeskOpenResult, _> =
         rig.fixture.client().call("desk.plan", &bad, Some(ANSWER));
     assert!(refused.is_err(), "{refused:?}");
+
+    let bad_agent = PlanOpenParams {
+        agent: Some("unknown-agent".to_string()),
+        ..params
+    };
+    let refused_agent: Result<DeskOpenResult, _> = rig
+        .fixture
+        .client()
+        .call("desk.plan", &bad_agent, Some(ANSWER));
+    assert!(refused_agent.is_err(), "{refused_agent:?}");
 }
 
 #[test]

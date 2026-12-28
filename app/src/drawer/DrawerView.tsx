@@ -2,9 +2,10 @@
 // the header with the status, the category in words, the id and Close, then the title and the read-only line, then the
 // parts in order, each of which folds. It reads nothing and keeps nothing, so a test draws it from a scripted read.
 // Everything it shows from a task is text: the description goes through `Markdown`, and the rest is React text.
+import { openIncludedQuestionsOf } from '../planning/model.ts'
 import { type PlanTarget, planTargetOf } from '../planning/session.ts'
 import { ListState } from '../components/list-state.tsx'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Callout } from '@/components/callout'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -74,6 +75,13 @@ export interface DrawerViewProps {
   /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
   readonly crumbs?: ReactNode
   readonly onPlan?: (target: PlanTarget) => void
+  /** Inline answer handler for open questions beside a planning chat (ts-0433-fz). */
+  readonly onAnswerDecision?: (
+    key: string,
+    answer: { readonly choice?: string; readonly text?: string },
+  ) => Promise<string | null>
+  /** Accept handler for a proposal shown in the drawer (ts-0433-fz). Refused while a question in it is open. */
+  readonly onAcceptProposal?: () => Promise<string | null>
 }
 
 /** The heading takes the focus when a crumb or the arrow shows another target, so that the focus is not lost. */
@@ -85,7 +93,24 @@ export function DrawerView(props: DrawerViewProps) {
   const input: DrawerInput | null = got === null ? null : { shown, got, data, board: props.board, now: props.now }
   const { category, status } = (got?.task ?? shown).state
   const untrusted = untrustWhy(got?.task ?? shown)
-  const planTarget = planTargetOf(got?.task ?? shown)
+  const current = got?.task ?? shown
+  const planTarget = planTargetOf(current)
+  const openQuestions = current.kind === 'proposal' ? openIncludedQuestionsOf(current, data) : []
+  const [accepting, setAccepting] = useState(false)
+  const [acceptError, setAcceptError] = useState<string | null>(null)
+  const acceptProposal = async () => {
+    if (props.onAcceptProposal === undefined) return
+    if (openQuestions.length > 0) {
+      const names = openQuestions.map((q) => `${q.id} (${q.title})`).join(', ')
+      setAcceptError(`Cannot accept while open questions remain: ${names}`)
+      return
+    }
+    setAccepting(true)
+    setAcceptError(null)
+    const err = await props.onAcceptProposal()
+    setAccepting(false)
+    if (err !== null) setAcceptError(err)
+  }
   return (
     <aside
       aria-label="Task drawer"
@@ -105,6 +130,21 @@ export function DrawerView(props: DrawerViewProps) {
           {props.onPlan !== undefined && planTarget !== null ? (
             <Button variant="outline" size="sm" onClick={() => props.onPlan!(planTarget)}>
               Plan…
+            </Button>
+          ) : null}
+          {props.onAcceptProposal !== undefined && current.kind === 'proposal' && status !== 'accepted' ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={accepting || openQuestions.length > 0}
+              title={
+                openQuestions.length > 0
+                  ? `Resolve or drop open questions first: ${openQuestions.map((q) => q.id).join(', ')}`
+                  : 'Accept this proposal'
+              }
+              onClick={() => void acceptProposal()}
+            >
+              {accepting ? 'Accepting…' : 'Accept proposal'}
             </Button>
           ) : null}
           {props.onLaunch !== undefined && category === 'ready' ? (
@@ -127,7 +167,18 @@ export function DrawerView(props: DrawerViewProps) {
             <b className="font-semibold">Untrusted.</b> {untrusted}
           </Callout>
         )}
-        <p className="text-sm text-muted-foreground">{readOnlyLine(got?.task ?? shown, data)}</p>
+        <p className="text-sm text-muted-foreground">{readOnlyLine(current, data)}</p>
+        {props.onAcceptProposal !== undefined && current.kind === 'proposal' && openQuestions.length > 0 ? (
+          <p role="note" className="text-xs text-muted-foreground">
+            {`Cannot accept while open question${openQuestions.length === 1 ? ' is' : 's are'} unresolved: `}
+            {openQuestions.map((q) => q.id).join(', ')}
+          </p>
+        ) : null}
+        {acceptError === null ? null : (
+          <p role="alert" className="text-xs text-destructive">
+            {acceptError}
+          </p>
+        )}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {problem === null ? null : (
@@ -159,6 +210,7 @@ export function DrawerView(props: DrawerViewProps) {
                   changes={props.changes}
                   bodies={props.bodies ?? null}
                   onShowQueue={props.onShowQueue}
+                  onAnswerDecision={props.onAnswerDecision}
                   onOpenTask={props.onOpenTask}
                   onOpenFile={props.onOpenFile}
                 />
@@ -281,11 +333,12 @@ interface PartBodyProps {
   readonly changes: ChangesRead | null
   readonly bodies: Bodies | null
   readonly onShowQueue: (() => void) | undefined
+  readonly onAnswerDecision: DrawerViewProps['onAnswerDecision']
   readonly onOpenTask: (key: string) => void
   readonly onOpenFile: (target: DiffTarget) => void
 }
 
-function PartBody({ id, input, changes, bodies, onShowQueue, onOpenTask, onOpenFile }: PartBodyProps) {
+function PartBody({ id, input, changes, bodies, onShowQueue, onAnswerDecision, onOpenTask, onOpenFile }: PartBodyProps) {
   const { got, data } = input
   const task = got.task ?? input.shown
   const source = data.sources.find((each) => each.name === task.key.slice(0, task.key.indexOf(':')))
@@ -297,6 +350,7 @@ function PartBody({ id, input, changes, bodies, onShowQueue, onOpenTask, onOpenF
         <DecisionsPart
           list={decisionsOf(got, data, bodies, input.now)}
           onShowQueue={onShowQueue}
+          onAnswerDecision={onAnswerDecision}
           onOpenTask={onOpenTask}
         />
       )
@@ -380,10 +434,12 @@ const refKey = (ref: Ref) => (ref.openable ? ref.key : null)
 function DecisionsPart({
   list,
   onShowQueue,
+  onAnswerDecision,
   onOpenTask,
 }: {
   list: ReturnType<typeof decisionsOf>
   onShowQueue: (() => void) | undefined
+  onAnswerDecision: DrawerViewProps['onAnswerDecision']
   onOpenTask: (key: string) => void
 }) {
   return (
@@ -395,7 +451,12 @@ function DecisionsPart({
             data-decision={row.id}
             className="flex flex-col gap-1 rounded-md border px-2.5 py-2"
           >
-            <DecisionRowView row={row} onShowQueue={onShowQueue} onOpenTask={onOpenTask} />
+            <DecisionRowView
+              row={row}
+              onShowQueue={onShowQueue}
+              onAnswerDecision={onAnswerDecision}
+              onOpenTask={onOpenTask}
+            />
           </li>
         ))}
       </ul>
@@ -411,13 +472,27 @@ function DecisionsPart({
 function DecisionRowView({
   row,
   onShowQueue,
+  onAnswerDecision,
   onOpenTask,
 }: {
   row: DecisionRow
   onShowQueue: (() => void) | undefined
+  onAnswerDecision: DrawerViewProps['onAnswerDecision']
   onOpenTask: (key: string) => void
 }) {
   const struck = row.supersededBy !== null
+  const [reply, setReply] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [answerError, setAnswerError] = useState<string | null>(null)
+  const submit = async (answer: { readonly choice?: string; readonly text?: string }) => {
+    if (onAnswerDecision === undefined) return
+    setSaving(true)
+    setAnswerError(null)
+    const err = await onAnswerDecision(row.key, answer)
+    setSaving(false)
+    if (err === null) setReply('')
+    else setAnswerError(err)
+  }
   return (
     <>
       <div className="flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
@@ -436,20 +511,61 @@ function DecisionRowView({
         {row.title}
       </div>
       {row.state === 'open' ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {row.options.map((option) => (
-            <span
-              key={option}
-              data-option
-              className={cn(badgeVariants({ variant: 'outline' }), 'h-auto font-normal whitespace-normal')}
-            >
-              {option === row.recommended ? `${option} (Recommended)` : option}
-            </span>
-          ))}
-          {onShowQueue === undefined ? null : (
-            <Button variant="outline" size="sm" onClick={onShowQueue}>
-              Answer on the Overview
-            </Button>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {row.options.map((option) =>
+              onAnswerDecision === undefined ? (
+                <span
+                  key={option}
+                  data-option
+                  className={cn(badgeVariants({ variant: 'outline' }), 'h-auto font-normal whitespace-normal')}
+                >
+                  {option === row.recommended ? `${option} (Recommended)` : option}
+                </span>
+              ) : (
+                <Button
+                  key={option}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => void submit({ choice: option })}
+                >
+                  {option === row.recommended ? `${option} (Recommended)` : option}
+                </Button>
+              ),
+            )}
+            {onAnswerDecision === undefined && onShowQueue !== undefined ? (
+              <Button variant="outline" size="sm" onClick={onShowQueue}>
+                Answer on the Overview
+              </Button>
+            ) : null}
+          </div>
+          {onAnswerDecision === undefined ? null : (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                aria-label={`Decision for ${row.id}`}
+                placeholder="Or answer in your own words…"
+                value={reply}
+                onChange={(e) => setReply(e.target.value)}
+                className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-xs"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={saving || reply.trim() === ''}
+                onClick={() => void submit({ text: reply.trim() })}
+              >
+                Record decision
+              </Button>
+            </div>
+          )}
+          {answerError === null ? null : (
+            <p role="alert" className="text-xs text-destructive">
+              {answerError}
+            </p>
           )}
         </div>
       ) : null}

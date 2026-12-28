@@ -9009,6 +9009,13 @@
       "additionalProperties": false,
       "description": "`desk.plan` params: the proposal whose planning session is wanted, and what the person asked for in their own words.\nThe words are the first prompt of a new session; a session that runs or resumes does not take them again.",
       "properties": {
+        "agent": {
+          "description": "The agent picked for the planning session (defaults to Claude Code).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "board": {
           "type": "string"
         },
@@ -16998,6 +17005,46 @@
       ],
       "type": "object"
     },
+    "WorkflowCheckRequestParams": {
+      "additionalProperties": false,
+      "description": "`workflow.check_request` params (ts-0499-dk): a workflow written in YAML for one request, with each step's\nplain-words instruction keyed by prompt name.",
+      "properties": {
+        "prompts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "yaml": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "yaml"
+      ],
+      "type": "object"
+    },
+    "WorkflowCheckRequestResult": {
+      "additionalProperties": false,
+      "description": "`workflow.check_request` result (ts-0499-dk): whether the workflow passed `check_request` and every refusal if not.",
+      "properties": {
+        "errors": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "type": "object"
+    },
     "WorkflowListTemplatesParams": {
       "additionalProperties": false,
       "description": "`workflow.list_templates` params (ts-0505-rw).",
@@ -18193,6 +18240,12 @@
     },
     "Workflow": {
       "$ref": "#/$defs/Workflow"
+    },
+    "WorkflowCheckRequestParams": {
+      "$ref": "#/$defs/WorkflowCheckRequestParams"
+    },
+    "WorkflowCheckRequestResult": {
+      "$ref": "#/$defs/WorkflowCheckRequestResult"
     },
     "WorkflowListTemplatesParams": {
       "$ref": "#/$defs/WorkflowListTemplatesParams"

@@ -6,7 +6,12 @@ import { tailOf } from '../tasks/model.ts'
 import { type PlanTarget, planTitle } from './session.ts'
 
 export function usePlan(owner: OwnerClient, boardId: string | null) {
-  const [open, setOpen] = useState<{ readonly board: string; readonly key: string; readonly words: string } | null>(null)
+  const [open, setOpen] = useState<{
+    readonly board: string
+    readonly key: string
+    readonly words: string
+    readonly agent?: string
+  } | null>(null)
   const [starting, setStarting] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   // One plan at a time: a second click before the first write answers would make a second proposal.
@@ -16,7 +21,7 @@ export function usePlan(owner: OwnerClient, boardId: string | null) {
       if (boardId === null || busy.current) return
       setProblem(null)
       if (target.kind === 'proposal') {
-        setOpen({ board: boardId, key: target.key, words: '' })
+        setOpen({ board: boardId, key: target.key, words: '', ...(target.agent ? { agent: target.agent } : {}) })
         return
       }
       busy.current = true
@@ -33,7 +38,7 @@ export function usePlan(owner: OwnerClient, boardId: string | null) {
           ({ result }) => {
             const key = result?.outcome === 'ok' ? result.task.key : undefined
             if (key === undefined) setProblem('the proposal was not written, because the checkout is busy')
-            else setOpen({ board: boardId, key, words: target.words })
+            else setOpen({ board: boardId, key, words: target.words, ...(target.agent ? { agent: target.agent } : {}) })
           },
           (failure: unknown) => setProblem(toOwnerError(failure).message),
         )
@@ -46,5 +51,13 @@ export function usePlan(owner: OwnerClient, boardId: string | null) {
   )
   const close = useCallback(() => setOpen(null), [])
   const here = open !== null && open.board === boardId ? open : null
-  return { open: here?.key ?? null, words: here?.words ?? '', starting, problem, start, close }
+  return {
+    open: here?.key ?? null,
+    words: here?.words ?? '',
+    agent: here?.agent,
+    starting,
+    problem,
+    start,
+    close,
+  }
 }

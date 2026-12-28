@@ -3,9 +3,15 @@ import { tailOf } from '../tasks/model.ts'
 import type { Task } from '../tasks/types.ts'
 
 export type PlanTarget =
-  | { readonly kind: 'proposal'; readonly key: string }
+  | { readonly kind: 'proposal'; readonly key: string; readonly agent?: string }
   /** A new draft proposal in the epic's private folder. `words` is the person's own, or empty. */
-  | { readonly kind: 'epic'; readonly epic: string; readonly title: string; readonly words: string }
+  | {
+      readonly kind: 'epic'
+      readonly epic: string
+      readonly title: string
+      readonly words: string
+      readonly agent?: string
+    }
 
 /** The longest title the planning pack takes is above this; the first line of the words is enough of a name. */
 const TITLE_MAX = 80

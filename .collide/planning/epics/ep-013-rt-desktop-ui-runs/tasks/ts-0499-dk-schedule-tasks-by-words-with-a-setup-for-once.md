@@ -1,7 +1,7 @@
 ---
 id: ts-0499-dk
 kind: task
-status: active
+status: done
 title: "Turn a request into a workflow made for it"
 owners: []
 links:
@@ -54,3 +54,10 @@ these with helium for building, neon and helium for the review rounds, and make 
 - Wired `workflow.save_template` and `workflow.list_templates` daemon RPCs (`core/src/owner/run.rs`, `host/src/daemon.rs`, `app/src/owner/methods.ts`) with integration test `host/tests/workflow_templates.rs`.
 - Remaining: Desk workflow proposal card before Start + failure recovery actions + browser spec.
 - Dogfood `run-1798442046939-137` (commit `9bd33a74`): added pure `check_request` validator in `core/src/workflow_check.rs` + `core/tests/request_workflow.rs` (6/6), refusing pack-only keys (`hooks`, `env`, `gates`, `script`, `wait`). Kept `active` because `check_request` is not yet wired to Desk/CLI/launch.
+
+### Done (2026-12-28)
+
+- Wired `workflow.check_request` daemon RPC (`core/src/owner.rs`, `core/src/owner/run.rs`, `core/src/schema.rs`, `host/src/daemon.rs`, `app/src/owner/methods.ts`) delegating via `host/src/workflow_request.rs::check_yaml_request` to `collide_core::workflow_check::check_request` with known agent roles and server model aliases.
+- Added `app/src/desk/workflow-proposal.ts` and `app/src/desk/WorkflowProposalCard.tsx` showing ordered steps, editable model aliases/budget (draft only), blocked tasks and reasons, external grants, Start gate, and failure recovery actions (`Run again`, `Skip step`, `Change the rest`, `Stop run`).
+- Verified: `request_workflow` + `workflow_engine` (17/17), `app/test/workflow-proposal.test.tsx` (6/6), `pnpm -r typecheck` (6/6), `names: ok`.
+- Carries: live owner 5-request trial, Desk chat-to-card wiring, and Playwright browser spec with fake agent still open.
