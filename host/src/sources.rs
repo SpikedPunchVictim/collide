@@ -871,6 +871,36 @@ impl Sources {
         Ok(table.clone())
     }
 
+    /// The manifest and on-disk directory of `pack_name` (e.g. `"collide"`), following the same trust rules as
+    /// [`BoardSources::workflow`].
+    pub fn pack_files(
+        &self,
+        board: BoardRef,
+        pack_name: &str,
+        tools: &OsStr,
+    ) -> Result<(collide_core::pack::PackManifest, std::path::PathBuf), SourceError> {
+        let lines = self.config.config.lines();
+        let current = if pack_name == BUILTIN_WORKFLOWS {
+            lines.for_defaults(tools)
+        } else {
+            lines.for_sources(board, tools)
+        }
+        .map_err(line_failed)?;
+        let Some(pack) = current.line.packs.iter().find(|p| p.name == pack_name) else {
+            return Err(SourceError::Refused(format!(
+                "the pack `{pack_name}` is not loaded"
+            )));
+        };
+        if pack.origin != PackOrigin::Builtin && !trusted(&current) {
+            return Err(SourceError::Refused(format!(
+                "the line `{}` is not trusted, so pack `{pack_name}` is not used: review it and trust it \
+                 (`collide trust`)",
+                current.ref_name
+            )));
+        }
+        Ok((pack.manifest.clone(), pack.dir.clone()))
+    }
+
     /// Stops the providers of the pack a settings key belongs to (`<pack>.<setting>`), on `board` or, with `None`, on
     /// every board: a provider reads its settings and secrets at start, so the next call starts it with the new ones
     /// (ts-0113-ck). A key of no running pack stops nothing. The stopped provider's notifications end with it.

@@ -20,7 +20,7 @@ use collide_core::owner::{
     TaskApplyResult, TaskGetParams, TaskGetResult, code,
 };
 use collide_core::provider::{ApplyParams, ApplyResult, Task};
-use collide_core::state::{PhaseState, RunState, WorkspaceState};
+use collide_core::state::{PauseCause, PhaseState, RunState, WorkspaceState};
 use collide_host::owner_client::ClientError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -1261,9 +1261,37 @@ fn collide_review_workflow_runs_and_records_its_workflow_name() {
         RunStartResult::Started { run } => run,
         RunStartResult::Refused { problems } => panic!("refused: {problems:?}"),
     };
-    wait_item(&mut fx, &run, QueueKind::Review);
+    // Fake Claude writes no `findings.md` during `review`, so the daemon retries the reviewer once and then pauses
+    // cleanly at `QueueKind::AskHuman` (`ask_incomplete_report`).
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    let ask = loop {
+        if let Some(item) = fx
+            .queue(&run)
+            .into_iter()
+            .find(|item| item.kind == QueueKind::AskHuman)
+        {
+            break item;
+        }
+        if std::time::Instant::now() >= until {
+            let log_path = fx.paths().log_file;
+            let log_text = fs::read_to_string(&log_path).unwrap_or_default();
+            panic!(
+                "no AskHuman item for {run}\nevents={:?}\nqueue={:?}\nlog={log_text}",
+                fx.events(),
+                fx.queue(&run),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(ask.detail.as_deref(), Some("ask_incomplete_report"));
     let got = run_get(&mut fx, &run);
     assert_eq!(got.summary.workflow, "collide/review");
+    assert_eq!(
+        got.summary.state,
+        RunState::Paused {
+            cause: PauseCause::AskHuman
+        }
+    );
     let listed = diff(&mut fx, &run, None);
     let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["reviewed.txt"]);

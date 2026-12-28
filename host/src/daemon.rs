@@ -3426,6 +3426,25 @@ impl BoardTaskOps for DaemonTaskOps {
             .map_err(|error| source_failed(error).message)
     }
 
+    fn pack_files(
+        &self,
+        board: &str,
+        root: &str,
+        pack_name: &str,
+    ) -> Result<(collide_core::pack::PackManifest, PathBuf), String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let board = BoardRef {
+            id: board,
+            root: Path::new(root),
+        };
+        shared
+            .sources
+            .pack_files(board, pack_name, &tools_path(&shared))
+            .map_err(|error| source_failed(error).message)
+    }
+
     fn read_task(
         &self,
         board: &str,

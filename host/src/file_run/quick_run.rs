@@ -32,7 +32,6 @@
 
 use super::{Begin, FileRuns, Live, locked, problem};
 use crate::boards;
-use crate::builtin_roles::BUILDER_ROLE_NAME;
 use crate::guard_mode;
 use crate::run_diff::{self, DiffError};
 use crate::run_store::RunLaunch;
@@ -92,6 +91,18 @@ fn default_workflow() -> String {
 pub trait BoardTaskOps: Send + Sync {
     /// The workflow `name` (`<pack>/<workflow>`) as the packs of `board`, whose checkout is `root`, declare it now.
     fn read_workflow(&self, board: &str, root: &str, name: &str) -> Result<Workflow, String>;
+
+    /// Loads the manifest and on-disk folder of `pack_name` (e.g. `"collide"`) for `board`.
+    fn pack_files(
+        &self,
+        _board: &str,
+        _root: &str,
+        pack_name: &str,
+    ) -> Result<(collide_core::pack::PackManifest, std::path::PathBuf), String> {
+        Err(format!(
+            "pack files for `{pack_name}` are not available on this task bridge"
+        ))
+    }
 
     /// Reads one task by `<source>:<id>` key on `board`.
     fn read_task(&self, board: &str, key: &str) -> Result<Task, LaunchProblem>;
@@ -319,6 +330,18 @@ impl FileRuns {
             .get()
             .ok_or_else(|| "the daemon has no board to read workflows from yet".to_string())?
             .read_workflow(board, root, name)
+    }
+
+    pub(super) fn read_pack_files(
+        &self,
+        board: &str,
+        root: &str,
+        pack_name: &str,
+    ) -> Result<(collide_core::pack::PackManifest, std::path::PathBuf), String> {
+        self.task_ops
+            .get()
+            .ok_or_else(|| "the daemon has no board to read pack files from yet".to_string())?
+            .pack_files(board, root, pack_name)
     }
 
     fn check_quick(
@@ -770,20 +793,32 @@ fn can_name_a_folder(phase: &str) -> bool {
     !is_a_round && crate::phases::PhaseKey::new("run", &last).is_ok()
 }
 
-/// Why the daemon cannot run the phase `name` yet, or `None` when it can: it runs one agent, as the built-in builder.
+/// Supported built-in roles executed directly by the daemon's multi-phase workflow runner.
+const SUPPORTED_BUILTIN_ROLES: &[&str] =
+    &["builder", "reviewer", "adjudicator", "fixer", "acceptance"];
+
+/// Why the daemon cannot run the phase `name` yet, or `None` when it can: it runs one built-in agent role
+/// (`builder`, `reviewer`, `adjudicator`, `fixer`, or `acceptance`). Note: `review` fan-out runs as a single fresh
+/// read-only reviewer session until parallel multi-model fan-out (`ts-0364-sb`) lands.
 pub(super) fn cannot_run(name: &str, phase: &Phase) -> Option<String> {
     match phase {
-        Phase::Agent(agent) if agent.fanout.is_none() => {
-            let builder = BUILDER_ROLE_NAME.rsplit('/').next();
-            (agent.role != BUILDER_ROLE_NAME && Some(agent.role.as_str()) != builder).then(|| {
-                format!(
-                    "`{name}` has the role `{}`, and only `{BUILDER_ROLE_NAME}` can run yet",
-                    agent.role
+        Phase::Agent(agent) => {
+            let local = agent.role.rsplit('/').next().unwrap_or(&agent.role);
+            let is_collide_pack = !agent.role.contains('/') || agent.role.starts_with("collide/");
+            (is_collide_pack && SUPPORTED_BUILTIN_ROLES.contains(&local))
+                .then_some(())
+                .map_or_else(
+                    || {
+                        Some(format!(
+                            "`{name}` has the role `{}`, which the daemon cannot run yet",
+                            agent.role
+                        ))
+                    },
+                    |()| None,
                 )
-            })
         }
         _ => Some(format!(
-            "`{name}` is not a phase of one agent, and no other kind can run yet"
+            "`{name}` is not an agent phase, and no other kind can run yet"
         )),
     }
 }

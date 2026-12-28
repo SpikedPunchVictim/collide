@@ -1,24 +1,61 @@
-//! What follows a phase of a prompt run (0.7; ts-0361-yk): the workflow engine says, from the workflow the run was
-//! started with, and this does it.
+//! What follows a phase of a prompt run (0.7; ts-0361-yk, ts-0363-by, ts-0365-ce):
+//! the workflow engine says, from the workflow the run was started with, and this does it.
 //!
-//! - **The next phase** runs in the same worktree, once what the last one left is committed, with a session of its own.
-//!   The choice is stored before the phase starts, so a daemon that stops between the two starts it when it is back.
+//! - **The next phase** runs in the same worktree, once what the last mutating phase left is committed, with a fresh
+//!   session of its own (Rule 4 of `docs/REVIEW_STRATEGY_BEST_PRACTICES.md`). The choice is stored before the phase
+//!   starts, so a daemon that stops between the two starts it when it is back.
+//! - **Read-only phases** (`review`, `adjudicate`, `acceptance`) never commit leftovers and are checked against the
+//!   baseline `HEAD` + `git status --porcelain` captured at launch.
+//! - **Required report sections** (`review.required_sections`) are verified on the phase's primary output; a missing
+//!   section resumes that same session once with "finish the report", then asks the owner.
+//! - **Decision scripts** (`then.script`) execute via `node` with `COLLIDE_RESULT` and a bounded timeout, preferring
+//!   the compiled `.js` file in staged built-in packs and falling back to `.ts`. Tokens are validated by
+//!   `collide_core::engine::advance`, refusing any undeclared token.
+//! - **Owner asks** (`ask_human`) push a `QueueKind::AskHuman` item and pause the run cleanly; answering
+//!   `ask_budget` with "Allow N more rounds" raises the round budget and routes back to `fix`.
 //! - **One budget holds the run.** A phase gets what the phases before it left. When their cost is not known, or none
 //!   is left, the run goes to its review.
-//! - **A run ends for review** when the workflow ends, when the next phase is one the daemon cannot run yet, and when a
-//!   phase would be entered more than [`MAX_ROUNDS`] times. The log says which.
 
 use super::quick_run::cannot_run;
-use super::{FileRuns, Halt, Head, Live, locked, new_uuid};
+use super::{FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
 use crate::phases::{PhaseKey, Phases};
 use crate::run_summary::spend_of;
+use crate::workspace::Git;
 use collide_core::adapter::PhaseOutcome;
+use collide_core::domain::AskHumanCause;
 use collide_core::engine::{Advance, PhaseEnded, advance};
-use collide_core::state::{PhaseState, RunState};
+use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
+use collide_core::pack::PackManifest;
+use collide_core::state::{PauseCause, PhaseState, RunState};
+use collide_core::workflow::{Phase, Prompt, Then};
+use serde_json::{Value, json};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// How often a run may enter one phase: a workflow that goes back with no decision between would never end.
 pub(super) const MAX_ROUNDS: u32 = 20;
+
+/// Default round budget backstop matching `packs/collide/pack.yaml` (`launch.review_budget.default`).
+const DEFAULT_REVIEW_BUDGET_ROUNDS: u32 = 5;
+
+/// Default extra rounds added when the owner clicks Proceed on an `ask_budget` item without typing a number.
+const DEFAULT_EXTRA_ROUNDS: u32 = 2;
+
+/// Wall-clock timeout for a workflow `then:` decision script.
+const DECISION_SCRIPT_TIMEOUT: Duration = Duration::from_secs(30);
+
+enum NextStep {
+    /// A new phase (or single section-retry resume) was staged with `phase_due = true`.
+    StartNext,
+    /// The run paused waiting for the owner at `QueueKind::AskHuman`.
+    AskedHuman,
+    /// The workflow ended (or cannot proceed) and the run should finish for Review.
+    EndRun,
+}
 
 impl FileRuns {
     /// Starts the phase that follows the one that ended in `state`. `false` when none does, and the run is to end.
@@ -32,9 +69,13 @@ impl FileRuns {
             return false;
         }
         let run = live.ctx.run.clone();
-        match self.choose_next(live) {
-            Ok(true) => {}
-            Ok(false) => return false,
+        match self.choose_next(phases, live) {
+            Ok(NextStep::StartNext) => {}
+            Ok(NextStep::AskedHuman) => {
+                self.sync(live);
+                return true;
+            }
+            Ok(NextStep::EndRun) => return false,
             Err(message) => {
                 self.log(&format!("run {run}: it goes to its review: {message}"));
                 return false;
@@ -51,66 +92,512 @@ impl FileRuns {
         true
     }
 
-    /// Puts the run at the phase that follows, not started yet. `Ok(false)` when the workflow ends here.
-    fn choose_next(&self, live: &mut Live) -> Result<bool, String> {
-        let Some(quick) = live.ctx.quick.as_ref() else {
-            return Ok(false);
+    /// Puts the run at the phase that follows, not started yet.
+    fn choose_next(&self, phases: &Phases, live: &mut Live) -> Result<NextStep, String> {
+        let Some(quick) = live.ctx.quick.clone() else {
+            return Ok(NextStep::EndRun);
         };
-        let Some(table) = quick.table.as_ref() else {
-            return Ok(false);
+        let Some(table) = quick.table.clone() else {
+            return Ok(NextStep::EndRun);
         };
         let last = live.ctx.phase.clone();
+        let last_round = live.ctx.rounds.get(&last).copied().unwrap_or(1);
+        let last_phase_id = live.ctx.phase_id();
+        let last_phase_dir = self.config.runs_dir.join(&live.ctx.run).join(&last_phase_id);
+        let last_read_only = live.ctx.role().read_only;
+
+        // 1. Read-only verification vs leftover commit.
+        if last_read_only {
+            if let (Some(before_head), Some(before_status)) = (
+                live.ctx.read_only_head.as_deref(),
+                live.ctx.read_only_status.as_deref(),
+            ) && let Some(location) = live.workspace.location()
+            {
+                check_read_only_unchanged(
+                    &self.config.git_env,
+                    Path::new(&location.path),
+                    before_head,
+                    before_status,
+                )
+                .map_err(|msg| format!("read-only phase `{last}` modified the checkout: {msg}"))?;
+            }
+        } else {
+            self.commit_leftovers(&live.workspace)?;
+        }
+
+        self.record_head(&live.ctx.run, &last_phase_id, &live.workspace, Head::End);
+
+        // 2. Check required sections on the ended phase's primary output (e.g. `review/findings.md`).
+        if !live.ctx.phase_required_sections.is_empty() {
+            let output_name = live
+                .ctx
+                .phase_outputs
+                .first()
+                .map(String::as_str)
+                .unwrap_or("findings.md");
+            let report_dir = live
+                .ctx
+                .report_dir_override
+                .as_deref()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| last_phase_dir.clone());
+            let report_path = report_dir.join(output_name);
+            let missing = missing_required_sections(&report_path, &live.ctx.phase_required_sections);
+            if !missing.is_empty() {
+                if !live.ctx.review_section_retried {
+                    let spent = live.ctx.replaced_spent_usd + self.phase_cost(live)?;
+                    if live.ctx.budget_usd.is_some_and(|budget| spent >= budget) {
+                        return Err("its budget is spent".to_string());
+                    }
+                    let ctx = &mut live.ctx;
+                    ctx.review_section_retried = true;
+                    ctx.report_dir_override = Some(report_dir.to_string_lossy().into_owned());
+                    ctx.attempt += 1;
+                    ctx.fresh_session = false;
+                    ctx.task_text = format!(
+                        "Finish the report in `{}`. Your previous report was missing these required section heading(s): {}. \
+                         Do not edit repository files or move HEAD.",
+                        report_path.display(),
+                        missing.join(", ")
+                    );
+                    ctx.phase_due = true;
+                    ctx.cache_written_ms = None;
+                    ctx.replaced_spent_usd = spent;
+                    ctx.spent_usd = spent;
+                    return Ok(NextStep::StartNext);
+                }
+                live.ctx.report_dir_override = None;
+                self.push_ask_human(
+                    phases,
+                    live,
+                    "ask_incomplete_report",
+                    &last_phase_id,
+                    &format!(
+                        "The reviewer report is still missing required section(s): {}",
+                        missing.join(", ")
+                    ),
+                    vec![format!("{last_phase_id}/{output_name}")],
+                );
+                return Ok(NextStep::AskedHuman);
+            }
+            live.ctx.report_dir_override = None;
+        }
+
+        // 3. Evaluate `then:` decision script if declared.
+        let last_phase_def = table.phases.get(&last);
+        let token = match last_phase_def.and_then(Phase::then) {
+            Some(Then::Decision(decision)) => {
+                let pack_name = quick
+                    .workflow
+                    .split_once('/')
+                    .map(|(p, _)| p)
+                    .unwrap_or("collide");
+                let (_, pack_dir) = self.read_pack_files(&quick.board, &live.ctx.repo, pack_name)?;
+                let payload = build_decision_payload(
+                    &last,
+                    &last_phase_dir,
+                    &self.config.runs_dir.join(&live.ctx.run),
+                    live.ctx.last_adjudicate_phase_id.as_deref(),
+                )?;
+                let result = run_decision_script(
+                    &pack_dir,
+                    &decision.script,
+                    &last_phase_dir,
+                    &payload,
+                    DECISION_SCRIPT_TIMEOUT,
+                )?;
+                Some(result.token)
+            }
+            _ => None,
+        };
+
         let ended = PhaseEnded {
             phase: last.clone(),
-            round: live.ctx.rounds.get(&last).copied().unwrap_or(1),
+            round: last_round,
             outcome: PhaseOutcome::Ended,
-            token: None,
+            token,
         };
-        let next = advance(table, &quick.workflow, &live.ctx.rounds, &ended)
+        let next = advance(&table, &quick.workflow, &live.ctx.rounds, &ended)
             .map_err(|error| error.to_string())?;
-        let Advance::Phase { name, round } = next else {
-            return Ok(false);
-        };
-        if let Some(reason) = table
-            .phases
-            .get(&name)
-            .and_then(|phase| cannot_run(&name, phase))
-        {
-            return Err(reason);
+
+        match next {
+            Advance::Ended { .. } => Ok(NextStep::EndRun),
+            Advance::AskHuman { cause } => {
+                let (ask_token, title) = match cause {
+                    AskHumanCause::Decision { token } => (
+                        token.clone(),
+                        ask_human_title(&token, live.ctx.review_budget_rounds),
+                    ),
+                    other => ("ask_human".to_string(), format!("Run needs input: {other:?}")),
+                };
+                let show = last_phase_def
+                    .and_then(Phase::then)
+                    .and_then(|then| match then {
+                        Then::Decision(d) => Some(d.show.clone()),
+                        Then::Target(_) => None,
+                    })
+                    .unwrap_or_default();
+                self.push_ask_human(phases, live, &ask_token, &last_phase_id, &title, show);
+                Ok(NextStep::AskedHuman)
+            }
+            Advance::Failed | Advance::Stopped => Ok(NextStep::EndRun),
+            Advance::Phase { name, round } => {
+                if let Some(reason) = table
+                    .phases
+                    .get(&name)
+                    .and_then(|phase| cannot_run(&name, phase))
+                {
+                    return Err(reason);
+                }
+                if round > MAX_ROUNDS {
+                    return Err(format!("`{name}` has run {MAX_ROUNDS} times"));
+                }
+                let spent = live.ctx.replaced_spent_usd + self.phase_cost(live)?;
+                if live.ctx.budget_usd.is_some_and(|budget| spent >= budget) {
+                    return Err("its budget is spent".to_string());
+                }
+                self.stage_phase(
+                    live,
+                    &quick,
+                    &table,
+                    &name,
+                    round,
+                    &last,
+                    &last_phase_dir,
+                    spent,
+                    None,
+                )?;
+                Ok(NextStep::StartNext)
+            }
         }
-        if round > MAX_ROUNDS {
-            return Err(format!("`{name}` has run {MAX_ROUNDS} times"));
-        }
-        let first_turn = format!(
-            "{}\n\n---\nThis is the phase `{name}` of the workflow {}, after `{last}`. The work of the phases before it \
-             is committed on this branch.",
+    }
+
+    /// Configures `live.ctx` to launch `name` (round `round`) with the pack's role, definition, prompt, and a fresh
+    /// session UUID.
+    #[allow(clippy::too_many_arguments)]
+    fn stage_phase(
+        &self,
+        live: &mut Live,
+        quick: &super::quick_run::QuickRun,
+        table: &collide_core::workflow::Workflow,
+        name: &str,
+        round: u32,
+        last_name: &str,
+        last_phase_dir: &Path,
+        spent: f64,
+        owner_note: Option<&str>,
+    ) -> Result<(), String> {
+        let pack_name = quick
+            .workflow
+            .split_once('/')
+            .map(|(p, _)| p)
+            .unwrap_or("collide");
+        let pack_loaded = self.read_pack_files(&quick.board, &live.ctx.repo, pack_name);
+        let phase_def = table.phases.get(name);
+        let next_phase_id = phase_id(name, round);
+        let next_phase_dir = self.config.runs_dir.join(&live.ctx.run).join(&next_phase_id);
+        let round_budget = live
+            .ctx
+            .review_budget_rounds
+            .unwrap_or(DEFAULT_REVIEW_BUDGET_ROUNDS);
+
+        let (role_name, role, definition, outputs, required_sections, prompt_body) =
+            match (phase_def, &pack_loaded) {
+                (Some(Phase::Agent(agent)), Ok((manifest, pack_dir))) => {
+                    let local_role = agent
+                        .role
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(&agent.role)
+                        .to_string();
+                    let role = manifest.roles.get(&local_role).cloned();
+                    let definition = role
+                        .as_ref()
+                        .and_then(|r| r.definition.as_deref())
+                        .and_then(|rel| fs::read_to_string(pack_dir.join(rel)).ok())
+                        .map(|text| ensure_agent_frontmatter(&local_role, &text));
+                    let prompt_body = read_phase_prompt(manifest, pack_dir, &agent.prompt, last_phase_dir);
+                    (
+                        Some(format!("{pack_name}/{local_role}")),
+                        role,
+                        definition,
+                        agent.outputs.clone(),
+                        agent.required_sections.clone(),
+                        prompt_body,
+                    )
+                }
+                _ => (None, None, None, Vec::new(), Vec::new(), None),
+            };
+
+        let first_turn = compose_phase_prompt(
             live.ctx.goal(),
-            quick.workflow
+            &quick.workflow,
+            name,
+            round,
+            round_budget,
+            last_name,
+            &quick.base_commit,
+            &live.ctx.branch,
+            &next_phase_dir,
+            last_phase_dir,
+            &self.config.runs_dir.join(&live.ctx.run),
+            live.ctx.last_adjudicate_phase_id.as_deref(),
+            prompt_body.as_deref(),
+            owner_note,
         );
-        let spent = live.ctx.replaced_spent_usd + self.phase_cost(live)?;
-        if live.ctx.budget_usd.is_some_and(|budget| spent >= budget) {
-            return Err("its budget is spent".to_string());
-        }
-        self.commit_leftovers(&live.workspace)?;
         let session = new_uuid().map_err(|error| format!("making a session id: {error}"))?;
-        self.record_head(
-            &live.ctx.run,
-            &live.ctx.phase_id(),
-            &live.workspace,
-            Head::End,
-        );
         let ctx = &mut live.ctx;
+        if name == "adjudicate" {
+            ctx.last_adjudicate_phase_id = Some(next_phase_id);
+        }
         ctx.goal = ctx.goal().to_string();
         ctx.task_text = first_turn;
-        ctx.phase = name.clone();
-        ctx.rounds.insert(name, round);
+        ctx.phase = name.to_string();
+        ctx.rounds.insert(name.to_string(), round);
         ctx.phase_due = true;
+        ctx.phase_role_name = role_name;
+        ctx.phase_role = role;
+        ctx.phase_definition = definition;
+        ctx.phase_outputs = outputs;
+        ctx.phase_required_sections = required_sections;
+        ctx.review_section_retried = false;
+        ctx.report_dir_override = None;
+        ctx.read_only_head = None;
+        ctx.read_only_status = None;
+        ctx.ask_token = None;
+        ctx.ask_phase = None;
         ctx.session_id = session;
+        ctx.fresh_session = true;
         ctx.attempt = 0;
         ctx.cache_written_ms = None;
         ctx.replaced_spent_usd = spent;
         ctx.spent_usd = spent;
-        Ok(true)
+        Ok(())
+    }
+
+    fn push_ask_human(
+        &self,
+        phases: &Phases,
+        live: &mut Live,
+        ask_token: &str,
+        phase_id_str: &str,
+        title: &str,
+        show: Vec<String>,
+    ) {
+        let run = live.ctx.run.clone();
+        live.ctx.ask_token = Some(ask_token.to_string());
+        live.ctx.ask_phase = Some(phase_id_str.to_string());
+        self.record_run_state(
+            phases,
+            live,
+            RunState::Paused {
+                cause: PauseCause::AskHuman,
+            },
+        );
+        self.config.queue.push(QueueItem {
+            id: format!("{run}-ask-{ask_token}"),
+            kind: QueueKind::AskHuman,
+            run: Some(run),
+            phase: Some(phase_id_str.to_string()),
+            task: live.ctx.quick.as_ref().map(|q| q.task.clone()),
+            since_ms: self.now_ms(),
+            title: title.to_string(),
+            permission: None,
+            untrusted_input: false,
+            host: None,
+            cache: None,
+            reset_ms: None,
+            show,
+            answers: vec![
+                AnswerKind::Proceed,
+                AnswerKind::Dismiss,
+                AnswerKind::Stop,
+                AnswerKind::Text,
+            ],
+            source: None,
+            detail: Some(ask_token.to_string()),
+            status: None,
+        });
+    }
+
+    /// Handles `Proceed` / `Text` on a review-loop `QueueKind::AskHuman` item.
+    pub(super) fn resume_ask_human(
+        self: &Arc<Self>,
+        phases: &Phases,
+        item: QueueItem,
+        text: Option<String>,
+    ) -> Result<(), String> {
+        let run = item.run.clone().ok_or("ask_human item has no run")?;
+        let own = self
+            .live_of(&run)
+            .ok_or_else(|| format!("run {run} is not live"))?;
+        let (target_phase, note) = {
+            let mut live = locked(&own);
+            let quick = live
+                .ctx
+                .quick
+                .clone()
+                .ok_or("ask_human is only supported on prompt runs")?;
+            let table = quick
+                .table
+                .clone()
+                .ok_or("run has no stored workflow table")?;
+            let ask_token = live
+                .ctx
+                .ask_token
+                .clone()
+                .or(item.detail.clone())
+                .unwrap_or_default();
+            let last_name = live.ctx.phase.clone();
+            let last_phase_dir = self
+                .config
+                .runs_dir
+                .join(&run)
+                .join(live.ctx.phase_id());
+
+            let (next_phase, owner_note) = match ask_token.as_str() {
+                "ask_budget" => {
+                    let extra = parse_extra_rounds(text.as_deref());
+                    let current = live
+                        .ctx
+                        .review_budget_rounds
+                        .unwrap_or(DEFAULT_REVIEW_BUDGET_ROUNDS);
+                    live.ctx.review_budget_rounds = Some(current.saturating_add(extra));
+                    (
+                        "fix",
+                        Some(format!(
+                            "Owner allowed {extra} more round(s) (new budget: {}). {}",
+                            current.saturating_add(extra),
+                            text.unwrap_or_default()
+                        )),
+                    )
+                }
+                "ask_incomplete_report" => ("review", text),
+                "ask_reversal" => (
+                    "fix",
+                    Some(format!(
+                        "Owner accepted the reversal. {}",
+                        text.unwrap_or_default()
+                    )),
+                ),
+                _ => (
+                    "fix",
+                    Some(format!(
+                        "Owner requested fixing the unmet acceptance item(s). {}",
+                        text.unwrap_or_default()
+                    )),
+                ),
+            };
+            let next_round = live
+                .ctx
+                .rounds
+                .get(next_phase)
+                .copied()
+                .map(|r| r + 1)
+                .unwrap_or(1);
+            let spent = live.ctx.spent_usd;
+            self.stage_phase(
+                &mut live,
+                &quick,
+                &table,
+                next_phase,
+                next_round,
+                &last_name,
+                &last_phase_dir,
+                spent,
+                owner_note.as_deref(),
+            )?;
+            self.record_run_state(phases, &mut live, RunState::Running {});
+            self.sync(&mut live);
+            (next_phase.to_string(), owner_note)
+        };
+        let _ = (target_phase, note);
+        self.start_due_phase(phases, own);
+        Ok(())
+    }
+
+    /// Handles `Dismiss` on a review-loop `QueueKind::AskHuman` item.
+    pub(super) fn dismiss_ask_human(
+        self: &Arc<Self>,
+        phases: &Phases,
+        item: QueueItem,
+    ) -> Result<(), String> {
+        let run = item.run.clone().ok_or("ask_human item has no run")?;
+        let own = self
+            .live_of(&run)
+            .ok_or_else(|| format!("run {run} is not live"))?;
+        let start_next = {
+            let mut live = locked(&own);
+            let ask_token = live
+                .ctx
+                .ask_token
+                .clone()
+                .or(item.detail.clone())
+                .unwrap_or_default();
+            if matches!(ask_token.as_str(), "ask_acceptance" | "ask_missing_criteria") {
+                // Owner chose "done with unmet items as carries" -> finish run for Review/merge.
+                let to = self.finish_quick(
+                    phases,
+                    &mut live,
+                    RunState::Ended {
+                        outcome: collide_core::non_empty::NonEmpty::new("closed").unwrap(),
+                    },
+                );
+                self.record_run_state(phases, &mut live, to);
+                self.sync(&mut live);
+                false
+            } else {
+                let quick = live
+                    .ctx
+                    .quick
+                    .clone()
+                    .ok_or("ask_human is only supported on prompt runs")?;
+                let table = quick
+                    .table
+                    .clone()
+                    .ok_or("run has no stored workflow table")?;
+                let last_name = live.ctx.phase.clone();
+                let last_phase_dir = self
+                    .config
+                    .runs_dir
+                    .join(&run)
+                    .join(live.ctx.phase_id());
+                let (next_phase, note) = if ask_token == "ask_budget" {
+                    ("acceptance", "Owner dismissed budget pause to proceed to acceptance with blocking findings as carries.")
+                } else {
+                    ("review", "Owner rejected the reversal finding; re-run review without reversing the earlier decision.")
+                };
+                let next_round = live
+                    .ctx
+                    .rounds
+                    .get(next_phase)
+                    .copied()
+                    .map(|r| r + 1)
+                    .unwrap_or(1);
+                let spent = live.ctx.spent_usd;
+                self.stage_phase(
+                    &mut live,
+                    &quick,
+                    &table,
+                    next_phase,
+                    next_round,
+                    &last_name,
+                    &last_phase_dir,
+                    spent,
+                    Some(note),
+                )?;
+                self.record_run_state(phases, &mut live, RunState::Running {});
+                self.sync(&mut live);
+                true
+            }
+        };
+        if start_next {
+            self.start_due_phase(phases, own);
+        } else {
+            let live = locked(&own);
+            self.forget_context(&live);
+        }
+        Ok(())
     }
 
     /// What the phase that ended cost. With no budget to keep, a cost nobody knows counts as nothing.
@@ -193,4 +680,418 @@ impl FileRuns {
 /// Whether the run waits for its phase to start: a stop meanwhile has ended it.
 pub(super) fn is_due(live: &Live) -> bool {
     live.ctx.phase_due && live.ctx.run_state == (RunState::Running {})
+}
+
+/// Captures `HEAD` and `git status --porcelain` before a `readOnly: true` phase starts.
+pub(super) fn capture_read_only_baseline(
+    git_env: &[(String, String)],
+    worktree: &Path,
+) -> (Option<String>, Option<String>) {
+    let git = Git::with_env(git_env.to_vec());
+    let head = git.text(worktree, &["rev-parse", "HEAD"]).ok();
+    let status = git.text(worktree, &["status", "--porcelain"]).ok();
+    (head, status)
+}
+
+/// Verifies a `readOnly: true` phase neither moved `HEAD` nor changed the worktree status.
+pub(super) fn check_read_only_unchanged(
+    git_env: &[(String, String)],
+    worktree: &Path,
+    before_head: &str,
+    before_status: &str,
+) -> Result<(), String> {
+    let git = Git::with_env(git_env.to_vec());
+    let after_head = git
+        .text(worktree, &["rev-parse", "HEAD"])
+        .map_err(|e| format!("reading HEAD: {e}"))?;
+    if after_head != before_head {
+        return Err(format!("HEAD moved from {before_head} to {after_head}"));
+    }
+    let after_status = git
+        .text(worktree, &["status", "--porcelain"])
+        .map_err(|e| format!("reading git status: {e}"))?;
+    if after_status != before_status {
+        return Err("working tree files were modified".to_string());
+    }
+    Ok(())
+}
+
+/// Returns any declared required headings missing from `report_path` (case-insensitive Markdown headings).
+pub(super) fn missing_required_sections(report_path: &Path, required: &[String]) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(report_path) else {
+        return required.to_vec();
+    };
+    let headings: Vec<String> = text
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with('#') {
+                return None;
+            }
+            let heading = trimmed.trim_start_matches('#').trim().to_ascii_lowercase();
+            (!heading.is_empty()).then_some(heading)
+        })
+        .collect();
+    required
+        .iter()
+        .filter(|req| {
+            let needle = req.trim().to_ascii_lowercase();
+            !headings.iter().any(|h| h == &needle || h.starts_with(&format!("{needle} ")))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Ensures an agent definition Markdown file starts with YAML frontmatter containing `description:`.
+pub(super) fn ensure_agent_frontmatter(role_name: &str, text: &str) -> String {
+    if text.starts_with("---\n") || text.starts_with("---\r\n") {
+        text.to_string()
+    } else {
+        format!("---\ndescription: Collide {role_name} role.\n---\n{text}")
+    }
+}
+
+fn parse_extra_rounds(text: Option<&str>) -> u32 {
+    text.and_then(|s| {
+        s.split_whitespace()
+            .find_map(|tok| tok.parse::<u32>().ok().filter(|n| *n > 0))
+    })
+    .unwrap_or(DEFAULT_EXTRA_ROUNDS)
+}
+
+fn ask_human_title(token: &str, current_budget: Option<u32>) -> String {
+    match token {
+        "ask_reversal" => "A review finding would reverse an earlier decision; choose Proceed (accept reversal/fix), Dismiss (reject reversal), or Stop".to_string(),
+        "ask_budget" => format!(
+            "Blocking findings remain at the review round budget ({}). Proceed to allow more rounds (or enter a number), Dismiss to carry them to acceptance, or Stop.",
+            current_budget.unwrap_or(DEFAULT_REVIEW_BUDGET_ROUNDS)
+        ),
+        "ask_acceptance" => "One or more acceptance criteria are unmet or unverified; Proceed to fix them, Dismiss to close with carries, or Stop".to_string(),
+        "ask_missing_criteria" => "Task has no success criteria to check; Proceed to fix, Dismiss to close, or Stop".to_string(),
+        other => format!("Workflow paused for human decision (`{other}`)"),
+    }
+}
+
+fn read_phase_prompt(
+    manifest: &PackManifest,
+    pack_dir: &Path,
+    prompt: &Prompt,
+    last_phase_dir: &Path,
+) -> Option<String> {
+    match prompt {
+        Prompt::Name(name) => {
+            let rel = manifest.prompts.get(name)?;
+            fs::read_to_string(pack_dir.join(rel)).ok()
+        }
+        Prompt::Artifact(art) => {
+            let file = art.artifact.rsplit('/').next().unwrap_or(&art.artifact);
+            fs::read_to_string(last_phase_dir.join(file)).ok()
+        }
+    }
+}
+
+fn build_decision_payload(
+    phase: &str,
+    phase_dir: &Path,
+    run_dir: &Path,
+    last_adjudicate_phase_id: Option<&str>,
+) -> Result<Value, String> {
+    match phase {
+        "acceptance" => {
+            let path = phase_dir.join("acceptance.json");
+            if !path.is_file() {
+                return Err(format!("missing {}", path.display()));
+            }
+            Ok(json!({
+                "mode": "acceptance",
+                "acceptancePath": path,
+            }))
+        }
+        "closing_fix" => {
+            let adj_id = last_adjudicate_phase_id
+                .ok_or("closing_fix has no prior adjudicate decision-state.json")?;
+            let state_path = run_dir.join(adj_id).join("decision-state.json");
+            let closing_path = phase_dir.join("closing-fix.json");
+            if !state_path.is_file() {
+                return Err(format!("missing {}", state_path.display()));
+            }
+            if !closing_path.is_file() {
+                return Err(format!("missing {}", closing_path.display()));
+            }
+            Ok(json!({
+                "mode": "decide",
+                "statePath": state_path,
+                "closingFixPath": closing_path,
+            }))
+        }
+        _ => {
+            let state_path = phase_dir.join("decision-state.json");
+            if !state_path.is_file() {
+                return Err(format!("missing {}", state_path.display()));
+            }
+            Ok(json!({
+                "mode": "decide",
+                "statePath": state_path,
+            }))
+        }
+    }
+}
+
+pub(super) struct DecisionScriptOutput {
+    pub(super) token: String,
+    #[allow(dead_code)]
+    pub(super) reason: Option<String>,
+}
+
+/// Resolves a decision script under `pack_dir`, preferring compiled `.js` over `.ts` when staged.
+fn resolve_script_path(pack_dir: &Path, script_rel: &str) -> Result<PathBuf, String> {
+    if let Some(stem) = script_rel.strip_suffix(".ts") {
+        let js = pack_dir.join(format!("{stem}.js"));
+        if js.is_file() {
+            return Ok(js);
+        }
+    }
+    let direct = pack_dir.join(script_rel);
+    if direct.is_file() {
+        return Ok(direct);
+    }
+    Err(format!(
+        "decision script `{script_rel}` not found under {}",
+        pack_dir.display()
+    ))
+}
+
+/// Executes a pack decision script with `COLLIDE_RESULT` and bounded timeout.
+pub(super) fn run_decision_script(
+    pack_dir: &Path,
+    script_rel: &str,
+    phase_dir: &Path,
+    payload: &Value,
+    timeout: Duration,
+) -> Result<DecisionScriptOutput, String> {
+    let script_path = resolve_script_path(pack_dir, script_rel)?;
+    fs::create_dir_all(phase_dir)
+        .map_err(|e| format!("creating {}: {e}", phase_dir.display()))?;
+    let result_path = phase_dir.join("decision-result.json");
+    let _ = fs::remove_file(&result_path);
+
+    let mut child = Command::new("node")
+        .arg(&script_path)
+        .env("COLLIDE_RESULT", &result_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("starting decision script `{}`: {e}", script_path.display()))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let bytes = serde_json::to_vec(payload).map_err(|e| format!("encoding payload: {e}"))?;
+        stdin
+            .write_all(&bytes)
+            .map_err(|e| format!("writing decision script stdin: {e}"))?;
+    }
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "decision script `{script_rel}` timed out after {}s",
+                    timeout.as_secs()
+                ));
+            }
+            Err(e) => {
+                return Err(format!("waiting for decision script `{script_rel}`: {e}"));
+            }
+        }
+    };
+    if !status.success() {
+        let mut stderr = String::new();
+        if let Some(mut err_pipe) = child.stderr.take() {
+            let _ = std::io::Read::read_to_string(&mut err_pipe, &mut stderr);
+        }
+        return Err(format!(
+            "decision script `{script_rel}` failed ({status}): {}",
+            stderr.trim()
+        ));
+    }
+    let raw = fs::read_to_string(&result_path)
+        .map_err(|e| format!("reading decision result {}: {e}", result_path.display()))?;
+    let parsed: Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("parsing decision result {}: {e}", result_path.display()))?;
+    if parsed.get("status").and_then(Value::as_str) != Some("ok") {
+        return Err(format!(
+            "decision script `{script_rel}` returned non-ok result: {parsed}"
+        ));
+    }
+    let token = parsed
+        .pointer("/outputs/token")
+        .and_then(Value::as_str)
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| {
+            format!("decision script `{script_rel}` returned no `outputs.token`: {parsed}")
+        })?
+        .to_string();
+    let reason = parsed
+        .pointer("/outputs/reason")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    Ok(DecisionScriptOutput { token, reason })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compose_phase_prompt(
+    goal: &str,
+    workflow: &str,
+    phase_name: &str,
+    round: u32,
+    round_budget: u32,
+    last_name: &str,
+    base_commit: &str,
+    branch: &str,
+    next_phase_dir: &Path,
+    last_phase_dir: &Path,
+    run_dir: &Path,
+    last_adjudicate_phase_id: Option<&str>,
+    template: Option<&str>,
+    owner_note: Option<&str>,
+) -> String {
+    let mut out = String::new();
+    if let Some(body) = template {
+        out.push_str(body.trim());
+        out.push_str("\n\n---\n\n");
+    }
+    out.push_str(&format!(
+        "## Phase Context\n- Workflow: `{workflow}`\n- Phase: `{phase_name}` (round {round})\n- Phase directory (write outputs here): `{}`\n- Prior phase: `{last_name}` (`{}`)\n- Diff range: `{base_commit}..HEAD` on branch `{branch}`\n",
+        next_phase_dir.display(),
+        last_phase_dir.display(),
+    ));
+    // Never leak budget/stakes into fresh read-only `review` briefs (Rule 4).
+    if phase_name == "adjudicate" {
+        out.push_str(&format!("- Round budget: `{round_budget}`\n"));
+        out.push_str(&format!(
+            "- Reviewer report: `{}`\n",
+            last_phase_dir.join("findings.md").display()
+        ));
+    }
+    if (phase_name == "fix" || phase_name == "closing_fix")
+        && let Some(adj_id) = last_adjudicate_phase_id
+    {
+        out.push_str(&format!(
+            "- Fix brief: `{}`\n",
+            run_dir.join(adj_id).join("fix-brief.md").display()
+        ));
+    }
+    if let Some(note) = owner_note.filter(|n| !n.trim().is_empty()) {
+        out.push_str(&format!("\n## Owner Guidance\n{}\n", note.trim()));
+    }
+    out.push_str(&format!("\n## Task\n{goal}\n"));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_required_sections_matches_markdown_headings_case_insensitively() {
+        let dir = std::env::temp_dir().join(format!("collide-sec-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("findings.md");
+        fs::write(
+            &path,
+            "### Verdict\nClean.\n\n### Findings\nNone.\n\n### Checks run\n- cargo test: pass\n",
+        )
+        .unwrap();
+        let req = vec![
+            "verdict".into(),
+            "findings".into(),
+            "acceptance".into(),
+            "checks run".into(),
+        ];
+        assert_eq!(missing_required_sections(&path, &req), vec!["acceptance"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ensure_agent_frontmatter_wraps_plain_markdown_and_keeps_existing_frontmatter() {
+        let wrapped = ensure_agent_frontmatter("reviewer", "# Reviewer\nRead only.");
+        assert!(wrapped.starts_with("---\ndescription: Collide reviewer role.\n---\n# Reviewer"));
+        let already = "---\ndescription: Custom.\n---\n# Custom";
+        assert_eq!(ensure_agent_frontmatter("reviewer", already), already);
+    }
+
+    #[test]
+    fn parse_extra_rounds_reads_first_positive_integer_or_defaults() {
+        assert_eq!(parse_extra_rounds(Some("3")), 3);
+        assert_eq!(parse_extra_rounds(Some("allow 4 more")), 4);
+        assert_eq!(parse_extra_rounds(Some("0")), DEFAULT_EXTRA_ROUNDS);
+        assert_eq!(parse_extra_rounds(None), DEFAULT_EXTRA_ROUNDS);
+    }
+
+    #[test]
+    fn review_prompt_context_never_leaks_round_budget() {
+        let prompt = compose_phase_prompt(
+            "Task goal",
+            "collide/review",
+            "review",
+            2,
+            5,
+            "fix",
+            "abc123",
+            "collide/r1",
+            Path::new("/runs/r1/review.2"),
+            Path::new("/runs/r1/fix"),
+            Path::new("/runs/r1"),
+            Some("adjudicate"),
+            Some("# Review"),
+            None,
+        );
+        assert!(!prompt.to_ascii_lowercase().contains("budget"));
+    }
+
+    #[test]
+    fn run_decision_script_executes_real_next_ts_and_returns_token() {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../packs/collide");
+        let phase_dir = std::env::temp_dir().join(format!("collide-dec-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&phase_dir);
+        fs::create_dir_all(&phase_dir).unwrap();
+        let state = json!({
+            "round": 1,
+            "budget": 5,
+            "clean_rounds_required": 1,
+            "consecutive_clean_rounds": 0,
+            "closing_fix_done": false,
+            "closing_fix_changed_behavior": false,
+            "closing_fix_reviewed": false,
+            "last_round_findings": [{
+                "id": "r1-A-1",
+                "claim": "bug",
+                "evidence": "src/a.rs:1",
+                "severity": "high",
+                "blocking": true,
+                "producer": "src/b.rs:2",
+                "found_by": ["A"],
+                "verdict": "accepted",
+                "destination": "fix"
+            }]
+        });
+        let out = run_decision_script(
+            &pack_dir,
+            "src/workflow/next.ts",
+            &phase_dir,
+            &json!({ "mode": "decide", "state": state }),
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert_eq!(out.token, "fix");
+        let _ = fs::remove_dir_all(&phase_dir);
+    }
 }

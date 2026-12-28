@@ -342,6 +342,40 @@ struct RunContext {
     /// run that changed none and for one from before they were kept.
     #[serde(default)]
     ref_findings: Vec<RefFinding>,
+    /// Active phase role overrides when running a pack-defined phase (`reviewer`, `adjudicator`, `fixer`, `acceptance`).
+    #[serde(default)]
+    phase_role_name: Option<String>,
+    #[serde(default)]
+    phase_role: Option<Role>,
+    #[serde(default)]
+    phase_definition: Option<String>,
+    #[serde(default)]
+    phase_outputs: Vec<String>,
+    #[serde(default)]
+    phase_required_sections: Vec<String>,
+    /// Review loop round budget backstop (defaults to 5; raised by "Allow N more rounds").
+    #[serde(default)]
+    review_budget_rounds: Option<u32>,
+    /// Whether the current review round already retried once for missing required sections.
+    #[serde(default)]
+    review_section_retried: bool,
+    /// Last `adjudicate` phase id (so `closing_fix` passes its `decision-state.json` to `next.ts`).
+    #[serde(default)]
+    last_adjudicate_phase_id: Option<String>,
+    /// Read-only workspace baseline captured before launching a `readOnly: true` phase.
+    #[serde(default)]
+    read_only_head: Option<String>,
+    #[serde(default)]
+    read_only_status: Option<String>,
+    /// Pending `ask_human` decision token when paused by the review loop.
+    #[serde(default)]
+    ask_token: Option<String>,
+    #[serde(default)]
+    ask_phase: Option<String>,
+    /// Set during the single resume retry of an incomplete reviewer report so `phases.start` gets a fresh phase dir
+    /// (`<phase>.finish`) while reading/writing the round's original report directory.
+    #[serde(default)]
+    report_dir_override: Option<String>,
 }
 
 fn first_phase() -> String {
@@ -359,10 +393,15 @@ fn phase_id(phase: &str, round: u32) -> String {
 
 impl RunContext {
     fn phase_id(&self) -> String {
-        phase_id(
+        let base = phase_id(
             &self.phase,
             self.rounds.get(&self.phase).copied().unwrap_or(1),
-        )
+        );
+        if self.report_dir_override.is_some() {
+            format!("{base}.finish")
+        } else {
+            base
+        }
     }
 
     /// The workspace's name: the run's own id unless the run took over another run's worktree.
@@ -423,12 +462,25 @@ impl RunContext {
             // A re-prompt is a launch of its own: its refs are read when its agent is about to start.
             refs_at_launch: None,
             ref_findings: Vec::new(),
+            phase_role_name: None,
+            phase_role: None,
+            phase_definition: None,
+            phase_outputs: Vec::new(),
+            phase_required_sections: Vec::new(),
+            review_budget_rounds: prior.review_budget_rounds,
+            review_section_retried: false,
+            last_adjudicate_phase_id: None,
+            read_only_head: None,
+            read_only_status: None,
+            ask_token: None,
+            ask_phase: None,
+            report_dir_override: None,
         }
     }
 
-    /// The built-in builder as this run runs it: its `config` is the run's own when `collide run --config` gave one.
+    /// The role of the current phase: the workflow pack's role when set, else the built-in builder.
     fn role(&self) -> Role {
-        let mut role = builder_role();
+        let mut role = self.phase_role.clone().unwrap_or_else(builder_role);
         if self.config.is_some() {
             role.config = self.config;
         }
@@ -924,6 +976,19 @@ impl FileRuns {
                 hosts: RunHosts::default(),
                 refs_at_launch: None,
                 ref_findings: Vec::new(),
+                phase_role_name: None,
+                phase_role: None,
+                phase_definition: None,
+                phase_outputs: Vec::new(),
+                phase_required_sections: Vec::new(),
+                review_budget_rounds: None,
+                review_section_retried: false,
+                last_adjudicate_phase_id: None,
+                read_only_head: None,
+                read_only_status: None,
+                ask_token: None,
+                ask_phase: None,
+                report_dir_override: None,
             },
         };
         locked(&self.presences).insert(run.clone(), ctx.presence);
@@ -1717,17 +1782,37 @@ impl FileRuns {
         let mut plan = self.sandbox_plan(&run_dir, &location, ctx, board, cache)?;
         plan.blank_env = self.read_blanked_env(run, ctx.role().config);
         ctx.env_blanked = plan.blank_env.clone();
+        let active_role_name = ctx
+            .phase_role_name
+            .as_deref()
+            .unwrap_or(BUILDER_ROLE_NAME)
+            .to_string();
+        let active_definition = ctx
+            .phase_definition
+            .as_deref()
+            .unwrap_or(BUILDER_DEFINITION);
+        if ctx.role().read_only {
+            let (head, status) = next_phase::capture_read_only_baseline(
+                &self.config.git_env,
+                Path::new(&location.path),
+            );
+            ctx.read_only_head = head;
+            ctx.read_only_status = status;
+        } else {
+            ctx.read_only_head = None;
+            ctx.read_only_status = None;
+        }
         let request = LaunchRequest {
-            role_name: BUILDER_ROLE_NAME.to_string(),
+            role_name: active_role_name.clone(),
             role: ctx.role(),
             phase_name: ctx.phase_id(),
             phase: AgentPhase {
-                role: BUILDER_ROLE_NAME.to_string(),
+                role: active_role_name,
                 prompt: Prompt::Name("task".to_string()),
                 label: None,
                 gates: Vec::new(),
-                outputs: Vec::new(),
-                required_sections: Vec::new(),
+                outputs: ctx.phase_outputs.clone(),
+                required_sections: ctx.phase_required_sections.clone(),
                 record: false,
                 sandbox: None,
                 on_cold: ctx.on_cold,
@@ -1744,7 +1829,7 @@ impl FileRuns {
             sandbox: plan,
         };
         // The snapshot is written before the launch line, which names its skills plugin only when the folder is there.
-        write_snapshot(&request, &snapshot_dir)?;
+        write_snapshot(&request, &snapshot_dir, active_definition)?;
         let launch = if ctx.mode == RunMode::Interactive {
             crate::adapters::claude::launch::interactive_launch_spec(&request)
         } else {
@@ -2321,8 +2406,12 @@ impl FileRuns {
     /// The role of a phase and the hosts that serve git for its run, for a host request (ts-0253-et). Every phase of a
     /// file run runs the built-in builder role. A run the daemon holds no record of has no git host but the fixed ones.
     pub fn host_facts(&self, key: &PhaseKey) -> HostFacts {
+        let role = self
+            .live_of(&key.run)
+            .and_then(|live| locked(&live).ctx.phase_role_name.clone())
+            .unwrap_or_else(|| BUILDER_ROLE_NAME.to_string());
         HostFacts {
-            role: BUILDER_ROLE_NAME.to_string(),
+            role,
             git_hosts: locked(&self.git_hosts)
                 .get(&key.run)
                 .cloned()
@@ -2938,6 +3027,20 @@ impl FileRuns {
                     .map_err(|error| AnswerError::Invalid(error.to_string()))?;
                 phases.answer_host(&key, &request.id, reply.clone())
             }
+            QueueAnswer::Proceed {} => match self.config.queue.take(item_id) {
+                None => Err(format!("item {item_id:?} was answered already")),
+                Some(taken) if taken.kind == QueueKind::AskHuman => {
+                    self.resume_ask_human(phases, taken, None)
+                }
+                Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
+            },
+            QueueAnswer::Text { text } => match self.config.queue.take(item_id) {
+                None => Err(format!("item {item_id:?} was answered already")),
+                Some(taken) if taken.kind == QueueKind::AskHuman => {
+                    self.resume_ask_human(phases, taken, Some(text.clone()))
+                }
+                Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
+            },
             QueueAnswer::Resume {} => match self.config.queue.take(item_id) {
                 None => Err(format!("item {item_id:?} was answered already")),
                 Some(taken) if taken.kind == QueueKind::DiskFull => self.resume_disk(phases, taken),
@@ -2958,8 +3061,12 @@ impl FileRuns {
                 Some(taken) => {
                     if taken.kind == QueueKind::OutcomeUnknown {
                         self.dismiss_unknown(phases, &taken);
+                        Ok(())
+                    } else if taken.kind == QueueKind::AskHuman {
+                        self.dismiss_ask_human(phases, taken)
+                    } else {
+                        Ok(())
                     }
-                    Ok(())
                 }
                 None => Err(format!("item {item_id:?} was answered already")),
             },
@@ -3136,8 +3243,8 @@ fn read_task(path: &str) -> Result<String, String> {
 /// The most a task file may hold: it is one message to the agent.
 pub const MAX_TASK_BYTES: u64 = 256 * 1024;
 
-fn write_snapshot(request: &LaunchRequest, dir: &Path) -> Result<(), Halt> {
-    let files = snapshot_files(request, BUILDER_DEFINITION, &Map::new())
+fn write_snapshot(request: &LaunchRequest, dir: &Path, definition: &str) -> Result<(), Halt> {
+    let files = snapshot_files(request, definition, &Map::new())
         .map_err(|error| problem(format!("the snapshot: {error}")))?;
     fs::DirBuilder::new()
         .recursive(true)
