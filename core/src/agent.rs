@@ -237,6 +237,9 @@ pub struct Usage {
     pub cost: Option<Money>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_time_ms: Option<u64>,
+    /// From the turn being sent to its first token, when the agent reports it (Claude's `ttft_ms`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_answer_ms: Option<u64>,
     /// The model that gave the response, as the agent names it. Only on a `step` of the session's own: a helper agent's
     /// response has none, so it is not taken for the phase's model.
     #[serde(default, skip_serializing_if = "Option::is_none")]

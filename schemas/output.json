@@ -16493,6 +16493,15 @@
             }
           ]
         },
+        "first_answer_ms": {
+          "description": "From the turn being sent to its first token, when the agent reports it (Claude's `ttft_ms`).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "input": {
           "format": "uint64",
           "minimum": 0,
@@ -16745,6 +16754,15 @@
             "null"
           ]
         },
+        "first_ms": {
+          "description": "The time to a turn's first token.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "first_time": {
           "description": "Merged, with no phase entered twice.",
           "type": "boolean"
@@ -16781,6 +16799,15 @@
         },
         "run": {
           "type": "string"
+        },
+        "speed_tokens": {
+          "description": "The output tokens written in `model_ms`, those of the turn's other calls included.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tokens": {
           "format": "uint64",

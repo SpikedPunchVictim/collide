@@ -274,55 +274,101 @@ export function tightestLimit(limits: readonly UsageLimit[]): UsageLimit | null 
 
 export interface ModelComparisonRow {
   readonly model: string
+  /** A step is one run's phase. */
   readonly steps: number
-  /** Median output tokens per second of model writing time (excludes waits & tools). */
-  readonly medianTokensPerSec: number | null
-  readonly minTokensPerSec: number | null
-  readonly maxTokensPerSec: number | null
-  readonly avgCostUsd: number | null
-  readonly passRateFirstTry: number
-  /** Models with fewer than 10 steps are never labelled best. */
-  readonly eligibleForBest: boolean
+  /** Output tokens per second of model writing time: the median and the 10th to 90th percentile of the steps. */
+  readonly speed: { readonly usual: number; readonly low: number; readonly high: number } | null
+  /** Median time to a turn's first token. */
+  readonly firstAnswerMs: number | null
+  readonly stepMs: number | null
+  readonly stepCostUsd: number | null
+  /** The share of steps entered once, in a run whose work was merged. */
+  readonly passRate: number
+  /** Where this model is the best of those with enough steps; needs two of them. */
+  readonly best: ReadonlySet<ModelFigure>
 }
+
+export type ModelFigure = 'speed' | 'firstAnswer' | 'time' | 'cost' | 'pass'
 
 export const MIN_STEPS_FOR_BEST = 10
 
-export function compareModels(rows: readonly UsageStep[], phase: string): ModelComparisonRow[] {
-  const filtered = rows.filter((r) => r.phase === phase && r.model != null)
+/** Each figure of a row, and whether more of it is better. */
+export const MODEL_FIGURES: Readonly<
+  Record<ModelFigure, { readonly of: (row: ModelComparisonRow) => number | null; readonly more: boolean }>
+> = {
+  speed: { of: (row) => row.speed?.usual ?? null, more: true },
+  firstAnswer: { of: (row) => row.firstAnswerMs, more: false },
+  time: { of: (row) => row.stepMs, more: false },
+  cost: { of: (row) => row.stepCostUsd, more: false },
+  pass: { of: (row) => row.passRate, more: true },
+}
 
-  return [...groupBy(filtered, (r) => r.model!)]
-    .map(([model, calls]) => {
-      // One step is one run's phase, however many calls it made.
-      const list = [...groupBy(calls, (r) => r.run).values()].map((own) => ({
-        outputTokens: sumNullable(own.map((r) => r.output_tokens)),
-        modelTimeMs: sumNullable(own.map((r) => r.model_ms)),
-        costUsd: sumNullable(own.map((r) => r.cost_usd)),
-        passedFirstTry: own.some((r) => r.accepted && r.phase_first_time),
-      }))
-      const speeds = list
-        .filter((r) => r.outputTokens !== null && r.modelTimeMs !== null && r.modelTimeMs > 0)
-        .map((r) => r.outputTokens! / (r.modelTimeMs! / 1000))
-        .sort((a, b) => a - b)
-      const mid = Math.floor(speeds.length / 2)
-      const median =
+/** Best first by `figure`; a model that is missing it comes last. */
+export function sortModels(rows: readonly ModelComparisonRow[], figure: ModelFigure): ModelComparisonRow[] {
+  const { of, more } = MODEL_FIGURES[figure]
+  const rank = (row: ModelComparisonRow) => {
+    const value = of(row)
+    return value === null ? Infinity : more ? -value : value
+  }
+  return [...rows].sort((a, b) => (rank(a) === rank(b) ? a.model.localeCompare(b.model) : rank(a) < rank(b) ? -1 : 1))
+}
+
+/** The value a fraction of the way through `sorted`, between its neighbours. */
+function quantile(sorted: readonly number[], at: number): number {
+  const i = (sorted.length - 1) * at
+  const low = sorted[Math.floor(i)]!
+  return low + (sorted[Math.ceil(i)]! - low) * (i - Math.floor(i))
+}
+
+const sorted = (values: readonly (number | null | undefined)[]) =>
+  values.filter((v): v is number => v != null && Number.isFinite(v)).sort((a, b) => a - b)
+const mean = (values: readonly number[]) => (values.length === 0 ? null : values.reduce((a, b) => a + b, 0) / values.length)
+
+export function compareModels(
+  rows: readonly UsageStep[],
+  phase: string,
+  range: UsageRange,
+  nowMs: number,
+): ModelComparisonRow[] {
+  const from = dayStart(nowMs, range - 1)
+  // A merge is recorded once, on the run's last phase, and counts for each of its phases.
+  const accepted = new Set(rows.filter((r) => r.accepted).map((r) => r.run))
+  // The merge marker and a wait for the person carry the last phase and its model, but are no work of it.
+  const marker = (r: UsageStep) => r.agent_ms == null && (r.accepted || r.wait_ms != null)
+  const filtered = rows.filter((r) => r.phase === phase && r.model != null && r.at_ms >= from && !marker(r))
+
+  const found = [...groupBy(filtered, (r) => r.model!)].map(([model, calls]) => {
+    const steps = [...groupBy(calls, (r) => r.run)]
+    const speeds = sorted(
+      steps.map(([, own]) => {
+        const timed = own.filter((r) => r.speed_tokens != null && r.model_ms != null && r.model_ms > 0)
+        const tokens = sumNullable(timed.map((r) => r.speed_tokens))
+        return tokens === null ? null : tokens / (sumNullable(timed.map((r) => r.model_ms))! / 1000)
+      }),
+    )
+    const firsts = sorted(calls.map((r) => r.first_ms))
+    return {
+      model,
+      steps: steps.length,
+      speed:
         speeds.length === 0
           ? null
-          : speeds.length % 2 === 1
-            ? speeds[mid]!
-            : (speeds[mid - 1]! + speeds[mid]!) / 2
-      const costs = list.map((r) => r.costUsd).filter((c): c is number => c !== null)
-      const avgCostUsd = costs.length === 0 ? null : costs.reduce((a, b) => a + b, 0) / costs.length
-      const passed = list.filter((r) => r.passedFirstTry).length
-      return {
-        model,
-        steps: list.length,
-        medianTokensPerSec: median,
-        minTokensPerSec: speeds[0] ?? null,
-        maxTokensPerSec: speeds.at(-1) ?? null,
-        avgCostUsd,
-        passRateFirstTry: passed / list.length,
-        eligibleForBest: list.length >= MIN_STEPS_FOR_BEST,
-      }
-    })
-    .sort((a, b) => (b.medianTokensPerSec ?? -1) - (a.medianTokensPerSec ?? -1))
+          : { usual: quantile(speeds, 0.5), low: quantile(speeds, 0.1), high: quantile(speeds, 0.9) },
+      firstAnswerMs: firsts.length === 0 ? null : quantile(firsts, 0.5),
+      stepMs: mean(sorted(steps.map(([, own]) => sumNullable(own.map((r) => r.agent_ms))))),
+      stepCostUsd: mean(sorted(steps.map(([, own]) => sumNullable(own.map((r) => r.cost_usd))))),
+      passRate:
+        steps.filter(([run, own]) => accepted.has(run) && own.every((r) => r.phase_first_time)).length / steps.length,
+      best: new Set<ModelFigure>(),
+    }
+  })
+
+  const sure = found.filter((row) => row.steps >= MIN_STEPS_FOR_BEST)
+  if (sure.length > 1) {
+    for (const figure of Object.keys(MODEL_FIGURES) as ModelFigure[]) {
+      const first = sortModels(sure, figure)[0]!
+      if (MODEL_FIGURES[figure].of(first) !== null) (first.best as Set<ModelFigure>).add(figure)
+    }
+  }
+  return found
 }

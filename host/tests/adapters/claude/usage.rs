@@ -125,6 +125,7 @@ fn blank(scope: UsageScope, quality: UsageQuality) -> Usage {
         context_size: None,
         cost: None,
         model_time_ms: None,
+        first_answer_ms: None,
         model: None,
         quality,
     }
@@ -1082,4 +1083,12 @@ fn the_usage_session_recording_gives_each_turn_its_differences_a_compaction_of_i
             ..
         })
     ));
+}
+
+#[test]
+fn a_turns_time_to_its_first_token_is_the_results_ttft() {
+    let mut session = session();
+    let first = turn_of(&mut session, json!({"ttft_ms": 1203}));
+    assert_eq!(first.first_answer_ms, Some(1203));
+    assert_eq!(turn_of(&mut session, json!({})).first_answer_ms, None);
 }

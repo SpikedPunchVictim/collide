@@ -37,6 +37,7 @@ fn blank(scope: UsageScope, quality: UsageQuality) -> Usage {
         context_size: None,
         cost: None,
         model_time_ms: None,
+        first_answer_ms: None,
         model: None,
         quality,
     }
@@ -609,4 +610,17 @@ fn a_cold_return_is_stored_with_its_cause_and_idle_time() {
         })
         .unwrap();
     assert_eq!((cause.as_str(), idle), ("usage_limit", 3_700_000));
+}
+
+#[test]
+fn a_recorded_model_is_known_and_the_first_token_time_reads_back() {
+    let root = TempRoot::new();
+    let store = store(&root);
+    let mut usage = blank(UsageScope::Turn, UsageQuality::Exact);
+    usage.model = Some("claude-used-1".to_string());
+    usage.first_answer_ms = Some(800);
+    record(&store, &[AgentEvent::Usage { usage }]);
+    assert!(store.model_recorded("claude-used-1").unwrap());
+    assert!(!store.model_recorded("claude-unused").unwrap());
+    assert_eq!(store.usage_points("r1").unwrap()[0].first_ms, Some(800));
 }

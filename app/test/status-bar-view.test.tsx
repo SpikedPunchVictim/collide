@@ -57,7 +57,7 @@ describe('StatusBar', () => {
     const html = renderToString(
       <StatusBar
         defaultOpenTab="usage"
-        onUseModelForBuild={() => {}}
+        onUseModel={() => {}}
         data={{
           workingCount: 0,
           waitingCount: 0,
@@ -71,8 +71,9 @@ describe('StatusBar', () => {
                 cost_usd: 0.12,
                 output_tokens: 500,
                 model_ms: 5000,
-                accepted: true,
-                first_time: true,
+                speed_tokens: 500,
+                accepted: false,
+                first_time: false,
                 phase_first_time: true,
                 at_ms: Date.now(),
               },
@@ -82,10 +83,10 @@ describe('StatusBar', () => {
         }}
       />,
     )
-    expect(html).toContain('Compare models (build phase)')
+    expect(html).toContain('Compare models')
     expect(html).toContain('model-a')
-    expect(html).toContain('(&lt;10 steps)')
-    expect(html).toContain('100.0')
+    expect(html).toContain('100 (100 to 100)')
+    expect(html).toContain('missing')
     expect(html).toContain('Use for Build')
     expect(html).toContain('Claude has reported no limit.')
     expect(html).toContain('role="status"')

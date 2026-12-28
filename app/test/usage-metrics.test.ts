@@ -6,6 +6,7 @@ import {
   compareModels,
   costToday,
   limitLastsUntilReset,
+  sortModels,
   limitPace,
   summarizeCost,
   tightestLimit,
@@ -105,30 +106,57 @@ describe('limits', () => {
 })
 
 describe('compareModels', () => {
-  test('computes median tokens/sec excluding null model times and flags < 10 steps ineligible', () => {
-    const mk = (i: number, model: string, out: number | null, ms: number | null): UsageStep =>
-      step({
-        run: `r-${model}-${i}`,
-        model,
-        cost_usd: 0.5,
-        ...(out === null ? {} : { output_tokens: out }),
-        ...(ms === null ? {} : { model_ms: ms }),
-        accepted: true,
-      })
+  const now = 1_800_000_000_000
+  const mk = (run: string, model: string, more: Partial<UsageStep>): UsageStep =>
+    step({ run, model, at_ms: now, phase_first_time: true, ...more })
+  const by = (rows: UsageStep[], model: string) => compareModels(rows, 'build', 7, now).find((c) => c.model === model)!
+
+  test('takes the usual speed and its normal range from the steps that have a model time', () => {
     const rows = [
-      ...Array.from({ length: 10 }, (_, i) => mk(i, 'fast', 100, 2000)),
-      mk(1, 'few', 200, 1000),
-      mk(2, 'no-time', 100, null),
+      ...[10, 20, 30, 40, 50].map((speed) => mk(`r${speed}`, 'm', { speed_tokens: speed * 2, model_ms: 2000 })),
+      mk('untimed', 'm', { output_tokens: 9000 }),
+      mk('zero', 'm', { speed_tokens: 9000, model_ms: 0 }),
     ]
-    const cmp = compareModels(rows, 'build')
-    const fast = cmp.find((c) => c.model === 'fast')!
-    const few = cmp.find((c) => c.model === 'few')!
-    const noTime = cmp.find((c) => c.model === 'no-time')!
-    expect(fast.medianTokensPerSec).toBeCloseTo(50)
-    expect(fast.eligibleForBest).toBe(true)
-    expect(few.medianTokensPerSec).toBeCloseTo(200)
-    expect(few.eligibleForBest).toBe(false)
-    expect(noTime.medianTokensPerSec).toBeNull()
+    expect(by(rows, 'm').speed).toEqual({ usual: 30, low: 14, high: 46 })
+    expect(by(rows, 'm').steps).toBe(7)
+  })
+
+  test('says a figure no agent reported is missing', () => {
+    const row = by([mk('a', 'quiet', {})], 'quiet')
+    expect(row).toMatchObject({ speed: null, firstAnswerMs: null, stepMs: null, stepCostUsd: null })
+  })
+
+  test('adds a step up from its rows and counts a merge for every phase of the run', () => {
+    const rows = [
+      mk('a', 'm', { cost_usd: 1, first_ms: 800 }),
+      mk('a', 'm', { agent_ms: 60_000 }),
+      mk('a', 'm', { cost_usd: 2, first_ms: 1200 }),
+      mk('a', 'other', { phase: 'review', accepted: true }),
+      mk('b', 'm', { cost_usd: 5 }),
+    ]
+    expect(by(rows, 'm')).toMatchObject({ steps: 2, stepCostUsd: 4, stepMs: 60_000, firstAnswerMs: 1000, passRate: 0.5 })
+  })
+
+  test.each([
+    ['merge', { accepted: true }],
+    ['wait', { wait_ms: 5000 }],
+  ])('counts no step for a %s row of a run that did no work in the range', (_, marker) => {
+    const rows = [mk('a', 'm', { at_ms: now - 30 * 86_400_000, cost_usd: 1 }), mk('a', 'm', marker)]
+    expect(compareModels(rows, 'build', 1, now)).toEqual([])
+  })
+
+  test('counts a run with work in the range as passed by its merge row', () => {
+    const rows = [mk('a', 'm', { agent_ms: 1000, wait_ms: 500 }), mk('a', 'm', { accepted: true })]
+    expect(compareModels(rows, 'build', 1, now)).toMatchObject([{ steps: 1, stepMs: 1000, passRate: 1 }])
+  })
+
+  test('never calls a model with fewer than ten steps best', () => {
+    const many = (model: string, n: number, ms: number) =>
+      Array.from({ length: n }, (_, i) => mk(`${model}-${i}`, model, { speed_tokens: 100, model_ms: ms }))
+    const rows = [...many('steady', 10, 2000), ...many('slow', 10, 4000), ...many('quick', 9, 500)]
+    expect([...by(rows, 'steady').best]).toContain('speed')
+    expect(by(rows, 'quick').best.size).toBe(0)
+    expect(sortModels(compareModels(rows, 'build', 7, now), 'speed').map((r) => r.model)).toEqual(['quick', 'steady', 'slow'])
   })
 })
 

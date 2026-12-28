@@ -256,6 +256,7 @@ impl Tokens {
             context_size: None,
             cost: None,
             model_time_ms: None,
+            first_answer_ms: None,
             model: None,
             quality,
         }
@@ -814,6 +815,10 @@ impl ClaudeSession {
             result.get("duration_api_ms").and_then(Value::as_u64),
             has_turns,
         );
+        let first_answer_ms = result
+            .get("ttft_ms")
+            .and_then(Value::as_u64)
+            .filter(|_| has_turns);
         let mut events = Vec::new();
         let mut turn_cost = spend;
         if let (Some(own), Some(models)) = (&own, models) {
@@ -849,6 +854,7 @@ impl ClaudeSession {
         let mut turn = tokens.into_usage(UsageScope::Turn, quality);
         turn.cost = turn_cost.map(usd);
         turn.model_time_ms = model_time_ms;
+        turn.first_answer_ms = first_answer_ms;
         turn.context_used = self
             .responses
             .iter()

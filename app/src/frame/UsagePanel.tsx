@@ -6,12 +6,17 @@ import { clockWords, dayWords, whenWords } from '../lib/format.ts'
 import type * as G from '../owner/generated.ts'
 import {
   type Figure,
+  MIN_STEPS_FOR_BEST,
+  MODEL_FIGURES,
+  type ModelComparisonRow,
+  type ModelFigure,
   type UsageGroupBy,
   type UsageMeasure,
   type UsageRange,
   aggregateUsage,
   compareModels,
   limitPace,
+  sortModels,
 } from '../runs/usage.ts'
 
 const RANGES: readonly (readonly [UsageRange, string])[] = [[1, 'Today'], [7, '7 days'], [30, '30 days'], [90, '90 days']]
@@ -99,15 +104,132 @@ function Limits({ limits }: { readonly limits: readonly G.UsageQueryResultOutput
   )
 }
 
+const COLUMNS: readonly (readonly [ModelFigure, string])[] = [
+  ['speed', 'Tokens per second'],
+  ['firstAnswer', 'First answer'],
+  ['time', 'Time a step'],
+  ['cost', 'Cost a step'],
+  ['pass', 'Passed first time'],
+]
+const title = (phase: string) => phase.charAt(0).toUpperCase() + phase.slice(1)
+
+function CompareModels({
+  steps,
+  range,
+  nowMs,
+  preferred,
+  onUse,
+  useError,
+}: {
+  readonly steps: G.UsageQueryResultOutput['steps']
+  readonly range: UsageRange
+  readonly nowMs: number
+  readonly preferred: Readonly<Record<string, string>>
+  readonly onUse?: (phase: string, model: string) => void
+  readonly useError?: string | null
+}) {
+  const [chosen, setChosen] = useState('build')
+  const [sort, setSort] = useState<ModelFigure>('speed')
+  const phases = [...new Set(['build', ...steps.map((s) => s.phase)])]
+  const phase = phases.includes(chosen) ? chosen : 'build'
+  const rows = sortModels(compareModels(steps, phase, range, nowMs), sort)
+
+  const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
+  const text: Record<ModelFigure, (row: ModelComparisonRow) => string> = {
+    speed: ({ speed }) =>
+      speed === null ? 'missing' : `${Math.round(speed.usual)} (${Math.round(speed.low)} to ${Math.round(speed.high)})`,
+    firstAnswer: ({ firstAnswerMs }) => (firstAnswerMs === null ? 'missing' : seconds(firstAnswerMs)),
+    time: ({ stepMs }) => duration(stepMs),
+    cost: ({ stepCostUsd }) => money(stepCostUsd),
+    pass: ({ passRate }) => `${Math.round(passRate * 100)}%`,
+  }
+
+  return (
+    <section aria-label="Compare models" className="flex flex-col gap-2 border-t pt-2">
+      <h3 className="font-semibold">Compare models</h3>
+      <Choice label="Phase to compare" options={phases.map((p) => [p, title(p)] as const)} value={phase} onChange={setChosen} />
+      {useError == null ? null : (
+        <p role="alert" className="text-destructive">
+          {useError}
+        </p>
+      )}
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground">{`No ${title(phase)} steps in this range.`}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="border-b text-muted-foreground">
+                <th scope="col" className="py-1">
+                  Model
+                </th>
+                {COLUMNS.map(([key, name]) => (
+                  <th key={key} scope="col" className="py-1" aria-sort={sort === key ? (MODEL_FIGURES[key].more ? 'descending' : 'ascending') : undefined}>
+                    <button type="button" title="Best first" className="cursor-pointer hover:underline" onClick={() => setSort(key)}>
+                      {name}
+                    </button>
+                  </th>
+                ))}
+                <th scope="col" className="py-1">
+                  Steps
+                </th>
+                {onUse === undefined ? null : (
+                  <th scope="col" className="py-1">
+                    <span className="sr-only">Use it</span>
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.model} className="border-b">
+                  <td className="py-1 font-mono">{row.model}</td>
+                  {COLUMNS.map(([key]) => (
+                    <td key={key} className="py-1">
+                      <span className={row.best.has(key) ? 'font-semibold' : undefined}>{text[key](row)}</span>
+                      {row.best.has(key) ? <span className="ml-1 text-muted-foreground">best</span> : null}
+                    </td>
+                  ))}
+                  <td className="py-1">{row.steps}</td>
+                  {onUse === undefined ? null : (
+                    <td className="py-1">
+                      {preferred[phase] === row.model ? (
+                        <span className="text-muted-foreground">{`Set for ${title(phase)}`}</span>
+                      ) : (
+                        <Button type="button" size="sm" variant="outline" onClick={() => onUse(phase, row.model)}>
+                          {`Use for ${title(phase)}`}
+                        </Button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-muted-foreground">
+        {`The usual speed, with the normal range. Speed counts output tokens over model time, which includes each call's wait for its first token but no tool or approval. A model with fewer than ${MIN_STEPS_FOR_BEST} steps is never called best. A new choice applies to newly launched runs; a follow-up to an earlier run keeps that run's models.`}
+      </p>
+    </section>
+  )
+}
+
 export function UsagePanel({
   usage,
   projectNames,
-  onUseModelForBuild,
+  phaseModels = {},
+  onUseModel,
+  useError,
   nowMs = Date.now(),
 }: {
   readonly usage: G.UsageQueryResultOutput | null
   readonly projectNames?: ReadonlyMap<string, string>
-  readonly onUseModelForBuild?: (model: string) => void
+  /** The model each phase takes from the next run, by phase. */
+  readonly phaseModels?: Readonly<Record<string, string>>
+  readonly onUseModel?: (phase: string, model: string) => void
+  /** Why the last "Use for" was refused. */
+  readonly useError?: string | null
   readonly nowMs?: number
 }) {
   const [range, setRange] = useState<UsageRange>(7)
@@ -145,7 +267,6 @@ export function UsagePanel({
       <dd className="text-muted-foreground">{`before: ${was}`}</dd>
     </div>
   )
-  const models = compareModels(usage.steps, 'build')
 
   return (
     <div className="flex flex-col gap-3 text-xs">
@@ -218,48 +339,14 @@ export function UsagePanel({
           </table>
         </>
       )}
-      {models.length === 0 ? null : (
-        <div className="flex flex-col gap-1">
-          <h3 className="font-semibold">Compare models (build phase)</h3>
-          <table className="w-full text-left">
-            <thead>
-              <tr className="border-b text-muted-foreground">
-                <th className="py-1">Model</th>
-                <th className="py-1">Steps</th>
-                <th className="py-1">Tokens/s</th>
-                <th className="py-1">Pass 1st</th>
-                {onUseModelForBuild === undefined ? null : <th className="py-1">Action</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {models.map((m) => (
-                <tr key={m.model} className="border-b">
-                  <td className="py-1 font-mono">
-                    {m.model}
-                    {m.eligibleForBest ? '' : ' (<10 steps)'}
-                  </td>
-                  <td className="py-1">{m.steps}</td>
-                  <td className="py-1">{m.medianTokensPerSec === null ? 'missing' : m.medianTokensPerSec.toFixed(1)}</td>
-                  <td className="py-1">{`${Math.round(m.passRateFirstTry * 100)}%`}</td>
-                  {onUseModelForBuild === undefined ? null : (
-                    <td className="py-1">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        title={`Use ${m.model} for Build on future runs`}
-                        onClick={() => onUseModelForBuild(m.model)}
-                      >
-                        Use for Build
-                      </Button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <CompareModels
+        steps={usage.steps}
+        range={range}
+        nowMs={nowMs}
+        preferred={phaseModels}
+        onUse={onUseModel}
+        useError={useError}
+      />
     </div>
   )
 }

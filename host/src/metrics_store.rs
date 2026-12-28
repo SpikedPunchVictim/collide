@@ -155,6 +155,9 @@ pub struct UsagePoint {
     pub tokens: Option<u64>,
     pub output: Option<u64>,
     pub model_ms: Option<u64>,
+    pub first_ms: Option<u64>,
+    /// The turn the call was part of; a turn's model time covers all of its calls.
+    pub turn: Option<i64>,
 }
 
 /// The latest fill of one of an agent's usage limits, as the agent reported it.
@@ -306,7 +309,7 @@ impl Store {
             .prepare(
                 "SELECT phase, turn, scope, quality, input, output, cache_read, cache_write, cache_write_1h,
                         cache_write_5m, thought, context_used, context_size, cost_amount, cost_currency,
-                        model_time_ms, model
+                        model_time_ms, model, first_answer_ms
                  FROM usage_rows WHERE run = ?1 AND (?2 IS NULL OR phase = ?2) ORDER BY id",
             )
             .map_err(|e| sql_error("reading usage", e))?;
@@ -336,12 +339,24 @@ impl Store {
                             .zip(currency)
                             .map(|(amount, currency)| Money { amount, currency }),
                         model_time_ms: figure(15)?,
+                        first_answer_ms: figure(17)?,
                         model: row.get(16)?,
                     },
                 })
             })
             .map_err(|e| sql_error("reading usage", e))?;
         rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading usage", e))
+    }
+
+    /// Whether a run's call was ever answered by `model`.
+    pub fn model_recorded(&self, model: &str) -> Result<bool, StoreError> {
+        self.connect()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM usage_rows WHERE model = ?1)",
+                params![model],
+                |row| row.get(0),
+            )
             .map_err(|e| sql_error("reading usage", e))
     }
 
@@ -360,7 +375,7 @@ impl Store {
                         CASE WHEN COALESCE(input, output, cache_read, cache_write) IS NOT NULL THEN
                             COALESCE(input, 0) + COALESCE(output, 0) + COALESCE(cache_read, 0)
                             + COALESCE(cache_write, 0) END,
-                        output, model_time_ms
+                        output, model_time_ms, first_answer_ms, turn
                  FROM usage_rows u WHERE run = ?1 AND scope NOT IN ('step', 'running_total') ORDER BY id",
             )
             .map_err(|e| sql_error("reading usage", e))?;
@@ -374,6 +389,8 @@ impl Store {
                     tokens: row.get::<_, Option<i64>>(4)?.map(|v| v as u64),
                     output: row.get::<_, Option<i64>>(5)?.map(|v| v as u64),
                     model_ms: row.get::<_, Option<i64>>(6)?.map(|v| v as u64),
+                    first_ms: row.get::<_, Option<i64>>(7)?.map(|v| v as u64),
+                    turn: row.get(8)?,
                 })
             })
             .map_err(|e| sql_error("reading usage", e))?;
@@ -856,8 +873,8 @@ fn record_usage(
     tx.execute(
         "INSERT INTO usage_rows (run, phase, turn, wall_ms, scope, quality, input, output, cache_read,
                                  cache_write, cache_write_1h, cache_write_5m, thought, context_used,
-                                 context_size, cost_amount, cost_currency, model_time_ms, model)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                                 context_size, cost_amount, cost_currency, model_time_ms, model, first_answer_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
         params![
             run,
             phase,
@@ -878,6 +895,7 @@ fn record_usage(
             usage.cost.as_ref().map(|c| c.currency.as_str()),
             figure(usage.model_time_ms),
             usage.model,
+            figure(usage.first_answer_ms),
         ],
     )?;
     // The size after a compaction is the context of the next response, which is a step's.

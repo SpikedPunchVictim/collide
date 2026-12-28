@@ -370,6 +370,10 @@ impl FileRuns {
         ctx.phase_due = true;
         ctx.phase_role_name = role_name;
         ctx.phase_role = role;
+        // Its preference, else the launch's own model: a phase does not take the one before's.
+        if let Some(model) = ctx.phase_models.get(name).or(ctx.default_model.as_ref()) {
+            ctx.model = Some(model.clone());
+        }
         ctx.phase_definition = definition;
         ctx.phase_outputs = outputs;
         ctx.phase_required_sections = required_sections;
