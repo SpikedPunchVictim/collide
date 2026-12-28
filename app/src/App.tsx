@@ -50,6 +50,7 @@ import { CommsPage } from './comms/CommsPage.tsx'
 import { EventsFeed } from './events/EventsPage.tsx'
 import { openPorts, useHostSample } from './frame/host-sample.ts'
 import { StatusBar } from './frame/StatusBar.tsx'
+import { usePhaseModels } from './frame/usePhaseModels.ts'
 import { useUsage } from './frame/useUsage.ts'
 import { DeskButton } from './desk/DeskButton.tsx'
 import { DeskDock } from './desk/DeskDock.tsx'
@@ -187,6 +188,7 @@ function Window({
     [state.boardId, state.runs, state.items],
   )
   const usage = useUsage(owner, state.runs)
+  const phaseModels = usePhaseModels(owner)
   const board = state.boards.find((each) => each.id === state.boardId)
   const missing = board !== undefined && isMissing(board)
   // A missing board has nothing to read: its page is the missing page, and no view or task is asked for.
@@ -484,9 +486,9 @@ function Window({
           events={<EventsFeed owner={owner} boardId={board === undefined || missing ? null : board.id} />}
           statusBar={
             <StatusBar
-              onUseModelForBuild={(model) => {
-                void owner.rpc('workflow.set_phase_model', { phase: 'build', model }).catch(() => {})
-              }}
+              phaseModels={phaseModels.models}
+              onUseModel={phaseModels.use}
+              useError={phaseModels.error}
               onShowRun={(run) => {
                 openSettings(false)
                 setRunFilter('all')

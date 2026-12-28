@@ -54,3 +54,23 @@ test('Usage opens from the bar, takes another range and grouping, and is read by
   await expect(columns.nth(28)).toBeFocused()
   await expect(columns.nth(28)).toHaveAccessibleName(/\$2\.00/)
 })
+
+test('models are sorted by speed, one is used for Build, and the launch dialog says so', async ({ openFake }) => {
+  const page = await openFake('run-follow-ups')
+  const bar = page.getByRole('contentinfo', { name: 'Status bar' })
+  await bar.getByRole('button', { name: /today/ }).click()
+  const compare = page.getByRole('region', { name: 'Compare models' })
+
+  await compare.getByRole('button', { name: 'Cost a step' }).click()
+  await expect(compare.getByRole('row').nth(1)).toContainText('claude-sonnet')
+  await compare.getByRole('button', { name: 'Tokens per second' }).click()
+  await expect(compare.getByRole('row').nth(1)).toContainText('90 (90 to 90)')
+
+  await compare.getByRole('row', { name: /claude-opus/ }).getByRole('button', { name: 'Use for Build' }).click()
+  await expect(compare.getByRole('row', { name: /claude-opus/ })).toContainText('Set for Build')
+  await page.keyboard.press('Escape')
+
+  await page.getByText('Document the flags').first().click()
+  await page.getByRole('button', { name: 'Launch the task…' }).click()
+  await expect(page.getByRole('dialog').filter({ hasText: 'Start run' })).toContainText('build → claude-opus')
+})

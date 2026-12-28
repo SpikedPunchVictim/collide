@@ -464,18 +464,26 @@ export class World {
     })
     // Two days of one run, so the Usage tab has a chart to read and a period before it.
     owner.handle('run.usage', () => {
-      const step = (run: string, daysAgo: number, model: string, cost: number) => ({
+      const step = (run: string, daysAgo: number, model: string, cost: number, speed: number) => ({
         run,
         workflow: 'collide/quick',
         phase: 'build',
         model,
         cost_usd: cost,
+        speed_tokens: speed,
+        model_ms: 1000,
         accepted: daysAgo === 0,
         first_time: daysAgo === 0,
         phase_first_time: true,
         at_ms: Date.now() - daysAgo * 24 * 3_600_000,
       })
-      return { steps: [step('u1', 1, 'claude-sonnet', 2), step('u2', 0, 'claude-opus', 3)], limits: [] }
+      return { steps: [step('u1', 1, 'claude-sonnet', 2, 90), step('u2', 0, 'claude-opus', 3, 40)], limits: [] }
+    })
+    const phaseModels: Record<string, string> = {}
+    owner.handle('workflow.get_phase_models', () => ({ models: { ...phaseModels } }))
+    owner.handle('workflow.set_phase_model', ({ phase, model }) => {
+      phaseModels[phase] = model
+      return { models: { ...phaseModels } }
     })
     owner.handle('run.record', ({ run: id }) => {
       const found = this.records.get(id)

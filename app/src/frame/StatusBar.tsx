@@ -92,12 +92,16 @@ function History({
 export function StatusBar({
   data,
   onShowRun,
-  onUseModelForBuild,
+  phaseModels,
+  onUseModel,
+  useError,
   defaultOpenTab = null,
 }: {
   readonly data: StatusBarData
   readonly onShowRun?: (run: string) => void
-  readonly onUseModelForBuild?: (model: string) => void
+  readonly phaseModels?: Readonly<Record<string, string>>
+  readonly onUseModel?: (phase: string, model: string) => void
+  readonly useError?: string | null
   readonly defaultOpenTab?: 'computer' | 'branches' | 'usage' | null
 }) {
   const [enabled, setEnabled] = useState<readonly StatusItemId[]>(() => readPrefs())
@@ -346,7 +350,9 @@ export function StatusBar({
             <UsagePanel
               usage={data.usage ?? null}
               projectNames={data.projectNames}
-              onUseModelForBuild={onUseModelForBuild}
+              phaseModels={phaseModels}
+              onUseModel={onUseModel}
+              useError={useError}
             />
           ) : (
             <div className="flex flex-col gap-1 text-xs">
