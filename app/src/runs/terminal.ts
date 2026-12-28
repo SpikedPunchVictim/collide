@@ -13,6 +13,8 @@ export interface TerminalScreen {
 
 export interface TerminalView {
   type(text: string): void
+  /** Types `text` now, or as soon as the terminal is taken over. */
+  offer(text: string): void
   resized(): void
   close(): void
 }
@@ -32,6 +34,8 @@ export function openTerminal(
   let closed = false
   let stop: (() => void) | null = null
   let typed = ''
+  // Words offered before there is a terminal to take them.
+  let offered = ''
   let sending = false
   let size = ''
 
@@ -55,6 +59,8 @@ export function openTerminal(
       for (const output of early) if (output.terminal === name) screen.write(bytesOf(output.data))
       onProblem(null)
       resized()
+      typed += offered
+      offered = ''
       void send()
     } catch (failure) {
       fail(failure)
@@ -110,6 +116,13 @@ export function openTerminal(
       if (name === null) return
       typed += text
       void send()
+    },
+    offer(text) {
+      if (name === null) offered += text
+      else {
+        typed += text
+        void send()
+      }
     },
     resized,
     close() {

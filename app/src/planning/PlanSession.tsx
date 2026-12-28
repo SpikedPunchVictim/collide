@@ -1,7 +1,5 @@
-// A planning session beside its proposal (ts-0433-fz): the session's terminal on the left, and on the right what the
-// caller draws of the proposal, which follows the board's own updates.
-import { type ReactNode, useCallback, useRef } from 'react'
-import { Button } from '@/components/ui/button'
+// A plan's conversation (ts-0433-fz, ts-0544-pc): the planning session's terminal, drawn beside the plan.
+import { useCallback, useRef } from 'react'
 import { SessionTerminal } from '../desk/DeskSession.tsx'
 import type { OwnerClient } from '../owner/client.ts'
 import { tailOf } from '../tasks/model.ts'
@@ -14,11 +12,12 @@ export interface PlanSessionProps {
   readonly words: string
   /** The agent picked for the session (defaults to Claude Code on the daemon). */
   readonly agent?: string
-  readonly onBack: () => void
-  readonly children: ReactNode
+  /** Words to put in the agent's box, unsent, once the terminal is there. */
+  readonly say?: string | null
+  readonly onSaid?: () => void
 }
 
-export function PlanSession({ owner, boardId, proposalKey, words, agent, onBack, children }: PlanSessionProps) {
+export function PlanSession({ owner, boardId, proposalKey, words, agent, say, onSaid }: PlanSessionProps) {
   const first = useRef(words)
   const open = useCallback(
     () =>
@@ -31,18 +30,9 @@ export function PlanSession({ owner, boardId, proposalKey, words, agent, onBack,
     [owner, boardId, proposalKey, agent],
   )
   return (
-    <section aria-label="Planning session" className="flex min-w-0 flex-col gap-2">
-      <Button variant="outline" size="sm" className="self-start" onClick={onBack}>
-        Back to the plans
-      </Button>
-      <div className="grid min-w-0 grid-cols-2 gap-3">
-        <div aria-label="The session" role="group" className="min-w-0">
-          <SessionTerminal owner={owner} open={open} name="The planning session" height="70vh" />
-        </div>
-        <div aria-label="The proposal" role="group" className="h-[70vh] min-w-0">
-          {children}
-        </div>
-      </div>
+    <section aria-label="Planning session" className="flex min-h-0 min-w-0 flex-col gap-2 overflow-auto">
+      <SessionTerminal owner={owner} open={open} name="The planning session" height="h-[calc(100dvh-17rem)] min-h-72" say={say} onSaid={onSaid} />
+      <p className="text-xs text-muted-foreground">What you ask for appears in the agent’s box. Press Enter to send it.</p>
     </section>
   )
 }

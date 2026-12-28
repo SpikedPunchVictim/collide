@@ -64,7 +64,7 @@ describe('initialize declares accept, defer, reject and resolve beside setStatus
   test('a proposal has setStatus, accept, defer and reject and the feature ops, and no resolve', async () => {
     const found = await kindOf('proposal')
     expect(found.ops.map((op: Row) => op.name)).toEqual([
-      'setStatus', 'accept', 'defer', 'reject', 'addFeature', 'moveFeature',
+      'setStatus', 'accept', 'defer', 'reject', 'addFeature', 'editFeature', 'moveFeature',
     ])
   })
 

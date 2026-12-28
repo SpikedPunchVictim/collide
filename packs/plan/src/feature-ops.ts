@@ -1,6 +1,6 @@
 import { TITLE_MAX } from './create.ts'
 import { SECTION_MAX } from './features.ts'
-import { addEntry, moveEntry } from './feature-text.ts'
+import { addEntry, editEntry, moveEntry } from './feature-text.ts'
 import type { TextResult, Where } from './feature-text.ts'
 import { CONTROL, onlyKeys } from './op-util.ts'
 import type { OpSpec, Prepared } from './op-util.ts'
@@ -8,13 +8,15 @@ import { forProposal } from './person-ops.ts'
 import type { FoundItem } from './scan.ts'
 
 /**
- * The ops that write a proposal's Features part (0.10, "A proposal's features"): `addFeature` and `moveFeature`. Any
+ * The ops that write a proposal's Features part (0.10, "A proposal's features"): `addFeature`, `editFeature` and
+ * `moveFeature`. Any
  * actor may make them, so they are not in `transitions.ts`. `renameSection` changes many files and has its own module.
  */
 export const ADD_FEATURE = 'addFeature'
+export const EDIT_FEATURE = 'editFeature'
 export const MOVE_FEATURE = 'moveFeature'
 
-/** The form of a feature's id in `moveFeature`'s `feature`: the part's own `F<n>`, with `n` from 1. */
+/** The form of a feature's id in an op's `feature`: the part's own `F<n>`, with `n` from 1. */
 export const FEATURE_PATTERN = '^F[1-9][0-9]*$'
 const featureRegex = new RegExp(FEATURE_PATTERN)
 
@@ -99,6 +101,20 @@ export const FEATURE_OPS: Record<string, OpSpec> = {
       const lines = summaryLinesOf(args.summary as string)
       const run: Run = (where, body, eol) => addEntry(where, body, eol, args.section as string, title, lines)
       return bodyEdit(ADD_FEATURE, found, frontmatter, run)
+    },
+  },
+  [EDIT_FEATURE]: {
+    check: (args) => {
+      if (typeof args.feature !== 'string' || !featureRegex.test(args.feature)) {
+        return 'feature must be F<n>, such as F2, with n from 1'
+      }
+      return titleProblem(args.title) ?? summaryProblem(args.summary) ?? onlyKeys(args, ['feature', 'title', 'summary'])
+    },
+    prepare: (found, _scan, args, frontmatter) => {
+      const title = (args.title as string).trim()
+      const lines = summaryLinesOf(args.summary as string)
+      const run: Run = (where, body, eol) => editEntry(where, body, eol, args.feature as string, title, lines)
+      return bodyEdit(EDIT_FEATURE, found, frontmatter, run)
     },
   },
   [MOVE_FEATURE]: {

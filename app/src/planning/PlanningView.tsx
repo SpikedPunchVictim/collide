@@ -1,319 +1,263 @@
-// The Planning tab, drawn from what was read (ts-0195-ju; 0.11, the Planning surface; note 2 of the board mock): a tile
-// for each epic, the proposals, the features by section and the readiness of the proposal picked. Plan… is its one action, which
-// `PlanningPage` carries out: it reads nothing and writes nothing, so a test draws it from a scripted read. Every word from a task is React text.
-import type { PlanTarget } from './session.ts'
-import { useState } from 'react'
-import { ListState } from '../components/list-state.tsx'
+// The Planning tab, drawn from what was read (ts-0544-pc; 0.11, the Planning surface; the Planning page of the board
+// mock): the plans at the side, and beside them a new plan's box, one plan with its conversation, or every plan's parts.
+// It reads nothing and writes nothing: `PlanningPage` carries out what it asks. Every word from a task is React text.
+import { type ReactNode, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import { BAR_ORDER } from '../epics/model.ts'
-import { DOT } from '../tasks/colours.ts'
+import { distinct, boardOf } from '../epics/model.ts'
 import type { TasksData } from '../tasks/types.ts'
-import {
-  type FeatureRow,
-  type ProposalRow,
-  type Sections,
-  defaultProposal,
-  featureRowsOf,
-  openIncludedQuestionsOf,
-  proposalWords,
-  proposalsOf,
-  readinessOf,
-  tileWords,
-  tilesOf,
-} from './model.ts'
+import { type Apply, type Drafts, PlanDoc, linkClass } from './PlanDoc.tsx'
+import { type FeatureRow, type Sections, asksWords, featureRowsOf, gapWords, planRowsOf, tilesOf } from './model.ts'
+
+/** What the page shows beside the plans: a new plan, every plan's parts, or one plan by its key. */
+export type Shown = 'new' | 'all' | (string & {})
+
+export interface Start {
+  readonly epic: string
+  readonly title: string
+  readonly words: string
+  readonly agent: string
+}
 
 export interface PlanningViewProps {
   readonly data: TasksData
   /** What `task.sections` said, or null before it was read or when it failed. */
   readonly sections: Sections | null
-  /** The proposal Readiness shows, by key; null for the first one that is open. */
-  readonly picked: string | null
-  readonly onPick: (key: string) => void
+  readonly shown: Shown
+  readonly onShow: (shown: Shown) => void
+  readonly drafts: Drafts
   /** A task named in a row opens in the drawer, by its key. */
   readonly onOpenTask: (key: string) => void
-  /** Plan…: starts a planning session. With none, nothing offers one. */
-  readonly onPlan?: (target: PlanTarget) => void
+  /** Starts a plan from the person's words. With none, nothing offers one. */
+  readonly onStart?: (start: Start) => void
   /** A plan is being started. */
   readonly starting?: boolean
   /** Why the last plan did not start, in the daemon's words. */
   readonly problem?: string | null
-  /** Accepts the shown proposal when readiness checks and open questions allow (ts-0433-fz). */
-  readonly onAcceptProposal?: (key: string) => void
-  /** Why accepting the proposal was refused, in the daemon's words. */
-  readonly acceptProblem?: string | null
+  readonly apply?: Apply
+  /** The shown plan's conversation, when it is open. */
+  readonly conversation?: ReactNode
+  readonly onTalk?: () => void
+  readonly onAskTasks?: (words: string) => void
 }
 
-const link = 'cursor-pointer text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring'
-
 export function PlanningView(props: PlanningViewProps) {
-  const { data, sections, picked, onPick, onOpenTask, onPlan, starting = false, problem = null } = props
-  const [prompt, setPrompt] = useState('')
-  const [epic, setEpic] = useState('')
-  const [agent, setAgent] = useState('claude')
-  const [onlyGaps, setOnlyGaps] = useState(false)
-  const tiles = tilesOf(data)
-  const chosenEpic = tiles.find((tile) => tile.card.id === epic)?.card ?? tiles[0]?.card
-  const planIn = (card: { readonly id: string; readonly title: string }) =>
-    onPlan?.({ kind: 'epic', epic: card.id, title: card.title, words: prompt.trim(), agent })
-  const proposals = proposalsOf(data)
+  const { data, sections, shown, onShow, onOpenTask, conversation = null } = props
   const features = featureRowsOf(data, sections)
-  const visibleFeatures = onlyGaps ? features.filter((row) => row.tasks.length === 0) : features
-  const shown = proposals.some((row) => row.key === picked) ? picked : defaultProposal(proposals)
-  const proposal = data.corpus.find((task) => task.key === shown) ?? data.tasks.find((task) => task.key === shown)
+  const plans = planRowsOf(data, features)
+  const plan = distinct(boardOf(data)).find((task) => task.key === shown && plans.some((row) => row.key === shown))
+  const row = (current: boolean) =>
+    cn(
+      'flex shrink-0 cursor-pointer flex-col rounded-md border border-transparent px-2 py-1.5 text-left text-sm',
+      'hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring',
+      current && 'border-border bg-card',
+    )
   return (
-    <section aria-label="Planning" className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Planning</h1>
-        <p className="min-w-0 flex-1 text-muted-foreground">
-          What to build next, and the decisions to make first. A planning session writes the proposal beside its chat.
-        </p>
-      </div>
-      <section aria-label="Start a plan" className="flex flex-col gap-2 rounded-lg border bg-card p-3">
-        <label htmlFor="planning-prompt" className="font-semibold">
-          What do you want to build?
-        </label>
-        <Textarea
-          id="planning-prompt"
-          placeholder="Describe what you want to plan in your own words…"
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-        />
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-sm">
-            Epic
-            <select
-              className="rounded-md border bg-card px-2 py-1"
-              value={chosenEpic?.id ?? ''}
-              onChange={(event) => setEpic(event.target.value)}
-            >
-              {tiles.map(({ card }) => (
-                <option key={card.id} value={card.id}>
-                  {card.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-sm">
-            Agent
-            <select
-              className="rounded-md border bg-card px-2 py-1"
-              value={agent}
-              onChange={(event) => setAgent(event.target.value)}
-            >
-              <option value="claude">Claude Code</option>
-            </select>
-          </label>
-          <Button
+    <section
+      aria-label="Planning"
+      className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:grid-cols-[14rem_minmax(0,1fr)]"
+    >
+      <nav aria-label="Plans" className="flex min-w-0 items-center gap-2 overflow-x-auto p-0.5 min-[1100px]:flex-col min-[1100px]:items-stretch">
+        <h1 className="shrink-0 px-2 text-xl font-semibold">Planning</h1>
+        <button type="button" className={row(shown === 'new')} aria-current={shown === 'new'} onClick={() => onShow('new')}>
+          New plan
+        </button>
+        {plans.map((each) => (
+          <button
+            key={each.key}
             type="button"
-            size="sm"
-            disabled={onPlan === undefined || starting || prompt.trim() === '' || chosenEpic === undefined}
-            onClick={() => planIn(chosenEpic!)}
+            data-plan={each.key}
+            className={cn(row(shown === each.key), 'w-52 min-[1100px]:w-auto')}
+            aria-current={shown === each.key}
+            onClick={() => onShow(each.key)}
           >
-            {starting ? 'Starting…' : 'Start planning'}
-          </Button>
-        </div>
-        {problem === null ? null : (
-          <p role="alert" className="text-sm text-destructive">
-            The plan did not start: {problem}
-          </p>
-        )}
-      </section>
-      <h2 className="text-base font-semibold">Epics</h2>
-      {tiles.length === 0 ? (
-        <ListState kind="empty" title="No epic yet." hint="An epic shows here once the plan has one." />
+            <span className="truncate font-medium">{each.title}</span>
+            <span className={each.asks > 0 ? 'text-waiting' : 'text-muted-foreground'}>{asksWords(each.asks)}</span>
+            <span className="text-muted-foreground">{gapWords(each.gaps)}</span>
+            {each.only === null ? null : (
+              <Badge variant="outline" className="font-normal text-waiting">
+                {each.only}
+              </Badge>
+            )}
+          </button>
+        ))}
+        <button type="button" className={row(shown === 'all')} aria-current={shown === 'all'} onClick={() => onShow('all')}>
+          What we’re building
+        </button>
+      </nav>
+      {shown === 'all' ? (
+        <Building rows={features} onOpenTask={onOpenTask} />
+      ) : shown === 'new' ? (
+        <NewPlan {...props} />
+      ) : plan === undefined ? (
+        <p className="text-muted-foreground">Reading the plan…</p>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2">
-          {tiles.map((tile) => (
-            <div key={tile.card.id} data-epic={tile.card.id} className="flex flex-col gap-1.5 rounded-md border p-2.5">
-              <b className="leading-snug font-semibold">{tile.card.title}</b>
-              <span aria-hidden="true" className="flex h-1.5 overflow-hidden rounded-full bg-secondary">
-                {BAR_ORDER.filter((category) => tile.card.counts[category] > 0).map((category) => (
-                  <span
-                    key={category}
-                    className={cn('block h-full', DOT[category])}
-                    style={{ flex: tile.card.counts[category] }}
-                  />
-                ))}
-              </span>
-              <span className="text-xs text-muted-foreground">{tileWords(tile)}</span>
-              {onPlan === undefined ? null : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="self-start"
-                  disabled={starting}
-                  aria-label={`Plan… ${tile.card.title}`}
-                  onClick={() => planIn(tile.card)}
-                >
-                  Plan…
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-      <h2 className="text-base font-semibold">Proposals</h2>
-      {proposals.length === 0 ? (
-        <ListState kind="empty" title="No proposal yet." hint="A proposal shows here once one is written or shared." />
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          {proposals.map((row) => (
-            <ProposalButton key={row.key} row={row} on={row.key === shown} onPick={onPick} />
-          ))}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">Features by section</h2>
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-          <input type="checkbox" checked={onlyGaps} onChange={(e) => setOnlyGaps(e.target.checked)} />
-          <span>Show only parts with no task</span>
-        </label>
-      </div>
-      <FeatureTable rows={visibleFeatures} onOpenTask={onOpenTask} />
-      <h2 className="text-base font-semibold">Readiness</h2>
-      {proposal === undefined ? (
-        <ListState kind="empty" title="No proposal yet." hint="A proposal shows here once one is written or shared." />
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          {(() => {
-            const checks = readinessOf(proposal)
-            const openCount = checks.filter((line) => !line.ok).length
-            const openQuestions = openIncludedQuestionsOf(proposal, data)
-            const blocked = openCount > 0 || openQuestions.length > 0 || props.onAcceptProposal === undefined
-            const reason =
-              openQuestions.length > 0
-                ? `${openQuestions.length} open question(s) left before accepting: ${openQuestions.map((q) => q.id).join(', ')}`
-                : openCount > 0
-                  ? `${openCount} check(s) still open before accepting`
-                  : proposal.state.status === 'accepted'
-                    ? 'This proposal is already accepted'
-                    : 'Accept this proposal'
-            return (
-              <>
-                <p className="text-muted-foreground">{`For ${proposal.title}. Advice only: nothing here is enforced.`}</p>
-                {checks.map((line) => (
-                  <label key={line.id} data-readiness={line.id} className="flex items-baseline gap-2">
-                    <input type="checkbox" checked={line.ok} disabled readOnly />
-                    <span>{line.text}</span>
-                    {line.why === '' ? null : <span className="text-xs text-muted-foreground">{line.why}</span>}
-                  </label>
-                ))}
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={blocked || proposal.state.status === 'accepted'}
-                    title={reason}
-                    onClick={() => props.onAcceptProposal?.(proposal.key)}
-                  >
-                    {proposal.state.status === 'accepted' ? 'Accepted' : 'Accept the plan'}
-                  </Button>
-                  {openQuestions.length > 0 ? (
-                    <span className="text-xs text-muted-foreground">
-                      {`${openQuestions.length} open question${openQuestions.length === 1 ? '' : 's'} left before accepting.`}
-                    </span>
-                  ) : openCount > 0 ? (
-                    <span className="text-xs text-muted-foreground">
-                      {`${openCount} open item${openCount === 1 ? '' : 's'} left before accepting.`}
-                    </span>
-                  ) : null}
-                </div>
-                {props.acceptProblem == null ? null : (
-                  <p role="alert" className="text-xs text-destructive">
-                    {props.acceptProblem}
-                  </p>
-                )}
-              </>
-            )
-          })()}
+        <div
+          className={cn(
+            'grid h-[calc(100dvh-14rem)] min-h-80 min-w-0 gap-3 min-[1100px]:h-[calc(100dvh-8rem)]',
+            conversation === null ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-2',
+          )}
+        >
+          {conversation}
+          <PlanDoc
+            key={plan.key}
+            plan={plan}
+            features={features.filter((each) => each.proposalKey === plan.key)}
+            data={data}
+            drafts={props.drafts}
+            apply={props.apply}
+            onOpenTask={onOpenTask}
+            onTalk={props.onTalk}
+            onAskTasks={props.onAskTasks}
+          />
         </div>
       )}
     </section>
   )
 }
 
-function ProposalButton({ row, on, onPick }: { row: ProposalRow; on: boolean; onPick: (key: string) => void }) {
+function NewPlan({ data, drafts, onStart, starting = false, problem = null }: PlanningViewProps) {
+  const [epic, setEpic] = useState('')
+  const [agent, setAgent] = useState('claude')
+  const epics = tilesOf(data)
+  const chosen = epics.find((each) => each.card.id === epic)?.card ?? epics[0]?.card
+  const words = drafts.values.new ?? ''
+  const ready = onStart !== undefined && !starting && words.trim() !== '' && chosen !== undefined
+  const submit = () => {
+    if (ready) onStart({ epic: chosen.id, title: chosen.title, words: words.trim(), agent })
+  }
   return (
-    <button
-      type="button"
-      aria-pressed={on}
-      data-proposal={row.key}
-      onClick={() => onPick(row.key)}
-      className={cn(
-        'flex w-full cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-left',
-        'hover:border-input hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring',
-        on && 'border-primary bg-muted',
-      )}
+    <form
+      aria-label="Plan something new"
+      className="flex w-full max-w-2xl flex-col gap-3 justify-self-center py-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit()
+      }}
     >
-      <span className={cn('size-2 shrink-0 rounded-full', row.open ? DOT.active : DOT.done)} />
-      <span className="min-w-0 flex-1">
-        {row.title} <span className="text-xs text-muted-foreground">{proposalWords(row)}</span>
-      </span>
-      {row.only === null ? null : (
-        <Badge variant="outline" className="font-normal text-waiting">
-          {row.only}
-        </Badge>
+      <h2 className="text-xl font-semibold text-balance">
+        <label htmlFor="planning-prompt">What do you want to build?</label>
+      </h2>
+      <p className="text-muted-foreground">
+        Say it in your own words. An agent talks it through with you, and the plan fills in beside the chat.
+      </p>
+      <Textarea
+        id="planning-prompt"
+        rows={4}
+        value={words}
+        onChange={(event) => drafts.set({ new: event.target.value })}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault()
+            submit()
+          }
+        }}
+      />
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex items-center gap-1.5">
+          Agent
+          <select className="rounded-md border bg-card px-2 py-1" value={agent} onChange={(e) => setAgent(e.target.value)}>
+            <option value="claude">Claude Code</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5">
+          Epic
+          <select
+            className="max-w-64 rounded-md border bg-card px-2 py-1"
+            value={chosen?.id ?? ''}
+            onChange={(e) => setEpic(e.target.value)}
+          >
+            {epics.map(({ card }) => (
+              <option key={card.id} value={card.id}>
+                {card.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button type="submit" size="sm" disabled={!ready}>
+          Start planning
+        </Button>
+      </div>
+      {chosen === undefined ? (
+        <p className="text-sm text-muted-foreground">A plan is filed under an epic, and this board has none yet.</p>
+      ) : null}
+      {problem === null ? null : (
+        <p role="alert" className="text-sm text-destructive">
+          The plan did not start: {problem}
+        </p>
       )}
-    </button>
+    </form>
   )
 }
 
-function FeatureTable({ rows, onOpenTask }: { rows: readonly FeatureRow[]; onOpenTask: (key: string) => void }) {
-  if (rows.length === 0) {
-    return <ListState kind="empty" title="No feature yet." hint="A feature shows here once the proposal lists one." />
-  }
+function Building({ rows, onOpenTask }: { readonly rows: readonly FeatureRow[]; readonly onOpenTask: (key: string) => void }) {
+  const [onlyGaps, setOnlyGaps] = useState(false)
+  const shown = onlyGaps ? rows.filter((row) => row.tasks.length === 0) : rows
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="text-left text-xs text-muted-foreground">
-          <th className="py-1 font-normal">Section</th>
-          <th className="py-1 font-normal">Feature</th>
-          <th className="py-1 font-normal">From</th>
-          <th className="py-1 font-normal">State</th>
-          <th className="py-1 font-normal">Task</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.id} data-section={row.section} data-feature={row.id} className="border-t align-top">
-            <td className={cn('py-1.5 pr-2', row.unsorted && 'text-muted-foreground italic')}>
-              {row.section}
-              {row.looksLike.map((name) => (
-                <Badge key={name} variant="outline" className="ml-1.5 font-normal text-waiting">
-                  {`looks like ${name}`}
-                </Badge>
+    <section aria-label="What we’re building" className="flex min-w-0 flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-lg font-semibold">What we’re building</h2>
+        <label className="flex items-center gap-1.5 text-sm">
+          <input type="checkbox" checked={onlyGaps} onChange={(event) => setOnlyGaps(event.target.checked)} />
+          Show only parts with no task
+        </label>
+      </div>
+      {shown.length === 0 ? (
+        <p className="text-muted-foreground">{onlyGaps ? 'Every part has a task.' : 'No plan has a part yet.'}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground">
+              <tr>
+                {['Section', 'Part', 'Plan', 'State', 'Task'].map((name) => (
+                  <th key={name} scope="col" className="py-1 pr-2 font-normal">
+                    {name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((row) => (
+                <tr key={row.id} data-section={row.section} data-feature={row.id} className="border-t align-top">
+                  <td className={cn('py-1.5 pr-2', row.unsorted && 'text-muted-foreground italic')}>
+                    {row.section}
+                    {row.looksLike.map((name) => (
+                      <Badge key={name} variant="outline" className="ml-1.5 font-normal text-waiting">
+                        {`looks like ${name}`}
+                      </Badge>
+                    ))}
+                  </td>
+                  <td className="py-1.5 pr-2">{row.title}</td>
+                  <td className="py-1.5 pr-2">
+                    <button type="button" className={linkClass} onClick={() => onOpenTask(row.proposalKey)}>
+                      {row.proposal}
+                    </button>
+                  </td>
+                  <td className="py-1.5 pr-2">{row.state}</td>
+                  <td className="py-1.5">
+                    {row.tasks.length === 0 ? (
+                      <span className="text-muted-foreground">no task yet</span>
+                    ) : (
+                      row.tasks.map((task) => (
+                        <button
+                          key={task.key}
+                          type="button"
+                          className={cn(linkClass, 'mr-2 font-mono text-xs')}
+                          onClick={() => onOpenTask(task.key)}
+                        >
+                          {task.shortId}
+                        </button>
+                      ))
+                    )}
+                  </td>
+                </tr>
               ))}
-            </td>
-            <td className="py-1.5 pr-2">{row.title}</td>
-            <td className="py-1.5 pr-2">
-              <button type="button" className={link} onClick={() => onOpenTask(row.proposalKey)}>
-                {row.proposal}
-              </button>
-            </td>
-            <td className="py-1.5 pr-2">{row.state}</td>
-            <td className="py-1.5">
-              {row.tasks.length === 0 ? (
-                <span className="text-muted-foreground">no task yet</span>
-              ) : (
-                row.tasks.map((task) => (
-                  <button
-                    key={task.key}
-                    type="button"
-                    className={cn(link, 'mr-2 font-mono text-xs')}
-                    onClick={() => onOpenTask(task.key)}
-                  >
-                    {task.shortId}
-                  </button>
-                ))
-              )}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   )
 }

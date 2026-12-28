@@ -605,7 +605,7 @@ describe('initialize declares the feature ops with argument schemas', () => {
     const kinds = (await declared()).kinds as Row[]
     const names = (kind: string): string[] | undefined =>
       kinds.find((found) => found.name === kind)?.ops?.map((op: Row) => op.name)
-    expect(names('proposal')).toEqual(['setStatus', 'accept', 'defer', 'reject', 'addFeature', 'moveFeature'])
+    expect(names('proposal')).toEqual(['setStatus', 'accept', 'defer', 'reject', 'addFeature', 'editFeature', 'moveFeature'])
     expect(names('task')).toBeUndefined()
   })
 
@@ -627,5 +627,23 @@ describe('initialize declares the feature ops with argument schemas', () => {
       required: ['from', 'to'],
       additionalProperties: false,
     })
+  })
+})
+
+describe('editFeature', () => {
+  const edit = (root: string, args: Row) => send(root, 'pr-0001-aa', 'editFeature', args)
+
+  test('rewrites one entry where it is, with its number and section', async () => {
+    const root = repoOf({ 'pr-0001-aa': proposalText('pr-0001-aa', 'draft', TWO_SECTIONS) })
+    const reply = await edit(root, { feature: 'F1', title: 'Trust', summary: 'asks once.' })
+    expect(reply.result).toMatchObject({ outcome: 'ok' })
+    expect(bodyOf(root, 'pr-0001-aa')).toBe(TWO_SECTIONS.replace(ENTRY_F1_LONG, '- **F1 Trust**: asks once.\n'))
+  })
+
+  test('refuses a feature the proposal does not have, and writes nothing', async () => {
+    const root = repoOf({ 'pr-0001-aa': proposalText('pr-0001-aa', 'draft', TWO_SECTIONS) })
+    const reply = await edit(root, { feature: 'F9', title: 'A', summary: 'b' })
+    expect(reply.result).toMatchObject({ outcome: 'refused' })
+    expect(bodyOf(root, 'pr-0001-aa')).toBe(TWO_SECTIONS)
   })
 })

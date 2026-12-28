@@ -47,12 +47,6 @@ export function tilesOf(data: TasksData): Tile[] {
     }))
 }
 
-/** "2 of 5 done", and "· next: <title>" when a task can start. */
-export function tileWords({ card, next }: Tile): string {
-  const done = progressWords(card).done
-  return next === null ? done : `${done} · next: ${next.title}`
-}
-
 // ---- the proposals -------------------------------------------------------------------------------------------------
 
 export interface ProposalRow {
@@ -97,17 +91,6 @@ export function proposalsOf(data: TasksData): ProposalRow[] {
         only: onlyWords(task.key, data),
       }
     })
-}
-
-/** "draft · 3 sections, 4 features". */
-export function proposalWords(row: ProposalRow): string {
-  const counts = [countOf(row.sections, 'section'), countOf(row.features, 'feature')]
-  return `${row.status} · ${counts.join(', ')}`
-}
-
-/** The proposal Readiness shows until one is picked: the first that is open, else the first. */
-export function defaultProposal(rows: readonly ProposalRow[]): string | null {
-  return (rows.find((row) => row.open) ?? rows[0])?.key ?? null
 }
 
 // ---- the features --------------------------------------------------------------------------------------------------
@@ -297,4 +280,72 @@ export function readinessOf(proposal: Task): ReadinessLine[] {
     ),
     line('decisions', 'Every decision names an alternative it passed on', ids(unweighed, 'names none', 'name none')),
   ]
+}
+
+// ---- one plan ------------------------------------------------------------------------------------------------------
+
+/** A plan in the side list: its title, what it asks of the person, and how many of its parts have no task. */
+export interface PlanRow extends ProposalRow {
+  readonly asks: number
+  readonly gaps: number
+}
+
+/** The plans that are not dropped, those still being talked over first. */
+export function planRowsOf(data: TasksData, features: readonly FeatureRow[]): PlanRow[] {
+  const board = distinct(boardOf(data))
+  return proposalsOf(data)
+    .flatMap((row) => {
+      const task = board.find((each) => each.key === row.key)
+      if (task === undefined || task.state.category === 'dropped') return []
+      return [
+        {
+          ...row,
+          asks: openIncludedQuestionsOf(task, data).length,
+          gaps: features.filter((each) => each.proposalKey === row.key && each.tasks.length === 0).length,
+        },
+      ]
+    })
+    .sort((a, b) => Number(b.open) - Number(a.open))
+}
+
+export function asksWords(asks: number): string {
+  return asks === 0 ? 'nothing to answer' : `${asks} to answer`
+}
+
+export function gapWords(gaps: number): string {
+  return gaps === 0 ? 'every part has a task' : `${countOf(gaps, 'part')} with no task`
+}
+
+/** Every question the plan includes, open or answered. */
+export function includedQuestionsOf(proposal: Task, data: TasksData): Task[] {
+  const board = distinct(boardOf(data))
+  const prefix = sourceOf(proposal.key)
+  return proposal.links.flatMap((link) => {
+    if (link.type !== 'includes') return []
+    const key = link.to.includes(':') ? link.to : `${prefix}:${link.to}`
+    const found = board.find((each) => each.key === key)
+    return found?.kind === 'question' && found.state.category !== 'dropped' ? [found] : []
+  })
+}
+
+/** The ideas the talk left out: follow-ups raised by the plan that are not questions and not dropped. */
+export function leftOutOf(proposal: Task, data: TasksData): Task[] {
+  const names = new Set([proposal.key, proposal.id, tailOf(proposal.key), ...proposal.aliases])
+  return distinct(boardOf(data)).filter(
+    (task) =>
+      task.kind !== 'question' &&
+      task.state.category !== 'dropped' &&
+      task.links.some((link) => link.type === 'raised-by' && names.has(link.to)),
+  )
+}
+
+/** What is left before the plan can be accepted, or an empty string. */
+export function leftToDo(openQuestions: number, parts: number): string {
+  if (openQuestions > 0) return `Answer ${countOf(openQuestions, 'question')} first.`
+  return parts === 0 ? 'It has no parts yet.' : ''
+}
+
+/** What "Ask for the missing tasks" puts in the agent's box. */
+export function askForTasks(planId: string, missing: readonly string[]): string {
+  return `Make a task for each part of ${planId} that has none (${missing.join(', ')}), and link each with implements.`
 }

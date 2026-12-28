@@ -60,7 +60,8 @@ test('a plan with nothing in it says what is missing', async ({ openFake }) => {
   const page = await openFake('tasks-one-source')
   await expect(page.locator('[data-card]').first()).toBeVisible()
   await page.keyboard.press('4')
-  await empty(page, 'No proposal yet.', 'A proposal shows here once one is written or shared.')
+  await expect(page.getByRole('heading', { name: 'What do you want to build?' })).toBeVisible()
+  await expect(page.locator('[data-plan]')).toHaveCount(0)
 })
 
 test('the drawer says when its task cannot be read', async ({ openFake }) => {

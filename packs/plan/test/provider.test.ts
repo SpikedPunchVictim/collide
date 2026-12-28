@@ -43,6 +43,7 @@ describe('initialize', () => {
           { name: 'defer', args: expect.objectContaining({ required: ['trigger'] }) },
           { name: 'reject', args: expect.objectContaining({ additionalProperties: false }) },
           { name: 'addFeature', args: expect.objectContaining({ required: ['section', 'title', 'summary'] }) },
+          { name: 'editFeature', args: expect.objectContaining({ required: ['feature', 'title', 'summary'] }) },
           { name: 'moveFeature', args: expect.objectContaining({ required: ['feature', 'section'] }) },
         ],
       },

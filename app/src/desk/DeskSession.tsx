@@ -26,10 +26,13 @@ export interface SessionTerminalProps {
   readonly open: () => Promise<Desk>
   readonly name: string
   readonly height: string
+  /** Words to type into the session, unsent, once its terminal is there. */
+  readonly say?: string | null
+  readonly onSaid?: () => void
 }
 
 /** The terminal of a session the daemon keeps: the Desk, or a planning session (ts-0433-fz). */
-export function SessionTerminal({ owner, open, name, height }: SessionTerminalProps) {
+export function SessionTerminal({ owner, open, name, height, say, onSaid }: SessionTerminalProps) {
   const [desk, setDesk] = useState<Desk | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
@@ -67,6 +70,8 @@ export function SessionTerminal({ owner, open, name, height }: SessionTerminalPr
         name={name}
         height={height}
         onRetry={again}
+        say={say}
+        onSaid={onSaid}
       />
     </Suspense>
   )
