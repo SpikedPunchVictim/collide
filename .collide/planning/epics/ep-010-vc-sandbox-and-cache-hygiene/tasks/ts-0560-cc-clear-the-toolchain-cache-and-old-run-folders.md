@@ -1,7 +1,7 @@
 ---
 id: ts-0560-cc
 kind: task
-status: ready
+status: review
 title: "Clear the toolchain cache and old run folders from the app and the command line"
 owners: []
 links:

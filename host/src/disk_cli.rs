@@ -173,8 +173,8 @@ fn command(
                 ),
                 Some(run) => (
                     format!(
-                        "The folders of run {run} go: its logs, its output and its temporary files. Its commits and \
-                         its record are kept."
+                        "The folders of run {run} go: its logs, its output, its temporary files, and any leftover \
+                         worktree folder. Its commits and its record are kept."
                     ),
                     disk.runs
                         .iter()

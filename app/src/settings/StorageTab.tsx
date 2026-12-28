@@ -112,7 +112,7 @@ export function StorageTab({ owner, boardId, loadingDelayMs }: StorageTabProps) 
           <p>
             {target.run === undefined
               ? "This board's cargo and pnpm caches go. The next run makes them again, which can take minutes."
-              : 'The logs, output and temporary files of this run go. Its commits and its record are kept.'}
+              : 'The logs, output, temporary files, and any leftover worktree folder of this run go. Its commits and its record are kept.'}
           </p>
           <p className="text-muted-foreground">Size: {formatBytes(target.bytes)}</p>
         </ConfirmWindow>

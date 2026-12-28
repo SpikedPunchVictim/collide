@@ -3039,12 +3039,25 @@ impl FileRuns {
                 Ok(())
             }
             Err(Halt::Refused(problems)) => {
-                self.fail(phases, &mut live);
-                Err(problems
-                    .into_iter()
-                    .map(|each| each.message)
-                    .collect::<Vec<_>>()
-                    .join("; "))
+                // Keep the run context and restore the Queue item so a re-prompted run keeps `followed_by` and a
+                // prompt run keeps a way to Stop/Discard its worktree (ts-0560-cc r3-A-1, r3-A-2).
+                if live.workspace.state() == WorkspaceState::InUse {
+                    self.end_workspace_phase(phases, &mut live);
+                }
+                self.record_run_state(
+                    phases,
+                    &mut live,
+                    RunState::Paused {
+                        cause: collide_core::state::PauseCause::Disk,
+                    },
+                );
+                Err(restore(
+                    problems
+                        .into_iter()
+                        .map(|each| each.message)
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                ))
             }
         }
     }
