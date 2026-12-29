@@ -13,6 +13,8 @@ const fromEnd = (page: Page) => log(page).evaluate((el) => el.scrollHeight - el.
 const scrollTop = (page: Page) => log(page).evaluate((el) => el.scrollTop)
 const height = async (page: Page) => (await box(page).boundingBox())!.height
 const reply = (page: Page, text: string) => page.evaluate((words) => window.collideChat.reply(words), text)
+const setTurns = (page: Page, turns: Array<{ id: string; mine: string | null; reply: string | null }>) =>
+  page.evaluate((next) => window.collideChat.setTurns(next), turns)
 
 test('the arrows go to each message, and are off at both ends', async ({ openFake }) => {
   const page = await openFake(world(3))
@@ -230,4 +232,116 @@ test('editing a recalled message switches arrow keys back to cursor movement', a
   await box(page).press('ArrowUp')
   await expect(box(page)).toHaveValue('Question 2\nmore')
   expect(await box(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeLessThan(11)
+})
+
+test('switching to empty turns invalidates recall so arrows move the cursor and do not revive', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  const convA = [
+    { id: 'a0', mine: 'first\nline', reply: 'ok' },
+    { id: 'a1', mine: 'line one\nline two', reply: 'ok' },
+  ]
+  await setTurns(page, convA)
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('line one\nline two')
+
+  await setTurns(page, [])
+  await expect(page.getByText('Nothing said yet')).toBeVisible()
+  await box(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length))
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('line one\nline two')
+  expect(await box(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeLessThan(9)
+  await box(page).press('ArrowDown')
+  await expect(box(page)).toHaveValue('line one\nline two')
+  expect(await box(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeGreaterThanOrEqual(9)
+
+  // Switching away to empty turns and back must not revive the cleared recall.
+  await setTurns(page, convA)
+  await expect(page.getByText('first')).toBeVisible()
+  await box(page).fill('')
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('line one\nline two')
+
+  await setTurns(page, [])
+  await expect(page.getByText('Nothing said yet')).toBeVisible()
+  await setTurns(page, convA)
+  await expect(page.getByText('first')).toBeVisible()
+  await box(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length))
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('line one\nline two')
+  expect(await box(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeLessThan(9)
+})
+
+test('switching to different turns at the stale recall index lets arrows move the cursor', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  const convA = [
+    { id: 'a0', mine: 'a0', reply: 'ok' },
+    { id: 'a1', mine: 'a1', reply: 'ok' },
+    { id: 'a2', mine: 'a2\nsecond', reply: 'ok' },
+  ]
+
+  // Longer conversation with stale index below the end: ArrowUp must not jump to b1.
+  await setTurns(page, convA)
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('a2\nsecond')
+  await setTurns(page, [
+    { id: 'b0', mine: 'b0', reply: 'ok' },
+    { id: 'b1', mine: 'b1', reply: 'ok' },
+    { id: 'b2', mine: 'b2', reply: 'ok' },
+    { id: 'b3', mine: 'b3', reply: 'ok' },
+    { id: 'b4', mine: 'b4', reply: 'ok' },
+  ])
+  await expect(page.getByText('b4', { exact: true })).toBeVisible()
+  await box(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length))
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('a2\nsecond')
+  expect(await box(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeLessThan(3)
+  await box(page).press('ArrowDown')
+  await expect(box(page)).toHaveValue('a2\nsecond')
+  expect(await box(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeGreaterThanOrEqual(3)
+
+  // Same-length conversation where stale index is the last item: ArrowDown must not clear draft.
+  await box(page).fill('')
+  await setTurns(page, convA)
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('a2\nsecond')
+  await setTurns(page, [
+    { id: 'c0', mine: 'c0', reply: 'ok' },
+    { id: 'c1', mine: 'c1', reply: 'ok' },
+    { id: 'c2', mine: 'c2', reply: 'ok' },
+  ])
+  await expect(page.getByText('c2', { exact: true })).toBeVisible()
+  await box(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0))
+  await box(page).press('ArrowDown')
+  await expect(box(page)).toHaveValue('a2\nsecond')
+  expect(await box(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeGreaterThanOrEqual(3)
+
+  // Different turn id with identical text at the stale index also invalidates recall.
+  await box(page).fill('')
+  await setTurns(page, convA)
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('a2\nsecond')
+  await setTurns(page, [
+    { id: 'd0', mine: 'd0', reply: 'ok' },
+    { id: 'd1', mine: 'd1', reply: 'ok' },
+    { id: 'd2', mine: 'a2\nsecond', reply: 'ok' },
+  ])
+  await expect(page.getByText('d0', { exact: true })).toBeVisible()
+  await box(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length))
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('a2\nsecond')
+  expect(await box(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeLessThan(3)
+})
+
+test('a reply arriving in the same conversation keeps active recall working', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  await setTurns(page, [
+    { id: 'a1', mine: 'First', reply: 'ok' },
+    { id: 'a2', mine: 'Second', reply: null },
+  ])
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('Second')
+  await reply(page, 'Done')
+  await expect(page.getByText('Done', { exact: true })).toBeVisible()
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('First')
 })

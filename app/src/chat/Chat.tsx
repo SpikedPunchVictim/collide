@@ -19,7 +19,7 @@ import { dollarsWords } from '../loop/budget.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { Icon } from './Icon.tsx'
 import { MessageBox } from './MessageBox.tsx'
-import { type ChatHops, type ChatTurn, type ChatWork, hopsOf, myMessagesOf, recallOf } from './turns.ts'
+import { type ChatHops, type ChatTurn, type ChatWork, hopsOf, recallOf } from './turns.ts'
 
 export interface ChatProps {
   /** What this conversation is, for a screen reader: "Ask the Desk". */
@@ -56,6 +56,22 @@ const topIn = (log: HTMLElement, message: HTMLElement) =>
 
 const isStill = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+interface RecallState {
+  readonly at: number
+  readonly id: string
+  readonly text: string
+}
+
+const matchesRecall = (turns: readonly ChatTurn[], recall: RecallState) => {
+  let index = 0
+  for (const turn of turns) {
+    if (turn.mine === null) continue
+    if (index === recall.at) return turn.id === recall.id && turn.mine === recall.text
+    index += 1
+  }
+  return false
+}
+
 export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empty, className }: ChatProps) {
   const logRef = useRef<HTMLDivElement>(null)
   const talkRef = useRef<HTMLDivElement>(null)
@@ -64,7 +80,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const lastTop = useRef(0)
   const hoppedTo = useRef<number | null>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const recallRef = useRef<{ at: number; text: string } | null>(null)
+  const recallRef = useRef<RecallState | null>(null)
   const [hops, setHops] = useState(NO_HOPS)
   const [lit, setLit] = useState<{ index: number; time: number } | null>(null)
   const [unread, setUnread] = useState(false)
@@ -115,6 +131,11 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     wasSaid.current = said
     look()
   }, [said, look, toEnd])
+
+  useLayoutEffect(() => {
+    const current = recallRef.current
+    if (current !== null && !matchesRecall(turns, current)) recallRef.current = null
+  }, [turns])
 
   useEffect(() => () => clearTimeout(settling.current), [])
 
@@ -182,12 +203,18 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     }
     if (event.metaKey || event.ctrlKey || event.shiftKey) return
     const current = recallRef.current
-    const recalling = current !== null && current.text === draft ? current.at : null
+    const mine = turns.filter((turn): turn is ChatTurn & { readonly mine: string } => turn.mine !== null)
+    const entry = current === null ? undefined : mine[current.at]
+    const recalling =
+      current !== null && current.text === draft && entry?.id === current.id && entry.mine === current.text
+        ? current.at
+        : null
+    if (current !== null && recalling === null) recallRef.current = null
     if (draft !== '' && recalling === null) return
-    const next = recallOf({ messages: myMessagesOf(turns), at: recalling, key: direction })
+    const next = recallOf({ messages: mine.map((turn) => turn.mine), at: recalling, key: direction })
     if (next !== null) {
       event.preventDefault()
-      recallRef.current = next.at === null ? null : { at: next.at, text: next.text }
+      recallRef.current = next.at === null ? null : { at: next.at, id: mine[next.at]!.id, text: next.text }
       onDraft(next.text)
     } else if (recalling !== null) {
       event.preventDefault()

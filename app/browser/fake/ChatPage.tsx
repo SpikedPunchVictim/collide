@@ -5,7 +5,7 @@ import type { ChatTurn } from '../../src/chat/turns.ts'
 
 declare global {
   interface Window {
-    collideChat: { reply(text: string): void; sent(): string[] }
+    collideChat: { reply(text: string): void; sent(): string[]; setTurns(turns: ChatTurn[]): void }
   }
 }
 
@@ -31,6 +31,7 @@ export function ChatPage({ count }: { count: number }) {
             ? [...was.slice(0, -1), { ...was.at(-1)!, reply: text }]
             : [...was, { id: `r${was.length}`, mine: null, reply: text }],
         ),
+      setTurns: (next) => setTurns(next),
     }
   }, [])
   return (
