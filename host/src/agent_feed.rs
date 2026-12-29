@@ -134,6 +134,8 @@ pub struct AgentFeed {
     start_on_launch: bool,
     /// Writes the session owed when the feed was rebuilt, and nobody has sent ([`AgentFeed::take_owed`]).
     owed: Vec<Vec<u8>>,
+    /// The records the rebuild replayed. A write in one of them is not an owed one, whatever its JSON-RPC id.
+    owed_from: u64,
     stdin_closed: bool,
     damaged: bool,
     usage: Option<Usage>,
@@ -172,6 +174,7 @@ impl AgentFeed {
             close_after_turn: false,
             start_on_launch: false,
             owed: Vec::new(),
+            owed_from: 0,
             stdin_closed: false,
             damaged: false,
             usage: None,
@@ -219,6 +222,7 @@ impl AgentFeed {
         // The replayed events were recorded before the restart.
         feed.taken.clear();
         feed.owed = feed.session.take_owed_writes();
+        feed.owed_from = replayed.records as u64;
         Ok(feed)
     }
 
@@ -341,6 +345,7 @@ impl AgentFeed {
                 let written: Vec<_> = read_journal_from(&bytes, 0)
                     .records
                     .into_iter()
+                    .filter(|record| record.seq >= self.owed_from)
                     .filter(|record| record.direction == Direction::In)
                     .flat_map(|record| record.bytes)
                     .collect();
@@ -883,6 +888,25 @@ mod tests {
         let mut feed = AgentFeed::rebuild(Box::new(acp_session()), &dir.0).unwrap();
         dir.append(&in_record(2, &owed[0]));
         assert!(feed.take_owed().is_empty());
+    }
+
+    #[test]
+    fn a_reply_to_a_reused_id_is_still_owed() {
+        let dir = Dir::new();
+        let initialize = acp_session().start().writes.remove(0);
+        let request = br#"{"jsonrpc":"2.0","id":7,"method":"x/unknown"}
+"#;
+        let mut journal = in_record(0, &initialize);
+        journal.extend(out(1, request));
+        dir.append(&journal);
+        let reply = AgentFeed::rebuild(Box::new(acp_session()), &dir.0)
+            .unwrap()
+            .take_owed();
+        assert_eq!(reply.len(), 1);
+        dir.append(&in_record(2, &reply[0]));
+        dir.append(&out(3, request));
+        let mut feed = AgentFeed::rebuild(Box::new(acp_session()), &dir.0).unwrap();
+        assert_eq!(feed.take_owed(), reply);
     }
 
     #[test]
