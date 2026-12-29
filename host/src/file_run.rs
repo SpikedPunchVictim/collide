@@ -248,7 +248,12 @@ pub const RESUME_TURN: &str = "Continue where you left off.";
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum BudgetWait {
     /// Start the next phase once the total budget is raised.
-    Phase { name: String, round: u32 },
+    Phase {
+        name: String,
+        round: u32,
+        #[serde(default)]
+        note: Option<String>,
+    },
     /// Resume the paused session of the current phase once the budget is raised.
     Resume,
     /// Resume the current phase for its missing-sections retry once the total budget is raised.
@@ -498,6 +503,20 @@ impl RunContext {
             }
         } else {
             base
+        }
+    }
+
+    /// The phase id whose recorded spend should be checked by `run_cost`. When held on `BudgetWait::SectionRetry`,
+    /// `report_dir_override` has already switched [`Self::phase_id`] to the not-yet-started `<phase>.f`, so the
+    /// recorded spend lives under the ended base phase.
+    fn cost_phase_id(&self) -> String {
+        if self.budget_wait == Some(BudgetWait::SectionRetry) {
+            phase_id(
+                &self.phase,
+                self.rounds.get(&self.phase).copied().unwrap_or(1),
+            )
+        } else {
+            self.phase_id()
         }
     }
 
@@ -3840,6 +3859,20 @@ mod tests {
         std::fs::write(dir.join("phase_models.json"), "{corrupt").unwrap();
         assert!(read().is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn budget_wait_phase_deserializes_legacy_records_without_note() {
+        let parsed: BudgetWait =
+            serde_json::from_str(r#"{"kind":"phase","name":"fix","round":2}"#).unwrap();
+        assert_eq!(
+            parsed,
+            BudgetWait::Phase {
+                name: "fix".to_string(),
+                round: 2,
+                note: None,
+            }
+        );
     }
 
     #[test]

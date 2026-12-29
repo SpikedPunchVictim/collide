@@ -21,7 +21,7 @@ use super::quick_run::cannot_run;
 use super::{BudgetWait, FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
 use crate::adapters::acp::antigravity::{is_antigravity, resolve_model_id};
 use crate::phases::{PhaseKey, Phases};
-use crate::run_summary::run_spend;
+use crate::run_summary::{run_spend, spend_of};
 use crate::workspace::Git;
 use collide_core::adapter::PhaseOutcome;
 use collide_core::domain::AskHumanCause;
@@ -439,7 +439,11 @@ impl FileRuns {
                         spent,
                         Some(budget),
                         BudgetScope::Run,
-                        BudgetWait::Phase { name, round },
+                        BudgetWait::Phase {
+                            name,
+                            round,
+                            note: None,
+                        },
                     );
                     return Ok(NextStep::AskedHuman);
                 }
@@ -761,6 +765,7 @@ impl FileRuns {
                     BudgetWait::Phase {
                         name: next_phase.to_string(),
                         round: next_round,
+                        note: owner_note,
                     },
                 );
                 self.sync(&mut live);
@@ -864,6 +869,7 @@ impl FileRuns {
                         BudgetWait::Phase {
                             name: next_phase.to_string(),
                             round: next_round,
+                            note: Some(note.to_string()),
                         },
                     );
                     self.sync(&mut live);
@@ -897,22 +903,17 @@ impl FileRuns {
 
     /// Total USD cost across every phase, fan-out instance, and resumed session of the run, counted once per
     /// recorded model call. Uses `live.ctx.spent_usd` as a floor so a resumed process's reported total is not lost if
-    /// it lacked a per-turn delta. With no budget to keep, a cost nobody knows counts as nothing.
+    /// it lacked a per-turn delta. With a budget to keep, the current phase must have a recorded USD cost so a phase
+    /// lacking cost data is never silently treated as `$0`. With no budget to keep, a cost nobody knows counts as
+    /// nothing.
     pub(super) fn run_cost(&self, live: &Live) -> Result<f64, String> {
         let run = &live.ctx.run;
+        let phase = live.ctx.cost_phase_id();
         let store = &self.config.store;
-        let read = || -> Result<Option<f64>, crate::store::StoreError> {
-            let spans = store.spans(run)?;
-            let usage = store.usage_rows(run, None)?;
-            Ok(run_spend(&spans, &usage))
-        };
-        match read() {
-            Ok(Some(cost)) => Ok(cost.max(live.ctx.spent_usd)),
-            Ok(None) if live.ctx.spent_usd > 0.0 => Ok(live.ctx.spent_usd),
-            _ if live.ctx.budget_usd.is_none() => Ok(0.0),
-            Ok(None) => Err("the cost of its last phase is not known, and it has a budget".into()),
-            Err(error) => Err(format!("the cost of its last phase was not read: {error}")),
-        }
+        let read = (|| -> Result<_, crate::store::StoreError> {
+            Ok((store.spans(run)?, store.usage_rows(run, None)?))
+        })();
+        compute_run_cost(&phase, live.ctx.budget_usd, live.ctx.spent_usd, read)
     }
 
     /// Starts the phase the run is at, on a thread: a phase's end is told while a daemon starts too, before it answers
@@ -972,6 +973,34 @@ impl FileRuns {
             drop(live);
             self.start_due_phase(phases, own);
         }
+    }
+}
+
+/// Pure cost-accounting check backing [`FileRuns::run_cost`].
+fn compute_run_cost(
+    phase: &str,
+    budget_usd: Option<f64>,
+    spent_usd: f64,
+    read: Result<
+        (
+            Vec<crate::metrics_store::Span>,
+            Vec<crate::metrics_store::UsageRow>,
+        ),
+        crate::store::StoreError,
+    >,
+) -> Result<f64, String> {
+    match read {
+        Ok((spans, usage)) => {
+            let phase_cost = spend_of(phase, &spans, &usage);
+            if budget_usd.is_some() && phase_cost.is_none() {
+                return Err("the cost of its last phase is not known, and it has a budget".into());
+            }
+            Ok(run_spend(&spans, &usage)
+                .or(phase_cost)
+                .map_or(spent_usd, |cost| cost.max(spent_usd)))
+        }
+        Err(_) if budget_usd.is_none() => Ok(0.0),
+        Err(error) => Err(format!("the cost of its last phase was not read: {error}")),
     }
 }
 
@@ -1606,5 +1635,48 @@ mod tests {
         .unwrap();
         assert_eq!(out.token, "fix");
         let _ = fs::remove_dir_all(&phase_dir);
+    }
+
+    #[test]
+    fn run_cost_errors_when_current_phase_has_no_usd_cost_under_budget() {
+        use crate::metrics_store::UsageRow;
+        use collide_core::agent::{Money, Usage, UsageQuality, UsageScope};
+
+        let row = |phase: &str, turn: i64, amount: Option<f64>| UsageRow {
+            phase: phase.to_string(),
+            turn: Some(turn),
+            usage: Usage {
+                scope: UsageScope::Turn,
+                quality: UsageQuality::Exact,
+                input: None,
+                output: None,
+                cache_read: None,
+                cache_write: None,
+                cache_write_1h: None,
+                cache_write_5m: None,
+                thought: None,
+                context_used: None,
+                context_size: None,
+                cost: amount.map(|amount| Money {
+                    amount,
+                    currency: "USD".to_string(),
+                }),
+                model_time_ms: None,
+                first_answer_ms: None,
+                model: None,
+            },
+        };
+
+        let usage = vec![row("make", 1, Some(0.40)), row("verify", 2, None)];
+        // Phase 2 has no USD cost while `budget_usd` is set: must error instead of returning phase 1's $0.40.
+        assert!(compute_run_cost("verify", Some(1.0), 0.40, Ok((vec![], usage.clone()))).is_err());
+        assert!(compute_run_cost("verify", Some(1.0), 0.0, Ok((vec![], usage.clone()))).is_err());
+        // Without a run budget, unknown current-phase cost still falls back to recorded run spend.
+        let unbounded = compute_run_cost("verify", None, 0.40, Ok((vec![], usage))).unwrap();
+        assert!((unbounded - 0.40).abs() < 1e-9, "{unbounded}");
+        // Once phase 2 records a USD cost, total sums across both phases.
+        let both = vec![row("make", 1, Some(0.40)), row("verify", 2, Some(0.25))];
+        let total = compute_run_cost("verify", Some(1.0), 0.40, Ok((vec![], both))).unwrap();
+        assert!((total - 0.65).abs() < 1e-9, "{total}");
     }
 }

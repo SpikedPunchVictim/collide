@@ -812,6 +812,90 @@ fn dismissing_a_review_ask_human_over_budget_holds_for_budget_instead_of_failing
 }
 
 #[test]
+fn answering_a_review_ask_human_with_text_over_budget_preserves_note_after_restart_and_raise() {
+    use super::file_run::{Fixture, Setup};
+    use super::quick_run::quick_in;
+
+    const REV_FIX: &str = "  rev_fix:
+    phases:
+      review: { role: reviewer, prompt: review, outputs: [findings.md], required_sections: [verdict] }
+      fix: { role: collide/builder, prompt: fix }
+roles:
+  reviewer:
+    agent: claude
+    definition: agents/reviewer.md
+    model: fast
+";
+
+    let root = TempRoot::new();
+    let first = report_with_result(&root, "first.jsonl", "", 0.0041);
+    let second = report_with_result(&root, "second.jsonl", "", 0.0082);
+    let setup = Setup {
+        resumed: Some(second),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&first, setup));
+    own_pack_with_role(&fx, "reviewer", REV_FIX);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/rev_fix"));
+    params.budget_usd = Some(0.006);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("ask_incomplete_report"));
+    // Switch to `ask_reversal` (routes to `fix`, which has no `required_sections` retry) and lower
+    // `budget_usd` below the recorded `$0.0041` turn spend so `resume_ask_human` deterministically holds on budget.
+    fx.stop_daemon();
+    edit_context(&fx, &run, |ctx| {
+        ctx["ask_token"] = json!("ask_reversal");
+        ctx["budget_usd"] = json!(0.003);
+    });
+    fx.start_daemon();
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    let note_text = "Check the parser edge case before finishing.";
+    assert_eq!(
+        answer(
+            &mut fx,
+            &item,
+            QueueAnswer::Text {
+                text: note_text.to_string(),
+            },
+        ),
+        QueueAnswerResult::Done {}
+    );
+
+    let budget_item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(budget_item.detail.as_deref(), Some("budget"));
+
+    fx.stop_daemon();
+    fx.start_daemon();
+    let stored_wait = context(&fx, &run)["budget_wait"].clone();
+    assert_eq!(stored_wait["kind"], json!("phase"), "{stored_wait}");
+    assert_eq!(stored_wait["name"], json!("fix"), "{stored_wait}");
+    assert!(
+        stored_wait["note"]
+            .as_str()
+            .is_some_and(|n| n.contains(note_text)),
+        "{stored_wait}"
+    );
+    assert_eq!(wait_item(&mut fx, &run, QueueKind::AskHuman), budget_item);
+
+    assert_eq!(
+        answer(&mut fx, &budget_item, raise_usd(0.05)),
+        QueueAnswerResult::Done {}
+    );
+    wait_until("fix runs", Duration::from_secs(30), || {
+        names(&phases(&mut fx, &run)).contains(&"fix")
+    });
+    let task_text = context(&fx, &run)["task_text"].to_string();
+    assert!(task_text.contains("## Owner Guidance"), "{task_text}");
+    assert!(task_text.contains(note_text), "{task_text}");
+}
+
+#[test]
 fn a_section_retry_hitting_role_budget_holds_and_raising_completes_it() {
     use super::file_run::{Fixture, Setup};
     use super::quick_run::quick_in;

@@ -305,7 +305,7 @@ impl FileRuns {
                 self.answered(phases, &item, &format!("raise_cap:{}", amount.amount));
                 Ok(())
             }
-            BudgetWait::Phase { name, round } => {
+            BudgetWait::Phase { name, round, note } => {
                 let current = live.ctx.budget_usd.unwrap_or(spent);
                 let next = current + amount.amount;
                 if next <= spent {
@@ -335,7 +335,7 @@ impl FileRuns {
                     &last_name,
                     &last_phase_dir,
                     spent,
-                    None,
+                    note.as_deref(),
                 )
                 .map_err(|message| {
                     live.ctx.budget_usd = before.0;
