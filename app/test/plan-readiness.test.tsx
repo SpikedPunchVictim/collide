@@ -195,6 +195,12 @@ describe('the panel', () => {
     expect(said).toContain('A1 Fast enough unverified')
   })
 
+  test('lists only tasks under a feature', async () => {
+    const spiked = { ...spike('active'), links: [{ type: 'implements', to: 'pr-0009-rr#F1' }] }
+    const { said } = await panel(over(parts(false), [spiked]), 'quality')
+    expect(said).toContain('F1 Columns no task')
+  })
+
   test('says an empty proposal has nothing yet', async () => {
     const { said } = await panel(empty(), 'quality')
     expect(said).toContain('No parts yet.')

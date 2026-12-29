@@ -3,7 +3,7 @@
 import { tailOf } from '../tasks/model.ts'
 import type { TasksData, Task } from '../tasks/types.ts'
 import { Part, linkClass } from './Part.tsx'
-import { type FeatureRow, namedBy } from './model.ts'
+import { type FeatureRow, isTask, namedBy } from './model.ts'
 
 export interface PlanQualityProps {
   readonly plan: Task
@@ -70,7 +70,10 @@ export function PlanQuality({ plan, features, data, onOpenTask }: PlanQualityPro
         {features.length === 0 && loose.length === 0 ? <Nothing>No parts yet.</Nothing> : null}
         <ul>
           {features.map((row) => {
-            const tasks = row.tasks.filter((task) => find(task.key)?.state.category !== 'dropped')
+            const tasks = row.tasks.filter((task) => {
+              const found = find(task.key)
+              return found === undefined || (isTask(found) && found.state.category !== 'dropped')
+            })
             return (
               <li key={row.id} data-coverage={row.featureId} className={rowClass}>
                 {`${row.featureId} ${row.title}`}

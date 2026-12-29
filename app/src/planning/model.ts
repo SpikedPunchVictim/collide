@@ -18,7 +18,7 @@ const IMPLEMENTS = 'implements'
 const isOpen = (task: Task) => task.state.category !== 'done' && task.state.category !== 'dropped'
 
 /** What a source reports of a task that names no kind is a plain task. */
-const isTask = (task: Task) => task.kind === undefined || task.kind === null || task.kind === 'task'
+export const isTask = (task: Task) => task.kind === undefined || task.kind === null || task.kind === 'task'
 
 // ---- the epics -----------------------------------------------------------------------------------------------------
 
