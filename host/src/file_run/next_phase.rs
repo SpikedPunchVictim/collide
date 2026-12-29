@@ -751,7 +751,7 @@ impl FileRuns {
                 .copied()
                 .map(|r| r + 1)
                 .unwrap_or(1);
-            let spent = self.run_cost(&live).unwrap_or(live.ctx.spent_usd);
+            let spent = self.run_cost(&live)?;
             if let Some(budget) = live.ctx.budget_usd
                 && spent >= budget
             {
@@ -855,7 +855,7 @@ impl FileRuns {
                     .copied()
                     .map(|r| r + 1)
                     .unwrap_or(1);
-                let spent = self.run_cost(&live).unwrap_or(live.ctx.spent_usd);
+                let spent = self.run_cost(&live)?;
                 if let Some(budget) = live.ctx.budget_usd
                     && spent >= budget
                 {
@@ -999,7 +999,6 @@ fn compute_run_cost(
                 .or(phase_cost)
                 .map_or(spent_usd, |cost| cost.max(spent_usd)))
         }
-        Err(_) if budget_usd.is_none() => Ok(0.0),
         Err(error) => Err(format!("the cost of its last phase was not read: {error}")),
     }
 }
@@ -1678,5 +1677,68 @@ mod tests {
         let both = vec![row("make", 1, Some(0.40)), row("verify", 2, Some(0.25))];
         let total = compute_run_cost("verify", Some(1.0), 0.40, Ok((vec![], both))).unwrap();
         assert!((total - 0.65).abs() < 1e-9, "{total}");
+    }
+
+    #[test]
+    fn cost_phase_id_checks_completed_section_retry_even_after_override_is_cleared() {
+        use crate::metrics_store::UsageRow;
+        use collide_core::agent::{Money, Usage, UsageQuality, UsageScope};
+
+        let row = |phase: &str, turn: i64, amount: Option<f64>| UsageRow {
+            phase: phase.to_string(),
+            turn: Some(turn),
+            usage: Usage {
+                scope: UsageScope::Turn,
+                quality: UsageQuality::Exact,
+                input: None,
+                output: None,
+                cache_read: None,
+                cache_write: None,
+                cache_write_1h: None,
+                cache_write_5m: None,
+                thought: None,
+                context_used: None,
+                context_size: None,
+                cost: amount.map(|amount| Money {
+                    amount,
+                    currency: "USD".to_string(),
+                }),
+                model_time_ms: None,
+                first_answer_ms: None,
+                model: None,
+            },
+        };
+
+        // Before `<phase>.f` starts (`BudgetWait::SectionRetry`), check the ended base phase.
+        assert_eq!(
+            super::super::cost_phase_id(
+                "review",
+                1,
+                Some(&BudgetWait::SectionRetry),
+                Some("/runs/r/review"),
+                true,
+            ),
+            "review"
+        );
+        // After `<phase>.f` finishes and `report_dir_override` is cleared for routing, still check `rev.f`.
+        let phase = super::super::cost_phase_id("review", 1, None, None, true);
+        assert_eq!(phase, "rev.f");
+        assert_eq!(
+            super::super::cost_phase_id("review", 2, None, None, true),
+            "rev.2f"
+        );
+        // Base phase has USD cost, completed retry lacks USD cost: under a run budget this must error.
+        let usage = vec![row("review", 1, Some(0.40)), row("rev.f", 2, None)];
+        assert!(compute_run_cost(&phase, Some(1.0), 0.40, Ok((vec![], usage))).is_err());
+    }
+
+    #[test]
+    fn compute_run_cost_propagates_store_read_errors_without_run_budget() {
+        let err = || crate::store::StoreError::Io {
+            context: "reading usage".into(),
+            source: std::io::Error::other("disk error"),
+        };
+        assert!(compute_run_cost("verify", Some(1.0), 0.40, Err(err())).is_err());
+        assert!(compute_run_cost("verify", None, 0.40, Err(err())).is_err());
     }
 }

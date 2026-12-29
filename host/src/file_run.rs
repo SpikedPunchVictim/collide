@@ -483,41 +483,59 @@ pub(crate) fn is_report_retry(id: &str) -> bool {
     phase_of(id) != id && id.ends_with('f')
 }
 
+fn report_retry_phase_id(phase: &str, round: u32) -> String {
+    let short = if phase == "review" {
+        "rev"
+    } else {
+        short_phase_folder(phase)
+    };
+    if round <= 1 {
+        format!("{short}.f")
+    } else {
+        format!("{short}.{round}f")
+    }
+}
+
+pub(super) fn cost_phase_id(
+    phase: &str,
+    round: u32,
+    budget_wait: Option<&BudgetWait>,
+    report_dir_override: Option<&str>,
+    review_section_retried: bool,
+) -> String {
+    if matches!(budget_wait, Some(BudgetWait::SectionRetry)) {
+        phase_id(phase, round)
+    } else if report_dir_override.is_some() || review_section_retried {
+        report_retry_phase_id(phase, round)
+    } else {
+        phase_id(phase, round)
+    }
+}
+
 impl RunContext {
     fn phase_id(&self) -> String {
-        let base = phase_id(
-            &self.phase,
-            self.rounds.get(&self.phase).copied().unwrap_or(1),
-        );
+        let round = self.rounds.get(&self.phase).copied().unwrap_or(1);
         if self.report_dir_override.is_some() {
-            let short = if self.phase == "review" {
-                "rev"
-            } else {
-                short_phase_folder(&self.phase)
-            };
-            let round = self.rounds.get(&self.phase).copied().unwrap_or(1);
-            if round <= 1 {
-                format!("{short}.f")
-            } else {
-                format!("{short}.{round}f")
-            }
+            report_retry_phase_id(&self.phase, round)
         } else {
-            base
+            phase_id(&self.phase, round)
         }
     }
 
     /// The phase id whose recorded spend should be checked by `run_cost`. When held on `BudgetWait::SectionRetry`,
     /// `report_dir_override` has already switched [`Self::phase_id`] to the not-yet-started `<phase>.f`, so the
-    /// recorded spend lives under the ended base phase.
+    /// recorded spend lives under the ended base phase. After `<phase>.f` completes, `report_dir_override` is cleared
+    /// for routing/holds while `review_section_retried` stays true until `stage_phase`, so the completed retry's
+    /// recorded spend still lives under `<phase>.f`.
     fn cost_phase_id(&self) -> String {
-        if self.budget_wait == Some(BudgetWait::SectionRetry) {
-            phase_id(
-                &self.phase,
-                self.rounds.get(&self.phase).copied().unwrap_or(1),
-            )
-        } else {
-            self.phase_id()
-        }
+        let round = self.rounds.get(&self.phase).copied().unwrap_or(1);
+        cost_phase_id(
+            &self.phase,
+            round,
+            self.budget_wait.as_ref(),
+            self.report_dir_override.as_deref(),
+            self.review_section_retried,
+        )
     }
 
     /// The workspace's name: the run's own id unless the run took over another run's worktree.
@@ -2908,7 +2926,10 @@ impl FileRuns {
                             .budget
                             .as_ref()
                             .map(|b| b.usd + live.ctx.session_budget_extra_usd);
-                        (BudgetScope::Phase, role_cap.or(live.ctx.budget_usd))
+                        match role_cap {
+                            Some(cap) => (BudgetScope::Phase, Some(cap)),
+                            None => (BudgetScope::Run, live.ctx.budget_usd),
+                        }
                     };
                     self.hold_budget_ask(phases, &mut live, spent, budget, scope, BudgetWait::Resume);
                     self.log(&format!("run {run}: paused at ask_human, budget reached"));

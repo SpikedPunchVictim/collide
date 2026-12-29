@@ -128,6 +128,29 @@ fn format_usd(amount: f64) -> String {
     }
 }
 
+/// Formats the Queue item title for a budget `ask_human` hold. Phase-scoped holds report this session's own spend
+/// rather than cumulative spend from earlier phases.
+fn budget_ask_title(
+    scope: BudgetScope,
+    spent: f64,
+    replaced_spent_usd: f64,
+    budget: Option<f64>,
+) -> String {
+    match (scope, budget) {
+        (BudgetScope::Run, Some(limit)) => format!(
+            "The run used {} of its {} budget; raise the cap to go on or stop.",
+            format_usd(spent),
+            format_usd(limit)
+        ),
+        (BudgetScope::Phase, Some(limit)) => format!(
+            "The phase used {} of its {} budget; raise the cap to go on or stop.",
+            format_usd((spent - replaced_spent_usd).max(0.0)),
+            format_usd(limit)
+        ),
+        _ => "The run used its budget; raise the cap to go on or stop.".to_string(),
+    }
+}
+
 impl FileRuns {
     /// Holds the run with a Queue item of the run's own and counts the wait.
     pub(super) fn hold(&self, phases: &Phases, live: &mut Live, item: QueueItem) {
@@ -171,19 +194,7 @@ impl FileRuns {
     ) {
         let run = live.ctx.run.clone();
         let id = format!("{run}-ask-budget");
-        let title = match (scope, budget) {
-            (BudgetScope::Run, Some(limit)) => format!(
-                "The run used {} of its {} budget; raise the cap to go on or stop.",
-                format_usd(spent),
-                format_usd(limit)
-            ),
-            (BudgetScope::Phase, Some(limit)) => format!(
-                "The phase used {} of its {} budget; raise the cap to go on or stop.",
-                format_usd(spent),
-                format_usd(limit)
-            ),
-            _ => "The run used its budget; raise the cap to go on or stop.".to_string(),
-        };
+        let title = budget_ask_title(scope, spent, live.ctx.replaced_spent_usd, budget);
         let is_resume = wait == BudgetWait::Resume;
         live.ctx.ask_token = Some("budget".to_string());
         live.ctx.ask_phase = (!is_resume).then(|| live.ctx.phase_id());
@@ -874,5 +885,21 @@ gates:
         assert!(gates_of(Some(table), "verify").is_empty());
         assert!(manifest.gates.contains_key("env"));
         collide_core::workflow_check::validate(table).unwrap();
+    }
+
+    #[test]
+    fn budget_ask_title_uses_session_spend_for_phase_scope_and_total_for_run_scope() {
+        assert_eq!(
+            budget_ask_title(BudgetScope::Phase, 0.75, 0.40, Some(0.30)),
+            "The phase used $0.35 of its $0.30 budget; raise the cap to go on or stop."
+        );
+        assert_eq!(
+            budget_ask_title(BudgetScope::Phase, 0.20, 0.40, Some(0.30)),
+            "The phase used $0.00 of its $0.30 budget; raise the cap to go on or stop."
+        );
+        assert_eq!(
+            budget_ask_title(BudgetScope::Run, 0.75, 0.40, Some(0.70)),
+            "The run used $0.75 of its $0.70 budget; raise the cap to go on or stop."
+        );
     }
 }
