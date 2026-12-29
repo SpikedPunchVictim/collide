@@ -28,7 +28,7 @@ use collide_core::engine::{Advance, PhaseEnded, advance};
 use collide_core::events::EventBody;
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
 use collide_core::pack::PackManifest;
-use collide_core::prompt::{PromptBody, PromptValues, phase_instruction};
+use collide_core::prompt::{PromptBody, PromptValues, phase_instruction, resolve_launch};
 use collide_core::state::{PhaseState, RunState};
 use collide_core::workflow::{Phase, Prompt, Then};
 use serde_json::{Value, json};
@@ -399,12 +399,20 @@ impl FileRuns {
                 };
                 text.and_then(|text| {
                     let Some(text) = text else { return Ok(None) };
+                    // A run saved without launch values takes the pack's defaults.
+                    let mut launch =
+                        resolve_launch(&manifest.launch, &BTreeMap::new()).map_err(|errors| {
+                            let reasons: Vec<String> =
+                                errors.iter().map(ToString::to_string).collect();
+                            reasons.join("; ")
+                        })?;
+                    launch.extend(quick.launch.clone());
                     let body = match &agent.prompt {
                         Prompt::Name(_) => PromptBody::Template(&text),
                         Prompt::Artifact(_) => PromptBody::Artifact(&text),
                     };
                     let values = PromptValues {
-                        launch: &quick.launch,
+                        launch: &launch,
                         round,
                         instance: None,
                         phase_dir: &next_phase_dir.to_string_lossy(),

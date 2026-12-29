@@ -563,3 +563,20 @@ fn collide_prompt_snapshots_match_and_review_prompt_follows_guide() {
         );
     }
 }
+
+#[test]
+fn adjudicate_prompt_carries_the_launch_clean_rounds() {
+    let manifest = load_manifest();
+    let text = std::fs::read_to_string(pack_dir().join(&manifest.prompts["adjudicate"])).unwrap();
+    let given = [("clean_rounds".to_string(), json!(2))].into();
+    let launch = collide_core::prompt::resolve_launch(&manifest.launch, &given).unwrap();
+    let values = collide_core::prompt::PromptValues {
+        launch: &launch,
+        round: 1,
+        instance: None,
+        phase_dir: "/run/adj",
+    };
+    let body = collide_core::prompt::PromptBody::Template(&text);
+    let rendered = collide_core::prompt::phase_instruction(body, &values).unwrap();
+    assert!(rendered.contains("\"clean_rounds_required\": 2,"));
+}

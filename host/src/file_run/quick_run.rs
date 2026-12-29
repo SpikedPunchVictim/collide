@@ -341,7 +341,7 @@ impl FileRuns {
     }
 
     /// What the workflow's pack gives a launch: the launch values, and the start phase's prompt template. `Err` is
-    /// each reason the launch is refused. A workflow whose pack cannot be read has neither, unless values were given.
+    /// each reason the launch is refused. A workflow whose pack cannot be read is refused.
     #[allow(clippy::type_complexity)]
     fn pack_prompts(
         &self,
