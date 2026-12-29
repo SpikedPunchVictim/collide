@@ -154,6 +154,10 @@ fn samples() -> Vec<(EventKind, Value)> {
             json!({ "event": "step.outcome", "step": "s-4", "kind": "integrate", "result": "succeeded", "detail": "" }),
         ),
         (
+            EventKind::StepPending,
+            json!({ "event": "step.pending", "step": "integrate", "kind": "integrate", "url": "https://example.test/pr/7", "head": "b2c3" }),
+        ),
+        (
             EventKind::GuardDecision,
             json!({
                 "event": "guard.decision", "run": "r-77", "phase": "build", "tool_call_id": "toolu_01",
@@ -185,7 +189,7 @@ const POINT_TABLE: [(&str, Object, &str); 16] = [
 ];
 
 /// Every event, with the stage that makes it fire.
-const EVENT_TABLE: [(&str, &str); 19] = [
+const EVENT_TABLE: [(&str, &str); 20] = [
     ("run.transition", "3a"),
     ("phase.transition", "3a"),
     ("gate.verdict", "8"),
@@ -204,6 +208,7 @@ const EVENT_TABLE: [(&str, &str); 19] = [
     ("experiment.transition", "15"),
     ("step.intent", "8"),
     ("step.outcome", "8"),
+    ("step.pending", "8"),
     ("guard.decision", "3e"),
 ];
 

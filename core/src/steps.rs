@@ -14,6 +14,8 @@ pub enum PerformError {
     Refused(String),
     /// The call failed and may have taken effect (the target died, or did not answer).
     Unsure(String),
+    /// The call did its part, and the change waits at `url` (an `integrate` of a pull request). Ask again later.
+    Pending { url: String, head: String },
 }
 
 /// What one step does, and how to tell whether it is done.
@@ -40,6 +42,10 @@ pub enum StepRun {
     },
     Failed {
         message: String,
+    },
+    Pending {
+        url: String,
+        head: String,
     },
     /// Nothing is repeated: the run waits in the Queue for a person. The intent stays open.
     OutcomeUnknown(OutcomeUnknown),
@@ -123,6 +129,15 @@ pub fn run_step(
     match target.perform() {
         Ok(detail) => succeeded(detail),
         Err(PerformError::Refused(message)) => failed(message),
+        Err(PerformError::Pending { url, head }) => {
+            log.append(EventBody::StepPending {
+                step: step.to_string(),
+                kind,
+                url: url.clone(),
+                head: head.clone(),
+            })?;
+            Ok(StepRun::Pending { url, head })
+        }
         Err(PerformError::Unsure(message)) => match target.check() {
             Finding::Done { detail } => succeeded(detail),
             Finding::NotDone => failed(message),

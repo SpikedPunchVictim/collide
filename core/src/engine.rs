@@ -6,17 +6,21 @@
 use crate::adapter::{AgentAdapter, PhaseFailure, PhaseOutcome, refuse_unmet_capabilities};
 use crate::agent::ModelRef;
 use crate::domain::{AskHumanCause, CachedTask, PhaseRun, Run, RunTask};
-use crate::events::StepKind;
+use crate::events::{Event, EventBody, StepKind};
+use crate::hook::HookStatus;
 use crate::item::{Category, OpDecl};
 use crate::non_empty::NonEmpty;
 use crate::pack::{PackManifest, Role};
-use crate::ports::{HookRunError, HookRunner, ProviderError, TaskProvider};
+use crate::ports::{HookRequest, HookRunError, HookRunner, ProviderError, TaskProvider};
 use crate::provider::{ApplyParams, ApplyResult, GetParams, InitializeResult};
-use crate::resolve::{ResolveError, ResolvedImplementations, resolve_implementations};
+use crate::resolve::{
+    ImplementationRef, ResolveError, ResolvedImplementations, resolve_implementations,
+};
 use crate::review_loop::DiffScope;
-use crate::run_rules::Finding;
+use crate::run_rules::{Finding, IntegrateAnswer, apply_integrate_answer};
 use crate::state::{PhaseState, RunState};
 use crate::steps::{PerformError, StepLog, StepRun, StepTarget, run_step};
+use crate::transition::{RunVia, run_transition};
 use crate::view::MAX_CEL_SOURCE_BYTES;
 use crate::workflow::{ASK_HUMAN, Adoption, EndTarget, Phase, Target, Then, Workflow, WorkflowOp};
 use crate::workflow_check::{check_adoption, check_launch, validate};
@@ -257,7 +261,259 @@ impl StepTarget for ApplyStep<'_> {
     }
 }
 
+/// The name of the integrate step in a run's event log.
+const INTEGRATE_STEP: &str = "integrate";
+
+/// What accepting a run calls (0.4, Lifecycle order). The same value is given again on every poll of a `pending`
+/// integrate, also by an engine that started after a restart.
+pub struct Accept<'a> {
+    /// The run's `integrate` implementation, the one its [`ResolvedImplementations`] name.
+    pub integrate: HookRequest,
+    /// Looks whether the change is already at the target, with no effect (see [`StepTarget::check`]).
+    pub check: &'a dyn Fn() -> Finding,
+    /// The `run.after_integrate` handlers, in order.
+    pub after: Vec<HookRequest>,
+    /// The source's operations, run after `after`.
+    pub ops: Vec<WorkflowOp>,
+}
+
+/// What one call of [`Engine::integrate`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Integrated {
+    /// The run's state now.
+    pub run: RunState,
+    /// The integrate step: `Succeeded` carries the merge commit.
+    pub integrate: StepRun,
+    /// The `after_integrate` handlers that ran, in order. Empty until the integrate is merged.
+    pub after: Vec<StepRun>,
+    /// What the source's operations did. Empty until the integrate is merged, and after an unknown outcome.
+    pub ops: Vec<OpResult>,
+}
+
+/// Where an `integrating` run's change waits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingAt {
+    pub url: String,
+    pub head: String,
+}
+
+/// The run's state as its log has it: the last `run.transition`. `None` when the log has none.
+fn logged_state(events: &[Event], run: &str) -> Option<RunState> {
+    events.iter().rev().find_map(|event| match &event.body {
+        EventBody::RunTransition { run: id, to, .. } if id == run => Some(to.clone()),
+        _ => None,
+    })
+}
+
+/// Where the change of an `integrating` run waits, from its log alone, so that a restart shows it too. `None` when
+/// the run is not `integrating`.
+pub fn waiting_at(events: &[Event], run: &str) -> Option<WaitingAt> {
+    if logged_state(events, run) != Some(RunState::Integrating {}) {
+        return None;
+    }
+    events.iter().rev().find_map(|event| match &event.body {
+        EventBody::StepPending {
+            kind: StepKind::Integrate,
+            url,
+            head,
+            ..
+        } => Some(WaitingAt {
+            url: url.clone(),
+            head: head.clone(),
+        }),
+        _ => None,
+    })
+}
+
+/// The integrate hook as a journaled step.
+struct IntegrateStepTarget<'a> {
+    hooks: &'a dyn HookRunner,
+    accept: &'a Accept<'a>,
+}
+
+impl StepTarget for IntegrateStepTarget<'_> {
+    fn check(&self) -> Finding {
+        (self.accept.check)()
+    }
+
+    fn perform(&self) -> Result<String, PerformError> {
+        let result = match self.hooks.run(&self.accept.integrate) {
+            Ok(result) => result,
+            Err(error @ HookRunError::NotStarted { .. }) => {
+                return Err(PerformError::Refused(error.to_string()));
+            }
+            Err(error) => return Err(PerformError::Unsure(error.to_string())),
+        };
+        match IntegrateAnswer::from_result(&result) {
+            Ok(IntegrateAnswer::Merged { commit }) => Ok(commit.into()),
+            Ok(IntegrateAnswer::Pending { url, head }) => Err(PerformError::Pending {
+                url: url.into(),
+                head: head.into(),
+            }),
+            Err(_) if matches!(result.status, HookStatus::Fail | HookStatus::Refused) => {
+                Err(PerformError::Refused(result.message))
+            }
+            // An `error` may have come after the merge, so the world is checked.
+            Err(error) => Err(PerformError::Unsure(format!("{error}: {}", result.message))),
+        }
+    }
+}
+
+/// One `after_integrate` handler as a journaled step. Nothing can tell whether a killed one ran.
+struct AfterStep<'a> {
+    hooks: &'a dyn HookRunner,
+    request: &'a HookRequest,
+}
+
+impl StepTarget for AfterStep<'_> {
+    fn check(&self) -> Finding {
+        Finding::Inconclusive {
+            reason: "a hook's effect cannot be checked".to_string(),
+        }
+    }
+
+    fn perform(&self) -> Result<String, PerformError> {
+        match self.hooks.run(self.request) {
+            Ok(result) if result.status == HookStatus::Ok => Ok(result.message),
+            Ok(result) => Err(PerformError::Refused(result.message)),
+            Err(error @ HookRunError::NotStarted { .. }) => {
+                Err(PerformError::Refused(error.to_string()))
+            }
+            Err(error) => Err(PerformError::Unsure(error.to_string())),
+        }
+    }
+}
+
 impl Engine<'_> {
+    /// Accepts a finished run, or polls an `integrating` one (0.4; R5). It calls the run's `integrate`:
+    /// - `pending` leaves the run `integrating`, and nothing else runs;
+    /// - `merged` takes it back to `ended`, then runs `accept.after`, then `accept.ops`.
+    ///
+    /// The run's state and every step are read from and written to `log`, the run's event log, so the same call
+    /// after a restart goes on from there and repeats nothing that succeeded. `run.state` counts only while the log
+    /// has no `run.transition` of this run.
+    pub fn integrate(
+        &self,
+        run: &Run,
+        accept: &Accept,
+        log: &dyn StepLog,
+        declared: &InitializeResult,
+    ) -> Result<Integrated, EngineError> {
+        let refused = |message| EngineError::Refused { message };
+        let named = match &run.implementations.integrate {
+            Some(ImplementationRef::Pack { pack, name }) => format!("{pack}/{name}"),
+            _ => return Err(refused(format!("run `{}` has no integrate", run.id))),
+        };
+        let asked = &accept.integrate.input.hook;
+        if *asked != named {
+            return Err(refused(format!(
+                "run `{}` integrates with `{named}`, not `{asked}`",
+                run.id
+            )));
+        }
+        let events = log.events().map_err(refused)?;
+        let state = logged_state(&events, &run.id).unwrap_or_else(|| run.state.clone());
+        // `integrating` does not keep the outcome, so it comes from the move that entered it.
+        let outcome = match &state {
+            RunState::Ended { outcome } => Some(outcome.clone()),
+            _ => events.iter().rev().find_map(|event| match &event.body {
+                EventBody::RunTransition {
+                    run: id,
+                    from: Some(RunState::Ended { outcome }),
+                    ..
+                } if *id == run.id => Some(outcome.clone()),
+                _ => None,
+            }),
+        };
+        // Refused before the hook is called: only a finished run is accepted.
+        let probe = RunState::Integrating {};
+        run_transition(&state, &probe, RunVia::IntegrateAnswer)
+            .map_err(|error| refused(format!("an integrate was refused: {error}")))?;
+        let outcome = outcome
+            .ok_or_else(|| refused(format!("run `{}`: the log has no outcome for it", run.id)))?;
+
+        let target = IntegrateStepTarget {
+            hooks: self.hooks,
+            accept,
+        };
+        let integrate = run_step(
+            log,
+            INTEGRATE_STEP,
+            StepKind::Integrate,
+            &format!("integrate with `{named}`"),
+            &target,
+        )
+        .map_err(refused)?;
+        let text = |value: &String| {
+            NonEmpty::try_from(value.clone()).map_err(|error| refused(error.to_string()))
+        };
+        let answer = match &integrate {
+            StepRun::Succeeded { detail } => IntegrateAnswer::Merged {
+                commit: text(detail)?,
+            },
+            StepRun::Pending { url, head } => IntegrateAnswer::Pending {
+                url: text(url)?,
+                head: text(head)?,
+            },
+            StepRun::Failed { .. } | StepRun::OutcomeUnknown(_) => {
+                return Ok(Integrated {
+                    run: state,
+                    integrate,
+                    after: Vec::new(),
+                    ops: Vec::new(),
+                });
+            }
+        };
+        let next = apply_integrate_answer(&state, &answer, &outcome)
+            .map_err(|error| refused(error.to_string()))?;
+        if next.run != state {
+            log.append(EventBody::RunTransition {
+                run: run.id.clone(),
+                from: Some(state),
+                to: next.run.clone(),
+            })
+            .map_err(refused)?;
+        }
+        let mut integrated = Integrated {
+            run: next.run,
+            integrate,
+            after: Vec::new(),
+            ops: Vec::new(),
+        };
+        if !matches!(answer, IntegrateAnswer::Merged { .. }) {
+            return Ok(integrated);
+        }
+        for (index, request) in accept.after.iter().enumerate() {
+            let hook = &request.input.hook;
+            let step = run_step(
+                log,
+                &format!("after_integrate-{index}-{hook}"),
+                StepKind::AfterIntegrateHook,
+                &format!("run `{hook}`"),
+                &AfterStep {
+                    hooks: self.hooks,
+                    request,
+                },
+            )
+            .map_err(refused)?;
+            let unknown = matches!(step, StepRun::OutcomeUnknown(_));
+            integrated.after.push(step);
+            // What follows may build on it, so it waits for the person.
+            if unknown {
+                return Ok(integrated);
+            }
+        }
+        integrated.ops = self.run_workflow_ops(
+            "on_integrate",
+            &accept.ops,
+            run,
+            Some(outcome.as_str()),
+            log,
+            declared,
+        )?;
+        Ok(integrated)
+    }
+
     /// Everything a launch refuses, before anything starts (0.7, 0.3):
     /// - validates workflow structure (`workflow_check::validate`) and launch rules (`check_launch`);
     /// - validates `adoption` when present (`check_adoption`);

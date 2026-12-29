@@ -561,6 +561,13 @@ export type EventBody =
       result: StepResult
       step: string
     }
+  | {
+      event: 'step.pending'
+      head: string
+      kind: StepKind
+      step: string
+      url: string
+    }
 /**
  * Where a run is (0.8, Run). It ends `ended(<outcome>)`, `failed` or `stopped`; `outcome` is the `end` token the run
  * reached (0.7, Outcomes and terminal states). `integrating` is a run whose `integrate` answered `pending`, so the

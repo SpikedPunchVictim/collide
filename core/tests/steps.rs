@@ -4,17 +4,14 @@
 mod common;
 
 use collide_core::adapter::AgentAdapter;
-use collide_core::domain::{Run, RunTask};
 use collide_core::engine::Engine;
 use collide_core::events::{EventBody, StepKind, StepResult};
 use collide_core::item::Category;
-use collide_core::resolve::{ImplementationRef, ResolvedImplementations};
 use collide_core::run_rules::Finding;
-use collide_core::state::RunState;
 use collide_core::steps::{PerformError, StepLog, StepRun, StepTarget, run_step};
 use collide_core::testing::{FakeHookRunner, FakeProvider, default_initialize, fake_task};
 use collide_core::workflow::WorkflowOp;
-use common::MemoryLog;
+use common::{MemoryLog, a_run};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
@@ -179,32 +176,6 @@ fn a_call_that_may_have_taken_effect_is_checked_before_it_is_recorded() {
         target.answer = Err(PerformError::Unsure("gone".to_string()));
         run(&log, StepKind::RemoteWrite, &target);
         assert_eq!(outcomes(&log).first().copied(), result);
-    }
-}
-
-fn a_run() -> Run {
-    Run {
-        id: "run-1".to_string(),
-        tasks: vec![RunTask {
-            key: "fake:fake-0001".to_string(),
-            path: None,
-            status: "todo".to_string(),
-        }],
-        line: "main".to_string(),
-        snapshot_commit: String::new(),
-        workflow: "collide/quick".to_string(),
-        launch: BTreeMap::new(),
-        workspace: None,
-        implementations: ResolvedImplementations {
-            workspace: ImplementationRef::Builtin,
-            integrate: None,
-        },
-        chain_base: None,
-        rounds: BTreeMap::new(),
-        state: RunState::Running {},
-        fingerprint: BTreeMap::new(),
-        annotations: Vec::new(),
-        experiment: None,
     }
 }
 

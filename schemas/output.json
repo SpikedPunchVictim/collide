@@ -5519,6 +5519,36 @@
             "detail"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Written after a step that answered `pending` (0.4): the call is over, and the change waits at `url`, with\n`head` as its commit. The same step is asked again later, with a new intent.",
+          "properties": {
+            "event": {
+              "const": "step.pending",
+              "type": "string"
+            },
+            "head": {
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/StepKind"
+            },
+            "step": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "event",
+            "step",
+            "kind",
+            "url",
+            "head"
+          ],
+          "type": "object"
         }
       ]
     },

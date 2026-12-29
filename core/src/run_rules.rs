@@ -357,7 +357,8 @@ pub fn recover(events: &[Event]) -> Vec<CheckWorld> {
                     intent_seq: event.seq,
                 });
             }
-            EventBody::StepOutcome { step, kind, .. } => {
+            EventBody::StepOutcome { step, kind, .. }
+            | EventBody::StepPending { step, kind, .. } => {
                 open.retain(|check| !(check.step == *step && check.kind == *kind));
             }
             _ => {}

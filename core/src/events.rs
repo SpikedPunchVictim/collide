@@ -259,6 +259,15 @@ pub enum EventBody {
         #[serde(default)]
         detail: String,
     },
+    /// Written after a step that answered `pending` (0.4): the call is over, and the change waits at `url`, with
+    /// `head` as its commit. The same step is asked again later, with a new intent.
+    #[serde(rename = "step.pending")]
+    StepPending {
+        step: String,
+        kind: StepKind,
+        url: String,
+        head: String,
+    },
 }
 
 /// The name of each event, and the stage that makes it fire (0.4, Observers).
@@ -282,12 +291,13 @@ pub enum EventKind {
     ExperimentTransition,
     StepIntent,
     StepOutcome,
+    StepPending,
     GuardDecision,
 }
 
 impl EventKind {
     /// Every event kind, in the catalogue's order.
-    pub const ALL: [EventKind; 19] = [
+    pub const ALL: [EventKind; 20] = [
         EventKind::RunTransition,
         EventKind::PhaseTransition,
         EventKind::GateVerdict,
@@ -306,6 +316,7 @@ impl EventKind {
         EventKind::ExperimentTransition,
         EventKind::StepIntent,
         EventKind::StepOutcome,
+        EventKind::StepPending,
         EventKind::GuardDecision,
     ];
 
@@ -330,6 +341,7 @@ impl EventKind {
             EventKind::ExperimentTransition => "experiment.transition",
             EventKind::StepIntent => "step.intent",
             EventKind::StepOutcome => "step.outcome",
+            EventKind::StepPending => "step.pending",
             EventKind::GuardDecision => "guard.decision",
         }
     }
@@ -343,7 +355,8 @@ impl EventKind {
             | EventKind::BudgetExceeded
             | EventKind::TaskWritten
             | EventKind::StepIntent
-            | EventKind::StepOutcome => Stage::S8,
+            | EventKind::StepOutcome
+            | EventKind::StepPending => Stage::S8,
             EventKind::RunTransition
             | EventKind::PhaseTransition
             | EventKind::WorkspaceTransition => Stage::S3a,
@@ -381,6 +394,7 @@ impl EventBody {
             EventBody::ExperimentTransition { .. } => EventKind::ExperimentTransition,
             EventBody::StepIntent { .. } => EventKind::StepIntent,
             EventBody::StepOutcome { .. } => EventKind::StepOutcome,
+            EventBody::StepPending { .. } => EventKind::StepPending,
             EventBody::GuardDecision { .. } => EventKind::GuardDecision,
         }
     }
