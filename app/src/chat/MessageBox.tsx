@@ -1,9 +1,19 @@
 // The box a person writes to an agent in: it opens when it is used, grows with the words, and has a larger view to write
 // in. Every chat has it, and so does the output of a run.
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react'
+import { type ClipboardEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Icon } from './Icon.tsx'
+import {
+  buildMessage,
+  type FoldedPaste,
+  lineCount,
+  normalizeLines,
+  type SentPasteParts,
+  shouldFoldPaste,
+  unfoldPaste,
+} from './paste.ts'
+import { PasteChip } from './PasteChip.tsx'
 
 export interface MessageBoxProps {
   /** What the box writes to, for a screen reader. */
@@ -14,29 +24,72 @@ export interface MessageBoxProps {
   onDraft: (draft: string) => void
   /** Sends the words. The page clears the draft once it has them. */
   onSend: (text: string) => void
+  /** Sends both the whole text and any folded paste chips, when the parent displays sent chips. */
+  onSendParts?: (full: string, parts: SentPasteParts) => void
+  /** Reports whether folded paste chips are currently in the box. */
+  onPastesChange?: (hasPastes: boolean) => void
   /** Keys the page takes first. One it handled has its default prevented. */
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   /** The page's own controls, at the box's left foot. */
   children?: ReactNode
 }
 
-export function MessageBox({ label, hint, draft, onDraft, onSend, onKeyDown, children }: MessageBoxProps) {
+export function MessageBox({
+  label,
+  hint,
+  draft,
+  onDraft,
+  onSend,
+  onSendParts,
+  onPastesChange,
+  onKeyDown,
+  children,
+}: MessageBoxProps) {
   const inputId = useId()
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const nextPasteId = useRef(0)
   const [focused, setFocused] = useState(false)
   const [large, setLarge] = useState(false)
-  const words = draft.trim()
-  const open = focused || large || words !== ''
+  const [pastes, setPastes] = useState<readonly FoldedPaste[]>([])
+  const message = buildMessage(draft, pastes)
+  const hasContent = message.full !== ''
+  const open = focused || large || hasContent
+
+  const updatePastes = (next: readonly FoldedPaste[]) => {
+    setPastes(next)
+    onPastesChange?.(next.length > 0)
+  }
 
   const send = () => {
-    if (words === '') return
+    if (!hasContent) return
     setLarge(false)
-    onSend(words)
+    if (pastes.length > 0) updatePastes([])
+    if (onSendParts !== undefined) onSendParts(message.full, { body: message.body, pastes: message.pastes })
+    else onSend(message.full)
     inputRef.current?.focus()
   }
 
   const setBox = (to: boolean) => {
     setLarge(to)
+    inputRef.current?.focus()
+  }
+
+  const pasted = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const raw = event.clipboardData.getData('text/plain')
+    if (!shouldFoldPaste(raw)) return
+    event.preventDefault()
+    const text = normalizeLines(raw)
+    updatePastes([...pastes, { id: `p${nextPasteId.current++}`, text, lines: lineCount(text) }])
+  }
+
+  const unfold = (paste: FoldedPaste) => {
+    updatePastes(pastes.filter((item) => item.id !== paste.id))
+    onDraft(unfoldPaste(draft, paste))
+    inputRef.current?.focus()
+  }
+
+  const remove = (id: string) => {
+    updatePastes(pastes.filter((item) => item.id !== id))
     inputRef.current?.focus()
   }
 
@@ -70,11 +123,23 @@ export function MessageBox({ label, hint, draft, onDraft, onSend, onKeyDown, chi
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
         }}
         onMouseDown={(event) => {
-          if (event.target instanceof Element && event.target.closest('button, textarea') !== null) return
+          if (event.target instanceof Element && event.target.closest('button, textarea, pre') !== null) return
           event.preventDefault()
           inputRef.current?.focus()
         }}
       >
+        {pastes.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 px-3 pt-2">
+            {pastes.map((paste) => (
+              <PasteChip
+                key={paste.id}
+                paste={paste}
+                onUnfold={() => unfold(paste)}
+                onRemove={() => remove(paste.id)}
+              />
+            ))}
+          </div>
+        )}
         <textarea
           ref={inputRef}
           id={inputId}
@@ -82,6 +147,7 @@ export function MessageBox({ label, hint, draft, onDraft, onSend, onKeyDown, chi
           value={draft}
           placeholder={hint}
           onChange={(event) => onDraft(event.target.value)}
+          onPaste={pasted}
           onKeyDown={typed}
           className="chat-input w-full min-w-0 flex-auto resize-none bg-transparent px-3 pt-2 pb-0.5 text-base outline-none placeholder:text-muted-foreground"
         />
@@ -105,10 +171,10 @@ export function MessageBox({ label, hint, draft, onDraft, onSend, onKeyDown, chi
             />
           </Button>
           <Button
-            variant={words === '' ? 'outline' : 'default'}
+            variant={hasContent ? 'default' : 'outline'}
             size="icon-sm"
             aria-label="Send the message"
-            aria-disabled={words === ''}
+            aria-disabled={!hasContent}
             title={`Send the message (${large ? '⌘ Enter' : 'Enter'})`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={send}

@@ -24,6 +24,18 @@ const pressBurst = (page: Page, keys: Array<{ key: string; altKey?: boolean }>) 
       return event.defaultPrevented
     })
   }, keys)
+const pasteText = (page: Page, text: string) =>
+  box(page).evaluate((el: HTMLTextAreaElement, value) => {
+    el.focus()
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', value)
+    const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+    el.dispatchEvent(event)
+    // Synthetic paste events do not mutate the textarea when not prevented.
+    if (!event.defaultPrevented) document.execCommand('insertText', false, value)
+    return event.defaultPrevented
+  }, text)
+const logLines = (count: number) => Array.from({ length: count }, (_, index) => `line ${index + 1}`).join('\n')
 
 test('the arrows go to each message, and are off at both ends', async ({ openFake }) => {
   const page = await openFake(world(3))
@@ -420,4 +432,91 @@ test('external draft change clears recall', async ({ openFake }) => {
   await expect(box(page)).toHaveValue('')
   await box(page).press('ArrowUp')
   await expect(box(page)).toHaveValue('Question 3')
+})
+
+test('a short paste stays plain text and sends as plain text', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  const short = logLines(3)
+  expect(await pasteText(page, short)).toBe(false)
+  await expect(box(page)).toHaveValue(short)
+  await expect(page.getByRole('group', { name: /^Pasted / })).toHaveCount(0)
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual([short])
+  await expect(log(page).getByRole('group', { name: /^Pasted / })).toHaveCount(0)
+  await expect(log(page).getByText(short, { exact: true })).toBeVisible()
+})
+
+test('a long paste folds into a chip, opens to show the text, and sends the whole text with the same chip', async ({
+  openFake,
+}) => {
+  const page = await openFake(world(0))
+  const long = logLines(240)
+  expect(await pasteText(page, long)).toBe(true)
+  await expect(box(page)).toHaveValue('')
+
+  const chip = page.getByRole('group', { name: 'Pasted 240 lines' })
+  await expect(chip).toBeVisible()
+  const toggle = chip.getByRole('button', { name: 'Pasted 240 lines' })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+  // Opening shows the pasted text; closing hides it again.
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(chip.locator('pre')).toHaveText(long)
+  await toggle.click()
+  await expect(chip.locator('pre')).toHaveCount(0)
+
+  // Words around the paste send together with the full log, and the sent message shows the same chip.
+  await box(page).fill('Please check this')
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual([`${long}\n\nPlease check this`])
+  await expect(box(page)).toHaveValue('')
+  await expect(box(page)).toBeFocused()
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toHaveCount(0)
+
+  const sentChip = log(page).getByRole('group', { name: 'Pasted 240 lines' })
+  await expect(sentChip).toBeVisible()
+  await expect(log(page).getByText('Please check this', { exact: true })).toBeVisible()
+  await expect(sentChip.getByRole('button', { name: 'Take out' })).toHaveCount(0)
+  await expect(sentChip.getByRole('button', { name: 'Turn back into plain text' })).toHaveCount(0)
+  await sentChip.getByRole('button', { name: 'Pasted 240 lines' }).click()
+  await expect(sentChip.locator('pre')).toHaveText(long)
+})
+
+test('a long paste chip can be taken out or turned back into plain text', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  const long = logLines(240)
+  const sendButton = page.getByRole('button', { name: 'Send the message' })
+
+  // Take out removes the chip and leaves the message empty.
+  expect(await pasteText(page, long)).toBe(true)
+  const chip = page.getByRole('group', { name: 'Pasted 240 lines' })
+  await expect(sendButton).toHaveAttribute('aria-disabled', 'false')
+  await chip.getByRole('button', { name: 'Take out' }).click()
+  await expect(chip).toHaveCount(0)
+  await expect(box(page)).toHaveValue('')
+  await expect(sendButton).toHaveAttribute('aria-disabled', 'true')
+
+  // Turn back puts the full text into the box and sends it as plain text with no chip.
+  expect(await pasteText(page, long)).toBe(true)
+  await page.getByRole('group', { name: 'Pasted 240 lines' }).getByRole('button', { name: 'Turn back into plain text' }).click()
+  await expect(page.getByRole('group', { name: 'Pasted 240 lines' })).toHaveCount(0)
+  await expect(box(page)).toHaveValue(long)
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual([long])
+  await expect(log(page).getByRole('group', { name: 'Pasted 240 lines' })).toHaveCount(0)
+  await expect(log(page).getByText('line 240')).toBeVisible()
+})
+
+test('sending only a long paste sends the whole text and clears the chip', async ({ openFake }) => {
+  const page = await openFake(world(1))
+  const long = logLines(240)
+  expect(await pasteText(page, long)).toBe(true)
+  // Arrow recall must not overwrite the box while a paste chip is present.
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('')
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual([long])
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toHaveCount(0)
+  await expect(log(page).getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
 })

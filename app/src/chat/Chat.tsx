@@ -19,6 +19,8 @@ import { dollarsWords } from '../loop/budget.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { Icon } from './Icon.tsx'
 import { MessageBox } from './MessageBox.tsx'
+import type { SentPasteParts } from './paste.ts'
+import { PasteChip } from './PasteChip.tsx'
 import { type ChatHops, type ChatTurn, type ChatWork, hopsOf, recallOf } from './turns.ts'
 
 export interface ChatProps {
@@ -84,6 +86,10 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const lastDraftRef = useRef(draft)
   const pendingDraftRef = useRef<string | null>(null)
   const pendingRecallRef = useRef<string[]>([])
+  const hasPastesRef = useRef(false)
+  const seenTurnsRef = useRef<Set<string> | null>(null)
+  const pendingSentRef = useRef<Array<{ text: string; parts: SentPasteParts }>>([])
+  const [sentParts, setSentParts] = useState<ReadonlyMap<string, SentPasteParts>>(() => new Map())
   const [hops, setHops] = useState(NO_HOPS)
   const [lit, setLit] = useState<{ index: number; time: number } | null>(null)
   const [unread, setUnread] = useState(false)
@@ -155,6 +161,29 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
       recallRef.current = null
       pendingRecallRef.current.length = 0
     }
+    if (seenTurnsRef.current === null) {
+      seenTurnsRef.current = new Set(turns.map((turn) => turn.id))
+      return
+    }
+    const seen = seenTurnsRef.current
+    const added: Array<[string, SentPasteParts]> = []
+    for (const turn of turns) {
+      if (seen.has(turn.id)) continue
+      seen.add(turn.id)
+      if (turn.mine === null) continue
+      const index = pendingSentRef.current.findIndex((entry) => entry.text === turn.mine)
+      if (index >= 0) {
+        const [entry] = pendingSentRef.current.splice(index, 1)
+        if (entry!.parts.pastes.length > 0) added.push([turn.id, entry!.parts])
+      }
+    }
+    if (added.length > 0) {
+      setSentParts((prev) => {
+        const next = new Map(prev)
+        for (const [id, parts] of added) next.set(id, parts)
+        return next
+      })
+    }
   }, [turns])
 
   useEffect(() => () => clearTimeout(settling.current), [])
@@ -200,12 +229,13 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     scrolled()
   }
 
-  const send = (text: string) => {
+  const send = (text: string, parts: SentPasteParts) => {
     hoppedTo.current = null
     following.current = true
     recallRef.current = null
     pendingRecallRef.current.length = 0
     pendingDraftRef.current = null
+    pendingSentRef.current.push({ text, parts })
     onSend(text)
   }
 
@@ -218,6 +248,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
 
   const boxKeys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    if (hasPastesRef.current) return
     const effectiveDraft = pendingDraftRef.current ?? draft
     const direction = event.key === 'ArrowUp' ? 'up' : 'down'
     if (event.altKey) {
@@ -280,6 +311,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
               <Turn
                 key={turn.id}
                 turn={turn}
+                parts={sentParts.get(turn.id)}
                 isNew={!first.has(turn.id)}
                 isReplyNew={!first.has(`${turn.id} reply`)}
                 lit={turn.mine !== null && lit?.index === mine ? lit.time : null}
@@ -289,7 +321,18 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
           })}
         </div>
       </div>
-      <MessageBox label={label} hint={hint} draft={draft} onDraft={changeDraft} onSend={send} onKeyDown={boxKeys}>
+      <MessageBox
+        label={label}
+        hint={hint}
+        draft={draft}
+        onDraft={changeDraft}
+        onSend={onSend}
+        onSendParts={send}
+        onPastesChange={(hasPastes) => {
+          hasPastesRef.current = hasPastes
+        }}
+        onKeyDown={boxKeys}
+      >
         {hops.count > 0 && (
           <div role="group" aria-label="Your messages" className="flex items-center">
             <HopButton
@@ -351,12 +394,14 @@ function HopButton({
 
 const Turn = memo(function Turn({
   turn,
+  parts,
   isNew,
   isReplyNew,
   lit,
   actions,
 }: {
   turn: ChatTurn
+  parts: SentPasteParts | undefined
   isNew: boolean
   isReplyNew: boolean
   /** When an arrow went to it, so that a second time lights it again. */
@@ -381,7 +426,18 @@ const Turn = memo(function Turn({
               lit !== null ? 'chat-lit' : isNew && 'chat-in',
             )}
           >
-            {turn.mine}
+            {parts !== undefined && parts.pastes.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {parts.pastes.map((paste) => (
+                    <PasteChip key={paste.id} paste={paste} />
+                  ))}
+                </div>
+                {parts.body !== '' && <div className="whitespace-pre-wrap">{parts.body}</div>}
+              </div>
+            ) : (
+              turn.mine
+            )}
           </div>
         </div>
       )}
