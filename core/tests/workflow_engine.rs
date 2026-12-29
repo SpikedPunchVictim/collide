@@ -21,6 +21,11 @@ use collide_core::engine::{
 use collide_core::item::Category;
 use collide_core::non_empty::NonEmpty;
 use collide_core::pack::{HookEntry, PackManifest};
+use collide_core::ports::{ProviderError, TaskProvider};
+use collide_core::provider::{
+    ApplyParams, ApplyResult, GetParams, GetResult, InitializeParams, InitializeResult, ListParams,
+    ListResult, PreviewResult, WatchParams, WatchResult,
+};
 use collide_core::resolve::ImplementationRef;
 use collide_core::review_loop::{
     AcceptanceItem, AcceptanceStatus, CheckSummary, DiffScope, FindingDestination, FindingVerdict,
@@ -29,6 +34,7 @@ use collide_core::review_loop::{
     evaluate_acceptance, fast_fail_before_review,
 };
 use collide_core::state::{PhaseState, RunState};
+use collide_core::steps::StepRun;
 use collide_core::testing::{
     FakeAdapter, FakeHookRunner, FakeProvider, default_initialize, fake_task,
 };
@@ -99,7 +105,7 @@ fn collide_quick_runs_start_ops_ends_done_and_runs_end_ops() {
         })
     );
 
-    let run = engine
+    let (run, _) = engine
         .start_run(
             &req,
             &quick,
@@ -173,7 +179,7 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
         adoption: None,
     };
     let preview = engine.preview(&req, &review, &packs).unwrap();
-    let mut run = engine
+    let (mut run, _) = engine
         .start_run(
             &req,
             &review,
@@ -1116,4 +1122,95 @@ fn mixed_model_review_fanout_records_attribution_and_refuses_mutating_readonly_a
             .any(|e| e.to_string().contains("mutating") && e.to_string().contains("codex")),
         "expected mutating role refusal mentioning `codex`, got: {err:?}"
     );
+}
+
+/// A provider whose `apply` fails, and whose `get` fails too when `blind`.
+struct Broken {
+    inner: FakeProvider,
+    blind: bool,
+}
+
+fn down() -> ProviderError {
+    ProviderError::Failed {
+        message: "down".into(),
+    }
+}
+
+impl TaskProvider for Broken {
+    fn initialize(&self, params: &InitializeParams) -> Result<InitializeResult, ProviderError> {
+        self.inner.initialize(params)
+    }
+    fn list(&self, params: &ListParams) -> Result<ListResult, ProviderError> {
+        self.inner.list(params)
+    }
+    fn get(&self, params: &GetParams) -> Result<GetResult, ProviderError> {
+        if self.blind {
+            return Err(down());
+        }
+        self.inner.get(params)
+    }
+    fn watch(&self, params: &WatchParams) -> Result<WatchResult, ProviderError> {
+        self.inner.watch(params)
+    }
+    fn apply(&self, _params: &ApplyParams) -> Result<ApplyResult, ProviderError> {
+        Err(down())
+    }
+    fn preview(&self, params: &ApplyParams) -> Result<PreviewResult, ProviderError> {
+        self.inner.preview(params)
+    }
+}
+
+#[test]
+fn start_run_returns_a_failed_and_an_unknown_on_start_result() {
+    let packs = load_collide_pack();
+    let mut quick = packs["collide"].workflows["quick"].clone();
+    // A second op, to show what an unknown outcome leaves unrun.
+    quick.on_start.push(quick.on_start[0].clone());
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("fake-0001")],
+        workflow: "collide/quick".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+    for blind in [false, true] {
+        let provider = Broken {
+            inner: FakeProvider::new().with_task(fake_task(
+                "fake-0001",
+                "Task",
+                "todo",
+                Category::Backlog,
+            )),
+            blind,
+        };
+        let hooks = FakeHookRunner::new();
+        let adapter = FakeAdapter::new(Vec::new());
+        let engine = Engine {
+            adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+            hooks: &hooks,
+            provider: &provider,
+        };
+        let preview = engine.preview(&req, &quick, &packs).unwrap();
+        let (_, results) = engine
+            .start_run(
+                &req,
+                &quick,
+                &preview,
+                &MemoryLog::default(),
+                &default_initialize(),
+            )
+            .unwrap();
+        assert_eq!(results.len(), 2);
+        if blind {
+            assert!(matches!(
+                results[0].result,
+                Some(StepRun::OutcomeUnknown(_))
+            ));
+            assert_eq!(results[1].result, None);
+        } else {
+            assert!(matches!(results[0].result, Some(StepRun::Failed { .. })));
+            assert!(matches!(results[1].result, Some(StepRun::Failed { .. })));
+        }
+    }
 }

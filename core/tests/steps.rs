@@ -240,7 +240,7 @@ fn apply_after_a_kill(task: &str, op: &str, status: &str) -> (StepRun, usize) {
             &default_initialize(),
         )
         .unwrap();
-    (results[0].result.clone(), provider.applied().len())
+    (results[0].result.clone().unwrap(), provider.applied().len())
 }
 
 #[test]
@@ -285,6 +285,51 @@ fn a_killed_apply_is_checked_against_the_tasks_status_and_not_repeated() {
     assert!(apply(&log).is_err());
     log.lose_outcomes = false;
     let results = apply(&log).unwrap();
-    assert!(matches!(results[0].result, StepRun::Succeeded { .. }));
+    assert!(matches!(results[0].result, Some(StepRun::Succeeded { .. })));
     assert_eq!(provider.applied().len(), 1);
+}
+
+/// `setStatus { category }`, as the collide pack writes it.
+fn by_category() -> WorkflowOp {
+    WorkflowOp {
+        op: "setStatus".to_string(),
+        args: BTreeMap::from([("category".to_string(), "active".into())]),
+        when: None,
+    }
+}
+
+#[test]
+fn a_killed_apply_by_category_is_checked_against_the_status_of_the_category() {
+    // (the task's status after the kill, the `apply` calls the next attempt makes)
+    for (status, calls) in [("doing", 0), ("todo", 1)] {
+        let provider =
+            FakeProvider::new().with_task(fake_task("fake-0001", "Task", status, Category::Active));
+        let hooks = FakeHookRunner::new();
+        let engine = Engine {
+            adapters: BTreeMap::<String, &dyn AgentAdapter>::new(),
+            hooks: &hooks,
+            provider: &provider,
+        };
+        let log = MemoryLog::default();
+        log.append(EventBody::StepIntent {
+            step: "on_start-0-fake:fake-0001".to_string(),
+            kind: StepKind::SourceOp,
+            action: "apply".to_string(),
+        })
+        .unwrap();
+        let results = engine
+            .run_workflow_ops(
+                "on_start",
+                &[by_category()],
+                &a_run(),
+                None,
+                &log,
+                &default_initialize(),
+            )
+            .unwrap();
+        assert_eq!(provider.applied().len(), calls, "{status}");
+        if calls == 0 {
+            assert!(matches!(results[0].result, Some(StepRun::Succeeded { .. })));
+        }
+    }
 }

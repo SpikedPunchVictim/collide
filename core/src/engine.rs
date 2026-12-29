@@ -7,7 +7,7 @@ use crate::adapter::{AgentAdapter, PhaseFailure, PhaseOutcome, refuse_unmet_capa
 use crate::agent::ModelRef;
 use crate::domain::{AskHumanCause, CachedTask, PhaseRun, Run, RunTask};
 use crate::events::StepKind;
-use crate::item::OpDecl;
+use crate::item::{Category, OpDecl};
 use crate::non_empty::NonEmpty;
 use crate::pack::{PackManifest, Role};
 use crate::ports::{HookRunError, HookRunner, ProviderError, TaskProvider};
@@ -21,6 +21,7 @@ use crate::view::MAX_CEL_SOURCE_BYTES;
 use crate::workflow::{ASK_HUMAN, Adoption, EndTarget, Phase, Target, Then, Workflow, WorkflowOp};
 use crate::workflow_check::{check_adoption, check_launch, validate};
 use cel::{Context, Env, Value as CelValue};
+use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -168,11 +169,14 @@ pub enum ReadOnlyViolation {
     },
 }
 
-/// What one `on_start` or `on_end` op did (0.4, Lifecycle order): the op and what its step came to.
+/// What one `on_start` or `on_end` op did on one task (0.4, Lifecycle order).
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpResult {
     pub op: String,
-    pub result: StepRun,
+    /// The task's key.
+    pub task: String,
+    /// What the step came to. `None`: it did not run, because an earlier step's outcome is unknown.
+    pub result: Option<StepRun>,
 }
 
 /// One `apply` on one task, as a side-effect step (0.5).
@@ -187,7 +191,17 @@ impl StepTarget for ApplyStep<'_> {
     fn check(&self) -> Finding {
         let unsure = |reason: String| Finding::Inconclusive { reason };
         let declared = self.declared;
-        let wanted = self.params.args.get("status").and_then(Value::as_str);
+        // By category, the status written is the one the provider declares for it.
+        let wanted = match self.params.args.get("status") {
+            Some(status) => status.as_str(),
+            None => self
+                .params
+                .args
+                .get("category")
+                .and_then(|value| Category::deserialize(value).ok())
+                .and_then(|category| declared.category_status.get(&category))
+                .map(String::as_str),
+        };
         let category = declared
             .ops
             .iter()
@@ -391,7 +405,7 @@ impl Engine<'_> {
 
     /// Starts a run: builds the [`Run`] record at the workflow's first phase (round 1) and runs `on_start` ops
     /// through [`Engine::run_workflow_ops`]. `log` is the run's event log, and `declared` what the provider answered to
-    /// `initialize`.
+    /// `initialize`. The run comes back with what each op did, so a failed or unknown one does not lose its record.
     pub fn start_run(
         &self,
         request: &RunRequest,
@@ -399,13 +413,14 @@ impl Engine<'_> {
         preview: &RunPreview,
         log: &dyn StepLog,
         declared: &InitializeResult,
-    ) -> Result<Run, EngineError> {
+    ) -> Result<(Run, Vec<OpResult>), EngineError> {
         let start_phase = workflow.start_phase().ok_or_else(|| EngineError::Refused {
             message: format!("workflow `{}` declares no start phase", request.workflow),
         })?;
         let run = build_run(request, preview, start_phase, 1);
-        let _ = self.run_workflow_ops("on_start", &workflow.on_start, &run, None, log, declared)?;
-        Ok(run)
+        let results =
+            self.run_workflow_ops("on_start", &workflow.on_start, &run, None, log, declared)?;
+        Ok((run, results))
     }
 
     /// [`advance`], for a [`Run`] the engine holds.
@@ -465,7 +480,8 @@ impl Engine<'_> {
     /// Runs `on_start` or `on_end` ops through the provider's `apply` (0.4, Lifecycle order).
     ///
     /// Each op's optional `when:` CEL clause is evaluated with `outcome` bound (when present). A refusal from the
-    /// provider is recorded in the returned [`OpResult`] and skips only that task.
+    /// provider is recorded in the returned [`OpResult`] and skips only that task. After an unknown outcome nothing
+    /// more runs, and each op and task left is returned with no result.
     pub fn run_workflow_ops(
         &self,
         list: &str,
@@ -480,6 +496,8 @@ impl Engine<'_> {
             vars.insert("outcome".to_string(), Value::String(o.to_string()));
         }
         let mut results = Vec::new();
+        // A later op may build on one with an unknown outcome, so it waits with it.
+        let mut blocked = false;
         for (index, op) in ops.iter().enumerate() {
             if let Some(when_expr) = &op.when
                 && !eval_workflow_when(when_expr, &vars)?
@@ -487,6 +505,14 @@ impl Engine<'_> {
                 continue;
             }
             for task in &run.tasks {
+                if blocked {
+                    results.push(OpResult {
+                        op: op.op.clone(),
+                        task: task.key.clone(),
+                        result: None,
+                    });
+                    continue;
+                }
                 let id = task
                     .key
                     .split_once(':')
@@ -513,15 +539,12 @@ impl Engine<'_> {
                     &target,
                 )
                 .map_err(|message| EngineError::Refused { message })?;
-                let unknown = matches!(result, StepRun::OutcomeUnknown(_));
+                blocked = matches!(result, StepRun::OutcomeUnknown(_));
                 results.push(OpResult {
                     op: op.op.clone(),
-                    result,
+                    task: task.key.clone(),
+                    result: Some(result),
                 });
-                // A later op may build on this one, so it waits with it.
-                if unknown {
-                    return Ok(results);
-                }
             }
         }
         Ok(results)
