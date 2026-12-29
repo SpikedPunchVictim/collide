@@ -40,17 +40,18 @@ use crate::scratch::{self, ScratchSource};
 use crate::sources::changed_event;
 use crate::workspace::{BuiltinWorkspace, Git};
 use collide_core::change::{Actor, ActorKind};
+use collide_core::engine::{check_task_accepts, eval_workflow_when, workflow_task_ref};
 use collide_core::item::Category;
-use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
     AnswerKind, LaunchProblem, PreviewPhase, PreviewSetting, PreviewTask, QueueItem, QueueKind,
     RunDiffResult, RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef, SettingLayer,
 };
 use collide_core::ports::TaskProvider;
 use collide_core::prompt::{LinkedItem, linked_section, resolve_launch};
-use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause, GetParams, Task};
+use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause, GetParams, InitializeResult, Task};
+use collide_core::run_state::when_vars;
 use collide_core::state::RunState;
-use collide_core::workflow::{Phase, Prompt, Workflow};
+use collide_core::workflow::{Phase, Prompt, Workflow, WorkflowOp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cell::RefCell;
@@ -118,6 +119,48 @@ pub trait BoardTaskOps: Send + Sync {
         run: &str,
         line: &str,
     ) -> Result<(), String>;
+
+    /// What the source of `key` declared at `initialize`, for checking `accepts` and workflow ops.
+    fn task_declared(&self, _board: &str, _key: &str) -> Result<InitializeResult, String> {
+        Err("source declarations are not available on this task bridge".to_string())
+    }
+
+    /// Every pack loaded for `board`, with its manifest and on-disk folder.
+    fn loaded_packs(
+        &self,
+        _board: &str,
+        _root: &str,
+    ) -> Result<Vec<(String, collide_core::pack::PackManifest, std::path::PathBuf)>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Runs one `on_start` or `on_end` workflow op through the task's source (firing `task.before_status` before any
+    /// status-moving op, passing `category` directly to `apply`, and recording touched files when the source writes a
+    /// checkout).
+    #[allow(clippy::too_many_arguments)]
+    fn apply_workflow_op(
+        &self,
+        phases: &crate::phases::Phases,
+        board: &str,
+        key: &str,
+        _workflow: &str,
+        op: &WorkflowOp,
+        run: &str,
+        line: &str,
+        _launch: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<(), String> {
+        if let Some(category) = op
+            .args
+            .get("category")
+            .and_then(|v| serde_json::from_value::<Category>(v.clone()).ok())
+        {
+            return self.move_task(phases, board, key, category, run, line);
+        }
+        Err(format!(
+            "workflow op `{}` is not available on this task bridge",
+            op.op
+        ))
+    }
 }
 
 /// The Review item's title for a run that is done.
@@ -241,6 +284,16 @@ impl FileRuns {
     ) -> Result<RunPreviewResult, String> {
         let workflow = params.workflow.as_deref().unwrap_or(QUICK.workflow);
         let table = self.read_workflow(&params.board, board_root, workflow)?;
+        let workflow_pack = workflow.split_once('/').map(|(p, _)| p);
+        let packs_map = self.loaded_packs_map(&params.board, board_root);
+        if params.tasks.len() > 1
+            && let Some(tag) = workflow_task_ref(&table, workflow_pack, &packs_map)
+        {
+            return Err(format!(
+                "workflow `{workflow}` uses `{tag}`, which is only defined for a single task (got {} tasks)",
+                params.tasks.len()
+            ));
+        }
         let phases = preview_phases(&table);
         let (launch, _) = self
             .pack_prompts(&params.board, board_root, workflow, &table, &params.launch)
@@ -265,15 +318,27 @@ impl FileRuns {
         for key in &params.tasks {
             match self.task_now(&params.board, key) {
                 Ok(task) => {
-                    let accepted = task.state.category == Category::Ready;
-                    let lacks = if accepted {
-                        None
-                    } else {
-                        Some(format!(
+                    let source = scratch::split_id(key).0.unwrap_or(scratch::SOURCE);
+                    let declared = self.declared_of(&params.board, key).ok();
+                    let mut reasons = Vec::new();
+                    if let Some(existing) = self.live_run_for(&params.board, key) {
+                        reasons.push(format!("{key} already has a live run ({existing})"));
+                    }
+                    reasons.extend(check_task_accepts(
+                        workflow,
+                        &table,
+                        source,
+                        &task,
+                        declared.as_ref(),
+                    ));
+                    if task.state.category != Category::Ready {
+                        reasons.push(format!(
                             "status is `{}`; only a ready task can be started",
                             task.state.status
-                        ))
-                    };
+                        ));
+                    }
+                    let accepted = reasons.is_empty();
+                    let lacks = (!accepted).then(|| reasons.join("; "));
                     tasks.push(PreviewTask {
                         key: key.clone(),
                         status: task.state.status,
@@ -442,7 +507,17 @@ impl FileRuns {
                 problems.push(problem("name the task to run"));
                 None
             }
-            _ => {
+            many => {
+                if let Some(t) = &table {
+                    let workflow_pack = workflow.split_once('/').map(|(p, _)| p);
+                    let packs_map = self.loaded_packs_map(&params.board, board_root);
+                    if let Some(tag) = workflow_task_ref(t, workflow_pack, &packs_map) {
+                        problems.push(problem(format!(
+                            "workflow `{workflow}` uses `{tag}`, which is only defined for a single task (got {} tasks)",
+                            many.len()
+                        )));
+                    }
+                }
                 problems.push(problem(format!(
                     "{workflow} runs one task at a time; name one task"
                 )));
@@ -450,9 +525,25 @@ impl FileRuns {
             }
         };
         let task = key.as_deref().and_then(|key| {
-            self.ready_task(&params.board, key)
+            let found = self
+                .ready_task(&params.board, key)
                 .map_err(|found| problems.push(found))
-                .ok()
+                .ok();
+            if let Some(existing) = self.live_run_for(&params.board, key) {
+                problems.push(task_problem(
+                    key,
+                    format!("{key} already has a live run ({existing})"),
+                ));
+            }
+            let found = found?;
+            if let Some(t) = &table {
+                let source = scratch::split_id(key).0.unwrap_or(scratch::SOURCE);
+                let declared = self.declared_of(&params.board, key).ok();
+                for msg in check_task_accepts(workflow, t, source, &found, declared.as_ref()) {
+                    problems.push(task_problem(key, msg));
+                }
+            }
+            Some(found)
         });
         let base = self.checkout_base(board_root, problems);
         let model = self.check_agent(None, params.budget_usd, problems);
@@ -597,22 +688,79 @@ impl FileRuns {
         ))
     }
 
-    /// Once the run is recorded: links it to its board and task, and takes the task `active`. Under the claims lock,
-    /// the task is read again, so a task that another start took first is refused. The run of a re-prompt takes a task
-    /// that is in review, and the person's answer is what claims it.
+    /// Returns the live run currently claiming `(board, key)`, if any.
+    pub(super) fn live_run_for(&self, board: &str, key: &str) -> Option<String> {
+        locked(&self.claims)
+            .get(&(board.to_string(), key.to_string()))
+            .cloned()
+    }
+
+    /// Releases `(board, key)` from `claims` if it is still held by `run`.
+    pub(super) fn release_claim(&self, board: &str, key: &str, run: &str) {
+        let mut claims = locked(&self.claims);
+        let claim_key = (board.to_string(), key.to_string());
+        if claims.get(&claim_key).is_some_and(|held| held == run) {
+            claims.remove(&claim_key);
+        }
+    }
+
+    fn declared_of(&self, board: &str, key: &str) -> Result<InitializeResult, String> {
+        if scratch::split_id(key).0 == Some(scratch::SOURCE) {
+            return ScratchSource::new(self.config.store.clone(), board)
+                .initialize(&collide_core::provider::InitializeParams {
+                    config: BTreeMap::new(),
+                    root: String::new(),
+                    board: None,
+                })
+                .map_err(|e| e.to_string());
+        }
+        self.task_ops
+            .get()
+            .ok_or_else(|| "the daemon has no board source bridge installed".to_string())?
+            .task_declared(board, key)
+    }
+
+    fn loaded_packs_map(
+        &self,
+        board: &str,
+        root: &str,
+    ) -> BTreeMap<String, collide_core::pack::PackManifest> {
+        self.task_ops
+            .get()
+            .and_then(|ops| ops.loaded_packs(board, root).ok())
+            .map(|packs| packs.into_iter().map(|(name, m, _)| (name, m)).collect())
+            .unwrap_or_default()
+    }
+
+    /// Once the run is recorded: links it to its board and task, claims it atomically under [`FileRuns::claims`], and
+    /// runs the workflow's `on_start` ops. Releasing the claims lock before calling the provider or point hooks avoids
+    /// blocking unrelated launches while still guaranteeing two concurrent starts on the same task never both succeed.
     pub(super) fn claim(
         &self,
         phases: &crate::phases::Phases,
         run: &str,
         quick: &QuickRun,
     ) -> Result<(), Vec<LaunchProblem>> {
-        let _claims = locked(&self.claims);
-        let task = if quick.follows.is_some() {
-            self.task_now(&quick.board, &quick.task)
-        } else {
-            self.ready_task(&quick.board, &quick.task)
-        }
-        .map_err(|found| vec![found])?;
+        let claim_key = (quick.board.clone(), quick.task.clone());
+        let task = {
+            let mut claims = locked(&self.claims);
+            if let Some(existing) = claims.get(&claim_key)
+                && existing != run
+            {
+                return Err(vec![task_problem(
+                    &quick.task,
+                    format!("{} already has a live run ({existing})", quick.task),
+                )]);
+            }
+            let task = if quick.follows.is_some() {
+                self.task_now(&quick.board, &quick.task)
+            } else {
+                self.ready_task(&quick.board, &quick.task)
+            }
+            .map_err(|found| vec![found])?;
+            claims.insert(claim_key.clone(), run.to_string());
+            task
+        };
         let launch = RunLaunch {
             board: Some(quick.board.clone()),
             tasks: vec![RunTaskRef {
@@ -625,11 +773,113 @@ impl FileRuns {
         };
         match self.config.store.set_run_launch(run, &launch) {
             Ok(true) => {}
-            Ok(false) => return Err(vec![problem("the run was not recorded")]),
-            Err(error) => return Err(vec![problem(format!("linking the run: {error}"))]),
+            Ok(false) => {
+                self.release_claim(&quick.board, &quick.task, run);
+                return Err(vec![problem("the run was not recorded")]);
+            }
+            Err(error) => {
+                self.release_claim(&quick.board, &quick.task, run);
+                return Err(vec![problem(format!("linking the run: {error}"))]);
+            }
         }
-        self.move_task(phases, quick, QUICK.on_start, run)
-            .map_err(|message| vec![task_problem(&quick.task, message)])
+        let started = match quick.table.as_ref() {
+            Some(table) => self.run_lifecycle_ops(phases, quick, &table.on_start, None, run),
+            None => self.move_task(phases, quick, QUICK.on_start, run),
+        };
+        started.map_err(|message| {
+            self.release_claim(&quick.board, &quick.task, run);
+            vec![task_problem(&quick.task, message)]
+        })
+    }
+
+    /// Runs `on_start` or `on_end` ops of a workflow, evaluating each op's `when:` CEL clause (with `outcome` bound
+    /// when present) and applying each matching op through the task's source.
+    pub(super) fn run_lifecycle_ops(
+        &self,
+        phases: &crate::phases::Phases,
+        quick: &QuickRun,
+        ops: &[WorkflowOp],
+        outcome: Option<&str>,
+        run: &str,
+    ) -> Result<(), String> {
+        let mut vars = when_vars(&quick.launch, &[], None);
+        if let Some(o) = outcome {
+            vars.insert("outcome".to_string(), serde_json::Value::String(o.to_string()));
+        }
+        for op in ops {
+            if let Some(when_expr) = &op.when {
+                if outcome.is_none() && when_expr.contains("outcome") {
+                    continue;
+                }
+                if !eval_workflow_when(when_expr, &vars).map_err(|e| e.to_string())? {
+                    continue;
+                }
+            }
+            if let Some(ops_bridge) = self.task_ops.get() {
+                ops_bridge.apply_workflow_op(
+                    phases,
+                    &quick.board,
+                    &quick.task,
+                    &quick.workflow,
+                    op,
+                    run,
+                    &quick.base_branch,
+                    &quick.launch,
+                )?;
+            } else {
+                let (source, id) = scratch::split_id(&quick.task);
+                if source != Some(scratch::SOURCE) {
+                    return Err(format!(
+                        "{} is not a scratch task, and no board source bridge is installed",
+                        quick.task
+                    ));
+                }
+                self.apply_scratch_op(phases, &quick.board, id, op, run)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_scratch_op(
+        &self,
+        phases: &crate::phases::Phases,
+        board: &str,
+        id: &str,
+        op: &WorkflowOp,
+        run: &str,
+    ) -> Result<(), String> {
+        let applied = ScratchSource::new(self.config.store.clone(), board)
+            .apply(&ApplyParams {
+                actor: None,
+                op: op.op.clone(),
+                id: Some(id.to_string()),
+                args: op.args.clone(),
+                version: None,
+                checkout: None,
+            })
+            .map_err(|error| error.to_string())?;
+        match applied {
+            ApplyResult::Ok { items, .. } => {
+                for effect in &items {
+                    let written = phases.append_event(
+                        Actor {
+                            kind: ActorKind::Workflow,
+                            run: Some(run.to_string()),
+                            phase: None,
+                        },
+                        changed_event(scratch::SOURCE, effect, ChangeCause::Store, None),
+                    );
+                    if let Err(error) = written {
+                        self.log(&format!(
+                            "run {run}: the change of scratch:{id} was written but its event was not: {error}"
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            ApplyResult::Refused { message } => Err(message),
+            ApplyResult::Conflict { .. } => Err(format!("scratch:{id} changed under the run")),
+        }
     }
 
     /// Moves the task to the status its source declares for `category`, and records the change as the run's.
@@ -710,10 +960,8 @@ impl FileRuns {
         // Before the Review item, so a client that finds the item finds the span.
         self.record_head(&run, &phase, &live.workspace, super::Head::End);
         let (to, title) = match (to, committed) {
-            (RunState::Ended { .. }, Ok(())) => (
-                RunState::Ended {
-                    outcome: NonEmpty::new("done").expect("the text is not empty"),
-                },
+            (RunState::Ended { outcome }, Ok(())) => (
+                RunState::Ended { outcome },
                 READY_TITLE.to_string(),
             ),
             (RunState::Ended { .. }, Err(_)) => (
@@ -724,9 +972,19 @@ impl FileRuns {
             (RunState::Stopped {}, _) => (RunState::Stopped {}, self.stopped_title(&run, &phase)),
             (other, _) => (other, failed_title(self.failure_of(&run, &phase))),
         };
-        if let Err(message) = self.move_task(phases, &quick, QUICK.on_end, &run) {
+        let end_outcome = match &to {
+            RunState::Ended { outcome } => Some(outcome.as_str()),
+            _ => None,
+        };
+        let ended_ops = match quick.table.as_ref() {
+            Some(table) => {
+                self.run_lifecycle_ops(phases, &quick, &table.on_end, end_outcome, &run)
+            }
+            None => self.move_task(phases, &quick, QUICK.on_end, &run),
+        };
+        if let Err(message) = ended_ops {
             self.log(&format!(
-                "run {run}: {} was not moved to review: {message}",
+                "run {run}: end ops for {} failed: {message}",
                 quick.task
             ));
         }

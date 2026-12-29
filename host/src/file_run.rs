@@ -781,8 +781,9 @@ pub struct FileRuns {
     gates_running: Mutex<HashMap<String, PathBuf>>,
     /// The boards whose cache is being cleared ([`FileRuns::hold_cache`]).
     cache_clearing: Mutex<HashSet<String>>,
-    /// Held while a prompt run claims its task, so two starts on one task cannot both find it ready.
-    claims: Mutex<()>,
+    /// Maps `(board, task_key)` to the live run currently holding it, so two concurrent starts cannot both claim the
+    /// same task even when the workflow has no `on_start` status move.
+    claims: Mutex<BTreeMap<(String, String), String>>,
     /// Held while accept merges into a checkout, so two accepts never meet in git's own lock.
     merging: Mutex<()>,
     /// The worktrees accept and discard remove, which the corpus reads.
@@ -946,6 +947,7 @@ impl FileRuns {
         let mut live = HashMap::new();
         let mut presences = HashMap::new();
         let mut git_hosts = HashMap::new();
+        let mut claims = BTreeMap::new();
         match config.store.run_contexts() {
             Ok(rows) => {
                 for (run, json) in rows {
@@ -957,6 +959,18 @@ impl FileRuns {
                                 config
                                     .live
                                     .started(&run, Path::new(&ctx.workspace_path), false);
+                            }
+                            if matches!(
+                                ctx.run_state,
+                                RunState::Running {}
+                                    | RunState::Paused { .. }
+                                    | RunState::Integrating {}
+                            ) && let Some(quick) = &ctx.quick
+                            {
+                                claims.insert(
+                                    (quick.board.clone(), quick.task.clone()),
+                                    run.clone(),
+                                );
                             }
                             presences.insert(run.clone(), ctx.presence);
                             git_hosts.insert(run.clone(), ctx.hosts.git_hosts.clone());
@@ -985,7 +999,7 @@ impl FileRuns {
             cache_waits: Mutex::new(HashMap::new()),
             gates_running: Mutex::new(HashMap::new()),
             cache_clearing: Mutex::new(HashSet::new()),
-            claims: Mutex::new(()),
+            claims: Mutex::new(claims),
             merging: Mutex::new(()),
             leaving: Arc::default(),
             task_ops: std::sync::OnceLock::new(),
@@ -1303,6 +1317,9 @@ impl FileRuns {
                     && let Err(error) = self.remove_unkept_worktree(phases, &mut live)
                 {
                     self.log(&format!("run {run}: {error}"));
+                }
+                if let Some(quick) = &live.ctx.quick {
+                    self.release_claim(&quick.board, &quick.task, &run);
                 }
                 locked(&self.live).remove(&run);
                 for each in &problems {
@@ -2760,18 +2777,20 @@ impl FileRuns {
         {
             self.push_agent_setup(run, Some(&end.key.phase), CANARY_FAILURE);
         }
-        if live.ctx.mode != RunMode::Interactive
-            && self.go_to_next_phase(phases, &mut live, &end.state)
-        {
-            return;
+        let mut outcome_override = None;
+        if live.ctx.mode != RunMode::Interactive {
+            match self.go_to_next_phase(phases, &mut live, &end.state) {
+                next_phase::AfterPhase::Continued => return,
+                next_phase::AfterPhase::End(state) => outcome_override = state,
+            }
         }
-        let to = match end.state {
+        let to = outcome_override.unwrap_or_else(|| match end.state {
             PhaseState::Ended {} => RunState::Ended {
                 outcome: NonEmpty::new("the phase ended").expect("the text is not empty"),
             },
             PhaseState::Stopped {} => RunState::Stopped {},
             _ => RunState::Failed {},
-        };
+        });
         // A prompt run goes on to its review before it shows as final, so a client that sees it final finds the item.
         // A prompt run keeps its end head once its leftovers are committed, in `finish_quick`, so the span holds them.
         if live.ctx.quick.is_none() {
@@ -3567,6 +3586,13 @@ impl FileRuns {
     /// Records the run's move to `to`, from the state the context holds, and keeps `to` in the context.
     fn record_run_state(&self, phases: &Phases, live: &mut Live, to: RunState) {
         let run = live.ctx.run.clone();
+        if matches!(
+            to,
+            RunState::Ended { .. } | RunState::Failed {} | RunState::Stopped {}
+        ) && let Some(quick) = &live.ctx.quick
+        {
+            self.release_claim(&quick.board, &quick.task, &run);
+        }
         let from = std::mem::replace(&mut live.ctx.run_state, to.clone());
         if let Err(error) = self.record_run(phases, &run, Some(from), to) {
             self.log(&format!("run {run}: a move was not recorded: {error}"));

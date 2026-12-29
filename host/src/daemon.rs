@@ -3903,6 +3903,224 @@ impl BoardTaskOps for DaemonTaskOps {
             ApplyResult::Conflict { .. } => Err(format!("{key} changed under the run")),
         }
     }
+
+    fn task_declared(
+        &self,
+        board: &str,
+        key: &str,
+    ) -> Result<collide_core::provider::InitializeResult, String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let root = board_root(&shared, board).map_err(|e| e.message)?;
+        let Some((source_name, _)) = key.split_once(':') else {
+            return Err(format!("{key} must name a source as `<source>:<id>`"));
+        };
+        let source =
+            source_of(&shared, board, &root, source_name).map_err(|e| source_failed(e).message)?;
+        source.declared().map_err(|e| source_failed(e).message)
+    }
+
+    fn loaded_packs(
+        &self,
+        board: &str,
+        root: &str,
+    ) -> Result<Vec<(String, collide_core::pack::PackManifest, PathBuf)>, String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let board = BoardRef {
+            id: board,
+            root: Path::new(root),
+        };
+        shared
+            .sources
+            .loaded_packs(board, &tools_path(&shared))
+            .map_err(|e| source_failed(e).message)
+    }
+
+    fn apply_workflow_op(
+        &self,
+        phases: &Phases,
+        board: &str,
+        key: &str,
+        workflow: &str,
+        op: &collide_core::workflow::WorkflowOp,
+        run: &str,
+        line: &str,
+        launch: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<(), String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let root = board_root(&shared, board).map_err(|e| e.message)?;
+        let Some((source_name, id)) = key.split_once(':') else {
+            return Err(format!("{key} must name a source as `<source>:<id>`"));
+        };
+        let source =
+            source_of(&shared, board, &root, source_name).map_err(|e| source_failed(e).message)?;
+        let declared = source.declared().map_err(|e| source_failed(e).message)?;
+        let task = source
+            .get(&GetParams {
+                id: id.to_string(),
+                checkout: source.writes_checkout().then(|| root.clone()),
+            })
+            .map_err(|e| source_failed(e).message)?
+            .task
+            .ok_or_else(|| format!("the board has no task {key}"))?;
+        let actor = Actor {
+            kind: ActorKind::Workflow,
+            run: Some(run.to_string()),
+            phase: None,
+        };
+        if let Some(target) =
+            collide_core::engine::op_target_status(op, task.kind.as_deref(), &declared)
+        {
+            fire_task_before_status(
+                &shared, phases, board, &root, workflow, &task, &target, op, &actor, run, line,
+                launch,
+            )?;
+        }
+        let apply = ApplyParams {
+            actor: None,
+            op: op.op.clone(),
+            id: Some(id.to_string()),
+            args: op.args.clone(),
+            version: Some(task.version),
+            checkout: source.writes_checkout().then(|| root.clone()),
+        };
+        if source.writes_checkout() {
+            let commit = LineCommit {
+                message: format!("Apply `{}` to {key} (run {run})", op.op),
+                line: line.to_string(),
+            };
+            return write_and_commit(&shared, board, actor, &source, &apply, commit);
+        }
+        let result = apply_and_record(&shared, board, actor, &source, &apply)
+            .map_err(|e| source_failed(e).message)?;
+        match settled(&result) {
+            Applied::Done => Ok(()),
+            Applied::Problem(message) => Err(message),
+        }
+    }
+}
+
+/// Fires `task.before_status` for every matching binding in the board's loaded packs before a workflow op applies.
+/// Records a `gate.verdict` event for each handler run and returns `Err` when any handler refuses, fails, errors, or
+/// answers `unverified`.
+#[allow(clippy::too_many_arguments)]
+fn fire_task_before_status(
+    shared: &Shared,
+    phases: &Phases,
+    board: &str,
+    root: &str,
+    workflow: &str,
+    task: &collide_core::provider::Task,
+    target: &collide_core::change::ItemState,
+    op: &collide_core::workflow::WorkflowOp,
+    actor: &Actor,
+    run: &str,
+    line: &str,
+    launch: &BTreeMap<String, serde_json::Value>,
+) -> Result<(), String> {
+    let board_ref = BoardRef {
+        id: board,
+        root: Path::new(root),
+    };
+    let loaded = shared
+        .sources
+        .loaded_packs(board_ref, &tools_path(shared))
+        .unwrap_or_default();
+    let pack_dirs: BTreeMap<String, PathBuf> = loaded
+        .iter()
+        .map(|(name, _, dir)| (name.clone(), dir.clone()))
+        .collect();
+    let packs_map: BTreeMap<String, collide_core::pack::PackManifest> = loaded
+        .into_iter()
+        .map(|(name, manifest, _)| (name, manifest))
+        .collect();
+    let bindings = collide_core::engine::matching_before_status_bindings(&packs_map, target.category);
+    if bindings.is_empty() {
+        return Ok(());
+    }
+    let change = collide_core::engine::before_status_change(op, task, target, actor.clone());
+    let hook_task = collide_core::engine::hook_task_of(task);
+    let run_dir = shared.paths.runs_dir.join(run).join("points");
+    let mut point_state: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+    for (pack_name, binding, mut entry, handler_name) in bindings {
+        if binding.timeout.is_some() {
+            entry.timeout = binding.timeout;
+        }
+        let input = collide_core::hook::HookInput {
+            protocol: collide_core::hook::HOOK_PROTOCOL,
+            hook: format!("{pack_name}/{handler_name}"),
+            pack: pack_name.to_string(),
+            workflow: Some(workflow.to_string()),
+            board: board.to_string(),
+            line: line.to_string(),
+            experiment: None,
+            run: Some(run.to_string()),
+            launch: launch.clone(),
+            config: BTreeMap::new(),
+            tasks: vec![hook_task.clone()],
+            phase: None,
+            workspace: None,
+            history: Vec::new(),
+            state: collide_core::hook::HookState {
+                run: BTreeMap::new(),
+                workspace: BTreeMap::new(),
+                point: point_state.clone(),
+            },
+            change: Some(change.clone()),
+            latest_run: None,
+        };
+        let req = collide_core::ports::HookRequest {
+            kind: collide_core::hook::HookKind::Point,
+            entry,
+            input,
+        };
+        let mut exec = crate::hooks::HookExecutor::new(&run_dir).with_line_root(root);
+        if let Some(dir) = pack_dirs.get(pack_name) {
+            exec = exec.with_pack_dir(dir);
+        }
+        let result = collide_core::ports::HookRunner::run(&exec, &req).map_err(|error| {
+            format!(
+                "task.before_status handler `{pack_name}/{handler_name}` failed to run: {error}"
+            )
+        })?;
+        let _ = phases.append_event(
+            actor.clone(),
+            collide_core::events::EventBody::GateVerdict {
+                pack: pack_name.to_string(),
+                gate: handler_name.clone(),
+                status: result.status,
+                run: Some(run.to_string()),
+                phase: None,
+                point: Some(collide_core::points::Point::TaskBeforeStatus),
+                message: result.message.clone(),
+            },
+        );
+        if matches!(
+            result.status,
+            collide_core::hook::HookStatus::Refused
+                | collide_core::hook::HookStatus::Fail
+                | collide_core::hook::HookStatus::Error
+                | collide_core::hook::HookStatus::Unverified
+        ) {
+            return Err(if result.message.is_empty() {
+                format!(
+                    "task.before_status refused by `{pack_name}/{handler_name}` ({:?})",
+                    result.status
+                )
+            } else {
+                result.message
+            });
+        }
+        for (k, v) in result.outputs {
+            point_state.insert(k, v);
+        }
+    }
+    Ok(())
 }
 
 /// `run.diff` (ts-0078-ye): the files a prompt run's branch changed since the commit it started from, and with `path`

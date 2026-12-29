@@ -1214,3 +1214,366 @@ fn start_run_returns_a_failed_and_an_unknown_on_start_result() {
         }
     }
 }
+
+#[test]
+fn on_start_and_on_end_fire_task_before_status_and_when_reads_outcome() {
+    use collide_core::change::Via;
+    use collide_core::events::EventBody;
+    use collide_core::hook::{HookKind, HookStatus};
+    use collide_core::points::Point;
+    use collide_core::steps::StepLog;
+    use collide_core::testing::hook_result;
+
+    let pack: PackManifest = serde_json::from_value(json!({
+        "apiVersion": "collide/v0",
+        "name": "hooked",
+        "gates": {
+            "guard-active": { "script": "hooks/active.sh" },
+            "guard-review": { "script": "hooks/review.sh" }
+        },
+        "bindings": [
+            { "point": "task.before_status", "match": ["active"], "gate": "guard-active" },
+            { "point": "task.before_status", "match": ["review"], "gate": "guard-review" }
+        ],
+        "roles": {
+            "builder": { "agent": "claude" }
+        },
+        "workflows": {
+            "ship": {
+                "on_start": [{ "op": "setStatus", "args": { "category": "active" } }],
+                "on_end": [{ "op": "setStatus", "args": { "category": "review" }, "when": "outcome == \"closed\"" }],
+                "phases": {
+                    "build": { "role": "builder", "prompt": "build", "then": { "end": "closed" } }
+                }
+            }
+        }
+    }))
+    .unwrap();
+    let wf = pack.workflows["ship"].clone();
+    let packs = BTreeMap::from([("hooked".into(), pack)]);
+    let provider = FakeProvider::new().with_task(fake_task(
+        "fake-0001",
+        "Ship it",
+        "todo",
+        Category::Ready,
+    ));
+    let hooks = FakeHookRunner::new()
+        .on("hooked/guard-active", [Ok(hook_result(HookStatus::Ok, "ok"))])
+        .on("hooked/guard-review", [Ok(hook_result(HookStatus::Ok, "ok"))]);
+    let adapter = FakeAdapter::new(Vec::new());
+    let engine = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider,
+    };
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("fake-0001")],
+        workflow: "hooked/ship".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+    let init = default_initialize();
+    let preview = engine.preview(&req, &wf, &packs).unwrap();
+    let run = engine.adopt(
+        &RunRequest {
+            adoption: Some(Adoption {
+                phase: "build".into(),
+                round: 1,
+            }),
+            ..req
+        },
+        &wf,
+        &preview,
+    )
+    .unwrap();
+
+    let log = MemoryLog::default();
+    let start_res = engine
+        .run_workflow_ops_with_packs("on_start", &wf.on_start, &run, None, &log, &init, &packs)
+        .unwrap();
+    assert!(matches!(start_res[0].result, Some(StepRun::Succeeded { .. })));
+    assert_eq!(provider.applied().len(), 1);
+    assert_eq!(provider.applied()[0].args.get("category"), Some(&json!("active")));
+    assert_eq!(
+        provider
+            .get(&GetParams {
+                id: "fake-0001".into(),
+                checkout: None
+            })
+            .unwrap()
+            .task
+            .unwrap()
+            .state
+            .status,
+        "doing"
+    );
+
+    // `outcome == "aborted"` skips `on_end` and does not fire `task.before_status`.
+    let skipped = engine
+        .run_workflow_ops_with_packs(
+            "on_end",
+            &wf.on_end,
+            &run,
+            Some("aborted"),
+            &log,
+            &init,
+            &packs,
+        )
+        .unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(hooks.calls().len(), 1);
+    assert_eq!(provider.applied().len(), 1);
+
+    // `outcome == "closed"` fires `guard-review` (not `guard-active`) and moves to `review`.
+    let end_res = engine
+        .run_workflow_ops_with_packs(
+            "on_end",
+            &wf.on_end,
+            &run,
+            Some("closed"),
+            &log,
+            &init,
+            &packs,
+        )
+        .unwrap();
+    assert!(matches!(end_res[0].result, Some(StepRun::Succeeded { .. })));
+    assert_eq!(provider.applied().len(), 2);
+    assert_eq!(
+        provider
+            .get(&GetParams {
+                id: "fake-0001".into(),
+                checkout: None
+            })
+            .unwrap()
+            .task
+            .unwrap()
+            .state
+            .status,
+        "review"
+    );
+
+    let calls = hooks.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].kind, HookKind::Point);
+    assert_eq!(calls[0].input.hook, "hooked/guard-active");
+    let c0 = calls[0].input.change.as_ref().unwrap();
+    assert_eq!(c0.via, Via::Workflow);
+    assert_eq!(c0.from.as_ref().unwrap().status, "todo");
+    assert_eq!(c0.to.as_ref().unwrap().status, "doing");
+    assert!(c0.category_moved);
+
+    assert_eq!(calls[1].input.hook, "hooked/guard-review");
+    let c1 = calls[1].input.change.as_ref().unwrap();
+    assert_eq!(c1.from.as_ref().unwrap().status, "doing");
+    assert_eq!(c1.to.as_ref().unwrap().status, "review");
+
+    let verdicts: Vec<_> = log
+        .events()
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.body {
+            EventBody::GateVerdict {
+                gate, point, status, ..
+            } => Some((gate, point, status)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        verdicts,
+        vec![
+            ("guard-active".into(), Some(Point::TaskBeforeStatus), HookStatus::Ok),
+            ("guard-review".into(), Some(Point::TaskBeforeStatus), HookStatus::Ok),
+        ]
+    );
+
+    // Refusing `task.before_status` stops `apply` from running.
+    let blocker = FakeHookRunner::new()
+        .on("hooked/guard-active", [Ok(hook_result(HookStatus::Refused, "blocked by policy"))]);
+    let provider2 = FakeProvider::new().with_task(fake_task(
+        "fake-0002",
+        "Blocked",
+        "todo",
+        Category::Ready,
+    ));
+    let engine2 = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &blocker,
+        provider: &provider2,
+    };
+    let mut run2 = run.clone();
+    run2.tasks[0].key = "fake:fake-0002".into();
+    let blocked = engine2
+        .run_workflow_ops_with_packs(
+            "on_start",
+            &wf.on_start,
+            &run2,
+            None,
+            &MemoryLog::default(),
+            &init,
+            &packs,
+        )
+        .unwrap();
+    assert!(matches!(
+        &blocked[0].result,
+        Some(StepRun::Failed { message }) if message.contains("blocked by policy")
+    ));
+    assert!(provider2.applied().is_empty());
+}
+
+#[test]
+fn preview_refuses_missing_operations_and_categories_on_smaller_provider() {
+    use collide_core::item::{OpDecl, StatusDecl};
+    use collide_core::provider::{Capabilities, Scope};
+
+    let mut init = default_initialize();
+    init.scope = Scope::Global;
+    init.statuses = vec![
+        StatusDecl {
+            name: "todo".into(),
+            category: Category::Ready,
+            unmapped: false,
+        },
+        StatusDecl {
+            name: "doing".into(),
+            category: Category::Active,
+            unmapped: false,
+        },
+    ];
+    init.category_status = BTreeMap::from([
+        (Category::Ready, "todo".into()),
+        (Category::Active, "doing".into()),
+    ]);
+    init.ops = vec![OpDecl {
+        name: "create".into(),
+        moves_to: None,
+        args: None,
+        checkouts: Vec::new(),
+    }];
+    init.capabilities = Capabilities {
+        watch: false,
+        create: true,
+        collections: false,
+        preview: false,
+    };
+
+    let provider = FakeProvider::new()
+        .with_initialize(init.clone())
+        .with_task(fake_task("fake-0001", "Minimal", "todo", Category::Ready));
+    let packs = load_collide_pack();
+    let quick = packs["collide"].workflows["quick"].clone();
+    let hooks = FakeHookRunner::new();
+    let adapter = FakeAdapter::new(Vec::new());
+    let engine = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider,
+    };
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("fake-0001")],
+        workflow: "collide/quick".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+    let errs = engine.preview(&req, &quick, &packs).unwrap_err();
+    let joined: String = errs
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(joined.contains("operation `setStatus`"), "{joined}");
+
+    // Now declare `setStatus` but omit `review` category status.
+    init.ops = vec![OpDecl {
+        name: "setStatus".into(),
+        moves_to: None,
+        args: Some(json!({
+            "type": "object",
+            "properties": {
+                "category": { "enum": ["ready", "active"] }
+            }
+        })),
+        checkouts: Vec::new(),
+    }];
+    let provider2 = FakeProvider::new()
+        .with_initialize(init)
+        .with_task(fake_task("fake-0001", "No review", "todo", Category::Ready));
+    let engine2 = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider2,
+    };
+    let errs2 = engine2.preview(&req, &quick, &packs).unwrap_err();
+    let joined2: String = errs2
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(joined2.contains("category `review`"), "{joined2}");
+}
+
+#[test]
+fn preview_refuses_workflow_using_task_fields_for_several_tasks() {
+    let pack: PackManifest = serde_json::from_value(json!({
+        "apiVersion": "collide/v0",
+        "name": "demo",
+        "roles": {
+            "builder": {
+                "agent": "claude",
+                "env": { "LABEL": "{{ task.labelId }}" }
+            }
+        },
+        "workflows": {
+            "labeled": {
+                "phases": {
+                    "build": { "role": "builder", "prompt": "build" }
+                }
+            }
+        }
+    }))
+    .unwrap();
+    let wf = pack.workflows["labeled"].clone();
+    let packs = BTreeMap::from([("demo".into(), pack)]);
+    let provider = FakeProvider::new();
+    let hooks = FakeHookRunner::new();
+    let adapter = FakeAdapter::new(Vec::new());
+    let engine = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider,
+    };
+
+    // Single task is accepted.
+    let single = RunRequest {
+        tasks: vec![sample_cached_task("fake-0001")],
+        workflow: "demo/labeled".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+    assert!(engine.preview(&single, &wf, &packs).is_ok());
+
+    // Multiple tasks are refused, naming `task.labelId`.
+    let many = RunRequest {
+        tasks: vec![
+            sample_cached_task("fake-0001"),
+            sample_cached_task("fake-0002"),
+        ],
+        workflow: "demo/labeled".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+    let errs = engine.preview(&many, &wf, &packs).unwrap_err();
+    let joined: String = errs
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(joined.contains("task.labelId"), "{joined}");
+}

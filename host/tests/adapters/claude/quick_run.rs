@@ -1408,3 +1408,342 @@ fn a_run_whose_agent_was_never_told_its_task_failed_at_its_start_and_was_not_sto
             .contains("sending the task")
     );
 }
+
+#[test]
+fn preview_refuses_missing_accepts_source_field_and_operation() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    own_pack(
+        &fx,
+        "  need_source:\n    accepts: { sources: [plan] }\n    phases:\n      make: { role: collide/builder, prompt: make }\n  \
+         need_field:\n    accepts: { fields: [labelId] }\n    phases:\n      make: { role: collide/builder, prompt: make }\n  \
+         need_op:\n    on_start: [{ op: comment }]\n    phases:\n      make: { role: collide/builder, prompt: make }\n",
+    );
+    trust_the_line(&mut fx, &board);
+
+    for (wf, expected) in [
+        ("mine/need_source", "source `scratch`"),
+        ("mine/need_field", "field `labelId`"),
+        ("mine/need_op", "operation `comment`"),
+    ] {
+        let preview: RunPreviewResult =
+            call(&mut fx, "run.preview", &start_params(&board, &[&key], Some(wf)));
+        assert!(!preview.tasks[0].accepted, "{wf}: {preview:?}");
+        let lacks = preview.tasks[0].lacks.as_deref().unwrap_or("");
+        assert!(lacks.contains(expected), "{wf}: {lacks}");
+    }
+}
+
+#[test]
+fn workflow_using_task_field_is_refused_for_several_tasks_in_preview_and_start() {
+    let root = TempRoot::new();
+    let (mut fx, board, key1) = quick(&root, &[]);
+    let key2 = create(&mut fx, &board, "Second task");
+    own_pack(
+        &fx,
+        "  labeled:\n    phases:\n      make:\n        role: collide/builder\n        prompt: make\n        env: { LABEL: \"{{ task.labelId }}\" }\n",
+    );
+    trust_the_line(&mut fx, &board);
+
+    let params = start_params(&board, &[&key1, &key2], Some("mine/labeled"));
+    let (err_code, err_msg) = rpc_error(&mut fx, "run.preview", &params);
+    assert_eq!(err_code, code::CONFLICT);
+    assert!(err_msg.contains("task.labelId"), "{err_msg}");
+
+    let refused = refusal(start(&mut fx, &params));
+    assert!(
+        refused.iter().any(|msg| msg.contains("task.labelId")),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn concurrent_launches_of_a_task_with_no_on_start_move_refuse_the_second() {
+    use collide_host::owner_client::OwnerClient;
+    use std::sync::{Arc, Barrier};
+
+    let root = TempRoot::new();
+    let hang = [json!({"expect": {"type": "user"}}), json!({"sleep": 60})];
+    let (mut fx, board, key) = quick(&root, &hang);
+    own_pack(
+        &fx,
+        "  no_move:\n    phases:\n      make: { role: collide/builder, prompt: make }\n",
+    );
+    trust_the_line(&mut fx, &board);
+
+    let paths = fx.paths();
+    let barrier = Arc::new(Barrier::new(2));
+    let mut handles = Vec::new();
+    for _ in 0..2 {
+        let paths = paths.clone();
+        let barrier = barrier.clone();
+        let params = start_params(&board, &[&key], Some("mine/no_move"));
+        handles.push(std::thread::spawn(move || {
+            let mut client = OwnerClient::connect(&paths, "concurrent-test").unwrap();
+            barrier.wait();
+            client
+                .call::<_, RunStartResult>("run.start", &params, Some(Duration::from_secs(60)))
+                .unwrap()
+        }));
+    }
+    let results: Vec<RunStartResult> = handles
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .collect();
+    let started: Vec<&str> = results
+        .iter()
+        .filter_map(|r| match r {
+            RunStartResult::Started { run } => Some(run.as_str()),
+            _ => None,
+        })
+        .collect();
+    let refused: Vec<_> = results
+        .iter()
+        .filter_map(|r| match r {
+            RunStartResult::Refused { problems } => Some(problems),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started.len(), 1, "{results:?}");
+    assert_eq!(refused.len(), 1, "{results:?}");
+    assert!(
+        refused[0][0].message.contains("live run"),
+        "{:?}",
+        refused[0]
+    );
+
+    let _: RunStopResult = call(
+        &mut fx,
+        "run.stop",
+        &RunStopParams {
+            run: started[0].to_string(),
+            grace_secs: Some(1),
+        },
+    );
+}
+
+#[test]
+fn on_start_and_on_end_fire_task_before_status_bindings_and_gate_refusal_blocks_apply() {
+    use collide_core::hook::HookStatus;
+    use collide_core::points::Point;
+
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("done.txt", "ok\n")]);
+    let pack = fx.repo.join(".collide/packs/gated");
+    fs::create_dir_all(pack.join("hooks")).unwrap();
+    let ok_hook = "#!/bin/sh\nprintf '{\"status\":\"ok\",\"message\":\"allowed\"}\\n' > \"$COLLIDE_RESULT\"\n";
+    let deny_hook = "#!/bin/sh\nprintf '{\"status\":\"refused\",\"message\":\"denied by gate\"}\\n' > \"$COLLIDE_RESULT\"\n";
+    for (name, body) in [("allow.sh", ok_hook), ("deny.sh", deny_hook)] {
+        let path = pack.join("hooks").join(name);
+        fs::write(&path, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    fs::write(
+        pack.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: gated
+version: 1.0.0
+gates:
+  allow_move: { script: hooks/allow.sh }
+  deny_move: { script: hooks/deny.sh }
+bindings:
+  - { point: task.before_status, match: [active], gate: allow_move }
+  - { point: task.before_status, match: [review], gate: allow_move }
+workflows:
+  go:
+    on_start: [{ op: setStatus, args: { category: active } }]
+    on_end: [{ op: setStatus, args: { category: review }, when: 'outcome == "closed"' }]
+    phases:
+      make: { role: collide/builder, prompt: make, then: { end: closed } }
+  blocked:
+    on_start: [{ op: setStatus, args: { category: active } }]
+    phases:
+      make: { role: collide/builder, prompt: make }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/gated\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "gated pack"]);
+    trust_the_line(&mut fx, &board);
+
+    let RunStartResult::Started { run } =
+        start(&mut fx, &start_params(&board, &[&key], Some("gated/go")))
+    else {
+        panic!("expected gated/go to start");
+    };
+    let _review = wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(task(&mut fx, &board, &key).state.category, Category::Review);
+    let verdicts: Vec<_> = fx
+        .events()
+        .into_iter()
+        .filter_map(|e| match e {
+            EventBody::GateVerdict {
+                run: Some(r),
+                point: Some(Point::TaskBeforeStatus),
+                status,
+                ..
+            } if r == run => Some(status),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(verdicts, [HookStatus::Ok, HookStatus::Ok]);
+
+    // Now swap the active binding to `deny_move` and verify `on_start` is refused without moving the task.
+    let yaml = fs::read_to_string(pack.join("pack.yaml")).unwrap();
+    fs::write(
+        pack.join("pack.yaml"),
+        yaml.replace(
+            "match: [active], gate: allow_move",
+            "match: [active], gate: deny_move",
+        ),
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "deny active"]);
+    trust_the_line(&mut fx, &board);
+
+    let key2 = create(&mut fx, &board, "Should stay ready");
+    let refused = refusal(start(
+        &mut fx,
+        &start_params(&board, &[&key2], Some("gated/blocked")),
+    ));
+    assert!(
+        refused.iter().any(|m| m.contains("denied by gate")),
+        "{refused:?}"
+    );
+    assert_eq!(task(&mut fx, &board, &key2).state.category, Category::Ready);
+}
+
+#[test]
+fn plan_provider_on_start_and_on_end_move_by_category_and_record_only_touched_file() {
+    let node_bin = std::env::var_os("PATH")
+        .and_then(|paths| {
+            std::env::split_paths(&paths)
+                .map(|dir| dir.join("node"))
+                .find(|candidate| candidate.is_file())
+        })
+        .expect("node must be installed on PATH to run the real collide/plan provider");
+    let root = TempRoot::new();
+    let (mut fx, board, _scratch_key) = quick(&root, &[write_file("change.txt", "ok\n")]);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&node_bin, fx.root.join("bin/node")).unwrap();
+    #[cfg(not(unix))]
+    fs::copy(&node_bin, fx.root.join("bin/node")).unwrap();
+    let epic_dir = fx.repo.join(".collide/planning/epics/ep-001-aa-alpha");
+    fs::create_dir_all(epic_dir.join("tasks")).unwrap();
+    fs::create_dir_all(epic_dir.join("proposals")).unwrap();
+    fs::write(
+        epic_dir.join("epic.md"),
+        "---\nid: ep-001-aa\nkind: epic\nstatus: active\ntitle: \"Alpha\"\nowners: []\nlinks: []\n---\n",
+    )
+    .unwrap();
+    let task_rel = ".collide/planning/epics/ep-001-aa-alpha/tasks/ts-0001-aa-first.md";
+    fs::write(
+        fx.repo.join(task_rel),
+        "---\nid: ts-0001-aa\nkind: task\nstatus: ready\ntitle: \"First plan task\"\nowners: []\nlinks: []\n---\n\n## Goal\nShip it.\n",
+    )
+    .unwrap();
+    fs::write(
+        epic_dir.join("proposals/pr-0001-aa-prop.md"),
+        "---\nid: pr-0001-aa\nkind: proposal\nstatus: draft\ntitle: \"A proposal\"\nowners: []\nlinks: []\n---\n\n## Features\n",
+    )
+    .unwrap();
+    own_pack(
+        &fx,
+        r#"  flow:
+    accepts: { sources: [plan] }
+    on_start: [{ op: setStatus, args: { category: active } }]
+    on_end: [{ op: setStatus, args: { category: review }, when: 'outcome == "closed"' }]
+    phases:
+      make: { role: collide/builder, prompt: make, then: { end: closed } }
+  need_field:
+    accepts: { sources: [plan], fields: [labelId] }
+    phases:
+      make: { role: collide/builder, prompt: make }
+  need_op:
+    on_start: [{ op: comment }]
+    phases:
+      make: { role: collide/builder, prompt: make }
+"#,
+    );
+    trust_the_line(&mut fx, &board);
+
+    // Wait for plan source to index both items.
+    wait_until("plan source indexes items", Duration::from_secs(30), || {
+        let res: TaskGetResult = call(
+            &mut fx,
+            "task.get",
+            &TaskGetParams {
+                board: board.clone(),
+                id: "plan:ts-0001-aa".into(),
+                checkout: None,
+            },
+        );
+        res.task.is_some()
+    });
+
+    // Preview accepts the plan task for `mine/flow`.
+    let ok_preview: RunPreviewResult = call(
+        &mut fx,
+        "run.preview",
+        &start_params(&board, &["plan:ts-0001-aa"], Some("mine/flow")),
+    );
+    assert!(ok_preview.tasks[0].accepted, "{ok_preview:?}");
+
+    // Preview refuses the plan task when it lacks a required field or operation.
+    for (wf, expected) in [
+        ("mine/need_field", "field `labelId`"),
+        ("mine/need_op", "operation `comment`"),
+    ] {
+        let preview: RunPreviewResult = call(
+            &mut fx,
+            "run.preview",
+            &start_params(&board, &["plan:ts-0001-aa"], Some(wf)),
+        );
+        assert!(!preview.tasks[0].accepted, "{wf}: {preview:?}");
+        let lacks = preview.tasks[0].lacks.as_deref().unwrap_or("");
+        assert!(lacks.contains(expected), "{wf}: {lacks}");
+    }
+
+    // Preview refuses a plan proposal because its `setStatus` takes `status`, not `category`.
+    let prop_preview: RunPreviewResult = call(
+        &mut fx,
+        "run.preview",
+        &start_params(&board, &["plan:pr-0001-aa"], Some("mine/flow")),
+    );
+    assert!(!prop_preview.tasks[0].accepted, "{prop_preview:?}");
+    let prop_lacks = prop_preview.tasks[0].lacks.as_deref().unwrap_or("");
+    assert!(prop_lacks.contains("category"), "{prop_lacks}");
+
+    // Leave an unrelated dirty file in the board root; `record` must NOT commit it.
+    fs::write(fx.repo.join("unrelated.txt"), "leave me dirty\n").unwrap();
+
+    let RunStartResult::Started { run } = start(
+        &mut fx,
+        &start_params(&board, &["plan:ts-0001-aa"], Some("mine/flow")),
+    ) else {
+        panic!("expected mine/flow to start on plan:ts-0001-aa");
+    };
+    let _review = wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(
+        task(&mut fx, &board, "plan:ts-0001-aa").state.category,
+        Category::Review
+    );
+
+    let log = git_out(&fx.repo, &["log", "-n", "2", "--name-only", "--pretty=format:%s"]);
+    assert!(log.contains("Apply `setStatus` to plan:ts-0001-aa"), "{log}");
+    assert!(log.contains(task_rel), "{log}");
+    assert!(!log.contains("unrelated.txt"), "{log}");
+
+    let status = git_out(&fx.repo, &["status", "--porcelain"]);
+    assert!(status.contains("unrelated.txt"), "{status}");
+}

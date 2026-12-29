@@ -5,14 +5,20 @@
 
 use crate::adapter::{AgentAdapter, PhaseFailure, PhaseOutcome, refuse_unmet_capabilities};
 use crate::agent::ModelRef;
+use crate::change::{Actor, ActorKind, Change, FieldDiff, ItemState, Via};
 use crate::domain::{AskHumanCause, CachedTask, PhaseRun, Run, RunTask};
 use crate::events::{Event, EventBody, StepKind};
-use crate::hook::HookStatus;
+use crate::hook::{
+    HOOK_PROTOCOL, HookInput, HookKind, HookState, HookStatus, HookTask,
+};
 use crate::item::{Category, OpDecl};
 use crate::non_empty::NonEmpty;
-use crate::pack::{PackManifest, Role};
+use crate::pack::{Binding, HookEntry, PackManifest, Role};
+use crate::points::Point;
 use crate::ports::{HookRequest, HookRunError, HookRunner, ProviderError, TaskProvider};
-use crate::provider::{ApplyParams, ApplyResult, GetParams, InitializeResult};
+use crate::provider::{
+    ApplyParams, ApplyResult, GetParams, InitializeParams, InitializeResult, Task,
+};
 use crate::resolve::{
     ImplementationRef, ResolveError, ResolvedImplementations, resolve_implementations,
 };
@@ -585,34 +591,47 @@ impl Engine<'_> {
             }
         };
 
-        // Check `accepts`: sources and required fields per task.
-        if let Some(accepts) = &workflow.accepts {
-            for cached in &request.tasks {
-                if !accepts.sources.is_empty() && !accepts.sources.contains(&cached.source) {
-                    errors.push(EngineError::Refused {
-                        message: format!(
-                            "workflow `{}` does not accept task `{}` from source `{}`",
-                            request.workflow, cached.task.id, cached.source
-                        ),
-                    });
-                }
-                for field in &accepts.fields {
-                    let has_field = cached.task.template_fields.contains_key(field)
-                        || cached.task.fields.contains_key(field);
-                    if !has_field {
-                        errors.push(EngineError::Refused {
-                            message: format!(
-                                "workflow `{}` requires field `{field}`, which task `{}` lacks",
-                                request.workflow, cached.task.id
-                            ),
-                        });
-                    }
-                }
+        let workflow_pack = request.workflow.split_once('/').map(|(p, _)| p);
+
+        // A workflow that uses `task.*` is only defined for a single task (0.5, 0.7).
+        if request.tasks.len() > 1
+            && let Some(tag) = workflow_task_ref(workflow, workflow_pack, packs)
+        {
+            errors.push(EngineError::Refused {
+                message: format!(
+                    "workflow `{}` uses `{tag}`, which is only defined for a single task (got {} tasks)",
+                    request.workflow,
+                    request.tasks.len()
+                ),
+            });
+        }
+
+        let declared = if !workflow.on_start.is_empty() || !workflow.on_end.is_empty() {
+            self.provider
+                .initialize(&InitializeParams {
+                    config: BTreeMap::new(),
+                    root: String::new(),
+                    board: None,
+                })
+                .ok()
+        } else {
+            None
+        };
+
+        // Check `accepts`: sources, required fields, and required workflow operations per task.
+        for cached in &request.tasks {
+            for message in check_task_accepts(
+                &request.workflow,
+                workflow,
+                &cached.source,
+                &cached.task,
+                declared.as_ref(),
+            ) {
+                errors.push(EngineError::Refused { message });
             }
         }
 
         // Check roles, adapters, capabilities, and collect model refs.
-        let workflow_pack = request.workflow.split_once('/').map(|(p, _)| p);
         let mut models = BTreeMap::new();
         for (_phase_name, phase) in workflow.phases.iter() {
             let Phase::Agent(agent_phase) = phase else {
@@ -768,6 +787,24 @@ impl Engine<'_> {
         log: &dyn StepLog,
         declared: &InitializeResult,
     ) -> Result<Vec<OpResult>, EngineError> {
+        let empty = BTreeMap::new();
+        self.run_workflow_ops_with_packs(list, ops, run, outcome, log, declared, &empty)
+    }
+
+    /// Runs `on_start` or `on_end` ops, firing `task.before_status` against every matching binding in `packs` before
+    /// each status-moving op applies to a task (0.4, Lifecycle order). A blocking verdict (`Refused`, `Fail`, `Error`,
+    /// or `Unverified`) stops the chain and skips applying that op to that task.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_workflow_ops_with_packs(
+        &self,
+        list: &str,
+        ops: &[WorkflowOp],
+        run: &Run,
+        outcome: Option<&str>,
+        log: &dyn StepLog,
+        declared: &InitializeResult,
+        packs: &BTreeMap<String, PackManifest>,
+    ) -> Result<Vec<OpResult>, EngineError> {
         // Nothing keeps hook outputs yet, so `state` is empty here.
         let mut vars = crate::run_state::when_vars(&run.launch, &[], None);
         if let Some(o) = outcome {
@@ -797,6 +834,26 @@ impl Engine<'_> {
                     .map(|(_, id)| id)
                     .unwrap_or(&task.key)
                     .to_string();
+                let current_task = self
+                    .provider
+                    .get(&GetParams {
+                        id: id.clone(),
+                        checkout: None,
+                    })
+                    .ok()
+                    .and_then(|got| got.task);
+                if let Some(current) = current_task.as_ref()
+                    && let Some(target) = op_target_status(op, current.kind.as_deref(), declared)
+                    && let Err(message) =
+                        self.fire_before_status(run, op, current, &target, declared, packs, log)
+                {
+                    results.push(OpResult {
+                        op: op.op.clone(),
+                        task: task.key.clone(),
+                        result: Some(StepRun::Failed { message }),
+                    });
+                    continue;
+                }
                 let target = ApplyStep {
                     provider: self.provider,
                     params: ApplyParams {
@@ -827,6 +884,415 @@ impl Engine<'_> {
         }
         Ok(results)
     }
+
+    /// Fires `task.before_status` for one task and every matching binding in `packs`. Returns `Err(message)` when a
+    /// handler refuses, fails, errors, or returns `unverified`.
+    #[allow(clippy::too_many_arguments)]
+    fn fire_before_status(
+        &self,
+        run: &Run,
+        op: &WorkflowOp,
+        task: &Task,
+        target: &ItemState,
+        _declared: &InitializeResult,
+        packs: &BTreeMap<String, PackManifest>,
+        log: &dyn StepLog,
+    ) -> Result<(), String> {
+        let bindings = matching_before_status_bindings(packs, target.category);
+        if bindings.is_empty() {
+            return Ok(());
+        }
+        let actor = Actor {
+            kind: ActorKind::Workflow,
+            run: Some(run.id.clone()),
+            phase: None,
+        };
+        let change = before_status_change(op, task, target, actor);
+        let hook_task = hook_task_of(task);
+        let mut point_state: BTreeMap<String, Value> = BTreeMap::new();
+        for (pack_name, binding, mut entry, handler_name) in bindings {
+            if binding.timeout.is_some() {
+                entry.timeout = binding.timeout;
+            }
+            let input = HookInput {
+                protocol: HOOK_PROTOCOL,
+                hook: format!("{pack_name}/{handler_name}"),
+                pack: pack_name.to_string(),
+                workflow: Some(run.workflow.clone()),
+                board: String::new(),
+                line: run.line.clone(),
+                experiment: None,
+                run: Some(run.id.clone()),
+                launch: run.launch.clone(),
+                config: BTreeMap::new(),
+                tasks: vec![hook_task.clone()],
+                phase: None,
+                workspace: None,
+                history: Vec::new(),
+                state: HookState {
+                    run: BTreeMap::new(),
+                    workspace: BTreeMap::new(),
+                    point: point_state.clone(),
+                },
+                change: Some(change.clone()),
+                latest_run: None,
+            };
+            let request = HookRequest {
+                entry,
+                kind: HookKind::Point,
+                input,
+            };
+            let result = self.hooks.run(&request).map_err(|error| {
+                format!(
+                    "task.before_status handler `{pack_name}/{handler_name}` failed to run: {error}"
+                )
+            })?;
+            let _ = log.append(EventBody::GateVerdict {
+                pack: pack_name.to_string(),
+                gate: handler_name.clone(),
+                status: result.status,
+                run: Some(run.id.clone()),
+                phase: None,
+                point: Some(Point::TaskBeforeStatus),
+                message: result.message.clone(),
+            });
+            if matches!(
+                result.status,
+                HookStatus::Refused | HookStatus::Fail | HookStatus::Error | HookStatus::Unverified
+            ) {
+                return Err(if result.message.is_empty() {
+                    format!(
+                        "task.before_status refused by `{pack_name}/{handler_name}` ({:?})",
+                        result.status
+                    )
+                } else {
+                    result.message
+                });
+            }
+            for (k, v) in result.outputs {
+                point_state.insert(k, v);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The ops that apply to an item of `kind`: the provider's own, then the kind's (a kind's op of one name replaces
+/// the provider's).
+pub fn applicable_ops(init: &InitializeResult, kind: Option<&str>) -> Vec<OpDecl> {
+    let mut ops = init.ops.clone();
+    if let Some(decl) = init
+        .kinds
+        .iter()
+        .find(|decl| Some(decl.name.as_str()) == kind)
+    {
+        for op in &decl.ops {
+            ops.retain(|existing| existing.name != op.name);
+            ops.push(op.clone());
+        }
+    }
+    ops
+}
+
+/// The lowercase wire name of `category` (e.g. `"active"`, `"review"`).
+pub fn category_name(category: Category) -> &'static str {
+    match category {
+        Category::Backlog => "backlog",
+        Category::Ready => "ready",
+        Category::Active => "active",
+        Category::Review => "review",
+        Category::Done => "done",
+        Category::Dropped => "dropped",
+    }
+}
+
+/// Checks whether `workflow` accepts `task` from `source`: `accepts.sources`, `accepts.fields`, and (when `declared`
+/// is given) every operation and category/status used by `on_start` and `on_end`. Returns one clear message per lack.
+pub fn check_task_accepts(
+    workflow_name: &str,
+    workflow: &Workflow,
+    source: &str,
+    task: &Task,
+    declared: Option<&InitializeResult>,
+) -> Vec<String> {
+    let mut lacks = Vec::new();
+    if let Some(accepts) = &workflow.accepts {
+        if !accepts.sources.is_empty() && !accepts.sources.iter().any(|s| s == source) {
+            lacks.push(format!(
+                "workflow `{workflow_name}` does not accept task `{}` from source `{source}`",
+                task.id
+            ));
+        }
+        for field in &accepts.fields {
+            let has_field =
+                task.template_fields.contains_key(field) || task.fields.contains_key(field);
+            if !has_field {
+                lacks.push(format!(
+                    "workflow `{workflow_name}` requires field `{field}`, which task `{}` lacks",
+                    task.id
+                ));
+            }
+        }
+    }
+    if let Some(init) = declared {
+        let ops = applicable_ops(init, task.kind.as_deref());
+        let mut seen = BTreeSet::new();
+        for op in workflow.on_start.iter().chain(&workflow.on_end) {
+            let Some(decl) = ops.iter().find(|decl| decl.name == op.op) else {
+                if seen.insert(op.op.clone()) {
+                    lacks.push(format!(
+                        "workflow `{workflow_name}` requires operation `{}`, which source `{source}` lacks for task `{}`",
+                        op.op, task.id
+                    ));
+                }
+                continue;
+            };
+            if let Some(category_val) = op.args.get("category") {
+                if let Some(props) = decl
+                    .args
+                    .as_ref()
+                    .and_then(|schema| schema.get("properties"))
+                    .and_then(Value::as_object)
+                    && !props.contains_key("category")
+                {
+                    lacks.push(format!(
+                        "workflow `{workflow_name}` uses operation `{}` with `category`, which task `{}` does not support",
+                        op.op, task.id
+                    ));
+                    continue;
+                }
+                let Ok(category) = Category::deserialize(category_val) else {
+                    lacks.push(format!(
+                        "workflow `{workflow_name}` uses unknown category `{category_val}` in operation `{}`",
+                        op.op
+                    ));
+                    continue;
+                };
+                let has_category = init.category_status.contains_key(&category)
+                    || init.statuses.iter().any(|s| s.category == category);
+                if !has_category {
+                    lacks.push(format!(
+                        "workflow `{workflow_name}` moves to category `{}`, which source `{source}` has no status for",
+                        category_name(category)
+                    ));
+                }
+            }
+            if let Some(status_name) = op.args.get("status").and_then(Value::as_str) {
+                let kind_statuses = init
+                    .kinds
+                    .iter()
+                    .find(|k| Some(k.name.as_str()) == task.kind.as_deref())
+                    .map(|k| &k.statuses);
+                let statuses = kind_statuses
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&init.statuses);
+                if !statuses.iter().any(|s| s.name == status_name) {
+                    lacks.push(format!(
+                        "workflow `{workflow_name}` sets status `{status_name}`, which source `{source}` lacks for task `{}`",
+                        task.id
+                    ));
+                }
+            }
+        }
+    }
+    lacks
+}
+
+/// Resolves the target [`ItemState`] of a status-moving [`WorkflowOp`], or `None` when the op does not declare a
+/// status change.
+pub fn op_target_status(
+    op: &WorkflowOp,
+    kind: Option<&str>,
+    declared: &InitializeResult,
+) -> Option<ItemState> {
+    let kind_statuses = declared
+        .kinds
+        .iter()
+        .find(|k| Some(k.name.as_str()) == kind)
+        .map(|k| &k.statuses);
+    let statuses = kind_statuses
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&declared.statuses);
+    if let Some(status) = op.args.get("status").and_then(Value::as_str) {
+        return statuses
+            .iter()
+            .find(|decl| decl.name == status)
+            .map(|decl| ItemState {
+                status: decl.name.clone(),
+                category: decl.category,
+            });
+    }
+    if let Some(category_val) = op.args.get("category") {
+        let category = Category::deserialize(category_val).ok()?;
+        let status_name = declared.category_status.get(&category).cloned();
+        let decl = status_name
+            .as_deref()
+            .and_then(|name| statuses.iter().find(|d| d.name == name))
+            .or_else(|| statuses.iter().find(|d| d.category == category));
+        return decl.map(|decl| ItemState {
+            status: decl.name.clone(),
+            category: decl.category,
+        });
+    }
+    let ops = applicable_ops(declared, kind);
+    let moves_to = ops.iter().find(|d| d.name == op.op)?.moves_to?;
+    statuses
+        .iter()
+        .find(|d| d.category == moves_to)
+        .map(|decl| ItemState {
+            status: decl.name.clone(),
+            category: decl.category,
+        })
+}
+
+/// Every binding in `packs` on `task.before_status` that matches `category` (by `match:` when set, or all when unset).
+pub fn matching_before_status_bindings(
+    packs: &BTreeMap<String, PackManifest>,
+    category: Category,
+) -> Vec<(&str, &Binding, HookEntry, String)> {
+    let cat = category_name(category);
+    let mut found = Vec::new();
+    for (pack_name, manifest) in packs {
+        for binding in &manifest.bindings {
+            if binding.point != Point::TaskBeforeStatus.name() {
+                continue;
+            }
+            if let Some(matches) = &binding.matches
+                && !matches.iter().any(|m| m == cat)
+            {
+                continue;
+            }
+            if let Some(gate) = &binding.gate {
+                if let Some(entry) = manifest.gates.get(gate) {
+                    found.push((pack_name.as_str(), binding, entry.clone(), gate.clone()));
+                }
+            } else if let Some(script) = &binding.script {
+                let entry = HookEntry {
+                    script: script.clone(),
+                    timeout: binding.timeout,
+                    grace: None,
+                    outputs: BTreeMap::new(),
+                };
+                found.push((pack_name.as_str(), binding, entry, script.clone()));
+            }
+        }
+    }
+    found
+}
+
+/// Builds the [`Change`] payload passed to a `task.before_status` handler before a workflow op applies.
+pub fn before_status_change(
+    op: &WorkflowOp,
+    task: &Task,
+    target: &ItemState,
+    actor: Actor,
+) -> Change {
+    let category_moved = task.state.category != target.category;
+    let mut diff = BTreeMap::new();
+    if task.state.status != target.status {
+        diff.insert(
+            "status".to_string(),
+            FieldDiff::Changed {
+                from: Value::String(task.state.status.clone()),
+                to: Value::String(target.status.clone()),
+            },
+        );
+    }
+    Change {
+        op: Some(op.op.clone()),
+        args: op.args.clone(),
+        from: Some(task.state.clone()),
+        to: Some(target.clone()),
+        diff,
+        category_moved,
+        via: Via::Workflow,
+        actor,
+        batch: None,
+        effects: Vec::new(),
+        effect_of: None,
+        renamed: Vec::new(),
+        checkout: task.checkout.clone(),
+        files: Vec::new(),
+    }
+}
+
+/// Converts a provider [`Task`] to a body-free [`HookTask`] for point hook stdin.
+pub fn hook_task_of(task: &Task) -> HookTask {
+    let short_id = task
+        .key
+        .split_once(':')
+        .map(|(_, id)| id)
+        .unwrap_or(&task.id)
+        .to_string();
+    HookTask {
+        key: task.key.clone(),
+        short_id,
+        kind: task.kind.clone().unwrap_or_else(|| "task".to_string()),
+        state: task.state.clone(),
+        path: task.path.clone().unwrap_or_default(),
+        template_fields: task.template_fields.clone(),
+        fields: task.fields.clone(),
+        links: Vec::new(),
+    }
+}
+
+/// Returns the first `task.*` (or `task`) template reference found in `workflow`'s phase labels, phase `env`,
+/// fan-out instance labels, or referenced role `env`, or `None` when none is used.
+pub fn workflow_task_ref(
+    workflow: &Workflow,
+    workflow_pack: Option<&str>,
+    packs: &BTreeMap<String, PackManifest>,
+) -> Option<String> {
+    let find_in = |text: &str| -> Option<String> {
+        let mut rest = text;
+        while let Some(start) = rest.find("{{") {
+            let body_start = start + 2;
+            let Some(end_rel) = rest[body_start..].find("}}") else {
+                break;
+            };
+            let body = rest[body_start..body_start + end_rel].trim();
+            if body == "task" || body.starts_with("task.") {
+                return Some(body.to_string());
+            }
+            rest = &rest[body_start + end_rel + 2..];
+        }
+        None
+    };
+
+    for (_name, phase) in workflow.phases.iter() {
+        let label = match phase {
+            Phase::Agent(p) => p.label.as_deref(),
+            Phase::Script(p) => p.label.as_deref(),
+            Phase::Wait(p) => p.label.as_deref(),
+            Phase::Human(p) => p.label.as_deref(),
+        };
+        if let Some(found) = label.and_then(find_in) {
+            return Some(found);
+        }
+        let env = match phase {
+            Phase::Agent(p) => Some(&p.env),
+            Phase::Script(p) => Some(&p.env),
+            Phase::Wait(p) => Some(&p.env),
+            Phase::Human(_) => None,
+        };
+        if let Some(env) = env {
+            for value in env.values() {
+                if let Some(found) = find_in(value) {
+                    return Some(found);
+                }
+            }
+        }
+        if let Phase::Agent(agent) = phase
+            && let Some((_qualified, role)) = lookup_role(&agent.role, workflow_pack, packs)
+        {
+            for value in role.env.values() {
+                if let Some(found) = find_in(value) {
+                    return Some(found);
+                }
+            }
+        }
+    }
+    None
 }
 
 fn build_run(request: &RunRequest, preview: &RunPreview, phase: &str, round: u32) -> Run {

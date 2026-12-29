@@ -62,6 +62,11 @@ const REVIEW_ASKS: [&str; 5] = [
 /// Wall-clock timeout for a workflow `then:` decision script.
 const DECISION_SCRIPT_TIMEOUT: Duration = Duration::from_secs(30);
 
+pub(super) enum AfterPhase {
+    Continued,
+    End(Option<RunState>),
+}
+
 pub(super) enum NextStep {
     /// The ended phase has gates, which run before anything follows it.
     Gates,
@@ -69,8 +74,9 @@ pub(super) enum NextStep {
     StartNext,
     /// The run paused waiting for the owner at `QueueKind::AskHuman`.
     AskedHuman,
-    /// The workflow ended (or cannot proceed) and the run should finish for Review.
-    EndRun,
+    /// The workflow ended (or cannot proceed) and the run should finish for Review, with the workflow's outcome when
+    /// `advance` produced one.
+    EndRun(Option<RunState>),
 }
 
 impl FileRuns {
@@ -132,38 +138,39 @@ impl FileRuns {
         ctx.phase_required_sections = agent.required_sections.clone();
     }
 
-    /// Starts the phase that follows the one that ended in `state`. `false` when none does, and the run is to end.
+    /// Starts the phase that follows the one that ended in `state`. Returns [`AfterPhase::End`] when none does and
+    /// the run is to end (carrying the workflow's outcome when `advance` produced one).
     pub(super) fn go_to_next_phase(
         self: &Arc<Self>,
         phases: &Phases,
         live: &mut Live,
         state: &PhaseState,
-    ) -> bool {
+    ) -> AfterPhase {
         if *state != (PhaseState::Ended {}) {
-            return false;
+            return AfterPhase::End(None);
         }
         let Some(own) = self.live_of(&live.ctx.run) else {
-            return false;
+            return AfterPhase::End(None);
         };
         match self.choose_next(phases, live) {
-            Ok(NextStep::EndRun) => return false,
+            Ok(NextStep::EndRun(outcome)) => return AfterPhase::End(outcome),
             Err(message) => {
                 let run = &live.ctx.run;
                 self.log(&format!("run {run}: it goes to its review: {message}"));
-                return false;
+                return AfterPhase::End(None);
             }
             next => self.go_on(phases, own, live, next),
         }
-        true
+        AfterPhase::Continued
     }
 
     /// Puts the run at the phase that follows, not started yet.
     fn choose_next(&self, phases: &Phases, live: &mut Live) -> Result<NextStep, String> {
         let Some(quick) = live.ctx.quick.clone() else {
-            return Ok(NextStep::EndRun);
+            return Ok(NextStep::EndRun(None));
         };
         let Some(table) = quick.table.clone() else {
-            return Ok(NextStep::EndRun);
+            return Ok(NextStep::EndRun(None));
         };
         let last = live.ctx.phase.clone();
         let last_phase_id = live.ctx.phase_id();
@@ -299,10 +306,10 @@ impl FileRuns {
     /// What the ended phase's `then:` says, once its checks and gates have passed.
     pub(super) fn route(&self, phases: &Phases, live: &mut Live) -> Result<NextStep, String> {
         let Some(quick) = live.ctx.quick.clone() else {
-            return Ok(NextStep::EndRun);
+            return Ok(NextStep::EndRun(None));
         };
         let Some(table) = quick.table.clone() else {
-            return Ok(NextStep::EndRun);
+            return Ok(NextStep::EndRun(None));
         };
         let last = live.ctx.phase.clone();
         let last_round = live.ctx.rounds.get(&last).copied().unwrap_or(1);
@@ -379,7 +386,7 @@ impl FileRuns {
         let source = live.ctx.human_phase.clone().unwrap_or_else(|| last.clone());
 
         match next {
-            Advance::Ended { .. } => Ok(NextStep::EndRun),
+            Advance::Ended { outcome } => Ok(NextStep::EndRun(Some(RunState::Ended { outcome }))),
             Advance::AskHuman {
                 cause: AskHumanCause::Budget,
             } => {
@@ -413,7 +420,8 @@ impl FileRuns {
                 self.push_ask_human(phases, live, &ask_token, &cause, &title, show, tokens);
                 Ok(NextStep::AskedHuman)
             }
-            Advance::Failed | Advance::Stopped => Ok(NextStep::EndRun),
+            Advance::Failed => Ok(NextStep::EndRun(Some(RunState::Failed {}))),
+            Advance::Stopped => Ok(NextStep::EndRun(Some(RunState::Stopped {}))),
             Advance::Phase { name, round } => {
                 if round > MAX_ROUNDS {
                     return Err(format!("`{name}` has run {MAX_ROUNDS} times"));

@@ -530,7 +530,7 @@ impl FileRuns {
                     self.start_due_phase(phases, own);
                 }
             }
-            Ok(NextStep::EndRun) => self.end_held(phases, live, true),
+            Ok(NextStep::EndRun(outcome)) => self.end_held_state(phases, live, outcome, true),
             Err(message) => {
                 self.log(&format!(
                     "run {}: it goes to its review: {message}",
@@ -550,18 +550,30 @@ impl FileRuns {
 
     /// Sends a run with no live phase to its review.
     fn end_held(&self, phases: &Phases, live: &mut Live, ended: bool) {
+        self.end_held_state(phases, live, None, ended);
+    }
+
+    fn end_held_state(
+        &self,
+        phases: &Phases,
+        live: &mut Live,
+        outcome: Option<RunState>,
+        ended: bool,
+    ) {
         live.ctx.gate_next = None;
         live.ctx.human_phase = None;
         live.ctx.ask_phase = None;
         live.ctx.budget_wait = None;
-        let to = if ended {
-            RunState::Ended {
-                outcome: collide_core::non_empty::NonEmpty::new("done")
-                    .expect("the text is not empty"),
+        let to = outcome.unwrap_or_else(|| {
+            if ended {
+                RunState::Ended {
+                    outcome: collide_core::non_empty::NonEmpty::new("done")
+                        .expect("the text is not empty"),
+                }
+            } else {
+                RunState::Failed {}
             }
-        } else {
-            RunState::Failed {}
-        };
+        });
         let to = self.finish_quick(phases, live, to);
         self.record_run_state(phases, live, to);
         self.sync(live);

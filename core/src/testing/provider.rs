@@ -66,7 +66,14 @@ pub fn default_initialize() -> InitializeResult {
             op(
                 "setStatus",
                 None,
-                Some(json!({ "type": "object", "properties": { "status": { "type": "string" } } })),
+                Some(json!({
+                    "type": "object",
+                    "properties": {
+                        "status": { "type": "string" },
+                        "category": { "enum": ["backlog", "ready", "active", "review", "done", "dropped"] }
+                    },
+                    "oneOf": [{ "required": ["status"] }, { "required": ["category"] }]
+                })),
             ),
             op("start", Some(Category::Active), None),
             op("finish", Some(Category::Done), None),
@@ -195,6 +202,27 @@ impl State {
                     category: decl.category,
                 },
                 None => return refused(format!("no status `{status}`")),
+            }
+        } else if let Some(category_val) = params.args.get("category") {
+            let Ok(category) = serde_json::from_value::<Category>(category_val.clone()) else {
+                return refused(format!("unknown category {category_val}"));
+            };
+            let status_name = self.init.category_status.get(&category).cloned();
+            let decl = status_name
+                .as_deref()
+                .and_then(|name| self.init.statuses.iter().find(|decl| decl.name == name))
+                .or_else(|| {
+                    self.init
+                        .statuses
+                        .iter()
+                        .find(|decl| decl.category == category)
+                });
+            match decl {
+                Some(decl) => ItemState {
+                    status: decl.name.clone(),
+                    category: decl.category,
+                },
+                None => return refused(format!("no status in category {category:?}")),
             }
         } else if let Some(category) = decl.moves_to {
             match self

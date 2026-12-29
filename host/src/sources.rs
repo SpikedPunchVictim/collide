@@ -901,6 +901,29 @@ impl Sources {
         Ok((pack.manifest.clone(), pack.dir.clone()))
     }
 
+    /// Every pack loaded for `board`: built-in packs always, and repository/dev packs only while the line is trusted.
+    /// Falls back to built-in packs when the board's own files do not load.
+    pub fn loaded_packs(
+        &self,
+        board: BoardRef,
+        tools: &OsStr,
+    ) -> Result<Vec<(String, collide_core::pack::PackManifest, std::path::PathBuf)>, SourceError>
+    {
+        let lines = self.config.config.lines();
+        let current = lines
+            .for_sources(board, tools)
+            .or_else(|_| lines.for_defaults(tools))
+            .map_err(line_failed)?;
+        let line_trusted = trusted(&current);
+        Ok(current
+            .line
+            .packs
+            .iter()
+            .filter(|pack| pack.origin == PackOrigin::Builtin || line_trusted)
+            .map(|pack| (pack.name.clone(), pack.manifest.clone(), pack.dir.clone()))
+            .collect())
+    }
+
     /// Stops the providers of the pack a settings key belongs to (`<pack>.<setting>`), on `board` or, with `None`, on
     /// every board: a provider reads its settings and secrets at start, so the next call starts it with the new ones
     /// (ts-0113-ck). A key of no running pack stops nothing. The stopped provider's notifications end with it.
