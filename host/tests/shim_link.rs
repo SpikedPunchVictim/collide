@@ -168,6 +168,46 @@ fn a_foreign_message_is_never_taken_for_the_daemons_welcome() {
     assert!(run.shim.write_to_child(b"x").is_ok());
 }
 
+/// A killed daemon's last write may still be in the socket when the next one connects. The next one is greeted only
+/// once the write is journaled, so it does not send it a second time (ts-0369-dh).
+#[test]
+fn a_new_connection_is_greeted_after_an_earlier_ones_writes_are_journaled() {
+    use std::io::Write;
+    let root = TempRoot::new();
+    let run = InProcess::start(&root.join("d1"));
+    let link = ShimLink::start(run.shim.clone(), &run.dir, LinkOptions::default()).unwrap();
+    // Larger than a socket's buffer is not needed: the message only has to be unread when the next daemon connects.
+    for round in 0..20 {
+        let mut old = UnixStream::connect(link.socket()).unwrap();
+        let mut reader = FrameReader::new(old.try_clone().unwrap(), Duration::from_millis(50));
+        assert!(next(&mut reader, Duration::from_secs(5)).is_some());
+        let marker = format!("write-{round};");
+        let mut sent = collide_core::frame::encode_message(&DaemonMessage::Welcome {
+            protocol: SHIM_PROTOCOL,
+        })
+        .unwrap();
+        sent.extend(
+            collide_core::frame::encode_message(&DaemonMessage::Write {
+                data: marker.clone(),
+            })
+            .unwrap(),
+        );
+        old.write_all(&sent).unwrap();
+        drop((old, reader));
+
+        let new = UnixStream::connect(link.socket()).unwrap();
+        let mut reader = FrameReader::new(new, Duration::from_millis(50));
+        assert!(next(&mut reader, Duration::from_secs(5)).is_some());
+        let journal = fs::read(run.dir.join(files::JOURNAL)).unwrap();
+        assert!(
+            journal
+                .windows(marker.len())
+                .any(|bytes| bytes == marker.as_bytes()),
+            "round {round}: greeted before {marker} was journaled"
+        );
+    }
+}
+
 // The terminal (ts-0408-gp).
 
 const TERMINAL: ChildStdio = ChildStdio::Pty { rows: 24, cols: 80 };

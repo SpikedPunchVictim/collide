@@ -98,7 +98,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -1782,6 +1782,9 @@ struct LinkShared {
     open: AtomicUsize,
     /// Connections that have passed the handshake.
     welcomed: AtomicUsize,
+    /// Each connection's thread by the order it was accepted in, with how often it has found nothing left to read.
+    readers: Mutex<BTreeMap<u64, u64>>,
+    next_reader: AtomicU64,
     /// The record, once the child is reaped, until a daemon acknowledges it.
     exit: Mutex<Option<ExitKeeper>>,
     acknowledged: Condvar,
@@ -1810,6 +1813,60 @@ impl LinkShared {
 
 /// Counts a thread in `counter` for as long as the guard lives.
 struct Counted<'a>(&'a AtomicUsize);
+
+/// A connection's entry in [`LinkShared::readers`], from its accept until its thread ends.
+struct Reader {
+    shared: Arc<LinkShared>,
+    id: u64,
+}
+
+impl Reader {
+    fn new(shared: &Arc<LinkShared>) -> Reader {
+        let id = shared.next_reader.fetch_add(1, Ordering::SeqCst);
+        locked(&shared.readers).insert(id, 0);
+        Reader {
+            shared: Arc::clone(shared),
+            id,
+        }
+    }
+
+    /// Notes that nothing the daemon sent is left unread.
+    fn idle(&self) {
+        if let Some(count) = locked(&self.shared.readers).get_mut(&self.id) {
+            *count += 1;
+        }
+    }
+
+    /// Waits until each connection accepted before this one has ended, or has since read all it was sent. A daemon
+    /// that was killed leaves writes that are not journaled yet, and the daemon that follows it reads the journal
+    /// once it is greeted: it must find them there, or it sends them a second time. Two idle turns are waited for,
+    /// because the first may have begun before this connection was made. A peer that never stops sending is not
+    /// waited for longer than [`LinkOptions::handshake_wait`].
+    fn wait_for_earlier(&self) {
+        let seen: Vec<(u64, u64)> = locked(&self.shared.readers)
+            .range(..self.id)
+            .map(|(id, count)| (*id, *count))
+            .collect();
+        let until = Instant::now() + self.shared.options.handshake_wait;
+        while Instant::now() < until && !self.shared.stopping.load(Ordering::SeqCst) {
+            let readers = locked(&self.shared.readers);
+            if seen
+                .iter()
+                .all(|(id, count)| readers.get(id).is_none_or(|now| *now >= count + 2))
+            {
+                return;
+            }
+            drop(readers);
+            thread::sleep(self.shared.options.poll / 4);
+        }
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        locked(&self.shared.readers).remove(&self.id);
+    }
+}
 
 impl<'a> Counted<'a> {
     fn new(counter: &'a AtomicUsize) -> Counted<'a> {
@@ -1869,6 +1926,8 @@ impl ShimLink {
             stopping: AtomicBool::new(false),
             open: AtomicUsize::new(0),
             welcomed: AtomicUsize::new(0),
+            readers: Mutex::new(BTreeMap::new()),
+            next_reader: AtomicU64::new(0),
             exit: Mutex::new(None),
             acknowledged: Condvar::new(),
         });
@@ -1960,9 +2019,10 @@ fn accept_connections(shared: &Arc<LinkShared>, listener: &UnixListener) {
                     continue;
                 }
                 let serving = Arc::clone(shared);
+                let entry = Reader::new(shared);
                 let started = thread::Builder::new()
                     .name("shim-link-connection".to_string())
-                    .spawn(move || serve_connection(&serving, stream));
+                    .spawn(move || serve_connection(&serving, &entry, stream));
                 if let Err(error) = started {
                     eprintln!("collide shim: could not start a connection's thread: {error}");
                 }
@@ -1979,7 +2039,7 @@ fn accept_connections(shared: &Arc<LinkShared>, listener: &UnixListener) {
 /// One daemon connection: the uid check, the shim's `Hello`, the daemon's `Welcome`, then each message until the
 /// connection ends or the link stops. Everything is written by this thread, so a frame is never interleaved with
 /// another.
-fn serve_connection(shared: &LinkShared, stream: UnixStream) {
+fn serve_connection(shared: &LinkShared, entry: &Reader, stream: UnixStream) {
     let _open = Counted::new(&shared.open);
     if let Err(refused) = auth::admit_shim(shared.options.uid, &UnixPeer { stream: &stream }) {
         eprintln!("collide shim: a connection was refused: {refused}");
@@ -1997,6 +2057,10 @@ fn serve_connection(shared: &LinkShared, stream: UnixStream) {
         }
     };
     let mut reader = FrameReader::new(stream, shared.options.poll);
+    // A view of a terminal that is not reading must not hold up the next one, and only pipes are journaled.
+    if !shared.shim.has_terminal() {
+        entry.wait_for_earlier();
+    }
     if send(
         &mut writer,
         &ShimMessage::Hello {
@@ -2007,7 +2071,7 @@ fn serve_connection(shared: &LinkShared, stream: UnixStream) {
     {
         return;
     }
-    if !await_welcome(shared, &mut reader) {
+    if !await_welcome(shared, entry, &mut reader) {
         return;
     }
     let _welcomed = Counted::new(&shared.welcomed);
@@ -2062,6 +2126,7 @@ fn serve_connection(shared: &LinkShared, stream: UnixStream) {
                 }
             }
             Ok(Next::Idle) => {
+                entry.idle();
                 if shared.stopping.load(Ordering::SeqCst) {
                     return;
                 }
@@ -2084,7 +2149,7 @@ fn serve_connection(shared: &LinkShared, stream: UnixStream) {
 
 /// Waits for the daemon's `Welcome`. Anything else, a close, or no answer in [`LinkOptions::handshake_wait`] ends the
 /// connection.
-fn await_welcome(shared: &LinkShared, reader: &mut FrameReader) -> bool {
+fn await_welcome(shared: &LinkShared, entry: &Reader, reader: &mut FrameReader) -> bool {
     let until = Instant::now() + shared.options.handshake_wait;
     loop {
         match reader.read_next::<DaemonMessage>() {
@@ -2102,6 +2167,7 @@ fn await_welcome(shared: &LinkShared, reader: &mut FrameReader) -> bool {
                 return false;
             }
             Ok(Next::Idle) => {
+                entry.idle();
                 if shared.stopping.load(Ordering::SeqCst) || Instant::now() >= until {
                     return false;
                 }

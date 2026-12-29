@@ -327,8 +327,34 @@ impl AgentFeed {
 
     /// The writes the session owed when the feed was rebuilt from the journal, taken: the daemon sends them once,
     /// before it reads on ([`AgentSession::take_owed_writes`]). A second call has none.
+    ///
+    /// A write the journal holds by now is left out: the daemon before this one sent it just before it was killed,
+    /// and the shim journaled it after this feed was rebuilt. Call this once the shim has greeted the daemon, which
+    /// it does only when it has read all that earlier daemons sent.
     pub fn take_owed(&mut self) -> Vec<Vec<u8>> {
-        std::mem::take(&mut self.owed)
+        let mut owed = std::mem::take(&mut self.owed);
+        if owed.is_empty() {
+            return owed;
+        }
+        match fs::read(&self.journal) {
+            Ok(bytes) => {
+                let written: Vec<_> = read_journal_from(&bytes, 0)
+                    .records
+                    .into_iter()
+                    .filter(|record| record.direction == Direction::In)
+                    .flat_map(|record| record.bytes)
+                    .collect();
+                let written: Vec<_> = written.split(|b| *b == b'\n').filter_map(sent_as).collect();
+                owed.retain(|bytes| sent_as(bytes).is_none_or(|key| !written.contains(&key)));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            // Nothing can be told of what was written, so nothing is sent twice: the writes stay owed.
+            Err(_) => {
+                self.owed = owed;
+                return Vec::new();
+            }
+        }
+        owed
     }
 
     /// Owes writes again that could not be sent (the link was down), ahead of any owed after them. The session counts
@@ -524,6 +550,15 @@ impl AgentFeed {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .unwrap_or_default()
     }
+}
+
+/// What tells one JSON-RPC message the daemon writes from another: a request's method and id, or the id a reply
+/// answers. The rest of the bytes may differ between daemon versions.
+fn sent_as(line: &[u8]) -> Option<(Option<String>, String)> {
+    let message: serde_json::Value = serde_json::from_slice(line).ok()?;
+    let id = message.get("id")?.to_string();
+    let method = message.get("method").and_then(|method| method.as_str());
+    Some((method.map(str::to_string), id))
 }
 
 #[cfg(test)]
@@ -835,6 +870,18 @@ mod tests {
         assert_eq!(owed.len(), 1);
         let sent: serde_json::Value = serde_json::from_slice(&owed[0]).unwrap();
         assert_eq!(sent["method"], "session/new");
+        assert!(feed.take_owed().is_empty());
+    }
+
+    #[test]
+    fn a_write_the_journal_got_after_the_rebuild_is_not_sent_again() {
+        let dir = Dir::new();
+        journal_that_owes_session_new(&dir);
+        let owed = AgentFeed::rebuild(Box::new(acp_session()), &dir.0)
+            .unwrap()
+            .take_owed();
+        let mut feed = AgentFeed::rebuild(Box::new(acp_session()), &dir.0).unwrap();
+        dir.append(&in_record(2, &owed[0]));
         assert!(feed.take_owed().is_empty());
     }
 
