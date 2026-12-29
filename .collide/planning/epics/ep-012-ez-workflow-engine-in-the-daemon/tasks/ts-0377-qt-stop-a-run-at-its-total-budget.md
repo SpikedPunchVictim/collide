@@ -1,7 +1,7 @@
 ---
 id: ts-0377-qt
 kind: task
-status: ready
+status: done
 title: "Stop a run at its total budget"
 owners: []
 links:
@@ -26,3 +26,9 @@ Add a run's total to the per-phase budgets.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 8: Workflow engine (driven by fakes).
+- Merged from `collide/review-agy` run `run-1798577165620-907` (`1265161e`, `build` Helium -> `r1a` Neon + `r1b` Helium ->
+  5 review/fix rounds). Fixed remaining `r5-1` (`on_phase_pause` and `apply_session_raise` compare `run_left` vs
+  `role_left` when `!run_over && role_cap.is_some()`) and `r5-2` (`model_usage_since_last_result` in
+  `report_with_result`).
+- Verified outside sandbox: `file_run::` + `run_summary::` 32/32, `claude_adapter -- next_phase` 24/24, `names: ok`.
+  Carry: end-to-end daemon parallel multi-model fan-out awaits `ts-0364-sb`.

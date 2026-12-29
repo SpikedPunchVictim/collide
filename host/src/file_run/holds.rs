@@ -72,17 +72,29 @@ pub(super) fn is_held(live: &Live) -> bool {
 /// `role.budget + session_budget_extra_usd` when `role_over` or on a phase/role cap hold with `!run_over`),
 /// leaving `ctx` unchanged if the raise does not clear the spend.
 fn apply_session_raise(ctx: &mut RunContext, spent: f64, amount: f64) -> Result<(), String> {
-    let run_over = ctx.budget_usd.is_some_and(|budget| spent >= budget);
+    let run_left = ctx.budget_usd.map(|budget| budget - spent);
     let session_spent = (spent - ctx.replaced_spent_usd).max(0.0);
     let role_cap = ctx
         .role()
         .budget
         .as_ref()
         .map(|b| b.usd + ctx.session_budget_extra_usd);
-    let role_over = role_cap.is_some_and(|cap| session_spent >= cap);
-    let raise_role = role_over || (!run_over && role_cap.is_some());
+    let role_left = role_cap.map(|cap| cap - session_spent);
+    let run_over = run_left.is_some_and(|left| left <= 0.0);
+    let role_over = role_left.is_some_and(|left| left <= 0.0);
+    let (raise_run, raise_role) = if run_over || role_over {
+        (run_over, role_over)
+    } else {
+        match (run_left, role_left) {
+            (Some(rl), Some(pl)) if rl < pl => (true, false),
+            (Some(rl), Some(pl)) if rl == pl => (true, true),
+            (_, Some(_)) => (false, true),
+            (Some(_), None) => (true, false),
+            (None, None) => (false, false),
+        }
+    };
     let before = (ctx.budget_usd, ctx.session_budget_extra_usd);
-    if run_over {
+    if raise_run {
         let current = ctx.budget_usd.unwrap_or(spent);
         let next = current + amount;
         if next <= spent {
@@ -108,7 +120,7 @@ fn apply_session_raise(ctx: &mut RunContext, spent: f64, amount: f64) -> Result<
         }
         ctx.session_budget_extra_usd += amount;
     }
-    if !run_over && !raise_role {
+    if !raise_run && !raise_role {
         if let Some(current) = ctx.budget_usd {
             ctx.budget_usd = Some(current + amount);
         } else {

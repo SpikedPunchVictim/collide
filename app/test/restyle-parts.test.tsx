@@ -227,7 +227,7 @@ describe('focus and motion (note 87)', () => {
     const media = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}\n/.exec(css)
     expect(media).not.toBeNull()
     const rules = media![1]!
-    expect(rules).toMatch(/\*,\s*\*::before,\s*\*::after\s*\{[^}]*transition-duration:\s*0\.01ms\s*!important/)
+    expect(rules).toMatch(/\*,\s*\*::before,\s*\*::after(?:,\s*::backdrop)?\s*\{[^}]*transition-duration:\s*0\.01ms\s*!important/)
     expect(rules).toMatch(/animation-iteration-count:\s*1\s*!important/)
     expect(rules).toMatch(/animation-duration:\s*0\.01ms\s*!important/)
   })

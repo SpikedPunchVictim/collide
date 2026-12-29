@@ -499,6 +499,9 @@ fn report_with_result(root: &TempRoot, name: &str, result: &str, cost_usd: f64) 
             {
                 value["say"]["result"] = json!(result);
                 value["say"]["total_cost_usd"] = json!(cost_usd);
+                value["say"]["model_usage_since_last_result"] = json!({
+                    "claude-sonnet": { "costUSD": cost_usd }
+                });
                 value.to_string()
             } else {
                 line.to_string()

@@ -2985,22 +2985,25 @@ impl FileRuns {
                     .is_some_and(|quick| quick.workflow != quick_run::QUICK.workflow);
                 if is_workflow {
                     let spent = live.ctx.spent_usd;
-                    let run_over = live
+                    let session_spent = (spent - live.ctx.replaced_spent_usd).max(0.0);
+                    let run_left = live.ctx.budget_usd.map(|budget| budget - spent);
+                    let role_cap = live
                         .ctx
-                        .budget_usd
-                        .is_some_and(|budget| spent >= budget);
+                        .role()
+                        .budget
+                        .as_ref()
+                        .map(|b| b.usd + live.ctx.session_budget_extra_usd);
+                    let role_left = role_cap.map(|cap| cap - session_spent);
+                    let run_over = run_left.is_some_and(|left| left <= 0.0);
                     let (scope, budget) = if run_over {
                         (BudgetScope::Run, live.ctx.budget_usd)
                     } else {
-                        let role_cap = live
-                            .ctx
-                            .role()
-                            .budget
-                            .as_ref()
-                            .map(|b| b.usd + live.ctx.session_budget_extra_usd);
-                        match role_cap {
-                            Some(cap) => (BudgetScope::Phase, Some(cap)),
-                            None => (BudgetScope::Run, live.ctx.budget_usd),
+                        match (run_left, role_left, role_cap) {
+                            (Some(rl), Some(pl), Some(_)) if rl <= pl => {
+                                (BudgetScope::Run, live.ctx.budget_usd)
+                            }
+                            (_, _, Some(cap)) => (BudgetScope::Phase, Some(cap)),
+                            (_, _, None) => (BudgetScope::Run, live.ctx.budget_usd),
                         }
                     };
                     self.hold_budget_ask(phases, &mut live, spent, budget, scope, BudgetWait::Resume);
