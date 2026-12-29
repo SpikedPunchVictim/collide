@@ -14478,6 +14478,7 @@
       "type": "string"
     },
     "StackPreset": {
+      "additionalProperties": false,
       "description": "Declarative zero-config preset for one technology stack.",
       "properties": {
         "allowed_hosts": {

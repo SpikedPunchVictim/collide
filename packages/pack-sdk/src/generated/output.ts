@@ -2662,7 +2662,6 @@ export interface StackPreset {
    * The top-level files that showed the stack, such as `Cargo.toml`. Empty for a preset no repository was read for.
    */
   source: string
-  [k: string]: unknown
 }
 /**
  * `board.trust` params: trust a line's packs at `hash`. The daemon computes the hash again and refuses when it

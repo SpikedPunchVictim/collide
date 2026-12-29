@@ -22,6 +22,7 @@ pub enum StackKind {
 
 /// Declarative zero-config preset for one technology stack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct StackPreset {
     pub kind: StackKind,
     pub id: String,
