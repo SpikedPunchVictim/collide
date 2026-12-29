@@ -104,12 +104,18 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now() }: Com
     return <ListState kind="empty" title="No board is open." hint="Open one to talk to its Desk." />
   }
 
-  const sendMessage = (text: string) => {
-    if (activeRun === null || text.trim() === '') return
+  const sendMessage = (text: string): Promise<boolean> => {
+    if (activeRun === null || text.trim() === '') return Promise.resolve(false)
     setSendError(null)
-    owner.rpc('run.intervene', { run: activeRun.id, phase: activePhase, note: text }).then(
-      () => setDraft(''),
-      (failure: unknown) => setSendError(toOwnerError(failure).message),
+    return owner.rpc('run.intervene', { run: activeRun.id, phase: activePhase, note: text }).then(
+      () => {
+        setDraft('')
+        return true
+      },
+      (failure: unknown) => {
+        setSendError(toOwnerError(failure).message)
+        return false
+      },
     )
   }
 
@@ -207,6 +213,7 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now() }: Com
                 </p>
               )}
               <Chat
+                key={activeRun.id}
                 label="Session chat"
                 hint="Message this session"
                 turns={turns}

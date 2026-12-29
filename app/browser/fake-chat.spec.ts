@@ -520,3 +520,111 @@ test('sending only a long paste sends the whole text and clears the chip', async
   await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toHaveCount(0)
   await expect(log(page).getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
 })
+
+test('switching sessions with colliding turn ids does not leak chips and still folds a reused id', async ({
+  openFake,
+}) => {
+  const page = await openFake(world(0))
+  const longA = logLines(240)
+  const longB = Array.from({ length: 120 }, (_, index) => `session-b line ${index + 1}`).join('\n')
+
+  // Session A: send a pasted message landing on turn-2.
+  await setTurns(page, [
+    { id: 'turn-0', mine: 'Session A start', reply: 'ok' },
+    { id: 'turn-1', mine: 'Session A next', reply: 'ok' },
+  ])
+  await page.evaluate(() => window.collideChat.setNextTurnId('turn-2'))
+  expect(await pasteText(page, longA)).toBe(true)
+  await box(page).fill('Session A note')
+  await box(page).press('Enter')
+  await expect(log(page).getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
+  await expect(log(page).getByText('Session A note', { exact: true })).toBeVisible()
+
+  // Switch to Session B which also has turn-2 with different plain text: Session A's chip/body must not leak.
+  await setTurns(page, [
+    { id: 'turn-0', mine: 'Session B start', reply: 'ok' },
+    { id: 'turn-1', mine: 'Session B next', reply: 'ok' },
+    { id: 'turn-2', mine: 'Session B plain message', reply: 'ok' },
+  ])
+  await expect(log(page).getByText('Session B plain message', { exact: true })).toBeVisible()
+  await expect(log(page).getByRole('group', { name: 'Pasted 240 lines' })).toHaveCount(0)
+  await expect(log(page).getByText('Session A note', { exact: true })).toHaveCount(0)
+
+  // Switch to Session C with no turn-2 yet, then send a new pasted message landing on reused id turn-2.
+  await setTurns(page, [
+    { id: 'turn-0', mine: 'Session C start', reply: 'ok' },
+    { id: 'turn-1', mine: 'Session C next', reply: 'ok' },
+  ])
+  await page.evaluate(() => window.collideChat.setNextTurnId('turn-2'))
+  expect(await pasteText(page, longB)).toBe(true)
+  await box(page).fill('Session C note')
+  await box(page).press('Enter')
+  await expect(log(page).getByRole('group', { name: 'Pasted 120 lines' })).toBeVisible()
+  await expect(log(page).getByText('Session C note', { exact: true })).toBeVisible()
+})
+
+test('failed sends keep folded paste chips and leave no stale chip match for a later plain-text send', async ({
+  openFake,
+}) => {
+  const page = await openFake(world(0))
+  const long = logLines(240)
+  const full = `${long}\n\nCheck this`
+
+  expect(await pasteText(page, long)).toBe(true)
+  await box(page).fill('Check this')
+
+  // Deferred send keeps the chip visible while in flight, and keeps both text and chip on rejection.
+  await page.evaluate(() => window.collideChat.setSendMode('hold'))
+  await box(page).press('Enter')
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
+  await expect(box(page)).toHaveValue('Check this')
+  await page.evaluate(() => window.collideChat.settlePending(false))
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
+  await expect(box(page)).toHaveValue('Check this')
+
+  // Immediate async rejection also keeps the chip and text.
+  await page.evaluate(() => window.collideChat.setSendMode('reject'))
+  await box(page).press('Enter')
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
+  await expect(box(page)).toHaveValue('Check this')
+
+  // Synchronous false and resolved false also preserve chips and text.
+  await page.evaluate(() => window.collideChat.setSendMode('false'))
+  await box(page).press('Enter')
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
+  await expect(box(page)).toHaveValue('Check this')
+
+  await page.evaluate(() => window.collideChat.setSendMode('sync-false'))
+  await box(page).press('Enter')
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
+  await expect(box(page)).toHaveValue('Check this')
+
+  // Remove the chip and send the exact same composed text as plain text: no stale pendingSentRef match may fold it.
+  await page.locator('.chat-foot').getByRole('button', { name: 'Take out' }).click()
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toHaveCount(0)
+  await page.evaluate(() => window.collideChat.setSendMode('accept'))
+  await box(page).fill(full)
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual([full])
+  await expect(log(page).getByRole('group', { name: 'Pasted 240 lines' })).toHaveCount(0)
+  await expect(log(page).getByText('Check this')).toBeVisible()
+})
+
+test('a failed paste-only send keeps the chip for retry and succeeds when accepted', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  const long = logLines(240)
+
+  expect(await pasteText(page, long)).toBe(true)
+  await page.evaluate(() => window.collideChat.setSendMode('reject'))
+  await box(page).press('Enter')
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
+
+  // Retry succeeds with deferred acceptance: chip clears only once accepted.
+  await page.evaluate(() => window.collideChat.setSendMode('hold'))
+  await box(page).press('Enter')
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
+  await page.evaluate(() => window.collideChat.settlePending(true))
+  await expect(page.locator('.chat-foot').getByRole('group', { name: 'Pasted 240 lines' })).toHaveCount(0)
+  await expect(log(page).getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual([long])
+})

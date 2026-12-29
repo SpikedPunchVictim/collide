@@ -1,6 +1,15 @@
 // The box a person writes to an agent in: it opens when it is used, grows with the words, and has a larger view to write
 // in. Every chat has it, and so does the output of a run.
-import { type ClipboardEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react'
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Icon } from './Icon.tsx'
@@ -15,6 +24,15 @@ import {
 } from './paste.ts'
 import { PasteChip } from './PasteChip.tsx'
 
+/** What `onSend` may return. Return `false` or a rejected promise to keep unsent paste chips in the box. */
+export type SendResult = boolean | void | Promise<boolean | void>
+
+/** True when a value is a thenable/promise. */
+export const isPromiseLike = (value: unknown): value is PromiseLike<boolean | void> =>
+  value !== null &&
+  (typeof value === 'object' || typeof value === 'function') &&
+  typeof (value as { then?: unknown }).then === 'function'
+
 export interface MessageBoxProps {
   /** What the box writes to, for a screen reader. */
   label: string
@@ -23,9 +41,9 @@ export interface MessageBoxProps {
   draft: string
   onDraft: (draft: string) => void
   /** Sends the words. The page clears the draft once it has them. */
-  onSend: (text: string) => void
+  onSend: (text: string) => SendResult
   /** Sends both the whole text and any folded paste chips, when the parent displays sent chips. */
-  onSendParts?: (full: string, parts: SentPasteParts) => void
+  onSendParts?: (full: string, parts: SentPasteParts) => SendResult
   /** Reports whether folded paste chips are currently in the box. */
   onPastesChange?: (hasPastes: boolean) => void
   /** Keys the page takes first. One it handled has its default prevented. */
@@ -48,6 +66,10 @@ export function MessageBox({
   const inputId = useId()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const nextPasteId = useRef(0)
+  const pastesRef = useRef<readonly FoldedPaste[]>([])
+  const onPastesChangeRef = useRef(onPastesChange)
+  onPastesChangeRef.current = onPastesChange
+  const awaitingClearRef = useRef<ReadonlySet<string> | null>(null)
   const [focused, setFocused] = useState(false)
   const [large, setLarge] = useState(false)
   const [pastes, setPastes] = useState<readonly FoldedPaste[]>([])
@@ -55,17 +77,63 @@ export function MessageBox({
   const hasContent = message.full !== ''
   const open = focused || large || hasContent
 
-  const updatePastes = (next: readonly FoldedPaste[]) => {
-    setPastes(next)
-    onPastesChange?.(next.length > 0)
-  }
+  const updatePastes = useCallback(
+    (updater: readonly FoldedPaste[] | ((prev: readonly FoldedPaste[]) => readonly FoldedPaste[])) => {
+      const next = typeof updater === 'function' ? updater(pastesRef.current) : updater
+      pastesRef.current = next
+      setPastes(next)
+      onPastesChangeRef.current?.(next.length > 0)
+    },
+    [],
+  )
+
+  const clearSent = useCallback(
+    (sentIds: ReadonlySet<string>) => {
+      if (sentIds.size > 0) updatePastes((prev) => prev.filter((item) => !sentIds.has(item.id)))
+      setLarge(false)
+    },
+    [updatePastes],
+  )
+
+  useLayoutEffect(() => {
+    if (draft !== '' || awaitingClearRef.current === null) return
+    const sentIds = awaitingClearRef.current
+    awaitingClearRef.current = null
+    clearSent(sentIds)
+  }, [draft, clearSent])
 
   const send = () => {
     if (!hasContent) return
-    setLarge(false)
-    if (pastes.length > 0) updatePastes([])
-    if (onSendParts !== undefined) onSendParts(message.full, { body: message.body, pastes: message.pastes })
-    else onSend(message.full)
+    const sentPastes = pastesRef.current
+    const sentIds = new Set(sentPastes.map((item) => item.id))
+    const sentDraft = draft
+    const parts: SentPasteParts = { body: message.body, pastes: sentPastes }
+    let result: SendResult
+    try {
+      result = onSendParts !== undefined ? onSendParts(message.full, parts) : onSend(message.full)
+    } catch {
+      return
+    }
+    if (isPromiseLike(result)) {
+      awaitingClearRef.current = null
+      void result.then(
+        (ok) => {
+          if (ok === false) return
+          clearSent(sentIds)
+        },
+        () => {},
+      )
+    } else if (result === false) {
+      awaitingClearRef.current = null
+      return
+    } else if (result === true || sentDraft === '') {
+      awaitingClearRef.current = null
+      clearSent(sentIds)
+    } else {
+      // Void-returning callers clear the draft on accept (synchronously or later). Keep chips until draft clears,
+      // unless the user edits the draft or chips first.
+      awaitingClearRef.current = sentIds
+    }
     inputRef.current?.focus()
   }
 
@@ -79,17 +147,19 @@ export function MessageBox({
     if (!shouldFoldPaste(raw)) return
     event.preventDefault()
     const text = normalizeLines(raw)
-    updatePastes([...pastes, { id: `p${nextPasteId.current++}`, text, lines: lineCount(text) }])
+    updatePastes((prev) => [...prev, { id: `p${nextPasteId.current++}`, text, lines: lineCount(text) }])
   }
 
   const unfold = (paste: FoldedPaste) => {
-    updatePastes(pastes.filter((item) => item.id !== paste.id))
+    awaitingClearRef.current = null
+    updatePastes((prev) => prev.filter((item) => item.id !== paste.id))
     onDraft(unfoldPaste(draft, paste))
     inputRef.current?.focus()
   }
 
   const remove = (id: string) => {
-    updatePastes(pastes.filter((item) => item.id !== id))
+    awaitingClearRef.current = null
+    updatePastes((prev) => prev.filter((item) => item.id !== id))
     inputRef.current?.focus()
   }
 
@@ -146,7 +216,10 @@ export function MessageBox({
           rows={1}
           value={draft}
           placeholder={hint}
-          onChange={(event) => onDraft(event.target.value)}
+          onChange={(event) => {
+            awaitingClearRef.current = null
+            onDraft(event.target.value)
+          }}
           onPaste={pasted}
           onKeyDown={typed}
           className="chat-input w-full min-w-0 flex-auto resize-none bg-transparent px-3 pt-2 pb-0.5 text-base outline-none placeholder:text-muted-foreground"

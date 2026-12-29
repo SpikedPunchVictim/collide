@@ -18,8 +18,8 @@ import { cn } from '@/lib/utils'
 import { dollarsWords } from '../loop/budget.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { Icon } from './Icon.tsx'
-import { MessageBox } from './MessageBox.tsx'
-import type { SentPasteParts } from './paste.ts'
+import { isPromiseLike, MessageBox, type SendResult } from './MessageBox.tsx'
+import { buildMessage, type SentPasteParts } from './paste.ts'
 import { PasteChip } from './PasteChip.tsx'
 import { type ChatHops, type ChatTurn, type ChatWork, hopsOf, recallOf } from './turns.ts'
 
@@ -32,7 +32,7 @@ export interface ChatProps {
   draft: string
   onDraft: (draft: string) => void
   /** Sends the person's words. The page clears the draft once it has them, so words that were not sent stay. */
-  onSend: (text: string) => void
+  onSend: (text: string) => SendResult
   /** The page's own actions under a reply. */
   actions?: (turn: ChatTurn) => ReactNode
   /** What a conversation with no message shows. */
@@ -64,6 +64,14 @@ interface RecallState {
   readonly text: string
 }
 
+const matchingSentParts = (parts: SentPasteParts | undefined, mine: string | null): SentPasteParts | undefined =>
+  parts !== undefined &&
+  parts.pastes.length > 0 &&
+  mine !== null &&
+  buildMessage(parts.body, parts.pastes).full === mine
+    ? parts
+    : undefined
+
 const matchesRecall = (turns: readonly ChatTurn[], recall: RecallState) => {
   let index = 0
   for (const turn of turns) {
@@ -87,7 +95,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const pendingDraftRef = useRef<string | null>(null)
   const pendingRecallRef = useRef<string[]>([])
   const hasPastesRef = useRef(false)
-  const seenTurnsRef = useRef<Set<string> | null>(null)
+  const seenTurnsRef = useRef<Map<string, string | null> | null>(null)
   const pendingSentRef = useRef<Array<{ text: string; parts: SentPasteParts }>>([])
   const [sentParts, setSentParts] = useState<ReadonlyMap<string, SentPasteParts>>(() => new Map())
   const [hops, setHops] = useState(NO_HOPS)
@@ -162,14 +170,15 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
       pendingRecallRef.current.length = 0
     }
     if (seenTurnsRef.current === null) {
-      seenTurnsRef.current = new Set(turns.map((turn) => turn.id))
+      seenTurnsRef.current = new Map(turns.map((turn) => [turn.id, turn.mine]))
       return
     }
-    const seen = seenTurnsRef.current
+    const prevSeen = seenTurnsRef.current
+    const nextSeen = new Map<string, string | null>()
     const added: Array<[string, SentPasteParts]> = []
     for (const turn of turns) {
-      if (seen.has(turn.id)) continue
-      seen.add(turn.id)
+      nextSeen.set(turn.id, turn.mine)
+      if (prevSeen.has(turn.id) && prevSeen.get(turn.id) === turn.mine) continue
       if (turn.mine === null) continue
       const index = pendingSentRef.current.findIndex((entry) => entry.text === turn.mine)
       if (index >= 0) {
@@ -177,13 +186,22 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
         if (entry!.parts.pastes.length > 0) added.push([turn.id, entry!.parts])
       }
     }
-    if (added.length > 0) {
-      setSentParts((prev) => {
-        const next = new Map(prev)
-        for (const [id, parts] of added) next.set(id, parts)
-        return next
-      })
-    }
+    seenTurnsRef.current = nextSeen
+    setSentParts((prev) => {
+      if (prev.size === 0 && added.length === 0) return prev
+      let next: Map<string, SentPasteParts> | null = null
+      for (const [id, parts] of prev) {
+        if (matchingSentParts(parts, nextSeen.get(id) ?? null) === undefined) {
+          next ??= new Map(prev)
+          next.delete(id)
+        }
+      }
+      for (const [id, parts] of added) {
+        next ??= new Map(prev)
+        next.set(id, parts)
+      }
+      return next ?? prev
+    })
   }, [turns])
 
   useEffect(() => () => clearTimeout(settling.current), [])
@@ -229,14 +247,50 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     scrolled()
   }
 
-  const send = (text: string, parts: SentPasteParts) => {
-    hoppedTo.current = null
-    following.current = true
-    recallRef.current = null
-    pendingRecallRef.current.length = 0
-    pendingDraftRef.current = null
-    pendingSentRef.current.push({ text, parts })
-    onSend(text)
+  const send = (text: string, parts: SentPasteParts): SendResult => {
+    const entry = parts.pastes.length > 0 ? { text, parts } : null
+    if (entry !== null) pendingSentRef.current.push(entry)
+    const dropPending = () => {
+      if (entry === null) return
+      const index = pendingSentRef.current.indexOf(entry)
+      if (index >= 0) pendingSentRef.current.splice(index, 1)
+    }
+    const markSent = () => {
+      hoppedTo.current = null
+      following.current = true
+      recallRef.current = null
+      pendingRecallRef.current.length = 0
+      pendingDraftRef.current = null
+    }
+    let result: SendResult
+    try {
+      result = onSend(text)
+    } catch {
+      dropPending()
+      return false
+    }
+    if (isPromiseLike(result)) {
+      return result.then(
+        (ok) => {
+          if (ok === false) {
+            dropPending()
+            return false
+          }
+          markSent()
+          return true
+        },
+        () => {
+          dropPending()
+          return false
+        },
+      )
+    }
+    if (result === false) {
+      dropPending()
+      return false
+    }
+    markSent()
+    return result
   }
 
   const changeDraft = (next: string) => {
@@ -311,7 +365,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
               <Turn
                 key={turn.id}
                 turn={turn}
-                parts={sentParts.get(turn.id)}
+                parts={matchingSentParts(sentParts.get(turn.id), turn.mine)}
                 isNew={!first.has(turn.id)}
                 isReplyNew={!first.has(`${turn.id} reply`)}
                 lit={turn.mine !== null && lit?.index === mine ? lit.time : null}
