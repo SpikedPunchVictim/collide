@@ -883,8 +883,19 @@ fn can_name_a_folder(phase: &str) -> bool {
 }
 
 /// Supported built-in roles executed directly by the daemon's multi-phase workflow runner.
-const SUPPORTED_BUILTIN_ROLES: &[&str] =
-    &["builder", "reviewer", "adjudicator", "fixer", "acceptance"];
+const SUPPORTED_BUILTIN_ROLES: &[&str] = &[
+    "builder",
+    "reviewer",
+    "adjudicator",
+    "fixer",
+    "acceptance",
+    "agy-builder",
+    "agy-reviewer-neon",
+    "agy-reviewer-helium",
+    "agy-adjudicator",
+    "agy-fixer",
+    "agy-acceptance",
+];
 
 /// Why the daemon cannot run the phase `name` yet, or `None` when it can: it runs one built-in agent role
 /// (`builder`, `reviewer`, `adjudicator`, `fixer`, or `acceptance`). Note: `review` fan-out runs as a single fresh
