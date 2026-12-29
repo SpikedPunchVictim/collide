@@ -57,3 +57,31 @@ export function hopsOf({ tops, scrollTop, end, at }: ChatPlace): ChatHops {
     down: down < count || !end ? Math.min(down, count) : null,
   }
 }
+
+/** The person's messages in the order they were sent. */
+export function myMessagesOf(turns: readonly ChatTurn[]): string[] {
+  return turns.flatMap((turn) => (turn.mine === null ? [] : [turn.mine]))
+}
+
+/** Where Up or Down in the message box goes in earlier messages (ts-0550-eb), or `null` when it stays put. */
+export function recallOf({
+  messages,
+  at,
+  key,
+}: {
+  readonly messages: readonly string[]
+  /** The message currently brought back, or `null` in the empty box. */
+  readonly at: number | null
+  readonly key: 'up' | 'down'
+}): { readonly at: number | null; readonly text: string } | null {
+  if (messages.length === 0) return null
+  if (key === 'up') {
+    const next = at === null ? messages.length - 1 : Math.min(at - 1, messages.length - 1)
+    if (next < 0) return null
+    return { at: next, text: messages[next]! }
+  }
+  if (at === null) return null
+  const next = at + 1
+  if (next >= messages.length) return { at: null, text: '' }
+  return { at: next, text: messages[next]! }
+}

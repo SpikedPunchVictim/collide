@@ -19,7 +19,7 @@ import { dollarsWords } from '../loop/budget.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { Icon } from './Icon.tsx'
 import { MessageBox } from './MessageBox.tsx'
-import { type ChatHops, type ChatTurn, type ChatWork, hopsOf } from './turns.ts'
+import { type ChatHops, type ChatTurn, type ChatWork, hopsOf, myMessagesOf, recallOf } from './turns.ts'
 
 export interface ChatProps {
   /** What this conversation is, for a screen reader: "Ask the Desk". */
@@ -64,6 +64,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const lastTop = useRef(0)
   const hoppedTo = useRef<number | null>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const recallRef = useRef<{ at: number; text: string } | null>(null)
   const [hops, setHops] = useState(NO_HOPS)
   const [lit, setLit] = useState<{ index: number; time: number } | null>(null)
   const [unread, setUnread] = useState(false)
@@ -161,13 +162,36 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const send = (text: string) => {
     hoppedTo.current = null
     following.current = true
+    recallRef.current = null
     onSend(text)
   }
 
-  const hopKeys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!event.altKey || draft !== '' || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
-    event.preventDefault()
-    hop(event.key === 'ArrowUp' ? hops.up : hops.down)
+  const changeDraft = (next: string) => {
+    recallRef.current = null
+    onDraft(next)
+  }
+
+  const boxKeys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    const direction = event.key === 'ArrowUp' ? 'up' : 'down'
+    if (event.altKey) {
+      if (draft !== '') return
+      event.preventDefault()
+      hop(direction === 'up' ? hops.up : hops.down)
+      return
+    }
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return
+    const current = recallRef.current
+    const recalling = current !== null && current.text === draft ? current.at : null
+    if (draft !== '' && recalling === null) return
+    const next = recallOf({ messages: myMessagesOf(turns), at: recalling, key: direction })
+    if (next !== null) {
+      event.preventDefault()
+      recallRef.current = next.at === null ? null : { at: next.at, text: next.text }
+      onDraft(next.text)
+    } else if (recalling !== null) {
+      event.preventDefault()
+    }
   }
 
   let mine = -1
@@ -202,7 +226,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
           })}
         </div>
       </div>
-      <MessageBox label={label} hint={hint} draft={draft} onDraft={onDraft} onSend={send} onKeyDown={hopKeys}>
+      <MessageBox label={label} hint={hint} draft={draft} onDraft={changeDraft} onSend={send} onKeyDown={boxKeys}>
         {hops.count > 0 && (
           <div role="group" aria-label="Your messages" className="flex items-center">
             <HopButton
