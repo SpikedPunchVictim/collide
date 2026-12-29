@@ -1,0 +1,257 @@
+//! A run held for a person (ts-0367-jn): a `human` phase, an `ask_human` with its cause and a gate that could not
+//! check, each answer, and a daemon that stops while the run waits.
+
+use super::common::{TempRoot, wait_until};
+use super::file_run::Fixture;
+use super::quick_run::{
+    call, own_pack, quick, run_get, start, start_params, trust_the_line, wait_item, write_file,
+};
+use collide_core::events::EventBody;
+use collide_core::owner::{
+    QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueItem, QueueKind, RunStartResult,
+    RunStopResult,
+};
+use collide_core::state::{PauseCause, RunState};
+use serde_json::json;
+use std::path::PathBuf;
+use std::time::Duration;
+
+const APPROVE: &str = "  approve:
+    phases:
+      make: { role: collide/builder, prompt: make, then: check }
+      check:
+        human: Is it right?
+        show: [make/notes.md]
+        on: { accept: verify, reject: { end: rejected } }
+      verify: { role: collide/builder, prompt: verify }
+";
+
+const DECIDE: &str = "  decide:
+    phases:
+      make:
+        role: collide/builder
+        prompt: make
+        then: { script: next.js, tokens: [verify, unsure], on: { verify: verify, unsure: ask_human }, show: [make/notes.md] }
+      verify: { role: collide/builder, prompt: verify }
+";
+
+const GATED: &str = "  gated:
+    phases:
+      make: { role: collide/builder, prompt: make, gates: [env], then: verify }
+      verify: { role: collide/builder, prompt: verify }
+gates:
+  env: { script: env.js }
+";
+
+fn answers_with(result: &str) -> String {
+    format!(
+        "const fs = require('fs');\nfs.writeFileSync(process.env.COLLIDE_RESULT, JSON.stringify({result}));\n"
+    )
+}
+
+/// A run of `mine/<name>`, and the file whose presence says the gate's environment is back.
+fn run_of(root: &TempRoot, name: &str, workflows: &str) -> (Fixture, String, PathBuf) {
+    let (mut fx, board, key) = quick(root, &[write_file("made.txt", "ok\n")]);
+    let back = root.join("environment-back");
+    let pack = fx.repo.join(".collide/packs/mine");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(
+        pack.join("next.js"),
+        answers_with("{ status: 'ok', outputs: { token: 'unsure' } }"),
+    )
+    .unwrap();
+    let back_text = serde_json::to_string(&back).unwrap();
+    std::fs::write(
+        pack.join("env.js"),
+        answers_with(&format!(
+            "{{ status: fs.existsSync({back_text}) ? 'ok' : 'unverified', message: 'the lanes are down' }}"
+        )),
+    )
+    .unwrap();
+    own_pack(&fx, workflows);
+    trust_the_line(&mut fx, &board);
+    let params = start_params(&board, &[&key], Some(&format!("mine/{name}")));
+    match start(&mut fx, &params) {
+        RunStartResult::Started { run } => (fx, run, back),
+        RunStartResult::Refused { problems } => panic!("refused: {problems:?}"),
+    }
+}
+
+fn answer(fx: &mut Fixture, item: &QueueItem, answer: QueueAnswer) -> QueueAnswerResult {
+    call(
+        fx,
+        "queue.answer",
+        &QueueAnswerParams {
+            item: item.id.clone(),
+            answer,
+        },
+    )
+}
+
+fn token(token: &str) -> QueueAnswer {
+    QueueAnswer::Text {
+        text: token.to_string(),
+    }
+}
+
+fn names(fx: &mut Fixture, run: &str) -> Vec<String> {
+    let phases = run_get(fx, run).summary.phases;
+    phases.into_iter().map(|phase| phase.name).collect()
+}
+
+fn restart(fx: &mut Fixture) {
+    fx.stop_daemon();
+    fx.start_daemon();
+}
+
+fn assert_held(fx: &mut Fixture, run: &str) {
+    assert_eq!(
+        run_get(fx, run).summary.state,
+        RunState::Paused {
+            cause: PauseCause::AskHuman
+        }
+    );
+    assert_eq!(names(fx, run), ["make"]);
+}
+
+fn causes(fx: &Fixture) -> Vec<String> {
+    fx.events()
+        .into_iter()
+        .filter_map(|body| match body {
+            EventBody::AskHumanAsked { cause, .. } => Some(cause),
+            _ => None,
+        })
+        .collect()
+}
+
+fn wait_end(fx: &mut Fixture, run: &str) -> Vec<String> {
+    wait_item(fx, run, QueueKind::Review);
+    names(fx, run)
+}
+
+#[test]
+fn a_human_phase_takes_one_of_its_tokens_after_a_restart() {
+    let root = TempRoot::new();
+    let (mut fx, run, _) = run_of(&root, "approve", APPROVE);
+    let item = wait_item(&mut fx, &run, QueueKind::HumanPhase);
+    assert_eq!(item.title, "Is it right?");
+    assert_eq!(item.show, ["make/notes.md"]);
+    assert_eq!(item.tokens, ["accept", "reject"]);
+
+    restart(&mut fx);
+    assert_held(&mut fx, &run);
+    assert_eq!(wait_item(&mut fx, &run, QueueKind::HumanPhase), item);
+    let refused = answer(&mut fx, &item, token("maybe"));
+    assert!(
+        matches!(refused, QueueAnswerResult::Refused { .. }),
+        "{refused:?}"
+    );
+    assert_eq!(
+        answer(&mut fx, &item, token("accept")),
+        QueueAnswerResult::Done {}
+    );
+
+    assert_eq!(wait_end(&mut fx, &run), ["make", "verify"]);
+}
+
+#[test]
+fn a_human_token_can_end_the_run() {
+    let root = TempRoot::new();
+    let (mut fx, run, _) = run_of(&root, "approve", APPROVE);
+    let item = wait_item(&mut fx, &run, QueueKind::HumanPhase);
+
+    assert_eq!(
+        answer(&mut fx, &item, token("reject")),
+        QueueAnswerResult::Done {}
+    );
+
+    assert_eq!(wait_end(&mut fx, &run), ["make"]);
+}
+
+#[test]
+fn an_ask_human_records_its_decision_token_and_takes_another_one_after_a_restart() {
+    let root = TempRoot::new();
+    let (mut fx, run, _) = run_of(&root, "decide", DECIDE);
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.tokens, ["verify"]);
+    assert_eq!(item.show, ["make/notes.md"]);
+    assert_eq!(causes(&fx), ["decision:unsure"]);
+
+    restart(&mut fx);
+    assert_held(&mut fx, &run);
+    assert_eq!(
+        answer(&mut fx, &item, token("verify")),
+        QueueAnswerResult::Done {}
+    );
+
+    assert_eq!(wait_end(&mut fx, &run), ["make", "verify"]);
+}
+
+#[test]
+fn an_unverified_gate_holds_the_run_and_a_retry_passes_once_the_environment_is_back() {
+    let root = TempRoot::new();
+    let (mut fx, run, back) = run_of(&root, "gated", GATED);
+    let item = wait_item(&mut fx, &run, QueueKind::Unverified);
+    assert!(item.title.contains("the lanes are down"), "{}", item.title);
+
+    restart(&mut fx);
+    assert_held(&mut fx, &run);
+    // Still away: it is held again.
+    assert_eq!(
+        answer(&mut fx, &item, QueueAnswer::Retry {}),
+        QueueAnswerResult::Done {}
+    );
+    let item = wait_item(&mut fx, &run, QueueKind::Unverified);
+    assert_eq!(names(&mut fx, &run), ["make"]);
+    std::fs::write(back, "").unwrap();
+    assert_eq!(
+        answer(&mut fx, &item, QueueAnswer::Retry {}),
+        QueueAnswerResult::Done {}
+    );
+
+    assert_eq!(wait_end(&mut fx, &run), ["make", "verify"]);
+}
+
+#[test]
+fn an_unverified_gate_can_be_passed_over() {
+    let root = TempRoot::new();
+    let (mut fx, run, _) = run_of(&root, "gated", GATED);
+    let item = wait_item(&mut fx, &run, QueueKind::Unverified);
+
+    assert_eq!(
+        answer(&mut fx, &item, QueueAnswer::Proceed {}),
+        QueueAnswerResult::Done {}
+    );
+
+    assert_eq!(wait_end(&mut fx, &run), ["make", "verify"]);
+}
+
+#[test]
+fn stop_ends_a_held_run_after_a_restart() {
+    let root = TempRoot::new();
+    let (mut fx, run, _) = run_of(&root, "gated", GATED);
+    let item = wait_item(&mut fx, &run, QueueKind::Unverified);
+    restart(&mut fx);
+
+    assert_eq!(
+        answer(&mut fx, &item, QueueAnswer::Stop {}),
+        QueueAnswerResult::Done {}
+    );
+
+    wait_until("the run stops", Duration::from_secs(30), || {
+        run_get(&mut fx, &run).summary.state == RunState::Stopped {}
+    });
+    assert_eq!(wait_end(&mut fx, &run), ["make"]);
+}
+
+#[test]
+fn run_stop_ends_a_run_held_at_a_human_phase() {
+    let root = TempRoot::new();
+    let (mut fx, run, _) = run_of(&root, "approve", APPROVE);
+    wait_item(&mut fx, &run, QueueKind::HumanPhase);
+
+    let stopped: RunStopResult = call(&mut fx, "run.stop", &json!({ "run": run }));
+
+    assert_eq!(stopped.state, RunState::Stopped {});
+    assert_eq!(wait_end(&mut fx, &run), ["make"]);
+}

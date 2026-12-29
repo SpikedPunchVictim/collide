@@ -3357,6 +3357,7 @@ pub fn permission_item(key: &PhaseKey, request: &PermissionRequest, since_ms: u6
         cache: None,
         reset_ms: None,
         show: Vec::new(),
+        tokens: Vec::new(),
         answers: vec![AnswerKind::Permission],
         source: None,
         detail: None,

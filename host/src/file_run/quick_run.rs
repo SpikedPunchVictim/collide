@@ -714,6 +714,7 @@ impl FileRuns {
             cache: None,
             reset_ms: None,
             show: Vec::new(),
+            tokens: Vec::new(),
             answers,
             source: None,
             detail: None,

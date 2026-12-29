@@ -30,6 +30,7 @@ mod fake;
 mod fake_claude;
 mod file_run;
 mod guard_mode;
+mod holds;
 mod hooks;
 mod host_allows;
 mod instruction_warnings;
