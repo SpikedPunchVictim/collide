@@ -405,6 +405,16 @@ fn samples() -> Vec<(Method, Value, Value)> {
             }),
         ),
         (
+            Method::TaskUnrecorded,
+            json!({ "board": "bd-1" }),
+            json!({ "files": ["arch/a.md"], "waits": "a rebase is in progress in your checkout." }),
+        ),
+        (
+            Method::TaskRecord,
+            json!({ "board": "bd-1", "files": ["arch/a.md"] }),
+            json!({ "commit": "1a2b3c4" }),
+        ),
+        (
             Method::TaskDiff,
             json!({ "board": "bd-1", "task": "plan:ts-0001", "run": "R-118", "path": "a.rs", "whole": true }),
             json!({

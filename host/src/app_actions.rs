@@ -61,6 +61,11 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("task.sections", By::Command("sections")),
     ("task.changes", By::Call),
     ("task.diff", By::Call),
+    ("task.unrecorded", By::Call),
+    (
+        "task.record",
+        By::Person("a person presses Record in the app"),
+    ),
     ("run.start", By::Command("start")),
     ("run.preview", By::Call),
     ("run.start_file", By::Command("run")),

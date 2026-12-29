@@ -99,6 +99,9 @@ pub struct BoardSource {
     pub blocking_links: bool,
     pub id_pattern: String,
     pub short_id_pattern: String,
+    /// The source's `create` op, when it declares one: what the create form is built from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub create: Option<OpDecl>,
 }
 
 /// One copy of a task, in a workspace, that differs from the copy at the root it was forked from. `run` is the run
@@ -767,4 +770,36 @@ pub struct TaskDiffResult {
     pub whole: Option<WholeFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+/// `task.unrecorded` params: the board whose root checkout is asked about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskUnrecordedParams {
+    pub board: String,
+}
+
+/// `task.unrecorded` result: the files a person's writes left uncommitted, as paths from the root, and why they
+/// cannot be committed now (a rebase or a merge in the root).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskUnrecordedResult {
+    pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<String>,
+}
+
+/// `task.record` params: the files the person was shown. Only those that still wait are committed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskRecordParams {
+    pub board: String,
+    pub files: Vec<String>,
+}
+
+/// `task.record` result: the commit made, as git's short id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskRecordResult {
+    pub commit: String,
 }
