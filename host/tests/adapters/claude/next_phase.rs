@@ -946,3 +946,136 @@ fn a_section_retry_hitting_role_budget_holds_and_raising_completes_it() {
         "expected role retry budget 0.0479, got {left} ({retry_args:?})"
     );
 }
+
+#[test]
+fn ask_human_item_stays_in_queue_when_run_cost_fails_on_resume_or_dismiss() {
+    use super::file_run::{Fixture, Setup};
+    use super::quick_run::quick_in;
+
+    const REV_BUDGET: &str = "  rev_budget:
+    phases:
+      review: { role: reviewer, prompt: review, outputs: [findings.md], required_sections: [verdict] }
+      fix: { role: collide/builder, prompt: fix }
+      acceptance: { role: collide/builder, prompt: acceptance }
+roles:
+  reviewer:
+    agent: claude
+    definition: agents/reviewer.md
+    model: fast
+";
+
+    let root = TempRoot::new();
+    let first = report_with_result(&root, "first.jsonl", "", 0.0041);
+    let second_text = std::fs::read_to_string(super::fake::recording("report")).unwrap();
+    let second_lines: Vec<String> = second_text
+        .lines()
+        .map(|line| {
+            if let Ok(mut value) = serde_json::from_str::<Value>(line)
+                && value.pointer("/say/type").and_then(Value::as_str) == Some("result")
+            {
+                value["say"]["result"] = json!("");
+                if let Some(obj) = value["say"].as_object_mut() {
+                    obj.remove("total_cost_usd");
+                }
+                value.to_string()
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    let second = root.join("second-no-cost.jsonl");
+    std::fs::write(&second, second_lines.join("\n")).unwrap();
+    let setup = Setup {
+        resumed: Some(second),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&first, setup));
+    own_pack_with_role(&fx, "reviewer", REV_BUDGET);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/rev_budget"));
+    params.budget_usd = Some(0.05);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("ask_incomplete_report"));
+    // Switch to `ask_budget` with an explicit round budget; `rev.f` has no USD cost so `run_cost` returns Err.
+    fx.stop_daemon();
+    edit_context(&fx, &run, |ctx| {
+        ctx["ask_token"] = json!("ask_budget");
+        ctx["review_budget_rounds"] = json!(5);
+    });
+    fx.start_daemon();
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    // `resume_ask_human` via Text must refuse, restore the Queue item, and not mutate `review_budget_rounds`.
+    let refused_resume = answer(
+        &mut fx,
+        &item,
+        QueueAnswer::Text {
+            text: "2".to_string(),
+        },
+    );
+    assert!(
+        matches!(refused_resume, QueueAnswerResult::Refused { .. }),
+        "{refused_resume:?}"
+    );
+    assert_eq!(wait_item(&mut fx, &run, QueueKind::AskHuman), item);
+    assert_eq!(context(&fx, &run)["review_budget_rounds"], json!(5));
+
+    // `dismiss_ask_human` via Dismiss must also refuse and restore the Queue item.
+    let refused_dismiss = answer(&mut fx, &item, QueueAnswer::Dismiss {});
+    assert!(
+        matches!(refused_dismiss, QueueAnswerResult::Refused { .. }),
+        "{refused_dismiss:?}"
+    );
+    assert_eq!(wait_item(&mut fx, &run, QueueKind::AskHuman), item);
+    assert_eq!(context(&fx, &run)["review_budget_rounds"], json!(5));
+
+    // Verify in-memory `review_budget_rounds` stayed at 5 (not 7) by recording a USD cost for `rev.f`
+    // and answering `Text { "3" }`, which should raise it to 8 (5 + 3), not 10 (5 + 2 + 3).
+    {
+        use collide_core::agent::{AgentEvent, Money, Usage, UsageQuality, UsageScope};
+        let store = Store::open(&fx.paths().store_dir).unwrap();
+        let event = AgentEvent::Usage {
+            usage: Usage {
+                scope: UsageScope::Turn,
+                quality: UsageQuality::Exact,
+                input: None,
+                output: None,
+                cache_read: None,
+                cache_write: None,
+                cache_write_1h: None,
+                cache_write_5m: None,
+                thought: None,
+                context_used: None,
+                context_size: None,
+                cost: Some(Money {
+                    amount: 0.005,
+                    currency: "USD".to_string(),
+                }),
+                model_time_ms: None,
+                first_answer_ms: None,
+                model: None,
+            },
+        };
+        store
+            .record_agent_events(&run, "rev.f", &[(0, &event)])
+            .unwrap();
+    }
+    assert_eq!(
+        answer(
+            &mut fx,
+            &item,
+            QueueAnswer::Text {
+                text: "3".to_string(),
+            },
+        ),
+        QueueAnswerResult::Done {}
+    );
+    wait_until("fix runs", Duration::from_secs(30), || {
+        names(&phases(&mut fx, &run)).contains(&"fix")
+    });
+    assert_eq!(context(&fx, &run)["review_budget_rounds"], json!(8));
+}

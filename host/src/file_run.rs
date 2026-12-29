@@ -657,6 +657,78 @@ impl RunContext {
         }
     }
 
+    #[cfg(test)]
+    fn new_for_test(
+        phase_role: Role,
+        budget_usd: Option<f64>,
+        replaced_spent_usd: f64,
+        spent_usd: f64,
+    ) -> Self {
+        Self {
+            run: "run-test".to_string(),
+            repo: "/repo".to_string(),
+            task_file: None,
+            alias: None,
+            budget_usd,
+            task_text: String::new(),
+            phase: first_phase(),
+            rounds: BTreeMap::new(),
+            phase_due: false,
+            pause_asked: false,
+            model: None,
+            default_model: None,
+            phase_models: BTreeMap::new(),
+            session_id: "sess".to_string(),
+            on_cold: OnCold::default(),
+            cache_written_ms: None,
+            replaced_spent_usd,
+            goal: String::new(),
+            prompt_error: None,
+            sessions: Vec::new(),
+            rewound: None,
+            fresh_session: false,
+            attempt: 1,
+            spent_usd,
+            run_state: RunState::Paused {
+                cause: PauseCause::AskHuman,
+            },
+            workspace_state: WorkspaceState::Idle,
+            workspace_path: "/ws".to_string(),
+            git_dir: None,
+            branch: "collide/run-test".to_string(),
+            workspace_recorded: true,
+            quick: None,
+            workspace_name: None,
+            config: None,
+            base_commit: None,
+            guard: None,
+            mode: RunMode::Headless,
+            presence: Presence::default(),
+            env_removed: Vec::new(),
+            env_blanked: Vec::new(),
+            hosts: RunHosts::default(),
+            refs_at_launch: None,
+            ref_findings: Vec::new(),
+            phase_role_name: None,
+            phase_role: Some(phase_role),
+            phase_definition: None,
+            phase_outputs: Vec::new(),
+            phase_required_sections: Vec::new(),
+            review_budget_rounds: None,
+            human_phase: None,
+            gate_next: None,
+            review_section_retried: false,
+            last_adjudicate_phase_id: None,
+            read_only_head: None,
+            read_only_status: None,
+            ask_token: None,
+            ask_phase: None,
+            report_dir_override: None,
+            budget_wait: None,
+            session_budget_extra_usd: 0.0,
+        }
+    }
+
     fn budget_left(&self) -> Option<f64> {
         self.budget_usd.map(|budget| budget - self.spent_usd)
     }

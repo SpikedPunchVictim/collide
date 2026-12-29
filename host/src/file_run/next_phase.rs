@@ -687,21 +687,28 @@ impl FileRuns {
         item: QueueItem,
         text: Option<String>,
     ) -> Result<(), String> {
-        let run = item.run.clone().ok_or("ask_human item has no run")?;
+        let restore = |message: String| {
+            self.config.queue.restore(item.clone());
+            message
+        };
+        let run = item
+            .run
+            .clone()
+            .ok_or_else(|| restore("ask_human item has no run".to_string()))?;
         let own = self
             .live_of(&run)
-            .ok_or_else(|| format!("run {run} is not live"))?;
+            .ok_or_else(|| restore(format!("run {run} is not live")))?;
         let (target_phase, note) = {
             let mut live = locked(&own);
             let quick = live
                 .ctx
                 .quick
                 .clone()
-                .ok_or("ask_human is only supported on prompt runs")?;
+                .ok_or_else(|| restore("ask_human is only supported on prompt runs".to_string()))?;
             let table = quick
                 .table
                 .clone()
-                .ok_or("run has no stored workflow table")?;
+                .ok_or_else(|| restore("run has no stored workflow table".to_string()))?;
             let ask_token = live
                 .ctx
                 .ask_token
@@ -711,30 +718,31 @@ impl FileRuns {
             let last_name = live.ctx.phase.clone();
             let last_phase_dir = self.config.runs_dir.join(&run).join(live.ctx.phase_id());
 
-            let (next_phase, owner_note) = match ask_token.as_str() {
+            let (next_phase, owner_note, new_review_budget_rounds) = match ask_token.as_str() {
                 "ask_budget" => {
                     let extra = parse_extra_rounds(text.as_deref());
                     let current = live
                         .ctx
                         .review_budget_rounds
                         .unwrap_or(DEFAULT_REVIEW_BUDGET_ROUNDS);
-                    live.ctx.review_budget_rounds = Some(current.saturating_add(extra));
+                    let updated = current.saturating_add(extra);
                     (
                         "fix",
                         Some(format!(
-                            "Owner allowed {extra} more round(s) (new budget: {}). {}",
-                            current.saturating_add(extra),
+                            "Owner allowed {extra} more round(s) (new budget: {updated}). {}",
                             text.unwrap_or_default()
                         )),
+                        Some(updated),
                     )
                 }
-                "ask_incomplete_report" => ("review", text),
+                "ask_incomplete_report" => ("review", text, None),
                 "ask_reversal" => (
                     "fix",
                     Some(format!(
                         "Owner accepted the reversal. {}",
                         text.unwrap_or_default()
                     )),
+                    None,
                 ),
                 _ => (
                     "fix",
@@ -742,6 +750,7 @@ impl FileRuns {
                         "Owner requested fixing the unmet acceptance item(s). {}",
                         text.unwrap_or_default()
                     )),
+                    None,
                 ),
             };
             let next_round = live
@@ -751,7 +760,11 @@ impl FileRuns {
                 .copied()
                 .map(|r| r + 1)
                 .unwrap_or(1);
-            let spent = self.run_cost(&live)?;
+            let spent = self.run_cost(&live).map_err(restore)?;
+            let prev_review_budget_rounds = live.ctx.review_budget_rounds;
+            if let Some(updated) = new_review_budget_rounds {
+                live.ctx.review_budget_rounds = Some(updated);
+            }
             if let Some(budget) = live.ctx.budget_usd
                 && spent >= budget
             {
@@ -781,7 +794,11 @@ impl FileRuns {
                 &last_phase_dir,
                 spent,
                 owner_note.as_deref(),
-            )?;
+            )
+            .map_err(|message| {
+                live.ctx.review_budget_rounds = prev_review_budget_rounds;
+                restore(message)
+            })?;
             self.record_run_state(phases, &mut live, RunState::Running {});
             self.sync(&mut live);
             (next_phase.to_string(), owner_note)
@@ -798,10 +815,17 @@ impl FileRuns {
         phases: &Phases,
         item: QueueItem,
     ) -> Result<(), String> {
-        let run = item.run.clone().ok_or("ask_human item has no run")?;
+        let restore = |message: String| {
+            self.config.queue.restore(item.clone());
+            message
+        };
+        let run = item
+            .run
+            .clone()
+            .ok_or_else(|| restore("ask_human item has no run".to_string()))?;
         let own = self
             .live_of(&run)
-            .ok_or_else(|| format!("run {run} is not live"))?;
+            .ok_or_else(|| restore(format!("run {run} is not live")))?;
         let start_next = {
             let mut live = locked(&own);
             let ask_token = live
@@ -830,11 +854,11 @@ impl FileRuns {
                     .ctx
                     .quick
                     .clone()
-                    .ok_or("ask_human is only supported on prompt runs")?;
+                    .ok_or_else(|| restore("ask_human is only supported on prompt runs".to_string()))?;
                 let table = quick
                     .table
                     .clone()
-                    .ok_or("run has no stored workflow table")?;
+                    .ok_or_else(|| restore("run has no stored workflow table".to_string()))?;
                 let last_name = live.ctx.phase.clone();
                 let last_phase_dir = self.config.runs_dir.join(&run).join(live.ctx.phase_id());
                 let (next_phase, note) = if ask_token == "ask_budget" {
@@ -855,7 +879,7 @@ impl FileRuns {
                     .copied()
                     .map(|r| r + 1)
                     .unwrap_or(1);
-                let spent = self.run_cost(&live)?;
+                let spent = self.run_cost(&live).map_err(restore)?;
                 if let Some(budget) = live.ctx.budget_usd
                     && spent >= budget
                 {
@@ -885,7 +909,8 @@ impl FileRuns {
                     &last_phase_dir,
                     spent,
                     Some(note),
-                )?;
+                )
+                .map_err(restore)?;
                 self.record_run_state(phases, &mut live, RunState::Running {});
                 self.sync(&mut live);
                 true

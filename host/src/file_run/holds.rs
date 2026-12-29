@@ -68,8 +68,9 @@ pub(super) fn is_held(live: &Live) -> bool {
     waits && (ctx.ask_phase.is_some() || ctx.human_phase.is_some() || ctx.gate_next.is_some())
 }
 
-/// Applies a USD raise to whichever cap(s) (`budget_usd` and/or `role.budget + session_budget_extra_usd`)
-/// are currently reached or exceeded, leaving `ctx` unchanged if the raise does not clear the spend.
+/// Applies a USD raise to whichever cap(s) apply for the current hold (`budget_usd` when `run_over`, and
+/// `role.budget + session_budget_extra_usd` when `role_over` or on a phase/role cap hold with `!run_over`),
+/// leaving `ctx` unchanged if the raise does not clear the spend.
 fn apply_session_raise(ctx: &mut RunContext, spent: f64, amount: f64) -> Result<(), String> {
     let run_over = ctx.budget_usd.is_some_and(|budget| spent >= budget);
     let session_spent = (spent - ctx.replaced_spent_usd).max(0.0);
@@ -79,6 +80,7 @@ fn apply_session_raise(ctx: &mut RunContext, spent: f64, amount: f64) -> Result<
         .as_ref()
         .map(|b| b.usd + ctx.session_budget_extra_usd);
     let role_over = role_cap.is_some_and(|cap| session_spent >= cap);
+    let raise_role = role_over || (!run_over && role_cap.is_some());
     let before = (ctx.budget_usd, ctx.session_budget_extra_usd);
     if run_over {
         let current = ctx.budget_usd.unwrap_or(spent);
@@ -92,7 +94,7 @@ fn apply_session_raise(ctx: &mut RunContext, spent: f64, amount: f64) -> Result<
         }
         ctx.budget_usd = Some(next);
     }
-    if role_over {
+    if raise_role {
         let current = role_cap.unwrap_or(session_spent);
         let next = current + amount;
         if next <= session_spent {
@@ -106,7 +108,7 @@ fn apply_session_raise(ctx: &mut RunContext, spent: f64, amount: f64) -> Result<
         }
         ctx.session_budget_extra_usd += amount;
     }
-    if !run_over && !role_over {
+    if !run_over && !raise_role {
         if let Some(current) = ctx.budget_usd {
             ctx.budget_usd = Some(current + amount);
         } else {
@@ -901,5 +903,44 @@ gates:
             budget_ask_title(BudgetScope::Run, 0.75, 0.40, Some(0.70)),
             "The run used $0.75 of its $0.70 budget; raise the cap to go on or stop."
         );
+    }
+
+    #[test]
+    fn apply_session_raise_routes_phase_cap_fp_boundary_to_session_extra() {
+        use collide_core::pack::{Role, RunBudget};
+
+        let mut role = super::super::builder_role();
+        role.budget = Some(RunBudget { usd: 0.1 });
+        let mut ctx = RunContext::new_for_test(role, Some(1.0), 0.6, 0.7);
+        // IEEE-754 boundary: (0.7 - 0.6) == 0.09999999999999998 < 0.1.
+        let session_spent = (ctx.spent_usd - ctx.replaced_spent_usd).max(0.0);
+        assert!(session_spent < 0.1, "expected fp boundary below 0.1, got {session_spent}");
+
+        apply_session_raise(&mut ctx, 0.7, 0.25).unwrap();
+        assert!((ctx.session_budget_extra_usd - 0.25).abs() < 1e-12);
+        assert_eq!(ctx.budget_usd, Some(1.0));
+        let role_left = ctx
+            .role()
+            .budget
+            .unwrap()
+            .usd
+            + ctx.session_budget_extra_usd
+            - session_spent;
+        assert!(
+            (role_left - 0.25).abs() < 1e-12,
+            "expected role_left ~0.25, got {role_left}"
+        );
+
+        // When the run cap is exceeded, `apply_session_raise` still raises `budget_usd`.
+        let mut run_over_ctx = RunContext::new_for_test(Role { ..ctx.role() }, Some(0.7), 0.6, 0.7);
+        apply_session_raise(&mut run_over_ctx, 0.7, 0.25).unwrap();
+        assert!((run_over_ctx.budget_usd.unwrap() - 0.95).abs() < 1e-12);
+        assert_eq!(run_over_ctx.session_budget_extra_usd, 0.0);
+
+        // A raise that stays at or below session_spent returns Err and leaves ctx unchanged.
+        let mut under_ctx = RunContext::new_for_test(ctx.role(), Some(1.0), 0.6, 0.7);
+        assert!(apply_session_raise(&mut under_ctx, 0.7, -0.05).is_err());
+        assert_eq!(under_ctx.budget_usd, Some(1.0));
+        assert_eq!(under_ctx.session_budget_extra_usd, 0.0);
     }
 }
