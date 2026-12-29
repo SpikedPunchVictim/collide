@@ -17,7 +17,7 @@ async function openQueue(openFake: (world: string) => Promise<Page>) {
 const ask = (page: Page, host: string) => page.evaluate((name) => window.collideFake.hostAsk('r-1', name), host)
 const card = (page: Page) => page.getByText('Wants to reach a host', { exact: true })
 const allowForRun = (page: Page) => page.getByRole('button', { name: 'Allow for this run' })
-const listed = (page: Page) => page.getByRole('heading', { name: 'Hosts you allowed' })
+const listed = (page: Page) => page.getByRole('heading', { name: 'Allowed hosts' })
 /** What the run is, with the hosts it may reach. */
 const openDetails = (page: Page) => page.getByRole('tab', { name: 'Details' }).click()
 

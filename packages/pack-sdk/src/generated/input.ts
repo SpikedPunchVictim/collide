@@ -5587,6 +5587,10 @@ export interface RecordedCall {
  */
 export interface RecordedDecision {
   actor: ActorKind
+  /**
+   * When the decision was recorded, in milliseconds since the epoch.
+   */
+  at_ms: number
   host?: string | null
   layer: GuardLayer
   phase: string

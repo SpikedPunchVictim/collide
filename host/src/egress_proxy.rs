@@ -183,13 +183,36 @@ impl SharedState {
         if addr.ip().is_loopback() || addr.ip().is_unspecified() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                format!(
+                LoopbackRefusal(format!(
                     "'{lower}' resolved to loopback/unspecified address {}",
                     addr.ip()
-                ),
+                )),
             ));
         }
         TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
+    }
+}
+
+/// The proxy's own refusal of a resolved address. Its type tells it apart from the operating system's
+/// `PermissionDenied` of a connect, which has the same error kind.
+#[derive(Debug)]
+struct LoopbackRefusal(String);
+
+impl std::fmt::Display for LoopbackRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LoopbackRefusal {}
+
+/// What to record for a failed `connect_upstream`: a denial when the proxy refused, else a failed connection.
+fn connect_failure(error: &io::Error, message: &str) -> EgressOutcome {
+    let message = message.to_string();
+    if error.get_ref().is_some_and(|e| e.is::<LoopbackRefusal>()) {
+        EgressOutcome::Denied { reason: message }
+    } else {
+        EgressOutcome::UpstreamError { message }
     }
 }
 
@@ -393,12 +416,7 @@ fn handle_connection(mut client: TcpStream, state: &SharedState) {
             Ok(stream) => stream,
             Err(error) => {
                 let message = format!("could not connect to {host}:{port}: {error}");
-                state.record(
-                    "CONNECT",
-                    &host,
-                    port,
-                    EgressOutcome::UpstreamError { message },
-                );
+                state.record("CONNECT", &host, port, connect_failure(&error, &message));
                 return;
             }
         };
@@ -424,14 +442,7 @@ fn handle_connection(mut client: TcpStream, state: &SharedState) {
         Ok(stream) => stream,
         Err(error) => {
             let message = format!("could not connect to {host}:{port}: {error}");
-            state.record(
-                method,
-                &host,
-                port,
-                EgressOutcome::UpstreamError {
-                    message: message.clone(),
-                },
-            );
+            state.record(method, &host, port, connect_failure(&error, &message));
             let _ = write_error_response(&mut client, 502, &message);
             return;
         }
@@ -781,6 +792,51 @@ mod tests {
         assert!(matches!(
             state.check_host("pending.example", 443),
             Err((403, _, EgressOutcome::DaemonDown { .. }))
+        ));
+    }
+
+    #[test]
+    fn records_its_loopback_refusal_as_a_denial_for_both_request_kinds() {
+        // `127.1` is no IP literal to the name checks, and resolves to loopback without DNS.
+        let proxy = EgressProxy::start(EgressConfig {
+            allowed_hosts: vec!["127.1".into()],
+            upstream_proxy: None,
+            log_path: None,
+            decider: None,
+            test_target_map: BTreeMap::new(),
+        })
+        .unwrap();
+        for request in [
+            "CONNECT 127.1:443 HTTP/1.1\r\n\r\n",
+            "GET http://127.1/ HTTP/1.1\r\nHost: 127.1\r\n\r\n",
+        ] {
+            let mut client = TcpStream::connect(proxy.addr()).unwrap();
+            client.write_all(request.as_bytes()).unwrap();
+            if request.starts_with("CONNECT") {
+                // The tunnel is answered first; the upstream is dialled after the client's first bytes.
+                let mut answer = [0u8; 256];
+                assert!(client.read(&mut answer).unwrap() > 0);
+                client.write_all(b"hello").unwrap();
+            }
+            let mut rest = Vec::new();
+            let _ = client.read_to_end(&mut rest);
+        }
+        let decisions = proxy.decisions();
+        assert_eq!(decisions.len(), 2);
+        for decision in decisions {
+            assert!(
+                matches!(&decision.outcome, EgressOutcome::Denied { reason } if reason.contains("loopback")),
+                "{decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn records_the_systems_permission_error_as_a_failed_connection() {
+        let error = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert!(matches!(
+            connect_failure(&error, "could not connect"),
+            EgressOutcome::UpstreamError { .. }
         ));
     }
 }

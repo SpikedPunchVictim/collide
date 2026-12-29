@@ -799,6 +799,7 @@ impl Store {
                     actor,
                     program,
                     host,
+                    at_ms: event.wall_ms,
                 });
             }
         }

@@ -1,5 +1,5 @@
 // What the page shows of a guarded run (Stage 3e; ts-0254-dc): why a call asks, the card for a host the run wants, and
-// the hosts the person allowed for the run. The daemon decides what a card offers (`HostAsk.git`) and what a Revoke
+// the hosts the run may reach, from Claude's sandbox and its proxy. The daemon decides what a card offers (`HostAsk.git`) and what a Revoke
 // does; this file only says it in plain words, as `guard.ts` names the mode. Stage 9a replaces the card with the Queue
 // and Stage 9b moves the list of hosts to the run's detail.
 import { Callout } from '@/components/callout'
@@ -8,12 +8,15 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
-import type { HeldHost, QueueItem } from './types.ts'
+import type { EgressRecord, HeldHost, QueueItem } from './types.ts'
 import {
   DENY_HOST_WORDS,
   GIT_HOST_WARNING,
   HELD_HOSTS_CAPTION,
   HOST_WHY_WORDS,
+  PROXY_NO_REVOKE_WORDS,
+  PROXY_SOURCE_WORDS,
+  SANDBOX_SOURCE_WORDS,
   REFUSED_WORDS,
   allowForPhaseWords,
   allowForRunWords,
@@ -158,32 +161,41 @@ function RefusalLine({ message }: { readonly message: string }) {
 }
 
 /**
- * The hosts the person allowed for the run while it is live: one row for each, with its role, since when, and Revoke.
- * The rows are the daemon's (`run.record`), not a copy kept here. Nothing shows when there are none.
+ * The hosts a live run may reach: those the person allowed in Claude's sandbox, with Revoke, and those the run's proxy
+ * let through, which its allowlist fixes. The rows are the daemon's (`run.record`), not a copy kept here. Nothing
+ * shows when there are none.
  */
 export function AllowedHosts({
   hosts,
+  egress = [],
   sending,
   onRevoke,
   refusal = null,
 }: {
   readonly hosts: readonly HeldHost[]
+  readonly egress?: readonly EgressRecord[]
   readonly sending: boolean
   readonly onRevoke: (host: string) => Promise<void>
   /** The daemon's words when it refused a Revoke. The section stays while they show, with or without rows. */
   readonly refusal?: string | null
 }) {
-  if (hosts.length === 0 && refusal === null) return null
+  // One row for each host the proxy let through, with the first time it did.
+  const proxied = new Map<string, number>()
+  for (const each of egress) {
+    if (each.allowed) proxied.set(each.host, Math.min(each.at_ms, proxied.get(each.host) ?? each.at_ms))
+  }
+  if (hosts.length === 0 && proxied.size === 0 && refusal === null) return null
   return (
     <section aria-labelledby="allowed-hosts-heading" className="flex flex-col gap-2">
       <h2 id="allowed-hosts-heading" className="text-lg font-semibold">
-        Hosts you allowed
+        Allowed hosts
       </h2>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="text-muted-foreground">
-              <th className="py-1 pr-3 font-medium">Host you allowed</th>
+              <th className="py-1 pr-3 font-medium">Host</th>
+              <th className="py-1 pr-3 font-medium">Source</th>
               <th className="py-1 pr-3 font-medium">For</th>
               <th className="py-1 pr-3 font-medium">Since</th>
               <th className="py-1 font-medium">
@@ -197,6 +209,7 @@ export function AllowedHosts({
                 <td className="py-1 pr-3">
                   <code className="font-mono">{held.host}</code>
                 </td>
+                <td className="py-1 pr-3">{SANDBOX_SOURCE_WORDS}</td>
                 <td className="py-1 pr-3">{heldRoleWords(held)}</td>
                 <td className="py-1 pr-3">{clockWords(held.since_ms)}</td>
                 <td className="py-1">
@@ -212,11 +225,22 @@ export function AllowedHosts({
                 </td>
               </tr>
             ))}
+            {[...proxied].map(([host, since]) => (
+              <tr key={`proxy\n${host}`}>
+                <td className="py-1 pr-3">
+                  <code className="font-mono">{host}</code>
+                </td>
+                <td className="py-1 pr-3">{PROXY_SOURCE_WORDS}</td>
+                <td className="py-1 pr-3">the run</td>
+                <td className="py-1 pr-3">{clockWords(since)}</td>
+                <td className="py-1 text-muted-foreground">{PROXY_NO_REVOKE_WORDS}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
       {refusal === null ? null : <RefusalLine message={refusal} />}
-      <small className="text-muted-foreground">{HELD_HOSTS_CAPTION}</small>
+      {hosts.length === 0 ? null : <small className="text-muted-foreground">{HELD_HOSTS_CAPTION}</small>}
     </section>
   )
 }

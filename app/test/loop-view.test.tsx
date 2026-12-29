@@ -7,7 +7,7 @@ import { StatusCheckCard, mappingSnippet } from '../src/loop/StatusCheckCard.tsx
 import { RunPages, type RunActions } from './support/run-pages.tsx'
 import { queueListState } from '../src/loop/Queue.tsx'
 import { type LoopState, initialLoopState } from '../src/loop/index.ts'
-import type { FollowUp, RefFinding, UserFlag } from '../src/loop/types.ts'
+import type { FollowUp, RefFinding, RunRecord, UserFlag } from '../src/loop/types.ts'
 import { versionChips } from '../src/loop/words.ts'
 import {
   board,
@@ -454,7 +454,7 @@ describe('the hosts you allowed (ts-0254-dc)', () => {
 
   test('lists one row for each host with its role and since when', () => {
     const html = show(holding())
-    expect(html).toContain('Host you allowed')
+    expect(html).toContain('Allowed hosts')
     expect(html).toContain('pypi.org')
     expect(html).toContain('static.crates.io')
     expect(html).toContain('collide/builder role')
@@ -472,8 +472,95 @@ describe('the hosts you allowed (ts-0254-dc)', () => {
     )
   })
 
-  test('shows no list for a run that holds nothing', () => {
-    expect(show(holding({ record: runRecord('r-1') }))).not.toContain('Host you allowed')
+  test('lists the hosts of the proxy beside those of the sandbox, once each, with their source', () => {
+    const egress = [
+      { host: 'crates.io', allowed: true, reason: 'allowed', at_ms: new Date(2026, 11, 4, 11, 5).getTime() },
+      { host: 'crates.io', allowed: true, reason: 'allowed', at_ms: new Date(2026, 11, 4, 11, 30).getTime() },
+    ]
+    const html = show(holding({ record: runRecord('r-1', { held_hosts: held, egress_decisions: egress }) }))
+    expect(html.match(/>Allowed hosts</g)).toHaveLength(1)
+    expect(html).toContain('Claude’s sandbox')
+    expect(html).toContain('Run’s proxy')
+    expect(html.match(/>crates\.io</g)).toHaveLength(1)
+    expect(html).toContain('11:05')
+    expect(html).toContain('Set when the run started; no Revoke')
+    expect(html).not.toContain('Revoke crates.io')
+    expect(html).not.toContain('Refusals')
+  })
+
+  test('lists the refusals of both sources with their rule, count and last time', () => {
+    const at = (minute: number) => new Date(2026, 11, 4, 12, minute).getTime()
+    const decision = {
+      phase: 'work',
+      tool_call_id: 'c-1',
+      layer: 'hook',
+      verdict: 'deny',
+      rule: 'sudo',
+      scope: 'once',
+      actor: 'workflow',
+      program: 'env',
+      at_ms: at(1),
+    } as const
+    const decisions: RunRecord['decisions'] = [
+      decision,
+      { ...decision, tool_call_id: 'c-2', at_ms: at(7) },
+      // A Revoke and an allow refuse nothing.
+      { ...decision, tool_call_id: '', layer: 'person', scope: 'run', rule: null, host: 'revoked.test' },
+      { ...decision, verdict: 'allow', rule: 'allowed-rule' },
+    ]
+    const egress = [
+      { host: 'evil.test', allowed: false, reason: "host 'evil.test' is not listed (rule: run.hosts)", at_ms: at(9) },
+    ]
+    const html = show(holding({ record: runRecord('r-1', { decisions, egress_decisions: egress }) }))
+    expect(html).toMatch(/>sudo<\/td>.*?>env<\/code>.*?>2<\/td><td[^>]*>12:07</)
+    expect(html).toMatch(/>run\.hosts<\/td>.*?>evil\.test<\/code>.*?>1<\/td><td[^>]*>12:09</)
+    expect(html).not.toContain('revoked.test')
+    expect(html).not.toContain('allowed-rule')
+  })
+
+  test.each([
+    ['person', 'You'],
+    ['harness', 'Collide'],
+    ['sandbox', 'Claude’s sandbox'],
+  ] as const)('names the source of a refusal of the %s layer', (layer, source) => {
+    const refused: RunRecord['decisions'][number] = {
+      phase: 'work',
+      tool_call_id: 'c-1',
+      layer,
+      verdict: 'deny',
+      rule: 'some-rule',
+      scope: 'once',
+      actor: 'workflow',
+      at_ms: new Date(2026, 11, 4, 12, 0).getTime(),
+    }
+    const html = show(holding({ record: runRecord('r-1', { held_hosts: [], decisions: [refused] }) }))
+    expect(html).toContain(`>${source}</td>`)
+  })
+
+  test('lists no refusal for a ref change found at the end of a phase', () => {
+    const found: RunRecord['decisions'][number] = {
+      phase: 'work',
+      tool_call_id: '',
+      layer: 'harness',
+      verdict: 'deny',
+      rule: 'moved branch main',
+      scope: 'run',
+      actor: 'workflow',
+      at_ms: new Date(2026, 11, 4, 12, 0).getTime(),
+    }
+    const only = show(holding({ record: runRecord('r-1', { decisions: [found] }) }))
+    expect(only).not.toContain('Refusals')
+
+    const refused = { ...found, tool_call_id: 'c-1', scope: 'once', rule: 'host-not-listed' } as const
+    const both = show(holding({ record: runRecord('r-1', { decisions: [found, refused] }) }))
+    expect(both).toContain('>host-not-listed</td>')
+    expect(both).not.toContain('moved branch main')
+  })
+
+  test('shows no list for a run that holds nothing and was refused nothing', () => {
+    const html = show(holding({ record: runRecord('r-1') }))
+    expect(html).not.toContain('Allowed hosts')
+    expect(html).not.toContain('Refusals')
   })
 
   test('shows no row for a run that ended, whatever a record says', () => {
@@ -488,7 +575,7 @@ describe('the hosts you allowed (ts-0254-dc)', () => {
   })
 
   test('shows no row without a record', () => {
-    expect(show(holding({ record: null }))).not.toContain('Host you allowed')
+    expect(show(holding({ record: null }))).not.toContain('Allowed hosts')
   })
 
   test('Revoke calls the action with the host of its row', () => {
@@ -518,7 +605,7 @@ describe('the hosts you allowed (ts-0254-dc)', () => {
   test('the section stays for a refused Revoke when the daemon reports no rows, and for a run that ended', () => {
     const refused = { hostRefusal: { item: null, message: 'Run r-1 has ended; nothing is held.' } }
     const none = show(holding({ record: runRecord('r-1'), ...refused }))
-    expect(none).toContain('Hosts you allowed')
+    expect(none).toContain('Allowed hosts')
     expect(none).toContain('Run r-1 has ended; nothing is held.')
     const ended = run('r-1', 'scratch:1', { state: { state: 'ended', outcome: 'done' } })
     expect(show(holding({ run: ended, ...refused }))).toContain('Run r-1 has ended; nothing is held.')

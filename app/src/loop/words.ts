@@ -228,3 +228,11 @@ export const HELD_HOSTS_CAPTION =
 
 export const heldRoleWords = (held: HeldHost): string => `${held.role} role`
 
+export const SANDBOX_SOURCE_WORDS = 'Claude’s sandbox'
+export const PERSON_SOURCE_WORDS = 'You'
+export const DAEMON_SOURCE_WORDS = 'Collide'
+export const PROXY_SOURCE_WORDS = 'Run’s proxy'
+export const PROXY_NO_REVOKE_WORDS = 'Set when the run started; no Revoke'
+export const HOST_DENIED_RULE_WORDS = 'You denied the host'
+export const NO_RULE_WORDS = 'No rule named'
+
