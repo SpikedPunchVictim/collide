@@ -44,7 +44,9 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("board.stack_presets", By::Call),
     (
         "board.promote_ruling",
-        By::Person("a person adds a ruling to the repo's instructions, after they decide in the app"),
+        By::Person(
+            "a person adds a ruling to the repo's instructions, after they decide in the app",
+        ),
     ),
     ("board.locate", By::Call),
     ("board.init", By::Command("init")),
