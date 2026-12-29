@@ -21,8 +21,10 @@ catches it (rule 2).
 
 ## Required report sections
 
-Write `findings.md` in the phase directory with all four sections below. Zero findings is a valid report. A padded
-review is worse than an empty one.
+Write `findings.md` in the phase directory with all four exact Markdown headings below (use `### <Heading>`, never
+inline `**Verdict:**`). Zero findings is a valid report. A padded review is worse than an empty one. If writing
+outside the worktree is denied, return the entire report in your final reply inside a tagged fenced block
+(` ```markdown:findings.md ` ... ` ``` `) so Collide saves it automatically.
 
 ### Verdict
 

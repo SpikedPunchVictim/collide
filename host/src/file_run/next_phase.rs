@@ -882,7 +882,8 @@ pub(super) fn extract_tagged_fence(text: &str, filename: &str) -> Option<String>
     None
 }
 
-/// Returns any declared required headings missing from `report_path` (case-insensitive Markdown headings).
+/// Returns any declared required headings missing from `report_path` (case-insensitive Markdown headings, also
+/// accepting bold inline labels such as `**Verdict:**`).
 pub(super) fn missing_required_sections(report_path: &Path, required: &[String]) -> Vec<String> {
     let Ok(text) = fs::read_to_string(report_path) else {
         return required.to_vec();
@@ -891,10 +892,15 @@ pub(super) fn missing_required_sections(report_path: &Path, required: &[String])
         .lines()
         .filter_map(|line| {
             let trimmed = line.trim_start();
-            if !trimmed.starts_with('#') {
+            let raw = if trimmed.starts_with('#') {
+                trimmed.trim_start_matches('#').trim()
+            } else if let Some(rest) = trimmed.strip_prefix("**") {
+                let (label, _) = rest.split_once("**")?;
+                label.trim()
+            } else {
                 return None;
-            }
-            let heading = trimmed.trim_start_matches('#').trim().to_ascii_lowercase();
+            };
+            let heading = raw.trim_end_matches(':').trim().to_ascii_lowercase();
             (!heading.is_empty()).then_some(heading)
         })
         .collect();
@@ -1201,6 +1207,12 @@ mod tests {
             "checks run".into(),
         ];
         assert_eq!(missing_required_sections(&path, &req), vec!["acceptance"]);
+        fs::write(
+            &path,
+            "**Verdict:** Clean.\n\n### Findings:\nNone.\n\n**Acceptance**:\n- c1: met\n\n### Checks run\n- ok\n",
+        )
+        .unwrap();
+        assert!(missing_required_sections(&path, &req).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
