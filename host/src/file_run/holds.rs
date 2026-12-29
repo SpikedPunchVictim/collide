@@ -177,10 +177,9 @@ impl FileRuns {
             .map_err(|error| restore(error.to_string()))?;
         // The item the answer leads to may have this one's id, so the answer is recorded and its wait ended first.
         self.answered(phases, &item, token);
-        let next = self
-            .follow(phases, &mut live, &quick, &table, next, Vec::new())
-            .map_err(restore)?;
-        self.go_on(phases, own.clone(), &mut live, Ok(next));
+        // The answer is final: when what follows cannot start, `go_on` sends the run to its review.
+        let next = self.follow(phases, &mut live, &quick, &table, next, Vec::new());
+        self.go_on(phases, own.clone(), &mut live, next);
         Ok(())
     }
 

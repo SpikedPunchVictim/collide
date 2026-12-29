@@ -26,6 +26,15 @@ const APPROVE: &str = "  approve:
       verify: { role: collide/builder, prompt: verify }
 ";
 
+const BLOCKED: &str = "  blocked:
+    phases:
+      make: { role: collide/builder, prompt: make, then: check }
+      check:
+        human: Is it right?
+        on: { accept: publish }
+      publish: { script: next.js }
+";
+
 const DECIDE: &str = "  decide:
     phases:
       make:
@@ -162,6 +171,20 @@ fn a_human_token_can_end_the_run() {
 
     assert_eq!(
         answer(&mut fx, &item, token("reject")),
+        QueueAnswerResult::Done {}
+    );
+
+    assert_eq!(wait_end(&mut fx, &run), ["make"]);
+}
+
+#[test]
+fn an_answer_that_leads_to_a_phase_that_cannot_start_sends_the_run_to_its_review() {
+    let root = TempRoot::new();
+    let (mut fx, run, _) = run_of(&root, "blocked", BLOCKED);
+    let item = wait_item(&mut fx, &run, QueueKind::HumanPhase);
+
+    assert_eq!(
+        answer(&mut fx, &item, token("accept")),
         QueueAnswerResult::Done {}
     );
 
