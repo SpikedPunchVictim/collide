@@ -1,7 +1,7 @@
 ---
 id: ts-0370-hy
 kind: task
-status: ready
+status: done
 title: "Hold a run as `integrating` while its merge is pending"
 owners: []
 links:
@@ -25,3 +25,8 @@ Support an `integrate` that answers `pending {url, head}` (0.4; R5).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 8: Workflow engine (driven by fakes).
+- Merged from dogfood run `run-1798512330644-92` (`0a8d47ca`, 2 commits, 2 review rounds, ~$3.07; zero
+  `ask_incomplete_report` retries).
+- Verified outside sandbox: `integrating` + `steps` + `catalogue` + `guard_decision` 57/57, `names: ok`.
+  Carry (`r2-A-1`, low non-blocking): if crashed between `step.pending` and moving to `integrating` and the next poll
+  fails, `waiting_at` clears to `None`; fix before wiring daemon/UI to `Engine::integrate`.
