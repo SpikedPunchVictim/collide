@@ -1,7 +1,7 @@
 ---
 id: ts-0398-tb
 kind: task
-status: ready
+status: active
 title: "Connect ruling promotion and the stack presets banner"
 owners: []
 links: []
@@ -26,3 +26,8 @@ Make two finished parts reachable. `PromoteRulingDialog` with `host/src/promote_
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9a: Launch, Queue and accept.
+- Merged from dogfood run `run-1798559632697-96` (`0f813dfc`, 3 review rounds, zero `ask_incomplete_report` retries).
+- Verified outside sandbox: `@collide/app` typecheck ok, `stack-presets` + `owner-methods` + `drawer` 229/229,
+  `promote_ruling` + `app_actions` lib tests passed, `daemon_corpus -- the_stack_presets` 2/2.
+- Kept `active`: `c1` Dismiss/Proceed on review-loop `AskHumanItem` cards (`ask_reversal`, `ask_budget`) does not yet
+  offer "Add to instructions"; browser specs not run in this batch.

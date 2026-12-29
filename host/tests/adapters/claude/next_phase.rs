@@ -108,7 +108,7 @@ fn the_second_phase_starts_from_what_the_first_one_committed() {
     );
     assert_eq!(ran[1].start_head, ran[0].end_head);
     let text = context(&fx, &run)["task_text"].to_string();
-    assert!(text.contains("the phase `verify`"), "{text}");
+    assert!(text.contains("Phase: `verify`"), "{text}");
 }
 
 #[test]
