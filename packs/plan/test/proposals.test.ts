@@ -272,3 +272,17 @@ describe('reid of a proposal', () => {
     expect(result?.items[0]).toMatchObject({ from: { status: 'draft', category: 'active' }, to: { status: 'draft', category: 'active' } })
   })
 })
+
+test('a proposal with every advice line of the Readiness checklist failing still moves to proposed (ts-0437-ay)', async () => {
+  // An Unsorted feature with no task, an unverified assumption, a decision that passed on nothing, an open high finding.
+  const body = [
+    '## Features\n\n- **F1 Packs**: a repo pack asks first.',
+    '## Decision\n\n- **D1 Keep files**: files stay.',
+    '## Assumptions\n\n- **A1 Fast**: a scan is quick.',
+    '## Findings\n\n### Red-team\n- **R1 high No owner**: nobody builds it.',
+  ].join('\n\n')
+  const root = repoWith(proposal('draft', `${body}\n`))
+
+  expect((await setStatus(root, 'proposed')).result?.outcome).toBe('ok')
+  expect(taskOf((await call(root, 'list')).result, 'pr-0003-km').state.status).toBe('proposed')
+})

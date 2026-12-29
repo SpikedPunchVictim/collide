@@ -172,29 +172,37 @@ describe('the features by section', () => {
 describe('the readiness lines', () => {
   const proposal = async (id: string) => {
     const { data } = await read()
-    return data.corpus.find((each) => each.key === id)!
+    return { data, plan: data.corpus.find((each) => each.key === id)! }
+  }
+  const linesOf = async (id: string) => {
+    const { data, plan } = await proposal(id)
+    return readinessOf(plan, data)
   }
 
   test('are advice from the proposal: what is right and what is not', async () => {
-    const lines = readinessOf(await proposal('plan:pr-0001-aa'))
+    const lines = await linesOf('plan:pr-0001-aa')
     expect(lines.map((line) => [line.text, line.ok])).toEqual([
       ['The Features part has no problems', true],
       ['No feature is Unsorted', true],
+      ['Every spike is concluded or dropped', false],
+      ['No included question is open', true],
       ['Every feature has a task, and every included task has a feature', false],
       ['Each assumption is verified, or an accepted risk', false],
+      ['A red-team pass has run, with no open high finding', false],
       ['Every decision names an alternative it passed on', true],
     ])
   })
 
   test('say why a line is not right', async () => {
-    const lines = readinessOf(await proposal('plan:pr-0001-aa'))
+    const lines = await linesOf('plan:pr-0001-aa')
     const why = (id: string) => lines.find((line) => line.id === id)!.why
     expect(why('coverage')).toBe('F2 has no task; ts-0004-dd has no feature')
     expect(why('assumptions')).toBe('A1 is unverified')
+    expect(why('spikes')).toBe('sp-0001-aa is planned')
   })
 
   test('catch a feature that did not parse and a feature with no section', async () => {
-    const lines = readinessOf(await proposal('plan:pr-0003-cc'))
+    const lines = await linesOf('plan:pr-0003-cc')
     expect(lines.slice(0, 2).map((line) => [line.id, line.ok, line.why])).toEqual([
       ['features', false, 'line 9: a feature has no title'],
       ['unsorted', false, 'F1'],

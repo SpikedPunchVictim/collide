@@ -1,9 +1,10 @@
 // One open plan (ts-0544-pc): its parts, the questions it asks, what was decided, what is not proven and what was left
-// out. The person answers, edits and accepts here. What they type is held by the page, so an update keeps it.
-import { type ReactNode, useState } from 'react'
+// out, and on its Quality tab what the files say of its soundness. The person answers, edits and accepts here. What they type is held by the page, so an update keeps it.
+import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { shortIdOf, tailOf } from '../tasks/model.ts'
 import type { TasksData, Task } from '../tasks/types.ts'
@@ -16,6 +17,8 @@ import {
   openIncludedQuestionsOf,
   readinessOf,
 } from './model.ts'
+import { Part, linkClass } from './Part.tsx'
+import { PlanQuality } from './PlanQuality.tsx'
 
 /** What the person is typing, by the field's name. A field with no entry is not being edited. */
 export interface Drafts {
@@ -43,10 +46,9 @@ export interface PlanDocProps {
   /** Opens the conversation; absent while it is open. */
   readonly onTalk?: () => void
   readonly onAskTasks?: (words: string) => void
+  /** The tab a plan opens on: Plan, unless a test says otherwise. */
+  readonly tab?: 'plan' | 'quality'
 }
-
-export const linkClass =
-  'cursor-pointer text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring'
 
 function useSend(apply: Apply | undefined) {
   const [saving, setSaving] = useState(false)
@@ -70,15 +72,6 @@ const Problem = ({ text }: { readonly text: string | null }) =>
     </p>
   )
 
-function Part({ title, children }: { readonly title: string; readonly children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-1.5">
-      <h3 className="font-semibold">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
 export function PlanDoc(props: PlanDocProps) {
   const { plan, features, data, drafts, apply, onOpenTask, onTalk, onAskTasks } = props
   const accept = useSend(apply)
@@ -94,6 +87,7 @@ export function PlanDoc(props: PlanDocProps) {
   )
   const leftOut = leftOutOf(plan, data)
   const sections = [...new Set(features.map((row) => row.section))]
+  const readiness = readinessOf(plan, data)
   return (
     <section aria-label="The plan" className="flex min-h-0 min-w-0 flex-col rounded-lg border bg-card">
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-4">
@@ -110,89 +104,102 @@ export function PlanDoc(props: PlanDocProps) {
             </Button>
           )}
         </div>
-        <Part title="Parts">
-          {features.length === 0 ? <p className="text-sm text-muted-foreground">No parts yet.</p> : null}
-          {sections.map((section) => (
-            <div key={section}>
-              <h4 className="text-sm text-muted-foreground">{section}</h4>
-              <ul>
-                {features
-                  .filter((row) => row.section === section)
-                  .map((row) => (
-                    <FeatureItem key={row.id} row={row} {...props} />
+        <Tabs defaultValue={props.tab ?? 'plan'} className="gap-5">
+          <TabsList>
+            <TabsTrigger value="plan">Plan</TabsTrigger>
+            <TabsTrigger value="quality">Quality</TabsTrigger>
+          </TabsList>
+          <TabsContent value="plan" className="flex flex-col gap-5">
+            <Part title="Parts">
+              {features.length === 0 ? <p className="text-sm text-muted-foreground">No parts yet.</p> : null}
+              {sections.map((section) => (
+                <div key={section}>
+                  <h4 className="text-sm text-muted-foreground">{section}</h4>
+                  <ul>
+                    {features
+                      .filter((row) => row.section === section)
+                      .map((row) => (
+                        <FeatureItem key={row.id} row={row} {...props} />
+                      ))}
+                  </ul>
+                </div>
+              ))}
+              <AddPart plan={plan} sections={sections} drafts={drafts} apply={apply} />
+            </Part>
+            {questions.length === 0 ? null : (
+              <Part title="Questions">
+                <ul className="flex flex-col gap-3">
+                  {questions.map((question) => (
+                    <Question
+                      key={question.key}
+                      question={question}
+                      open={open.some((each) => each.key === question.key)}
+                      drafts={drafts}
+                      apply={apply}
+                      data={data}
+                      onOpenTask={onOpenTask}
+                    />
                   ))}
+                </ul>
+              </Part>
+            )}
+            {decisions.length === 0 ? null : (
+              <Part title="Decisions">
+                <ul>
+                  {decisions.map((each) => (
+                    <li key={each.id} className="border-t py-1.5 first:border-t-0">
+                      {each.title}
+                      {each.passedOn.length === 0 ? null : (
+                        <span className="block text-sm text-muted-foreground">{`Passed on: ${each.passedOn.join('; ')}`}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </Part>
+            )}
+            {unproven.length === 0 ? null : (
+              <Part title="Not proven">
+                <ul>
+                  {unproven.map((each) => (
+                    <li key={each.id} className="border-t py-1.5 first:border-t-0">
+                      {each.text}
+                      <span className="ml-2 text-sm text-muted-foreground">{each.state}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Part>
+            )}
+            {leftOut.length === 0 ? null : (
+              <Part title="Left out">
+                <ul>
+                  {leftOut.map((task) => (
+                    <li key={task.key} className="border-t py-1.5 first:border-t-0">
+                      <button type="button" className={linkClass} onClick={() => onOpenTask(task.key)}>
+                        {task.title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Part>
+            )}
+            <details>
+              <summary className="cursor-pointer text-sm text-muted-foreground">
+                {`Readiness: ${readiness.filter((line) => line.ok).length} of ${readiness.length}`}
+              </summary>
+              <ul className="mt-1.5 text-sm">
+                {readiness.map((line) => (
+                  <li key={line.id} data-readiness={line.id}>
+                    {`${line.ok ? '✓' : '✗'} ${line.text} (${line.gate === undefined ? 'advice' : `needed for ${line.gate}`})`}
+                    {line.why === '' ? null : <span className="text-muted-foreground">{`: ${line.why}`}</span>}
+                  </li>
+                ))}
               </ul>
-            </div>
-          ))}
-          <AddPart plan={plan} sections={sections} drafts={drafts} apply={apply} />
-        </Part>
-        {questions.length === 0 ? null : (
-          <Part title="Questions">
-            <ul className="flex flex-col gap-3">
-              {questions.map((question) => (
-                <Question
-                  key={question.key}
-                  question={question}
-                  open={open.some((each) => each.key === question.key)}
-                  drafts={drafts}
-                  apply={apply}
-                  data={data}
-                  onOpenTask={onOpenTask}
-                />
-              ))}
-            </ul>
-          </Part>
-        )}
-        {decisions.length === 0 ? null : (
-          <Part title="Decisions">
-            <ul>
-              {decisions.map((each) => (
-                <li key={each.id} className="border-t py-1.5 first:border-t-0">
-                  {each.title}
-                  {each.passedOn.length === 0 ? null : (
-                    <span className="block text-sm text-muted-foreground">{`Passed on: ${each.passedOn.join('; ')}`}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </Part>
-        )}
-        {unproven.length === 0 ? null : (
-          <Part title="Not proven">
-            <ul>
-              {unproven.map((each) => (
-                <li key={each.id} className="border-t py-1.5 first:border-t-0">
-                  {each.text}
-                  <span className="ml-2 text-sm text-muted-foreground">{each.state}</span>
-                </li>
-              ))}
-            </ul>
-          </Part>
-        )}
-        {leftOut.length === 0 ? null : (
-          <Part title="Left out">
-            <ul>
-              {leftOut.map((task) => (
-                <li key={task.key} className="border-t py-1.5 first:border-t-0">
-                  <button type="button" className={linkClass} onClick={() => onOpenTask(task.key)}>
-                    {task.title}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </Part>
-        )}
-        <details>
-          <summary className="cursor-pointer text-sm text-muted-foreground">Readiness (advice)</summary>
-          <ul className="mt-1.5 text-sm">
-            {readinessOf(plan).map((line) => (
-              <li key={line.id} data-readiness={line.id}>
-                {`${line.ok ? '✓' : '✗'} ${line.text}`}
-                {line.why === '' ? null : <span className="text-muted-foreground">{`: ${line.why}`}</span>}
-              </li>
-            ))}
-          </ul>
-        </details>
+            </details>
+          </TabsContent>
+          <TabsContent value="quality" className="flex flex-col gap-5">
+            <PlanQuality plan={plan} features={features} data={data} onOpenTask={onOpenTask} />
+          </TabsContent>
+        </Tabs>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t p-3">
         <span className="min-w-0 flex-1 text-sm text-muted-foreground">

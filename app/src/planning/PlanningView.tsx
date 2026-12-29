@@ -8,7 +8,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { distinct, boardOf } from '../epics/model.ts'
 import type { TasksData } from '../tasks/types.ts'
-import { type Apply, type Drafts, PlanDoc, linkClass } from './PlanDoc.tsx'
+import { type Apply, type Drafts, PlanDoc } from './PlanDoc.tsx'
+import { linkClass } from './Part.tsx'
 import {
   type FeatureRow,
   PROPOSAL,

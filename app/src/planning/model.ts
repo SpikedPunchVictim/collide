@@ -237,24 +237,53 @@ export function openIncludedQuestionsOf(
 }
 
 export interface ReadinessLine {
-  readonly id: 'features' | 'unsorted' | 'coverage' | 'assumptions' | 'decisions'
+  readonly id: 'features' | 'unsorted' | 'spikes' | 'questions' | 'coverage' | 'assumptions' | 'redteam' | 'decisions'
   readonly text: string
   readonly ok: boolean
   /** What is not right, or an empty string. */
   readonly why: string
+  /** The move Collide refuses while the line is not right. A line with none is advice. */
+  readonly gate?: 'proposed' | 'accepted'
 }
 
 const ids = (list: readonly string[], one: string, many: string) =>
   list.length === 0 ? '' : `${list.join(', ')} ${list.length === 1 ? one : many}`
 
 /**
- * The Readiness checklist of a proposal (0.11, Plan…), which is advice and enforces nothing. It holds the lines that
- * the proposal's own parts can answer. The lines about spikes, questions and a red-team pass wait for the planning
- * sessions of Stage 9d.
+ * The items of the board that a plan's text or links name, by the id as written there: a bare id is one of the plan's
+ * own source.
  */
-export function readinessOf(proposal: Task): ReadinessLine[] {
+export function namedBy(proposal: Task, data: TasksData): (id: string) => Task | undefined {
+  const held = new Map(distinct(boardOf(data)).map((each) => [each.key, each]))
+  const prefix = sourceOf(proposal.key)
+  return (id) => held.get(id.includes(':') ? id : `${prefix}:${id}`)
+}
+
+/** The spikes of a plan: those it includes, those that inform it, and those an assumption names. */
+function spikesOf(proposal: Task, data: TasksData): Task[] {
+  const find = namedBy(proposal, data)
+  const names = new Set([proposal.key, proposal.id, tailOf(proposal.key), ...proposal.aliases])
+  const named = [
+    ...proposal.links.filter((link) => link.type === 'includes').map((link) => find(link.to)),
+    ...(proposal.assumptions ?? []).map((each) => (each.spike == null ? undefined : find(each.spike))),
+    ...distinct(boardOf(data)).filter((each) =>
+      each.links.some((link) => link.type === 'informs' && names.has(link.to)),
+    ),
+  ]
+  return distinct(named.filter((each): each is Task => each?.kind === 'spike'))
+}
+
+/**
+ * The Readiness checklist of a proposal (0.11, Plan…), computed from what the files say. Only the lines with a `gate`
+ * are enforced, and by `collide/plan`, not here.
+ */
+export function readinessOf(proposal: Task, data: TasksData): ReadinessLine[] {
   const problems = (proposal.featureProblems ?? []).map((each) => `line ${each.line}: ${each.reason}`)
   const unsorted = (proposal.features ?? []).filter((each) => sectionKey(each.section) === '').map((each) => each.id)
+  const running = spikesOf(proposal, data)
+    .filter(isOpen)
+    .map((each) => `${tailOf(each.key)} is ${each.state.status}`)
+  const asked = openIncludedQuestionsOf(proposal, data).map((each) => each.id)
   const uncovered = [
     ids(proposal.coverage?.featuresWithoutTask ?? [], 'has no task', 'have no task'),
     ids(proposal.coverage?.tasksWithoutFeature ?? [], 'has no feature', 'have no feature'),
@@ -262,22 +291,34 @@ export function readinessOf(proposal: Task): ReadinessLine[] {
   const unproven = (proposal.assumptions ?? []).filter(
     (each) => each.state !== 'verified' && each.state !== 'accepted risk',
   )
+  const findings = proposal.findings ?? []
+  const attacked = [
+    findings.some((each) => each.section === 'Red-team') ? '' : 'no pass has reported',
+    ids(
+      findings.filter((each) => each.open && each.severity === 'high').map((each) => each.id),
+      'is open and high',
+      'are open and high',
+    ),
+  ].filter((each) => each !== '')
   const unweighed = (proposal.decisions ?? []).filter((each) => each.passedOn.length === 0).map((each) => each.id)
-  const line = (id: ReadinessLine['id'], text: string, why: string): ReadinessLine => ({
-    id,
-    text,
-    ok: why === '',
-    why,
-  })
+  const line = (
+    id: ReadinessLine['id'],
+    text: string,
+    why: string,
+    gate?: ReadinessLine['gate'],
+  ): ReadinessLine => ({ id, text, ok: why === '', why, ...(gate === undefined ? {} : { gate }) })
   return [
-    line('features', 'The Features part has no problems', problems.join('; ')),
+    line('features', 'The Features part has no problems', problems.join('; '), 'proposed'),
     line('unsorted', 'No feature is Unsorted', unsorted.join(', ')),
+    line('spikes', 'Every spike is concluded or dropped', running.join('; ')),
+    line('questions', 'No included question is open', ids(asked, 'is open', 'are open'), 'accepted'),
     line('coverage', 'Every feature has a task, and every included task has a feature', uncovered.join('; ')),
     line(
       'assumptions',
       'Each assumption is verified, or an accepted risk',
       unproven.map((each) => `${each.id} is ${each.state}`).join('; '),
     ),
+    line('redteam', 'A red-team pass has run, with no open high finding', attacked.join('; ')),
     line('decisions', 'Every decision names an alternative it passed on', ids(unweighed, 'names none', 'name none')),
   ]
 }
