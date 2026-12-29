@@ -1,7 +1,7 @@
 ---
 id: ts-0500-kn
 kind: task
-status: ready
+status: active
 title: "Measure Gemini's agent tool as a builder"
 owners: []
 links: []
@@ -22,6 +22,11 @@ first among the other vendors).
   off: a run uses one, never two.
 - The never-list holds in its own config, tried with real commands, or the record says what gets past.
 - The spend is under a cap the owner gives first. (**Owner cap: $50**, 2026-12-29.)
+- Spike measurements for `agy 1.6.5` recorded in `docs/research/agy-builder-spike.md` (Gemini Weekly 95% -> 94%,
+  Five-Hour 98% -> 97%). Recommendation: drive `agy acp --stdio` (native ACP, `allow_once`/`reject_once`, `resume`,
+  `load`, `turnUsage`, honors `HTTPS_PROXY` with 3 startup hosts) and enforce the never-list in Collide's ACP
+  permission handler because `--settings` `permissions.deny` did NOT block commands in print mode. Remaining gaps:
+  `gemini` CLI not installed here; full Stage 3f seatbelt run and opt-in ignored Rust harness not yet written.
 
 ## Tests
 
