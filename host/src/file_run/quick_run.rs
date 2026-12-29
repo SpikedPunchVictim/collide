@@ -30,6 +30,7 @@
 //!   this run's worktree, and a discard deletes the worktree and the branch.
 //! - **The diff.** [`FileRuns::diff`] is [`crate::run_diff`] between the recorded commit and the branch's head.
 
+use super::next_phase::read_template;
 use super::{Begin, FileRuns, Live, locked, problem};
 use crate::boards;
 use crate::guard_mode;
@@ -46,9 +47,10 @@ use collide_core::owner::{
     RunDiffResult, RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef, SettingLayer,
 };
 use collide_core::ports::TaskProvider;
+use collide_core::prompt::{LinkedItem, linked_section, resolve_launch};
 use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause, GetParams, Task};
 use collide_core::state::RunState;
-use collide_core::workflow::{Phase, Workflow};
+use collide_core::workflow::{Phase, Prompt, Workflow};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cell::RefCell;
@@ -165,6 +167,9 @@ pub(super) struct QuickRun {
     /// Whether the board's Desk started the run (ts-0461-sr).
     #[serde(default)]
     pub(super) from_desk: bool,
+    /// The launch values of the workflow's pack, resolved at the start ([`resolve_launch`]).
+    #[serde(default)]
+    pub(super) launch: BTreeMap<String, serde_json::Value>,
 }
 
 impl QuickRun {
@@ -237,6 +242,9 @@ impl FileRuns {
         let workflow = params.workflow.as_deref().unwrap_or(QUICK.workflow);
         let table = self.read_workflow(&params.board, board_root, workflow)?;
         let phases = preview_phases(&table);
+        let (launch, _) = self
+            .pack_prompts(&params.board, board_root, workflow, &table, &params.launch)
+            .map_err(|problems| problems.join("; "))?;
         let mut checkout_problems = Vec::new();
         let line = match self.checkout_base(board_root, &mut checkout_problems) {
             Some((_, branch, _)) => branch,
@@ -313,7 +321,7 @@ impl FileRuns {
             phases,
             implementations,
             budget_usd: params.budget_usd,
-            launch: params.launch.clone(),
+            launch,
             tasks,
             profile: None,
             settings,
@@ -330,6 +338,65 @@ impl FileRuns {
             .get()
             .ok_or_else(|| "the daemon has no board to read workflows from yet".to_string())?
             .read_workflow(board, root, name)
+    }
+
+    /// What the workflow's pack gives a launch: the launch values, and the start phase's prompt template. `Err` is
+    /// each reason the launch is refused. A workflow whose pack cannot be read has neither, unless values were given.
+    #[allow(clippy::type_complexity)]
+    fn pack_prompts(
+        &self,
+        board: &str,
+        root: &str,
+        workflow: &str,
+        table: &Workflow,
+        given: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<(BTreeMap<String, serde_json::Value>, Option<String>), Vec<String>> {
+        let pack_name = workflow.split_once('/').map_or("collide", |(pack, _)| pack);
+        let (manifest, pack_dir) = self
+            .read_pack_files(board, root, pack_name)
+            .map_err(|message| vec![message])?;
+        let launch = resolve_launch(&manifest.launch, given)
+            .map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>())?;
+        let start = table.start_phase().and_then(|name| table.phases.get(name));
+        let template = match start {
+            Some(Phase::Agent(agent)) => match &agent.prompt {
+                Prompt::Name(name) => read_template(&manifest, &pack_dir, name),
+                Prompt::Artifact(artifact) => Err(format!(
+                    "the start phase's prompt is the artifact `{}`, and no phase has run to make it",
+                    artifact.artifact
+                )),
+            },
+            _ => Ok(None),
+        }
+        .map_err(|message| vec![message])?;
+        Ok((launch, template))
+    }
+
+    /// The tasks `task` links to, as their source gives them. One that cannot be read is listed saying so.
+    pub(super) fn linked_items(&self, board: &str, key: &str, task: &Task) -> Vec<LinkedItem> {
+        let (source, _) = scratch::split_id(key);
+        let Some(ops) = self.task_ops.get() else {
+            return Vec::new();
+        };
+        task.links
+            .iter()
+            .map(|link| {
+                let to = match source {
+                    Some(source) if !link.to.contains(':') => format!("{source}:{}", link.to),
+                    _ => link.to.clone(),
+                };
+                let (title, body) = match ops.read_task(board, &to) {
+                    Ok(task) => (task.title, task.body.unwrap_or_default()),
+                    Err(problem) => (String::new(), format!("(not read: {})", problem.message)),
+                };
+                LinkedItem {
+                    link_type: link.link_type.clone(),
+                    key: to,
+                    title,
+                    body,
+                }
+            })
+            .collect()
     }
 
     pub(super) fn read_pack_files(
@@ -353,7 +420,6 @@ impl FileRuns {
         for (given, what) in [
             (params.line.is_some(), "choosing a line"),
             (params.profile.is_some(), "choosing a profile"),
-            (!params.launch.is_empty(), "launch parameters"),
         ] {
             if given {
                 problems.push(problem(format!("{what} is not built yet")));
@@ -412,17 +478,33 @@ impl FileRuns {
                 "{workflow} does not ask for the external actions that were approved; review the launch again"
             )));
         }
+        let prompts = table.as_ref().and_then(|table| {
+            self.pack_prompts(&params.board, board_root, workflow, table, &params.launch)
+                .map_err(|found| problems.extend(found.into_iter().map(problem)))
+                .ok()
+        });
         let (task, (root, base_branch, base_commit)) = (task?, base?);
         let task_key = key?;
-        let task_text = format_task_prompt(&task_key, &task, workflow);
+        let (launch, mut start_template) = prompts?;
+        // A typed prompt run as `collide/quick` is the whole first turn, as the person wrote it.
+        if workflow == QUICK.workflow && scratch::split_id(&task_key).0 == Some(scratch::SOURCE) {
+            start_template = None;
+        }
+        let mut task_text = format_task_prompt(&task_key, &task, workflow);
+        if let Some(section) = linked_section(&self.linked_items(&params.board, &task_key, &task)) {
+            task_text.push_str("\n\n");
+            task_text.push_str(&section);
+        }
         Some(Begin {
             repo: root,
             task_file: None,
             alias: None,
             budget_usd: params.budget_usd,
             task_text,
+            start_template,
             model,
             quick: Some(QuickRun {
+                launch,
                 board: params.board.clone(),
                 task: task_key,
                 workflow: workflow.to_string(),

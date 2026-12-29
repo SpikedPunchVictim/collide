@@ -28,12 +28,14 @@ use collide_core::engine::{Advance, PhaseEnded, advance};
 use collide_core::events::EventBody;
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
 use collide_core::pack::PackManifest;
+use collide_core::prompt::{PromptBody, PromptValues, phase_instruction};
 use collide_core::state::{PhaseState, RunState};
 use collide_core::workflow::{Phase, Prompt, Then};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -386,7 +388,44 @@ impl FileRuns {
             .review_budget_rounds
             .unwrap_or(DEFAULT_REVIEW_BUDGET_ROUNDS);
 
-        let (role_name, role, definition, outputs, required_sections, prompt_body) =
+        let run_dir = self.config.runs_dir.join(&live.ctx.run);
+        let instruction = match (phase_def, &pack_loaded) {
+            (Some(Phase::Agent(agent)), Ok((manifest, pack_dir))) => {
+                let text = match &agent.prompt {
+                    Prompt::Name(prompt) => read_template(manifest, pack_dir, prompt),
+                    Prompt::Artifact(art) => {
+                        read_artifact(&run_dir, &live.ctx.rounds, &art.artifact).map(Some)
+                    }
+                };
+                text.and_then(|text| {
+                    let Some(text) = text else { return Ok(None) };
+                    let body = match &agent.prompt {
+                        Prompt::Name(_) => PromptBody::Template(&text),
+                        Prompt::Artifact(_) => PromptBody::Artifact(&text),
+                    };
+                    let values = PromptValues {
+                        launch: &quick.launch,
+                        round,
+                        instance: None,
+                        phase_dir: &next_phase_dir.to_string_lossy(),
+                    };
+                    phase_instruction(body, &values)
+                        .map(Some)
+                        .map_err(|error| error.to_string())
+                })
+            }
+            (Some(Phase::Agent(_)), Err(message)) => Err(message.clone()),
+            _ => Ok(None),
+        };
+        let (prompt_body, prompt_error) = match instruction {
+            Ok(body) => (body, None),
+            Err(reason) => (
+                None,
+                Some(format!("phase `{name}` has no prompt: {reason}")),
+            ),
+        };
+
+        let (role_name, role, definition, outputs, required_sections) =
             match (phase_def, &pack_loaded) {
                 (Some(Phase::Agent(agent)), Ok((manifest, pack_dir))) => {
                     let local_role = agent
@@ -401,18 +440,15 @@ impl FileRuns {
                         .and_then(|r| r.definition.as_deref())
                         .and_then(|rel| fs::read_to_string(pack_dir.join(rel)).ok())
                         .map(|text| ensure_agent_frontmatter(&local_role, &text));
-                    let prompt_body =
-                        read_phase_prompt(manifest, pack_dir, &agent.prompt, last_phase_dir);
                     (
                         Some(format!("{pack_name}/{local_role}")),
                         role,
                         definition,
                         agent.outputs.clone(),
                         agent.required_sections.clone(),
-                        prompt_body,
                     )
                 }
-                _ => (None, None, None, Vec::new(), Vec::new(), None),
+                _ => (None, None, None, Vec::new(), Vec::new()),
             };
 
         let first_turn = compose_phase_prompt(
@@ -438,6 +474,7 @@ impl FileRuns {
         }
         ctx.goal = ctx.goal().to_string();
         ctx.task_text = first_turn;
+        ctx.prompt_error = prompt_error;
         ctx.phase = name.to_string();
         ctx.rounds.insert(name.to_string(), round);
         ctx.phase_due = true;
@@ -946,22 +983,50 @@ fn ask_human_title(token: &str, current_budget: Option<u32>) -> String {
     }
 }
 
-fn read_phase_prompt(
+/// The text of the pack's prompt `name`. `None` when the pack declares no prompt of that name: the phase is then
+/// given the task alone.
+pub(super) fn read_template(
     manifest: &PackManifest,
     pack_dir: &Path,
-    prompt: &Prompt,
-    last_phase_dir: &Path,
-) -> Option<String> {
-    match prompt {
-        Prompt::Name(name) => {
-            let rel = manifest.prompts.get(name)?;
-            fs::read_to_string(pack_dir.join(rel)).ok()
-        }
-        Prompt::Artifact(art) => {
-            let file = art.artifact.rsplit('/').next().unwrap_or(&art.artifact);
-            fs::read_to_string(last_phase_dir.join(file)).ok()
-        }
+    name: &str,
+) -> Result<Option<String>, String> {
+    let Some(rel) = manifest.prompts.get(name) else {
+        return Ok(None);
+    };
+    fs::read_to_string(pack_dir.join(rel))
+        .map(Some)
+        .map_err(|error| format!("the prompt `{name}` was not read from `{rel}`: {error}"))
+}
+
+/// The text of the artifact `<phase>/<file>`, from the latest round of that phase. Only a regular file in the phase's
+/// folder is read: a link there could name any file of the machine.
+fn read_artifact(
+    run_dir: &Path,
+    rounds: &BTreeMap<String, u32>,
+    artifact: &str,
+) -> Result<String, String> {
+    let missing = |why: String| format!("the artifact `{artifact}` is missing: {why}");
+    let (phase, file) = artifact
+        .split_once('/')
+        .ok_or_else(|| missing("it does not name a phase and a file".to_string()))?;
+    let round = *rounds
+        .get(phase)
+        .ok_or_else(|| missing(format!("`{phase}` has not run")))?;
+    if !Path::new(file)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return Err(missing("it leaves the phase's folder".to_string()));
     }
+    let folder = run_dir.join(phase_id(phase, round));
+    let path = folder.join(file);
+    let inside = fs::canonicalize(&path)
+        .and_then(|real| Ok(real.starts_with(fs::canonicalize(&folder)?)))
+        .map_err(|error| missing(error.to_string()))?;
+    if !inside || !fs::symlink_metadata(&path).is_ok_and(|found| found.is_file()) {
+        return Err(missing("it is not a file of that phase".to_string()));
+    }
+    fs::read_to_string(&path).map_err(|error| missing(error.to_string()))
 }
 
 fn build_decision_payload(
@@ -1222,6 +1287,33 @@ mod tests {
         assert!(wrapped.starts_with("---\ndescription: Collide reviewer role.\n---\n# Reviewer"));
         let already = "---\ndescription: Custom.\n---\n# Custom";
         assert_eq!(ensure_agent_frontmatter("reviewer", already), already);
+    }
+
+    #[test]
+    fn an_artifact_is_read_from_the_latest_round_and_a_missing_one_is_named() {
+        let dir = std::env::temp_dir().join(format!("collide-art-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let folder = dir.join(phase_id("brief", 2));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("x.md"), "the brief").unwrap();
+        fs::write(dir.join("secret"), "s").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret"), folder.join("link.md")).unwrap();
+        let rounds = BTreeMap::from([("brief".to_string(), 2)]);
+        assert_eq!(
+            read_artifact(&dir, &rounds, "brief/x.md").as_deref(),
+            Ok("the brief")
+        );
+        for artifact in [
+            "brief/none.md",
+            "other/x.md",
+            "x.md",
+            "brief/../secret",
+            "brief/link.md",
+        ] {
+            let reason = read_artifact(&dir, &rounds, artifact).unwrap_err();
+            assert!(reason.contains(artifact), "{reason}");
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

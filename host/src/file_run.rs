@@ -124,6 +124,7 @@ use collide_core::owner::{
 use collide_core::pack::Role;
 use collide_core::presence::Presence;
 use collide_core::profile::{RepoInstructions, RoleConfig};
+use collide_core::prompt::{PromptBody, PromptValues, phase_instruction};
 use collide_core::resolve::{check_model_name, resolve_model_alias};
 use collide_core::run_hosts::RunHosts;
 use collide_core::state::{PauseCause, PhaseState, RunState, WorkspaceState};
@@ -365,6 +366,9 @@ struct RunContext {
     /// Review loop round budget backstop (defaults to 5; raised by "Allow N more rounds").
     #[serde(default)]
     review_budget_rounds: Option<u32>,
+    /// Why the phase at hand has no prompt: its start is refused with this.
+    #[serde(default)]
+    prompt_error: Option<String>,
     /// The `human` phase the run is held at.
     #[serde(default)]
     human_phase: Option<String>,
@@ -506,6 +510,7 @@ impl RunContext {
             cache_written_ms: prior.cache_written_ms,
             replaced_spent_usd: 0.0,
             goal: prior.goal().to_string(),
+            prompt_error: None,
             sessions: Vec::new(),
             rewound: None,
             fresh_session: false,
@@ -722,6 +727,8 @@ struct Begin {
     alias: Option<String>,
     budget_usd: Option<f64>,
     task_text: String,
+    /// The start phase's prompt template, which goes before `task_text` in the first turn.
+    start_template: Option<String>,
     model: Option<ModelRef>,
     quick: Option<QuickRun>,
     /// The context of the run this one re-prompts: the new run takes over its worktree and resumes its session.
@@ -975,6 +982,7 @@ impl FileRuns {
             alias: params.alias.clone(),
             budget_usd: params.budget_usd,
             task_text,
+            start_template: None,
             model,
             quick: None,
             follows: None,
@@ -1022,11 +1030,37 @@ impl FileRuns {
             BTreeMap::new()
         };
         let phase_model = phase_models.get(&phase).cloned();
+        // The task stays the run's goal, which later phases and the handoff note are given.
+        let (task_text, goal) = match (&begin.start_template, &begin.quick) {
+            (Some(template), Some(quick)) => {
+                let phase_dir = self.config.runs_dir.join(&run).join(&phase);
+                let instruction = phase_instruction(
+                    PromptBody::Template(template),
+                    &PromptValues {
+                        launch: &quick.launch,
+                        round: 1,
+                        instance: None,
+                        phase_dir: &phase_dir.to_string_lossy(),
+                    },
+                )
+                .map_err(|error| vec![problem(format!("the prompt of `{phase}`: {error}"))])?;
+                (
+                    format!("{instruction}\n\n---\n\n{}", begin.task_text),
+                    begin.task_text,
+                )
+            }
+            _ => (begin.task_text, String::new()),
+        };
+        let review_budget_rounds = begin
+            .quick
+            .as_ref()
+            .and_then(|quick| quick.launch.get("review_budget")?.as_u64())
+            .and_then(|rounds| u32::try_from(rounds).ok());
         let ctx = match (&begin.follows, &begin.quick) {
             (Some(prior), Some(quick)) => RunContext::continuing(
                 prior,
                 &run,
-                begin.task_text,
+                task_text,
                 quick.clone(),
                 begin.budget_usd,
                 begin.presence,
@@ -1037,7 +1071,7 @@ impl FileRuns {
                 task_file: begin.task_file,
                 alias: begin.alias,
                 budget_usd: begin.budget_usd,
-                task_text: begin.task_text,
+                task_text,
                 rounds: BTreeMap::from([(phase.clone(), 1)]),
                 phase,
                 phase_due: false,
@@ -1049,7 +1083,7 @@ impl FileRuns {
                 on_cold: *locked(&self.on_cold),
                 cache_written_ms: None,
                 replaced_spent_usd: 0.0,
-                goal: String::new(),
+                goal,
                 sessions: Vec::new(),
                 rewound: None,
                 fresh_session: false,
@@ -1065,6 +1099,7 @@ impl FileRuns {
                 workspace_name: None,
                 config: begin.config,
                 base_commit: None,
+                prompt_error: None,
                 guard: begin.guard,
                 mode: begin.mode,
                 presence: begin.presence,
@@ -1078,7 +1113,7 @@ impl FileRuns {
                 phase_definition: None,
                 phase_outputs: Vec::new(),
                 phase_required_sections: Vec::new(),
-                review_budget_rounds: None,
+                review_budget_rounds,
                 human_phase: None,
                 gate_next: None,
                 review_section_retried: false,
@@ -1255,6 +1290,9 @@ impl FileRuns {
         live: &mut Live,
         base: &BaseEnvironment,
     ) -> Result<Launched, Halt> {
+        if let Some(reason) = &live.ctx.prompt_error {
+            return Err(Halt::from(problem(reason.clone())));
+        }
         let board = live.ctx.quick.as_ref().map(|quick| quick.board.as_str());
         let floor = (self.config.floor)(board);
         let guard = DiskGuard::new(self.config.free_space.as_ref(), floor);
