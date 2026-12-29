@@ -1,7 +1,7 @@
 ---
 id: ts-0387-wu
 kind: task
-status: ready
+status: done
 title: "Finish the drawer's operation forms, create and Record"
 owners: []
 links:
@@ -25,3 +25,8 @@ Offer every operation a source declares from the drawer, with create and Record.
 
 - IMPLEMENTATION_PLAN.md, Stage 9a: Launch, Queue and accept.
 - Stage 6 built part of this. List what exists first, and close this item with that list if nothing is missing.
+- Merged from dogfood run `run-1798507307571-90` (`fa93645c`, 4 commits, review r1 fixed `r1-A-1` prune recorded
+  files from `unrecorded.rs`, `r1-A-2` allow empty required strings such as `section` for Unsorted, `r1-A-3` send the
+  version a form was opened at).
+- Verified outside sandbox: `@collide/app` typecheck ok, `test/drawer` 8/8 (223/223), `unrecorded` lib tests passed,
+  `write_guard -- record_commits` 1/1, `names: ok`. Carry: clicking through the running desktop app was not run.
