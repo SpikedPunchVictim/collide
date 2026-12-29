@@ -7,6 +7,7 @@ import type { Loop } from '../loop/loop.ts'
 import type { QueueItem, RunSummary } from '../loop/types.ts'
 import type { OwnerClient } from '../owner/index.ts'
 import { PhaseOutput } from './OutputPane.tsx'
+import { useOfferRuling } from './ruling-offer.tsx'
 import { runIsOver } from './runFilter.ts'
 
 const QUESTIONS: readonly QueueItem['kind'][] = ['ask_human', 'human_phase', 'question']
@@ -24,6 +25,7 @@ export function OutputTab({ owner, run, items, actions }: OutputTabProps) {
   const [problem, setProblem] = useState<string | null>(null)
   /** Sent, and not yet taken up by the agent. */
   const [sent, setSent] = useState<readonly { id: number; text: string }[]>([])
+  const offerRuling = useOfferRuling()
   const phases = [...new Set(run.phases.map((phase) => phase.name))]
   const mine = items.filter((item) => item.run === run.id)
   const question = mine.find((item) => QUESTIONS.includes(item.kind))
@@ -61,7 +63,12 @@ export function OutputTab({ owner, run, items, actions }: OutputTabProps) {
       question !== undefined
         ? await actions.answerText(question.id, text)
         : await actions.messageAgent(run.id, now!, text)
-    if (refused === null) return
+    if (refused === null) {
+      if (question !== undefined) {
+        offerRuling({ source: question.task ?? question.run ?? question.id, rule: `${question.title}: ${text}` })
+      }
+      return
+    }
     // The words are the person's: they come back to the box, before any they typed since.
     setSent((held) => held.filter((each) => each.id !== id))
     setDraft((typed) => (typed === '' ? text : `${text}\n${typed}`))

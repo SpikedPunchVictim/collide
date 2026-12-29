@@ -567,6 +567,12 @@ methods! {
     BoardChecks, "board.checks", Board,
         "0.11, the first-run checks alone, for Check again: nothing is opened and nothing is written",
         BoardChecksParams, BoardChecksResult;
+    BoardStackPresets, "board.stack_presets", Board,
+        "ts-0329-fw, first run: the built-in stack presets the repository's top-level files show",
+        BoardStackPresetsParams, BoardStackPresetsResult;
+    BoardPromoteRuling, "board.promote_ruling", Board,
+        "ts-0331-jy, a person adding a ruling to an instructions file of the checkout",
+        BoardPromoteRulingParams, BoardPromoteRulingResult;
     BoardLocate, "board.locate", Board,
         "0.2, After a restart, Boards and lines: pointing a board whose folder moved at the folder it is in now",
         BoardLocateParams, BoardLocateResult;

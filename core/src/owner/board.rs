@@ -2,6 +2,7 @@
 //! a line's packs. A board is the owner's record of a repo (0.8, Board); the other families name it by `id`.
 
 use super::config::{PackFileChange, PackReviewData};
+use crate::stack_presets::StackPreset;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -217,6 +218,44 @@ pub struct BoardChecksParams {
 #[serde(deny_unknown_fields)]
 pub struct BoardChecksResult {
     pub checks: Vec<FirstRunCheck>,
+}
+
+/// `board.stack_presets` params: the folder to read, as `board.checks`' `root` is, an absolute path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardStackPresetsParams {
+    pub root: String,
+}
+
+/// `board.stack_presets` result: the built-in presets the repository's top-level files show, each with the files that
+/// showed it. It opens nothing and writes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardStackPresetsResult {
+    pub presets: Vec<StackPreset>,
+}
+
+/// `board.promote_ruling` params: a person adding one rule to an instructions file of the board's checkout. `file` is
+/// relative to the repository root, `CLAUDE.md` when empty. `commit` records that file alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardPromoteRulingParams {
+    pub board: String,
+    pub file: String,
+    pub rule: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    pub commit: bool,
+}
+
+/// `board.promote_ruling` result. `added` is false when the file held the rule already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardPromoteRulingResult {
+    pub bullet: String,
+    pub added: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }
 
 /// `board.locate` params: the board whose folder moved, and the folder it is now in. `path` is any folder in the

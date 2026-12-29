@@ -2148,6 +2148,60 @@
       },
       "type": "object"
     },
+    "BoardPromoteRulingParams": {
+      "additionalProperties": false,
+      "description": "`board.promote_ruling` params: a person adding one rule to an instructions file of the board's checkout. `file` is\nrelative to the repository root, `CLAUDE.md` when empty. `commit` records that file alone.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "boolean"
+        },
+        "file": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board",
+        "file",
+        "rule",
+        "commit"
+      ],
+      "type": "object"
+    },
+    "BoardPromoteRulingResult": {
+      "additionalProperties": false,
+      "description": "`board.promote_ruling` result. `added` is false when the file held the rule already.",
+      "properties": {
+        "added": {
+          "type": "boolean"
+        },
+        "bullet": {
+          "type": "string"
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "bullet",
+        "added"
+      ],
+      "type": "object"
+    },
     "BoardRemoveParams": {
       "additionalProperties": false,
       "description": "`board.remove` params: the board to take out of Collide (ts-0222-gx). Removing hides the board: it leaves\n`board.list` and its corpus cache is dropped, and everything else of it is kept (its scratch tasks, its runs, the\nperson's files for it and what was trusted for it). `board.open` of its folder brings it back.",
@@ -2281,6 +2335,35 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "BoardStackPresetsParams": {
+      "additionalProperties": false,
+      "description": "`board.stack_presets` params: the folder to read, as `board.checks`' `root` is, an absolute path.",
+      "properties": {
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "root"
+      ],
+      "type": "object"
+    },
+    "BoardStackPresetsResult": {
+      "additionalProperties": false,
+      "description": "`board.stack_presets` result: the built-in presets the repository's top-level files show, each with the files that\nshowed it. It opens nothing and writes nothing.",
+      "properties": {
+        "presets": {
+          "items": {
+            "$ref": "#/$defs/StackPreset"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "presets"
+      ],
       "type": "object"
     },
     "BoardSummary": {
@@ -14187,6 +14270,66 @@
         }
       ]
     },
+    "StackKind": {
+      "description": "Supported built-in stack presets.",
+      "enum": [
+        "rust-cargo",
+        "node-pnpm",
+        "node-npm",
+        "python-pytest",
+        "go"
+      ],
+      "type": "string"
+    },
+    "StackPreset": {
+      "additionalProperties": false,
+      "description": "Declarative zero-config preset for one technology stack.",
+      "properties": {
+        "allowed_hosts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fast_check": {
+          "type": "string"
+        },
+        "full_check": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/StackKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seed_artifact_paths": {
+          "description": "Ignored build-artifact directories suitable for one-way CoW template seeding (`ts-0321-cf`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "description": "The top-level files that showed the stack, such as `Cargo.toml`. Empty for a preset no repository was read for.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "name",
+        "source",
+        "fast_check",
+        "full_check",
+        "allowed_hosts",
+        "seed_artifact_paths"
+      ],
+      "type": "object"
+    },
     "Stage": {
       "description": "A stage, by the id its heading carries in the plan: `## Stage 2:`, `### Stage 3a:`.",
       "enum": [
@@ -18191,11 +18334,23 @@
     "BoardPickParams": {
       "$ref": "#/$defs/BoardPickParams"
     },
+    "BoardPromoteRulingParams": {
+      "$ref": "#/$defs/BoardPromoteRulingParams"
+    },
+    "BoardPromoteRulingResult": {
+      "$ref": "#/$defs/BoardPromoteRulingResult"
+    },
     "BoardRemoveParams": {
       "$ref": "#/$defs/BoardRemoveParams"
     },
     "BoardSetEcosystemsParams": {
       "$ref": "#/$defs/BoardSetEcosystemsParams"
+    },
+    "BoardStackPresetsParams": {
+      "$ref": "#/$defs/BoardStackPresetsParams"
+    },
+    "BoardStackPresetsResult": {
+      "$ref": "#/$defs/BoardStackPresetsResult"
     },
     "BoardTrustParams": {
       "$ref": "#/$defs/BoardTrustParams"

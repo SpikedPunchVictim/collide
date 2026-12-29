@@ -76,9 +76,28 @@ test('a message goes to the working agent, and shows as sent and then as read', 
   await page.getByRole('button', { name: 'Jump to the newest output' }).click()
   await expect(output.getByRole('listitem').last()).toContainText('You, read by the agent Use the shorter name.')
   await expect(unread).toHaveCount(0)
+  // A message to a working agent decides nothing, so nothing is offered to the instructions.
+  await expect(page.getByRole('button', { name: 'Add to instructions' })).toHaveCount(0)
 
   await box.fill('too late')
   await box.press('Enter')
   await expect(page.getByRole('alert')).toContainText('is over')
   await expect(box).toHaveValue('too late')
+})
+
+test('a question answered from the Output tab is offered to the instructions, unless refused', async ({ openFake }) => {
+  const page = await openFake('asking-agent')
+  await showOverview(page)
+  await page.getByRole('tab', { name: 'Output' }).click()
+  const box = page.getByRole('textbox', { name: 'Answer the question' })
+  const offer = page.getByRole('complementary', { name: 'Add to instructions' })
+
+  await box.fill('too late')
+  await box.press('Enter')
+  await expect(page.getByRole('alert').filter({ hasText: 'was not sent' })).toBeVisible()
+  await expect(offer).toHaveCount(0)
+
+  await box.fill('The shorter one.')
+  await box.press('Enter')
+  await expect(offer).toContainText('Which name?: The shorter one.')
 })

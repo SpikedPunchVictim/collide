@@ -30,6 +30,8 @@ export const OWNER_METHODS = {
   'board.pick': call<G.BoardPickParamsInput, G.AckOutput>(),
   'board.remove': call<G.BoardRemoveParamsInput, G.AckOutput>(),
   'board.checks': call<G.BoardChecksParamsInput, G.BoardChecksResultOutput>(),
+  'board.stack_presets': call<G.BoardStackPresetsParamsInput, G.BoardStackPresetsResultOutput>(),
+  'board.promote_ruling': call<G.BoardPromoteRulingParamsInput, G.BoardPromoteRulingResultOutput>(),
   'board.locate': call<G.BoardLocateParamsInput, G.BoardLocateResultOutput>(),
   'board.init': call<G.BoardInitParamsInput, G.BoardInitResultOutput>(),
   'board.trust': call<G.BoardTrustParamsInput, G.BoardTrustResultOutput>(),

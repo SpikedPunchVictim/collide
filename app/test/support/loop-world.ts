@@ -513,6 +513,8 @@ export class World {
       return { ...found, patch: { path, text, bytes: text.length, truncated: false } }
     })
     owner.handle('queue.list', () => ({ items: this.items }))
+    owner.handle('board.promote_ruling', ({ rule, source }) => ({ bullet: `- ${rule} _(from ${source})_`, added: true }))
+    owner.handle('board.stack_presets', () => ({ presets: [] }))
     owner.handle('queue.answer', (params) => {
       const result = params.answer.type === 'host' ? this.answerHost(params) : this.answerResult(params)
       if (result.outcome !== 'refused') this.onAnswer(params)

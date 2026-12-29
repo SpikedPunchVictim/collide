@@ -200,6 +200,32 @@ export function talkingAgent(): World {
   return world
 }
 
+/** The talking agent with a question the run waits on (ts-0398-tb). An answer of "too late" is refused. */
+export function askingAgent(): World {
+  const world = talkingAgent() as TasksWorld
+  world.items = [
+    {
+      id: 'q-ask',
+      kind: 'question',
+      run: 'r-1',
+      task: 'scratch:1',
+      title: 'Which name?',
+      show: [],
+      answers: ['text'],
+      since_ms: 1_000,
+      untrusted_input: false,
+    },
+  ]
+  world.answerResult = ({ answer }) =>
+    answer.type === 'text' && answer.text === 'too late'
+      ? { outcome: 'refused', message: 'the question is closed' }
+      : { outcome: 'done' }
+  world.onAnswer = () => {
+    world.items = []
+  }
+  return world
+}
+
 /** The `collide/github` source as the daemon declares it: issues open, closed or not planned, by their ids. */
 const GITHUB_SOURCE: SourceDecl = {
   name: 'github',
@@ -849,6 +875,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'hostile-text': hostileText,
   'live-output': liveOutput,
   'talking-agent': talkingAgent,
+  'asking-agent': askingAgent,
   'many-runs': manyRuns,
   'run-calls': callsWorld,
   'github-hostile': githubHostileWorld,

@@ -7,6 +7,7 @@ import { OpForm } from './OpForm.tsx'
 import { takesNoItem, takesNoVersion } from './ops.ts'
 import type { OpDecl } from './types.ts'
 import type { TaskApplyResultOutput, TaskUnrecordedResultOutput } from '../owner/generated.ts'
+import { useOfferRuling } from '../runs/ruling-offer.tsx'
 
 export interface OperationsProps {
   readonly owner: OwnerClient
@@ -79,8 +80,28 @@ export async function sendOp(
 export function Operations({ owner, boardId, taskKey, ops, create, stamp, onOpenTask, onDone }: OperationsProps) {
   const [open, setOpen] = useState<string | null>(null)
   const [applied, setApplied] = useState(0)
+  const offerRuling = useOfferRuling()
   const all = [...ops.filter((op) => op.name !== 'create'), ...(create === null ? [] : [create])]
   const chosen = all.find((op) => op.name === open)
+
+  /**
+   * After an op that answered a question, or one that dropped what an agent raised, which dismisses its finding (0.10,
+   * Follow-ups): either may be worth telling later runs.
+   */
+  const offerAfter = async (op: string, args: Record<string, unknown>) => {
+    if (op !== 'move' && op !== 'resolve') return
+    try {
+      const { task } = await owner.rpc('task.get', { board: boardId, id: taskKey })
+      if (task == null) return
+      if (op === 'resolve') {
+        offerRuling({ source: taskKey, rule: `${task.title}: ${String(args.choice ?? args.text ?? '')}` })
+      } else if (task.state.category === 'dropped' && task.links.some((link) => link.type === 'raised-by')) {
+        offerRuling({ source: taskKey, rule: `Do not raise again: ${task.title}` })
+      }
+    } catch {
+      // The op is done; only the offer is lost, and the drawer says why a task cannot be read.
+    }
+  }
 
   const submit = async (op: OpDecl, args: Record<string, unknown>, held: HeldVersion | null): Promise<string | null> => {
     try {
@@ -90,6 +111,7 @@ export function Operations({ owner, boardId, taskKey, ops, create, stamp, onOpen
       setOpen(null)
       setApplied((count) => count + 1)
       onDone?.()
+      void offerAfter(op.name, args)
       if (answer.result?.outcome === 'ok' && (op.name === 'create' || op.name === 'reid')) {
         onOpenTask(answer.result.task.key)
       }

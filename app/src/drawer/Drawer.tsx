@@ -21,6 +21,7 @@ import { actionForKey } from '../frame/actions.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { toOwnerError } from '../owner/index.ts'
 import { openIncludedQuestionsOf } from '../planning/model.ts'
+import { useOfferRuling } from '../runs/ruling-offer.tsx'
 import type { DiffTarget } from './changes.ts'
 import { DiffWindow } from './DiffWindow.tsx'
 import { DrawerView } from './DrawerView.tsx'
@@ -206,6 +207,7 @@ export function Drawer({
   const changes = useChanges(owner, boardId, shown.key, got?.task != null && !shut.includes('changes'))
   // The diff window is for one task: another task shown closes it.
   const [diff, setDiff] = useState<{ key: string; target: DiffTarget } | null>(null)
+  const offerRuling = useOfferRuling()
   const answerDecision = inline
     ? async (
         key: string,
@@ -222,6 +224,8 @@ export function Drawer({
           })
           if (result?.outcome === 'ok') {
             onReload?.()
+            const said = answer.choice ?? answer.text ?? ''
+            offerRuling({ source: key, rule: `${read.task?.title ?? key}: ${said}` })
             return null
           }
           if (result?.outcome === 'refused') return result.message

@@ -5404,3 +5404,57 @@ fn a_status_check_sends_a_queue_changed_when_it_comes_and_when_it_goes_and_the_c
     assert!(gone[0].added.is_empty());
     assert_eq!(gone[0].count, rig.queue_size());
 }
+
+#[test]
+fn the_stack_presets_of_a_folder_name_the_files_that_showed_them() {
+    let rig = rig();
+    let root = rig.root();
+    fs::write(root.join("package.json"), "{}").unwrap();
+    fs::write(root.join("pnpm-lock.yaml"), "").unwrap();
+
+    let found: Value = rpc(&rig, "board.stack_presets", &json!({ "root": root })).unwrap();
+
+    assert_eq!(found["presets"][0]["id"], "node-pnpm", "{found}");
+    assert_eq!(
+        found["presets"][0]["source"],
+        "package.json, pnpm-lock.yaml"
+    );
+}
+
+#[test]
+fn the_stack_presets_of_a_subfolder_are_its_repositorys() {
+    let rig = rig();
+    let root = rig.root();
+    let init = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .arg(&root)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    fs::write(root.join("Cargo.toml"), "").unwrap();
+    let docs = root.join("docs");
+    fs::create_dir(&docs).unwrap();
+    fs::write(docs.join("package.json"), "{}").unwrap();
+
+    let found: Value = rpc(&rig, "board.stack_presets", &json!({ "root": docs })).unwrap();
+
+    assert_eq!(found["presets"].as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found["presets"][0]["source"], "Cargo.toml", "{found}");
+}
+
+#[test]
+fn only_a_person_adds_a_ruling_to_the_instructions() {
+    use collide_core::owner::code::NOT_PERMITTED;
+    let rig = rig();
+    let board = rig.board_with(&[&FILES], "");
+    let file = rig.root().join("CLAUDE.md");
+    let params = json!({ "board": board, "file": "", "rule": "Use tabs.", "commit": false });
+
+    let replies = as_a_run_agent(&rig, "run-1", &[("board.promote_ruling", params.clone())]);
+
+    assert_eq!(replies, [json!(NOT_PERMITTED)], "{replies:?}");
+    assert!(!file.exists());
+    let written: Value = rpc(&rig, "board.promote_ruling", &params).unwrap();
+    assert_eq!(written["added"], true);
+    assert!(fs::read_to_string(file).unwrap().contains("- Use tabs."));
+}

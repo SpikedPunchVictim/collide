@@ -156,6 +156,7 @@ use crate::phases::{
     PhasePauseHook, Phases, PhasesConfig, StopRunError, process_is_running, read_exit_json,
     read_identity,
 };
+use crate::promote_ruling::{PromoteError, PromoteRequest, promote_to_instructions};
 use crate::queue::Queue;
 use crate::record::{check_ref, record_touched};
 use crate::run_diff::DiffError;
@@ -209,38 +210,39 @@ use collide_core::owner::{
     Ack, AnswerKind, BoardBranchWire, BoardChanged, BoardChecksParams, BoardChecksResult,
     BoardEcosystemsParams, BoardEcosystemsResult, BoardEventPosterWire, BoardEventWire,
     BoardInitParams, BoardListResult, BoardLocateParams, BoardLocateResult, BoardOpenParams,
-    BoardOpenResult, BoardPickParams, BoardRemoveParams, BoardSetEcosystemsParams, BoardSummary,
-    BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace, CommitChanges,
-    ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams, ConfigPackLinkParams,
-    ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams, ConfigResetParams,
-    ConfigResetResult, ConfigSetParams, ConfigWriteLayer, DaemonHostSampleParams,
-    DaemonHostSampleResult, DaemonRecaptureEnvironmentResult, DaemonStatusResult,
-    DaemonSubscribeParams, DaemonSubscribeResult, DeskFocusParams, DeskOpenParams, DeskOpenResult,
-    DeskScreenParams, DeskScreenResult, DeskSyncParams, DeskSyncResult, EcosystemCache, EnvCapture,
-    EventListParams, EventListResult, EventPostParams, ExternalEffectWire, FirstRunCheck,
-    GrantAuthorizeParams, GrantAuthorizeResult, GrantCheckRecordWire, GrantLaunchParams,
-    GrantRecordsResult, GroupItemStateWire, GroupListParams, GroupListResult, GroupStartParams,
-    GroupSummaryWire, HeldHostRecord, MAX_MESSAGE_BYTES, Method, MissingReason, Notice,
-    OWNER_PROTOCOL, OwnerInitializeResult, PhaseModelPrefsResult, PhaseModelSetParams,
-    PlanOpenParams, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueChanged, QueueItem,
-    QueueKind, QueueListParams, QueueListResult, RecordedEgressWire, Request, Response, Routed,
-    RpcError, RunAskAcceptParams, RunAskAcceptResult, RunCallsParams, RunDetachParams,
-    RunDiffParams, RunGetParams, RunGetResult, RunGuardParams, RunIntervenParams, RunListParams,
-    RunListResult, RunOutputNotice, RunOutputParams, RunPauseParams, RunPreviewParams,
-    RunRecordParams, RunRecordResult, RunResourceSampleWire, RunResumeParams, RunRevokeHostParams,
-    RunRevokeHostResult, RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams,
-    RunSeenResult, RunSeenSetParams, RunStartFileParams, RunStartParams, RunStartResult,
-    RunStopParams, RunStopResult, RunSummary, RunTakeOverParams, RunTakeOverResult,
-    RunTerminalInputParams, RunTerminalResizeParams, StoreHealth, Survivor, TASK_BODIES_MAX,
-    TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
-    TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
-    TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
-    TaskPreviewParams, TaskRecordParams, TaskRecordResult, TaskReidParams, TaskReidResult,
-    TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult,
-    TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams,
-    TaskSnapshotsResult, TaskUnrecordedParams, TaskUnrecordedResult, TaskViewsParams,
-    TaskViewsResult, UsageLimit, UsageQueryParams, UsageQueryResult, ViewEntry, ViewRef,
-    ViewReport, ViewTarget, WorkflowCheckRequestParams, WorkflowCheckRequestResult,
+    BoardOpenResult, BoardPickParams, BoardPromoteRulingParams, BoardPromoteRulingResult,
+    BoardRemoveParams, BoardSetEcosystemsParams, BoardStackPresetsParams, BoardStackPresetsResult,
+    BoardSummary, BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace,
+    CommitChanges, ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams,
+    ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams,
+    ConfigResetParams, ConfigResetResult, ConfigSetParams, ConfigWriteLayer,
+    DaemonHostSampleParams, DaemonHostSampleResult, DaemonRecaptureEnvironmentResult,
+    DaemonStatusResult, DaemonSubscribeParams, DaemonSubscribeResult, DeskFocusParams,
+    DeskOpenParams, DeskOpenResult, DeskScreenParams, DeskScreenResult, DeskSyncParams,
+    DeskSyncResult, EcosystemCache, EnvCapture, EventListParams, EventListResult, EventPostParams,
+    ExternalEffectWire, FirstRunCheck, GrantAuthorizeParams, GrantAuthorizeResult,
+    GrantCheckRecordWire, GrantLaunchParams, GrantRecordsResult, GroupItemStateWire,
+    GroupListParams, GroupListResult, GroupStartParams, GroupSummaryWire, HeldHostRecord,
+    MAX_MESSAGE_BYTES, Method, MissingReason, Notice, OWNER_PROTOCOL, OwnerInitializeResult,
+    PhaseModelPrefsResult, PhaseModelSetParams, PlanOpenParams, QueueAnswer, QueueAnswerParams,
+    QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
+    RecordedEgressWire, Request, Response, Routed, RpcError, RunAskAcceptParams,
+    RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams, RunGetParams, RunGetResult,
+    RunGuardParams, RunIntervenParams, RunListParams, RunListResult, RunOutputNotice,
+    RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams, RunRecordResult,
+    RunResourceSampleWire, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult,
+    RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
+    RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary,
+    RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams, RunTerminalResizeParams,
+    StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams,
+    TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams,
+    TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult,
+    TaskListParams, TaskPreviewParams, TaskRecordParams, TaskRecordResult, TaskReidParams,
+    TaskReidResult, TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams,
+    TaskSaveViewResult, TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult,
+    TaskSnapshotsParams, TaskSnapshotsResult, TaskUnrecordedParams, TaskUnrecordedResult,
+    TaskViewsParams, TaskViewsResult, UsageLimit, UsageQueryParams, UsageQueryResult, ViewEntry,
+    ViewRef, ViewReport, ViewTarget, WorkflowCheckRequestParams, WorkflowCheckRequestResult,
     WorkflowListTemplatesResult, WorkflowSaveTemplateParams, WorkflowStepWire,
     WorkflowTemplateWire, WriteQueued, code, encode_line, parse_request, route, source_check_title,
     status_check_detail, status_check_title,
@@ -3362,6 +3364,7 @@ fn defaults_serves(method: Method) -> bool {
             | Method::BoardList
             | Method::BoardOpen
             | Method::BoardChecks
+            | Method::BoardStackPresets
             | Method::BoardTrustReview
             | Method::TaskList
             | Method::TaskGet
@@ -3591,6 +3594,8 @@ fn call(
         Method::ConfigPackEnable => config_pack_enable(shared, session, params),
         Method::BoardOpen => board_open(shared, session, params),
         Method::BoardChecks => board_checks(shared, params),
+        Method::BoardStackPresets => board_stack_presets(shared, params),
+        Method::BoardPromoteRuling => board_promote_ruling(shared, session, params),
         Method::BoardLocate => board_locate(shared, session, params),
         Method::BoardPick => board_pick(shared, params),
         Method::BoardEcosystems => board_ecosystems(shared, params),
@@ -6863,6 +6868,56 @@ fn refuse_agent(session: &Session, what: &str) -> Result<(), RpcError> {
         )),
         None => Ok(()),
     }
+}
+
+/// `board.stack_presets`: reads the top-level names of the folder's repository, resolved as `board.checks` does, or of
+/// the folder itself when it is in no checkout.
+fn board_stack_presets(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: BoardStackPresetsParams = read_params("board.stack_presets", params)?;
+    let folder = absolute_root(&params.root)?;
+    let root = boards_checkouts(shared, folder)
+        .map_or_else(|_| folder.to_path_buf(), |(checkout, _)| checkout.root);
+    // A folder that cannot be read shows no preset: `board.checks` is what says why it cannot be opened.
+    let presets = crate::stack_presets::detect_repo_presets(&root).unwrap_or_default();
+    Ok(serde_json::to_value(BoardStackPresetsResult { presets }).expect("a result is JSON"))
+}
+
+/// `board.promote_ruling` (ts-0331-jy): a person's alone, since the file steers every later run.
+fn board_promote_ruling(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: BoardPromoteRulingParams = read_params("board.promote_ruling", params)?;
+    refuse_agent(session, "add to a repo's instructions")?;
+    let written = promote_to_instructions(&PromoteRequest {
+        repo_root: pack_board(shared, &params.board)?,
+        target_rel_path: params.file,
+        rule_text: params.rule,
+        source_label: params.source,
+        actor: ActorKind::Person,
+        record_commit: params.commit,
+    })
+    .map_err(|error| {
+        let code = match &error {
+            PromoteError::EmptyRule
+            | PromoteError::BadTargetPath { .. }
+            | PromoteError::SymlinkRefused(_) => code::INVALID_PARAMS,
+            PromoteError::NotPerson => code::NOT_PERMITTED,
+            PromoteError::RecordFailed(_) => code::CONFLICT,
+            PromoteError::Io(_) => code::INTERNAL_ERROR,
+        };
+        RpcError::new(code, error.to_string())
+    })?;
+    Ok(serde_json::to_value(BoardPromoteRulingResult {
+        bullet: written.bullet,
+        added: written.added,
+        commit: written.commit,
+    })
+    .expect("a result is JSON"))
 }
 
 /// `board.init` (ts-0102-vu, ts-0194-qp): `collide init`, the starter `.collide/board.yaml` of a board and a copy of

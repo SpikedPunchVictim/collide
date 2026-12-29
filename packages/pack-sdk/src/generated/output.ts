@@ -310,6 +310,10 @@ export type TrustState =
  */
 export type MissingReason = 'gone' | 'not-a-checkout' | 'other-repository'
 /**
+ * Supported built-in stack presets.
+ */
+export type StackKind = 'rust-cargo' | 'node-pnpm' | 'node-npm' | 'python-pytest' | 'go'
+/**
  * How a file of the pack differs between two pins.
  */
 export type PackFileChangeKind = ('added' | 'deleted' | 'modified') | 'type_changed'
@@ -1478,8 +1482,12 @@ export interface Schemas {
   BoardOpenParams?: BoardOpenParams
   BoardOpenResult?: BoardOpenResult
   BoardPickParams?: BoardPickParams
+  BoardPromoteRulingParams?: BoardPromoteRulingParams
+  BoardPromoteRulingResult?: BoardPromoteRulingResult
   BoardRemoveParams?: BoardRemoveParams
   BoardSetEcosystemsParams?: BoardSetEcosystemsParams
+  BoardStackPresetsParams?: BoardStackPresetsParams
+  BoardStackPresetsResult?: BoardStackPresetsResult
   BoardTrustParams?: BoardTrustParams
   BoardTrustResult?: BoardTrustResult
   BoardTrustReviewParams?: BoardTrustReviewParams
@@ -2590,6 +2598,25 @@ export interface BoardPickParams {
   board: string
 }
 /**
+ * `board.promote_ruling` params: a person adding one rule to an instructions file of the board's checkout. `file` is
+ * relative to the repository root, `CLAUDE.md` when empty. `commit` records that file alone.
+ */
+export interface BoardPromoteRulingParams {
+  board: string
+  commit: boolean
+  file: string
+  rule: string
+  source?: string | null
+}
+/**
+ * `board.promote_ruling` result. `added` is false when the file held the rule already.
+ */
+export interface BoardPromoteRulingResult {
+  added: boolean
+  bullet: string
+  commit?: string | null
+}
+/**
  * `board.remove` params: the board to take out of Collide (ts-0222-gx). Removing hides the board: it leaves
  * `board.list` and its corpus cache is dropped, and everything else of it is kept (its scratch tasks, its runs, the
  * person's files for it and what was trusted for it). `board.open` of its folder brings it back.
@@ -2603,6 +2630,38 @@ export interface BoardRemoveParams {
 export interface BoardSetEcosystemsParams {
   board: string
   enabled: string[]
+}
+/**
+ * `board.stack_presets` params: the folder to read, as `board.checks`' `root` is, an absolute path.
+ */
+export interface BoardStackPresetsParams {
+  root: string
+}
+/**
+ * `board.stack_presets` result: the built-in presets the repository's top-level files show, each with the files that
+ * showed it. It opens nothing and writes nothing.
+ */
+export interface BoardStackPresetsResult {
+  presets: StackPreset[]
+}
+/**
+ * Declarative zero-config preset for one technology stack.
+ */
+export interface StackPreset {
+  allowed_hosts: string[]
+  fast_check: string
+  full_check: string
+  id: string
+  kind: StackKind
+  name: string
+  /**
+   * Ignored build-artifact directories suitable for one-way CoW template seeding (`ts-0321-cf`).
+   */
+  seed_artifact_paths: string[]
+  /**
+   * The top-level files that showed the stack, such as `Cargo.toml`. Empty for a preset no repository was read for.
+   */
+  source: string
 }
 /**
  * `board.trust` params: trust a line's packs at `hash`. The daemon computes the hash again and refuses when it

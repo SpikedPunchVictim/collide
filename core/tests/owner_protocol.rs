@@ -253,6 +253,20 @@ fn samples() -> Vec<(Method, Value, Value)> {
             ] }),
         ),
         (
+            Method::BoardStackPresets,
+            json!({ "root": "/w" }),
+            json!({ "presets": [{
+                "kind": "rust-cargo", "id": "rust-cargo", "name": "Rust (Cargo)", "source": "Cargo.toml",
+                "fast_check": "cargo check", "full_check": "cargo test",
+                "allowed_hosts": ["crates.io"], "seed_artifact_paths": ["target"]
+            }] }),
+        ),
+        (
+            Method::BoardPromoteRuling,
+            json!({ "board": "bd-1", "file": "CLAUDE.md", "rule": "Use tabs.", "source": "r-1", "commit": true }),
+            json!({ "bullet": "- Use tabs. _(from r-1)_", "added": true, "commit": "abc123" }),
+        ),
+        (
             Method::BoardLocate,
             json!({ "board": "bd-1", "path": "/work/moved" }),
             json!({ "board": board(), "note": "the old repository was never recorded" }),
