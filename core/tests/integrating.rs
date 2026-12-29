@@ -173,3 +173,32 @@ fn a_run_that_is_not_finished_or_names_another_integrate_calls_no_hook() {
     }
     assert!(hooks_run(&hooks).is_empty());
 }
+
+#[test]
+fn a_crash_before_the_move_to_integrating_still_shows_the_wait_and_the_next_call_goes_on() {
+    for (answered, released) in [(pending(), false), (merged(), true)] {
+        let (provider, log, run) = (provider(), MemoryLog::default(), finished_run());
+        poll(&hooks(&[pending()]), &provider, &run, &log).unwrap();
+        // The crash: the log ends at `step.pending`, with no move.
+        let moved = log.bodies.lock().unwrap().pop();
+        assert!(matches!(moved, Some(EventBody::RunTransition { .. })));
+        assert_eq!(
+            waiting_at(&log.events().unwrap(), &run.id),
+            Some(WaitingAt {
+                url: "https://example.test/pr/7".to_string(),
+                head: "b2c3".to_string(),
+            })
+        );
+
+        let after = hooks(&[answered]);
+        let step = poll(&after, &provider, &run, &log).unwrap();
+        let (state, ran, applied) = if released {
+            (run.state.clone(), vec![INTEGRATE, AFTER], 1)
+        } else {
+            (RunState::Integrating {}, vec![INTEGRATE], 0)
+        };
+        assert_eq!(step.run, state);
+        assert_eq!(hooks_run(&after), ran);
+        assert_eq!(provider.applied().len(), applied);
+    }
+}

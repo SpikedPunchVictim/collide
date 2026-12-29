@@ -305,10 +305,31 @@ fn logged_state(events: &[Event], run: &str) -> Option<RunState> {
     })
 }
 
-/// Where the change of an `integrating` run waits, from its log alone, so that a restart shows it too. `None` when
-/// the run is not `integrating`.
+/// Where the change of an `integrating` run waits, from its log alone, so that a restart shows it too. A log whose
+/// newest integrate step is a `step.pending` shows it as well: a crash can come before the move to `integrating`. `None`
+/// otherwise.
 pub fn waiting_at(events: &[Event], run: &str) -> Option<WaitingAt> {
-    if logged_state(events, run) != Some(RunState::Integrating {}) {
+    let newest_is_pending = events
+        .iter()
+        .rev()
+        .find_map(|event| match &event.body {
+            EventBody::StepPending {
+                kind: StepKind::Integrate,
+                ..
+            } => Some(true),
+            EventBody::StepIntent {
+                kind: StepKind::Integrate,
+                ..
+            }
+            | EventBody::StepOutcome {
+                kind: StepKind::Integrate,
+                ..
+            } => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false);
+    // A later poll that fails still shows the wait of an `integrating` run.
+    if !newest_is_pending && logged_state(events, run) != Some(RunState::Integrating {}) {
         return None;
     }
     events.iter().rev().find_map(|event| match &event.body {
