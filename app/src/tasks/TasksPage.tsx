@@ -823,7 +823,8 @@ function Columns({
 }: ColumnsProps) {
   const columnsRef = useRef<HTMLDivElement>(null)
   const [foldedKey, setFoldedKey] = useState<string | null>(null)
-  useCardMotion(columnsRef, scopeKey, lanes)
+  const motionScope = `${scopeKey}|${[...folds.open].sort().join(',')}|${[...folds.shut].sort().join(',')}`
+  useCardMotion(columnsRef, motionScope, lanes)
   const flipColumn = (column: Column) => {
     setFoldedKey(column.key)
     onFlip(column)

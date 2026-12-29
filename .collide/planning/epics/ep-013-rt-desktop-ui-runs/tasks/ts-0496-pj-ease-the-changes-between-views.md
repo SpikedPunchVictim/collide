@@ -1,7 +1,7 @@
 ---
 id: ts-0496-pj
 kind: task
-status: ready
+status: active
 title: "Ease the changes between pages, panels and cards"
 owners: []
 links:
@@ -35,3 +35,10 @@ hard transition between user visuals").
 
 - Show the owner a recording of each kind before the rest is done. `app/src/index.css` holds the motion tokens.
 - The pill of `ts-0494-tf` opens with the same motion as the drawer.
+- Merged `f611c2a4` from `collide/review-agy` run `run-1798577174650-908` (`build` Helium -> `r1a` Neon -> `r1b`
+  Helium; `r1b` tripped read-only check only because `vitest` wrote `app/.vitest/json/output.json`, now gitignored).
+- Fixed all 3 R1 blocking findings (`r1-A-1` window scroll delta, `r1-A-2` `folds.open`/`folds.shut` in `motionScope`,
+  `r1-A-3`/`r1-B-1` cancel in-flight WAAPI animations before measuring) plus `::backdrop` under reduced motion.
+- Verified: `@collide/app` typecheck ok, `motion.test.ts` 3/3, `style-scan.test.ts` 11/11,
+  `browser/fake-motion.spec.ts` 6/6. Kept `active`: owner recording still needed, plus carries `SC-3` (hovered sibling
+  DOM shift on live updates) and `r1-B-2` (`tasks-flash` transform snap-back).

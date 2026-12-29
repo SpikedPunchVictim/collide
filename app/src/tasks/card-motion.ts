@@ -9,6 +9,8 @@ interface Snapshot {
   readonly scope: string
   readonly scrollLeft: number
   readonly scrollTop: number
+  readonly winScrollX: number
+  readonly winScrollY: number
   readonly cards: Map<string, { readonly rect: DOMRect; readonly column: string }>
 }
 
@@ -85,6 +87,15 @@ export function useCardMotion(containerRef: RefObject<HTMLDivElement | null>, sc
     const container = containerRef.current
     if (container === null) return
 
+    // Cancel any in-flight WAAPI animations before measuring so we capture untransformed layout rects (r1-A-3 / r1-B-1).
+    container.querySelectorAll<HTMLElement>('[data-card]').forEach((el) => {
+      const prevAnim = activeAnimations.get(el)
+      if (prevAnim !== undefined) {
+        prevAnim.cancel()
+        activeAnimations.delete(el)
+      }
+    })
+
     const nextCards = new Map<string, { readonly rect: DOMRect; readonly column: string }>()
     const nextElements = new Map<string, HTMLElement>()
     container.querySelectorAll<HTMLElement>('[data-card]').forEach((el) => {
@@ -96,10 +107,14 @@ export function useCardMotion(containerRef: RefObject<HTMLDivElement | null>, sc
       nextElements.set(key, el)
     })
 
+    const winScrollX = typeof window !== 'undefined' ? window.scrollX : 0
+    const winScrollY = typeof window !== 'undefined' ? window.scrollY : 0
     const next: Snapshot = {
       scope: scopeKey,
       scrollLeft: container.scrollLeft,
       scrollTop: container.scrollTop,
+      winScrollX,
+      winScrollY,
       cards: nextCards,
     }
     const prev = snapshotRef.current
@@ -107,8 +122,8 @@ export function useCardMotion(containerRef: RefObject<HTMLDivElement | null>, sc
 
     if (prev === null || prev.scope !== scopeKey || prefersReducedMotion()) return
 
-    const scrollDx = next.scrollLeft - prev.scrollLeft
-    const scrollDy = next.scrollTop - prev.scrollTop
+    const scrollDx = next.scrollLeft - prev.scrollLeft + (next.winScrollX - prev.winScrollX)
+    const scrollDy = next.scrollTop - prev.scrollTop + (next.winScrollY - prev.winScrollY)
 
     const moved: { el: HTMLElement; dx: number; dy: number }[] = []
     const entered: HTMLElement[] = []

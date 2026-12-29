@@ -263,14 +263,16 @@
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  ::backdrop {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 
   *:not(.tasks-flash, .try-pop),
   *:not(.tasks-flash, .try-pop)::before,
-  *:not(.tasks-flash, .try-pop)::after {
+  *:not(.tasks-flash, .try-pop)::after,
+  ::backdrop {
     animation-duration: 0.01ms !important;
   }
 }
