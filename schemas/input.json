@@ -2214,6 +2214,17 @@
           },
           "type": "object"
         },
+        "create": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpDecl"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The source's `create` op, when it declares one: what the create form is built from."
+        },
         "fields": {
           "default": [],
           "items": {
@@ -15475,6 +15486,39 @@
       },
       "type": "object"
     },
+    "TaskRecordParams": {
+      "additionalProperties": false,
+      "description": "`task.record` params: the files the person was shown. Only those that still wait are committed.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "board",
+        "files"
+      ],
+      "type": "object"
+    },
+    "TaskRecordResult": {
+      "additionalProperties": false,
+      "description": "`task.record` result: the commit made, as git's short id.",
+      "properties": {
+        "commit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commit"
+      ],
+      "type": "object"
+    },
     "TaskReidParams": {
       "additionalProperties": false,
       "description": "`task.reid` params (`collide task reid`): gives the item `id` a new suffix, in the planning source, and rewrites the\nlinks that name the old id. `id` is a key, or an id of the planning source. Nothing is committed.",
@@ -15730,6 +15774,41 @@
       },
       "required": [
         "snapshots"
+      ],
+      "type": "object"
+    },
+    "TaskUnrecordedParams": {
+      "additionalProperties": false,
+      "description": "`task.unrecorded` params: the board whose root checkout is asked about.",
+      "properties": {
+        "board": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "TaskUnrecordedResult": {
+      "additionalProperties": false,
+      "description": "`task.unrecorded` result: the files a person's writes left uncommitted, as paths from the root, and why they\ncannot be committed now (a rebase or a merge in the root).",
+      "properties": {
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "waits": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "files"
       ],
       "type": "object"
     },
@@ -18645,6 +18724,12 @@
     "TaskProvenance": {
       "$ref": "#/$defs/TaskProvenance"
     },
+    "TaskRecordParams": {
+      "$ref": "#/$defs/TaskRecordParams"
+    },
+    "TaskRecordResult": {
+      "$ref": "#/$defs/TaskRecordResult"
+    },
     "TaskReidParams": {
       "$ref": "#/$defs/TaskReidParams"
     },
@@ -18680,6 +18765,12 @@
     },
     "TaskSnapshotsResult": {
       "$ref": "#/$defs/TaskSnapshotsResult"
+    },
+    "TaskUnrecordedParams": {
+      "$ref": "#/$defs/TaskUnrecordedParams"
+    },
+    "TaskUnrecordedResult": {
+      "$ref": "#/$defs/TaskUnrecordedResult"
     },
     "TaskViewsParams": {
       "$ref": "#/$defs/TaskViewsParams"

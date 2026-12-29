@@ -449,6 +449,7 @@ export class TasksWorld extends World {
       }
       return {}
     })
+    this.owner.handle('task.unrecorded', () => ({ files: [] }))
     this.owner.handle('task.changes', ({ task }) => {
       if (this.refuseChanges !== null) throw new OwnerError(-32000, this.refuseChanges)
       const how = `no commit on this line names ${tailOf(task)}`

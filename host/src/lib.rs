@@ -133,6 +133,7 @@ pub mod tool_calls;
 pub mod toolchain_cache;
 pub mod trust;
 pub mod ui_tools;
+pub mod unrecorded;
 pub mod usage_query;
 pub mod user_packs;
 pub mod view_cli;

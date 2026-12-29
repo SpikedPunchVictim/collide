@@ -1661,6 +1661,8 @@ export interface Schemas {
   TaskPointPayload?: TaskPointPayload
   TaskPreviewParams?: TaskPreviewParams
   TaskProvenance?: TaskProvenance
+  TaskRecordParams?: TaskRecordParams
+  TaskRecordResult?: TaskRecordResult
   TaskReidParams?: TaskReidParams
   TaskReidResult?: TaskReidResult
   TaskRemoved?: TaskRemoved
@@ -1673,6 +1675,8 @@ export interface Schemas {
   TaskSnapshotResult?: TaskSnapshotResult
   TaskSnapshotsParams?: TaskSnapshotsParams
   TaskSnapshotsResult?: TaskSnapshotsResult
+  TaskUnrecordedParams?: TaskUnrecordedParams
+  TaskUnrecordedResult?: TaskUnrecordedResult
   TaskViewsParams?: TaskViewsParams
   TaskViewsResult?: TaskViewsResult
   ToolDefinition?: ToolDefinition
@@ -6215,6 +6219,10 @@ export interface BoardSource {
     ready?: string
     review?: string
   }
+  /**
+   * The source's `create` op, when it declares one: what the create form is built from.
+   */
+  create?: OpDecl | null
   fields?: FieldDecl[]
   id_pattern: string
   name: string
@@ -6306,6 +6314,19 @@ export interface TaskPreviewParams {
   apply: ApplyParams
   board: string
   source?: string | null
+}
+/**
+ * `task.record` params: the files the person was shown. Only those that still wait are committed.
+ */
+export interface TaskRecordParams {
+  board: string
+  files: string[]
+}
+/**
+ * `task.record` result: the commit made, as git's short id.
+ */
+export interface TaskRecordResult {
+  commit: string
 }
 /**
  * `task.reid` params (`collide task reid`): gives the item `id` a new suffix, in the planning source, and rewrites the
@@ -6429,6 +6450,20 @@ export interface SnapshotEntry {
   saved_at_ms: number
   source: SnapshotSource
   tasks: number
+}
+/**
+ * `task.unrecorded` params: the board whose root checkout is asked about.
+ */
+export interface TaskUnrecordedParams {
+  board: string
+}
+/**
+ * `task.unrecorded` result: the files a person's writes left uncommitted, as paths from the root, and why they
+ * cannot be committed now (a rebase or a merge in the root).
+ */
+export interface TaskUnrecordedResult {
+  files: string[]
+  waits?: string | null
 }
 /**
  * `task.views` params.

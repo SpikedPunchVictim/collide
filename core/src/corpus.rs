@@ -32,7 +32,9 @@
 use crate::change::{FieldDiff, ItemState, Rename};
 use crate::feature::parse_feature_target;
 use crate::hook::HookLink;
-use crate::item::{Category, KindDecl, Link, LinkDir, LinkTarget, LinkTypeDecl, StatusDecl};
+use crate::item::{
+    Category, KindDecl, Link, LinkDir, LinkTarget, LinkTypeDecl, OpDecl, StatusDecl,
+};
 use crate::owner::task::{
     BoardSource, DivergentCopy, StaleSource, TaskBranchOnly, TaskCopy, TaskDivergence,
     TaskGetResult, TaskListResult,
@@ -172,6 +174,7 @@ struct SourceState {
     scope: Scope,
     id_pattern: String,
     short_id_pattern: String,
+    create: Option<OpDecl>,
     statuses: Vec<StatusDecl>,
     category_status: BTreeMap<Category, String>,
     fields: Vec<FieldDecl>,
@@ -209,6 +212,7 @@ impl SourceState {
             scope: init.scope,
             id_pattern: String::new(),
             short_id_pattern: String::new(),
+            create: None,
             statuses: Vec::new(),
             category_status: BTreeMap::new(),
             fields: Vec::new(),
@@ -228,6 +232,7 @@ impl SourceState {
         self.scope = init.scope;
         self.id_pattern = init.id_pattern.clone();
         self.short_id_pattern = init.short_id_pattern.clone();
+        self.create = init.ops.iter().find(|op| op.name == "create").cloned();
         self.statuses = init.statuses.clone();
         self.category_status = init.category_status.clone();
         self.fields = init.fields.clone();
@@ -1316,6 +1321,7 @@ impl Corpus {
                 blocking_links: state.links.iter().any(|decl| decl.blocking),
                 id_pattern: state.id_pattern.clone(),
                 short_id_pattern: state.short_id_pattern.clone(),
+                create: state.create.clone(),
             })
             .collect()
     }

@@ -75,6 +75,8 @@ export interface DrawerViewProps {
   /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
   readonly crumbs?: ReactNode
   readonly onPlan?: (target: PlanTarget) => void
+  /** The source's operations and Record (`Operations`), drawn above the parts. */
+  readonly operations?: ReactNode
   /** Inline answer handler for open questions beside a planning chat (ts-0433-fz). */
   readonly onAnswerDecision?: (
     key: string,
@@ -195,6 +197,7 @@ export function DrawerView(props: DrawerViewProps) {
         ) : (
           <>
             <FlowCallouts callouts={flowOf(input)} onOpenTask={props.onOpenTask} />
+            {props.operations}
             {partsOf(input).map((part) => (
               <PartSection
                 key={part.id}

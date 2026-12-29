@@ -11,3 +11,6 @@ export interface BoardNote {
   readonly name: string
   readonly line: string | null
 }
+
+/** An op as its source declares it, with the JSON Schema of its args. */
+export type OpDecl = NonNullable<Got['ops']>[number]

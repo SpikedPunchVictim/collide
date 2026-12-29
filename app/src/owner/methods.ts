@@ -50,6 +50,8 @@ export const OWNER_METHODS = {
   'task.sections': call<G.TaskSectionsParamsInput, G.SectionsOutput>(),
   'task.changes': call<G.TaskChangesParamsInput, G.TaskChangesResultOutput>(),
   'task.diff': call<G.TaskDiffParamsInput, G.TaskDiffResultOutput>(),
+  'task.unrecorded': call<G.TaskUnrecordedParamsInput, G.TaskUnrecordedResultOutput>(),
+  'task.record': call<G.TaskRecordParamsInput, G.TaskRecordResultOutput>(),
   'run.start': call<G.RunStartParamsInput, G.RunStartResultOutput>(),
   // `RunPreviewParams` is a type alias of `RunStartParams` in `core`, so it has no schema of its own.
   'run.preview': call<G.RunStartParamsInput, G.RunPreviewResultOutput>(),

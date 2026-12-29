@@ -413,6 +413,10 @@ pub fn registry() -> Registry {
     registry.add::<owner::TaskCreateParams>();
     registry.add::<owner::TaskDiffParams>();
     registry.add::<owner::TaskDiffResult>();
+    registry.add::<owner::TaskUnrecordedParams>();
+    registry.add::<owner::TaskUnrecordedResult>();
+    registry.add::<owner::TaskRecordParams>();
+    registry.add::<owner::TaskRecordResult>();
     registry.add::<owner::TaskGetParams>();
     registry.add::<owner::TaskGetResult>();
     registry.add::<owner::TaskBodiesParams>();

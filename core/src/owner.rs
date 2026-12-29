@@ -43,7 +43,7 @@
 //! |---|---|---|
 //! | daemon | [`daemon`] | `daemon.status`, `daemon.recapture_environment`, `daemon.agent_versions`, `daemon.subscribe` |
 //! | board | [`board`] | `board.list`, `board.open`, `board.pick`, `board.checks`, `board.locate`, `board.remove`, `board.init`, `board.trust` |
-//! | task | [`task`] | `task.list`, `task.get`, `task.apply`, `task.create`, `task.reid`, `task.preview`, `task.views`, `task.save_view`, `task.save_snapshot`, `task.snapshots`, `task.snapshot`, `task.delete_snapshot`, `task.sections`, `task.changes`, `task.diff` |
+//! | task | [`task`] | `task.list`, `task.get`, `task.apply`, `task.create`, `task.reid`, `task.preview`, `task.views`, `task.save_view`, `task.save_snapshot`, `task.snapshots`, `task.snapshot`, `task.delete_snapshot`, `task.sections`, `task.changes`, `task.diff`, `task.unrecorded`, `task.record` |
 //! | run | [`run`] | `run.start`, `run.start_file`, `run.preview`, `run.guard`, `run.list`, `run.get`, `run.record`, `run.stop`, `run.revoke_host`, `run.rewind`, `run.diff`, `run.output`, `run.calls`, `run.intervene`, and the take-over's six |
 //! | queue | [`queue`] | `queue.list`, `queue.context`, `queue.answer` |
 //! | workspace | [`workspace`] | `workspace.list`, `workspace.remove`, `workspace.resume` |
@@ -633,6 +633,12 @@ methods! {
     TaskChanges, "task.changes", Task,
         "0.11, Task drawer, Changes: a task's runs and the commits that name it, with their files",
         TaskChangesParams, TaskChangesResult;
+    TaskUnrecorded, "task.unrecorded", Task,
+        "0.4, the files a person's writes left uncommitted, and why a busy root makes them wait",
+        TaskUnrecordedParams, TaskUnrecordedResult;
+    TaskRecord, "task.record", Task,
+        "0.4, Record: commits those files",
+        TaskRecordParams, TaskRecordResult;
     TaskDiff, "task.diff", Task,
         "0.11, Task drawer, Changes: one file's patch, or the whole file after the changes",
         TaskDiffParams, TaskDiffResult;

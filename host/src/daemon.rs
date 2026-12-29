@@ -235,11 +235,12 @@ use collide_core::owner::{
     TaskApplyParams, TaskApplyResult, TaskBodiesParams, TaskBodiesResult, TaskBody,
     TaskChangesParams, TaskChangesResult, TaskCreateParams, TaskDeleteSnapshotParams,
     TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult, TaskListParams,
-    TaskPreviewParams, TaskReidParams, TaskReidResult, TaskSaveSnapshotParams,
-    TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult, TaskSectionsParams,
-    TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams, TaskSnapshotsResult,
-    TaskViewsParams, TaskViewsResult, UsageLimit, UsageQueryParams, UsageQueryResult, ViewEntry,
-    ViewRef, ViewReport, ViewTarget, WorkflowCheckRequestParams, WorkflowCheckRequestResult,
+    TaskPreviewParams, TaskRecordParams, TaskRecordResult, TaskReidParams, TaskReidResult,
+    TaskSaveSnapshotParams, TaskSaveSnapshotResult, TaskSaveViewParams, TaskSaveViewResult,
+    TaskSectionsParams, TaskSnapshotParams, TaskSnapshotResult, TaskSnapshotsParams,
+    TaskSnapshotsResult, TaskUnrecordedParams, TaskUnrecordedResult, TaskViewsParams,
+    TaskViewsResult, UsageLimit, UsageQueryParams, UsageQueryResult, ViewEntry, ViewRef,
+    ViewReport, ViewTarget, WorkflowCheckRequestParams, WorkflowCheckRequestResult,
     WorkflowListTemplatesResult, WorkflowSaveTemplateParams, WorkflowStepWire,
     WorkflowTemplateWire, WriteQueued, code, encode_line, parse_request, route, source_check_title,
     status_check_detail, status_check_title,
@@ -1792,6 +1793,83 @@ fn apply_queued(shared: &Shared, write: QueuedWrite) -> Applied {
     }
 }
 
+/// Keeps the files of a person's write for `task.record`. The write is made whether or not this is.
+fn remember_unrecorded(shared: &Shared, board: &str, files: &[String]) {
+    let Some(data_dir) = shared.paths.runs_dir.parent() else {
+        return;
+    };
+    let added = board_root(shared, board)
+        .map_err(|error| error.message)
+        .and_then(|root| {
+            crate::unrecorded::add(data_dir, board, Path::new(&root), files)
+                .map_err(|error| error.to_string())
+        });
+    if let Err(error) = added {
+        shared.log.line(&format!(
+            "board {board}: the files to record were not kept: {error}"
+        ));
+    }
+}
+
+/// The files of the board's root that wait for Record, and why they cannot be committed now.
+fn unrecorded_of(
+    shared: &Shared,
+    board: &str,
+) -> Result<(PathBuf, TaskUnrecordedResult), RpcError> {
+    let failed = |message: String| RpcError::new(code::INTERNAL_ERROR, message);
+    let root = PathBuf::from(board_root(shared, board)?);
+    let files = crate::unrecorded::dirty(data_dir(shared)?, board, &root)
+        .map_err(|error| failed(error.to_string()))?;
+    let waits = root_busy(&shared.git_env, &root)
+        .map_err(|error| failed(error.to_string()))?
+        .map(|what| {
+            format!("{what} is in progress in your checkout. Finish or abort it, then record.")
+        });
+    Ok((root, TaskUnrecordedResult { files, waits }))
+}
+
+fn task_unrecorded(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: TaskUnrecordedParams = read_params("task.unrecorded", params)?;
+    let (_, result) = unrecorded_of(shared, &params.board)?;
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `task.record`: commits the listed files that still wait, under the line lock. Nothing else is committed, also
+/// when the list names it.
+fn task_record(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: TaskRecordParams = read_params("task.record", params)?;
+    refuse_agent(session, "record task edits")?;
+    let (root, waiting) = unrecorded_of(shared, &params.board)?;
+    if let Some(reason) = waiting.waits {
+        return Err(RpcError::new(code::UNAVAILABLE, reason));
+    }
+    let files: Vec<String> = waiting
+        .files
+        .into_iter()
+        .filter(|file| params.files.contains(file))
+        .collect();
+    if files.is_empty() {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            "none of these files waits to be recorded",
+        ));
+    }
+    let message = match files.as_slice() {
+        [one] => format!("Record {one}"),
+        many => format!("Record {} task files", many.len()),
+    };
+    let commit = record_touched(&root, None, &files, &message)
+        .map_err(|error| RpcError::new(code::INTERNAL_ERROR, error.to_string()))?;
+    Ok(serde_json::to_value(TaskRecordResult { commit }).expect("a result is JSON"))
+}
+
 /// Commits exactly the files an `ok` write reported. A failure is logged and the files are left written: the write
 /// is made, so there is nothing to ask for again.
 fn commit_write(shared: &Shared, checkout: &Path, result: &ApplyResult, commit: &LineCommit) {
@@ -3292,6 +3370,7 @@ fn defaults_serves(method: Method) -> bool {
             | Method::TaskSections
             | Method::TaskChanges
             | Method::TaskDiff
+            | Method::TaskUnrecorded
             | Method::RunList
             | Method::RunGet
             | Method::RunRecord
@@ -3533,6 +3612,8 @@ fn call(
         Method::TaskReid => task_reid(shared, session, params),
         Method::TaskSections => task_sections(shared, params),
         Method::TaskChanges => task_changes(shared, params),
+        Method::TaskUnrecorded => task_unrecorded(shared, params),
+        Method::TaskRecord => task_record(shared, session, params),
         Method::TaskDiff => task_diff(shared, params),
         Method::TaskPreview => task_preview(shared, session, params),
         Method::TaskViews => task_views(shared, session, params),
@@ -8571,6 +8652,9 @@ fn apply_and_record(
         task, items, files, ..
     } = &result
     {
+        if actor.kind == ActorKind::Person && source.checkout_of(apply).is_none() {
+            remember_unrecorded(shared, board, files);
+        }
         for effect in items {
             let event = changed_event(
                 source.name(),

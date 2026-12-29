@@ -14,7 +14,8 @@ use collide_core::events::EventBody;
 use collide_core::owner::{
     BoardOpenParams, BoardOpenResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueItem,
     QueueKind, QueueListParams, QueueListResult, TaskApplyParams, TaskApplyResult, TaskGetParams,
-    TaskGetResult, code,
+    TaskGetResult, TaskRecordParams, TaskRecordResult, TaskUnrecordedParams, TaskUnrecordedResult,
+    code,
 };
 use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause};
 use collide_host::base_env::CaptureOptions;
@@ -1238,4 +1239,34 @@ fn a_queued_write_answer_has_no_result_on_the_wire() {
             .starts_with("a rebase is in progress in "),
         "{wire}"
     );
+}
+
+#[test]
+fn record_commits_a_persons_write_and_waits_for_a_busy_root() {
+    let rig = Rig::new();
+    let params = TaskUnrecordedParams {
+        board: rig.board.clone(),
+    };
+    let waiting = || -> TaskUnrecordedResult { rig.call("task.unrecorded", &params) };
+    assert!(waiting().files.is_empty());
+
+    rig.set_status(SECOND, "active", None);
+    assert_eq!(waiting().files, [task_file(SECOND)]);
+    assert_eq!(waiting().waits, None);
+
+    stop_in_a_rebase(&rig.repo);
+    let reason = waiting().waits.expect("a busy root says why");
+    assert!(reason.starts_with("a rebase is in progress"), "{reason}");
+    abort_the_rebase(&rig.repo);
+
+    // The rebase fixture committed the first write on its way, so one more is made.
+    rig.set_status(SECOND, "review", None);
+    let _: TaskRecordResult = rig.call(
+        "task.record",
+        &TaskRecordParams {
+            board: rig.board.clone(),
+            files: waiting().files,
+        },
+    );
+    assert!(waiting().files.is_empty());
 }
