@@ -55,6 +55,23 @@ describe('an op as a form', () => {
     expect(argsOf(fieldsOf(OP), typed)).toEqual({ error })
   })
 
+  test('sends an empty required string only where the schema takes one', () => {
+    const op = {
+      name: 'move',
+      args: {
+        type: 'object',
+        properties: {
+          section: { type: 'string', maxLength: 40 },
+          from: { type: 'string', minLength: 1 },
+          note: { type: 'string' },
+        },
+        required: ['section', 'from'],
+      },
+    }
+    expect(argsOf(fieldsOf(op), { from: 'a' })).toEqual({ args: { section: '', from: 'a' } })
+    expect(argsOf(fieldsOf(op), {})).toEqual({ error: 'from is required.' })
+  })
+
   test('draws a labelled control for every argument', () => {
     const html = renderToString(<OpForm op={OP} onSubmit={async () => null} />)
     expect(html.match(/<label/g)).toHaveLength(7)

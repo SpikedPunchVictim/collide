@@ -1798,7 +1798,13 @@ fn remember_unrecorded(shared: &Shared, board: &str, files: &[String]) {
     let Some(data_dir) = shared.paths.runs_dir.parent() else {
         return;
     };
-    if let Err(error) = crate::unrecorded::add(data_dir, board, files) {
+    let added = board_root(shared, board)
+        .map_err(|error| error.message)
+        .and_then(|root| {
+            crate::unrecorded::add(data_dir, board, Path::new(&root), files)
+                .map_err(|error| error.to_string())
+        });
+    if let Err(error) = added {
         shared.log.line(&format!(
             "board {board}: the files to record were not kept: {error}"
         ));

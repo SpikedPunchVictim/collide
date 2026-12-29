@@ -11,6 +11,8 @@ export interface Field {
   readonly required: boolean
   readonly options: readonly string[]
   readonly description: string | null
+  /** A required string whose schema takes `""` is sent empty, not reported as missing. */
+  readonly mayBeEmpty: boolean
 }
 
 type Schema = Readonly<Record<string, unknown>>
@@ -38,6 +40,8 @@ export function fieldsOf(op: OpDecl): Field[] {
       required: required.includes(name),
       options: Array.isArray(property.enum) ? property.enum.map(String) : [],
       description: typeof property.description === 'string' ? property.description : null,
+      mayBeEmpty:
+        required.includes(name) && property.type === 'string' && !Array.isArray(property.enum) && !property.minLength,
     }
   })
   return [...fields.filter((field) => field.required), ...fields.filter((field) => !field.required)]
@@ -77,7 +81,8 @@ export function argsOf(
   for (const field of fields) {
     const text = typed[field.name] ?? ''
     if (text.trim() === '') {
-      if (field.required) return { error: `${field.name} is required.` }
+      if (field.mayBeEmpty) args[field.name] = ''
+      else if (field.required) return { error: `${field.name} is required.` }
       continue
     }
     try {
