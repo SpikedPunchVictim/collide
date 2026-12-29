@@ -2,7 +2,14 @@
 // for each rule and what it refused, with how often and when last.
 import { clockWords, countWords } from '../lib/format.ts'
 import type { EgressRecord, RunRecord } from './types.ts'
-import { HOST_DENIED_RULE_WORDS, NO_RULE_WORDS, PROXY_SOURCE_WORDS, SANDBOX_SOURCE_WORDS } from './words.ts'
+import {
+  DAEMON_SOURCE_WORDS,
+  HOST_DENIED_RULE_WORDS,
+  NO_RULE_WORDS,
+  PERSON_SOURCE_WORDS,
+  PROXY_SOURCE_WORDS,
+  SANDBOX_SOURCE_WORDS,
+} from './words.ts'
 
 type Decision = RunRecord['decisions'][number]
 
@@ -21,6 +28,12 @@ const isRevoke = (d: Decision): boolean => d.layer === 'person' && d.scope === '
  *  and the run's ref findings report it. */
 const isRefFinding = (d: Decision): boolean => d.layer === 'harness' && d.tool_call_id === ''
 
+/** Who refused. The proxy's denials come from its own log; a layer not named here is shown as the sandbox's. */
+const decisionSource = (d: Decision): string => {
+  if (d.layer === 'person') return PERSON_SOURCE_WORDS
+  return d.layer === 'harness' ? DAEMON_SOURCE_WORDS : SANDBOX_SOURCE_WORDS
+}
+
 /** The proxy names its rule inside the reason, as `(rule: run.hosts)`; without one, the reason says why. */
 const egressRule = (reason: string): string => /\(rule: ([^)]+)\)/.exec(reason)?.[1] ?? reason
 
@@ -36,8 +49,7 @@ export function refusalRows(decisions: readonly Decision[], egress: readonly Egr
   for (const d of decisions) {
     if (d.verdict !== 'deny' || isRevoke(d) || isRefFinding(d)) continue
     const unnamed = d.layer === 'person' && d.host != null ? HOST_DENIED_RULE_WORDS : NO_RULE_WORDS
-    // The proxy's denials come from its own log, so the sandbox is the source of every other one.
-    add(SANDBOX_SOURCE_WORDS, d.rule ?? unnamed, d.host ?? d.program ?? '—', d.at_ms)
+    add(decisionSource(d), d.rule ?? unnamed, d.host ?? d.program ?? '—', d.at_ms)
   }
   for (const each of egress) {
     if (!each.allowed) add(PROXY_SOURCE_WORDS, egressRule(each.reason), each.host, each.at_ms)

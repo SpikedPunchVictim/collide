@@ -518,6 +518,25 @@ describe('the hosts you allowed (ts-0254-dc)', () => {
     expect(html).not.toContain('allowed-rule')
   })
 
+  test.each([
+    ['person', 'You'],
+    ['harness', 'Collide'],
+    ['sandbox', 'Claude’s sandbox'],
+  ] as const)('names the source of a refusal of the %s layer', (layer, source) => {
+    const refused: RunRecord['decisions'][number] = {
+      phase: 'work',
+      tool_call_id: 'c-1',
+      layer,
+      verdict: 'deny',
+      rule: 'some-rule',
+      scope: 'once',
+      actor: 'workflow',
+      at_ms: new Date(2026, 11, 4, 12, 0).getTime(),
+    }
+    const html = show(holding({ record: runRecord('r-1', { held_hosts: [], decisions: [refused] }) }))
+    expect(html).toContain(`>${source}</td>`)
+  })
+
   test('lists no refusal for a ref change found at the end of a phase', () => {
     const found: RunRecord['decisions'][number] = {
       phase: 'work',
