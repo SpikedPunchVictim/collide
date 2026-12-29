@@ -11,7 +11,7 @@ use collide_core::item::Category;
 use collide_core::resolve::{ImplementationRef, ResolvedImplementations};
 use collide_core::run_rules::Finding;
 use collide_core::state::RunState;
-use collide_core::steps::{PerformError, StepRun, StepTarget, run_step};
+use collide_core::steps::{PerformError, StepLog, StepRun, StepTarget, run_step};
 use collide_core::testing::{FakeHookRunner, FakeProvider, default_initialize, fake_task};
 use collide_core::workflow::WorkflowOp;
 use common::MemoryLog;
@@ -205,6 +205,58 @@ fn a_run() -> Run {
         fingerprint: BTreeMap::new(),
         annotations: Vec::new(),
         experiment: None,
+    }
+}
+
+/// `apply` through the engine after a kill, with the intent in the log and nothing applied.
+fn apply_after_a_kill(task: &str, op: &str, status: &str) -> (StepRun, usize) {
+    let provider =
+        FakeProvider::new().with_task(fake_task(task, "Task", "todo", Category::Backlog));
+    let hooks = FakeHookRunner::new();
+    let engine = Engine {
+        adapters: BTreeMap::<String, &dyn AgentAdapter>::new(),
+        hooks: &hooks,
+        provider: &provider,
+    };
+    let log = MemoryLog::default();
+    log.append(EventBody::StepIntent {
+        step: "on_start-0-fake:fake-0001".to_string(),
+        kind: StepKind::SourceOp,
+        action: "apply".to_string(),
+    })
+    .unwrap();
+    let ops = [WorkflowOp {
+        op: op.to_string(),
+        args: BTreeMap::from([("status".to_string(), status.into())]),
+        when: None,
+    }];
+    let results = engine
+        .run_workflow_ops(
+            "on_start",
+            &ops,
+            &a_run(),
+            None,
+            &log,
+            &default_initialize(),
+        )
+        .unwrap();
+    (results[0].result.clone(), provider.applied().len())
+}
+
+#[test]
+fn a_killed_apply_that_did_not_happen_runs_again() {
+    let (result, applied) = apply_after_a_kill("fake-0001", "setStatus", "doing");
+    assert!(matches!(result, StepRun::Succeeded { .. }));
+    assert_eq!(applied, 1);
+}
+
+#[test]
+fn a_killed_apply_that_cannot_be_checked_is_outcome_unknown() {
+    // The provider no longer has the task, and a `create` leaves nothing on it to look at.
+    for (task, op) in [("fake-0009", "setStatus"), ("fake-0001", "create")] {
+        let (result, applied) = apply_after_a_kill(task, op, "todo");
+        assert!(matches!(result, StepRun::OutcomeUnknown(_)), "{op}");
+        assert_eq!(applied, 0);
     }
 }
 

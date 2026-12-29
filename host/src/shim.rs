@@ -40,6 +40,8 @@
 //! (0.2, The socket): the directory's owner and mode are checked, the peer's uid must be the shim's, and there is no
 //! token, because only the daemon talks to it. The daemon connects and the shim speaks first (`Hello`); a connection
 //! is served on a thread of its own, so a daemon that says nothing, or is stopped, holds only its own thread.
+//! With a pipe child, a new connection is greeted only once each earlier one has ended or has nothing left to read, so
+//! a daemon that reads the journal after `Hello` finds all that a killed daemon sent, and sends none of it again.
 //!
 //! - `Write` is journaled and written to the child ([`Shim::write_to_child`]), and answered with `Wrote`. `CloseStdin`
 //!   and `Signal` have no success answer in the protocol; a failure is a `Failed`.

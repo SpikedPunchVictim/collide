@@ -193,7 +193,8 @@ impl StepTarget for ApplyStep<'_> {
             .iter()
             .find(|decl: &&OpDecl| decl.name == self.params.op)
             .and_then(|decl| decl.moves_to);
-        if wanted.is_none() && category.is_none() {
+        // A `create` makes another task, so this one's status says nothing about it.
+        if self.params.op == "create" || (wanted.is_none() && category.is_none()) {
             return unsure(format!(
                 "nothing on the task shows whether `{}` was applied",
                 self.params.op
