@@ -10654,6 +10654,12 @@
         "actor": {
           "$ref": "#/$defs/ActorKind"
         },
+        "at_ms": {
+          "description": "When the decision was recorded, in milliseconds since the epoch.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
         "host": {
           "type": [
             "string",
@@ -10694,7 +10700,8 @@
         "layer",
         "verdict",
         "scope",
-        "actor"
+        "actor",
+        "at_ms"
       ],
       "type": "object"
     },

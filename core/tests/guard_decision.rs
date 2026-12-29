@@ -249,9 +249,9 @@ fn a_run_record_always_has_its_tool_call_count_and_an_old_one_has_zero() {
         "run": "R-1", "state": { "state": "running" }, "tool_calls": 12,
         "decisions": [
             { "phase": "build", "tool_call_id": "t1", "layer": "hook", "verdict": "deny",
-              "rule": "git push", "scope": "once", "actor": "workflow", "program": "git" },
+              "rule": "git push", "scope": "once", "actor": "workflow", "program": "git", "at_ms": 5 },
             { "phase": "build", "tool_call_id": "t2", "layer": "person", "verdict": "allow",
-              "scope": "once", "actor": "person" }
+              "scope": "once", "actor": "person", "at_ms": 6 }
         ]
     }))
     .unwrap();

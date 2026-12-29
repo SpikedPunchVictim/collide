@@ -84,7 +84,8 @@ fn parse_line(line: &str) -> Option<RecordedEgress> {
             value
                 .get("outcome")
                 .and_then(|v| v.as_str())
-                .map(|s| s == "allowed")
+                // A connection that failed upstream was let through: it is not a refusal.
+                .map(|s| s == "allowed" || s == "upstream_error")
         })
         .or_else(|| {
             value
@@ -233,6 +234,15 @@ mod tests {
                     sni: "https://other.example.com/path".into(),
                 },
             },
+            EgressDecision {
+                unix_ms: 4000,
+                method: "CONNECT".into(),
+                host: "down.example.com".into(),
+                port: 443,
+                outcome: EgressOutcome::UpstreamError {
+                    message: "could not connect".into(),
+                },
+            },
         ];
         let body: String = entries
             .iter()
@@ -241,7 +251,8 @@ mod tests {
         fs::write(&path, body).unwrap();
 
         let records: Vec<_> = read_egress_log(&path).into_iter().map(|(_, e)| e).collect();
-        assert_eq!(records.len(), 3);
+        assert_eq!(records.len(), 4);
+        assert!(records[3].allowed, "let through, then failed upstream");
         assert_eq!(records[0].at_ms, 1000);
         assert!(records[0].allowed);
         assert_eq!(records[0].reason, "allowed");

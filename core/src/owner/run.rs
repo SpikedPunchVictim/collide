@@ -723,6 +723,8 @@ pub struct RecordedDecision {
     pub program: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// When the decision was recorded, in milliseconds since the epoch.
+    pub at_ms: u64,
 }
 
 /// One host a person allowed for a run with Allow for this run, which the run holds until it ends or a person revokes
