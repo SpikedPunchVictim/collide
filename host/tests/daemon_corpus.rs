@@ -5422,6 +5422,27 @@ fn the_stack_presets_of_a_folder_name_the_files_that_showed_them() {
 }
 
 #[test]
+fn the_stack_presets_of_a_subfolder_are_its_repositorys() {
+    let rig = rig();
+    let root = rig.root();
+    let init = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .arg(&root)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    fs::write(root.join("Cargo.toml"), "").unwrap();
+    let docs = root.join("docs");
+    fs::create_dir(&docs).unwrap();
+    fs::write(docs.join("package.json"), "{}").unwrap();
+
+    let found: Value = rpc(&rig, "board.stack_presets", &json!({ "root": docs })).unwrap();
+
+    assert_eq!(found["presets"].as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found["presets"][0]["source"], "Cargo.toml", "{found}");
+}
+
+#[test]
 fn only_a_person_adds_a_ruling_to_the_instructions() {
     use collide_core::owner::code::NOT_PERMITTED;
     let rig = rig();

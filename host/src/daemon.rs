@@ -3594,7 +3594,7 @@ fn call(
         Method::ConfigPackEnable => config_pack_enable(shared, session, params),
         Method::BoardOpen => board_open(shared, session, params),
         Method::BoardChecks => board_checks(shared, params),
-        Method::BoardStackPresets => board_stack_presets(params),
+        Method::BoardStackPresets => board_stack_presets(shared, params),
         Method::BoardPromoteRuling => board_promote_ruling(shared, session, params),
         Method::BoardLocate => board_locate(shared, session, params),
         Method::BoardPick => board_pick(shared, params),
@@ -6870,18 +6870,18 @@ fn refuse_agent(session: &Session, what: &str) -> Result<(), RpcError> {
     }
 }
 
-/// `board.stack_presets`: reads the folder's top-level names, nothing else.
-fn board_stack_presets(params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
+/// `board.stack_presets`: reads the top-level names of the folder's repository, resolved as `board.checks` does, or of
+/// the folder itself when it is in no checkout.
+fn board_stack_presets(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
     let params: BoardStackPresetsParams = read_params("board.stack_presets", params)?;
-    let root = Path::new(&params.root);
-    if !root.is_absolute() {
-        return Err(RpcError::new(
-            code::INVALID_PARAMS,
-            "`root` is an absolute path",
-        ));
-    }
+    let folder = absolute_root(&params.root)?;
+    let root = boards_checkouts(shared, folder)
+        .map_or_else(|_| folder.to_path_buf(), |(checkout, _)| checkout.root);
     // A folder that cannot be read shows no preset: `board.checks` is what says why it cannot be opened.
-    let presets = crate::stack_presets::detect_repo_presets(root).unwrap_or_default();
+    let presets = crate::stack_presets::detect_repo_presets(&root).unwrap_or_default();
     Ok(serde_json::to_value(BoardStackPresetsResult { presets }).expect("a result is JSON"))
 }
 

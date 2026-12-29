@@ -11,6 +11,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 
 /// Heading created or appended to inside the target instructions file.
 pub const RULINGS_HEADING: &str = "## Review Rulings";
@@ -173,6 +174,22 @@ fn validate_target_path(raw: &str) -> Result<PathBuf, PromoteError> {
     Ok(normalized)
 }
 
+/// Whether `HEAD`'s copy of `rel` holds `line`. Any failure to read it counts as not committed.
+fn committed_has_line(root: &Path, rel: &str, line: &str) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .arg("show")
+        .arg(format!("HEAD:./{rel}"))
+        .output()
+        .is_ok_and(|out| {
+            out.status.success()
+                && String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .any(|held| held.trim() == line.trim())
+        })
+}
+
 /// Promotes a person-approved ruling into `req.target_rel_path` atomically.
 pub fn promote_to_instructions(req: &PromoteRequest) -> Result<PromoteResult, PromoteError> {
     if req.actor != ActorKind::Person {
@@ -206,7 +223,6 @@ pub fn promote_to_instructions(req: &PromoteRequest) -> Result<PromoteResult, Pr
     let bullet = format_rule_bullet(&req.rule_text, req.source_label.as_deref());
     let (updated, added) = merge_rule_into_markdown(&existing, &bullet);
 
-    let mut commit = None;
     if added {
         let parent = full.parent().unwrap_or(&req.repo_root);
         let file_name = full.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
@@ -218,8 +234,13 @@ pub fn promote_to_instructions(req: &PromoteRequest) -> Result<PromoteResult, Pr
         fs::create_dir_all(parent).map_err(PromoteError::Io)?;
         write_atomically(parent, file_name, updated.as_bytes(), 0o644, |f| f)
             .map_err(|e| PromoteError::Io(io::Error::other(e.to_string())))?;
-        if req.record_commit {
-            let rel_str = rel.to_string_lossy().into_owned();
+    }
+
+    // Asked of `HEAD`, not of `added`: a save retried after a failed commit finds the rule already in the file.
+    let mut commit = None;
+    if req.record_commit {
+        let rel_str = rel.to_string_lossy().into_owned();
+        if !committed_has_line(&req.repo_root, &rel_str, &bullet) {
             let sha = record_touched(
                 &req.repo_root,
                 None,
@@ -325,5 +346,53 @@ mod tests {
         })
         .unwrap();
         assert!(!dup.added);
+    }
+
+    #[test]
+    fn a_retried_save_does_not_succeed_until_the_rule_is_committed() {
+        let dir = TempDir::new();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&dir.0)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.name", "T"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "start"]);
+        let request = PromoteRequest {
+            repo_root: dir.0.clone(),
+            target_rel_path: "CLAUDE.md".into(),
+            rule_text: "Use tabs.".into(),
+            source_label: None,
+            actor: ActorKind::Person,
+            record_commit: true,
+        };
+        let refused = || {
+            assert!(matches!(
+                promote_to_instructions(&request),
+                Err(PromoteError::RecordFailed(_))
+            ));
+        };
+
+        // A rebase in progress.
+        let rebase = dir.0.join(".git/rebase-merge");
+        fs::create_dir(&rebase).unwrap();
+        refused();
+        refused();
+        fs::remove_dir(&rebase).unwrap();
+        // An ignored file, which a plain `git status` does not show.
+        fs::write(dir.0.join(".gitignore"), "CLAUDE.md\n").unwrap();
+        refused();
+        fs::remove_file(dir.0.join(".gitignore")).unwrap();
+
+        assert!(promote_to_instructions(&request).unwrap().commit.is_some());
+        // Already committed: success, and no second commit.
+        assert_eq!(promote_to_instructions(&request).unwrap().commit, None);
     }
 }
