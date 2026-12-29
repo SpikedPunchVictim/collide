@@ -56,6 +56,7 @@ pub mod span;
 pub mod stack_presets;
 pub mod stage;
 pub mod state;
+pub mod steps;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod transition;

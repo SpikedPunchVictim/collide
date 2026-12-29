@@ -8,6 +8,8 @@
 //! - `Engine::adopt` round continuation and undeclared decision/human tokens;
 //! - CEL `when:` evaluation on `on_end` ops (`outcome == "closed"`).
 
+mod common;
+
 use collide_core::adapter::{AgentAdapter, PhaseFailure, PhaseOutcome};
 use collide_core::domain::{
     AskHumanCause, CachedTask, PhaseInstance, PhaseRun, Provenance, TrustLevel,
@@ -27,9 +29,12 @@ use collide_core::review_loop::{
     evaluate_acceptance, fast_fail_before_review,
 };
 use collide_core::state::{PhaseState, RunState};
-use collide_core::testing::{FakeAdapter, FakeHookRunner, FakeProvider, fake_task};
+use collide_core::testing::{
+    FakeAdapter, FakeHookRunner, FakeProvider, default_initialize, fake_task,
+};
 use collide_core::workflow::{Adoption, PhaseKind, Workflow};
 use collide_core::yaml::load_yaml_file;
+use common::MemoryLog;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -94,7 +99,15 @@ fn collide_quick_runs_start_ops_ends_done_and_runs_end_ops() {
         })
     );
 
-    let run = engine.start_run(&req, &quick, &preview).unwrap();
+    let run = engine
+        .start_run(
+            &req,
+            &quick,
+            &preview,
+            &MemoryLog::default(),
+            &default_initialize(),
+        )
+        .unwrap();
     assert_eq!(run.state, RunState::Running {});
     assert_eq!(run.rounds.get("build"), Some(&1));
     assert_eq!(provider.applied().len(), 1);
@@ -120,7 +133,14 @@ fn collide_quick_runs_start_ops_ends_done_and_runs_end_ops() {
     );
 
     let end_ops = engine
-        .run_workflow_ops(&quick.on_end, &run, Some("done"))
+        .run_workflow_ops(
+            "on_end",
+            &quick.on_end,
+            &run,
+            Some("done"),
+            &MemoryLog::default(),
+            &default_initialize(),
+        )
         .unwrap();
     assert_eq!(end_ops.len(), 1);
     assert_eq!(provider.applied().len(), 2);
@@ -153,7 +173,15 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
         adoption: None,
     };
     let preview = engine.preview(&req, &review, &packs).unwrap();
-    let mut run = engine.start_run(&req, &review, &preview).unwrap();
+    let mut run = engine
+        .start_run(
+            &req,
+            &review,
+            &preview,
+            &MemoryLog::default(),
+            &default_initialize(),
+        )
+        .unwrap();
 
     // build -> review (round 1)
     let step1 = engine
@@ -388,11 +416,25 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
 
     // `on_end` has `when: 'outcome == "closed"'`: skipped for "aborted", runs for "closed".
     let skipped = engine
-        .run_workflow_ops(&review.on_end, &run, Some("aborted"))
+        .run_workflow_ops(
+            "on_end",
+            &review.on_end,
+            &run,
+            Some("aborted"),
+            &MemoryLog::default(),
+            &default_initialize(),
+        )
         .unwrap();
     assert!(skipped.is_empty());
     let applied = engine
-        .run_workflow_ops(&review.on_end, &run, Some("closed"))
+        .run_workflow_ops(
+            "on_end",
+            &review.on_end,
+            &run,
+            Some("closed"),
+            &MemoryLog::default(),
+            &default_initialize(),
+        )
         .unwrap();
     assert_eq!(applied.len(), 1);
 }

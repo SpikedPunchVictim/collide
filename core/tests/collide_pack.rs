@@ -484,8 +484,10 @@ fn decision_script_matches_every_row_of_review_loop_decide_and_acceptance() {
     // closingFixPath integration: changedBehavior=true forces row 5 (`review`).
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let closing_path =
-        std::env::temp_dir().join(format!("collide-closing-fix-{}-{n}.json", std::process::id()));
+    let closing_path = std::env::temp_dir().join(format!(
+        "collide-closing-fix-{}-{n}.json",
+        std::process::id()
+    ));
     std::fs::write(&closing_path, r#"{"changedBehavior":true}"#).unwrap();
     let result = run_next_script(&json!({
         "state": {
@@ -516,7 +518,8 @@ fn collide_prompt_snapshots_match_and_review_prompt_follows_guide() {
         let expected = std::fs::read_to_string(&snap_path)
             .unwrap_or_else(|e| panic!("snapshot missing ({}): {e}", snap_path.display()));
         assert_eq!(
-            actual, expected,
+            actual,
+            expected,
             "prompt `{name}` drifted from snapshot {}",
             snap_path.display()
         );
@@ -536,14 +539,24 @@ fn collide_prompt_snapshots_match_and_review_prompt_follows_guide() {
         review_prompt.contains(expected_blocking),
         "review.md must carry the blocking test word for word from docs/REVIEW_STRATEGY_BEST_PRACTICES.md"
     );
-    for section in ["### Verdict", "### Findings", "### Acceptance", "### Checks run"] {
+    for section in [
+        "### Verdict",
+        "### Findings",
+        "### Acceptance",
+        "### Checks run",
+    ] {
         assert!(
             review_prompt.contains(section),
             "review.md missing required section `{section}`"
         );
     }
     let lower = review_prompt.to_ascii_lowercase();
-    for forbidden in ["close the chain", "final round", "last round", "could close"] {
+    for forbidden in [
+        "close the chain",
+        "final round",
+        "last round",
+        "could close",
+    ] {
         assert!(
             !lower.contains(forbidden),
             "review.md must never state stakes (`{forbidden}`)"

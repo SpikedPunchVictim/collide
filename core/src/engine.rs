@@ -6,13 +6,17 @@
 use crate::adapter::{AgentAdapter, PhaseFailure, PhaseOutcome, refuse_unmet_capabilities};
 use crate::agent::ModelRef;
 use crate::domain::{AskHumanCause, CachedTask, PhaseRun, Run, RunTask};
+use crate::events::StepKind;
+use crate::item::OpDecl;
 use crate::non_empty::NonEmpty;
 use crate::pack::{PackManifest, Role};
 use crate::ports::{HookRunError, HookRunner, ProviderError, TaskProvider};
-use crate::provider::{ApplyParams, ApplyResult};
+use crate::provider::{ApplyParams, ApplyResult, GetParams, InitializeResult};
 use crate::resolve::{ResolveError, ResolvedImplementations, resolve_implementations};
 use crate::review_loop::DiffScope;
+use crate::run_rules::Finding;
 use crate::state::{PhaseState, RunState};
+use crate::steps::{PerformError, StepLog, StepRun, StepTarget, run_step};
 use crate::view::MAX_CEL_SOURCE_BYTES;
 use crate::workflow::{ASK_HUMAN, Adoption, EndTarget, Phase, Target, Then, Workflow, WorkflowOp};
 use crate::workflow_check::{check_adoption, check_launch, validate};
@@ -164,11 +168,78 @@ pub enum ReadOnlyViolation {
     },
 }
 
-/// What one `on_start` or `on_end` op did (0.4, Lifecycle order): the op and the provider's answer.
+/// What one `on_start` or `on_end` op did (0.4, Lifecycle order): the op and what its step came to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpResult {
     pub op: String,
-    pub result: ApplyResult,
+    pub result: StepRun,
+}
+
+/// One `apply` on one task, as a side-effect step (0.5).
+struct ApplyStep<'a> {
+    provider: &'a dyn TaskProvider,
+    params: ApplyParams,
+    declared: &'a InitializeResult,
+}
+
+impl StepTarget for ApplyStep<'_> {
+    /// Whether the task is at the status the op moves it to. An op that names none (a comment) cannot be checked.
+    fn check(&self) -> Finding {
+        let unsure = |reason: String| Finding::Inconclusive { reason };
+        let declared = self.declared;
+        let wanted = self.params.args.get("status").and_then(Value::as_str);
+        let category = declared
+            .ops
+            .iter()
+            .find(|decl: &&OpDecl| decl.name == self.params.op)
+            .and_then(|decl| decl.moves_to);
+        if wanted.is_none() && category.is_none() {
+            return unsure(format!(
+                "nothing on the task shows whether `{}` was applied",
+                self.params.op
+            ));
+        }
+        let get = GetParams {
+            id: self.params.id.clone().unwrap_or_default(),
+            checkout: self.params.checkout.clone(),
+        };
+        let task = match self.provider.get(&get) {
+            Ok(answer) => match answer.task {
+                Some(task) => task,
+                None => return unsure(format!("the provider has no task `{}`", get.id)),
+            },
+            Err(error) => return unsure(error.to_string()),
+        };
+        let status = &task.state.status;
+        let there = match wanted {
+            Some(wanted) => status == wanted,
+            None => declared
+                .statuses
+                .iter()
+                .any(|decl| &decl.name == status && Some(decl.category) == category),
+        };
+        if there {
+            Finding::Done {
+                detail: format!("the task is at `{status}`"),
+            }
+        } else {
+            Finding::NotDone
+        }
+    }
+
+    fn perform(&self) -> Result<String, PerformError> {
+        match self.provider.apply(&self.params) {
+            Ok(ApplyResult::Ok { version, .. }) => Ok(version),
+            Ok(ApplyResult::Conflict { .. }) => Err(PerformError::Refused(
+                "the task changed since it was read".to_string(),
+            )),
+            Ok(ApplyResult::Refused { message }) => Err(PerformError::Refused(message)),
+            Err(error @ ProviderError::Unsupported { .. }) => {
+                Err(PerformError::Refused(error.to_string()))
+            }
+            Err(error) => Err(PerformError::Unsure(error.to_string())),
+        }
+    }
 }
 
 impl Engine<'_> {
@@ -318,18 +389,21 @@ impl Engine<'_> {
     }
 
     /// Starts a run: builds the [`Run`] record at the workflow's first phase (round 1) and runs `on_start` ops
-    /// through [`Engine::run_workflow_ops`].
+    /// through [`Engine::run_workflow_ops`]. `log` is the run's event log, and `declared` what the provider answered to
+    /// `initialize`.
     pub fn start_run(
         &self,
         request: &RunRequest,
         workflow: &Workflow,
         preview: &RunPreview,
+        log: &dyn StepLog,
+        declared: &InitializeResult,
     ) -> Result<Run, EngineError> {
         let start_phase = workflow.start_phase().ok_or_else(|| EngineError::Refused {
             message: format!("workflow `{}` declares no start phase", request.workflow),
         })?;
         let run = build_run(request, preview, start_phase, 1);
-        let _ = self.run_workflow_ops(&workflow.on_start, &run, None)?;
+        let _ = self.run_workflow_ops("on_start", &workflow.on_start, &run, None, log, declared)?;
         Ok(run)
     }
 
@@ -393,16 +467,19 @@ impl Engine<'_> {
     /// provider is recorded in the returned [`OpResult`] and skips only that task.
     pub fn run_workflow_ops(
         &self,
+        list: &str,
         ops: &[WorkflowOp],
         run: &Run,
         outcome: Option<&str>,
+        log: &dyn StepLog,
+        declared: &InitializeResult,
     ) -> Result<Vec<OpResult>, EngineError> {
         let mut vars = BTreeMap::new();
         if let Some(o) = outcome {
             vars.insert("outcome".to_string(), Value::String(o.to_string()));
         }
         let mut results = Vec::new();
-        for op in ops {
+        for (index, op) in ops.iter().enumerate() {
             if let Some(when_expr) = &op.when
                 && !eval_workflow_when(when_expr, &vars)?
             {
@@ -415,18 +492,35 @@ impl Engine<'_> {
                     .map(|(_, id)| id)
                     .unwrap_or(&task.key)
                     .to_string();
-                let answer = self.provider.apply(&ApplyParams {
-                    op: op.op.clone(),
-                    id: Some(id),
-                    args: op.args.clone(),
-                    version: None,
-                    checkout: None,
-                    actor: None,
-                })?;
+                let target = ApplyStep {
+                    provider: self.provider,
+                    params: ApplyParams {
+                        op: op.op.clone(),
+                        id: Some(id.clone()),
+                        args: op.args.clone(),
+                        version: None,
+                        checkout: None,
+                        actor: None,
+                    },
+                    declared,
+                };
+                let result = run_step(
+                    log,
+                    &format!("{list}-{index}-{}", task.key),
+                    StepKind::SourceOp,
+                    &format!("apply `{}` to task `{id}`", op.op),
+                    &target,
+                )
+                .map_err(|message| EngineError::Refused { message })?;
+                let unknown = matches!(result, StepRun::OutcomeUnknown(_));
                 results.push(OpResult {
                     op: op.op.clone(),
-                    result: answer,
+                    result,
                 });
+                // A later op may build on this one, so it waits with it.
+                if unknown {
+                    return Ok(results);
+                }
             }
         }
         Ok(results)
