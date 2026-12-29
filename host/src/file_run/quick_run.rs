@@ -148,6 +148,7 @@ pub trait BoardTaskOps: Send + Sync {
         run: &str,
         line: &str,
         _launch: &BTreeMap<String, serde_json::Value>,
+        _enqueue_if_busy: bool,
     ) -> Result<(), String> {
         if let Some(category) = op
             .args
@@ -783,7 +784,7 @@ impl FileRuns {
             }
         }
         let started = match quick.table.as_ref() {
-            Some(table) => self.run_lifecycle_ops(phases, quick, &table.on_start, None, run),
+            Some(table) => self.run_lifecycle_ops(phases, quick, &table.on_start, None, run, false),
             None => self.move_task(phases, quick, QUICK.on_start, run),
         };
         started.map_err(|message| {
@@ -801,6 +802,7 @@ impl FileRuns {
         ops: &[WorkflowOp],
         outcome: Option<&str>,
         run: &str,
+        enqueue_if_busy: bool,
     ) -> Result<(), String> {
         let mut vars = when_vars(&quick.launch, &[], None);
         if let Some(o) = outcome {
@@ -825,6 +827,7 @@ impl FileRuns {
                     run,
                     &quick.base_branch,
                     &quick.launch,
+                    enqueue_if_busy,
                 )?;
             } else {
                 let (source, id) = scratch::split_id(&quick.task);
@@ -978,7 +981,7 @@ impl FileRuns {
         };
         let ended_ops = match quick.table.as_ref() {
             Some(table) => {
-                self.run_lifecycle_ops(phases, &quick, &table.on_end, end_outcome, &run)
+                self.run_lifecycle_ops(phases, &quick, &table.on_end, end_outcome, &run, true)
             }
             None => self.move_task(phases, &quick, QUICK.on_end, &run),
         };

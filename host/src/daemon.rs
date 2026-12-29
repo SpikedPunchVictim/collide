@@ -1886,7 +1886,8 @@ fn commit_write(shared: &Shared, checkout: &Path, result: &ApplyResult, commit: 
 }
 
 /// A workflow's write to a line root that records itself (0.4): the write and its commit are one step under the line
-/// lock. A busy root keeps both in the Queue; a root off its line is not written.
+/// lock. When `enqueue_if_busy` is true, a busy root keeps both in the Queue; otherwise it refuses without queueing.
+/// A root off its line is not written.
 fn write_and_commit(
     shared: &Shared,
     board: &str,
@@ -1894,11 +1895,15 @@ fn write_and_commit(
     source: &Source,
     apply: &ApplyParams,
     commit: LineCommit,
+    enqueue_if_busy: bool,
 ) -> Result<(), String> {
     let checkout = write_guard::canonical(Path::new(apply.checkout.as_deref().unwrap_or_default()));
     shared.guard.hold(&checkout, || {
         drain_checkout(shared, &checkout);
         if let Some(reason) = shared.guard.blocked(&checkout)? {
+            if !enqueue_if_busy {
+                return Err(format!("{reason}; finish or abort it, then try again"));
+            }
             let write = QueuedWrite {
                 board: board.to_string(),
                 source: source.name().to_string(),
@@ -3878,7 +3883,7 @@ impl BoardTaskOps for DaemonTaskOps {
                 message: format!("Mark {key} done (run {run})"),
                 line: line.to_string(),
             };
-            return write_and_commit(&shared, board, actor, &source, &apply, commit);
+            return write_and_commit(&shared, board, actor, &source, &apply, commit, true);
         }
         let params = told_who_asked(&shared, &actor, &apply);
         let applied = source
@@ -3949,6 +3954,7 @@ impl BoardTaskOps for DaemonTaskOps {
         run: &str,
         line: &str,
         launch: &BTreeMap<String, serde_json::Value>,
+        enqueue_if_busy: bool,
     ) -> Result<(), String> {
         let Some(shared) = self.0.upgrade() else {
             return Err("the daemon is shutting down".to_string());
@@ -3994,7 +4000,15 @@ impl BoardTaskOps for DaemonTaskOps {
                 message: format!("Apply `{}` to {key} (run {run})", op.op),
                 line: line.to_string(),
             };
-            return write_and_commit(&shared, board, actor, &source, &apply, commit);
+            return write_and_commit(
+                &shared,
+                board,
+                actor,
+                &source,
+                &apply,
+                commit,
+                enqueue_if_busy,
+            );
         }
         let result = apply_and_record(&shared, board, actor, &source, &apply)
             .map_err(|e| source_failed(e).message)?;

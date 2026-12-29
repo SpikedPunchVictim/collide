@@ -1747,3 +1747,189 @@ fn plan_provider_on_start_and_on_end_move_by_category_and_record_only_touched_fi
     let status = git_out(&fx.repo, &["status", "--porcelain"]);
     assert!(status.contains("unrelated.txt"), "{status}");
 }
+
+#[test]
+fn plan_provider_on_start_refuses_without_enqueueing_when_checkout_is_busy() {
+    let node_bin = std::env::var_os("PATH")
+        .and_then(|paths| {
+            std::env::split_paths(&paths)
+                .map(|dir| dir.join("node"))
+                .find(|candidate| candidate.is_file())
+        })
+        .expect("node must be installed on PATH to run the real collide/plan provider");
+    let root = TempRoot::new();
+    let (mut fx, board, _scratch_key) = quick(&root, &[write_file("change.txt", "ok\n")]);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&node_bin, fx.root.join("bin/node")).unwrap();
+    #[cfg(not(unix))]
+    fs::copy(&node_bin, fx.root.join("bin/node")).unwrap();
+    let epic_dir = fx.repo.join(".collide/planning/epics/ep-001-aa-alpha");
+    fs::create_dir_all(epic_dir.join("tasks")).unwrap();
+    fs::write(
+        epic_dir.join("epic.md"),
+        "---\nid: ep-001-aa\nkind: epic\nstatus: active\ntitle: \"Alpha\"\nowners: []\nlinks: []\n---\n",
+    )
+    .unwrap();
+    fs::write(
+        epic_dir.join("tasks/ts-0001-aa-first.md"),
+        "---\nid: ts-0001-aa\nkind: task\nstatus: ready\ntitle: \"First plan task\"\nowners: []\nlinks: []\n---\n\n## Goal\nShip it.\n",
+    )
+    .unwrap();
+    fs::write(
+        epic_dir.join("tasks/ts-0002-aa-second.md"),
+        "---\nid: ts-0002-aa\nkind: task\nstatus: ready\ntitle: \"Second plan task\"\nowners: []\nlinks: []\n---\n\n## Goal\nDrain trigger.\n",
+    )
+    .unwrap();
+    own_pack(
+        &fx,
+        r#"  flow:
+    accepts: { sources: [plan] }
+    on_start: [{ op: setStatus, args: { category: active } }]
+    phases:
+      make: { role: collide/builder, prompt: make }
+"#,
+    );
+    trust_the_line(&mut fx, &board);
+
+    wait_until("plan source indexes tasks", Duration::from_secs(30), || {
+        ["plan:ts-0001-aa", "plan:ts-0002-aa"].iter().all(|id| {
+            let res: TaskGetResult = call(
+                &mut fx,
+                "task.get",
+                &TaskGetParams {
+                    board: board.clone(),
+                    id: (*id).into(),
+                    checkout: None,
+                },
+            );
+            res.task.is_some()
+        })
+    });
+
+    // Simulate a merge in progress in the board checkout.
+    let head = git_out(&fx.repo, &["rev-parse", "HEAD"]);
+    let merge_head = fx.repo.join(".git/MERGE_HEAD");
+    fs::write(&merge_head, format!("{head}\n")).unwrap();
+
+    let problems = refusal(start(
+        &mut fx,
+        &start_params(&board, &["plan:ts-0001-aa"], Some("mine/flow")),
+    ));
+    assert!(
+        problems.iter().any(|m| m.contains("merge")),
+        "expected merge refusal, got {problems:?}"
+    );
+    assert!(
+        fx.queue_all().is_empty(),
+        "WriteGuard must not enqueue an on_start write: {:?}",
+        fx.queue_all()
+    );
+    assert_eq!(
+        task(&mut fx, &board, "plan:ts-0001-aa").state.category,
+        Category::Ready
+    );
+
+    // Clear the merge and trigger `drain_checkout` on the board checkout via a separate plan write.
+    fs::remove_file(&merge_head).unwrap();
+    let drain_task = task(&mut fx, &board, "plan:ts-0002-aa");
+    let drain_res: TaskApplyResult = call(
+        &mut fx,
+        "task.apply",
+        &TaskApplyParams {
+            board: board.clone(),
+            source: Some("plan".to_string()),
+            apply: ApplyParams {
+                actor: None,
+                op: "setStatus".to_string(),
+                id: Some("ts-0002-aa".to_string()),
+                args: serde_json::from_value::<BTreeMap<String, Value>>(json!({"status": "ready"}))
+                    .unwrap(),
+                version: Some(drain_task.version),
+                checkout: None,
+            },
+            commit: false,
+        },
+    );
+    assert!(drain_res.result.is_some(), "{drain_res:?}");
+
+    assert_eq!(
+        task(&mut fx, &board, "plan:ts-0001-aa").state.category,
+        Category::Ready
+    );
+    let log = git_out(&fx.repo, &["log", "-n", "5", "--pretty=format:%s"]);
+    assert!(
+        !log.contains("Apply `setStatus` to plan:ts-0001-aa"),
+        "unexpected commit for refused on_start: {log}"
+    );
+    assert!(fx.queue_all().is_empty(), "{:?}", fx.queue_all());
+}
+
+#[test]
+fn interactive_prompt_run_defaults_outcome_to_done_and_explicit_end_keeps_its_outcome() {
+    use collide_core::owner::RunMode;
+
+    let workflows = r#"  interactive_wf:
+    on_start: [{ op: setStatus, args: { category: active } }]
+    on_end: [{ op: setStatus, args: { category: review }, when: 'outcome == "done"' }]
+    phases:
+      make: { role: collide/builder, prompt: make }
+  closed_wf:
+    on_start: [{ op: setStatus, args: { category: active } }]
+    on_end: [{ op: setStatus, args: { category: review }, when: 'outcome == "closed"' }]
+    phases:
+      make: { role: collide/builder, prompt: make, then: { end: closed } }
+"#;
+
+    // (a) RunMode::Interactive skips `go_to_next_phase`; prompt run must default outcome to "done".
+    {
+        let root = TempRoot::new();
+        let (mut fx, board, key) = quick(&root, &[]);
+        let claude = fx.root.join("bin/claude");
+        fs::write(
+            &claude,
+            "#!/bin/sh\ncase \"$1\" in --version) echo \"2.1.323 (Claude Code)\" ;; esac\nexit 0\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        own_pack(&fx, workflows);
+        trust_the_line(&mut fx, &board);
+
+        let mut params = start_params(&board, &[&key], Some("mine/interactive_wf"));
+        params.mode = RunMode::Interactive;
+        let run = match start(&mut fx, &params) {
+            RunStartResult::Started { run } => run,
+            RunStartResult::Refused { problems } => {
+                panic!("expected mine/interactive_wf to start: {problems:?}")
+            }
+        };
+        let _review = wait_item(&mut fx, &run, QueueKind::Review);
+        wait_state(&mut fx, &run, |state| {
+            matches!(state, RunState::Ended { outcome } if outcome.as_str() == "done")
+        });
+        assert_eq!(task(&mut fx, &board, &key).state.category, Category::Review);
+    }
+
+    // (b) Explicit `then: { end: closed }` must preserve outcome "closed".
+    {
+        let root = TempRoot::new();
+        let (mut fx, board, key) = quick(&root, &[write_file("done.txt", "ok\n")]);
+        own_pack(&fx, workflows);
+        trust_the_line(&mut fx, &board);
+
+        let RunStartResult::Started { run } = start(
+            &mut fx,
+            &start_params(&board, &[&key], Some("mine/closed_wf")),
+        ) else {
+            panic!("expected mine/closed_wf to start");
+        };
+        let _review = wait_item(&mut fx, &run, QueueKind::Review);
+        wait_state(&mut fx, &run, |state| {
+            matches!(state, RunState::Ended { outcome } if outcome.as_str() == "closed")
+        });
+        assert_eq!(task(&mut fx, &board, &key).state.category, Category::Review);
+    }
+}

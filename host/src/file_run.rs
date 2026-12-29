@@ -2786,7 +2786,12 @@ impl FileRuns {
         }
         let to = outcome_override.unwrap_or_else(|| match end.state {
             PhaseState::Ended {} => RunState::Ended {
-                outcome: NonEmpty::new("the phase ended").expect("the text is not empty"),
+                outcome: NonEmpty::new(if live.ctx.quick.is_some() {
+                    "done"
+                } else {
+                    "the phase ended"
+                })
+                .expect("the text is not empty"),
             },
             PhaseState::Stopped {} => RunState::Stopped {},
             _ => RunState::Failed {},
