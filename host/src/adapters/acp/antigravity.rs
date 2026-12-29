@@ -17,11 +17,11 @@ use collide_core::never_list;
 pub const ANTIGRAVITY_AGENT: &str = "antigravity";
 pub const ANTIGRAVITY_PROGRAM: &str = "agy";
 
-/// Default model IDs measured via `agy models` (2026-12-29).
-pub const MODEL_HELIUM_HIGH: &str = "gemini-helium-high";
-pub const MODEL_HELIUM_MEDIUM: &str = "gemini-helium-medium";
-pub const MODEL_NEON_HIGH: &str = "gemini-4-neon-high";
-pub const MODEL_CARBON_HIGH: &str = "gemini-4-carbon-high";
+/// Default `configOptions` model IDs returned by `agy acp` `session/new` (`thought_level` defaults to `high`).
+pub const MODEL_HELIUM: &str = "gemini-helium";
+pub const MODEL_NEON: &str = "gemini-4-neon";
+pub const MODEL_CARBON: &str = "gemini-4-carbon";
+pub const MODEL_HYDROGEN: &str = "gemini-4-hydrogen";
 
 /// Whether `agent` names Antigravity (`antigravity` or its CLI binary name `agy`).
 pub fn is_antigravity(agent: &str) -> bool {
@@ -31,14 +31,22 @@ pub fn is_antigravity(agent: &str) -> bool {
     )
 }
 
-/// Maps a role/workflow model alias to an `agy` model ID; explicit IDs pass through unchanged.
+/// Maps a role/workflow model alias (or combined `<model>-<effort>` ID) to an `agy acp` `configOptions` model ID.
 pub fn resolve_model_id(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "helium" | "balanced" => MODEL_HELIUM_HIGH.to_string(),
-        "neon" | "strong" => MODEL_NEON_HIGH.to_string(),
-        "fast" => MODEL_HELIUM_MEDIUM.to_string(),
-        "carbon" => MODEL_CARBON_HIGH.to_string(),
-        _ => raw.trim().to_string(),
+    let lower = raw.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "helium" | "balanced" | "fast" => MODEL_HELIUM.to_string(),
+        "neon" | "strong" => MODEL_NEON.to_string(),
+        "carbon" => MODEL_CARBON.to_string(),
+        "hydrogen" => MODEL_HYDROGEN.to_string(),
+        _ => {
+            for suffix in ["-xhigh", "-high", "-medium", "-low"] {
+                if let Some(base) = lower.strip_suffix(suffix) {
+                    return base.to_string();
+                }
+            }
+            raw.trim().to_string()
+        }
     }
 }
 
@@ -161,16 +169,15 @@ mod tests {
     }
 
     #[test]
-    fn resolves_aliases_and_passes_explicit_ids() {
-        assert_eq!(resolve_model_id("helium"), MODEL_HELIUM_HIGH);
-        assert_eq!(resolve_model_id("balanced"), MODEL_HELIUM_HIGH);
-        assert_eq!(resolve_model_id("neon"), MODEL_NEON_HIGH);
-        assert_eq!(resolve_model_id("strong"), MODEL_NEON_HIGH);
-        assert_eq!(resolve_model_id("fast"), MODEL_HELIUM_MEDIUM);
-        assert_eq!(
-            resolve_model_id("gemini-4-neon-xhigh"),
-            "gemini-4-neon-xhigh"
-        );
+    fn resolves_aliases_and_strips_effort_suffixes() {
+        assert_eq!(resolve_model_id("helium"), MODEL_HELIUM);
+        assert_eq!(resolve_model_id("balanced"), MODEL_HELIUM);
+        assert_eq!(resolve_model_id("fast"), MODEL_HELIUM);
+        assert_eq!(resolve_model_id("neon"), MODEL_NEON);
+        assert_eq!(resolve_model_id("strong"), MODEL_NEON);
+        assert_eq!(resolve_model_id("gemini-helium-high"), MODEL_HELIUM);
+        assert_eq!(resolve_model_id("gemini-4-neon-xhigh"), MODEL_NEON);
+        assert_eq!(resolve_model_id("gemini-4-carbon"), MODEL_CARBON);
     }
 
     #[test]

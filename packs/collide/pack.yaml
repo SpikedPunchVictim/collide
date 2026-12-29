@@ -40,33 +40,33 @@ roles:
   agy-builder:
     agent: antigravity
     definition: agents/builder.md
-    model: gemini-helium-high
+    model: gemini-helium
   agy-reviewer-neon:
     agent: antigravity
     definition: agents/reviewer.md
-    model: gemini-4-neon-high
+    model: gemini-4-neon
     readOnly: true
     config: lean
   agy-reviewer-helium:
     agent: antigravity
     definition: agents/reviewer.md
-    model: gemini-helium-high
+    model: gemini-helium
     readOnly: true
     config: lean
   agy-adjudicator:
     agent: antigravity
     definition: agents/adjudicator.md
-    model: gemini-helium-high
+    model: gemini-helium
     readOnly: true
     config: lean
   agy-fixer:
     agent: antigravity
     definition: agents/fixer.md
-    model: gemini-helium-high
+    model: gemini-helium
   agy-acceptance:
     agent: antigravity
     definition: agents/acceptance.md
-    model: gemini-helium-high
+    model: gemini-helium
     readOnly: true
     config: lean
 
