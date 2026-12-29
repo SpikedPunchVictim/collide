@@ -21,7 +21,7 @@ first among the other vendors).
 - It runs, or does not, inside Stage 3f's sandbox and proxy, with the hosts and folders it needs. Its own sandbox stays
   off: a run uses one, never two.
 - The never-list holds in its own config, tried with real commands, or the record says what gets past.
-- The spend is under a cap the owner gives first.
+- The spend is under a cap the owner gives first. (**Owner cap: $50**, 2026-12-29.)
 
 ## Tests
 

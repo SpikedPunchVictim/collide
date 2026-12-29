@@ -1,7 +1,7 @@
 ---
 id: ts-0437-ay
 kind: task
-status: ready
+status: done
 title: "Show how ready a plan is"
 owners: []
 links:
@@ -25,3 +25,7 @@ Build the Plan… panel: Readiness checklist, coverage map, Decision log and Ass
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9d: Planning in the app, and the agent on Tracks.
+- Merged from dogfood run `run-1798557751829-95` (`f1be11f2`, 2 commits, 2 review rounds, ~$3.26; zero
+  `ask_incomplete_report` retries). All 3 criteria met.
+- Verified: `@collide/app` typecheck ok, `test/plan-readiness` + `test/planning-model` 27/27, and `@collide/pack-plan`
+  tests run below.
