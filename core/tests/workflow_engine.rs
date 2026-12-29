@@ -1577,3 +1577,176 @@ fn preview_refuses_workflow_using_task_fields_for_several_tasks() {
         .join("\n");
     assert!(joined.contains("task.labelId"), "{joined}");
 }
+
+#[test]
+fn lifecycle_when_with_missing_outcome_binds_null_without_substring_skip() {
+    let pack: PackManifest = serde_json::from_value(json!({
+        "apiVersion": "collide/v0",
+        "name": "when_null",
+        "launch": {
+            "outcome_mode": { "type": "string", "default": "slow" }
+        },
+        "roles": {
+            "builder": { "agent": "claude" }
+        },
+        "workflows": {
+            "check": {
+                "params": ["outcome_mode"],
+                "on_start": [
+                    { "op": "setStatus", "args": { "category": "active" }, "when": "outcome == \"closed\"" },
+                    { "op": "setStatus", "args": { "category": "review" }, "when": "launch.outcome_mode == \"fast\"" },
+                    { "op": "setStatus", "args": { "category": "done" }, "when": "outcome != \"closed\"" }
+                ],
+                "phases": {
+                    "build": { "role": "builder", "prompt": "build", "then": { "end": "closed" } }
+                }
+            }
+        }
+    }))
+    .unwrap();
+    let wf = pack.workflows["check"].clone();
+    let packs = BTreeMap::from([("when_null".into(), pack)]);
+    let provider = FakeProvider::new().with_task(fake_task(
+        "fake-0001",
+        "Null outcome",
+        "todo",
+        Category::Ready,
+    ));
+    let hooks = FakeHookRunner::new();
+    let adapter = FakeAdapter::new(Vec::new());
+    let engine = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider,
+    };
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("fake-0001")],
+        workflow: "when_null/check".into(),
+        line: "main".into(),
+        launch: BTreeMap::from([("outcome_mode".into(), json!("fast"))]),
+        profile: None,
+        adoption: None,
+    };
+    let init = default_initialize();
+    let preview = engine.preview(&req, &wf, &packs).unwrap();
+    let run = engine
+        .adopt(
+            &RunRequest {
+                adoption: Some(Adoption {
+                    phase: "build".into(),
+                    round: 1,
+                }),
+                ..req
+            },
+            &wf,
+            &preview,
+        )
+        .unwrap();
+
+    let res = engine
+        .run_workflow_ops_with_packs("on_start", &wf.on_start, &run, None, &MemoryLog::default(), &init, &packs)
+        .unwrap();
+    let applied_categories: Vec<_> = provider
+        .applied()
+        .iter()
+        .filter_map(|p| p.args.get("category").and_then(|v| v.as_str()).map(str::to_string))
+        .collect();
+    // `outcome == "closed"` skipped without error; `launch.outcome_mode == "fast"` and `outcome != "closed"` both ran.
+    assert_eq!(res.len(), 2);
+    assert_eq!(applied_categories, vec!["review", "done"]);
+}
+
+#[test]
+fn preview_checks_kind_custom_statuses_and_category_enum() {
+    use collide_core::item::{KindDecl, OpDecl, StatusDecl};
+
+    let packs = load_collide_pack();
+    let quick = packs["collide"].workflows["quick"].clone();
+    let hooks = FakeHookRunner::new();
+    let adapter = FakeAdapter::new(Vec::new());
+    let req = RunRequest {
+        tasks: vec![sample_cached_task("fake-0001")],
+        workflow: "collide/quick".into(),
+        line: "main".into(),
+        launch: BTreeMap::new(),
+        profile: None,
+        adoption: None,
+    };
+
+    // (a) Provider declares `review` globally and in the enum, but the task's kind has custom statuses omitting `review`.
+    let mut init_kind = default_initialize();
+    init_kind.kinds.push(KindDecl {
+        name: "note".into(),
+        statuses: vec![
+            StatusDecl {
+                name: "open".into(),
+                category: Category::Ready,
+                unmapped: false,
+            },
+            StatusDecl {
+                name: "working".into(),
+                category: Category::Active,
+                unmapped: false,
+            },
+        ],
+        ops: Vec::new(),
+        transitions: Vec::new(),
+        roles: Vec::new(),
+    });
+    let mut note_task = fake_task("fake-0001", "Note", "open", Category::Ready);
+    note_task.kind = Some("note".into());
+    let provider_kind = FakeProvider::new()
+        .with_initialize(init_kind)
+        .with_task(note_task);
+    let engine_kind = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider_kind,
+    };
+    let mut cached_note = sample_cached_task("fake-0001");
+    cached_note.task.kind = Some("note".into());
+    let req_note = RunRequest {
+        tasks: vec![cached_note],
+        ..req.clone()
+    };
+    let errs_kind = engine_kind.preview(&req_note, &quick, &packs).unwrap_err();
+    let joined_kind: String = errs_kind
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(joined_kind.contains("category `review`"), "{joined_kind}");
+
+    // (b) Provider declares `review` in global statuses and `category_status`, but `properties.category.enum` omits `review`.
+    let mut init_enum = default_initialize();
+    init_enum.ops = vec![OpDecl {
+        name: "setStatus".into(),
+        moves_to: None,
+        args: Some(json!({
+            "type": "object",
+            "properties": {
+                "category": { "enum": ["ready", "active"] }
+            }
+        })),
+        checkouts: Vec::new(),
+    }];
+    let provider_enum = FakeProvider::new()
+        .with_initialize(init_enum)
+        .with_task(fake_task("fake-0001", "Enum", "todo", Category::Ready));
+    let engine_enum = Engine {
+        adapters: BTreeMap::from([("claude".into(), &adapter as &dyn AgentAdapter)]),
+        hooks: &hooks,
+        provider: &provider_enum,
+    };
+    let errs_enum = engine_enum.preview(&req, &quick, &packs).unwrap_err();
+    let joined_enum: String = errs_enum
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(joined_enum.contains("category `review`"), "{joined_enum}");
+    assert!(
+        joined_enum.contains("operation `setStatus`"),
+        "{joined_enum}"
+    );
+}

@@ -40,7 +40,9 @@ use crate::scratch::{self, ScratchSource};
 use crate::sources::changed_event;
 use crate::workspace::{BuiltinWorkspace, Git};
 use collide_core::change::{Actor, ActorKind};
-use collide_core::engine::{check_task_accepts, eval_workflow_when, workflow_task_ref};
+use collide_core::engine::{
+    check_task_accepts, eval_workflow_when, lifecycle_when_vars, workflow_task_ref,
+};
 use collide_core::item::Category;
 use collide_core::owner::{
     AnswerKind, LaunchProblem, PreviewPhase, PreviewSetting, PreviewTask, QueueItem, QueueKind,
@@ -49,7 +51,6 @@ use collide_core::owner::{
 use collide_core::ports::TaskProvider;
 use collide_core::prompt::{LinkedItem, linked_section, resolve_launch};
 use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause, GetParams, InitializeResult, Task};
-use collide_core::run_state::when_vars;
 use collide_core::state::RunState;
 use collide_core::workflow::{Phase, Prompt, Workflow, WorkflowOp};
 use serde::{Deserialize, Serialize};
@@ -794,7 +795,7 @@ impl FileRuns {
     }
 
     /// Runs `on_start` or `on_end` ops of a workflow, evaluating each op's `when:` CEL clause (with `outcome` bound
-    /// when present) and applying each matching op through the task's source.
+    /// to the outcome string or `null` when absent) and applying each matching op through the task's source.
     pub(super) fn run_lifecycle_ops(
         &self,
         phases: &crate::phases::Phases,
@@ -804,18 +805,12 @@ impl FileRuns {
         run: &str,
         enqueue_if_busy: bool,
     ) -> Result<(), String> {
-        let mut vars = when_vars(&quick.launch, &[], None);
-        if let Some(o) = outcome {
-            vars.insert("outcome".to_string(), serde_json::Value::String(o.to_string()));
-        }
+        let vars = lifecycle_when_vars(&quick.launch, outcome);
         for op in ops {
-            if let Some(when_expr) = &op.when {
-                if outcome.is_none() && when_expr.contains("outcome") {
-                    continue;
-                }
-                if !eval_workflow_when(when_expr, &vars).map_err(|e| e.to_string())? {
-                    continue;
-                }
+            if let Some(when_expr) = &op.when
+                && !eval_workflow_when(when_expr, &vars).map_err(|e| e.to_string())?
+            {
+                continue;
             }
             if let Some(ops_bridge) = self.task_ops.get() {
                 ops_bridge.apply_workflow_op(

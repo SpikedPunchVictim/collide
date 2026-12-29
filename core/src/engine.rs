@@ -11,7 +11,7 @@ use crate::events::{Event, EventBody, StepKind};
 use crate::hook::{
     HOOK_PROTOCOL, HookInput, HookKind, HookState, HookStatus, HookTask,
 };
-use crate::item::{Category, OpDecl};
+use crate::item::{Category, OpDecl, StatusDecl};
 use crate::non_empty::NonEmpty;
 use crate::pack::{Binding, HookEntry, PackManifest, Role};
 use crate::points::Point;
@@ -806,10 +806,7 @@ impl Engine<'_> {
         packs: &BTreeMap<String, PackManifest>,
     ) -> Result<Vec<OpResult>, EngineError> {
         // Nothing keeps hook outputs yet, so `state` is empty here.
-        let mut vars = crate::run_state::when_vars(&run.launch, &[], None);
-        if let Some(o) = outcome {
-            vars.insert("outcome".to_string(), Value::String(o.to_string()));
-        }
+        let vars = lifecycle_when_vars(&run.launch, outcome);
         let mut results = Vec::new();
         // A later op may build on one with an unknown outcome, so it waits with it.
         let mut blocked = false;
@@ -1048,13 +1045,13 @@ pub fn check_task_accepts(
                 continue;
             };
             if let Some(category_val) = op.args.get("category") {
-                if let Some(props) = decl
+                let category_prop = decl
                     .args
                     .as_ref()
                     .and_then(|schema| schema.get("properties"))
                     .and_then(Value::as_object)
-                    && !props.contains_key("category")
-                {
+                    .map(|props| props.get("category"));
+                if matches!(category_prop, Some(None)) {
                     lacks.push(format!(
                         "workflow `{workflow_name}` uses operation `{}` with `category`, which task `{}` does not support",
                         op.op, task.id
@@ -1068,24 +1065,34 @@ pub fn check_task_accepts(
                     ));
                     continue;
                 };
-                let has_category = init.category_status.contains_key(&category)
-                    || init.statuses.iter().any(|s| s.category == category);
+                let name = category_name(category);
+                if let Some(allowed) = category_prop
+                    .flatten()
+                    .and_then(|schema| schema.get("enum"))
+                    .and_then(Value::as_array)
+                    && !allowed.iter().any(|v| v.as_str() == Some(name))
+                {
+                    lacks.push(format!(
+                        "workflow `{workflow_name}` moves to category `{name}`, which operation `{}` does not accept for task `{}`",
+                        op.op, task.id
+                    ));
+                    continue;
+                }
+                let has_category = match kind_statuses(init, task.kind.as_deref()) {
+                    Some(statuses) => statuses.iter().any(|s| s.category == category),
+                    None => {
+                        init.category_status.contains_key(&category)
+                            || init.statuses.iter().any(|s| s.category == category)
+                    }
+                };
                 if !has_category {
                     lacks.push(format!(
-                        "workflow `{workflow_name}` moves to category `{}`, which source `{source}` has no status for",
-                        category_name(category)
+                        "workflow `{workflow_name}` moves to category `{name}`, which source `{source}` has no status for"
                     ));
                 }
             }
             if let Some(status_name) = op.args.get("status").and_then(Value::as_str) {
-                let kind_statuses = init
-                    .kinds
-                    .iter()
-                    .find(|k| Some(k.name.as_str()) == task.kind.as_deref())
-                    .map(|k| &k.statuses);
-                let statuses = kind_statuses
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(&init.statuses);
+                let statuses = kind_statuses(init, task.kind.as_deref()).unwrap_or(&init.statuses);
                 if !statuses.iter().any(|s| s.name == status_name) {
                     lacks.push(format!(
                         "workflow `{workflow_name}` sets status `{status_name}`, which source `{source}` lacks for task `{}`",
@@ -1098,6 +1105,14 @@ pub fn check_task_accepts(
     lacks
 }
 
+fn kind_statuses<'a>(init: &'a InitializeResult, kind: Option<&str>) -> Option<&'a [StatusDecl]> {
+    init.kinds
+        .iter()
+        .find(|k| Some(k.name.as_str()) == kind)
+        .map(|k| k.statuses.as_slice())
+        .filter(|s| !s.is_empty())
+}
+
 /// Resolves the target [`ItemState`] of a status-moving [`WorkflowOp`], or `None` when the op does not declare a
 /// status change.
 pub fn op_target_status(
@@ -1105,14 +1120,7 @@ pub fn op_target_status(
     kind: Option<&str>,
     declared: &InitializeResult,
 ) -> Option<ItemState> {
-    let kind_statuses = declared
-        .kinds
-        .iter()
-        .find(|k| Some(k.name.as_str()) == kind)
-        .map(|k| &k.statuses);
-    let statuses = kind_statuses
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&declared.statuses);
+    let statuses = kind_statuses(declared, kind).unwrap_or(&declared.statuses);
     if let Some(status) = op.args.get("status").and_then(Value::as_str) {
         return statuses
             .iter()
@@ -1450,6 +1458,22 @@ pub fn advance(
             })
         }
     }
+}
+
+/// Builds the CEL variables for a lifecycle (`on_start` / `on_end`) `when:` expression, binding `outcome` to the
+/// run's outcome string or `null` when absent so `outcome == "closed"` evaluates to `false` without error,
+/// `outcome != "closed"` evaluates to `true`, and unrelated expressions like `launch.outcome_mode == "fast"` still
+/// evaluate normally.
+pub fn lifecycle_when_vars(
+    launch: &BTreeMap<String, Value>,
+    outcome: Option<&str>,
+) -> BTreeMap<String, Value> {
+    let mut vars = crate::run_state::when_vars(launch, &[], None);
+    vars.insert(
+        "outcome".to_string(),
+        outcome.map_or(Value::Null, |o| Value::String(o.to_string())),
+    );
+    vars
 }
 
 /// Evaluates a workflow `when:` CEL expression with `diff` scope variables (`diff.linesChanged`, `diff.files`,

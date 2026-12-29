@@ -1933,3 +1933,94 @@ fn interactive_prompt_run_defaults_outcome_to_done_and_explicit_end_keeps_its_ou
         assert_eq!(task(&mut fx, &board, &key).state.category, Category::Review);
     }
 }
+
+#[test]
+fn lifecycle_ops_with_missing_outcome_match_core_cel_semantics() {
+    let workflows = r#"  outcome_eq_closed:
+    on_start: [{ op: setStatus, args: { category: active }, when: 'outcome == "closed"' }]
+    phases:
+      make: { role: collide/builder, prompt: make }
+  launch_outcome_mode:
+    params: [outcome_mode]
+    on_start: [{ op: setStatus, args: { category: active }, when: 'launch.outcome_mode == "fast"' }]
+    phases:
+      make: { role: collide/builder, prompt: make }
+  outcome_neq_closed:
+    on_start: [{ op: setStatus, args: { category: active }, when: 'outcome != "closed"' }]
+    phases:
+      make: { role: collide/builder, prompt: make }
+"#;
+    let write_pack = |fx: &Fixture| {
+        let pack = fx.repo.join(".collide/packs/mine");
+        fs::create_dir_all(&pack).unwrap();
+        fs::write(
+            pack.join("pack.yaml"),
+            format!(
+                "apiVersion: collide/v0\nname: mine\nversion: 1.0.0\nlaunch:\n  outcome_mode: {{ type: string, default: slow }}\nworkflows:\n{workflows}"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            fx.repo.join(".collide/board.yaml"),
+            "packs:\n  - source: repo:.collide/packs/mine\n",
+        )
+        .unwrap();
+        git_out(&fx.repo, &["add", ".collide"]);
+        git_out(&fx.repo, &["commit", "-q", "-m", "a pack"]);
+    };
+
+    // (a) `outcome == "closed"` skips without error when `outcome` is `None`.
+    {
+        let root = TempRoot::new();
+        let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+        write_pack(&fx);
+        trust_the_line(&mut fx, &board);
+
+        let RunStartResult::Started { run } = start(
+            &mut fx,
+            &start_params(&board, &[&key], Some("mine/outcome_eq_closed")),
+        ) else {
+            panic!("expected mine/outcome_eq_closed to start");
+        };
+        assert_eq!(task(&mut fx, &board, &key).state.category, Category::Ready);
+        let _review = wait_item(&mut fx, &run, QueueKind::Review);
+        wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
+    }
+
+    // (b) `launch.outcome_mode == "fast"` is evaluated (not suppressed by substring matching on `"outcome"`).
+    {
+        let root = TempRoot::new();
+        let (mut fx, board, key) = quick(&root, &[write_file("b.txt", "ok\n")]);
+        write_pack(&fx);
+        trust_the_line(&mut fx, &board);
+
+        let mut params = start_params(&board, &[&key], Some("mine/launch_outcome_mode"));
+        params
+            .launch
+            .insert("outcome_mode".into(), serde_json::json!("fast"));
+        let RunStartResult::Started { run } = start(&mut fx, &params) else {
+            panic!("expected mine/launch_outcome_mode to start");
+        };
+        assert_eq!(task(&mut fx, &board, &key).state.category, Category::Active);
+        let _review = wait_item(&mut fx, &run, QueueKind::Review);
+        wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
+    }
+
+    // (c) `outcome != "closed"` evaluates to `true` when `outcome` is `None`, matching core.
+    {
+        let root = TempRoot::new();
+        let (mut fx, board, key) = quick(&root, &[write_file("c.txt", "ok\n")]);
+        write_pack(&fx);
+        trust_the_line(&mut fx, &board);
+
+        let RunStartResult::Started { run } = start(
+            &mut fx,
+            &start_params(&board, &[&key], Some("mine/outcome_neq_closed")),
+        ) else {
+            panic!("expected mine/outcome_neq_closed to start");
+        };
+        assert_eq!(task(&mut fx, &board, &key).state.category, Category::Active);
+        let _review = wait_item(&mut fx, &run, QueueKind::Review);
+        wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
+    }
+}
