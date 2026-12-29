@@ -253,7 +253,7 @@ prompts:
     trust_the_line(&mut fx, &board);
     let params = start_params(&board, &[&key], Some("mine/own_budget"));
     let RunStartResult::Started { run } = start(&mut fx, &params) else {
-        panic!("refused");
+        panic!("refused: {:?}", start(&mut fx, &params));
     };
 
     wait_item(&mut fx, &run, QueueKind::Review);
@@ -283,7 +283,7 @@ fn a_workflow_phase_that_hits_max_budget_usd_holds_at_ask_human_and_can_be_stopp
     let mut params = start_params(&board, &[&key], Some("mine/two"));
     params.budget_usd = Some(0.003);
     let RunStartResult::Started { run } = start(&mut fx, &params) else {
-        panic!("refused");
+        panic!("refused: {:?}", start(&mut fx, &params));
     };
 
     let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
@@ -470,7 +470,7 @@ prompts:
     assert!(problems[0].message.contains("`size`"), "{problems:?}");
     params.launch.insert("size".to_string(), json!(7));
     let RunStartResult::Started { run } = start(&mut fx, &params) else {
-        panic!("refused");
+        panic!("refused: {:?}", start(&mut fx, &params));
     };
 
     let stored = context(&fx, &run);
@@ -487,4 +487,378 @@ prompts:
     let stored = context(&fx, &run);
     let reason = stored["prompt_error"].as_str().unwrap();
     assert!(reason.contains("`make/brief.md` is missing"), "{reason}");
+}
+
+fn report_with_result(root: &TempRoot, name: &str, result: &str, cost_usd: f64) -> PathBuf {
+    let text = std::fs::read_to_string(super::fake::recording("report")).unwrap();
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| {
+            if let Ok(mut value) = serde_json::from_str::<Value>(line)
+                && value.pointer("/say/type").and_then(Value::as_str) == Some("result")
+            {
+                value["say"]["result"] = json!(result);
+                value["say"]["total_cost_usd"] = json!(cost_usd);
+                value.to_string()
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    let path = root.join(name);
+    std::fs::write(&path, lines.join("\n")).unwrap();
+    path
+}
+
+fn phase_args(fx: &Fixture, run: &str, phase: &str) -> Vec<String> {
+    let path = fx
+        .paths()
+        .runs_dir
+        .join(run)
+        .join(phase)
+        .join("spec.json");
+    let spec: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    spec["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect()
+}
+
+fn arg_after(args: &[String], flag: &str) -> String {
+    let pos = args
+        .iter()
+        .position(|a| a == flag)
+        .unwrap_or_else(|| panic!("missing {flag} in {args:?}"));
+    args[pos + 1].clone()
+}
+
+fn own_pack_with_role(fx: &Fixture, role_name: &str, workflows: &str) {
+    let agents = fx.repo.join(".collide/packs/mine/agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(
+        agents.join(format!("{role_name}.md")),
+        format!("---\nname: {role_name}\ndescription: test role\n---\nFollow instructions.\n"),
+    )
+    .unwrap();
+    own_pack(fx, workflows);
+}
+
+const ONE: &str = "  one:
+    phases:
+      make: { role: collide/builder, prompt: make }
+";
+
+const SECTION_RETRY: &str = "  retry:
+    phases:
+      make: { role: reviewer, prompt: make, outputs: [findings.md], required_sections: [verdict] }
+      verify: { role: collide/builder, prompt: verify }
+roles:
+  reviewer:
+    agent: claude
+    definition: agents/reviewer.md
+    model: fast
+";
+
+const ROLE_CAP_RETRY: &str = "  role_cap:
+    phases:
+      make: { role: reviewer, prompt: make, outputs: [findings.md], required_sections: [verdict] }
+      verify: { role: collide/builder, prompt: verify }
+roles:
+  reviewer:
+    agent: claude
+    definition: agents/reviewer.md
+    model: fast
+    budget: { usd: 0.002 }
+";
+
+const REVIEW_LIKE: &str = "  review_like:
+    phases:
+      review: { role: reviewer, prompt: review, outputs: [findings.md], required_sections: [verdict] }
+      fix: { role: collide/builder, prompt: fix }
+      acceptance: { role: collide/builder, prompt: acceptance }
+roles:
+  reviewer:
+    agent: claude
+    definition: agents/reviewer.md
+    model: fast
+";
+
+#[test]
+fn a_section_retry_under_budget_starts_on_a_fresh_phase_key_and_charges_prior_spend() {
+    use super::file_run::{Fixture, Setup};
+    use super::quick_run::quick_in;
+
+    let root = TempRoot::new();
+    let first = report_with_result(&root, "first.jsonl", "", 0.0041);
+    let second = report_with_result(&root, "second.jsonl", "### Verdict\nok\n", 0.006);
+    let setup = Setup {
+        resumed: Some(second),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&first, setup));
+    own_pack_with_role(&fx, "reviewer", SECTION_RETRY);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/retry"));
+    params.budget_usd = Some(0.05);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make", "make.f", "verify"]);
+    let retry_args = phase_args(&fx, &run, "make.f");
+    assert!(retry_args.iter().any(|a| a == "--resume"), "{retry_args:?}");
+    let left: f64 = arg_after(&retry_args, "--max-budget-usd").parse().unwrap();
+    assert!(
+        (left - (0.05 - 0.0041)).abs() < 1e-9,
+        "expected retry budget 0.0459, got {left} ({retry_args:?})"
+    );
+}
+
+#[test]
+fn a_section_retry_over_budget_holds_and_raising_completes_it() {
+    use super::file_run::{Fixture, Setup};
+    use super::quick_run::quick_in;
+
+    let root = TempRoot::new();
+    let first = report_with_result(&root, "first.jsonl", "", 0.0041);
+    let second = report_with_result(&root, "second.jsonl", "### Verdict\nok\n", 0.006);
+    let setup = Setup {
+        resumed: Some(second),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&first, setup));
+    own_pack_with_role(&fx, "reviewer", SECTION_RETRY);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/retry"));
+    params.budget_usd = Some(0.003);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("budget"));
+    assert_eq!(item.answers, [AnswerKind::RaiseCap, AnswerKind::Stop]);
+    assert!(fx.events().into_iter().any(|body| matches!(
+        body,
+        EventBody::BudgetExceeded { run: r, scope: BudgetScope::Run } if r == run
+    )));
+    assert_eq!(
+        answer(&mut fx, &item, raise_usd(0.05)),
+        QueueAnswerResult::Done {}
+    );
+
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make", "make.f", "verify"]);
+    let retry_args = phase_args(&fx, &run, "make.f");
+    assert!(retry_args.iter().any(|a| a == "--resume"), "{retry_args:?}");
+}
+
+#[test]
+fn a_workflow_phase_paused_mid_phase_on_budget_survives_restart_and_resumes() {
+    use super::fake::recording;
+    use super::file_run::{Fixture, Setup};
+    use super::quick_run::quick_in;
+
+    let root = TempRoot::new();
+    let setup = Setup {
+        resumed: Some(recording("report")),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&recording("error-result"), setup));
+    own_pack(&fx, ONE);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/one"));
+    params.budget_usd = Some(0.003);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("budget"));
+    assert_eq!(item.answers, [AnswerKind::RaiseCap, AnswerKind::Stop]);
+
+    fx.stop_daemon();
+    fx.start_daemon();
+    assert_eq!(
+        run_get(&mut fx, &run).summary.state,
+        RunState::Paused {
+            cause: PauseCause::AskHuman
+        }
+    );
+    assert_eq!(wait_item(&mut fx, &run, QueueKind::AskHuman), item);
+
+    assert_eq!(
+        answer(&mut fx, &item, raise_usd(0.05)),
+        QueueAnswerResult::Done {}
+    );
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make"]);
+    drop(root);
+}
+
+#[test]
+fn proceeding_a_review_ask_human_over_budget_holds_for_budget_instead_of_failing() {
+    use super::file_run::{Fixture, Setup};
+    use super::quick_run::quick_in;
+
+    let root = TempRoot::new();
+    let first = report_with_result(&root, "first.jsonl", "", 0.0041);
+    let second = report_with_result(&root, "second.jsonl", "", 0.0082);
+    let setup = Setup {
+        resumed: Some(second),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&first, setup));
+    own_pack_with_role(&fx, "reviewer", REVIEW_LIKE);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/review_like"));
+    params.budget_usd = Some(0.006);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("ask_incomplete_report"));
+    assert_eq!(
+        answer(&mut fx, &item, QueueAnswer::Proceed {}),
+        QueueAnswerResult::Done {}
+    );
+
+    let budget_item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(budget_item.detail.as_deref(), Some("budget"));
+    assert_eq!(
+        budget_item.answers,
+        [AnswerKind::RaiseCap, AnswerKind::Stop]
+    );
+    assert_eq!(
+        run_get(&mut fx, &run).summary.state,
+        RunState::Paused {
+            cause: PauseCause::AskHuman
+        }
+    );
+
+    assert_eq!(
+        answer(&mut fx, &budget_item, raise_usd(0.05)),
+        QueueAnswerResult::Done {}
+    );
+    wait_until("rev.2 runs", Duration::from_secs(30), || {
+        names(&phases(&mut fx, &run)).contains(&"rev.2")
+    });
+}
+
+#[test]
+fn dismissing_a_review_ask_human_over_budget_holds_for_budget_instead_of_failing() {
+    use super::file_run::{Fixture, Setup};
+    use super::quick_run::quick_in;
+
+    let root = TempRoot::new();
+    let first = report_with_result(&root, "first.jsonl", "", 0.0041);
+    let second = report_with_result(&root, "second.jsonl", "", 0.0082);
+    let setup = Setup {
+        resumed: Some(second),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&first, setup));
+    own_pack_with_role(&fx, "reviewer", REVIEW_LIKE);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/review_like"));
+    params.budget_usd = Some(0.006);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("ask_incomplete_report"));
+    fx.stop_daemon();
+    edit_context(&fx, &run, |ctx| {
+        ctx["ask_token"] = json!("ask_budget");
+    });
+    fx.start_daemon();
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(
+        answer(&mut fx, &item, QueueAnswer::Dismiss {}),
+        QueueAnswerResult::Done {}
+    );
+
+    let budget_item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(budget_item.detail.as_deref(), Some("budget"));
+    assert_eq!(
+        budget_item.answers,
+        [AnswerKind::RaiseCap, AnswerKind::Stop]
+    );
+    assert_eq!(
+        run_get(&mut fx, &run).summary.state,
+        RunState::Paused {
+            cause: PauseCause::AskHuman
+        }
+    );
+
+    assert_eq!(
+        answer(&mut fx, &budget_item, raise_usd(0.05)),
+        QueueAnswerResult::Done {}
+    );
+    wait_until("acc runs", Duration::from_secs(30), || {
+        names(&phases(&mut fx, &run)).contains(&"acc")
+    });
+    assert!(
+        names(&phases(&mut fx, &run)).contains(&"acc"),
+        "{:?}",
+        names(&phases(&mut fx, &run))
+    );
+}
+
+#[test]
+fn a_section_retry_hitting_role_budget_holds_and_raising_completes_it() {
+    use super::file_run::{Fixture, Setup};
+    use super::quick_run::quick_in;
+
+    let root = TempRoot::new();
+    let first = report_with_result(&root, "first.jsonl", "", 0.0041);
+    let second = report_with_result(&root, "second.jsonl", "### Verdict\nok\n", 0.006);
+    let setup = Setup {
+        resumed: Some(second),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&first, setup));
+    own_pack_with_role(&fx, "reviewer", ROLE_CAP_RETRY);
+    trust_the_line(&mut fx, &board);
+    let params = start_params(&board, &[&key], Some("mine/role_cap"));
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("budget"));
+    assert_eq!(item.answers, [AnswerKind::RaiseCap, AnswerKind::Stop]);
+    assert!(fx.events().into_iter().any(|body| matches!(
+        body,
+        EventBody::BudgetExceeded { run: r, scope: BudgetScope::Phase } if r == run
+    )));
+    assert_eq!(context(&fx, &run)["budget_usd"], Value::Null);
+
+    let refused = answer(&mut fx, &item, raise_usd(0.001));
+    assert!(
+        matches!(refused, QueueAnswerResult::Refused { .. }),
+        "{refused:?}"
+    );
+    assert_eq!(
+        answer(&mut fx, &item, raise_usd(0.05)),
+        QueueAnswerResult::Done {}
+    );
+
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make", "make.f", "verify"]);
+    let stored = context(&fx, &run);
+    assert_eq!(stored["budget_usd"], Value::Null);
+    let retry_args = phase_args(&fx, &run, "make.f");
+    assert!(retry_args.iter().any(|a| a == "--resume"), "{retry_args:?}");
+    let left: f64 = arg_after(&retry_args, "--max-budget-usd").parse().unwrap();
+    assert!(
+        (left - (0.002 + 0.05 - 0.0041)).abs() < 1e-9,
+        "expected role retry budget 0.0479, got {left} ({retry_args:?})"
+    );
 }

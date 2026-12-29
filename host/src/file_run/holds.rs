@@ -9,7 +9,7 @@
 //!   gate again, Proceed counts it as passed, Stop ends the run. Any other verdict than `ok` fails the run.
 
 use super::next_phase::NextStep;
-use super::{BudgetWait, FileRuns, Live, locked, new_uuid};
+use super::{BudgetWait, FileRuns, Live, RunContext, locked, new_uuid};
 use crate::hooks::HookExecutor;
 use crate::metrics_store::WaitKind;
 use crate::phases::Phases;
@@ -66,6 +66,54 @@ pub(super) fn is_held(live: &Live) -> bool {
             }
     );
     waits && (ctx.ask_phase.is_some() || ctx.human_phase.is_some() || ctx.gate_next.is_some())
+}
+
+/// Applies a USD raise to whichever cap(s) (`budget_usd` and/or `role.budget + session_budget_extra_usd`)
+/// are currently reached or exceeded, leaving `ctx` unchanged if the raise does not clear the spend.
+fn apply_session_raise(ctx: &mut RunContext, spent: f64, amount: f64) -> Result<(), String> {
+    let run_over = ctx.budget_usd.is_some_and(|budget| spent >= budget);
+    let session_spent = (spent - ctx.replaced_spent_usd).max(0.0);
+    let role_cap = ctx
+        .role()
+        .budget
+        .as_ref()
+        .map(|b| b.usd + ctx.session_budget_extra_usd);
+    let role_over = role_cap.is_some_and(|cap| session_spent >= cap);
+    let before = (ctx.budget_usd, ctx.session_budget_extra_usd);
+    if run_over {
+        let current = ctx.budget_usd.unwrap_or(spent);
+        let next = current + amount;
+        if next <= spent {
+            return Err(format!(
+                "raising the budget to {} is still at or below the {} already spent",
+                format_usd(next),
+                format_usd(spent)
+            ));
+        }
+        ctx.budget_usd = Some(next);
+    }
+    if role_over {
+        let current = role_cap.unwrap_or(session_spent);
+        let next = current + amount;
+        if next <= session_spent {
+            ctx.budget_usd = before.0;
+            ctx.session_budget_extra_usd = before.1;
+            return Err(format!(
+                "raising the phase budget to {} is still at or below the {} already spent",
+                format_usd(next),
+                format_usd(session_spent)
+            ));
+        }
+        ctx.session_budget_extra_usd += amount;
+    }
+    if !run_over && !role_over {
+        if let Some(current) = ctx.budget_usd {
+            ctx.budget_usd = Some(current + amount);
+        } else {
+            ctx.session_budget_extra_usd += amount;
+        }
+    }
+    Ok(())
 }
 
 /// Format a USD amount cleanly, keeping at least 2 decimals and up to 6 when sub-cent.
@@ -163,7 +211,9 @@ impl FileRuns {
         );
         if is_resume {
             // `on_phase_pause` already recorded `Paused { cause: AskHuman }`; leave `ask_phase` unset so `Stop`
-            // flows through `phases.stop_run` and `on_phase_end`.
+            // flows through `phases.stop_run` and `on_phase_end`. Persist before pushing the item so a restart
+            // or immediate `RaiseCap` sees `budget_wait`.
+            self.sync(live);
             self.config.metrics.wait_started(
                 &run,
                 item.phase.as_deref().unwrap_or_default(),
@@ -236,47 +286,7 @@ impl FileRuns {
         );
         match wait {
             BudgetWait::Resume => {
-                let run_over = live.ctx.budget_usd.is_some_and(|budget| spent >= budget);
-                let session_spent = (spent - live.ctx.replaced_spent_usd).max(0.0);
-                let role_cap = live
-                    .ctx
-                    .role()
-                    .budget
-                    .as_ref()
-                    .map(|b| b.usd + live.ctx.session_budget_extra_usd);
-                let role_over = role_cap.is_some_and(|cap| session_spent >= cap);
-                if run_over {
-                    let current = live.ctx.budget_usd.unwrap_or(spent);
-                    let next = current + amount.amount;
-                    if next <= spent {
-                        return Err(restore(format!(
-                            "raising the budget to {} is still at or below the {} already spent",
-                            format_usd(next),
-                            format_usd(spent)
-                        )));
-                    }
-                    live.ctx.budget_usd = Some(next);
-                }
-                if role_over {
-                    let current = role_cap.unwrap_or(session_spent);
-                    let next = current + amount.amount;
-                    if next <= session_spent {
-                        live.ctx.budget_usd = before.0;
-                        return Err(restore(format!(
-                            "raising the phase budget to {} is still at or below the {} already spent",
-                            format_usd(next),
-                            format_usd(session_spent)
-                        )));
-                    }
-                    live.ctx.session_budget_extra_usd += amount.amount;
-                }
-                if !run_over && !role_over {
-                    if let Some(current) = live.ctx.budget_usd {
-                        live.ctx.budget_usd = Some(current + amount.amount);
-                    } else {
-                        live.ctx.session_budget_extra_usd += amount.amount;
-                    }
-                }
+                apply_session_raise(&mut live.ctx, spent, amount.amount).map_err(restore)?;
                 live.ctx.spent_usd = spent;
                 live.ctx.budget_wait = None;
                 live.ctx.ask_token = None;
@@ -336,16 +346,7 @@ impl FileRuns {
                 Ok(())
             }
             BudgetWait::SectionRetry => {
-                let current = live.ctx.budget_usd.unwrap_or(spent);
-                let next = current + amount.amount;
-                if next <= spent {
-                    return Err(restore(format!(
-                        "raising the budget to {} is still at or below the {} already spent",
-                        format_usd(next),
-                        format_usd(spent)
-                    )));
-                }
-                live.ctx.budget_usd = Some(next);
+                apply_session_raise(&mut live.ctx, spent, amount.amount).map_err(restore)?;
                 live.ctx.budget_wait = None;
                 live.ctx.ask_token = None;
                 live.ctx.ask_phase = None;

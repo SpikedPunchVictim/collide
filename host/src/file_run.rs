@@ -1413,9 +1413,9 @@ impl FileRuns {
         // Read now and not at the first step: the person's own commits during a cache clone are not the run's.
         self.record_refs_at_launch(workspace, ctx);
         let first_turn = ctx.task_text.clone();
-        // A same-phase section-retry resumes the existing session and must account for its prior spend.
-        let resume = ctx.report_dir_override.is_some();
-        self.start_attempt(phases, run, workspace, ctx, base, &first_turn, resume)?;
+        // `launch` always starts a fresh phase key (including `<short>.f` for a section retry);
+        // `run_attempt` still charges prior session spend when `report_dir_override` is set.
+        self.start_attempt(phases, run, workspace, ctx, base, &first_turn, false)?;
         Ok(Launched::Started)
     }
 
@@ -2303,7 +2303,9 @@ impl FileRuns {
             .location()
             .ok_or_else(|| problem("the worktree has no location"))?;
         // A re-prompt is a new run with a new cap: only a later attempt of the same run has spent some of it.
-        let run_left = if resume {
+        // A section retry runs under a fresh phase key (`resume == false`) but still resumes the prior session.
+        let charge_prior_session = resume || ctx.report_dir_override.is_some();
+        let run_left = if charge_prior_session {
             ctx.budget_left()
         } else {
             // What the run's earlier phases cost is spent, whichever phase is starting.
@@ -2311,7 +2313,7 @@ impl FileRuns {
         };
         let session_spent = (ctx.spent_usd - ctx.replaced_spent_usd).max(0.0);
         let role_left = ctx.role().budget.as_ref().map(|budget| {
-            if resume {
+            if charge_prior_session {
                 budget.usd + ctx.session_budget_extra_usd - session_spent
             } else {
                 budget.usd

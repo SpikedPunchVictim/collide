@@ -227,10 +227,15 @@ impl FileRuns {
             if !missing.is_empty() {
                 if !live.ctx.review_section_retried {
                     let spent = self.run_cost(live)?;
-                    let over_budget = live
+                    let run_over = live.ctx.budget_usd.is_some_and(|budget| spent >= budget);
+                    let session_spent = (spent - live.ctx.replaced_spent_usd).max(0.0);
+                    let role_cap = live
                         .ctx
-                        .budget_usd
-                        .filter(|budget| spent >= *budget);
+                        .role()
+                        .budget
+                        .as_ref()
+                        .map(|b| b.usd + live.ctx.session_budget_extra_usd);
+                    let role_over = role_cap.is_some_and(|cap| session_spent >= cap);
                     let ctx = &mut live.ctx;
                     ctx.review_section_retried = true;
                     ctx.report_dir_override = Some(report_dir.to_string_lossy().into_owned());
@@ -246,14 +251,19 @@ impl FileRuns {
                     // Keep `replaced_spent_usd` unchanged: this resumes the same phase session, and `run_cost`
                     // already counts every phase, instance, and resumed session once.
                     ctx.spent_usd = spent;
-                    if let Some(budget) = over_budget {
+                    if run_over || role_over {
+                        let (scope, budget) = if run_over {
+                            (BudgetScope::Run, ctx.budget_usd)
+                        } else {
+                            (BudgetScope::Phase, role_cap)
+                        };
                         ctx.phase_due = false;
                         self.hold_budget_ask(
                             phases,
                             live,
                             spent,
-                            Some(budget),
-                            BudgetScope::Run,
+                            budget,
+                            scope,
                             BudgetWait::SectionRetry,
                         );
                         return Ok(NextStep::AskedHuman);
@@ -738,6 +748,24 @@ impl FileRuns {
                 .map(|r| r + 1)
                 .unwrap_or(1);
             let spent = self.run_cost(&live).unwrap_or(live.ctx.spent_usd);
+            if let Some(budget) = live.ctx.budget_usd
+                && spent >= budget
+            {
+                self.answered(phases, &item, "proceed");
+                self.hold_budget_ask(
+                    phases,
+                    &mut live,
+                    spent,
+                    Some(budget),
+                    BudgetScope::Run,
+                    BudgetWait::Phase {
+                        name: next_phase.to_string(),
+                        round: next_round,
+                    },
+                );
+                self.sync(&mut live);
+                return Ok(());
+            }
             self.stage_phase(
                 &mut live,
                 &quick,
@@ -823,6 +851,24 @@ impl FileRuns {
                     .map(|r| r + 1)
                     .unwrap_or(1);
                 let spent = self.run_cost(&live).unwrap_or(live.ctx.spent_usd);
+                if let Some(budget) = live.ctx.budget_usd
+                    && spent >= budget
+                {
+                    self.answered(phases, &item, "dismiss");
+                    self.hold_budget_ask(
+                        phases,
+                        &mut live,
+                        spent,
+                        Some(budget),
+                        BudgetScope::Run,
+                        BudgetWait::Phase {
+                            name: next_phase.to_string(),
+                            round: next_round,
+                        },
+                    );
+                    self.sync(&mut live);
+                    return Ok(());
+                }
                 self.stage_phase(
                     &mut live,
                     &quick,
